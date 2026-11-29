@@ -63,14 +63,6 @@ export function quickWinClause(p: Posture): string | undefined {
   return `bringing ${joinLabels(p.quick_wins.map((w) => w.label))} to full would lift your score to ${to}`;
 }
 
-/** The gauge's tooltip: the formula, then each part's points. */
-export function postureTooltip(p: Posture): string {
-  const parts = p.factors
-    .map((f) => `${f.label} ${f.points}/${f.max}${f.measured ? "" : " (not measured)"}`)
-    .join(" · ");
-  return `${p.formula} Now: ${parts}.`;
-}
-
 /** Where a quick win or part is fixed in the console. */
 export function factorHref(key: string, measured: boolean): string {
   switch (key) {

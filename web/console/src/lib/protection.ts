@@ -3,7 +3,6 @@ import type {
   BundleChangeKind,
   BundleScope,
   BundleSummary,
-  EnforcementCapability,
   EnforcementState,
   OwnBundleGroup,
   PolicyLiveStatus,
@@ -39,29 +38,7 @@ export interface Badge {
 
 /* --- Fleet mode and the emergency stop ----------------------------------- */
 
-export function fleetMode(cap?: EnforcementCapability): Badge | undefined {
-  if (!cap) return undefined;
-  if (cap.in_enforce > 0)
-    return {
-      label: "Enforcing",
-      tone: "good",
-      title: `${cap.in_enforce} ${cap.in_enforce === 1 ? "device applies" : "devices apply"} verdicts; the rest only record.`,
-    };
-  if (cap.monitoring > 0)
-    return {
-      label: "Monitoring",
-      tone: "warning",
-      title:
-        "Every device records what a policy would do and blocks nothing. Set devices to enforce on the Devices page.",
-    };
-  return {
-    label: "No devices reporting",
-    tone: "neutral",
-    title: "No device has checked in recently.",
-  };
-}
-
-/** The same fleet mode from a workspace row, with the emergency stop first:
+/** The fleet mode from a workspace row, with the emergency stop first:
  *  an engaged stop outranks whatever the devices are set to. */
 export function workspaceProtection(w: WorkspaceRow): Badge {
   if (w.emergency_stop)

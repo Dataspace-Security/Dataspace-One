@@ -6,7 +6,6 @@ import {
   changeLabel,
   compactDiff,
   emergencyStop,
-  fleetMode,
   lineDiff,
   nextVersion,
   pendingHeadline,
@@ -37,20 +36,6 @@ function scope(over: Partial<BundleScope> = {}): BundleScope {
 }
 
 describe("fleet mode and the emergency stop", () => {
-  it("names the fleet mode from the capability counts", () => {
-    const base = { blocking: 0, silent: 0 };
-    expect(fleetMode({ ...base, in_enforce: 2, monitoring: 5 })?.label).toBe(
-      "Enforcing",
-    );
-    expect(fleetMode({ ...base, in_enforce: 0, monitoring: 5 })?.label).toBe(
-      "Monitoring",
-    );
-    expect(fleetMode({ ...base, in_enforce: 0, monitoring: 0 })?.label).toBe(
-      "No devices reporting",
-    );
-    expect(fleetMode(undefined)).toBeUndefined();
-  });
-
   it("says engaged or not engaged, never on/off", () => {
     expect(emergencyStop({ disabled: true })).toMatchObject({
       label: "Engaged",

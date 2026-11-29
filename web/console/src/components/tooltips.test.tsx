@@ -47,7 +47,13 @@ import { api } from "../lib/api";
 import { itOpsApi } from "../lib/itOps";
 import { platformApi } from "../lib/platformApi";
 import type { PlatformTenantDetail } from "../lib/platform";
-import { EmergencyStop, ENGAGE_HINT, RELEASE_HINT } from "./EmergencyStop";
+import {
+  EmergencyStopMenu,
+  EmergencyStopNotices,
+  ENGAGE_HINT,
+  RELEASE_HINT,
+  useEmergencyStop,
+} from "./EmergencyStop";
 import {
   DOWNLOAD_HINT,
   FileRetrievals,
@@ -85,15 +91,37 @@ async function hover(el: HTMLElement) {
   });
 }
 
+/** The Overview hero's emergency stop: its ⋯ menu and the confirm. */
+function StopHero() {
+  const control = useEmergencyStop({ onUnauthenticated: () => {} });
+  return (
+    <>
+      <EmergencyStopMenu isAdmin control={control} />
+      <EmergencyStopNotices isAdmin control={control} />
+    </>
+  );
+}
+
+async function openStopMenu() {
+  await act(async () => {
+    fireEvent.pointerDown(
+      await screen.findByRole("button", { name: "More actions" }),
+      { button: 0 },
+    );
+  });
+}
+
 describe("emergency stop", () => {
   it("says what engaging does, on focus, and drops the old native title", async () => {
     vi.mocked(api.enforcement).mockResolvedValue({ disabled: false });
     render(
       <MemoryRouter>
-        <EmergencyStop isAdmin onUnauthenticated={() => {}} />
+        <StopHero />
       </MemoryRouter>,
     );
-    const engage = await screen.findByRole("button", {
+    await vi.waitFor(() => expect(api.enforcement).toHaveBeenCalled());
+    await openStopMenu();
+    const engage = await screen.findByRole("menuitem", {
       name: "Engage emergency stop…",
     });
     expect(engage.getAttribute("title")).toBeNull();
@@ -108,11 +136,13 @@ describe("emergency stop", () => {
     });
     render(
       <MemoryRouter>
-        <EmergencyStop isAdmin onUnauthenticated={() => {}} />
+        <StopHero />
       </MemoryRouter>,
     );
+    await screen.findByText("Emergency stop engaged: nothing is being blocked.");
+    await openStopMenu();
     await hover(
-      await screen.findByRole("button", { name: "Release emergency stop" }),
+      await screen.findByRole("menuitem", { name: "Release emergency stop" }),
     );
     expect((await screen.findAllByText(RELEASE_HINT)).length).toBeGreaterThan(
       0,

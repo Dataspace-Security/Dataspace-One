@@ -124,19 +124,6 @@ export function firstName(
 }
 
 /**
- * The newest-incidents table: the first `limit` incidents still in "new",
- * in the order the server lists them (newest first), as the pre-revamp
- * Home showed. An incident somebody has picked up is in the queue, not
- * here.
- */
-export function newIncidents(
-  incidents: readonly Incident[] | undefined,
-  limit = 8,
-): Incident[] {
-  return (incidents ?? []).filter((i) => i.status === "new").slice(0, limit);
-}
-
-/**
  * How many incidents are open, from the server's summary: every incident
  * not resolved, counted on the server, so the figure does not stop at the
  * length of the list page the browser holds.

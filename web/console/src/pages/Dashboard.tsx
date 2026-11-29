@@ -1,23 +1,19 @@
 import { useContext, useEffect, useState } from "react";
 import { decidedThisWeek, isDecision } from "../lib/decidedWeek";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   Activity,
-  Ban,
   BarChart2,
   BarChart3,
   ChartArea,
   ChartLine,
   FileCheck2,
-  CloudOff,
   Laptop,
   ListChecks,
   PackageCheck,
-  ShieldAlert,
   ShieldCheck,
   Square,
   Timer,
-  TimerOff,
   TrendingDown,
   TrendingUp,
   UserSearch,
@@ -37,7 +33,6 @@ import {
   complianceKpi,
   type PatchCompliance,
 } from "../lib/patchLive";
-import { emergencyStop, fleetMode } from "../lib/protection";
 import { coverageApi, gappedIds } from "../lib/coverage";
 import { patchLiveApi } from "../lib/patchLive";
 import { PlanContext } from "../components/PlanNotice";
@@ -51,7 +46,6 @@ import {
 } from "../lib/home";
 import {
   RANGES,
-  blockTileLabel,
   needsYou,
   peakLabel,
   rangeLabel,
@@ -62,7 +56,6 @@ import {
   greeting,
   heroLede,
   ledeSentence,
-  newIncidents,
   openCount,
   openIncidentStats,
   protectionPhrase,
@@ -86,12 +79,12 @@ import {
   deltaChip,
   destinationHref,
   destinationLabel,
+  factorHref,
   gradePill,
   hoursLabel,
   osName,
   personHref,
   personInitials,
-  postureTooltip,
   quickWinClause,
   sparkPoints,
 } from "../lib/postureView";
@@ -102,26 +95,28 @@ import {
 } from "../components/charts/ActivityChart";
 import { minutesLeft } from "../lib/onboarding";
 import { useAsync } from "../lib/useAsync";
-import { UserName } from "../components/UserName";
-import { ChannelTag, RiskBadge } from "../components/ui";
 import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { PageHeader } from "../components/PageHeader";
 import { KpiRow, type KpiCell } from "../components/KpiRow";
 import {
-  EmergencyStop,
   EmergencyStopMenu,
+  EmergencyStopNotices,
   ENGAGE_HINT,
   RELEASE_HINT,
   useEmergencyStop,
   type EmergencyStopControl,
 } from "../components/EmergencyStop";
 import {
-  absoluteTime,
   bandOf,
   channelLabel,
   pluralize,
@@ -191,18 +186,15 @@ function readChartType(): ActivityChartType {
  * needs me now", with every block linking on to the page where the work
  * happens.
  *
- * Everything the pre-revamp Home showed is here, in the revamp's blocks:
- * the emergency-stop card, the set-up checklist, the four posture cards,
- * the stat tiles (new / blocked / overdue / reporting / quarantined), the
- * open incidents by risk band, the Protection card and the newest new
- * incidents. The figures come off the server's summary for the chosen
+ * Each fact is shown once, in the mock's layout (O2, round 4): the hero
+ * (posture score, whose ring opens "How this score is made" with the four
+ * parts; the would-block line; the emergency stop as a button and in the ⋯
+ * menu), the KPI strip, activity and open incidents (with the untriaged
+ * count), needs attention (stale and silent devices, coverage gaps, no
+ * policy switched on…) and people with the most risk, then where data went,
+ * patch posture and what each OS can block, and the set-up checklist until
+ * it is done. The figures come off the server's summary for the chosen
  * window, so they agree with the Incidents and Devices pages.
- *
- * Gaps, honestly: the G2 posture score is not the ring's value (the ring
- * is the protected share of the live fleet, no invented score, no grade
- * pill), the G1 per-channel split is not the chart's (single teal series
- * plus the module's hint, no fake split), and the G4 people and G5
- * destination widgets are absent until their data lands.
  */
 export function Dashboard({
   session,
@@ -213,17 +205,18 @@ export function Dashboard({
 }) {
   // The window lives in the URL (?range=24h|7d|30d) so "View report" can
   // carry it on to /events and a reloaded tab shows the same numbers. The
-  // default is the last 24 hours, as it always was.
+  // default, with no parameter, is the last 7 days (O5, round 4): a day is
+  // mostly empty on a quiet fleet, and the vs-previous deltas need a week.
   const [params, setParams] = useSearchParams();
   const range: SummaryRange =
-    params.get("range") === "7d"
-      ? "7d"
+    params.get("range") === "24h"
+      ? "24h"
       : params.get("range") === "30d"
         ? "30d"
-        : "24h";
+        : "7d";
   const setRange = (r: SummaryRange) => {
     const next = new URLSearchParams(params);
-    if (r === "24h") next.delete("range");
+    if (r === "7d") next.delete("range");
     else next.set("range", r);
     setParams(next, { replace: true });
   };
@@ -248,8 +241,7 @@ export function Dashboard({
   });
   // Every status, not just "new": an incident somebody picked up and then
   // left is still open and can still be past its SLA, and the "Overdue" row
-  // has to be able to name it. The newest-incidents table takes the new
-  // ones out of the same answer.
+  // has to be able to name it.
   const incidents = useAsync(() => api.incidents(), [], {
     refreshMs: POLL_MS,
     onUnauthenticated,
@@ -355,8 +347,8 @@ export function Dashboard({
     refreshMs: POLL_MS,
     onUnauthenticated,
   });
-  // The emergency stop's state, read once and shared by the always-visible
-  // card and the hero's ⋯ menu.
+  // The emergency stop's state, read once and shared by the hero's button,
+  // its ⋯ menu and the engage confirm.
   const stopControl = useEmergencyStop({
     onUnauthenticated,
     onChanged: rollout.reload,
@@ -436,16 +428,15 @@ export function Dashboard({
   const fleet = home.data ? fleetFigures(home.data.counts) : undefined;
   const enrolled = fleet ? fleet.fleet : s.devices;
   const reporting = fleet ? fleet.reporting : s.devices_seen_today;
-  const staleFleet = enrolled > 0 && reporting < enrolled;
+  // Devices that lost contact 60+ days ago (the server's stale sweep): a
+  // subset of the silent ones, given their own Needs-attention row.
+  const lostContact = fleet ? fleet.quarantined : s.devices_quarantined;
   const protectedCount = fleet?.protected ?? 0;
   const fleetCount = fleet?.fleet ?? 0;
 
   const openStats = incidents.data
     ? openIncidentStats(incidents.data, session.user_id, now)
     : undefined;
-  const top = newIncidents(incidents.data);
-  const stop = emergencyStop(rollout.data?.enforcement);
-  const mode = fleetMode(enforcement.data);
 
   const needs = needsYou({
     // The same figures as the tile, so "Not reporting" counts what the
@@ -463,6 +454,8 @@ export function Dashboard({
       ? outdatedCount(devices.data, s.bundle_version, new Date(now))
       : undefined,
     coverage: coverage.data,
+    lostContact,
+    policiesEnabled: s.policies_enabled,
     now: new Date(now),
   });
   const cards = posture({
@@ -476,7 +469,12 @@ export function Dashboard({
     enabledPolicyIds: policies.data
       ? new Set(policies.data.filter((p) => p.Enabled).map((p) => p.ID))
       : undefined,
-    enforcement: enforcement.data,
+    // O1: "Policies enforcing" is scaled by the devices checking in that are
+    // set to Enforce, the server's own figure (GET /home).
+    devicesEnforcing:
+      home.data && home.data.counts.in_enforce_mode !== undefined
+        ? { enforcing: home.data.counts.in_enforce_mode, live: home.data.counts.live }
+        : undefined,
     incidents: incidents.data,
     patches: patches.data,
     now: new Date(now),
@@ -508,13 +506,6 @@ export function Dashboard({
   const pendingExceptions = (exceptions.data ?? []).filter(
     (a) => a.status === "pending",
   ).length;
-  const kpi = statCells(s, {
-    monitorOnly,
-    reporting,
-    enrolled,
-    staleFleet,
-    fleetFromHome: !!fleet,
-  });
 
   return (
     <>
@@ -546,12 +537,12 @@ export function Dashboard({
         })}
         subtitle={`${enrolled} ${pluralize(enrolled, "device")} enrolled · policy bundle v${s.bundle_version}`}
         overdue={s.incidents_overdue}
+        cards={cards}
         monitorOnly={monitorOnly}
         isAdmin={isAdmin}
         onRefresh={refresh}
         stopControl={stopControl}
         updatedAt={updatedAt}
-        stop={stop}
       />
 
       {/* The mockup's KPI strip, right under the hero (index-home .strip). */}
@@ -630,44 +621,10 @@ export function Dashboard({
         )}
       </div>
 
-      {/* Below the mockup's content: what this console adds to it -- the
-          first-run checklist, the posture cards, the stat tiles, and the
-          Protection card with the always-visible emergency stop under it. */}
+      {/* The first-run checklist, until every required step is done. */}
       {showsChecklist(onboarding.data) ? (
         <GetStarted state={onboarding.data!} />
       ) : null}
-
-      {cards.length > 0 ? <PostureRow cards={cards} /> : null}
-
-      {/* The pre-revamp Home's newest new incidents, kept below the mock's
-          rows now that row 2 holds the people list. */}
-      <div className={cn(ROW, "[&>*]:m-0")}>
-        <NewestIncidents
-          top={top}
-          loading={incidents.loading && !incidents.data}
-          error={incidents.error}
-          onRetry={incidents.reload}
-        />
-      </div>
-
-      <KpiRow cells={kpi} className={cn(KPI_GRID, "mt-5")} />
-
-      <div className={cn(ROW, "xl:grid-cols-2")}>
-        <ProtectionCard
-          summary={s}
-          mode={mode}
-          stop={stop}
-          stopEngaged={!!rollout.data?.enforcement.disabled}
-        />
-        <div className="[&_.card]:m-0">
-          <EmergencyStop
-            isAdmin={isAdmin}
-            onUnauthenticated={onUnauthenticated}
-            onChanged={rollout.reload}
-            control={stopControl}
-          />
-        </div>
-      </div>
     </>
   );
 }
@@ -676,88 +633,16 @@ export function Dashboard({
  *  1280 px (index-home RESPONSIVE). */
 const ROW = "mt-5 grid grid-cols-1 gap-5 [&>.card]:m-0";
 
-/** Five stat cells: rows of two on a phone and three on a tablet, the
- *  fifth stretching over the slot its row leaves empty, one row of five
- *  from 1024 px. */
-const KPI_GRID =
-  "sm:grid-cols-3 lg:grid-cols-5 [&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-2 lg:[&>*:last-child]:col-span-1";
+/** The loading skeleton's grid: the KPI strip's four cells. */
+const KPI_GRID = "sm:grid-cols-2 xl:grid-cols-4";
 
-/** The stat cells, the slots kept for the loading skeleton's shape. */
+/** The KPI strip's cells, kept for the loading skeleton's shape. */
 export const KPI_SLOTS: KpiCell[] = [
-  { key: "new", icon: null, label: "New incidents" },
-  { key: "blocked", icon: null, label: "Blocked today" },
-  { key: "overdue", icon: null, label: "Overdue" },
-  { key: "reporting", icon: null, label: "Devices reporting" },
-  { key: "quarantined", icon: null, label: "Quarantined" },
+  { key: "events", icon: null, label: "Sensitive events" },
+  { key: "protected", icon: null, label: "Devices protected" },
+  { key: "mttr", icon: null, label: "Mean time to resolve" },
+  { key: "exceptions", icon: null, label: "Exception requests" },
 ];
-
-/**
- * The pre-revamp Home's five stat tiles, every figure and note as it was,
- * in the revamp's KPI row. (Pending exception requests and those decided
- * this week are the KPI strip's own cell above, so they are not repeated.)
- */
-export function statCells(
-  s: RangedSummary,
-  f: {
-    monitorOnly: boolean;
-    reporting: number;
-    enrolled: number;
-    staleFleet: boolean;
-    /** The reporting figure is the server's /home count (within a day). */
-    fleetFromHome: boolean;
-  },
-): KpiCell[] {
-  return [
-    {
-      key: "new",
-      icon: <ShieldAlert aria-hidden="true" />,
-      label: "New incidents",
-      value: s.incidents_open,
-      foot:
-        `${s.incidents_opened} opened ${rangeLabel(s.range)}` +
-        (s.incidents_investigating > 0
-          ? ` · ${s.incidents_investigating} under investigation`
-          : ""),
-    },
-    {
-      key: "blocked",
-      icon: <Ban aria-hidden="true" />,
-      label: blockTileLabel(s.range, f.monitorOnly),
-      value: s.events_block_day,
-      foot:
-        `of ${s.events_day.toLocaleString()} ${pluralize(s.events_day, "event")}` +
-        (f.monitorOnly ? " · fleet is monitoring" : ""),
-    },
-    {
-      key: "overdue",
-      icon: <TimerOff aria-hidden="true" />,
-      label: "Overdue",
-      value: s.incidents_overdue,
-      foot: s.incidents_overdue > 0 ? "past SLA, still open" : "none",
-      attention: s.incidents_overdue > 0,
-    },
-    {
-      key: "reporting",
-      icon: <Laptop aria-hidden="true" />,
-      label: "Devices reporting",
-      valueLabel: `${f.reporting}/${f.enrolled}`,
-      foot: f.staleFleet
-        ? "some have not checked in"
-        : f.fleetFromHome
-          ? "all checked in within a day"
-          : "all checked in today",
-      attention: f.staleFleet,
-    },
-    {
-      key: "quarantined",
-      icon: <CloudOff aria-hidden="true" />,
-      label: "Quarantined",
-      value: s.devices_quarantined,
-      foot: s.devices_quarantined > 0 ? "no contact for 60 days" : "none",
-      attention: s.devices_quarantined > 0,
-    },
-  ];
-}
 
 /* --- The hero: the only page with one (index-home §4.1) ---------------- */
 
@@ -774,11 +659,13 @@ function Hero(props: {
   lede: string[];
   subtitle: string;
   overdue: number;
+  /** The four parts as this page measures them (lib/home posture), for the
+   *  score ring's "How this score is made" panel. */
+  cards: PostureCard[];
   isAdmin: boolean;
   onRefresh: () => void;
   stopControl: EmergencyStopControl;
   updatedAt?: number;
-  stop?: ReturnType<typeof emergencyStop>;
   /** The fleet only monitors: the policies are what to review to enforce. */
   monitorOnly?: boolean;
 }) {
@@ -791,11 +678,11 @@ function Hero(props: {
     lede,
     subtitle,
     overdue,
+    cards,
     isAdmin,
     onRefresh,
     stopControl,
     updatedAt,
-    stop,
     monitorOnly = false,
   } = props;
   const who = firstName(undefined, session.email);
@@ -812,6 +699,9 @@ function Hero(props: {
   return (
     <section
       aria-label="Overview hero"
+      // The emergency stop lives here (button, ⋯ menu, confirm): the
+      // banner on every other page links to /#emergency.
+      id="emergency"
       className="ovc-hero card relative !mb-0 !rounded-[18px] !p-7"
     >
       {/* Refresh, the freshness stamp and a second way to the switch. */}
@@ -824,20 +714,20 @@ function Hero(props: {
         />
       </div>
       <div className="ovc-hero-grid xl:!grid-cols-[168px_minmax(0,1fr)_auto] xl:!gap-8">
-        {posture ? (
-          <Hint text={postureTooltip(posture)}>
-            <div tabIndex={0} className="rounded-full focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
-              <ScoreGauge score={posture.score} max={posture.max} />
-            </div>
-          </Hint>
-        ) : (
-          <PostureGauge
-            value={protectedCount}
-            total={fleetCount}
-            percent={sharePct}
-            unknown={fleetState !== "ready"}
-          />
-        )}
+        {/* The ring opens "How this score is made": the four parts of 25,
+            each a link to where it is raised (O2: shown once, here). */}
+        <ScoreBreakdown posture={posture} cards={cards}>
+          {posture ? (
+            <ScoreGauge score={posture.score} max={posture.max} />
+          ) : (
+            <PostureGauge
+              value={protectedCount}
+              total={fleetCount}
+              percent={sharePct}
+              unknown={fleetState !== "ready"}
+            />
+          )}
+        </ScoreBreakdown>
         <div style={{ minWidth: 0 }}>
           {grade ? (
             <span
@@ -881,18 +771,9 @@ function Hero(props: {
           <p className="mt-2 mb-0 text-[12.5px] text-muted-foreground">
             {subtitle} · <UpdatedStamp updatedAt={updatedAt} pollMs={POLL_MS} />
           </p>
-          {stop && stop.tone === "critical" ? (
-            <p
-              role="status"
-              style={{
-                margin: "8px 0 0",
-                fontSize: 12.5,
-                color: "var(--tone-danger-fg)",
-              }}
-            >
-              Emergency stop engaged: nothing is being blocked.
-            </p>
-          ) : null}
+          {/* Engaged state with its reason, the result of engaging or
+              releasing (amber when held for approval), and the confirm. */}
+          <EmergencyStopNotices isAdmin={isAdmin} control={stopControl} />
         </div>
         <div className="ovc-hero-acts xl:min-w-[228px]">
           <Hint text="Opens the policy list; nothing changes until you publish.">
@@ -912,8 +793,8 @@ function Hero(props: {
               </Link>
             </Hint>
           ) : null}
-          {/* The emergency stop's hero button (owners and admins): the same
-              confirm as the card below, or the card's release. */}
+          {/* The emergency stop's hero button (owners and admins): opens the
+              engage confirm (a reason is required), or releases it. */}
           {isAdmin && stopControl.data ? (
             stopControl.data.disabled ? (
               <Hint text={RELEASE_HINT}>
@@ -984,7 +865,7 @@ function UpdatedStamp({
 
 /**
  * C6: the posture score out of 100 (G2), the ring filled to the score.
- * The formula is the wrapping tooltip's (postureTooltip).
+ * The formula and the parts are its "How this score is made" panel.
  */
 function ScoreGauge({ score, max }: { score: number; max: number }) {
   const R = 72;
@@ -1347,6 +1228,22 @@ function OpenIncidentsCard({
               )}
             </span>
           </div>
+          {/* O4 (round 4): the "new" count is the untriaged backlog, not
+              what arrived in the window; both are said, each by its name. */}
+          <p className="m-0 mt-1.5 text-xs text-muted-foreground" data-slot="untriaged">
+            <Hint text="Open incidents still in New: nobody has picked them up yet.">
+              <span tabIndex={0} className="cursor-help">
+                <b className="font-semibold text-foreground tabular-nums">
+                  {s.incidents_open}
+                </b>{" "}
+                untriaged
+              </span>
+            </Hint>
+            {` · ${s.incidents_opened} opened ${rangeLabel(s.range)}`}
+            {s.incidents_investigating > 0
+              ? ` · ${s.incidents_investigating} investigating or waiting`
+              : ""}
+          </p>
           <div
             role="img"
             aria-label={BANDS.map(([key, label]) => `${label} ${bands[key] ?? 0}`).join(", ")}
@@ -1467,108 +1364,6 @@ function OpenIncidentsCard({
   );
 }
 
-/* --- Newest open incidents (the pre-revamp Home's table) ---------------- */
-
-function NewestIncidents({
-  top,
-  loading,
-  error,
-  onRetry,
-}: {
-  top: ReturnType<typeof newIncidents>;
-  loading: boolean;
-  error?: string;
-  onRetry: () => void;
-}) {
-  const navigate = useNavigate();
-  return (
-    <div className="card overflow-hidden !p-0">
-      <div className={cn(SEC_H, "!mb-0 px-5 pt-5 pb-3")}>
-        <h2 className={CARD_H}>Newest open incidents</h2>
-        {top.length > 0 ? (
-          <Link to="/incidents" className="ovc-link ml-auto">
-            All incidents →
-          </Link>
-        ) : null}
-      </div>
-      {loading ? (
-        <div className="px-5 pb-4">
-          <BlockSkeleton rows={4} />
-        </div>
-      ) : error && top.length === 0 ? (
-        <ErrorState what="incidents" hint={error} onRetry={onRetry} />
-      ) : top.length === 0 ? (
-        <EmptyState
-          title="Nothing open."
-          hint="Either the fleet is quiet or nothing is being detected — check that a bundle is published."
-        />
-      ) : (
-        <table data-cards="lines" className="table-cards w-full text-[13px] [&_td]:px-2.5 [&_td]:py-2.5 [&_th]:h-9 [&_th]:px-2.5 [&_th]:py-0 [&_th]:text-xs [&_th]:font-medium [&_th]:font-sans [&_th]:whitespace-nowrap [&_td:first-child]:pl-5 [&_th:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:last-child]:pr-5">
-          <thead>
-            <tr>
-              <th>Risk</th>
-              <th>User</th>
-              <th>Channel</th>
-              <th className="num">Events</th>
-              <th>Last seen</th>
-            </tr>
-          </thead>
-          <tbody>
-            {top.map((incident) => (
-              // The row opens the incident (O2): a click anywhere, and the
-              // user's name is the keyboard's link.
-              <tr
-                key={incident.id}
-                className="cursor-pointer transition-colors hover:bg-muted/60"
-                onClick={(e) => {
-                  if ((e.target as HTMLElement).closest("a,button")) return;
-                  navigate(`/incidents/${encodeURIComponent(incident.id)}`);
-                }}
-              >
-                <td data-label="Risk" data-card="chips">
-                  <RiskBadge score={incident.risk_score} />
-                </td>
-                <td data-label="User" data-card="title">
-                  <Link
-                    to={`/incidents/${encodeURIComponent(incident.id)}`}
-                    className="text-foreground no-underline hover:text-link hover:underline"
-                    aria-label={`Open the incident of ${displayUser(incident.user_ref, userContext(incident)).text} on ${channelLabel(incident.channel)}`}
-                  >
-                    <UserName
-                      className="path"
-                      user={incident.user_ref}
-                      pseudonymous={incident.user_pseudonymous}
-                      max={28}
-                    />
-                  </Link>
-                </td>
-                <td data-label="Channel" data-card="meta" className="muted">
-                  <ChannelTag channel={incident.channel} />
-                </td>
-                <td data-label="Events" data-card="meta" className="num">
-                  {incident.event_count}
-                  <span className="min-[900px]:hidden">
-                    {" "}
-                    {pluralize(incident.event_count, "event")}
-                  </span>
-                </td>
-                <td
-                  data-label="Last seen"
-                  data-card="meta"
-                  className="muted whitespace-nowrap"
-                  title={absoluteTime(incident.last_seen)}
-                >
-                  {relativeTime(incident.last_seen)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </div>
-  );
-}
-
 /* --- Needs your attention (index-home §4.5: every needsYou row kept) ---- */
 
 function NeedsAttentionCard({
@@ -1638,114 +1433,6 @@ const NEED_DOT: Record<ReturnType<typeof needsYou>[number]["tone"], string> = {
 /** A card's heading row (the mockup's .sec-h) and its 15 px title. */
 const SEC_H = "mb-3.5 flex items-baseline gap-3";
 const CARD_H = "card-title !m-0 text-[15px] font-semibold tracking-[-0.01em]";
-
-/* --- Protection (the pre-revamp Home's card) ---------------------------- */
-
-/** The Protection card's two less obvious rows (lib/protection.ts fleetMode
- *  counts live devices by their set mode; the stop is its own card). */
-export const FLEET_MODE_HINT =
-  "What the devices checking in are set to do: Enforcing when at least one is set to enforce and Monitoring when every one only records, while the Devices page shows which actually block.";
-export const EMERGENCY_STOP_ROW_HINT =
-  "The workspace-wide switch on the Emergency stop card under this one: while it is engaged no agent blocks anything, and every agent keeps reporting.";
-
-function ProtectionCard({
-  summary: s,
-  mode,
-  stop,
-  stopEngaged,
-}: {
-  summary: RangedSummary;
-  mode?: ReturnType<typeof fleetMode>;
-  stop?: ReturnType<typeof emergencyStop>;
-  stopEngaged: boolean;
-}) {
-  return (
-    <div className="card">
-      <div className={SEC_H}>
-        <h2 className={CARD_H}>Protection</h2>
-      </div>
-      <dl style={{ margin: 0, display: "grid", gap: 0 }}>
-        <Row label="Enabled policies" value={String(s.policies_enabled)} />
-        <Row
-          label="Distributed bundle"
-          value={s.bundle_version > 0 ? `v${s.bundle_version}` : "none published"}
-        />
-        <Row
-          label="Resolved this week"
-          value={String(s.incidents_resolved_week)}
-        />
-        {mode ? (
-          <Row label="Fleet mode" value={mode.label} hint={FLEET_MODE_HINT} />
-        ) : null}
-        {stop ? (
-          <Row
-            label="Emergency stop"
-            value={stop.label}
-            attention={stopEngaged}
-            hint={EMERGENCY_STOP_ROW_HINT}
-          />
-        ) : null}
-      </dl>
-      {s.policies_enabled === 0 ? (
-        <p className="tile-note" style={{ marginTop: 14 }}>
-          No policies are enabled, so agents are reporting but nothing is
-          being evaluated. <Link to="/policies">Review &amp; publish</Link>.
-        </p>
-      ) : (
-        <p style={{ margin: "14px 0 0", fontSize: 12.5, fontWeight: 600 }}>
-          <Link to="/policies" className="ovc-link">
-            Review policies →
-          </Link>
-        </p>
-      )}
-    </div>
-  );
-}
-
-function Row({
-  label,
-  value,
-  attention,
-  hint,
-}: {
-  label: string;
-  value: string;
-  attention?: boolean;
-  /** A one-sentence tooltip on the label, on hover and focus. */
-  hint?: string;
-}) {
-  return (
-    <div
-      style={{
-        display: "flex", justifyContent: "space-between", gap: 12,
-        padding: "9px 0", borderTop: "1px solid var(--border)", fontSize: 13.5,
-      }}
-      className="first:!border-t-0 first:!pt-0"
-    >
-      <dt style={{ color: "var(--foreground-secondary)" }}>
-        {hint ? (
-          <Hint text={hint}>
-            <span tabIndex={0} className="cursor-help">
-              {label}
-            </span>
-          </Hint>
-        ) : (
-          label
-        )}
-      </dt>
-      <dd
-        style={{
-          margin: 0,
-          fontWeight: 600,
-          fontVariantNumeric: "tabular-nums",
-          color: attention ? "var(--tone-danger-fg)" : undefined,
-        }}
-      >
-        {value}
-      </dd>
-    </div>
-  );
-}
 
 /* --- Patch posture (index-home §4.8; hidden without Patcher) ----------- */
 
@@ -2201,55 +1888,148 @@ function WhatEachOSCanBlock({ rows }: { rows: OsCapability[] }) {
   );
 }
 
-/* --- Posture cards (the pre-revamp Home's four) ------------------------- */
+/* --- How this score is made (the score ring's panel) ------------------- */
 
-/** Four numbers that say how protected the workspace is, each a link to the
- *  list behind it. */
-function PostureRow({ cards }: { cards: PostureCard[] }) {
-  // The mockup's KPI strip (.strip): one card, four cells with hairline
-  // dividers; each cell keeps its link to the list behind it.
+export interface BreakdownRow {
+  key: PostureCard["id"];
+  label: string;
+  /** The part's points of its max, when the server scored it. */
+  points?: number;
+  max?: number;
+  value: string;
+  sub: string;
+  /** 0..100 for the meter; undefined when nothing is measured. */
+  percent?: number;
+  href: string;
+  /** The meter's colour: the page's own tone for the part where it has one
+   *  (Monitor and an empty catalogue are "nothing to measure", not red). */
+  tone: PostureCard["tone"];
+  /** What the part counts, in one sentence (the server's detail, else the
+   *  page's tooltip for it). */
+  hint?: string;
+}
+
+/**
+ * The four parts of the score, once (O2, round 4): the server's points when
+ * GET /posture answered, with the figure and caption the page measures for
+ * each (lib/home posture); in the server's order, or the page's when the
+ * score could not be read. Every row links to where the part is raised.
+ */
+export function breakdownRows(
+  posture: Posture | undefined,
+  cards: readonly PostureCard[],
+): BreakdownRow[] {
+  const order: PostureCard["id"][] = posture
+    ? posture.factors.map((f) => f.key)
+    : cards.map((c) => c.id);
+  return order.map((key) => {
+    const card = cards.find((c) => c.id === key);
+    const f = posture?.factors.find((x) => x.key === key);
+    const percent = f ? (f.percent ?? undefined) : card?.percent;
+    return {
+      key,
+      label: card?.label ?? f?.label ?? key,
+      points: f?.points,
+      max: f?.max,
+      value:
+        card?.value ?? (percent !== undefined ? `${percent}%` : "Not measured"),
+      sub: card?.sub ?? f?.detail ?? "",
+      percent,
+      href: card?.href ?? factorHref(key, f?.measured ?? false),
+      tone:
+        card?.tone ??
+        (percent === undefined
+          ? "neutral"
+          : percent >= 90
+            ? "good"
+            : percent >= 60
+              ? "warning"
+              : "critical"),
+      hint: f?.detail || card?.hint,
+    };
+  });
+}
+
+/** The score ring as the trigger of its "How this score is made" panel:
+ *  a real button, so it opens from the keyboard, and Esc closes it. */
+function ScoreBreakdown({
+  posture,
+  cards,
+  children,
+}: {
+  posture?: Posture;
+  cards: readonly PostureCard[];
+  children: React.ReactNode;
+}) {
+  const rows = breakdownRows(posture, cards);
+  if (rows.length === 0) return <>{children}</>;
   return (
-    <div
-      className={cn(
-        "mt-5 grid grid-cols-1 gap-px overflow-hidden rounded-xl border border-border bg-border sm:grid-cols-2",
-        cards.length >= 4 ? "xl:grid-cols-4" : cards.length === 3 ? "xl:grid-cols-3" : "",
-      )}
-    >
-      {cards.map((c) => (
-        <Link
-          key={c.id}
-          to={c.href}
-          className="card posture-card group !m-0 flex min-w-0 flex-col gap-1.5 !rounded-none !border-0 bg-card !px-5 !py-[18px] !shadow-none text-inherit no-underline transition-colors hover:bg-muted/40 hover:no-underline"
-          data-tone={c.tone}
-        >
-          <span className="flex items-center gap-1.5 text-[13px] font-medium text-foreground-secondary [&_svg]:size-[15px] [&_svg]:text-muted-foreground">
-            {POSTURE_ICON[c.id]}
-            <span className="posture-label !text-[13px] !font-medium !text-foreground-secondary">{c.label}</span>
-          </span>
-          <span className="posture-value text-[30px] leading-[1.1] font-semibold tracking-[-0.03em] tabular-nums">
-            {c.value}
-          </span>
-          {c.percent !== undefined ? (
-            <span
-              className="posture-meter"
-              role="img"
-              aria-label={`${c.percent}%`}
-            >
-              <span style={{ width: `${c.percent}%` }} />
+    <Popover>
+      <Hint text="Opens the four parts of 25 points the score is made of, with where to raise each one.">
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className="group flex cursor-pointer flex-col items-center gap-1.5 rounded-2xl border-0 bg-transparent p-0 text-inherit focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring"
+          >
+            {children}
+            <span className="text-xs font-medium text-link group-hover:underline">
+              How this score is made
             </span>
-          ) : null}
-          {c.hint ? (
-            <Hint text={c.hint}>
-              <span className="posture-sub text-xs text-muted-foreground" tabIndex={0}>
-                {c.sub}
-              </span>
-            </Hint>
-          ) : (
-            <span className="posture-sub text-xs text-muted-foreground">{c.sub}</span>
-          )}
-        </Link>
-      ))}
-    </div>
+          </button>
+        </PopoverTrigger>
+      </Hint>
+      <PopoverContent
+        align="start"
+        className="w-[380px] max-w-[calc(100vw-32px)] p-0"
+        aria-label="How this score is made"
+      >
+        <div className="border-b border-border px-4 pt-3.5 pb-3">
+          <h2 className="m-0 text-sm font-semibold">How this score is made</h2>
+          <p className="m-0 mt-1 text-xs text-muted-foreground">
+            {posture
+              ? `${posture.formula} Now ${posture.score} of ${posture.max}.`
+              : "The score could not be read, so the ring shows the protected share of the fleet; these are the four parts as this page measures them."}
+          </p>
+        </div>
+        <ul className="m-0 list-none p-0" data-slot="score-parts">
+          {rows.map((r) => (
+            <li key={r.key} className="border-t border-border first:border-t-0">
+              <Link
+                to={r.href}
+                data-tone={r.tone}
+                className="posture-part group flex flex-col gap-1 px-4 py-2.5 text-inherit no-underline hover:bg-muted/50 hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-ring"
+              >
+                <span className="flex items-center gap-1.5 text-[13px] font-medium [&_svg]:size-[15px] [&_svg]:text-muted-foreground">
+                  {POSTURE_ICON[r.key]}
+                  <span className="group-hover:text-link">{r.label}</span>
+                  <span className="ml-auto tabular-nums text-foreground-secondary">
+                    {r.points !== undefined ? `${r.points} / ${r.max}` : r.value}
+                  </span>
+                </span>
+                {r.percent !== undefined ? (
+                  <span
+                    className="posture-meter"
+                    role="img"
+                    aria-label={`${r.label}: ${r.percent}%`}
+                  >
+                    <span style={{ width: `${r.percent}%` }} />
+                  </span>
+                ) : null}
+                <span className="text-xs text-muted-foreground">
+                  {r.points !== undefined ? `${r.value} · ` : ""}
+                  {r.sub}
+                </span>
+                {r.hint && r.hint !== r.sub ? (
+                  <span className="text-[11.5px] leading-snug text-muted-foreground/90">
+                    {r.hint}
+                  </span>
+                ) : null}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -2301,12 +2081,15 @@ export function kpiStripCells(f: {
   posture?: Posture;
 }): StripCell[] {
   const s = f.summary;
-  const vs =
+  // O10: "vs previous period" for every window the server compares (it
+  // sends the window just before this one for 24 h, 7 d and 30 d).
+  const before =
     s.range === "24h"
-      ? "vs previous 24 h"
+      ? "previous 24 h"
       : s.range === "30d"
-        ? "vs previous 30 days"
-        : "vs last week";
+        ? "previous 30 days"
+        : "previous 7 days";
+  const vs = `vs ${before}`;
   const eventsDelta = deltaChip(s.events_day, s.events_prev, {
     kind: "percent",
     upIsBad: true,
@@ -2350,12 +2133,16 @@ export function kpiStripCells(f: {
         <>
           <DeltaChip {...eventsDelta} /> {vs}
         </>
+      ) : s.events_prev === 0 ? (
+        // No base for a percentage: the previous period's figure in words.
+        `${rangeLabel(s.range)} · none in the ${before}`
       ) : (
         rangeLabel(s.range)
       ),
-      hint: eventsDelta
-        ? `Sensitive events ${rangeLabel(s.range)} against the same length of time just before it.`
-        : undefined,
+      hint:
+        eventsDelta || s.events_prev === 0
+          ? `Sensitive events ${rangeLabel(s.range)} against the same length of time just before it.`
+          : undefined,
       spark:
         s.events_series.length > 1 && s.events_series.some((v) => v > 0)
           ? s.events_series
@@ -2402,7 +2189,9 @@ export function kpiStripCells(f: {
                 <DeltaChip {...mttrDelta} /> {vs}
               </>
             ) : (
-              `${s.incidents_resolved ?? 0} resolved ${rangeLabel(s.range)}`
+              `${s.incidents_resolved ?? 0} resolved ${rangeLabel(s.range)}` +
+              // The server compared, and nothing was resolved before.
+              (s.mttr_hours_prev === null ? ` · none in the ${before}` : "")
             ),
           }),
       hint: `The median time from an incident's first event to its resolution, over the incidents resolved ${rangeLabel(s.range)}.`,
