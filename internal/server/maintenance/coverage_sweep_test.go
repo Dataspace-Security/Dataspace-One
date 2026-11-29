@@ -16,7 +16,7 @@ import (
 
 // The coverage alert sweep, against a real database: a device that develops a
 // gap is notified about once its gap has lasted a pass, once, and not again
-// for a day however it flaps; a person who switched the kind off hears
+// for a day however it flaps, nor ever while the same gap stands; a person who switched the kind off hears
 // nothing; and one tenant's devices never reach another's feed.
 
 func coverageEnv(t *testing.T) (*storetest.Env, *notify.Service) {
@@ -137,6 +137,41 @@ func TestCoverageSweepNotifiesOnceAGapHasSettledAndThenStaysQuiet(t *testing.T) 
 	}
 	if got, _ := SweepTenantCoverage(ctx, db, notifier, tenant.ID, t6); len(got) != 1 {
 		t.Fatalf("a day later: notified %v, want the device again", got)
+	}
+}
+
+// A gap that stands, unchanged, is one notice, not one a day (N1): the
+// feed said "8 devices developed a coverage gap" on 26 and 27 Nov.
+func TestCoverageSweepDoesNotRepeatAStandingGapDaily(t *testing.T) {
+	env, notifier := coverageEnv(t)
+	db := env.DB
+	ctx := context.Background()
+	tenant := env.NewTenant(t, "alpha-standing")
+	admin, err := db.CreateUser(ctx, store.User{TenantID: tenant.ID, Email: "admin@alpha.example", Role: "admin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t0 := time.Now()
+	d := gappedDevice(t, db, tenant, "rr-linux-02", t0)
+	SweepTenantCoverage(ctx, db, notifier, tenant.ID, t0)
+	t1 := t0.Add(CoverageSettleFor + time.Minute)
+	if err := db.Heartbeat(ctx, tenant.ID, d.ID, t1, 1, store.DeviceHealth{ExtensionOK: false}); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := SweepTenantCoverage(ctx, db, notifier, tenant.ID, t1); len(got) != 1 {
+		t.Fatalf("the settled gap was not notified: %v", got)
+	}
+	for day := 1; day <= 3; day++ {
+		at := t1.Add(time.Duration(day)*CoverageQuietFor + time.Minute)
+		if err := db.Heartbeat(ctx, tenant.ID, d.ID, at, 1, store.DeviceHealth{ExtensionOK: false}); err != nil {
+			t.Fatal(err)
+		}
+		if got, _ := SweepTenantCoverage(ctx, db, notifier, tenant.ID, at); len(got) != 0 {
+			t.Fatalf("day %d: a standing gap was notified again: %v", day, got)
+		}
+	}
+	if n := feed(t, db, tenant.ID, admin.ID); len(n) != 1 {
+		t.Fatalf("feed has %d coverage notices, want 1", len(n))
 	}
 }
 

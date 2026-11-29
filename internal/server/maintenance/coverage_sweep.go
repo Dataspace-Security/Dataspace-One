@@ -27,7 +27,8 @@ const CoverageSettleFor = CoverageSweepInterval
 
 // CoverageQuietFor is how long after telling a tenant about a device the sweep
 // stays quiet about it, whatever it does meanwhile. A device that flaps between
-// gap and no gap is one notice a day, not one per flap.
+// gap and no gap is one notice a day, not one per flap. A gap that simply
+// stands is told once, not again every day (store.ClaimCoverageAlerts).
 const CoverageQuietFor = 24 * time.Hour
 
 // RunCoverageSweep derives every live device's coverage gaps and tells each
