@@ -20,6 +20,7 @@ vi.mock("../lib/api", async () => {
       rbacPermissions: vi.fn(),
       rbacCreateRole: vi.fn(),
       rbacUpdateRole: vi.fn(),
+      rbacDeleteRole: vi.fn(),
       rbacUserRoles: vi.fn(),
       rbacSetUserRoles: vi.fn(),
       users: vi.fn(),
@@ -37,6 +38,7 @@ const m = api as unknown as {
   rbacPermissions: ReturnType<typeof vi.fn>;
   rbacCreateRole: ReturnType<typeof vi.fn>;
   rbacUpdateRole: ReturnType<typeof vi.fn>;
+  rbacDeleteRole: ReturnType<typeof vi.fn>;
   rbacUserRoles: ReturnType<typeof vi.fn>;
   rbacSetUserRoles: ReturnType<typeof vi.fn>;
   users: ReturnType<typeof vi.fn>;
@@ -114,6 +116,21 @@ describe("the Roles page", () => {
     ).toBeGreaterThan(0);
     await waitFor(() => expect(m.rbacRoles).not.toHaveBeenCalled());
     expect(screen.queryByText("insufficient permissions")).toBeNull();
+  });
+
+  it("says who holds a role and how many lose it before a delete, then reports the delete as done", async () => {
+    m.rbacRoles.mockResolvedValue([
+      { name: "helper", description: "exports", permissions: ["patch.approve"], updated_at: "2026-11-29T00:00:00Z", holders: 1 },
+    ]);
+    m.rbacDeleteRole.mockResolvedValue(undefined);
+    render(<MemoryRouter><Roles session={session("owner")} onUnauthenticated={() => {}} /></MemoryRouter>);
+    expect(await screen.findByText(/held by 1 person/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    const armed = screen.getByRole("button", { name: "Delete, 1 person loses it" });
+    fireEvent.click(armed);
+    await waitFor(() => expect(m.rbacDeleteRole).toHaveBeenCalledWith("helper"));
+    const done = await screen.findByText(/Deleted helper\./);
+    expect(done.closest("[class*='warning']")).toBeNull();
   });
 
   // D1: a held (202) grant was reported as applied with a green check.

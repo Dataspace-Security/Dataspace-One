@@ -287,6 +287,10 @@ type replayParams struct {
 	// adds, readable without opening the sealed body, so the Roles page can
 	// mark them as waiting (M-5).
 	CustomRoles []string `json:"custom_roles,omitempty"`
+	// Invitees are the addresses a held Owner or Admin invitation would
+	// invite, readable without opening the sealed body, so the Members page
+	// can show the invitation as waiting.
+	Invitees []string `json:"invitees,omitempty"`
 	// Facts say what the change does, from the request's safe fields only
 	// (replayFacts): never a secret, never the sealed body. The approver
 	// reads them; the replay does not.

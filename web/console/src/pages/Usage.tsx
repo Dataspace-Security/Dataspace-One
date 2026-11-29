@@ -26,6 +26,7 @@ import {
 } from "../lib/usage";
 import { Notice } from "../components/ui";
 import { humanize } from "../lib/format";
+import { shortDate } from "../lib/billing";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
@@ -265,7 +266,7 @@ function metersFor(u: UsageReport, days: UsageDays): Meter[] {
 
   const oldest =
     u.retention.oldest_event_days !== null && u.retention.oldest_event_at
-      ? `days of events kept · oldest ${new Date(u.retention.oldest_event_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}`
+      ? `days of events kept · oldest ${shortDate(u.retention.oldest_event_at)}`
       : "no events held yet";
   const retentionNote = u.retention.is_default
     ? `${oldest} · shipped default`

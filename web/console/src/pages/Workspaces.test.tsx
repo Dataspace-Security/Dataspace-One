@@ -114,6 +114,19 @@ describe("All workspaces", () => {
     expect(screen.getByText(/Counts refresh every 60 s/)).toBeTruthy();
   });
 
+  it("saves the workspace name on Enter, and says 1 workspace in the singular", async () => {
+    m.workspaces.mockResolvedValue({ workspaces: [rows[0]!] } as never);
+    const put = vi.fn(async () => ({}));
+    (p9Api as unknown as { putWorkspaceProfile: typeof put }).putWorkspaceProfile = put;
+    page();
+    await screen.findByRole("region", { name: "Workspace profile" });
+    expect(screen.getByText(/devices across 1 workspace$/)).toBeTruthy();
+    const input = document.getElementById("wp-name") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "Acme India Ltd" } });
+    fireEvent.submit(input.closest("form")!);
+    await waitFor(() => expect(put).toHaveBeenCalledWith({ name: "Acme India Ltd" }));
+  });
+
   it("filters by tab", async () => {
     m.workspaces.mockResolvedValue({ workspaces: rows } as never);
     page();

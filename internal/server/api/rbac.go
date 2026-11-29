@@ -48,6 +48,9 @@ type rbacRoleJSON struct {
 	Permissions []string  `json:"permissions"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+	// Holders is how many members hold the role directly; set on the list
+	// only, so a delete can say who loses it.
+	Holders *int `json:"holders,omitempty"`
 }
 
 func toRBACRoleJSON(r store.RBACRole) rbacRoleJSON {
@@ -127,9 +130,17 @@ func (s *Server) handleListRBACRoles(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	holders, err := s.db.RBACRoleHolders(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	out := make([]rbacRoleJSON, 0, len(roles))
 	for _, role := range roles {
-		out = append(out, toRBACRoleJSON(role))
+		j := toRBACRoleJSON(role)
+		n := holders[role.Name]
+		j.Holders = &n
+		out = append(out, j)
 	}
 	// M-5: the custom-role grants and edits waiting for a second person, so
 	// the page marks them after a reload as Members and SCIM groups do. A

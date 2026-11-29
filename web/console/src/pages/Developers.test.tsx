@@ -33,6 +33,7 @@ vi.mock("../lib/api", async () => {
       testWebhook: vi.fn(),
       deleteWebhook: vi.fn(),
       members: vi.fn(async () => []),
+      serviceAccounts: vi.fn(async () => []),
     },
   };
 });
@@ -106,6 +107,17 @@ describe("the API & developers page", () => {
     expect(screen.getByText("dsdlp_sat_7Hq2aB9x…")).toBeTruthy();
     expect(screen.getByText("events:read")).toBeTruthy();
     expect(screen.getByText("incidents:write")).toBeTruthy();
+  });
+
+  it("holds the service accounts beside the API keys", async () => {
+    show();
+    await screen.findByText("siem-export");
+    expect(document.getElementById("service-accounts")).toBeTruthy();
+    await waitFor(() => expect(m.serviceAccounts).toHaveBeenCalled());
+    // The form stacks its fields below sm instead of squeezing four across.
+    const grid = screen.getByLabelText("Identifier").closest('[data-slot="sa-form-grid"]') as HTMLElement;
+    expect(grid.className).toMatch(/(^| )grid-cols-1( |$)/);
+    expect(grid.className).toContain("sm:grid-cols-[2fr_2fr_1fr_auto]");
   });
 
   it("creates a key on Enter and shows the full token once, until Done", async () => {

@@ -185,6 +185,8 @@ export interface DataTableProps<T extends object> {
   className?: string;
   /** The sort the table opens with (a column id, descending or not). */
   defaultSorting?: { id: string; desc: boolean }[];
+  /** Told each time the reader changes the sort, e.g. to keep it in the URL. */
+  onSortingChange?: (sorting: { id: string; desc: boolean }[]) => void;
   /** Columns hidden until the reader turns them on in View. */
   defaultHiddenColumns?: string[];
 }
@@ -223,11 +225,24 @@ export function DataTable<T extends object>({
   flush: flushProp,
   className,
   defaultSorting,
+  onSortingChange,
   defaultHiddenColumns,
 }: DataTableProps<T>) {
   const [sorting, setSorting] = React.useState<{ id: string; desc: boolean }[]>(
     defaultSorting ?? [],
   );
+  // Read through a ref so a parent handing down a new function each render
+  // does not re-announce an unchanged sort.
+  const sortingChangeRef = React.useRef(onSortingChange);
+  sortingChangeRef.current = onSortingChange;
+  const firstSort = React.useRef(true);
+  React.useEffect(() => {
+    if (firstSort.current) {
+      firstSort.current = false;
+      return;
+    }
+    sortingChangeRef.current?.(sorting);
+  }, [sorting]);
   const [columnVisibility, setColumnVisibility] = React.useState<
     Record<string, boolean>
   >(() =>

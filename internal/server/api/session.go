@@ -320,6 +320,29 @@ func (s *Server) handleRevokeSession(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, map[string]any{"revoked": true})
 }
 
+// handleRevokeOtherSessions ends every session the caller holds except the
+// one making this request: "sign out all other sessions", for when a person
+// finds a session they don't recognise in their own list. Self-service, no
+// role gate, the same standing as handleRevokeSession on one's own sessions.
+//
+// POST /api/v1/sessions/revoke-others
+func (s *Server) handleRevokeOtherSessions(w http.ResponseWriter, r *http.Request) {
+	p, err := tenancy.FromContext(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "not signed in")
+		return
+	}
+	ended, err := s.db.RevokeOtherSessions(r.Context(), p.TenantID, p.UserID, p.SessionID, time.Now())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "session.revoke_others", "user", p.UserID.String(), map[string]any{
+		"sessions_ended": ended,
+	})
+	writeJSON(w, r, http.StatusOK, map[string]any{"revoked": true, "sessions_ended": ended})
+}
+
 // sessionFromRequest resolves the cookie, if there is one.
 func (s *Server) sessionFromRequest(r *http.Request) (store.SessionPrincipal, bool) {
 	cookie, err := r.Cookie(SessionCookie)
