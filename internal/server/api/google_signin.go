@@ -77,13 +77,13 @@ func (s *Server) WithGoogleSignIn(g *oidc.Google) *Server {
 }
 
 // handleGoogleAvailable tells the sign-in page whether to show the button:
-// 200 when the platform feature is configured, 404 when it is not.
+// 200 {"enabled": true} when the platform feature is configured, and 200
+// {"enabled": false} when it is not -- not a 404, which every signed-out
+// page load on such a deployment logged as a console error, and which
+// monitors that alert on 4xx counted (FINAL4 admin, low). The flow's own
+// routes still answer 404 with the feature off.
 func (s *Server) handleGoogleAvailable(w http.ResponseWriter, r *http.Request) {
-	if s.google == nil {
-		http.NotFound(w, r)
-		return
-	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"enabled": true})
+	writeJSON(w, r, http.StatusOK, map[string]any{"enabled": s.google != nil})
 }
 
 func (s *Server) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
