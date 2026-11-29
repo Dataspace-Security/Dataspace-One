@@ -62,6 +62,9 @@ type agentUpdateStatusResponse struct {
 	Recent         []agentUpdateRow              `json:"recent"`
 	Rings          []agentRingSummary            `json:"rings"`
 	States         []store.AgentUpdateStateCount `json:"states"`
+	// NotSeenDevices is how many devices the rings leave out because they
+	// have not checked in for 60 days; they rejoin when they report again.
+	NotSeenDevices int `json:"not_seen_devices"`
 }
 
 func (s *Server) handleAgentUpdateStatus(w http.ResponseWriter, r *http.Request) {
@@ -97,6 +100,10 @@ func (s *Server) handleAgentUpdateStatus(w http.ResponseWriter, r *http.Request)
 	}
 	versions, err := s.db.AgentVersionsByRing(ctx, tenantID)
 	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if out.NotSeenDevices, err = s.db.NotSeenDevices(ctx, tenantID); err != nil {
 		s.fail(w, r, err)
 		return
 	}

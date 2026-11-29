@@ -5,6 +5,7 @@ import {
   compareVersions,
   deviceUpdateLine,
   managedFor,
+  notSeenRingNote,
   startableVersions,
   updateStateLabel,
   updateStateTone,
@@ -204,5 +205,16 @@ describe("states", () => {
     expect(agentUpdateState(a({})).text).toBe(
       "Waiting: soaking for another 40m0s.",
     );
+  });
+});
+
+describe("devices the rings leave out", () => {
+  it("says how many devices not seen for 60 days are not counted, and says nothing when none are", () => {
+    expect(notSeenRingNote({ not_seen_devices: 2 })).toBe(
+      "2 devices not seen for 60 days are not counted in the rings; they rejoin, and are offered the update, when they check in again.",
+    );
+    expect(notSeenRingNote({ not_seen_devices: 1 })).toMatch(/^1 device not seen for 60 days is not counted/);
+    expect(notSeenRingNote({ not_seen_devices: 0 })).toBeUndefined();
+    expect(notSeenRingNote({})).toBeUndefined();
   });
 });

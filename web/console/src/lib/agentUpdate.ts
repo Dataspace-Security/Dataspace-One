@@ -110,6 +110,18 @@ export interface AgentUpdateStatus {
   recent: AgentUpdateRow[];
   rings: AgentRingSummary[];
   states: AgentUpdateStateCount[];
+  /** Devices the rings leave out: not seen for 60 days (quarantined). They
+   *  rejoin, and are offered updates, when they next check in. An older
+   *  server does not send it. */
+  not_seen_devices?: number;
+}
+
+/** "2 devices not seen for 60 days are not counted in the rings; …", or
+ *  undefined when none are left out. */
+export function notSeenRingNote(s: Pick<AgentUpdateStatus, "not_seen_devices">): string | undefined {
+  const n = s.not_seen_devices ?? 0;
+  if (n <= 0) return undefined;
+  return `${n} device${n === 1 ? "" : "s"} not seen for 60 days ${n === 1 ? "is" : "are"} not counted in the rings; ${n === 1 ? "it rejoins, and is" : "they rejoin, and are"} offered the update, when ${n === 1 ? "it checks" : "they check"} in again.`;
 }
 
 export interface DeviceAgentUpdate {

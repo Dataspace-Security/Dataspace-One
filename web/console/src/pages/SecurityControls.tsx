@@ -29,7 +29,7 @@ import {
   type RevealedCode,
   type TamperSummary,
 } from "../lib/agentSecurity";
-import { agentUpdateApi } from "../lib/agentUpdate";
+import { agentUpdateApi, notSeenRingNote } from "../lib/agentUpdate";
 import { gatedReasonProblem, isPendingChange } from "../lib/changeApprovals";
 import { itOpsApi } from "../lib/itOps";
 import { humanize, absoluteTime, relativeTime } from "../lib/format";
@@ -1077,6 +1077,10 @@ function AgentUpdates({
             );
           })}
         </div>
+
+        {notSeenRingNote(s) ? (
+          <p className="mt-2 text-[12.5px] text-muted-foreground">{notSeenRingNote(s)}</p>
+        ) : null}
 
         {rolling ? (
           canHold ? (
