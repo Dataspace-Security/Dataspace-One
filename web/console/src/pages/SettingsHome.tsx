@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { shortcutHint } from "../lib/palette";
 import { Link } from "react-router-dom";
 import {
   BellRing,
@@ -322,6 +323,13 @@ export function SettingsHome({
 
   const [query, setQuery] = useState("");
   const [sheet, setSheet] = useState<"domains" | "outlook" | "privacy" | undefined>();
+  // The tile that opened the sheet gets focus back when it closes. The sheet
+  // is opened by state, not by a Radix trigger, so Radix can't do it itself.
+  const opener = useRef<HTMLElement | null>(null);
+  const openSheet = (k: "domains" | "outlook" | "privacy") => {
+    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    setSheet(k);
+  };
 
   // "Find a setting": `/` reaches the field (as on the mockup); it filters the
   // tiles and hides empty groups, nothing else.
@@ -461,7 +469,7 @@ export function SettingsHome({
         <div className="mt-6">
           <EmptyState
             title={`No setting matches “${query.trim()}”.`}
-            hint="Try ⌘K to search devices and incidents too."
+            hint={`Try ${shortcutHint(navigator.platform)} to search devices and incidents too.`}
           />
         </div>
       ) : (
@@ -472,14 +480,14 @@ export function SettingsHome({
               heading={g.heading}
               tiles={g.tiles}
               isOwner={isOwner}
-              onOpenSheet={setSheet}
+              onOpenSheet={openSheet}
             />
           ))}
           <SettingsGroup
             heading="You"
             tiles={shownYou}
             isOwner={isOwner}
-            onOpenSheet={setSheet}
+            onOpenSheet={openSheet}
             signOut={q ? undefined : { email: session.email, onSignOut }}
           />
         </>
@@ -491,7 +499,16 @@ export function SettingsHome({
           if (!o) setSheet(undefined);
         }}
       >
-        <SheetContent className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:w-[440px] sm:max-w-[440px]">
+        <SheetContent
+          className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:w-[440px] sm:max-w-[440px]"
+          onCloseAutoFocus={(e) => {
+            const el = opener.current;
+            if (el && el.isConnected) {
+              e.preventDefault();
+              el.focus();
+            }
+          }}
+        >
           {sheet === "domains" ? (
             <SheetShell
               tone="sky"
