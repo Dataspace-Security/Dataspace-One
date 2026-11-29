@@ -67,7 +67,7 @@ import {
   withinWindow,
 } from "../lib/myActivity";
 import { durationWords } from "../lib/exceptions";
-import { actionParts } from "../lib/auditWords";
+import { actionParts, ringName } from "../lib/auditWords";
 import { PartsText } from "./remoteActivity";
 import { useAsync } from "../lib/useAsync";
 import { useCountUp } from "../lib/motion";
@@ -464,7 +464,10 @@ export function MyActivity({
         />
       </div>
 
-      <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
+      {/* One explicit minmax(0, 1fr) column below lg: the implicit auto
+          track took the min-content width of a long nowrap request link, and
+          the page scrolled sideways on a phone. */}
+      <div className="grid grid-cols-[minmax(0,1fr)] items-start gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
         {/* In one column the request (it has an action) comes right after
             the events, then Why, Something looks wrong, the notice. */}
         <section
@@ -1483,6 +1486,9 @@ export function readableDetail(detail?: Record<string, unknown>): string {
       const key = humanize(k);
       if (Array.isArray(v)) return `${key}: ${v.length} ${v.length === 1 ? "item" : "items"}`;
       if (typeof v === "object") return `${key}: ${objectWords(v as Record<string, unknown>)}`;
+      // A ring is recorded by number (0-4); people know it by name, as the
+      // sentence beside it already says: Ring: pilot, never Ring: 0.
+      if (k === "ring" || k.endsWith("_ring")) return `${key}: ${ringName(String(v))}`;
       return `${key}: ${String(v)}`;
     })
     .join(", ");

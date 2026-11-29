@@ -495,7 +495,7 @@ func (s *Server) discoverTenant(w http.ResponseWriter, r *http.Request, email st
 // in none of them is System's.
 var notificationCategories = map[string][]string{
 	"incidents": {"incident.overdue", "incident.high", "incident.critical", "incident.assigned"},
-	"requests":  {"approval.requested", "breakglass.requested"},
+	"requests":  {"approval.requested", "breakglass.requested", "change_approval.requested"},
 	"fleet": {"device.coverage_gap", "device.isolated", "agent.tamper", "rollout.halted",
 		"fim.changes", "remote.unattended", "patch.kev", "rollout.waiting"},
 	"system": {"enforcement.disabled", "weekly.summary", "breakglass.activated", "breakglass.ended",
@@ -538,9 +538,14 @@ func notificationFilterOf(w http.ResponseWriter, r *http.Request, unreadOnly boo
 	}
 	if c := strings.TrimSpace(q.Get("category")); c != "" && c != "all" {
 		if c == "system" {
-			// System is everything not in another tab, so ask for the
-			// complement's kinds: every known kind not elsewhere.
-			f.Kinds = append(f.Kinds, notificationCategories["system"]...)
+			// System is everything not in another tab (notificationCategory),
+			// so it lists the complement of the other tabs' kinds: a kind no
+			// tab names is listed where unreadByCategory counts it.
+			for tab, kinds := range notificationCategories {
+				if tab != "system" {
+					f.ExcludeKinds = append(f.ExcludeKinds, kinds...)
+				}
+			}
 		} else {
 			kinds, ok := notificationCategories[c]
 			if !ok {

@@ -48,32 +48,7 @@ func DescribeSubject(actor, channel, hostname string) string {
 	return b.String()
 }
 
-// channelNames is the console's own name for each channel (format.ts
-// CHANNEL_NAMES), so a notification says "browser upload", not the stored
-// code "browser_upload".
-var channelNames = map[string]string{
-	"ai_prompt":      "AI prompt",
-	"ai_response":    "AI response",
-	"archive":        "archive",
-	"browser_upload": "browser upload",
-	"clipboard":      "clipboard",
-	"cloud_sync":     "cloud sync",
-	"code_push":      "code push",
-	"email":          "email",
-	"file":           "file write",
-	"fim":            "file integrity",
-	"network_share":  "network share",
-	"print":          "print",
-	"removable":      "removable media",
-	"screenshot":     "screenshot",
-	"usb":            "USB",
-}
-
-// ChannelName is a channel code in words; an unknown code has its
-// underscores turned to spaces rather than being printed raw.
-func ChannelName(channel string) string {
-	if n, ok := channelNames[channel]; ok {
-		return n
-	}
-	return strings.ReplaceAll(channel, "_", " ")
-}
+// ChannelName is a channel code in words ("browser upload", not the stored
+// code "browser_upload"). The names live in package risk, whose factor
+// reasons use them too, so a notification and a risk factor say the same.
+func ChannelName(channel string) string { return risk.ChannelName(channel) }

@@ -16,6 +16,7 @@ import {
   type LegalHold,
 } from "./api";
 import type { PendingChange } from "./changeApprovals";
+import { withViewerTimeZone } from "./format";
 
 /* === GC2: audit log ======================================================== */
 
@@ -107,7 +108,7 @@ export const auditP8Api = {
    *  it under auditExportName. */
   exportURL: (f: AuditFilterP8) => {
     const qs = auditQuery(f);
-    return `/api/v1/audit/export.csv${qs ? `?${qs}` : ""}`;
+    return withViewerTimeZone(`/api/v1/audit/export.csv${qs ? `?${qs}` : ""}`);
   },
 };
 

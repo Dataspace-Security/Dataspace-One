@@ -255,7 +255,7 @@ func (s *Server) handleAuditExportCSV(w http.ResponseWriter, r *http.Request) {
 		"filters": r.URL.RawQuery,
 	})
 
-	name := fmt.Sprintf("audit-log-%s.csv", time.Now().UTC().Format("2006-01-02"))
+	name := fmt.Sprintf("audit-log-%s.csv", viewerNow(r).Format("2006-01-02"))
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Header().Set("Cache-Control", "no-store")

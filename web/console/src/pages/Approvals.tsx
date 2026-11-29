@@ -17,6 +17,7 @@ import {
   X,
 } from "lucide-react";
 import { api, type ApprovalRequest, type SessionInfo } from "../lib/api";
+import { decidedThisWeek as decidedInWeek, startOfWeek } from "../lib/decidedWeek";
 import { requestRef } from "../lib/api-p2";
 import {
   EXPIRY_CHOICES,
@@ -313,11 +314,7 @@ export function Approvals({
     if (r === "all") return null;
     if (r === "30d") return now.getTime() - 30 * 86_400_000;
     if (r === "7d") return now.getTime() - 7 * 86_400_000;
-    const monday = new Date(now);
-    const dow = (monday.getDay() + 6) % 7; // Monday = 0
-    monday.setHours(0, 0, 0, 0);
-    monday.setDate(monday.getDate() - dow);
-    return monday.getTime();
+    return startOfWeek(now);
   };
 
   const decidedAll = (decided.data ?? []).filter(matchFilters);
@@ -359,9 +356,7 @@ export function Approvals({
   // the Overview. An expiry is nobody's decision and is counted on its own;
   // a withdrawn request was taken back by the person who asked, so it counts
   // toward neither "decided this week" nor the time to decide.
-  const decidedThisWeek = (decided.data ?? []).filter(
-    (r) => inWeek(r) && r.status !== "expired" && r.status !== "withdrawn",
-  );
+  const decidedThisWeek = decidedInWeek(decided.data ?? []);
   const expiredThisWeek = (decided.data ?? []).filter(
     (r) => inWeek(r) && r.status === "expired",
   ).length;
@@ -1855,7 +1850,14 @@ function RequestSheet({
                 </div>
                 <div>
                   <dt>Destination</dt>
-                  <dd>{request.destination || "any destination"}</dd>
+                  {/* An approval request does not carry its destination
+                      (agentapi/approvals.go drops it for that kind), so an
+                      empty one is unrecorded, not "any destination". */}
+                  <dd>
+                    {request.destination || (
+                      <span className="text-muted-foreground">Not recorded</span>
+                    )}
+                  </dd>
                 </div>
                 <div>
                   <dt>Policy</dt>

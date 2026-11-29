@@ -424,3 +424,13 @@ describe("readableDetail (Detect live test N2)", () => {
     expect(out).toMatch(/To: Expiry hours 24, Decider roles owner, admin/);
   });
 });
+
+describe("readableDetail rings (Detect live test N3 leftover)", () => {
+  it("names a ring instead of printing its number", async () => {
+    const { readableDetail } = await import("./MyActivity");
+    expect(readableDetail({ ring: 0 })).toBe("Ring: pilot");
+    expect(readableDetail({ from_ring: 1, to_ring: 3 })).toBe(
+      "From ring: canary, To ring: broad",
+    );
+  });
+});
