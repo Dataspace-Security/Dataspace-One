@@ -242,6 +242,9 @@ export const scriptsApi = {
     ),
   archive: (id: string) =>
     request<void>(`/api/v1/scripts/${enc(id)}/archive`, { method: "POST" }),
+  /** Undoes an archive; 409 when a live script has taken the name since. */
+  restore: (id: string) =>
+    request<void>(`/api/v1/scripts/${enc(id)}/restore`, { method: "POST" }),
   /** 201 with the run, or 202 when a second person must approve it. */
   run: (id: string, req: RunRequest) =>
     request<RunResponse>(`/api/v1/scripts/${enc(id)}/runs`, {

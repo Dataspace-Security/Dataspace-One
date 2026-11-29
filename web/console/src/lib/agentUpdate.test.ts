@@ -1,10 +1,12 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentPromoteImpact,
   agentRingRows,
   agentUpdateState,
   compareVersions,
   deviceUpdateLine,
   managedFor,
+  notSeenRingNote,
   startableVersions,
   updateStateLabel,
   updateStateTone,
@@ -204,5 +206,65 @@ describe("states", () => {
     expect(agentUpdateState(a({})).text).toBe(
       "Waiting: soaking for another 40m0s.",
     );
+  });
+});
+
+describe("devices the rings leave out", () => {
+  it("says how many devices not seen for 60 days are not counted, and says nothing when none are", () => {
+    expect(notSeenRingNote({ not_seen_devices: 2 })).toBe(
+      "2 devices not seen for 60 days are not counted in the rings; they rejoin, and are offered the update, when they check in again.",
+    );
+    expect(notSeenRingNote({ not_seen_devices: 1 })).toMatch(/^1 device not seen for 60 days is not counted/);
+    expect(notSeenRingNote({ not_seen_devices: 0 })).toBeUndefined();
+    expect(notSeenRingNote({})).toBeUndefined();
+  });
+});
+
+describe("agent promote confirmation", () => {
+  const rings = [
+    { ring: 0, name: "pilot", devices: 2, target: "1.2.0", versions: [] },
+    { ring: 1, name: "canary", devices: 3, target: "", versions: [] },
+    { ring: 2, name: "early", devices: 0, target: "", versions: [] },
+  ];
+  const row = {
+    id: "u",
+    version: "1.2.0",
+    rollback: false,
+    ring: 0,
+    ring_name: "pilot",
+    status: "rolling",
+    speed: "standard",
+    auto_promote: true,
+    started_at: "",
+    ring_entered_at: "",
+    files: {},
+    rollback_to: "1.1.0",
+    assessment: {
+      ring: 0,
+      health: { ring: 0, devices: 2, on_version: 2, updating: 0, failed: 0, silent: 0, refused: 0, crashed_devices: 0, total_crashes: 0, verdict_timeouts: 0, others: 0, others_crashed: 0 },
+      promote: false,
+      unhealthy: false,
+      soaked: false,
+      soak_ends_at: "",
+      awaiting_approval: false,
+      reason: "",
+    },
+  } as never;
+
+  it("names the ring, the devices it offers it to, the evidence and the way back", () => {
+    const i = agentPromoteImpact(rings, row);
+    expect(i.title).toBe("Promote agent 1.2.0 to the canary ring?");
+    expect(i.body).toContain("3 devices are in that ring");
+    expect(i.body).toContain("2 of 2 devices run 1.2.0");
+    expect(i.body).toContain("its soak is not over");
+    expect(i.body).toContain("offers 1.1.0 to every ring again");
+    expect(i.confirmLabel).toBe("Promote to canary");
+  });
+
+  it("says a forced promote is an override, and names every ring for promote all", () => {
+    expect(agentPromoteImpact(rings, row, { force: true }).body).toContain("recorded as an override");
+    const all = agentPromoteImpact(rings, row, { all: true });
+    expect(all.title).toBe("Promote agent 1.2.0 through every remaining ring?");
+    expect(all.body).toContain("through the canary, early rings");
   });
 });

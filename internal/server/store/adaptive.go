@@ -539,6 +539,18 @@ type ServedBundles struct {
 	// has been published over it: the scope is waiting for a person, and an
 	// override refresh must not quietly move devices on from it.
 	Halted bool
+	// Stopped are the superseded rollouts a reached ring is still served
+	// (RolloutStatusStopped: no newer served bundle has reached their ring),
+	// oldest first, each with its bundle. Between Complete and Rolling in
+	// version order, so a refresh re-signs them in that order too.
+	Stopped []StoppedBundle
+}
+
+// StoppedBundle is a superseded rollout still served at the rings it reached,
+// and its bundle.
+type StoppedBundle struct {
+	Rollout Rollout
+	Bundle  Bundle
 }
 
 // ServedBundlesInScope reads what a scope serves, payloads included.
@@ -577,6 +589,53 @@ func (db *DB) ServedBundlesInScope(ctx context.Context, tenantID uuid.UUID, grou
 			s.Complete = &b
 		case !errors.Is(err, pgx.ErrNoRows):
 			return err
+		}
+
+		// A superseded rollout no newer served bundle has overtaken at its
+		// ring is still what that ring runs (servedStatuses), so a refresh
+		// re-signs it too; otherwise the re-signed complete bundle, newer
+		// than it, would take those rings back to the complete content.
+		rows, err := tx.Query(ctx, `
+			select `+rolloutColumns+`
+			from policy_rollouts r
+			join policy_bundles b on b.id = r.bundle_id
+			where r.status = 'superseded'
+			  and b.device_group_id is not distinct from $1
+			  and not exists (
+			      select 1 from policy_rollouts nr
+			      join policy_bundles nb on nb.id = nr.bundle_id
+			      where nb.device_group_id is not distinct from $1
+			        and nb.version > b.version
+			        and nr.status in `+servedStatuses+`
+			        and nr.ring >= r.ring)
+			order by b.version`, groupID)
+		if err != nil {
+			return err
+		}
+		var stopped []Rollout
+		for rows.Next() {
+			r, err := scanRollout(rows)
+			if err != nil {
+				rows.Close()
+				return err
+			}
+			stopped = append(stopped, r)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, r := range stopped {
+			var sb Bundle
+			if err := tx.QueryRow(ctx, `
+				select id, tenant_id, device_group_id, version, payload, signature,
+				       signing_key_id, policy_count, compiled_at, honours_create_incident
+				from policy_bundles where id = $1`, r.BundleID).Scan(&sb.ID, &sb.TenantID,
+				&sb.DeviceGroupID, &sb.Version, &sb.Payload, &sb.Signature, &sb.SigningKeyID,
+				&sb.PolicyCount, &sb.CompiledAt, &sb.HonoursCreateIncident); err != nil {
+				return err
+			}
+			s.Stopped = append(s.Stopped, StoppedBundle{Rollout: r, Bundle: sb})
 		}
 
 		r, err := scanRollout(tx.QueryRow(ctx, `
@@ -620,15 +679,20 @@ func (db *DB) ServedBundlesInScope(ctx context.Context, tenantID uuid.UUID, grou
 //   - complete, when set, is the re-signed complete content: recorded as
 //     already complete, because every ring already runs exactly that rule set
 //     and the only difference is the override list.
+//   - stopped, each the re-signed content of a superseded rollout still
+//     served at the rings it reached (ServedBundles.Stopped): recorded as
+//     superseded at the same ring with the same clock, so those rings keep
+//     its content. Nothing new reached a ring, so no move is recorded.
 //   - rolling, when set, is the re-signed content of from (the rollout still
 //     moving): it takes over from's place -- same ring, soak clock, speed,
 //     promotion setting and any hold -- and from is closed as superseded.
 //
-// complete must have been allocated a lower version than rolling, so a
-// device in a ring the rollout has reached keeps receiving the rolling
-// content (the newest it may have) and every other device the complete
-// content.
-func (db *DB) RecordOverrideRefresh(ctx context.Context, tenantID uuid.UUID, complete, rolling *uuid.UUID, from *Rollout, now time.Time) error {
+// complete must have been allocated a lower version than every stopped one,
+// and those lower than rolling, in the order they were served: a device in a
+// ring the rollout has reached keeps receiving the rolling content (the
+// newest it may have), a ring a stopped rollout reached its content, and
+// every other device the complete content.
+func (db *DB) RecordOverrideRefresh(ctx context.Context, tenantID uuid.UUID, complete *uuid.UUID, stopped []RefreshedStopped, rolling *uuid.UUID, from *Rollout, now time.Time) error {
 	if rolling != nil && from == nil {
 		return errors.New("store: a refreshed rolling bundle needs the rollout it replaces")
 	}
@@ -641,6 +705,17 @@ func (db *DB) RecordOverrideRefresh(ctx context.Context, tenantID uuid.UUID, com
 				values ($1, $2, $3, $4, 'complete', $5, $5, $5, true, 'standard')`,
 				NewID(), tenantID, *complete, int16(MaxRing), now); err != nil {
 				return fmt.Errorf("record refreshed complete bundle: %w", err)
+			}
+		}
+		for _, st := range stopped {
+			if _, err := tx.Exec(ctx, `
+				insert into policy_rollouts
+				    (id, tenant_id, bundle_id, ring, status, started_at, ring_entered_at,
+				     completed_at, auto_promote, speed, soak_seconds)
+				values ($1, $2, $3, $4, 'superseded', $5, $6, $7, $8, $9, $10)`,
+				NewID(), tenantID, st.BundleID, st.From.Ring, st.From.StartedAt, st.From.RingEnteredAt,
+				now, st.From.AutoPromote, st.From.Speed, st.From.SoakSeconds); err != nil {
+				return fmt.Errorf("carry refreshed stopped rollout: %w", err)
 			}
 		}
 		if rolling != nil {
@@ -667,6 +742,12 @@ func (db *DB) RecordOverrideRefresh(ctx context.Context, tenantID uuid.UUID, com
 		}
 		return nil
 	})
+}
+
+// RefreshedStopped is a re-signed bundle standing in for a stopped rollout.
+type RefreshedStopped struct {
+	BundleID uuid.UUID
+	From     Rollout
 }
 
 // ErrRolloutMoved is an override refresh that lost a race with the rollout it

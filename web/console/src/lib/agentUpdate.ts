@@ -110,6 +110,18 @@ export interface AgentUpdateStatus {
   recent: AgentUpdateRow[];
   rings: AgentRingSummary[];
   states: AgentUpdateStateCount[];
+  /** Devices the rings leave out: not seen for 60 days (quarantined). They
+   *  rejoin, and are offered updates, when they next check in. An older
+   *  server does not send it. */
+  not_seen_devices?: number;
+}
+
+/** "2 devices not seen for 60 days are not counted in the rings; …", or
+ *  undefined when none are left out. */
+export function notSeenRingNote(s: Pick<AgentUpdateStatus, "not_seen_devices">): string | undefined {
+  const n = s.not_seen_devices ?? 0;
+  if (n <= 0) return undefined;
+  return `${n} device${n === 1 ? "" : "s"} not seen for 60 days ${n === 1 ? "is" : "are"} not counted in the rings; ${n === 1 ? "it rejoins, and is" : "they rejoin, and are"} offered the update, when ${n === 1 ? "it checks" : "they check"} in again.`;
 }
 
 export interface DeviceAgentUpdate {
@@ -134,15 +146,18 @@ export const agentUpdateApi = {
       method: "POST",
       body: JSON.stringify({ version, speed }),
     }),
-  promote: (id: string, force = false) =>
+  /** `reason` is why the person promoted by hand; it is recorded on the
+   *  agent_update.promote audit row. */
+  promote: (id: string, force = false, reason = "") =>
     request<{ ring: number; ring_name: string }>(
       `${base}/${encodeURIComponent(id)}/promote`,
-      { method: "POST", body: JSON.stringify({ force }) },
+      { method: "POST", body: JSON.stringify({ force, reason }) },
     ),
   /** Promote through every remaining ring, after the pilot ring passed. */
-  promoteAll: (id: string) =>
+  promoteAll: (id: string, reason = "") =>
     request<RingWalk>(`${base}/${encodeURIComponent(id)}/promote-all`, {
       method: "POST",
+      body: JSON.stringify({ reason }),
     }),
   halt: (id: string, reason: string) =>
     request<{ status: string; reason: string }>(
@@ -361,4 +376,65 @@ export function agentUpdateState(a: AgentUpdateAssessment | undefined): {
   if (a.promote)
     return { tone: "success", text: `Ready to widen: ${a.reason}.` };
   return { tone: "info", text: `Waiting: ${a.reason}.` };
+}
+
+/**
+ * What the agent update's Promote confirmation says (the policy rollout's
+ * FL-5, for agent versions): which ring or rings it moves to, how many
+ * devices that offers it to, the current ring's evidence, an override when
+ * forced, and whether it can be rolled back.
+ */
+export function agentPromoteImpact(
+  rings: readonly AgentRingSummary[],
+  row: AgentUpdateActive,
+  opts: { all?: boolean; force?: boolean } = {},
+): { title: string; body: string; confirmLabel: string } {
+  const sorted = [...rings].sort((a, b) => a.ring - b.ring);
+  const ahead = sorted.filter((r) => r.ring > row.ring);
+  const targets = opts.all ? ahead : ahead.slice(0, 1);
+  const devices = targets.reduce((n, r) => n + r.devices, 0);
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const where = opts.all
+    ? targets.length > 0
+      ? `through the ${targets.map((r) => r.name).join(", ")} ring${targets.length === 1 ? "" : "s"}`
+      : "through the remaining rings"
+    : `to the ${targets[0]?.name ?? "next"} ring`;
+  const inThem = opts.all ? "those rings" : "that ring";
+  const reach =
+    targets.length === 0
+      ? ""
+      : devices === 0
+        ? ` No device is in ${inThem} yet, so nothing is offered ${row.version} now.`
+        : ` ${plural(devices, "device is", "devices are")} in ${inThem}, and will be offered ${row.version}${opts.all ? " ring by ring" : ""}.`;
+  const a = row.assessment;
+  const h = a?.health;
+  const evidence = !h
+    ? ""
+    : h.devices === 0
+      ? ` The ${row.ring_name} ring has no devices, so there is no evidence from it.`
+      : ` In the ${row.ring_name} ring, ${h.on_version} of ${plural(h.devices, "device", "devices")} run ${row.version}, ${h.failed + h.silent} failed or never came back${
+          h.crashed_devices > 0 ? `, ${plural(h.crashed_devices, "agent", "agents")} crashed` : ", none crashed"
+        }${a?.soaked ? "" : ", and its soak is not over"}.`;
+  const stops = opts.all
+    ? " It stops at the first ring a freeze, a closed promotion window or a failed health check holds."
+    : "";
+  const override = opts.force
+    ? " A gate failed, so this is recorded as an override in the audit log."
+    : "";
+  const undo = row.rollback_to
+    ? ` You can roll it back: Roll back offers ${row.rollback_to} to every ring again.`
+    : row.previous_version
+      ? ` Halt stops it widening; devices that took it keep it until an update replaces it.`
+      : " There is no earlier version to roll back to; you can halt it.";
+  return {
+    title: opts.all
+      ? `Promote agent ${row.version} through every remaining ring?`
+      : `Promote agent ${row.version} ${where}?`,
+    body: `It moves from the ${row.ring_name} ring ${where}.${reach}${evidence}${stops}${override}${undo}`,
+    confirmLabel: opts.all
+      ? "Promote through all rings"
+      : opts.force
+        ? "Promote anyway"
+        : `Promote to ${targets[0]?.name ?? "the next ring"}`,
+  };
 }

@@ -41,7 +41,7 @@ export function downloadInstaller(file: InstallerFile): void {
  * false on /auth/methods): a command that downloads from an origin with
  * nothing to download is a broken install on every machine it is run on, so
  * the download commands and files give way to this card and the pointer to
- * the operator. `children` is what still works: the manual enrol command,
+ * the operator. `children` is what still works: the manual enroll command,
  * because the agent listener is a separate setting.
  */
 export function DownloadsOffNotice({ children }: { children?: ReactNode }) {
@@ -70,7 +70,7 @@ export function DownloadsOffNotice({ children }: { children?: ReactNode }) {
  * `agentDistributionEnabled` is the deployment's own word (the console's
  * /auth/methods): when it is false no download links or installer files are
  * offered at all, because this server cannot serve the agent, and the one-line
- * enrol command stays — the agent listener is a separate setting and may well
+ * enroll command stays — the agent listener is a separate setting and may well
  * be reachable even when the binaries are not.
  *
  * `msiHosted` is whether this server's SHA256SUMS lists the Windows MSI (see
@@ -103,9 +103,9 @@ export function AgentInstall({
             <>
               <div className="mt-2 text-xs">
                 Until then, put the agent on the device from your release
-                bundle and enrol it — as administrator (or with sudo):
+                bundle and enroll it — as administrator (or with sudo):
               </div>
-              <CodeBlock className="mt-1.5" code={manual} label="Enrol command" />
+              <CodeBlock className="mt-1.5" code={manual} label="Enroll command" />
             </>
           ) : null}
         </DownloadsOffNotice>
@@ -121,7 +121,7 @@ export function AgentInstall({
           This server does not host the agent. Install it from your release
           bundle, then run as administrator (or with sudo):
         </div>
-        <CodeBlock code={manual} label="Enrol command" />
+        <CodeBlock code={manual} label="Enroll command" />
       </div>
     );
   }
@@ -143,7 +143,7 @@ export function AgentInstall({
     <div className="agent-install flex min-w-0 flex-col gap-2">
       <div className="text-xs text-muted-foreground">
         Run one of these on the device. It downloads the agent, checks it,
-        installs it and enrols the device
+        installs it and enrolls the device
         {groupName ? (
           <>
             {" "}
@@ -258,7 +258,7 @@ function ExtensionNote() {
  * Configuration Manager/GPO, Jamf, Linux and golden images. Each tab is a
  * CodeBlock and two lines on where it goes. Where the server hosts no agent
  * there is nothing to push, and this falls back to AgentInstall's notice and
- * manual enrol command.
+ * manual enroll command.
  */
 export function FleetInstall({
   token,

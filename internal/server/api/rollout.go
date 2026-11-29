@@ -257,7 +257,8 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 	// operator widened the rollout between the read and this call, the advance
 	// is refused and the operator re-assesses the new ring instead of
 	// widening it on the strength of evidence for a ring it no longer holds.
-	ring, err := s.db.AdvanceRollout(r.Context(), p.TenantID, id, active.Ring, time.Now())
+	// The reason goes on the rollout history's promote row too (0278).
+	ring, err := s.db.AdvanceRollout(store.WithMoveNote(r.Context(), reason), p.TenantID, id, active.Ring, time.Now())
 	if err != nil {
 		if errors.Is(err, store.ErrNoRollout) {
 			writeError(w, r, http.StatusNotFound, "no such rollout is in progress")
@@ -345,7 +346,7 @@ func (s *Server) handlePromoteRolloutThroughRings(w http.ResponseWriter, r *http
 	if !ok {
 		return
 	}
-	walk, active, err := s.rollouts.PromoteThroughRings(r.Context(), p.TenantID, id)
+	walk, active, err := s.rollouts.PromoteThroughRings(store.WithMoveNote(r.Context(), reason), p.TenantID, id)
 	switch {
 	case errors.Is(err, store.ErrNoRollout):
 		writeError(w, r, http.StatusNotFound, "no such rollout is in progress")

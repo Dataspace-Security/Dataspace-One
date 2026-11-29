@@ -152,7 +152,7 @@ describe("AgentInstall", () => {
     expect(downloadButtons()).toHaveLength(0);
     expect(container.textContent).toContain(`dssone-agent install ${code}`);
     expect(
-      screen.getByRole("button", { name: "Copy Enrol command" }),
+      screen.getByRole("button", { name: "Copy Enroll command" }),
     ).toBeTruthy();
   });
 

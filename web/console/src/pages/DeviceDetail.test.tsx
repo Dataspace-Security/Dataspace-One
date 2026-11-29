@@ -58,6 +58,15 @@ vi.mock("../lib/itOps", async () => {
   };
 });
 
+vi.mock("../lib/scripts", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/scripts")>("../lib/scripts");
+  return {
+    ...actual,
+    scriptsApi: { ...actual.scriptsApi, library: () => answer("scriptLibrary") },
+  };
+});
+
 import { ApiError } from "../lib/api";
 import { DeviceDetail } from "./DeviceDetail";
 
@@ -284,7 +293,7 @@ describe("Device 360", () => {
         .getAllByRole("button")
         .map((b) => b.textContent),
     ).toEqual(["Reinstate"]);
-    expect(screen.getByText("retired")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "Device" })).getByText("Retired")).toBeTruthy();
   });
 
   it("reads this device's events for the Events tab and its KPI", async () => {
@@ -343,5 +352,77 @@ describe("Device 360", () => {
     const table = screen.getByRole("table");
     expect(within(table).getAllByText("kyc-batch-07.xlsx")).toHaveLength(2);
     expect(within(table).getByText("×2")).toBeTruthy();
+  });
+
+  it("treats a malformed id as not found and asks nothing else about it", async () => {
+    answers.getDevice = new ApiError(400, "malformed device id");
+    renderAt("/devices/garbage");
+    expect(
+      await screen.findByText("This device doesn't exist or was removed."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Retry/ })).toBeNull();
+    const names = calls.map((c) => c.name);
+    expect(names).not.toContain("deviceProtection");
+    expect(names).not.toContain("isolation");
+    expect(names).not.toContain("events");
+    expect(names).not.toContain("software");
+  });
+
+  it("shows a retired device with one Retired chip, no mode chip and no protection score", async () => {
+    answers.getDevice = {
+      device: device({ RetiredAt: new Date().toISOString(), RetirementReason: "stolen" }),
+      live_certificates: 0,
+    };
+    answers.deviceProtection = {
+      device: { id: "d1", hostname: "ACME-BLR-005", os: "windows", retired: true, quarantined: false },
+      policy: { running: 3, due: 3, latest: 3, scope: "", ring: 3, ring_name: "broad", waiting_on_ring: false },
+      enforcement: { mode: "monitor", hook_attached: false, can_block: false, emergency_stop: false },
+      extension: { reporting: true, browsers: [], inventory_reported: true },
+      content: { running: 0, distributing: 0, rejected: false },
+      health: { reported: true, last_seen_at: null, enrolled_at: "", spool_depth: 0, spool_bytes: 0, events_dropped: 0, crashes: 0, verdict_timeouts: 0, user_mode: false, insecure_transport: false },
+      gaps: [{ kind: "silent", severity: "warning", detail: "", fix: "If it was decommissioned, retire it." }],
+      silent_hours: 24,
+      applies: { bundle_version: 3, source: "running", contents_recorded: true, policies: [] },
+    };
+    renderAt("/devices/d1");
+    const hero = await screen.findByRole("region", { name: "Device" });
+    await act(async () => {});
+    expect(within(hero).getAllByText(/^retired$/i)).toHaveLength(1);
+    expect(within(hero).queryByText(/Monitor mode/)).toBeNull();
+    expect(within(hero).getByText(/Windows 11/)).toBeTruthy();
+    expect(within(hero).queryByText(/windows 10\.0/)).toBeNull();
+    const kpis = screen.getByRole("group", { name: "Key numbers" });
+    expect(within(kpis).queryByText(/of \d+ checks/)).toBeNull();
+    cleanup();
+    renderAt("/devices/d1?tab=agent");
+    await screen.findByText("Device actions");
+    await act(async () => {});
+    expect(screen.queryByText(/retire it/)).toBeNull();
+  });
+
+  it("disables Run script with the reason while running scripts is off", async () => {
+    answers.scriptLibrary = {
+      scripts: [],
+      capability: { enabled: false },
+      can_run: true,
+      can_sign: true,
+    };
+    renderAt("/devices/d1");
+    await screen.findByRole("region", { name: "Device" });
+    await act(async () => {});
+    const btn = screen.getByRole("button", { name: /Run script/ });
+    expect((btn as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole("link", { name: /Run script/ })).toBeNull();
+  });
+
+  it("shows a query that stays queued as information, not success", async () => {
+    answers.queryDevice = { status: "pending" };
+    renderAt("/devices/d1?tab=agent");
+    await screen.findByText("Device actions");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Query device info now" }));
+    });
+    const note = await screen.findByText(/stays queued/);
+    expect(note.closest("div")!.className).not.toContain("success");
   });
 });

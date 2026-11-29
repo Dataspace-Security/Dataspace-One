@@ -544,7 +544,7 @@ export function Software({
           : {
               title:
                 "Devices send their app list once a day. Nothing has arrived yet.",
-              hint: "The first inventory appears within 24 hours of enrolment.",
+              hint: "The first inventory appears within 24 hours of enrollment.",
             }
       : undefined;
 

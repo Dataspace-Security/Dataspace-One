@@ -16,9 +16,9 @@ const TENANT_WIDE = "__tenant";
 const NEW_GROUP = "__new";
 
 /**
- * Which device group a token enrols into: tenant-wide, an existing group, or
+ * Which device group a token enrolls into: tenant-wide, an existing group, or
  * "New group…", which opens a name field and creates it (admins only, the
- * same as minting). A device's group is decided once, at enrolment, by the
+ * same as minting). A device's group is decided once, at enrollment, by the
  * token it used.
  */
 export function GroupPicker({

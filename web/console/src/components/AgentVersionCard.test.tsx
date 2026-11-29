@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 
 vi.mock("../lib/agentUpdate", async () => {
@@ -160,8 +161,20 @@ describe("Agent version", () => {
     // No start while one is rolling.
     expect(screen.queryByText("Start update")).toBeNull();
 
+    // Promote asks first: the ring, the evidence, and a reason for the audit row.
     fireEvent.click(screen.getByText("Promote to the next ring"));
-    await waitFor(() => expect(m.promote).toHaveBeenCalledWith("u-1", false));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getAllByText(/Promote agent 1\.2\.0 to the/).length).toBeGreaterThan(0);
+    expect(within(dialog).getByText(/run 1\.2\.0/)).toBeTruthy();
+    expect(m.promote).not.toHaveBeenCalled();
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "pilot looks fine" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: /^Promote to/ }));
+    await waitFor(() =>
+      expect(m.promote).toHaveBeenCalledWith("u-1", false, "pilot looks fine"),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     // The on-page trigger is the outlined danger button; only the confirm's
     // own action carries the red Danger tint.
@@ -220,7 +233,16 @@ describe("Agent version", () => {
         .disabled,
     ).toBe(true);
     fireEvent.click(screen.getByText("Promote anyway"));
-    await waitFor(() => expect(m.promote).toHaveBeenCalledWith("u-1", true));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText(/recorded as an override/)).toBeTruthy();
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "the failures are a known proxy issue" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Promote anyway" }));
+    await waitFor(() =>
+      expect(m.promote).toHaveBeenCalledWith("u-1", true, "the failures are a known proxy issue"),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
     fireEvent.click(screen.getByText("Halt this update"));
     fireEvent.change(screen.getByLabelText("What did you see?"), {

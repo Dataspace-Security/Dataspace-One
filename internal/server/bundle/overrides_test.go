@@ -354,3 +354,65 @@ func TestRefreshChangesOnlyTheOverrides(t *testing.T) {
 		}
 	}
 }
+
+// A superseded rollout still served at the rings it reached (one that reads
+// "stopped widening") is re-signed too, between the complete and the rolling
+// content: those rings keep its content with the override, rather than being
+// moved back onto the complete content (round-5 fleet follow-up).
+func TestRefreshKeepsAStoppedRolloutsRingsOnItsContent(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	h.adaptive(t, false, true)
+	p := h.addPolicy(t, "justify-usb", 100, policy.Justify)
+	h.publish(t, nil)
+	h.completeRollout(t, nil)
+
+	// The second bundle reaches the broad ring, then a third is published
+	// over it: the second stops widening, and broad keeps it.
+	h.addPolicy(t, "second", 200, policy.Warn)
+	h.publish(t, nil)
+	second, err := h.env.DB.RollingInScope(ctx, h.tenant.ID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ring := second.Ring; ring < store.RingBroad; ring++ {
+		if _, err := h.env.DB.AdvanceRollout(ctx, h.tenant.ID, second.ID, ring, time.Now()); err != nil {
+			t.Fatalf("advance from ring %d: %v", ring, err)
+		}
+	}
+	h.addPolicy(t, "third", 300, policy.Warn)
+	h.publish(t, nil)
+	if b := h.served(t, nil, store.RingBroad); len(b.Policies) != 2 {
+		t.Fatalf("before the refresh broad runs %d policies, want the second bundle's 2", len(b.Policies))
+	}
+
+	h.escalate(t, p.ID, "samiran@bank.example")
+	res, err := h.svc.RefreshOverrides(ctx, h.tenant.ID)
+	if err != nil {
+		t.Fatalf("refresh: %v", err)
+	}
+	if len(res.Versions) != 3 || res.Versions[0] >= res.Versions[1] || res.Versions[1] >= res.Versions[2] {
+		t.Fatalf("refresh signed %v, want the complete, the stopped and the rolling content in that order", res.Versions)
+	}
+	for _, c := range []struct {
+		ring     int16
+		policies int
+		version  int64
+	}{
+		{store.RingInternal, 3, res.Versions[2]},
+		{store.RingCanary, 2, res.Versions[1]},
+		{store.RingBroad, 2, res.Versions[1]},
+		{store.RingGeneral, 1, res.Versions[0]},
+	} {
+		b := h.served(t, nil, c.ring)
+		if len(b.Policies) != c.policies || b.Version != c.version || overrideFor(b, p.ID.String()) == nil {
+			t.Errorf("ring %d: v%d with %d policies (want v%d with %d), overrides %+v",
+				c.ring, b.Version, len(b.Policies), c.version, c.policies, b.Overrides)
+		}
+	}
+
+	again, err := h.svc.RefreshOverrides(ctx, h.tenant.ID)
+	if err != nil || len(again.Versions) != 0 {
+		t.Errorf("second refresh signed %v (err %v), want nothing", again.Versions, err)
+	}
+}
