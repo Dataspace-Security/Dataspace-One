@@ -21,6 +21,7 @@ vi.mock("../lib/api", async () => {
       tenant: vi.fn(),
       notice: vi.fn(),
       dismissOnboarding: vi.fn(),
+      restoreOnboarding: vi.fn(),
       policies: vi.fn(),
       createEnrollmentToken: vi.fn(),
     },
@@ -316,5 +317,38 @@ describe("the domain step (I-1)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove domain" }));
     await waitFor(() => expect(domainsKnown.remove).toHaveBeenCalledWith("d-1", "Divested"));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+});
+
+describe("the open step does not repeat its row (W3)", () => {
+  it("keeps the domain step's heading for screen readers only", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue(state({}));
+    renderAt("domain");
+    const h = await screen.findByRole("heading", { name: "Verify your email domain" });
+    expect(h.className).toContain("sr-only");
+    expect(screen.getByText(/publish the TXT record shown at your DNS provider/)).toBeTruthy();
+  });
+});
+
+describe("after a skip (W4)", () => {
+  it("says the checklist is hidden and offers it back instead of Skip for now", async () => {
+    vi.mocked(api.onboarding).mockResolvedValue({
+      ...state({}),
+      dismissed: true,
+      dismissed_at: "2026-11-29T04:43:00Z",
+    });
+    vi.mocked(api.restoreOnboarding).mockResolvedValue({ dismissed: false });
+    renderAt();
+    expect((await screen.findByTestId("onboarding-hidden")).textContent).toMatch(
+      /^Hidden from Overview since /,
+    );
+    expect(screen.queryByRole("button", { name: "Skip for now" })).toBeNull();
+    expect(document.body.textContent).toMatch(/You skipped the checklist/);
+    expect(document.body.textContent).not.toMatch(/brings you back here until you skip it/);
+
+    vi.mocked(api.onboarding).mockResolvedValue(state({}));
+    fireEvent.click(screen.getByRole("button", { name: "Show on Overview again" }));
+    await waitFor(() => expect(api.restoreOnboarding).toHaveBeenCalledTimes(1));
+    expect(await screen.findByRole("button", { name: "Skip for now" })).toBeTruthy();
   });
 });
