@@ -211,7 +211,13 @@ function resultOf(m: RolloutMove): { label: string; tone: StatusTone; title?: st
     return {
       label: "Replaced",
       tone: "neutral",
-      title: "A newer bundle was published before this one finished; it carries every rule this one did.",
+      title: "A newer bundle reached the rings this one had; it carries every rule this one did.",
+    };
+  if (m.rollout_status === "stopped")
+    return {
+      label: "Stopped",
+      tone: "neutral",
+      title: "A newer bundle was published before this one finished, so it stopped widening; the rings it reached keep it until a newer bundle reaches them.",
     };
   if (m.rollout_status === "halted") return { label: "Halted", tone: "danger" };
   if (m.rollout_status === "rolling" && m.latest)

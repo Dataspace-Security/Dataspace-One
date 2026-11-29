@@ -392,7 +392,7 @@ func (db *DB) BundleVersionsForDevice(ctx context.Context, tenantID uuid.UUID, g
 				       (select max(b.version) from policy_bundles b
 				        join policy_rollouts ro on ro.bundle_id = b.id
 				        where b.device_group_id is not distinct from $1
-				          and ro.ring >= $2 and ro.status in ('rolling', 'complete'))`,
+				          and ro.ring >= $2 and ro.status in `+servedStatuses+`)`,
 				gid, ring).Scan(&l, &r)
 			var lv, rv int64
 			if l != nil {
