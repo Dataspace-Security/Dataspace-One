@@ -361,6 +361,38 @@ describe("the rules list", () => {
     expect(dialog.textContent).not.toMatch(/keep enforcing/);
   });
 
+  it("on an empty save, marks the fields, says how many need fixing and focuses the first (L9)", async () => {
+    render(
+      <MemoryRouter>
+        <DeviceControl session={session} />
+      </MemoryRouter>,
+    );
+    await screen.findAllByText("Block all USB storage");
+    fireEvent.click(screen.getByRole("button", { name: /New rule/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
+    expect(await screen.findByText("Give the rule a name.")).toBeTruthy();
+    expect(screen.getByText(/needs? fixing before the rule can be saved/)).toBeTruthy();
+    expect(window.document.activeElement?.id).toBe("dc-name");
+    expect(m.create).not.toHaveBeenCalled();
+  });
+
+  it("says why Export is off when there are no rules (L9)", async () => {
+    m.request.mockImplementation((path: string) =>
+      path === "/api/v1/device-control/rules"
+        ? Promise.resolve({ rules: [] })
+        : Promise.resolve({ policy_ids: [] }),
+    );
+    render(
+      <MemoryRouter>
+        <DeviceControl session={session} />
+      </MemoryRouter>,
+    );
+    const exp = await screen.findByRole("button", { name: /Export/ });
+    await waitFor(() => expect((exp as HTMLButtonElement).disabled).toBe(true));
+    const wrapper = exp.parentElement!;
+    expect(wrapper.getAttribute("tabindex")).toBe("0");
+  });
+
   it("shows no rule actions to a read-only role", async () => {
     render(
       <MemoryRouter>
