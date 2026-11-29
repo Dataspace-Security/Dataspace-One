@@ -26,6 +26,17 @@ describe("humanize", () => {
 });
 
 describe("sentence", () => {
+  // D9: "Localhost is a loopback name", "Qa.localhost is ...".
+  it("does not capitalise a leading hostname or identifier", () => {
+    expect(sentence("localhost is a loopback name")).toBe("localhost is a loopback name.");
+    expect(sentence("qa.localhost is a loopback name")).toBe("qa.localhost is a loopback name.");
+    expect(sentence("10.0.0.5 is a private address")).toBe("10.0.0.5 is a private address.");
+    expect(sentence("rbacRole grants a role that includes billing.change")).toBe(
+      "rbacRole grants a role that includes billing.change.",
+    );
+    expect(sentence("the endpoint answered 500")).toBe("The endpoint answered 500.");
+  });
+
   it("capitalises and ends with a full stop", () => {
     expect(sentence("no SIEM destination is configured")).toBe(
       "No SIEM destination is configured.",

@@ -388,9 +388,31 @@ func integrationMessage(err error) string {
 			msg = strings.TrimPrefix(msg, prefix)
 		}
 	}
-	if msg == "" {
+	if msg == "" || leadsWithIdentifier(msg) {
 		return msg
 	}
 	r, size := utf8.DecodeRuneInString(msg)
 	return string(unicode.ToUpper(r)) + msg[size:]
+}
+
+// leadsWithIdentifier reports whether msg starts with a hostname, address
+// or identifier that must keep its case: "localhost", "qa.localhost:9",
+// "10.0.0.5", "rbacRole", "export_csv" (D9). Capitalising one ("Localhost",
+// "Qa.localhost") misnames it.
+func leadsWithIdentifier(msg string) bool {
+	word, _, _ := strings.Cut(msg, " ")
+	word = strings.TrimRight(word, ",;:.!?)\"'")
+	if word == "" {
+		return false
+	}
+	if strings.EqualFold(word, "localhost") || strings.ContainsAny(word, ".:/_@[]0123456789") {
+		return true
+	}
+	// camelCase: an upper-case letter after the first.
+	for _, r := range word[1:] {
+		if unicode.IsUpper(r) {
+			return true
+		}
+	}
+	return false
 }
