@@ -18,7 +18,8 @@ type RolloutMove struct {
 	ID            uuid.UUID `json:"id"`
 	RolloutID     uuid.UUID `json:"rollout_id"`
 	BundleVersion int64     `json:"bundle_version"`
-	// Kind is publish, rollback, restore, promote, complete, hold or halt.
+	// Kind is publish, rollback, restore, promote, complete, hold, halt,
+	// pause or resume (0279).
 	Kind     string `json:"kind"`
 	FromRing *int16 `json:"from_ring,omitempty"`
 	ToRing   int16  `json:"to_ring"`

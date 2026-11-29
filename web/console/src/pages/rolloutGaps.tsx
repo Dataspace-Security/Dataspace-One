@@ -201,6 +201,10 @@ function whatHappened(m: RolloutMove): string {
       return `Held v${m.bundle_version} for review`;
     case "halt":
       return `Halted v${m.bundle_version}`;
+    case "pause":
+      return `Paused v${m.bundle_version}`;
+    case "resume":
+      return `Resumed v${m.bundle_version}`;
   }
 }
 
@@ -220,6 +224,12 @@ function resultOf(m: RolloutMove): { label: string; tone: StatusTone; title?: st
       title: "A newer bundle was published before this one finished, so it stopped widening; the rings it reached keep it until a newer bundle reaches them.",
     };
   if (m.rollout_status === "halted") return { label: "Halted", tone: "danger" };
+  if (m.rollout_status === "paused" && m.latest)
+    return {
+      label: "Paused",
+      tone: "warning",
+      title: "It does not widen, and its soak clock is stopped, until someone resumes it; Resume continues from this ring.",
+    };
   if (m.rollout_status === "rolling" && m.latest)
     return m.kind === "hold"
       ? { label: "Held", tone: "warning" }
@@ -254,7 +264,8 @@ const PAGE = 6;
 
 /**
  * Every bundle move, newest first (rollout.md §4.3): publish, promote (by a
- * person or by its gate), hold, halt, rollback, completion -- with the ring,
+ * person or by its gate), hold, pause, resume, halt, rollback, completion --
+ * with the ring,
  * who, how many devices it reached and how it ended. Moves are recorded from
  * the 0181 migration on; `fallback` is the per-rollout list, shown alone
  * when no move is recorded and under the moves otherwise, so rollouts from

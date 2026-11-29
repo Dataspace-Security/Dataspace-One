@@ -157,7 +157,9 @@ export interface RolloutMove {
     | "promote"
     | "complete"
     | "hold"
-    | "halt";
+    | "halt"
+    | "pause"
+    | "resume";
   from_ring?: number;
   to_ring: number;
   to_ring_name: string;

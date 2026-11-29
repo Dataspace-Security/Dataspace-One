@@ -151,8 +151,8 @@ func (db *DB) RolloutByID(ctx context.Context, tenantID, rolloutID uuid.UUID) (R
 	return r, err
 }
 
-// RollingInScope returns the rollout still moving in one scope, if any: the
-// one a publish to that scope would supersede.
+// RollingInScope returns the rollout still in progress in one scope, moving
+// or paused, if any: the one a publish to that scope would supersede.
 func (db *DB) RollingInScope(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID) (Rollout, error) {
 	var r Rollout
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
@@ -161,7 +161,7 @@ func (db *DB) RollingInScope(ctx context.Context, tenantID uuid.UUID, groupID *u
 			select `+rolloutColumns+`
 			from policy_rollouts r
 			join policy_bundles b on b.id = r.bundle_id
-			where r.status = 'rolling'
+			where r.status in `+activeStatuses+`
 			  and b.device_group_id is not distinct from $1
 			order by b.version desc
 			limit 1`, groupID))

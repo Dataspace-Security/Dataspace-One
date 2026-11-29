@@ -642,7 +642,7 @@ func (db *DB) ServedBundlesInScope(ctx context.Context, tenantID uuid.UUID, grou
 			select `+rolloutColumns+`
 			from policy_rollouts r
 			join policy_bundles b on b.id = r.bundle_id
-			where r.status = 'rolling'
+			where r.status in `+activeStatuses+`
 			  and b.device_group_id is not distinct from $1
 			order by b.version desc
 			limit 1`, groupID))
@@ -684,8 +684,9 @@ func (db *DB) ServedBundlesInScope(ctx context.Context, tenantID uuid.UUID, grou
 //     superseded at the same ring with the same clock, so those rings keep
 //     its content. Nothing new reached a ring, so no move is recorded.
 //   - rolling, when set, is the re-signed content of from (the rollout still
-//     moving): it takes over from's place -- same ring, soak clock, speed,
-//     promotion setting and any hold -- and from is closed as superseded.
+//     in progress): it takes over from's place -- same ring, soak clock,
+//     speed, promotion setting, any hold, and a pause with its stopped soak
+//     clock (0279) -- and from is closed as superseded.
 //
 // complete must have been allocated a lower version than every stopped one,
 // and those lower than rolling, in the order they were served: a device in a
@@ -719,29 +720,45 @@ func (db *DB) RecordOverrideRefresh(ctx context.Context, tenantID uuid.UUID, com
 			}
 		}
 		if rolling != nil {
+			// Guarded on the status it was read with, not on any status in
+			// progress: a pause or a resume in between must not be carried
+			// forward as the opposite (ErrRolloutMoved, and the caller
+			// re-reads).
+			fromStatus := carriedStatus(from.Status)
 			tag, err := tx.Exec(ctx, `
-				update policy_rollouts set status = 'superseded', completed_at = $2
-				where id = $1 and status = 'rolling'`, from.ID, now)
+				update policy_rollouts set status = 'superseded', completed_at = $2, paused_at = null
+				where id = $1 and status = $3`, from.ID, now, fromStatus)
 			if err != nil {
 				return fmt.Errorf("supersede refreshed rollout: %w", err)
 			}
 			if tag.RowsAffected() != 1 {
-				// It moved on (completed, halted, superseded) since it was
-				// read. The caller re-reads and tries again.
+				// It moved on (completed, halted, superseded, paused or
+				// resumed) since it was read. The caller re-reads and tries again.
 				return ErrRolloutMoved
 			}
 			if _, err := tx.Exec(ctx, `
 				insert into policy_rollouts
 				    (id, tenant_id, bundle_id, ring, status, started_at, ring_entered_at,
-				     auto_promote, speed, soak_seconds, held_at, held_reason)
-				values ($1, $2, $3, $4, 'rolling', $5, $6, $7, $8, $9, $10, $11)`,
-				NewID(), tenantID, *rolling, from.Ring, from.StartedAt, from.RingEnteredAt,
-				from.AutoPromote, from.Speed, from.SoakSeconds, from.HeldAt, from.HeldReason); err != nil {
+				     auto_promote, speed, soak_seconds, held_at, held_reason,
+				     paused_at, pause_reason, paused_seconds)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+				NewID(), tenantID, *rolling, from.Ring, fromStatus, from.StartedAt, from.RingEnteredAt,
+				from.AutoPromote, from.Speed, from.SoakSeconds, from.HeldAt, from.HeldReason,
+				from.PausedAt, from.PauseReason, from.PausedSeconds); err != nil {
 				return fmt.Errorf("carry refreshed rollout: %w", err)
 			}
 		}
 		return nil
 	})
+}
+
+// carriedStatus is the status a refreshed rollout carries forward: paused
+// stays paused (0279), anything else read as in progress is rolling.
+func carriedStatus(status string) string {
+	if status == RolloutStatusPaused {
+		return RolloutStatusPaused
+	}
+	return "rolling"
 }
 
 // RefreshedStopped is a re-signed bundle standing in for a stopped rollout.

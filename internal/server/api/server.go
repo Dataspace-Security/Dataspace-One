@@ -753,6 +753,8 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/rollouts/{id}/promote", s.authenticated(s.handlePromoteRollout))
 	s.mux.Handle("POST /api/v1/rollouts/{id}/promote-all", s.authenticated(s.handlePromoteRolloutThroughRings))
 	s.mux.Handle("POST /api/v1/rollouts/{id}/halt", s.authenticated(s.handleHaltRollout))
+	s.mux.Handle("POST /api/v1/rollouts/{id}/pause", s.authenticated(s.handlePauseRollout))
+	s.mux.Handle("POST /api/v1/rollouts/{id}/resume", s.authenticated(s.handleResumeRollout))
 	s.mux.Handle("POST /api/v1/rollouts/{id}/rollback", s.authenticated(s.handleRollbackRollout))
 	// Agent self-update through the same rings (agentupdate.go).
 	s.mux.Handle("GET /api/v1/agent-update", s.authenticated(s.handleAgentUpdateStatus))
