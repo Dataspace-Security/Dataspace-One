@@ -301,6 +301,10 @@ export interface Home {
     /** Offline devices not seen for 60 days (quarantined): a subset of
      *  `offline`, still in the fleet. */
     quarantined: number;
+    /** Live devices set to Enforce mode while the emergency stop is off:
+     *  the scale on the posture's "Policies enforcing". Absent from older
+     *  servers. */
+    in_enforce_mode?: number;
     no_policies: number;
     os_cannot_block: number;
     emergency_stop: number;

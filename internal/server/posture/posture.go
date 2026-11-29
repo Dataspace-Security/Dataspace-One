@@ -6,9 +6,14 @@
 // the same figure as the Overview card of that name --
 //
 //	devices protected     protected devices of the enrolled fleet (GET /home)
-//	policies enforcing    switched-on policies in the Enforce stage
+//	policies enforcing    switched-on policies in the Enforce stage, scaled by
+//	                      the share of devices checking in set to Enforce mode
 //	incidents within SLA  open incidents not past their SLA (all, when none is open)
 //	patch compliance      fully patched devices (GET /patch/compliance)
+//
+// "Policies enforcing" is scaled because a policy only enforces where a device
+// is set to Enforce: with every device in Monitor it earns 0, however many
+// policies are in the Enforce stage (round-4 decision O1, 2026-11-29).
 //
 // A part earns 25 x its share, rounded to a whole point, and the score is the
 // sum of the four parts' points, so the parts shown always add up to it. A
@@ -21,6 +26,7 @@
 package posture
 
 import (
+	"fmt"
 	"math"
 	"sort"
 )
@@ -30,7 +36,7 @@ const MaxPoints = 25
 
 // Formula is the one-sentence explanation the console shows as the gauge's
 // tooltip. Keep it in step with Compute.
-const Formula = "Out of 100: four equal parts of 25 points, for devices protected, policies enforcing, incidents within SLA and patch compliance; each part earns 25 × its share, and a part with nothing to measure yet earns 0."
+const Formula = "Out of 100: four equal parts of 25 points, for devices protected, policies enforcing (scaled by the share of devices checking in that are set to Enforce), incidents within SLA and patch compliance; each part earns 25 × its share, and a part with nothing to measure yet earns 0."
 
 // Factor keys, in the order the parts are listed.
 const (
@@ -56,6 +62,11 @@ type Input struct {
 
 	PoliciesEnforcing int
 	PoliciesEnabled   int
+	// DevicesLive is the devices checking in (home's Live); DevicesInEnforce
+	// those of them set to Enforce mode with the emergency stop off (home's
+	// InEnforceMode). Their share scales "Policies enforcing".
+	DevicesLive      int
+	DevicesInEnforce int
 
 	IncidentsOpen int
 	IncidentsLate int
@@ -86,6 +97,11 @@ type Factor struct {
 	// Actionable is false when the workspace cannot raise the part itself
 	// (Patcher not in the plan, the patch service unavailable).
 	Actionable bool `json:"actionable"`
+	// DevicesEnforcing of DevicesLive is the scale on "Policies enforcing":
+	// the devices checking in set to Enforce mode. Set on that part only,
+	// once a policy is switched on.
+	DevicesEnforcing *int `json:"devices_enforcing,omitempty"`
+	DevicesLive      *int `json:"devices_live,omitempty"`
 }
 
 // QuickWin is a part below its maximum, and what fixing it is worth.
@@ -107,6 +123,11 @@ type Result struct {
 
 // QuickWinLimit is how many quick wins are named.
 const QuickWinLimit = 2
+
+// clamp keeps n within 0..limit.
+func clamp(n, limit int) int {
+	return min(max(n, 0), max(limit, 0))
+}
 
 func share(num, den int) (points int, percent *int) {
 	if den <= 0 {
@@ -140,14 +161,29 @@ func Compute(in Input) Result {
 		factors = append(factors, f)
 	}
 
-	// Policies enforcing.
+	// Policies enforcing: the policies' share times the devices' share, so
+	// a policy in the Enforce stage counts only as far as the fleet that is
+	// set to carry it out.
 	{
 		f := Factor{Key: KeyPolicies, Label: "Policies enforcing", Max: MaxPoints,
 			Numerator: in.PoliciesEnforcing, Denominator: in.PoliciesEnabled, Actionable: true}
 		if in.PoliciesEnabled > 0 {
-			f.Points, f.Percent = share(in.PoliciesEnforcing, in.PoliciesEnabled)
+			pe := clamp(in.PoliciesEnforcing, in.PoliciesEnabled)
+			dl := max(in.DevicesLive, 0)
+			de := clamp(in.DevicesInEnforce, dl)
+			f.DevicesEnforcing, f.DevicesLive = &de, &dl
 			f.Measured = true
-			f.Detail = "Switched-on policies in the Enforce stage, of every switched-on policy."
+			scale := 0.0
+			if dl > 0 {
+				scale = float64(pe) / float64(in.PoliciesEnabled) * float64(de) / float64(dl)
+			}
+			p := int(math.Round(100 * scale))
+			f.Points, f.Percent = int(math.Round(float64(MaxPoints)*scale)), &p
+			if dl == 0 {
+				f.Detail = fmt.Sprintf("%d of %d switched-on policies are set to Enforce, but no device is checking in, so none is enforced anywhere.", pe, in.PoliciesEnabled)
+			} else {
+				f.Detail = fmt.Sprintf("%d of %d switched-on policies are set to Enforce, scaled by the %d of %d devices checking in that are set to Enforce mode.", pe, in.PoliciesEnabled, de, dl)
+			}
 		} else {
 			f.Detail = "No policy is switched on yet."
 		}
@@ -236,6 +272,17 @@ func actionFor(f Factor) string {
 	case KeyPolicies:
 		if !f.Measured {
 			return "Switch on a policy"
+		}
+		policiesShort := f.Numerator < f.Denominator
+		devicesShort := f.DevicesLive != nil && f.DevicesEnforcing != nil &&
+			(*f.DevicesLive == 0 || *f.DevicesEnforcing < *f.DevicesLive)
+		switch {
+		case f.DevicesLive != nil && *f.DevicesLive == 0:
+			return "Get devices checking in, set to Enforce mode"
+		case policiesShort && devicesShort:
+			return "Move policies to Enforce and set devices to Enforce mode"
+		case devicesShort:
+			return "Set the devices checking in to Enforce mode"
 		}
 		return "Move policies from Simulate or Notify to Enforce"
 	case KeySLA:

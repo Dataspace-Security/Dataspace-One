@@ -476,7 +476,12 @@ export function Dashboard({
     enabledPolicyIds: policies.data
       ? new Set(policies.data.filter((p) => p.Enabled).map((p) => p.ID))
       : undefined,
-    enforcement: enforcement.data,
+    // O1: "Policies enforcing" is scaled by the devices checking in that are
+    // set to Enforce, the server's own figure (GET /home).
+    devicesEnforcing:
+      home.data && home.data.counts.in_enforce_mode !== undefined
+        ? { enforcing: home.data.counts.in_enforce_mode, live: home.data.counts.live }
+        : undefined,
     incidents: incidents.data,
     patches: patches.data,
     now: new Date(now),
