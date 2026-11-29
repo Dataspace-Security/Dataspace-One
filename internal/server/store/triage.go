@@ -102,12 +102,83 @@ func (db *DB) ListIncidentNotes(ctx context.Context, tenantID, incidentID uuid.U
 	return out, err
 }
 
+// ErrIncidentChanged is returned when a write carried a precondition -- the
+// status the caller last saw, or the owner it last saw -- and the incident no
+// longer matches it: someone else, or the same person in another tab, changed
+// it first. The caller must re-read before acting, because the action was
+// chosen against a state that no longer exists.
+type ErrIncidentChanged struct {
+	// Status and AssignedTo are what the incident holds now.
+	Status     string
+	AssignedTo *uuid.UUID
+}
+
+func (e *ErrIncidentChanged) Error() string {
+	return "store: incident changed since it was read (now " + e.Status + ")"
+}
+
+// IncidentPrecondition is what a caller believes about an incident before
+// writing to it. Each part is checked only when set; the zero value checks
+// nothing, which is what callers without a read to compare against (the
+// integrations, the bulk paths) pass.
+type IncidentPrecondition struct {
+	// Status, when non-empty, is the status the caller last saw.
+	Status string
+	// CheckOwner says to compare the owner; Owner is the one the caller last
+	// saw, nil meaning unassigned.
+	CheckOwner bool
+	Owner      *uuid.UUID
+}
+
+// where is the extra SQL condition, with its arguments numbered from next.
+func (pc IncidentPrecondition) where(next int) (string, []any) {
+	var (
+		sql  string
+		args []any
+	)
+	if pc.Status != "" {
+		sql += fmt.Sprintf(" and status = $%d", next)
+		args = append(args, pc.Status)
+		next++
+	}
+	if pc.CheckOwner {
+		sql += fmt.Sprintf(" and assigned_to is not distinct from $%d::uuid", next)
+		args = append(args, pc.Owner)
+	}
+	return sql, args
+}
+
+// incidentMissOrChanged tells "no such incident" from "it moved under you"
+// after an update touched no row.
+func incidentMissOrChanged(ctx context.Context, tx pgx.Tx, incidentID uuid.UUID, pc IncidentPrecondition) error {
+	if pc.Status == "" && !pc.CheckOwner {
+		return pgx.ErrNoRows
+	}
+	var changed ErrIncidentChanged
+	err := tx.QueryRow(ctx, `select status, assigned_to from incidents where id = $1`, incidentID).
+		Scan(&changed.Status, &changed.AssignedTo)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return pgx.ErrNoRows
+	}
+	if err != nil {
+		return err
+	}
+	return &changed
+}
+
 // AssignIncident gives an incident an owner, or clears it when to is nil.
 //
 // Assigning also moves a new incident to investigating. An incident with an
 // owner that still reads "new" is a queue that lies to the next analyst who
 // looks at it.
 func (db *DB) AssignIncident(ctx context.Context, tenantID, incidentID uuid.UUID, to *uuid.UUID) error {
+	return db.AssignIncidentIf(ctx, tenantID, incidentID, to, IncidentPrecondition{})
+}
+
+// AssignIncidentIf is AssignIncident, refused with *ErrIncidentChanged when
+// the incident no longer matches what the caller last saw.
+func (db *DB) AssignIncidentIf(ctx context.Context, tenantID, incidentID uuid.UUID, to *uuid.UUID, pc IncidentPrecondition) error {
+	cond, extra := pc.where(3)
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			update incidents
@@ -117,12 +188,12 @@ func (db *DB) AssignIncident(ctx context.Context, tenantID, incidentID uuid.UUID
 			        else status
 			    end,
 			    updated_at = now()
-			where id = $1`, incidentID, to)
+			where id = $1`+cond, append([]any{incidentID, to}, extra...)...)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			return pgx.ErrNoRows
+			return incidentMissOrChanged(ctx, tx, incidentID, pc)
 		}
 		return nil
 	})
@@ -136,21 +207,31 @@ func (db *DB) AssignIncident(ctx context.Context, tenantID, incidentID uuid.UUID
 // that can reach 'resolved' with resolution left null would make every
 // false-positive-rate number in the compliance reporting wrong.
 func (db *DB) SetIncidentStatus(ctx context.Context, tenantID, incidentID uuid.UUID, status string) error {
+	return db.SetIncidentStatusIf(ctx, tenantID, incidentID, status, IncidentPrecondition{})
+}
+
+// SetIncidentStatusIf is SetIncidentStatus with a precondition. Setting a
+// status clears a resolution, so a tab that last saw the incident open and
+// sends "waiting" after someone else resolved it would silently reopen the
+// case and erase its verdict; with pc.Status set, that write is refused with
+// *ErrIncidentChanged instead.
+func (db *DB) SetIncidentStatusIf(ctx context.Context, tenantID, incidentID uuid.UUID, status string, pc IncidentPrecondition) error {
 	if status != "new" && status != "investigating" && status != "waiting" {
 		return fmt.Errorf("store: %q is not a status this call may set", status)
 	}
+	cond, extra := pc.where(3)
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			update incidents
 			set status = $2, resolution = null, resolved_by = null, resolved_at = null,
 			    fp_detector = null, fp_cause = null,
 			    updated_at = now()
-			where id = $1`, incidentID, status)
+			where id = $1`+cond, append([]any{incidentID, status}, extra...)...)
 		if err != nil {
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			return pgx.ErrNoRows
+			return incidentMissOrChanged(ctx, tx, incidentID, pc)
 		}
 		return nil
 	})

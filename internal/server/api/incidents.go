@@ -69,6 +69,9 @@ type resolveRequest struct {
 	// policy, other). Both optional; they feed the tuning view.
 	FPDetector string `json:"fp_detector"`
 	FPCause    string `json:"fp_cause"`
+	// ExpectedStatus is the status the console last saw, optional; a
+	// mismatch is 409, so a stale tab cannot overwrite a colleague's verdict.
+	ExpectedStatus string `json:"expected_status"`
 }
 
 // handleResolveIncident closes an incident with an analyst's verdict.
@@ -107,14 +110,14 @@ func (s *Server) handleResolveIncident(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	pc, ok := incidentPrecondition(w, r, req.ExpectedStatus, nil)
+	if !ok {
+		return
+	}
 	if err := s.db.ResolveIncidentAs(r.Context(), p.TenantID, incidentID, store.Resolution{
-		Resolution: req.Resolution, FPDetector: detector, FPCause: cause,
+		Resolution: req.Resolution, FPDetector: detector, FPCause: cause, Expect: pc,
 	}, p.UserID); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, r, http.StatusNotFound, "not found")
-			return
-		}
-		s.fail(w, r, err)
+		s.writeIncidentWriteError(w, r, err)
 		return
 	}
 

@@ -66,7 +66,12 @@ vi.mock("../lib/itOps", async () => {
   };
 });
 
-import { api, type Incident } from "../lib/api";
+import {
+  api,
+  ApiError,
+  INCIDENT_CHANGED_EVENT,
+  type Incident,
+} from "../lib/api";
 import { inboxApi } from "../lib/inbox";
 import { itOpsApi } from "../lib/itOps";
 import { p2Api, type IncidentDetailResponse } from "../lib/api-p2";
@@ -529,6 +534,43 @@ describe("the incident page", () => {
     expect(
       (within(dialog).getByLabelText("False positive") as HTMLInputElement).checked,
     ).toBe(true);
+  });
+
+  it("refuses a stale status change: says the incident changed and reloads it (H3)", async () => {
+    (known as Record<string, unknown>).setIncidentStatus = vi.fn(async (id: string) => {
+      // What the real api.setIncidentStatus does on a 409 incident_changed.
+      window.dispatchEvent(new CustomEvent(INCIDENT_CHANGED_EVENT, { detail: { id } }));
+      throw new ApiError(
+        409,
+        "This incident changed in another tab or by someone else (it is now resolved). Nothing was changed; reload it and try again.",
+        "incident_changed",
+      );
+    });
+    renderAt(`/incidents/${overdue.id}`);
+    await screen.findByRole("heading", { name: /ravi\.k copied/ });
+    const reads = vi.mocked(p2Api.incident).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Waiting on someone" }));
+    await waitFor(() =>
+      expect(known.setIncidentStatus).toHaveBeenCalledWith(overdue.id, "waiting", { status: "new" }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/This incident changed in another tab or by someone else/);
+    await waitFor(() =>
+      expect(vi.mocked(p2Api.incident).mock.calls.length).toBeGreaterThan(reads),
+    );
+    // Told once, by the page: the control's own notice does not repeat it.
+    expect(screen.getAllByText(/changed in another tab or by someone else/)).toHaveLength(1);
+    delete (known as Record<string, unknown>).setIncidentStatus;
+  });
+
+  it("reloads the incident when the tab regains focus", async () => {
+    renderAt(`/incidents/${overdue.id}`);
+    await screen.findByRole("heading", { name: /ravi\.k copied/ });
+    const reads = vi.mocked(p2Api.incident).mock.calls.length;
+    fireEvent.focus(window);
+    await waitFor(() =>
+      expect(vi.mocked(p2Api.incident).mock.calls.length).toBeGreaterThan(reads),
+    );
   });
 
   it("says so when the incident does not exist", async () => {

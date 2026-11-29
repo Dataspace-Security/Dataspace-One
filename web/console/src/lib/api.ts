@@ -182,6 +182,52 @@ async function send<T>(
   return body as T;
 }
 
+/** What a person is told when an incident write was refused because the
+ *  incident moved since the page read it (409 incident_changed). */
+export const INCIDENT_CHANGED =
+  "This incident changed in another tab or by someone else";
+
+/** The event an incident page listens for to reload itself after a write
+ *  was refused as stale; detail.id is the incident. */
+export const INCIDENT_CHANGED_EVENT = "dss:incident-changed";
+
+/** True for the server's "the incident moved under you" refusal. */
+export function isIncidentChanged(err: unknown): boolean {
+  return (
+    err instanceof ApiError && err.status === 409 && err.code === "incident_changed"
+  );
+}
+
+/** What the page last saw of an incident, sent with a write so the server
+ *  refuses it (409) when someone else changed the incident first. */
+export interface IncidentExpectation {
+  status?: Incident["status"];
+  /** The owner last seen; null means unassigned. Omit to not check. */
+  assigned_to?: string | null;
+}
+
+function expectationBody(expect?: IncidentExpectation): Record<string, unknown> {
+  if (!expect) return {};
+  const out: Record<string, unknown> = {};
+  if (expect.status) out.expected_status = expect.status;
+  if (expect.assigned_to !== undefined) out.expected_assigned_to = expect.assigned_to ?? "";
+  return out;
+}
+
+/** Sends an incident write; a stale refusal is announced so the open
+ *  incident page reloads, then re-thrown for the caller to show. */
+export function incidentWrite<T>(id: string, path: string, body: Record<string, unknown>, expect?: IncidentExpectation): Promise<T> {
+  return request<T>(path, {
+    method: "POST",
+    body: JSON.stringify({ ...body, ...expectationBody(expect) }),
+  }).catch((err: unknown) => {
+    if (isIncidentChanged(err) && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(INCIDENT_CHANGED_EVENT, { detail: { id } }));
+    }
+    throw err;
+  });
+}
+
 /** Retry-After as seconds: the delta-seconds form, or an HTTP date turned
  *  into the seconds left until it. Undefined when absent or unreadable. */
 export function retryAfterSeconds(
@@ -2181,20 +2227,27 @@ export const api = {
       (r) => r.policies ?? [],
     ),
 
-  assignIncident: (id: string, assignedTo: string | null) =>
-    request<{ assigned_to: string | null }>(`/api/v1/incidents/${id}/assign`, {
-      method: "POST",
-      body: JSON.stringify({ assigned_to: assignedTo }),
-    }),
+  /** expect, when given, is what the page last saw; a change since is
+   *  refused with 409 incident_changed (see isIncidentChanged). */
+  assignIncident: (id: string, assignedTo: string | null, expect?: IncidentExpectation) =>
+    incidentWrite<{ assigned_to: string | null }>(
+      id,
+      `/api/v1/incidents/${id}/assign`,
+      { assigned_to: assignedTo },
+      expect,
+    ),
 
   setIncidentStatus: (
     id: string,
     status: "new" | "investigating" | "waiting",
+    expect?: IncidentExpectation,
   ) =>
-    request<{ status: string }>(`/api/v1/incidents/${id}/status`, {
-      method: "POST",
-      body: JSON.stringify({ status }),
-    }),
+    incidentWrite<{ status: string }>(
+      id,
+      `/api/v1/incidents/${id}/status`,
+      { status },
+      expect,
+    ),
 
   incidentNotes: (id: string) =>
     request<{ notes: IncidentNote[] | null }>(
@@ -2218,11 +2271,13 @@ export const api = {
   eventEvidence: (eventID: string) =>
     request<EvidenceItem[]>(`/api/v1/events/${eventID}/evidence`),
 
-  resolveIncident: (id: string, resolution: string) =>
-    request<{ status: string }>(`/api/v1/incidents/${id}/resolve`, {
-      method: "POST",
-      body: JSON.stringify({ resolution }),
-    }),
+  resolveIncident: (id: string, resolution: string, expect?: IncidentExpectation) =>
+    incidentWrite<{ status: string }>(
+      id,
+      `/api/v1/incidents/${id}/resolve`,
+      { resolution },
+      expect,
+    ),
 
   /**
    * The queue of remote-approval requests waiting on a decision -- the

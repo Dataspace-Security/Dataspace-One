@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   api,
+  isIncidentChanged,
   type EvidenceItem,
   type Incident,
   type SessionInfo,
@@ -61,22 +62,30 @@ export function TriagePanel({
       onChanged(message);
       notes.reload();
     } catch (err) {
+      // A stale refusal is told by the incident page, which reloads.
+      if (isIncidentChanged(err)) return;
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
       setBusy(false);
     }
   };
 
+  // Each write names the owner and status this panel last showed, so a
+  // stale tab is refused (409) rather than overriding a colleague.
+  const owner = { assigned_to: incident.assigned_to ?? null };
   const takeIt = () =>
-    act(() => api.assignIncident(incident.id, session.user_id));
-  const release = () => act(() => api.assignIncident(incident.id, null));
+    act(() => api.assignIncident(incident.id, session.user_id, owner));
+  const release = () => act(() => api.assignIncident(incident.id, null, owner));
   const handTo = (userId: string) =>
-    act(() => api.assignIncident(incident.id, userId));
+    act(() => api.assignIncident(incident.id, userId, owner));
   const others = assignableMembers(members.data ?? [], session.user_id).filter(
     (u) => u.id !== incident.assigned_to,
   );
   const reopen = () =>
-    act(() => api.setIncidentStatus(incident.id, "investigating"), "Reopened.");
+    act(
+      () => api.setIncidentStatus(incident.id, "investigating", { status: incident.status }),
+      "Reopened.",
+    );
 
   const addNote = (event: React.FormEvent) => {
     event.preventDefault();
