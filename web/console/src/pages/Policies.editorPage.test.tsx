@@ -351,8 +351,14 @@ describe("the rollout card", () => {
     });
     expect(screen.getByRole("link", { name: /Open rollout/ })).toBeTruthy();
     fireEvent.click(promote);
+    // Confirmed first, with a reason, as on /rollout (FL-5).
+    expect(api.promoteRollout).not.toHaveBeenCalled();
+    fireEvent.change(await screen.findByLabelText("Reason"), {
+      target: { value: "pilot is clean" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Promote to broad" }));
     await waitFor(() =>
-      expect(api.promoteRollout).toHaveBeenCalledWith("r-7", false),
+      expect(api.promoteRollout).toHaveBeenCalledWith("r-7", false, "pilot is clean"),
     );
     expect(
       await screen.findByText("Bundle v3 is now at the broad ring."),

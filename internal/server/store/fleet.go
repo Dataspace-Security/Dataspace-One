@@ -303,10 +303,19 @@ func (db *DB) ListSoftwarePolicy(ctx context.Context, tenantID uuid.UUID) ([]Sof
 	return out, nil
 }
 
+// ErrSoftwarePolicyExists is a put for an app already on the list, without
+// the replace flag: the caller gets the existing entry back to show.
+var ErrSoftwarePolicyExists = errors.New("store: that app is already on the list")
+
 // PutSoftwarePolicy approves or blocks an app (matched by name and
 // publisher, ignoring letter case), returning the entry and the one it
 // replaced (nil when new).
-func (db *DB) PutSoftwarePolicy(ctx context.Context, tenantID uuid.UUID, p SoftwarePolicy, by *uuid.UUID, email string) (SoftwarePolicy, *SoftwarePolicy, error) {
+//
+// An app already on the list is changed only when replace is set. Without
+// it the put returns ErrSoftwarePolicyExists and the existing entry as the
+// second value: adding an app again from a form that reset to "Approved"
+// must not quietly un-flag a risky tool across the fleet.
+func (db *DB) PutSoftwarePolicy(ctx context.Context, tenantID uuid.UUID, p SoftwarePolicy, replace bool, by *uuid.UUID, email string) (SoftwarePolicy, *SoftwarePolicy, error) {
 	var (
 		out    SoftwarePolicy
 		before *SoftwarePolicy
@@ -315,12 +324,16 @@ func (db *DB) PutSoftwarePolicy(ctx context.Context, tenantID uuid.UUID, p Softw
 		var prev SoftwarePolicy
 		err := tx.QueryRow(ctx, `
 			select id, name, publisher, status, category, risk, note, updated_by_email, updated_at
-			from software_policy where lower(name) = lower($1) and lower(publisher) = lower($2)`,
+			from software_policy where lower(name) = lower($1) and lower(publisher) = lower($2)
+			for update`,
 			p.Name, p.Publisher).Scan(&prev.ID, &prev.Name, &prev.Publisher, &prev.Status, &prev.Category,
 			&prev.Risk, &prev.Note, &prev.UpdatedByEmail, &prev.UpdatedAt)
 		switch {
 		case err == nil:
 			before = &prev
+			if !replace {
+				return ErrSoftwarePolicyExists
+			}
 			p.ID = prev.ID
 		case errors.Is(err, pgx.ErrNoRows):
 			p.ID = NewID()
@@ -339,6 +352,9 @@ func (db *DB) PutSoftwarePolicy(ctx context.Context, tenantID uuid.UUID, p Softw
 			&out.ID, &out.Name, &out.Publisher, &out.Status, &out.Category, &out.Risk, &out.Note,
 			&out.UpdatedByEmail, &out.UpdatedAt)
 	})
+	if errors.Is(err, ErrSoftwarePolicyExists) {
+		return SoftwarePolicy{}, before, err
+	}
 	if err != nil {
 		return SoftwarePolicy{}, nil, fmt.Errorf("store: put software policy: %w", err)
 	}

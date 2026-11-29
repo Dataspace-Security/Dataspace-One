@@ -203,8 +203,9 @@ func TestInstallersAndRepositoryFilesAreServed(t *testing.T) {
 	}
 }
 
-// Without a manifest the folder is served as it always was: raw binaries, the
-// MSI by its old name, and no installers.json.
+// Without a manifest the folder is served as it always was: raw binaries and
+// the MSI by its old name. installers.json is an empty manifest (200), so the
+// console states "no signed installers published" without a 404.
 func TestNoManifestKeepsTodaysDownloads(t *testing.T) {
 	dir := t.TempDir()
 	for name, body := range map[string]string{
@@ -217,8 +218,16 @@ func TestNoManifestKeepsTodaysDownloads(t *testing.T) {
 	}
 	writeRealSums(t, dir)
 	h := distServer(t, dir)
-	if rec := get(h, http.MethodGet, "/downloads/agent/installers.json"); rec.Code != http.StatusNotFound {
-		t.Errorf("installers.json without a manifest: %d", rec.Code)
+	rec := get(h, http.MethodGet, "/downloads/agent/installers.json")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("installers.json without a manifest: %d", rec.Code)
+	}
+	var empty installers.Manifest
+	if err := json.Unmarshal(rec.Body.Bytes(), &empty); err != nil {
+		t.Fatal(err)
+	}
+	if empty.Schema != installers.Schema || empty.Installers == nil || len(empty.Installers) != 0 {
+		t.Errorf("installers.json without a manifest = %s, want schema %d and an empty list", rec.Body, installers.Schema)
 	}
 	for _, name := range []string{"dssone-agent-linux-amd64", "DataspaceOneAgent-x64.msi", "SHA256SUMS"} {
 		if rec := get(h, http.MethodGet, "/downloads/agent/"+name); rec.Code != http.StatusOK {

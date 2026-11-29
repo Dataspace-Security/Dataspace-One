@@ -187,17 +187,42 @@ describe("Rollout page", () => {
     expect(screen.getByText("complete")).toBeTruthy();
   });
 
-  it("promotes from the header and reports where the bundle went", async () => {
+  it("promotes from the header only after a confirm that names the ring, the devices and the rollback, with a reason (FL-5)", async () => {
     renderPage();
     fireEvent.click(
       await screen.findByRole("button", { name: /Promote to early/ }),
     );
+    // Nothing moved yet: the confirm says what will happen.
+    expect(mocked.promoteRollout).not.toHaveBeenCalled();
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("Promote bundle v3 to the early ring?");
+    expect(dialog.textContent).toContain("No device is in that ring yet");
+    expect(dialog.textContent).toContain("You can roll it back");
+    const confirm = within(dialog).getByRole("button", { name: "Promote to early" });
+    expect((confirm as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "canary looks clean" },
+    });
+    fireEvent.click(confirm);
     await waitFor(() =>
-      expect(mocked.promoteRollout).toHaveBeenCalledWith("r-3", false),
+      expect(mocked.promoteRollout).toHaveBeenCalledWith("r-3", false, "canary looks clean"),
     );
     expect(
       await screen.findByText("Bundle v3 is now at the early ring."),
     ).toBeTruthy();
+  });
+
+  it("shows a promote held for a second person as a warning, not a success", async () => {
+    mocked.promoteRollout.mockResolvedValue({ approval_id: "a-1", status: "pending" });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: /Promote to early/ }));
+    const dialog = await screen.findByRole("dialog");
+    fireEvent.change(within(dialog).getByLabelText("Reason"), { target: { value: "ready" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Promote to early" }));
+    const held = await screen.findByText(/waits for a second Owner or Admin/);
+    expect(held.closest(".bg-tone-warning-bg")).toBeTruthy();
+    expect(held.closest(".bg-tone-success-bg")).toBeNull();
+    expect(screen.queryByText(/is now at the/)).toBeNull();
   });
 
   it("halts through the ⋯ menu, with the default reason when none is given", async () => {
@@ -267,6 +292,54 @@ describe("Rollout page", () => {
     ).toBeNull();
   });
 
+  it("says a bundle a newer publish stopped is stopped, not superseded, until the newer one reaches it", async () => {
+    mocked.rolloutStatus.mockResolvedValue(
+      status({
+        recent: [
+          row,
+          { ...row, id: "r-2", bundle_version: 2, ring: 3, ring_name: "broad", status: "stopped", rollback_to: undefined },
+        ],
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText("stopped widening")).toBeTruthy();
+    expect(screen.queryByText("superseded by a newer bundle")).toBeNull();
+  });
+
+  it("does not promise automatic promotion from an empty pilot ring (FL-6)", async () => {
+    const pilot = { ...row, ring: 0, ring_name: "pilot", ring_entered_at: new Date().toISOString() };
+    mocked.rolloutStatus.mockResolvedValue(
+      status({
+        active: pilot,
+        rings: [{ ...rings[0]!, devices: 0, pinned: 0 }, ...rings.slice(1)],
+        rolling: [
+          {
+            ...pilot,
+            assessment: {
+              ring: 0,
+              health: { ...health, ring: 0, devices: 0, reporting: 0, on_version: 0 },
+              promote: false,
+              reason: "soaking for another 18 min",
+              soaked: false,
+              reporting_needed: 2,
+            },
+          },
+        ],
+      }),
+    );
+    renderPage();
+    const card = (await screen.findByText(/Next ring ·/)).closest("section")!;
+    expect(card.textContent).toContain("Next ring · By hand");
+    expect(card.textContent).not.toContain("Promotes by itself");
+    expect(card.textContent).not.toContain("soaking for another");
+    expect(card.textContent).toContain(
+      "The pilot ring has no devices to report (2 must), so it cannot promote by itself: an owner or admin must promote it.",
+    );
+    // One promote button, the card's; and the ring gates say the same.
+    expect(within(card).getByRole("button", { name: /Promote now/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Promote to canary/ })).toBeNull();
+  });
+
   it("offers Promote anyway when a gate failed after the soak", async () => {
     mocked.rolloutStatus.mockResolvedValue(
       status({
@@ -290,8 +363,14 @@ describe("Rollout page", () => {
     });
     expect((promote as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Promote anyway" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent).toContain("recorded as an override");
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "crash is a known test machine" },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Promote anyway" }));
     await waitFor(() =>
-      expect(mocked.promoteRollout).toHaveBeenCalledWith("r-3", true),
+      expect(mocked.promoteRollout).toHaveBeenCalledWith("r-3", true, "crash is a known test machine"),
     );
   });
 

@@ -31,6 +31,7 @@ import {
   type BundleSummary,
   type DeviceGroup,
   type RingHealth,
+  type RingSummary,
   type RollingRollout,
   type RolloutImpact,
   type RolloutRow,
@@ -49,6 +50,7 @@ import {
   ringCutoffHint,
   ringShareLabel,
   rolloutState,
+  cannotSelfPromote,
   SPEED_INFO,
   WEEKDAYS,
   windowSummary,
@@ -56,6 +58,8 @@ import {
   RING_STAGE_CHIP,
 } from "../lib/stages";
 import { useAsync } from "../lib/useAsync";
+import { resultTone, waitingForApproval } from "../lib/api-p8";
+import { promoteImpact } from "../lib/rolloutPromote";
 import { useMediaQuery } from "../lib/useMediaQuery";
 import {
   ringGates,
@@ -118,6 +122,8 @@ const CARD = "rounded-lg border border-border bg-card shadow-sm";
 type OpenDialog =
   | { kind: "halt"; row: RolloutRow }
   | { kind: "rollback"; row: RolloutRow }
+  | { kind: "promote"; row: RollingRollout; force: boolean }
+  | { kind: "promote-all"; row: RollingRollout }
   | undefined;
 
 /**
@@ -189,15 +195,25 @@ export function Rollout({
 
   const rollBack = (row: RolloutRow, note: string) =>
     act("rollback", () => rollBackRollout(row, note));
-  const promote = (row: RolloutRow, force: boolean) =>
-    act("promote", () => promoteRollout(row, force));
-  const promoteAll = (row: RolloutRow) =>
-    act("promote-all", async () =>
-      walkNotice(
-        `Bundle v${row.bundle_version}`,
-        await api.promoteRolloutThroughRings(row.id),
-      ),
-    );
+  // Every promote by hand is confirmed first (FL-5): the dialog names the
+  // ring, the devices it reaches and that it can be rolled back, and takes
+  // the reason the audit row records.
+  const promote = (row: RollingRollout, force: boolean) =>
+    setDialog({ kind: "promote", row, force });
+  const promoteAll = (row: RollingRollout) =>
+    setDialog({ kind: "promote-all", row });
+  const confirmPromote = (open: NonNullable<OpenDialog>, reason: string) => {
+    setDialog(undefined);
+    if (open.kind === "promote")
+      void act("promote", () => promoteRollout(open.row, open.force, reason));
+    else if (open.kind === "promote-all")
+      void act("promote-all", async () =>
+        walkNotice(
+          `Bundle v${open.row.bundle_version}`,
+          await api.promoteRolloutThroughRings(open.row.id, reason),
+        ),
+      );
+  };
   const halt = (row: RolloutRow, reason: string) =>
     act("halt", async () => {
       await api.haltRollout(row.id, reason);
@@ -277,7 +293,7 @@ export function Rollout({
       {header(single ? actionsFor(single) : undefined)}
 
       {error ? <Notice>{error}</Notice> : null}
-      {notice ? <Notice tone="success">{notice}</Notice> : null}
+      {notice ? <Notice tone={resultTone(notice)}>{notice}</Notice> : null}
 
       {data.enforcement.disabled ? (
         <div
@@ -431,6 +447,13 @@ export function Rollout({
           setDialog(undefined);
         }}
       />
+      <PromoteDialog
+        open={dialog?.kind === "promote" || dialog?.kind === "promote-all" ? dialog : undefined}
+        rings={data.rings}
+        busy={busy}
+        onClose={() => setDialog(undefined)}
+        onConfirm={confirmPromote}
+      />
       <RollBackDialog
         row={dialog?.kind === "rollback" ? dialog.row : undefined}
         busy={busy}
@@ -455,12 +478,16 @@ export function rollingOf(data: RolloutStatus | undefined): RollingRollout[] {
   );
 }
 
-/** Promote one ring, and the sentence that says where it landed. */
+/** Promote one ring, and the sentence that says where it landed -- or, for
+ *  a 202 held for a second person, the held sentence (resultTone: amber). */
 export async function promoteRollout(
   row: RolloutRow,
   force: boolean,
+  reason = "",
 ): Promise<string> {
-  const result = await api.promoteRollout(row.id, force);
+  const result = await api.promoteRollout(row.id, force, reason);
+  const held = waitingForApproval(result);
+  if (held) return held;
   return `Bundle v${row.bundle_version} is now at the ${result.ring_name} ring.`;
 }
 
@@ -543,7 +570,7 @@ function ScopeActions({
   onWindow: () => void;
 }) {
   const a = row.assessment;
-  const showPromote = !(a?.awaiting_devices && canPromote);
+  const showPromote = !((a?.awaiting_devices || cannotSelfPromote(row)) && canPromote);
   const needsForce = needsForceOf(row);
   return (
     <>
@@ -996,6 +1023,58 @@ function StopState({ state }: { state: RolloutStatus["enforcement"] }) {
 }
 
 /* --- Roll back and halt (dialogs) ------------------------------------------ */
+
+/**
+ * The Promote confirmation (FL-5): which ring, how many devices, the ring's
+ * evidence, that it can be rolled back, and the reason the audit row keeps.
+ * Shared by Promote, Promote now, Promote anyway and Promote through all
+ * remaining rings.
+ */
+export function PromoteDialog({
+  open,
+  rings,
+  busy,
+  onClose,
+  onConfirm,
+}: {
+  open:
+    | { kind: "promote"; row: RollingRollout; force: boolean }
+    | { kind: "promote-all"; row: RollingRollout }
+    | undefined;
+  rings: RingSummary[];
+  busy: string | undefined;
+  onClose: () => void;
+  onConfirm: (
+    open:
+      | { kind: "promote"; row: RollingRollout; force: boolean }
+      | { kind: "promote-all"; row: RollingRollout },
+    reason: string,
+  ) => void;
+}) {
+  const impact = open
+    ? promoteImpact(rings, open.row, {
+        all: open.kind === "promote-all",
+        force: open.kind === "promote" && open.force,
+      })
+    : undefined;
+  return (
+    <Dialog open={!!open} onOpenChange={(o) => (o ? null : onClose())}>
+      <DialogContent showCloseButton={false} className="p-0 sm:max-w-lg">
+        <DialogTitle className="sr-only">{impact?.title ?? "Promote"}</DialogTitle>
+        {open && impact ? (
+          <ConfirmReason
+            title={impact.title}
+            body={impact.body}
+            confirmLabel={impact.confirmLabel}
+            busy={busy === open.kind}
+            onConfirm={(reason) => onConfirm(open, reason)}
+            onCancel={onClose}
+          />
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
 
 export function RollBackDialog({
   row,
@@ -1478,10 +1557,13 @@ function GateCard({
   const held = assessment?.hold ?? false;
 
   const eff = effectiveGate(row, gate, defaultSoak);
+  // FL-6: a ring that can never gather its reporting floor does not promote
+  // by itself, so the card must not promise it will or count down a soak.
+  const stuck = speed !== "emergency" && cannotSelfPromote(row);
   const mode =
     speed === "emergency"
       ? { icon: Zap, label: "No waiting" }
-      : eff.automatic
+      : eff.automatic && !stuck
         ? { icon: LockOpen, label: "Automatic" }
         : { icon: Hand, label: "By hand" };
   const soak = speed === "emergency" ? (row.soak_seconds ?? 0) : eff.soak;
@@ -1503,14 +1585,18 @@ function GateCard({
         </h3>
       </div>
       <p className="m-0 mt-2.5 text-[13px] leading-relaxed text-foreground-secondary">
-        {speed !== "emergency" && assessment
+        {stuck && assessment
+          ? `${eff.automatic ? "Promoting by itself" : "Promoting"} needs ${assessment.reporting_needed} ${row.ring_name} devices to report for ${duration(soak)} with no errors, and this ring has ${
+              assessment.health.devices === 0 ? "none" : `only ${assessment.health.devices}`
+            }.`
+          : speed !== "emergency" && assessment
           ? `${eff.automatic ? "Promotes by itself" : "An owner or admin promotes"} when ${
               assessment.reporting_needed
             } ${row.ring_name} ${assessment.reporting_needed === 1 ? "device has" : "devices have"} reported for ${duration(soak)} with no errors.`
           : SPEED_INFO[speed].description}
         {eff.fromGate ? " Set by this ring's gate." : ""}
       </p>
-      {speed !== "emergency" ? (
+      {speed !== "emergency" && !stuck ? (
         <div className="mt-3">
           <span
             className="block h-[5px] overflow-hidden rounded-full bg-muted"
@@ -1537,13 +1623,14 @@ function GateCard({
       ) : null}
 
       <div className="mt-3 flex flex-col gap-3 empty:hidden">
-        {assessment?.awaiting_devices ? (
+        {assessment && (assessment.awaiting_devices || stuck) ? (
           <RingAwaitingDevices
             ringName={row.ring_name}
             reportingNeeded={assessment.reporting_needed}
             canPromote={canPromote}
             busy={busy !== undefined}
             onPromote={() => onPromote(false)}
+            text={stuck ? state.text : undefined}
           />
         ) : assessment ? (
           <Notice tone={state.tone}>{state.text}</Notice>
@@ -1702,10 +1789,16 @@ function ImpactTable({ impact }: { impact: RolloutImpact }) {
 
 /* --- History -------------------------------------------------------------- */
 
+/** The history's tooltip for a rollout a newer publish stopped. */
+const STOPPED_HINT =
+  "A newer bundle was published before this one finished, so it stopped widening; the rings it reached keep it until a newer bundle reaches them.";
+
 function statusWords(row: RolloutRow): string {
   return row.status === "superseded"
     ? "superseded by a newer bundle"
-    : row.status === "rolled_back"
+    : row.status === "stopped"
+      ? "stopped widening"
+      : row.status === "rolled_back"
       ? "rolled back"
       : row.status;
 }
@@ -1713,7 +1806,7 @@ function statusWords(row: RolloutRow): string {
 function statusTone(row: RolloutRow): StatusTone {
   return row.status === "complete"
     ? "success"
-    : row.status === "rolling" || row.status === "superseded"
+    : row.status === "rolling" || row.status === "superseded" || row.status === "stopped"
       ? "neutral"
       : "danger";
 }
@@ -1783,8 +1876,10 @@ function RolloutHistory({ data }: { data: RolloutStatus }) {
                         tone={statusTone(row)}
                         title={
                           row.status === "superseded"
-                            ? "A newer bundle was published before this one finished rolling out; the newer one carries every rule this one did."
-                            : undefined
+                            ? "A newer bundle reached the rings this one had; the newer one carries every rule this one did."
+                            : row.status === "stopped"
+                              ? STOPPED_HINT
+                              : undefined
                         }
                       >
                         {statusWords(row)}

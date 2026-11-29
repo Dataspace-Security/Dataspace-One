@@ -3,9 +3,11 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
@@ -171,12 +173,23 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		// Force skips the health gate. Deliberately not "skip_soak": waiting is
 		// cheap to override, and ignoring crash telemetry is not.
 		Force bool `json:"force"`
+		// Reason is why the person promoted by hand, recorded on the audit
+		// row (and, past the pilot ring under the second-person gate, as the
+		// approval request's reason).
+		Reason string `json:"reason"`
 	}
 	if r.ContentLength > 0 {
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
 			writeError(w, r, http.StatusBadRequest, "malformed request")
 			return
 		}
+	}
+	reason, ok := promoteReason(w, r, req.Reason)
+	if !ok {
+		return
+	}
+	if reason != "" && strings.TrimSpace(r.Header.Get("X-Change-Reason")) == "" {
+		r.Header.Set("X-Change-Reason", reason)
 	}
 
 	// By id, not "the active rollout": a device group's rollout moves on its
@@ -262,7 +275,7 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		s.bundles.Notifier().NotifyTenant(p.TenantID, active.BundleVersion)
 	}
 
-	s.auditOn(r, p, "rollout.promote", "rollout", id.String(), map[string]any{
+	detail := map[string]any{
 		"bundle_version":   active.BundleVersion,
 		"from_ring":        active.Ring,
 		"to_ring":          ring,
@@ -270,13 +283,31 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		"outside_window":   assessment.OutsideWindow,
 		"awaiting_devices": assessment.AwaitingDevices,
 		"health":           assessment.Health,
-	})
+	}
+	if reason != "" {
+		detail["reason"] = reason
+	}
+	s.auditOn(r, p, "rollout.promote", "rollout", id.String(), detail)
 
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"ring":      ring,
 		"ring_name": rollout.RingName(ring),
 		"reason":    assessment.Reason,
 	})
+}
+
+// maxPromoteReason is the longest reason a promote records.
+const maxPromoteReason = 500
+
+// promoteReason trims a promote's reason and enforces its length. ok is false
+// after an error has been written.
+func promoteReason(w http.ResponseWriter, r *http.Request, reason string) (string, bool) {
+	reason = strings.TrimSpace(reason)
+	if utf8.RuneCountInString(reason) > maxPromoteReason {
+		writeError(w, r, http.StatusBadRequest, fmt.Sprintf("the reason is longer than %d characters", maxPromoteReason))
+		return "", false
+	}
+	return reason, true
 }
 
 // handlePromoteRolloutThroughRings widens a rollout through every remaining
@@ -297,6 +328,21 @@ func (s *Server) handlePromoteRolloutThroughRings(w http.ResponseWriter, r *http
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed rollout id")
+		return
+	}
+	var req struct {
+		// Reason is why the person widened every remaining ring, recorded
+		// on the audit row.
+		Reason string `json:"reason"`
+	}
+	if r.ContentLength > 0 {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+			writeError(w, r, http.StatusBadRequest, "malformed request")
+			return
+		}
+	}
+	reason, ok := promoteReason(w, r, req.Reason)
+	if !ok {
 		return
 	}
 	walk, active, err := s.rollouts.PromoteThroughRings(r.Context(), p.TenantID, id)
@@ -321,14 +367,18 @@ func (s *Server) handlePromoteRolloutThroughRings(w http.ResponseWriter, r *http
 	if s.bundles != nil {
 		s.bundles.Notifier().NotifyTenant(p.TenantID, active.BundleVersion)
 	}
-	s.auditOn(r, p, "rollout.promote_all", "rollout", id.String(), map[string]any{
+	allDetail := map[string]any{
 		"bundle_version": active.BundleVersion,
 		"from_ring":      walk.FromRing,
 		"to_ring":        walk.Ring,
 		"steps":          walk.Steps,
 		"stopped":        walk.Stopped,
 		"stop_reason":    walk.StopReason,
-	})
+	}
+	if reason != "" {
+		allDetail["reason"] = reason
+	}
+	s.auditOn(r, p, "rollout.promote_all", "rollout", id.String(), allDetail)
 	writeJSON(w, r, http.StatusOK, walk)
 }
 

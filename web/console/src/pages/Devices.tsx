@@ -1,7 +1,6 @@
 import {
   Fragment,
   useContext,
-  useEffect,
   useState,
   type ReactNode,
 } from "react";
@@ -102,6 +101,11 @@ import {
   type SortKey,
   type StatusKey,
 } from "../lib/devicesTable";
+import {
+  readDevicesUrl,
+  writeDevicesUrl,
+  type DevicesView,
+} from "../lib/devicesUrl";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
@@ -218,38 +222,41 @@ export function Devices({
       }
     | undefined
   >();
-  const [query_, setQuery] = useState("");
-  // The mock's facets: Status, OS, Protection and Group. Protection holds
-  // the old "Coverage gaps" and "Needs attention" toggles; Status holds
-  // "Active only" (everything but Retired) and "Uninstalled".
-  const [protectionF, setProtectionF] = useState<ProtectionKey[]>([]);
-  const [statusF, setStatusF] = useState<StatusKey[]>([]);
-  const [osF, setOsF] = useState<OsFamily[]>([]);
-  const [groupF, setGroupF] = useState<string[]>([]);
-  const [sort, setSort] = useState<{ key: SortKey; dir: SortDir } | undefined>();
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(10);
+  // The view -- search, the mock's facets (Status, OS, Protection, Group),
+  // sort, page and page size -- lives in the address (lib/devicesUrl.ts), so
+  // a reload, Back from a device's page and a shared link open the same
+  // view. Protection holds the old "Coverage gaps" and "Needs attention"
+  // toggles; Status holds "Active only" (everything but Retired) and
+  // "Uninstalled". ?q= (the command palette) and ?coverage=gaps (Home's
+  // "Needs you" row, a coverage-gap notification) still land here.
+  const [params, setParams] = useSearchParams();
+  const view = readDevicesUrl(params);
+  const {
+    q: query_,
+    protection: protectionF,
+    status: statusF,
+    os: osF,
+    group: groupF,
+    sort,
+    page,
+    pageSize,
+  } = view;
+  // One write per change: two setters in a row would each start from the
+  // same address and the second would undo the first.
+  const setView = (patch: Partial<DevicesView>) =>
+    setParams(writeDevicesUrl(params, { ...view, ...patch }), {
+      replace: true,
+    });
+  const resetFilters = () =>
+    setView({ q: "", protection: [], status: [], os: [], group: [], page: 0 });
   // Rows ticked for the bulk pilot pin / unpin (owners and admins).
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState<"pin" | "unpin" | undefined>();
   const [bulkBusy, setBulkBusy] = useState(false);
   const phone = useMediaQuery("(max-width: 639.98px)");
 
-  // ?q= pre-fills the filter -- how the command palette lands on one
-  // hostname. An effect, not initial state: the page does not remount for a
-  // new query string on the same path.
-  const [params] = useSearchParams();
-  const linkedQuery = params.get("q");
-  useEffect(() => {
-    if (linkedQuery !== null) setQuery(linkedQuery);
-  }, [linkedQuery]);
-  // ?coverage=gaps and ?device=<id>: where Home's "Needs you" row and a
-  // coverage-gap notification land.
-  const linkedCoverage = params.get("coverage");
+  // ?device=<id>: an old link to one device, sent on to its own page.
   const linkedDevice = params.get("device");
-  useEffect(() => {
-    if (linkedCoverage === "gaps") setProtectionF(["gap"]);
-  }, [linkedCoverage]);
   // Agent version and bundle are the two columns an operator working the
   // exceptions rarely reads; hidden by default so the row's health badges
   // fit a laptop screen, one chip away when a rollout question comes up.
@@ -575,14 +582,16 @@ export function Devices({
     shownPickable.length > 0 && shownPickable.every((d) => picked.has(d.ID));
   const someShownPicked = shownPickable.some((d) => picked.has(d.ID));
   const toggleSort = (key: SortKey) => {
-    setSort((cur) =>
-      !cur || cur.key !== key
-        ? { key, dir: ascFirst(key) ? "asc" : "desc" }
-        : cur.dir === (ascFirst(key) ? "asc" : "desc")
-          ? { key, dir: ascFirst(key) ? "desc" : "asc" }
-          : undefined,
-    );
-    setPage(0);
+    const cur = sort;
+    setView({
+      sort:
+        !cur || cur.key !== key
+          ? { key, dir: ascFirst(key) ? "asc" : "desc" }
+          : cur.dir === (ascFirst(key) ? "asc" : "desc")
+            ? { key, dir: ascFirst(key) ? "desc" : "asc" }
+            : undefined,
+      page: 0,
+    });
   };
   const toggleIn = <T,>(list: T[], v: T): T[] =>
     list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
@@ -866,10 +875,7 @@ export function Devices({
             className="h-[34px] rounded-md border-input bg-card pl-8 text-[13px] shadow-none"
             type="search"
             value={query_}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setPage(0);
-            }}
+            onChange={(e) => setView({ q: e.target.value, page: 0 })}
             placeholder="Filter devices…"
             aria-label="Filter devices by hostname or OS"
           />
@@ -880,11 +886,8 @@ export function Devices({
           counts={statusCounts}
           labels={STATUS_LABELS}
           applied={statusF}
-          onToggle={(v) => {
-            setStatusF((l) => toggleIn(l, v));
-            setPage(0);
-          }}
-          onClear={() => setStatusF([])}
+          onToggle={(v) => setView({ status: toggleIn(statusF, v), page: 0 })}
+          onClear={() => setView({ status: [], page: 0 })}
         />
         <PickFacet
           label="OS"
@@ -892,11 +895,8 @@ export function Devices({
           counts={osCounts}
           labels={OS_LABELS}
           applied={osF}
-          onToggle={(v) => {
-            setOsF((l) => toggleIn(l, v));
-            setPage(0);
-          }}
-          onClear={() => setOsF([])}
+          onToggle={(v) => setView({ os: toggleIn(osF, v), page: 0 })}
+          onClear={() => setView({ os: [], page: 0 })}
         />
         <PickFacet
           label="Protection"
@@ -904,11 +904,8 @@ export function Devices({
           counts={protectionCounts}
           labels={PROTECTION_LABELS}
           applied={protectionF}
-          onToggle={(v) => {
-            setProtectionF((l) => toggleIn(l, v));
-            setPage(0);
-          }}
-          onClear={() => setProtectionF([])}
+          onToggle={(v) => setView({ protection: toggleIn(protectionF, v), page: 0 })}
+          onClear={() => setView({ protection: [], page: 0 })}
         />
         <PickFacet
           label="Group"
@@ -916,24 +913,14 @@ export function Devices({
           counts={groupCounts}
           labels={groupNames}
           applied={groupF}
-          onToggle={(v) => {
-            setGroupF((l) => toggleIn(l, v));
-            setPage(0);
-          }}
-          onClear={() => setGroupF([])}
+          onToggle={(v) => setView({ group: toggleIn(groupF, v), page: 0 })}
+          onClear={() => setView({ group: [], page: 0 })}
         />
         {anyFilter ? (
           <button
             type="button"
             className="inline-flex h-[30px] cursor-pointer items-center gap-2 rounded-md border border-transparent bg-primary/10 px-2.5 text-[13px] font-medium text-link hover:bg-primary/15 [&_svg]:size-3.5"
-            onClick={() => {
-              setQuery("");
-              setProtectionF([]);
-              setStatusF([]);
-              setOsF([]);
-              setGroupF([]);
-              setPage(0);
-            }}
+            onClick={resetFilters}
           >
             Reset
             <X aria-hidden="true" className="size-3.5" />
@@ -1041,14 +1028,7 @@ export function Devices({
               <button
                 type="button"
                 className="linklike"
-                onClick={() => {
-                  setQuery("");
-                  setProtectionF([]);
-                  setStatusF([]);
-                  setOsF([]);
-                  setGroupF([]);
-                  setPage(0);
-                }}
+                onClick={resetFilters}
               >
                 Reset
               </button>
@@ -1406,11 +1386,8 @@ export function Devices({
           pages={pages}
           pageSize={pageSize}
           compact={phone}
-          onPage={setPage}
-          onPageSize={(n) => {
-            setPageSize(n);
-            setPage(0);
-          }}
+          onPage={(n) => setView({ page: n })}
+          onPageSize={(n) => setView({ pageSize: n, page: 0 })}
         />
 
         <AlertDialog
