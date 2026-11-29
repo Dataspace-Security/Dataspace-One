@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/mail"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
@@ -418,6 +420,22 @@ func (s *Server) handleDeleteDomain(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "malformed domain id")
 		return
 	}
+	// An optional {"reason": "..."} body says why, for the audit entry. No
+	// body is the same as no reason.
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if r.ContentLength != 0 {
+		if err := decodeJSON(w, r, &req); err != nil && !errors.Is(err, io.EOF) {
+			writeError(w, r, http.StatusBadRequest, "malformed request")
+			return
+		}
+	}
+	reason := strings.TrimSpace(req.Reason)
+	if utf8.RuneCountInString(reason) > 500 {
+		writeError(w, r, http.StatusBadRequest, "a reason is limited to 500 characters")
+		return
+	}
 	d, err := s.db.DeleteTenantDomain(r.Context(), p.TenantID, id)
 	if errors.Is(err, store.ErrDomainNotFound) {
 		writeError(w, r, http.StatusNotFound, "no such domain")
@@ -427,8 +445,11 @@ func (s *Server) handleDeleteDomain(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "domain.remove", "tenant_domain", id.String(), map[string]any{
-		"domain": d.Domain, "was_verified": d.VerifiedAt != nil})
+	detail := map[string]any{"domain": d.Domain, "was_verified": d.VerifiedAt != nil}
+	if reason != "" {
+		detail["reason"] = reason
+	}
+	s.auditOn(r, p, "domain.remove", "tenant_domain", id.String(), detail)
 	w.WriteHeader(http.StatusNoContent)
 }
 

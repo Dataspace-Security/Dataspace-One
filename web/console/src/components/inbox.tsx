@@ -35,6 +35,15 @@ import { subjectLabel } from "../lib/userDisplay";
 import { EmptyState, Loading, Notice } from "./ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { IconTile } from "@/components/ui/icon-tile";
@@ -448,15 +457,23 @@ export function BulkBar({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [tag, setTag] = useState("");
+  // The resolution chosen from the menu, waiting on the confirm dialog and
+  // its note (I-3): closing many cases at once is never one click.
+  const [pending, setPending] = useState<
+    { resolution: ResolutionValue; fpCause?: FPCause } | undefined
+  >();
+  const [note, setNote] = useState("");
 
-  const run = async (action: BulkAction, verb: string) => {
+  const run = async (action: BulkAction, verb: string): Promise<boolean> => {
     setBusy(true);
     setError(undefined);
     try {
       const r = await inboxApi.bulk(selected, action);
       onDone(bulkSummary(r, verb));
+      return true;
     } catch (err) {
       setError(message(err, "The bulk action failed"));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -464,13 +481,28 @@ export function BulkBar({
 
   const others: User[] = assignableMembers(members.data ?? [], session.user_id);
   const n = selected.length;
-  const resolveAs = (v: ResolutionValue, fpCause?: FPCause) =>
-    void run(
+  const resolveAs = (v: ResolutionValue, fpCause?: FPCause) => {
+    setNote("");
+    setPending({ resolution: v, fpCause });
+  };
+  const confirmResolve = async () => {
+    if (!pending || !note.trim()) return;
+    const v = pending.resolution;
+    const ok = await run(
       v === "false_positive"
-        ? { action: "resolve", resolution: v, fp_cause: fpCause ?? "detector" }
-        : { action: "resolve", resolution: v },
+        ? { action: "resolve", resolution: v, fp_cause: pending.fpCause ?? "detector", note: note.trim() }
+        : { action: "resolve", resolution: v, note: note.trim() },
       "Resolved",
     );
+    if (ok) setPending(undefined);
+  };
+  const pendingLabel = pending
+    ? `${RESOLUTIONS.find((r) => r.value === pending.resolution)?.label.toLowerCase()}${
+        pending.resolution === "false_positive"
+          ? ` (${FP_CAUSES.find((c) => c.value === (pending.fpCause ?? "detector"))?.label.toLowerCase()})`
+          : ""
+      }`
+    : "";
 
   // The mockup's table foot: "Assign selected…" and "Resolve selected…" as
   // menus, beside Tag… and Clear. Every action of the old bar is here: assign
@@ -625,6 +657,55 @@ export function BulkBar({
           Clear
         </Button>
       ) : null}
+      <Dialog open={!!pending} onOpenChange={(o) => (o || busy ? undefined : setPending(undefined))}>
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>
+              Resolve {n} incident{n === 1 ? "" : "s"} as {pendingLabel}?
+            </DialogTitle>
+            <DialogDescription>
+              All {n} leave the open queue and their SLA clocks stop. Each one records this
+              resolution, your note and your name in its history and the audit log. You can
+              reopen any of them later, one at a time.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="flex flex-col gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void confirmResolve();
+            }}
+          >
+            <label htmlFor="bulk-resolve-note" className="text-[13px] font-medium">
+              Why (required, added to each incident as a note)
+            </label>
+            <Textarea
+              id="bulk-resolve-note"
+              value={note}
+              maxLength={8000}
+              rows={3}
+              placeholder="e.g. Test files from the QA share; the detector is being tuned."
+              onChange={(e) => setNote(e.target.value)}
+            />
+            {error ? (
+              <span className="text-xs font-semibold text-destructive">{error}</span>
+            ) : null}
+            <DialogFooter className="mt-2">
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => setPending(undefined)}
+              >
+                Cancel
+              </Button>
+              <Button type="submit" disabled={busy || !note.trim()}>
+                {busy ? "Resolving…" : `Resolve ${n}`}
+              </Button>
+            </DialogFooter>
+          </form>
+        </DialogContent>
+      </Dialog>
       {error ? (
         <span className="basis-full text-xs font-semibold text-destructive">
           {error}

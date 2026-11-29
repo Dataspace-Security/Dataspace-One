@@ -203,6 +203,7 @@ export function Approvals({
     explicitGrant?: { duration?: string; narrow?: boolean; once?: boolean },
   ) => {
     setError(undefined);
+    const note = noteDrafts[id];
     try {
       const request = (approvals.data ?? []).find((r) => r.id === id);
       const grant: { duration?: string; narrow?: boolean; once?: boolean } | undefined =
@@ -210,9 +211,9 @@ export function Approvals({
           ? (explicitGrant ?? grantDrafts[id])
           : undefined;
       if (grant?.once) {
-        await requestsApi.approveOnce(id, noteDrafts[id], grant.narrow ?? true);
+        await requestsApi.approveOnce(id, note, grant.narrow ?? true);
       } else {
-        await api.decideApproval(id, approve, noteDrafts[id], grant);
+        await api.decideApproval(id, approve, note, grant);
       }
       setNoteDrafts((prev) => {
         const next = { ...prev };
@@ -236,6 +237,24 @@ export function Approvals({
       return false;
     }
   };
+
+  // Every Approve and Deny, from a row or the sheet, opens this confirm
+  // first (I-8): it says what the decision does and whether it can be taken
+  // back, and takes the note that goes to the person and the audit log.
+  const [confirming, setConfirming] = useState<
+    | {
+        id: string;
+        approve: boolean;
+        grant?: { duration?: string; narrow?: boolean; once?: boolean };
+      }
+    | undefined
+  >();
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const askDecide = (
+    id: string,
+    approve: boolean,
+    grant?: { duration?: string; narrow?: boolean; once?: boolean },
+  ) => setConfirming({ id, approve, grant });
 
   /* --- The sheet's deep link, ?id=<request> ----------------------------- */
   // The page has no router hooks of its own, so the one URL state that
@@ -790,7 +809,7 @@ export function Approvals({
               [id]: { ...prev[id], ...grant },
             }))
           }
-          onDecide={decide}
+          onDecide={askDecide}
           onOpen={setSheet}
           openId={openRequest?.id}
         />
@@ -841,14 +860,33 @@ export function Approvals({
             [openRequest.id]: { ...prev[openRequest.id], ...g },
           }))
         }
-        onDecide={async (approve, grant) => {
+        onDecide={(approve, grant) => {
           if (!openRequest) return;
-          const ok = await decide(openRequest.id, approve, grant);
-          if (ok) setSheet(undefined);
+          askDecide(openRequest.id, approve, grant);
         }}
         corporateNote={corpNote}
         pending={openRequest?.status === "pending"}
         canDecide={canDecide}
+      />
+
+      <DecisionConfirm
+        target={confirming}
+        request={confirming ? findRequest(confirming.id) : undefined}
+        note={confirming ? noteDrafts[confirming.id] ?? "" : ""}
+        onNoteChange={(v) =>
+          confirming &&
+          setNoteDrafts((prev) => ({ ...prev, [confirming.id]: v }))
+        }
+        busy={confirmBusy}
+        onCancel={() => setConfirming(undefined)}
+        onConfirm={async () => {
+          if (!confirming) return;
+          setConfirmBusy(true);
+          const ok = await decide(confirming.id, confirming.approve, confirming.grant);
+          setConfirmBusy(false);
+          setConfirming(undefined);
+          if (ok && openRequest?.id === confirming.id) setSheet(undefined);
+        }}
       />
 
       {canConfigure ? (
@@ -863,6 +901,119 @@ export function Approvals({
         />
       ) : null}
     </div>
+  );
+}
+
+/* --- Confirming a decision (I-8) ------------------------------------------ */
+
+/** What an Approve or Deny does, and whether it can be taken back, in one
+ *  or two sentences for the confirm dialog. Exported for its test. */
+export function decisionImpact(
+  request: RequestP3,
+  approve: boolean,
+  grant?: { duration?: string; narrow?: boolean; once?: boolean },
+): { verb: string; impact: string; undo: string } {
+  const who = request.actor_user ?? "the person";
+  const thing = request.channel === "ai_prompt" ? "prompt" : "upload";
+  if (!approve) {
+    return {
+      verb: "Deny",
+      impact: `Keeps the ${thing} blocked; ${who} sees your decision and note.`,
+      undo: "The decision is final for this request.",
+    };
+  }
+  if (!isException(request)) {
+    return {
+      verb: "Approve",
+      impact: approveTitle(request, undefined, true),
+      undo: "This can't be undone: an approved request has no revoke.",
+    };
+  }
+  if (grant?.once) {
+    return {
+      verb: "Approve once",
+      impact: onceTitle(request),
+      undo: "It can't be taken back once it is used.",
+    };
+  }
+  const duration = grant?.duration ?? durationsUpTo(request.duration).at(-1);
+  return {
+    verb: `Approve for ${durationWords(duration)}`,
+    impact: approveTitle(request, duration, grant?.narrow ?? true),
+    undo: "You can revoke it before it ends under In-force exceptions.",
+  };
+}
+
+function DecisionConfirm({
+  target,
+  request,
+  note,
+  onNoteChange,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  target:
+    | { id: string; approve: boolean; grant?: { duration?: string; narrow?: boolean; once?: boolean } }
+    | undefined;
+  request: RequestP3 | undefined;
+  note: string;
+  onNoteChange: (v: string) => void;
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const words = target && request ? decisionImpact(request, target.approve, target.grant) : undefined;
+  return (
+    <Dialog open={!!target && !!request} onOpenChange={(o) => (o || busy ? undefined : onCancel())}>
+      <DialogContent className="sm:max-w-md">
+        {words && request ? (
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              onConfirm();
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>
+                {words.verb} {requestRef(request)}
+                {request.actor_user ? ` from ${request.actor_user}` : ""}?
+              </DialogTitle>
+              <DialogDescription>
+                {words.impact} {words.undo}
+              </DialogDescription>
+            </DialogHeader>
+            <p className="m-0 rounded-md bg-muted px-3 py-2 text-[13px] text-foreground-secondary">
+              {request.message}
+            </p>
+            <label htmlFor="rq-confirm-note" className="text-[13px] font-medium">
+              Note to {request.actor_user ?? "the person"} (optional, kept in the audit log)
+            </label>
+            <textarea
+              id="rq-confirm-note"
+              rows={2}
+              className="rounded-md border border-input bg-card px-2.5 py-2 text-sm"
+              value={note}
+              maxLength={1000}
+              onChange={(e) => onNoteChange(e.target.value)}
+            />
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={busy} onClick={onCancel}>
+                Cancel
+              </Button>
+              <Button
+                type="submit"
+                variant={target?.approve ? "default" : "destructive"}
+                disabled={busy}
+              >
+                {busy ? "Recording…" : words.verb}
+              </Button>
+            </DialogFooter>
+          </form>
+        ) : null}
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -1211,8 +1362,9 @@ function ApprovalRow({
       {canDecide ? (
         <td data-label="Decision" data-wide data-card="full" className="w-[240px] align-top">
           <div className="approval-actions rq-actions flex flex-col gap-1.5">
-            {/* The mockup's three stacked decisions. Row buttons decide at
-                once with no note; the sheet takes a note and the time box. */}
+            {/* The mockup's three stacked decisions. Each opens the confirm
+                dialog, which says what it does and takes the note; the sheet
+                also offers the time box. */}
             {exception ? (
               <>
                 <button

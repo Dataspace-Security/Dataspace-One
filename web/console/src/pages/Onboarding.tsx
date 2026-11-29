@@ -9,6 +9,7 @@ import {
   Lock,
   Megaphone,
   Play,
+  Trash2,
 } from "lucide-react";
 import {
   api,
@@ -56,6 +57,15 @@ import { BlockSkeleton } from "../components/BlockSkeleton";
 import { ErrorState } from "../components/ErrorState";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { StatusChip } from "@/components/ui/status-chip";
 import { cn } from "@/lib/utils";
@@ -1093,6 +1103,27 @@ function DomainStep({ isAdmin, reload }: { isAdmin: boolean; reload: () => void 
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState<string | undefined>();
   const [err, setErr] = useState<string | undefined>();
+  // The domain waiting on the Remove dialog, and the optional reason.
+  const [removing, setRemoving] = useState<TenantDomain | undefined>();
+  const [reason, setReason] = useState("");
+  const remove = async () => {
+    const d = removing;
+    if (!d) return;
+    setBusy(`remove:${d.id}`);
+    setErr(undefined);
+    try {
+      await domainsApi.remove(d.id, reason);
+      setRemoving(undefined);
+      domains.reload();
+      // A verified domain was the step's proof; the checklist may change.
+      if (d.verified_at) reload();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not remove the domain");
+      setRemoving(undefined);
+    } finally {
+      setBusy(undefined);
+    }
+  };
   const add = async () => {
     setBusy("add");
     setErr(undefined);
@@ -1141,6 +1172,29 @@ function DomainStep({ isAdmin, reload }: { isAdmin: boolean; reload: () => void 
             ) : (
               <StatusChip tone="warning">Not verified yet</StatusChip>
             )}
+            <InfoTooltip
+              text={
+                d.verified_at
+                  ? "Removes this domain: its people stop counting as corporate and sign-in no longer finds this workspace from it. Asks first."
+                  : "Removes this unverified domain, for a typo or one you no longer use. Asks first."
+              }
+            >
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive-outline"
+                className="ml-auto"
+                aria-label={`Remove ${d.domain}`}
+                disabled={busy !== undefined}
+                onClick={() => {
+                  setReason("");
+                  setRemoving(d);
+                }}
+              >
+                <Trash2 aria-hidden="true" />
+                Remove
+              </Button>
+            </InfoTooltip>
           </div>
           {!d.verified_at ? (
             <>
@@ -1198,6 +1252,50 @@ function DomainStep({ isAdmin, reload }: { isAdmin: boolean; reload: () => void 
         </Button>
       </form>
       {err ? <Notice>{err}</Notice> : null}
+      <Dialog
+        open={!!removing}
+        onOpenChange={(o) => (o || busy ? undefined : setRemoving(undefined))}
+      >
+        <DialogContent className="sm:max-w-md">
+          <DialogHeader>
+            <DialogTitle>Remove {removing?.domain}?</DialogTitle>
+            <DialogDescription>
+              {removing?.verified_at
+                ? `People with ${removing.domain} addresses stop counting as corporate, and the sign-in page no longer finds this workspace from an address there. Existing accounts are not deleted. To use the domain again you add it and verify a new TXT record.`
+                : "It was never verified, so sign-in and corporate status do not change; the TXT value shown for it stops working."}{" "}
+              The removal is recorded in the audit log.
+            </DialogDescription>
+          </DialogHeader>
+          <label htmlFor="domain-remove-reason" className="text-[13px] font-medium">
+            Reason (optional, recorded in the audit log)
+          </label>
+          <Textarea
+            id="domain-remove-reason"
+            rows={2}
+            maxLength={500}
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+          />
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy !== undefined}
+              onClick={() => setRemoving(undefined)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={busy !== undefined}
+              onClick={() => void remove()}
+            >
+              {busy?.startsWith("remove:") ? "Removing…" : "Remove domain"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
