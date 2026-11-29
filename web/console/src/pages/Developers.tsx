@@ -79,7 +79,14 @@ export function Developers({
   const isAdmin = session.role === "owner" || session.role === "admin";
   const isOwner = session.role === "owner";
 
-  const keys = useAsync(() => api.apiKeys(), [], { onUnauthenticated });
+  // Listing and creating keys are an owner's or admin's (the server's
+  // requireAdmin); anyone else who opens the page by URL -- an auditor, say
+  // -- gets a read-only page, not a Create key form that can only fail.
+  const keys = useAsync(
+    () => (isAdmin ? api.apiKeys() : Promise.resolve({ keys: [] } as unknown as Awaited<ReturnType<typeof api.apiKeys>>)),
+    [isAdmin],
+    { onUnauthenticated },
+  );
   const limits = useAsync(() => api.apiKeyLimits(), [], { onUnauthenticated });
   // API usage (GC9): calls per key, counted by the server per hour. The
   // 7-day read also feeds the stat; the card can switch to 24 hours.
@@ -189,22 +196,27 @@ export function Developers({
           actions={
             <InfoTooltip
               text={
-                secret
-                  ? "Store the key shown below and tick the box first; you won't see it again."
-                  : "Opens the form for a new key. You see its secret once; after that only dsdlp_sat_ and the next 8 characters are shown."
+                !isAdmin
+                  ? "Only owners and admins can create API keys."
+                  : secret
+                    ? "Store the key shown below and tick the box first; you won't see it again."
+                    : "Opens the form for a new key. You see its secret once; after that only dsdlp_sat_ and the next 8 characters are shown."
               }
             >
               {/* While a new key's secret is on screen and not yet marked as
                   stored, a second create would replace it unseen: the
-                  button waits for the tick (MOCK-AUDIT-E NEW 1). */}
-              <Button
-                aria-expanded={creating}
-                disabled={!!secret}
-                onClick={() => setCreating(!creating)}
-              >
-                <KeyRound aria-hidden="true" />
-                Create key
-              </Button>
+                  button waits for the tick (MOCK-AUDIT-E NEW 1). A disabled
+                  button takes no hover, so the span carries the tooltip. */}
+              <span className="inline-flex" tabIndex={!isAdmin ? 0 : undefined}>
+                <Button
+                  aria-expanded={creating}
+                  disabled={!!secret || !isAdmin}
+                  onClick={() => setCreating(!creating)}
+                >
+                  <KeyRound aria-hidden="true" />
+                  Create key
+                </Button>
+              </span>
             </InfoTooltip>
           }
         />
@@ -217,7 +229,7 @@ export function Developers({
         </motion.div>
       ) : null}
 
-      {creating ? (
+      {creating && isAdmin ? (
         <CreateKeyForm
           isOwner={isOwner}
           onCancel={() => setCreating(false)}
@@ -239,13 +251,23 @@ export function Developers({
       ) : null}
 
       <motion.div variants={StaggerChildVariants} className="min-w-0">
-        <APIKeysTable
-          keys={keys}
-          rows={rows}
-          justCreated={secret?.id}
-          onMessage={setMsg}
-          clients={usage7.data}
-        />
+        {isAdmin ? (
+          <APIKeysTable
+            keys={keys}
+            rows={rows}
+            justCreated={secret?.id}
+            onMessage={setMsg}
+            clients={usage7.data}
+          />
+        ) : (
+          <section className="rounded-lg border border-border bg-card px-5 py-4 shadow-sm" aria-label="API keys">
+            <h3 className="text-[15px] font-semibold tracking-tight text-foreground">API keys</h3>
+            <p className="mt-1 text-[13px] text-foreground-secondary">
+              Read-only for your role: API keys are listed, created and revoked by owners and
+              admins. Every key&apos;s creation and use is recorded in the Audit log.
+            </p>
+          </section>
+        )}
       </motion.div>
 
       <motion.div

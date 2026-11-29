@@ -820,7 +820,7 @@ export function scimGroupHeldNote(g: ScimGroup | undefined): string | undefined 
   const pending = g?.[SCIM_GROUP_EXT]?.pendingRole;
   if (!pending) return undefined;
   const role = pending.charAt(0).toUpperCase() + pending.slice(1);
-  return `The ${role} mapping waits for a second Owner or Admin to approve it in Change approvals; until then the group keeps its current mapping.`;
+  return `The ${role} mapping waits for another member of this workspace to approve it in Change approvals; until then the group keeps its current mapping.`;
 }
 
 export interface ScimGroup {
@@ -893,6 +893,18 @@ export interface RbacPermissions {
   /** built_in: what each of the four built-in roles holds, verbatim from
    * the server, so the page never has to mirror a matrix in Go. */
   built_in: Record<string, string[]>;
+}
+
+/** A custom-role change waiting for a second person (M-5): a role given to
+ *  a member (user_id) or admin-level permissions added to a role (role_name). */
+export interface RbacPendingGrant {
+  approval_id: string;
+  route: "rbac.user_roles" | "rbac.role_update";
+  user_id?: string;
+  role_name?: string;
+  /** The roles a held assignment adds, when the request recorded them. */
+  roles?: string[];
+  expires_at: string;
 }
 
 export interface RbacRole {
@@ -3687,6 +3699,11 @@ export const api = {
       (r) => r.Resources ?? [],
     ),
 
+  /** M-7: the same list, read-only, with the console session (Owners and
+   *  Admins): reviewing the mappings needs no SCIM key. */
+  scimGroupsView: () =>
+    request<ScimGroupList>("/api/v1/scim-groups").then((r) => r.Resources ?? []),
+
   scimGroup: (id: string, bearer: string) =>
     request<ScimGroup>(`/scim/v2/Groups/${encodeURIComponent(id)}`, {}, bearer),
 
@@ -3730,6 +3747,13 @@ export const api = {
   rbacRoles: () =>
     request<{ roles: RbacRole[] | null }>("/api/v1/rbac/roles").then(
       (r) => r.roles ?? [],
+    ),
+
+  /** M-5: the custom-role grants and edits waiting for a second person
+   *  (the same read as rbacRoles; empty from an older server). */
+  rbacPending: () =>
+    request<{ pending?: RbacPendingGrant[] | null }>("/api/v1/rbac/roles").then(
+      (r) => r.pending ?? [],
     ),
 
   rbacCreateRole: (body: RbacRoleInput) =>

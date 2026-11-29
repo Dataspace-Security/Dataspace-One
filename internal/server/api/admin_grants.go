@@ -203,7 +203,7 @@ func (s *Server) holdElevation(ctx context.Context, tenantID uuid.UUID, target e
 	if note != "" {
 		how += " (" + note + ")"
 	}
-	reason := fmt.Sprintf("%s would make %s %s. They were given the %s role until a second Owner or Admin approves.",
+	reason := fmt.Sprintf("%s would make %s %s. They were given the %s role until another member of this workspace approves.",
 		how, target.Email, roleTitle(wanted), roleTitleBare(target.Role))
 	reason = strings.ToUpper(reason[:1]) + reason[1:]
 	// In the person's own name: the requester can never approve, so the

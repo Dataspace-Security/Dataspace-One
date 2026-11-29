@@ -6,6 +6,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
@@ -295,8 +296,28 @@ describe("Change approvals", () => {
     const buttons = await screen.findAllByText("Cancel request");
     expect(buttons.length).toBe(2);
     fireEvent.click(buttons[1]!);
+    // CA-1: it asks first; nothing is sent until the confirm.
+    const dialog = await screen.findByRole("alertdialog");
+    expect(m.changeCancel).not.toHaveBeenCalled();
+    expect(dialog.textContent).toMatch(/can't\s+be reopened/);
+    const confirm = within(dialog).getByRole("button", { name: "Cancel request" });
+    // A double-click sends one request.
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
     await waitFor(() => expect(m.changeCancel).toHaveBeenCalledWith("ca-2"));
+    expect(m.changeCancel).toHaveBeenCalledTimes(1);
+    expect(await screen.findByText(/Request cancelled/)).toBeTruthy();
     expect(screen.queryByText("Reject")).toBeNull();
+  });
+
+  it("keeps the request when the cancel confirm is dismissed", async () => {
+    m.changeApprovals.mockResolvedValue([row({ id: "ca-1", requested_by: "u-me" })]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    fireEvent.click(await screen.findByText("Cancel request"));
+    fireEvent.click(await screen.findByRole("button", { name: "Keep the request" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    expect(m.changeCancel).not.toHaveBeenCalled();
   });
 
   it("counts your own requests with the right grammar", async () => {
@@ -322,6 +343,52 @@ describe("Change approvals", () => {
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/that change needs approval too/)).toBeNull();
+  });
+
+  it("asks an owner to confirm what switching a gate off exposes before sending it (H4)", async () => {
+    m.changeApprovals.mockResolvedValue([]);
+    m.changeSettings.mockResolvedValue({
+      settings: { "role.grant_admin": "two_person" },
+      warnings: {},
+    });
+    m.changeSetSetting.mockResolvedValue({ settings: {} });
+    page("owner");
+    fireEvent.click(
+      await screen.findByRole("switch", { name: "Make someone an Owner or Admin: two-person approval" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(/One person alone can make anyone an Owner or Admin/);
+    expect(dialog.textContent).toMatch(/say\s+why/);
+    expect(m.changeSetSetting).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Switch it off" }));
+    await waitFor(() => expect(m.changeSetSetting).toHaveBeenCalledWith("role.grant_admin", "direct"));
+  });
+
+  it("turns a gate on without a confirm", async () => {
+    m.changeApprovals.mockResolvedValue([]);
+    m.changeSettings.mockResolvedValue({ settings: { "retention.change": "direct" }, warnings: {} });
+    m.changeSetSetting.mockResolvedValue({ settings: {} });
+    page("owner");
+    fireEvent.click(await screen.findByRole("switch", { name: "Change data retention: two-person approval" }));
+    await waitFor(() => expect(m.changeSetSetting).toHaveBeenCalledWith("retention.change", "two_person"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("lets an auditor approve an Owner/Admin grant the server says they may (round 4)", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({
+        id: "ga-1",
+        action: "role.grant_admin",
+        requested_by: "u-other",
+        may_approve: true,
+        params: { route: "user.role", summary: "make priya@acme.in an Admin", role: "admin" },
+      }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("auditor");
+    fireEvent.click(await screen.findByText("Review"));
+    expect(await screen.findByText(/Any member of this workspace other than the person who asked/)).toBeTruthy();
+    expect((screen.getByRole("button", { name: /Approve and apply/ }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("shows the server's message when the queue cannot load", async () => {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"github.com/google/uuid"
 	"io"
 	"log/slog"
 	"net/http"
@@ -96,6 +97,20 @@ type fixture struct {
 	ssoTotpStep   int64
 }
 
+// pinGrantAdminDirect stores role.grant_admin = direct for each tenant.
+func pinGrantAdminDirect(t *testing.T, env *storetest.Env, tenants ...uuid.UUID) {
+	t.Helper()
+	for _, id := range tenants {
+		if _, err := env.AdminConn(t).Exec(context.Background(), `
+			insert into change_approval_settings (tenant_id, action, mode)
+			values ($1, $2, 'direct')
+			on conflict (tenant_id, action) do update set mode = 'direct'`,
+			id, store.ChangeActionRoleGrantAdmin); err != nil {
+			t.Fatalf("pin role.grant_admin direct: %v", err)
+		}
+	}
+}
+
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	return newFixtureWithOptions(t, nil)
@@ -159,6 +174,13 @@ func newFixtureWithEnvOptions(t *testing.T, customize func(*storetest.Env, *api.
 	if err != nil {
 		t.Fatalf("create user B: %v", err)
 	}
+
+	// role.grant_admin is two-person by default since round 4
+	// (store.DefaultChangeMode). These tenants pin it to direct, as the
+	// tests written before that assume; a test about the gate turns it on
+	// (setChangeMode), and the default itself is tested on a tenant with no
+	// setting (TestTheOwnerAdminGateIsOnByDefault).
+	pinGrantAdminDirect(t, env, a.ID, b.ID)
 
 	for _, seed := range []struct {
 		tenant store.Tenant

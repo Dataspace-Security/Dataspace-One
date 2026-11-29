@@ -13,6 +13,25 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
+// sendJSONWith is sendJSON with extra headers (X-Step-Up-Reason, say).
+func (f *fixture) sendJSONWith(t *testing.T, method, path, token string, body any, hdr map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	payload, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(method, path, bytes.NewReader(payload))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	f.server.ServeHTTP(rec, req)
+	return rec
+}
+
 // sendJSON issues a request with a body and an arbitrary method, which the
 // rollout surface needs for PUT.
 func (f *fixture) sendJSON(t *testing.T, method, path, token string, body any) *httptest.ResponseRecorder {

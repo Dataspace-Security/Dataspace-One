@@ -256,6 +256,46 @@ func (s *Server) handleSCIMListGroups(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleConsoleSCIMGroups is the read-only console view of the SCIM groups
+// and their role mappings (M-7): an Owner or Admin reviewing which directory
+// groups map to which roles -- a routine access-review task -- reads them
+// with their own session, without minting and pasting a SCIM key (which,
+// with the Owner/Admin gate on, itself needed a second person). Writes stay
+// with the identity provider's key. The answer is the SCIM list shape, so
+// the console reads both the same way.
+//
+//	GET /api/v1/scim-groups   owner, admin, or scim.manage through a custom role
+func (s *Server) handleConsoleSCIMGroups(w http.ResponseWriter, r *http.Request) {
+	p, err := tenancy.FromContext(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	set, _, err := s.effectivePermissions(r.Context(), p)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !p.IsAdmin() && !set.Has(rbac.SCIMManage) {
+		writeError(w, r, http.StatusForbidden, "insufficient permissions")
+		return
+	}
+	groups, err := s.db.ListSCIMGroups(r.Context(), p.TenantID, "")
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	pending := s.pendingGroupRoles(r.Context(), p.TenantID)
+	page := make([]map[string]any, 0, len(groups))
+	for _, g := range groups {
+		page = append(page, scimGroupJSON(g, pending))
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"schemas": []string{scimListSchema}, "totalResults": len(page),
+		"itemsPerPage": len(page), "startIndex": 1, "Resources": page,
+	})
+}
+
 func (s *Server) handleSCIMGetGroup(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.scimPrincipal(w, r)
 	if !ok {
@@ -687,7 +727,7 @@ func (s *Server) handleSCIMDeleteGroup(w http.ResponseWriter, r *http.Request) {
 func (s *Server) holdSCIMGroupRole(r *http.Request, p tenancy.Principal, g store.SCIMGroup) {
 	body, _ := json.Marshal(map[string]string{"role": "admin"})
 	summary := fmt.Sprintf("map SCIM group %q to Admin, so its members become Admins", g.DisplayName)
-	reason := fmt.Sprintf("The identity provider's SCIM push maps group %q to Admin. The group was saved without that mapping until a second Owner or Admin approves.", g.DisplayName)
+	reason := fmt.Sprintf("The identity provider's SCIM push maps group %q to Admin. The group was saved without that mapping until another member of this workspace approves.", g.DisplayName)
 	// Refused (denied, or left to expire) within the cool-off: the same
 	// push is not a new question (NEW-M1).
 	if _, refused, err := s.db.RecentlyRefusedReplay(r.Context(), p.TenantID, store.ChangeActionRoleGrantAdmin, "scim.group_role",
