@@ -202,6 +202,16 @@ const SENTENCES: Record<string, (d: Detail, e: AuditEntry) => Part[]> = {
   },
   "compliance.evidence_delete": (_d, e) => named("Deleted outside evidence", "Deleted outside evidence", e.before),
   "report_pack.link_issue": () => ["Emailed a report pack download link"],
+  "report_pack.link_create": (d) => {
+    const label = str(d, "label");
+    return label
+      ? ["Made a share link to a report pack for ", { b: label }]
+      : ["Made a share link to a report pack"];
+  },
+  "report_pack.link_revoke": (d) => {
+    const who = str(d, "recipient");
+    return who ? ["Revoked the report pack link for ", { b: who }] : ["Revoked a report pack link"];
+  },
   "report_pack.link_download": () => ["A report pack was downloaded through its emailed link"],
   "report_pack.settings": () => ["Changed how long report packs and links are kept"],
   "notice.publish": (d) => {

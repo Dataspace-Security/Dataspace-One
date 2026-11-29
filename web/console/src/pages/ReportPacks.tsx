@@ -1,4 +1,4 @@
-import { createContext, useContext, useMemo, useRef, useState } from "react";
+import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -15,6 +15,7 @@ import {
   FileSpreadsheet,
   History,
   Info,
+  Link2,
   Pencil,
   Send,
   X,
@@ -29,7 +30,7 @@ import {
   type ReportScheduleInput,
   type SessionInfo,
 } from "../lib/api";
-import { absoluteTime, formatBytes, relativeTime } from "../lib/format";
+import { absoluteTime, formatBytes, fullTime, relativeTime } from "../lib/format";
 import {
   CADENCE_LABEL,
   defaultPeriod,
@@ -63,12 +64,14 @@ import { FacetButton } from "../components/DataTable";
 import { SearchBox, WindowChip, withinHours, type WindowOption } from "./govParts";
 import {
   keepLabel,
+  linkLive,
   packFileURL,
   reportPackExtrasApi,
   type PackFormat,
   type ReportPackLink,
 } from "../lib/api-p8";
 import { FormatMark, formatWord, PackSettingsDialog, PreviewSheet } from "./reportPackExtras";
+import { SHARE_HINT, SharePackSheet } from "./reportPackShare";
 
 /** History's range chip; "All time" (every pack loaded) by default. */
 const HISTORY_RANGES: WindowOption[] = [
@@ -903,6 +906,8 @@ function PackHistory({
     for (const l of links) m.set(l.pack_id, [...(m.get(l.pack_id) ?? []), l]);
     return m;
   }, [links]);
+  // RP-2: the pack whose Share sheet is open.
+  const [sharing, setSharing] = useState<ReportPack | undefined>();
   const filtered = q.trim() !== "" || frameworks.length > 0 || formats.length > 0;
   const range = HISTORY_RANGES.find((r) => r.hours === hours)?.label.toLowerCase() ?? "all time";
   const capped = packs.length >= PACKS_CAP;
@@ -970,7 +975,9 @@ function PackHistory({
         {shown.length === 0 ? (
           <EmptyState title="No pack matches these filters." hint="Widen the range or reset a filter." />
         ) : (
-          <LinkActions.Provider value={{ canRevoke, onChanged: onLinksChanged }}>
+          <LinkActions.Provider
+            value={{ canRevoke, onChanged: onLinksChanged, onShare: canRevoke ? setSharing : undefined }}
+          >
             <PackTable
               packs={shown}
               links={linksByPack}
@@ -987,6 +994,14 @@ function PackHistory({
         · {range} · {oldestFirst ? "oldest first" : "newest first"}
         {capped ? ` · only the newest ${PACKS_CAP} are loaded` : ""}
       </div>
+      {sharing ? (
+        <SharePackSheet
+          pack={sharing}
+          links={linksByPack.get(sharing.id) ?? []}
+          onClose={() => setSharing(undefined)}
+          onChanged={onLinksChanged}
+        />
+      ) : null}
     </>
   );
 }
@@ -1154,8 +1169,13 @@ function Controls({ p }: { p: ReportPack }) {
   );
 }
 
-/** Whether the reader may revoke links, and what to do after one is. */
-const LinkActions = createContext<{ canRevoke: boolean; onChanged?: () => void }>({
+/** Whether the reader may revoke and share links, what to do after one
+ *  changes, and how to open a pack's Share sheet (RP-2). */
+const LinkActions = createContext<{
+  canRevoke: boolean;
+  onChanged?: () => void;
+  onShare?: (p: ReportPack) => void;
+}>({
   canRevoke: false,
 });
 
@@ -1206,45 +1226,97 @@ function Delivery({ p, links }: { p: ReportPack; links?: ReportPackLink[] }) {
       </span>
     );
   }
-  // gaps-p8 (GC3): a pack sent as links says so, with when they expire and
-  // how often they were used (from the link records, not a guess).
-  if (links && links.length > 0) {
-    const to = [...new Set(links.map((l) => l.recipient))];
-    const used = links.reduce((n, l) => n + l.downloads, 0);
-    const expires = links.map((l) => l.expires_at).sort().at(-1)!;
-    const live = new Date(expires).getTime() > Date.now();
-    const working = links.filter(
-      (l) => !l.revoked_at && new Date(l.expires_at).getTime() > Date.now(),
-    );
-    const revoked = links.filter((l) => l.revoked_at).length;
-    const state = !live
-      ? " · expired"
-      : working.length === 0
-        ? " · revoked"
-        : revoked > 0
-          ? ` · ${revoked} revoked`
-          : "";
-    return (
+  // RP-2: links made on demand are their own line, not "sent to".
+  const shared = (links ?? []).filter((l) => l.kind === "shared");
+  const sharedLive = shared.filter((l) => linkLive(l));
+  const sharedLine =
+    shared.length > 0 ? (
+      <InfoTooltip text="Links made with Share and copied by an owner or admin; Share lists them with their expiry and revokes them.">
+        <span tabIndex={0} className="block">
+          {sharedLive.length > 0
+            ? `${sharedLive.length} shared ${sharedLive.length === 1 ? "link works" : "links work"} until ${fullTime(
+                sharedLive.map((l) => l.expires_at).sort().at(-1),
+              )}`
+            : "Shared links have expired or been revoked"}
+        </span>
+      </InfoTooltip>
+    ) : null;
+  const emailed = (links ?? []).filter((l) => l.kind !== "shared");
+  if (emailed.length === 0) {
+    return sharedLine ? (
       <span className="inline-flex flex-col gap-1">
-        <InfoTooltip
-          text={`Each recipient got a download link; ${live ? `the links work until ${absoluteTime(expires)} unless revoked` : "the links have expired"}. Every download is in the audit log.`}
-        >
-          <span tabIndex={0}>
-            Link sent to {to.join(", ")} ·{" "}
-            {used === 0 ? "not downloaded yet" : `downloaded ${used} ${used === 1 ? "time" : "times"}`}
-            {state}
-          </span>
-        </InfoTooltip>
-        {canRevoke ? working.map((l) => <RevokeLink key={l.id} link={l} />) : null}
+        <span>{packDelivery(p)}</span>
+        {sharedLine}
       </span>
+    ) : (
+      <>{packDelivery(p)}</>
     );
   }
-  return <>{packDelivery(p)}</>;
+  return <EmailedDelivery links={emailed} canRevoke={canRevoke} extra={sharedLine} />;
+}
+
+/** A pack sent as emailed links (gaps-p8, GC3): to whom, when they expire
+ *  and how often they were used (from the link records, not a guess). */
+function EmailedDelivery({
+  links,
+  canRevoke,
+  extra,
+}: {
+  links: ReportPackLink[];
+  canRevoke: boolean;
+  extra?: ReactNode;
+}) {
+  const to = [...new Set(links.map((l) => l.recipient))];
+  const used = links.reduce((n, l) => n + l.downloads, 0);
+  const expires = links.map((l) => l.expires_at).sort().at(-1)!;
+  const live = new Date(expires).getTime() > Date.now();
+  const working = links.filter(
+    (l) => !l.revoked_at && new Date(l.expires_at).getTime() > Date.now(),
+  );
+  const revoked = links.filter((l) => l.revoked_at).length;
+  const state = !live
+    ? " · expired"
+    : working.length === 0
+      ? " · revoked"
+      : revoked > 0
+        ? ` · ${revoked} revoked`
+        : "";
+  return (
+    <span className="inline-flex flex-col gap-1">
+      <InfoTooltip
+        text={`Each recipient got a download link; ${live ? `the links work until ${absoluteTime(expires)} unless revoked` : "the links have expired"}. Every download is in the audit log.`}
+      >
+        <span tabIndex={0}>
+          Link sent to {to.join(", ")} ·{" "}
+          {used === 0 ? "not downloaded yet" : `downloaded ${used} ${used === 1 ? "time" : "times"}`}
+          {state}
+        </span>
+      </InfoTooltip>
+      {canRevoke ? working.map((l) => <RevokeLink key={l.id} link={l} />) : null}
+      {extra}
+    </span>
+  );
 }
 
 function DownloadLink({ p }: { p: ReportPack }) {
+  const { onShare } = useContext(LinkActions);
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap">
+      {onShare ? (
+        <InfoTooltip text={SHARE_HINT}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-link"
+            onClick={() => onShare(p)}
+            aria-label={`Share ${p.framework_name || p.framework_id} pack`}
+          >
+            <Link2 aria-hidden="true" />
+            Share
+          </Button>
+        </InfoTooltip>
+      ) : null}
       <InfoTooltip text="Downloads the file; the download is recorded in the audit log.">
         <a
           className={buttonVariants({ variant: "ghost", size: "sm", className: "text-link" })}
