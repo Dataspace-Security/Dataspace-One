@@ -205,8 +205,11 @@ export function SettingsHome({
       {
         heading: "Sign-in & security",
         tiles: [
-          linkTile("/settings/sign-in", "Sign-in & SSO", "Identity provider, require SSO, two-step", "indigo", KeyRound),
-          linkTile("/settings/security", "Security controls", "Tamper protection, uninstall codes, risky capabilities", "rose", ShieldHalf),
+          // M-2: Require SSO and the two-step policy live on Security
+          // controls (Sign-in security); this tile is the identity provider
+          // and each person's own second factor.
+          linkTile("/settings/sign-in", "Sign-in & SSO", "Identity provider, SAML, your own two-step, sessions", "indigo", KeyRound),
+          linkTile("/settings/security", "Security controls", "Require SSO, two-step policy, tamper protection, uninstall codes, risky capabilities", "rose", ShieldHalf),
           linkTile("/break-glass", "Break-glass", "Time-boxed emergency access", "orange", LifeBuoy),
           visible("/settings/sign-in")
             ? {
@@ -384,8 +387,8 @@ export function SettingsHome({
         : "sign-in SSO",
       hint: sso.data
         ? sso.data.sso_required
-          ? "Members must sign in through the identity provider; the emailed code is refused for them."
-          : "Members can still sign in with a code emailed to them; turning this on refuses the emailed code."
+          ? "Members must sign in through the identity provider; the emailed code is refused for them. Set under Security controls, Sign-in security."
+          : "Members can still sign in with a code emailed to them; turning Require SSO on, under Security controls, Sign-in security, refuses the emailed code."
         : "Couldn't load sign-in settings on this deployment.",
       countUp: false,
     });

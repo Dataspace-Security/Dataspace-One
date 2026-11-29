@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { KeyRound } from "lucide-react";
 import {
@@ -63,8 +63,17 @@ export function SignInSecurityCard({
   const settings = useAsync(() => identityApi.securityIdentity(), [], {
     onUnauthenticated,
   });
+  // M-2: Settings, Members and the SSO stat link here as
+  // #sign-in-security; the router does not scroll to a hash by itself, so
+  // the card does once its settings have loaded.
+  const ref = useRef<HTMLElement>(null);
+  const loaded = !!settings.data;
+  useEffect(() => {
+    if (loaded && window.location.hash === "#sign-in-security")
+      ref.current?.scrollIntoView?.({ block: "start" });
+  }, [loaded]);
   return (
-    <section aria-label="Sign-in security">
+    <section ref={ref} id="sign-in-security" className="scroll-mt-20" aria-label="Sign-in security">
       <h2 className="mb-2.5 flex items-center gap-1.5 text-[13px] font-semibold text-foreground-secondary">
         <KeyRound size={14} strokeWidth={2} aria-hidden="true" />
         Sign-in security
