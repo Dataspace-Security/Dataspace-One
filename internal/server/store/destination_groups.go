@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -67,13 +68,35 @@ func scanDestinationGroup(row pgx.Row) (DestinationGroup, error) {
 	return g, err
 }
 
-// PutDestinationGroup creates or replaces a group, matched by slug.
+// ErrDestinationGroupExists is CreateDestinationGroup's answer when the slug,
+// or the display name (case-insensitively), is already taken. Existing names
+// the list that holds it, so the console can offer to open it.
+type ErrDestinationGroupExists struct{ Existing DestinationGroup }
+
+func (e *ErrDestinationGroupExists) Error() string {
+	return fmt.Sprintf("store: destination group %q already exists", e.Existing.Slug)
+}
+
+// ErrDestinationGroupStale is UpdateDestinationGroup's answer when the list
+// changed after the caller read it: the update would overwrite someone
+// else's edit, so nothing is written. Current is the list as it is now.
+type ErrDestinationGroupStale struct{ Current DestinationGroup }
+
+func (e *ErrDestinationGroupStale) Error() string {
+	return fmt.Sprintf("store: destination group %q changed since it was read", e.Current.Slug)
+}
+
+// CreateDestinationGroup inserts a new group. A slug or a display name that
+// is already taken is refused with *ErrDestinationGroupExists and nothing is
+// written: a create that silently replaced an existing list would change
+// every policy that names it at the next publish.
 //
-// Replace, not version: a group is a maintained list, and the question a
-// change to it answers ("does the rule still catch this URL now") is about
-// the list's contents today, not its history. The audit trail records who
-// changed it; the bundle's manifest records what it compiled in.
-func (db *DB) PutDestinationGroup(ctx context.Context, g DestinationGroup) (DestinationGroup, error) {
+// Replace, not version, is still the model for edits (UpdateDestinationGroup):
+// a group is a maintained list, and the question a change to it answers
+// ("does the rule still catch this URL now") is about the list's contents
+// today. The audit trail records who changed it; the bundle's manifest
+// records what it compiled in.
+func (db *DB) CreateDestinationGroup(ctx context.Context, g DestinationGroup) (DestinationGroup, error) {
 	if g.Domains == nil {
 		g.Domains = []string{}
 	}
@@ -82,19 +105,93 @@ func (db *DB) PutDestinationGroup(ctx context.Context, g DestinationGroup) (Dest
 	}
 	var out DestinationGroup
 	err := db.InTenant(ctx, g.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var err error
+		existing, err := scanDestinationGroup(tx.QueryRow(ctx,
+			`select `+destinationGroupColumns+` from destination_groups
+			 where slug = $1 or lower(name) = lower($2) order by slug = $1 desc limit 1`, g.Slug, g.Name))
+		if err == nil {
+			return &ErrDestinationGroupExists{Existing: existing}
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
 		out, err = scanDestinationGroup(tx.QueryRow(ctx, `
 			insert into destination_groups (id, tenant_id, slug, name, domains, kind, account_kind, created_by)
 			values ($1, $2, $3, $4, $5, $6, $7, $8)
-			on conflict (tenant_id, slug) do update
-			set name = excluded.name, domains = excluded.domains, kind = excluded.kind,
-			    account_kind = excluded.account_kind, updated_at = now()
+			on conflict (tenant_id, slug) do nothing
 			returning `+destinationGroupColumns,
 			NewID(), g.TenantID, g.Slug, g.Name, g.Domains, g.Kind, g.AccountKind, g.CreatedBy))
+		if errors.Is(err, pgx.ErrNoRows) {
+			// A concurrent create took the slug between the read and the
+			// insert; answer it the same way.
+			existing, rerr := scanDestinationGroup(tx.QueryRow(ctx,
+				`select `+destinationGroupColumns+` from destination_groups where slug = $1`, g.Slug))
+			if rerr != nil {
+				return rerr
+			}
+			return &ErrDestinationGroupExists{Existing: existing}
+		}
 		return err
 	})
 	if err != nil {
-		return DestinationGroup{}, fmt.Errorf("store: put destination group: %w", err)
+		var exists *ErrDestinationGroupExists
+		if errors.As(err, &exists) {
+			return DestinationGroup{}, err
+		}
+		return DestinationGroup{}, fmt.Errorf("store: create destination group: %w", err)
+	}
+	return out, nil
+}
+
+// UpdateDestinationGroup replaces an existing group's name, patterns, kind
+// and account kind, matched by slug. It is the explicit edit path: the group
+// must exist (pgx.ErrNoRows otherwise), and when expectedUpdatedAt is set the
+// row must still carry that updated_at -- the value the caller read -- or
+// nothing is written and *ErrDestinationGroupStale says what it is now. That
+// precondition is what keeps two administrators editing one list from
+// silently losing each other's hosts. A rename onto a name another list
+// already carries is refused with *ErrDestinationGroupExists.
+func (db *DB) UpdateDestinationGroup(ctx context.Context, g DestinationGroup, expectedUpdatedAt *time.Time) (DestinationGroup, error) {
+	if g.Domains == nil {
+		g.Domains = []string{}
+	}
+	if g.AccountKind == "" {
+		g.AccountKind = "mixed"
+	}
+	var out DestinationGroup
+	err := db.InTenant(ctx, g.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		current, err := scanDestinationGroup(tx.QueryRow(ctx,
+			`select `+destinationGroupColumns+` from destination_groups where slug = $1 for update`, g.Slug))
+		if err != nil {
+			return err
+		}
+		if expectedUpdatedAt != nil && !current.UpdatedAt.Equal(*expectedUpdatedAt) {
+			return &ErrDestinationGroupStale{Current: current}
+		}
+		clash, err := scanDestinationGroup(tx.QueryRow(ctx,
+			`select `+destinationGroupColumns+` from destination_groups
+			 where slug <> $1 and lower(name) = lower($2) limit 1`, g.Slug, g.Name))
+		if err == nil {
+			return &ErrDestinationGroupExists{Existing: clash}
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		out, err = scanDestinationGroup(tx.QueryRow(ctx, `
+			update destination_groups
+			set name = $2, domains = $3, kind = $4, account_kind = $5,
+			    updated_at = greatest(now(), updated_at + interval '1 microsecond')
+			where slug = $1
+			returning `+destinationGroupColumns,
+			g.Slug, g.Name, g.Domains, g.Kind, g.AccountKind))
+		return err
+	})
+	if err != nil {
+		var stale *ErrDestinationGroupStale
+		var exists *ErrDestinationGroupExists
+		if errors.Is(err, pgx.ErrNoRows) || errors.As(err, &stale) || errors.As(err, &exists) {
+			return DestinationGroup{}, err
+		}
+		return DestinationGroup{}, fmt.Errorf("store: update destination group: %w", err)
 	}
 	return out, nil
 }

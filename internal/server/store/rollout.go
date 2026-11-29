@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -61,6 +62,22 @@ var ErrNoRollout = errors.New("store: no rollout for that bundle")
 // no longer holds.
 var ErrStaleRollout = errors.New("store: the rollout moved on; its ring no longer matches the one you read")
 
+// ErrRolloutPaused is the refusal of a promote, by hand or by the promoter,
+// of a paused rollout (0279): it widens again only after it is resumed.
+var ErrRolloutPaused = errors.New("store: the rollout is paused; resume it before promoting it")
+
+// ErrRolloutNotPaused is a resume of a rollout that is not paused.
+var ErrRolloutNotPaused = errors.New("store: the rollout is not paused")
+
+// RolloutStatusPaused is a rollout a person paused (0279): it does not widen,
+// its soak clock is stopped, and the rings it reached keep its bundle.
+const RolloutStatusPaused = "paused"
+
+// activeStatuses are the statuses of a rollout still in progress: moving, or
+// paused by a person and waiting to move again. A publish to the same scope
+// supersedes either.
+const activeStatuses = `('rolling', 'paused')`
+
 // Rollout is one bundle's progress through the rings.
 type Rollout struct {
 	ID            uuid.UUID `json:"id"`
@@ -87,6 +104,27 @@ type Rollout struct {
 	// widens.
 	HeldAt     *time.Time `json:"held_at,omitempty"`
 	HeldReason *string    `json:"held_reason,omitempty"`
+	// PausedAt and PauseReason are set while a person has the rollout
+	// paused (0279). PausedSeconds is the paused time already spent in the
+	// current ring, which its soak does not count (SoakElapsed).
+	PausedAt      *time.Time `json:"paused_at,omitempty"`
+	PauseReason   *string    `json:"pause_reason,omitempty"`
+	PausedSeconds int        `json:"paused_seconds"`
+}
+
+// SoakElapsed is how long the rollout's current ring has soaked at now: the
+// time since it entered the ring, less every paused stretch. While paused
+// the clock stands still at the moment the pause began.
+func (r Rollout) SoakElapsed(now time.Time) time.Duration {
+	end := now
+	if r.PausedAt != nil {
+		end = *r.PausedAt
+	}
+	d := end.Sub(r.RingEnteredAt) - time.Duration(r.PausedSeconds)*time.Second
+	if d < 0 {
+		return 0
+	}
+	return d
 }
 
 // RolloutOptions are how a new rollout moves. The zero value is today's
@@ -110,7 +148,8 @@ type RolloutOptions struct {
 // scope (tenant-wide, or the same device group). The new bundle carries every
 // rule the old one did, so the old one has nothing left to deliver -- and left
 // rolling it kept widening on its own clock where neither the console nor the
-// Halt button could reach it. See migration 0060.
+// Halt button could reach it. See migration 0060. A paused rollout is
+// superseded the same way (0279).
 func (db *DB) CreateRollout(ctx context.Context, tenantID, bundleID uuid.UUID, autoPromote bool) (Rollout, error) {
 	return db.CreateRolloutWith(ctx, tenantID, bundleID, RolloutOptions{AutoPromote: autoPromote})
 }
@@ -141,17 +180,17 @@ func (db *DB) CreateRolloutWith(ctx context.Context, tenantID, bundleID uuid.UUI
 			// has not is offered it again.
 			if _, err := tx.Exec(ctx, `
 				update policy_rollouts
-				set status = 'rolled_back', completed_at = now()
-				where id = $1 and status in ('rolling', 'halted', 'complete')`, *rolledBack); err != nil {
+				set status = 'rolled_back', completed_at = now(), paused_at = null
+				where id = $1 and status in ('rolling', 'paused', 'halted', 'complete')`, *rolledBack); err != nil {
 				return fmt.Errorf("close rolled-back rollout: %w", err)
 			}
 		}
 		if _, err := tx.Exec(ctx, `
 			update policy_rollouts r
-			set status = 'superseded', completed_at = now()
+			set status = 'superseded', completed_at = now(), paused_at = null
 			from policy_bundles older, policy_bundles newer
 			where r.tenant_id = $1
-			  and r.status = 'rolling'
+			  and r.status in `+activeStatuses+`
 			  and older.id = r.bundle_id
 			  and newer.id = $2
 			  and older.device_group_id is not distinct from newer.device_group_id`,
@@ -174,14 +213,15 @@ func (db *DB) CreateRolloutWith(ctx context.Context, tenantID, bundleID uuid.UUI
 const rolloutColumns = `r.id, r.tenant_id, r.bundle_id, b.version, r.ring, r.status,
                         r.halt_reason, r.started_at, r.ring_entered_at, r.completed_at,
                         r.auto_promote, b.device_group_id, r.speed, r.soak_seconds,
-                        r.held_at, r.held_reason`
+                        r.held_at, r.held_reason, r.paused_at, r.pause_reason,
+                        r.paused_seconds`
 
 func scanRollout(row pgx.Row) (Rollout, error) {
 	var r Rollout
 	err := row.Scan(&r.ID, &r.TenantID, &r.BundleID, &r.BundleVersion, &r.Ring,
 		&r.Status, &r.HaltReason, &r.StartedAt, &r.RingEnteredAt, &r.CompletedAt,
 		&r.AutoPromote, &r.DeviceGroupID, &r.Speed, &r.SoakSeconds,
-		&r.HeldAt, &r.HeldReason)
+		&r.HeldAt, &r.HeldReason, &r.PausedAt, &r.PauseReason, &r.PausedSeconds)
 	return r, err
 }
 
@@ -204,7 +244,8 @@ func (db *DB) HoldRollout(ctx context.Context, tenantID, rolloutID uuid.UUID, re
 	return held, err
 }
 
-// ActiveRollout returns the rollout still making its way through the rings.
+// ActiveRollout returns the rollout still making its way through the rings,
+// moving or paused.
 func (db *DB) ActiveRollout(ctx context.Context, tenantID uuid.UUID) (Rollout, error) {
 	var r Rollout
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
@@ -213,7 +254,7 @@ func (db *DB) ActiveRollout(ctx context.Context, tenantID uuid.UUID) (Rollout, e
 			select `+rolloutColumns+`
 			from policy_rollouts r
 			join policy_bundles b on b.id = r.bundle_id
-			where r.status = 'rolling'
+			where r.status in `+activeStatuses+`
 			order by b.version desc
 			limit 1`))
 		return err
@@ -224,9 +265,10 @@ func (db *DB) ActiveRollout(ctx context.Context, tenantID uuid.UUID) (Rollout, e
 	return r, err
 }
 
-// ActiveRollouts returns every rollout still moving, newest first: one per
-// scope at most, since a publish supersedes the rollout rolling in its own
-// scope, but the tenant-wide bundle and each device group roll independently.
+// ActiveRollouts returns every rollout still in progress, moving or paused,
+// newest first: one per scope at most, since a publish supersedes the rollout
+// in progress in its own scope, but the tenant-wide bundle and each device
+// group roll independently.
 func (db *DB) ActiveRollouts(ctx context.Context, tenantID uuid.UUID) ([]Rollout, error) {
 	var out []Rollout
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
@@ -234,7 +276,7 @@ func (db *DB) ActiveRollouts(ctx context.Context, tenantID uuid.UUID) ([]Rollout
 			select `+rolloutColumns+`
 			from policy_rollouts r
 			join policy_bundles b on b.id = r.bundle_id
-			where r.status = 'rolling'
+			where r.status in `+activeStatuses+`
 			order by b.version desc`)
 		if err != nil {
 			return err
@@ -264,7 +306,46 @@ func InRolloutScope(alias, groupParam string) string {
 	             else ` + alias + `.device_group_id = ` + groupParam + `::uuid end)`
 }
 
-// ListRollouts returns recent rollouts, newest first.
+// RolloutStatusStopped is the status ListRollouts and RolloutMoves report
+// for a rollout closed as superseded that no newer bundle has overtaken yet:
+// it stopped widening when the newer one was published, but the rings it
+// reached still run it (LatestBundleForRing serves it there) until the newer
+// one reaches them -- and a newer one rolled back or halted never does. It is
+// a reading of the row, not a stored status.
+const RolloutStatusStopped = "stopped"
+
+// servedStatuses are the rollout statuses whose bundle a device in a reached
+// ring is served. A superseded rollout is one of them: superseding stops a
+// rollout widening (migration 0060), it does not take its bundle back from
+// rings it already reached. Leaving it out served those rings the last
+// complete bundle again -- a broad ring fell back to an older version
+// because a newer one entered the pilot ring, and stayed there when that
+// newer one was rolled back.
+//
+// A paused rollout is one too (0279): a pause stops it widening, and every
+// ring it reached keeps running what it already has.
+const servedStatuses = `('rolling', 'paused', 'complete', 'superseded')`
+
+// rolloutStatusExpr is the status a person should read for the rollout row
+// aliased r, of the bundle aliased b: "superseded" only once a newer bundle
+// in the same scope that devices are actually served (rolling, complete, or
+// itself superseded) has reached r's ring; until then RolloutStatusStopped.
+// A newer bundle that only reached the pilot ring, or was rolled back or
+// halted, has superseded nothing.
+func rolloutStatusExpr(r, b string) string {
+	return `case when ` + r + `.status = 'superseded' and not exists (
+	            select 1 from policy_rollouts nr
+	            join policy_bundles nb on nb.id = nr.bundle_id
+	            where nr.tenant_id = ` + r + `.tenant_id
+	              and nb.device_group_id is not distinct from ` + b + `.device_group_id
+	              and nb.version > ` + b + `.version
+	              and nr.status in ` + servedStatuses + `
+	              and nr.ring >= ` + r + `.ring)
+	        then '` + RolloutStatusStopped + `' else ` + r + `.status end`
+}
+
+// ListRollouts returns recent rollouts, newest first. A superseded rollout
+// no newer bundle has overtaken reads RolloutStatusStopped.
 func (db *DB) ListRollouts(ctx context.Context, tenantID uuid.UUID, limit int) ([]Rollout, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 20
@@ -273,7 +354,7 @@ func (db *DB) ListRollouts(ctx context.Context, tenantID uuid.UUID, limit int) (
 	var out []Rollout
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select `+rolloutColumns+`
+			select `+strings.Replace(rolloutColumns, "r.status", rolloutStatusExpr("r", "b"), 1)+`
 			from policy_rollouts r
 			join policy_bundles b on b.id = r.bundle_id
 			order by b.version desc
@@ -320,6 +401,9 @@ func (db *DB) AdvanceRollout(ctx context.Context, tenantID, rolloutID uuid.UUID,
 			rolloutID).Scan(&ring, &status); err != nil {
 			return err
 		}
+		if status == RolloutStatusPaused {
+			return ErrRolloutPaused
+		}
 		if status != "rolling" {
 			return ErrNoRollout
 		}
@@ -341,7 +425,8 @@ func (db *DB) AdvanceRollout(ctx context.Context, tenantID, rolloutID uuid.UUID,
 		ring++
 		_, err := tx.Exec(ctx, `
 			update policy_rollouts
-			set ring = $2, ring_entered_at = $3, held_at = null, held_reason = null
+			set ring = $2, ring_entered_at = $3, held_at = null, held_reason = null,
+			    paused_seconds = 0
 			where id = $1`, rolloutID, ring, now)
 		return err
 	})
@@ -351,7 +436,9 @@ func (db *DB) AdvanceRollout(ctx context.Context, tenantID, rolloutID uuid.UUID,
 	return ring, err
 }
 
-// HaltRollout stops a rollout where it is.
+// HaltRollout stops a rollout where it is, for good: a halted rollout is
+// never resumed (PauseRollout is the temporary stop). A paused rollout may be
+// halted too.
 //
 // The bundle already delivered to earlier rings stays delivered -- pulling it
 // back would mean pushing another change to machines that are, as far as anyone
@@ -360,8 +447,8 @@ func (db *DB) HaltRollout(ctx context.Context, tenantID, rolloutID uuid.UUID, re
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			update policy_rollouts
-			set status = 'halted', halt_reason = $2
-			where id = $1 and status = 'rolling'`, rolloutID, reason)
+			set status = 'halted', halt_reason = $2, paused_at = null
+			where id = $1 and status in `+activeStatuses+``, rolloutID, reason)
 		if err != nil {
 			return err
 		}
@@ -370,6 +457,92 @@ func (db *DB) HaltRollout(ctx context.Context, tenantID, rolloutID uuid.UUID, re
 		}
 		return nil
 	})
+}
+
+// PauseRollout stops a rolling rollout widening until it is resumed (0279).
+// The rings it reached keep its bundle, and its soak clock stops at now.
+// ErrRolloutPaused when it is already paused, ErrNoRollout when it is not in
+// progress at all. Bind the person's reason with WithMoveNote so the history
+// row carries it; it is also kept on the row as pause_reason.
+func (db *DB) PauseRollout(ctx context.Context, tenantID, rolloutID uuid.UUID, reason string, now time.Time) (Rollout, error) {
+	var out Rollout
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var status string
+		if err := tx.QueryRow(ctx,
+			`select status from policy_rollouts where id = $1 for update`,
+			rolloutID).Scan(&status); err != nil {
+			return err
+		}
+		switch status {
+		case RolloutStatusPaused:
+			return ErrRolloutPaused
+		case "rolling":
+		default:
+			return ErrNoRollout
+		}
+		if _, err := tx.Exec(ctx, `
+			update policy_rollouts
+			set status = 'paused', paused_at = $2, pause_reason = nullif($3, '')
+			where id = $1`, rolloutID, now, reason); err != nil {
+			return err
+		}
+		var err error
+		out, err = rolloutByIDTx(ctx, tx, rolloutID)
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Rollout{}, ErrNoRollout
+	}
+	return out, err
+}
+
+// ResumeRollout puts a paused rollout back to rolling at the same ring
+// (0279). The paused stretch is added to paused_seconds, so the ring's soak
+// carries on from where it stood when it was paused. ErrRolloutNotPaused
+// when it is rolling, ErrNoRollout when it is not in progress.
+func (db *DB) ResumeRollout(ctx context.Context, tenantID, rolloutID uuid.UUID, now time.Time) (Rollout, error) {
+	var out Rollout
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var status string
+		if err := tx.QueryRow(ctx,
+			`select status from policy_rollouts where id = $1 for update`,
+			rolloutID).Scan(&status); err != nil {
+			return err
+		}
+		switch status {
+		case "rolling":
+			return ErrRolloutNotPaused
+		case RolloutStatusPaused:
+		default:
+			return ErrNoRollout
+		}
+		// greatest(0, ...): a clock that stepped back must not give the
+		// soak time it never served.
+		if _, err := tx.Exec(ctx, `
+			update policy_rollouts
+			set status = 'rolling',
+			    paused_seconds = paused_seconds
+			        + greatest(0, floor(extract(epoch from ($2::timestamptz - paused_at))))::integer,
+			    paused_at = null, pause_reason = null
+			where id = $1`, rolloutID, now); err != nil {
+			return err
+		}
+		var err error
+		out, err = rolloutByIDTx(ctx, tx, rolloutID)
+		return err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Rollout{}, ErrNoRollout
+	}
+	return out, err
+}
+
+func rolloutByIDTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (Rollout, error) {
+	return scanRollout(tx.QueryRow(ctx, `
+		select `+rolloutColumns+`
+		from policy_rollouts r
+		join policy_bundles b on b.id = r.bundle_id
+		where r.id = $1`, id))
 }
 
 // RolloutsReadyToPromote returns rolling rollouts that entered their ring
@@ -389,7 +562,8 @@ func (db *DB) RolloutsReadyToPromote(ctx context.Context, soakedBefore time.Time
 			join policy_bundles b on b.id = r.bundle_id
 			-- Not only auto_promote rollouts: a cautious rollout is never
 			-- widened by the promoter, but it is still halted on bad health
-			-- and held on a spike, so it is still assessed.
+			-- and held on a spike, so it is still assessed. A paused
+			-- rollout is not: a person stopped it and resumes it (0279).
 			where r.status = 'rolling'
 			  and r.ring_entered_at < $1`, soakedBefore)
 		if err != nil {
@@ -446,7 +620,8 @@ func (db *DB) RolloutChangesSince(ctx context.Context, since time.Time) ([]uuid.
 // The join to policy_rollouts is what stages delivery: a bundle is only visible
 // once its rollout has reached the requesting device's ring. A device in ring 3
 // keeps serving the last bundle that reached ring 3 while a newer one sits in
-// the canary.
+// the canary -- including one whose rollout was superseded by that newer
+// publish: it stopped widening, but ring 3 already had it (servedStatuses).
 func (db *DB) LatestBundleForRing(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID, ring int16) (Bundle, error) {
 	var b Bundle
 
@@ -458,7 +633,7 @@ func (db *DB) LatestBundleForRing(ctx context.Context, tenantID uuid.UUID, group
 			join policy_rollouts r on r.bundle_id = b.id
 			where b.device_group_id is not distinct from $1
 			  and r.ring >= $2
-			  and r.status in ('rolling', 'complete')
+			  and r.status in `+servedStatuses+`
 			order by b.version desc
 			limit 1`, groupID, ring,
 		).Scan(&b.ID, &b.TenantID, &b.DeviceGroupID, &b.Version, &b.Payload,

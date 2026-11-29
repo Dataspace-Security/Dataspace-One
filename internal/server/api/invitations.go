@@ -98,8 +98,18 @@ func (s *Server) handleCreateInvitations(w http.ResponseWriter, r *http.Request)
 	// the same as making someone one.
 	if req.Role == "owner" || req.Role == "admin" {
 		body, _ := json.Marshal(req)
-		if s.p8GateReplay(w, r, p, store.ChangeActionRoleGrantAdmin, "invitation.create", nil, body,
-			fmt.Sprintf("invite %s as %s", plural(len(req.Emails), "person", "people"), roleTitle(req.Role))) {
+		invitees := make([]string, 0, len(req.Emails))
+		for _, e := range req.Emails {
+			if e = strings.ToLower(strings.TrimSpace(e)); e != "" {
+				invitees = append(invitees, e)
+			}
+		}
+		if s.p8GateReplayParams(w, r, p, store.ChangeActionRoleGrantAdmin, replayParams{
+			Route:    "invitation.create",
+			Summary:  fmt.Sprintf("invite %s as %s", plural(len(req.Emails), "person", "people"), roleTitle(req.Role)),
+			Role:     req.Role,
+			Invitees: invitees,
+		}, body) {
 			return
 		}
 	}
@@ -234,7 +244,14 @@ func (s *Server) handleListInvitations(w http.ResponseWriter, r *http.Request) {
 	for _, inv := range invs {
 		rows = append(rows, toInvitationRow(inv, now))
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"invitations": rows})
+	// Owner or Admin invitations still waiting for a second person: not
+	// invitations yet, but the page shows them so nobody files them again.
+	pending, err := s.db.PendingInvitations(r.Context(), p.TenantID)
+	if err != nil {
+		s.log.Warn("invitations: could not read waiting invitations", "err", err)
+		pending = []store.PendingInvitation{}
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"invitations": rows, "pending": pending})
 }
 
 // handleResendInvitation gives an open invitation a fresh seven days and

@@ -1,4 +1,10 @@
-import { request, type EventRow, type Incident } from "./api";
+import {
+  incidentWrite,
+  request,
+  type EventRow,
+  type Incident,
+  type IncidentExpectation,
+} from "./api";
 
 /**
  * The triage inbox: the Incidents page an analyst clears a day's queue from.
@@ -365,7 +371,7 @@ export function suggestionTitle(s: TuningSuggestion): string {
 
 /** Where a suggestion is acted on: the policy editor, deep-linked. */
 export function policyEditorLink(policyId: string): string {
-  return `/policies?edit=${encodeURIComponent(policyId)}`;
+  return `/policies/${encodeURIComponent(policyId)}`;
 }
 
 export function percent(rate: number): string {
@@ -433,6 +439,9 @@ export type BulkAction =
       resolution: ResolutionValue;
       fp_detector?: string;
       fp_cause?: FPCause;
+      /** Why: written to each incident closed as a note, and pointed at
+       *  from its audit entry. */
+      note?: string;
     }
   | { action: "tag" | "untag"; tags: string[] };
 
@@ -440,6 +449,24 @@ export interface BulkResult {
   action: string;
   changed: string[];
   skipped: number;
+}
+
+/** The queue's page size: the server's own ceiling per request. */
+export const QUEUE_PAGE = 500;
+
+/** The server's whole-workspace queue figures beside the status counts. */
+export interface QueueCounts {
+  /** Incidents matching the status asked for, in all. */
+  matching: number;
+  /** Open incidents past their SLA. */
+  overdue: number;
+  /** Open incidents nobody owns. */
+  unassigned: number;
+}
+
+/** The server's status for a queue tab: "all" is every status. */
+export function serverStatus(tab: InboxTab | "open"): string {
+  return tab === "all" ? "" : tab;
 }
 
 /** One line saying what a bulk action did, including what it left alone. */
@@ -451,23 +478,36 @@ export function bulkSummary(r: BulkResult, verb: string): string {
 }
 
 export const inboxApi = {
-  incidents: () =>
-    request<{
+  /** One page of the queue, highest risk first. status is a status,
+   *  "open" or "" for all; queue says how many match it in all (so the page
+   *  can say "the first N of M") and the open incidents past SLA or with no
+   *  owner, across the whole workspace. */
+  incidents: (opts: { status?: string; offset?: number; limit?: number } = {}) => {
+    const q = new URLSearchParams({ limit: String(opts.limit ?? QUEUE_PAGE) });
+    if (opts.status) q.set("status", opts.status);
+    if (opts.offset) q.set("offset", String(opts.offset));
+    return request<{
       incidents: Incident[] | null;
       counts?: Partial<StatusCounts>;
-    }>("/api/v1/incidents?limit=500").then((r) => ({
+      queue?: QueueCounts;
+    }>(`/api/v1/incidents?${q.toString()}`).then((r) => ({
       incidents: r.incidents ?? [],
       counts: r.counts,
-    })),
+      queue: r.queue,
+    }));
+  },
   resolve: (
     id: string,
     resolution: ResolutionValue,
     fp?: { fp_detector?: string; fp_cause?: FPCause },
+    expect?: IncidentExpectation,
   ) =>
-    request<{ status: string }>(`/api/v1/incidents/${id}/resolve`, {
-      method: "POST",
-      body: JSON.stringify({ resolution, ...(fp ?? {}) }),
-    }),
+    incidentWrite<{ status: string }>(
+      id,
+      `/api/v1/incidents/${id}/resolve`,
+      { resolution, ...(fp ?? {}) },
+      expect,
+    ),
   tags: (id: string, change: { add?: string[]; remove?: string[] }) =>
     request<{ tags: string[] }>(`/api/v1/incidents/${id}/tags`, {
       method: "POST",

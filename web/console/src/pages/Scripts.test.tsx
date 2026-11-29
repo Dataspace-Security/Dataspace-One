@@ -28,6 +28,10 @@ vi.mock("../lib/scripts", async () => {
       runs: vi.fn(),
       run: vi.fn(),
       archive: vi.fn(),
+      restore: vi.fn(),
+      get: vi.fn(),
+      lint: vi.fn(),
+      revise: vi.fn(),
     },
   };
 });
@@ -343,15 +347,22 @@ describe("the library row's ⋯ menu", () => {
   const press = (key: string) =>
     fireEvent.keyDown(document.activeElement ?? document.body, { key });
 
-  it("offers Run, Edit and Archive as menu items the arrow keys reach", async () => {
+  it("offers Run, Edit, Version history and Archive as menu items the arrow keys reach", async () => {
     page();
     const menu = await openRowMenu("Restart spooler");
     const items = within(menu).getAllByRole("menuitem");
-    expect(items.map((i) => i.textContent)).toEqual(["Run", "Edit", "Archive"]);
+    expect(items.map((i) => i.textContent)).toEqual([
+      "Run",
+      "Edit",
+      "Version history",
+      "Archive",
+    ]);
     press("ArrowDown");
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Run"));
     press("ArrowDown");
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Edit"));
+    press("ArrowDown");
+    await waitFor(() => expect(document.activeElement?.textContent).toBe("Version history"));
     press("ArrowDown");
     await waitFor(() => expect(document.activeElement?.textContent).toBe("Archive"));
   });
@@ -377,6 +388,44 @@ describe("the library row's ⋯ menu", () => {
     expect(screen.getByRole("menu")).toBe(menu);
     press("Enter");
     await waitFor(() => expect(scriptsApi.archive).toHaveBeenCalledWith("s1"));
+    // The notice says what happened and offers it back.
+    vi.mocked(scriptsApi.restore).mockResolvedValue(undefined as never);
+    expect(await screen.findByText(/Restart spooler archived: it can no longer run/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(scriptsApi.restore).toHaveBeenCalledWith("s1"));
+    expect(await screen.findByText(/Restart spooler restored to the library/)).toBeTruthy();
+  });
+
+  it("shows each version with what changed, and restores an old one as a new version", async () => {
+    const v1 = { ...script("s1", "Restart spooler", "change").current, body: "echo one", note: "first" };
+    const v2 = {
+      ...v1,
+      version: 2,
+      body: "echo two",
+      tier: "high" as Tier,
+      note: "louder",
+      created_by_email: "asha@example.com",
+    };
+    vi.mocked(scriptsApi.get).mockResolvedValue({
+      script: { ...script("s1", "Restart spooler", "high"), current_version: 2, current: v2 },
+      versions: [v1, v2],
+      lint: { floor: "read_only", prohibited: [], raised: [] } as never,
+    });
+    vi.mocked(scriptsApi.revise).mockResolvedValue({} as never);
+    page();
+    await openRowMenu("Restart spooler");
+    fireEvent.click(screen.getByRole("menuitem", { name: "Version history" }));
+    const versions = await screen.findByRole("list", { name: "Versions" });
+    expect(within(versions).getByText("Current")).toBeTruthy();
+    expect(await screen.findByText(/tier Change → High/)).toBeTruthy();
+    expect(screen.getByText("echo two")).toBeTruthy();
+    expect(screen.getByText("echo one")).toBeTruthy();
+    fireEvent.click(within(versions).getByRole("button", { name: /v1/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Restore v1" }));
+    await waitFor(() => expect(scriptsApi.revise).toHaveBeenCalled());
+    const [id, base, draft] = vi.mocked(scriptsApi.revise).mock.calls[0]!;
+    expect([id, base]).toEqual(["s1", 2]);
+    expect(draft).toMatchObject({ body: "echo one", tier: "change", note: "Restored from v1" });
   });
 
   it("moving off an armed Archive disarms it", async () => {
@@ -476,5 +525,56 @@ describe("Scripts: gaps-p7", () => {
     page("/scripts?run=nope");
     expect(await screen.findByText(/That script is not in the library/)).toBeTruthy();
     expect(screen.queryByRole("form", { name: /Run / })).toBeNull();
+  });
+});
+
+describe("Scripts: round-5 lows", () => {
+  it("lists archived scripts on Show archived, each with Restore", async () => {
+    vi.mocked(scriptsApi.library).mockImplementation(async (archived?: boolean) =>
+      library(
+        archived
+          ? [
+              script("s1", "Restart spooler", "change"),
+              { ...script("s9", "Old cleanup", "change"), archived_at: "2026-11-20T00:00:00Z" },
+            ]
+          : [script("s1", "Restart spooler", "change")],
+      ),
+    );
+    vi.mocked(scriptsApi.restore).mockResolvedValue(undefined as never);
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: "Show archived" }));
+    const list = await screen.findByRole("region", { name: "Archived scripts" });
+    expect(await within(list).findByText("Old cleanup")).toBeTruthy();
+    expect(within(list).queryByText("Restart spooler")).toBeNull();
+    fireEvent.click(within(list).getByRole("button", { name: /Restore/ }));
+    await waitFor(() => expect(scriptsApi.restore).toHaveBeenCalledWith("s9"));
+  });
+
+  it("says a tier refusal once, in the findings, not again as an error", async () => {
+    vi.mocked(scriptsApi.lint).mockResolvedValue({
+      ok: false,
+      error: "this script needs at least the high tier: line 1 of the script deletes files (\"rm\")",
+      lint: {
+        floor: "high",
+        prohibited: [],
+        raised: [{ line: 1, part: "body", why: "deletes files", match: "rm", tier: "high" }],
+      } as never,
+    });
+    page();
+    fireEvent.click(await screen.findByRole("button", { name: /New script/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Check/ }));
+    expect(await screen.findByText(/It cannot be saved as/)).toBeTruthy();
+    expect(screen.queryByText(/needs at least the high tier/)).toBeNull();
+    expect(screen.queryByText(/The lowest tier this can be saved under/)).toBeNull();
+  });
+
+  it("opens the run form hand-off's refusal as one warning, not two", async () => {
+    vi.mocked(scriptsApi.library).mockResolvedValue({
+      ...library([script("s1", "Restart spooler", "change")]),
+      capability: { name: "script.run", enabled: false, wired: true },
+    });
+    page("/scripts?device=d1");
+    expect(await screen.findByText(/The run form did not open: Running scripts is switched off/)).toBeTruthy();
+    expect(screen.getAllByText(/Running scripts is switched off/)).toHaveLength(1);
   });
 });

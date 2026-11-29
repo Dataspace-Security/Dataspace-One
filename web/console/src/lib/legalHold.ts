@@ -47,25 +47,31 @@ export const LEGAL_HOLD_ERASURE =
 export const LEGAL_HOLD_ERASURE_KEPT =
   "Nothing was erased: a legal hold is in force, so all of this person's data was kept. Request erasure again after the hold is released to erase it.";
 
+/** "1 event", "5 events": a count with its noun, singular or plural (COMP-5:
+ *  not "event(s)"). The plural is the noun plus "s" unless given. */
+export function countOf(n: number, noun: string, plural = `${noun}s`): string {
+  return `${n.toLocaleString()} ${n === 1 ? noun : plural}`;
+}
+
 const KEPT_LABELS: [keyof ErasureWithheld, string][] = [
-  ["events", "event(s)"],
-  ["incidents", "incident(s)"],
-  ["incident_notes", "incident note(s)"],
-  ["approval_requests", "exception request(s)"],
-  ["exception_grants", "exception grant(s)"],
-  ["false_positive_reports", "false-positive comment(s)"],
-  ["adaptive_escalations", "stricter-on-repeat block(s)"],
-  ["tamper_reports", "tamper report(s)"],
-  ["cleanup_tasks", "clean-up task(s)"],
-  ["remote_sessions", "remote session(s)"],
+  ["events", "event"],
+  ["incidents", "incident"],
+  ["incident_notes", "incident note"],
+  ["approval_requests", "exception request"],
+  ["exception_grants", "exception grant"],
+  ["false_positive_reports", "false-positive comment"],
+  ["adaptive_escalations", "stricter-on-repeat block"],
+  ["tamper_reports", "tamper report"],
+  ["cleanup_tasks", "clean-up task"],
+  ["remote_sessions", "remote session"],
 ];
 
-/** "Kept because of a legal hold: 2 event(s), 1 incident(s)." -- the
- *  non-zero categories only, or the bare reason when nothing was counted. */
+/** "Kept because of a legal hold: 2 events, 1 incident." -- the non-zero
+ *  categories only, or the bare reason when nothing was counted. */
 export function erasureKeptSummary(w: ErasureWithheld): string {
   const parts = KEPT_LABELS.flatMap(([key, label]) => {
     const n = w[key];
-    return typeof n === "number" && n > 0 ? [`${n} ${label}`] : [];
+    return typeof n === "number" && n > 0 ? [countOf(n, label)] : [];
   });
   return parts.length > 0
     ? `Kept because of a legal hold: ${parts.join(", ")}.`

@@ -263,7 +263,7 @@ describe("Add devices: one device", () => {
     expect(screen.queryByRole("button", { name: /Download installer/ })).toBeNull();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Copy Enrol command" }));
+      fireEvent.click(screen.getByRole("button", { name: "Copy Enroll command" }));
     });
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(`dssone-agent install ${code}`),
@@ -390,6 +390,19 @@ describe("Add devices: many devices and the token list", () => {
     expect(panel.textContent).toContain("doesn't host the Windows MSI");
     expect(panel.textContent).toContain("/install/windows.ps1");
     expect(panel.textContent).not.toContain("DataspaceOneAgent-x64.msi");
+  });
+
+  it("counts the token label and refuses one past 80 characters instead of cutting it", async () => {
+    renderPage("admin", "/devices/add?mode=fleet");
+    const input = await screen.findByLabelText("Label");
+    fireEvent.change(input, { target: { value: "x".repeat(81) } });
+    expect(screen.getByText("Too long: 81 of 80 characters")).toBeTruthy();
+    expect((input as HTMLInputElement).value).toHaveLength(81);
+    const create = screen.getByRole("button", { name: /Create/ }) as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    fireEvent.change(input, { target: { value: "Finance laptops" } });
+    expect(screen.getByText("15 of 80 characters")).toBeTruthy();
+    expect(create.disabled).toBe(false);
   });
 
   it("gives each token status its chip tone, and hides single-use codes", async () => {

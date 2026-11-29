@@ -244,6 +244,10 @@ type Server struct {
 	// selfServeSignup is whether the three /api/v1/signup endpoints exist at
 	// all; off, they answer 404. See signup.go.
 	selfServeSignup bool
+	// environment is the operator's -environment (production, staging, ...),
+	// reported with the licence for the console's top-bar chip; empty when
+	// the operator did not say. See license.go.
+	environment string
 	// trustedProxies are the peers whose X-Forwarded-For is believed when
 	// working out where a request came from; empty believes none. See
 	// clientip.go.
@@ -352,6 +356,10 @@ type Options struct {
 	// Off by default, and the private edition never turns it on: its one
 	// tenant is provisioned at install time.
 	SelfServeSignup bool
+	// Environment is what the operator says this deployment is (the
+	// -environment flag, one of ValidEnvironment's values), or empty when
+	// they did not say. Reported by GET /api/v1/license; never inferred.
+	Environment string
 	// Metrics may be nil. It wraps the mux directly rather than being applied by
 	// the caller, because requestID clones the request and http.ServeMux writes
 	// r.Pattern onto whatever it was handed -- so an outer wrapper reads a stale
@@ -450,6 +458,7 @@ func New(db *store.DB, opt Options) *Server {
 		singleTenant:    opt.SingleTenant,
 		consoleBase:     opt.ConsoleURL,
 		selfServeSignup: opt.SelfServeSignup,
+		environment:     opt.Environment,
 		webhooks:        opt.Webhooks,
 		patch:           opt.Patch,
 		trustedProxies:  opt.TrustedProxies,
@@ -571,6 +580,7 @@ func (s *Server) routes() {
 	s.mux.Handle("DELETE /api/v1/session", s.authenticated(s.handleDeleteSession))
 	s.mux.Handle("GET /api/v1/sessions", s.authenticated(s.handleListSessions))
 	s.mux.Handle("DELETE /api/v1/sessions/{id}", s.authenticated(s.handleRevokeSession))
+	s.mux.Handle("POST /api/v1/sessions/revoke-others", s.authenticated(s.handleRevokeOtherSessions))
 	s.mux.Handle("GET /api/v1/summary", s.authenticated(s.handleSummary))
 	// The fleet's protection picture, computed once on the server (internal/
 	// server/home) so Home and Devices read the same "Protected", with the
@@ -727,6 +737,7 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/classifiers", s.authenticated(s.handleListClassifiers))
 	s.mux.Handle("POST /api/v1/policies/import", s.authenticated(s.handleImportPolicies))
 	s.mux.Handle("GET /api/v1/policies/{id}/versions", s.authenticated(s.handleListPolicyVersions))
+	s.mux.Handle("POST /api/v1/policies/{id}/versions/{version}/restore", s.authenticated(s.handleRestorePolicyVersion))
 
 	// Simulation is deliberately its own route rather than a flag on save: the
 	// point is to run it *before* committing to anything.
@@ -742,6 +753,8 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/rollouts/{id}/promote", s.authenticated(s.handlePromoteRollout))
 	s.mux.Handle("POST /api/v1/rollouts/{id}/promote-all", s.authenticated(s.handlePromoteRolloutThroughRings))
 	s.mux.Handle("POST /api/v1/rollouts/{id}/halt", s.authenticated(s.handleHaltRollout))
+	s.mux.Handle("POST /api/v1/rollouts/{id}/pause", s.authenticated(s.handlePauseRollout))
+	s.mux.Handle("POST /api/v1/rollouts/{id}/resume", s.authenticated(s.handleResumeRollout))
 	s.mux.Handle("POST /api/v1/rollouts/{id}/rollback", s.authenticated(s.handleRollbackRollout))
 	// Agent self-update through the same rings (agentupdate.go).
 	s.mux.Handle("GET /api/v1/agent-update", s.authenticated(s.handleAgentUpdateStatus))
@@ -833,6 +846,7 @@ func (s *Server) routes() {
 	s.mux.Handle("DELETE /scim/v2/Users/{id}", s.authenticated(s.handleSCIMDeleteUser))
 	// SCIM Groups; see scim_groups.go.
 	s.mux.Handle("GET /scim/v2/Groups", s.authenticated(s.handleSCIMListGroups))
+	s.mux.Handle("GET /api/v1/scim-groups", s.authenticated(s.handleConsoleSCIMGroups))
 	s.mux.Handle("POST /scim/v2/Groups", s.authenticated(s.handleSCIMCreateGroup))
 	s.mux.Handle("GET /scim/v2/Groups/{id}", s.authenticated(s.handleSCIMGetGroup))
 	s.mux.Handle("PUT /scim/v2/Groups/{id}", s.authenticated(s.handleSCIMReplaceGroup))
@@ -872,7 +886,8 @@ func (s *Server) routes() {
 
 	// Named destination groups; see destination_groups.go.
 	s.mux.Handle("GET /api/v1/destination-groups", s.authenticated(s.handleListDestinationGroups))
-	s.mux.Handle("PUT /api/v1/destination-groups", s.authenticated(s.handlePutDestinationGroup))
+	s.mux.Handle("POST /api/v1/destination-groups", s.authenticated(s.handleCreateDestinationGroup))
+	s.mux.Handle("PUT /api/v1/destination-groups/{slug}", s.authenticated(s.handleUpdateDestinationGroup))
 	s.mux.Handle("DELETE /api/v1/destination-groups/{slug}", s.authenticated(s.handleDeleteDestinationGroup))
 	// The URL tester: which groups match a pasted URL, the endpoint's own matcher.
 	s.mux.Handle("GET /api/v1/destination-groups/test", s.authenticated(s.handleTestDestinationURL))
@@ -957,6 +972,7 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/me/notifications/test", s.authenticated(s.handleTestNotificationEmail))
 	s.mux.Handle("GET /api/v1/me/notifications", s.authenticated(s.handleListNotifications))
 	s.mux.Handle("POST /api/v1/me/notifications/read", s.authenticated(s.handleMarkNotificationsRead))
+	s.mux.Handle("POST /api/v1/me/notifications/unread", s.authenticated(s.handleMarkNotificationsUnread))
 	s.mux.Handle("GET /api/v1/notification-routes", s.authenticated(s.handleListNotificationRoutes))
 	s.mux.Handle("POST /api/v1/notification-routes", s.authenticated(s.handleCreateNotificationRoute))
 	s.mux.Handle("DELETE /api/v1/notification-routes/{id}", s.authenticated(s.handleDeleteNotificationRoute))
@@ -981,6 +997,7 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/report-schedules", s.authenticated(s.handleCreateReportSchedule))
 	s.mux.Handle("PUT /api/v1/report-schedules/{id}", s.authenticated(s.handleUpdateReportSchedule))
 	s.mux.Handle("DELETE /api/v1/report-schedules/{id}", s.authenticated(s.handleDeleteReportSchedule))
+	s.mux.Handle("POST /api/v1/report-schedules/{id}/run", s.authenticated(s.handleRunReportSchedule))
 
 	// The employee transparency notice (notice.go). The settings are an
 	// administrator's; the page itself is public, by workspace slug, with no
@@ -1039,11 +1056,13 @@ func (s *Server) routes() {
 	// see the handler.
 	s.mux.Handle("GET /api/v1/onboarding", s.authenticated(s.handleGetOnboarding))
 	s.mux.Handle("POST /api/v1/onboarding/dismiss", s.authenticated(s.handleDismissOnboarding))
+	s.mux.Handle("POST /api/v1/onboarding/restore", s.authenticated(s.handleRestoreOnboarding))
 	// Retention. The read is open for the same reason the Compliance Center is:
 	// how long this product keeps a tenant's data is the auditor's question.
 	// Changing it destroys evidence, so the write is admin-only and audited.
 	s.mux.Handle("GET /api/v1/retention", s.authenticated(s.handleGetRetention))
 	s.mux.Handle("PUT /api/v1/retention", s.authenticated(s.handleSetRetention))
+	s.mux.Handle("POST /api/v1/retention/impact", s.authenticated(s.handleRetentionImpact))
 	// Legal holds: the owner switch that freezes (and later unfreezes) the
 	// deletion of a tenant's incidents. Reading is open, like the windows;
 	// changing it is owner-only and step-up-gated, as the handler says.

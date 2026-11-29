@@ -9,8 +9,10 @@ import {
 } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
 import { ConfirmReason, EmptyState, Notice } from "../../components/ui";
-import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
+import { Hint } from "@/components/ui/hint";
+import { X } from "lucide-react";
+import { api } from "../../lib/api";
 import { Button } from "@/components/ui/button";
 import { CARD, PanelHead, TABLE_CARD, ToneBadge } from "./shared";
 
@@ -213,7 +215,11 @@ function ControlForm({
     owner: "",
     review_date: inAMonth,
   });
-  const [devices, setDevices] = useState("");
+  // The devices it covers, picked by name from the fleet (none picked: every
+  // affected device), instead of pasted ids.
+  const fleet = useAsync(() => api.devices(), []);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [filter, setFilter] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const ready =
@@ -225,13 +231,7 @@ function ControlForm({
     setBusy(true);
     setError(undefined);
     try {
-      await patchLiveApi.createControl({
-        ...c,
-        endpoint_ids: devices
-          .split(/[\s,]+/)
-          .map((d) => d.trim())
-          .filter(Boolean),
-      });
+      await patchLiveApi.createControl({ ...c, endpoint_ids: picked });
       onSaved();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not record it");
@@ -303,15 +303,76 @@ function ControlForm({
       </div>
       <div className="field">
         <label htmlFor="ctl-devices">
-          Device ids (blank: every affected device)
+          Devices{" "}
+          <Hint text="The devices this control covers; with none chosen it covers every device the CVE or patch affects.">
+            <span tabIndex={0} className="cursor-help font-normal text-muted-foreground">
+              (none chosen: every affected device)
+            </span>
+          </Hint>
         </label>
-        <Textarea
+        {picked.length > 0 ? (
+          <div className="mb-1.5 flex flex-wrap gap-1.5" aria-label="Chosen devices">
+            {picked.map((id) => {
+              const name = (fleet.data ?? []).find((d) => d.ID === id)?.Hostname ?? id;
+              return (
+                <span
+                  key={id}
+                  className="inline-flex h-6 items-center gap-1 rounded-[6px] bg-selection px-2 text-xs text-selection-foreground"
+                >
+                  {name}
+                  <button
+                    type="button"
+                    aria-label={`Remove ${name}`}
+                    onClick={() => setPicked(picked.filter((x) => x !== id))}
+                    className="inline-flex cursor-pointer"
+                  >
+                    <X className="size-3" aria-hidden="true" />
+                  </button>
+                </span>
+              );
+            })}
+          </div>
+        ) : null}
+        <Input
           id="ctl-devices"
-          className="mono"
-          rows={2}
-          value={devices}
-          onChange={(e) => setDevices(e.target.value)}
+          placeholder="Filter devices by name"
+          value={filter}
+          onChange={(e) => setFilter(e.target.value)}
         />
+        <div
+          role="group"
+          aria-label="Devices"
+          className="mt-1.5 max-h-[160px] overflow-y-auto rounded-lg border border-border bg-card p-2"
+        >
+          {fleet.loading && !fleet.data ? (
+            <div className="px-1 py-0.5 text-[13px] text-foreground-secondary">Loading devices…</div>
+          ) : fleet.error && !fleet.data ? (
+            <div className="px-1 py-0.5 text-[13px] text-foreground-secondary">
+              Couldn&apos;t load the devices.
+            </div>
+          ) : null}
+          {(fleet.data ?? [])
+            .filter((d) => !d.RetiredAt)
+            .filter((d) => !filter.trim() || d.Hostname.toLowerCase().includes(filter.trim().toLowerCase()))
+            .map((d) => (
+              <label
+                key={d.ID}
+                className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 text-sm hover:bg-muted"
+              >
+                <input
+                  type="checkbox"
+                  className="size-4 accent-primary"
+                  checked={picked.includes(d.ID)}
+                  onChange={() =>
+                    setPicked(
+                      picked.includes(d.ID) ? picked.filter((x) => x !== d.ID) : [...picked, d.ID],
+                    )
+                  }
+                />
+                {d.Hostname}
+              </label>
+            ))}
+        </div>
       </div>
       <div className="field">
         <label htmlFor="ctl-owner">Owner</label>

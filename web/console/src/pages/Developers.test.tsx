@@ -33,6 +33,7 @@ vi.mock("../lib/api", async () => {
       testWebhook: vi.fn(),
       deleteWebhook: vi.fn(),
       members: vi.fn(async () => []),
+      serviceAccounts: vi.fn(async () => []),
     },
   };
 });
@@ -108,6 +109,17 @@ describe("the API & developers page", () => {
     expect(screen.getByText("incidents:write")).toBeTruthy();
   });
 
+  it("holds the service accounts beside the API keys", async () => {
+    show();
+    await screen.findByText("siem-export");
+    expect(document.getElementById("service-accounts")).toBeTruthy();
+    await waitFor(() => expect(m.serviceAccounts).toHaveBeenCalled());
+    // The form stacks its fields below sm instead of squeezing four across.
+    const grid = screen.getByLabelText("Identifier").closest('[data-slot="sa-form-grid"]') as HTMLElement;
+    expect(grid.className).toMatch(/(^| )grid-cols-1( |$)/);
+    expect(grid.className).toContain("sm:grid-cols-[2fr_2fr_1fr_auto]");
+  });
+
   it("creates a key on Enter and shows the full token once, until Done", async () => {
     m.createAPIKey.mockResolvedValue({
       token: "dsdlp_sat_SECRETVALUE_0123456789",
@@ -145,9 +157,19 @@ describe("the API & developers page", () => {
     expect(screen.queryByText("dsdlp_sat_SECRETVALUE_0123456789")).toBeNull();
   });
 
+  it("gives an auditor a read-only page: no Create key form, no key list request", async () => {
+    show("auditor");
+    expect(await screen.findByText(/Read-only for your role/)).toBeTruthy();
+    const create = screen.getByRole("button", { name: /Create key/ }) as HTMLButtonElement;
+    expect(create.disabled).toBe(true);
+    fireEvent.click(create);
+    expect(screen.queryByLabelText("Name")).toBeNull();
+    expect(m.apiKeys).not.toHaveBeenCalled();
+  });
+
   it("says an Admin-level key waits for a second person, and shows no token", async () => {
     const msg =
-      "A key with these scopes acts as an Admin, and creating that Admin-level account needs a second Owner or Admin. Nothing was created. Once they approve it in Change approvals, create the key again to get its token.";
+      "A key with these scopes acts as an Admin, and creating that Admin-level account needs another member of this workspace to approve it. Nothing was created. Once they approve it in Change approvals, create the key again to get its token.";
     m.createAPIKey.mockResolvedValue({ approval_id: "a-1", status: "pending", message: msg } as never);
     show();
     await screen.findByText("siem-export");

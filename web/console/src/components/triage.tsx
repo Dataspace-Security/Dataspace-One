@@ -1,6 +1,7 @@
 import { useState } from "react";
 import {
   api,
+  isIncidentChanged,
   type EvidenceItem,
   type Incident,
   type SessionInfo,
@@ -61,22 +62,30 @@ export function TriagePanel({
       onChanged(message);
       notes.reload();
     } catch (err) {
+      // A stale refusal is told by the incident page, which reloads.
+      if (isIncidentChanged(err)) return;
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
       setBusy(false);
     }
   };
 
+  // Each write names the owner and status this panel last showed, so a
+  // stale tab is refused (409) rather than overriding a colleague.
+  const owner = { assigned_to: incident.assigned_to ?? null };
   const takeIt = () =>
-    act(() => api.assignIncident(incident.id, session.user_id));
-  const release = () => act(() => api.assignIncident(incident.id, null));
+    act(() => api.assignIncident(incident.id, session.user_id, owner));
+  const release = () => act(() => api.assignIncident(incident.id, null, owner));
   const handTo = (userId: string) =>
-    act(() => api.assignIncident(incident.id, userId));
+    act(() => api.assignIncident(incident.id, userId, owner));
   const others = assignableMembers(members.data ?? [], session.user_id).filter(
     (u) => u.id !== incident.assigned_to,
   );
   const reopen = () =>
-    act(() => api.setIncidentStatus(incident.id, "investigating"), "Reopened.");
+    act(
+      () => api.setIncidentStatus(incident.id, "investigating", { status: incident.status }),
+      "Reopened.",
+    );
 
   const addNote = (event: React.FormEvent) => {
     event.preventDefault();
@@ -246,12 +255,18 @@ export function TriagePanel({
  * exists rather than shown nothing, because a missing panel reads as a bug and
  * sends them to support instead of to their administrator.
  */
+/** "No evidence was captured…": the server's sentence, capitalised. */
+function sentenceCase(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
 export function EvidencePanel({
   eventID,
   session,
   label = "Show evidence",
   icon,
   intent,
+  stacked = false,
 }: {
   eventID: string;
   session: SessionInfo;
@@ -259,6 +274,9 @@ export function EvidencePanel({
   label?: string;
   icon?: React.ReactNode;
   intent?: "neutral";
+  /** In a narrow column (the Events row's Actions): the answer wraps on
+   *  its own line under the button instead of running off to its right. */
+  stacked?: boolean;
 }) {
   const [items, setItems] = useState<EvidenceItem[] | undefined>();
   const [error, setError] = useState<string | undefined>();
@@ -274,7 +292,7 @@ export function EvidencePanel({
 
   if (items) {
     return (
-      <span className="evidence">
+      <span className={stacked ? "evidence flex min-w-0 flex-wrap gap-1" : "evidence"}>
         {items.map((item) => (
           <Badge variant="muted" key={item.detector}>
             <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
@@ -312,9 +330,15 @@ export function EvidencePanel({
         {busy ? "Loading…" : label}
       </Button>
       {error ? (
-        <span className="muted" style={{ fontSize: 12.5, marginLeft: 8 }}>
-          {error}
-        </span>
+        stacked ? (
+          <span role="status" className="block min-w-0 text-[12.5px] break-words whitespace-normal text-muted-foreground">
+            {sentenceCase(error)}
+          </span>
+        ) : (
+          <span className="muted" style={{ fontSize: 12.5, marginLeft: 8 }}>
+            {error}
+          </span>
+        )
       ) : null}
     </>
   );

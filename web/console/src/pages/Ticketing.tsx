@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { waitingForApproval } from "../lib/api-p8";
+import { resultTone, waitingForApproval } from "../lib/api-p8";
 import {
   Check,
   Plus,
@@ -15,7 +15,7 @@ import {
   type TicketingDestination,
   type TicketingKind,
 } from "../lib/api";
-import { absoluteTime, relativeTime } from "../lib/format";
+import { fullTime, relativeTime } from "../lib/format";
 import { canTestConnection } from "../lib/autoTicket";
 import { useAsync } from "../lib/useAsync";
 import { p9Api, type TicketingOptions } from "../lib/api-p9";
@@ -38,6 +38,7 @@ import {
   INTEGRATIONS_TITLE,
   IntCard,
   KeyValues,
+  networkProblem,
   SentLine,
   ToneTile,
   type IntegrationTone,
@@ -117,6 +118,9 @@ export function Ticketing({
   const [onResolve, setOnResolve] = useState<"annotate" | "resolve">("annotate");
   const native = kind !== "webhook";
   const [flippingID, setFlippingID] = useState<string | undefined>();
+  // Destinations whose "File on escalation" change waits for a second
+  // person (INT-1), so the card can say so beside the switch.
+  const [heldAutoFile, setHeldAutoFile] = useState<ReadonlySet<string>>(new Set());
 
   const threshold = useAsync(() => api.riskTicketThreshold(), [], {
     onUnauthenticated,
@@ -201,7 +205,7 @@ export function Ticketing({
     try {
       const r = await api.testTicketingDestination(name);
       if (r.ok) setResult(`${name}: ${r.detail ?? "Connected."}`);
-      else setError(`${name}: ${r.error ?? "The test failed."}`);
+      else setError(`${name}: ${r.error ? networkProblem(r.error) : "The test failed."}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not test");
     } finally {
@@ -226,12 +230,27 @@ export function Ticketing({
     try {
       // Kind, settings and filters are left out on purpose: the server keeps
       // what is stored for anything a save does not name.
-      await api.putTicketingDestination({
+      const saved = await api.putTicketingDestination({
         name: d.name,
         url: d.url,
         enabled: d.enabled,
         auto_file_ticket: next,
       });
+      // INT-1: with two-person approval on, the server holds the change
+      // (202) and nothing moves. Say so in the amber tone, and leave the
+      // switch on the stored value (the reload) with a note beside it,
+      // rather than let it look like the click did nothing.
+      const waiting = waitingForApproval(saved);
+      setHeldAutoFile((s) => {
+        const n = new Set(s);
+        if (waiting) n.add(d.id);
+        else n.delete(d.id);
+        return n;
+      });
+      setResult(
+        waiting ??
+          `${d.name}: filing a ticket on escalation is ${next ? "on" : "off"}.`,
+      );
       feed.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not save");
@@ -299,7 +318,7 @@ export function Ticketing({
       ) : null}
       {result ? (
         <div className="mt-4">
-          <Notice tone="success">{result}</Notice>
+          <Notice tone={resultTone(result)}>{result}</Notice>
         </div>
       ) : null}
 
@@ -344,6 +363,7 @@ export function Ticketing({
                 d={d}
                 isAdmin={isAdmin}
                 flipping={flippingID === d.id}
+                autoFileHeld={heldAutoFile.has(d.id)}
                 testing={testingName === d.name}
                 testBusy={testingName !== undefined}
                 onToggle={(next) => toggleAutoFile(d, next)}
@@ -681,6 +701,7 @@ function TicketDestinationCard({
   d,
   isAdmin,
   flipping,
+  autoFileHeld,
   testing,
   testBusy,
   onToggle,
@@ -692,6 +713,8 @@ function TicketDestinationCard({
   d: TicketingDestination;
   isAdmin: boolean;
   flipping: boolean;
+  /** The last "File on escalation" change is waiting for approval. */
+  autoFileHeld?: boolean;
   testing: boolean;
   testBusy: boolean;
   onToggle: (next: boolean) => void;
@@ -774,6 +797,12 @@ function TicketDestinationCard({
           <span className="font-medium">{d.auto_file_ticket ? "On" : "Off"}</span>
         )}
       </div>
+      {autoFileHeld ? (
+        <p className="-mt-2 text-[12.5px] text-tone-warning-fg">
+          Your change waits for approval in Change approvals; the switch shows
+          what applies until then.
+        </p>
+      ) : null}
       {nativeKind && d.close_on_resolve !== undefined ? (
         <div className="flex items-center justify-between gap-3 text-[13px]">
           <InfoTooltip text="When on, resolving an incident here closes its ticket there and copies the resolution as a comment; when off, the ticket stays open.">
@@ -1117,7 +1146,7 @@ function RiskThresholdCard({
 /**
  * Delivery health and the status-read (sync) state, side by side: a standing
  * error outranks a past success, and a destination that has never filed a
- * ticket is "Waiting", not "Delivering". The state chip sits in the card's
+ * ticket is "No tickets yet", not "Delivering". The state chip sits in the card's
  * footer (DeliveryChip); these are its detail lines.
  */
 function Health({ destination }: { destination: TicketingDestination }) {
@@ -1126,15 +1155,15 @@ function Health({ destination }: { destination: TicketingDestination }) {
       {destination.last_error ? (
         <p
           className="rounded-md bg-tone-danger-bg px-2.5 py-1.5 text-[12.5px] text-tone-danger-fg"
-          title={destination.last_error_at ? absoluteTime(destination.last_error_at) : undefined}
+          title={`${destination.last_error_at ? `${fullTime(destination.last_error_at)} · ` : ""}${destination.last_error}`}
         >
           {destination.last_error_at ? relativeTime(destination.last_error_at) + " — " : ""}
-          {destination.last_error}
+          {networkProblem(destination.last_error)}
         </p>
       ) : destination.last_ok_at ? (
         <span
           className="text-[12.5px] text-muted-foreground"
-          title={absoluteTime(destination.last_ok_at)}
+          title={fullTime(destination.last_ok_at)}
         >
           last {relativeTime(destination.last_ok_at)}
         </span>
@@ -1148,7 +1177,7 @@ function Health({ destination }: { destination: TicketingDestination }) {
       ) : destination.last_sync_at ? (
         <span
           className="text-[12.5px] text-muted-foreground"
-          title={absoluteTime(destination.last_sync_at)}
+          title={fullTime(destination.last_sync_at)}
         >
           status read {relativeTime(destination.last_sync_at)}
         </span>
@@ -1170,9 +1199,11 @@ function DeliveryChip({ destination }: { destination: TicketingDestination }) {
         Delivering
       </StatusChip>
     );
+  // INT-4: "Waiting" read like an approval state; this one only means no
+  // ticket has been filed through the destination yet.
   return (
-    <StatusChip tone="neutral" dot>
-      Waiting
+    <StatusChip tone="neutral" dot title="Nothing has been filed through this destination yet.">
+      No tickets yet
     </StatusChip>
   );
 }

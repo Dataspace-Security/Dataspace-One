@@ -1,6 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { BrowserRouter } from "react-router-dom";
+import { RouterProvider, createBrowserRouter } from "react-router-dom";
 import { MotionConfig } from "motion/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
@@ -21,21 +21,35 @@ if (!root) {
   throw new Error("console: #root is missing from the page shell");
 }
 
+// A data router, with the whole app as one splat route that keeps its own
+// <Routes> (App.tsx): the descendant routes are unchanged, and pages get
+// what only a data router offers -- useBlocker, which the policy editor's
+// "leave without saving?" guard needs to catch a sidebar click or Back.
+// BASE_URL is Vite's base: "/" unless the build set CONSOLE_BASE.
+const router = createBrowserRouter(
+  [
+    {
+      path: "*",
+      element: (
+        // shadcn: TooltipProvider is required for tooltips/dropdowns to
+        // render; Toaster is the theme-aware notification surface.
+        // MotionConfig (CHARTS-AND-MOTION §4): Framer's effects follow the
+        // user's reduced-motion preference; GSAP's own effects check it in
+        // lib/motion.ts.
+        <TooltipProvider>
+          <MotionConfig reducedMotion="user">
+            <App />
+            <Toaster />
+          </MotionConfig>
+        </TooltipProvider>
+      ),
+    },
+  ],
+  { basename: import.meta.env.BASE_URL.replace(/\/$/, "") || undefined },
+);
+
 createRoot(root).render(
   <StrictMode>
-    {/* BASE_URL is Vite's base: "/" unless the build set CONSOLE_BASE. */}
-    <BrowserRouter basename={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-      {/* shadcn: TooltipProvider is required for tooltips/dropdowns to render;
-          Toaster is the theme-aware notification surface.
-          MotionConfig (CHARTS-AND-MOTION §4): Framer's effects follow the
-          user's reduced-motion preference; GSAP's own effects check it in
-          lib/motion.ts. */}
-      <TooltipProvider>
-        <MotionConfig reducedMotion="user">
-          <App />
-          <Toaster />
-        </MotionConfig>
-      </TooltipProvider>
-    </BrowserRouter>
+    <RouterProvider router={router} />
   </StrictMode>,
 );

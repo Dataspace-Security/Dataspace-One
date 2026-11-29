@@ -23,7 +23,7 @@ vi.mock("../lib/api-p6", async () => {
 
 import { api, type DataFlowEdge } from "../lib/api";
 import { p6Api, type DataFlowByGroup } from "../lib/api-p6";
-import { DataFlow } from "./DataFlow";
+import { DataFlow, fitSideName } from "./DataFlow";
 
 const m = vi.mocked(api);
 const p6 = vi.mocked(p6Api);
@@ -151,6 +151,35 @@ describe("DataFlow", () => {
     expect(screen.getByText("Top 2 of 2 team and channel pairs")).toBeTruthy();
     const ev = screen.getAllByRole("link", { name: "Events" })[0]!;
     expect(ev.getAttribute("href")).toBe("/events?channel=usb&range=7d");
+  });
+
+  it("says every event is under Other when no device is in a group, and how to split it (L16)", async () => {
+    m.dataFlow.mockResolvedValue(edges);
+    p6.dataFlowByGroup.mockResolvedValue({
+      ...byTeam,
+      flows: byTeam.flows.map((f) => ({ ...f, group_id: "", group_name: "Other" })),
+    });
+    page();
+    expect(
+      await screen.findByText(
+        "Every event is under Other because no device is in a device group yet.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Devices" }).getAttribute("href")).toBe(
+      "/devices",
+    );
+    // The paths table says in words how its split differs from the chart's.
+    expect(
+      screen.getByText(/Reached counts every event that was not actually stopped/),
+    ).toBeTruthy();
+  });
+
+  it("cuts a long side name to fit beside its node, never at the edge (L16)", () => {
+    expect(fitSideName("Finance")).toBe("Finance");
+    const cut = fitSideName("Branch laptops in the western region offices");
+    expect(cut.endsWith("…")).toBe(true);
+    expect(cut.length).toBeLessThanOrEqual(19);
+    expect(fitSideName("Personal webmail", 9).length).toBeLessThanOrEqual(10);
   });
 
   it("keeps every label path with its numbers", async () => {

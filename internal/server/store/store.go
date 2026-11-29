@@ -131,13 +131,27 @@ func (db *DB) InTenant(ctx context.Context, tenantID uuid.UUID, fn func(context.
 		if p, err := tenancy.FromContext(ctx); err == nil && p.UserID != uuid.Nil {
 			actorID, actorEmail = p.UserID.String(), p.Email
 		}
+		// The reason a person gave for a rollout move (WithMoveNote), for
+		// 0278's history row; empty for every other transaction.
+		moveNote, _ := ctx.Value(moveNoteKey{}).(string)
 		if _, err := tx.Exec(ctx, `select set_config('app.tenant_id', $1, true),
-			set_config('app.actor_id', $2, true), set_config('app.actor_email', $3, true)`,
-			tenantID.String(), actorID, actorEmail); err != nil {
+			set_config('app.actor_id', $2, true), set_config('app.actor_email', $3, true),
+			set_config('app.move_note', $4, true)`,
+			tenantID.String(), actorID, actorEmail, moveNote); err != nil {
 			return fmt.Errorf("store: bind tenant: %w", err)
 		}
 		return fn(ctx, tx)
 	})
+}
+
+type moveNoteKey struct{}
+
+// WithMoveNote carries the reason a person gave for promoting a rollout into
+// the transactions run with ctx, so the rollout history (rollout_moves, 0278)
+// records it on the promote row as the audit log does. An empty note is the
+// same as none.
+func WithMoveNote(ctx context.Context, note string) context.Context {
+	return context.WithValue(ctx, moveNoteKey{}, note)
 }
 
 // InSystem runs fn with RLS bypassed.

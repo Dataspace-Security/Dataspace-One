@@ -14,7 +14,12 @@ vi.mock("../lib/api", async () => {
     await vi.importActual<typeof import("../lib/api")>("../lib/api");
   return {
     ...actual,
-    api: { content: vi.fn(), customDetectors: vi.fn(), setPolicyStage: vi.fn() },
+    api: {
+      content: vi.fn(),
+      customDetectors: vi.fn(),
+      setPolicyStage: vi.fn(),
+      bundlePending: vi.fn(),
+    },
     policyApi: { simulate: vi.fn(), create: vi.fn(), update: vi.fn() },
   };
 });
@@ -46,6 +51,46 @@ function mount() {
     </MemoryRouter>,
   );
 }
+
+describe("the header's saved badge", () => {
+  it("says an unchanged live policy matches what devices run, and an unpublished one is not in the live bundle", async () => {
+    vi.mocked(api.bundlePending).mockResolvedValue({
+      policies: { "p-1": { state: "live", live_version: 4, in_bundle: 2 } },
+    } as never);
+    const state = emptyEditorState();
+    state.channels = ["usb"];
+    state.name = "Card numbers";
+    const { unmount } = render(
+      <MemoryRouter>
+        <PolicyEditor
+          initial={state}
+          policyId="p-1"
+          version={2}
+          onSaved={() => {}}
+          onCancel={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Matches what devices run")).toBeTruthy();
+    unmount();
+    vi.mocked(api.bundlePending).mockResolvedValue({
+      policies: { "p-1": { state: "unpublished" } },
+    } as never);
+    render(
+      <MemoryRouter>
+        <PolicyEditor
+          initial={state}
+          policyId="p-1"
+          version={2}
+          onSaved={() => {}}
+          onCancel={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    expect(await screen.findByText("Not in live bundle")).toBeTruthy();
+    expect(screen.getByText("Saved")).toBeTruthy();
+  });
+});
 
 describe("the editor's five steps", () => {
   it("keeps every field, each on its step", () => {

@@ -41,6 +41,7 @@ import {
   type PolicyStage,
   type SimulationResult,
 } from "../lib/api";
+import { writeErrorText } from "../lib/protection";
 import {
   absoluteTime,
   channelColor,
@@ -75,6 +76,8 @@ import { toast } from "sonner";
 import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { cn } from "@/lib/utils";
 import { EmployeeExplanationCard } from "../components/EmployeeExplanationCard";
+import { useLeaveGuard } from "../components/LeaveGuard";
+import { UI_STEPS, type UiStep } from "../lib/editorSteps";
 import { Hint } from "@/components/ui/hint";
 import {
   APPROVE_SAFE_CHANNELS,
@@ -412,8 +415,8 @@ type Edit = (fn: (s: EditorState) => EditorState) => void;
  * problems; "Who it applies to" is the people/devices half of "where", and
  * "Review & save" holds the name, severity, order and the Enabled switch.
  */
-const UI_STEPS = ["what", "where", "then", "who", "review"] as const;
-type UiStep = (typeof UI_STEPS)[number];
+// The five steps, shared with the address (?step=) the Policies page keeps.
+export { UI_STEPS, uiStepOf, type UiStep } from "../lib/editorSteps";
 
 const UI_STEP_LABELS: Record<UiStep, string> = {
   what: "What data",
@@ -565,8 +568,15 @@ export function PolicyEditor({
   onCancel,
   back,
   version,
+  initialStep,
+  onStepChange,
 }: {
   initial: EditorState;
+  /** The step to open on (from the address's ?step=); "what" otherwise. */
+  initialStep?: UiStep;
+  /** Told each time the step changes, so the host can keep it in the
+   *  address. */
+  onStepChange?: (step: UiStep) => void;
   policyId?: string;
   /** The saved version this editor opened, for "Draft v2" (gaps-p5). */
   version?: number;
@@ -584,7 +594,15 @@ export function PolicyEditor({
     : "simulate";
   const [state, setState] = useState<EditorState>(initial);
   const [stage, setStage] = useState<PolicyStage>(initialStage);
-  const [step, setStep] = useState<UiStep>("what");
+  const [step, setStep] = useState<UiStep>(initialStep ?? "what");
+  const reportedStep = useRef(step);
+  useEffect(() => {
+    if (reportedStep.current === step) return;
+    reportedStep.current = step;
+    onStepChange?.(step);
+    // Only a change of step is reported; the callback is a fresh closure.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
   const [simulation, setSimulation] = useState<SimulationResult | undefined>();
   // Any edit makes the last simulation stale. It stays on screen, marked, so
   // the numbers can still be read against what changed; the board's own
@@ -628,9 +646,10 @@ export function PolicyEditor({
       toast(
         `Draft discarded. v${res.to} is what devices run, and nothing was published.`,
       );
+      guard.release();
       onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not discard the draft");
+      setError(writeErrorText(err, "Could not discard the draft"));
       setBusy(undefined);
     }
   };
@@ -668,7 +687,7 @@ export function PolicyEditor({
       );
       setSimStale(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not simulate");
+      setError(writeErrorText(err, "Could not simulate"));
     } finally {
       setBusy(undefined);
     }
@@ -742,9 +761,10 @@ export function PolicyEditor({
         await api.setPolicyStage(id, stage, "new policy");
         if (state.enabled) await policyApi.setEnabled(id, true);
       }
+      guard.release();
       onSaved();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save");
+      setError(writeErrorText(err, "Could not save"));
       setBusy(undefined);
     }
   };
@@ -758,6 +778,33 @@ export function PolicyEditor({
     ? canonical(toInput(state)) !== canonical(toInput(initial)) ||
       stage !== initialStage
     : undefined;
+  // Unsaved work, for the leave guard: a saved policy that differs from
+  // what it opened as, or a new one with anything filled in (E-1).
+  const dirty =
+    changed ??
+    (canonical(toInput(state)) !== canonical(toInput(initial)) ||
+      stage !== initialStage);
+  const guard = useLeaveGuard(
+    dirty,
+    state.name.trim() ? `“${state.name.trim()}”` : "this policy",
+  );
+  const cancel = () => guard.leave(onCancel);
+  // Ctrl+S (⌘S on a Mac) saves from anywhere in the editor, as the footer's
+  // button does, instead of the browser's "save page".
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const busyRef = useRef(busy);
+  busyRef.current = busy;
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return;
+      if (e.key.toLowerCase() !== "s") return;
+      e.preventDefault();
+      if (busyRef.current === undefined) void saveRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
   const summaries: Record<UiStep, string> = {
     what: whatSummary(state, customs.data ?? []),
     where: whereSummary(state),
@@ -843,7 +890,7 @@ export function PolicyEditor({
             to={back.to}
             onClick={(e) => {
               e.preventDefault();
-              if (busy === undefined) back.onBack();
+              if (busy === undefined) guard.leave(back.onBack);
             }}
             className="mb-1 inline-flex w-fit items-center gap-1.5 text-[13px] font-medium text-muted-foreground no-underline hover:text-link focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             title="Leaves the editor without saving, as Cancel does."
@@ -877,12 +924,33 @@ export function PolicyEditor({
               Draft{version ? ` v${version}` : ""}
             </StatusChip>
           ) : liveStatus?.state === "unpublished" ? (
-            <StatusChip tone="neutral">Never published</StatusChip>
+            <StatusChip
+              tone="neutral"
+              title="The live bundle does not carry this policy, so no device runs it until you publish."
+            >
+              Not in live bundle
+            </StatusChip>
           ) : null}
           {policyId ? (
-            <StatusChip tone={changed ? "info" : "neutral"}>
-              {changed ? "Unsaved changes" : "Saved"}
-            </StatusChip>
+            changed ? (
+              <StatusChip tone="info">Unsaved changes</StatusChip>
+            ) : liveStatus?.state === "live" ? (
+              // "Saved" on a live, unchanged policy undersold it: what is
+              // saved is exactly what the live bundle carries.
+              <StatusChip
+                tone="neutral"
+                title="Nothing is unsaved, and the live bundle carries this policy exactly as saved."
+              >
+                Matches what devices run
+              </StatusChip>
+            ) : (
+              <StatusChip
+                tone="neutral"
+                title="Nothing is unsaved. Saved changes reach devices only when a bundle is published."
+              >
+                Saved
+              </StatusChip>
+            )
           ) : (
             <StatusChip tone="neutral">Not saved yet</StatusChip>
           )}
@@ -1207,7 +1275,7 @@ export function PolicyEditor({
         <Button
           type="button"
           variant="ghost"
-          onClick={onCancel}
+          onClick={cancel}
           disabled={busy !== undefined}
         >
           Cancel
@@ -1235,14 +1303,22 @@ export function PolicyEditor({
             <ArrowRight aria-hidden="true" />
           </Button>
         ) : null}
-        <Button type="button" onClick={save} disabled={busy !== undefined}>
-          {busy === "save"
-            ? "Saving…"
-            : policyId
-              ? "Save changes"
-              : `Create policy in ${RUNG_INFO[rungOf(state.verdict, stage)].label}`}
-        </Button>
+        <InfoTooltip text="Saves the policy; Ctrl+S (⌘S on a Mac) does the same from any step. Nothing reaches a device until a bundle is published.">
+          <Button
+            type="button"
+            onClick={save}
+            disabled={busy !== undefined}
+            aria-keyshortcuts="Control+S Meta+S"
+          >
+            {busy === "save"
+              ? "Saving…"
+              : policyId
+                ? "Save changes"
+                : `Create policy in ${RUNG_INFO[rungOf(state.verdict, stage)].label}`}
+          </Button>
+        </InfoTooltip>
       </div>
+      {guard.element}
     </section>
   );
 }
@@ -1351,7 +1427,7 @@ function WhatStep({
             </div>
             <div className={FIELD}>
               <label htmlFor={`pconf-${i}`} className={LABEL}>
-                Minimum confidence
+                Minimum confidence (0 to 1)
               </label>
               <Input
                 id={`pconf-${i}`}
@@ -1404,7 +1480,7 @@ function WhatStep({
           {state.detectors.length === 0
             ? "No detector: matches whatever the other conditions select, regardless of content."
             : state.detectors.length === 1
-              ? "Minimum matches 0 means the evaluator's default of 1; minimum confidence 0 means no threshold."
+              ? "Minimum matches 0 means the evaluator's default of 1. Minimum confidence runs from 0 to 1; 0 keeps the detector's own threshold."
               : state.detectorMode === "all"
                 ? "Every detector listed must hit, each at its own minimum."
                 : "Any one detector hitting at its minimum is enough."}
@@ -1508,7 +1584,7 @@ function WhatStep({
           </div>
           <div className={FIELD}>
             <label htmlFor="pminsim" className={LABEL}>
-              Minimum similarity
+              Minimum similarity (0 to 1)
             </label>
             <Input
               id="pminsim"

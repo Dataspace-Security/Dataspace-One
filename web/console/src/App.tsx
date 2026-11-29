@@ -62,6 +62,7 @@ import { pageTitle } from "./lib/nav";
 import { Compliance } from "./pages/Compliance";
 import { ReportPacks } from "./pages/ReportPacks";
 import { RetentionSettings } from "./pages/RetentionSettings";
+import { RiskScoring } from "./pages/RiskScoring";
 import { EmployeeNotice } from "./pages/EmployeeNotice";
 import { Rollout } from "./pages/Rollout";
 import { Software } from "./pages/Software";
@@ -209,6 +210,16 @@ export function App() {
       )}
     </IdentityGuard>
   );
+}
+
+/** The key the page transition runs on: the path, except that the policy
+ *  list and its editor (/policies, /policies/new, /policies/:id) are one
+ *  page, so moving between them keeps the page's loaded reads instead of
+ *  remounting it. */
+export function transitionKey(pathname: string): string {
+  return pathname === "/policies" || pathname.startsWith("/policies/")
+    ? "/policies"
+    : pathname;
 }
 
 function Shell({
@@ -419,7 +430,7 @@ function Shell({
             />
           )}
           <RouteTransition
-            routeKey={location.pathname}
+            routeKey={transitionKey(location.pathname)}
             hidden={showGate(account, location.pathname)}
           >
             <PlanContext.Provider
@@ -528,8 +539,12 @@ function Shell({
                     />
                   }
                 />
+                {/* The list, and the policy editor on its own address:
+                    /policies/new and /policies/:id (Policies reads which
+                    from the path), so an editor link deep-links and
+                    survives a reload. */}
                 <Route
-                  path="/policies"
+                  path="/policies/*"
                   element={
                     <Policies
                       session={session}
@@ -708,6 +723,15 @@ function Shell({
                   path="/settings/retention"
                   element={
                     <RetentionSettings
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/settings/risk-scoring"
+                  element={
+                    <RiskScoring
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />

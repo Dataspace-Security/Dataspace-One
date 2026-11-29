@@ -58,8 +58,9 @@ export interface InstallersManifest {
 export const AGENT_DOWNLOADS = "/downloads/agent/";
 
 /**
- * This server's installers manifest, or undefined when it has none (a 404:
- * the agent folder holds only the raw binaries, which keep working).
+ * This server's installers manifest. A current server with no installers
+ * serves an empty one; undefined is an older server's 404 (its agent folder
+ * holds only the raw binaries, which keep working).
  */
 export async function agentInstallers(
   fetcher: typeof fetch = fetch,

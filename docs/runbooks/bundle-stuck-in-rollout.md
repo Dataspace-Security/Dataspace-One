@@ -101,8 +101,14 @@ waiting agents within seconds: the ingest process polls for publishes and rollou
 
 ## Stop the damage
 
-- **Halt** (Rollout page, or `POST /api/v1/rollouts/{id}/halt`): no device that does not
-  already hold the bundle will get it, even in rings it reached. Devices that installed it keep
+- **Pause** (Rollout page or the Policies rollout card, or `POST /api/v1/rollouts/{id}/pause`
+  with a reason): the temporary stop. The rollout stops widening and its soak clock stops; the
+  rings it reached keep being served the bundle. **Resume** (`.../resume`, with a reason)
+  continues from the same ring with the soak time it had left. Resuming on the pilot ring needs a
+  second person where widening past the pilot ring does. Both are audited and in the history.
+- **Halt** (Rollout page, or `POST /api/v1/rollouts/{id}/halt`): one-way; a halted rollout is
+  never resumed. No device that does not already hold the bundle will get it, even in rings it
+  reached. Devices that installed it keep
   it: agents never accept an older version.
 - **Roll back** (`POST /api/v1/rollouts/{id}/rollback`): publishes the previous content as a
   new version, starting at the pilot ring like any publish, so devices move off the bad one as it

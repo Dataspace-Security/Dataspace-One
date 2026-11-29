@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -179,6 +180,11 @@ type bulkRequest struct {
 	Resolution string `json:"resolution"`
 	FPDetector string `json:"fp_detector"`
 	FPCause    string `json:"fp_cause"`
+	// resolve: why, optional. Written to each incident closed as an ordinary,
+	// append-only note, and its id put in that incident's audit entry, the
+	// same as a note added by hand -- so a bulk close carries the same
+	// justification in the case history as a single one.
+	Note string `json:"note"`
 	// tag, untag.
 	Tags []string `json:"tags"`
 }
@@ -248,6 +254,10 @@ func (s *Server) handleBulkIncidents(w http.ResponseWriter, r *http.Request) {
 			writeError(w, r, http.StatusBadRequest, ferr.Error())
 			return
 		}
+		if utf8.RuneCountInString(strings.TrimSpace(req.Note)) > 8000 {
+			writeError(w, r, http.StatusBadRequest, "a note is limited to 8000 characters")
+			return
+		}
 		changed, err = s.db.BulkResolveIncidents(ctx, p.TenantID, ids,
 			store.Resolution{Resolution: req.Resolution, FPDetector: detector, FPCause: cause}, p.UserID)
 		detail = map[string]any{"resolution": req.Resolution, "bulk": true}
@@ -283,8 +293,21 @@ func (s *Server) handleBulkIncidents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	note := strings.TrimSpace(req.Note)
 	for _, id := range changed {
-		s.auditOn(r, p, action, "incident", id.String(), detail)
+		entry := detail
+		if req.Action == "resolve" && note != "" {
+			// The body lives in incident_notes, as every note's does; the
+			// audit entry points at it rather than copying it.
+			n, nerr := s.db.AddIncidentNote(ctx, p.TenantID, id, p.UserID, p.Email, note)
+			if nerr != nil {
+				s.fail(w, r, nerr)
+				return
+			}
+			entry = maps.Clone(detail)
+			entry["note_id"] = n.ID
+		}
+		s.auditOn(r, p, action, "incident", id.String(), entry)
 		if req.Action == "resolve" {
 			s.emitIncidentResolved(r, p, id, req.Resolution)
 		}

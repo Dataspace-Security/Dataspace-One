@@ -185,7 +185,7 @@ var Catalog = []Definition{
 	// Instant: a request expires on its own clock, and a second person who
 	// hears about it tomorrow may hear about it too late.
 	{Kind: ChangeApprovalRequested, Label: "Change waiting for approval",
-		Note:         "Someone proposed a change that needs a second Owner or Admin to approve it",
+		Note:         "Someone proposed a change that needs a second person to approve it",
 		DefaultEmail: true, DefaultTiming: TimingInstant},
 }
 

@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { Link, MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter, useLocation } from "react-router-dom";
 
 /*
  * The Members page after the restyle: the same calls, gates, inline
@@ -23,13 +23,15 @@ vi.mock("../lib/api", async () => {
     ...actual,
     api: {
       members: vi.fn(),
-      invitations: vi.fn(),
+      invitationsAndPending: vi.fn(),
       oidcConfig: vi.fn(),
       apiKeys: vi.fn(),
       createInvitations: vi.fn(),
       changeRole: vi.fn(),
+      changeSettings: vi.fn(async () => ({ settings: { "role.grant_admin": "two_person" }, warnings: {} })),
       suspendUser: vi.fn(),
       revokeUserSessions: vi.fn(),
+      revokeInvitation: vi.fn(),
     },
   };
 });
@@ -53,13 +55,14 @@ import { Members, membersCsv } from "./Members";
 type Mock = ReturnType<typeof vi.fn>;
 const m = api as unknown as {
   members: Mock;
-  invitations: Mock;
+  invitationsAndPending: Mock;
   oidcConfig: Mock;
   apiKeys: Mock;
   createInvitations: Mock;
   changeRole: Mock;
   suspendUser: Mock;
   revokeUserSessions: Mock;
+  revokeInvitation: Mock;
 };
 
 // Radix measures an open tooltip; jsdom has no ResizeObserver.
@@ -142,7 +145,7 @@ const openMenu = (email: string) =>
 
 beforeEach(() => {
   m.members.mockResolvedValue(members);
-  m.invitations.mockResolvedValue(invitations);
+  m.invitationsAndPending.mockResolvedValue({ invitations, pending: [] });
   m.oidcConfig.mockResolvedValue({
     issuer: "",
     allowed_domains: [],
@@ -239,7 +242,7 @@ describe("the Members page", () => {
     expect(screen.getByText("Only an administrator can change this.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Invite people/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Actions for/ })).toBeNull();
-    expect(m.invitations).not.toHaveBeenCalled();
+    expect(m.invitationsAndPending).not.toHaveBeenCalled();
     expect(m.oidcConfig).not.toHaveBeenCalled();
     expect(m.apiKeys).not.toHaveBeenCalled();
     const band = screen.getByRole("group", { name: "Page summary" });
@@ -289,6 +292,17 @@ describe("the Members page", () => {
     expect(note.textContent).not.toMatch(/Sent 1 invite|sign in with the code it sends/);
   });
 
+  it("sends nothing when the role picked is the one they already have", async () => {
+    m.changeRole.mockResolvedValue({});
+    view();
+    await screen.findByText("Owner One");
+    const row = screen.getAllByText("ana@acme.in")[0]!.closest("tr")!;
+    fireEvent.change(within(row).getByLabelText("Role"), { target: { value: "analyst" } });
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(m.changeRole).not.toHaveBeenCalled();
+  });
+
   it("asks before a demotion, says what it takes away, and reports the change", async () => {
     m.changeRole.mockResolvedValue({});
     view();
@@ -310,14 +324,41 @@ describe("the Members page", () => {
     expect((await screen.findAllByText(/ana@acme\.in is now Employee/)).length).toBeGreaterThan(0);
   });
 
-  it("changes a promotion at once, and the role panel names Employee", async () => {
+  it("asks before making someone an Admin, says it waits for another member, and shows the held change in amber (M-4)", async () => {
+    m.changeRole.mockResolvedValue({ approval_id: "a-1", status: "pending", action: "role.grant_admin" });
+    view();
+    await screen.findByText("Owner One");
+    const row = screen.getAllByText("ana@acme.in")[0]!.closest("tr")!;
+    fireEvent.change(within(row).getByLabelText("Role"), { target: { value: "admin" } });
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toMatch(/Admins can change policies, members/);
+    await waitFor(() =>
+      expect(screen.getByRole("alertdialog").textContent).toMatch(/waits for another member of this workspace/),
+    );
+    expect(m.changeRole).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Ask for approval" }));
+    await waitFor(() => expect(m.changeRole).toHaveBeenCalledWith("u-ana", "admin"));
+    const notes = await screen.findAllByText(/waits for another member of this workspace to approve it/);
+    // Amber, not the green success check.
+    expect(notes.some((n) => n.closest("[data-tone='warning'], .notice-warning, [class*='warning']"))).toBe(true);
+    expect(screen.queryByText(/is now Admin/)).toBeNull();
+  });
+
+  it("says the grant applies at once when the workspace switched the gate off", async () => {
+    (api as unknown as { changeSettings: Mock }).changeSettings.mockResolvedValueOnce({
+      settings: { "role.grant_admin": "direct" },
+      warnings: {},
+    });
     m.changeRole.mockResolvedValue({});
     view();
     await screen.findByText("Owner One");
     const row = screen.getAllByText("ana@acme.in")[0]!.closest("tr")!;
     fireEvent.change(within(row).getByLabelText("Role"), { target: { value: "admin" } });
+    await waitFor(() =>
+      expect(screen.getByRole("alertdialog").textContent).toMatch(/takes effect at their next request/),
+    );
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Change to Admin" }));
     await waitFor(() => expect(m.changeRole).toHaveBeenCalledWith("u-ana", "admin"));
-    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.getByText(/Five built-in roles/)).toBeTruthy();
     expect(screen.queryByText(/Four built-in roles/)).toBeNull();
   });
@@ -368,6 +409,120 @@ describe("the Members page", () => {
         "Suspended ana@acme.in; 2 sessions ended. Written to the audit log.",
       ),
     ).toBeTruthy();
+  });
+
+  it("lists an Admin invitation held for approval, so it is not filed again", async () => {
+    m.invitationsAndPending.mockResolvedValue({
+      invitations,
+      pending: [
+        { approval_id: "a-9", emails: ["cto@acme.in"], role: "admin", expires_at: "2026-12-06T10:00:00Z" },
+      ],
+    });
+    view();
+    const held = await screen.findByRole("region", { name: "Invitations waiting for approval" });
+    expect(held.textContent).toMatch(/1 invitation is waiting for approval/);
+    expect(held.textContent).toMatch(/cto@acme\.in as Admin\. Nothing is sent until another member/);
+    expect(within(held).getByRole("link", { name: "Change approvals" }).getAttribute("href")).toBe("/change-approvals");
+  });
+
+  it("reads the filter, the facets and the sort from the URL and keeps changes there", async () => {
+    let search = "";
+    function Where() {
+      search = useLocation().search;
+      return null;
+    }
+    render(
+      <MemoryRouter initialEntries={["/members?q=ana&role=analyst&sort=-member"]}>
+        <Members session={session("owner")} onUnauthenticated={() => {}} />
+        <Where />
+      </MemoryRouter>,
+    );
+    await screen.findAllByText("ana@acme.in");
+    expect(screen.queryByText("Owner One")).toBeNull();
+    expect((screen.getByPlaceholderText("Filter by name or email…") as HTMLInputElement).value).toBe("ana");
+    fireEvent.change(screen.getByPlaceholderText("Filter by name or email…"), { target: { value: "" } });
+    await waitFor(() => expect(search).not.toContain("q="));
+    expect(search).toContain("role=analyst");
+    expect(search).toContain("sort=-member");
+  });
+
+  it("changes the role of the selected members in bulk after one confirm, leaving the ones it can't change", async () => {
+    m.changeRole.mockResolvedValue({});
+    view();
+    await screen.findByText("Owner One");
+    // Select every row: owners, Ana, the suspended auditor, the invitation.
+    fireEvent.click(screen.getAllByRole("checkbox", { name: "Select all rows on this page" })[0]!);
+    const bar = await screen.findByRole("region", { name: "Bulk member actions" });
+    fireEvent.change(within(bar).getByLabelText("Change role of the selected members"), {
+      target: { value: "auditor" },
+    });
+    const confirm = await screen.findByRole("region", { name: "Confirm the bulk action" });
+    // Ana alone: the owners are the owner's own row and another owner (an
+    // owner can change those, so they count), the auditor is already one.
+    expect(confirm.textContent).toMatch(/Change \d+ (person|people) to Auditor\?/);
+    expect(m.changeRole).not.toHaveBeenCalled();
+    fireEvent.click(within(confirm).getByRole("button", { name: "Change to Auditor" }));
+    await waitFor(() => expect(m.changeRole).toHaveBeenCalledWith("u-ana", "auditor"));
+    expect(m.changeRole).not.toHaveBeenCalledWith("u-sus", "auditor");
+    expect(m.changeRole).not.toHaveBeenCalledWith("u-owner", "auditor");
+    expect((await screen.findAllByText(/Changed \d+ (person|people) to Auditor\. Written to the audit log\./)).length).toBeGreaterThan(0);
+  });
+
+  it("suspends the selected members in bulk with one reason", async () => {
+    m.suspendUser.mockResolvedValue({ sessions_ended: 0 });
+    view();
+    await screen.findByText("Owner One");
+    const anaRow = screen.getAllByText("ana@acme.in")[0]!.closest("tr")!;
+    fireEvent.click(within(anaRow).getByRole("checkbox"));
+    const bar = await screen.findByRole("region", { name: "Bulk member actions" });
+    fireEvent.click(within(bar).getByRole("button", { name: "Suspend…" }));
+    const confirm = await screen.findByRole("region", { name: "Confirm the bulk action" });
+    expect(confirm.textContent).toMatch(/Suspend 1 person\?/);
+    fireEvent.change(within(confirm).getByRole("textbox"), { target: { value: "left the company" } });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Suspend" }));
+    await waitFor(() => expect(m.suspendUser).toHaveBeenCalledWith("u-ana", "left the company"));
+    expect(m.suspendUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("asks before revoking an invitation, and Keep it sends nothing", async () => {
+    m.revokeInvitation.mockResolvedValue({ revoked: true });
+    view();
+    await screen.findByText("Owner One");
+    openMenu("new@acme.in");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Revoke invitation" }));
+    const confirm = await screen.findByRole("region", { name: "Confirm revoking the invitation" });
+    expect(confirm.textContent).toMatch(/link stops working at once/);
+    fireEvent.click(within(confirm).getByRole("button", { name: "Keep it" }));
+    expect(m.revokeInvitation).not.toHaveBeenCalled();
+    openMenu("new@acme.in");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Revoke invitation" }));
+    fireEvent.click(
+      within(await screen.findByRole("region", { name: "Confirm revoking the invitation" })).getByRole("button", {
+        name: "Revoke invitation",
+      }),
+    );
+    await waitFor(() => expect(m.revokeInvitation).toHaveBeenCalledWith("inv-1"));
+  });
+
+  it("asks before discarding typed invite addresses, and keeps them on Keep editing", async () => {
+    view();
+    await screen.findByText("Owner One");
+    fireEvent.click(screen.getByRole("button", { name: /Invite people/ }));
+    const box = await screen.findByLabelText(/Email addresses/);
+    fireEvent.change(box, { target: { value: "a@acme.in, b@acme.in" } });
+    fireEvent.keyDown(box, { key: "Escape" });
+    const ask = await screen.findByRole("alertdialog", { name: "Discard these invites?" });
+    expect(ask.textContent).toMatch(/2 addresses you typed will be cleared/);
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
+    expect((screen.getByLabelText(/Email addresses/) as HTMLTextAreaElement).value).toBe("a@acme.in, b@acme.in");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog", { name: "Discard these invites?" })).getByRole("button", {
+        name: "Discard",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByLabelText(/Email addresses/)).toBeNull());
+    expect(m.createInvitations).not.toHaveBeenCalled();
   });
 
   it("ends a member's sessions from the row menu", async () => {
@@ -421,19 +576,20 @@ describe("the Members page", () => {
     await screen.findByText("Owner One");
     const chips = await screen.findAllByText("Admin pending");
     expect(chips.length).toBeGreaterThan(0);
-    const links = screen.getAllByRole("link", { name: /Making them an Admin \(from SAML\) is waiting for a second Owner or Admin/ });
+    const links = screen.getAllByRole("link", { name: /Making them an Admin \(from SAML\) is waiting for another member of this workspace/ });
     expect(links[0]?.getAttribute("href")).toBe("/change-approvals");
     // Nobody else's row says anything is waiting.
     expect(screen.getAllByText("Admin pending")).toHaveLength(chips.length);
   });
 
   it("says a role change waits for a second person instead of claiming it applied", async () => {
-    m.changeRole.mockResolvedValue({ approval_id: "a-1", status: "pending" });
+    m.changeRole.mockResolvedValue({ approval_id: "a-1", status: "pending", action: "role.grant_admin" });
     view();
     await screen.findByText("Owner One");
     const select = (screen.getAllByLabelText("Role") as HTMLSelectElement[]).find((s) => s.value === "analyst")!;
     fireEvent.change(select, { target: { value: "admin" } });
-    expect(await screen.findByText(/waits for a second Owner or Admin/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: /Ask for approval|Change to Admin/ }));
+    expect((await screen.findAllByText(/waits for another member of this workspace/)).length).toBeGreaterThan(0);
     expect(screen.queryByText(/is now Admin/)).toBeNull();
   });
 

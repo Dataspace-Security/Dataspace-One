@@ -119,6 +119,8 @@ func (s *Server) livePosture(ctx context.Context, tenantID uuid.UUID, now time.T
 		DevicesFleet:      h.Counts.Live + h.Counts.Offline,
 		PoliciesEnforcing: counts.PoliciesEnforcing,
 		PoliciesEnabled:   counts.PoliciesEnabled,
+		DevicesLive:       h.Counts.Live,
+		DevicesInEnforce:  h.Counts.InEnforceMode,
 		IncidentsOpen:     counts.IncidentsOpen,
 		IncidentsLate:     counts.IncidentsLate,
 		PatchState:        state,

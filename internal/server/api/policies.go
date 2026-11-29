@@ -1138,6 +1138,7 @@ func (s *Server) auditOn(r *http.Request, p tenancy.Principal, action, targetTyp
 		withStepUp["step_up"] = stepUp
 		detail = withStepUp
 	}
+	detail = withReplayAudit(r.Context(), detail)
 	body := []byte("{}")
 	if detail != nil {
 		marshalled, err := json.Marshal(detail)

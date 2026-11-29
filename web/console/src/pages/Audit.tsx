@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from "react";
+import { createContext, Fragment, useContext, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -28,7 +28,7 @@ import {
   type AuditQuery,
   type SessionInfo,
 } from "../lib/api";
-import { absoluteTime, fullTime, relativeTime } from "../lib/format";
+import { fullTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import {
   auditP8Api,
@@ -48,7 +48,13 @@ import { EmptyState } from "../components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { csvCell } from "../lib/csv";
-import { actionParts, detailLine } from "../lib/auditWords";
+import {
+  actionParts,
+  actionsWorded,
+  auditTargetText,
+  detailLine,
+  type AuditNames,
+} from "../lib/auditWords";
 import { PartsText } from "./remoteActivity";
 import { SearchBox, WindowChip } from "./govParts";
 import {
@@ -61,6 +67,9 @@ import {
 } from "./auditFilters";
 
 const PAGE = 100;
+
+/** The ids the loaded pages resolved to names (AUD-2), for the rows. */
+const NamesContext = createContext<AuditNames>({});
 
 /** The windows somebody reviewing a change actually asks for. */
 const WINDOWS: { label: string; hours: number }[] = [
@@ -116,6 +125,7 @@ export function Audit({
   const [q, setQ] = useState(urlQ);
   const [hidden, setHidden] = useState<ReadonlySet<AuditColumn>>(new Set());
   const [extraPages, setExtraPages] = useState<AuditEntry[]>([]);
+  const [extraNames, setExtraNames] = useState<Record<string, string>>({});
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState<string | undefined>();
   const [pageSize, setPageSize] = useState(25);
@@ -155,11 +165,17 @@ export function Audit({
       : undefined;
   const since30 = new Date(minute - 30 * 24 * 3600_000).toISOString();
 
+  const actions = useAsync(() => (mayRead ? api.auditActions() : Promise.resolve([])), [], {});
+  // AUD-3: every actor in the log, not only those on the loaded page.
+  const actors = useAsync(() => (mayRead ? auditP8Api.actors() : Promise.resolve([])), [], {});
   const filter: AuditFilterP8 = {
     ...filters,
     actions: actionSel,
     result: resultSel,
     q: urlQ || undefined,
+    // AUD-1: the actions this console words the way the search reads
+    // ("Removed MFA"); the server matches names, reasons and the rest.
+    q_actions: urlQ ? actionsWorded(urlQ, actions.data ?? []) : undefined,
     since,
   };
   const key = JSON.stringify([filter, oldestFirst]);
@@ -167,12 +183,15 @@ export function Audit({
   const log = useAsync(
     () =>
       mayRead
-        ? auditP8Api.list(filter, { limit: PAGE, order: oldestFirst ? "asc" : undefined })
+        ? auditP8Api.list(filter, {
+            limit: PAGE,
+            order: oldestFirst ? "asc" : undefined,
+            count: true,
+          })
         : Promise.resolve({ entries: [], nextBefore: undefined, nextAfter: undefined }),
     [key],
     { onUnauthenticated },
   );
-  const actions = useAsync(() => (mayRead ? api.auditActions() : Promise.resolve([])), [], {});
   const stats = useAsync(
     () => (mayRead ? auditP8Api.stats(since30) : Promise.resolve(undefined)),
     [mayRead],
@@ -219,6 +238,7 @@ export function Audit({
 
   useEffect(() => {
     setExtraPages([]);
+    setExtraNames({});
     setMoreError(undefined);
     setPage(0);
   }, [key]);
@@ -247,9 +267,12 @@ export function Audit({
                 {verifying ? "Verifying…" : "Verify chain"}
               </Button>
             </InfoTooltip>
-            <InfoTooltip text="Downloads the filtered entries as CSV, with each entry's hash and the one before it so the copy can be checked later; the export is recorded in the audit log.">
+            <InfoTooltip text="Downloads the filtered entries as CSV, in the order the table shows them, with each entry's hash and the one before it so the copy can be checked later; the export is recorded in the audit log.">
               <Button variant="outline" intent="export" className="px-3.5" asChild>
-                <a href={auditP8Api.exportURL(filter)} download={auditExportName(new Date())}>
+                <a
+                  href={auditP8Api.exportURL(filter, oldestFirst ? "asc" : "desc")}
+                  download={auditExportName(new Date())}
+                >
                   <Download aria-hidden="true" />
                   Export CSV
                 </a>
@@ -289,6 +312,7 @@ export function Audit({
         oldestFirst ? { after: cursor, limit: PAGE } : { before: cursor, limit: PAGE },
       );
       setExtraPages((pages) => [...pages, ...next.entries]);
+      setExtraNames((n) => ({ ...n, ...next.names }));
     } catch (err) {
       setMoreError(err instanceof Error ? err.message : "Could not load more");
     } finally {
@@ -319,8 +343,14 @@ export function Audit({
   };
 
   const actorChoices = [
-    ...new Set(loaded.map((e) => e.actor).filter((a): a is string => Boolean(a))),
+    ...new Set([
+      ...(actors.data ?? []),
+      ...loaded.map((e) => e.actor).filter((a): a is string => Boolean(a)),
+    ]),
   ].sort();
+  const names: AuditNames = { ...(log.data?.names ?? {}), ...extraNames };
+  const total = log.data?.total;
+  const totalCapped = log.data?.totalCapped ?? false;
   const st = stats.data;
   const cells: StatCell[] = [
     {
@@ -371,12 +401,12 @@ export function Audit({
       ) : (
         <motion.div variants={StaggerChildVariants} className="flex min-w-0 flex-col gap-3">
           <div data-slot="dt-bar" className="flex flex-wrap items-center gap-2">
-            <InfoTooltip text="Finds entries whose action name, actor, target or IP address contain these words, across the whole log.">
+            <InfoTooltip text="Finds entries, across the whole log, whose sentence, names, reason, actor, target (including a device's hostname or a person) or IP address contain these words.">
               <span className="inline-flex">
                 <SearchBox
                   value={q}
                   onChange={setQ}
-                  placeholder="Filter by action, target or IP…"
+                  placeholder="Search what the log shows…"
                 />
               </span>
             </InfoTooltip>
@@ -469,14 +499,16 @@ export function Audit({
                 hint={filtered || windowHours > 0 ? "Widen the window or clear a filter." : undefined}
               />
             ) : (
-              <AuditTable
-                rows={rows}
-                hidden={hidden}
-                oldestFirst={oldestFirst}
-                onSort={() => update({ order: oldestFirst ? undefined : "asc" })}
-                chain={chain}
-                onTarget={(target_type, target_id) => update({ target_type, target_id })}
-              />
+              <NamesContext.Provider value={names}>
+                <AuditTable
+                  rows={rows}
+                  hidden={hidden}
+                  oldestFirst={oldestFirst}
+                  onSort={() => update({ order: oldestFirst ? undefined : "asc" })}
+                  chain={chain}
+                  onTarget={(target_type, target_id) => update({ target_type, target_id })}
+                />
+              </NamesContext.Provider>
             )}
           </div>
 
@@ -485,8 +517,10 @@ export function Audit({
               <span>
                 Showing {(current * pageSize + 1).toLocaleString()}–
                 {(current * pageSize + rows.length).toLocaleString()} of{" "}
-                {loaded.length.toLocaleString()}
-                {more ? "+" : ""} {loaded.length === 1 ? "entry" : "entries"}{" "}
+                {total !== undefined
+                  ? `${totalCapped ? "more than " : ""}${total.toLocaleString()}`
+                  : `${loaded.length.toLocaleString()}${more ? "+" : ""}`}{" "}
+                {(total ?? loaded.length) === 1 ? "entry" : "entries"}{" "}
                 {oldestFirst ? "oldest first" : "newest first"} · {windowLabel.toLowerCase()}
                 {st ? ` · ${st.entries.toLocaleString()} in 30 days` : ""}
               </span>
@@ -840,6 +874,7 @@ function AuditTable({
       return n;
     });
   const phone = useMediaQuery("(max-width: 767.98px)");
+  const names = useContext(NamesContext);
   const groups: { day: string; entries: AuditEntry[] }[] = [];
   for (const e of rows) {
     const day = dayLabel(e.occurred_at);
@@ -902,14 +937,14 @@ function AuditTable({
                   </div>
                   <div className="text-[13px] text-foreground-secondary">
                     {e.actor || "system"} ·{" "}
-                    <span title={absoluteTime(e.occurred_at)}>
+                    <span title={fullTime(e.occurred_at)}>
                       {relativeTime(e.occurred_at)}
                     </span>{" "}
                     · <Target entry={e} inline />
                   </div>
-                  {detailLine(e) ? (
+                  {detailLine(e, 3, names) ? (
                     <div className="text-[12.5px] [overflow-wrap:anywhere] text-muted-foreground">
-                      {detailLine(e)}
+                      {detailLine(e, 3, names)}
                     </div>
                   ) : null}
                   {isOpen ? (
@@ -997,7 +1032,7 @@ function AuditTable({
             </tr>
             {g.entries.map((e) => {
               const isOpen = open.has(e.seq);
-              const detail = detailLine(e);
+              const detail = detailLine(e, 3, names);
               return (
                 <Fragment key={e.seq}>
                   <tr
@@ -1039,7 +1074,7 @@ function AuditTable({
                     {show("time") ? (
                       <td
                         className="whitespace-nowrap px-3 text-[13px] tabular-nums text-foreground"
-                        title={`${absoluteTime(e.occurred_at)} · ${relativeTime(e.occurred_at)}`}
+                        title={`${fullTime(e.occurred_at)} · ${relativeTime(e.occurred_at)}`}
                       >
                         {clockTime(e.occurred_at)}
                       </td>
@@ -1151,6 +1186,7 @@ function EntryDetail({
   onTarget: (type: string, id?: string) => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const names = useContext(NamesContext);
   const hasDiff = Boolean(e.before || e.after);
   const lines: DiffLine[] = hasDiff
     ? diffLines(e.before, e.after)
@@ -1258,7 +1294,7 @@ function EntryDetail({
           <dd className="m-0 truncate text-foreground">{fullTime(e.occurred_at)}</dd>
           <dt className="text-muted-foreground">Target</dt>
           <dd className="m-0 truncate text-foreground" title={e.target_id}>
-            {e.target_type ? `${e.target_type}${e.target_id ? ` · ${e.target_id}` : ""}` : "—"}
+            {auditTargetText(e, names) ?? "—"}
           </dd>
           {e.ip ? (
             <>
@@ -1332,8 +1368,9 @@ export function auditCsv(rows: readonly AuditEntry[]): string {
 }
 
 function Target({ entry: e, inline }: { entry: AuditEntry; inline?: boolean }) {
-  if (!e.target_type) return <>—</>;
-  const text = e.target_id ? `${e.target_type} · ${e.target_id}` : e.target_type;
+  const names = useContext(NamesContext);
+  const text = auditTargetText(e, names);
+  if (!text) return <>—</>;
   if (inline) return <span title={e.target_id ?? text}>{text}</span>;
   return (
     <span className="block max-w-[150px] truncate min-[1500px]:max-w-[200px]" title={e.target_id ?? text}>

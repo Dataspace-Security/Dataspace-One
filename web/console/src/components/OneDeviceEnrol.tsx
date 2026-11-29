@@ -26,7 +26,7 @@ import { encodeQr, qrPath } from "../lib/qr";
 import { DownloadsOffNotice, downloadInstaller } from "./AgentInstall";
 import { PackageLine, TrustBadge } from "./InstallerPackages";
 import type { InstallersManifest } from "../lib/api-p10";
-import { osTrust, primaryInstaller } from "../lib/installers";
+import { SCRIPT_TRUST, osTrust, primaryInstaller } from "../lib/installers";
 import { GroupPicker } from "./GroupPicker";
 import { OsMark } from "./OsMark";
 import { Notice } from "./ui";
@@ -71,7 +71,7 @@ export const JOIN_POLL_MS = 3000;
 /** After this long with no device, the waiting line says what to check. */
 export const JOIN_PATIENCE_MS = 10 * 60_000;
 
-export const NON_ADMIN_REASON = "Ask an admin to create an enrolment code";
+export const NON_ADMIN_REASON = "Ask an admin to create an enrollment code";
 
 /**
  * Add devices › One device: choose the system, run one command, watch the
@@ -91,6 +91,7 @@ export function OneDeviceEnrol({
   agentDistributionEnabled,
   availability,
   installers,
+  msiHosted = false,
   onMinted,
 }: {
   isAdmin: boolean;
@@ -100,8 +101,12 @@ export function OneDeviceEnrol({
   /** Architectures per system from this server's SHA256SUMS; undefined when unknown. */
   availability?: Record<OsId, string[]>;
   /** This server's installers.json (G7): the OS cards' trust chips and the
-   *  installer package line. Undefined when it has none. */
+   *  installer package line. Empty when the server publishes none;
+   *  undefined while unknown. */
   installers?: InstallersManifest;
+  /** This server's agent list names the Windows MSI (served by its old
+   *  name when there is no manifest, so its signature is unrecorded). */
+  msiHosted?: boolean;
   /** A code was minted: the token list should reload. */
   onMinted?: () => void;
 }) {
@@ -316,7 +321,7 @@ export function OneDeviceEnrol({
             const ok = available(c.id);
             const selected = os === c.id;
             const arches = availability?.[c.id] ?? DEFAULT_ARCHES[c.id];
-            const trust = ok ? osTrust(installers, c.id) : undefined;
+            const trust = ok ? osTrust(installers, c.id, msiHosted) : undefined;
             return (
               <button
                 key={c.id}
@@ -425,13 +430,13 @@ export function OneDeviceEnrol({
           <DownloadsOffNotice>
             <div className="mt-2 text-xs">
               Until then, put the agent on the device from your release bundle
-              and enrol it with this:
+              and enroll it with this:
             </div>
             {shown ? (
               <CodeBlock
                 className="mt-1.5"
                 code={shown}
-                label="Enrol command"
+                label="Enroll command"
                 onCopy={isAdmin ? commandText : undefined}
                 disabledReason={isAdmin ? undefined : NON_ADMIN_REASON}
               />
@@ -447,8 +452,9 @@ export function OneDeviceEnrol({
                 <Download aria-hidden="true" />
               </IconTile>
               <div className="min-w-0 flex-1">
-                <div className="text-sm leading-[21px] font-semibold">
+                <div className="flex flex-wrap items-center gap-1.5 text-sm leading-[21px] font-semibold">
                   {INSTALLER_NAME[os]}
+                  <TrustBadge trust={SCRIPT_TRUST[os]} />
                 </div>
                 <div className="text-xs leading-[18px] text-muted-foreground">
                   {choice.name} installer · your single-use code is built in,
@@ -526,8 +532,8 @@ export function OneDeviceEnrol({
                 installer={pkg}
                 howToEnrol={
                   os === "windows"
-                    ? "enrols with msiexec /i … TOKEN=<code>"
-                    : "enrols from TOKEN=<code> in /etc/dssone/agent.env"
+                    ? "enrolls with msiexec /i … TOKEN=<code>"
+                    : "enrolls from TOKEN=<code> in /etc/dssone/agent.env"
                 }
               />
             ) : null}
@@ -598,7 +604,7 @@ export function OneDeviceEnrol({
             <DialogDescription>
               Scan it with a phone to carry the command to the machine, then
               run it there {choice.hint}. It holds the single-use code: whoever
-              scans it can enrol one device.
+              scans it can enroll one device.
             </DialogDescription>
           </DialogHeader>
           {qrText ? <QrImage text={qrText} /> : null}
@@ -654,7 +660,7 @@ function ChangePopover({
 }) {
   return (
     <Popover>
-      <Hint text="Choose the device group this code enrols into and how long it stays valid.">
+      <Hint text="Choose the device group this code enrolls into and how long it stays valid.">
         <PopoverTrigger asChild>
           <Button type="button" variant="link" size="sm" className="h-auto px-0 text-xs">
             Change
@@ -674,7 +680,7 @@ function ChangePopover({
             onError={onError}
           />
           <p className="m-0 text-xs text-muted-foreground">
-            A device's group is decided once, at enrolment, by the code it
+            A device's group is decided once, at enrollment, by the code it
             used; policies can then be published to just that group.
           </p>
         </div>

@@ -104,6 +104,9 @@ func TestNormaliseCorporateDomains(t *testing.T) {
 	for _, bad := range []string{"gmail.com", "not a domain", "bank", "https://bank.example"} {
 		if _, err := normaliseCorporateDomains([]string{bad}); err == nil {
 			t.Errorf("%q was accepted as a corporate domain", bad)
+		} else if strings.Contains(err.Error(), "corporate_domains") {
+			// The message reaches people on Welcome and in Settings; no field names.
+			t.Errorf("%q: the error names an internal field: %v", bad, err)
 		}
 	}
 }

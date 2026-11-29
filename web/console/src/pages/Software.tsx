@@ -9,6 +9,7 @@ import {
   LayoutGrid,
   ListChecks,
   Package,
+  Pencil,
   PlusCircle,
   ScanLine,
   Search,
@@ -18,7 +19,7 @@ import {
 } from "lucide-react";
 import { motion } from "motion/react";
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
-import type { SoftwareRow } from "../lib/api";
+import { ApiError, type SoftwareRow } from "../lib/api";
 import {
   fleetApi,
   softwareStatus,
@@ -157,6 +158,25 @@ function statusKeyOf(a: AppAgg): StatusKey {
   return k === "unreviewed" ? "current" : k;
 }
 const RISK_WORDS: Record<string, string> = { low: "Low", medium: "Medium", high: "High" };
+
+/** "Unapproved · High risk": an approved-list entry's setting in words. */
+function policyWords(p: { status: SoftwareStatus; risk: SoftwareRisk | string }): string {
+  return [
+    p.status === "approved" ? "Approved" : "Unapproved",
+    p.risk ? `${RISK_WORDS[p.risk] ?? p.risk} risk` : "no risk rating",
+  ].join(" · ");
+}
+
+/** Same app on the approved list: name and publisher, ignoring case. */
+function samePolicyApp(
+  a: { name: string; publisher: string },
+  b: { name: string; publisher: string },
+): boolean {
+  return (
+    a.name.trim().toLowerCase() === b.name.trim().toLowerCase() &&
+    a.publisher.trim().toLowerCase() === b.publisher.trim().toLowerCase()
+  );
+}
 const RISK_TONE: Record<string, "success" | "warning" | "danger"> = {
   low: "success",
   medium: "warning",
@@ -337,6 +357,9 @@ export function Software({
         category: a.policy?.category ?? "",
         risk: a.policy?.risk ?? "",
         note: a.policy?.note ?? "",
+        // The row shows the entry it changes, and the button names the
+        // change; a stale row is refused with 409 rather than overwriting.
+        replace: !!a.policy,
       });
       setNote({
         text:
@@ -521,7 +544,7 @@ export function Software({
           : {
               title:
                 "Devices send their app list once a day. Nothing has arrived yet.",
-              hint: "The first inventory appears within 24 hours of enrolment.",
+              hint: "The first inventory appears within 24 hours of enrollment.",
             }
       : undefined;
 
@@ -874,6 +897,7 @@ function ApprovedListSheet({
   onChanged: () => void;
 }) {
   const list = useAsync(() => fleetApi.softwarePolicy(), []);
+  const blank = { name: "", publisher: "", status: "approved" as SoftwareStatus, category: "", risk: "" as SoftwareRisk, note: "" };
   const [form, setForm] = useState<{
     name: string;
     publisher: string;
@@ -881,18 +905,57 @@ function ApprovedListSheet({
     category: string;
     risk: SoftwareRisk;
     note: string;
-  }>({ name: "", publisher: "", status: "approved", category: "", risk: "", note: "" });
+  }>(blank);
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
-  const save = async () => {
-    setBusy(true);
+  // The entry being edited (its name and publisher are the key, so they are
+  // fixed), and an add that matched an entry already on the list.
+  const [editing, setEditing] = useState<SoftwarePolicy | undefined>();
+  const [conflict, setConflict] = useState<SoftwarePolicy | undefined>();
+  const startEdit = (p: SoftwarePolicy) => {
+    setConflict(undefined);
     setError(undefined);
+    setEditing(p);
+    setForm({
+      name: p.name,
+      publisher: p.publisher,
+      status: p.status,
+      category: p.category,
+      risk: p.risk,
+      note: p.note,
+    });
+  };
+  const resetForm = () => {
+    setForm(blank);
+    setEditing(undefined);
+    setConflict(undefined);
+  };
+  // Adding never overwrites: an app already on the list asks first, with
+  // its current setting, and the server refuses a put without replace.
+  const save = async (replace = false) => {
+    setError(undefined);
+    if (!editing && !replace) {
+      const existing = (list.data ?? []).find((p) => samePolicyApp(p, form));
+      if (existing) {
+        setConflict(existing);
+        return;
+      }
+    }
+    setBusy(true);
     try {
-      await fleetApi.putSoftwarePolicy(form);
-      setForm({ name: "", publisher: "", status: "approved", category: "", risk: "", note: "" });
+      await fleetApi.putSoftwarePolicy({ ...form, replace: !!editing || replace });
+      resetForm();
       list.reload();
       onChanged();
     } catch (err) {
+      if (err instanceof ApiError && err.status === 409 && err.code === "software_policy_exists") {
+        const existing = (err.body as { existing?: SoftwarePolicy } | undefined)?.existing;
+        if (existing) {
+          setConflict(existing);
+          list.reload();
+          return;
+        }
+      }
       setError(err instanceof Error ? err.message : "Could not save");
     } finally {
       setBusy(false);
@@ -937,6 +1000,14 @@ function ApprovedListSheet({
                   {p.status === "approved" ? "Approved" : "Unapproved"}
                 </StatusChip>
                 {canEdit ? (
+                  <InfoTooltip text={`Loads ${p.name} into the form below to change its status, risk, category or note.`}>
+                    <Button size="sm" variant="ghost" onClick={() => startEdit(p)} aria-label={`Edit ${p.name}`}>
+                      <Pencil aria-hidden="true" />
+                      Edit
+                    </Button>
+                  </InfoTooltip>
+                ) : null}
+                {canEdit ? (
                   // Two clicks, as list deletes were before the revamp
                   // (Destinations' Delete): the first arms it.
                   <InfoTooltip text="Takes the app off the list: it is neither approved nor unapproved. Click again to confirm.">
@@ -961,9 +1032,11 @@ function ApprovedListSheet({
                 void save();
               }}
             >
-              <h4 className="m-0 text-[13px] font-semibold">Add an app</h4>
-              <Input aria-label="App name" placeholder="App name, as devices report it" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-              <Input aria-label="Publisher" placeholder="Publisher (optional)" value={form.publisher} onChange={(e) => setForm({ ...form, publisher: e.target.value })} />
+              <h4 className="m-0 text-[13px] font-semibold">
+                {editing ? `Edit ${editing.name}` : "Add an app"}
+              </h4>
+              <Input aria-label="App name" placeholder="App name, as devices report it" value={form.name} readOnly={!!editing} onChange={(e) => { setConflict(undefined); setForm({ ...form, name: e.target.value }); }} />
+              <Input aria-label="Publisher" placeholder="Publisher (optional)" value={form.publisher} readOnly={!!editing} onChange={(e) => { setConflict(undefined); setForm({ ...form, publisher: e.target.value }); }} />
               <div className="flex flex-wrap gap-2">
                 <select aria-label="Status" className={field} value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as SoftwareStatus })}>
                   <option value="approved">Approved</option>
@@ -978,11 +1051,47 @@ function ApprovedListSheet({
               </div>
               <Input aria-label="Category" placeholder="Category, e.g. Remote access" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
               <Input aria-label="Note" placeholder="Why (shown on the Unapproved card)" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+              {conflict ? (
+                <div
+                  role="alert"
+                  data-testid="policy-conflict"
+                  className="flex flex-col gap-2 rounded-[8px] bg-tone-warning-bg px-3 py-2.5 text-[13px] text-tone-warning-fg"
+                >
+                  <p className="m-0">
+                    {conflict.name} is already on the list as{" "}
+                    <strong>{policyWords(conflict)}</strong>
+                    {conflict.updated_by_email ? ` (by ${conflict.updated_by_email} ${relativeTime(conflict.updated_at)})` : ""}.
+                    {" "}Replace it with {policyWords(form)}?
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <InfoTooltip text={`Changes ${conflict.name} from ${policyWords(conflict)} to ${policyWords(form)} on every device; the audit log keeps the old setting.`}>
+                      <Button type="button" size="sm" intent="danger" disabled={busy} onClick={() => void save(true)}>
+                        Replace
+                      </Button>
+                    </InfoTooltip>
+                    <InfoTooltip text="Loads the existing entry into the form, so you change only what you mean to.">
+                      <Button type="button" size="sm" intent="neutral" onClick={() => startEdit(conflict)}>
+                        Edit it instead
+                      </Button>
+                    </InfoTooltip>
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setConflict(undefined)}>
+                      Cancel
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
               {error ? <p className="m-0 text-[13px] text-destructive">{error}</p> : null}
-              <Button type="submit" intent="approve" disabled={busy || !form.name.trim()}>
-                <ListChecks aria-hidden="true" />
-                {busy ? "Saving…" : "Add to the list"}
-              </Button>
+              <div className="flex flex-wrap gap-2">
+                <Button type="submit" intent="approve" disabled={busy || !form.name.trim() || !!conflict}>
+                  <ListChecks aria-hidden="true" />
+                  {busy ? "Saving…" : editing ? "Save changes" : "Add to the list"}
+                </Button>
+                {editing ? (
+                  <Button type="button" variant="ghost" onClick={resetForm}>
+                    Cancel edit
+                  </Button>
+                ) : null}
+              </div>
             </form>
           ) : (
             <p className="m-0 text-[13px] text-muted-foreground">Owners and admins change this list.</p>

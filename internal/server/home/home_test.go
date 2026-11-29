@@ -190,3 +190,57 @@ func TestAQuarantinedStaleDeviceStaysInTheFleetAsOffline(t *testing.T) {
 		t.Errorf("fleet = %d, want 3: the quarantined device stays in it", c.Live+c.Offline)
 	}
 }
+
+// The posture's "Policies enforcing" scale: live devices set to Enforce, with
+// the emergency stop off. An offline device's mode is a fact about its last
+// heartbeat, and under the stop nothing enforces anywhere.
+func TestInEnforceModeCountsLiveDevicesSetToEnforce(t *testing.T) {
+	now := time.Now()
+	enforce := base()
+	monitor := base()
+	monitor.Mode = "monitor"
+	noPolicy := base()
+	noPolicy.HasPolicy = false
+	mac := base()
+	mac.OS = "darwin"
+	offline := base()
+	offline.LastSeenAt = ptr(now.Add(-48 * time.Hour))
+	devices := []Device{enforce, monitor, noPolicy, mac, offline}
+
+	got := Compute(Input{Devices: devices, Now: now})
+	if got.Counts.InEnforceMode != 3 || got.Counts.Live != 4 {
+		t.Errorf("in enforce mode %d of live %d, want 3 of 4 (enforce, no policy, macOS; not monitor, not offline)",
+			got.Counts.InEnforceMode, got.Counts.Live)
+	}
+	stopped := Compute(Input{Devices: devices, EmergencyStop: true, Now: now})
+	if stopped.Counts.InEnforceMode != 0 {
+		t.Errorf("under the emergency stop in enforce mode = %d, want 0", stopped.Counts.InEnforceMode)
+	}
+}
+
+// P-2: an offline fleet set to monitor is still a fleet that blocks nothing.
+// The enrolled counts read the setting of every device still in the fleet,
+// online or not, and leave an uninstalled one out.
+func TestEnrolledCountsReadTheSettingOfOfflineDevicesToo(t *testing.T) {
+	now := time.Now()
+	offlineMonitor := base()
+	offlineMonitor.Mode = "monitor"
+	offlineMonitor.LastSeenAt = ptr(now.Add(-72 * time.Hour))
+	liveMonitor := base()
+	liveMonitor.Mode = "monitor"
+	gone := base()
+	gone.Uninstalled = true
+	got := Compute(Input{Devices: []Device{offlineMonitor, liveMonitor, gone}, Now: now})
+	if got.Counts.Enrolled != 2 || got.Counts.EnrolledMonitor != 2 {
+		t.Fatalf("enrolled %d / monitor %d, want 2 / 2", got.Counts.Enrolled, got.Counts.EnrolledMonitor)
+	}
+	if got.Counts.Live != 1 || got.Counts.Monitoring != 1 {
+		t.Fatalf("live %d / monitoring %d, want 1 / 1", got.Counts.Live, got.Counts.Monitoring)
+	}
+	enforcing := base()
+	enforcing.LastSeenAt = ptr(now.Add(-72 * time.Hour))
+	got = Compute(Input{Devices: []Device{offlineMonitor, enforcing}, Now: now})
+	if got.Counts.Enrolled != 2 || got.Counts.EnrolledMonitor != 1 {
+		t.Fatalf("enrolled %d / monitor %d, want 2 / 1", got.Counts.Enrolled, got.Counts.EnrolledMonitor)
+	}
+}

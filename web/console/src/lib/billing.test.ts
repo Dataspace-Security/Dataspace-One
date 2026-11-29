@@ -16,6 +16,7 @@ import {
   seatsLeft,
   shortDate,
   usedPercent,
+  gstinProblem,
 } from "./billing";
 
 const PLANS: BillingPlan[] = [
@@ -260,5 +261,17 @@ describe("dunningDetail", () => {
       service_stops_at: "2026-10-01T00:00:00Z",
     };
     expect(dunningDetail(d)).toMatch(/recorded Past due on 1 Sep 2026/);
+  });
+});
+
+describe("gstinProblem", () => {
+  it("accepts an empty value and well-formed GSTINs, any case", () => {
+    expect(gstinProblem("")).toBeUndefined();
+    expect(gstinProblem("27AAPFU0939F1ZV")).toBeUndefined();
+    expect(gstinProblem(" 29aagcb7383j1z4 ")).toBeUndefined();
+  });
+  it("refuses a bad shape and a wrong check character", () => {
+    expect(gstinProblem("QA-TEST")).toMatch(/15 letters and digits/);
+    expect(gstinProblem("27AAPFU0939F1ZW")).toMatch(/last character/);
   });
 });

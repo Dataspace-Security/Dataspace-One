@@ -83,6 +83,23 @@ func viaTitle(via string) string {
 	return via
 }
 
+// askedForBy is who a held grant's "Asked for by" fact names. An SSO or
+// SAML mapping held from a save in Settings was asked for by the person who
+// saved it, not by the identity provider (D6); an elevation a sign-in or a
+// SCIM push filed names where it came from.
+func askedForBy(p tenancy.Principal, rp replayParams) string {
+	switch rp.Route {
+	case "oidc.default_role", "saml.roles":
+		if p.Email != "" {
+			return p.Email + ", saving the " + viaTitle(rp.Via) + " settings"
+		}
+	}
+	if rp.Via != "" {
+		return viaTitle(rp.Via)
+	}
+	return ""
+}
+
 // adminGrantHeld reports whether making someone an Owner or Admin needs a
 // second person in this workspace.
 func (s *Server) adminGrantHeld(ctx context.Context, tenantID uuid.UUID) (bool, error) {
@@ -111,8 +128,8 @@ func (s *Server) requestPlainReplay(ctx context.Context, p tenancy.Principal, rp
 	}
 	if rp.Facts == nil {
 		rp.Facts = s.replayFacts(ctx, p.TenantID, rp.Route, rp.PathValues, rp.Plain)
-		if rp.Via != "" {
-			rp.Facts = append(rp.Facts, replayFact{Label: "Asked for by", Value: viaTitle(rp.Via)})
+		if by := askedForBy(p, rp); by != "" {
+			rp.Facts = append(rp.Facts, replayFact{Label: "Asked for by", Value: by})
 		}
 	}
 	a, err := s.changes.Request(ctx, p, store.ChangeActionRoleGrantAdmin, rp, reason)
@@ -186,7 +203,7 @@ func (s *Server) holdElevation(ctx context.Context, tenantID uuid.UUID, target e
 	if note != "" {
 		how += " (" + note + ")"
 	}
-	reason := fmt.Sprintf("%s would make %s %s. They were given the %s role until a second Owner or Admin approves.",
+	reason := fmt.Sprintf("%s would make %s %s. They were given the %s role until another member of this workspace approves.",
 		how, target.Email, roleTitle(wanted), roleTitleBare(target.Role))
 	reason = strings.ToUpper(reason[:1]) + reason[1:]
 	// In the person's own name: the requester can never approve, so the
@@ -349,7 +366,7 @@ func (s *Server) handleApplyOIDCDefaultRole(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	s.auditOn(r, p, "oidc.default_role", "tenant", p.TenantID.String(), map[string]any{
-		"default_role": body.DefaultRole, "approved_by": p.Email,
+		"default_role": body.DefaultRole,
 	})
 	writeJSON(w, r, http.StatusOK, map[string]any{"default_role": body.DefaultRole})
 }
@@ -387,7 +404,7 @@ func (s *Server) handleApplySAMLRoles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditOn(r, p, "saml.roles", "tenant", p.TenantID.String(), map[string]any{
-		"default_role": body.DefaultRole, "group_roles": body.GroupRoles, "approved_by": p.Email,
+		"default_role": body.DefaultRole, "group_roles": body.GroupRoles,
 	})
 	writeJSON(w, r, http.StatusOK, map[string]any{"applied": true})
 }
@@ -432,7 +449,7 @@ func (s *Server) handleApplySCIMGroupRole(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.auditOn(r, p, "scim.group.role", "scim_group", g.ID.String(), map[string]any{
-		"display_name": g.DisplayName, "role": role, "approved_by": p.Email, "members_promoted": len(hold.Promoted),
+		"display_name": g.DisplayName, "role": role, "members_promoted": len(hold.Promoted),
 	})
 	s.auditPromoted(r.Context(), p.TenantID, &p, g.DisplayName, hold.Promoted)
 	writeJSON(w, r, http.StatusOK, map[string]any{"applied": true})
@@ -515,7 +532,7 @@ func (s *Server) handleApplyAPIKeyAccount(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.auditOn(r, p, "api_key.account_create", "user", account.ID.String(), map[string]any{
-		"name": body.Name, "role": body.Role, "approved_by": p.Email,
+		"name": body.Name, "role": body.Role,
 	})
 	writeJSON(w, r, http.StatusOK, map[string]any{"service_account_id": account.ID})
 }

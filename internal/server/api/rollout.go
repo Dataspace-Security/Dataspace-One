@@ -3,9 +3,11 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
@@ -171,6 +173,10 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		// Force skips the health gate. Deliberately not "skip_soak": waiting is
 		// cheap to override, and ignoring crash telemetry is not.
 		Force bool `json:"force"`
+		// Reason is why the person promoted by hand, recorded on the audit
+		// row (and, past the pilot ring under the second-person gate, as the
+		// approval request's reason).
+		Reason string `json:"reason"`
 	}
 	if r.ContentLength > 0 {
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
@@ -178,10 +184,23 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	reason, ok := promoteReason(w, r, req.Reason)
+	if !ok {
+		return
+	}
+	if reason != "" && strings.TrimSpace(r.Header.Get("X-Change-Reason")) == "" {
+		r.Header.Set("X-Change-Reason", reason)
+	}
 
 	// By id, not "the active rollout": a device group's rollout moves on its
 	// own and must be promotable while the tenant-wide one is also rolling.
 	active, err := s.db.RolloutByID(r.Context(), p.TenantID, id)
+	if err == nil && active.Status == store.RolloutStatusPaused {
+		// Refused before the second-person gate: a paused rollout is not
+		// widened by anyone, so there is nothing to approve yet.
+		writeError(w, r, http.StatusConflict, pausedRefusal(active))
+		return
+	}
 	if err != nil || active.Status != "rolling" {
 		writeError(w, r, http.StatusNotFound, "no such rollout is in progress")
 		return
@@ -244,7 +263,8 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 	// operator widened the rollout between the read and this call, the advance
 	// is refused and the operator re-assesses the new ring instead of
 	// widening it on the strength of evidence for a ring it no longer holds.
-	ring, err := s.db.AdvanceRollout(r.Context(), p.TenantID, id, active.Ring, time.Now())
+	// The reason goes on the rollout history's promote row too (0278).
+	ring, err := s.db.AdvanceRollout(store.WithMoveNote(r.Context(), reason), p.TenantID, id, active.Ring, time.Now())
 	if err != nil {
 		if errors.Is(err, store.ErrNoRollout) {
 			writeError(w, r, http.StatusNotFound, "no such rollout is in progress")
@@ -252,6 +272,10 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, store.ErrStaleRollout) {
 			writeError(w, r, http.StatusConflict, "the rollout moved on while this was being assessed; check its ring and promote again")
+			return
+		}
+		if errors.Is(err, store.ErrRolloutPaused) {
+			writeError(w, r, http.StatusConflict, pausedRefusal(active))
 			return
 		}
 		s.fail(w, r, err)
@@ -262,7 +286,7 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		s.bundles.Notifier().NotifyTenant(p.TenantID, active.BundleVersion)
 	}
 
-	s.auditOn(r, p, "rollout.promote", "rollout", id.String(), map[string]any{
+	detail := map[string]any{
 		"bundle_version":   active.BundleVersion,
 		"from_ring":        active.Ring,
 		"to_ring":          ring,
@@ -270,13 +294,31 @@ func (s *Server) handlePromoteRollout(w http.ResponseWriter, r *http.Request) {
 		"outside_window":   assessment.OutsideWindow,
 		"awaiting_devices": assessment.AwaitingDevices,
 		"health":           assessment.Health,
-	})
+	}
+	if reason != "" {
+		detail["reason"] = reason
+	}
+	s.auditOn(r, p, "rollout.promote", "rollout", id.String(), detail)
 
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"ring":      ring,
 		"ring_name": rollout.RingName(ring),
 		"reason":    assessment.Reason,
 	})
+}
+
+// maxPromoteReason is the longest reason a promote records.
+const maxPromoteReason = 500
+
+// promoteReason trims a promote's reason and enforces its length. ok is false
+// after an error has been written.
+func promoteReason(w http.ResponseWriter, r *http.Request, reason string) (string, bool) {
+	reason = strings.TrimSpace(reason)
+	if utf8.RuneCountInString(reason) > maxPromoteReason {
+		writeError(w, r, http.StatusBadRequest, fmt.Sprintf("the reason is longer than %d characters", maxPromoteReason))
+		return "", false
+	}
+	return reason, true
 }
 
 // handlePromoteRolloutThroughRings widens a rollout through every remaining
@@ -299,13 +341,31 @@ func (s *Server) handlePromoteRolloutThroughRings(w http.ResponseWriter, r *http
 		writeError(w, r, http.StatusBadRequest, "malformed rollout id")
 		return
 	}
-	walk, active, err := s.rollouts.PromoteThroughRings(r.Context(), p.TenantID, id)
+	var req struct {
+		// Reason is why the person widened every remaining ring, recorded
+		// on the audit row.
+		Reason string `json:"reason"`
+	}
+	if r.ContentLength > 0 {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+			writeError(w, r, http.StatusBadRequest, "malformed request")
+			return
+		}
+	}
+	reason, ok := promoteReason(w, r, req.Reason)
+	if !ok {
+		return
+	}
+	walk, active, err := s.rollouts.PromoteThroughRings(store.WithMoveNote(r.Context(), reason), p.TenantID, id)
 	switch {
 	case errors.Is(err, store.ErrNoRollout):
 		writeError(w, r, http.StatusNotFound, "no such rollout is in progress")
 		return
 	case errors.Is(err, store.ErrStaleRollout):
 		writeError(w, r, http.StatusConflict, "the rollout moved on while this was being assessed; check its ring and promote again")
+		return
+	case errors.Is(err, store.ErrRolloutPaused):
+		writeError(w, r, http.StatusConflict, pausedRefusal(active))
 		return
 	case errors.Is(err, rollout.ErrPilotNotPassed), errors.Is(err, rollout.ErrAtLastRing):
 		writeError(w, r, http.StatusConflict, err.Error())
@@ -321,18 +381,186 @@ func (s *Server) handlePromoteRolloutThroughRings(w http.ResponseWriter, r *http
 	if s.bundles != nil {
 		s.bundles.Notifier().NotifyTenant(p.TenantID, active.BundleVersion)
 	}
-	s.auditOn(r, p, "rollout.promote_all", "rollout", id.String(), map[string]any{
+	allDetail := map[string]any{
 		"bundle_version": active.BundleVersion,
 		"from_ring":      walk.FromRing,
 		"to_ring":        walk.Ring,
 		"steps":          walk.Steps,
 		"stopped":        walk.Stopped,
 		"stop_reason":    walk.StopReason,
-	})
+	}
+	if reason != "" {
+		allDetail["reason"] = reason
+	}
+	s.auditOn(r, p, "rollout.promote_all", "rollout", id.String(), allDetail)
 	writeJSON(w, r, http.StatusOK, walk)
 }
 
-// handleHaltRollout stops a rollout where it stands.
+// pausedRefusal is the answer to a promote of a paused rollout.
+func pausedRefusal(ro store.Rollout) string {
+	return fmt.Sprintf("v%d's rollout is paused at the %s ring; resume it before promoting it",
+		ro.BundleVersion, rollout.RingName(ro.Ring))
+}
+
+// moveReason reads the required reason of a pause or a resume: trimmed, not
+// empty, at most maxPromoteReason characters. ok is false after an error has
+// been written.
+func moveReason(w http.ResponseWriter, r *http.Request, verb string) (string, bool) {
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if r.ContentLength > 0 {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+			writeError(w, r, http.StatusBadRequest, "malformed request")
+			return "", false
+		}
+	}
+	reason, ok := promoteReason(w, r, req.Reason)
+	if !ok {
+		return "", false
+	}
+	if reason == "" {
+		writeError(w, r, http.StatusBadRequest, "a reason is required to "+verb+" a rollout")
+		return "", false
+	}
+	return reason, true
+}
+
+// handlePauseRollout stops a rolling rollout widening until someone resumes
+// it (0279): the temporary stop, beside Halt's one-way one.
+//
+// Nothing moves on a pause: every ring it reached keeps its bundle, and its
+// soak clock stops, so the paused time is not counted towards the ring's
+// soak. The promoter leaves it alone, and a promote is refused until it is
+// resumed. Rollout.manage, like halt, and never behind a second person: it is
+// a safety action, and making it wait for an approver would defeat it. The
+// reason is required, and is recorded on the audit row and the rollout
+// history's pause row.
+func (s *Server) handlePauseRollout(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.RolloutManage)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed rollout id")
+		return
+	}
+	reason, ok := moveReason(w, r, "pause")
+	if !ok {
+		return
+	}
+
+	ro, err := s.db.PauseRollout(store.WithMoveNote(r.Context(), reason), p.TenantID, id, reason, time.Now())
+	switch {
+	case errors.Is(err, store.ErrRolloutPaused):
+		writeError(w, r, http.StatusConflict, "this rollout is already paused")
+		return
+	case errors.Is(err, store.ErrNoRollout):
+		writeError(w, r, http.StatusNotFound, "no such rollout is in progress")
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+
+	soakLeft := int(max(rollout.SoakFor(ro)-ro.SoakElapsed(time.Now()), 0) / time.Second)
+	s.auditOn(r, p, "rollout.pause", "rollout", id.String(), map[string]any{
+		"reason":                 reason,
+		"bundle_version":         ro.BundleVersion,
+		"ring":                   ro.Ring,
+		"ring_name":              rollout.RingName(ro.Ring),
+		"soak_remaining_seconds": soakLeft,
+	})
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"status":    store.RolloutStatusPaused,
+		"ring":      ro.Ring,
+		"ring_name": rollout.RingName(ro.Ring),
+		"reason":    reason,
+	})
+}
+
+// handleResumeRollout puts a paused rollout back to rolling, at the ring it
+// was paused at, with its soak carrying on from where it stood (0279).
+//
+// The same permission as a promote, and the same second-person gate: where
+// widening past the pilot ring needs an approver, so does resuming a rollout
+// paused there (gateResume). The reason is required and recorded on the
+// audit row and the history's resume row. A halted rollout is refused: a
+// halt is one-way.
+func (s *Server) handleResumeRollout(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.RolloutManage)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed rollout id")
+		return
+	}
+	reason, ok := moveReason(w, r, "resume")
+	if !ok {
+		return
+	}
+
+	before, err := s.db.RolloutByID(r.Context(), p.TenantID, id)
+	if errors.Is(err, store.ErrNoRollout) {
+		writeError(w, r, http.StatusNotFound, "no such rollout")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	switch before.Status {
+	case store.RolloutStatusPaused:
+	case "rolling":
+		writeError(w, r, http.StatusConflict, "this rollout is not paused")
+		return
+	case "halted":
+		writeError(w, r, http.StatusConflict, fmt.Sprintf(
+			"v%d's rollout is halted, and a halt cannot be resumed; roll back or publish again", before.BundleVersion))
+		return
+	default:
+		writeError(w, r, http.StatusConflict, fmt.Sprintf(
+			"v%d's rollout is %s, so there is nothing to resume", before.BundleVersion, before.Status))
+		return
+	}
+	if s.gateResume(w, r, p, before, reason) {
+		return
+	}
+
+	ro, err := s.db.ResumeRollout(store.WithMoveNote(r.Context(), reason), p.TenantID, id, time.Now())
+	switch {
+	case errors.Is(err, store.ErrRolloutNotPaused):
+		writeError(w, r, http.StatusConflict, "this rollout is not paused")
+		return
+	case errors.Is(err, store.ErrNoRollout):
+		writeError(w, r, http.StatusNotFound, "no such rollout is in progress")
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+
+	s.auditOn(r, p, "rollout.resume", "rollout", id.String(), map[string]any{
+		"reason":         reason,
+		"bundle_version": ro.BundleVersion,
+		"ring":           ro.Ring,
+		"ring_name":      rollout.RingName(ro.Ring),
+		"paused_seconds": max(ro.PausedSeconds-before.PausedSeconds, 0),
+		"pause_reason":   before.PauseReason,
+	})
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"status":    "rolling",
+		"ring":      ro.Ring,
+		"ring_name": rollout.RingName(ro.Ring),
+	})
+}
+
+// handleHaltRollout stops a rollout where it stands, for good: a halted
+// rollout is never resumed (Pause is the temporary stop). A paused rollout
+// can be halted too.
 //
 // Halting does not recall the bundle from the rings it already reached. Pulling
 // it back means pushing another change to machines that are, so far as anyone

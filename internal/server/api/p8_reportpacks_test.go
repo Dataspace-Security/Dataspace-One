@@ -425,3 +425,111 @@ func TestReportPackLinksCanBeRevoked(t *testing.T) {
 		t.Errorf("listed link after revoking = %v", l)
 	}
 }
+
+// RP-2: an owner or admin shares an existing pack on demand -- no mail relay,
+// no schedule -- with an expiring link that is unguessable, works for that
+// pack only, is listed with its expiry, and stops working the moment it is
+// revoked. Creating and revoking are audited.
+func TestAReportPackCanBeSharedOnDemandAndRevoked(t *testing.T) {
+	f, _ := p8PackFixture(t, nil, nil) // no mailer at all
+	from, to := lastWeek()
+	gen := func(fw string) string {
+		rec := f.postJSON(t, "/api/v1/report-packs", "token-a",
+			map[string]any{"framework_ids": []string{fw}, "from": from, "to": to, "format": "csv_zip"})
+		if rec.Code != http.StatusCreated {
+			t.Fatalf("generate %s: %d %s", fw, rec.Code, rec.Body)
+		}
+		var created struct {
+			Packs []map[string]any `json:"packs"`
+		}
+		_ = json.NewDecoder(rec.Body).Decode(&created)
+		return created.Packs[0]["id"].(string)
+	}
+	dpdp := gen("dpdp")
+	share := "/api/v1/report-packs/" + dpdp + "/links"
+
+	// Owners and admins only; another workspace cannot see the pack.
+	for _, tc := range []struct {
+		token string
+		want  int
+	}{
+		{"token-a-auditor", http.StatusForbidden},
+		{"token-a-analyst", http.StatusForbidden},
+		{"token-b", http.StatusNotFound},
+	} {
+		if rec := f.postJSON(t, share, tc.token, map[string]any{"days": 7}); rec.Code != tc.want {
+			t.Errorf("share as %s = %d, want %d", tc.token, rec.Code, tc.want)
+		}
+	}
+	for _, bad := range []map[string]any{{"days": 31}, {"days": -1}, {"days": 7, "label": "ab"}} {
+		if rec := f.postJSON(t, share, "token-a", bad); rec.Code != http.StatusBadRequest {
+			t.Errorf("share %v = %d, want 400", bad, rec.Code)
+		}
+	}
+
+	rec := f.postJSON(t, share, "token-a", map[string]any{"days": 1, "label": "  Statutory   auditor "})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("share: %d %s", rec.Code, rec.Body)
+	}
+	if cc := rec.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", cc)
+	}
+	body := decode(t, rec.Body)
+	url, _ := body["url"].(string)
+	if !strings.HasPrefix(url, "https://dlp.example.in/public/report-packs/") {
+		t.Fatalf("url = %q", url)
+	}
+	token := strings.TrimPrefix(url, "https://dlp.example.in/public/report-packs/")
+	if len(token) < 40 {
+		t.Errorf("token %q is too short to be unguessable", token)
+	}
+	link := body["link"].(map[string]any)
+	if link["kind"] != "shared" || link["recipient"] != "Statutory auditor" ||
+		link["created_by_email"] != "admin@alpha.example" {
+		t.Errorf("link = %v", link)
+	}
+	exp, _ := time.Parse(time.RFC3339Nano, link["expires_at"].(string))
+	if d := time.Until(exp); d < 23*time.Hour || d > 25*time.Hour {
+		t.Errorf("a one-day link expires in %v", d)
+	}
+
+	// It downloads that pack, and only that pack.
+	got := f.do(t, http.MethodGet, "/public/report-packs/"+token, "")
+	if got.Code != http.StatusOK {
+		t.Fatalf("redeem = %d", got.Code)
+	}
+	file := f.do(t, http.MethodGet, "/api/v1/report-packs/"+dpdp+"/file", "token-a")
+	if !bytes.Equal(got.Body.Bytes(), file.Body.Bytes()) {
+		t.Error("the shared link served a different file from the pack it was made for")
+	}
+
+	// Listed with its expiry and who made it.
+	links := decode(t, f.do(t, http.MethodGet, "/api/v1/report-packs/links", "token-a-auditor").Body)["links"].([]any)
+	if len(links) != 1 {
+		t.Fatalf("links = %v", links)
+	}
+	l := links[0].(map[string]any)
+	if l["pack_id"] != dpdp || l["kind"] != "shared" || l["expires_at"] == nil || l["downloads"] != float64(1) ||
+		l["created_by_email"] != "admin@alpha.example" {
+		t.Errorf("listed link = %v", l)
+	}
+
+	// Revoked: it stops working at once.
+	if rec := f.postJSON(t, "/api/v1/report-packs/links/"+l["id"].(string)+"/revoke", "token-a", nil); rec.Code != http.StatusOK {
+		t.Fatalf("revoke = %d %s", rec.Code, rec.Body)
+	}
+	if rec := f.do(t, http.MethodGet, "/public/report-packs/"+token, ""); rec.Code != http.StatusGone {
+		t.Errorf("revoked shared link = %d, want 410", rec.Code)
+	}
+	created := f.auditActions(t, f.tenantA.ID, "report_pack.link_create")
+	if len(created) != 1 || !strings.Contains(string(created[0].Detail), "Statutory auditor") ||
+		created[0].TargetID != dpdp {
+		t.Errorf("create audit = %+v", created)
+	}
+	if strings.Contains(string(created[0].Detail), token) {
+		t.Error("the audit row holds the link's token")
+	}
+	if got := f.auditActions(t, f.tenantA.ID, "report_pack.link_revoke"); len(got) != 1 {
+		t.Errorf("revoke audit = %d rows, want 1", len(got))
+	}
+}

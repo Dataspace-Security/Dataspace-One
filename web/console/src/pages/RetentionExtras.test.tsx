@@ -99,6 +99,7 @@ beforeEach(() => {
     requests: [
       { id: "r1", kind: "export", subject: "vikram.p@acme.in", subject_erased: false, requested_at: "2026-11-02T10:00:00Z", requested_by_email: "samiran@acme.in", outcome: "exported", row_count: 88 },
       { id: "r2", kind: "erase", subject_erased: true, requested_at: "2026-10-14T10:00:00Z", requested_by_email: "samiran@acme.in", outcome: "erased", row_count: 40 },
+      { id: "r3", kind: "erase", subject_erased: true, requested_at: "2026-10-15T10:00:00Z", requested_by_email: "samiran@acme.in", outcome: "withheld", row_count: 1 },
     ],
   });
   x.noticeVersions.mockResolvedValue([
@@ -158,6 +159,10 @@ describe("retention extras", () => {
     expect(await within(log).findByText("vikram.p@acme.in")).toBeTruthy();
     expect(within(log).getByText("Erased person")).toBeTruthy();
     expect(within(log).getByText("Erased 40 rows")).toBeTruthy();
+    // D7: a withheld erasure is not listed as having erased anyone.
+    expect(within(log).getByText("Kept · legal hold (1 row)")).toBeTruthy();
+    expect(within(log).getAllByText("Erased person")).toHaveLength(1);
+    expect(within(log).getByText("Not named · erased earlier")).toBeTruthy();
     cleanup();
     renderPage("auditor");
     await screen.findByRole("list", { name: "Retention by kind of data" });

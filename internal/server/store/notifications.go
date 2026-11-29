@@ -8,7 +8,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 // Notifications: personal preferences, quiet hours, the per-person feed the
@@ -296,25 +295,56 @@ func (db *DB) ListNotifications(ctx context.Context, tenantID, userID uuid.UUID,
 }
 
 // MarkNotificationsRead marks the given ids -- or, with all set, every
-// unread row -- read for one person and returns how many it touched.
-// Scoped to user_id as well as tenant: an id guessed from someone else's
-// feed affects nothing.
-func (db *DB) MarkNotificationsRead(ctx context.Context, tenantID, userID uuid.UUID, ids []uuid.UUID, all bool, now time.Time) (int64, error) {
-	var n int64
+// unread row -- read for one person and returns the ids it touched, so a
+// "Mark all read" can be undone exactly (Notifications N4). Scoped to
+// user_id as well as tenant: an id guessed from someone else's feed affects
+// nothing.
+func (db *DB) MarkNotificationsRead(ctx context.Context, tenantID, userID uuid.UUID, ids []uuid.UUID, all bool, now time.Time) ([]uuid.UUID, error) {
+	out := []uuid.UUID{}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var (
-			tag pgconn.CommandTag
-			err error
+			rows pgx.Rows
+			err  error
 		)
 		if all {
-			tag, err = tx.Exec(ctx, `
+			rows, err = tx.Query(ctx, `
 				update notifications set read_at = $2
-				where user_id = $1 and read_at is null`, userID, now)
+				where user_id = $1 and read_at is null
+				returning id`, userID, now)
 		} else {
-			tag, err = tx.Exec(ctx, `
+			rows, err = tx.Query(ctx, `
 				update notifications set read_at = $3
-				where user_id = $1 and read_at is null and id = any($2)`, userID, ids, now)
+				where user_id = $1 and read_at is null and id = any($2)
+				returning id`, userID, ids, now)
 		}
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			out = append(out, id)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: mark notifications read: %w", err)
+	}
+	return out, nil
+}
+
+// MarkNotificationsUnread puts the given ids back to unread for one person
+// (the row's own "Mark unread", and undoing "Mark all read"). Same scoping
+// as MarkNotificationsRead; returns how many it touched.
+func (db *DB) MarkNotificationsUnread(ctx context.Context, tenantID, userID uuid.UUID, ids []uuid.UUID) (int64, error) {
+	var n int64
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update notifications set read_at = null
+			where user_id = $1 and read_at is not null and id = any($2)`, userID, ids)
 		if err != nil {
 			return err
 		}
@@ -322,7 +352,7 @@ func (db *DB) MarkNotificationsRead(ctx context.Context, tenantID, userID uuid.U
 		return nil
 	})
 	if err != nil {
-		return 0, fmt.Errorf("store: mark notifications read: %w", err)
+		return 0, fmt.Errorf("store: mark notifications unread: %w", err)
 	}
 	return n, nil
 }

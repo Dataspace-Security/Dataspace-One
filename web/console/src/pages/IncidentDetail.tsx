@@ -13,6 +13,7 @@ import {
   Eye,
   FileText,
   Info,
+  MessageSquarePlus,
   Monitor,
   ScreenShare,
   ShieldBan,
@@ -22,6 +23,9 @@ import {
 } from "lucide-react";
 import {
   api,
+  INCIDENT_CHANGED,
+  INCIDENT_CHANGED_EVENT,
+  isIncidentChanged,
   type Device,
   type EventRow,
   type Incident,
@@ -42,9 +46,12 @@ import {
   describeDestination,
   describeMatches,
   formatBytes,
+  operationLabel,
   relativeTime,
+  riskReasonText,
   sentence,
   shortPath,
+  verdictOutcome,
 } from "../lib/format";
 import { useAsync, type AsyncState } from "../lib/useAsync";
 import {
@@ -124,7 +131,35 @@ export function IncidentDetail({
   onUnauthenticated: () => void;
 }) {
   const { id = "" } = useParams();
-  const detail = useAsync(() => p2Api.incident(id), [id], { onUnauthenticated });
+  // Refreshed every 30 s while the tab is visible, and again when the tab
+  // regains focus, so a case someone else changed does not sit stale here.
+  const detail = useAsync(() => p2Api.incident(id), [id], {
+    onUnauthenticated,
+    refreshMs: 30_000,
+  });
+  const { reload } = detail;
+  // Set when a write from this page was refused because the incident moved
+  // since it was read (409 incident_changed); the page reloads at once.
+  const [changedElsewhere, setChangedElsewhere] = useState(false);
+  useEffect(() => {
+    setChangedElsewhere(false);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") reload();
+    };
+    const onStale = (e: Event) => {
+      if ((e as CustomEvent<{ id?: string }>).detail?.id !== id) return;
+      setChangedElsewhere(true);
+      reload();
+    };
+    window.addEventListener("focus", onVisible);
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener(INCIDENT_CHANGED_EVENT, onStale);
+    return () => {
+      window.removeEventListener("focus", onVisible);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener(INCIDENT_CHANGED_EVENT, onStale);
+    };
+  }, [id, reload]);
   const ticketing = useAsync(
     () => api.ticketing().catch(() => ({ destinations: [] })),
     [],
@@ -182,6 +217,8 @@ export function IncidentDetail({
       data={detail.data}
       session={session}
       stale={detail.error}
+      changedElsewhere={changedElsewhere}
+      onDismissChanged={() => setChangedElsewhere(false)}
       ticketChoices={ticketDestinationChoices(ticketing.data?.destinations ?? [])}
       onChanged={detail.reload}
     />
@@ -211,12 +248,16 @@ function Detail({
   data,
   session,
   stale,
+  changedElsewhere,
+  onDismissChanged,
   ticketChoices,
   onChanged,
 }: {
   data: IncidentDetailResponse;
   session: SessionInfo;
   stale?: string;
+  changedElsewhere?: boolean;
+  onDismissChanged?: () => void;
   ticketChoices: ReturnType<typeof ticketDestinationChoices>;
   onChanged: () => void;
 }) {
@@ -228,7 +269,11 @@ function Detail({
   const isAdmin = session.role === "owner" || session.role === "admin";
   const band = bandOf(incident.risk_score);
   const [toast, setToast] = useState<string | undefined>();
-  const [error, setError] = useState<string | undefined>();
+  const [error, setRawError] = useState<string | undefined>();
+  // A stale-write refusal is told once, by the page's own notice above the
+  // header (changedElsewhere), not again by the control that hit it.
+  const setError = (msg?: string) =>
+    setRawError(msg?.startsWith(INCIDENT_CHANGED) ? undefined : msg);
   const [resolveOpen, setResolveOpen] = useState<false | "any" | "fp">(() =>
     canTriage && incident.status !== "resolved" &&
     (location.state as { resolve?: boolean } | null)?.resolve
@@ -334,11 +379,12 @@ function Detail({
   ) => {
     setError(undefined);
     try {
-      await inboxApi.resolve(incident.id, resolution, fp);
+      await inboxApi.resolve(incident.id, resolution, fp, { status: incident.status });
       if (note?.trim()) await api.addIncidentNote(incident.id, note.trim());
       setResolveOpen(false);
       changed(`${ref} resolved as ${RESOLUTIONS.find((r) => r.value === resolution)?.label.toLowerCase()}.`);
     } catch (err) {
+      if (isIncidentChanged(err)) setResolveOpen(false);
       setError(err instanceof Error ? err.message : "Could not resolve");
     }
   };
@@ -357,6 +403,17 @@ function Detail({
   return (
     <div className="flex flex-col gap-4 max-sm:pb-20">
       {stale ? <Notice>{stale}</Notice> : null}
+      {changedElsewhere ? (
+        <div
+          className="flex flex-wrap items-center gap-2 rounded-md border border-tone-warning-dot/40 bg-tone-warning-bg px-3 py-2 text-sm text-tone-warning-fg"
+          role="alert"
+        >
+          {INCIDENT_CHANGED}. Nothing was changed; the page now shows its latest state, so check it before acting again.
+          <button type="button" className="ml-auto text-xs underline" onClick={onDismissChanged}>
+            dismiss
+          </button>
+        </div>
+      ) : null}
       {error ? <Notice>{error}</Notice> : null}
       {toast ? (
         <div
@@ -535,6 +592,27 @@ function Detail({
                 { value: "raw", label: "Raw events", hint: "Every policy event as it came, unfolded." },
               ]}
             />
+            {/* The note box sits under the timeline (the mockup's note
+                bar); this takes you to it without scrolling past the whole
+                history (I-7 low). Owner changes are in the header. */}
+            {canTriage ? (
+              <InfoTooltip text="Jumps to the note box under the timeline and puts the cursor in it.">
+                <Button
+                  type="button"
+                  variant="outline"
+                  intent="neutral"
+                  size="sm"
+                  onClick={() => {
+                    const box = document.getElementById(`note-${incident.id}`);
+                    box?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+                    box?.focus({ preventScroll: true });
+                  }}
+                >
+                  <MessageSquarePlus aria-hidden="true" />
+                  Write a note
+                </Button>
+              </InfoTooltip>
+            ) : null}
           </div>
           {mode === "story" ? (
             <>
@@ -742,7 +820,7 @@ function StatusMenu({
   const set = async (status: "new" | "investigating" | "waiting", msg: string) => {
     onError(undefined);
     try {
-      await api.setIncidentStatus(incident.id, status);
+      await api.setIncidentStatus(incident.id, status, { status: incident.status });
       onChanged(msg);
     } catch (err) {
       onError(err instanceof Error ? err.message : "Could not change the status");
@@ -751,7 +829,9 @@ function StatusMenu({
   const take = async () => {
     onError(undefined);
     try {
-      await api.assignIncident(incident.id, session.user_id);
+      await api.assignIncident(incident.id, session.user_id, {
+        assigned_to: incident.assigned_to ?? null,
+      });
       onChanged("Assigned to you.");
     } catch (err) {
       onError(err instanceof Error ? err.message : "Could not assign");
@@ -813,14 +893,16 @@ function ResolveDialog({
     note?: string,
   ) => Promise<void>;
 }) {
-  const [resolution, setResolution] = useState<ResolutionValue>(preset ?? "true_positive");
+  // No default verdict: the analyst picks one (I-7 low). "Mark false
+  // positive…" presets it.
+  const [resolution, setResolution] = useState<ResolutionValue | undefined>(preset);
   const [cause, setCause] = useState<FPCause>("detector");
   const [detector, setDetector] = useState(defaultDetector);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (open) {
-      setResolution(preset ?? "true_positive");
+      setResolution(preset);
       setDetector(defaultDetector);
       setNote("");
     }
@@ -899,8 +981,10 @@ function ResolveDialog({
           </Button>
           <Button
             type="button"
-            disabled={busy}
+            disabled={busy || !resolution}
+            title={resolution ? undefined : "Choose a resolution first."}
             onClick={async () => {
+              if (!resolution) return;
               setBusy(true);
               try {
                 await onResolve(
@@ -945,7 +1029,9 @@ function ReassignDialog({
   const assign = async (userId: string | null, label: string) => {
     onError(undefined);
     try {
-      await api.assignIncident(incident.id, userId);
+      await api.assignIncident(incident.id, userId, {
+        assigned_to: incident.assigned_to ?? null,
+      });
       onDone(userId ? `Assigned to ${label}.` : "Unassigned.");
     } catch (err) {
       onError(err instanceof Error ? err.message : "Could not assign");
@@ -1107,7 +1193,7 @@ function RawEvents({ incidentId }: { incidentId: string }) {
             <th className={th}>Operation</th>
             <th className={th}>Path</th>
             <th className={th}>Found</th>
-            <th className={th}>Verdict</th>
+            <th className={th}>Outcome</th>
             <th className={th}>Risk</th>
           </tr>
         </thead>
@@ -1119,15 +1205,14 @@ function RawEvents({ incidentId }: { incidentId: string }) {
                     the Story uses, not the browser locale's. */}
                 {dayLabel(e.occurred_at, { time: true })}
               </td>
-              <td className={td}>{e.operation}</td>
+              <td className={td} title={e.operation}>{operationLabel(e.operation)}</td>
               <td className={cn(td, "max-w-[260px] [overflow-wrap:anywhere]")} title={e.object_path}>
                 {e.object_path ? shortPath(e.object_path, 60) : "—"}
                 {e.object_size ? <span className="text-muted-foreground"> · {formatBytes(e.object_size)}</span> : null}
               </td>
               <td className={td}>{describeMatches(e.matches) || "—"}</td>
               <td className={td}>
-                {e.verdict}
-                {e.enforced ? "" : " (monitored)"}
+                <span title={e.verdict}>{verdictOutcome(e)}</span>
               </td>
               <td className={td}>{e.risk_score > 0 ? <RiskBadge score={e.risk_score} /> : "—"}</td>
             </tr>
@@ -1364,7 +1449,7 @@ function WhyCard({ incident, why }: { incident: Incident; why?: { name: string; 
               key={f.name + f.reason}
               className="flex items-center gap-3 border-t border-border py-2.5 text-sm first:border-t-0"
             >
-              <span className="grow text-foreground">{sentence(f.reason).replace(/\.$/, "")}</span>
+              <span className="grow text-foreground">{sentence(riskReasonText(f.reason)).replace(/\.$/, "")}</span>
               <span className={cn(CHIP_TINT, "border border-border bg-tone-neutral-bg text-tone-neutral-fg tabular-nums")}>
                 +{f.points}
               </span>

@@ -13,6 +13,25 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
+// sendJSONWith is sendJSON with extra headers (X-Step-Up-Reason, say).
+func (f *fixture) sendJSONWith(t *testing.T, method, path, token string, body any, hdr map[string]string) *httptest.ResponseRecorder {
+	t.Helper()
+	payload, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(method, path, bytes.NewReader(payload))
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	rec := httptest.NewRecorder()
+	f.server.ServeHTTP(rec, req)
+	return rec
+}
+
 // sendJSON issues a request with a body and an arbitrary method, which the
 // rollout surface needs for PUT.
 func (f *fixture) sendJSON(t *testing.T, method, path, token string, body any) *httptest.ResponseRecorder {
@@ -409,7 +428,13 @@ func TestPromotingARingWaitingForReportingDevices(t *testing.T) {
 		t.Fatalf("a refused promote left %d audit rows", n)
 	}
 
-	rec := f.postJSON(t, "/api/v1/rollouts/"+id+"/promote", "token-a", nil)
+	// A reason longer than the limit is refused before anything moves.
+	if rec := f.postJSON(t, "/api/v1/rollouts/"+id+"/promote", "token-a",
+		map[string]any{"reason": strings.Repeat("x", 501)}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("over-long reason = %d, want 400", rec.Code)
+	}
+	rec := f.postJSON(t, "/api/v1/rollouts/"+id+"/promote", "token-a",
+		map[string]any{"reason": "  The pilot machines are on leave; QA signed off v1 by hand.  "})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("admin promote = %d %s", rec.Code, rec.Body)
 	}
@@ -423,6 +448,10 @@ func TestPromotingARingWaitingForReportingDevices(t *testing.T) {
 	if detail["awaiting_devices"] != true || detail["forced"] != false ||
 		detail["from_ring"] != float64(store.RingInternal) || detail["to_ring"] != float64(store.RingCanary) {
 		t.Errorf("audit detail = %v", detail)
+	}
+	// FL-5: the person's reason is on the audit row, trimmed.
+	if detail["reason"] != "The pilot machines are on leave; QA signed off v1 by hand." {
+		t.Errorf("audit reason = %v", detail["reason"])
 	}
 }
 
@@ -462,7 +491,7 @@ func TestPromotingARolloutThroughEveryRemainingRing(t *testing.T) {
 	if n := f.countAudit(t, "rollout.promote_all"); n != 0 {
 		t.Fatalf("a refused promote-all left %d audit rows", n)
 	}
-	rec := f.postJSON(t, path, "token-a", nil)
+	rec := f.postJSON(t, path, "token-a", map[string]any{"reason": "Canary clean for a day"})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("admin promote-all = %d %s", rec.Code, rec.Body)
 	}
@@ -473,7 +502,8 @@ func TestPromotingARolloutThroughEveryRemainingRing(t *testing.T) {
 		t.Fatalf("rollout.promote_all audit rows = %d, want 1", n)
 	}
 	detail := f.lastAuditDetail(t, "rollout.promote_all")
-	if detail["from_ring"] != float64(store.RingCanary) || detail["to_ring"] != float64(store.MaxRing) {
+	if detail["from_ring"] != float64(store.RingCanary) || detail["to_ring"] != float64(store.MaxRing) ||
+		detail["reason"] != "Canary clean for a day" {
 		t.Errorf("audit detail = %v", detail)
 	}
 }
@@ -484,5 +514,55 @@ func TestPromotingAnAgentUpdateThroughEveryRingNeedsRolloutManage(t *testing.T) 
 	path := "/api/v1/agent-update/" + store.NewID().String() + "/promote-all"
 	if rec := f.postJSON(t, path, "token-a-analyst", nil); rec.Code != http.StatusForbidden {
 		t.Errorf("analyst POST %s = %d, want 403", path, rec.Code)
+	}
+}
+
+// The rollout-supersede regression, through the API: a bundle at the broad
+// ring is not reported "superseded" by a newer one that only entered the
+// pilot ring, nor after that newer one is rolled back. It reads "stopped":
+// it no longer widens, and the rings it reached keep it.
+func TestABroadBundleIsNotSupersededByAPilotOnlyOrRolledBackBundle(t *testing.T) {
+	f := newFixture(t)
+	f.policy(t, "Block USB", true)
+	first := f.publish(t, map[string]any{"note": "first"})
+	rolling := f.rollingRollouts(t)
+	if len(rolling) != 1 {
+		t.Fatalf("rolling = %v", rolling)
+	}
+	firstID := rolling[0]["id"].(string)
+	if _, err := f.env.AdminConn(t).Exec(t.Context(),
+		`update policy_rollouts set ring = $2 where id = $1`, firstID, store.RingBroad); err != nil {
+		t.Fatal(err)
+	}
+	f.publish(t, map[string]any{"note": "second"})
+
+	statusOf := func(id string) string {
+		t.Helper()
+		body := decode(t, f.do(t, http.MethodGet, "/api/v1/rollouts", "token-a").Body)
+		for _, r := range body["recent"].([]any) {
+			r := r.(map[string]any)
+			if r["id"] == id {
+				return r["status"].(string)
+			}
+		}
+		t.Fatalf("rollout %s not in recent", id)
+		return ""
+	}
+	if got := statusOf(firstID); got != store.RolloutStatusStopped {
+		t.Errorf("v%v at broad reads %q while the newer bundle is at the pilot ring, want %q",
+			first["version"], got, store.RolloutStatusStopped)
+	}
+
+	second := f.rollingRollouts(t)[0]["id"].(string)
+	rec := f.postJSON(t, "/api/v1/rollouts/"+second+"/rollback", "token-a", map[string]any{"note": "agents restarting"})
+	if rec.Code != http.StatusCreated && rec.Code != http.StatusOK {
+		t.Fatalf("rollback = %d %s", rec.Code, rec.Body)
+	}
+	if got := statusOf(second); got != "rolled_back" {
+		t.Errorf("the rolled-back bundle reads %q", got)
+	}
+	if got := statusOf(firstID); got != store.RolloutStatusStopped {
+		t.Errorf("v%v at broad reads %q after the newer bundle was rolled back, want %q",
+			first["version"], got, store.RolloutStatusStopped)
 	}
 }

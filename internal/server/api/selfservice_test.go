@@ -343,7 +343,11 @@ func TestMyPoliciesListsWorkspaceWideAndMatchedRulesWithExplanations(t *testing.
 			t.Fatalf("me/policies = %d %s", rec.Code, rec.Body)
 		}
 		out := map[string]map[string]any{}
-		for _, row := range decode(t, rec.Body)["policies"].([]any) {
+		body := decode(t, rec.Body)
+		if _, ok := body["fleet_mode"].(string); !ok {
+			t.Errorf("me/policies has no fleet_mode word: %v", body["fleet_mode"])
+		}
+		for _, row := range body["policies"].([]any) {
 			m := row.(map[string]any)
 			out[m["name"].(string)] = m
 		}

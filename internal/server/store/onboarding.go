@@ -173,3 +173,19 @@ func (db *DB) DismissOnboarding(ctx context.Context, tenantID, userID uuid.UUID,
 	}
 	return at, nil
 }
+
+// RestoreOnboarding undoes a dismissal: the checklist shows on Overview
+// again and the welcome page opens after sign-in until the person skips it
+// once more. Returns pgx.ErrNoRows when the user is not in the tenant.
+func (db *DB) RestoreOnboarding(ctx context.Context, tenantID, userID uuid.UUID) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `update users set onboarding_dismissed_at = null where id = $1`, userID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return pgx.ErrNoRows
+		}
+		return nil
+	})
+}

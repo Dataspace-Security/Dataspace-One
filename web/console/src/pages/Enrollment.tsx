@@ -44,7 +44,7 @@ import { GroupPicker } from "../components/GroupPicker";
 import { OneDeviceEnrol } from "../components/OneDeviceEnrol";
 import { PackageCards } from "../components/InstallerPackages";
 import { agentInstallers, type InstallersManifest } from "../lib/api-p10";
-import { trustSummary } from "../lib/installers";
+import { EMPTY_MANIFEST, trustSummary } from "../lib/installers";
 import { RowMenu } from "../components/RowMenu";
 import {
   AlertDialog,
@@ -134,7 +134,7 @@ export function Enrollment({
         title="Add devices"
         description="Install the agent on one machine in a minute, or roll it out to your whole fleet."
         actions={
-          <Hint text="Jump to the list of enrolment tokens and codes on this page.">
+          <Hint text="Jump to the list of enrollment tokens and codes on this page.">
             <Button
               type="button"
               intent="export"
@@ -144,7 +144,7 @@ export function Enrollment({
               }}
             >
               <History aria-hidden="true" />
-              Enrolment tokens
+              Enrollment tokens
             </Button>
           </Hint>
         }
@@ -195,6 +195,7 @@ export function Enrollment({
           agentDistributionEnabled={agentDistributionEnabled}
           availability={availability}
           installers={installers}
+          msiHosted={msiHosted}
           onMinted={onMinted}
         />
       ) : (
@@ -286,7 +287,7 @@ function AddDevicesStatBand({
       tileTone: "c2",
       value: tokens.filter((t) => t.usable).length,
       label: "active tokens",
-      hint: "Fleet tokens and single-use codes that can still enrol a device.",
+      hint: "Fleet tokens and single-use codes that can still enroll a device.",
     });
   }
   if (availability) {
@@ -325,7 +326,7 @@ function AddDevicesStatBand({
       label: "agent downloads",
       hint: agentDistributionEnabled
         ? "This deployment serves the agent installer downloads."
-        : "This deployment was started without the agent distribution settings, so it serves no agent; the page still gives the enrol command for an agent copied to the device.",
+        : "This deployment was started without the agent distribution settings, so it serves no agent; the page still gives the enroll command for an agent copied to the device.",
     });
   }
   if (cells.length === 0) return null;
@@ -372,10 +373,11 @@ function useAgentAvailability(enabled: boolean): {
 }
 
 /**
- * This server's installers.json (lib/api-p10.ts). Undefined while loading,
- * when downloads are off, when the server has no manifest (raw binaries
- * only), or when it cannot be read: the page then says nothing about
- * installer packages rather than guessing.
+ * This server's installers.json (lib/api-p10.ts). A server with no
+ * installers serves an empty manifest; an older one that answers 404 is
+ * read the same way: no signed installers published. Undefined while
+ * loading, when downloads are off, or when it cannot be read: the page
+ * then says nothing about installer packages rather than guessing.
  */
 function useInstallers(enabled: boolean): InstallersManifest | undefined {
   const [manifest, setManifest] = useState<InstallersManifest | undefined>();
@@ -384,7 +386,7 @@ function useInstallers(enabled: boolean): InstallersManifest | undefined {
     let cancelled = false;
     agentInstallers()
       .then((m) => {
-        if (!cancelled) setManifest(m);
+        if (!cancelled) setManifest(m ?? EMPTY_MANIFEST);
       })
       .catch(() => {});
     return () => {
@@ -393,6 +395,9 @@ function useInstallers(enabled: boolean): InstallersManifest | undefined {
   }, [enabled]);
   return enabled ? manifest : undefined;
 }
+
+/** The server's limit on a fleet token's label (enrollment.go maxTokenLabel). */
+const TOKEN_LABEL_MAX = 80;
 
 /** A label with a one-sentence explanation behind an info button. */
 /** add-devices.html's field labels: 12 px, muted. */
@@ -453,8 +458,14 @@ function FleetToken({
   const [busy, setBusy] = useState(false);
   const [groupID, setGroupID] = useState("");
   const [maxUses, setMaxUses] = useState("50");
+  // Counted as typed, so a long label is refused with a reason rather than
+  // cut off silently at the limit.
+  const [label, setLabel] = useState("");
+  const labelLen = [...label.trim()].length;
+  const labelTooLong = labelLen > TOKEN_LABEL_MAX;
   const ids = {
     label: useId(),
+    labelCount: useId(),
     group: useId(),
     max: useId(),
     days: useId(),
@@ -488,6 +499,7 @@ function FleetToken({
       setCreated(token);
       onCreated();
       element.reset();
+      setLabel("");
       setMaxUses("50");
       setGroupID("");
     } catch (err) {
@@ -500,7 +512,7 @@ function FleetToken({
   // add-devices.html: the package cards head step 2, before and after the
   // token exists (the packages themselves hold no code).
   const packages =
-    agentDistributionEnabled !== false && installers ? (
+    agentDistributionEnabled !== false && installers && installers.installers.length > 0 ? (
       <PackageCards
         manifest={installers}
         origin={typeof window === "undefined" ? "" : window.location.origin}
@@ -535,14 +547,29 @@ function FleetToken({
               // Not only "required": a label of spaces passes that and is
               // stored as a name nobody can see.
               pattern=".*\S.*"
-              title="A name for this token, up to 80 characters"
-              maxLength={80}
+              title={`A name for this token, up to ${TOKEN_LABEL_MAX} characters`}
+              value={label}
+              onChange={(e) => setLabel(e.target.value)}
+              aria-invalid={labelTooLong || undefined}
+              aria-describedby={ids.labelCount}
             />
+            <span
+              id={ids.labelCount}
+              className={cn(
+                "text-xs tabular-nums",
+                labelTooLong ? "text-destructive" : "text-muted-foreground",
+              )}
+              aria-live="polite"
+            >
+              {labelTooLong
+                ? `Too long: ${labelLen} of ${TOKEN_LABEL_MAX} characters`
+                : `${labelLen} of ${TOKEN_LABEL_MAX} characters`}
+            </span>
           </div>
           <div className="flex min-w-0 flex-col gap-1.5">
             <FieldLabel
               htmlFor={ids.group}
-              hint="Devices that enrol with this token join this group for good; policies can then be published to just that group."
+              hint="Devices that enroll with this token join this group for good; policies can then be published to just that group."
             >
               Group
             </FieldLabel>
@@ -559,7 +586,7 @@ function FleetToken({
           <div className="flex min-w-0 flex-col gap-1.5">
             <FieldLabel
               htmlFor={ids.max}
-              hint="How many devices may enrol with this token; 0 means no limit, which suits golden images but leaves a bearer credential that never runs out."
+              hint="How many devices may enroll with this token; 0 means no limit, which suits golden images but leaves a bearer credential that never runs out."
             >
               Max devices
             </FieldLabel>
@@ -599,7 +626,7 @@ function FleetToken({
           <div className="flex flex-col gap-1.5">
             {/* Lines the button up with the inputs, under the labels. */}
             <span aria-hidden="true" className="hidden h-5 xl:block" />
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" disabled={busy || labelTooLong}>
               <Plus aria-hidden="true" />
               {busy ? "Creating…" : "Create"}
             </Button>
@@ -607,7 +634,7 @@ function FleetToken({
         </div>
         <p className="m-0 mt-3 text-xs text-muted-foreground">
           Prefer a finite cap: a token is a bearer credential that ends up in
-          imaging scripts. A device's group is decided once, at enrolment, by
+          imaging scripts. A device's group is decided once, at enrollment, by
           the token it used.
         </p>
       </form>
@@ -626,7 +653,7 @@ function FleetToken({
           {packages}
           <div
             className="flex min-w-0 items-center gap-2.5 rounded-[10px] bg-[#0f172a] px-3.5 py-3 font-mono text-[12.5px] text-[#94a3b8]"
-            aria-label="Enrolment token, shown once it is created"
+            aria-label="Enrollment token, shown once it is created"
           >
             <span aria-hidden="true" className="truncate">
               ••••••••••••••••••••••••
@@ -657,12 +684,12 @@ function FleetToken({
             <p className="m-0 text-xs text-muted-foreground">
               {created.label.trim() || "This token"}
               {groupName(created.device_group_id)
-                ? ` enrols into ${groupName(created.device_group_id)}.`
-                : " enrols tenant-wide."}{" "}
+                ? ` enrolls into ${groupName(created.device_group_id)}.`
+                : " enrolls tenant-wide."}{" "}
               It is stored only as a hash, so the commands below are the only
               time it is shown.
             </p>
-            <CodeBlock code={created.token} label="Enrolment token" />
+            <CodeBlock code={created.token} label="Enrollment token" />
           </div>
           <FleetInstall
             token={created}
@@ -718,14 +745,14 @@ function TokenList({
   return (
     <section
       ref={sectionRef}
-      id="enrolment-tokens"
+      id="enrollment-tokens"
       tabIndex={-1}
       aria-labelledby={headingId}
       className="mt-6 flex min-w-0 flex-col gap-3 outline-none"
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <h2 id={headingId} className="m-0 mr-auto text-base font-semibold tracking-tight">
-          Enrolment tokens
+          Enrollment tokens
         </h2>
         <div className="flex items-center gap-2">
           {/* The tooltip sits on a wrapper: as the trigger itself it would
@@ -764,7 +791,7 @@ function TokenList({
         <div className="rounded-lg border border-border bg-card shadow-sm">
           <EmptyState>
             {all.length === 0
-              ? "No enrolment tokens yet."
+              ? "No enrollment tokens yet."
               : `No fleet tokens. ${hidden} single-use code${hidden === 1 ? " is" : "s are"} hidden.`}
           </EmptyState>
         </div>
@@ -856,7 +883,7 @@ function TokenList({
               Revoke {revoking?.label.trim() || "this token"}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              No new device can enrol with it. Devices that already enrolled
+              No new device can enroll with it. Devices that already enrolled
               stay enrolled. A revoked token cannot be un-revoked.
             </AlertDialogDescription>
           </AlertDialogHeader>

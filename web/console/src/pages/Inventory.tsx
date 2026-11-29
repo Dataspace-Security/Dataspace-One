@@ -9,9 +9,21 @@ import {
   EmptyState,
   Loading,
   Notice,
-  PageHead,
+  Segmented,
 } from "../components/ui";
 import { CleanupTasks, CleanupToolbar } from "./CleanupTasks";
+import { PageHeader } from "../components/PageHeader";
+import { StatBand, type StatCell } from "../components/StatBand";
+import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { FileLock2, FileWarning, Layers, Tags } from "lucide-react";
 
 const LABELS = ["RESTRICTED", "CONFIDENTIAL"];
 
@@ -20,6 +32,11 @@ const LABELS = ["RESTRICTED", "CONFIDENTIAL"];
 // labels (configured below) are appended to this at render time -- see
 // floorOptions.
 const BUILT_IN_FLOORS = ["RESTRICTED", "CONFIDENTIAL", "INTERNAL", "PUBLIC"];
+
+/** "Restricted" from RESTRICTED: the label as a word in a sentence. */
+function labelWord(label: string): string {
+  return label.charAt(0) + label.slice(1).toLowerCase();
+}
 
 /** Bytes as something a person reads. */
 function size(bytes: number): string {
@@ -74,12 +91,21 @@ export function Inventory({
 }) {
   const [label, setLabel] = useState("RESTRICTED");
   const [floorBusy, setFloorBusy] = useState<string | undefined>();
-  const [floorNote, setFloorNote] = useState<string | undefined>();
+  const [floorNote, setFloorNoteText] = useState<string | undefined>();
+  // A command still queued for an offline device is information, not success.
+  const [floorNoteTone, setFloorNoteTone] = useState<"success" | "info">("success");
+  const setFloorNote = (text: string | undefined, tone: "success" | "info" = "success") => {
+    setFloorNoteText(text);
+    setFloorNoteTone(tone);
+  };
   const [floorError, setFloorError] = useState<string | undefined>();
   const [newLabelName, setNewLabelName] = useState("");
   const [newLabelRank, setNewLabelRank] = useState("");
   const [labelFormBusy, setLabelFormBusy] = useState(false);
   const [labelFormError, setLabelFormError] = useState<string | undefined>();
+  // The label hierarchy is configuration, not data: it opens in a side
+  // sheet from the header, so the page itself is only what the scans found.
+  const [labelsOpen, setLabelsOpen] = useState(false);
 
   const isAdmin = session.role === "owner" || session.role === "admin";
   // Clean-up tasks email people, so they take a triage role; an auditor reads.
@@ -134,6 +160,7 @@ export function Inventory({
           `${subject} — the device did not answer in time; it may be ` +
             "offline. The command stays queued and will be answered next " +
             "time it checks in.",
+          "info",
         );
       } else if (result.status === "error") {
         setFloorError(`${subject}: ${result.error}`);
@@ -194,129 +221,162 @@ export function Inventory({
 
   return (
     <>
-      <PageHead
+      <PageHeader
         title="Data at rest"
-        subtitle="What the last scan found on the fleet, and where it is sitting."
+        description="What the last scan found on the fleet, and where it is sitting."
+        actions={
+          isAdmin ? (
+            <Hint text="Opens the custom classification levels beyond PUBLIC, INTERNAL, CONFIDENTIAL and RESTRICTED, which the label floor on each file can use.">
+              <Button intent="configure" onClick={() => setLabelsOpen(true)}>
+                <Tags aria-hidden="true" />
+                Label hierarchy
+              </Button>
+            </Hint>
+          ) : undefined
+        }
       />
 
       {inventory.error ? <Notice>{inventory.error}</Notice> : null}
       {floorError ? <Notice>{floorError}</Notice> : null}
-      {floorNote ? <Notice tone="success">{floorNote}</Notice> : null}
+      {floorNote ? <Notice tone={floorNoteTone}>{floorNote}</Notice> : null}
       {cleanupNote ? <Notice tone="success">{cleanupNote}</Notice> : null}
 
-      <div className="tile-row">
-        {rollup.length === 0 ? (
-          <div className="tile">
-            <div className="tile-label">Nothing scanned yet</div>
-            <div className="tile-value">—</div>
-            <div className="tile-note">
-              Agents scan weekly in the background. The first inventory appears
-              after a device finishes a pass.
-            </div>
-          </div>
+      <div className="mb-4">
+        {inventory.loading && !inventory.data ? (
+          <StatBand cells={[]} loading />
+        ) : rollup.length === 0 ? (
+          <StatBand
+            className="grid-cols-1 lg:grid-cols-1"
+            cells={[
+              {
+                key: "none",
+                icon: <Layers aria-hidden="true" />,
+                tileTone: "slate",
+                valueLabel: "—",
+                label: "Nothing scanned yet",
+                hint: "Agents scan weekly in the background; the first inventory appears after a device finishes a pass.",
+              },
+            ]}
+          />
         ) : (
-          rollup.map((row) => (
-            <div className="tile" key={row.label}>
-              <div className="tile-label">{row.label}</div>
-              <div className="tile-value">{row.files.toLocaleString()}</div>
-              <div className="tile-note">
-                {size(row.total_bytes)} across {row.devices}{" "}
-                {row.devices === 1 ? "device" : "devices"}
-              </div>
-              {row.exact_matches > 0 ? (
-                <div className="tile-note attention">
-                  {row.exact_matches.toLocaleString()} hold your own records
-                </div>
-              ) : null}
-            </div>
-          ))
+          <StatBand
+            cells={rollup.map(
+              (row): StatCell => ({
+                key: row.label,
+                icon:
+                  row.label === "RESTRICTED" ? (
+                    <FileLock2 aria-hidden="true" />
+                  ) : (
+                    <FileWarning aria-hidden="true" />
+                  ),
+                tileTone: row.label === "RESTRICTED" ? "warn" : "c2",
+                value: row.files,
+                label: `${labelWord(row.label)} files`,
+                note:
+                  `${size(row.total_bytes)} across ${row.devices} ${row.devices === 1 ? "device" : "devices"}` +
+                  (row.exact_matches > 0
+                    ? ` · ${row.exact_matches.toLocaleString()} hold your own records`
+                    : ""),
+                hint: `Files the last scans classified ${labelWord(row.label).toLowerCase()}, with their total size and how many devices hold them.`,
+              }),
+            )}
+          />
         )}
       </div>
 
       {isAdmin ? (
-        <div className="card" style={{ marginBottom: 16 }}>
-          <h3 style={{ marginTop: 0 }}>Label hierarchy</h3>
-          <p className="tile-note">
-            Custom classification levels beyond PUBLIC, INTERNAL, CONFIDENTIAL,
-            and RESTRICTED. Rank decides where a custom label sits: a label
-            floor only ever raises a file's classification, never lowers it, so
-            a label ranked above RESTRICTED (rank 3) outranks everything
-            detection can produce on its own.
-          </p>
-          {labelFormError ? <Notice>{labelFormError}</Notice> : null}
-          {(customLabels.data ?? []).length > 0 ? (
-            <table style={{ marginBottom: 12 }}>
-              <thead>
-                <tr>
-                  <th>Name</th>
-                  <th className="num">Rank</th>
-                  <th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {(customLabels.data ?? []).map((l) => (
-                  <tr key={l.id}>
-                    <td>{l.name}</td>
-                    <td className="num">{l.rank}</td>
-                    <td>
-                      <ConfirmButton
-                        className={buttonVariants({ variant: "outline", size: "sm" })}
-                        danger
-                        label="Remove"
-                        armedLabel="Confirm remove"
-                        disabled={labelFormBusy}
-                        onConfirm={() => void removeLabel(l.name)}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : (
-            <p className="tile-note">No custom labels configured yet.</p>
-          )}
-          <div className="filters">
-            <Input
-              aria-label="Label name"
-              placeholder="Name (e.g. SECRET)"
-              value={newLabelName}
-              onChange={(e) => setNewLabelName(e.target.value)}
-              disabled={labelFormBusy}
-            />
-            <Input
-              type="number"
-              aria-label="Label rank"
-              placeholder="Rank"
-              value={newLabelRank}
-              onChange={(e) => setNewLabelRank(e.target.value)}
-              disabled={labelFormBusy}
-              style={{ width: 90 }}
-            />
-            <button
-              className={buttonVariants({ variant: "default" })}
-              onClick={() => void addLabel()}
-              disabled={labelFormBusy}
-            >
-              {labelFormBusy ? "Saving…" : "Add label"}
-            </button>
-          </div>
-        </div>
+        <Sheet open={labelsOpen} onOpenChange={setLabelsOpen}>
+          <SheetContent className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:w-[460px] sm:max-w-[460px]">
+            <SheetHeader className="border-b border-border px-5 py-4">
+              <SheetTitle className="text-[15px]">Label hierarchy</SheetTitle>
+              <SheetDescription className="text-[13px]">
+                Custom classification levels beyond PUBLIC, INTERNAL,
+                CONFIDENTIAL and RESTRICTED. Rank decides where a custom label
+                sits: a label floor only ever raises a file&apos;s
+                classification, never lowers it, so a label ranked above
+                RESTRICTED (rank 3) outranks everything detection can produce
+                on its own.
+              </SheetDescription>
+            </SheetHeader>
+            <div className="flex flex-col gap-3 px-5 py-4">
+              {labelFormError ? <Notice>{labelFormError}</Notice> : null}
+              {(customLabels.data ?? []).length > 0 ? (
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Name</th>
+                      <th className="num">Rank</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(customLabels.data ?? []).map((l) => (
+                      <tr key={l.id}>
+                        <td>{l.name}</td>
+                        <td className="num">{l.rank}</td>
+                        <td>
+                          <ConfirmButton
+                            className={buttonVariants({ variant: "outline", size: "sm" })}
+                            danger
+                            label="Remove"
+                            armedLabel="Confirm remove"
+                            disabled={labelFormBusy}
+                            onConfirm={() => void removeLabel(l.name)}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              ) : (
+                <p className="m-0 text-[13px] text-muted-foreground">
+                  No custom labels configured yet.
+                </p>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                <Input
+                  aria-label="Label name"
+                  placeholder="Name (e.g. SECRET)"
+                  value={newLabelName}
+                  onChange={(e) => setNewLabelName(e.target.value)}
+                  disabled={labelFormBusy}
+                  className="min-w-0 flex-1"
+                />
+                <Input
+                  type="number"
+                  aria-label="Label rank"
+                  placeholder="Rank"
+                  value={newLabelRank}
+                  onChange={(e) => setNewLabelRank(e.target.value)}
+                  disabled={labelFormBusy}
+                  style={{ width: 90 }}
+                />
+                <button
+                  className={buttonVariants({ variant: "default" })}
+                  onClick={() => void addLabel()}
+                  disabled={labelFormBusy}
+                >
+                  {labelFormBusy ? "Saving…" : "Add label"}
+                </button>
+              </div>
+            </div>
+          </SheetContent>
+        </Sheet>
       ) : null}
 
-      <div className="filters" style={{ marginBottom: 12 }}>
-        {LABELS.map((l) => (
-          <button
-            key={l}
-            className={
-              l === label
-                ? buttonVariants({ variant: "default" })
-                : buttonVariants({ variant: "outline" })
-            }
-            onClick={() => setLabel(l)}
-          >
-            {l}
-          </button>
-        ))}
+      <div className="mb-3">
+        <Segmented
+          kind="tabs"
+          label="Classification"
+          value={label}
+          onChange={setLabel}
+          options={LABELS.map((l) => ({
+            value: l,
+            label: labelWord(l),
+            count: rollup.find((r) => r.label === l)?.files,
+            hint: `Shows the files at rest the last scans classified ${labelWord(l).toLowerCase()}.`,
+          }))}
+        />
       </div>
 
       {canTriage ? (

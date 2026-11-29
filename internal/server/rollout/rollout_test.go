@@ -527,7 +527,7 @@ func TestOverrideRefreshDoesNotWidenAHeldRing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("re-sign: %v", err)
 	}
-	if err := h.db.RecordOverrideRefresh(ctx, h.tenant.ID, nil, &reSigned.ID, &rl, h.now); err != nil {
+	if err := h.db.RecordOverrideRefresh(ctx, h.tenant.ID, nil, nil, &reSigned.ID, &rl, h.now); err != nil {
 		t.Fatalf("record refresh: %v", err)
 	}
 	refreshed, err := h.db.ActiveRollout(ctx, h.tenant.ID)

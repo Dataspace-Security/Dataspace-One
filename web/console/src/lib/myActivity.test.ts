@@ -84,5 +84,11 @@ describe("my activity copy", () => {
     expect(requestTitle(req)).toBe("Emailing q3-renewals.xlsx to acme-partner.co.in");
     expect(modeLabel("justify").label).toBe("Warn & ask a reason");
     expect(modeLabel("log").label).toBe("Logs only");
+    // M2: never "Blocks" while every device only monitors.
+    expect(modeLabel("block", "monitor").label).toBe("Would block · recorded only");
+    expect(modeLabel("block", "monitor").hint).toMatch(/only monitor today/);
+    expect(modeLabel("block", "mixed").label).toBe("Blocks where enforced");
+    expect(modeLabel("block", "enforce").label).toBe("Blocks");
+    expect(modeLabel("warn", "monitor").label).toBe("Warns");
   });
 });

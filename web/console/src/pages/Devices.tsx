@@ -1,7 +1,6 @@
 import {
   Fragment,
   useContext,
-  useEffect,
   useState,
   type ReactNode,
 } from "react";
@@ -20,6 +19,8 @@ import {
   Download,
   Eye,
   Lock,
+  Archive,
+  Users,
   MoreHorizontal,
   Package,
   Pin,
@@ -33,6 +34,7 @@ import {
   X,
 } from "lucide-react";
 import {
+  ApiError,
   RING_INTERNAL,
   api,
   type Device,
@@ -102,6 +104,11 @@ import {
   type SortKey,
   type StatusKey,
 } from "../lib/devicesTable";
+import {
+  readDevicesUrl,
+  writeDevicesUrl,
+  type DevicesView,
+} from "../lib/devicesUrl";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   DropdownMenu,
@@ -203,7 +210,13 @@ export function Devices({
   });
   const navigate = useNavigate();
   const [error, setError] = useState<string | undefined>();
-  const [note, setNote] = useState<string | undefined>();
+  const [note, setNoteText] = useState<string | undefined>();
+  // A queued query is a fact, not a success: it is shown as information.
+  const [noteTone, setNoteTone] = useState<"success" | "info">("success");
+  const setNote = (text: string | undefined) => {
+    setNoteText(text);
+    setNoteTone("success");
+  };
   const [pinning, setPinning] = useState<string | undefined>();
   const [busy, setBusy] = useState<string | undefined>();
   // The destructive action waiting on a reason. One at a time: a second
@@ -218,38 +231,43 @@ export function Devices({
       }
     | undefined
   >();
-  const [query_, setQuery] = useState("");
-  // The mock's facets: Status, OS, Protection and Group. Protection holds
-  // the old "Coverage gaps" and "Needs attention" toggles; Status holds
-  // "Active only" (everything but Retired) and "Uninstalled".
-  const [protectionF, setProtectionF] = useState<ProtectionKey[]>([]);
-  const [statusF, setStatusF] = useState<StatusKey[]>([]);
-  const [osF, setOsF] = useState<OsFamily[]>([]);
-  const [groupF, setGroupF] = useState<string[]>([]);
-  const [sort, setSort] = useState<{ key: SortKey; dir: SortDir } | undefined>();
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(10);
+  // The view -- search, the mock's facets (Status, OS, Protection, Group),
+  // sort, page and page size -- lives in the address (lib/devicesUrl.ts), so
+  // a reload, Back from a device's page and a shared link open the same
+  // view. Protection holds the old "Coverage gaps" and "Needs attention"
+  // toggles; Status holds "Active only" (everything but Retired) and
+  // "Uninstalled". ?q= (the command palette) and ?coverage=gaps (Home's
+  // "Needs you" row, a coverage-gap notification) still land here.
+  const [params, setParams] = useSearchParams();
+  const view = readDevicesUrl(params);
+  const {
+    q: query_,
+    protection: protectionF,
+    status: statusF,
+    os: osF,
+    group: groupF,
+    sort,
+    page,
+    pageSize,
+  } = view;
+  // One write per change: two setters in a row would each start from the
+  // same address and the second would undo the first.
+  const setView = (patch: Partial<DevicesView>) =>
+    setParams(writeDevicesUrl(params, { ...view, ...patch }), {
+      replace: true,
+    });
+  const resetFilters = () =>
+    setView({ q: "", protection: [], status: [], os: [], group: [], page: 0 });
   // Rows ticked for the bulk pilot pin / unpin (owners and admins).
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [bulk, setBulk] = useState<"pin" | "unpin" | undefined>();
+  // The bulk retire and group move, each behind its own dialog.
+  const [bulkDialog, setBulkDialog] = useState<"retire" | "group" | undefined>();
   const [bulkBusy, setBulkBusy] = useState(false);
   const phone = useMediaQuery("(max-width: 639.98px)");
 
-  // ?q= pre-fills the filter -- how the command palette lands on one
-  // hostname. An effect, not initial state: the page does not remount for a
-  // new query string on the same path.
-  const [params] = useSearchParams();
-  const linkedQuery = params.get("q");
-  useEffect(() => {
-    if (linkedQuery !== null) setQuery(linkedQuery);
-  }, [linkedQuery]);
-  // ?coverage=gaps and ?device=<id>: where Home's "Needs you" row and a
-  // coverage-gap notification land.
-  const linkedCoverage = params.get("coverage");
+  // ?device=<id>: an old link to one device, sent on to its own page.
   const linkedDevice = params.get("device");
-  useEffect(() => {
-    if (linkedCoverage === "gaps") setProtectionF(["gap"]);
-  }, [linkedCoverage]);
   // Agent version and bundle are the two columns an operator working the
   // exceptions rarely reads; hidden by default so the row's health badges
   // fit a laptop screen, one chip away when a rollout question comes up.
@@ -329,7 +347,7 @@ export function Devices({
    * Revoking a device's certificates without retiring it.
    *
    * The suspected-key-compromise case: the machine is still ours and IT will
-   * re-enrol it. The server has implemented this since device lifecycle was
+   * re-enroll it. The server has implemented this since device lifecycle was
    * built, `docs/AGENT_PROTOCOL.md` documents it as one of three distinct
    * operations, and the console had no button for it — so the only thing an
    * administrator could reach was retirement, which blocks the machine id from
@@ -406,6 +424,7 @@ export function Devices({
           `${hostname} did not answer in time — it may be offline. The ` +
             "query stays queued and will be answered next time it checks in.",
         );
+        setNoteTone("info");
       } else if (result.status === "error") {
         setError(`${hostname}: ${result.error}`);
       } else {
@@ -476,6 +495,10 @@ export function Devices({
     const p = personOf(f);
     if (p) personById.set(f.device_id, p);
   }
+  // The Person column only once some device has reported who is signed in:
+  // a column of dashes on every row is noise (it comes back with the first
+  // device that reports a user).
+  const showPerson = facts.data === undefined || personById.size > 0;
   const quarantinedIds = new Set((quarantined.data ?? []).map((d) => d.ID));
   const retiredCount = all.filter((d) => d.RetiredAt).length;
   // The count the header and the banner state: quarantined and still in the
@@ -571,18 +594,23 @@ export function Devices({
   const pickable = (d: Device) => canPin && !d.RetiredAt;
   const pickedRows = all.filter((d) => picked.has(d.ID) && pickable(d));
   const shownPickable = shown.filter(pickable);
+  // Every device the filters match that can be picked, across all pages:
+  // what "Select all" ticks.
+  const matchingPickable = sorted.filter(pickable);
   const allShownPicked =
     shownPickable.length > 0 && shownPickable.every((d) => picked.has(d.ID));
   const someShownPicked = shownPickable.some((d) => picked.has(d.ID));
   const toggleSort = (key: SortKey) => {
-    setSort((cur) =>
-      !cur || cur.key !== key
-        ? { key, dir: ascFirst(key) ? "asc" : "desc" }
-        : cur.dir === (ascFirst(key) ? "asc" : "desc")
-          ? { key, dir: ascFirst(key) ? "desc" : "asc" }
-          : undefined,
-    );
-    setPage(0);
+    const cur = sort;
+    setView({
+      sort:
+        !cur || cur.key !== key
+          ? { key, dir: ascFirst(key) ? "asc" : "desc" }
+          : cur.dir === (ascFirst(key) ? "asc" : "desc")
+            ? { key, dir: ascFirst(key) ? "desc" : "asc" }
+            : undefined,
+      page: 0,
+    });
   };
   const toggleIn = <T,>(list: T[], v: T): T[] =>
     list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
@@ -653,6 +681,106 @@ export function Devices({
           : `${done} device${done === 1 ? "" : "s"} back on their derived ring.`,
       );
     if (failed.length) setError(`Could not change the ring for ${failed.join("; ")}`);
+  };
+
+  // The bulk query, retire and group move: the row actions' own calls, one
+  // device at a time, with one summary at the end.
+  const runBulkQuery = async () => {
+    const targets = pickedRows;
+    setBulkBusy(true);
+    setError(undefined);
+    setNote(undefined);
+    let answered = 0;
+    let queued = 0;
+    const failed: string[] = [];
+    for (const d of targets) {
+      try {
+        const r = await api.queryDevice(d.ID, "device_info");
+        if (r.status === "pending") queued++;
+        else if (r.status === "error") failed.push(`${d.Hostname}: ${r.error}`);
+        else answered++;
+      } catch (err) {
+        failed.push(`${d.Hostname}: ${err instanceof Error ? err.message : "failed"}`);
+      }
+    }
+    setBulkBusy(false);
+    const parts: string[] = [];
+    if (answered) parts.push(`${answered} answered; open a device to read its answer`);
+    if (queued)
+      parts.push(
+        `${queued} did not answer in time, so the query stays queued until ${queued === 1 ? "it checks" : "they check"} in`,
+      );
+    if (parts.length)
+      setNote(`Asked ${targets.length} device${targets.length === 1 ? "" : "s"} for device info: ${parts.join("; ")}.`);
+    if (queued && !answered) setNoteTone("info");
+    if (failed.length) setError(`Could not query ${failed.join("; ")}`);
+  };
+
+  const runBulkRetire = async (reason: string) => {
+    const targets = pickedRows;
+    setBulkBusy(true);
+    setError(undefined);
+    setNote(undefined);
+    let done = 0;
+    let revoked = 0;
+    const failed: string[] = [];
+    for (const d of targets) {
+      try {
+        const r = await api.retireDevice(d.ID, reason);
+        done++;
+        revoked += r.certificates_revoked;
+      } catch (err) {
+        failed.push(`${d.Hostname}: ${err instanceof Error ? err.message : "failed"}`);
+      }
+    }
+    setBulkBusy(false);
+    setBulkDialog(undefined);
+    setPicked(new Set());
+    devices.reload();
+    quarantined.reload();
+    if (done > 0)
+      setNote(
+        `${done} device${done === 1 ? "" : "s"} retired. ${revoked} certificate${revoked === 1 ? "" : "s"} revoked.`,
+      );
+    if (failed.length) setError(`Could not retire ${failed.join("; ")}`);
+  };
+
+  const runBulkGroup = async (groupId: string, reason: string) => {
+    const targets = pickedRows.filter((d) => (d.DeviceGroupID || "") !== groupId);
+    setBulkBusy(true);
+    setError(undefined);
+    setNote(undefined);
+    let done = 0;
+    const failed: string[] = [];
+    for (const d of targets) {
+      try {
+        // The first move may ask for the second factor (the global step-up
+        // prompt); the rest go through on the same fresh factor.
+        await fleetApi.setDeviceGroup(d.ID, groupId || null, reason);
+        done++;
+      } catch (err) {
+        failed.push(`${d.Hostname}: ${err instanceof Error ? err.message : "failed"}`);
+        // A refused step-up (or a refused role) refuses every move after it
+        // the same way: stop rather than ask again for each device.
+        if (err instanceof ApiError && (err.status === 403 || err.code === "step_up_required")) {
+          const left = targets.length - done - failed.length;
+          if (left > 0) failed.push(`${left} more not tried`);
+          break;
+        }
+      }
+    }
+    setBulkBusy(false);
+    setBulkDialog(undefined);
+    setPicked(new Set());
+    devices.reload();
+    const name = groupId ? (groupNames[groupId] ?? "the group") : "";
+    if (done > 0)
+      setNote(
+        groupId
+          ? `${done} device${done === 1 ? "" : "s"} moved to ${name}. Each picks up that group's bundle at its next policy check.`
+          : `${done} device${done === 1 ? "" : "s"} taken out of their device group. Each runs the workspace bundle from its next policy check.`,
+      );
+    if (failed.length) setError(`Could not change the group for ${failed.join("; ")}`);
   };
 
   // One place that turns a menu item into a call, so the menu itself knows
@@ -781,7 +909,7 @@ export function Devices({
       />
 
       {error ? <Notice>{error}</Notice> : null}
-      {note ? <Notice tone="success">{note}</Notice> : null}
+      {note ? <Notice tone={noteTone}>{note}</Notice> : null}
 
       {(enforcement.data?.silent ?? 0) > 0 ? (
         <Notice tone="error">
@@ -819,7 +947,7 @@ export function Devices({
             "Policy is unaffected: bundles are checked against the key each device "
           }
           {
-            "pinned at enrollment. Re-enrol without -insecure once the server has a "
+            "pinned at enrollment. Re-enroll without -insecure once the server has a "
           }
           {"certificate these machines trust."}
           <div className="tile-note" style={{ marginTop: 6 }}>
@@ -866,10 +994,7 @@ export function Devices({
             className="h-[34px] rounded-md border-input bg-card pl-8 text-[13px] shadow-none"
             type="search"
             value={query_}
-            onChange={(e) => {
-              setQuery(e.target.value);
-              setPage(0);
-            }}
+            onChange={(e) => setView({ q: e.target.value, page: 0 })}
             placeholder="Filter devices…"
             aria-label="Filter devices by hostname or OS"
           />
@@ -880,11 +1005,8 @@ export function Devices({
           counts={statusCounts}
           labels={STATUS_LABELS}
           applied={statusF}
-          onToggle={(v) => {
-            setStatusF((l) => toggleIn(l, v));
-            setPage(0);
-          }}
-          onClear={() => setStatusF([])}
+          onToggle={(v) => setView({ status: toggleIn(statusF, v), page: 0 })}
+          onClear={() => setView({ status: [], page: 0 })}
         />
         <PickFacet
           label="OS"
@@ -892,11 +1014,8 @@ export function Devices({
           counts={osCounts}
           labels={OS_LABELS}
           applied={osF}
-          onToggle={(v) => {
-            setOsF((l) => toggleIn(l, v));
-            setPage(0);
-          }}
-          onClear={() => setOsF([])}
+          onToggle={(v) => setView({ os: toggleIn(osF, v), page: 0 })}
+          onClear={() => setView({ os: [], page: 0 })}
         />
         <PickFacet
           label="Protection"
@@ -904,36 +1023,23 @@ export function Devices({
           counts={protectionCounts}
           labels={PROTECTION_LABELS}
           applied={protectionF}
-          onToggle={(v) => {
-            setProtectionF((l) => toggleIn(l, v));
-            setPage(0);
-          }}
-          onClear={() => setProtectionF([])}
+          onToggle={(v) => setView({ protection: toggleIn(protectionF, v), page: 0 })}
+          onClear={() => setView({ protection: [], page: 0 })}
         />
         <PickFacet
           label="Group"
-          hint="Shows only devices in the chosen device groups, the group each one's enrolment token put it in."
+          hint="Shows only devices in the chosen device groups, the group each one's enrollment token put it in."
           counts={groupCounts}
           labels={groupNames}
           applied={groupF}
-          onToggle={(v) => {
-            setGroupF((l) => toggleIn(l, v));
-            setPage(0);
-          }}
-          onClear={() => setGroupF([])}
+          onToggle={(v) => setView({ group: toggleIn(groupF, v), page: 0 })}
+          onClear={() => setView({ group: [], page: 0 })}
         />
         {anyFilter ? (
           <button
             type="button"
             className="inline-flex h-[30px] cursor-pointer items-center gap-2 rounded-md border border-transparent bg-primary/10 px-2.5 text-[13px] font-medium text-link hover:bg-primary/15 [&_svg]:size-3.5"
-            onClick={() => {
-              setQuery("");
-              setProtectionF([]);
-              setStatusF([]);
-              setOsF([]);
-              setGroupF([]);
-              setPage(0);
-            }}
+            onClick={resetFilters}
           >
             Reset
             <X aria-hidden="true" className="size-3.5" />
@@ -959,7 +1065,7 @@ export function Devices({
                 checked={allCols}
                 onSelect={(e) => e.preventDefault()}
                 onCheckedChange={() => setAllCols(!allCols)}
-                title="Shows every column: web channel, detection, delivery, agent version, bundle and enrolment date; the table then scrolls sideways where it is too wide."
+                title="Shows every column: web channel, detection, delivery, agent version, bundle and enrollment date; the table then scrolls sideways where it is too wide."
               >
                 All columns
               </DropdownMenuCheckboxItem>
@@ -991,6 +1097,17 @@ export function Devices({
             <span className="font-medium text-foreground">
               {pickedRows.length} selected
             </span>
+            {allShownPicked && matchingPickable.length > pickedRows.length ? (
+              <Hint text="Selects every device the current filters match, on every page, not just this one.">
+                <button
+                  type="button"
+                  className="linklike text-[13px]"
+                  onClick={() => setPicked(new Set(matchingPickable.map((d) => d.ID)))}
+                >
+                  Select all {matchingPickable.length}
+                </button>
+              </Hint>
+            ) : null}
             <Hint text="Pins the selected devices to the pilot ring, so they get each new policy bundle first; the pin survives a reinstall.">
               <button
                 type="button"
@@ -1011,6 +1128,60 @@ export function Devices({
               >
                 <PinOff aria-hidden="true" />
                 Remove from pilot
+              </button>
+            </Hint>
+            <Hint text="Moves the selected devices into one device group, which decides the bundle they run; it asks for your second factor and a reason, and each move is audited.">
+              <button
+                type="button"
+                className={buttonVariants({ intent: "configure", size: "sm" })}
+                disabled={bulkBusy}
+                onClick={() => setBulkDialog("group")}
+              >
+                <Users aria-hidden="true" />
+                Change group…
+              </button>
+            </Hint>
+            <Hint text="Asks each selected device for its device info now; an offline device answers when it next checks in.">
+              <button
+                type="button"
+                className={buttonVariants({ intent: "neutral", size: "sm" })}
+                disabled={bulkBusy}
+                onClick={() => void runBulkQuery()}
+              >
+                <Search aria-hidden="true" />
+                Query device info
+              </button>
+            </Hint>
+            <Hint text="Downloads only the selected devices as a CSV file.">
+              <button
+                type="button"
+                className={buttonVariants({ intent: "export", size: "sm" })}
+                disabled={bulkBusy}
+                onClick={() =>
+                  downloadDevicesCsv(
+                    sorted.filter((d) => picked.has(d.ID) && pickable(d)),
+                    {
+                      quarantined: quarantinedIds,
+                      gaps: gapsById,
+                      coverageLoaded: coverage.data !== undefined,
+                    },
+                    "devices-selected.csv",
+                  )
+                }
+              >
+                <Download aria-hidden="true" />
+                Export selected
+              </button>
+            </Hint>
+            <Hint text="Retires the selected devices: their certificates are revoked at once and they cannot enroll again until reinstated. It asks for a reason first.">
+              <button
+                type="button"
+                className={buttonVariants({ variant: "destructive-outline", size: "sm" })}
+                disabled={bulkBusy}
+                onClick={() => setBulkDialog("retire")}
+              >
+                <Archive aria-hidden="true" />
+                Retire…
               </button>
             </Hint>
             <button
@@ -1041,14 +1212,7 @@ export function Devices({
               <button
                 type="button"
                 className="linklike"
-                onClick={() => {
-                  setQuery("");
-                  setProtectionF([]);
-                  setStatusF([]);
-                  setOsF([]);
-                  setGroupF([]);
-                  setPage(0);
-                }}
+                onClick={resetFilters}
               >
                 Reset
               </button>
@@ -1086,14 +1250,16 @@ export function Devices({
                     </th>
                   ) : null}
                   <SortTh label="Device" k="device" sort={sort} onSort={toggleSort} />
-                  <SortTh
-                    label="Person"
-                    k="person"
-                    sort={sort}
-                    onSort={toggleSort}
-                    hint={COLUMN_HINTS.person}
-                    className={WIDE_ONLY}
-                  />
+                  {showPerson ? (
+                    <SortTh
+                      label="Person"
+                      k="person"
+                      sort={sort}
+                      onSort={toggleSort}
+                      hint={COLUMN_HINTS.person}
+                      className={WIDE_ONLY}
+                    />
+                  ) : null}
                   <SortTh
                     label="Status"
                     k="status"
@@ -1193,6 +1359,7 @@ export function Devices({
                               ) : null
                             }
                             person={personById.get(device.ID)}
+                            showPerson={showPerson}
                             personHint={personHint(factsById.get(device.ID), facts.data !== undefined)}
                             onOpen={() => navigate(devicePath(device.ID))}
                           />
@@ -1255,6 +1422,7 @@ export function Devices({
                           </div>
                         </div>
                       </td>
+                      {showPerson ? (
                       <td
                         data-label="Person"
                         className={cn("whitespace-nowrap text-foreground", WIDE_ONLY)}
@@ -1271,6 +1439,7 @@ export function Devices({
                           </Hint>
                         )}
                       </td>
+                      ) : null}
                       <td data-label="Status">
                         <StatusCell
                           device={device}
@@ -1285,6 +1454,7 @@ export function Devices({
                           device={device}
                           loaded={coverage.data !== undefined}
                           gaps={gapsById.get(device.ID)}
+                          offline={!isOnline(device)}
                         />
                       </td>
                       <td data-label="Patches" className={WIDE_ONLY}>
@@ -1406,11 +1576,8 @@ export function Devices({
           pages={pages}
           pageSize={pageSize}
           compact={phone}
-          onPage={setPage}
-          onPageSize={(n) => {
-            setPageSize(n);
-            setPage(0);
-          }}
+          onPage={(n) => setView({ page: n })}
+          onPageSize={(n) => setView({ pageSize: n, page: 0 })}
         />
 
         <AlertDialog
@@ -1459,6 +1626,24 @@ export function Devices({
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
+
+        {bulkDialog === "retire" ? (
+          <BulkRetireDialog
+            devices={pickedRows}
+            busy={bulkBusy}
+            onCancel={() => setBulkDialog(undefined)}
+            onConfirm={(reason) => void runBulkRetire(reason)}
+          />
+        ) : null}
+        {bulkDialog === "group" ? (
+          <BulkGroupDialog
+            devices={pickedRows}
+            groups={groups.data ?? []}
+            busy={bulkBusy}
+            onCancel={() => setBulkDialog(undefined)}
+            onConfirm={(groupId, reason) => void runBulkGroup(groupId, reason)}
+          />
+        ) : null}
 
         {/* Below the table, the mockup's content above it unchanged; the
             Status column and the band carry the same count. */}
@@ -1693,6 +1878,16 @@ function PatchChip({ cell }: { cell?: PatchCell }) {
         —
       </span>
     );
+  // With no approved patch the answer is the same on every row, and the
+  // stat band already says it once: a dash here, the words on hover.
+  if (cell.kind === "no-catalogue")
+    return (
+      <Hint text={cell.hint}>
+        <span className="muted cursor-help" tabIndex={0} aria-label={cell.label}>
+          —
+        </span>
+      </Hint>
+    );
   return (
     <Hint text={cell.hint}>
       <StatusChip
@@ -1727,6 +1922,7 @@ function PhoneCard({
   pick,
   person,
   personHint: personTip,
+  showPerson = true,
   onOpen,
 }: {
   device: Device;
@@ -1737,6 +1933,7 @@ function PhoneCard({
   pick: ReactNode;
   person?: string;
   personHint: string;
+  showPerson?: boolean;
   onOpen: () => void;
 }) {
   return (
@@ -1760,8 +1957,12 @@ function PhoneCard({
         </div>
         <div className="truncate text-xs text-muted-foreground">
           {osDisplay(device.OS, device.OSVersion).name}
-          {" · "}
-          <span title={person ?? personTip}>{person ? shortUser(person) : "—"}</span>
+          {showPerson ? (
+            <>
+              {" · "}
+              <span title={person ?? personTip}>{person ? shortUser(person) : "—"}</span>
+            </>
+          ) : null}
           {" · "}
           {RING_NAMES[device.RolloutRing] ?? device.RolloutRing}
           {device.RingPinned ? " · pinned" : ""}
@@ -1772,7 +1973,12 @@ function PhoneCard({
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <ModeCell device={device} />
-          <CoverageCell device={device} loaded={coverageLoaded} gaps={gaps} />
+          <CoverageCell
+            device={device}
+            loaded={coverageLoaded}
+            gaps={gaps}
+            offline={!isOnline(device)}
+          />
           {patch && patch.kind !== "out" && patch.kind !== "loading" ? (
             <PatchChip cell={patch} />
           ) : null}
@@ -2004,14 +2210,29 @@ function sentence(s: string): string {
 function CoverageCell({
   device,
   loaded,
-  gaps,
+  gaps: allGaps,
+  offline = false,
 }: {
   device: Device;
   loaded: boolean;
   gaps?: CoverageGap[];
+  /** The Status column already says the device is not checking in, so the
+   *  "not checking in" gap is not repeated here. */
+  offline?: boolean;
 }) {
   if (!loaded || device.RetiredAt || isUninstalled(device)) {
     return <span className="muted">—</span>;
+  }
+  const silent = offline && !!allGaps?.some((g) => g.kind === "silent");
+  const gaps = silent ? allGaps!.filter((g) => g.kind !== "silent") : allGaps;
+  if (silent && (!gaps || gaps.length === 0)) {
+    return (
+      <Hint text="Not checking in, as the Status column says; its other coverage is checked again when it next reports.">
+        <span className="muted cursor-help" tabIndex={0} aria-label="Not checking in">
+          —
+        </span>
+      </Hint>
+    );
   }
   if (!gaps || gaps.length === 0) {
     return (
@@ -2022,7 +2243,7 @@ function CoverageCell({
   }
   const first = sentence(gapLabel(gaps[0]!.kind));
   return (
-    <Hint text={`Coverage gaps: ${gaps.map((g) => gapLabel(g.kind)).join(", ")}.`}>
+    <Hint text={`Coverage gaps: ${(allGaps ?? gaps).map((g) => gapLabel(g.kind)).join(", ")}.`}>
       <StatusChip variant="tint" tone="warning" tabIndex={0} className="cursor-help">
         {first}
         {gaps.length > 1 ? ` +${gaps.length - 1}` : ""}
@@ -2039,6 +2260,7 @@ function downloadDevicesCsv(
     gaps: Map<string, CoverageGap[]>;
     coverageLoaded: boolean;
   },
+  filename = "devices.csv",
 ) {
   const status = (d: Device) =>
     d.RetiredAt
@@ -2095,7 +2317,7 @@ function downloadDevicesCsv(
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = "devices.csv";
+  a.download = filename;
   document.body.appendChild(a);
   a.click();
   a.remove();
@@ -2361,7 +2583,8 @@ function DevicesStatBand({
       tileTone: "warn",
       value: coverageGaps,
       label: "coverage gaps",
-      hint: "Live devices with at least one coverage gap, the same count the Coverage gaps filter shows.",
+      hint: "Live devices with at least one coverage gap, the same count the Coverage gaps filter shows; select it to filter the list to them.",
+      to: "/devices?protection=gap",
     });
   // With no approved patch there is nothing to be missing: the Overview's
   // and the Patches page's "No catalogue yet", not a 0.
@@ -2395,7 +2618,8 @@ function DevicesStatBand({
       tileTone: "slate",
       value: notSeen,
       label: `not seen in ${NOT_SEEN_DAYS} d`,
-      hint: `Devices still in the fleet that have not checked in for ${NOT_SEEN_DAYS} days; they keep enforcing the policy they last received.`,
+      hint: `Devices still in the fleet that have not checked in for ${NOT_SEEN_DAYS} days; they keep enforcing the policy they last received. Select it to filter the list to them.`,
+      to: "/devices?status=not_seen",
     });
   if (cells.length === 0) return null;
   return (
@@ -2414,5 +2638,147 @@ function DevicesStatBand({
         }
       />
     </div>
+  );
+}
+
+/** "ACME-01, ACME-02 and 3 more": the hostnames a bulk dialog names. */
+function hostList(devices: Device[], max = 8): string {
+  const names = devices.slice(0, max).map((d) => d.Hostname).join(", ");
+  return devices.length > max ? `${names}, and ${devices.length - max} more` : names;
+}
+
+/**
+ * Retiring the selected devices: the row's own retire, one device at a time,
+ * behind one confirmation that states the count and asks for the reason
+ * every retirement records.
+ */
+function BulkRetireDialog({
+  devices,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  devices: Device[];
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: (reason: string) => void;
+}) {
+  const [reason, setReason] = useState("");
+  const n = devices.length;
+  return (
+    <AlertDialog open onOpenChange={(open) => !open && !busy && onCancel()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            Retire {n} device{n === 1 ? "" : "s"}?
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {`Their certificates are revoked at once and their machine ids cannot enroll again until each one is reinstated. Reinstating does not restore the certificates. ${hostList(devices)}.`}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <label className="flex flex-col gap-1.5 text-[13px] font-medium">
+          Reason
+          <Input
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Laptops returned at end of contract"
+            aria-label="Reason"
+          />
+        </label>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={busy || reason.trim().length === 0}
+            onClick={(e) => {
+              e.preventDefault();
+              onConfirm(reason.trim());
+            }}
+          >
+            {busy ? "Retiring…" : `Retire ${n}`}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/**
+ * Moving the selected devices into one group: Device 360's Change group, one
+ * device at a time. The server asks for the second factor on the first move.
+ */
+function BulkGroupDialog({
+  devices,
+  groups,
+  busy,
+  onCancel,
+  onConfirm,
+}: {
+  devices: Device[];
+  groups: { ID: string; Name: string }[];
+  busy: boolean;
+  onCancel: () => void;
+  onConfirm: (groupId: string, reason: string) => void;
+}) {
+  const [group, setGroup] = useState("");
+  const [reason, setReason] = useState("");
+  const moving = devices.filter((d) => (d.DeviceGroupID || "") !== group);
+  const n = moving.length;
+  return (
+    <AlertDialog open onOpenChange={(open) => !open && !busy && onCancel()}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            Change the device group for {devices.length} device
+            {devices.length === 1 ? "" : "s"}
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            A group decides which policy bundle a device runs when the group
+            has its own. A move can relax how a device is protected, so you
+            confirm it's you with your second factor first, and each move is
+            recorded in the audit log.
+            {devices.length > n
+              ? ` ${devices.length - n} already in that group ${devices.length - n === 1 ? "is" : "are"} left as ${devices.length - n === 1 ? "it is" : "they are"}.`
+              : ""}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <label className="flex flex-col gap-1.5 text-[13px] font-medium">
+          Device group
+          <select
+            className="h-9 rounded-[8px] border border-input bg-card px-2.5 text-sm"
+            value={group}
+            onChange={(e) => setGroup(e.target.value)}
+            aria-label="Device group"
+          >
+            <option value="">No group</option>
+            {groups.map((g) => (
+              <option key={g.ID} value={g.ID}>
+                {g.Name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1.5 text-[13px] font-medium">
+          Reason
+          <Input
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Moved to the finance team"
+            aria-label="Reason"
+          />
+        </label>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={busy || n === 0 || reason.trim().length < 4}
+            onClick={(e) => {
+              e.preventDefault();
+              onConfirm(group, reason.trim());
+            }}
+          >
+            {busy ? "Moving…" : `Move ${n}`}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }

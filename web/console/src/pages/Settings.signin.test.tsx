@@ -26,6 +26,7 @@ vi.mock("../lib/api", async () => {
       sessions: vi.fn(async () => []),
       serviceAccounts: vi.fn(async () => []),
       deleteOIDCConfig: vi.fn(async () => ({ removed: true })),
+      revokeOtherSessions: vi.fn(async () => ({ revoked: true, sessions_ended: 2 })),
     },
   };
 });
@@ -114,13 +115,28 @@ describe("the SSO provider presets", () => {
   });
 });
 
-describe("the service-account form", () => {
-  it("stacks its fields below sm instead of squeezing four across", async () => {
+describe("service accounts", () => {
+  it("are pointed to on Developers, beside the API keys", async () => {
     renderAs("owner");
-    const id = await screen.findByLabelText("Identifier");
-    const grid = id.closest('[data-slot="sa-form-grid"]') as HTMLElement;
-    expect(grid.style.gridTemplateColumns).toBe("");
-    expect(grid.className).toMatch(/(^| )grid-cols-1( |$)/);
-    expect(grid.className).toContain("sm:grid-cols-[2fr_2fr_1fr_auto]");
+    const link = await screen.findByRole("link", { name: "Open service accounts →" });
+    expect(link.getAttribute("href")).toBe("/developers#service-accounts");
+    expect(screen.queryByLabelText("Identifier")).toBeNull();
+  });
+});
+
+describe("your own sessions", () => {
+  it("signs out all other sessions after a confirm and keeps this one", async () => {
+    const mine = (id: string, current: boolean) => ({
+      id, current, created_at: "2026-11-29T05:00:00Z", expires_at: "2026-11-30T05:00:00Z",
+      last_seen_at: "2026-11-29T05:00:00Z", user_agent: "", ip: "",
+    });
+    vi.mocked(api.sessions).mockResolvedValueOnce([mine("s1", true), mine("s2", false), mine("s3", false)] as never);
+    renderAs("analyst");
+    const btn = await screen.findByRole("button", { name: "Sign out all other sessions" });
+    fireEvent.click(btn);
+    expect(vi.mocked(api.revokeOtherSessions)).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Sign out 2 sessions" }));
+    await waitFor(() => expect(vi.mocked(api.revokeOtherSessions)).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText(/Signed out 2 other sessions\. This one stays signed in/)).toBeTruthy();
   });
 });

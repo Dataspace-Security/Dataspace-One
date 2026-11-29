@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -80,6 +81,104 @@ func (db *DB) PutCustomDetector(ctx context.Context, c CustomDetector) (CustomDe
 	})
 	if err != nil {
 		return CustomDetector{}, fmt.Errorf("store: put custom detector: %w", err)
+	}
+	return out, nil
+}
+
+// ErrCustomDetectorExists is a create whose slug is already taken. Nothing
+// is written: a create that replaced an existing detector would change what
+// every policy naming it matches.
+type ErrCustomDetectorExists struct{ Existing CustomDetector }
+
+func (e *ErrCustomDetectorExists) Error() string {
+	return fmt.Sprintf("store: custom detector %q already exists", e.Existing.Slug)
+}
+
+// ErrCustomDetectorStale is an edit made from a read that is no longer
+// current: someone else saved the detector since.
+type ErrCustomDetectorStale struct{ Current CustomDetector }
+
+func (e *ErrCustomDetectorStale) Error() string {
+	return fmt.Sprintf("store: custom detector %q changed since it was read", e.Current.Slug)
+}
+
+// CreateCustomDetector inserts a new detector, refusing a slug already in
+// use with *ErrCustomDetectorExists.
+func (db *DB) CreateCustomDetector(ctx context.Context, c CustomDetector) (CustomDetector, error) {
+	if c.Keywords == nil {
+		c.Keywords = []string{}
+	}
+	if c.Context == nil {
+		c.Context = []string{}
+	}
+	var out CustomDetector
+	err := db.InTenant(ctx, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = scanCustomDetector(tx.QueryRow(ctx, `
+			insert into custom_detectors (id, tenant_id, slug, name, keywords, pattern, context,
+				require_context, label, created_by)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			on conflict (tenant_id, slug) do nothing
+			returning `+customDetectorColumns,
+			NewID(), c.TenantID, c.Slug, c.Name, c.Keywords, c.Pattern, c.Context,
+			c.RequireContext, c.Label, c.CreatedBy))
+		if errors.Is(err, pgx.ErrNoRows) {
+			existing, rerr := scanCustomDetector(tx.QueryRow(ctx,
+				`select `+customDetectorColumns+` from custom_detectors where slug = $1`, c.Slug))
+			if rerr != nil {
+				return rerr
+			}
+			return &ErrCustomDetectorExists{Existing: existing}
+		}
+		return err
+	})
+	if err != nil {
+		var exists *ErrCustomDetectorExists
+		if errors.As(err, &exists) {
+			return CustomDetector{}, err
+		}
+		return CustomDetector{}, fmt.Errorf("store: create custom detector: %w", err)
+	}
+	return out, nil
+}
+
+// UpdateCustomDetector replaces an existing detector, but only if it is
+// still the version the editor read (its updated_at): otherwise
+// *ErrCustomDetectorStale and nothing is written. pgx.ErrNoRows when the
+// detector no longer exists.
+func (db *DB) UpdateCustomDetector(ctx context.Context, c CustomDetector, expectedUpdatedAt time.Time) (CustomDetector, error) {
+	if c.Keywords == nil {
+		c.Keywords = []string{}
+	}
+	if c.Context == nil {
+		c.Context = []string{}
+	}
+	var out CustomDetector
+	err := db.InTenant(ctx, c.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		current, err := scanCustomDetector(tx.QueryRow(ctx,
+			`select `+customDetectorColumns+` from custom_detectors where slug = $1 for update`, c.Slug))
+		if err != nil {
+			return err
+		}
+		if !current.UpdatedAt.Equal(expectedUpdatedAt) {
+			return &ErrCustomDetectorStale{Current: current}
+		}
+		out, err = scanCustomDetector(tx.QueryRow(ctx, `
+			update custom_detectors
+			set name = $2, keywords = $3, pattern = $4, context = $5,
+			    require_context = $6, label = $7,
+			    updated_at = greatest(now(), updated_at + interval '1 microsecond')
+			where slug = $1
+			returning `+customDetectorColumns,
+			c.Slug, c.Name, c.Keywords, c.Pattern, c.Context, c.RequireContext, c.Label))
+		return err
+	})
+	if err != nil {
+		var stale *ErrCustomDetectorStale
+		if errors.Is(err, pgx.ErrNoRows) || errors.As(err, &stale) {
+			return CustomDetector{}, err
+		}
+		return CustomDetector{}, fmt.Errorf("store: update custom detector: %w", err)
 	}
 	return out, nil
 }

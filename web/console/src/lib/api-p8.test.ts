@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  auditQuery,
   approverChannels,
   certStatHint,
   daysUntil,
   expiryLabel,
+  resultTone,
   waitingForApproval,
   type AgentSecurityDetail,
   type ChangePolicyRead,
@@ -52,6 +54,13 @@ describe("gaps-p8 security and approval wording", () => {
     expect(waitingForApproval({ approval_id: "x", status: "pending" })).toMatch(/second Owner or Admin/);
     expect(waitingForApproval({ name: "soc" })).toBeUndefined();
     expect(waitingForApproval(undefined)).toBeUndefined();
+    // D5: a held change is a warning, not a success check.
+    expect(resultTone(waitingForApproval({ approval_id: "x" })!)).toBe("warning");
+    // An Owner/Admin grant: any other member approves it (round 4).
+    const grant = waitingForApproval({ approval_id: "x", action: "role.grant_admin" })!;
+    expect(grant).toMatch(/another member of this workspace/);
+    expect(resultTone(grant)).toBe("warning");
+    expect(resultTone("soc saved.")).toBe("success");
   });
 
   it("builds the certificate hint from real figures only", () => {
@@ -86,5 +95,14 @@ describe("auditExportName (Govern live test)", () => {
     const { auditExportName } = await import("./api-p8");
     // Constructed in local time: 00:30 on 2 Dec wherever the test runs.
     expect(auditExportName(new Date(2026, 11, 2, 0, 30))).toBe("audit-log-2026-12-02.csv");
+  });
+});
+
+describe("auditQuery q_actions (AUD-1)", () => {
+  it("sends the worded actions with a search, and never without one", () => {
+    const qs = new URLSearchParams(auditQuery({ q: "Removed MFA", q_actions: ["mfa.totp_remove", "mfa.reset"] }));
+    expect(qs.get("q")).toBe("Removed MFA");
+    expect(qs.get("q_actions")).toBe("mfa.totp_remove,mfa.reset");
+    expect(new URLSearchParams(auditQuery({ q_actions: ["mfa.reset"] })).get("q_actions")).toBeNull();
   });
 });

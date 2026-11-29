@@ -46,6 +46,7 @@ import (
 
 func (s *Server) p8ApprovalRoutes() {
 	s.changes.SetNotifier(s.notify)
+	s.changes.SetApproverLister(s.grantAdminNotifyList)
 	s.registerReplayExecutor(store.ChangeActionRoleGrantAdmin)
 	s.registerReplayExecutor(store.ChangeActionIntegrationChange)
 	s.registerWidenExecutor()
@@ -91,8 +92,16 @@ func (s *Server) handleGetChangePolicy(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// Who could be the second person on an Owner/Admin grant this caller
+	// asked for: every other active human console member (round 4).
+	others, err := s.db.GrantAdminApprovers(r.Context(), p.TenantID, []uuid.UUID{p.UserID}, nil)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
-		"policy": policy,
+		"grant_admin_approvers": len(others),
+		"policy":                policy,
 		// Routes that carry change_approval.requested; each approver also
 		// gets the feed and the email their own notification settings ask
 		// for.
@@ -151,11 +160,21 @@ func (s *Server) handlePutChangePolicy(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusForbidden, "only an owner can loosen an approval rule")
 		return
 	}
+	// H4 / CA-2: loosening a rule asks what switching a gate off asks: a
+	// fresh second factor and a reason, recorded on the row.
+	var detail map[string]any
+	if loosens {
+		reason, ok := s.requireLoweringStepUp(w, r, p, "change_approval.policy_loosen")
+		if !ok {
+			return
+		}
+		detail = map[string]any{"reason": reason}
+	}
 	_, after, err := s.db.SetChangeApprovalPolicy(r.Context(), p.TenantID, store.ChangeApprovalPolicyChange{
 		ExpiryHours: body.ExpiryHours, PublishScope: body.PublishScope,
 		SecurityLocked: body.SecurityLocked, NotifyRoles: body.NotifyRoles,
 	}, p.UserID, func(before, after store.ChangeApprovalPolicy) store.AuditEntry {
-		return s.p8AuditEntry(r, p, "change_approval.policy", "change_approval_policy", "", nil,
+		return s.p8AuditEntry(r, p, "change_approval.policy", "change_approval_policy", "", detail,
 			changePolicyView(before), changePolicyView(after))
 	})
 	if err != nil {
@@ -180,6 +199,31 @@ func (s *Server) securityLocked(ctx context.Context, tenantID uuid.UUID) (bool, 
 		return false, err
 	}
 	return pol.SecurityLocked, nil
+}
+
+// grantAdminNotifyList is who is told an Owner/Admin grant waits: the people
+// the policy names (Owners and Admins, or Owners only) among those who may
+// approve it, and when that leaves nobody -- a single-owner workspace whose
+// owner asked -- every other member who may approve it, so a request is
+// never filed with nobody told. Other actions keep the policy's own list.
+func (s *Server) grantAdminNotifyList(ctx context.Context, a store.ChangeApproval, policy store.ChangeApprovalPolicy) ([]uuid.UUID, string, bool, error) {
+	if a.Action != store.ChangeActionRoleGrantAdmin {
+		return nil, "", false, nil
+	}
+	roles := []string{"owner", "admin"}
+	if policy.NotifyRoles == store.NotifyOwners {
+		roles = []string{"owner"}
+	}
+	ids, err := s.grantAdminApprovers(ctx, a.TenantID, a, roles)
+	if err != nil {
+		return nil, "", true, err
+	}
+	if len(ids) == 0 {
+		if ids, err = s.grantAdminApprovers(ctx, a.TenantID, a, nil); err != nil {
+			return nil, "", true, err
+		}
+	}
+	return ids, "another member of this workspace", true, nil
 }
 
 /* --- Replayed changes: role grants and integrations ----------------------- */
@@ -239,6 +283,14 @@ type replayParams struct {
 	// change or a cool-off passes (final review 2, NEW-M1). Empty for a
 	// change asked for in the console.
 	Basis string `json:"basis,omitempty"`
+	// CustomRoles are the custom roles a held assignment (rbac.user_roles)
+	// adds, readable without opening the sealed body, so the Roles page can
+	// mark them as waiting (M-5).
+	CustomRoles []string `json:"custom_roles,omitempty"`
+	// Invitees are the addresses a held Owner or Admin invitation would
+	// invite, readable without opening the sealed body, so the Members page
+	// can show the invitation as waiting.
+	Invitees []string `json:"invitees,omitempty"`
 	// Facts say what the change does, from the request's safe fields only
 	// (replayFacts): never a secret, never the sealed body. The approver
 	// reads them; the replay does not.
@@ -246,6 +298,45 @@ type replayParams struct {
 }
 
 type replayKey struct{}
+
+// replayAuditKey carries who approved a replayed change and whose authority
+// it applies with, so the replayed handler's own audit row says so: the row
+// is attributed to the authority it ran as (the requester for a console
+// Owner/Admin grant), and the step-up on it is the approver's, not theirs
+// (Govern/Admin live test D3).
+type replayAuditKey struct{}
+
+type replayAudit struct {
+	approvalID     uuid.UUID
+	requestedBy    string
+	approvedBy     string
+	authorityEmail string
+}
+
+// withReplayAudit adds, on a replayed change, the approval it came from, who
+// asked, who approved it and whose authority it applied with. Outside a
+// replay, detail comes back as it was. The caller's map is never mutated.
+func withReplayAudit(ctx context.Context, detail map[string]any) map[string]any {
+	ra, ok := ctx.Value(replayAuditKey{}).(replayAudit)
+	if !ok {
+		return detail
+	}
+	out := make(map[string]any, len(detail)+4)
+	for k, v := range detail {
+		out[k] = v
+	}
+	out["change_approval"] = ra.approvalID.String()
+	out["requested_by"] = ra.requestedBy
+	out["approved_by"] = ra.approvedBy
+	out["applied_with_authority_of"] = ra.authorityEmail
+	return out
+}
+
+// replayApprover is the approver of the change being replayed, or "".
+func replayApprover(ctx context.Context) string {
+	ra, _ := ctx.Value(replayAuditKey{}).(replayAudit)
+	return ra.approvedBy
+}
 
 // replaying reports whether this request is an approved change being
 // replayed, which the gate lets through.
@@ -318,9 +409,19 @@ func (s *Server) p8GateReplayParams(w http.ResponseWriter, r *http.Request, p te
 	}
 	writeJSON(w, r, http.StatusAccepted, map[string]any{
 		"approval_id": a.ID, "status": a.Status, "action": a.Action, "expires_at": a.ExpiresAt,
-		"message": "This change needs a second Owner or Admin to approve it. It applies when they do.",
+		"message": heldMessage(action),
 	})
 	return true
+}
+
+// heldMessage is what a 202 says about who has to approve the held change:
+// for an Owner/Admin grant any other member of the workspace (round 4),
+// for an integration change a second Owner or Admin.
+func heldMessage(action string) string {
+	if action == store.ChangeActionRoleGrantAdmin {
+		return "This change needs another member of this workspace to approve it. It applies when they do."
+	}
+	return "This change needs a second Owner or Admin to approve it. It applies when they do."
 }
 
 // registerReplayExecutor installs the executor that replays a stored request
@@ -368,11 +469,15 @@ func (s *Server) registerReplayExecutor(action string) {
 			// An Owner/Admin grant applies with its requester's authority
 			// unless it was held from a sign-in (replayAuthority); anything
 			// else as the approver.
-			authority, err := s.replayAuthority(ctx, approver, a)
+			authority, authorityName, err := s.replayAuthority(ctx, approver, a)
 			if err != nil {
 				return err
 			}
 			ctx = context.WithValue(tenancy.WithPrincipal(ctx, authority), replayKey{}, true)
+			ctx = context.WithValue(ctx, replayAuditKey{}, replayAudit{
+				approvalID: a.ID, requestedBy: a.RequestedByEmail,
+				approvedBy: approver.Email, authorityEmail: authorityName,
+			})
 			req, err := http.NewRequestWithContext(ctx, route.method, path, bytes.NewReader(body))
 			if err != nil {
 				return err
@@ -454,6 +559,50 @@ func (s *Server) gateWiden(w http.ResponseWriter, r *http.Request, p tenancy.Pri
 	return true
 }
 
+// resumeParams is a request to resume a policy rollout paused on the pilot
+// ring, when the workspace approves widening past the pilot ring: resuming
+// is gated where promoting is (gateResume).
+type resumeParams struct {
+	ResumeRolloutID string `json:"resume_rollout_id"`
+	BundleVersion   int64  `json:"bundle_version"`
+	Reason          string `json:"reason"`
+}
+
+// gateResume is called by the resume handler: a paused rollout is resumed
+// under the same second-person gate as a promote (gateWiden) -- on the
+// pilot ring, in a workspace that approves widening only, it is stored as a
+// bundle.publish request instead (202). A pause is never gated. It returns
+// true when it has answered.
+func (s *Server) gateResume(w http.ResponseWriter, r *http.Request, p tenancy.Principal, ro store.Rollout, reason string) bool {
+	if replaying(r.Context()) || ro.Ring != store.RingInternal {
+		return false
+	}
+	gated, err := s.publishBeyondPilot(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return true
+	}
+	if !gated {
+		return false
+	}
+	why := reason
+	if len(why) < changeapproval.MinReasonLen {
+		why = fmt.Sprintf("Resume policy bundle v%d's rollout at the pilot ring: %s", ro.BundleVersion, reason)
+	}
+	a, err := s.changes.Request(r.Context(), p, store.ChangeActionBundlePublish, resumeParams{
+		ResumeRolloutID: ro.ID.String(), BundleVersion: ro.BundleVersion, Reason: reason,
+	}, why)
+	if err != nil {
+		s.changeError(w, r, err)
+		return true
+	}
+	writeJSON(w, r, http.StatusAccepted, map[string]any{
+		"approval_id": a.ID, "status": a.Status, "action": a.Action, "expires_at": a.ExpiresAt,
+		"message": "Resuming this rollout needs a second person to approve it, as widening past the pilot ring does.",
+	})
+	return true
+}
+
 // registerWidenExecutor wraps the bundle.publish executor so a widen request
 // is told apart from a publish by its params and replayed through the
 // promote handler as the approver.
@@ -469,9 +618,19 @@ func (s *Server) registerWidenExecutor() {
 		}
 		return wp, true
 	}
+	isResume := func(raw json.RawMessage) (resumeParams, bool) {
+		var rp resumeParams
+		if json.Unmarshal(raw, &rp) != nil || rp.ResumeRolloutID == "" {
+			return rp, false
+		}
+		return rp, true
+	}
 	s.changes.Register(store.ChangeActionBundlePublish, changeapproval.Executor{
 		Validate: func(raw json.RawMessage) error {
 			if _, ok := isWiden(raw); ok {
+				return nil
+			}
+			if _, ok := isResume(raw); ok {
 				return nil
 			}
 			return inner.Validate(raw)
@@ -480,12 +639,39 @@ func (s *Server) registerWidenExecutor() {
 			if _, ok := isWiden(a.Params); ok {
 				return nil
 			}
+			if _, ok := isResume(a.Params); ok {
+				return nil
+			}
 			if inner.Apply == nil {
 				return nil
 			}
 			return inner.Apply(ctx, tx, approver, a)
 		},
 		AfterCommit: func(ctx context.Context, approver tenancy.Principal, a store.ChangeApproval) error {
+			if rp, ok := isResume(a.Params); ok {
+				// Replayed through the resume handler as the approver, with
+				// the requester's reason, so the history and audit rows say
+				// why it was resumed.
+				body, err := json.Marshal(map[string]string{"reason": rp.Reason})
+				if err != nil {
+					return err
+				}
+				ctx = context.WithValue(tenancy.WithPrincipal(ctx, approver), replayKey{}, true)
+				req, err := http.NewRequestWithContext(ctx, http.MethodPost,
+					"/api/v1/rollouts/"+rp.ResumeRolloutID+"/resume", bytes.NewReader(body))
+				if err != nil {
+					return err
+				}
+				req.Header.Set("Content-Type", "application/json")
+				req.ContentLength = int64(len(body))
+				req.SetPathValue("id", rp.ResumeRolloutID)
+				rec := &captureWriter{header: http.Header{}, code: http.StatusOK}
+				s.handleResumeRollout(rec, req)
+				if rec.code >= 400 {
+					return errors.New(rec.message())
+				}
+				return nil
+			}
 			wp, ok := isWiden(a.Params)
 			if !ok {
 				if inner.AfterCommit == nil {

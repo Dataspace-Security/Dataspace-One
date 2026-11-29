@@ -190,7 +190,9 @@ func (s *Server) replayFacts(ctx context.Context, tenantID uuid.UUID, route stri
 		}
 	case "rbac.user_roles":
 		var b struct {
-			Roles []string `json:"roles"`
+			Roles  []string `json:"roles"`
+			Add    []string `json:"add"`
+			Remove []string `json:"remove"`
 		}
 		_ = json.Unmarshal(body, &b)
 		if id, err := uuid.Parse(pathValues["id"]); err == nil {
@@ -199,14 +201,28 @@ func (s *Server) replayFacts(ctx context.Context, tenantID uuid.UUID, route stri
 				add("Role now", roleTitleBare(m.Role))
 			}
 		}
-		add("Custom roles after the change", strings.Join(b.Roles, ", "))
+		if b.Add != nil || b.Remove != nil {
+			// A delta (M-6): only these change; any other custom role the
+			// person holds when it is approved stays.
+			add("Custom roles it adds", strings.Join(b.Add, ", "))
+			add("Custom roles it removes", strings.Join(b.Remove, ", "))
+			add("Other custom roles", "Kept as they are when it is approved")
+		} else {
+			add("Custom roles after the change", strings.Join(b.Roles, ", "))
+		}
 	case "rbac.role_update":
 		var b struct {
-			Permissions []string `json:"permissions"`
+			Permissions       []string `json:"permissions"`
+			AddPermissions    []string `json:"add_permissions"`
+			RemovePermissions []string `json:"remove_permissions"`
 		}
 		_ = json.Unmarshal(body, &b)
 		add("Custom role", pathValues["name"])
 		add("Admin-level permissions it will hold", strings.Join(rbac.AdminLevelIn(b.Permissions), ", "))
+		if b.AddPermissions != nil || b.RemovePermissions != nil {
+			add("Permissions it adds", strings.Join(b.AddPermissions, ", "))
+			add("Permissions it removes", strings.Join(b.RemovePermissions, ", "))
+		}
 	case "scim.group_role":
 		var b struct {
 			Role string `json:"role"`

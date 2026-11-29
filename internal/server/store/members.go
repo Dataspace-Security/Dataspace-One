@@ -219,6 +219,29 @@ func (db *DB) RemoveUser(ctx context.Context, tenantID, userID uuid.UUID, now ti
 	})
 }
 
+// RevokeOtherSessions ends every live session the user holds except keep --
+// "sign out everywhere else" -- and returns how many it ended. A zero keep
+// (the caller is not on a session, e.g. an API token) keeps none.
+func (db *DB) RevokeOtherSessions(ctx context.Context, tenantID, userID, keep uuid.UUID, now time.Time) (int64, error) {
+	var n int64
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update sessions set revoked_at = $3
+			where tenant_id = $1 and user_id = $2 and revoked_at is null and expires_at > $3
+			  and id <> $4`,
+			tenantID, userID, now, keep)
+		if err != nil {
+			return err
+		}
+		n = tag.RowsAffected()
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("store: revoke other sessions: %w", err)
+	}
+	return n, nil
+}
+
 // RevokeUserSessions ends every live session one user holds, returning how
 // many it ended. Unlike RevokeUserSession this is an administrator acting on
 // someone else's account, so it takes no session id: "end all of them" is

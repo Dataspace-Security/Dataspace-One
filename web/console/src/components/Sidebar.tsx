@@ -10,6 +10,7 @@ import {
   Activity,
   BookOpen,
   Check,
+  ChevronRight,
   ChevronsUpDown,
   CircleHelp,
   ExternalLink,
@@ -233,10 +234,12 @@ function NavBody({
  *                Counts: Incidents -> summary().incidents_open (danger),
  *                Requests -> api.approvals() pending, deciders only (warn).
  *   Protect      the protect section: Policies, Device control, Data types.
- *   Fleet        the devices section: Devices (live count, neutral),
- *                Patches (patchNeeded().total_needed, warn, only with the
- *                Patcher entitlement the item itself is gated on),
- *                Remote sessions.
+ *   Fleet        the devices section: Devices (the devices that need
+ *                attention -- not checked in within the last day, or no
+ *                live policy reaching them -- from the home counts the
+ *                shell already reads, warn), Patches
+ *                (patchNeeded().total_needed, warn, only with the Patcher
+ *                entitlement the item itself is gated on), Remote sessions.
  *   Govern       the reports section: Compliance, Audit log.
  *
  * Every other live section item (Templates, Publish & rollout, Software,
@@ -294,9 +297,37 @@ const COUNT_KEYS: Record<
 > = {
   "/incidents": { key: "incidents", tone: "danger" },
   "/approvals": { key: "requests", tone: "warn" },
-  "/devices": { key: "devices", tone: "neutral" },
+  "/devices": { key: "devices", tone: "warn" },
   "/patches/needed": { key: "patches", tone: "warn" },
 };
+
+/** What a row's count counts, in one sentence: the pill's tooltip, and the
+ *  words a screen reader hears after the row's name. */
+export function countHint(
+  key: "incidents" | "requests" | "devices" | "patches",
+  n: number,
+): string {
+  const one = n === 1;
+  switch (key) {
+    case "incidents":
+      return `${n} open ${one ? "incident" : "incidents"}: every incident not yet resolved.`;
+    case "requests":
+      return `${n} exception ${one ? "request is" : "requests are"} waiting for a decision.`;
+    case "devices":
+      return `${n} ${one ? "device needs" : "devices need"} attention: not checked in within the last day, or no live policy reaches ${one ? "it" : "them"}.`;
+    case "patches":
+      return `${n} ${one ? "endpoint is" : "endpoints are"} missing at least one approved patch.`;
+  }
+}
+
+/** The devices that need attention, from GET /home's counts: offline (not
+ *  checked in within the last day, the long-unseen ones included) plus
+ *  those checking in that no live policy reaches. Monitor mode, an OS that
+ *  cannot block yet and the emergency stop are left out: each is a choice
+ *  or a known limit, not something wrong with the device. */
+export function devicesNeedingAttention(c: Home["counts"]): number {
+  return Math.max(0, c.offline) + Math.max(0, c.no_policies);
+}
 
 interface GroupItem {
   to: string;
@@ -424,7 +455,7 @@ function useNavCounts(
     };
     api
       .home()
-      .then((h) => set({ devices: h.counts.live }))
+      .then((h) => set({ devices: devicesNeedingAttention(h.counts) }))
       .catch(() => {});
     if (patcher) {
       api.patchNeeded().then((p) => set({ patches: p.total_needed })).catch(() => {});
@@ -624,15 +655,24 @@ function NavRow({
   rail: boolean;
 }) {
   const label = rail ? undefined : item.label;
+  const hint =
+    count !== undefined && count > 0 && item.countKey
+      ? countHint(item.countKey, count)
+      : undefined;
   const countEl =
     count !== undefined && count > 0 ? (
-      <span
-        className="nav-count"
-        data-tone={item.countTone ?? "neutral"}
-        data-count={count}
-      >
-        {count}
-      </span>
+      <>
+        <span
+          className="nav-count"
+          data-tone={item.countTone ?? "neutral"}
+          data-count={count}
+          title={hint}
+          aria-hidden={hint ? true : undefined}
+        >
+          {count}
+        </span>
+        {hint ? <span className="sr-only">{` · ${hint}`}</span> : null}
+      </>
     ) : null;
   // The rail tooltip (DESIGN-SYSTEM §5): the label at 14 px / 600 and the
   // count as its red or amber pill, as the mockup draws it.
@@ -671,7 +711,7 @@ function NavRow({
       data-section={section}
       aria-current={active ? "page" : undefined}
       title={rail ? item.label : undefined}
-      aria-label={rail ? item.label : undefined}
+      aria-label={rail ? (hint ? `${item.label} · ${hint}` : item.label) : undefined}
     >
       <item.icon size={20} strokeWidth={2} aria-hidden="true" />
       {label ? <span className="nav-label">{label}</span> : null}
@@ -805,8 +845,14 @@ function WorkspaceSwitcher({
             <span className="ws-switcher-name">{ws.name}</span>
             {meta ? <span className="ws-switcher-meta">{meta}</span> : null}
           </span>
+          {/* Up/down only where it opens a list to pick from; with one
+              workspace the card is a link to Workspaces, so it points on. */}
           <span className="ws-switcher-chevron" aria-hidden="true">
-            <ChevronsUpDown size={14} strokeWidth={2.25} />
+            {many ? (
+              <ChevronsUpDown size={14} strokeWidth={2.25} />
+            ) : (
+              <ChevronRight size={14} strokeWidth={2.25} />
+            )}
           </span>
         </>
       ) : null}

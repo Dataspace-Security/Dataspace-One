@@ -24,6 +24,7 @@ vi.mock("../lib/api", async () => {
       users: vi.fn(),
       rbacRoles: vi.fn(),
       scimGroups: vi.fn(),
+      scimGroupsView: vi.fn(),
       scimCreateGroup: vi.fn(),
       scimDeleteGroup: vi.fn(),
       scimPatchGroup: vi.fn(),
@@ -39,6 +40,7 @@ const m = api as unknown as {
   users: Mock;
   rbacRoles: Mock;
   scimGroups: Mock;
+  scimGroupsView: Mock;
   scimCreateGroup: Mock;
   scimDeleteGroup: Mock;
   scimPatchGroup: Mock;
@@ -69,6 +71,7 @@ beforeEach(() => {
     { id: "u1", email: "a@acme.in", role: "analyst" },
   ]);
   m.rbacRoles.mockResolvedValue([]);
+  m.scimGroupsView.mockResolvedValue([]);
   m.scimGroups.mockResolvedValue([
     {
       id: "g1",
@@ -84,11 +87,20 @@ afterEach(() => {
 });
 
 describe("the SCIM groups page", () => {
-  it("asks for a key first and offers no new group without one", async () => {
+  it("reads the groups with the session but offers no new group without a key (M-7)", async () => {
+    m.scimGroupsView.mockResolvedValue([
+      {
+        id: "g1",
+        displayName: "Auditors",
+        members: [{ value: "u1" }],
+        [SCIM_GROUP_EXT]: { role: "auditor", rbacRole: "" },
+      },
+    ]);
     view();
-    expect(
-      await screen.findByText("Paste a key above to load the groups."),
-    ).toBeTruthy();
+    expect(await screen.findByText("Auditors")).toBeTruthy();
+    expect(screen.getByText("role: auditor")).toBeTruthy();
+    expect(screen.getByText(/Read-only with your session/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
     const button = screen.getByRole("button", { name: /New group/ });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     expect(m.scimGroups).not.toHaveBeenCalled();
@@ -172,6 +184,6 @@ describe("the SCIM groups page", () => {
     fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "More Admins" } });
     fireEvent.change(screen.getByLabelText("Maps members to the built-in role"), { target: { value: "admin" } });
     fireEvent.click(screen.getByRole("button", { name: "Create group" }));
-    expect(await screen.findByText(/The Admin mapping waits for a second Owner or Admin/)).toBeTruthy();
+    expect(await screen.findByText(/The Admin mapping waits for another member of this workspace/)).toBeTruthy();
   });
 });

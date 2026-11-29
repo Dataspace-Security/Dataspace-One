@@ -1,4 +1,4 @@
-import { Fragment, useState } from "react";
+import { Fragment, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Check,
@@ -45,6 +45,16 @@ import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { Notice } from "../components/ui";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { cn } from "@/lib/utils";
 import { Lock } from "lucide-react";
 import { Segmented } from "../components/ui";
@@ -80,6 +90,12 @@ export function ChangeApprovals({
   onUnauthenticated: () => void;
 }) {
   const [error, setError] = useState<string | undefined>();
+  const [done, setDone] = useState<string | undefined>();
+  // CA-1: Cancel request asks first, and sends once however often it is
+  // clicked (a second POST used to come back as a red "already decided").
+  const [cancelTarget, setCancelTarget] = useState<ChangeApproval>();
+  const [cancelling, setCancelling] = useState(false);
+  const cancelInFlight = useRef(false);
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
   const [openId, setOpenId] = useState<string>();
 
@@ -104,6 +120,9 @@ export function ChangeApprovals({
     .filter((a) => HISTORY_STATUSES.includes(a.status))
     .sort((a, b) => (endedAt(b) ?? "").localeCompare(endedAt(a) ?? ""));
 
+  // An auditor decides nothing -- except an Owner/Admin grant, which any
+  // other member of the workspace may approve (round 4; the server's
+  // may_approve says so per row).
   const canDecide = session.role !== "auditor";
 
   const mineCount = pendingRows.filter((a) => a.requested_by === session.user_id).length;
@@ -187,14 +206,23 @@ export function ChangeApprovals({
   };
 
   const cancel = async (a: ChangeApproval) => {
+    if (cancelInFlight.current) return;
+    cancelInFlight.current = true;
+    setCancelling(true);
     setError(undefined);
+    setDone(undefined);
     try {
       await api.changeCancel(a.id);
+      setDone(`Request cancelled: ${paramsLine(a) || (ACTION_LABEL[a.action] ?? a.action)}. Nothing changed.`);
       all.reload();
     } catch (err) {
       setError(
         err instanceof Error ? err.message : "Could not cancel the request",
       );
+    } finally {
+      cancelInFlight.current = false;
+      setCancelling(false);
+      setCancelTarget(undefined);
     }
   };
 
@@ -309,6 +337,45 @@ export function ChangeApprovals({
           <Notice>{error}</Notice>
         </div>
       ) : null}
+      {done && !error ? (
+        <div className="mt-4">
+          <Notice tone="success">{done}</Notice>
+        </div>
+      ) : null}
+      {cancelTarget ? (
+        <AlertDialog
+          open
+          onOpenChange={(o) => {
+            if (!o && !cancelling) setCancelTarget(undefined);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Cancel this request?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {lowerFirstCap(paramsLine(cancelTarget) || (ACTION_LABEL[cancelTarget.action] ?? cancelTarget.action))}{" "}
+                will not apply, and nobody can approve it any more. A cancelled request can&apos;t
+                be reopened: propose the change again if you still want it. The cancellation is
+                recorded in the Audit log.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={cancelling}>Keep the request</AlertDialogCancel>
+              <AlertDialogAction
+                variant="destructive"
+                disabled={cancelling}
+                onClick={(e) => {
+                  // Stay open until the server answers, so the busy state shows.
+                  e.preventDefault();
+                  void cancel(cancelTarget);
+                }}
+              >
+                {cancelling ? "Cancelling…" : "Cancel request"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : null}
 
       <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 flex flex-col gap-6">
@@ -358,7 +425,10 @@ export function ChangeApprovals({
                           setNoteDrafts((prev) => ({ ...prev, [a.id]: note }))
                         }
                         onDecide={decide}
-                        onCancel={() => void cancel(a)}
+                        cancelling={cancelling && cancelTarget?.id === a.id}
+                        onCancel={() => {
+                          if (!cancelInFlight.current) setCancelTarget(a);
+                        }}
                       />
                     ))}
                   </div>
@@ -433,10 +503,12 @@ function PendingCard({
   onNoteChange,
   onDecide,
   onCancel,
+  cancelling = false,
 }: {
   a: ChangeApproval;
   session: SessionInfo;
   canDecide: boolean;
+  cancelling?: boolean;
   open: boolean;
   onToggle: () => void;
   note: string;
@@ -445,11 +517,15 @@ function PendingCard({
   onCancel: () => void;
 }) {
   const mine = a.requested_by === session.user_id;
-  const actionable = canDecide && !mine;
+  // An Owner/Admin grant is decided by any other member (round 4).
+  const actionable = (canDecide || a.action === "role.grant_admin") && !mine;
   // The server says whether this caller may approve (N6); a row from an
   // older server falls back to the role rule.
   const mayApprove =
     a.may_approve ?? mayApproveAction(session.role, a.action);
+  // "Waiting on you" only when this caller may approve it (D2): not a grant
+  // that would elevate them, nor one filed with a token they minted.
+  const waitingOnYou = actionable && mayApprove;
   const whyNot = a.why_not_approve
     ? `You can't approve this: ${a.why_not_approve}. You can reject it.`
     : "Approving applies the change, so it needs the permission to make it. You can reject it.";
@@ -538,14 +614,21 @@ function PendingCard({
               <StatusChip tone="neutral" dot>
                 Yours
               </StatusChip>
-              <InfoTooltip text="Cancels your request; nothing changes, and the cancellation is recorded in the Audit log.">
-                <Button type="button" variant="ghost" size="sm" className="text-foreground-secondary" onClick={onCancel}>
+              <InfoTooltip text="Asks first, then cancels your request; nothing changes, and the cancellation is recorded in the Audit log.">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="text-foreground-secondary"
+                  disabled={cancelling}
+                  onClick={onCancel}
+                >
                   <Undo2 aria-hidden="true" />
-                  Cancel request
+                  {cancelling ? "Cancelling…" : "Cancel request"}
                 </Button>
               </InfoTooltip>
             </>
-          ) : actionable ? (
+          ) : waitingOnYou ? (
             <StatusChip tone="warning" dot>
               Waiting on you
             </StatusChip>
@@ -606,7 +689,14 @@ function PendingCard({
               <p className="text-[12.5px] text-muted-foreground">
                 Only a decider who is not the requester can act.
               </p>
-            ) : decidable ? (
+            ) : null}
+            {mine || !actionable ? null : a.action === "role.grant_admin" && decidable ? (
+              <p className="mb-2 text-[12.5px] text-muted-foreground">
+                Any member of this workspace other than the person who asked and the person it
+                promotes can approve this.
+              </p>
+            ) : null}
+            {mine || !actionable ? null : decidable ? (
               <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor={`note-${a.id}`} className="text-[13px] font-medium">
@@ -674,6 +764,11 @@ function PendingCard({
   );
 }
 
+/** The sentence's first letter in capitals, the rest as written. */
+function lowerFirstCap(text: string): string {
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+}
+
 /** "Make Priya Admin" -> "make Priya Admin": only the sentence's first
  *  letter, so names, roles and acronyms keep their case (Govern live test). */
 export function lowerFirst(text: string): string {
@@ -736,7 +831,20 @@ function DiffBox({ a }: { a: ChangeApproval }) {
     if (typeof p.sealed === "string" && p.sealed)
       lines.push({
         field: "Secrets",
-        value: "Any password or token in it stays sealed until it applies. On approval it runs as the approver, with every check repeated.",
+        value: "Any password or token in it stays sealed until it applies.",
+      });
+    // Whose authority it applies with (D3): a console Owner/Admin grant
+    // runs as the requester, checked again then; anything else as the
+    // approver. Every check is repeated either way.
+    if (a.applies_with === "requester")
+      lines.push({
+        field: "On approval",
+        value: `It applies with ${a.requested_by_email || "the requester"}'s authority, checked again then; the approver is the second person, recorded with their step-up.`,
+      });
+    else if (a.applies_with === "approver")
+      lines.push({
+        field: "On approval",
+        value: "It runs as the approver, with every check repeated.",
       });
   } else {
     for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== null) {
@@ -884,6 +992,7 @@ function RulesCard({
             <dd className="ms-0 text-[12px] leading-[1.5] text-muted-foreground">
               {read ? approverChannels(read) : "Each approver's own notification settings."}
               {read && read.approvers === 0 ? " Nobody else holds that role yet." : ""}
+              {" An Owner or Admin grant also tells every other member when no one in that role could approve it."}
             </dd>
             {read && canConfigure ? (
               <dd className="ms-0 mt-1.5">
@@ -1015,13 +1124,83 @@ const SETTING_TITLE: Partial<Record<ChangeAction, string>> = {
   "integration.change": "Integrations",
 };
 const SETTING_SUB: Partial<Record<ChangeAction, string>> = {
-  "role.grant_admin": "Waits for a second person; other role changes apply straight away.",
+  "role.grant_admin":
+    "On by default. Waits for another member of this workspace (any role, never the person asking or the person promoted); other role changes apply straight away.",
   "integration.change": "SIEM, ticketing and playbooks wait for a second person.",
 };
 const SETTING_SUB_DIRECT: Partial<Record<ChangeAction, string>> = {
-  "role.grant_admin": "Applies directly; when on, a role change to Owner or Admin (or an invitation as one) waits.",
+  "role.grant_admin":
+    "Applies directly: one person can make anyone an Owner or Admin. When on, it waits for another member of this workspace.",
   "integration.change": "SIEM, ticketing and playbooks apply directly.",
 };
+
+/** H4 / CA-2: what switching each gate off exposes, for the confirm. */
+const LOWER_EXPOSES: Record<ChangeAction, string> = {
+  "enforcement.disable": "One person alone can turn enforcement off across every device.",
+  "retention.change": "One person alone can shorten retention, and the next sweep deletes the older data for good.",
+  "billing.change": "One person alone can change the billing plan.",
+  "bundle.publish": "One person alone can publish policies to every device.",
+  "agent.secrets.rotate": "One person alone can rotate every agent secret.",
+  "patch.expedite": "One person alone can push a known-exploited patch past the rollout rings.",
+  "breakglass.activate": "One person alone can take break-glass access.",
+  "role.grant_admin":
+    "One person alone can make anyone an Owner or Admin: on Members, by invitation, through SSO, SAML or SCIM mappings, and with Admin-level API keys and service accounts.",
+  "integration.change": "One person alone can change where incidents and evidence are sent (SIEM, ticketing and playbooks).",
+};
+
+/** A lowering waiting for its confirm. */
+type Lowering = { title: string; exposes: string; confirmLabel: string; run: () => Promise<void> };
+
+/**
+ * Lowering a gate is at least as hard as using it (H4): a confirm saying
+ * what it exposes, then the server's step-up -- a fresh second factor and a
+ * required reason, recorded in the Audit log.
+ */
+function LowerConfirm({
+  lowering,
+  onClose,
+}: {
+  lowering: Lowering;
+  onClose: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  return (
+    <AlertDialog
+      open
+      onOpenChange={(o) => {
+        if (!o && !busy) onClose();
+      }}
+    >
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{lowering.title}</AlertDialogTitle>
+          <AlertDialogDescription>
+            {lowering.exposes} Requests already waiting stay in the queue until someone decides
+            them. Next you confirm it&apos;s you with your authenticator app or passkey and say
+            why; the reason goes in the Audit log. You can turn it back on at any time.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy}>Keep it on</AlertDialogCancel>
+          <AlertDialogAction
+            variant="destructive"
+            disabled={busy}
+            onClick={(e) => {
+              e.preventDefault();
+              setBusy(true);
+              void lowering.run().finally(() => {
+                setBusy(false);
+                onClose();
+              });
+            }}
+          >
+            {busy ? "Working…" : lowering.confirmLabel}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
 
 /**
  * The mode of every covered action, and the warning that putting the
@@ -1050,6 +1229,7 @@ function SettingsCard({
   const settings = useAsync(() => api.changeSettings(), [], {
     onUnauthenticated,
   });
+  const [lowering, setLowering] = useState<Lowering>();
   const locked = policy?.policy.security_locked ?? false;
   const scope = policy?.policy.publish_scope ?? "all_rings";
   const setPolicy = async (change: Parameters<typeof changePolicyApi.set>[0], done: string) => {
@@ -1115,10 +1295,11 @@ function SettingsCard({
       <div className="px-5 pt-[18px] pb-1.5">
       <h3 className="text-[15px] leading-[1.5] font-semibold">What needs approval</h3>
       <p className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">
-        Owners and admins can change this; the change applies at once, and only an
-        owner can switch a two-person approval off.
+        Owners and admins can turn a two-person approval on. Only an owner can switch one
+        off, after a confirm, a fresh second factor and a reason for the Audit log.
       </p>
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
+      {lowering ? <LowerConfirm lowering={lowering} onClose={() => setLowering(undefined)} /> : null}
       {s?.warnings["enforcement.disable"] ? (
         <div className="mt-2.5 rounded-md border border-tone-warning-dot/40 bg-tone-warning-bg px-3 py-2 text-[12.5px] text-tone-warning-fg">
           {s.warnings["enforcement.disable"]}
@@ -1156,10 +1337,16 @@ function SettingsCard({
                 <Switch
                   checked={locked}
                   onCheckedChange={(v) =>
-                    void setPolicy(
-                      { security_locked: v },
-                      v ? "Security approvals are locked on." : "Security approvals can be switched one by one again.",
-                    )
+                    v
+                      ? void setPolicy({ security_locked: true }, "Security approvals are locked on.")
+                      : setLowering({
+                          title: "Unlock the security approvals?",
+                          exposes:
+                            "Rotating agent secrets and turning enforcement off can then be switched to apply directly, one by one.",
+                          confirmLabel: "Unlock",
+                          run: () =>
+                            setPolicy({ security_locked: false }, "Security approvals can be switched one by one again."),
+                        })
                   }
                   aria-label="Security controls: always need a second approver"
                   disabled={!canConfigure || (locked && !isOwner)}
@@ -1197,18 +1384,36 @@ function SettingsCard({
                       ? "Applies directly, except an emergency publish, which always waits for a second person."
                       : (SETTING_SUB_DIRECT[action] ?? "Applies directly; no approval.")}
                 </div>
+                {action === "role.grant_admin" && mode === "two_person" && policy?.grant_admin_approvers !== undefined ? (
+                  <div className="mt-1 text-[12px] leading-[1.5] text-muted-foreground">
+                    <InfoTooltip text="Every other active member who signs in to the console, of any role. Service accounts and API keys never count.">
+                      <span tabIndex={0}>
+                        {policy.grant_admin_approvers === 0
+                          ? "Nobody else could approve yet: invite a colleague first, at any role."
+                          : `${policy.grant_admin_approvers} other ${policy.grant_admin_approvers === 1 ? "member" : "members"} could approve your request.`}
+                      </span>
+                    </InfoTooltip>
+                  </div>
+                ) : null}
                 {action === "bundle.publish" && mode === "two_person" && policy ? (
                   <div className={cn("mt-1.5", !canConfigure ? "pointer-events-none opacity-60" : undefined)}>
                     <Segmented<"all_rings" | "beyond_pilot">
                       label="Which publishes need a second person"
                       value={scope}
                       onChange={(v) =>
-                        void setPolicy(
-                          { publish_scope: v },
-                          v === "beyond_pilot"
-                            ? "Publishes start on the pilot ring at once; widening past it waits for a second person."
-                            : "Every publish waits for a second person before it starts.",
-                        )
+                        v === "beyond_pilot"
+                          ? setLowering({
+                              title: "Let publishes reach the pilot ring without a second person?",
+                              exposes:
+                                "One person alone can then publish policies to the pilot ring's devices; only widening past it waits.",
+                              confirmLabel: "Narrow the approval",
+                              run: () =>
+                                setPolicy(
+                                  { publish_scope: v },
+                                  "Publishes start on the pilot ring at once; widening past it waits for a second person.",
+                                ),
+                            })
+                          : void setPolicy({ publish_scope: v }, "Every publish waits for a second person before it starts.")
                       }
                       options={[
                         { value: "all_rings", label: "Every ring", hint: "A publish waits for a second person before it reaches any device." },
@@ -1228,11 +1433,19 @@ function SettingsCard({
                     </InfoTooltip>
                   );
                 const ownerOnly = canConfigure && mode === "two_person" && !isOwner;
+                // round 4: say how many others could approve an Owner/Admin grant.
                 const sw = (
                   <Switch
                     checked={mode === "two_person"}
                     onCheckedChange={(v) =>
-                      void setMode(action, v ? "two_person" : "direct")
+                      v
+                        ? void setMode(action, "two_person")
+                        : setLowering({
+                            title: `Switch off two-person approval for "${SETTING_TITLE[action] ?? ACTION_LABEL[action]}"?`,
+                            exposes: LOWER_EXPOSES[action],
+                            confirmLabel: "Switch it off",
+                            run: () => setMode(action, "direct"),
+                          })
                     }
                     aria-label={`${ACTION_LABEL[action]}: two-person approval`}
                     disabled={!canConfigure || (mode === "two_person" && !isOwner)}
@@ -1241,7 +1454,7 @@ function SettingsCard({
                 // A disabled switch takes no hover, so the wrapper carries
                 // the reason.
                 return ownerOnly ? (
-                  <InfoTooltip text="Only an owner can switch a two-person approval off.">
+                  <InfoTooltip text="Only an owner can switch a two-person approval off, with step-up and a reason.">
                     <span
                       className="inline-flex"
                       tabIndex={0}
@@ -1265,7 +1478,7 @@ function SettingsCard({
       {!canConfigure ? (
         <p className="px-5 pb-4 text-[12.5px] text-muted-foreground">
           Only Owners and Admins can change this; a two-person mode can be
-          switched off by an owner alone.
+          switched off only by an owner, with step-up and a reason.
         </p>
       ) : null}
     </section>

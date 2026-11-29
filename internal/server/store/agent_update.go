@@ -501,6 +501,21 @@ func (db *DB) AgentVersionsByRing(ctx context.Context, tenantID uuid.UUID) ([]Ag
 	return out, err
 }
 
+// NotSeenDevices counts the devices still in the fleet that are quarantined
+// for not checking in for 60 days. The ring counts leave them out, so the
+// console can say how many it left out rather than show a fleet that does
+// not add up. They are counted again, and offered updates again, as soon as
+// they check in (Heartbeat clears the quarantine).
+func (db *DB) NotSeenDevices(ctx context.Context, tenantID uuid.UUID) (int, error) {
+	var n int
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select count(*) from devices
+			where quarantined_at is not null and retired_at is null`).Scan(&n)
+	})
+	return n, err
+}
+
 // AgentUpdateStateCount is how many devices report one update state for one
 // target version.
 type AgentUpdateStateCount struct {

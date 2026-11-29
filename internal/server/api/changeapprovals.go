@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/breakglass"
@@ -33,6 +34,7 @@ import (
 //	POST /api/v1/change-approvals/{id}/cancel   the requester only
 //	GET  /api/v1/change-approvals/settings    the mode of every action
 //	PUT  /api/v1/change-approvals/settings    approval.configure  {"action","mode"}
+//	     switching a mode off: an owner, with step-up and X-Step-Up-Reason
 //
 // The covered actions answer 202 {approval_id, status:"pending"} instead of
 // applying when their mode is two_person. The default mode is direct, in which
@@ -462,6 +464,7 @@ func (s *Server) handleListChangeApprovals(w http.ResponseWriter, r *http.Reques
 		if a.Status == store.ChangeStatusPending {
 			v.WhyNotApprove = s.approveBlocker(r.Context(), p, a, set)
 			v.MayApprove = v.WhyNotApprove == ""
+			v.AppliesWith = appliesWith(a)
 		}
 		views = append(views, v)
 	}
@@ -473,10 +476,17 @@ type changeDecisionBody struct {
 }
 
 func (s *Server) decideChange(w http.ResponseWriter, r *http.Request, approve bool) {
-	p, ok := s.require(w, r, rbac.ApprovalDecide)
-	if !ok {
+	p, err := tenancy.FromContext(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
+	set, grant, err := s.effectivePermissions(r.Context(), p)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	p.ElevationGrantID = grant
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed request id")
@@ -496,6 +506,41 @@ func (s *Server) decideChange(w http.ResponseWriter, r *http.Request, approve bo
 		s.changeError(w, r, changeapproval.ErrMachineDecider)
 		return
 	}
+	// Who may decide depends on the action: an Owner/Admin grant is decided
+	// by any other active human member of the workspace (round-4 decision,
+	// role_grant_authority.go); everything else by approval.decide. The
+	// request is only read once the caller is one or the other, so a caller
+	// who is neither learns nothing about which ids exist.
+	member, err := s.grantAdminDeciderBlocker(r.Context(), p)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !set.Has(rbac.ApprovalDecide) && member != "" {
+		s.auditOn(r, p, "authz.denied", "permission", string(rbac.ApprovalDecide), map[string]any{"permission": string(rbac.ApprovalDecide)})
+		writeError(w, r, http.StatusForbidden, "insufficient permissions")
+		return
+	}
+	pending, err := s.db.GetChangeApproval(r.Context(), p.TenantID, id)
+	if err != nil {
+		if errors.Is(err, store.ErrChangeApprovalNotFound) {
+			writeError(w, r, http.StatusNotFound, "no such request")
+			return
+		}
+		s.fail(w, r, err)
+		return
+	}
+	grantAdmin := pending.Action == store.ChangeActionRoleGrantAdmin
+	switch {
+	case grantAdmin && member != "":
+		s.auditOn(r, p, "authz.denied", "change_approval", id.String(), map[string]any{"reason": member})
+		writeErrorCode(w, r, http.StatusForbidden, "cannot_approve", "You can't decide this: "+member+".", nil)
+		return
+	case !grantAdmin && !set.Has(rbac.ApprovalDecide):
+		s.auditOn(r, p, "authz.denied", "permission", string(rbac.ApprovalDecide), map[string]any{"permission": string(rbac.ApprovalDecide)})
+		writeError(w, r, http.StatusForbidden, "insufficient permissions")
+		return
+	}
 	var body changeDecisionBody
 	if r.ContentLength != 0 {
 		if err := decodeJSON(w, r, &body); err != nil {
@@ -509,32 +554,14 @@ func (s *Server) decideChange(w http.ResponseWriter, r *http.Request, approve bo
 	// switch, and an analyst releasing an administrator's retention change was
 	// the second key on a lock they could not have turned themselves. Denying is
 	// a veto, not an act on the setting, so it stays with approval.decide.
+	//
+	// An Owner/Admin grant is the exception the workspace owner decided on
+	// (2026-11-29): its authority is the requester's (or the identity
+	// provider mapping's), checked again at apply time, and the second person
+	// is a check by anyone else in the organisation, never the person it
+	// elevates.
 	if approve {
-		pending, err := s.db.GetChangeApproval(r.Context(), p.TenantID, id)
-		if err != nil {
-			if errors.Is(err, store.ErrChangeApprovalNotFound) {
-				writeError(w, r, http.StatusNotFound, "no such request")
-				return
-			}
-			s.fail(w, r, err)
-			return
-		}
-		if perm, gated := gatedPermission(pending.Action); gated {
-			set, _, err := s.effectivePermissions(r.Context(), p)
-			if err != nil {
-				s.fail(w, r, err)
-				return
-			}
-			if !set.Has(perm) {
-				s.auditOn(r, p, "authz.denied", "permission", string(perm), map[string]any{"permission": string(perm), "approval": id.String()})
-				writeError(w, r, http.StatusForbidden,
-					"approving this change needs the permission to make it ("+string(perm)+"); you can deny it instead")
-				return
-			}
-		}
-		// An Owner/Admin grant: never by the person it elevates, and only
-		// while its authority still holds (role_grant_authority.go).
-		if pending.Action == store.ChangeActionRoleGrantAdmin {
+		if grantAdmin {
 			v, err := s.roleGrantViewOf(r.Context(), p.TenantID, pending)
 			if err != nil {
 				s.fail(w, r, err)
@@ -545,6 +572,11 @@ func (s *Server) decideChange(w http.ResponseWriter, r *http.Request, approve bo
 				writeErrorCode(w, r, http.StatusForbidden, "cannot_approve", "You can't approve this: "+why+".", nil)
 				return
 			}
+		} else if perm, gated := gatedPermission(pending.Action); gated && !set.Has(perm) {
+			s.auditOn(r, p, "authz.denied", "permission", string(perm), map[string]any{"permission": string(perm), "approval": id.String()})
+			writeError(w, r, http.StatusForbidden,
+				"approving this change needs the permission to make it ("+string(perm)+"); you can deny it instead")
+			return
 		}
 		// Approving applies the change, so it owes the same second factor the
 		// request did (approvalStepUp). An approval that skipped it would be
@@ -714,6 +746,19 @@ func (s *Server) handlePutChangeSettings(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	detail := map[string]any{"action": body.Action, "from": prev, "to": body.Mode}
+	// H4 / M-8 / CA-2: lowering a gate is at least as hard as using it. The
+	// owner proves a fresh second factor and says why; the reason is on the
+	// row, beside the step-up that carried it.
+	if prev == store.ChangeModeTwoPerson && body.Mode == store.ChangeModeDirect {
+		reason, ok := s.requireLoweringStepUp(w, r, p, "change_approval.lower")
+		if !ok {
+			return
+		}
+		detail["reason"] = reason
+		if stepUp := stepUpAuditDetail(r.Context()); stepUp != nil {
+			detail["step_up"] = stepUp
+		}
+	}
 	if p.ElevationGrantID != uuid.Nil {
 		detail["elevation_grant"] = p.ElevationGrantID.String()
 	}
@@ -732,6 +777,27 @@ func (s *Server) handlePutChangeSettings(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"settings": modes})
+}
+
+// requireLoweringStepUp is what switching a two-person approval off, or
+// loosening an approval rule, asks of the owner: the step-up every
+// approval asks of its approver (a fresh second factor and a typed reason)
+// -- and the reason even from a credential requireStepUp lets through
+// without a factor, so the audit row always says why. It writes the refusal
+// itself; on success it returns the reason.
+func (s *Server) requireLoweringStepUp(w http.ResponseWriter, r *http.Request, p tenancy.Principal, action string) (string, bool) {
+	if !s.requireStepUp(w, r, p, action) {
+		return "", false
+	}
+	reason := stepUpReason(r)
+	if n := utf8.RuneCountInString(reason); n < stepUpReasonMinLen || n > stepUpReasonMaxLen {
+		writeErrorCode(w, r, http.StatusForbidden, "step_up_required",
+			"Say why you are lowering this approval; the reason goes in the audit log.",
+			map[string]any{"action": action, "factor_fresh": true, "enrolled": true,
+				"reason_min_length": stepUpReasonMinLen})
+		return "", false
+	}
+	return reason, true
 }
 
 // gatedPermission is the permission whoever approves a gated action must hold:
@@ -763,10 +829,15 @@ func gatedPermission(action string) (rbac.Permission, bool) {
 		// administrator holds approval.configure, and that is the level the
 		// second person has to be at.
 		return rbac.ApprovalConfigure, true
-	case store.ChangeActionRoleGrantAdmin, store.ChangeActionIntegrationChange:
+	case store.ChangeActionIntegrationChange:
 		// gaps-p8 (GC6): an administrator's change, approved by another
-		// administrator; the replayed handler checks the rest (only an
-		// owner can make an owner).
+		// administrator.
+		return rbac.ApprovalConfigure, true
+	case store.ChangeActionRoleGrantAdmin:
+		// Not asked of the approver: since the round-4 decision any other
+		// active human member approves an Owner/Admin grant
+		// (role_grant_authority.go), which applies with the requester's
+		// authority, checked again then. Listed for what other callers read.
 		return rbac.ApprovalConfigure, true
 	case store.ChangeActionBreakGlassActivate:
 		// The one who asks for the elevation is the analyst (breakglass.request);

@@ -5,7 +5,7 @@ import {
   type CSSProperties,
   type ReactNode,
 } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   Archive,
   Camera,
@@ -65,9 +65,20 @@ import {
   requestTitle,
   todoFor,
   withinWindow,
+  type FleetMode,
 } from "../lib/myActivity";
+import { Hint } from "@/components/ui/hint";
 import { durationWords } from "../lib/exceptions";
-import { actionParts, ringName } from "../lib/auditWords";
+import {
+  actionCategory,
+  actionParts,
+  actionSentence,
+  activityDetail,
+  auditTarget,
+  ringName,
+  words,
+  type AuditTarget,
+} from "../lib/auditWords";
 import { PartsText } from "./remoteActivity";
 import { useAsync } from "../lib/useAsync";
 import { useCountUp } from "../lib/motion";
@@ -644,6 +655,7 @@ export function MyActivity({
           error={policies.error}
           onRetry={policies.reload}
           policies={policies.data?.policies ?? []}
+          fleet={policies.data?.fleet_mode ?? ""}
         />
       </div>
 
@@ -1130,12 +1142,14 @@ function WhyCard({
   error,
   onRetry,
   policies,
+  fleet,
 }: {
   orgName: string;
   loading: boolean;
   error?: string;
   onRetry: () => void;
   policies: MyPolicy[];
+  fleet: FleetMode;
 }) {
   return (
     <section
@@ -1173,7 +1187,7 @@ function WhyCard({
       ) : (
         <div className="mt-3 flex flex-col">
           {policies.map((p, i) => {
-            const mode = modeLabel(p.mode);
+            const mode = modeLabel(p.mode, fleet);
             return (
               <details
                 key={p.id}
@@ -1181,9 +1195,19 @@ function WhyCard({
                 className="group border-t border-border first:border-t-0"
               >
                 <summary className="flex cursor-pointer list-none items-center gap-2.5 py-3 text-[13.5px] [&::-webkit-details-marker]:hidden">
-                  <StatusChip tone={mode.tone} variant="tint">
-                    {mode.label}
-                  </StatusChip>
+                  {mode.hint ? (
+                    <Hint text={mode.hint}>
+                      <span className="inline-flex" data-testid="ma-mode-chip">
+                        <StatusChip tone={mode.tone} variant="tint">
+                          {mode.label}
+                        </StatusChip>
+                      </span>
+                    </Hint>
+                  ) : (
+                    <StatusChip tone={mode.tone} variant="tint">
+                      {mode.label}
+                    </StatusChip>
+                  )}
                   <span className="min-w-0 flex-1 font-medium [overflow-wrap:anywhere]">
                     {p.name}
                   </span>
@@ -1354,6 +1378,33 @@ function ConsoleActions({
   auditLoadingMore: boolean;
   loadMoreAudit: () => void;
 }) {
+  // Filter the loaded actions by kind and by words (I-9). Over what is
+  // loaded; "Load more" brings older ones into reach.
+  const [kind, setKind] = useState("");
+  const [query, setQuery] = useState("");
+  const kinds = [...new Set(auditRows.map((e) => actionCategory(e.action)))].sort();
+  const lines = auditRows.map((entry) => {
+    const target = auditTarget(entry);
+    const sentence = actionSentence(entry);
+    const detail = activityDetail(entry, absoluteTime);
+    return {
+      entry,
+      sentence,
+      detail,
+      // The target is said once: not again when the sentence names it.
+      target: target && !sentence.includes(target.name) ? target : undefined,
+    };
+  });
+  const q = query.trim().toLowerCase();
+  const shown = lines.filter(
+    (l) =>
+      (!kind || actionCategory(l.entry.action) === kind) &&
+      (!q ||
+        `${l.sentence} ${l.detail} ${l.target ? `${l.target.noun} ${l.target.name}` : ""} ${l.entry.action}`
+          .toLowerCase()
+          .includes(q)),
+  );
+  const filtered = !!kind || !!q;
   return (
     <section
       aria-labelledby="ma-audit"
@@ -1366,6 +1417,39 @@ function ConsoleActions({
         <p className="m-0 mt-0.5 text-[12.5px] text-foreground-secondary">
           What you did in this console, newest first
         </p>
+        {auditRows.length > 0 ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <InfoTooltip text="Shows only one kind of action, among the actions loaded below.">
+              <select
+                aria-label="Filter your actions by kind"
+                className="h-[34px] rounded-md border border-input bg-card px-2 text-[13px]"
+                value={kind}
+                onChange={(e) => setKind(e.target.value)}
+              >
+                <option value="">All kinds</option>
+                {kinds.map((k) => (
+                  <option key={k} value={k}>
+                    {words(k)}
+                  </option>
+                ))}
+              </select>
+            </InfoTooltip>
+            <input
+              type="search"
+              aria-label="Search your actions"
+              placeholder="Search your actions…"
+              className="h-[34px] min-w-0 flex-1 rounded-md border border-input bg-card px-2.5 text-[13px] sm:max-w-[280px]"
+              value={query}
+              maxLength={100}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {filtered ? (
+              <span className="text-[12.5px] text-muted-foreground" role="status">
+                {shown.length} of {auditRows.length} loaded
+              </span>
+            ) : null}
+          </div>
+        ) : null}
       </header>
       {audit.error && !audit.data ? (
         <ErrorState
@@ -1394,6 +1478,11 @@ function ConsoleActions({
               title="No console actions recorded for your account yet."
               hint="This section shows what you did in this console -- policy changes, evidence reads, device actions -- not agent activity on your devices."
             />
+          ) : shown.length === 0 ? (
+            <EmptyState
+              title="None of the loaded actions match."
+              hint="Change the kind or the words, or load more below to search older actions."
+            />
           ) : (
             // On a phone (below sm) each action stacks: when and the action
             // name on one line, the detail at full width beneath. One DOM,
@@ -1414,7 +1503,7 @@ function ConsoleActions({
                   </tr>
                 </thead>
                 <tbody className="max-sm:block">
-                  {auditRows.map((entry) => (
+                  {shown.map(({ entry, detail, target }) => (
                     <tr
                       key={entry.seq}
                       className="h-[54px] border-b border-border/60 last:border-0 hover:bg-muted/60 max-sm:flex max-sm:h-auto max-sm:flex-wrap max-sm:items-baseline max-sm:gap-y-1 max-sm:py-3"
@@ -1432,9 +1521,10 @@ function ConsoleActions({
                         title={entry.action}
                       >
                         <PartsText parts={actionParts(entry)} />
+                        {target ? <TargetName target={target} /> : null}
                       </td>
                       <td className="px-4 py-2 align-middle text-foreground-secondary [overflow-wrap:anywhere] max-sm:basis-full max-sm:h-auto max-sm:border-0 max-sm:py-0">
-                        {readableDetail(entry.detail) || "—"}
+                        {detail || "—"}
                       </td>
                     </tr>
                   ))}
@@ -1458,6 +1548,24 @@ function ConsoleActions({
         </>
       )}
     </section>
+  );
+}
+
+/** What an action was on: " · request 01a21243", linked to its page when
+ *  the console has one. */
+function TargetName({ target }: { target: AuditTarget }) {
+  return (
+    <>
+      {" · "}
+      <span className="text-muted-foreground">{target.noun} </span>
+      {target.to ? (
+        <Link to={target.to} className="font-medium text-link hover:underline">
+          {target.name}
+        </Link>
+      ) : (
+        <strong className="font-medium text-foreground">{target.name}</strong>
+      )}
+    </>
   );
 }
 

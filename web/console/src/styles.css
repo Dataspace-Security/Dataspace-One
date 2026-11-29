@@ -326,6 +326,14 @@ h3 {
 .topbar-crumb[aria-current="page"] {
   color: var(--foreground);
   font-weight: 500;
+  /* The page you are on keeps its whole name; ancestors (a long workspace
+     name above all) give way first and end in an ellipsis. */
+  flex-shrink: 0;
+  max-width: 60%;
+}
+.topbar-crumb:not([aria-current="page"]) {
+  min-width: 0;
+  flex-shrink: 1;
 }
 /* An ancestor crumb opens its page: quiet until hovered or focused. */
 a.topbar-crumb-link {
@@ -384,6 +392,20 @@ a.topbar-crumb-link:focus-visible {
 }
 .env-pill[data-env="trial"] .env-pill-dot {
   background: var(--status-warning);
+}
+/* The operator's -environment (Topbar): Staging amber, so it is not
+   mistaken for production; the build-and-try ones a quiet blue. */
+.env-pill[data-env="staging"] .env-pill-dot,
+.avatar-menu-env .env-pill-dot[data-env="staging"] {
+  background: var(--tone-warning-dot);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tone-warning-dot) 20%, transparent);
+}
+.env-pill:is([data-env="development"], [data-env="local"], [data-env="test"]) .env-pill-dot,
+.avatar-menu-env .env-pill-dot:is([data-env="development"], [data-env="local"], [data-env="test"]) {
+  background: var(--tone-info-dot);
+}
+.avatar-menu-env .env-pill-dot[data-env="production"] {
+  background: var(--status-good);
 }
 /* Below 1024 (RESPONSIVE §1, tablet and phone) the bar keeps the current
    page's crumb only, the search is an icon, and the environment pill's fact
@@ -1498,9 +1520,13 @@ textarea.input {
   .shell {
     grid-template-columns: 1fr;
   }
+  /* M-1: no height:auto here any more. Below 1024 px the only .sidebar in
+     the page is the navigation sheet's body, and an auto height let it grow
+     past the screen (906 px at 390x844) under the shell's overflow:hidden,
+     so its footer -- Posture, Settings, Help & docs -- could not be reached.
+     The sheet body's own rule below keeps it to the sheet's height. */
   .sidebar {
     position: static;
-    height: auto;
   }
   .grid-2 {
     grid-template-columns: 1fr;
@@ -2061,13 +2087,6 @@ input[type="checkbox"] {
 }
 
 /* --- Staged rollout ------------------------------------------------------ */
-
-/* The kill-switch card when the switch is thrown. The state is written in the
-   heading; the border is the thing that catches an eye scanning the page, not
-   the thing that carries the meaning. */
-.card-alarm {
-  border-color: var(--critical-border);
-}
 
 /* A reason field and its button on one line. Wraps rather than squeezing the
    input, because an unreadable reason box is how you get a reason nobody
@@ -8371,44 +8390,6 @@ td.cell-text {
 
 /* --- The emergency stop ---------------------------------------------------- */
 
-.emergency {
-  margin-bottom: 20px;
-  padding: 12px 18px;
-}
-.emergency.card-alarm {
-  padding: 18px 20px;
-}
-.emergency-line {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  font-size: 13px;
-}
-.emergency-title {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  font-weight: 700;
-}
-/* Resting, the stop is a neutral card (theme §4); red appears once it is
-   engaged and inside the confirm. */
-.emergency-title svg {
-  color: var(--text-muted);
-}
-.emergency.card-alarm .card-title svg {
-  color: var(--critical-text);
-}
-.emergency-explain {
-  flex: 1 1 260px;
-  font-size: 12.5px;
-}
-.emergency .confirm-inline {
-  margin: 12px 0 0;
-}
-.emergency .notice {
-  margin: 12px 0 0;
-}
 .emergency-banner a {
   font-weight: 600;
 }
@@ -8745,8 +8726,7 @@ td.cell-text {
 }
 .section-tab:focus-visible,
 .section-back:focus-visible,
-.settings-link:focus-visible,
-.posture-card:focus-visible {
+.settings-link:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
@@ -8937,33 +8917,6 @@ li[data-done="true"] > .get-started-n {
 }
 
 /* Home: posture cards. */
-.posture-row {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 14px;
-  margin-bottom: 20px;
-}
-.posture-card {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  color: var(--text-primary);
-}
-.posture-card:hover {
-  text-decoration: none;
-  border-color: var(--border-strong);
-}
-.posture-label {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-.posture-value {
-  font-size: 24px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
-}
 .posture-meter {
   display: block;
   height: 6px;
@@ -8977,18 +8930,15 @@ li[data-done="true"] > .get-started-n {
   border-radius: 6px;
   background: var(--text-muted);
 }
-.posture-card[data-tone="good"] .posture-meter > span {
+/* The Overview score ring's "How this score is made" rows. */
+.posture-part[data-tone="good"] .posture-meter > span {
   background: var(--status-good);
 }
-.posture-card[data-tone="warning"] .posture-meter > span {
+.posture-part[data-tone="warning"] .posture-meter > span {
   background: var(--status-warning);
 }
-.posture-card[data-tone="critical"] .posture-meter > span {
+.posture-part[data-tone="critical"] .posture-meter > span {
   background: var(--status-critical);
-}
-.posture-sub {
-  font-size: 12.5px;
-  color: var(--text-muted);
 }
 
 /* First run: what do you want to protect? */
@@ -9854,6 +9804,21 @@ li[data-done="true"] > .get-started-n {
   overflow-x: hidden;
   scrollbar-width: thin;
   scrollbar-color: var(--input) transparent;
+}
+/* The phone/tablet navigation sheet's body: exactly the sheet's height, so
+   the nav list scrolls between the fixed brand and the fixed footer instead
+   of pushing the footer off the screen (M-1). On a very short screen, where
+   even the fixed blocks do not fit, the whole body scrolls. */
+.sidebar.sidebar-sheet-body {
+  position: static;
+  width: 100%;
+  height: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+.sidebar.sidebar-sheet-body > .nav-groups {
+  min-height: 96px;
 }
 .sidebar.rail {
   padding: 14px 10px 12px 12px;

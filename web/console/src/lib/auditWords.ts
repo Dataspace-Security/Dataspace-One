@@ -1,4 +1,5 @@
 import type { AuditEntry } from "./api";
+import { fullTime } from "./format";
 
 /**
  * An audit entry's action as a plain sentence ("Requested a remote session
@@ -136,7 +137,13 @@ const SENTENCES: Record<string, (d: Detail, e: AuditEntry) => Part[]> = {
     "Changed the options of ",
     { b: words(e.target_id ?? "a capability") },
   ],
-  "agent.tamper_protection": () => ["Changed tamper protection for the whole workspace"],
+  // Says which way it went (D8): the row records from and to.
+  "agent.tamper_protection": (d) =>
+    d?.to === true
+      ? ["Turned on tamper protection for the whole workspace"]
+      : d?.to === false
+        ? ["Turned off tamper protection for the whole workspace"]
+        : ["Changed tamper protection for the whole workspace"],
   "agent.secrets.rotate": (d) => {
     const scope = str(d, "scope");
     if (scope === "codes") return ["Rotated the uninstall codes"];
@@ -164,6 +171,15 @@ const SENTENCES: Record<string, (d: Detail, e: AuditEntry) => Part[]> = {
   "patch.rule_updated": (d) => named("Changed patch rule", "Changed a patch rule", d),
   "patch.rule_deleted": (d) => named("Deleted patch rule", "Deleted a patch rule", d),
   "incident.resolve": () => ["Resolved an incident"],
+  // The decision is the sentence, not a "Approve: true" detail (I-9).
+  "approval.decide": (d) =>
+    d?.approve === false
+      ? ["Denied a request"]
+      : d?.once === true
+        ? ["Approved a request once"]
+        : ["Approved a request"],
+  "onboarding.dismiss": () => ["Hid the Get started checklist"],
+  "onboarding.restore": () => ["Brought back the Get started checklist"],
   "incident.breach_notification_draft": () => ["Drafted a breach notification for an incident"],
   "mail_addin.token_issue": () => ["Issued the Outlook add-in token"],
   "mail_addin.token_revoke": () => ["Revoked the Outlook add-in token"],
@@ -196,6 +212,16 @@ const SENTENCES: Record<string, (d: Detail, e: AuditEntry) => Part[]> = {
   },
   "compliance.evidence_delete": (_d, e) => named("Deleted outside evidence", "Deleted outside evidence", e.before),
   "report_pack.link_issue": () => ["Emailed a report pack download link"],
+  "report_pack.link_create": (d) => {
+    const label = str(d, "label");
+    return label
+      ? ["Made a share link to a report pack for ", { b: label }]
+      : ["Made a share link to a report pack"];
+  },
+  "report_pack.link_revoke": (d) => {
+    const who = str(d, "recipient");
+    return who ? ["Revoked the report pack link for ", { b: who }] : ["Revoked a report pack link"];
+  },
   "report_pack.link_download": () => ["A report pack was downloaded through its emailed link"],
   "report_pack.settings": () => ["Changed how long report packs and links are kept"],
   "notice.publish": (d) => {
@@ -209,8 +235,30 @@ const SENTENCES: Record<string, (d: Detail, e: AuditEntry) => Part[]> = {
   "identity.settings": () => ["Changed the sign-in security settings"],
   "signin.recovery_code_rotated": () => ["Made a new sign-in recovery code"],
   "mfa.reset": () => ["Reset a member's two-step sign-in"],
+  "mfa.verify": () => ["Passed a two-step sign-in check"],
+  "mfa.verify_failed": () => ["Failed a two-step sign-in check"],
+  "break_glass.review": () => ["Reviewed a use of emergency access"],
+  "break_glass.activate": () => ["Started emergency access"],
+  "breakglass.activate": () => ["Started emergency access"],
+  "breakglass.activated": () => ["Started emergency access"],
+  "break_glass.expire": () => ["Emergency access ran out"],
+  "breakglass.ended": () => ["Emergency access ended"],
+  "break_glass.revoke": () => ["Ended someone's emergency access"],
+  "breakglass.revoke": () => ["Ended someone's emergency access"],
+  "breakglass.request": () => ["Asked for emergency access"],
+  "breakglass.requested": () => ["Asked for emergency access"],
+  "breakglass.view": () => ["Viewed emergency access"],
+  "report_schedule.run": (d) => named("Ran report schedule", "Ran a report schedule", d),
   "policy.create": (d) => named("Created policy", "Created a policy", d),
   "policy.update": (d) => named("Changed policy", "Changed a policy", d),
+  "policy.restore": (d) => {
+    const from = str(d, "restored_version");
+    const name = str(d, "name");
+    const what: Part[] = name ? [{ b: name }] : ["a policy"];
+    return from
+      ? ["Restored ", ...what, ` to its v${from} rule`]
+      : ["Restored an earlier version of ", ...what];
+  },
   "policy.delete": (d) => named("Deleted policy", "Deleted a policy", d),
   "policy.import": () => ["Imported policies"],
   "policy.stage": (d) => named("Changed the stage of policy", "Changed a policy's stage", d),
@@ -257,6 +305,7 @@ const VERBS: Record<string, string> = {
   activate: "Activated", expire: "Expired", add: "Added", pause: "Paused",
   resume: "Resumed", confirm: "Confirmed", notify: "Notified", reject: "Rejected",
   sign_in: "Signed in", sign_out: "Signed out", enter: "Entered", decide: "Decided",
+  verify: "Verified", review: "Reviewed", enrol: "Enrolled",
 };
 
 /** The action as a sentence, in parts. */
@@ -290,6 +339,36 @@ export function actionSentence(e: AuditEntry): string {
     .join("");
 }
 
+/** The detail shapes a sentence varies on, beyond "nothing recorded":
+ *  tamper protection says which way it went. */
+const PROBE_DETAILS: Detail[] = [undefined, { to: true }, { to: false }];
+
+/**
+ * AUD-1: the actions whose sentence, as this file words it, contains the
+ * search, from the candidates (the workspace's own actions) and every
+ * action with a hand-written sentence. The server matches the names,
+ * reasons and other recorded detail itself; it cannot know that the
+ * console words mfa.totp_remove "Removed MFA TOTP", so the Audit log
+ * sends these alongside the search (q_actions). Only the fixed words of a
+ * sentence are compared: the names in it come from the detail, which the
+ * server searches. Empty for a search under 3 characters, which would
+ * match almost every action.
+ */
+export function actionsWorded(q: string, candidates: Iterable<string> = []): string[] {
+  const needle = q.trim().toLowerCase();
+  if (needle.length < 3) return [];
+  const all = new Set<string>([...Object.keys(SENTENCES), ...candidates]);
+  const out: string[] = [];
+  for (const action of all) {
+    const hit = PROBE_DETAILS.some((detail) =>
+      actionSentence({ action, detail } as AuditEntry).toLowerCase().includes(needle),
+    );
+    if (hit) out.push(action);
+    if (out.length >= 300) break;
+  }
+  return out.sort();
+}
+
 /** The sentence with its first letter lowered, to follow a name
  *  ("Samiran turned on Remote connect"). A sentence that starts with a
  *  bold name is left as it is. */
@@ -313,19 +392,29 @@ const QUIET_KEYS = new Set([
   "technician", "hostname", "outcome", "note",
 ]);
 
-function phraseValue(v: unknown): string | undefined {
+/** Ids an Audit log page resolved to names (the list's `names`): a
+ *  person's email, a device's hostname, a policy's name, INC-0006. */
+export type AuditNames = Readonly<Record<string, string>>;
+
+function phraseValue(v: unknown, names?: AuditNames): string | undefined {
   if (v === null || v === undefined || v === "") return undefined;
   if (typeof v === "boolean") return v ? "yes" : "no";
   if (typeof v === "number") return v.toLocaleString();
-  if (typeof v === "string") return v.length > 60 ? `${v.slice(0, 57)}…` : v;
+  if (typeof v === "string") {
+    // AUD-2: a recorded time in the console's format, an id by its name.
+    if (ISO_TIME.test(v)) return fullTime(v) || v;
+    const named = names?.[v];
+    if (named) return named;
+    return v.length > 60 ? `${v.slice(0, 57)}…` : v;
+  }
   if (Array.isArray(v)) {
-    const items = v.map(phraseValue).filter((x): x is string => Boolean(x));
+    const items = v.map((x) => phraseValue(x, names)).filter((x): x is string => Boolean(x));
     if (items.length === 0) return undefined;
     return items.length > 3 ? `${items.slice(0, 3).join(", ")} +${items.length - 3}` : items.join(", ");
   }
   if (typeof v === "object" && "from" in v && "to" in v) {
     const { from, to } = v as { from: unknown; to: unknown };
-    return `${phraseValue(from) ?? "none"} → ${phraseValue(to) ?? "none"}`;
+    return `${phraseValue(from, names) ?? "none"} → ${phraseValue(to, names) ?? "none"}`;
   }
   return undefined;
 }
@@ -336,7 +425,7 @@ function phraseValue(v: unknown): string | undefined {
  * Identifiers and bookkeeping keys are left to the expanded row; nested
  * objects that are not a from/to pair are skipped rather than dumped.
  */
-export function detailLine(e: AuditEntry, max = 3): string {
+export function detailLine(e: AuditEntry, max = 3, names?: AuditNames): string {
   const d = e.detail;
   if (!d) return "";
   const parts: string[] = [];
@@ -345,9 +434,160 @@ export function detailLine(e: AuditEntry, max = 3): string {
   for (const [k, v] of Object.entries(d)) {
     if (parts.length >= max) break;
     if (k === "reason" || QUIET_KEYS.has(k) || k.endsWith("_id") || k.endsWith("_ids")) continue;
-    const text = phraseValue(v);
+    const text = phraseValue(v, names);
     if (!text) continue;
     parts.push(`${words(k)}: ${text}`);
+  }
+  return parts.join(" · ");
+}
+
+/** An entry's target as the Audit log shows it: the kind in words and the
+ *  name the page resolved ("incident · INC-0006", "member ·
+ *  meera@acme.in"), or the name the detail recorded, or the id itself
+ *  (AUD-2). Undefined when the entry has no target. */
+export function auditTargetText(e: AuditEntry, names?: AuditNames): string | undefined {
+  const type = e.target_type ?? "";
+  if (!type) return undefined;
+  const noun = TARGET_NOUNS[type] ?? acronyms(type.toLowerCase().replace(/[_.-]+/g, " "));
+  const id = e.target_id ?? "";
+  if (!id) return noun;
+  const recorded = UUID_RE.test(id)
+    ? str(e.detail, "name") ?? str(e.detail, "hostname") ?? str(e.detail, "email")
+    : undefined;
+  return `${noun} · ${names?.[id] ?? recorded ?? id}`;
+}
+
+/* --- One person's own activity (My activity, I-9) ------------------------ */
+
+/** What an entry acted on, as a person reads it, and where it opens. */
+export interface AuditTarget {
+  /** The kind, in words: "incident", "request", "fingerprint". */
+  noun: string;
+  /** Its name when the entry has one, else the id's first eight. */
+  name: string;
+  /** The console page that shows it, when there is one. */
+  to?: string;
+}
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const TARGET_NOUNS: Record<string, string> = {
+  approval_request: "request",
+  custom_detector: "detector",
+  tenant_domain: "domain",
+  user: "member",
+  rbac_role: "role",
+  service_account_token: "API key",
+  siem_destination: "SIEM destination",
+  ticketing_destination: "ticketing destination",
+  notification_route: "alert route",
+  webhook_endpoint: "webhook",
+  policy_bundle: "policy bundle",
+};
+
+/** The page an entry's target opens on, by its kind; ids only. */
+function targetLink(type: string, id: string): string | undefined {
+  const enc = encodeURIComponent(id);
+  switch (type) {
+    case "incident":
+      return `/incidents/${enc}`;
+    case "approval_request":
+      return `/approvals?id=${enc}`;
+    case "device":
+      return `/devices/${enc}`;
+    case "policy":
+      return `/policies?edit=${enc}`;
+    case "remote_session":
+      return `/remote/${enc}`;
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * What an entry acted on, from its own target and detail: the name the
+ * detail recorded (a policy's or a domain's), or the target id itself when
+ * it is a name (a fingerprint, a detector's slug), or the id's first eight
+ * with a link to its page. Undefined for workspace-wide actions.
+ */
+export function auditTarget(e: AuditEntry): AuditTarget | undefined {
+  const type = e.target_type ?? "";
+  const id = e.target_id ?? "";
+  if (!type || !id || type === "tenant" || type === "session") return undefined;
+  const isId = UUID_RE.test(id);
+  const named =
+    str(e.detail, "name") ??
+    str(e.detail, "domain") ??
+    str(e.detail, "hostname") ??
+    str(e.detail, "email") ??
+    str(e.detail, "filename");
+  return {
+    noun: TARGET_NOUNS[type] ?? words(type).toLowerCase(),
+    name: named ?? (isId ? id.slice(0, 8) : id),
+    to: isId ? targetLink(type, id) : undefined,
+  };
+}
+
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/;
+
+/** A detail value as words, or undefined when it is not worth a reader's
+ *  time on this line (nested settings beyond a from/to pair). */
+function activityValue(v: unknown, time: (iso: string) => string): string | undefined {
+  if (typeof v === "string" && ISO_TIME.test(v)) return time(v);
+  return phraseValue(v);
+}
+
+/** The settings that changed between a {from, to} pair of objects:
+ *  "expiry hours 48 → 24". */
+function settingsChanges(from: unknown, to: unknown): string | undefined {
+  if (!from || !to || typeof from !== "object" || typeof to !== "object") return undefined;
+  const a = from as Record<string, unknown>;
+  const b = to as Record<string, unknown>;
+  const changed = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter(
+    (k) => JSON.stringify(a[k]) !== JSON.stringify(b[k]),
+  );
+  if (changed.length === 0) return "no setting changed";
+  return changed
+    .slice(0, 3)
+    .map((k) => `${words(k).toLowerCase()} ${phraseValue(a[k]) ?? "none"} → ${phraseValue(b[k]) ?? "none"}`)
+    .join(", ")
+    .concat(changed.length > 3 ? ` and ${changed.length - 3} more` : "");
+}
+
+/** Detail keys the sentence or the target already says. */
+const SAID_BY_SENTENCE: Record<string, string[]> = {
+  "approval.decide": ["approve", "once"],
+};
+
+/**
+ * One person's own action detail as a short human line (My activity):
+ * the reason first, then up to three facts. Hashes, ids and bookkeeping are
+ * left out, times are written the console's way, a settings change says
+ * what changed ("expiry hours 48 → 24"), and nested figures (a health
+ * report) are left to the Audit log rather than dumped here.
+ */
+export function activityDetail(e: AuditEntry, time: (iso: string) => string, max = 3): string {
+  const d = e.detail;
+  if (!d) return "";
+  const said = new Set([
+    ...(SAID_BY_SENTENCE[e.action] ?? []),
+    "name", "domain", "hostname", "email", "filename",
+  ]);
+  const parts: string[] = [];
+  const reason = typeof d.reason === "string" ? d.reason.trim() : "";
+  if (reason) parts.push(`“${reason.length > 80 ? `${reason.slice(0, 77)}…` : reason}”`);
+  if ("from" in d && "to" in d && typeof d.from === "object" && typeof d.to === "object") {
+    const changes = settingsChanges(d.from, d.to);
+    if (changes) parts.push(changes.charAt(0).toUpperCase() + changes.slice(1));
+  }
+  for (const [k, v] of Object.entries(d)) {
+    if (parts.length >= max) break;
+    if (k === "reason" || k === "from" || k === "to" || said.has(k) || QUIET_KEYS.has(k)) continue;
+    if (k.endsWith("_id") || k.endsWith("_ids") || k.endsWith("_hash") || k === "bulk") continue;
+    const text = activityValue(v, time);
+    if (!text) continue;
+    const label = k === "ring" || k.endsWith("_ring") ? ringName(text) ?? text : text;
+    parts.push(`${words(k)}: ${label}`);
   }
   return parts.join(" · ");
 }

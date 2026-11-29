@@ -540,5 +540,5 @@ export function pendingRoleText(p: PendingRole, currentRole: string): string {
   const now = currentRole
     ? `the ${currentRole.charAt(0).toUpperCase()}${currentRole.slice(1)} role`
     : "their current role";
-  return `${what}${from} is waiting for a second Owner or Admin in Change approvals. Until then they have ${now}.`;
+  return `${what}${from} is waiting for another member of this workspace to approve it in Change approvals. Until then they have ${now}.`;
 }

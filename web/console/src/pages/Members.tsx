@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { waitingForApproval } from "../lib/api-p8";
+import { resultTone, waitingForApproval } from "../lib/api-p8";
 import { Link, useSearchParams } from "react-router-dom";
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import {
@@ -19,7 +19,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { ApiError, api, type Invitation, type SessionInfo } from "../lib/api";
+import { ApiError, api, type Invitation, type PendingInvitation, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { identityApi, type MfaCoverageRow } from "../lib/identity";
@@ -141,11 +141,21 @@ export function Members({
   const members = useAsync(() => api.members(), [], { onUnauthenticated });
   // Invitations and the SSO state are administrator-only reads; everyone
   // else sees the member list alone, the same as GET /api/v1/users allows.
-  const invitations = useAsync(
-    () => (isAdmin ? api.invitations() : Promise.resolve([])),
+  const invitationsRead = useAsync(
+    () =>
+      isAdmin
+        ? api.invitationsAndPending()
+        : Promise.resolve({ invitations: [], pending: [] as PendingInvitation[] }),
     [isAdmin],
     { onUnauthenticated },
   );
+  const invitations = {
+    data: invitationsRead.data?.invitations,
+    reload: invitationsRead.reload,
+  };
+  // Owner or Admin invitations held for a second person: not invitations
+  // yet, so not rows, but listed so nobody files them again.
+  const heldInvites = invitationsRead.data?.pending ?? [];
   const sso = useAsync(
     () => (isAdmin ? api.oidcConfig() : Promise.resolve(undefined)),
     [isAdmin],
@@ -160,6 +170,15 @@ export function Members({
     { onUnauthenticated },
   );
   const ssoRequired = identity.data?.sso_required;
+  // M-4: whether making someone an Owner or Admin waits for a second
+  // person (role.grant_admin; on unless the owner switched it off). A failed
+  // read is "unknown", and the confirm then says it may wait.
+  const gate = useAsync(
+    () => (isAdmin ? api.changeSettings().catch(() => undefined) : Promise.resolve(undefined)),
+    [isAdmin],
+    { onUnauthenticated },
+  );
+  const grantGate = gate.data?.settings["role.grant_admin"];
 
   // A key scoped "scim" means an identity provider creates and suspends
   // accounts; the sign-in panel says so rather than claiming nothing syncs.
@@ -180,13 +199,18 @@ export function Members({
     (coverage.data ?? []).map((c) => [c.user_id, c]),
   );
 
-  const [query, setQuery] = useState("");
+  // The filter, the facets and the sort are kept in the URL (q, role, auth,
+  // status, sort), so a reload or a shared link shows the same list.
+  const [params, setParams] = useSearchParams();
+  const listParam = (k: string) => (params.get(k) ?? "").split(",").filter(Boolean);
+  const [query, setQuery] = useState(() => params.get("q") ?? "");
   // The table's own order (its sort), so the export matches the screen.
   const [sortedRows, setSortedRows] = useState<MemberRow[] | undefined>();
-  const [params] = useSearchParams();
   const invitedTab = params.get("tab") === "invited";
   const tabStatus = invitedTab ? INVITED_STATUS : DEFAULT_STATUS;
-  const [statusF, setStatusF] = useState<string[]>(tabStatus);
+  const [statusF, setStatusF] = useState<string[]>(() =>
+    params.has("status") ? listParam("status") : tabStatus,
+  );
   // Moving between the Members and Invitations tabs keeps this page
   // mounted (same path, new query): the Status facet follows the tab.
   const [shownTab, setShownTab] = useState(invitedTab);
@@ -194,14 +218,45 @@ export function Members({
     setShownTab(invitedTab);
     setStatusF(tabStatus);
   }
-  const [roleF, setRoleF] = useState<string[]>([]);
-  const [authF, setAuthF] = useState<string[]>([]);
+  const [roleF, setRoleF] = useState<string[]>(() => listParam("role"));
+  const [authF, setAuthF] = useState<string[]>(() => listParam("auth"));
+  const [sort] = useState(() => {
+    const raw = params.get("sort") ?? "";
+    const id = raw.replace(/^-/, "");
+    return id ? [{ id, desc: raw.startsWith("-") }] : undefined;
+  });
+  const [sortParam, setSortParam] = useState(() => params.get("sort") ?? "");
+  const latestParams = useRef(params);
+  latestParams.current = params;
+  useEffect(() => {
+    const next = new URLSearchParams(latestParams.current);
+    const put = (k: string, v: string) => (v ? next.set(k, v) : next.delete(k));
+    put("q", query.trim());
+    put("role", roleF.join(","));
+    put("auth", authF.join(","));
+    const sameAsTab =
+      statusF.length === tabStatus.length && statusF.every((v) => (tabStatus as readonly string[]).includes(v));
+    if (sameAsTab) next.delete("status");
+    else next.set("status", statusF.join(","));
+    put("sort", sortParam);
+    if (next.toString() !== latestParams.current.toString()) setParams(next, { replace: true });
+    // tabStatus follows the tab, which is itself in the URL.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, roleF, authF, statusF, sortParam]);
   const [inviting, setInviting] = useState(false);
   const [message, setMessage] = useState<Message | undefined>();
   const [pending, setPending] = useState<
-    { kind: "remove" | "suspend" | "evidence" | "reset2fa"; row: MemberRow } | undefined
+    { kind: "remove" | "suspend" | "evidence" | "reset2fa" | "revoke"; row: MemberRow } | undefined
   >();
   const [busy, setBusy] = useState<string | undefined>();
+  // Bulk actions on the selected members: change role (not to Owner or
+  // Admin, which keep their own confirm one at a time), end sessions, suspend.
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [selectionReset, setSelectionReset] = useState(0);
+  const [bulk, setBulk] = useState<
+    { kind: "role"; role: string } | { kind: "sessions" } | { kind: "suspend" } | undefined
+  >();
+  const [bulkBusy, setBulkBusy] = useState(false);
   // A demotion waits for a confirm; a role change's outcome is also a toast,
   // because the notice sits above the table, often scrolled out of view.
   const [roleConfirm, setRoleConfirm] = useState<{ row: MemberRow; role: string } | undefined>();
@@ -214,7 +269,11 @@ export function Members({
     else toast.success(message.text);
   }, [message]);
   const requestRoleChange = (row: MemberRow, role: string) => {
-    if (isDemotion(row.role, role)) {
+    // Picking the role they already have changes nothing: send nothing.
+    if (role === row.role) return;
+    // A demotion, and (M-4) a grant of Owner or Admin -- the highest-privilege
+    // change in the console -- wait for a confirm.
+    if (isDemotion(row.role, role) || isAdminGrant(row.role, role)) {
       setRoleConfirm({ row, role });
       return;
     }
@@ -303,7 +362,9 @@ export function Members({
     setBusy(row.id);
     try {
       const text = await action();
-      setMessage({ tone, text });
+      // A change held for a second person is a warning, never a success
+      // check (resultTone), whatever the action expected.
+      setMessage({ tone: tone === "success" ? resultTone(text) : tone, text });
       setPending(undefined);
       reload();
     } catch (err) {
@@ -392,7 +453,7 @@ export function Members({
       case "resend":
         return resend(row);
       case "revoke":
-        return revokeInvite(row);
+        return setPending({ kind: "revoke", row });
       case "sessions":
         return endSessions(row);
       case "evidence":
@@ -407,6 +468,65 @@ export function Members({
         return setPending({ kind: "reset2fa", row });
     }
   };
+
+  // The selected rows the reader can see now: a selection a later filter
+  // has hidden is not acted on.
+  const selectedMembers = visible.filter(
+    (r) => r.kind === "member" && selectedIds.includes(`${r.kind}:${r.id}`),
+  );
+  const allowedBy = (row: MemberRow, id: MemberActionId) =>
+    memberActions(actor, row).some((a) => a.id === id && !a.disabled);
+  const bulkTargets = (b: NonNullable<typeof bulk>): MemberRow[] =>
+    selectedMembers.filter((r) =>
+      b.kind === "role"
+        ? canEditRole(actor, r).ok && r.role !== b.role && assignableRoles(actor.role).includes(b.role as never)
+        : b.kind === "sessions"
+          ? allowedBy(r, "sessions")
+          : !r.disabled && allowedBy(r, "suspend"),
+    );
+  const runBulk = async (b: NonNullable<typeof bulk>, reason?: string) => {
+    const targets = bulkTargets(b);
+    if (targets.length === 0 || bulkBusy) return;
+    setBulkBusy(true);
+    const failed: string[] = [];
+    let held = 0;
+    for (const row of targets) {
+      try {
+        if (b.kind === "role") {
+          const r = await api.changeRole(row.id, b.role);
+          if (waitingForApproval(r)) held++;
+        } else if (b.kind === "sessions") await api.revokeUserSessions(row.id);
+        else await api.suspendUser(row.id, reason ?? "");
+      } catch (err) {
+        if (err instanceof ApiError && err.isUnauthenticated) {
+          onUnauthenticated();
+          return;
+        }
+        failed.push(`${row.email} (${err instanceof Error ? err.message : "failed"})`);
+      }
+    }
+    const done = targets.length - failed.length;
+    const what =
+      b.kind === "role"
+        ? `Changed ${done} ${done === 1 ? "person" : "people"} to ${ROLE_LABEL[b.role] ?? b.role}`
+        : b.kind === "sessions"
+          ? `Ended every session for ${done} ${done === 1 ? "person" : "people"}`
+          : `Suspended ${done} ${done === 1 ? "person" : "people"}`;
+    const parts = [`${what}. Written to the audit log.`];
+    if (held > 0) parts.push(`${held} of them wait for another member's approval.`);
+    if (failed.length > 0) parts.push(`Not done: ${failed.join(", ")}.`);
+    setMessage({
+      tone: failed.length > 0 || held > 0 ? "warning" : "success",
+      text: parts.join(" "),
+    });
+    setBulkBusy(false);
+    setBulk(undefined);
+    setSelectedIds([]);
+    setSelectionReset((n) => n + 1);
+    reload();
+  };
+  const bulkSkipped = bulk ? selectedMembers.length - bulkTargets(bulk).length : 0;
+  const BULK_ROLES = assignableRoles(actor.role).filter((r) => r !== "owner" && r !== "admin");
 
   const activeMembers = rows.filter(
     (r) => r.kind === "member" && !r.disabled,
@@ -466,11 +586,13 @@ export function Members({
           valueLabel: ssoRequired ? "On" : "Off",
           label: "SSO required",
           hint: ssoRequired
-            ? "Members must sign in through the identity provider; the emailed code is refused for them. Change it in Sign-in settings."
+            ? "Members must sign in through the identity provider; the emailed code is refused for them. Change it under Security controls, Sign-in security."
             : ssoOn
-              ? "An identity provider is set up but not required, so members can still sign in with an emailed code; turn on Require SSO in Sign-in settings to stop that."
-              : "No identity provider is set up, so every member signs in with an emailed code.",
-          to: "/settings/sign-in",
+              ? "An identity provider is set up but not required, so members can still sign in with an emailed code; turn on Require SSO under Security controls, Sign-in security, to stop that."
+              : "No identity provider is set up, so every member signs in with an emailed code. Set one up under Sign-in & SSO first.",
+          // M-2: Require SSO lives on Security controls; with no identity
+          // provider the first step is setting one up on Sign-in & SSO.
+          to: ssoOn || ssoRequired ? "/settings/security#sign-in-security" : "/settings/sign-in",
         }
       : {
           key: "sso",
@@ -635,6 +757,34 @@ export function Members({
 
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
 
+      {heldInvites.length > 0 ? (
+        <section
+          aria-label="Invitations waiting for approval"
+          className="rounded-lg border border-tone-warning-dot/40 bg-tone-warning-bg px-4 py-3 text-[13px] text-tone-warning-fg"
+        >
+          <strong className="font-semibold">
+            {heldInvites.length === 1
+              ? "1 invitation is waiting for approval"
+              : `${heldInvites.length} invitations are waiting for approval`}
+          </strong>
+          <ul className="mt-1 flex list-disc flex-col gap-0.5 pl-5">
+            {heldInvites.map((h) => (
+              <li key={h.approval_id}>
+                {h.emails.length > 0 ? h.emails.join(", ") : "Addresses not recorded"}
+                {h.role ? ` as ${ROLE_LABEL[h.role] ?? h.role}` : ""}. Nothing is sent until another
+                member of this workspace approves it in{" "}
+                <InfoTooltip text="Opens the queue where another member approves or refuses it; the requester can cancel it there.">
+                  <Link to="/change-approvals" className="font-medium text-link hover:underline">
+                    Change approvals
+                  </Link>
+                </InfoTooltip>
+                ; the request ends <span title={absoluteTime(h.expires_at)}>{relativeTime(h.expires_at)}</span>.
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+
       {members.error ? (
         <section className="rounded-lg border border-border bg-card shadow-sm">
           <ErrorState
@@ -652,10 +802,120 @@ export function Members({
             "[&_td]:py-2 sm:[&_input[aria-label=Search]]:w-[280px]",
           )}
         >
+          {isAdmin && selectedMembers.length > 0 ? (
+            <div
+              role="region"
+              aria-label="Bulk member actions"
+              className="mb-3 flex flex-wrap items-center gap-2"
+            >
+              <span aria-live="polite" className="text-[13px] tabular-nums text-foreground-secondary">
+                {selectedMembers.length} selected
+              </span>
+              <InfoTooltip text="Changes every selected member to this role, after a confirm; Owner and Admin are granted one at a time from the row.">
+                <span className="relative inline-flex">
+                  <select
+                    aria-label="Change role of the selected members"
+                    className="h-8 appearance-none rounded-md border border-input bg-card py-0 pr-7 pl-2.5 text-[13px] font-medium text-foreground hover:bg-muted disabled:opacity-60"
+                    value=""
+                    disabled={bulkBusy}
+                    onChange={(e) => e.target.value && setBulk({ kind: "role", role: e.target.value })}
+                  >
+                    <option value="">Change role to…</option>
+                    {BULK_ROLES.map((r) => (
+                      <option key={r} value={r}>
+                        {ROLE_LABEL[r] ?? r}
+                      </option>
+                    ))}
+                  </select>
+                  <ChevronDown
+                    aria-hidden="true"
+                    className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-foreground-secondary"
+                  />
+                </span>
+              </InfoTooltip>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={bulkBusy}
+                onClick={() => setBulk({ kind: "sessions" })}
+              >
+                End sessions…
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                intent="danger"
+                disabled={bulkBusy}
+                onClick={() => setBulk({ kind: "suspend" })}
+              >
+                Suspend…
+              </Button>
+            </div>
+          ) : null}
+
+          {bulk && bulk.kind === "suspend" ? (
+            <section className="mb-3 rounded-lg border border-border bg-card p-4 shadow-sm" aria-label="Confirm the bulk action">
+              <ConfirmReason
+                title={`Suspend ${bulkTargets(bulk).length} ${bulkTargets(bulk).length === 1 ? "person" : "people"}?`}
+                body={`Their sessions end now and they cannot sign in until reinstated. Roles and grants are kept. The reason goes in the audit log for each.${bulkSkipped > 0 ? ` ${bulkSkipped} selected can't be suspended by you (yourself, an owner, or already suspended) and are left as they are.` : ""}`}
+                confirmLabel="Suspend"
+                busy={bulkBusy}
+                onCancel={() => setBulk(undefined)}
+                onConfirm={(reason) => void runBulk(bulk, reason)}
+              />
+            </section>
+          ) : bulk ? (
+            <section
+              className="mb-3 rounded-lg border border-border bg-card p-4 shadow-sm"
+              aria-label="Confirm the bulk action"
+            >
+              <strong className="text-sm">
+                {bulk.kind === "role"
+                  ? `Change ${bulkTargets(bulk).length} ${bulkTargets(bulk).length === 1 ? "person" : "people"} to ${ROLE_LABEL[bulk.role] ?? bulk.role}?`
+                  : `End every session for ${bulkTargets(bulk).length} ${bulkTargets(bulk).length === 1 ? "person" : "people"}?`}
+              </strong>
+              <p className="mt-0.5 text-sm text-muted-foreground">
+                {bulk.kind === "role"
+                  ? "Anyone moving down loses what their old role could do. It takes effect at their next request and is written to the audit log for each."
+                  : "They are signed out everywhere and can sign straight back in. Written to the audit log for each."}
+                {bulkSkipped > 0
+                  ? ` ${bulkSkipped} selected ${bulkSkipped === 1 ? "is" : "are"} left as ${bulkSkipped === 1 ? "is" : "they are"}: already that role, or not yours to change.`
+                  : ""}
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant={bulk.kind === "role" ? "default" : "destructive"}
+                  disabled={bulkBusy || bulkTargets(bulk).length === 0}
+                  onClick={() => void runBulk(bulk)}
+                >
+                  {bulkBusy
+                    ? "Working…"
+                    : bulk.kind === "role"
+                      ? `Change to ${ROLE_LABEL[bulk.role] ?? bulk.role}`
+                      : "End sessions"}
+                </Button>
+                <Button type="button" size="sm" variant="outline" onClick={() => setBulk(undefined)}>
+                  Cancel
+                </Button>
+              </div>
+            </section>
+          ) : null}
+
           <DataTable<MemberRow>
             columns={columns}
             data={visible}
             onSortedData={setSortedRows}
+            selectable={isAdmin}
+            onSelected={setSelectedIds}
+            selectionResetKey={selectionReset}
+            defaultSorting={sort}
+            onSortingChange={(x) =>
+              setSortParam(x[0] ? `${x[0].desc ? "-" : ""}${x[0].id}` : "")
+            }
             getRowId={(r) => `${r.kind}:${r.id}`}
             totalRows={visible.length}
             search={{
@@ -696,8 +956,21 @@ export function Members({
                 Change {roleConfirm.row.email} to {ROLE_LABEL[roleConfirm.role] ?? roleConfirm.role}?
               </AlertDialogTitle>
               <AlertDialogDescription>
-                {demotionText(roleConfirm.row.role, roleConfirm.role)} It takes effect at their
-                next request and is written to the audit log; you can change it back here.
+                {isAdminGrant(roleConfirm.row.role, roleConfirm.role) ? (
+                  <>
+                    {grantText(roleConfirm.role)}{" "}
+                    {grantGate === "direct"
+                      ? "It takes effect at their next request and is written to the audit log."
+                      : grantGate === "two_person"
+                        ? "This waits for another member of this workspace to approve it in Change approvals; nothing changes until they do."
+                        : "If this workspace asks for a second person, it waits for another member to approve it in Change approvals."}
+                  </>
+                ) : (
+                  <>
+                    {demotionText(roleConfirm.row.role, roleConfirm.role)} It takes effect at their
+                    next request and is written to the audit log; you can change it back here.
+                  </>
+                )}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -710,14 +983,45 @@ export function Members({
                   void changeRole(row, role);
                 }}
               >
-                Change to {ROLE_LABEL[roleConfirm.role] ?? roleConfirm.role}
+                {isAdminGrant(roleConfirm.row.role, roleConfirm.role) && grantGate === "two_person"
+                  ? "Ask for approval"
+                  : `Change to ${ROLE_LABEL[roleConfirm.role] ?? roleConfirm.role}`}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>
       ) : null}
 
-      {pending?.kind === "reset2fa" ? (
+      {pending?.kind === "revoke" ? (
+        <section
+          className="rounded-lg border border-border bg-card p-4 shadow-sm"
+          aria-label="Confirm revoking the invitation"
+        >
+          <strong className="text-sm">Revoke the invitation for {pending.row.email}?</strong>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            Its link stops working at once. To let them in later, invite them again. The revoke is
+            written to the audit log.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              disabled={busy === pending.row.id}
+              onClick={() => {
+                const row = pending.row;
+                setPending(undefined);
+                void revokeInvite(row);
+              }}
+            >
+              {busy === pending.row.id ? "Working…" : "Revoke invitation"}
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => setPending(undefined)}>
+              Keep it
+            </Button>
+          </div>
+        </section>
+      ) : pending?.kind === "reset2fa" ? (
         <section
           className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 shadow-sm"
           aria-label="Confirm resetting 2-step"
@@ -797,8 +1101,11 @@ export function Members({
           </h2>
           <p className="mt-1 text-[13px] text-foreground-secondary">
             Five built-in roles: the four below run the console, and Employee
-            signs in to My activity only. Custom roles under Organization ›
-            Roles add permissions to them.
+            signs in to My activity only. Custom roles, on{" "}
+            <Link to="/roles" className="text-link hover:underline">
+              Roles
+            </Link>
+            , add permissions to them.
           </p>
           <div className={cn("mt-3 overflow-x-auto", SENTENCE_TH)}>
             <table className="w-full border-collapse text-[13px]">
@@ -888,12 +1195,24 @@ export function Members({
                 ? " Your identity provider creates and suspends accounts; a change made here to a synced person may be undone at its next sync, so make it there."
                 : " Nothing syncs from a directory; removals here are the only removals."}
             </p>
-            <Link
-              to="/settings/sign-in"
-              className="mt-2 inline-block text-[12.5px] font-semibold text-link hover:underline"
-            >
-              Sign-in settings →
-            </Link>
+            <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+              <InfoTooltip text="The identity provider (OIDC or SAML), allowed domains and sessions.">
+                <Link
+                  to="/settings/sign-in"
+                  className="inline-block text-[12.5px] font-semibold text-link hover:underline"
+                >
+                  Sign-in settings →
+                </Link>
+              </InfoTooltip>
+              <InfoTooltip text="Require SSO and the two-step policy for members are on Security controls, under Sign-in security.">
+                <Link
+                  to="/settings/security#sign-in-security"
+                  className="inline-block text-[12.5px] font-semibold text-link hover:underline"
+                >
+                  Require SSO and two-step →
+                </Link>
+              </InfoTooltip>
+            </div>
           </section>
         ) : null}
       </div>
@@ -1004,6 +1323,18 @@ function isDemotion(from: string, to: string): boolean {
   const a = ROLE_RANK.indexOf(from);
   const b = ROLE_RANK.indexOf(to);
   return a >= 0 && b > a;
+}
+
+/** M-4: a move up to Owner or Admin. */
+function isAdminGrant(from: string, to: string): boolean {
+  return (to === "owner" || to === "admin") && ROLE_RANK.indexOf(to) < ROLE_RANK.indexOf(from);
+}
+
+/** What an Owner or Admin grant hands over, in a sentence. */
+function grantText(to: string): string {
+  return to === "owner"
+    ? "Owners can do everything in this workspace: everything an Admin can, plus billing, the owner-only security switches, and making or removing other Owners."
+    : "Admins can change policies, members, roles, integrations and settings, and approve other people's changes.";
 }
 
 /** What a demotion takes away, in a sentence. */
@@ -1360,6 +1691,20 @@ function InviteSheet({
   const [role, setRole] = useState("analyst");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | undefined>();
+  // Closing with addresses typed asks first; the addresses are cleared only
+  // on Discard (or once sent), so nothing typed is lost by a stray Esc.
+  const [askDiscard, setAskDiscard] = useState(false);
+  const discard = () => {
+    setText("");
+    setError(undefined);
+    setAskDiscard(false);
+    onClose();
+  };
+  const tryClose = () => {
+    if (sending) return;
+    if (text.trim()) setAskDiscard(true);
+    else onClose();
+  };
 
   const emails = parseEmails(text);
   // What was typed but is not an address; listed rather than dropped, so
@@ -1379,6 +1724,8 @@ function InviteSheet({
     try {
       const r = await api.createInvitations(emails, role);
       const waiting = waitingForApproval(r);
+      setText("");
+      setAskDiscard(false);
       if (waiting) {
         onSent(waiting, "warning");
         return;
@@ -1413,7 +1760,7 @@ function InviteSheet({
   };
 
   return (
-    <Sheet open={open} onOpenChange={(o) => (o ? undefined : onClose())}>
+    <Sheet open={open} onOpenChange={(o) => (o ? undefined : tryClose())}>
       <SheetContent
         side="right"
         showCloseButton={false}
@@ -1441,7 +1788,7 @@ function InviteSheet({
               size="icon-sm"
               className="ml-auto text-foreground-secondary"
               aria-label="Close"
-              onClick={onClose}
+              onClick={tryClose}
             >
               <X aria-hidden="true" />
             </Button>
@@ -1586,8 +1933,27 @@ function InviteSheet({
           {error ? <Notice>{error}</Notice> : null}
         </form>
 
+        {askDiscard ? (
+          <div
+            role="alertdialog"
+            aria-label="Discard these invites?"
+            className="flex flex-wrap items-center gap-2 border-t border-border bg-tone-warning-bg px-[22px] py-3 text-[13px] text-tone-warning-fg"
+          >
+            <span className="min-w-0 flex-1">
+              Discard these invites? The {emails.length || "typed"}{" "}
+              {emails.length === 1 ? "address" : "addresses"} you typed will be cleared; nothing was sent.
+            </span>
+            <Button type="button" size="sm" intent="neutral" autoFocus onClick={() => setAskDiscard(false)}>
+              Keep editing
+            </Button>
+            <Button type="button" size="sm" variant="destructive" onClick={discard}>
+              Discard
+            </Button>
+          </div>
+        ) : null}
+
         <div className="flex justify-end gap-2 border-t border-border bg-head px-[22px] py-3.5">
-          <Button type="button" intent="neutral" onClick={onClose}>
+          <Button type="button" intent="neutral" onClick={tryClose}>
             Cancel
           </Button>
           <InfoTooltip text="Emails an invitation to each address; each link stops working after 7 days.">

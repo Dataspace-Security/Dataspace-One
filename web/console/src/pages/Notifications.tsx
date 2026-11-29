@@ -48,14 +48,22 @@ import {
   announceUnreadChanged,
   canToggleChannel,
   describeEvents,
+  foldRepeats,
+  lockedRowNote,
   markedReadMessage,
   minutesToTime,
+  noticeText,
   routeStatus,
+  unavailableReason,
   timeToMinutes,
   unreadLabel,
   type Channel,
 } from "../lib/notifications";
-import { absoluteTime, relativeTime } from "../lib/format";
+import {
+  absoluteTime,
+  dayLabel as consoleDayLabel,
+  relativeTime,
+} from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -245,19 +253,11 @@ const INBOX_DAYS = 7;
 /** How many notices the inbox asks for per view: the newest of the week. */
 const FEED_LIMIT = 100;
 
-/** "Thu 26 Nov" -- a day group's date, in the viewer's locale, with the
- *  year when it is not this year. The server's own "now" is not in the
- *  feed, so the grouping is the local day. */
+/** "Thu 26 Nov" -- a day group's date in the console's own day format,
+ *  with the year when it is not this year. The server's own "now" is not
+ *  in the feed, so the grouping is the local day. */
 function dayLabel(ms: number): string {
-  const d = new Date(ms);
-  return d.toLocaleDateString(undefined, {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    ...(d.getFullYear() === new Date().getFullYear()
-      ? {}
-      : { year: "numeric" as const }),
-  });
+  return consoleDayLabel(new Date(ms).toISOString());
 }
 
 /**
@@ -347,13 +347,17 @@ export function Notifications({
 
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<Message | undefined>();
+  // What the last "Mark all read" marked, for its Undo (N4).
+  const [undoIds, setUndoIds] = useState<string[] | undefined>();
 
   const markAll = async () => {
     setBusy(true);
     setMsg(undefined);
+    setUndoIds(undefined);
     try {
       const r = await api.markNotificationsRead("all");
       setMsg({ tone: "success", text: markedReadMessage(r.marked) });
+      if (r.ids && r.ids.length > 0) setUndoIds(r.ids);
       feed.reload();
       // The bell in the top bar counts the same notices; tell it now
       // rather than waiting for its next poll.
@@ -368,9 +372,11 @@ export function Notifications({
     }
   };
 
-  const markOne = (id: string) => {
+  // A folded row stands for each identical notice under it: following it,
+  // or its dot, marks them all.
+  const markOne = (ids: string[]) => {
     void api
-      .markNotificationsRead([id])
+      .markNotificationsRead(ids)
       .then(() => {
         feed.reload();
         announceUnreadChanged();
@@ -378,6 +384,29 @@ export function Notifications({
       .catch(() => {
         // The link already opened; the dot catches up on the next poll.
       });
+  };
+
+  const markUnread = async (ids: string[], undo = false) => {
+    setBusy(true);
+    try {
+      await api.markNotificationsUnread(ids);
+      if (undo) {
+        setUndoIds(undefined);
+        setMsg({
+          tone: "success",
+          text: `Put ${ids.length} notification${ids.length === 1 ? "" : "s"} back to unread.`,
+        });
+      }
+      feed.reload();
+      announceUnreadChanged();
+    } catch (err) {
+      setMsg({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Could not mark them unread",
+      });
+    } finally {
+      setBusy(false);
+    }
   };
 
   // The band's other numbers, each from the source the rest of the console
@@ -419,8 +448,9 @@ export function Notifications({
     ).length;
   const matching = feed.data?.matching ?? visible.length;
 
-  // Day groups, newest first within a day (the feed's own order).
-  const groups = dayGroups(visible);
+  // Identical notices fold into the newest (N1), then day groups, newest
+  // first within a day (the feed's own order).
+  const groups = dayGroups(foldRepeats(visible));
 
   const {
     on: channelsOn,
@@ -590,7 +620,25 @@ export function Notifications({
         }
       />
 
-      {msg ? <Notice tone={msg.tone}>{msg.text}</Notice> : null}
+      {msg ? (
+        <Notice tone={msg.tone}>
+          {msg.text}
+          {undoIds && msg.tone === "success" ? (
+            <>
+              {" "}
+              <button
+                type="button"
+                className="linklike font-semibold"
+                disabled={busy}
+                title="Puts back to unread exactly the notifications Mark all read just marked."
+                onClick={() => void markUnread(undoIds, true)}
+              >
+                Undo
+              </button>
+            </>
+          ) : null}
+        </Notice>
+      ) : null}
 
       <StatBand
         cells={bandCells}
@@ -646,8 +694,11 @@ export function Notifications({
                     <ul className="m-0 list-none p-0">
                       {g.rows.map((n) => {
                         const tone = rowTone(n.kind);
-                        const unread = !n.read_at;
+                        const all = [n, ...n.repeats];
+                        const unreadIds = all.filter((x) => !x.read_at).map((x) => x.id);
+                        const unread = unreadIds.length > 0;
                         const cat = categoryOf(n.kind);
+                        const oldest = n.repeats[n.repeats.length - 1];
                         return (
                           <li
                             key={n.id}
@@ -675,9 +726,9 @@ export function Notifications({
                                   "notif-row-title block text-sm leading-snug",
                                   unread ? "font-semibold" : "font-medium",
                                 )}
-                                title={n.title}
+                                title={noticeText(n.title)}
                               >
-                                {n.title}
+                                {noticeText(n.title)}
                               </span>
                               <span className="muted notif-row-meta mt-1 block text-[12.5px] text-muted-foreground">
                                 <span className="mr-0.5 inline-flex translate-y-[2px] [&_svg]:size-3.5">
@@ -685,13 +736,24 @@ export function Notifications({
                                 </span>{" "}
                                 {TABS.find((t) => t.id === cat)?.label ??
                                   "Notice"}
-                                {n.body ? ` · ${n.body}` : ""} ·{" "}
+                                {n.body ? ` · ${noticeText(n.body)}` : ""} ·{" "}
                                 <time
                                   dateTime={n.created_at}
                                   title={absoluteTime(n.created_at)}
                                 >
                                   {relativeTime(n.created_at)}
                                 </time>
+                                {oldest ? (
+                                  <span
+                                    data-testid="notif-repeats"
+                                    title={`The same notice was also sent ${all
+                                      .slice(1)
+                                      .map((x) => absoluteTime(x.created_at))
+                                      .join(", ")}.`}
+                                  >
+                                    {` · sent ${all.length} times since ${consoleDayLabel(oldest.created_at)}`}
+                                  </span>
+                                ) : null}
                               </span>
                             </span>
                             {n.link ? (
@@ -706,7 +768,9 @@ export function Notifications({
                                     }),
                                     "max-sm:col-start-2 max-sm:row-start-2 max-sm:justify-self-start",
                                   )}
-                                  onClick={() => markOne(n.id)}
+                                  onClick={() => {
+                                    if (unread) markOne(unreadIds);
+                                  }}
                                 >
                                   {actionLabel(n.kind)}
                                 </Link>
@@ -714,17 +778,32 @@ export function Notifications({
                             ) : (
                               <span className="max-sm:hidden" />
                             )}
-                            <span
-                              className={cn(
-                                "notif-row-dot size-2 justify-self-center rounded-full max-sm:col-start-3 max-sm:row-start-1",
-                                unread
-                                  ? "bg-primary shadow-[0_0_0_3px_color-mix(in_srgb,var(--primary)_18%,transparent)]"
-                                  : "bg-transparent",
-                              )}
-                              role={unread ? "img" : undefined}
-                              aria-label={unread ? "Unread" : "Read"}
-                              data-unread={unread ? "true" : undefined}
-                            />
+                            {/* The dot is the read switch (N4): unread marks
+                                read, read marks unread again. */}
+                            <Hint text={unread ? "Mark as read." : "Mark as unread, so it shows in Unread and the bell again."}>
+                              <button
+                                type="button"
+                                className="group grid size-6 place-items-center justify-self-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:col-start-3 max-sm:row-start-1"
+                                aria-label={unread ? "Unread. Mark as read" : "Read. Mark as unread"}
+                                disabled={busy}
+                                onClick={() =>
+                                  unread
+                                    ? markOne(unreadIds)
+                                    : void markUnread(all.map((x) => x.id))
+                                }
+                              >
+                                <span
+                                  className={cn(
+                                    "notif-row-dot !m-0 size-2 rounded-full",
+                                    unread
+                                      ? "bg-primary shadow-[0_0_0_3px_color-mix(in_srgb,var(--primary)_18%,transparent)]"
+                                      : "bg-transparent group-hover:ring-1 group-hover:ring-border group-focus-visible:ring-1 group-focus-visible:ring-border",
+                                  )}
+                                  aria-hidden="true"
+                                  data-unread={unread ? "true" : undefined}
+                                />
+                              </button>
+                            </Hint>
                           </li>
                         );
                       })}
@@ -1214,6 +1293,9 @@ export function NotificationSettings({
   const quiet = useAsync(() => api.quietHours(), [], { onUnauthenticated });
   const [msg, setMsg] = useState<Message | undefined>();
   const [testing, setTesting] = useState(false);
+  // Known only once preferences load; until then the button stays usable
+  // and the server's 503 explains (N2).
+  const noEmail = prefs.data ? !prefs.data.channels.email.available : false;
 
   const sendTest = async () => {
     setTesting(true);
@@ -1249,15 +1331,25 @@ export function NotificationSettings({
               <ArrowLeft aria-hidden="true" />
               Notifications
             </Link>
-            <button
-              type="button"
-              className={buttonVariants({ intent: "share" })}
-              onClick={sendTest}
-              disabled={testing}
+            <InfoTooltip
+              text={
+                noEmail
+                  ? "Email isn't set up on this server, so there is nothing to test; an admin configures outgoing mail for the deployment."
+                  : `Sends a test email to ${prefs.data?.email ?? "your address"} to check notices reach you; nothing has happened.`
+              }
             >
-              <Mail size={14} strokeWidth={2.25} aria-hidden="true" />
-              {testing ? "Sending…" : "Send me a test"}
-            </button>
+              <span className="inline-flex">
+                <button
+                  type="button"
+                  className={buttonVariants({ intent: "share" })}
+                  onClick={sendTest}
+                  disabled={testing || noEmail}
+                >
+                  <Mail size={14} strokeWidth={2.25} aria-hidden="true" />
+                  {testing ? "Sending…" : "Send me a test"}
+                </button>
+              </span>
+            </InfoTooltip>
           </>
         }
       />
@@ -1420,9 +1512,22 @@ function PreferencesCard({
           <thead>
             <tr>
               <th>Event</th>
-              <th className="notif-center">Email</th>
-              <th className="notif-center">Push</th>
-              <th className="notif-center">Slack DM</th>
+              {(["email", "push", "slack_dm"] as const).map((channel) => (
+                <th key={channel} className="notif-center">
+                  {CHANNEL_LABELS[channel]}
+                  {available[channel] ? null : (
+                    <Hint text={unavailableReason(channel)}>
+                      <span
+                        tabIndex={0}
+                        className="block cursor-help text-[11px] font-normal text-muted-foreground underline decoration-dotted underline-offset-2"
+                        data-testid={`channel-off-${channel}`}
+                      >
+                        not set up
+                      </span>
+                    </Hint>
+                  )}
+                </th>
+              ))}
               <th>Timing</th>
             </tr>
           </thead>
@@ -1432,28 +1537,43 @@ function PreferencesCard({
                 <td>
                   <div className="notif-event">
                     <strong>{row.label}</strong>
-                    <span className="muted notif-small">{row.note}</span>
+                    <span className="muted notif-small">
+                      {row.locked ? lockedRowNote(row.note, available) : row.note}
+                    </span>
                   </div>
                 </td>
                 {(["email", "push", "slack_dm"] as const).map((channel) => (
                   <td key={channel} className="notif-center">
-                    <span
-                      title={
-                        available[channel] ? undefined : "Not available yet"
-                      }
-                      className="notif-switch"
-                    >
-                      <Switch
-                        checked={available[channel] ? row[channel] : false}
-                        disabled={!available[channel] || busyKind === row.kind}
-                        onChange={() => toggle(row, channel)}
-                        label={
-                          <span className="sr-only">
-                            {CHANNEL_LABELS[channel]} for {row.label}
-                          </span>
-                        }
-                      />
-                    </span>
+                    {available[channel] ? (
+                      <span className="notif-switch">
+                        <Switch
+                          checked={row[channel]}
+                          disabled={busyKind === row.kind}
+                          onChange={() => toggle(row, channel)}
+                          label={
+                            <span className="sr-only">
+                              {CHANNEL_LABELS[channel]} for {row.label}
+                            </span>
+                          }
+                        />
+                      </span>
+                    ) : (
+                      <Hint text={unavailableReason(channel)}>
+                        <span className="notif-switch">
+                          <Switch
+                            checked={false}
+                            disabled
+                            onChange={() => toggle(row, channel)}
+                            label={
+                              <span className="sr-only">
+                                {CHANNEL_LABELS[channel]} for {row.label}: not set up.{" "}
+                                {unavailableReason(channel)}
+                              </span>
+                            }
+                          />
+                        </span>
+                      </Hint>
+                    )}
                   </td>
                 ))}
                 <td>

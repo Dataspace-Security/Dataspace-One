@@ -14,6 +14,7 @@ import {
   FileCog,
   FingerprintPattern,
   Gauge,
+  SlidersHorizontal,
   Gavel,
   GitBranch,
   History,
@@ -401,6 +402,17 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "Tamper protection, uninstall codes, rotating agent secrets.",
       },
       {
+        // Readable by every role, as the working-hours and privileged-users
+        // APIs are; changing them is the owner's and administrator's.
+        to: "/settings/risk-scoring",
+        label: "Risk scoring",
+        icon: SlidersHorizontal,
+        // Its own heading: under Security controls it drew a tab strip on
+        // this page only (Security controls has none, by design).
+        group: "Risk scoring",
+        hint: "Working hours and privileged users, which the risk score weighs.",
+      },
+      {
         // Readable by every role, as the retention API is; editing is the
         // owner's and administrator's, and may wait on a second person.
         to: "/settings/retention",
@@ -423,7 +435,7 @@ export const SECTIONS: readonly NavSection[] = [
         icon: Code2,
         roles: ADMINS,
         group: "API & developers",
-        hint: "API keys and webhooks.",
+        hint: "API keys, service accounts and webhooks.",
       },
       {
         to: "/billing",
@@ -457,6 +469,7 @@ export const SETTINGS_GROUPS: readonly string[] = [
   "Change approvals & break-glass",
   "Security controls",
   "Data & privacy",
+  "Risk scoring",
   "API & developers",
   "Billing & usage",
 ];

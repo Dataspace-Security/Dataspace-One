@@ -33,6 +33,13 @@ export function rolloutSummary(
         text: `v${first.bundle_version} stopped at the ${first.ring_name} ring${first.halt_reason ? `: ${first.halt_reason}` : ""}${more}.`,
       };
     }
+    if (first.status === "paused") {
+      return {
+        tone: "warning",
+        label: "Paused",
+        text: `v${first.bundle_version} is paused at the ${first.ring_name} ring${first.pause_reason ? `: ${first.pause_reason}` : ""}; it does not widen until someone resumes it${more}.`,
+      };
+    }
     if (first.held_at) {
       return {
         tone: "warning",

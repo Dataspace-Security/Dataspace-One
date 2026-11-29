@@ -182,6 +182,52 @@ async function send<T>(
   return body as T;
 }
 
+/** What a person is told when an incident write was refused because the
+ *  incident moved since the page read it (409 incident_changed). */
+export const INCIDENT_CHANGED =
+  "This incident changed in another tab or by someone else";
+
+/** The event an incident page listens for to reload itself after a write
+ *  was refused as stale; detail.id is the incident. */
+export const INCIDENT_CHANGED_EVENT = "dss:incident-changed";
+
+/** True for the server's "the incident moved under you" refusal. */
+export function isIncidentChanged(err: unknown): boolean {
+  return (
+    err instanceof ApiError && err.status === 409 && err.code === "incident_changed"
+  );
+}
+
+/** What the page last saw of an incident, sent with a write so the server
+ *  refuses it (409) when someone else changed the incident first. */
+export interface IncidentExpectation {
+  status?: Incident["status"];
+  /** The owner last seen; null means unassigned. Omit to not check. */
+  assigned_to?: string | null;
+}
+
+function expectationBody(expect?: IncidentExpectation): Record<string, unknown> {
+  if (!expect) return {};
+  const out: Record<string, unknown> = {};
+  if (expect.status) out.expected_status = expect.status;
+  if (expect.assigned_to !== undefined) out.expected_assigned_to = expect.assigned_to ?? "";
+  return out;
+}
+
+/** Sends an incident write; a stale refusal is announced so the open
+ *  incident page reloads, then re-thrown for the caller to show. */
+export function incidentWrite<T>(id: string, path: string, body: Record<string, unknown>, expect?: IncidentExpectation): Promise<T> {
+  return request<T>(path, {
+    method: "POST",
+    body: JSON.stringify({ ...body, ...expectationBody(expect) }),
+  }).catch((err: unknown) => {
+    if (isIncidentChanged(err) && typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent(INCIDENT_CHANGED_EVENT, { detail: { id } }));
+    }
+    throw err;
+  });
+}
+
 /** Retry-After as seconds: the delta-seconds form, or an HTTP date turned
  *  into the seconds left until it. Undefined when absent or unreadable. */
 export function retryAfterSeconds(
@@ -301,11 +347,20 @@ export interface Home {
     /** Offline devices not seen for 60 days (quarantined): a subset of
      *  `offline`, still in the fleet. */
     quarantined: number;
+    /** Live devices set to Enforce mode while the emergency stop is off:
+     *  the scale on the posture's "Policies enforcing". Absent from older
+     *  servers. */
+    in_enforce_mode?: number;
     no_policies: number;
     os_cannot_block: number;
     emergency_stop: number;
     /** Removed with the uninstall code; not part of `live`. */
     uninstalled: number;
+    /** Every device still in the fleet, online or offline (not
+     *  uninstalled), and how many of those are set to Monitor mode. Absent
+     *  from a server that predates them. */
+    enrolled?: number;
+    enrolled_monitor?: number;
   };
   emergency_stop: boolean;
   events_enforced_day: number;
@@ -765,7 +820,7 @@ export function scimGroupHeldNote(g: ScimGroup | undefined): string | undefined 
   const pending = g?.[SCIM_GROUP_EXT]?.pendingRole;
   if (!pending) return undefined;
   const role = pending.charAt(0).toUpperCase() + pending.slice(1);
-  return `The ${role} mapping waits for a second Owner or Admin to approve it in Change approvals; until then the group keeps its current mapping.`;
+  return `The ${role} mapping waits for another member of this workspace to approve it in Change approvals; until then the group keeps its current mapping.`;
 }
 
 export interface ScimGroup {
@@ -840,12 +895,26 @@ export interface RbacPermissions {
   built_in: Record<string, string[]>;
 }
 
+/** A custom-role change waiting for a second person (M-5): a role given to
+ *  a member (user_id) or admin-level permissions added to a role (role_name). */
+export interface RbacPendingGrant {
+  approval_id: string;
+  route: "rbac.user_roles" | "rbac.role_update";
+  user_id?: string;
+  role_name?: string;
+  /** The roles a held assignment adds, when the request recorded them. */
+  roles?: string[];
+  expires_at: string;
+}
+
 export interface RbacRole {
   name: string;
   description: string;
   permissions: string[];
   created_at: string;
   updated_at: string;
+  /** Members holding it directly; on the list only. */
+  holders?: number;
 }
 
 export interface RbacRoleInput {
@@ -915,6 +984,10 @@ export interface ChangeApproval {
    *  would elevate you, an Owner grant's authority still holding, ...). */
   may_approve?: boolean;
   why_not_approve?: string;
+  /** For a pending request: whose authority it applies with once approved.
+   *  "requester" for an Owner/Admin grant asked for in the console (the
+   *  approver is the second person), "approver" for anything else. */
+  applies_with?: "requester" | "approver";
 }
 
 /* --- Break-glass elevation grants (Stage 5 FEAT-004) ---------------------- */
@@ -1110,7 +1183,19 @@ export interface RolloutRow {
   bundle_version: number;
   ring: number;
   ring_name: string;
-  status: "rolling" | "complete" | "halted" | "rolled_back" | "superseded";
+  /** "stopped": closed as superseded by a newer publish, but no newer
+   *  bundle has reached its ring yet, so the rings it reached still run it.
+   *  "superseded" only once one has. "paused": a person paused it; it does
+   *  not widen, its soak clock is stopped, and Resume continues it from the
+   *  same ring (a halt, by contrast, is one-way). */
+  status:
+    | "rolling"
+    | "paused"
+    | "complete"
+    | "halted"
+    | "rolled_back"
+    | "superseded"
+    | "stopped";
   /** The bundle's scope; absent for the tenant-wide bundle. */
   device_group_id?: string;
   /** The version a Roll back would restore, when there is one. */
@@ -1127,6 +1212,12 @@ export interface RolloutRow {
   /** Set while the impact gate is holding the rollout for a person. */
   held_at?: string;
   held_reason?: string;
+  /** Set while a person has it paused: since when, and why. */
+  paused_at?: string;
+  pause_reason?: string;
+  /** Paused time already spent in the current ring, which its soak does not
+   *  count. */
+  paused_seconds?: number;
 }
 
 /** One measure the policy-impact gate compares with earlier versions. */
@@ -1173,6 +1264,12 @@ export interface RolloutAssessment {
   frozen?: boolean;
   window_opens_at?: string;
   soak_ends_at?: string;
+  /** The current ring's soak still to serve, in seconds; frozen while the
+   *  rollout is paused. Absent from servers before pause and resume. */
+  soak_remaining_seconds?: number;
+  /** A person paused the rollout: it does not widen, hold or halt on its
+   *  own until it is resumed. */
+  paused?: boolean;
   impact?: RolloutImpact;
 }
 
@@ -1342,6 +1439,12 @@ export interface CustomDetectorInput {
   context: string[];
   require_context: boolean;
   label: string;
+  /** A new detector only: a slug in use is refused (409
+   *  custom_detector_exists), never replaced. */
+  create?: boolean;
+  /** The updated_at of the detector opened with Edit: a save after someone
+   *  else's is refused (409 custom_detector_stale). */
+  expected_updated_at?: string;
 }
 
 export interface TenantLabel {
@@ -1514,6 +1617,15 @@ export interface Invitation {
   expires_at: string;
   /** Past expires_at; still open, so it can be resent. */
   expired: boolean;
+}
+
+/** An Owner or Admin invitation held for a second person's approval. */
+export interface PendingInvitation {
+  approval_id: string;
+  /** Empty for a request filed before the addresses were recorded. */
+  emails: string[];
+  role?: string;
+  expires_at: string;
 }
 
 export interface InvitationsCreated {
@@ -2123,6 +2235,14 @@ export const api = {
       method: "DELETE",
     }),
 
+  /** Ends every session of the caller's except the one making the request
+   *  ("sign out all other sessions"); the count ended comes back. */
+  revokeOtherSessions: () =>
+    request<{ revoked: boolean; sessions_ended: number }>(
+      "/api/v1/sessions/revoke-others",
+      { method: "POST" },
+    ),
+
   /** Emails a one-time sign-in code, if the address has an account. The
    *  response never says which -- see the Go handler's own comment. */
   requestOTP: (tenant: string, email: string) =>
@@ -2177,20 +2297,27 @@ export const api = {
       (r) => r.policies ?? [],
     ),
 
-  assignIncident: (id: string, assignedTo: string | null) =>
-    request<{ assigned_to: string | null }>(`/api/v1/incidents/${id}/assign`, {
-      method: "POST",
-      body: JSON.stringify({ assigned_to: assignedTo }),
-    }),
+  /** expect, when given, is what the page last saw; a change since is
+   *  refused with 409 incident_changed (see isIncidentChanged). */
+  assignIncident: (id: string, assignedTo: string | null, expect?: IncidentExpectation) =>
+    incidentWrite<{ assigned_to: string | null }>(
+      id,
+      `/api/v1/incidents/${id}/assign`,
+      { assigned_to: assignedTo },
+      expect,
+    ),
 
   setIncidentStatus: (
     id: string,
     status: "new" | "investigating" | "waiting",
+    expect?: IncidentExpectation,
   ) =>
-    request<{ status: string }>(`/api/v1/incidents/${id}/status`, {
-      method: "POST",
-      body: JSON.stringify({ status }),
-    }),
+    incidentWrite<{ status: string }>(
+      id,
+      `/api/v1/incidents/${id}/status`,
+      { status },
+      expect,
+    ),
 
   incidentNotes: (id: string) =>
     request<{ notes: IncidentNote[] | null }>(
@@ -2214,11 +2341,13 @@ export const api = {
   eventEvidence: (eventID: string) =>
     request<EvidenceItem[]>(`/api/v1/events/${eventID}/evidence`),
 
-  resolveIncident: (id: string, resolution: string) =>
-    request<{ status: string }>(`/api/v1/incidents/${id}/resolve`, {
-      method: "POST",
-      body: JSON.stringify({ resolution }),
-    }),
+  resolveIncident: (id: string, resolution: string, expect?: IncidentExpectation) =>
+    incidentWrite<{ status: string }>(
+      id,
+      `/api/v1/incidents/${id}/resolve`,
+      { resolution },
+      expect,
+    ),
 
   /**
    * The queue of remote-approval requests waiting on a decision -- the
@@ -2572,18 +2701,52 @@ export const api = {
       }),
     }),
 
-  promoteRollout: (id: string, force = false) =>
-    request<{ ring: number; ring_name: string; reason: string }>(
-      `/api/v1/rollouts/${id}/promote`,
-      { method: "POST", body: JSON.stringify({ force }) },
-    ),
+  /** Widen by one ring. reason is the person's, recorded on the audit row.
+   *  A 202 (past the pilot ring under the second-person gate) answers with
+   *  approval_id and nothing has moved. */
+  promoteRollout: (id: string, force = false, reason = "") =>
+    request<{
+      ring?: number;
+      ring_name?: string;
+      reason?: string;
+      approval_id?: string;
+      message?: string;
+    }>(`/api/v1/rollouts/${id}/promote`, {
+      method: "POST",
+      body: JSON.stringify(reason ? { force, reason } : { force }),
+    }),
 
   /** Promote through every remaining ring, after the pilot ring passed. */
-  promoteRolloutThroughRings: (id: string) =>
-    request<RingWalk>(`/api/v1/rollouts/${id}/promote-all`, { method: "POST" }),
+  promoteRolloutThroughRings: (id: string, reason = "") =>
+    request<RingWalk>(`/api/v1/rollouts/${id}/promote-all`, {
+      method: "POST",
+      ...(reason ? { body: JSON.stringify({ reason }) } : {}),
+    }),
 
   haltRollout: (id: string, reason: string) =>
     request<{ status: string; reason: string }>(`/api/v1/rollouts/${id}/halt`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+
+  /** Pause a rolling rollout: it stops widening and its soak clock stops,
+   *  until someone resumes it. The reason is required and audited. */
+  pauseRollout: (id: string, reason: string) =>
+    request<{ status: string; ring: number; ring_name: string; reason: string }>(
+      `/api/v1/rollouts/${id}/pause`,
+      { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+
+  /** Resume a paused rollout from the ring it was paused at. A 202 (on the
+   *  pilot ring under the second-person gate) answers with approval_id. */
+  resumeRollout: (id: string, reason: string) =>
+    request<{
+      status?: string;
+      ring?: number;
+      ring_name?: string;
+      approval_id?: string;
+      message?: string;
+    }>(`/api/v1/rollouts/${id}/resume`, {
       method: "POST",
       body: JSON.stringify({ reason }),
     }),
@@ -3085,6 +3248,14 @@ export const api = {
       | { approval_id: string; status: string; message?: string }
     >("/api/v1/retention", { method: "PUT", body: JSON.stringify(change) }),
 
+  /** RET-1: what a proposed change would shorten, and roughly how much the
+   *  next sweep would delete at the new windows. Stores nothing. */
+  retentionImpact: (change: Partial<RetentionWindows>) =>
+    request<RetentionImpact>("/api/v1/retention/impact", {
+      method: "POST",
+      body: JSON.stringify(change),
+    }),
+
   /** The workspace's legal hold, or null when none is in force. Readable by
    *  every role. */
   legalHold: () =>
@@ -3149,6 +3320,14 @@ export const api = {
     request<void>(`/api/v1/report-schedules/${encodeURIComponent(id)}`, {
       method: "DELETE",
     }),
+  /** Runs a schedule now (RP-3): its packs for the period that ended
+   *  yesterday, delivered as the schedule delivers them; the next run does
+   *  not move. delivery_error says why produced packs were not delivered. */
+  runReportSchedule: (id: string) =>
+    request<{ packs: ReportPack[] | null; delivery_error?: string }>(
+      `/api/v1/report-schedules/${encodeURIComponent(id)}/run`,
+      { method: "POST" },
+    ).then((r) => ({ packs: r.packs ?? [], deliveryError: r.delivery_error })),
 
   notice: () => request<NoticeSettings>("/api/v1/notice"),
   setNotice: (body: {
@@ -3238,6 +3417,13 @@ export const api = {
       "/api/v1/onboarding/dismiss",
       { method: "POST" },
     ),
+
+  // POST /api/v1/onboarding/restore -- undoes this user's "not now": the
+  // checklist shows on Overview and the page opens after sign-in again.
+  restoreOnboarding: () =>
+    request<{ dismissed: boolean }>("/api/v1/onboarding/restore", {
+      method: "POST",
+    }),
 
   // GET /api/v1/signup/availability?slug= (unauthenticated; 404 unless sign-up is on)
   signupAvailability: (slug: string) =>
@@ -3358,6 +3544,13 @@ export const api = {
     request<{ invitations: Invitation[] | null }>("/api/v1/invitations").then(
       (r) => r.invitations ?? [],
     ),
+
+  /** The same read with the Owner or Admin invitations still waiting for a
+   *  second person, which are not invitations yet. */
+  invitationsAndPending: () =>
+    request<{ invitations: Invitation[] | null; pending?: PendingInvitation[] | null }>(
+      "/api/v1/invitations",
+    ).then((r) => ({ invitations: r.invitations ?? [], pending: r.pending ?? [] })),
 
   // POST /api/v1/invitations
   createInvitations: (emails: string[], role: string) =>
@@ -3540,10 +3733,19 @@ export const api = {
   },
 
   // POST /api/v1/me/notifications/read -- ids, or "all"
+  // Returns the ids it marked (newer servers), for Mark all read's Undo.
   markNotificationsRead: (ids: string[] | "all") =>
-    request<{ marked: number }>("/api/v1/me/notifications/read", {
+    request<{ marked: number; ids?: string[] }>("/api/v1/me/notifications/read", {
       method: "POST",
       body: JSON.stringify(ids === "all" ? { all: true } : { ids }),
+    }),
+
+  // POST /api/v1/me/notifications/unread -- this person's own notices back
+  // to unread: a row's dot, and the Undo after Mark all read.
+  markNotificationsUnread: (ids: string[]) =>
+    request<{ marked_unread: number }>("/api/v1/me/notifications/unread", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
     }),
 
   // GET /api/v1/notification-routes (admin)
@@ -3596,6 +3798,11 @@ export const api = {
       (r) => r.Resources ?? [],
     ),
 
+  /** M-7: the same list, read-only, with the console session (Owners and
+   *  Admins): reviewing the mappings needs no SCIM key. */
+  scimGroupsView: () =>
+    request<ScimGroupList>("/api/v1/scim-groups").then((r) => r.Resources ?? []),
+
   scimGroup: (id: string, bearer: string) =>
     request<ScimGroup>(`/scim/v2/Groups/${encodeURIComponent(id)}`, {}, bearer),
 
@@ -3639,6 +3846,13 @@ export const api = {
   rbacRoles: () =>
     request<{ roles: RbacRole[] | null }>("/api/v1/rbac/roles").then(
       (r) => r.roles ?? [],
+    ),
+
+  /** M-5: the custom-role grants and edits waiting for a second person
+   *  (the same read as rbacRoles; empty from an older server). */
+  rbacPending: () =>
+    request<{ pending?: RbacPendingGrant[] | null }>("/api/v1/rbac/roles").then(
+      (r) => r.pending ?? [],
     ),
 
   rbacCreateRole: (body: RbacRoleInput) =>
@@ -3727,6 +3941,14 @@ export const api = {
     request<{ grants: BreakGlassGrant[] | null }>("/api/v1/break-glass").then(
       (r) => r.grants ?? [],
     ),
+
+  /** The same list, with whether the caller could start emergency access
+   *  at all (BG-1): the analyst's built-in permission or a custom role's,
+   *  never an auditor. Absent from a server that predates it. */
+  breakGlassList: () =>
+    request<{ grants: BreakGlassGrant[] | null; may_request?: boolean }>(
+      "/api/v1/break-glass",
+    ).then((r) => ({ grants: r.grants ?? [], mayRequest: r.may_request })),
 
   /**
    * Requests a break-glass elevation. With the owner's two-person rule on
@@ -3987,6 +4209,14 @@ export const policyApi = {
       `/api/v1/policies/${id}/versions`,
     ).then((r) => r.versions ?? []),
 
+  /** Saves an earlier version's rule as a new version of the same policy
+   *  (audited policy.restore, with the reason). Nothing is published. */
+  restoreVersion: (id: string, version: number, reason?: string) =>
+    request<{ version: number; restored_from: number; replaced: number }>(
+      `/api/v1/policies/${id}/versions/${version}/restore`,
+      { method: "POST", body: JSON.stringify({ reason: reason ?? "" }) },
+    ),
+
   simulate: (body: {
     name: string;
     severity: string;
@@ -4081,6 +4311,29 @@ export interface ComplianceSnapshotDetail extends ComplianceSnapshotRow {
 }
 
 /* --- Retention ------------------------------------------------------------ */
+
+/** One window in a proposed retention change (POST /api/v1/retention/impact). */
+export interface RetentionImpactClass {
+  key: "events" | "evidence" | "lake" | "incidents";
+  field: keyof RetentionWindows;
+  from_days: number;
+  to_days: number;
+  shortened: boolean;
+  /** Rows the next sweep deletes (or, for evidence, clears) at the new
+   *  window; null when the server cannot count it (the log lake) or the
+   *  window is not getting shorter. */
+  rows: number | null;
+  /** The count stopped at the server's cap: at least that many. */
+  rows_capped?: boolean;
+}
+
+export interface RetentionImpact {
+  classes: RetentionImpactClass[];
+  clamped: boolean;
+  plan_cap_days: number;
+  /** The scope of a legal hold in force, when there is one. */
+  legal_hold?: string;
+}
 
 export interface RetentionWindows {
   event_days: number;
@@ -4588,8 +4841,19 @@ export const EVENT_VERDICTS = [
  * `licensed: false` is the multi-tenant service and every development build --
  * not an error, and not a reason to hide the rest of the console.
  */
+/** What the operator says the deployment is (the server's -environment). */
+export type DeploymentEnvironment =
+  | "production"
+  | "staging"
+  | "development"
+  | "local"
+  | "test";
+
 export interface LicenseState {
   licensed: boolean;
+  /** The server's -environment, sent with the licence; absent when the
+   *  operator did not set one, and then the top bar shows no chip. */
+  environment?: DeploymentEnvironment;
   id?: string;
   customer?: string;
   edition?: string;
