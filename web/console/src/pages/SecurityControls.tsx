@@ -1242,8 +1242,6 @@ function initials(name: string): string {
 
 function actionLine(e: AuditEntry): Part[] {
   switch (e.action) {
-    case "agent.tamper_protection":
-      return ["changed tamper protection for the whole workspace"];
     case "agent.secrets.rotate": {
       // A scoped rotation (codes only, certificates only) is the Audit
       // log's own sentence; only a full rotation touched everything.
@@ -1259,8 +1257,8 @@ function actionLine(e: AuditEntry): Part[] {
     case "device.tamper.acknowledge":
       return ["marked tamper reports as dealt with"];
     default:
-      // Capabilities, remote connect, agent update holds and sign-in
-      // security: the Audit log's own sentence.
+      // Tamper protection on or off, capabilities, remote connect, agent
+      // update holds and sign-in security: the Audit log's own sentence.
       return lowerFirst(actionParts(e));
   }
 }
