@@ -31,6 +31,7 @@ vi.mock("../lib/api", async () => {
       changeSettings: vi.fn(async () => ({ settings: { "role.grant_admin": "two_person" }, warnings: {} })),
       suspendUser: vi.fn(),
       revokeUserSessions: vi.fn(),
+      revokeInvitation: vi.fn(),
     },
   };
 });
@@ -61,6 +62,7 @@ const m = api as unknown as {
   changeRole: Mock;
   suspendUser: Mock;
   revokeUserSessions: Mock;
+  revokeInvitation: Mock;
 };
 
 // Radix measures an open tooltip; jsdom has no ResizeObserver.
@@ -407,6 +409,47 @@ describe("the Members page", () => {
         "Suspended ana@acme.in; 2 sessions ended. Written to the audit log.",
       ),
     ).toBeTruthy();
+  });
+
+  it("asks before revoking an invitation, and Keep it sends nothing", async () => {
+    m.revokeInvitation.mockResolvedValue({ revoked: true });
+    view();
+    await screen.findByText("Owner One");
+    openMenu("new@acme.in");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Revoke invitation" }));
+    const confirm = await screen.findByRole("region", { name: "Confirm revoking the invitation" });
+    expect(confirm.textContent).toMatch(/link stops working at once/);
+    fireEvent.click(within(confirm).getByRole("button", { name: "Keep it" }));
+    expect(m.revokeInvitation).not.toHaveBeenCalled();
+    openMenu("new@acme.in");
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Revoke invitation" }));
+    fireEvent.click(
+      within(await screen.findByRole("region", { name: "Confirm revoking the invitation" })).getByRole("button", {
+        name: "Revoke invitation",
+      }),
+    );
+    await waitFor(() => expect(m.revokeInvitation).toHaveBeenCalledWith("inv-1"));
+  });
+
+  it("asks before discarding typed invite addresses, and keeps them on Keep editing", async () => {
+    view();
+    await screen.findByText("Owner One");
+    fireEvent.click(screen.getByRole("button", { name: /Invite people/ }));
+    const box = await screen.findByLabelText(/Email addresses/);
+    fireEvent.change(box, { target: { value: "a@acme.in, b@acme.in" } });
+    fireEvent.keyDown(box, { key: "Escape" });
+    const ask = await screen.findByRole("alertdialog", { name: "Discard these invites?" });
+    expect(ask.textContent).toMatch(/2 addresses you typed will be cleared/);
+    fireEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
+    expect((screen.getByLabelText(/Email addresses/) as HTMLTextAreaElement).value).toBe("a@acme.in, b@acme.in");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      within(await screen.findByRole("alertdialog", { name: "Discard these invites?" })).getByRole("button", {
+        name: "Discard",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByLabelText(/Email addresses/)).toBeNull());
+    expect(m.createInvitations).not.toHaveBeenCalled();
   });
 
   it("ends a member's sessions from the row menu", async () => {

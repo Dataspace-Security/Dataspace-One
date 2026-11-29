@@ -208,7 +208,7 @@ export function Members({
   const [inviting, setInviting] = useState(false);
   const [message, setMessage] = useState<Message | undefined>();
   const [pending, setPending] = useState<
-    { kind: "remove" | "suspend" | "evidence" | "reset2fa"; row: MemberRow } | undefined
+    { kind: "remove" | "suspend" | "evidence" | "reset2fa" | "revoke"; row: MemberRow } | undefined
   >();
   const [busy, setBusy] = useState<string | undefined>();
   // A demotion waits for a confirm; a role change's outcome is also a toast,
@@ -407,7 +407,7 @@ export function Members({
       case "resend":
         return resend(row);
       case "revoke":
-        return revokeInvite(row);
+        return setPending({ kind: "revoke", row });
       case "sessions":
         return endSessions(row);
       case "evidence":
@@ -749,7 +749,36 @@ export function Members({
         </AlertDialog>
       ) : null}
 
-      {pending?.kind === "reset2fa" ? (
+      {pending?.kind === "revoke" ? (
+        <section
+          className="rounded-lg border border-border bg-card p-4 shadow-sm"
+          aria-label="Confirm revoking the invitation"
+        >
+          <strong className="text-sm">Revoke the invitation for {pending.row.email}?</strong>
+          <p className="mt-0.5 text-sm text-muted-foreground">
+            Its link stops working at once. To let them in later, invite them again. The revoke is
+            written to the audit log.
+          </p>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              disabled={busy === pending.row.id}
+              onClick={() => {
+                const row = pending.row;
+                setPending(undefined);
+                void revokeInvite(row);
+              }}
+            >
+              {busy === pending.row.id ? "Working…" : "Revoke invitation"}
+            </Button>
+            <Button type="button" size="sm" variant="outline" onClick={() => setPending(undefined)}>
+              Keep it
+            </Button>
+          </div>
+        </section>
+      ) : pending?.kind === "reset2fa" ? (
         <section
           className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 shadow-sm"
           aria-label="Confirm resetting 2-step"
@@ -1419,6 +1448,20 @@ function InviteSheet({
   const [role, setRole] = useState("analyst");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | undefined>();
+  // Closing with addresses typed asks first; the addresses are cleared only
+  // on Discard (or once sent), so nothing typed is lost by a stray Esc.
+  const [askDiscard, setAskDiscard] = useState(false);
+  const discard = () => {
+    setText("");
+    setError(undefined);
+    setAskDiscard(false);
+    onClose();
+  };
+  const tryClose = () => {
+    if (sending) return;
+    if (text.trim()) setAskDiscard(true);
+    else onClose();
+  };
 
   const emails = parseEmails(text);
   // What was typed but is not an address; listed rather than dropped, so
@@ -1438,6 +1481,8 @@ function InviteSheet({
     try {
       const r = await api.createInvitations(emails, role);
       const waiting = waitingForApproval(r);
+      setText("");
+      setAskDiscard(false);
       if (waiting) {
         onSent(waiting, "warning");
         return;
@@ -1472,7 +1517,7 @@ function InviteSheet({
   };
 
   return (
-    <Sheet open={open} onOpenChange={(o) => (o ? undefined : onClose())}>
+    <Sheet open={open} onOpenChange={(o) => (o ? undefined : tryClose())}>
       <SheetContent
         side="right"
         showCloseButton={false}
@@ -1500,7 +1545,7 @@ function InviteSheet({
               size="icon-sm"
               className="ml-auto text-foreground-secondary"
               aria-label="Close"
-              onClick={onClose}
+              onClick={tryClose}
             >
               <X aria-hidden="true" />
             </Button>
@@ -1645,8 +1690,27 @@ function InviteSheet({
           {error ? <Notice>{error}</Notice> : null}
         </form>
 
+        {askDiscard ? (
+          <div
+            role="alertdialog"
+            aria-label="Discard these invites?"
+            className="flex flex-wrap items-center gap-2 border-t border-border bg-tone-warning-bg px-[22px] py-3 text-[13px] text-tone-warning-fg"
+          >
+            <span className="min-w-0 flex-1">
+              Discard these invites? The {emails.length || "typed"}{" "}
+              {emails.length === 1 ? "address" : "addresses"} you typed will be cleared; nothing was sent.
+            </span>
+            <Button type="button" size="sm" intent="neutral" autoFocus onClick={() => setAskDiscard(false)}>
+              Keep editing
+            </Button>
+            <Button type="button" size="sm" variant="destructive" onClick={discard}>
+              Discard
+            </Button>
+          </div>
+        ) : null}
+
         <div className="flex justify-end gap-2 border-t border-border bg-head px-[22px] py-3.5">
-          <Button type="button" intent="neutral" onClick={onClose}>
+          <Button type="button" intent="neutral" onClick={tryClose}>
             Cancel
           </Button>
           <InfoTooltip text="Emails an invitation to each address; each link stops working after 7 days.">
