@@ -3,7 +3,7 @@ import { resultTone, waitingForApproval } from "../lib/api-p8";
 import { Link } from "react-router-dom";
 import { Plus, Search, Zap } from "lucide-react";
 import { api, type SessionInfo } from "../lib/api";
-import { fullTime, relativeTime } from "../lib/format";
+import { channelLabel, fullTime, relativeTime } from "../lib/format";
 import {
   STEP_LABELS,
   blankStep,
@@ -822,7 +822,7 @@ function PlaybookForm({
             )}
             onClick={() => toggleChannel(c)}
           >
-            {c}
+            {channelLabel(c)}
           </button>
         ))}
       </div>
