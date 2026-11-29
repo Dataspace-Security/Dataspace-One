@@ -8,6 +8,7 @@ import {
   eventHeadline,
   formatBytes,
   humanize,
+  operationLabel,
 } from "../lib/format";
 import { EvidencePanel } from "./triage";
 import { AllowDeviceLink } from "./AllowDevice";
@@ -199,7 +200,7 @@ function EventRun({ item, session }: { item: TimelineItem; session: SessionInfo 
                     {new Date(o.occurred_at).toLocaleTimeString(undefined, { hour12: false })}
                   </span>
                   {" · "}
-                  {o.operation}
+                  {operationLabel(o.operation)}
                   {o.object_size ? ` · ${formatBytes(o.object_size)}` : ""}
                 </li>
               ))}

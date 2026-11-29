@@ -14,8 +14,10 @@ import {
   describeDestination,
   describeMatches,
   eventHeadline,
+  operationLabel,
   relativeTime,
   shortPath,
+  verdictOutcome,
 } from "../lib/format";
 import { useAsync, type AsyncState } from "../lib/useAsync";
 import {
@@ -721,8 +723,7 @@ export function IncidentTimeline({
                             <span title={absoluteTime(o.occurred_at)}>
                               {new Date(o.occurred_at).toLocaleTimeString()}
                             </span>{" "}
-                            · {o.operation} · {o.verdict}
-                            {o.enforced ? "" : " (monitored)"}
+                            · {operationLabel(o.operation)} · {verdictOutcome(o)}
                           </li>
                         ))}
                       </ul>

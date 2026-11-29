@@ -263,7 +263,7 @@ describe("the events page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Show this event's detail" }));
     expect(screen.getByText(/6 occurrences between/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "show each" }));
-    expect(screen.getAllByText(/file_copy · Would block/)).toHaveLength(6);
+    expect(screen.getAllByText(/Copied · Would block/)).toHaveLength(6);
     // Unticking Group repeats asks the server for every event.
     fireEvent.click(screen.getByRole("checkbox", { name: "Group repeats" }));
     await waitFor(() => expect(lastQuery().group).toBe(false));
@@ -299,7 +299,7 @@ describe("the events page", () => {
     const why = await screen.findByRole("region", { name: "Why" });
     expect(within(why).getByRole("heading", { name: "Why · 73" })).toBeTruthy();
     const factors = within(why).getAllByRole("listitem").map((li) => li.textContent);
-    expect(factors).toEqual(["Data classified RESTRICTED+35", "moved over usb+38"]);
+    expect(factors).toEqual(["Data classified RESTRICTED+35", "moved over USB+38"]);
 
     const details = screen.getByRole("region", { name: "Details" });
     const labels = [...details.querySelectorAll("dt")].map((d) => d.textContent);

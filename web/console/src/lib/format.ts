@@ -607,6 +607,22 @@ export function humanize(id: string): string {
   return words ? words.charAt(0).toUpperCase() + words.slice(1) : id;
 }
 
+/**
+ * A risk factor's reason as stored, with a channel code put into words.
+ * The server now writes "moved over browser upload", but events scored
+ * before that kept "moved over browser_upload" (I-8 low).
+ */
+export function riskReasonText(reason: string): string {
+  return reason.replace(/\b([Mm]oved over) ([a-z]+(?:_[a-z]+)*)\b/g, (whole, lead: string, code: string) => {
+    const name = CHANNEL_NAMES[code];
+    if (!name) return code.includes("_") ? `${lead} ${code.replace(/_/g, " ")}` : whole;
+    // "Browser upload" reads "browser upload" mid-sentence; "USB" and "AI
+    // prompt" keep their capitals.
+    const mid = /^[A-Z][a-z]/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
+    return `${lead} ${mid}`;
+  });
+}
+
 /** A channel id as a label: "browser_upload" is "Browser upload". */
 export function channelLabel(channel: string | null | undefined): string {
   if (!channel) return "—";
@@ -714,6 +730,38 @@ const OPERATION_VERBS: Record<string, string> = {
   integrity_changed: "Watched file changed",
   integrity_deleted: "Watched file deleted",
 };
+
+/**
+ * An operation token as a word for a list line ("16:02 · Copied · 2.4 MB"),
+ * never the raw "file_copy" (I-8 low). An unknown token is humanized.
+ */
+export function operationLabel(op: string | null | undefined): string {
+  if (!op) return "—";
+  return OPERATION_VERBS[op] ?? humanize(op);
+}
+
+/** What the endpoint did, done and would-do, by verdict. */
+const VERDICT_OUTCOMES: Record<string, [string, string]> = {
+  block: ["Blocked", "Would block"],
+  quarantine: ["Quarantined", "Would quarantine"],
+  warn: ["Warned", "Would warn"],
+  justify: ["Asked a reason", "Would ask a reason"],
+  approve: ["Asked for approval", "Would ask for approval"],
+  encrypt: ["Encrypted", "Would encrypt"],
+  allow: ["Allowed", "Allowed"],
+  log: ["Logged", "Logged"],
+};
+
+/**
+ * A verdict as what happened: on a device that only monitors every verdict
+ * is a "would", never a claim that it happened. An unknown verdict is
+ * humanized rather than printed raw.
+ */
+export function verdictOutcome(e: { verdict: string; enforced?: boolean }): string {
+  const hit = VERDICT_OUTCOMES[e.verdict];
+  if (!hit) return humanize(e.verdict || "—");
+  return e.enforced ? hit[0] : hit[1];
+}
 
 /** Where it went, by channel, for the verbs that move a file. */
 const CHANNEL_PLACES: Record<string, string> = {

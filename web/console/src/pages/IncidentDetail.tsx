@@ -46,9 +46,12 @@ import {
   describeDestination,
   describeMatches,
   formatBytes,
+  operationLabel,
   relativeTime,
+  riskReasonText,
   sentence,
   shortPath,
+  verdictOutcome,
 } from "../lib/format";
 import { useAsync, type AsyncState } from "../lib/useAsync";
 import {
@@ -1190,7 +1193,7 @@ function RawEvents({ incidentId }: { incidentId: string }) {
             <th className={th}>Operation</th>
             <th className={th}>Path</th>
             <th className={th}>Found</th>
-            <th className={th}>Verdict</th>
+            <th className={th}>Outcome</th>
             <th className={th}>Risk</th>
           </tr>
         </thead>
@@ -1202,15 +1205,14 @@ function RawEvents({ incidentId }: { incidentId: string }) {
                     the Story uses, not the browser locale's. */}
                 {dayLabel(e.occurred_at, { time: true })}
               </td>
-              <td className={td}>{e.operation}</td>
+              <td className={td} title={e.operation}>{operationLabel(e.operation)}</td>
               <td className={cn(td, "max-w-[260px] [overflow-wrap:anywhere]")} title={e.object_path}>
                 {e.object_path ? shortPath(e.object_path, 60) : "—"}
                 {e.object_size ? <span className="text-muted-foreground"> · {formatBytes(e.object_size)}</span> : null}
               </td>
               <td className={td}>{describeMatches(e.matches) || "—"}</td>
               <td className={td}>
-                {e.verdict}
-                {e.enforced ? "" : " (monitored)"}
+                <span title={e.verdict}>{verdictOutcome(e)}</span>
               </td>
               <td className={td}>{e.risk_score > 0 ? <RiskBadge score={e.risk_score} /> : "—"}</td>
             </tr>
@@ -1447,7 +1449,7 @@ function WhyCard({ incident, why }: { incident: Incident; why?: { name: string; 
               key={f.name + f.reason}
               className="flex items-center gap-3 border-t border-border py-2.5 text-sm first:border-t-0"
             >
-              <span className="grow text-foreground">{sentence(f.reason).replace(/\.$/, "")}</span>
+              <span className="grow text-foreground">{sentence(riskReasonText(f.reason)).replace(/\.$/, "")}</span>
               <span className={cn(CHIP_TINT, "border border-border bg-tone-neutral-bg text-tone-neutral-fg tabular-nums")}>
                 +{f.points}
               </span>
