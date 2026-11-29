@@ -23,6 +23,7 @@ import {
   Receipt,
   Search,
   ShieldHalf,
+  SlidersHorizontal,
   ShieldUser,
   Ticket,
   UserCircle,
@@ -212,6 +213,7 @@ export function SettingsHome({
           linkTile("/settings/sign-in", "Sign-in & SSO", "Identity provider, SAML, your own two-step, sessions", "indigo", KeyRound),
           linkTile("/settings/security", "Security controls", "Require SSO, two-step policy, tamper protection, uninstall codes, risky capabilities", "rose", ShieldHalf),
           linkTile("/break-glass", "Break-glass", "Time-boxed emergency access", "orange", LifeBuoy),
+          linkTile("/settings/risk-scoring", "Risk scoring", "Working hours and privileged users the score weighs", "violet", SlidersHorizontal),
           visible("/settings/sign-in")
             ? {
                 key: "vendor-support",

@@ -435,13 +435,11 @@ describe("retention settings", () => {
     });
   }
 
-  it("points to Compliance when the server lists no classes", async () => {
+  it("says an older server's windows cannot be edited here, without pointing at a second editor (SEG-1)", async () => {
     m.retention.mockResolvedValue(retention({ classes: undefined }));
     renderPage("owner");
     expect(await screen.findByText(/does not list its data types yet/)).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Compliance" }).getAttribute("href")).toBe(
-      "/compliance",
-    );
+    expect(screen.queryByRole("link", { name: "Compliance" })).toBeNull();
   });
 
   it("shows the server's error with a retry", async () => {

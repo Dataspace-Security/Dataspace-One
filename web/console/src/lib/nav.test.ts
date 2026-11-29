@@ -269,6 +269,21 @@ describe("pageTitle", () => {
   });
 });
 
+describe("Risk scoring (SEG-1)", () => {
+  it("is a Settings page every role reads, under its own heading, with its own title", () => {
+    expect(groupOf("/settings/risk-scoring")).toBe("settings");
+    expect(item("/settings/risk-scoring").group).toBe("Risk scoring");
+    expect(SETTINGS_GROUPS).toContain("Risk scoring");
+    expect(pageTitle("/settings/risk-scoring")).toBe("Risk scoring · DSS ONE");
+    for (const role of ["owner", "admin", "analyst", "auditor"])
+      expect(
+        groupsFor(role)
+          .flatMap((s) => s.items)
+          .some((i) => i.to === "/settings/risk-scoring"),
+      ).toBe(true);
+  });
+});
+
 describe("Security controls", () => {
   it("is a Settings page under its own heading, after change approvals", () => {
     expect(groupOf("/settings/security")).toBe("settings");
