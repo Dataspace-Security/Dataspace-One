@@ -8,6 +8,7 @@ import {
   permissionCount,
   roleNameProblem,
 } from "../lib/rbac";
+import { waitingForApproval } from "../lib/api-p8";
 import { useAsync } from "../lib/useAsync";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -470,14 +471,20 @@ function RoleForm({
     setRefusal(undefined);
     try {
       if (role) {
-        await api.rbacUpdateRole(role.name, {
-          description,
-          permissions: [...selected],
-        });
-        onSaved(
-          `Updated ${role.name}. It applies to its holders at their next request.`,
-          "success",
+        // Adding an Owner/Admin-level permission to a role someone below
+        // Admin holds is held (202) for a second person; nothing changed.
+        const waiting = waitingForApproval(
+          await api.rbacUpdateRole(role.name, {
+            description,
+            permissions: [...selected],
+          }),
         );
+        if (waiting) onSaved(waiting, "warning");
+        else
+          onSaved(
+            `Updated ${role.name}. It applies to its holders at their next request.`,
+            "success",
+          );
       } else {
         await api.rbacCreateRole({
           name: name.trim(),
@@ -646,11 +653,19 @@ function AssignmentCard({
     setBusy("assign:" + user.id);
     setError(undefined);
     try {
-      await api.rbacSetUserRoles(user.id, [...picked]);
-      onMessage({
-        tone: "success",
-        text: `${user.email} now holds the selected custom roles. Effective at their next request.`,
-      });
+      // A custom role with Owner/Admin-level permissions is held (202) for
+      // a second person while that gate is on; nothing changed yet.
+      const waiting = waitingForApproval(
+        await api.rbacSetUserRoles(user.id, [...picked]),
+      );
+      onMessage(
+        waiting
+          ? { tone: "warning", text: waiting }
+          : {
+              tone: "success",
+              text: `${user.email} now holds the selected custom roles. Effective at their next request.`,
+            },
+      );
       reloadDetail();
     } catch (err) {
       // The 403 the task names: a role that includes a permission the
