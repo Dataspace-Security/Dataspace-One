@@ -547,13 +547,36 @@ describe("seen in the fleet", () => {
       would_block_7d: 6,
       copies_7d: 6,
     };
-    expect(seenStatus(row)).toBe("not_allowed");
-    expect(seenStatus({ ...row, serial: "" })).toBe("no_serial");
+    // No device rule restricts it: allowed and recorded, never "not
+    // allowed" for want of an allow-list entry (D-1).
+    expect(seenStatus(row)).toBe("recorded");
+    expect(seenStatus({ ...row, serial: "" })).toBe("recorded");
     expect(seenStatus({ ...row, allowed_rule_id: "p" })).toBe(
       "allowed_pending",
     );
     expect(
       seenStatus({ ...row, allowed_rule_id: "p", allowed_enforcing: true }),
+    ).toBe("allowed");
+    // With rules: an enforcing restricting rule decides; a simulated one is
+    // what it would be held to, below an allow-list entry.
+    const blocked = {
+      ...row,
+      restricted_rule_id: "b",
+      restricted_action: "block" as const,
+      restricted_enforcing: true,
+    };
+    expect(seenStatus(blocked)).toBe("restricted");
+    expect(seenStatus({ ...blocked, allowed_rule_id: "p" })).toBe("restricted");
+    expect(seenStatus({ ...blocked, restricted_enforcing: false })).toBe(
+      "would_restrict",
+    );
+    expect(
+      seenStatus({
+        ...blocked,
+        restricted_enforcing: false,
+        allowed_rule_id: "p",
+        allowed_enforcing: true,
+      }),
     ).toBe("allowed");
     expect(seenModel(row)).toBe("USB 0781:5583");
     expect(seenModel({ ...row, vid: undefined })).toBe("USB device");

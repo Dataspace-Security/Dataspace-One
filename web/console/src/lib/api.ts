@@ -356,6 +356,11 @@ export interface Home {
     emergency_stop: number;
     /** Removed with the uninstall code; not part of `live`. */
     uninstalled: number;
+    /** Every device still in the fleet, online or offline (not
+     *  uninstalled), and how many of those are set to Monitor mode. Absent
+     *  from a server that predates them. */
+    enrolled?: number;
+    enrolled_monitor?: number;
   };
   emergency_stop: boolean;
   events_enforced_day: number;
@@ -4080,6 +4085,14 @@ export const policyApi = {
     request<{ versions: PolicyVersion[] | null }>(
       `/api/v1/policies/${id}/versions`,
     ).then((r) => r.versions ?? []),
+
+  /** Saves an earlier version's rule as a new version of the same policy
+   *  (audited policy.restore, with the reason). Nothing is published. */
+  restoreVersion: (id: string, version: number, reason?: string) =>
+    request<{ version: number; restored_from: number; replaced: number }>(
+      `/api/v1/policies/${id}/versions/${version}/restore`,
+      { method: "POST", body: JSON.stringify({ reason: reason ?? "" }) },
+    ),
 
   simulate: (body: {
     name: string;

@@ -26,12 +26,20 @@ import {
   type RollingRollout,
   type RolloutRow,
   type SessionInfo,
+  type PolicyVersion as SavedVersion,
 } from "../lib/api";
 import {
   absoluteTime,
   channelLabel,
+  fullTime,
   relativeTime,
 } from "../lib/format";
+import {
+  DIFF_SECTIONS,
+  diffPolicyDocuments,
+  type DiffRow,
+} from "../lib/policyDiff";
+import { Textarea } from "@/components/ui/textarea";
 import { canPublish as scopeCanPublish, policyStatus } from "../lib/protection";
 import { rolloutSummary } from "../lib/rolloutSummary";
 import {
@@ -126,6 +134,7 @@ import {
   stateFromDetail,
   type EditorState,
 } from "./PolicyEditor";
+import { uiStepOf, type UiStep } from "../lib/editorSteps";
 import {
   ImpactPreview,
   PublishedVersions,
@@ -164,18 +173,37 @@ import { resultTone } from "../lib/api-p8";
  */
 function PolicyVersionHistory({
   policyId,
+  policyName,
+  currentVersion,
   inBundle,
+  canRestore = false,
+  onRestored,
   onUnauthenticated,
 }: {
   policyId: string;
+  /** For the restore confirm's title. */
+  policyName?: string;
+  /** The version the policy says now (after a discarded draft, not the
+   *  newest saved one). */
+  currentVersion?: number;
   /** This policy's version inside the live bundle; absent when it has none
    *  or the pending read has not landed. */
   inBundle?: number;
+  /** Owner and admin may restore a version. */
+  canRestore?: boolean;
+  /** A restore saved a new version: the list re-reads what is pending. */
+  onRestored?: () => void;
   onUnauthenticated: () => void;
 }) {
   const versions = useAsync(() => policyApi.versions(policyId), [policyId], {
     onUnauthenticated,
   });
+  const [restoring, setRestoring] = useState<SavedVersion | undefined>();
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState<
+    { tone: "success" | "error"; text: string } | undefined
+  >();
 
   if (versions.loading && !versions.data) return <Loading />;
   if (versions.error) return <Notice>{versions.error}</Notice>;
@@ -189,24 +217,296 @@ function PolicyVersionHistory({
       </p>
     );
   }
+  const current = currentVersion ?? rows[0]!.version;
+  const currentDoc = rows.find((v) => v.version === current)?.document;
+
+  const restore = async () => {
+    if (!restoring) return;
+    setBusy(true);
+    setNote(undefined);
+    try {
+      const res = await policyApi.restoreVersion(
+        policyId,
+        restoring.version,
+        reason.trim() || undefined,
+      );
+      setNote({
+        tone: "success",
+        text: `Restored v${res.restored_from}'s rule as v${res.version}. v${res.replaced} stays in this history; nothing reaches a device until you publish.`,
+      });
+      setRestoring(undefined);
+      setReason("");
+      versions.reload();
+      onRestored?.();
+    } catch (err) {
+      setRestoring(undefined);
+      setNote({
+        tone: "error",
+        text:
+          err instanceof Error
+            ? err.message
+            : `Could not restore v${restoring.version}`,
+      });
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
-    <div>
-      {rows.map((v) => (
-        <details key={v.version} className="rule-json">
-          <summary>
-            v{v.version} — saved {absoluteTime(v.created_at)}
-            {v.version === inBundle ? " · in the live bundle" : null}
-            {/* The Discard draft dialog promises the draft stays here,
-                marked discarded. */}
-            {v.discarded ? " · discarded draft" : null}
-          </summary>
-          <pre>{JSON.stringify(v.document, null, 2)}</pre>
-        </details>
-      ))}
+    <div className="flex min-w-0 flex-col gap-2" data-slot="policy-versions">
+      {note ? <Notice tone={note.tone}>{note.text}</Notice> : null}
+      <ol className="m-0 flex list-none flex-col gap-2 p-0">
+        {rows.map((v, i) => {
+          // The previous version is the next older one saved.
+          const previous = rows[i + 1];
+          const changes = previous
+            ? diffPolicyDocuments(previous.document, v.document)
+            : [];
+          return (
+            <li
+              key={v.version}
+              className="min-w-0 rounded-md border border-border bg-card px-3 py-2.5"
+              data-version={v.version}
+            >
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                <strong className="text-sm font-semibold text-foreground">
+                  v{v.version}
+                </strong>
+                {v.version === current ? (
+                  <StatusChip
+                    variant="outline"
+                    tone="info"
+                    title="The rule this policy says now: what the editor opens and the next publish sends."
+                  >
+                    Current
+                  </StatusChip>
+                ) : null}
+                {v.version === inBundle ? (
+                  <StatusChip
+                    variant="outline"
+                    tone="success"
+                    title="The version the live bundle carries: what devices run."
+                  >
+                    In the live bundle
+                  </StatusChip>
+                ) : null}
+                {/* The Discard draft dialog promises the draft stays here,
+                    marked discarded. */}
+                {v.discarded ? (
+                  <StatusChip variant="outline" tone="neutral">
+                    Discarded draft
+                  </StatusChip>
+                ) : null}
+                <span
+                  className="text-[12.5px] text-foreground-secondary"
+                  title={relativeTime(v.created_at)}
+                >
+                  Saved {fullTime(v.created_at)} by{" "}
+                  {v.created_by_email ? (
+                    <span className="font-medium text-foreground">
+                      {v.created_by_email}
+                    </span>
+                  ) : (
+                    "an author no longer in this workspace"
+                  )}
+                </span>
+                {canRestore && v.version !== current ? (
+                  <span className="ml-auto">
+                    <InfoTooltip
+                      text={`Saves v${v.version}'s rule as a new version of this policy. The current version stays in this history, and nothing reaches a device until you publish.`}
+                    >
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => {
+                          setNote(undefined);
+                          setReason("");
+                          setRestoring(v);
+                        }}
+                      >
+                        Restore this version
+                      </Button>
+                    </InfoTooltip>
+                  </span>
+                ) : null}
+              </div>
+              {previous ? (
+                <details className="mt-1.5" open={i === 0}>
+                  <summary className="cursor-pointer text-[13px] text-foreground-secondary">
+                    {changes.length === 0
+                      ? `Same rule as v${previous.version}`
+                      : `${changes.length} ${changes.length === 1 ? "change" : "changes"} from v${previous.version}`}
+                  </summary>
+                  {changes.length ? <VersionDiff rows={changes} /> : null}
+                </details>
+              ) : (
+                <p className="m-0 mt-1 text-[13px] text-foreground-secondary">
+                  The first saved version.
+                </p>
+              )}
+              <details className="rule-json mt-1">
+                <summary>Show the full rule</summary>
+                <pre>{JSON.stringify(v.document, null, 2)}</pre>
+              </details>
+            </li>
+          );
+        })}
+      </ol>
+
+      <AlertDialog
+        open={!!restoring}
+        onOpenChange={(open) => {
+          if (!open && !busy) setRestoring(undefined);
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              Restore v{restoring?.version}
+              {policyName ? ` of “${policyName}”` : ""}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              v{restoring?.version}&apos;s rule is saved as a new version and
+              replaces v{current} as what this policy says
+              {restoring && currentDoc
+                ? ` (${diffPolicyDocuments(currentDoc, restoring.document).length} fields differ)`
+                : ""}
+              . Nothing reaches a device until a bundle is published, and v
+              {current} stays in this history, so restoring it undoes this.
+              The name, severity, order, on/off switch and stage are not
+              changed. A restore that weakens the policy asks you to confirm
+              it&apos;s you.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div>
+            <label
+              htmlFor={`restore-reason-${policyId}`}
+              className="mb-1 block text-[13px] font-medium text-foreground"
+            >
+              Reason (optional, kept in the audit log)
+            </label>
+            <Textarea
+              id={`restore-reason-${policyId}`}
+              rows={2}
+              maxLength={500}
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Why this version is coming back"
+            />
+          </div>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              disabled={busy}
+              onClick={(e) => {
+                e.preventDefault();
+                void restore();
+              }}
+            >
+              {busy ? "Restoring…" : `Restore v${restoring?.version ?? ""}`}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
+
+/** One version's changes from the previous one, by section: Mode,
+ *  Conditions, Scope, Actions; a list shows what was added and removed. */
+function VersionDiff({ rows }: { rows: DiffRow[] }) {
+  return (
+    <div className="mt-1.5 max-w-full overflow-x-auto">
+      <table className="w-full border-collapse text-[13px]">
+        <caption className="sr-only">Changes from the previous version</caption>
+        <thead>
+          <tr className="text-left text-xs text-muted-foreground">
+            <th scope="col" className="py-1 pr-3 font-medium">
+              Section
+            </th>
+            <th scope="col" className="py-1 pr-3 font-medium">
+              Field
+            </th>
+            <th scope="col" className="py-1 pr-3 font-medium">
+              Before
+            </th>
+            <th scope="col" className="py-1 font-medium">
+              After
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {DIFF_SECTIONS.flatMap((section) =>
+            rows
+              .filter((r) => r.section === section)
+              .map((r, i) => (
+                <tr
+                  key={`${section}-${r.field}`}
+                  className="border-t border-border/60 align-top"
+                  data-section={section}
+                >
+                  <td className="py-1 pr-3 font-medium text-foreground">
+                    {i === 0 ? section : ""}
+                  </td>
+                  <td className="py-1 pr-3 text-foreground-secondary">
+                    {r.field}
+                  </td>
+                  {r.added || r.removed ? (
+                    <td className="py-1" colSpan={2}>
+                      {r.added?.length ? (
+                        <span className="mr-2 text-tone-success-fg">
+                          + {r.added.join(", ")}
+                        </span>
+                      ) : null}
+                      {r.removed?.length ? (
+                        <span className="text-tone-danger-fg line-through">
+                          − {r.removed.join(", ")}
+                        </span>
+                      ) : null}
+                      {!r.added?.length && !r.removed?.length ? (
+                        <span>
+                          {r.before} → {r.after}
+                        </span>
+                      ) : null}
+                    </td>
+                  ) : (
+                    <>
+                      <td className="py-1 pr-3 break-words text-foreground-secondary">
+                        {r.before ?? <span className="text-muted-foreground">not set</span>}
+                      </td>
+                      <td className="py-1 break-words text-foreground">
+                        {r.after ?? <span className="text-muted-foreground">removed</span>}
+                      </td>
+                    </>
+                  )}
+                </tr>
+              )),
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/** Which editor a /policies address opens: "new" for /policies/new, the
+ *  policy id for /policies/<id>, undefined for the list itself. */
+export function editorTargetOf(pathname: string): string | undefined {
+  const m = /^\/policies\/([^/]+)\/?$/.exec(pathname);
+  if (!m) return undefined;
+  try {
+    return decodeURIComponent(m[1]!);
+  } catch {
+    return m[1];
+  }
+}
+
+/** The Mode and Status column headers' hints: the three vocabularies on a
+ *  row, each in its own words (P-3). */
+const MODE_COLUMN_HINT =
+  "What a match does to the person: Log, Simulate, Warn, Justify or Block. A device's own Monitor or Enforce mode is a separate setting, shown on Devices.";
+const STATUS_COLUMN_HINT =
+  "Whether devices run this version (Live, Draft, Never published), and its rollout stage: Simulate records, Notify warns, Enforce applies the mode.";
 
 type Editing =
   | { mode: "closed" }
@@ -333,9 +633,11 @@ export function scopeText(match: unknown, names?: ScopeNames): string {
   return counts.join(" · ");
 }
 
-/** The mode chip a stored verdict + stage reads as: Monitor (records),
+/** The mode chip a stored verdict + stage reads as: Log (records),
  *  Simulate (the trial stage), Warn, Justify, Block -- the editor's
- *  ladder names, with the ladder's own one-line meaning as the title. */
+ *  ladder names (RUNG_INFO), with the ladder's own one-line meaning as the
+ *  title. Never "Monitor": that is a device's mode, a separate setting, and
+ *  "Monitor" beside an "Enforce" stage read as a contradiction (P-3). */
 export function ModeChip({
   verdict,
   stage,
@@ -346,7 +648,7 @@ export function ModeChip({
   // An allow rule (a device-control "allow this device" exception) is not a
   // rung of the ladder: it lets matching activity through, and no stage
   // changes that (policy.ApplyStage leaves a verdict no stronger than log
-  // alone). Calling it Monitor would say it records what it in fact permits.
+  // alone). Calling it Log would say it records what it in fact permits.
   if (verdict === "allow")
     return (
       <StatusChip
@@ -363,7 +665,7 @@ export function ModeChip({
     string,
     { label: string; tone: "neutral" | "warning" | "danger"; icon: LucideIcon }
   > = {
-    log: { label: "Monitor", tone: "neutral", icon: Eye },
+    log: { label: RUNG_INFO.log.label, tone: "neutral", icon: Eye },
     // The Simulate stage by its own name, as the editor's ladder and the
     // Stage select call it: it records what the verdict would have done.
     simulate: { label: "Simulate", tone: "neutral", icon: FlaskConical },
@@ -1321,15 +1623,18 @@ export function Policies({
     setHistoryFor((cur) => (cur === id ? undefined : id));
   const location = useLocation();
   const navigate = useNavigate();
+  const isAdmin = session.role === "owner" || session.role === "admin";
 
-  // The editor is a page of its own (policy-editor.html): opening it pushes
-  // a history entry on this same address, marked in its state, so the
-  // browser's Back -- like "← Policies", Cancel and a save -- returns to the
-  // list. Every way in is unchanged (New policy, a row, ⋯ → Open in editor,
-  // the Channels view, ?edit=<id>), and so is the address.
-  const onEditorEntry =
-    (location.state as { policyEditor?: boolean } | null)?.policyEditor ===
-    true;
+  // The editor is a page of its own with its own address (E-1):
+  // /policies/new and /policies/<id>, read here from the path so a link
+  // deep-links, a reload reopens it and Back leaves it. Opening it from the
+  // list pushes that address marked "from the list", so leaving it --
+  // "← Policies", Cancel, a save or the browser's Back -- returns to the
+  // list as it was (filters and scroll); arriving by link, leaving lands on
+  // /policies.
+  const editorTarget = editorTargetOf(location.pathname);
+  const fromList =
+    (location.state as { fromList?: boolean } | null)?.fromList === true;
   // Where the list was scrolled when the editor opened, so Back returns
   // the reader to the same place (RV-B-N1).
   const listScroll = useRef(0);
@@ -1337,32 +1642,40 @@ export function Policies({
     typeof document === "undefined"
       ? null
       : document.querySelector<HTMLElement>(".main-col");
-  const showEditor = (next: Editing) => {
+  /** Opens the editor's address from the list. */
+  const goToEditor = (target: "new" | string) => {
     listScroll.current = mainCol()?.scrollTop ?? 0;
-    setEditing(next);
-    if (!onEditorEntry) {
-      const sp = new URLSearchParams(location.search);
-      sp.delete("edit");
-      const q = sp.toString();
-      navigate(
-        { pathname: location.pathname, search: q ? `?${q}` : "" },
-        { state: { policyEditor: true } },
-      );
-    }
+    navigate(`/policies/${encodeURIComponent(target)}`, {
+      state: { fromList: true },
+    });
   };
+  const showEditor = (next: { mode: "new" }) => goToEditor(next.mode);
   const closeEditor = () => {
-    if (onEditorEntry) navigate(-1);
-    else setEditing({ mode: "closed" });
+    if (fromList) navigate(-1);
+    else navigate("/policies");
   };
-  // Back (the browser's, or the navigate(-1) above) leaves the editor's
-  // entry: close it then. Only on that change, so the render that opens the
-  // editor never races the entry it pushes.
-  const wasEditorEntry = useRef(onEditorEntry);
+  // The address decides which editor is open; the policy itself is read
+  // fresh each time an edit address is reached.
+  const openRequest = useRef(0);
   useEffect(() => {
-    if (wasEditorEntry.current && !onEditorEntry)
-      setEditing({ mode: "closed" });
-    wasEditorEntry.current = onEditorEntry;
-  }, [onEditorEntry]);
+    if (editorTarget === undefined) {
+      if (editing.mode !== "closed") setEditing({ mode: "closed" });
+      return;
+    }
+    if (!isAdmin) {
+      setError("Editing policies needs an owner or admin role.");
+      navigate("/policies", { replace: true });
+      return;
+    }
+    if (editorTarget === "new") {
+      if (editing.mode !== "new") setEditing({ mode: "new" });
+      return;
+    }
+    if (editing.mode === "edit" && editing.id === editorTarget) return;
+    void loadEditor(editorTarget);
+    // Only when the address names another editor.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editorTarget, isAdmin]);
 
   // The editor page starts at its very top, whatever the list was scrolled
   // to, so its tab strip is never under the top bar (RV-B-N1); closing it
@@ -1386,22 +1699,6 @@ export function Policies({
     // location.hash is read at the moment the editor closes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editorOpen, editorKey]);
-  // An editor history entry with no editor behind it -- reached with the
-  // browser's Forward after leaving, or a reload while editing -- would
-  // show the list and make the next Back do nothing visible. Step back off
-  // it instead (RV-B-N3).
-  useEffect(() => {
-    if (!onEditorEntry || editing.mode !== "closed") return;
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
-    if (idx > 0) navigate(-1);
-    else
-      navigate(
-        { pathname: location.pathname, search: location.search, hash: location.hash },
-        { replace: true, state: null },
-      );
-    // Only when the entry or the editor changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onEditorEntry, editing.mode]);
   // The table's history opens under the whole table, named for its policy;
   // bring it into view so the click visibly did something.
   useEffect(() => {
@@ -1431,7 +1728,6 @@ export function Policies({
   >();
   const stagger = useStaggerContainer();
 
-  const isAdmin = session.role === "owner" || session.role === "admin";
   const canPublish = pending.data?.can_publish ?? false;
   // The same rule the publish bar used (lib/protection's canPublish):
   // something is pending, or the live contents are unknown.
@@ -1482,24 +1778,33 @@ export function Policies({
     }
   }, [location.hash, versionsReady]);
 
+  /** Opens a policy's editor address; the effect above reads it. */
   const openEdit = async (policy: Policy) => {
+    setError(undefined);
+    goToEditor(policy.ID);
+  };
+
+  /** Reads a policy for its editor address and opens the editor on it. */
+  const loadEditor = async (id: string) => {
+    const request = ++openRequest.current;
     setError(undefined);
     try {
       // The stage, read fresh: the editor's mode ladder reads the verdict
       // and the stage together, and the evidence poll may be minutes old.
       const [detail, stages] = await Promise.all([
-        policyApi.get(policy.ID),
+        policyApi.get(id),
         api.policyEvidence().catch(() => [] as PolicyEvidence[]),
       ]);
+      if (request !== openRequest.current) return;
       // A device-control rule is edited as one: the policy editor would
       // save its own match and drop the rule it was compiled from.
       if (detail.document.device_control) {
-        navigate("/device-control");
+        navigate("/device-control", { replace: true });
         return;
       }
       const stage =
-        stages.find((e) => e.policy_id === policy.ID)?.stage ??
-        evidenceFor.get(policy.ID)?.stage ??
+        stages.find((e) => e.policy_id === id)?.stage ??
+        evidenceFor.get(id)?.stage ??
         "enforce";
       // This used to refuse any policy the form could not round-trip, because
       // the form rebuilt the rule from its own fields and a clause it could
@@ -1507,39 +1812,43 @@ export function Policies({
       // every selector the evaluator acts on and carries anything else
       // through untouched, naming it in a notice (lib/policyForm.ts), so
       // opening is always safe.
-      showEditor({
+      setEditing({
         mode: "edit",
-        id: policy.ID,
+        id,
         state: stateFromDetail(detail),
         stage,
         version: detail.CurrentVersion,
       });
     } catch (err) {
+      if (request !== openRequest.current) return;
       setError(
-        err instanceof Error ? err.message : "Could not open the policy",
+        err instanceof Error
+          ? `Could not open the policy: ${err.message}`
+          : "Could not open the policy",
       );
+      navigate("/policies", { replace: true });
     }
   };
 
-  // ?edit=<id> opens that policy in the editor on arrival: how a tuning
-  // suggestion and an incident's preview link to "the policy editor". Taken
-  // out of the address once handled, so a reload does not reopen it. The
-  // same params also hold the list's filters (policies.md §6).
+  // ?edit=<id> is the older link to "the policy editor" (a tuning
+  // suggestion, an incident's preview, old bookmarks): it becomes the
+  // editor's own address. The list it was on stays behind it in history,
+  // with its own filters, so Back lands there.
   const [search, setSearch] = useSearchParams();
-  const editLink = search.get("edit");
-  const linkedPolicy = editLink
-    ? (policies.data ?? []).find((p) => p.ID === editLink)
-    : undefined;
+  const editLink = editorTarget === undefined ? search.get("edit") : null;
   useEffect(() => {
-    if (!editLink || !policies.data) return;
+    if (!editLink) return;
     const next = new URLSearchParams(search);
     next.delete("edit");
-    setSearch(next, { replace: true });
-    if (linkedPolicy && isAdmin) void openEdit(linkedPolicy);
-    // openEdit and search are fresh closures every render; the link is
-    // handled once, when it and the list are both present.
+    const q = next.toString();
+    navigate(
+      { pathname: "/policies", search: q ? `?${q}` : "" },
+      { replace: true },
+    );
+    goToEditor(editLink);
+    // search is a fresh value every render; the link is handled once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editLink, policies.data]);
+  }, [editLink]);
 
   // Deliberately not routed through the editor. Disabling a rule is the
   // thing somebody does while work has stopped across a branch network,
@@ -1649,9 +1958,21 @@ export function Policies({
   // The header's device sentence, from the same home read the Overview's
   // "protected" figure uses (policies.md §7). No number is invented while
   // the read is out.
+  // Every enrolled device set to Monitor -- online or not -- means nothing
+  // is blocked anywhere, whatever the rows' Block chips say (P-2). Counted
+  // by setting, not by who checked in today, so an offline fleet does not
+  // hide it; the banner says it once, so the header sentence stands down.
+  const allMonitor = (() => {
+    const counts = home.data?.counts;
+    const enrolled = counts?.enrolled ?? 0;
+    return enrolled > 0 && counts?.enrolled_monitor === enrolled
+      ? enrolled
+      : undefined;
+  })();
   const deviceSentence = (() => {
     const counts = home.data?.counts;
-    if (!counts || counts.live === 0) return undefined;
+    if (!counts || counts.live === 0 || allMonitor !== undefined)
+      return undefined;
     const tail = "where Block only logs what it would have stopped.";
     if (counts.monitoring === counts.live)
       return counts.live === 1
@@ -1715,6 +2036,17 @@ export function Policies({
       return true;
     });
   })();
+  // The table's own copy of the rows, renewed whenever a read its sortable
+  // accessors use lands (P-1). The sorted row model caches each row's
+  // values against the data array, and with no filter set `filtered` is
+  // the stable `rows` array -- so without a new array the Matches 7 d and
+  // Mode sorts kept the values read before the summary, export and
+  // evidence arrived (every row -1 or Log) and never moved.
+  const tableData = useMemo(
+    () => filtered.slice(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [filtered, summary.data, exported.data, evidence.data],
+  );
   // The selected rows the reader can see now: what the bulk actions act on
   // and what their count says (the DataTable keeps hidden rows selected).
   const visibleSelected = filtered.filter((p) => selectedIds.includes(p.ID));
@@ -1842,7 +2174,9 @@ export function Policies({
       {
         id: "mode",
         meta: { label: "Mode" },
-        header: "Mode",
+        header: () => (
+          <span title={MODE_COLUMN_HINT}>Mode</span>
+        ),
         enableSorting: true,
         accessorFn: (row) => {
           const p = row as unknown as Policy;
@@ -1982,7 +2316,9 @@ export function Policies({
         // the pending read lands.
         id: "status",
         meta: { label: "Status" },
-        header: "Status",
+        header: () => (
+          <span title={STATUS_COLUMN_HINT}>Status</span>
+        ),
         enableSorting: false,
         cell: ({ row }) => {
           const p = row.original as Policy;
@@ -2094,13 +2430,30 @@ export function Policies({
   };
 
   // The editor page: only the editor, under its "← Policies" link -- no
-  // list header, rollout card, publish bar or table around it.
-  if (editing.mode !== "closed") {
+  // list header, rollout card, publish bar or table around it. Its step
+  // rides in the address (?step=) so a reload or a shared link opens the
+  // same step.
+  if (editorTarget !== undefined || editing.mode !== "closed") {
     const back = {
       label: "Policies",
       to: "/policies",
       onBack: closeEditor,
     };
+    const stepProps = {
+      initialStep: uiStepOf(search.get("step")),
+      onStepChange: (step: UiStep) => {
+        const next = new URLSearchParams(search);
+        next.set("step", step);
+        setSearch(next, { replace: true, state: location.state });
+      },
+    };
+    const onSaved = () => {
+      closeEditor();
+      changed();
+    };
+    const ready =
+      (editorTarget === "new" && editing.mode === "new") ||
+      (editing.mode === "edit" && editing.id === editorTarget);
     return (
       <div className="flex flex-col gap-5">
         <div
@@ -2109,31 +2462,29 @@ export function Policies({
           aria-hidden="true"
         />
         {error ? <Notice>{error}</Notice> : null}
-        {editing.mode === "new" ? (
+        {!ready ? (
+          <BlockSkeleton rows={6} label="Loading the policy" />
+        ) : editing.mode === "new" ? (
           <PolicyEditor
             initial={emptyEditorState()}
-            onSaved={() => {
-              closeEditor();
-              changed();
-            }}
+            onSaved={onSaved}
             onCancel={closeEditor}
             back={back}
+            {...stepProps}
           />
-        ) : (
+        ) : editing.mode === "edit" ? (
           <PolicyEditor
             key={editing.id}
             initial={editing.state}
             policyId={editing.id}
             stage={editing.stage}
             version={editing.version}
-            onSaved={() => {
-              closeEditor();
-              changed();
-            }}
+            onSaved={onSaved}
             onCancel={closeEditor}
             back={back}
+            {...stepProps}
           />
-        )}
+        ) : null}
       </div>
     );
   }
@@ -2343,6 +2694,25 @@ export function Policies({
       </motion.div>
 
       {error ? <Notice>{error}</Notice> : null}
+
+      {allMonitor !== undefined ? (
+        <div data-slot="all-monitor-notice">
+          <Notice tone="warning">
+            <strong>
+              Every device is in Monitor mode, so nothing is blocked yet.
+            </strong>{" "}
+            {allMonitor === 1
+              ? "The only enrolled device is"
+              : allMonitor === 2
+                ? "Both enrolled devices are"
+                : `All ${allMonitor} enrolled devices are`}{" "}
+            set to Monitor, online or not: a Block, Warn or Justify policy
+            only records what it would have done there until a device runs
+            in Enforce. <Link to="/devices">Devices</Link> shows each
+            device&apos;s mode.
+          </Notice>
+        </div>
+      ) : null}
 
       <motion.div variants={StaggerChildVariants}>
         <PoliciesRolloutCard
@@ -2577,6 +2947,15 @@ export function Policies({
                       />
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                      {matrix.get(policy.Name) ? (
+                        <ModeChip
+                          verdict={
+                            matrix.get(policy.Name)!.document.action?.verdict ??
+                            "log"
+                          }
+                          stage={matrix.get(policy.Name)!.stage ?? "enforce"}
+                        />
+                      ) : null}
                       <SeverityBadge severity={policy.Severity} />
                       <PolicyStatusBadge
                         status={pending.data?.policies[policy.ID]}
@@ -2607,7 +2986,11 @@ export function Policies({
                       >
                         <PolicyVersionHistory
                           policyId={policy.ID}
+                          policyName={policy.Name}
+                          currentVersion={policy.CurrentVersion}
                           inBundle={pending.data?.policies[policy.ID]?.in_bundle}
+                          canRestore={isAdmin}
+                          onRestored={changed}
                           onUnauthenticated={onUnauthenticated}
                         />
                       </div>
@@ -2624,7 +3007,7 @@ export function Policies({
                   getRowClassName={() => (isAdmin ? "cursor-pointer" : undefined)}
                   className="max-[1599.98px]:[&_td]:px-2 max-[1599.98px]:[&_th]:px-2 max-[1439.98px]:[&_td]:px-1.5 max-[1439.98px]:[&_th]:px-1.5"
                   columns={columns}
-                  data={filtered}
+                  data={tableData}
                   getRowId={(p) => p.ID}
                   search={{
                     value: query,
@@ -2637,7 +3020,7 @@ export function Policies({
                       label: "Mode",
                       counts: facetCounts.modes,
                       valueLabels: {
-                        log: "Monitor",
+                        log: RUNG_INFO.log.label,
                         simulate: "Simulate",
                         warn: "Warn",
                         justify: "Justify",
@@ -2807,7 +3190,11 @@ export function Policies({
                     <div className="px-4 py-3" style={{ background: "var(--wash)" }}>
                       <PolicyVersionHistory
                         policyId={historyPolicy.ID}
+                        policyName={historyPolicy.Name}
+                        currentVersion={historyPolicy.CurrentVersion}
                         inBundle={pending.data?.policies[historyPolicy.ID]?.in_bundle}
+                        canRestore={isAdmin}
+                        onRestored={changed}
                         onUnauthenticated={onUnauthenticated}
                       />
                     </div>

@@ -310,7 +310,7 @@ func TestTrustedActivityKeepsEventsOutOfTheQueue(t *testing.T) {
 	}
 
 	// A group entry follows the group's host patterns.
-	if _, err := testDB.PutDestinationGroup(ctx, store.DestinationGroup{
+	if _, err := testDB.CreateDestinationGroup(ctx, store.DestinationGroup{
 		TenantID: tenant.ID, Slug: "sanctioned", Name: "Sanctioned", Domains: []string{"*.drive.example"}, AccountKind: "corporate",
 	}); err != nil {
 		t.Fatal(err)

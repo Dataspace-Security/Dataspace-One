@@ -217,3 +217,30 @@ func TestInEnforceModeCountsLiveDevicesSetToEnforce(t *testing.T) {
 		t.Errorf("under the emergency stop in enforce mode = %d, want 0", stopped.Counts.InEnforceMode)
 	}
 }
+
+// P-2: an offline fleet set to monitor is still a fleet that blocks nothing.
+// The enrolled counts read the setting of every device still in the fleet,
+// online or not, and leave an uninstalled one out.
+func TestEnrolledCountsReadTheSettingOfOfflineDevicesToo(t *testing.T) {
+	now := time.Now()
+	offlineMonitor := base()
+	offlineMonitor.Mode = "monitor"
+	offlineMonitor.LastSeenAt = ptr(now.Add(-72 * time.Hour))
+	liveMonitor := base()
+	liveMonitor.Mode = "monitor"
+	gone := base()
+	gone.Uninstalled = true
+	got := Compute(Input{Devices: []Device{offlineMonitor, liveMonitor, gone}, Now: now})
+	if got.Counts.Enrolled != 2 || got.Counts.EnrolledMonitor != 2 {
+		t.Fatalf("enrolled %d / monitor %d, want 2 / 2", got.Counts.Enrolled, got.Counts.EnrolledMonitor)
+	}
+	if got.Counts.Live != 1 || got.Counts.Monitoring != 1 {
+		t.Fatalf("live %d / monitoring %d, want 1 / 1", got.Counts.Live, got.Counts.Monitoring)
+	}
+	enforcing := base()
+	enforcing.LastSeenAt = ptr(now.Add(-72 * time.Hour))
+	got = Compute(Input{Devices: []Device{offlineMonitor, enforcing}, Now: now})
+	if got.Counts.Enrolled != 2 || got.Counts.EnrolledMonitor != 1 {
+		t.Fatalf("enrolled %d / monitor %d, want 2 / 1", got.Counts.Enrolled, got.Counts.EnrolledMonitor)
+	}
+}
