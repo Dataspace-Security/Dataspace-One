@@ -199,13 +199,18 @@ export function Members({
     (coverage.data ?? []).map((c) => [c.user_id, c]),
   );
 
-  const [query, setQuery] = useState("");
+  // The filter, the facets and the sort are kept in the URL (q, role, auth,
+  // status, sort), so a reload or a shared link shows the same list.
+  const [params, setParams] = useSearchParams();
+  const listParam = (k: string) => (params.get(k) ?? "").split(",").filter(Boolean);
+  const [query, setQuery] = useState(() => params.get("q") ?? "");
   // The table's own order (its sort), so the export matches the screen.
   const [sortedRows, setSortedRows] = useState<MemberRow[] | undefined>();
-  const [params] = useSearchParams();
   const invitedTab = params.get("tab") === "invited";
   const tabStatus = invitedTab ? INVITED_STATUS : DEFAULT_STATUS;
-  const [statusF, setStatusF] = useState<string[]>(tabStatus);
+  const [statusF, setStatusF] = useState<string[]>(() =>
+    params.has("status") ? listParam("status") : tabStatus,
+  );
   // Moving between the Members and Invitations tabs keeps this page
   // mounted (same path, new query): the Status facet follows the tab.
   const [shownTab, setShownTab] = useState(invitedTab);
@@ -213,8 +218,31 @@ export function Members({
     setShownTab(invitedTab);
     setStatusF(tabStatus);
   }
-  const [roleF, setRoleF] = useState<string[]>([]);
-  const [authF, setAuthF] = useState<string[]>([]);
+  const [roleF, setRoleF] = useState<string[]>(() => listParam("role"));
+  const [authF, setAuthF] = useState<string[]>(() => listParam("auth"));
+  const [sort] = useState(() => {
+    const raw = params.get("sort") ?? "";
+    const id = raw.replace(/^-/, "");
+    return id ? [{ id, desc: raw.startsWith("-") }] : undefined;
+  });
+  const [sortParam, setSortParam] = useState(() => params.get("sort") ?? "");
+  const latestParams = useRef(params);
+  latestParams.current = params;
+  useEffect(() => {
+    const next = new URLSearchParams(latestParams.current);
+    const put = (k: string, v: string) => (v ? next.set(k, v) : next.delete(k));
+    put("q", query.trim());
+    put("role", roleF.join(","));
+    put("auth", authF.join(","));
+    const sameAsTab =
+      statusF.length === tabStatus.length && statusF.every((v) => (tabStatus as readonly string[]).includes(v));
+    if (sameAsTab) next.delete("status");
+    else next.set("status", statusF.join(","));
+    put("sort", sortParam);
+    if (next.toString() !== latestParams.current.toString()) setParams(next, { replace: true });
+    // tabStatus follows the tab, which is itself in the URL.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [query, roleF, authF, statusF, sortParam]);
   const [inviting, setInviting] = useState(false);
   const [message, setMessage] = useState<Message | undefined>();
   const [pending, setPending] = useState<
@@ -711,6 +739,10 @@ export function Members({
             columns={columns}
             data={visible}
             onSortedData={setSortedRows}
+            defaultSorting={sort}
+            onSortingChange={(x) =>
+              setSortParam(x[0] ? `${x[0].desc ? "-" : ""}${x[0].id}` : "")
+            }
             getRowId={(r) => `${r.kind}:${r.id}`}
             totalRows={visible.length}
             search={{

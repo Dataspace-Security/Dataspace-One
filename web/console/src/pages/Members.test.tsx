@@ -8,7 +8,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { Link, MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter, useLocation } from "react-router-dom";
 
 /*
  * The Members page after the restyle: the same calls, gates, inline
@@ -423,6 +423,27 @@ describe("the Members page", () => {
     expect(held.textContent).toMatch(/1 invitation is waiting for approval/);
     expect(held.textContent).toMatch(/cto@acme\.in as Admin\. Nothing is sent until another member/);
     expect(within(held).getByRole("link", { name: "Change approvals" }).getAttribute("href")).toBe("/change-approvals");
+  });
+
+  it("reads the filter, the facets and the sort from the URL and keeps changes there", async () => {
+    let search = "";
+    function Where() {
+      search = useLocation().search;
+      return null;
+    }
+    render(
+      <MemoryRouter initialEntries={["/members?q=ana&role=analyst&sort=-member"]}>
+        <Members session={session("owner")} onUnauthenticated={() => {}} />
+        <Where />
+      </MemoryRouter>,
+    );
+    await screen.findAllByText("ana@acme.in");
+    expect(screen.queryByText("Owner One")).toBeNull();
+    expect((screen.getByPlaceholderText("Filter by name or email…") as HTMLInputElement).value).toBe("ana");
+    fireEvent.change(screen.getByPlaceholderText("Filter by name or email…"), { target: { value: "" } });
+    await waitFor(() => expect(search).not.toContain("q="));
+    expect(search).toContain("role=analyst");
+    expect(search).toContain("sort=-member");
   });
 
   it("asks before revoking an invitation, and Keep it sends nothing", async () => {
