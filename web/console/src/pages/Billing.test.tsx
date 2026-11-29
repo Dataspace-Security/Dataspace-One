@@ -57,7 +57,7 @@ function summary(over: Partial<BillingSummary> = {}): BillingSummary {
     },
     details: {
       legal_name: "Acme India Pvt Ltd",
-      gstin: "27AAAAA0000A1Z5",
+      gstin: "27AAAAA0000A1Z2",
       invoice_email: "finance@acme.in",
       po_number: "",
     },
@@ -265,12 +265,26 @@ describe("Billing & plan", () => {
     await waitFor(() =>
       expect(m.putBillingDetails).toHaveBeenLastCalledWith({
         legal_name: "Acme India Pvt Ltd",
-        gstin: "27AAAAA0000A1Z5",
+        gstin: "27AAAAA0000A1Z2",
         invoice_email: "finance@acme.in",
         po_number: "PO-1",
         payment_method_kind: "card",
       }),
     );
+  });
+
+  it("checks the GSTIN before it can be saved", async () => {
+    page("admin");
+    const gst = await screen.findByLabelText("GSTIN");
+    fireEvent.change(gst, { target: { value: "QA-TEST" } });
+    expect(screen.getByText(/15 letters and digits/)).toBeTruthy();
+    const save = screen.getByRole("button", { name: "Save details" });
+    expect((save as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.submit(gst.closest("form")!);
+    expect(m.putBillingDetails).not.toHaveBeenCalled();
+    fireEvent.change(gst, { target: { value: "27aaaaa0000a1z2" } });
+    expect(screen.queryByText(/15 letters and digits/)).toBeNull();
+    expect((save as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("invoice billing is refused off yearly Team and Enterprise", async () => {

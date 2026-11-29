@@ -42,6 +42,7 @@ import {
   DUNNING_STATE_LABELS,
   dunningTone,
   formatINR,
+  gstinProblem,
   invoiceBillingAllowed,
   periodLabel,
   periodMonths,
@@ -886,13 +887,17 @@ function DetailsForm({
     setPo(b.details.po_number);
   }, [b.details]);
 
+  // Checked here as the server does, so a typo is caught before Save.
+  const gstinError = gstinProblem(gstin);
+
   const save = (e: FormEvent) => {
     e.preventDefault();
+    if (gstinError) return;
     void run(
       () =>
         api.putBillingDetails({
           legal_name: legalName,
-          gstin,
+          gstin: gstin.trim().toUpperCase(),
           invoice_email: email,
           po_number: po,
           payment_method_kind: b.payment_method.kind,
@@ -913,9 +918,19 @@ function DetailsForm({
     mono?: boolean;
     max?: number;
     placeholder?: string;
+    error?: string;
   }[] = [
     { id: "b-name", label: "Legal name", value: legalName, set: setLegalName, type: "text", max: 200 },
-    { id: "b-gst", label: "GSTIN", value: gstin, set: setGstin, type: "text", mono: true, max: 200 },
+    {
+      id: "b-gst",
+      label: "GSTIN",
+      value: gstin,
+      set: setGstin,
+      type: "text",
+      mono: true,
+      max: 15,
+      error: gstinError,
+    },
     { id: "b-email", label: "Invoices go to", value: email, set: setEmail, type: "email" },
     {
       id: "b-po",
@@ -946,6 +961,8 @@ function DetailsForm({
                   onChange={(e) => r.set(e.target.value)}
                   maxLength={r.max}
                   placeholder={r.placeholder}
+                  aria-invalid={r.error ? true : undefined}
+                  aria-describedby={r.error ? `${r.id}-err` : undefined}
                   // Mono for the typed value only; the placeholder is a
                   // sentence, so it is set in the sans face.
                   className={cn(
@@ -958,13 +975,26 @@ function DetailsForm({
                   {r.value || "—"}
                 </span>
               )}
+              {canEdit && r.error ? (
+                <p
+                  id={`${r.id}-err`}
+                  className="mt-1 text-[12px] text-destructive-text"
+                >
+                  {r.error}
+                </p>
+              ) : null}
             </dd>
           </Fragment>
         ))}
       </dl>
       {canEdit ? (
         <div className="mt-3 flex justify-end">
-          <Button type="submit" intent="neutral" size="sm" disabled={busy}>
+          <Button
+            type="submit"
+            intent="neutral"
+            size="sm"
+            disabled={busy || !!gstinError}
+          >
             Save details
           </Button>
         </div>

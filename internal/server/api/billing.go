@@ -625,6 +625,12 @@ func (s *Server) handlePutBillingDetails(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
+	gstin, err := billing.NormalizeGSTIN(req.GSTIN)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	req.GSTIN = gstin
 	if e := strings.TrimSpace(req.InvoiceEmail); e != "" {
 		if _, err := mail.ParseAddress(e); err != nil {
 			writeError(w, r, http.StatusBadRequest, "invoice_email is not a valid address")
