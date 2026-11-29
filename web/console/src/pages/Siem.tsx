@@ -17,7 +17,7 @@ import {
   type SIEMDestination,
   type SIEMKind,
 } from "../lib/api";
-import { absoluteTime, relativeTime } from "../lib/format";
+import { fullTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import {
   bucketByLocalDay,
@@ -729,7 +729,7 @@ function DestinationCard({
               {
                 label: "Last event",
                 value: d.last_ok_at ? relativeTime(d.last_ok_at) : "never",
-                title: d.last_ok_at ? absoluteTime(d.last_ok_at) : undefined,
+                title: d.last_ok_at ? fullTime(d.last_ok_at) : undefined,
               },
             ]}
           />
@@ -745,7 +745,7 @@ function DestinationCard({
             {
               label: "Last delivered",
               value: d.last_ok_at ? relativeTime(d.last_ok_at) : "never",
-              title: d.last_ok_at ? absoluteTime(d.last_ok_at) : undefined,
+              title: d.last_ok_at ? fullTime(d.last_ok_at) : undefined,
             },
           ]}
         />
@@ -849,7 +849,7 @@ function HealthDetail({ destination }: { destination: SIEMDestination }) {
     return (
       <p
         className="rounded-md bg-tone-danger-bg px-2.5 py-1.5 text-[12.5px] text-tone-danger-fg"
-        title={destination.last_error_at ? absoluteTime(destination.last_error_at) : undefined}
+        title={destination.last_error_at ? fullTime(destination.last_error_at) : undefined}
       >
         {destination.last_error_at ? relativeTime(destination.last_error_at) + " — " : ""}
         {destination.last_error}

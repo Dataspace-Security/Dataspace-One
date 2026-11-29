@@ -15,7 +15,7 @@ import {
   type TicketingDestination,
   type TicketingKind,
 } from "../lib/api";
-import { absoluteTime, relativeTime } from "../lib/format";
+import { fullTime, relativeTime } from "../lib/format";
 import { canTestConnection } from "../lib/autoTicket";
 import { useAsync } from "../lib/useAsync";
 import { p9Api, type TicketingOptions } from "../lib/api-p9";
@@ -1154,7 +1154,7 @@ function Health({ destination }: { destination: TicketingDestination }) {
       {destination.last_error ? (
         <p
           className="rounded-md bg-tone-danger-bg px-2.5 py-1.5 text-[12.5px] text-tone-danger-fg"
-          title={destination.last_error_at ? absoluteTime(destination.last_error_at) : undefined}
+          title={destination.last_error_at ? fullTime(destination.last_error_at) : undefined}
         >
           {destination.last_error_at ? relativeTime(destination.last_error_at) + " — " : ""}
           {destination.last_error}
@@ -1162,7 +1162,7 @@ function Health({ destination }: { destination: TicketingDestination }) {
       ) : destination.last_ok_at ? (
         <span
           className="text-[12.5px] text-muted-foreground"
-          title={absoluteTime(destination.last_ok_at)}
+          title={fullTime(destination.last_ok_at)}
         >
           last {relativeTime(destination.last_ok_at)}
         </span>
@@ -1176,7 +1176,7 @@ function Health({ destination }: { destination: TicketingDestination }) {
       ) : destination.last_sync_at ? (
         <span
           className="text-[12.5px] text-muted-foreground"
-          title={absoluteTime(destination.last_sync_at)}
+          title={fullTime(destination.last_sync_at)}
         >
           status read {relativeTime(destination.last_sync_at)}
         </span>

@@ -30,7 +30,7 @@ import {
   type ReportScheduleInput,
   type SessionInfo,
 } from "../lib/api";
-import { absoluteTime, formatBytes, fullTime, relativeTime } from "../lib/format";
+import { formatBytes, fullTime, relativeTime } from "../lib/format";
 import {
   CADENCE_LABEL,
   defaultPeriod,
@@ -408,7 +408,7 @@ function statCells(
         : "—",
       label: next ? (emailed ? "next scheduled send" : "next scheduled pack") : "no schedule running",
       hint: next
-        ? `The earliest next run of an enabled schedule: ${absoluteTime(next)}${emailed ? `, emailed to ${nextSchedule!.recipients.join(", ")}` : ", kept here for download"}.`
+        ? `The earliest next run of an enabled schedule: ${fullTime(next)}${emailed ? `, emailed to ${nextSchedule!.recipients.join(", ")}` : ", kept here for download"}.`
         : undefined,
     },
     {
@@ -753,7 +753,7 @@ function FrameworkCard({
           <dt className="text-[12px] text-foreground-secondary">Last generated</dt>
           <dd className="m-0 text-foreground">
             {last ? (
-              <span title={absoluteTime(last.generated_at)}>
+              <span title={fullTime(last.generated_at)}>
                 {new Date(last.generated_at).toLocaleDateString("en-GB", {
                   day: "numeric",
                   month: "short",
@@ -1065,7 +1065,7 @@ function PackTable({
             </div>
             <div className="text-[13px] text-foreground-secondary">
               {p.period_from} to {p.period_to} ·{" "}
-              <span title={absoluteTime(p.generated_at)}>{relativeTime(p.generated_at)}</span>{" "}
+              <span title={fullTime(p.generated_at)}>{relativeTime(p.generated_at)}</span>{" "}
               · {packAuthor(p)}
             </div>
             <div className="text-[12.5px] text-foreground-secondary">
@@ -1120,7 +1120,7 @@ function PackTable({
           {packs.map((p) => (
             <tr key={p.id} className={ROW}>
               <td className="px-3 py-2 pl-4">
-                <div className="whitespace-nowrap text-foreground" title={absoluteTime(p.generated_at)}>
+                <div className="whitespace-nowrap text-foreground" title={fullTime(p.generated_at)}>
                   {relativeTime(p.generated_at)}
                 </div>
                 <div className="text-[12px] text-foreground-secondary">{packAuthor(p)}</div>
@@ -1284,7 +1284,7 @@ function EmailedDelivery({
   return (
     <span className="inline-flex flex-col gap-1">
       <InfoTooltip
-        text={`Each recipient got a download link; ${live ? `the links work until ${absoluteTime(expires)} unless revoked` : "the links have expired"}. Every download is in the audit log.`}
+        text={`Each recipient got a download link; ${live ? `the links work until ${fullTime(expires)} unless revoked` : "the links have expired"}. Every download is in the audit log.`}
       >
         <span tabIndex={0}>
           Link sent to {to.join(", ")} ·{" "}
@@ -1502,8 +1502,8 @@ function Schedules({
                           : "Saved for download"}
                       {s.format === "csv_zip" ? " · CSV in a ZIP" : " · PDF"}
                     </td>
-                    <td className="px-3 text-[13px] text-foreground" title={absoluteTime(s.next_run_at)}>
-                      {s.enabled ? absoluteTime(s.next_run_at) : "—"}
+                    <td className="px-3 text-[13px] text-foreground" title={fullTime(s.next_run_at)}>
+                      {s.enabled ? fullTime(s.next_run_at) : "—"}
                     </td>
                     <td className="px-3 py-2 text-[13px] text-foreground">
                       {s.last_run_at ? relativeTime(s.last_run_at) : "never"}

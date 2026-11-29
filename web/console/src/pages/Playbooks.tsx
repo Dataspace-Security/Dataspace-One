@@ -3,7 +3,7 @@ import { resultTone, waitingForApproval } from "../lib/api-p8";
 import { Link } from "react-router-dom";
 import { Plus, Search, Zap } from "lucide-react";
 import { api, type SessionInfo } from "../lib/api";
-import { absoluteTime, relativeTime } from "../lib/format";
+import { fullTime, relativeTime } from "../lib/format";
 import {
   STEP_LABELS,
   blankStep,
@@ -418,7 +418,7 @@ export function Playbooks({
               <tbody className="divide-y divide-border">
                 {history.map((r) => (
                   <tr key={r.id}>
-                    <td className="px-4 py-3 text-[13px] text-foreground-secondary tabular-nums" title={absoluteTime(r.started_at)}>
+                    <td className="px-4 py-3 text-[13px] text-foreground-secondary tabular-nums" title={fullTime(r.started_at)}>
                       {relativeTime(r.started_at)}
                     </td>
                     <td className="px-4 py-3">
@@ -602,7 +602,7 @@ function PlaybookRow({
             </StatusChip>
             <span
               className="text-[12.5px] text-muted-foreground"
-              title={absoluteTime(lastRun.started_at)}
+              title={fullTime(lastRun.started_at)}
             >
               {relativeTime(lastRun.started_at)} · on{" "}
               {lastRun.trigger === "opened" ? "open" : "escalation"}
