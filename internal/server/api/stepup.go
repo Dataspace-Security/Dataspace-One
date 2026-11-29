@@ -204,8 +204,15 @@ func stepUpAuditDetail(ctx context.Context) map[string]any {
 	if rec == nil || rec.Action == "" {
 		return nil
 	}
-	return map[string]any{
+	out := map[string]any{
 		"action": rec.Action, "reason": rec.Reason, "method": rec.Method,
 		"verified_at": rec.VerifiedAt.UTC().Format(time.RFC3339),
 	}
+	// On a replayed change the step-up is the approver's, while the row may
+	// be attributed to the requester whose authority it applied with: name
+	// who proved it (D3).
+	if by := replayApprover(ctx); by != "" {
+		out["by"] = by
+	}
+	return out
 }

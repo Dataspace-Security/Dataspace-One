@@ -462,6 +462,7 @@ func (s *Server) handleListChangeApprovals(w http.ResponseWriter, r *http.Reques
 		if a.Status == store.ChangeStatusPending {
 			v.WhyNotApprove = s.approveBlocker(r.Context(), p, a, set)
 			v.MayApprove = v.WhyNotApprove == ""
+			v.AppliesWith = appliesWith(a)
 		}
 		views = append(views, v)
 	}
