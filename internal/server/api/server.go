@@ -1044,6 +1044,7 @@ func (s *Server) routes() {
 	// Changing it destroys evidence, so the write is admin-only and audited.
 	s.mux.Handle("GET /api/v1/retention", s.authenticated(s.handleGetRetention))
 	s.mux.Handle("PUT /api/v1/retention", s.authenticated(s.handleSetRetention))
+	s.mux.Handle("POST /api/v1/retention/impact", s.authenticated(s.handleRetentionImpact))
 	// Legal holds: the owner switch that freezes (and later unfreezes) the
 	// deletion of a tenant's incidents. Reading is open, like the windows;
 	// changing it is owner-only and step-up-gated, as the handler says.
