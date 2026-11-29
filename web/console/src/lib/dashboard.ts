@@ -453,7 +453,7 @@ export function needsYou(input: {
       label: `Lost contact ${STALE_DAYS}+ days`,
       title: `${plural(lost, "device has", "devices have")} not checked in for ${STALE_DAYS} days or more`,
       sub: "not isolated: they keep the policy they last received, and count against protection until retired or back",
-      href: "/devices",
+      href: "/devices?status=not_seen",
       action: "Inspect",
     });
   }
