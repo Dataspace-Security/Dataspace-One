@@ -6,6 +6,7 @@ import {
   agentUpdateApi,
   agentUpdateState,
   managedFor,
+  notSeenRingNote,
   startableVersions,
   type AgentUpdateActive,
   type AgentUpdateRow,
@@ -234,6 +235,11 @@ export function AgentVersionCard({
           ))}
         </tbody>
       </table>
+      {notSeenRingNote(s) ? (
+        <p className="text-xs text-muted-foreground" style={{ marginTop: 6 }}>
+          {notSeenRingNote(s)}
+        </p>
+      ) : null}
 
       {!s.configured ? (
         <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 12 }}>
