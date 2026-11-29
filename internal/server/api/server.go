@@ -872,7 +872,8 @@ func (s *Server) routes() {
 
 	// Named destination groups; see destination_groups.go.
 	s.mux.Handle("GET /api/v1/destination-groups", s.authenticated(s.handleListDestinationGroups))
-	s.mux.Handle("PUT /api/v1/destination-groups", s.authenticated(s.handlePutDestinationGroup))
+	s.mux.Handle("POST /api/v1/destination-groups", s.authenticated(s.handleCreateDestinationGroup))
+	s.mux.Handle("PUT /api/v1/destination-groups/{slug}", s.authenticated(s.handleUpdateDestinationGroup))
 	s.mux.Handle("DELETE /api/v1/destination-groups/{slug}", s.authenticated(s.handleDeleteDestinationGroup))
 	// The URL tester: which groups match a pasted URL, the endpoint's own matcher.
 	s.mux.Handle("GET /api/v1/destination-groups/test", s.authenticated(s.handleTestDestinationURL))
