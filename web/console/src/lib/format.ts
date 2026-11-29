@@ -622,8 +622,21 @@ export function channelLabel(channel: string | null | undefined): string {
 export function sentence(text: string | null | undefined): string {
   const t = (text ?? "").trim();
   if (!t) return "";
-  const cased = t.charAt(0).toUpperCase() + t.slice(1);
+  const cased = leadsWithIdentifier(t) ? t : t.charAt(0).toUpperCase() + t.slice(1);
   return /[.!?…]$/.test(cased) ? cased : `${cased}.`;
+}
+
+/**
+ * Whether a message starts with a hostname, address or identifier that must
+ * keep its case -- "localhost", "qa.localhost:9", "10.0.0.5", "rbacRole",
+ * "export_csv" (D9): "Localhost" and "Qa.localhost" misname them.
+ */
+export function leadsWithIdentifier(text: string): boolean {
+  const word = (text.trim().split(/\s/, 1)[0] ?? "").replace(/[,;:.!?)"']+$/, "");
+  if (!word) return false;
+  if (word.toLowerCase() === "localhost" || /[.:/_@[\]0-9]/.test(word)) return true;
+  // camelCase: an upper-case letter after the first.
+  return /[A-Z]/.test(word.slice(1));
 }
 
 /**
