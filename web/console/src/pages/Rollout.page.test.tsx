@@ -292,6 +292,40 @@ describe("Rollout page", () => {
     ).toBeNull();
   });
 
+  it("does not promise automatic promotion from an empty pilot ring (FL-6)", async () => {
+    const pilot = { ...row, ring: 0, ring_name: "pilot", ring_entered_at: new Date().toISOString() };
+    mocked.rolloutStatus.mockResolvedValue(
+      status({
+        active: pilot,
+        rings: [{ ...rings[0]!, devices: 0, pinned: 0 }, ...rings.slice(1)],
+        rolling: [
+          {
+            ...pilot,
+            assessment: {
+              ring: 0,
+              health: { ...health, ring: 0, devices: 0, reporting: 0, on_version: 0 },
+              promote: false,
+              reason: "soaking for another 18 min",
+              soaked: false,
+              reporting_needed: 2,
+            },
+          },
+        ],
+      }),
+    );
+    renderPage();
+    const card = (await screen.findByText(/Next ring ·/)).closest("section")!;
+    expect(card.textContent).toContain("Next ring · By hand");
+    expect(card.textContent).not.toContain("Promotes by itself");
+    expect(card.textContent).not.toContain("soaking for another");
+    expect(card.textContent).toContain(
+      "The pilot ring has no devices to report (2 must), so it cannot promote by itself: an owner or admin must promote it.",
+    );
+    // One promote button, the card's; and the ring gates say the same.
+    expect(within(card).getByRole("button", { name: /Promote now/ })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /Promote to canary/ })).toBeNull();
+  });
+
   it("offers Promote anyway when a gate failed after the soak", async () => {
     mocked.rolloutStatus.mockResolvedValue(
       status({

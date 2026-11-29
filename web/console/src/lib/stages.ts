@@ -236,6 +236,11 @@ export function rolloutState(r: RollingRollout): {
       tone: "warning",
       text: `Held for review. ${capitalise(a.reason.replace(/^held for review: /, ""))}. Promote it anyway if this is what the change was meant to do, or halt or roll it back.`,
     };
+  if (cannotSelfPromote(r))
+    return {
+      tone: "warning",
+      text: ownerMustPromoteText(r.ring_name, a.health.devices, a.reporting_needed),
+    };
   if (a.awaiting_devices)
     return {
       tone: "warning",
@@ -267,6 +272,30 @@ export function awaitingDevicesText(ringName: string, needed = 2): string {
   const need =
     needed === 1 ? "needs its 1 device to report" : `needs ${needed}+ reporting devices`;
   return `Waiting at ${ringName}: ${need} to advance, or promote it manually.`;
+}
+
+/**
+ * A ring with fewer devices than its reporting floor can never gather the
+ * evidence to widen by itself, however long it soaks (FL-6): the pilot ring
+ * with no devices, or one device when two must report. The gate card and
+ * the ring gates then both say a person must promote it. A later ring with
+ * no devices is skipped by the server instead, so it is not one of these.
+ */
+export function cannotSelfPromote(r: RollingRollout): boolean {
+  const a = r.assessment;
+  const h = a?.health;
+  if (!a || !h || a.skipped || a.reporting_needed === undefined) return false;
+  return h.devices < a.reporting_needed;
+}
+
+/** What the operator reads for such a ring. */
+export function ownerMustPromoteText(
+  ringName: string,
+  devices: number,
+  needed = 2,
+): string {
+  const has = devices === 0 ? "no devices" : `only ${devices} device${devices === 1 ? "" : "s"}`;
+  return `The ${ringName} ring has ${has} to report (${needed} must), so it cannot promote by itself: an owner or admin must promote it.`;
 }
 
 function capitalise(s: string): string {
