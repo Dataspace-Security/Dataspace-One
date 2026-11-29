@@ -253,6 +253,7 @@ func writeExempt(method, path string) bool {
 	case "/api/v1/dsar/export",
 		"/api/v1/auth/oidc/fallback",
 		"/api/v1/me/notifications/read",
+		"/api/v1/me/notifications/unread",
 		"/api/v1/me/releases/seen",
 		"/api/v1/onboarding/dismiss",
 		"/api/v1/onboarding/restore":

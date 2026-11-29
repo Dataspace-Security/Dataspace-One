@@ -376,12 +376,49 @@ func (s *Server) handleMarkNotificationsRead(w http.ResponseWriter, r *http.Requ
 		writeError(w, r, http.StatusBadRequest, "ids or all is required")
 		return
 	}
-	n, err := s.db.MarkNotificationsRead(r.Context(), p.TenantID, p.UserID, req.IDs, req.All, time.Now().UTC())
+	ids, err := s.db.MarkNotificationsRead(r.Context(), p.TenantID, p.UserID, req.IDs, req.All, time.Now().UTC())
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"marked": n})
+	// The ids let the console undo exactly what was marked.
+	writeJSON(w, r, http.StatusOK, map[string]any{"marked": len(ids), "ids": ids})
+}
+
+// maxUnreadIDs bounds one mark-unread request: an undo of "Mark all read"
+// sends back what that marked.
+const maxUnreadIDs = 10000
+
+// POST /api/v1/me/notifications/unread {"ids": [...]} puts the caller's own
+// notices back to unread: a row's "Mark unread", and the Undo after "Mark
+// all read" (N4). Personal state, like marking read, so not audited.
+func (s *Server) handleMarkNotificationsUnread(w http.ResponseWriter, r *http.Request) {
+	p, err := tenancy.FromContext(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	var req struct {
+		IDs []uuid.UUID `json:"ids"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed body")
+		return
+	}
+	if len(req.IDs) == 0 {
+		writeError(w, r, http.StatusBadRequest, "ids is required")
+		return
+	}
+	if len(req.IDs) > maxUnreadIDs {
+		writeError(w, r, http.StatusBadRequest, fmt.Sprintf("at most %d notifications at a time", maxUnreadIDs))
+		return
+	}
+	n, err := s.db.MarkNotificationsUnread(r.Context(), p.TenantID, p.UserID, req.IDs)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"marked_unread": n})
 }
 
 // --- Workspace routing ------------------------------------------------------

@@ -960,6 +960,7 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/me/notifications/test", s.authenticated(s.handleTestNotificationEmail))
 	s.mux.Handle("GET /api/v1/me/notifications", s.authenticated(s.handleListNotifications))
 	s.mux.Handle("POST /api/v1/me/notifications/read", s.authenticated(s.handleMarkNotificationsRead))
+	s.mux.Handle("POST /api/v1/me/notifications/unread", s.authenticated(s.handleMarkNotificationsUnread))
 	s.mux.Handle("GET /api/v1/notification-routes", s.authenticated(s.handleListNotificationRoutes))
 	s.mux.Handle("POST /api/v1/notification-routes", s.authenticated(s.handleCreateNotificationRoute))
 	s.mux.Handle("DELETE /api/v1/notification-routes/{id}", s.authenticated(s.handleDeleteNotificationRoute))
