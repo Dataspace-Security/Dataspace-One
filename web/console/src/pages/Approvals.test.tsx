@@ -56,7 +56,7 @@ import { requestsApi } from "../lib/api-p3";
 import { exceptionsApi } from "../lib/exceptions";
 import { fireEvent } from "@testing-library/react";
 import { rungOf } from "../lib/modeLadder";
-import { Approvals, decidedSummary } from "./Approvals";
+import { Approvals, decidedSummary, decisionImpact } from "./Approvals";
 
 const session = {
   user_id: "u-1",
@@ -135,6 +135,15 @@ async function openSheetFor(text: string | RegExp) {
   return screen.findByRole("dialog");
 }
 
+
+/** Presses the decision in the confirm dialog every Approve and Deny opens. */
+async function confirmDecision(verb: string) {
+  const dialogs = await screen.findAllByRole("dialog");
+  const dialog = dialogs.find((d) => d.querySelector("#rq-confirm-note"));
+  if (!dialog) throw new Error("no decision confirm dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: verb }));
+}
+
 describe("Exception requests", () => {
   it("shows an exception request's policy, time box and reason beside an approval", async () => {
     render(
@@ -186,6 +195,7 @@ describe("Exception requests", () => {
     fireEvent.change(select, { target: { value: "1h" } });
     expect(within(sheet).getByText(/Only to drive.google.com/)).toBeTruthy();
     fireEvent.click(within(sheet).getByRole("button", { name: "Approve for 1 hour" }));
+    await confirmDecision("Approve for 1 hour");
     await waitFor(() =>
       expect(api.decideApproval).toHaveBeenCalledWith("a-1", true, undefined, {
         duration: "1h",
@@ -206,6 +216,10 @@ describe("Exception requests", () => {
     // One word for it, in the row and the sheet alike (requests.html).
     fireEvent.click(within(sheet).getByRole("button", { name: "Deny" }));
     expect(screen.queryByText("Decline")).toBeNull();
+    // The confirm carries the note typed in the sheet.
+    const dialog = await screen.findByRole("dialog", { name: /^Deny / });
+    expect((within(dialog).getByLabelText(/^Note to/) as HTMLTextAreaElement).value).toBe("use the share");
+    await confirmDecision("Deny");
     await waitFor(() =>
       expect(api.decideApproval).toHaveBeenCalledWith(
         "a-1",
@@ -216,7 +230,7 @@ describe("Exception requests", () => {
     );
   });
 
-  it("decides from the row at once: Approve once, Approve for the time box, Deny", async () => {
+  it("decides from the row only after a confirm that says what it does (I-8)", async () => {
     render(
       <MemoryRouter>
         <Approvals session={session} onUnauthenticated={() => {}} />
@@ -229,8 +243,13 @@ describe("Exception requests", () => {
       "Lets priya do this to drive.google.com once, within the next 24 hours, only in the same kind of action they asked about.",
     );
     fireEvent.click(once);
+    const dialog = await screen.findByRole("dialog", { name: /^Approve once .* from priya\?$/ });
+    expect(dialog.textContent).toMatch(/can't be taken back once it is used/);
+    expect(requestsApi.approveOnce).not.toHaveBeenCalled();
+    fireEvent.change(within(dialog).getByLabelText(/^Note to/), { target: { value: "ok for today" } });
+    await confirmDecision("Approve once");
     await waitFor(() =>
-      expect(requestsApi.approveOnce).toHaveBeenCalledWith("a-1", undefined, true),
+      expect(requestsApi.approveOnce).toHaveBeenCalledWith("a-1", "ok for today", true),
     );
   });
   it("lists exceptions in force with time left, and revokes after a confirm", async () => {
@@ -569,6 +588,7 @@ describe("Requests: filters, the sheet's decisions and links", () => {
     expect(approves.map((b) => b.textContent)).toEqual(["Approve for 1 day", "Approve once"]);
     expect(within(sheet).getByRole("button", { name: "Deny" })).toBeTruthy();
     fireEvent.click(approves[0]!);
+    await confirmDecision("Approve for 1 day");
     await waitFor(() =>
       expect(api.decideApproval).toHaveBeenCalledWith("a-1", true, undefined, {
         duration: "1d",
@@ -718,5 +738,24 @@ describe("the time-box wording fits the channel (Detect live test N1)", () => {
     expect(matchingWords("ai_prompt", true)).toBe("Matching prompts to this assistant");
     expect(matchingWords("browser_upload", true)).toBe("Matching files to this site");
     expect(matchingWords(undefined, false)).toBe("Matching files");
+  });
+});
+
+describe("what a decision says before it is made (I-8)", () => {
+  const base = {
+    id: "r-1",
+    kind: "approval",
+    channel: "browser_upload",
+    message: "Upload kyc.xlsx to drive.google.com",
+    actor_user: "priya",
+    requested_at: "2026-11-29T10:00:00Z",
+    status: "pending",
+  } as never;
+  it("says an approval cannot be undone and a denial is final", () => {
+    expect(decisionImpact(base, true).undo).toMatch(/can't be undone/);
+    expect(decisionImpact(base, false)).toMatchObject({
+      verb: "Deny",
+      undo: "The decision is final for this request.",
+    });
   });
 });
