@@ -256,8 +256,15 @@ func (s *Server) handlePromoteAgentUpdate(w http.ResponseWriter, r *http.Request
 	}
 	var req struct {
 		Force bool `json:"force"`
+		// Reason is why the person promoted by hand, recorded on the audit
+		// row, as a policy rollout's promote records it.
+		Reason string `json:"reason"`
 	}
 	if !decodeOptional(w, r, &req) {
+		return
+	}
+	reason, ok := promoteReason(w, r, req.Reason)
+	if !ok {
 		return
 	}
 	a, ring, err := s.agentUpdates.PromoteByHand(r.Context(), p.TenantID, id, req.Force)
@@ -265,11 +272,15 @@ func (s *Server) handlePromoteAgentUpdate(w http.ResponseWriter, r *http.Request
 		s.agentUpdateError(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "agent_update.promote", "agent_update", id.String(), map[string]any{
+	detail := map[string]any{
 		"from_ring": a.Ring, "to_ring": ring, "forced": req.Force,
 		"soaked": a.Soaked, "outside_window": a.OutsideWindow, "awaiting_devices": a.AwaitingDevices,
 		"health": a.Health,
-	})
+	}
+	if reason != "" {
+		detail["reason"] = reason
+	}
+	s.auditOn(r, p, "agent_update.promote", "agent_update", id.String(), detail)
 	writeJSON(w, r, http.StatusOK, map[string]any{"ring": ring, "ring_name": rollout.RingName(ring)})
 }
 
@@ -292,6 +303,18 @@ func (s *Server) handlePromoteAgentUpdateThroughRings(w http.ResponseWriter, r *
 		writeError(w, r, http.StatusBadRequest, "malformed agent update id")
 		return
 	}
+	var req struct {
+		// Reason is why the person widened every remaining ring, recorded on
+		// the audit row.
+		Reason string `json:"reason"`
+	}
+	if !decodeOptional(w, r, &req) {
+		return
+	}
+	reason, ok := promoteReason(w, r, req.Reason)
+	if !ok {
+		return
+	}
 	walk, u, err := s.agentUpdates.PromoteThroughRings(r.Context(), p.TenantID, id)
 	switch {
 	case errors.Is(err, rollout.ErrPilotNotPassed), errors.Is(err, rollout.ErrAtLastRing):
@@ -304,14 +327,18 @@ func (s *Server) handlePromoteAgentUpdateThroughRings(w http.ResponseWriter, r *
 		s.agentUpdateError(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "agent_update.promote_all", "agent_update", id.String(), map[string]any{
+	allDetail := map[string]any{
 		"version":     u.Version,
 		"from_ring":   walk.FromRing,
 		"to_ring":     walk.Ring,
 		"steps":       walk.Steps,
 		"stopped":     walk.Stopped,
 		"stop_reason": walk.StopReason,
-	})
+	}
+	if reason != "" {
+		allDetail["reason"] = reason
+	}
+	s.auditOn(r, p, "agent_update.promote_all", "agent_update", id.String(), allDetail)
 	writeJSON(w, r, http.StatusOK, walk)
 }
 
