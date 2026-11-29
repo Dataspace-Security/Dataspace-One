@@ -625,7 +625,9 @@ describe("the incident page", () => {
       "SLA passed",
     ]);
     fireEvent.click(screen.getByRole("button", { name: "Show 6 occurrences" }));
-    expect(screen.getAllByText(/file_copy · 2\.4 MB|file_copy · 2\.3 MB/).length).toBe(6);
+    // Operation words, not the raw "file_copy" token (I-8 low).
+    expect(screen.getAllByText(/Copied · 2\.4 MB|Copied · 2\.3 MB/).length).toBe(6);
+    expect(document.body.textContent).not.toContain("file_copy");
     expect(screen.getByText("Called the branch.")).toBeTruthy();
     expect(screen.getByText("High incidents are due within 4 h")).toBeTruthy();
   });

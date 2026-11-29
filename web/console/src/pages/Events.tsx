@@ -47,8 +47,11 @@ import {
   deviceFilterLabel,
   detectorShort,
   formatBytes,
+  operationLabel,
   relativeTime,
+  riskReasonText,
   shortPath,
+  verdictOutcome,
 } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { policyEditorLink } from "../lib/inbox";
@@ -777,19 +780,14 @@ function outcome(e: Pick<EventRow, "verdict" | "enforced">): {
   label: string;
   tone: StatusTone;
 } {
-  const done: Record<string, [string, string, StatusTone]> = {
-    block: ["Blocked", "Would block", "danger"],
-    quarantine: ["Quarantined", "Would quarantine", "danger"],
-    warn: ["Warned", "Would warn", "warning"],
-    justify: ["Asked a reason", "Would ask a reason", "info"],
-    approve: ["Asked for approval", "Would ask for approval", "info"],
-    encrypt: ["Encrypted", "Would encrypt", "neutral"],
-    allow: ["Allowed", "Allowed", "neutral"],
-    log: ["Logged", "Logged", "neutral"],
+  const tones: Record<string, StatusTone> = {
+    block: "danger",
+    quarantine: "danger",
+    warn: "warning",
+    justify: "info",
+    approve: "info",
   };
-  const hit = done[e.verdict];
-  if (!hit) return { label: e.verdict, tone: "neutral" };
-  return { label: e.enforced ? hit[0] : hit[1], tone: hit[2] };
+  return { label: verdictOutcome(e), tone: tones[e.verdict] ?? "neutral" };
 }
 
 function EventLine({
@@ -1327,7 +1325,7 @@ function EventDetail({
                 {group.occurrences.map((o) => (
                   <li key={o.id} className="tabular-nums" title={absoluteTime(o.occurred_at)}>
                     {new Date(o.occurred_at).toLocaleTimeString(undefined, { hour12: false })} ·{" "}
-                    {o.operation} · {outcome(o).label}
+                    {operationLabel(o.operation)} · {outcome(o).label}
                     {o.object_size ? ` · ${formatBytes(o.object_size)}` : ""}
                   </li>
                 ))}
@@ -2161,7 +2159,7 @@ function RiskFactors({
       <ul className="m-0 flex list-none flex-col gap-1 p-0">
         {factors.map((f) => (
           <li key={f.name + f.reason} className="flex items-baseline justify-between gap-3">
-            <span className="min-w-0">{f.reason}</span>
+            <span className="min-w-0">{riskReasonText(f.reason)}</span>
             <span className="shrink-0 rounded-full border border-border bg-card px-1.5 text-xs leading-[18px] font-semibold tabular-nums">
               +{f.points}
             </span>

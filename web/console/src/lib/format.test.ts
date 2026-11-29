@@ -484,3 +484,24 @@ describe("withViewerTimeZone (export file names, Detect live test D6)", () => {
     expect(withViewerTimeZone("/x.csv", "")).toBe("/x.csv");
   });
 });
+
+describe("words for stored codes (I-8 low)", () => {
+  it("puts a channel code in a stored risk reason into words", async () => {
+    const { riskReasonText } = await import("./format");
+    expect(riskReasonText("moved over browser_upload")).toBe("moved over browser upload");
+    expect(riskReasonText("moved over usb")).toBe("moved over USB");
+    expect(riskReasonText("Moved over ai_prompt")).toBe("Moved over AI prompt");
+    expect(riskReasonText("moved over some_new_thing")).toBe("moved over some new thing");
+    expect(riskReasonText("moved over browser upload")).toBe("moved over browser upload");
+    expect(riskReasonText("Data classified RESTRICTED")).toBe("Data classified RESTRICTED");
+  });
+
+  it("names operations and outcomes in words", async () => {
+    const { operationLabel, verdictOutcome } = await import("./format");
+    expect(operationLabel("file_copy")).toBe("Copied");
+    expect(operationLabel("brand_new_op")).toBe("Brand new op");
+    expect(verdictOutcome({ verdict: "block", enforced: false })).toBe("Would block");
+    expect(verdictOutcome({ verdict: "block", enforced: true })).toBe("Blocked");
+    expect(verdictOutcome({ verdict: "some_verdict", enforced: true })).toBe("Some verdict");
+  });
+});
