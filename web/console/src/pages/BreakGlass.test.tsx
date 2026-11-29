@@ -37,6 +37,7 @@ vi.mock("../lib/identity", async () => {
 import { api } from "../lib/api";
 import { identityApi } from "../lib/identity";
 import { BreakGlass } from "./BreakGlass";
+import { fullTime } from "../lib/format";
 
 const m = vi.mocked(api);
 const idm = vi.mocked(identityApi);
@@ -112,7 +113,9 @@ describe("Break-glass", () => {
         "The policy engine is down and needs a restart",
         60,
       ),
-    );
+    );    // D11: the console's own time format, not the browser locale's.
+    const until = (await m.breakGlassRequest.mock.results[0]!.value) as { expires_at: string };
+    expect(await screen.findByText(new RegExp(`Elevated until ${fullTime(until.expires_at)}\\.`))).toBeTruthy();
   });
 
   it("links the Audit log without filters it would not apply", async () => {
