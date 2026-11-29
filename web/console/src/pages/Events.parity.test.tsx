@@ -168,9 +168,9 @@ describe("the events page", () => {
     const would = await screen.findByText("Would block");
     expect(would.getAttribute("title")).toBe("block (monitored)");
     expect(screen.getByText("Warned").getAttribute("title")).toBe("warn");
-    expect(screen.queryByText(/Why 73/)).toBeNull();
+    expect(screen.queryByText("Why · 73")).toBeNull();
     fireEvent.click(screen.getAllByRole("button", { name: "Show this event's detail" })[0]!);
-    expect(screen.getByText(/Why 73/)).toBeTruthy();
+    expect(screen.getByText("Why · 73")).toBeTruthy();
     // The page opens on the last 7 days, folded, 25 a page.
     const q = lastQuery();
     expect(q.limit).toBe(25);
@@ -278,6 +278,103 @@ describe("the events page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Not sensitive?" }));
     await waitFor(() => expect(p2Api.reportNotSensitive).toHaveBeenCalledWith("e-1", "aadhaar"));
     expect(await screen.findByRole("button", { name: "Reported: Aadhaar not sensitive" })).toBeTruthy();
+  });
+
+  it("opens a rich event in the three sections: each factor with its points, every detail, the actions", async () => {
+    vi.mocked(p2Api.eventGroups).mockResolvedValue(
+      page([
+        group(
+          row({
+            object_size: 2_100_000,
+            destination_kind: "removable",
+            destination_vid: "0781",
+            destination_pid: "5581",
+            destination_detail: "SanDisk Ultra 64 GB",
+          }),
+        ),
+      ]),
+    );
+    renderEvents();
+    fireEvent.click(await screen.findByRole("button", { name: "Show this event's detail" }));
+    const why = await screen.findByRole("region", { name: "Why" });
+    expect(within(why).getByRole("heading", { name: "Why · 73" })).toBeTruthy();
+    const factors = within(why).getAllByRole("listitem").map((li) => li.textContent);
+    expect(factors).toEqual(["Data classified RESTRICTED+35", "moved over usb+38"]);
+
+    const details = screen.getByRole("region", { name: "Details" });
+    const labels = [...details.querySelectorAll("dt")].map((d) => d.textContent);
+    expect(labels).toEqual(["Policy", "Person", "Label", "File size", "Full path", "Destination", "Device"]);
+    const values = [...details.querySelectorAll("dd")].map((d) => d.textContent);
+    expect(values).toEqual([
+      "Aadhaar to removable media · v1",
+      "ravi.k@acme.example",
+      "RESTRICTED",
+      "2.1 MB",
+      "C:\\Users\\ravi\\Desktop\\kyc-batch-07.xlsx",
+      "Removable · 0781:5581 · SanDisk Ultra 64 GB",
+      "ACME-BLR-008",
+    ]);
+    expect(within(details).getByRole("link", { name: "ACME-BLR-008" }).getAttribute("href")).toBe(
+      "/devices?device=0d0e0f10-0000-4000-8000-000000000001",
+    );
+
+    const actions = screen.getByRole("region", { name: "Actions" });
+    expect(within(actions).getByRole("heading", { name: "Actions" })).toBeTruthy();
+    expect(within(actions).getByRole("link", { name: /Open incident/ })).toBeTruthy();
+    expect(within(actions).getByRole("button", { name: "Not sensitive?" })).toBeTruthy();
+  });
+
+  it("opens a logged, unmatched event in the same three sections, saying why it is not scored", async () => {
+    vi.mocked(p2Api.eventGroups).mockResolvedValue(
+      page([
+        group(
+          row({
+            channel: "file_write",
+            operation: "file_write",
+            object_path: "/root/Documents/notes.txt",
+            label: undefined,
+            matches: {},
+            verdict: "log",
+            risk_score: 0,
+            risk_factors: [],
+            policy_id: undefined,
+            policy_version: undefined,
+            actor_user: undefined,
+            incident_id: undefined,
+          }),
+        ),
+      ]),
+    );
+    renderEvents();
+    fireEvent.click(await screen.findByRole("button", { name: "Show this event's detail" }));
+    const why = await screen.findByRole("region", { name: "Why" });
+    expect(within(why).getByRole("heading", { name: "Why" })).toBeTruthy();
+    expect(within(why).getByText("Not scored")).toBeTruthy();
+    expect(
+      within(why).getByText("No policy matched and no risk factor applied, so this event is recorded only."),
+    ).toBeTruthy();
+
+    // Every row is still there, with "—" where there is nothing to say.
+    const details = screen.getByRole("region", { name: "Details" });
+    const labels = [...details.querySelectorAll("dt")].map((d) => d.textContent);
+    expect(labels).toEqual(["Policy", "Person", "Label", "File size", "Full path", "Destination", "Device"]);
+    const values = [...details.querySelectorAll("dd")].map((d) => d.textContent);
+    expect(values).toEqual([
+      "No policy matched",
+      "—",
+      "—",
+      "—",
+      "/root/Documents/notes.txt",
+      "—",
+      "ACME-BLR-008",
+    ]);
+
+    // No incident and no match: Evidence is the only action, and still in
+    // its section.
+    const actions = screen.getByRole("region", { name: "Actions" });
+    expect(within(actions).queryByRole("link", { name: /Open incident/ })).toBeNull();
+    expect(within(actions).queryByRole("button", { name: "Not sensitive?" })).toBeNull();
+    expect(within(actions).getByText(/Evidence/)).toBeTruthy();
   });
 
   it("names the reported detector after a reload, from the stored report (Detect N4)", async () => {
