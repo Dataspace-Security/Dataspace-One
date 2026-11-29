@@ -6,7 +6,6 @@ import type {
   SIEMDestination,
 } from "./api";
 import {
-  blockTileLabel,
   needsYou,
   peakLabel,
   rangeLabel,
@@ -27,13 +26,6 @@ describe("range labels", () => {
     expect(rangeLabel("24h")).toBe("last 24 hours");
     expect(rangeLabel("7d")).toBe("last 7 days");
     expect(rangeLabel("30d")).toBe("last 30 days");
-  });
-
-  it("keeps the day's wording and names a wider window", () => {
-    expect(blockTileLabel("24h", true)).toBe("Would block today");
-    expect(blockTileLabel("24h", false)).toBe("Blocked today");
-    expect(blockTileLabel("7d", true)).toBe("Would block, 7 d");
-    expect(blockTileLabel("30d", false)).toBe("Blocked, 30 d");
   });
 });
 

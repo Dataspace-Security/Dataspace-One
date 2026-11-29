@@ -33,25 +33,6 @@ export function rangeLabel(range: SummaryRange): string {
   }
 }
 
-/**
- * The block tile's label. The day keeps the wording it always had; a wider
- * window names itself, because "would block today" over a month is a lie.
- */
-export function blockTileLabel(
-  range: SummaryRange,
-  monitorOnly: boolean,
-): string {
-  const verb = monitorOnly ? "Would block" : "Blocked";
-  switch (range) {
-    case "7d":
-      return `${verb}, 7 d`;
-    case "30d":
-      return `${verb}, 30 d`;
-    default:
-      return `${verb} today`;
-  }
-}
-
 /** "Updated 12 s ago · polls every 30 s" -- the page's freshness stamp. */
 export function updatedLabel(
   updatedAt: number | undefined,
