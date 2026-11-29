@@ -372,6 +372,40 @@ describe("Policies rollout line", () => {
     expect(rings.textContent).not.toMatch(/skipped/i);
   });
 
+  it("says an empty ring the rollout has passed was passed through, with an empty meter (L18)", async () => {
+    const atBroad = {
+      id: "r1",
+      bundle_id: "b",
+      bundle_version: 3,
+      ring: 2,
+      ring_name: "broad",
+      status: "rolling" as const,
+      started_at: "2026-11-27T00:00:00Z",
+      ring_entered_at: "2026-11-27T00:00:00Z",
+      auto_promote: true,
+    };
+    vi.mocked(api.rolloutStatus).mockResolvedValue(
+      rollout({
+        active: atBroad,
+        rolling: [atBroad],
+        rings: [
+          { ring: 0, name: "pilot", devices: 0, pinned: 0 },
+          { ring: 1, name: "canary", devices: 3, pinned: 0 },
+          { ring: 2, name: "broad", devices: 8, pinned: 0 },
+        ],
+      }),
+    );
+    page();
+    const rings = await screen.findByRole("list", { name: "Rollout rings" });
+    const items = rings.querySelectorAll(":scope > li");
+    expect(items[0]!.textContent).toContain("Passed through");
+    expect(items[0]!.textContent).not.toContain("Delivered");
+    expect(
+      within(items[0] as HTMLElement).getByRole("img").getAttribute("aria-label"),
+    ).toBe("pilot: no devices in this ring");
+    expect(items[1]!.textContent).toContain("Delivered");
+  });
+
   it("says when nothing has been published", async () => {
     page();
     expect((await screen.findByTestId("rollout-line")).textContent).toMatch(

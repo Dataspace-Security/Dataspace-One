@@ -1093,17 +1093,26 @@ function PoliciesRolloutCard({
                 // bundle is in is checked, rings before it have it, rings
                 // after it wait -- an empty ring included (it is passed
                 // through, not skipped).
-                const { label, tone } = RING_STAGE_CHIP[ringStage(st, ring.ring)];
+                const stage = ringStage(st, ring.ring);
+                // A ring with no devices that the bundle has passed says so,
+                // not "Delivered" over a full meter: nothing was delivered to
+                // it (L18).
+                const passedEmpty = empty && stage === "delivered";
+                const { label, tone } = passedEmpty
+                  ? { label: "Passed through", tone: "neutral" as const }
+                  : RING_STAGE_CHIP[stage];
                 const current = active ? ring.ring === active.ring : false;
-                const meterWidth = !active
-                  ? reached
-                    ? 100
-                    : 0
-                  : ring.ring < active.ring
-                    ? 100
-                    : current
-                      ? Math.round((healthFraction ?? 0) * 100)
-                      : 0;
+                const meterWidth = empty
+                  ? 0
+                  : !active
+                    ? reached
+                      ? 100
+                      : 0
+                    : ring.ring < active.ring
+                      ? 100
+                      : current
+                        ? Math.round((healthFraction ?? 0) * 100)
+                        : 0;
                 return (
                   <li
                     key={ring.ring}
@@ -1140,6 +1149,11 @@ function PoliciesRolloutCard({
                         variant="outline"
                         tone={tone}
                         className="shrink-0"
+                        title={
+                          passedEmpty
+                            ? "This ring has no devices, so the rollout moved past it without delivering to anyone."
+                            : undefined
+                        }
                       >
                         {label}
                       </StatusChip>
@@ -1152,7 +1166,11 @@ function PoliciesRolloutCard({
                     <div
                       className="mt-2 h-[5px] overflow-hidden rounded-full bg-muted"
                       role="img"
-                      aria-label={`${ring.name}: ${meterWidth}% of the ring is on the new version`}
+                      aria-label={
+                        empty
+                          ? `${ring.name}: no devices in this ring`
+                          : `${ring.name}: ${meterWidth}% of the ring is on the new version`
+                      }
                     >
                       <div
                         className="h-full rounded-full bg-primary"
