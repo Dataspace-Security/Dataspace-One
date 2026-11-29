@@ -20,7 +20,8 @@ import (
 // Fine-grained RBAC administration.
 //
 //	GET    /api/v1/rbac/permissions        the catalogue and the built-in role matrix (any signed-in caller)
-//	GET    /api/v1/rbac/roles              custom roles (owner/admin, or rbac.manage)
+//	GET    /api/v1/rbac/roles              custom roles (owner/admin, or rbac.manage),
+//	                                       and the grants and edits waiting for approval
 //	POST   /api/v1/rbac/roles              create one                      (rbac.manage)
 //	PUT    /api/v1/rbac/roles/{name}       replace its permissions         (rbac.manage)
 //	DELETE /api/v1/rbac/roles/{name}       delete it and its assignments   (rbac.manage)
@@ -130,7 +131,16 @@ func (s *Server) handleListRBACRoles(w http.ResponseWriter, r *http.Request) {
 	for _, role := range roles {
 		out = append(out, toRBACRoleJSON(role))
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"roles": out})
+	// M-5: the custom-role grants and edits waiting for a second person, so
+	// the page marks them after a reload as Members and SCIM groups do. A
+	// failure to read them shows nothing waiting: the roles are what the
+	// page is for.
+	pending, err := s.db.PendingRBACGrants(r.Context(), p.TenantID)
+	if err != nil {
+		s.log.Warn("rbac: could not read waiting custom-role grants", "err", err)
+		pending = []store.PendingRBACGrant{}
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"roles": out, "pending": pending})
 }
 
 func (s *Server) handleCreateRBACRole(w http.ResponseWriter, r *http.Request) {
