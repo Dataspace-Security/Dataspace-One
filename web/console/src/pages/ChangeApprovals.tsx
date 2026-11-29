@@ -739,7 +739,20 @@ function DiffBox({ a }: { a: ChangeApproval }) {
     if (typeof p.sealed === "string" && p.sealed)
       lines.push({
         field: "Secrets",
-        value: "Any password or token in it stays sealed until it applies. On approval it runs as the approver, with every check repeated.",
+        value: "Any password or token in it stays sealed until it applies.",
+      });
+    // Whose authority it applies with (D3): a console Owner/Admin grant
+    // runs as the requester, checked again then; anything else as the
+    // approver. Every check is repeated either way.
+    if (a.applies_with === "requester")
+      lines.push({
+        field: "On approval",
+        value: `It applies with ${a.requested_by_email || "the requester"}'s authority, checked again then; the approver is the second person, recorded with their step-up.`,
+      });
+    else if (a.applies_with === "approver")
+      lines.push({
+        field: "On approval",
+        value: "It runs as the approver, with every check repeated.",
       });
   } else {
     for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== null) {

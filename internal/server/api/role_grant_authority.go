@@ -114,6 +114,28 @@ type changeApprovalView struct {
 	store.ChangeApproval
 	MayApprove    bool   `json:"may_approve"`
 	WhyNotApprove string `json:"why_not_approve,omitempty"`
+	// AppliesWith says whose authority a pending change applies with once
+	// approved: "requester" for an Owner/Admin grant asked for in the
+	// console, "approver" for anything else (replayAuthority).
+	AppliesWith string `json:"applies_with,omitempty"`
+}
+
+// appliesWith is replayAuthority's answer without the lookup: "requester"
+// or "approver".
+func appliesWith(a store.ChangeApproval) string {
+	if a.Action != store.ChangeActionRoleGrantAdmin {
+		return "approver"
+	}
+	var rp replayParams
+	if err := json.Unmarshal(a.Params, &rp); err != nil {
+		return "approver"
+	}
+	if rp.Route == "user.role" {
+		if t, err := uuid.Parse(rp.PathValues["id"]); err == nil && t == a.RequestedBy {
+			return "approver"
+		}
+	}
+	return "requester"
 }
 
 // approveBlocker says why p may not approve a, or "": a token, their own

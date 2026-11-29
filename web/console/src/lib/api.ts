@@ -915,6 +915,10 @@ export interface ChangeApproval {
    *  would elevate you, an Owner grant's authority still holding, ...). */
   may_approve?: boolean;
   why_not_approve?: string;
+  /** For a pending request: whose authority it applies with once approved.
+   *  "requester" for an Owner/Admin grant asked for in the console (the
+   *  approver is the second person), "approver" for anything else. */
+  applies_with?: "requester" | "approver";
 }
 
 /* --- Break-glass elevation grants (Stage 5 FEAT-004) ---------------------- */

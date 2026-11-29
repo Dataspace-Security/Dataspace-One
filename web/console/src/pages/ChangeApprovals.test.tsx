@@ -210,7 +210,7 @@ describe("Change approvals: who is offered Approve (Govern N6)", () => {
   });
 });
 
-describe("Change approvals: Waiting on you (D2)", () => {
+describe("Change approvals: Waiting on you and whose authority (D2, D3)", () => {
   it("does not say Waiting on you on a request the viewer may not approve", async () => {
     m.changeApprovals.mockResolvedValue([
       row({ id: "ca-1", may_approve: false, why_not_approve: "it would make you an Owner or Admin; someone else has to approve it" }),
@@ -220,6 +220,38 @@ describe("Change approvals: Waiting on you (D2)", () => {
     page("admin");
     expect(await screen.findAllByText("Waiting on you")).toHaveLength(1);
     expect(screen.getAllByText("Waiting on a second person")).toHaveLength(1);
+  });
+
+  it("says a console Owner/Admin grant applies with the requester's authority", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({
+        action: "role.grant_admin",
+        params: { route: "user.role", summary: "make arjun@alpha.example Owner", sealed: "c2VhbGVk" },
+        may_approve: true,
+        applies_with: "requester",
+      }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    fireEvent.click(await screen.findByText("Review"));
+    const box = screen.getByLabelText("Changes in this request");
+    expect(box.textContent).toMatch(/applies with other@alpha.example's authority/);
+    expect(box.textContent).not.toMatch(/runs as the approver/);
+  });
+
+  it("says anything else runs as the approver", async () => {
+    m.changeApprovals.mockResolvedValue([
+      row({
+        action: "integration.change",
+        params: { route: "siem.put", summary: "send events to siem.example", sealed: "c2VhbGVk" },
+        may_approve: true,
+        applies_with: "approver",
+      }),
+    ]);
+    m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
+    page("admin");
+    fireEvent.click(await screen.findByText("Review"));
+    expect(screen.getByLabelText("Changes in this request").textContent).toMatch(/runs as the approver/);
   });
 });
 

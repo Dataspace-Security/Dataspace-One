@@ -247,6 +247,45 @@ type replayParams struct {
 
 type replayKey struct{}
 
+// replayAuditKey carries who approved a replayed change and whose authority
+// it applies with, so the replayed handler's own audit row says so: the row
+// is attributed to the authority it ran as (the requester for a console
+// Owner/Admin grant), and the step-up on it is the approver's, not theirs
+// (Govern/Admin live test D3).
+type replayAuditKey struct{}
+
+type replayAudit struct {
+	approvalID     uuid.UUID
+	requestedBy    string
+	approvedBy     string
+	authorityEmail string
+}
+
+// withReplayAudit adds, on a replayed change, the approval it came from, who
+// asked, who approved it and whose authority it applied with. Outside a
+// replay, detail comes back as it was. The caller's map is never mutated.
+func withReplayAudit(ctx context.Context, detail map[string]any) map[string]any {
+	ra, ok := ctx.Value(replayAuditKey{}).(replayAudit)
+	if !ok {
+		return detail
+	}
+	out := make(map[string]any, len(detail)+4)
+	for k, v := range detail {
+		out[k] = v
+	}
+	out["change_approval"] = ra.approvalID.String()
+	out["requested_by"] = ra.requestedBy
+	out["approved_by"] = ra.approvedBy
+	out["applied_with_authority_of"] = ra.authorityEmail
+	return out
+}
+
+// replayApprover is the approver of the change being replayed, or "".
+func replayApprover(ctx context.Context) string {
+	ra, _ := ctx.Value(replayAuditKey{}).(replayAudit)
+	return ra.approvedBy
+}
+
 // replaying reports whether this request is an approved change being
 // replayed, which the gate lets through.
 func replaying(ctx context.Context) bool {
@@ -373,6 +412,10 @@ func (s *Server) registerReplayExecutor(action string) {
 				return err
 			}
 			ctx = context.WithValue(tenancy.WithPrincipal(ctx, authority), replayKey{}, true)
+			ctx = context.WithValue(ctx, replayAuditKey{}, replayAudit{
+				approvalID: a.ID, requestedBy: a.RequestedByEmail,
+				approvedBy: approver.Email, authorityEmail: authority.Email,
+			})
 			req, err := http.NewRequestWithContext(ctx, route.method, path, bytes.NewReader(body))
 			if err != nil {
 				return err

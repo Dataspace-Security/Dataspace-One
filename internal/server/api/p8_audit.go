@@ -52,6 +52,7 @@ func (s *Server) auditChange(r *http.Request, p tenancy.Principal, action, targe
 		withStepUp["step_up"] = stepUp
 		detail = withStepUp
 	}
+	detail = withReplayAudit(r.Context(), detail)
 	body := []byte("{}")
 	if detail != nil {
 		if b, err := json.Marshal(detail); err == nil {
