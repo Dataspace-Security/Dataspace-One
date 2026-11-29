@@ -583,7 +583,7 @@ describe("Requests: filters, the sheet's decisions and links", () => {
       "customers.csv to drive.google.com — Exception to “No PII to Drive”",
     );
     const policy = within(sheet).getAllByRole("link", { name: /No PII to Drive|p-1/ })[0];
-    expect(policy?.getAttribute("href")).toBe("/policies?edit=p-1");
+    expect(policy?.getAttribute("href")).toBe("/policies/p-1");
     expect(
       within(sheet).getByRole("link", { name: "d-1" }).getAttribute("href"),
     ).toBe("/devices/d-1");

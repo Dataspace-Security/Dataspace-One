@@ -62,13 +62,24 @@ vi.mock("./PolicyEditor", () => ({
     onCancel,
     onSaved,
     back,
+    initialStep,
+    onStepChange,
   }: {
     policyId?: string;
     onCancel: () => void;
     onSaved: () => void;
     back?: { label: string; onBack: () => void };
+    initialStep?: string;
+    onStepChange?: (step: "where") => void;
   }) => (
-    <div data-testid="editor" data-policy={policyId ?? "new"}>
+    <div
+      data-testid="editor"
+      data-policy={policyId ?? "new"}
+      data-step={initialStep ?? ""}
+    >
+      <button type="button" onClick={() => onStepChange?.("where")}>
+        Go to Where
+      </button>
       {back ? (
         <button type="button" onClick={back.onBack}>
           ← {back.label}
@@ -184,7 +195,9 @@ function BrowserBack() {
       <button type="button" onClick={() => navigate(-1)}>
         Browser back
       </button>
-      <output data-testid="address">{location.pathname + location.search}</output>
+      <output data-testid="address">
+        {location.pathname + location.search}
+      </output>
     </>
   );
 }
@@ -260,8 +273,8 @@ describe("the editor page", () => {
     expect(editor.getAttribute("data-policy")).toBe("new");
     expectListGone();
     expect(screen.getByRole("button", { name: "← Policies" })).toBeTruthy();
-    // The address does not change: the entry is marked in history state.
-    expect(screen.getByTestId("address").textContent).toBe("/policies");
+    // The editor has an address of its own (E-1).
+    expect(screen.getByTestId("address").textContent).toBe("/policies/new");
 
     fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
     expect(await screen.findByRole("table")).toBeTruthy();
@@ -282,17 +295,61 @@ describe("the editor page", () => {
     expect(vi.mocked(api.policies).mock.calls.length).toBeGreaterThan(1);
   });
 
-  it("opens ?edit=<id> as the editor page, drops the parameter, and Back lands on the list", async () => {
+  it("turns an old ?edit=<id> link into the editor's address, and Back lands on the filtered list", async () => {
     page("/policies?edit=p-2&q=pan");
     const editor = await screen.findByTestId("editor");
     expect(editor.getAttribute("data-policy")).toBe("p-2");
     expect(policyApi.get).toHaveBeenCalledWith("p-2");
     expectListGone();
-    // The list's own filter survives; the one-shot edit link does not.
-    expect(screen.getByTestId("address").textContent).toBe("/policies?q=pan");
+    expect(screen.getByTestId("address").textContent).toBe("/policies/p-2");
     fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
     expect(await screen.findByRole("table")).toBeTruthy();
     expect(screen.getByTestId("address").textContent).toBe("/policies?q=pan");
+  });
+
+  it("opens /policies/<id> straight from a link or a reload, and leaving lands on the list", async () => {
+    page("/policies/p-2?step=then");
+    const editor = await screen.findByTestId("editor");
+    expect(editor.getAttribute("data-policy")).toBe("p-2");
+    // The step in the address is the step it opens on.
+    expect(editor.getAttribute("data-step")).toBe("then");
+    expect(policyApi.get).toHaveBeenCalledWith("p-2");
+    expectListGone();
+    // A step change rides in the address, on the same entry.
+    fireEvent.click(screen.getByRole("button", { name: "Go to Where" }));
+    expect(screen.getByTestId("address").textContent).toBe(
+      "/policies/p-2?step=where",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "← Policies" }));
+    expect(await screen.findByRole("table")).toBeTruthy();
+    expect(screen.getByTestId("address").textContent).toBe("/policies");
+  });
+
+  it("opens /policies/new as a new policy", async () => {
+    page("/policies/new");
+    const editor = await screen.findByTestId("editor");
+    expect(editor.getAttribute("data-policy")).toBe("new");
+    expect(policyApi.get).not.toHaveBeenCalled();
+  });
+
+  it("says why a policy address does not open, and shows the list", async () => {
+    vi.mocked(policyApi.get).mockRejectedValue(new Error("not found"));
+    page("/policies/nope");
+    expect(
+      await screen.findByText("Could not open the policy: not found"),
+    ).toBeTruthy();
+    expect(await screen.findByRole("table")).toBeTruthy();
+    expect(screen.getByTestId("address").textContent).toBe("/policies");
+  });
+
+  it("does not open the editor's address for a reader without the editor's role", async () => {
+    page("/policies/p-2", "analyst");
+    expect(
+      await screen.findByText("Editing policies needs an owner or admin role."),
+    ).toBeTruthy();
+    expect(await screen.findByRole("table")).toBeTruthy();
+    expect(screen.queryByTestId("editor")).toBeNull();
+    expect(policyApi.get).not.toHaveBeenCalled();
   });
 });
 

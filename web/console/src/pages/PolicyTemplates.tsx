@@ -1151,7 +1151,7 @@ function PreviewSheet({
                   <Fragment key={u.policy_id}>
                     {i > 0 ? ", " : ""}
                     <Link
-                      to={`/policies?edit=${u.policy_id}`}
+                      to={`/policies/${encodeURIComponent(u.policy_id)}`}
                       className="font-semibold text-foreground hover:text-link hover:underline"
                     >
                       {u.policy_name}

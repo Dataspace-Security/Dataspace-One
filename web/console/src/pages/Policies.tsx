@@ -125,6 +125,7 @@ import {
   stateFromDetail,
   type EditorState,
 } from "./PolicyEditor";
+import { uiStepOf, type UiStep } from "../lib/editorSteps";
 import {
   ImpactPreview,
   PublishedVersions,
@@ -203,6 +204,18 @@ function PolicyVersionHistory({
       ))}
     </div>
   );
+}
+
+/** Which editor a /policies address opens: "new" for /policies/new, the
+ *  policy id for /policies/<id>, undefined for the list itself. */
+export function editorTargetOf(pathname: string): string | undefined {
+  const m = /^\/policies\/([^/]+)\/?$/.exec(pathname);
+  if (!m) return undefined;
+  try {
+    return decodeURIComponent(m[1]!);
+  } catch {
+    return m[1];
+  }
 }
 
 /** The Mode and Status column headers' hints: the three vocabularies on a
@@ -1317,15 +1330,18 @@ export function Policies({
     setHistoryFor((cur) => (cur === id ? undefined : id));
   const location = useLocation();
   const navigate = useNavigate();
+  const isAdmin = session.role === "owner" || session.role === "admin";
 
-  // The editor is a page of its own (policy-editor.html): opening it pushes
-  // a history entry on this same address, marked in its state, so the
-  // browser's Back -- like "← Policies", Cancel and a save -- returns to the
-  // list. Every way in is unchanged (New policy, a row, ⋯ → Open in editor,
-  // the Channels view, ?edit=<id>), and so is the address.
-  const onEditorEntry =
-    (location.state as { policyEditor?: boolean } | null)?.policyEditor ===
-    true;
+  // The editor is a page of its own with its own address (E-1):
+  // /policies/new and /policies/<id>, read here from the path so a link
+  // deep-links, a reload reopens it and Back leaves it. Opening it from the
+  // list pushes that address marked "from the list", so leaving it --
+  // "← Policies", Cancel, a save or the browser's Back -- returns to the
+  // list as it was (filters and scroll); arriving by link, leaving lands on
+  // /policies.
+  const editorTarget = editorTargetOf(location.pathname);
+  const fromList =
+    (location.state as { fromList?: boolean } | null)?.fromList === true;
   // Where the list was scrolled when the editor opened, so Back returns
   // the reader to the same place (RV-B-N1).
   const listScroll = useRef(0);
@@ -1333,32 +1349,40 @@ export function Policies({
     typeof document === "undefined"
       ? null
       : document.querySelector<HTMLElement>(".main-col");
-  const showEditor = (next: Editing) => {
+  /** Opens the editor's address from the list. */
+  const goToEditor = (target: "new" | string) => {
     listScroll.current = mainCol()?.scrollTop ?? 0;
-    setEditing(next);
-    if (!onEditorEntry) {
-      const sp = new URLSearchParams(location.search);
-      sp.delete("edit");
-      const q = sp.toString();
-      navigate(
-        { pathname: location.pathname, search: q ? `?${q}` : "" },
-        { state: { policyEditor: true } },
-      );
-    }
+    navigate(`/policies/${encodeURIComponent(target)}`, {
+      state: { fromList: true },
+    });
   };
+  const showEditor = (next: { mode: "new" }) => goToEditor(next.mode);
   const closeEditor = () => {
-    if (onEditorEntry) navigate(-1);
-    else setEditing({ mode: "closed" });
+    if (fromList) navigate(-1);
+    else navigate("/policies");
   };
-  // Back (the browser's, or the navigate(-1) above) leaves the editor's
-  // entry: close it then. Only on that change, so the render that opens the
-  // editor never races the entry it pushes.
-  const wasEditorEntry = useRef(onEditorEntry);
+  // The address decides which editor is open; the policy itself is read
+  // fresh each time an edit address is reached.
+  const openRequest = useRef(0);
   useEffect(() => {
-    if (wasEditorEntry.current && !onEditorEntry)
-      setEditing({ mode: "closed" });
-    wasEditorEntry.current = onEditorEntry;
-  }, [onEditorEntry]);
+    if (editorTarget === undefined) {
+      if (editing.mode !== "closed") setEditing({ mode: "closed" });
+      return;
+    }
+    if (!isAdmin) {
+      setError("Editing policies needs an owner or admin role.");
+      navigate("/policies", { replace: true });
+      return;
+    }
+    if (editorTarget === "new") {
+      if (editing.mode !== "new") setEditing({ mode: "new" });
+      return;
+    }
+    if (editing.mode === "edit" && editing.id === editorTarget) return;
+    void loadEditor(editorTarget);
+    // Only when the address names another editor.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editorTarget, isAdmin]);
 
   // The editor page starts at its very top, whatever the list was scrolled
   // to, so its tab strip is never under the top bar (RV-B-N1); closing it
@@ -1382,22 +1406,6 @@ export function Policies({
     // location.hash is read at the moment the editor closes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editorOpen, editorKey]);
-  // An editor history entry with no editor behind it -- reached with the
-  // browser's Forward after leaving, or a reload while editing -- would
-  // show the list and make the next Back do nothing visible. Step back off
-  // it instead (RV-B-N3).
-  useEffect(() => {
-    if (!onEditorEntry || editing.mode !== "closed") return;
-    const idx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
-    if (idx > 0) navigate(-1);
-    else
-      navigate(
-        { pathname: location.pathname, search: location.search, hash: location.hash },
-        { replace: true, state: null },
-      );
-    // Only when the entry or the editor changes.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [onEditorEntry, editing.mode]);
   // The table's history opens under the whole table, named for its policy;
   // bring it into view so the click visibly did something.
   useEffect(() => {
@@ -1427,7 +1435,6 @@ export function Policies({
   >();
   const stagger = useStaggerContainer();
 
-  const isAdmin = session.role === "owner" || session.role === "admin";
   const canPublish = pending.data?.can_publish ?? false;
   // The same rule the publish bar used (lib/protection's canPublish):
   // something is pending, or the live contents are unknown.
@@ -1478,24 +1485,33 @@ export function Policies({
     }
   }, [location.hash, versionsReady]);
 
+  /** Opens a policy's editor address; the effect above reads it. */
   const openEdit = async (policy: Policy) => {
+    setError(undefined);
+    goToEditor(policy.ID);
+  };
+
+  /** Reads a policy for its editor address and opens the editor on it. */
+  const loadEditor = async (id: string) => {
+    const request = ++openRequest.current;
     setError(undefined);
     try {
       // The stage, read fresh: the editor's mode ladder reads the verdict
       // and the stage together, and the evidence poll may be minutes old.
       const [detail, stages] = await Promise.all([
-        policyApi.get(policy.ID),
+        policyApi.get(id),
         api.policyEvidence().catch(() => [] as PolicyEvidence[]),
       ]);
+      if (request !== openRequest.current) return;
       // A device-control rule is edited as one: the policy editor would
       // save its own match and drop the rule it was compiled from.
       if (detail.document.device_control) {
-        navigate("/device-control");
+        navigate("/device-control", { replace: true });
         return;
       }
       const stage =
-        stages.find((e) => e.policy_id === policy.ID)?.stage ??
-        evidenceFor.get(policy.ID)?.stage ??
+        stages.find((e) => e.policy_id === id)?.stage ??
+        evidenceFor.get(id)?.stage ??
         "enforce";
       // This used to refuse any policy the form could not round-trip, because
       // the form rebuilt the rule from its own fields and a clause it could
@@ -1503,39 +1519,43 @@ export function Policies({
       // every selector the evaluator acts on and carries anything else
       // through untouched, naming it in a notice (lib/policyForm.ts), so
       // opening is always safe.
-      showEditor({
+      setEditing({
         mode: "edit",
-        id: policy.ID,
+        id,
         state: stateFromDetail(detail),
         stage,
         version: detail.CurrentVersion,
       });
     } catch (err) {
+      if (request !== openRequest.current) return;
       setError(
-        err instanceof Error ? err.message : "Could not open the policy",
+        err instanceof Error
+          ? `Could not open the policy: ${err.message}`
+          : "Could not open the policy",
       );
+      navigate("/policies", { replace: true });
     }
   };
 
-  // ?edit=<id> opens that policy in the editor on arrival: how a tuning
-  // suggestion and an incident's preview link to "the policy editor". Taken
-  // out of the address once handled, so a reload does not reopen it. The
-  // same params also hold the list's filters (policies.md §6).
+  // ?edit=<id> is the older link to "the policy editor" (a tuning
+  // suggestion, an incident's preview, old bookmarks): it becomes the
+  // editor's own address. The list it was on stays behind it in history,
+  // with its own filters, so Back lands there.
   const [search, setSearch] = useSearchParams();
-  const editLink = search.get("edit");
-  const linkedPolicy = editLink
-    ? (policies.data ?? []).find((p) => p.ID === editLink)
-    : undefined;
+  const editLink = editorTarget === undefined ? search.get("edit") : null;
   useEffect(() => {
-    if (!editLink || !policies.data) return;
+    if (!editLink) return;
     const next = new URLSearchParams(search);
     next.delete("edit");
-    setSearch(next, { replace: true });
-    if (linkedPolicy && isAdmin) void openEdit(linkedPolicy);
-    // openEdit and search are fresh closures every render; the link is
-    // handled once, when it and the list are both present.
+    const q = next.toString();
+    navigate(
+      { pathname: "/policies", search: q ? `?${q}` : "" },
+      { replace: true },
+    );
+    goToEditor(editLink);
+    // search is a fresh value every render; the link is handled once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editLink, policies.data]);
+  }, [editLink]);
 
   // Deliberately not routed through the editor. Disabling a rule is the
   // thing somebody does while work has stopped across a branch network,
@@ -2117,13 +2137,30 @@ export function Policies({
   };
 
   // The editor page: only the editor, under its "← Policies" link -- no
-  // list header, rollout card, publish bar or table around it.
-  if (editing.mode !== "closed") {
+  // list header, rollout card, publish bar or table around it. Its step
+  // rides in the address (?step=) so a reload or a shared link opens the
+  // same step.
+  if (editorTarget !== undefined || editing.mode !== "closed") {
     const back = {
       label: "Policies",
       to: "/policies",
       onBack: closeEditor,
     };
+    const stepProps = {
+      initialStep: uiStepOf(search.get("step")),
+      onStepChange: (step: UiStep) => {
+        const next = new URLSearchParams(search);
+        next.set("step", step);
+        setSearch(next, { replace: true, state: location.state });
+      },
+    };
+    const onSaved = () => {
+      closeEditor();
+      changed();
+    };
+    const ready =
+      (editorTarget === "new" && editing.mode === "new") ||
+      (editing.mode === "edit" && editing.id === editorTarget);
     return (
       <div className="flex flex-col gap-5">
         <div
@@ -2132,31 +2169,29 @@ export function Policies({
           aria-hidden="true"
         />
         {error ? <Notice>{error}</Notice> : null}
-        {editing.mode === "new" ? (
+        {!ready ? (
+          <BlockSkeleton rows={6} label="Loading the policy" />
+        ) : editing.mode === "new" ? (
           <PolicyEditor
             initial={emptyEditorState()}
-            onSaved={() => {
-              closeEditor();
-              changed();
-            }}
+            onSaved={onSaved}
             onCancel={closeEditor}
             back={back}
+            {...stepProps}
           />
-        ) : (
+        ) : editing.mode === "edit" ? (
           <PolicyEditor
             key={editing.id}
             initial={editing.state}
             policyId={editing.id}
             stage={editing.stage}
             version={editing.version}
-            onSaved={() => {
-              closeEditor();
-              changed();
-            }}
+            onSaved={onSaved}
             onCancel={closeEditor}
             back={back}
+            {...stepProps}
           />
-        )}
+        ) : null}
       </div>
     );
   }

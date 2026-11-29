@@ -127,3 +127,27 @@ describe("a remote session's crumbs (R6)", () => {
     ]);
   });
 });
+
+describe("the policy editor's own address (E-1)", () => {
+  it("links the page crumb to the list, not to the editor's address", async () => {
+    const { withChildCrumb, crumbTrailFor } = await import("./shellLayout");
+    const trail = withChildCrumb(
+      crumbTrailFor("/policies/abc-123", "Acme"),
+      "/policies/abc-123",
+      "Customer lists to USB",
+    );
+    expect(trail).toEqual([
+      { label: "Acme", to: "/workspaces" },
+      { label: "Policies", to: "/policies" },
+      { label: "Customer lists to USB" },
+    ]);
+  });
+
+  it("keeps the list and its editor one page for the page transition", async () => {
+    const { transitionKey } = await import("../App");
+    expect(transitionKey("/policies")).toBe("/policies");
+    expect(transitionKey("/policies/new")).toBe("/policies");
+    expect(transitionKey("/policies/abc")).toBe("/policies");
+    expect(transitionKey("/policy-templates")).toBe("/policy-templates");
+  });
+});

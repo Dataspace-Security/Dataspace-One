@@ -211,6 +211,16 @@ export function App() {
   );
 }
 
+/** The key the page transition runs on: the path, except that the policy
+ *  list and its editor (/policies, /policies/new, /policies/:id) are one
+ *  page, so moving between them keeps the page's loaded reads instead of
+ *  remounting it. */
+export function transitionKey(pathname: string): string {
+  return pathname === "/policies" || pathname.startsWith("/policies/")
+    ? "/policies"
+    : pathname;
+}
+
 function Shell({
   session,
   onSignedOut,
@@ -419,7 +429,7 @@ function Shell({
             />
           )}
           <RouteTransition
-            routeKey={location.pathname}
+            routeKey={transitionKey(location.pathname)}
             hidden={showGate(account, location.pathname)}
           >
             <PlanContext.Provider
@@ -528,8 +538,12 @@ function Shell({
                     />
                   }
                 />
+                {/* The list, and the policy editor on its own address:
+                    /policies/new and /policies/:id (Policies reads which
+                    from the path), so an editor link deep-links and
+                    survives a reload. */}
                 <Route
-                  path="/policies"
+                  path="/policies/*"
                   element={
                     <Policies
                       session={session}
