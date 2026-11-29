@@ -223,6 +223,8 @@ export function Members({
     else toast.success(message.text);
   }, [message]);
   const requestRoleChange = (row: MemberRow, role: string) => {
+    // Picking the role they already have changes nothing: send nothing.
+    if (role === row.role) return;
     // A demotion, and (M-4) a grant of Owner or Admin -- the highest-privilege
     // change in the console -- wait for a confirm.
     if (isDemotion(row.role, role) || isAdminGrant(row.role, role)) {
