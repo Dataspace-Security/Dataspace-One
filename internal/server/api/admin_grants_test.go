@@ -414,6 +414,11 @@ func TestASAMLAdminMappingWaitsForASecondPerson(t *testing.T) {
 	if held := f.lastAuditDetail(t, "saml.configure")["roles_held"]; held == nil {
 		t.Error("the held mapping was not audited")
 	}
+	// D6: the person who saved it asked for it, not the identity provider.
+	a, _ := f.env.DB.GetChangeApproval(t.Context(), f.tenantA.ID, mustUUID(t, id))
+	if facts, _ := heldFacts(t, f, id); facts["Asked for by"] != a.RequestedByEmail+", saving the SAML settings" {
+		t.Errorf("Asked for by = %q, want the saver %s", facts["Asked for by"], a.RequestedByEmail)
+	}
 	// Someone in the held group signs in meanwhile: no Admin.
 	f.samlSignIn(t, idp, "eager@alpha.example", "DLP-Admins")
 	if u := f.userIn(t, "eager@alpha.example"); u.Role != "auditor" {
