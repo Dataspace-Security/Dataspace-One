@@ -429,7 +429,27 @@ function TeamFlowCard({
       }
       footnote={
         <>
-          Teams come from device groups; devices in no group are under Other.
+          {flows.every((f) => !f.group_id) ? (
+            // With no device group every event sits under Other, which
+            // reads as a finding; say what it means and how to split it
+            // (L16).
+            <>
+              <strong className="font-semibold text-foreground">
+                Every event is under Other because no device is in a device
+                group yet.
+              </strong>{" "}
+              Put devices into groups on the{" "}
+              <Link
+                to="/devices"
+                className="text-link underline-offset-4 hover:underline"
+              >
+                Devices
+              </Link>{" "}
+              page to split this by team.{" "}
+            </>
+          ) : (
+            "Teams come from device groups; devices in no group are under Other. "
+          )}
           "Would block" means a block rule matched on a device in Monitor mode,
           so the event was logged, not stopped. Hover a band for its count;
           click a team or channel to highlight its flows.
@@ -535,6 +555,7 @@ function FlowCard({
   // Drawn at the card's own width, so text in the diagram stays 12 px
   // rather than scaling with a stretched viewBox.
   const box = useRef<HTMLDivElement>(null);
+  const phone = useMediaQuery("(max-width: 767.98px)");
   const [width, setWidth] = useState(FLOW_WIDTH);
   const [hl, setHl] = useState<string | undefined>();
   useEffect(() => {
@@ -581,6 +602,12 @@ function FlowCard({
       </div>
 
       <div ref={box} className="overflow-x-auto px-5 pb-3">
+        {phone ? (
+          <p className="m-0 mb-2 text-xs text-muted-foreground">
+            The diagram is wider than a phone; scroll sideways to see all of
+            it, or use the table below.
+          </p>
+        ) : null}
         <svg
           viewBox={`0 0 ${layout.width} ${layout.height}`}
           width={layout.width}
@@ -711,8 +738,15 @@ function FlowCard({
                         strokeWidth: 3,
                       }}
                     >
+                      <title>{look.nodeName(n)}</title>
                       <tspan className="font-semibold">
-                        {look.nodeName(n)}
+                        {fitSideName(
+                          look.nodeName(n),
+                          n.height >= 26
+                            ? 0
+                            : `  ${n.value.toLocaleString()} · ${pct(n.value)}%`
+                                .length,
+                        )}
                       </tspan>
                       {n.height >= 26 ? (
                         <tspan
@@ -755,6 +789,21 @@ function FlowCard({
       </p>
     </section>
   );
+}
+
+/** Room for a name beside an outer column's node: the 150 px the layout
+ *  leaves (lib/dataFlow columnX) less the 8 px gap and a margin. */
+const SIDE_ROOM_PX = 138;
+/** About how wide a 12 px semibold character draws. */
+const CHAR_PX = 7;
+
+/** A team, label or destination name cut to fit beside its node, with an
+ *  ellipsis, so a long name is not clipped at the diagram's edge (L16). The
+ *  full name stays in the node's tooltip. `tail` is the characters of the
+ *  inline count drawn after it on the same line. */
+export function fitSideName(name: string, tail = 0): string {
+  const max = Math.max(4, Math.floor(SIDE_ROOM_PX / CHAR_PX) - tail);
+  return name.length > max ? `${name.slice(0, max - 1).trimEnd()}…` : name;
 }
 
 /** The split's 20 px value chips, with the mockup's hairline in each tone. */
@@ -904,9 +953,9 @@ function TopFlows({
                     Events
                   </th>
                   <th scope="col" className="h-[42px] px-3 font-medium">
-                    <InfoTooltip text="Allowed · Warned · Would block">
+                    <InfoTooltip text="What the policy decided: Allowed · Warned · Would block. A would-block on a device in Monitor mode was logged, not stopped; Blocked shows only when a device stopped one.">
                       <span tabIndex={0} className="cursor-help">
-                        Outcome split
+                        Verdict split
                       </span>
                     </InfoTooltip>
                   </th>
@@ -1019,6 +1068,15 @@ function PathsTable({
         <span className="ml-auto text-xs text-muted-foreground">
           Label, channel and destination, {windowLabel.toLowerCase()}
         </span>
+        {/* The team chart above splits by verdict (Allowed, Warned, Would
+            block); this table by what happened. Said in words, not only in
+            tooltips, so "6 reached" under "9 would block" is not read as a
+            contradiction (L16). */}
+        <p className="m-0 basis-full text-xs text-muted-foreground">
+          Reached counts every event that was not actually stopped, including
+          the chart's would-block events from devices in Monitor mode; Blocked
+          counts only events a device stopped.
+        </p>
       </div>
       <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
         {phone ? (
@@ -1042,9 +1100,9 @@ function PathsTable({
                     Events
                   </th>
                   <th scope="col" className="h-[42px] px-3">
-                    <InfoTooltip text="Reached its destination · blocked by a policy on the device">
+                    <InfoTooltip text="Green: reached its destination, which includes events allowed, warned, or would-block on a device in Monitor mode. Red: actually stopped by a policy on the device.">
                       <span tabIndex={0} className="cursor-help">
-                        Outcome split
+                        Reached · Blocked
                       </span>
                     </InfoTooltip>
                   </th>
