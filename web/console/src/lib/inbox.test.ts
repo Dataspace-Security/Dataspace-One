@@ -291,7 +291,7 @@ describe("tuning", () => {
         suggestion({ kind: "move_to_simulate", current: "enforce" }),
       ),
     ).toBe("Move back to Simulate (now enforce)");
-    expect(policyEditorLink("a b")).toBe("/policies?edit=a%20b");
+    expect(policyEditorLink("a b")).toBe("/policies/a%20b");
   });
 });
 

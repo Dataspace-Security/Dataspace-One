@@ -225,15 +225,17 @@ export function useChildCrumb(pathname: string): string | undefined {
 }
 
 /** The trail with a child crumb appended: the page's own crumb becomes a
- *  link back to it. */
+ *  link back to it -- the page itself, not the record's own address, so on
+ *  /policies/:id "Policies" opens the list. */
 export function withChildCrumb(
   trail: Crumb[],
   pathname: string,
   child: string | undefined,
 ): Crumb[] {
   if (!child || trail.length === 0) return trail;
+  const page = /^\/[^/]+/.exec(pathname)?.[0] ?? pathname;
   const out = trail.map((c, i) =>
-    i === trail.length - 1 ? { label: c.label, to: pathname } : c,
+    i === trail.length - 1 ? { label: c.label, to: page } : c,
   );
   out.push({ label: child });
   return out;

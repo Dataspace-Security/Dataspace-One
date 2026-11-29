@@ -143,7 +143,7 @@ describe("Data types (all)", () => {
     });
     expect(links.length).toBeGreaterThan(0);
     for (const a of links)
-      expect(a.getAttribute("href")).toBe("/policies?edit=p1");
+      expect(a.getAttribute("href")).toBe("/policies/p1");
   });
 
   it("narrows to unused data types and back with Reset", async () => {

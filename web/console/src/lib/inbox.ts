@@ -365,7 +365,7 @@ export function suggestionTitle(s: TuningSuggestion): string {
 
 /** Where a suggestion is acted on: the policy editor, deep-linked. */
 export function policyEditorLink(policyId: string): string {
-  return `/policies?edit=${encodeURIComponent(policyId)}`;
+  return `/policies/${encodeURIComponent(policyId)}`;
 }
 
 export function percent(rate: number): string {
