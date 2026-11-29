@@ -15,7 +15,7 @@ import {
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import { api, type BreakGlassGrant, type SessionInfo } from "../lib/api";
 import { identityApi } from "../lib/identity";
-import { absoluteTime, dayLabel, relativeTime, shortText } from "../lib/format";
+import { absoluteTime, dayLabel, fullTime, relativeTime, shortText } from "../lib/format";
 import {
   DURATION_CHOICES,
   DEFAULT_MINUTES,
@@ -145,12 +145,12 @@ export function BreakGlass({
             `Queued: your elevation takes effect only when a different, ` +
             `step-up-proven owner or admin approves it in Change approvals; ` +
             `they were told, and the request stays approvable until ` +
-            `${absoluteTime(r.change_approval.expires_at)}.`,
+            `${fullTime(r.change_approval.expires_at)}.`,
         });
       } else {
         setMessage({
           tone: "success",
-          text: `Elevated until ${absoluteTime(r.expires_at)}. The owners were told, and the audit log says so; the grant ends on its own.`,
+          text: `Elevated until ${fullTime(r.expires_at)}. The owners were told, and the audit log says so; the grant ends on its own.`,
         });
       }
       setReason("");
@@ -651,7 +651,7 @@ export function BreakGlass({
                   {myLive ? (
                     <span className="text-[12.5px] font-medium text-tone-danger-fg">
                       One session at a time: you already hold a live grant until{" "}
-                      {absoluteTime(myLive.expires_at)}; end it before starting another.
+                      {fullTime(myLive.expires_at)}; end it before starting another.
                     </span>
                   ) : null}
                 </div>
