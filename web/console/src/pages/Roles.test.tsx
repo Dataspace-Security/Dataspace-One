@@ -18,7 +18,9 @@ vi.mock("../lib/api", async () => {
       rbacRoles: vi.fn(),
       rbacPermissions: vi.fn(),
       rbacCreateRole: vi.fn(),
+      rbacUpdateRole: vi.fn(),
       rbacUserRoles: vi.fn(),
+      rbacSetUserRoles: vi.fn(),
       users: vi.fn(),
     },
   };
@@ -31,7 +33,9 @@ const m = api as unknown as {
   rbacRoles: ReturnType<typeof vi.fn>;
   rbacPermissions: ReturnType<typeof vi.fn>;
   rbacCreateRole: ReturnType<typeof vi.fn>;
+  rbacUpdateRole: ReturnType<typeof vi.fn>;
   rbacUserRoles: ReturnType<typeof vi.fn>;
+  rbacSetUserRoles: ReturnType<typeof vi.fn>;
   users: ReturnType<typeof vi.fn>;
 };
 
@@ -106,5 +110,54 @@ describe("the Roles page", () => {
     ).toBeGreaterThan(0);
     await waitFor(() => expect(m.rbacRoles).not.toHaveBeenCalled());
     expect(screen.queryByText("insufficient permissions")).toBeNull();
+  });
+
+  // D1: a held (202) grant was reported as applied with a green check.
+  describe("when the change is held for a second person", () => {
+    const power = {
+      name: "power",
+      description: "admin-level",
+      permissions: ["patch.approve"],
+      updated_at: "2026-11-29T00:00:00Z",
+    };
+    const held = { approval_id: "ap-1", status: "pending" };
+
+    it("says an assignment waits for approval, not that it applied", async () => {
+      m.rbacRoles.mockResolvedValue([power]);
+      m.users.mockResolvedValue([
+        { id: "u-arjun", email: "arjun@acme.in", role: "analyst" },
+      ]);
+      m.rbacUserRoles.mockResolvedValue({
+        user_id: "u-arjun",
+        built_in: "analyst",
+        roles: [],
+        group_roles: [],
+      });
+      m.rbacSetUserRoles.mockResolvedValue(held);
+      render(<Roles session={session("owner")} onUnauthenticated={() => {}} />);
+
+      const select = (await screen.findByLabelText("Member")) as HTMLSelectElement;
+      await screen.findByRole("option", { name: /arjun@acme.in/ });
+      fireEvent.change(select, { target: { value: "u-arjun" } });
+      const save = await screen.findByRole("button", { name: "Save assignment" });
+      fireEvent.click(await screen.findByRole("button", { name: "power" }));
+      fireEvent.click(save);
+
+      await screen.findByText(/waits for a second Owner or Admin/);
+      expect(m.rbacSetUserRoles).toHaveBeenCalledWith("u-arjun", ["power"]);
+      expect(screen.queryByText(/now holds the selected custom roles/)).toBeNull();
+    });
+
+    it("says a role edit waits for approval, not that it was updated", async () => {
+      m.rbacRoles.mockResolvedValue([power]);
+      m.rbacUpdateRole.mockResolvedValue(held);
+      render(<Roles session={session("owner")} onUnauthenticated={() => {}} />);
+
+      fireEvent.click(await screen.findByRole("button", { name: /Edit/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Save" }));
+
+      await screen.findByText(/waits for a second Owner or Admin/);
+      expect(screen.queryByText(/Updated power/)).toBeNull();
+    });
   });
 });
