@@ -44,10 +44,10 @@ import { cn } from "@/lib/utils";
 
 export const REQUEST_ELEVATION_HINT =
   "Gives you the elevated permissions at once, with no approver, until the time you pick runs out, and every owner is notified. If the owner has turned on the two-person rule, the request is queued instead: a different, step-up-proven owner or admin approves it, and they are told the moment you ask.";
-/** Who can start emergency access, in people's words (BG-1). */
+/** Who can start emergency access, in plain words (BG-1). */
 export const WHO_CAN =
   "Emergency access is for analysts; an owner can also give someone a custom role with “Request time-boxed elevated access” under Settings › Roles. Auditors never can.";
-export const NOT_YOURS_TO_REQUEST = `Your role can't start emergency access. ${WHO_CAN}`;
+export const NOT_YOURS_TO_REQUEST = `Your role can’t start emergency access. ${WHO_CAN}`;
 export const END_GRANT_HINT =
   "Asks why, then takes the elevated permissions away from this holder at once, and every owner is notified that it ended.";
 
@@ -174,7 +174,7 @@ export function BreakGlass({
     } catch (err) {
       // 409: already holds a live grant, and it cannot be extended -- the
       // second window needs a second request. 403: the role does not hold
-      // the permission (an auditor never will), said in people's words.
+      // the permission (an auditor never will), said in plain words.
       const raw = err instanceof Error ? err.message : "Could not request elevation";
       setRequestMsg({
         tone: "error",
@@ -544,7 +544,7 @@ export function BreakGlass({
                       ? "You already hold these permissions as an " +
                         (isOwner ? "owner" : "admin") +
                         ", so there is nothing for emergency access to add. "
-                      : "Your role can't start emergency access. "}
+                      : "Your role can’t start emergency access. "}
                     {WHO_CAN}
                   </span>
                 </div>
