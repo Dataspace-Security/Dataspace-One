@@ -495,6 +495,9 @@ function Queue({
   const figure = (n: number) =>
     failed ? { valueLabel: "—" } : { value: n };
   const activeRow = rows[cursor];
+  // The footer counts what is on screen: a filtered, empty view must not
+  // read "4 open · 4 overdue" (I-6 low); the band keeps the workspace's.
+  const overdueInView = rows.filter((i) => isOverdue(i)).length;
 
   /** A sortable header: the default order, or this column's, toggled. */
   const sortHeader = (label: string, key: QueueSort, hint: string) => (
@@ -934,8 +937,11 @@ function Queue({
                 "sticky bottom-0 z-10 bg-card pb-[max(10px,env(safe-area-inset-bottom))] shadow-[0_-4px_12px_rgb(0_0_0/0.06)]",
             )}
           >
-            <span>
-              {openCount} open · {overdue} overdue
+            <span
+              data-testid="queue-footer-counts"
+              title="Counts the rows on screen after the status tab, filters and search; the figures above count the whole workspace."
+            >
+              {rows.length} in this view · {overdueInView} overdue
               {selection.size > 0
                 ? ` · ${selection.size} of ${rows.length} row${rows.length === 1 ? "" : "s"} selected`
                 : ""}
