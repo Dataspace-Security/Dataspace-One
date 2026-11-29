@@ -409,7 +409,13 @@ func TestPromotingARingWaitingForReportingDevices(t *testing.T) {
 		t.Fatalf("a refused promote left %d audit rows", n)
 	}
 
-	rec := f.postJSON(t, "/api/v1/rollouts/"+id+"/promote", "token-a", nil)
+	// A reason longer than the limit is refused before anything moves.
+	if rec := f.postJSON(t, "/api/v1/rollouts/"+id+"/promote", "token-a",
+		map[string]any{"reason": strings.Repeat("x", 501)}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("over-long reason = %d, want 400", rec.Code)
+	}
+	rec := f.postJSON(t, "/api/v1/rollouts/"+id+"/promote", "token-a",
+		map[string]any{"reason": "  The pilot machines are on leave; QA signed off v1 by hand.  "})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("admin promote = %d %s", rec.Code, rec.Body)
 	}
@@ -423,6 +429,10 @@ func TestPromotingARingWaitingForReportingDevices(t *testing.T) {
 	if detail["awaiting_devices"] != true || detail["forced"] != false ||
 		detail["from_ring"] != float64(store.RingInternal) || detail["to_ring"] != float64(store.RingCanary) {
 		t.Errorf("audit detail = %v", detail)
+	}
+	// FL-5: the person's reason is on the audit row, trimmed.
+	if detail["reason"] != "The pilot machines are on leave; QA signed off v1 by hand." {
+		t.Errorf("audit reason = %v", detail["reason"])
 	}
 }
 
@@ -462,7 +472,7 @@ func TestPromotingARolloutThroughEveryRemainingRing(t *testing.T) {
 	if n := f.countAudit(t, "rollout.promote_all"); n != 0 {
 		t.Fatalf("a refused promote-all left %d audit rows", n)
 	}
-	rec := f.postJSON(t, path, "token-a", nil)
+	rec := f.postJSON(t, path, "token-a", map[string]any{"reason": "Canary clean for a day"})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("admin promote-all = %d %s", rec.Code, rec.Body)
 	}
@@ -473,7 +483,8 @@ func TestPromotingARolloutThroughEveryRemainingRing(t *testing.T) {
 		t.Fatalf("rollout.promote_all audit rows = %d, want 1", n)
 	}
 	detail := f.lastAuditDetail(t, "rollout.promote_all")
-	if detail["from_ring"] != float64(store.RingCanary) || detail["to_ring"] != float64(store.MaxRing) {
+	if detail["from_ring"] != float64(store.RingCanary) || detail["to_ring"] != float64(store.MaxRing) ||
+		detail["reason"] != "Canary clean for a day" {
 		t.Errorf("audit detail = %v", detail)
 	}
 }
