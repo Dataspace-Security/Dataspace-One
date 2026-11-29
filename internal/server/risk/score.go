@@ -141,6 +141,37 @@ var destinationPoints = map[string]int{
 	"internal":  0,
 }
 
+// channelNames is the console's own name for each channel (format.ts
+// CHANNEL_NAMES), so a reason says "moved over browser upload", not the
+// stored code "browser_upload". Notifications use the same names
+// (notify.ChannelName).
+var channelNames = map[string]string{
+	"ai_prompt":      "AI prompt",
+	"ai_response":    "AI response",
+	"archive":        "archive",
+	"browser_upload": "browser upload",
+	"clipboard":      "clipboard",
+	"cloud_sync":     "cloud sync",
+	"code_push":      "code push",
+	"email":          "email",
+	"file":           "file write",
+	"fim":            "file integrity",
+	"network_share":  "network share",
+	"print":          "print",
+	"removable":      "removable media",
+	"screenshot":     "screenshot",
+	"usb":            "USB",
+}
+
+// ChannelName is a channel code in words; an unknown code has its
+// underscores turned to spaces rather than being printed raw.
+func ChannelName(channel string) string {
+	if n, ok := channelNames[channel]; ok {
+		return n
+	}
+	return strings.ReplaceAll(channel, "_", " ")
+}
+
 // Score computes a score in [0, 100].
 //
 // Weights are tenant-tunable in a later milestone; the defaults here are the
@@ -156,7 +187,7 @@ func Score(in Input) Result {
 	}
 	if p, ok := channelPoints[strings.ToLower(in.Channel)]; ok && p > 0 {
 		factors = append(factors, Factor{"channel", p,
-			"moved over " + strings.ToLower(in.Channel)})
+			"moved over " + ChannelName(strings.ToLower(in.Channel))})
 	}
 	if p, ok := destinationPoints[strings.ToLower(in.Destination)]; ok && p > 0 {
 		factors = append(factors, Factor{"destination", p,

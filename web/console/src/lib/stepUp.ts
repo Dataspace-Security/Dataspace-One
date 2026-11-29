@@ -58,8 +58,57 @@ export function reasonHeaders(reason: string): Record<string, string> {
   return { [REASON_HEADER]: encodeURIComponent(reason.trim()) };
 }
 
-/** "enforcement.kill_switch" → "Enforcement kill switch", for the prompt. */
+/** What each high-risk action the server asks a second factor for is, in
+ *  the prompt's title ("High-risk action · Allow Sign in with Google"). The
+ *  keys are the `action` of a step_up_required refusal (internal/server/api,
+ *  requireStepUp and its callers). */
+const ACTION_LABELS: Record<string, string> = {
+  "signin.google_allowed": "Change Sign in with Google",
+  "signin.recovery_code_mint": "Create a recovery code",
+  "domain.netbios": "Map a Windows sign-in domain",
+  "mfa.remove": "Remove a second factor",
+  "mfa.reset": "Reset someone's second factor",
+  "oidc.configure": "Change single sign-on (OIDC)",
+  "oidc.remove": "Remove single sign-on (OIDC)",
+  "saml.configure": "Change single sign-on (SAML)",
+  "saml.remove": "Remove single sign-on (SAML)",
+  "identity.settings_weaken": "Loosen sign-in settings",
+  "support_access.grant": "Give support access",
+  "support_access.revoke": "End support access",
+  "agent.secrets.rotate": "Rotate agent secrets",
+  "agent.tamper_protection_off": "Turn off tamper protection",
+  "device.uninstall_code_reveal": "Reveal an uninstall code",
+  "device.isolate": "Isolate a device",
+  "device.change_group": "Move a device to another group",
+  "enforcement.disable": "Stop enforcement",
+  "breakglass.activate": "Break-glass elevation",
+  "webhook.rotate_secret": "Rotate a webhook secret",
+  "service_account.token.protection_scope": "Mint a token that can switch protection off",
+  "script.allow_user_installs": "Let people install scripts",
+  "script.run.high": "Run a high-tier script",
+  "remote.settings": "Change remote access settings",
+  "remote.control": "Start a remote control session",
+  "remote.shell": "Start a remote shell",
+  "retention.legal_hold": "Place a legal hold",
+  "retention.legal_hold_release": "Release a legal hold",
+  "policy.delete": "Delete a policy",
+  "policy.update_weaken": "Weaken a policy",
+  "policy.import_weaken": "Import policies that weaken protection",
+  "policy.stage_lower": "Move a policy to a weaker stage",
+  "detector.disable": "Turn off a data type",
+  "exception.approve_long": "Approve a long exception",
+  "exception.code_long": "Issue a long offline exception code",
+  "capability.enable": "Turn on a security control",
+  "capability.disable": "Turn off a security control",
+  "capability.options": "Change a security control",
+};
+
+/** The prompt's name for an action: its own label, else the key in words
+ *  ("enforcement.kill_switch" → "Enforcement kill switch"), so an action
+ *  this console does not know yet still reads as words. */
 export function actionLabel(action: string): string {
+  const known = ACTION_LABELS[action];
+  if (known) return known;
   const words = action.replace(/[._-]+/g, " ").trim();
   return words ? words[0]!.toUpperCase() + words.slice(1) : "";
 }

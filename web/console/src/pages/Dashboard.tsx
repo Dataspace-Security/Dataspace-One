@@ -1,4 +1,5 @@
 import { useContext, useEffect, useState } from "react";
+import { decidedThisWeek, isDecision } from "../lib/decidedWeek";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   Activity,
@@ -2293,7 +2294,7 @@ export function kpiStripCells(f: {
   reporting: number;
   enrolled: number;
   pending?: number;
-  decided?: readonly { decided_at?: string | null }[];
+  decided?: readonly { decided_at?: string | null; status?: string }[];
   now: number;
   /** G2/GA5: the posture response, for the devices-protected and
    *  pending-requests daily series. */
@@ -2322,17 +2323,22 @@ export function kpiStripCells(f: {
   const protectedSpark = protectedPts?.some((v) => v > 0) ? protectedPts : undefined;
   const pendingSpark = sparkPoints(f.posture?.requests_pending_series);
   const silent = Math.max(0, f.enrolled - f.reporting);
-  // Decisions per day over the last 7 days, oldest first.
+  // Decisions (approved or denied) per day over the last 7 days, oldest
+  // first: the spark when the server sends no pending series.
   const perDay = f.decided
     ? Array.from({ length: 7 }, (_, i) => {
         const end = f.now - (6 - i) * 86_400_000;
         return f.decided!.filter((a) => {
           const t = a.decided_at ? new Date(a.decided_at).getTime() : NaN;
-          return t <= end && t > end - 86_400_000;
+          return isDecision(a.status) && t <= end && t > end - 86_400_000;
         }).length;
       })
     : undefined;
-  const decidedWeek = perDay?.reduce((a, b) => a + b, 0);
+  // The same figure the Requests band shows: approved + denied since Monday
+  // (lib/decidedWeek), never withdrawn or expired requests.
+  const decidedWeek = f.decided
+    ? decidedThisWeek(f.decided, new Date(f.now)).length
+    : undefined;
   const fleetReady = (f.fleetState ?? "ready") === "ready";
   return [
     {

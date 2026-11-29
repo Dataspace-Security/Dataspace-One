@@ -28,7 +28,7 @@ const str = (d: Detail, k: string): string | undefined => {
 /** The fleet rings by number, as the Rollout page names them: the audit
  *  row records 0-4, a person reads "pilot". A name passes through. */
 const RING_NAMES = ["pilot", "canary", "early", "broad", "general"];
-function ringName(ring: string | undefined): string | undefined {
+export function ringName(ring: string | undefined): string | undefined {
   if (ring === undefined) return undefined;
   const n = Number(ring);
   return Number.isInteger(n) && RING_NAMES[n] ? RING_NAMES[n] : ring;

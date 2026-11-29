@@ -137,7 +137,11 @@ const TAB_KINDS: Record<string, string[]> = {
     "incident.critical",
     "incident.assigned",
   ],
-  requests: ["approval.requested", "breakglass.requested"],
+  requests: [
+    "approval.requested",
+    "breakglass.requested",
+    "change_approval.requested",
+  ],
   fleet: [
     "device.coverage_gap",
     "device.isolated",
@@ -159,11 +163,14 @@ const TAB_KINDS: Record<string, string[]> = {
   ],
 };
 
-function categoryOf(kind: string): string | undefined {
+/** The tab a kind is listed under. A kind no other tab claims is System's,
+ *  as the server counts it (notificationCategory), so a tab's pill and its
+ *  list always agree, even for a kind this console does not know yet. */
+export function categoryOf(kind: string): string {
   for (const [tab, kinds] of Object.entries(TAB_KINDS)) {
-    if (kinds.includes(kind)) return tab;
+    if (tab !== "system" && kinds.includes(kind)) return tab;
   }
-  return undefined;
+  return "system";
 }
 
 /** The row's tone tile, from its kind: incidents are the danger, the

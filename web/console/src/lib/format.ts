@@ -741,3 +741,21 @@ export function eventHeadline(e: {
   const place = CHANNEL_PLACES[e.channel ?? ""];
   return place ? `${verb} ${place}` : verb;
 }
+
+/** The browser's IANA time zone ("Asia/Kolkata"), for an export the server
+ *  names by the viewer's own clock; undefined when the browser cannot say. */
+export function viewerTimeZone(): string | undefined {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** `url` with `tz=<the viewer's zone>` added, so a CSV export's file is
+ *  named by the viewer's date and time: a browser saves a download under the
+ *  server's Content-Disposition name even when the link names its own. */
+export function withViewerTimeZone(url: string, tz = viewerTimeZone()): string {
+  if (!tz) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}tz=${encodeURIComponent(tz)}`;
+}

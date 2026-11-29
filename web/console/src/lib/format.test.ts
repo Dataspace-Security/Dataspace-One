@@ -471,3 +471,16 @@ describe("dayLabel", () => {
     expect(dayLabel(new Date(2026, 9, 2, 9, 40).toISOString(), { now, time: true })).toBe("Fri 2 Oct 09:40");
   });
 });
+
+describe("withViewerTimeZone (export file names, Detect live test D6)", () => {
+  it("adds the viewer's zone to the query, keeping the filters", async () => {
+    const { withViewerTimeZone } = await import("./format");
+    expect(withViewerTimeZone("/api/v1/events/export.csv", "Asia/Kolkata")).toBe(
+      "/api/v1/events/export.csv?tz=Asia%2FKolkata",
+    );
+    expect(withViewerTimeZone("/x.csv?channel=usb", "Asia/Kolkata")).toBe(
+      "/x.csv?channel=usb&tz=Asia%2FKolkata",
+    );
+    expect(withViewerTimeZone("/x.csv", "")).toBe("/x.csv");
+  });
+});

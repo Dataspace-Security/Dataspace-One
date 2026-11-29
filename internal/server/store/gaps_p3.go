@@ -270,11 +270,14 @@ func (db *DB) NotificationClaims(ctx context.Context, tenantID uuid.UUID, kind, 
 // NotificationFilter narrows a person's feed. Kinds empty means every kind;
 // Since and Before bound created_at (Before is exclusive, for paging back).
 type NotificationFilter struct {
-	Kinds      []string
-	UnreadOnly bool
-	Since      *time.Time
-	Before     *time.Time
-	Limit      int
+	Kinds []string
+	// ExcludeKinds drops these kinds (the inbox's System tab: every kind
+	// another tab does not hold).
+	ExcludeKinds []string
+	UnreadOnly   bool
+	Since        *time.Time
+	Before       *time.Time
+	Limit        int
 }
 
 // NotificationFeed is one page of a person's feed plus the counts the inbox
@@ -297,6 +300,10 @@ func (db *DB) FilteredNotifications(ctx context.Context, tenantID, userID uuid.U
 	kinds := f.Kinds
 	if kinds == nil {
 		kinds = []string{}
+	}
+	exclude := f.ExcludeKinds
+	if exclude == nil {
+		exclude = []string{}
 	}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
@@ -323,9 +330,10 @@ func (db *DB) FilteredNotifications(ctx context.Context, tenantID, userID uuid.U
 			  and (cardinality($2::text[]) = 0 or kind = any($2))
 			  and ($3 = false or read_at is null)
 			  and ($4::timestamptz is null or created_at >= $4)
-			  and ($5::timestamptz is null or created_at < $5)`
+			  and ($5::timestamptz is null or created_at < $5)
+			  and not (kind = any($6::text[]))`
 		if err := tx.QueryRow(ctx, `select count(*) from notifications `+where,
-			userID, kinds, f.UnreadOnly, f.Since, f.Before).Scan(&out.Matching); err != nil {
+			userID, kinds, f.UnreadOnly, f.Since, f.Before, exclude).Scan(&out.Matching); err != nil {
 			return err
 		}
 		rows, err = tx.Query(ctx, `
@@ -333,7 +341,7 @@ func (db *DB) FilteredNotifications(ctx context.Context, tenantID, userID uuid.U
 			       email_timing, email_after, emailed_at
 			from notifications `+where+`
 			order by created_at desc, id desc
-			limit $6`, userID, kinds, f.UnreadOnly, f.Since, f.Before, f.Limit)
+			limit $7`, userID, kinds, f.UnreadOnly, f.Since, f.Before, exclude, f.Limit)
 		if err != nil {
 			return err
 		}

@@ -369,3 +369,12 @@ describe("Today's date", () => {
     expect(today!.date).toBeTruthy();
   });
 });
+
+describe("categoryOf (Detect live test D2)", () => {
+  it("lists a change approval under Requests and an unknown kind under System, as the server counts them", async () => {
+    const { categoryOf } = await import("./Notifications");
+    expect(categoryOf("change_approval.requested")).toBe("requests");
+    expect(categoryOf("weekly.summary")).toBe("system");
+    expect(categoryOf("something.new")).toBe("system");
+  });
+});
