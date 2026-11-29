@@ -2307,12 +2307,15 @@ export function kpiStripCells(f: {
   posture?: Posture;
 }): StripCell[] {
   const s = f.summary;
-  const vs =
+  // O10: "vs previous period" for every window the server compares (it
+  // sends the window just before this one for 24 h, 7 d and 30 d).
+  const before =
     s.range === "24h"
-      ? "vs previous 24 h"
+      ? "previous 24 h"
       : s.range === "30d"
-        ? "vs previous 30 days"
-        : "vs last week";
+        ? "previous 30 days"
+        : "previous 7 days";
+  const vs = `vs ${before}`;
   const eventsDelta = deltaChip(s.events_day, s.events_prev, {
     kind: "percent",
     upIsBad: true,
@@ -2356,12 +2359,16 @@ export function kpiStripCells(f: {
         <>
           <DeltaChip {...eventsDelta} /> {vs}
         </>
+      ) : s.events_prev === 0 ? (
+        // No base for a percentage: the previous period's figure in words.
+        `${rangeLabel(s.range)} · none in the ${before}`
       ) : (
         rangeLabel(s.range)
       ),
-      hint: eventsDelta
-        ? `Sensitive events ${rangeLabel(s.range)} against the same length of time just before it.`
-        : undefined,
+      hint:
+        eventsDelta || s.events_prev === 0
+          ? `Sensitive events ${rangeLabel(s.range)} against the same length of time just before it.`
+          : undefined,
       spark:
         s.events_series.length > 1 && s.events_series.some((v) => v > 0)
           ? s.events_series
@@ -2408,7 +2415,9 @@ export function kpiStripCells(f: {
                 <DeltaChip {...mttrDelta} /> {vs}
               </>
             ) : (
-              `${s.incidents_resolved ?? 0} resolved ${rangeLabel(s.range)}`
+              `${s.incidents_resolved ?? 0} resolved ${rangeLabel(s.range)}` +
+              // The server compared, and nothing was resolved before.
+              (s.mttr_hours_prev === null ? ` · none in the ${before}` : "")
             ),
           }),
       hint: `The median time from an incident's first event to its resolution, over the incidents resolved ${rangeLabel(s.range)}.`,
