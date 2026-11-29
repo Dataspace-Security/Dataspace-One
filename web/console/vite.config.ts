@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import fs from "node:fs";
 import path from "node:path";
 
 // CONSOLE_BASE mounts the console under a path, for a deployment that serves
@@ -8,6 +9,17 @@ import path from "node:path";
 // with a build made with CONSOLE_BASE=/app/). Unset, the console owns "/"
 // exactly as before.
 const base = process.env.CONSOLE_BASE || "/";
+
+/** node_modules' real path when it is a symlink elsewhere; none otherwise. */
+function realNodeModules(): string[] {
+  try {
+    const link = path.resolve(__dirname, "node_modules");
+    const real = fs.realpathSync(link);
+    return real === link ? [] : [real];
+  } catch {
+    return [];
+  }
+}
 
 export default defineConfig({
   base,
@@ -27,6 +39,11 @@ export default defineConfig({
     assetsInlineLimit: 0,
   },
   server: {
+    // A worktree's node_modules may be a symlink into another checkout; Vite
+    // resolves it to its real path, which is outside this project, and then
+    // refuses the Geist font files with a 403 on every page load. Allow the
+    // real node_modules alongside the project itself (development only).
+    fs: { allow: [__dirname, ...realNodeModules()] },
     // In development the console runs on its own port and proxies the API, so
     // the session cookie is same-origin exactly as it is in production.
     proxy: {
