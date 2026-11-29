@@ -89,16 +89,22 @@ func WithAgentDist(next http.Handler, dir, origin string) (http.Handler, error) 
 	// the binaries. Checked against the files and SHA256SUMS at start, like
 	// the binaries are: the console shows what this describes, so a stale or
 	// untrue manifest stops the server rather than mislabelling a download.
-	// Without one, the raw binaries are served exactly as before.
+	// Without one, the raw binaries are served exactly as before, and
+	// installers.json is an empty manifest rather than a 404: "this server
+	// publishes no installers, so none is signed" is a fact the Add devices
+	// page states, and a 404 on every visit is a red error in the browser
+	// console for a normal deployment.
 	manifest, err := installers.Load(root)
 	if err != nil {
 		return nil, fmt.Errorf("agent downloads: %w", err)
 	}
-	var manifestJSON []byte
-	if manifest != nil {
-		if manifestJSON, err = installers.Encode(manifest); err != nil {
-			return nil, err
-		}
+	served := manifest
+	if served == nil {
+		served = &installers.Manifest{Schema: installers.Schema, Installers: []installers.Installer{}}
+	}
+	manifestJSON, err := installers.Encode(served)
+	if err != nil {
+		return nil, err
 	}
 	packaged := manifest.Files()
 	// The scripts pass the update manifest to `install` only when this server
@@ -132,7 +138,7 @@ func WithAgentDist(next http.Handler, dir, origin string) (http.Handler, error) 
 			return
 		}
 		name := strings.TrimPrefix(r.URL.Path, "/downloads/agent/")
-		if name == installers.ManifestName && manifestJSON != nil {
+		if name == installers.ManifestName {
 			w.Header().Set("X-Content-Type-Options", "nosniff")
 			w.Header().Set("Cache-Control", "no-cache")
 			w.Header().Set("Content-Type", "application/json")

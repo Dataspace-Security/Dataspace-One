@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { agentInstallers, installerUrl, type AgentInstaller, type InstallersManifest } from "./api-p10";
 import {
+  EMPTY_MANIFEST,
+  SCRIPT_TRUST,
   fileTrust,
   installerMeta,
   osTrust,
@@ -83,12 +85,41 @@ describe("installer trust is only what the manifest says", () => {
     expect(osTrust(m, "macos")?.label).toBe("Signed");
   });
 
-  it("a partly signed set is counted, and a system with no installer has no chip", () => {
+  it("a partly signed set is counted, and a system with no installer says Not published", () => {
     const m: InstallersManifest = { ...allUnsigned, installers: [allSigned.installers[0]!, allUnsigned.installers[1]!] };
     expect(trustSummary(m)).toMatchObject({ value: "1 of 2", label: "installers signed" });
-    expect(osTrust(m, "linux")).toBeUndefined();
+    expect(osTrust(m, "linux")).toMatchObject({ label: "Not published", tone: "neutral" });
+    expect(osTrust(m, "linux")?.hint).toContain("not code-signed");
+    // Unknown (loading, unreadable) is still no claim at all.
     expect(osTrust(undefined, "windows")).toBeUndefined();
-    expect(trustSummary({ ...allUnsigned, installers: [] }).value).toBe("None");
+  });
+
+  it("an empty manifest is no signed installers published, never a green state", () => {
+    expect(trustSummary(EMPTY_MANIFEST)).toMatchObject({
+      value: "Unsigned",
+      label: "no signed installers published",
+      allSigned: false,
+    });
+    for (const os of ["windows", "macos", "linux"] as const) {
+      expect(osTrust(EMPTY_MANIFEST, os)?.label).toBe("Not published");
+    }
+    // An MSI served by its old name with no manifest: its signature is
+    // unrecorded, so it is not called signed.
+    expect(osTrust(EMPTY_MANIFEST, "windows", true)).toMatchObject({ label: "Unverified", tone: "warning" });
+  });
+
+  it("says who signed, from the manifest's scheme and check", () => {
+    expect(osTrust(allSigned, "windows")?.hint).toContain("Authenticode");
+    expect(osTrust(allSigned, "macos")?.hint).toContain("notarized by Apple");
+    expect(fileTrust(allSigned.installers[4]!).hint).toContain("GPG key");
+    expect(fileTrust(allSigned.installers[4]!).hint).toContain("rpm -K");
+  });
+
+  it("the One device download is always an unsigned script", () => {
+    for (const os of ["windows", "macos", "linux"] as const) {
+      expect(SCRIPT_TRUST[os]).toMatchObject({ label: "Unsigned script", tone: "warning" });
+    }
+    expect(SCRIPT_TRUST.windows.hint).toContain("Install-DSS-ONE.cmd");
   });
 
   it("an unsigned repository with signed packages is not a Signed repo", () => {

@@ -26,7 +26,7 @@ import { encodeQr, qrPath } from "../lib/qr";
 import { DownloadsOffNotice, downloadInstaller } from "./AgentInstall";
 import { PackageLine, TrustBadge } from "./InstallerPackages";
 import type { InstallersManifest } from "../lib/api-p10";
-import { osTrust, primaryInstaller } from "../lib/installers";
+import { SCRIPT_TRUST, osTrust, primaryInstaller } from "../lib/installers";
 import { GroupPicker } from "./GroupPicker";
 import { OsMark } from "./OsMark";
 import { Notice } from "./ui";
@@ -91,6 +91,7 @@ export function OneDeviceEnrol({
   agentDistributionEnabled,
   availability,
   installers,
+  msiHosted = false,
   onMinted,
 }: {
   isAdmin: boolean;
@@ -100,8 +101,12 @@ export function OneDeviceEnrol({
   /** Architectures per system from this server's SHA256SUMS; undefined when unknown. */
   availability?: Record<OsId, string[]>;
   /** This server's installers.json (G7): the OS cards' trust chips and the
-   *  installer package line. Undefined when it has none. */
+   *  installer package line. Empty when the server publishes none;
+   *  undefined while unknown. */
   installers?: InstallersManifest;
+  /** This server's agent list names the Windows MSI (served by its old
+   *  name when there is no manifest, so its signature is unrecorded). */
+  msiHosted?: boolean;
   /** A code was minted: the token list should reload. */
   onMinted?: () => void;
 }) {
@@ -316,7 +321,7 @@ export function OneDeviceEnrol({
             const ok = available(c.id);
             const selected = os === c.id;
             const arches = availability?.[c.id] ?? DEFAULT_ARCHES[c.id];
-            const trust = ok ? osTrust(installers, c.id) : undefined;
+            const trust = ok ? osTrust(installers, c.id, msiHosted) : undefined;
             return (
               <button
                 key={c.id}
@@ -447,8 +452,9 @@ export function OneDeviceEnrol({
                 <Download aria-hidden="true" />
               </IconTile>
               <div className="min-w-0 flex-1">
-                <div className="text-sm leading-[21px] font-semibold">
+                <div className="flex flex-wrap items-center gap-1.5 text-sm leading-[21px] font-semibold">
                   {INSTALLER_NAME[os]}
+                  <TrustBadge trust={SCRIPT_TRUST[os]} />
                 </div>
                 <div className="text-xs leading-[18px] text-muted-foreground">
                   {choice.name} installer · your single-use code is built in,

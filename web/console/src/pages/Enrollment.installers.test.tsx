@@ -146,9 +146,9 @@ describe("Add devices: packaged installers (G7)", () => {
 
     const windows = screen.getByRole("radio", { name: /^Windows/ });
     expect(within(windows).getByTestId("trust-chip").textContent).toContain("Unsigned");
-    // macOS has no installer here: no chip at all, never "Notarized".
+    // macOS has no installer here: Not published, never "Notarized".
     const mac = screen.getByRole("radio", { name: /^macOS/ });
-    expect(within(mac).queryByTestId("trust-chip")).toBeNull();
+    expect(within(mac).getByTestId("trust-chip").textContent).toContain("Not published");
     expect(screen.queryByText("Notarized")).toBeNull();
     expect(screen.queryByText("Signed repo")).toBeNull();
   });
@@ -203,15 +203,28 @@ describe("Add devices: packaged installers (G7)", () => {
     expect(within(linux).getByTestId("trust-chip").textContent).toContain("Signed repo");
   });
 
-  it("without a manifest the page keeps today's raw-binary behaviour", async () => {
-    stubFetch(undefined);
-    renderPage();
-    const band = await screen.findByTestId("add-devices-stat-band");
-    await waitFor(() => expect(within(band).getByText("agent downloads")).toBeTruthy());
-    expect(screen.queryByTestId("trust-chip")).toBeNull();
-    expect(screen.queryByTestId("package-line")).toBeNull();
-    expect(screen.getByText("Intune, Jamf, GPO, images")).toBeTruthy();
-  });
+  for (const [name, served] of [
+    ["an empty manifest", { schema: 1, version: "", installers: [] }],
+    ["an older server's 404", undefined],
+  ] as const) {
+    it(`with ${name} the page says no signed installers are published, and that the download is an unsigned script`, async () => {
+      stubFetch(served as InstallersManifest | undefined);
+      renderPage();
+      const band = await screen.findByTestId("add-devices-stat-band");
+      await waitFor(() =>
+        expect(within(band).getByText("no signed installers published")).toBeTruthy(),
+      );
+      expect(within(band).getByText("Unsigned")).toBeTruthy();
+      for (const os of [/^macOS/, /^Linux/]) {
+        const card = screen.getByRole("radio", { name: os });
+        expect(within(card).getByTestId("trust-chip").textContent).toContain("Not published");
+      }
+      fireEvent.click(screen.getByRole("radio", { name: /^Windows/ }));
+      expect(await screen.findByText("Unsigned script")).toBeTruthy();
+      expect(screen.queryByTestId("package-line")).toBeNull();
+      expect(screen.getByText("Intune, Jamf, GPO, images")).toBeTruthy();
+    });
+  }
 
   it("with downloads off, nothing about installers is read or shown", async () => {
     m.authMethods!.mockResolvedValue({ agent_distribution_enabled: false });
