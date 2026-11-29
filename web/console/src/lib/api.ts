@@ -3342,6 +3342,13 @@ export const api = {
       { method: "POST" },
     ),
 
+  // POST /api/v1/onboarding/restore -- undoes this user's "not now": the
+  // checklist shows on Overview and the page opens after sign-in again.
+  restoreOnboarding: () =>
+    request<{ dismissed: boolean }>("/api/v1/onboarding/restore", {
+      method: "POST",
+    }),
+
   // GET /api/v1/signup/availability?slug= (unauthenticated; 404 unless sign-up is on)
   signupAvailability: (slug: string) =>
     request<SignupAvailability>(

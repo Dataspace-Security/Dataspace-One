@@ -177,6 +177,8 @@ const SENTENCES: Record<string, (d: Detail, e: AuditEntry) => Part[]> = {
       : d?.once === true
         ? ["Approved a request once"]
         : ["Approved a request"],
+  "onboarding.dismiss": () => ["Hid the Get started checklist"],
+  "onboarding.restore": () => ["Brought back the Get started checklist"],
   "incident.breach_notification_draft": () => ["Drafted a breach notification for an incident"],
   "mail_addin.token_issue": () => ["Issued the Outlook add-in token"],
   "mail_addin.token_revoke": () => ["Revoked the Outlook add-in token"],
