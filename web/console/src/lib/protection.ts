@@ -10,6 +10,7 @@ import type {
   RollingInfo,
   WorkspaceRow,
 } from "./api";
+import { ApiError } from "./api";
 import type { BadgeTone } from "./workspaces";
 import { speedSentence } from "./stages";
 
@@ -142,6 +143,22 @@ export function deleteConsequence(
   if (notCarried && ownBundleGroups === 0)
     return `The live bundle does not carry this ${noun}, so no device is enforcing it; nothing changes on devices.`;
   return `Devices running a bundle that carries this ${noun} keep enforcing it until the next publish.`;
+}
+
+/**
+ * The sentence for a failed write on the Protect pages. The server's shared
+ * rate limit answers "too many requests; try again later" in lower case; a
+ * person is told in a full sentence how long to wait and that the form kept
+ * their work (L11). Anything else is the server's own message.
+ */
+export function writeErrorText(err: unknown, fallback: string): string {
+  if (err instanceof ApiError && err.status === 429) {
+    const s = err.retryAfterSeconds;
+    const wait =
+      s && s > 0 ? `about ${s} ${s === 1 ? "second" : "seconds"}` : "a moment";
+    return `The server is handling too many requests right now. Wait ${wait} and try again; what you entered is still here.`;
+  }
+  return err instanceof Error && err.message ? err.message : fallback;
 }
 
 /* --- The pending-changes bar --------------------------------------------- */
