@@ -840,6 +840,18 @@ export interface RbacPermissions {
   built_in: Record<string, string[]>;
 }
 
+/** A custom-role change waiting for a second person (M-5): a role given to
+ *  a member (user_id) or admin-level permissions added to a role (role_name). */
+export interface RbacPendingGrant {
+  approval_id: string;
+  route: "rbac.user_roles" | "rbac.role_update";
+  user_id?: string;
+  role_name?: string;
+  /** The roles a held assignment adds, when the request recorded them. */
+  roles?: string[];
+  expires_at: string;
+}
+
 export interface RbacRole {
   name: string;
   description: string;
@@ -3643,6 +3655,13 @@ export const api = {
   rbacRoles: () =>
     request<{ roles: RbacRole[] | null }>("/api/v1/rbac/roles").then(
       (r) => r.roles ?? [],
+    ),
+
+  /** M-5: the custom-role grants and edits waiting for a second person
+   *  (the same read as rbacRoles; empty from an older server). */
+  rbacPending: () =>
+    request<{ pending?: RbacPendingGrant[] | null }>("/api/v1/rbac/roles").then(
+      (r) => r.pending ?? [],
     ),
 
   rbacCreateRole: (body: RbacRoleInput) =>
