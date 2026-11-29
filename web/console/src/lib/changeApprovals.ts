@@ -218,6 +218,11 @@ export function mayDecide(
  */
 export function mayApproveAction(role: string, action: string): boolean {
   switch (action) {
+    // Round 4: any other member of the workspace, of any role, approves an
+    // Owner/Admin grant (never the requester or the person promoted -- the
+    // server's may_approve says that per row).
+    case "role.grant_admin":
+      return true;
     case "retention.change":
     case "enforcement.disable":
     case "billing.change":

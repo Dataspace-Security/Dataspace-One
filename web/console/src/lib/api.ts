@@ -765,7 +765,7 @@ export function scimGroupHeldNote(g: ScimGroup | undefined): string | undefined 
   const pending = g?.[SCIM_GROUP_EXT]?.pendingRole;
   if (!pending) return undefined;
   const role = pending.charAt(0).toUpperCase() + pending.slice(1);
-  return `The ${role} mapping waits for a second Owner or Admin to approve it in Change approvals; until then the group keeps its current mapping.`;
+  return `The ${role} mapping waits for another member of this workspace to approve it in Change approvals; until then the group keeps its current mapping.`;
 }
 
 export interface ScimGroup {
