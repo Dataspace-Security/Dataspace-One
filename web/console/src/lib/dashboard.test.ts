@@ -377,7 +377,7 @@ describe("Needs attention: each device reported once (O3, O6)", () => {
     expect(byKey["lost-contact"]).toMatchObject({
       label: "Lost contact 60+ days",
       title: "2 devices have not checked in for 60 days or more",
-      href: "/devices",
+      href: "/devices?status=not_seen",
     });
     expect(JSON.stringify(rows)).not.toMatch(/[Qq]uarantin/);
   });
