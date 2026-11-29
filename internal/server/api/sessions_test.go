@@ -217,3 +217,35 @@ func TestRevokeSessionUnknownIDIsNotFound(t *testing.T) {
 		t.Errorf("status = %d, want 404", rec.Code)
 	}
 }
+
+// POST /api/v1/sessions/revoke-others ends every other session of the
+// caller, keeps the one making the request, and leaves other people's alone.
+func TestRevokeOtherSessionsKeepsTheCurrentOne(t *testing.T) {
+	f := newFixture(t)
+	current := f.signIn(t, "token-a-auditor")
+	other1 := f.signIn(t, "token-a-auditor")
+	other2 := f.signIn(t, "token-a-auditor")
+	someoneElse := f.signIn(t, "token-a")
+
+	rec := f.withCookie(t, http.MethodPost, "/api/v1/sessions/revoke-others", current, "same-origin")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body)
+	}
+	if got := decode(t, rec.Body)["sessions_ended"]; got != float64(2) {
+		t.Errorf("sessions_ended = %v, want 2", got)
+	}
+	for name, c := range map[string]*http.Cookie{"other1": other1, "other2": other2} {
+		if r := f.withCookie(t, http.MethodGet, "/api/v1/session", c, ""); r.Code != http.StatusUnauthorized {
+			t.Errorf("%s still authenticates: %d", name, r.Code)
+		}
+	}
+	if r := f.withCookie(t, http.MethodGet, "/api/v1/session", current, ""); r.Code != http.StatusOK {
+		t.Errorf("the calling session was ended: %d", r.Code)
+	}
+	if r := f.withCookie(t, http.MethodGet, "/api/v1/session", someoneElse, ""); r.Code != http.StatusOK {
+		t.Errorf("another person's session was ended: %d", r.Code)
+	}
+	if f.countAudit(t, "session.revoke_others") != 1 {
+		t.Error("not audited")
+	}
+}

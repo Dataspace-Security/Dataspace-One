@@ -571,6 +571,7 @@ func (s *Server) routes() {
 	s.mux.Handle("DELETE /api/v1/session", s.authenticated(s.handleDeleteSession))
 	s.mux.Handle("GET /api/v1/sessions", s.authenticated(s.handleListSessions))
 	s.mux.Handle("DELETE /api/v1/sessions/{id}", s.authenticated(s.handleRevokeSession))
+	s.mux.Handle("POST /api/v1/sessions/revoke-others", s.authenticated(s.handleRevokeOtherSessions))
 	s.mux.Handle("GET /api/v1/summary", s.authenticated(s.handleSummary))
 	// The fleet's protection picture, computed once on the server (internal/
 	// server/home) so Home and Devices read the same "Protected", with the
