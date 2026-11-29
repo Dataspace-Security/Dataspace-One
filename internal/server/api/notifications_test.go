@@ -236,6 +236,23 @@ func TestAssigningAnIncidentNotifiesTheAssignee(t *testing.T) {
 	if len(all["notifications"].([]any)) != 1 {
 		t.Fatalf("read rows should still list: %v", all)
 	}
+	// Mark it unread again (N4); another person's mark-unread of it does nothing.
+	if rec := f.sendJSON(t, http.MethodPost, "/api/v1/me/notifications/unread", "token-a", map[string]any{"ids": []string{row["id"].(string)}}); rec.Code != http.StatusOK || decode(t, rec.Body)["marked_unread"] != float64(0) {
+		t.Fatalf("someone else's unread = %d: %s", rec.Code, rec.Body)
+	}
+	rec = f.sendJSON(t, http.MethodPost, "/api/v1/me/notifications/unread", "token-a-analyst", map[string]any{"ids": []string{row["id"].(string)}})
+	if rec.Code != http.StatusOK || decode(t, rec.Body)["marked_unread"] != float64(1) {
+		t.Fatalf("unread = %d: %s", rec.Code, rec.Body)
+	}
+	// Mark all read returns the ids it marked, so the console can undo it.
+	rec = f.sendJSON(t, http.MethodPost, "/api/v1/me/notifications/read", "token-a-analyst", map[string]any{"all": true})
+	if body := decode(t, rec.Body); rec.Code != http.StatusOK || body["marked"] != float64(1) ||
+		len(body["ids"].([]any)) != 1 || body["ids"].([]any)[0] != row["id"] {
+		t.Fatalf("mark all = %d: %v", rec.Code, body)
+	}
+	if rec := f.sendJSON(t, http.MethodPost, "/api/v1/me/notifications/unread", "token-a-analyst", map[string]any{}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("empty unread body = %d", rec.Code)
+	}
 	if rec := f.sendJSON(t, http.MethodPost, "/api/v1/me/notifications/read", "token-a-analyst", map[string]any{}); rec.Code != http.StatusBadRequest {
 		t.Fatalf("empty read body = %d", rec.Code)
 	}
@@ -417,6 +434,15 @@ func TestNotificationRouteRefusesAHostnameThatResolvesPrivately(t *testing.T) {
 	})
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "localhost") {
 		t.Fatalf("a slack route at a loopback hostname = %d: %s (want 400 naming the host)", rec.Code, rec.Body)
+	}
+	// A loopback address is refused in the form's own words: no "siem:"
+	// prefix from the shared guard, and the field is "the destination".
+	rec = f.sendJSON(t, http.MethodPost, "/api/v1/notification-routes", "token-a", map[string]any{
+		"kind": "slack", "destination": "https://127.0.0.1/services/T0/B0/x", "events": []string{"incident.critical"},
+	})
+	if body := rec.Body.String(); rec.Code != http.StatusBadRequest || strings.Contains(body, "siem") ||
+		!strings.Contains(body, "the destination") || !strings.Contains(body, "127.0.0.1") {
+		t.Fatalf("a slack route at a loopback address = %d: %s", rec.Code, body)
 	}
 	if l := decode(t, f.do(t, http.MethodGet, "/api/v1/notification-routes", "token-a").Body); len(l["routes"].([]any)) != 0 {
 		t.Fatalf("the refused route was stored: %v", l)

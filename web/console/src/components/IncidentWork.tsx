@@ -14,8 +14,11 @@ import {
   describeDestination,
   describeMatches,
   eventHeadline,
+  operationLabel,
   relativeTime,
   shortPath,
+  verdictOutcome,
+  clockTime,
 } from "../lib/format";
 import { useAsync, type AsyncState } from "../lib/useAsync";
 import {
@@ -89,7 +92,8 @@ export function IncidentActions({
   onChanged: () => void;
   onTrusted: () => void;
   className?: string;
-  /** Full-width rows, one action per line (the detail page's Next steps). */
+  /** Full-width rows, one action per line (the detail page's Next steps),
+   *  without the inline resolve buttons: that page resolves via its dialog. */
   stacked?: boolean;
 }) {
   const [ticketBusy, setTicketBusy] = useState(false);
@@ -360,9 +364,10 @@ export function IncidentActions({
         {trust}
         {tickets}
         {notes}
-        {resolveBlock ? (
-          <div className="mt-2 border-t border-border pt-3">{resolveBlock}</div>
-        ) : null}
+        {/* No one-click "Resolve as" here: the page's header has Resolve…
+            and Next steps has Mark false positive…, both through the dialog
+            with a note. A True-positive default beside a false-positive
+            button read as a contradiction (I-7 low). */}
       </div>
     );
   }
@@ -442,7 +447,7 @@ function breakablePath(path: string): React.ReactNode {
 
 /** "Mon 10:02", or "Mon 10:02–10:09" for a run inside one day. */
 function clockSpan(from: string, to?: string): string {
-  const day = (d: Date) => d.toLocaleDateString(undefined, { weekday: "short" });
+  const day = (d: Date) => d.toLocaleDateString("en-GB", { weekday: "short" });
   const hm = (d: Date) =>
     `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   const a = new Date(from);
@@ -717,10 +722,9 @@ export function IncidentTimeline({
                         {group.events.map((o) => (
                           <li key={o.id} className="text-xs text-muted-foreground tabular-nums">
                             <span title={absoluteTime(o.occurred_at)}>
-                              {new Date(o.occurred_at).toLocaleTimeString()}
+                              {clockTime(o.occurred_at)}
                             </span>{" "}
-                            · {o.operation} · {o.verdict}
-                            {o.enforced ? "" : " (monitored)"}
+                            · {operationLabel(o.operation)} · {verdictOutcome(o)}
                           </li>
                         ))}
                       </ul>

@@ -3375,6 +3375,13 @@ export const api = {
       { method: "POST" },
     ),
 
+  // POST /api/v1/onboarding/restore -- undoes this user's "not now": the
+  // checklist shows on Overview and the page opens after sign-in again.
+  restoreOnboarding: () =>
+    request<{ dismissed: boolean }>("/api/v1/onboarding/restore", {
+      method: "POST",
+    }),
+
   // GET /api/v1/signup/availability?slug= (unauthenticated; 404 unless sign-up is on)
   signupAvailability: (slug: string) =>
     request<SignupAvailability>(
@@ -3683,10 +3690,19 @@ export const api = {
   },
 
   // POST /api/v1/me/notifications/read -- ids, or "all"
+  // Returns the ids it marked (newer servers), for Mark all read's Undo.
   markNotificationsRead: (ids: string[] | "all") =>
-    request<{ marked: number }>("/api/v1/me/notifications/read", {
+    request<{ marked: number; ids?: string[] }>("/api/v1/me/notifications/read", {
       method: "POST",
       body: JSON.stringify(ids === "all" ? { all: true } : { ids }),
+    }),
+
+  // POST /api/v1/me/notifications/unread -- this person's own notices back
+  // to unread: a row's dot, and the Undo after Mark all read.
+  markNotificationsUnread: (ids: string[]) =>
+    request<{ marked_unread: number }>("/api/v1/me/notifications/unread", {
+      method: "POST",
+      body: JSON.stringify({ ids }),
     }),
 
   // GET /api/v1/notification-routes (admin)

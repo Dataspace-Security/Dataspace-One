@@ -147,6 +147,26 @@ export function Onboarding({
     navigate("/");
   };
 
+  // After a skip the page says so and offers the way back (W4): before,
+  // "Skip for now" stayed on screen and a skip could not be undone.
+  const dismissed = !!state.data?.dismissed;
+  const [restoring, setRestoring] = useState(false);
+  const [restoreError, setRestoreError] = useState<string | undefined>();
+  const restore = async () => {
+    setRestoring(true);
+    setRestoreError(undefined);
+    try {
+      await api.restoreOnboarding();
+      state.reload();
+    } catch (e) {
+      setRestoreError(
+        e instanceof Error ? e.message : "Couldn't bring the checklist back.",
+      );
+    } finally {
+      setRestoring(false);
+    }
+  };
+
   // The right column's employee-notice card: the server's own state, so the
   // copy can say "published" only when it is; the link to the page that
   // edits it is the same either way.
@@ -170,6 +190,25 @@ export function Onboarding({
             <Home aria-hidden="true" />
             Go to Overview
           </Link>
+        ) : dismissed ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm muted" data-testid="onboarding-hidden">
+              Hidden from Overview
+              {state.data?.dismissed_at
+                ? ` since ${absoluteTime(state.data.dismissed_at)}`
+                : ""}
+            </span>
+            <InfoTooltip text="Shows the Get started checklist on Overview again and opens this page after you sign in, until every step is done or you skip it again.">
+              <button
+                type="button"
+                className={buttonVariants({ variant: "outline" })}
+                onClick={() => void restore()}
+                disabled={restoring}
+              >
+                {restoring ? "Showing…" : "Show on Overview again"}
+              </button>
+            </InfoTooltip>
+          </div>
         ) : (
           <InfoTooltip
             text="Hides the Get started checklist from Overview and stops this page opening after you sign in; you can still come back to it at /welcome."
@@ -426,9 +465,12 @@ export function Onboarding({
         <div className="onboarding-foot wl-foot">
           <span className="muted onboarding-foot-note">
             Progress is read from what the workspace has done, so nothing is
-            lost if you leave. The Get started checklist on Overview brings you
-            back here until you skip it.
+            lost if you leave.{" "}
+            {dismissed
+              ? "You skipped the checklist, so Overview no longer links here; this page stays at /welcome."
+              : "The Get started checklist on Overview brings you back here until you skip it."}
           </span>
+          {restoreError ? <Notice>{restoreError}</Notice> : null}
         </div>
       </div>
     </>
@@ -563,11 +605,27 @@ function stepFromParam(v: string | null): StepID | undefined {
  * want to protect?", "Send a test event"): a step never shows its title
  * twice.
  */
-function StepHead({ title, sub }: { title?: string; sub: string }) {
+function StepHead({
+  title,
+  sub,
+  titleShown = true,
+}: {
+  /** Omit when the row above already says everything a heading would. */
+  title?: string;
+  sub: string;
+  /** false keeps the heading for screen readers only, where the step's row
+   *  right above already shows the same title (a step never shows it twice). */
+  titleShown?: boolean;
+}) {
   return (
     <div className="grid gap-1">
       {title ? (
-        <h4 className="m-0 text-base font-semibold tracking-tight text-foreground">
+        <h4
+          className={cn(
+            "m-0 text-base font-semibold tracking-tight text-foreground",
+            !titleShown && "sr-only",
+          )}
+        >
           {title}
         </h4>
       ) : null}
@@ -1056,6 +1114,8 @@ function TeamStep({ state }: { state: OnboardingState | undefined }) {
   return (
     <div className="ck-body onboarding-card">
       <StepHead
+        title="Invite your team"
+        titleShown={false}
         sub="Analysts work incidents, auditors read the audit log and compliance, admins change policy. Nobody needs to share a login."
       />
       {done ? (
@@ -1163,6 +1223,8 @@ function DomainStep({ isAdmin, reload }: { isAdmin: boolean; reload: () => void 
   return (
     <div className="ck-body onboarding-card" data-testid="domain-step">
       <StepHead
+        title="Verify your email domain"
+        titleShown={false}
         sub="Add the domain your people's email addresses use, publish the TXT record shown at your DNS provider, then press Verify. DNS changes can take up to an hour to appear."
       />
       {(domains.data ?? []).map((d) => (

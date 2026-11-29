@@ -297,7 +297,9 @@ describe("the incidents queue", () => {
     expect(within(band).getByText("open")).toBeTruthy();
     expect(within(band).getByText("past SLA")).toBeTruthy();
     expect(screen.getAllByText(/^Overdue \d+ h$/).length).toBeGreaterThan(0);
-    expect(screen.getByText(/2 open · 1 overdue/)).toBeTruthy();
+    expect(screen.getByTestId("queue-footer-counts").textContent).toMatch(
+      /^2 in this view · 1 overdue/,
+    );
   });
 
   it("puts overdue first, then risk, by default", async () => {
@@ -564,6 +566,10 @@ describe("the queue's mockup functions", () => {
       await screen.findByText("No incidents match. Widen the status tab or clear a filter."),
     ).toBeTruthy();
     expect(screen.queryByText("No incidents with this status.")).toBeNull();
+    // The footer counts this empty view, not the workspace (I-6 low).
+    expect(screen.getByTestId("queue-footer-counts").textContent).toMatch(
+      /^0 in this view · 0 overdue/,
+    );
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.getByTestId("where").textContent).not.toContain("user=");
   });
@@ -619,7 +625,9 @@ describe("the incident page", () => {
       "SLA passed",
     ]);
     fireEvent.click(screen.getByRole("button", { name: "Show 6 occurrences" }));
-    expect(screen.getAllByText(/file_copy · 2\.4 MB|file_copy · 2\.3 MB/).length).toBe(6);
+    // Operation words, not the raw "file_copy" token (I-8 low).
+    expect(screen.getAllByText(/Copied · 2\.4 MB|Copied · 2\.3 MB/).length).toBe(6);
+    expect(document.body.textContent).not.toContain("file_copy");
     expect(screen.getByText("Called the branch.")).toBeTruthy();
     expect(screen.getByText("High incidents are due within 4 h")).toBeTruthy();
   });
@@ -662,6 +670,29 @@ describe("the incident page", () => {
       expect(vi.mocked(api.events).mock.calls.at(-1)![0]).toMatchObject({ before: "cur-2" }),
     );
     await waitFor(() => expect(screen.queryByRole("button", { name: /Load 50 more|Loading/ })).toBeNull());
+  });
+
+  it("resolves only through the dialog, which has no default verdict (I-7 low)", async () => {
+    renderAt(`/incidents/${overdue.id}`);
+    await screen.findByRole("heading", { name: /ravi\.k copied/ });
+    // No one-click "Resolve as" block on the page.
+    expect(screen.queryByText("Resolve as")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Resolve…/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Resolve INC-0043" });
+    expect(
+      within(dialog).getAllByRole("radio").some((r) => (r as HTMLInputElement).checked),
+    ).toBe(false);
+    const go = within(dialog).getByRole("button", { name: "Resolve incident" }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    fireEvent.click(within(dialog).getByLabelText("True positive"));
+    expect(go.disabled).toBe(false);
+  });
+
+  it("jumps to the note box from the top of the timeline", async () => {
+    renderAt(`/incidents/${overdue.id}`);
+    await screen.findByRole("heading", { name: /ravi\.k copied/ });
+    fireEvent.click(screen.getByRole("button", { name: "Write a note" }));
+    expect(document.activeElement).toBe(screen.getByLabelText("Add a note for the team"));
   });
 
   it("opens the resolve dialog that names the consequence", async () => {

@@ -110,23 +110,32 @@ func TestNotificationFeedListsNewestFirstAndMarksRead(t *testing.T) {
 
 	// Another person's id affects nothing.
 	n, err := testDB.MarkNotificationsRead(ctx, tenant.ID, u.ID, []uuid.UUID{rows[2].ID}, false, base)
-	if err != nil || n != 0 {
-		t.Fatalf("marking someone else's row: n=%d err=%v", n, err)
+	if err != nil || len(n) != 0 {
+		t.Fatalf("marking someone else's row: n=%v err=%v", n, err)
 	}
 	n, err = testDB.MarkNotificationsRead(ctx, tenant.ID, u.ID, []uuid.UUID{rows[0].ID}, false, base)
-	if err != nil || n != 1 {
-		t.Fatalf("mark one: n=%d err=%v", n, err)
+	if err != nil || len(n) != 1 || n[0] != rows[0].ID {
+		t.Fatalf("mark one: n=%v err=%v", n, err)
 	}
 	if _, unread, _ := testDB.ListNotifications(ctx, tenant.ID, u.ID, true, 10); unread != 1 {
 		t.Fatalf("unread after marking one = %d", unread)
 	}
 	n, err = testDB.MarkNotificationsRead(ctx, tenant.ID, u.ID, nil, true, base)
-	if err != nil || n != 1 {
-		t.Fatalf("mark all: n=%d err=%v", n, err)
+	if err != nil || len(n) != 1 || n[0] != rows[1].ID {
+		t.Fatalf("mark all: n=%v err=%v", n, err)
 	}
 	all, unread, _ := testDB.ListNotifications(ctx, tenant.ID, u.ID, false, 10)
 	if unread != 0 || len(all) != 2 {
 		t.Fatalf("after mark all: %d rows, %d unread", len(all), unread)
+	}
+
+	// Undoing "Mark all read" with the ids it returned; someone else's id
+	// is untouched.
+	if k, err := testDB.MarkNotificationsUnread(ctx, tenant.ID, u.ID, append(n, rows[2].ID)); err != nil || k != 1 {
+		t.Fatalf("mark unread: %d, %v", k, err)
+	}
+	if _, unread, _ := testDB.ListNotifications(ctx, tenant.ID, u.ID, true, 10); unread != 1 {
+		t.Fatalf("unread after undo = %d, want 1", unread)
 	}
 }
 

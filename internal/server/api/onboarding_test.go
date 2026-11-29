@@ -292,4 +292,18 @@ func TestDismissingOnboardingIsPerUserAndAudited(t *testing.T) {
 	if again := f.onboarding(t, "token-a-analyst")["dismissed_at"]; again != first {
 		t.Errorf("dismissed_at moved from %v to %v on a second dismiss", first, again)
 	}
+
+	// "Show on Overview again" undoes the skip, for this user only, audited.
+	if rec := f.postJSON(t, "/api/v1/onboarding/restore", "token-a-analyst", nil); rec.Code != http.StatusOK {
+		t.Fatalf("restore: %d %s", rec.Code, rec.Body)
+	}
+	if body := f.onboarding(t, "token-a-analyst"); body["dismissed"] != false || body["dismissed_at"] != nil {
+		t.Errorf("after restore the analyst's view = dismissed %v at %v", body["dismissed"], body["dismissed_at"])
+	}
+	if n := f.countAudit(t, "onboarding.restore"); n != 1 {
+		t.Errorf("audit rows for onboarding.restore = %d, want 1", n)
+	}
+	if rec := f.postJSON(t, "/api/v1/onboarding/restore", "", nil); rec.Code != http.StatusUnauthorized {
+		t.Errorf("restore without a session = %d, want 401", rec.Code)
+	}
 }
