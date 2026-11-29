@@ -407,7 +407,9 @@ export const SECTIONS: readonly NavSection[] = [
         to: "/settings/risk-scoring",
         label: "Risk scoring",
         icon: SlidersHorizontal,
-        group: "Security controls",
+        // Its own heading: under Security controls it drew a tab strip on
+        // this page only (Security controls has none, by design).
+        group: "Risk scoring",
         hint: "Working hours and privileged users, which the risk score weighs.",
       },
       {
@@ -467,6 +469,7 @@ export const SETTINGS_GROUPS: readonly string[] = [
   "Change approvals & break-glass",
   "Security controls",
   "Data & privacy",
+  "Risk scoring",
   "API & developers",
   "Billing & usage",
 ];

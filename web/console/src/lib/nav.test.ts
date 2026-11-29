@@ -270,9 +270,10 @@ describe("pageTitle", () => {
 });
 
 describe("Risk scoring (SEG-1)", () => {
-  it("is a Settings page every role reads, beside Security controls, with its own title", () => {
+  it("is a Settings page every role reads, under its own heading, with its own title", () => {
     expect(groupOf("/settings/risk-scoring")).toBe("settings");
-    expect(item("/settings/risk-scoring").group).toBe("Security controls");
+    expect(item("/settings/risk-scoring").group).toBe("Risk scoring");
+    expect(SETTINGS_GROUPS).toContain("Risk scoring");
     expect(pageTitle("/settings/risk-scoring")).toBe("Risk scoring · DSS ONE");
     for (const role of ["owner", "admin", "analyst", "auditor"])
       expect(
