@@ -254,7 +254,8 @@ func writeExempt(method, path string) bool {
 		"/api/v1/auth/oidc/fallback",
 		"/api/v1/me/notifications/read",
 		"/api/v1/me/releases/seen",
-		"/api/v1/onboarding/dismiss":
+		"/api/v1/onboarding/dismiss",
+		"/api/v1/onboarding/restore":
 		return true
 	}
 	return false

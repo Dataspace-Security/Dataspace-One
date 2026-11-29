@@ -1042,6 +1042,7 @@ func (s *Server) routes() {
 	// see the handler.
 	s.mux.Handle("GET /api/v1/onboarding", s.authenticated(s.handleGetOnboarding))
 	s.mux.Handle("POST /api/v1/onboarding/dismiss", s.authenticated(s.handleDismissOnboarding))
+	s.mux.Handle("POST /api/v1/onboarding/restore", s.authenticated(s.handleRestoreOnboarding))
 	// Retention. The read is open for the same reason the Compliance Center is:
 	// how long this product keeps a tenant's data is the auditor's question.
 	// Changing it destroys evidence, so the write is admin-only and audited.
