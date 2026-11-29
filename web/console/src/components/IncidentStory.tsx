@@ -9,6 +9,7 @@ import {
   formatBytes,
   humanize,
   operationLabel,
+  clockTime,
 } from "../lib/format";
 import { EvidencePanel } from "./triage";
 import { AllowDeviceLink } from "./AllowDevice";
@@ -27,7 +28,7 @@ import { cn } from "@/lib/utils";
 
 /** "Mon 10:02", or "Mon 10:02–10:09" for a run inside one day. */
 export function clockSpan(from: string, to?: string): string {
-  const day = (d: Date) => d.toLocaleDateString(undefined, { weekday: "short" });
+  const day = (d: Date) => d.toLocaleDateString("en-GB", { weekday: "short" });
   const hm = (d: Date) =>
     `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   const a = new Date(from);
@@ -197,7 +198,7 @@ function EventRun({ item, session }: { item: TimelineItem; session: SessionInfo 
               {[...occ].reverse().map((o) => (
                 <li key={o.id} className="text-xs text-muted-foreground tabular-nums">
                   <span title={absoluteTime(o.occurred_at)}>
-                    {new Date(o.occurred_at).toLocaleTimeString(undefined, { hour12: false })}
+                    {clockTime(o.occurred_at)}
                   </span>
                   {" · "}
                   {operationLabel(o.operation)}

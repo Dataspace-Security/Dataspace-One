@@ -18,6 +18,7 @@ import {
   relativeTime,
   shortPath,
   verdictOutcome,
+  clockTime,
 } from "../lib/format";
 import { useAsync, type AsyncState } from "../lib/useAsync";
 import {
@@ -446,7 +447,7 @@ function breakablePath(path: string): React.ReactNode {
 
 /** "Mon 10:02", or "Mon 10:02–10:09" for a run inside one day. */
 function clockSpan(from: string, to?: string): string {
-  const day = (d: Date) => d.toLocaleDateString(undefined, { weekday: "short" });
+  const day = (d: Date) => d.toLocaleDateString("en-GB", { weekday: "short" });
   const hm = (d: Date) =>
     `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   const a = new Date(from);
@@ -721,7 +722,7 @@ export function IncidentTimeline({
                         {group.events.map((o) => (
                           <li key={o.id} className="text-xs text-muted-foreground tabular-nums">
                             <span title={absoluteTime(o.occurred_at)}>
-                              {new Date(o.occurred_at).toLocaleTimeString()}
+                              {clockTime(o.occurred_at)}
                             </span>{" "}
                             · {operationLabel(o.operation)} · {verdictOutcome(o)}
                           </li>

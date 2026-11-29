@@ -52,6 +52,7 @@ import {
   riskReasonText,
   shortPath,
   verdictOutcome,
+  clockTime,
 } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { policyEditorLink } from "../lib/inbox";
@@ -1418,7 +1419,7 @@ function EventDetail({
               <ul className="m-0 mt-1.5 list-none border-l-2 border-border py-0 pl-2.5">
                 {group.occurrences.map((o) => (
                   <li key={o.id} className="tabular-nums" title={absoluteTime(o.occurred_at)}>
-                    {new Date(o.occurred_at).toLocaleTimeString(undefined, { hour12: false })} ·{" "}
+                    {clockTime(o.occurred_at)} ·{" "}
                     {operationLabel(o.operation)} · {outcome(o).label}
                     {o.object_size ? ` · ${formatBytes(o.object_size)}` : ""}
                   </li>
