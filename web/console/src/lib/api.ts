@@ -3996,6 +3996,14 @@ export const policyApi = {
       `/api/v1/policies/${id}/versions`,
     ).then((r) => r.versions ?? []),
 
+  /** Saves an earlier version's rule as a new version of the same policy
+   *  (audited policy.restore, with the reason). Nothing is published. */
+  restoreVersion: (id: string, version: number, reason?: string) =>
+    request<{ version: number; restored_from: number; replaced: number }>(
+      `/api/v1/policies/${id}/versions/${version}/restore`,
+      { method: "POST", body: JSON.stringify({ reason: reason ?? "" }) },
+    ),
+
   simulate: (body: {
     name: string;
     severity: string;

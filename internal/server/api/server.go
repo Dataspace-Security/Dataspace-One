@@ -727,6 +727,7 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/classifiers", s.authenticated(s.handleListClassifiers))
 	s.mux.Handle("POST /api/v1/policies/import", s.authenticated(s.handleImportPolicies))
 	s.mux.Handle("GET /api/v1/policies/{id}/versions", s.authenticated(s.handleListPolicyVersions))
+	s.mux.Handle("POST /api/v1/policies/{id}/versions/{version}/restore", s.authenticated(s.handleRestorePolicyVersion))
 
 	// Simulation is deliberately its own route rather than a flag on save: the
 	// point is to run it *before* committing to anything.
