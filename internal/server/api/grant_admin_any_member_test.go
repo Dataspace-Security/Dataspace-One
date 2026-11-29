@@ -390,3 +390,65 @@ func TestAnAnalystCanReleaseAHeldSCIMElevation(t *testing.T) {
 		t.Errorf("role change detail = %v", d)
 	}
 }
+
+// M-5: a held custom-role grant or edit is listed with the roles, so the
+// Roles page can mark it after a reload.
+func TestTheRolesListCarriesWaitingCustomRoleGrants(t *testing.T) {
+	az := newAuthzFixture(t)
+	f := az.fixture
+	setChangeMode(t, f, store.ChangeActionRoleGrantAdmin, store.ChangeModeTwoPerson)
+	az.createRole(t, "power", "rbac.manage")
+	az.createRole(t, "helper", "export.read")
+	az.assign(t, "approver", "helper")
+	deployer := az.ids["deployer"].String()
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/rbac/users/"+deployer+"/roles", "token-a-owner",
+		map[string]any{"roles": []string{"power"}}); rec.Code != http.StatusAccepted {
+		t.Fatalf("assign = %d %s", rec.Code, rec.Body)
+	}
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/rbac/roles/helper", "token-a-owner",
+		map[string]any{"permissions": []string{"export.read", "rbac.manage"}}); rec.Code != http.StatusAccepted {
+		t.Fatalf("edit = %d %s", rec.Code, rec.Body)
+	}
+	body := decode(t, f.do(t, http.MethodGet, "/api/v1/rbac/roles", "token-a-owner").Body)
+	pending, _ := body["pending"].([]any)
+	var assign, edit bool
+	for _, raw := range pending {
+		g := raw.(map[string]any)
+		switch g["route"] {
+		case "rbac.user_roles":
+			roles, _ := g["roles"].([]any)
+			assign = g["user_id"] == deployer && len(roles) == 1 && roles[0] == "power"
+		case "rbac.role_update":
+			edit = g["role_name"] == "helper"
+		}
+	}
+	if !assign || !edit {
+		t.Errorf("pending = %v, want the held assignment and the held edit", pending)
+	}
+}
+
+// M-7: an Owner or Admin reads the SCIM groups and their role mappings with
+// their own session; an analyst does not.
+func TestAdminsReadSCIMGroupsWithTheirSession(t *testing.T) {
+	f := newFixture(t)
+	token, _ := f.createAPIKey(t, "token-a", "okta-scim", []string{"scim"}, 365)
+	if rec := f.scim(t, http.MethodPost, "/scim/v2/Groups", token,
+		scimGroup("Auditors", nil, map[string]any{"role": "auditor"})); rec.Code != http.StatusCreated {
+		t.Fatalf("create group = %d %s", rec.Code, rec.Body)
+	}
+	rec := f.do(t, http.MethodGet, "/api/v1/scim-groups", "token-a")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("admin reading groups = %d %s", rec.Code, rec.Body)
+	}
+	res, _ := decode(t, rec.Body)["Resources"].([]any)
+	if len(res) != 1 || res[0].(map[string]any)["displayName"] != "Auditors" {
+		t.Fatalf("groups = %v", res)
+	}
+	ext, _ := res[0].(map[string]any)["urn:dssone:params:scim:schemas:extension:2.0:Group"].(map[string]any)
+	if ext["role"] != "auditor" {
+		t.Errorf("mapping = %v, want auditor", ext)
+	}
+	if rec := f.do(t, http.MethodGet, "/api/v1/scim-groups", "token-a-analyst"); rec.Code != http.StatusForbidden {
+		t.Errorf("analyst reading groups = %d, want 403", rec.Code)
+	}
+}
