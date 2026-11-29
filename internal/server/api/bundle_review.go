@@ -578,9 +578,9 @@ func (s *Server) handleRollbackRollout(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if ro.Status != "rolling" && ro.Status != "halted" {
+	if ro.Status != "rolling" && ro.Status != store.RolloutStatusPaused && ro.Status != "halted" {
 		writeError(w, r, http.StatusConflict, fmt.Sprintf(
-			"v%d's rollout is %s; only a rollout in progress or halted can be rolled back. Restore an earlier version from Published versions instead.",
+			"v%d's rollout is %s; only a rollout in progress, paused or halted can be rolled back. Restore an earlier version from Published versions instead.",
 			ro.BundleVersion, ro.Status))
 		return
 	}
@@ -619,7 +619,7 @@ func decodeBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 // rollbackTarget is the version a Roll back on this rollout would restore,
 // for the rollout page to name before anyone presses it.
 func (s *Server) rollbackTarget(r *http.Request, tenantID uuid.UUID, ro store.Rollout) *int64 {
-	if ro.Status != "rolling" && ro.Status != "halted" {
+	if ro.Status != "rolling" && ro.Status != store.RolloutStatusPaused && ro.Status != "halted" {
 		return nil
 	}
 	v, err := s.db.RollbackTarget(r.Context(), tenantID, ro.DeviceGroupID, ro.BundleVersion)
