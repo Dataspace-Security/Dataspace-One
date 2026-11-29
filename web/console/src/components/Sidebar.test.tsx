@@ -11,7 +11,12 @@ import { MemoryRouter } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { api, type LicenseState, type WorkspaceRow } from "../lib/api";
 import { activeRowFor } from "../lib/shellLayout";
-import { Sidebar, scrollFadeOf } from "./Sidebar";
+import {
+  Sidebar,
+  countHint,
+  devicesNeedingAttention,
+  scrollFadeOf,
+} from "./Sidebar";
 import { useShellRail } from "../store/shellRail";
 
 // Every other call fails quietly: the sidebar's counts are best effort.
@@ -319,6 +324,63 @@ describe("the Incidents badge", () => {
     const row = screen.getByRole("link", { name: /Incidents/ });
     await vi.waitFor(() =>
       expect(row.querySelector(".nav-count")?.textContent).toBe("4"),
+    );
+  });
+});
+
+describe("the Devices and Patches badges (O8)", () => {
+  const counts = (over: Record<string, number>) =>
+    ({
+      live: 0, protected: 0, enforcing: 0, monitoring: 0, offline: 0,
+      quarantined: 0, no_policies: 0, os_cannot_block: 0, emergency_stop: 0,
+      uninstalled: 0, ...over,
+    }) as never;
+
+  it("counts devices offline or reached by no live policy, not Monitor, OS limits or the stop", () => {
+    expect(
+      devicesNeedingAttention(
+        counts({ live: 10, monitoring: 6, os_cannot_block: 2, no_policies: 2, offline: 3, quarantined: 1 }),
+      ),
+    ).toBe(5);
+    expect(devicesNeedingAttention(counts({ live: 4, monitoring: 4 }))).toBe(0);
+  });
+
+  it("badges Devices with the devices that need attention, and says what it counts", async () => {
+    vi.spyOn(api, "home").mockResolvedValue({
+      devices: [],
+      counts: counts({ live: 2, monitoring: 2, offline: 12, quarantined: 2 }),
+    } as never);
+    renderAt("/");
+    const row = screen.getByRole("link", { name: /^Devices/ });
+    await vi.waitFor(() =>
+      expect(row.querySelector(".nav-count")?.textContent).toBe("12"),
+    );
+    expect(row.querySelector(".nav-count")?.getAttribute("data-tone")).toBe("warn");
+    expect(row.querySelector(".nav-count")?.getAttribute("title")).toBe(
+      "12 devices need attention: not checked in within the last day, or no live policy reaches them.",
+    );
+    expect(row.textContent).toContain("12 devices need attention");
+  });
+
+  it("shows no Devices badge when every device is fine", async () => {
+    vi.spyOn(api, "home").mockResolvedValue({
+      devices: [],
+      counts: counts({ live: 3, protected: 3, enforcing: 3 }),
+    } as never);
+    renderAt("/");
+    await vi.waitFor(() => expect(api.home).toHaveBeenCalled());
+    await Promise.resolve();
+    const row = screen.getByRole("link", { name: /^Devices/ });
+    expect(row.querySelector(".nav-count")).toBeNull();
+  });
+
+  it("words each count truthfully, one or many", () => {
+    expect(countHint("patches", 1)).toBe("1 endpoint is missing at least one approved patch.");
+    expect(countHint("patches", 3)).toBe("3 endpoints are missing at least one approved patch.");
+    expect(countHint("requests", 2)).toBe("2 exception requests are waiting for a decision.");
+    expect(countHint("incidents", 1)).toBe("1 open incident: every incident not yet resolved.");
+    expect(countHint("devices", 1)).toBe(
+      "1 device needs attention: not checked in within the last day, or no live policy reaches it.",
     );
   });
 });
