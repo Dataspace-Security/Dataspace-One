@@ -829,8 +829,11 @@ export function Members({
           </h2>
           <p className="mt-1 text-[13px] text-foreground-secondary">
             Five built-in roles: the four below run the console, and Employee
-            signs in to My activity only. Custom roles under Organization ›
-            Roles add permissions to them.
+            signs in to My activity only. Custom roles, on{" "}
+            <Link to="/roles" className="text-link hover:underline">
+              Roles
+            </Link>
+            , add permissions to them.
           </p>
           <div className={cn("mt-3 overflow-x-auto", SENTENCE_TH)}>
             <table className="w-full border-collapse text-[13px]">
