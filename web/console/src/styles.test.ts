@@ -229,3 +229,31 @@ describe("three-line phone cards (RESPONSIVE §4)", () => {
     ).toMatch(/display:\s*block/);
   });
 });
+
+describe("the app frame", () => {
+  // The document must never scroll under the shell: only the panel does.
+  // The panel used to be position: static, so an absolutely positioned
+  // element inside it with no positioned ancestor (a .sr-only label, the
+  // hidden <input> a Radix checkbox renders) was placed against the page:
+  // the panel's overflow did not clip it, and at its static position deep
+  // in the panel's content it stretched the document, which then scrolled
+  // with a second scrollbar, took the sidebar off the top and showed a
+  // blank strip below the panel.
+  it("makes the panel the containing block of what is positioned inside it", () => {
+    expect(rule(".main-col")).toMatch(/position:\s*relative/);
+    expect(rule(".main-col")).toMatch(/overflow:\s*auto/);
+  });
+
+  it("is exactly the viewport and clips whatever is inside it", () => {
+    const shell = rule(".shell");
+    expect(shell).toMatch(/height:\s*100dvh/);
+    expect(shell).not.toMatch(/min-height/);
+    expect(shell).toMatch(/overflow:\s*hidden/);
+    expect(shell).toMatch(/position:\s*relative/);
+  });
+
+  it("paints the canvas on <html> as well as the body, in both themes", () => {
+    expect(rule("html")).toMatch(/background(-color)?:\s*var\(--shell-canvas\)/);
+    expect(rule("body")).toMatch(/background(-color)?:\s*var\(--shell-canvas\)/);
+  });
+});
