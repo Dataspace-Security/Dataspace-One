@@ -500,14 +500,24 @@ type AuditFilter struct {
 
 	// GC2 additions. Actions matches any of several action names (Action,
 	// when set, is added to them). Result is success, denied or failed.
-	// Query is a case-insensitive substring of the action, actor, target or
-	// address. Ascending reads oldest first, paging forward with After.
-	Actions   []string
-	Result    string
-	Query     string
-	Sensitive *bool
-	Ascending bool
-	After     *int64
+	// Ascending reads oldest first, paging forward with After.
+	//
+	// Query is a case-insensitive substring of what the Audit log shows for
+	// an entry (AUD-1): the action, actor, target type and id, IP address,
+	// the recorded detail and before/after state (names, file names,
+	// hostnames, reasons), and the target's own name -- a device's hostname,
+	// a policy's name, a person's email or display name. QueryActions are
+	// the actions whose console sentence contains the query ("Removed MFA"
+	// is how the console words mfa.totp_remove); the console works that
+	// out from its own wording and sends them, and an entry with one of
+	// those actions matches too. Ignored without a Query.
+	Actions      []string
+	Result       string
+	Query        string
+	QueryActions []string
+	Sensitive    *bool
+	Ascending    bool
+	After        *int64
 
 	Limit int
 }
@@ -532,6 +542,14 @@ func (f AuditFilter) actionList() []string {
 func (f AuditFilter) auditWhere() (string, []any) {
 	actions := f.actionList()
 	q := strings.TrimSpace(f.Query)
+	queryActions := []string{}
+	if q != "" {
+		for _, a := range f.QueryActions {
+			if a != "" {
+				queryActions = append(queryActions, a)
+			}
+		}
+	}
 	return `(cardinality($1::text[]) = 0 or action = any($1))
 	  and ($2::text = '' or actor_email = $2)
 	  and ($3::text = '' or target_type = $3)
@@ -542,12 +560,30 @@ func (f AuditFilter) auditWhere() (string, []any) {
 	  and ($8::bigint is null or seq > $8)
 	  and ($9::text = '' or coalesce(result, 'success') = $9)
 	  and ($10::boolean is null or coalesce(sensitive, false) = $10)
-	  and ($11::text = '' or strpos(lower(action || ' ' || coalesce(actor_email, '') || ' ' ||
-	        coalesce(target_type, '') || ' ' || coalesce(target_id, '') || ' ' ||
-	        coalesce(ip, '')), lower($11)) > 0)`,
+	  and ($11::text = '' or ` + auditSearchMatch + `)`,
 		[]any{actions, f.ActorEmail, f.TargetType, f.TargetID, f.Since, f.Until,
-			f.Before, f.After, f.Result, f.Sensitive, q}
+			f.Before, f.After, f.Result, f.Sensitive, q, queryActions}
 }
+
+// auditSearchMatch is the free-text search ($11, with $12 the actions whose
+// console sentence matches): see AuditFilter.Query. The target-name lookups
+// are uncorrelated, so each runs once per query (a hashed subplan) and the
+// row filter is a set membership, not a join per row; RLS keeps them to the
+// tenant the transaction is bound to.
+const auditSearchMatch = `(strpos(lower(action || ' ' || coalesce(actor_email, '') || ' ' ||
+	        coalesce(target_type, '') || ' ' || coalesce(target_id, '') || ' ' ||
+	        coalesce(ip, '') || ' ' || coalesce(detail, '') || ' ' ||
+	        coalesce(before_state, '') || ' ' || coalesce(after_state, '')), lower($11)) > 0
+	   or action = any($12::text[])
+	   or (target_type = 'device' and target_id in (
+	         select d.id::text from devices d where strpos(lower(d.hostname), lower($11)) > 0))
+	   or (target_type = 'policy' and target_id in (
+	         select pl.id::text from policies pl where strpos(lower(pl.name), lower($11)) > 0))
+	   or (target_type = 'user' and target_id in (
+	         select u.id::text from users u
+	         where strpos(lower(u.email || ' ' || coalesce(u.display_name, '')), lower($11)) > 0))
+	   or (target_type = 'incident' and target_id in (
+	         select i.id::text from incidents i where strpos(lower(coalesce(i.user_ref, '')), lower($11)) > 0)))`
 
 // auditSelectCols are the columns scanAuditRow reads, in order.
 const auditSelectCols = `id, tenant_id, seq, occurred_at, actor_id,
@@ -624,7 +660,7 @@ func (db *DB) ListAuditEntries(ctx context.Context, tenantID uuid.UUID, f AuditF
 		rows, err := tx.Query(ctx, `select `+auditSelectCols+`
 			from audit_log where `+where+`
 			order by seq `+order+`
-			limit $12`, args...)
+			limit $13`, args...)
 		if err != nil {
 			return err
 		}
@@ -659,7 +695,7 @@ func (db *DB) ExportAuditEntries(ctx context.Context, tenantID uuid.UUID, f Audi
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select `+auditSelectCols+`
 			from audit_log where `+where+`
-			order by seq asc limit $12`, args...)
+			order by seq asc limit $13`, args...)
 		if err != nil {
 			return err
 		}

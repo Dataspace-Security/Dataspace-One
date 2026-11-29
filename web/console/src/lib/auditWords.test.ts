@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { AuditEntry } from "./api";
-import { actionCategory, actionParts, actionSentence, detailLine, lowerFirst } from "./auditWords";
+import { actionCategory, actionParts, actionSentence, actionsWorded, detailLine, lowerFirst } from "./auditWords";
 
 const e = (action: string, over: Partial<AuditEntry> = {}): AuditEntry => ({
   seq: 1,
@@ -105,5 +105,20 @@ describe("gaps-p8: the remaining keys read as sentences (A1)", () => {
     );
     expect(detailLine(e("retention.configure", { event_days: { from: 180, to: 400 } }))).toBe("Event days: 180 → 400");
     expect(detailLine(e("x.y"))).toBe("");
+  });
+});
+
+describe("actionsWorded (AUD-1)", () => {
+  it("finds the actions whose sentence holds the search, case-insensitively", () => {
+    expect(actionsWorded("removed mfa", ["mfa.totp_remove", "policy.create"])).toEqual([
+      "mfa.totp_remove",
+    ]);
+    expect(actionsWorded("Uploaded outside evidence")).toContain("compliance.evidence_upload");
+    // A sentence that depends on the detail is tried both ways.
+    expect(actionsWorded("Turned off tamper")).toContain("agent.tamper_protection");
+  });
+  it("sends nothing for a search too short to narrow anything, or with no match", () => {
+    expect(actionsWorded("re", ["mfa.totp_remove"])).toEqual([]);
+    expect(actionsWorded("ACME-MUM-004", ["device.query"])).toEqual([]);
   });
 });

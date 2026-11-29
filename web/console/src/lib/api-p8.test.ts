@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  auditQuery,
   approverChannels,
   certStatHint,
   daysUntil,
@@ -90,5 +91,14 @@ describe("auditExportName (Govern live test)", () => {
     const { auditExportName } = await import("./api-p8");
     // Constructed in local time: 00:30 on 2 Dec wherever the test runs.
     expect(auditExportName(new Date(2026, 11, 2, 0, 30))).toBe("audit-log-2026-12-02.csv");
+  });
+});
+
+describe("auditQuery q_actions (AUD-1)", () => {
+  it("sends the worded actions with a search, and never without one", () => {
+    const qs = new URLSearchParams(auditQuery({ q: "Removed MFA", q_actions: ["mfa.totp_remove", "mfa.reset"] }));
+    expect(qs.get("q")).toBe("Removed MFA");
+    expect(qs.get("q_actions")).toBe("mfa.totp_remove,mfa.reset");
+    expect(new URLSearchParams(auditQuery({ q_actions: ["mfa.reset"] })).get("q_actions")).toBeNull();
   });
 });
