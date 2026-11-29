@@ -1,8 +1,12 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
+	"slices"
+	"strings"
 
+	"github.com/dataspace-security/dssone/internal/server/licensing"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
@@ -33,5 +37,28 @@ func (s *Server) handleGetLicense(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, state)
+	writeJSON(w, r, http.StatusOK, licenseReply{State: state, Environment: s.environment})
+}
+
+// licenseReply is the licence plus the other fact about the installation the
+// console's top bar shows: the environment the operator named with
+// -environment. Omitted when they named none, so the console shows no chip
+// rather than a guess.
+type licenseReply struct {
+	licensing.State
+	Environment string `json:"environment,omitempty"`
+}
+
+// Environments are the values -environment accepts. A short fixed list, so
+// the console can name each one in plain words and a typo fails at start-up
+// instead of showing on every page.
+var Environments = []string{"production", "staging", "development", "local", "test"}
+
+// ValidEnvironment refuses an -environment the console could not name.
+// Empty is valid: it means the operator did not say, and no chip shows.
+func ValidEnvironment(v string) error {
+	if v == "" || slices.Contains(Environments, v) {
+		return nil
+	}
+	return fmt.Errorf("-environment %q must be one of %s, or empty", v, strings.Join(Environments, ", "))
 }

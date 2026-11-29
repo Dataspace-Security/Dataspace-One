@@ -170,6 +170,12 @@ type config struct {
 	// region is the static label the status page prints for where this
 	// deployment runs, e.g. "India · ap-south-1". Informational only.
 	region string
+	// environment is what this deployment is -- production, staging,
+	// development, local or test -- as the operator states it. The console
+	// shows it as a chip in the top bar so nobody mistakes staging for
+	// production. Empty (the default) shows no chip: the server never works
+	// it out from its host name or base URL.
+	environment string
 	// selfServeSignup exposes POST /api/v1/signup and its two siblings, so a
 	// person with a work email can create a workspace without an operator.
 	// Only the multi-tenant service: -tenancy single ignores it.
@@ -349,6 +355,9 @@ func main() {
 			"(or set DLP_STATUS_ADMIN_TOKEN; empty disables posting)")
 	flag.StringVar(&cfg.region, "region", "",
 		"label for where this deployment runs, shown on the status page, e.g. \"India · ap-south-1\"")
+	flag.StringVar(&cfg.environment, "environment", "",
+		"what this deployment is, shown as a chip in the console's top bar: "+
+			"production | staging | development | local | test (empty shows no chip)")
 	flag.BoolVar(&cfg.acceptKEKChange, "accept-kek-change", false,
 		"start even though the configured key does not match what sealed this database; "+
 			"everything sealed under the previous key becomes permanently unreadable. "+
@@ -459,6 +468,9 @@ func run(cfg config, log *slog.Logger) error {
 		return runRotatePatchKey(ctx, cfg)
 	}
 	if err := validateConsolePath(cfg); err != nil {
+		return err
+	}
+	if err := api.ValidEnvironment(cfg.environment); err != nil {
 		return err
 	}
 	// consoleURL is where the console lives: links in mail, notifications,
@@ -1211,6 +1223,7 @@ func run(cfg config, log *slog.Logger) error {
 			SingleTenant:    cfg.tenancy == "single",
 			ConsoleURL:      consoleURL,
 			SelfServeSignup: cfg.selfServeSignup && cfg.tenancy != "single",
+			Environment:     cfg.environment,
 			Metrics:         reg,
 			Log:             log,
 
