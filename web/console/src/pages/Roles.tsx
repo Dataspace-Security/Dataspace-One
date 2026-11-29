@@ -276,7 +276,7 @@ function RolesCard({
     try {
       await api.rbacDeleteRole(role.name);
       onMessage({
-        tone: "warning",
+        tone: "success",
         text: `Deleted ${role.name}. Its assignments were removed; written to the audit log.`,
       });
       setEditing(undefined);
@@ -379,7 +379,11 @@ function RolesCard({
                 </span>
                 <span className="block text-[12.5px] text-foreground-secondary">
                   {role.description || "no description"} ·{" "}
-                  {permissionCount(role)} · changed{" "}
+                  {permissionCount(role)}
+                  {role.holders !== undefined
+                    ? ` · held by ${role.holders} ${role.holders === 1 ? "person" : "people"}`
+                    : ""}{" "}
+                  · changed{" "}
                   <span title={absoluteTime(role.updated_at)}>
                     {relativeTime(role.updated_at)}
                   </span>
@@ -404,7 +408,11 @@ function RolesCard({
                     })}
                     disabled={busy !== undefined}
                     label="Delete"
-                    armedLabel="Confirm delete"
+                    armedLabel={
+                      role.holders
+                        ? `Delete, ${role.holders} ${role.holders === 1 ? "person loses" : "people lose"} it`
+                        : "Confirm delete"
+                    }
                     onConfirm={() => void remove(role)}
                   />
                 </div>
