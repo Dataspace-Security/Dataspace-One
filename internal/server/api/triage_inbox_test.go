@@ -159,6 +159,44 @@ func TestIncidentWritesConflictWhenStale(t *testing.T) {
 	}
 }
 
+// A bulk resolve carries its justification into each incident's history,
+// as an ordinary note the audit entry points at (I-3).
+func TestBulkResolveRecordsTheNote(t *testing.T) {
+	f := newFixture(t)
+	a1, _ := seedIncident(t, f, f.tenantA, nil)
+	a2, _ := seedIncident(t, f, f.tenantA, nil)
+
+	rec := f.postJSON(t, "/api/v1/incidents/bulk", "token-a-analyst", map[string]any{
+		"ids": []string{a1.String(), a2.String()}, "action": "resolve",
+		"resolution": "false_positive", "fp_cause": "detector",
+		"note": "  Test files from the QA share  ",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("bulk resolve = %d %s", rec.Code, rec.Body)
+	}
+	for _, id := range []uuid.UUID{a1, a2} {
+		notes, err := f.env.DB.ListIncidentNotes(context.Background(), f.tenantA.ID, id)
+		if err != nil || len(notes) != 1 || notes[0].Body != "Test files from the QA share" {
+			t.Fatalf("notes on %s = %+v, %v", id, notes, err)
+		}
+	}
+	entries := f.auditActions(t, f.tenantA.ID, "incident.resolve")
+	if len(entries) != 2 {
+		t.Fatalf("resolve audit entries = %d, want 2", len(entries))
+	}
+	for _, e := range entries {
+		if !strings.Contains(string(e.Detail), `"note_id"`) || !strings.Contains(string(e.Detail), `"bulk":true`) {
+			t.Fatalf("audit detail = %s, want the note's id", e.Detail)
+		}
+	}
+	if rec := f.postJSON(t, "/api/v1/incidents/bulk", "token-a-analyst", map[string]any{
+		"ids": []string{a1.String()}, "action": "resolve", "resolution": "true_positive",
+		"note": strings.Repeat("x", 8001),
+	}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("over-long note = %d, want 400", rec.Code)
+	}
+}
+
 func TestBulkActions(t *testing.T) {
 	f := newFixture(t)
 	a1, _ := seedIncident(t, f, f.tenantA, nil)

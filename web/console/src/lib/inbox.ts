@@ -439,6 +439,9 @@ export type BulkAction =
       resolution: ResolutionValue;
       fp_detector?: string;
       fp_cause?: FPCause;
+      /** Why: written to each incident closed as a note, and pointed at
+       *  from its audit entry. */
+      note?: string;
     }
   | { action: "tag" | "untag"; tags: string[] };
 

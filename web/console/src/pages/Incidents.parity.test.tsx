@@ -360,6 +360,39 @@ describe("the incidents queue", () => {
     expect(screen.getByRole("button", { name: "Assign 1 selected…" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Resolve 1 selected…" })).toBeTruthy();
   });
+
+  it("confirms a bulk resolve, names the impact and requires a note (I-3)", async () => {
+    const bulk = vi.fn(async () => ({ action: "resolve", changed: [overdue.id, investigating.id], skipped: 0 }));
+    (inboxApi as unknown as Record<string, unknown>).bulk = bulk;
+    renderAt("/incidents");
+    await screen.findByText(/412 Aadhaar numbers/);
+    fireEvent.click(screen.getByLabelText("Select every incident shown"));
+    fireEvent.pointerDown(screen.getByRole("button", { name: "Resolve 2 selected…" }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "True positive" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Resolve 2 incidents as true positive?",
+    });
+    expect(within(dialog).getByText(/leave the open queue/)).toBeTruthy();
+    expect(bulk).not.toHaveBeenCalled();
+    const go = within(dialog).getByRole("button", { name: "Resolve 2" }) as HTMLButtonElement;
+    expect(go.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByLabelText(/Why/), {
+      target: { value: "Confirmed with the branch" },
+    });
+    fireEvent.click(go);
+    await waitFor(() =>
+      expect(bulk).toHaveBeenCalledWith(expect.arrayContaining([overdue.id, investigating.id]), {
+        action: "resolve",
+        resolution: "true_positive",
+        note: "Confirmed with the branch",
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    delete (inboxApi as unknown as Record<string, unknown>).bulk;
+  });
 });
 
 describe("the queue as an enterprise tool (I-4, I-5)", () => {
