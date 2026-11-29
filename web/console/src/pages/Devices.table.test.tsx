@@ -8,7 +8,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 
 // Every api call stays pending unless a test answers it; calls are recorded.
 const answers: Record<string, unknown> = {};
@@ -91,7 +91,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function renderPage(role = "admin", patcher = false) {
+// The address the page last wrote, for the view-in-the-URL tests.
+let lastSearch = "";
+function Where() {
+  lastSearch = useLocation().search;
+  return null;
+}
+
+function renderPage(role = "admin", patcher = false, at = "/devices") {
   return render(
     <PlanContext.Provider
       value={{
@@ -101,7 +108,8 @@ function renderPage(role = "admin", patcher = false) {
         isOwner: role === "owner",
       }}
     >
-      <MemoryRouter initialEntries={["/devices"]}>
+      <MemoryRouter initialEntries={[at]}>
+        <Where />
         <Devices
           session={{ user_id: "u", tenant_id: "t", email: "a@acme.in", role } as never}
           onUnauthenticated={() => {}}
@@ -149,6 +157,35 @@ describe("Devices: sorting, facets, selection and Patches", () => {
     });
     fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: /Branch/ }));
     expect(hostOrder()).toEqual(["bravo"]);
+  });
+
+  it("keeps the facets, search and sort in the address, and opens a view from it", async () => {
+    renderPage();
+    await screen.findByRole("link", { name: "bravo" });
+    fireEvent.pointerDown(screen.getByRole("button", { name: /^OS/ }), {
+      button: 0,
+      ctrlKey: false,
+    });
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: /Linux/ }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(new URLSearchParams(lastSearch).get("os")).toBe("linux");
+    fireEvent.click(screen.getByRole("button", { name: /^Device/ }));
+    expect(new URLSearchParams(lastSearch).get("sort")).toBe("device");
+    fireEvent.change(screen.getByLabelText(/Filter devices/), {
+      target: { value: "alp" },
+    });
+    expect(new URLSearchParams(lastSearch).get("q")).toBe("alp");
+    expect(new URLSearchParams(lastSearch).get("os")).toBe("linux");
+    cleanup();
+
+    // A reload or a shared link opens the same view.
+    renderPage("admin", false, "/devices?group=g1");
+    await screen.findByRole("link", { name: "bravo" });
+    expect(hostOrder()).toEqual(["bravo"]);
+    cleanup();
+    renderPage("admin", false, "/devices?q=char&sort=device&dir=desc");
+    await screen.findByRole("link", { name: "charlie" });
+    expect(hostOrder()).toEqual(["charlie"]);
   });
 
   it("pins the selected devices to the pilot ring only after a confirmation", async () => {
