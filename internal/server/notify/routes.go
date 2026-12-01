@@ -45,12 +45,13 @@ const (
 	RouteEmail     = "email"
 	RouteWebhook   = "webhook"
 	RoutePagerDuty = "pagerduty"
+	RouteSMS       = "sms"
 )
 
 // ValidRouteKind reports whether a kind is one the schema accepts.
 func ValidRouteKind(k string) bool {
 	switch k {
-	case RouteSlack, RouteTeams, RouteEmail, RouteWebhook, RoutePagerDuty:
+	case RouteSlack, RouteTeams, RouteEmail, RouteWebhook, RoutePagerDuty, RouteSMS:
 		return true
 	}
 	return false
@@ -100,8 +101,57 @@ func (s *Service) DeliverRoute(ctx context.Context, r store.NotificationRoute, k
 	if s == nil || s.db == nil {
 		return errors.New("notifications are not configured")
 	}
-	err := s.deliver(ctx, r, kind, p)
+	maxAttempts := 1
+	if r.Kind == RouteEmail || r.Kind == RouteSMS {
+		// G-74: retry transient mail-relay or SMS-gateway failures up to 3 times.
+		maxAttempts = 3
+	}
+	var err error
+	attempts := 0
+	for attempts = 1; attempts <= maxAttempts; attempts++ {
+		err = s.deliver(ctx, r, kind, p)
+		if err == nil {
+			break
+		}
+		if attempts < maxAttempts {
+			select {
+			case <-ctx.Done():
+				err = ctx.Err()
+				goto record
+			case <-time.After(time.Duration(attempts) * 200 * time.Millisecond):
+			}
+		}
+	}
+record:
 	now := s.now().UTC()
+	channel := ""
+	switch r.Kind {
+	case RouteEmail:
+		channel = "email"
+	case RouteSMS:
+		channel = "sms"
+	case RouteWebhook, RouteSlack, RouteTeams:
+		channel = "webhook"
+	}
+	if channel != "" {
+		status := "sent"
+		errText := ""
+		var deliveredAt *time.Time
+		if err != nil {
+			status = "failed"
+			errText = err.Error()
+		} else {
+			deliveredAt = &now
+		}
+		_, _ = s.db.RecordNotificationDelivery(ctx, r.TenantID, store.NotificationDelivery{
+			Channel:     channel,
+			Status:      status,
+			Attempts:    attempts,
+			Error:       errText,
+			SentAt:      now,
+			DeliveredAt: deliveredAt,
+		})
+	}
 	if err != nil {
 		_ = s.db.RecordNotificationRouteFailure(ctx, r.TenantID, r.ID, err.Error(), now)
 		return err
@@ -114,6 +164,8 @@ func (s *Service) deliver(ctx context.Context, r store.NotificationRoute, kind K
 	switch r.Kind {
 	case RouteEmail:
 		return s.deliverEmailList(ctx, r, p)
+	case RouteSMS:
+		return s.deliverSMS(ctx, r, p)
 	case RouteSlack, RouteTeams, RouteWebhook:
 		return s.deliverWebhook(ctx, r, kind, p)
 	case RoutePagerDuty:
@@ -283,4 +335,80 @@ func (s *Service) post(ctx context.Context, dest string, payload any, secret []b
 		return fmt.Errorf("destination returned %s", resp.Status)
 	}
 	return nil
+}
+
+// deliverSMS sends an SMS notification through the configured gateway. When
+// the gateway is not configured, the message is sent as an email-to-SMS
+// fallback through the mail relay. In air-gapped mode (smsInternal) this
+// returns without sending.
+func (s *Service) deliverSMS(ctx context.Context, r store.NotificationRoute, p Payload) error {
+	if s.smsInternal {
+		return errors.New("SMS is disabled in internal-destinations-only mode")
+	}
+	if s.mail == nil && (s.sms == nil || s.sms.GatewayURL == "") {
+		return errors.New("SMS is not configured on this deployment")
+	}
+	text := s.text(p)
+	if s.sms != nil && s.sms.GatewayURL != "" {
+		return s.deliverSMSGateway(ctx, r, text)
+	}
+	// Fallback: email-to-SMS via the mail relay.
+	return s.deliverEmailToSMS(ctx, r, text)
+}
+
+// deliverSMSGateway posts an SMS to the configured HTTP gateway.
+func (s *Service) deliverSMSGateway(ctx context.Context, r store.NotificationRoute, text string) error {
+	payload := map[string]any{
+		"to":      r.Destination,
+		"message": text,
+		"from":    s.sms.From,
+	}
+	if s.sms.APIKey != "" {
+		payload["api_key"] = s.sms.APIKey
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return fmt.Errorf("SMS marshal: %w", err)
+	}
+	client := &http.Client{
+		Timeout: routeWriteTimeout,
+		Transport: &http.Transport{
+			DialContext:       s.reach.DialContext(routeDialTimeout),
+			ForceAttemptHTTP2: true,
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+	}
+	defer client.CloseIdleConnections()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.sms.GatewayURL, bytes.NewReader(body))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("SMS gateway: %w", err)
+	}
+	defer resp.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4<<10))
+	if resp.StatusCode >= 300 {
+		return fmt.Errorf("SMS gateway returned %s", resp.Status)
+	}
+	return nil
+}
+
+// deliverEmailToSMS sends the message via email-to-SMS through the mail relay.
+// The destination is treated as an email address; many carriers accept
+// <phone>@<carrier-gateway>.
+func (s *Service) deliverEmailToSMS(ctx context.Context, r store.NotificationRoute, text string) error {
+	if s.mail == nil {
+		return errors.New("email is not configured for SMS fallback")
+	}
+	subject := "[DSS ONE] SMS notification"
+	if s.sms != nil && s.sms.From != "" {
+		subject = "[DSS ONE] SMS via " + s.sms.From
+	}
+	return s.mail.Send(ctx, r.Destination, subject, text)
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/dataspace-security/dssone/internal/patch/pdf"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
@@ -28,6 +29,7 @@ func (s *Server) p8AuditRoutes() {
 	s.mux.Handle("GET /api/v1/audit/stats", s.authenticated(s.handleAuditStats))
 	s.mux.Handle("GET /api/v1/audit/actors", s.authenticated(s.handleAuditActors))
 	s.mux.Handle("GET /api/v1/audit/export.csv", s.authenticated(s.handleAuditExportCSV))
+	s.mux.Handle("GET /api/v1/audit/export.pdf", s.authenticated(s.handleAuditExportPDF))
 	s.mux.Handle("POST /api/v1/audit/verify", s.authenticated(s.handleVerifyAuditRecorded))
 }
 
@@ -315,4 +317,83 @@ func (s *Server) handleAuditExportCSV(w http.ResponseWriter, r *http.Request) {
 			" entries; export a narrower date range for the rest"})
 	}
 	cw.Flush()
+}
+
+// handleAuditExportPDF renders the filtered audit log entries as an A4 PDF
+// table for auditor review (R3, G-82).
+//
+// GET /api/v1/audit/export.pdf?<the list's filters>
+func (s *Server) handleAuditExportPDF(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAuditor(w, r)
+	if !ok {
+		return
+	}
+	filter, msg := auditFilterFromQuery(r)
+	if msg != "" {
+		writeError(w, r, http.StatusBadRequest, msg)
+		return
+	}
+	s.auditOn(r, p, "audit.export", "audit_log", "", map[string]any{
+		"format":  "pdf",
+		"filters": r.URL.RawQuery,
+	})
+
+	now := viewerNow(r)
+	doc := pdf.New(pdf.Info{
+		Title:   "Audit Log Export",
+		Author:  "DSS ONE",
+		Subject: "Tamper-evident Audit Log",
+		Created: now,
+	}, "DSS ONE Audit Log · "+now.Format("2006-01-02"))
+	doc.Heading(1, "Audit Log Export")
+	doc.Paragraph("Generated "+now.UTC().Format(time.RFC3339)+" · Hash-chained tamper-evident records.", pdf.Body)
+
+	var rows [][]pdf.Cell
+	const maxPDFRows = 1000
+	_, err := s.db.ExportAuditEntries(r.Context(), p.TenantID, filter, func(e store.AuditEntry) error {
+		if len(rows) >= maxPDFRows {
+			return nil
+		}
+		actor := e.ActorEmail
+		if actor == "" {
+			actor = "system"
+		}
+		target := strings.TrimSpace(e.TargetType + " " + e.TargetID)
+		rows = append(rows, []pdf.Cell{
+			{Text: strconv.FormatInt(e.Seq, 10), Mono: true},
+			{Text: e.OccurredAt.UTC().Format("2006-01-02 15:04"), Mono: true},
+			{Text: actor},
+			{Text: e.Action, Mono: true},
+			{Text: target},
+			{Text: e.Result},
+		})
+		return nil
+	})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	doc.Table(pdf.Table{
+		Columns: []pdf.Column{
+			{Header: "Seq", Weight: 0.6},
+			{Header: "When (UTC)", Weight: 1.5},
+			{Header: "Actor", Weight: 1.8},
+			{Header: "Action", Weight: 1.8},
+			{Header: "Target", Weight: 1.8},
+			{Header: "Result", Weight: 0.8},
+		},
+		Rows:  rows,
+		Zebra: true,
+		Size:  7.5,
+	})
+	raw, err := doc.Bytes()
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	name := fmt.Sprintf("audit-log-%s.pdf", now.Format("2006-01-02"))
+	w.Header().Set("Content-Type", "application/pdf")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(raw)
 }

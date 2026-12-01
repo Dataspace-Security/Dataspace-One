@@ -483,6 +483,44 @@ func TestEventsAreTenantScoped(t *testing.T) {
 	}
 }
 
+// TestADeviceCannotWriteAnotherTenantsEvent: the certificate's tenant and
+// device are the only identity ingest will store. Naming the other tenant's
+// device on the wire is a mismatch, and the event lands in neither tenant.
+func TestADeviceCannotWriteAnotherTenantsEvent(t *testing.T) {
+	h := newHarness(t)
+	ctx := context.Background()
+	other := h.env.NewTenant(t, "beta-nbfc")
+	otherDevice, err := h.env.DB.EnrollDevice(ctx, store.Device{
+		TenantID: other.ID, MachineID: "MACHINE-B", Hostname: "b", OS: "windows",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	id := newEventID()
+	ev := h.event(id)
+	ev.DeviceID = otherDevice.ID.String()
+	ack := h.ingest(t, ev)
+	if len(ack.Accepted) != 0 {
+		t.Fatal("an event naming another tenant's device was accepted")
+	}
+	if ack.Rejected[id] == "" {
+		t.Fatalf("no rejection for %s", id)
+	}
+
+	for _, tenant := range []uuid.UUID{h.tenant.ID, other.ID} {
+		events, err := h.env.DB.ListEvents(ctx, tenant, store.EventFilter{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, e := range events {
+			if e.EventID == id {
+				t.Fatalf("event %s was stored for tenant %s", id, tenant)
+			}
+		}
+	}
+}
+
 // TestEventIDsCollideAcrossTenantsWithoutInterfering: event ids are client
 // generated, so two tenants can produce the same one. Dedupe is scoped to the
 // tenant, or one customer could suppress another's events by guessing ids.

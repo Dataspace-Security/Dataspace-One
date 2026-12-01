@@ -1,4 +1,3 @@
-//go:build dssone_patch_legacy
 
 // Package intel is "update intelligence": what the newest Windows cumulative
 // updates and Windows application versions are. The connected acquisition

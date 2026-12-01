@@ -1073,7 +1073,7 @@ function IncidentRow({
 }) {
   const shown = displayUser(incident.user_ref, userContext(incident));
   const td = "border-b border-border/60 px-3 py-3.5 align-middle";
-  const host = incident.hostname || shortPath(incident.device_id, 20) || "—";
+  const host = incident.hostname || (incident.device_id ? `ID ${shortPath(incident.device_id, 20)}` : "—");
   const band = bandOf(incident.risk_score);
   const what = incidentSentence(incident);
   const ref = incidentRef(incident);

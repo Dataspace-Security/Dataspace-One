@@ -47,39 +47,50 @@ func (db *DB) GetPolicy(ctx context.Context, tenantID, policyID uuid.UUID) (Poli
 // than in the immutable version document, so renaming a rule or turning it off
 // does not write a new version. An auditor asking what was in force on a given
 // date is asking about the rule, not its label.
+// UpdatePolicyTx changes the policy row inside a transaction the caller holds.
+// UpdatePolicy is the one-transaction form.
+func (db *DB) UpdatePolicyTx(ctx context.Context, tx pgx.Tx, p Policy) error {
+	tag, err := tx.Exec(ctx, `
+		update policies
+		set name = $2, severity = $3, eval_order = $4, enabled = $5, updated_at = now()
+		where id = $1`,
+		p.ID, p.Name, p.Severity, p.EvalOrder, p.Enabled)
+	if policyNameTaken(err) {
+		return ErrPolicyNameTaken
+	}
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
+}
+
 func (db *DB) UpdatePolicy(ctx context.Context, tenantID uuid.UUID, p Policy) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
-			update policies
-			set name = $2, severity = $3, eval_order = $4, enabled = $5, updated_at = now()
-			where id = $1`,
-			p.ID, p.Name, p.Severity, p.EvalOrder, p.Enabled)
-		if policyNameTaken(err) {
-			return ErrPolicyNameTaken
-		}
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return pgx.ErrNoRows
-		}
-		return nil
+		return db.UpdatePolicyTx(ctx, tx, p)
 	})
 }
 
-// SetPolicyEnabled toggles a policy without touching anything else.
+// SetPolicyEnabledTx toggles a policy without touching anything else, inside a
+// transaction the caller holds. SetPolicyEnabled is the one-transaction form.
+func (db *DB) SetPolicyEnabledTx(ctx context.Context, tx pgx.Tx, policyID uuid.UUID, enabled bool) error {
+	tag, err := tx.Exec(ctx, `
+		update policies set enabled = $2, updated_at = now() where id = $1`,
+		policyID, enabled)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
+}
+
 func (db *DB) SetPolicyEnabled(ctx context.Context, tenantID, policyID uuid.UUID, enabled bool) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
-			update policies set enabled = $2, updated_at = now() where id = $1`,
-			policyID, enabled)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return pgx.ErrNoRows
-		}
-		return nil
+		return db.SetPolicyEnabledTx(ctx, tx, policyID, enabled)
 	})
 }
 
@@ -89,16 +100,22 @@ func (db *DB) SetPolicyEnabled(ctx context.Context, tenantID, policyID uuid.UUID
 // the version that produced it, and deleting the rule must not rewrite the
 // record of what happened. The foreign key is ON DELETE SET NULL for exactly
 // that reason.
+// DeletePolicyTx removes the policy and its versions inside a transaction the
+// caller holds. DeletePolicy is the one-transaction form.
+func (db *DB) DeletePolicyTx(ctx context.Context, tx pgx.Tx, policyID uuid.UUID) error {
+	tag, err := tx.Exec(ctx, `delete from policies where id = $1`, policyID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
+}
+
 func (db *DB) DeletePolicy(ctx context.Context, tenantID, policyID uuid.UUID) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `delete from policies where id = $1`, policyID)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return pgx.ErrNoRows
-		}
-		return nil
+		return db.DeletePolicyTx(ctx, tx, policyID)
 	})
 }
 

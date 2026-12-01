@@ -53,6 +53,9 @@ type ExeInstall struct {
 	Uninstall ExeUninstall `json:"uninstall"`
 	// Scope is "machine", or "user" for a per-user installer (agents 0.10.0+).
 	Scope string `json:"scope"`
+	// RepairArgs, when set, is the argv a repair deployment passes to this
+	// installer. Empty means a repair re-runs SilentArgs.
+	RepairArgs []string `json:"repair_args,omitempty"`
 }
 
 // ExeDetect identifies the installed app in Apps & features (ARP).
@@ -120,6 +123,8 @@ func (p *Package) RollbackSupported() bool {
 		return false
 	case KindExe:
 		return p.Exe != nil && p.Exe.Uninstall.QuietUninstall && p.Exe.Scope != ExeScopeUser
+	case KindDriver, KindFirmware, KindFeature:
+		return false
 	}
 	return true
 }
@@ -220,6 +225,7 @@ func validateExe(p *Package, pfx string, add func(string, ...any)) {
 	if p.Archive == nil && !strings.HasSuffix(strings.ToLower(p.File.Name), ".exe") {
 		add("%s.file.name must end in .exe for kind exe (or .zip with an archive block)", pfx)
 	}
+	validateArgv(e.RepairArgs, pfx+".exe.repair_args", add)
 }
 
 // exeBlockMisuse reports an Exe block on a non-exe kind.

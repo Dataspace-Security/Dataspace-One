@@ -73,23 +73,30 @@ func (db *DB) AdaptiveSettings(ctx context.Context, tenantID uuid.UUID) (Adaptiv
 }
 
 // SetAdaptiveSettings stores the tenant's switches and threshold.
-func (db *DB) SetAdaptiveSettings(ctx context.Context, tenantID uuid.UUID, s AdaptiveSettings, by *uuid.UUID, now time.Time) error {
+// SetAdaptiveSettingsTx applies the settings inside a transaction the caller
+// holds, so the change and its audit row commit together. SetAdaptiveSettings
+// is the one-transaction form.
+func (db *DB) SetAdaptiveSettingsTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, s AdaptiveSettings, by *uuid.UUID, now time.Time) error {
 	if s.StrictRepeatThreshold < 1 || s.StrictRepeatThreshold > MaxStrictRepeatThreshold {
 		return ErrThresholdRange
 	}
+	_, err := tx.Exec(ctx, `
+		insert into adaptive_settings (tenant_id, watchlist_enabled, strict_repeat_enabled,
+		                               strict_repeat_threshold, updated_by, updated_at)
+		values ($1, $2, $3, $4, $5, $6)
+		on conflict (tenant_id) do update
+		set watchlist_enabled = excluded.watchlist_enabled,
+		    strict_repeat_enabled = excluded.strict_repeat_enabled,
+		    strict_repeat_threshold = excluded.strict_repeat_threshold,
+		    updated_by = excluded.updated_by,
+		    updated_at = excluded.updated_at`,
+		tenantID, s.WatchlistEnabled, s.StrictRepeatEnabled, s.StrictRepeatThreshold, by, now)
+	return err
+}
+
+func (db *DB) SetAdaptiveSettings(ctx context.Context, tenantID uuid.UUID, s AdaptiveSettings, by *uuid.UUID, now time.Time) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `
-			insert into adaptive_settings (tenant_id, watchlist_enabled, strict_repeat_enabled,
-			                               strict_repeat_threshold, updated_by, updated_at)
-			values ($1, $2, $3, $4, $5, $6)
-			on conflict (tenant_id) do update
-			set watchlist_enabled = excluded.watchlist_enabled,
-			    strict_repeat_enabled = excluded.strict_repeat_enabled,
-			    strict_repeat_threshold = excluded.strict_repeat_threshold,
-			    updated_by = excluded.updated_by,
-			    updated_at = excluded.updated_at`,
-			tenantID, s.WatchlistEnabled, s.StrictRepeatEnabled, s.StrictRepeatThreshold, by, now)
-		return err
+		return db.SetAdaptiveSettingsTx(ctx, tx, tenantID, s, by, now)
 	})
 }
 
@@ -164,30 +171,43 @@ func scanWatch(row pgx.Row) (Watch, error) {
 }
 
 // CreateWatch stores a new watch. The caller has validated the rules.
-func (db *DB) CreateWatch(ctx context.Context, tenantID uuid.UUID, w Watch) (Watch, error) {
+// CreateWatchTx inserts the watch inside a transaction the caller holds, so
+// the watch and the audit row that records it commit together. CreateWatch is
+// the one-transaction form.
+func (db *DB) CreateWatchTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, w Watch) (Watch, error) {
 	w.ID = NewID()
 	rules, err := json.Marshal(w.Rules)
 	if err != nil {
 		return Watch{}, err
 	}
-	err = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `
-			insert into adaptive_watchlist (id, tenant_id, device_group_id, label, rules, until_at, created_by)
-			values ($1, $2, $3, $4, $5::jsonb, $6, $7)`,
-			w.ID, tenantID, w.DeviceGroupID, w.Label, string(rules), w.Until, w.CreatedBy); err != nil {
-			return err
-		}
-		w, err = scanWatch(tx.QueryRow(ctx, `
-			select `+watchColumns+`
-			from adaptive_watchlist w
-			left join device_groups g on g.id = w.device_group_id
-			where w.id = $1`, w.ID))
+	if _, err := tx.Exec(ctx, `
+		insert into adaptive_watchlist (id, tenant_id, device_group_id, label, rules, until_at, created_by)
+		values ($1, $2, $3, $4, $5::jsonb, $6, $7)`,
+		w.ID, tenantID, w.DeviceGroupID, w.Label, string(rules), w.Until, w.CreatedBy); err != nil {
+		return Watch{}, err
+	}
+	w, err = scanWatch(tx.QueryRow(ctx, `
+		select `+watchColumns+`
+		from adaptive_watchlist w
+		left join device_groups g on g.id = w.device_group_id
+		where w.id = $1`, w.ID))
+	if err != nil {
+		return Watch{}, err
+	}
+	return w, nil
+}
+
+func (db *DB) CreateWatch(ctx context.Context, tenantID uuid.UUID, w Watch) (Watch, error) {
+	var out Watch
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = db.CreateWatchTx(ctx, tx, tenantID, w)
 		return err
 	})
 	if err != nil {
 		return Watch{}, fmt.Errorf("store: create watch: %w", err)
 	}
-	return w, nil
+	return out, nil
 }
 
 // ListWatches returns every watch that is live at now or ended within the
@@ -234,31 +254,41 @@ func (db *DB) watches(ctx context.Context, tenantID uuid.UUID, tail string, at t
 
 // RevokeWatch ends a watch now. pgx.ErrNoRows for an unknown (or another
 // tenant's) watch, ErrWatchEnded for one that has already ended.
-func (db *DB) RevokeWatch(ctx context.Context, tenantID, id uuid.UUID, by *uuid.UUID, now time.Time) (Watch, error) {
+// RevokeWatchTx revokes the watch inside a transaction the caller holds, so
+// the revocation and its audit row commit together. RevokeWatch is the
+// one-transaction form.
+func (db *DB) RevokeWatchTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, by *uuid.UUID, now time.Time) (Watch, error) {
 	var w Watch
+	var err error
+	w, err = scanWatch(tx.QueryRow(ctx, `
+		select `+watchColumns+`
+		from adaptive_watchlist w
+		left join device_groups g on g.id = w.device_group_id
+		where w.id = $1
+		for update of w`, id))
+	if err != nil {
+		return Watch{}, err
+	}
+	if !w.LiveAt(now) {
+		return Watch{}, ErrWatchEnded
+	}
+	if _, err := tx.Exec(ctx, `
+		update adaptive_watchlist set revoked_at = $2, revoked_by = $3 where id = $1`,
+		id, now, by); err != nil {
+		return Watch{}, err
+	}
+	w.RevokedAt, w.RevokedBy = &now, by
+	return w, nil
+}
+
+func (db *DB) RevokeWatch(ctx context.Context, tenantID, id uuid.UUID, by *uuid.UUID, now time.Time) (Watch, error) {
+	var out Watch
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		w, err = scanWatch(tx.QueryRow(ctx, `
-			select `+watchColumns+`
-			from adaptive_watchlist w
-			left join device_groups g on g.id = w.device_group_id
-			where w.id = $1
-			for update of w`, id))
-		if err != nil {
-			return err
-		}
-		if !w.LiveAt(now) {
-			return ErrWatchEnded
-		}
-		if _, err := tx.Exec(ctx, `
-			update adaptive_watchlist set revoked_at = $2, revoked_by = $3 where id = $1`,
-			id, now, by); err != nil {
-			return err
-		}
-		w.RevokedAt, w.RevokedBy = &now, by
-		return nil
+		out, err = db.RevokeWatchTx(ctx, tx, id, by, now)
+		return err
 	})
-	return w, err
+	return out, err
 }
 
 // GroupDeviceIDs lists the devices in a group that are still in the fleet.

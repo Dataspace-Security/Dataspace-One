@@ -144,6 +144,24 @@ type Home struct {
 	IncidentsResolvedWeek int   `json:"incidents_resolved_week"`
 	PoliciesEnabled       int   `json:"policies_enabled"`
 	BundleVersion         int64 `json:"bundle_version"`
+	// Pipeline is filled by the API from stored counters. Compute leaves it
+	// empty; a zero here is "not loaded", not "the fleet is healthy".
+	Pipeline *Pipeline `json:"pipeline,omitempty"`
+}
+
+// Pipeline is the quiet-failure picture the Overview tiles read. Every field
+// is a row the server already stored: dropped dataset names on the newest
+// bundle for each scope, shim timeouts and spool depth reported by devices,
+// and whether this hour's ingest cap has already refused a batch.
+type Pipeline struct {
+	DatasetDropped  int   `json:"dataset_dropped"`
+	VerdictTimeouts int64 `json:"verdict_timeouts"`
+	// VerdictOverloads: fleet-wide, how many times a device's saturated
+	// decision engine let an operation through without deciding it.
+	VerdictOverloads int64 `json:"verdict_overloads"`
+	SpoolDepth       int64 `json:"spool_depth"`
+	SpoolingDevices  int   `json:"spooling_devices"`
+	IngestSaturated  bool  `json:"ingest_saturated"`
 }
 
 // DeviceState is one device's specific protection state.

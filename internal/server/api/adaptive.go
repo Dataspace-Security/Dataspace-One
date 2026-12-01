@@ -105,15 +105,21 @@ func (s *Server) handleSetAdaptiveSettings(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	by := p.UserID
-	if err := s.db.SetAdaptiveSettings(r.Context(), p.TenantID, next, &by, time.Now()); err != nil {
+	// The settings change and its audit row commit in one transaction, so a
+	// lost audit insert cannot leave a switched control with no record of it.
+	if err := s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := s.db.SetAdaptiveSettingsTx(ctx, tx, p.TenantID, next, &by, time.Now()); err != nil {
+			return err
+		}
+		return s.auditInTx(ctx, tx, p, "adaptive.configure", "tenant", p.TenantID.String(), map[string]any{
+			"watchlist_enabled_from": before.WatchlistEnabled, "watchlist_enabled_to": next.WatchlistEnabled,
+			"strict_repeat_enabled_from": before.StrictRepeatEnabled, "strict_repeat_enabled_to": next.StrictRepeatEnabled,
+			"threshold_from": before.StrictRepeatThreshold, "threshold_to": next.StrictRepeatThreshold,
+		})
+	}); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "adaptive.configure", "tenant", p.TenantID.String(), map[string]any{
-		"watchlist_enabled_from": before.WatchlistEnabled, "watchlist_enabled_to": next.WatchlistEnabled,
-		"strict_repeat_enabled_from": before.StrictRepeatEnabled, "strict_repeat_enabled_to": next.StrictRepeatEnabled,
-		"threshold_from": before.StrictRepeatThreshold, "threshold_to": next.StrictRepeatThreshold,
-	})
 	// A switch turned off takes its overrides out of every bundle; one
 	// turned on puts back whatever is still in force.
 	if before.WatchlistEnabled != next.WatchlistEnabled || before.StrictRepeatEnabled != next.StrictRepeatEnabled {
@@ -189,18 +195,26 @@ func (s *Server) handleCreateWatch(w http.ResponseWriter, r *http.Request) {
 
 	now := time.Now()
 	by := p.UserID
-	watch, err := s.db.CreateWatch(r.Context(), p.TenantID, store.Watch{
-		DeviceGroupID: req.DeviceGroupID, Label: req.Label, Rules: req.Rules,
-		Until: now.Add(time.Duration(req.Days) * 24 * time.Hour), CreatedBy: &by,
+	// The watch and the audit row that records it commit in one transaction.
+	var watch store.Watch
+	err = s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		created, err := s.db.CreateWatchTx(ctx, tx, p.TenantID, store.Watch{
+			DeviceGroupID: req.DeviceGroupID, Label: req.Label, Rules: req.Rules,
+			Until: now.Add(time.Duration(req.Days) * 24 * time.Hour), CreatedBy: &by,
+		})
+		if err != nil {
+			return err
+		}
+		watch = created
+		return s.auditInTx(ctx, tx, p, "adaptive.watch.create", "adaptive_watch", watch.ID.String(), map[string]any{
+			"device_group_id": watch.DeviceGroupID, "label": watch.Label,
+			"rules": watch.Rules, "until": watch.Until,
+		})
 	})
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "adaptive.watch.create", "adaptive_watch", watch.ID.String(), map[string]any{
-		"device_group_id": watch.DeviceGroupID, "label": watch.Label,
-		"rules": watch.Rules, "until": watch.Until,
-	})
 	refresh := s.refreshOverrides(r, p)
 	writeJSON(w, r, http.StatusCreated, map[string]any{"watch": watch, "refresh": refresh})
 }
@@ -283,7 +297,18 @@ func (s *Server) handleRevokeWatch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	by := p.UserID
-	watch, err := s.db.RevokeWatch(r.Context(), p.TenantID, id, &by, time.Now())
+	// The revocation and its audit row commit in one transaction.
+	var watch store.Watch
+	err = s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		w, err := s.db.RevokeWatchTx(ctx, tx, id, &by, time.Now())
+		if err != nil {
+			return err
+		}
+		watch = w
+		return s.auditInTx(ctx, tx, p, "adaptive.watch.revoke", "adaptive_watch", watch.ID.String(), map[string]any{
+			"device_group_id": watch.DeviceGroupID, "label": watch.Label, "until": watch.Until,
+		})
+	})
 	if errors.Is(err, store.ErrWatchEnded) {
 		writeError(w, r, http.StatusConflict, "the watch has already ended")
 		return
@@ -292,9 +317,6 @@ func (s *Server) handleRevokeWatch(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "adaptive.watch.revoke", "adaptive_watch", watch.ID.String(), map[string]any{
-		"device_group_id": watch.DeviceGroupID, "label": watch.Label, "until": watch.Until,
-	})
 	refresh := s.refreshOverrides(r, p)
 	writeJSON(w, r, http.StatusOK, map[string]any{"watch": watch, "refresh": refresh})
 }

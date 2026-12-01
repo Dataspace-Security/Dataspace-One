@@ -44,13 +44,17 @@ type VendorSignature struct {
 }
 
 type Package struct {
-	PackageID       string          `json:"package_id"`
-	Title           string          `json:"title"`
-	Vendor          string          `json:"vendor"`
-	Kind            string          `json:"kind"`
-	Version         string          `json:"version"`
-	KB              string          `json:"kb"`
-	ProductCode     string          `json:"product_code"`
+	PackageID   string `json:"package_id"`
+	Title       string `json:"title"`
+	Vendor      string `json:"vendor"`
+	Kind        string `json:"kind"`
+	Version     string `json:"version"`
+	KB          string `json:"kb"`
+	ProductCode string `json:"product_code"`
+	// UpgradeCode is the MSI UpgradeCode. It stays the same when a new
+	// ProductCode is issued for a later version, so inventory can still
+	// recognise the product. Empty for packages that are not MSIs.
+	UpgradeCode     string          `json:"upgrade_code,omitempty"`
 	Severity        string          `json:"severity"`
 	ReleaseDate     string          `json:"release_date"`
 	Supersedes      []string        `json:"supersedes"`
@@ -77,6 +81,14 @@ type Package struct {
 	Portable *Portable `json:"portable,omitempty"`
 	// Msix: the package identity (kind msix only).
 	Msix *Msix `json:"msix,omitempty"`
+	// Driver, Firmware and Feature are the extra Windows channels (channels.go).
+	Driver   *Driver         `json:"driver,omitempty"`
+	Firmware *Firmware       `json:"firmware,omitempty"`
+	Feature  *FeatureUpgrade `json:"feature,omitempty"`
+	// Repair is an optional per-app repair command. When Args is set, a
+	// repair deployment runs the payload with that argv instead of the
+	// kind's default (msiexec /fa, or re-running the installer).
+	Repair *AppRepair `json:"repair,omitempty"`
 }
 
 type Manifest struct {
@@ -225,17 +237,30 @@ func (m *Manifest) ValidateSchema(now time.Time) error {
 		case KindMsix:
 			wantOS = "windows"
 			validateMsix(&p, pfx, add)
+		case KindDriver:
+			wantOS = "windows"
+			validateDriver(&p, pfx, add)
+		case KindFirmware:
+			wantOS = "windows"
+			validateFirmware(&p, pfx, add)
+		case KindFeature:
+			wantOS = "windows"
+			validateFeature(&p, pfx, add)
 		case "agent":
 			// offpatch agent self-upgrade; any supported OS.
 			if !versionRe.MatchString(p.Version) {
 				add("%s: agent packages need a version like 1.2.3", pfx)
 			}
 		default:
-			add("%s.kind must be msu, msi, exe, portable, msix, deb, rpm, pkg or agent", pfx)
+			add("%s.kind must be msu, msi, exe, portable, msix, driver, firmware, feature, deb, rpm, pkg or agent", pfx)
 		}
 		if err := exeBlockMisuse(&p); err != nil {
 			add("%s: %v", pfx, err)
 		}
+		if err := channelBlockMisuse(&p); err != nil {
+			add("%s: %v", pfx, err)
+		}
+		validateAppRepair(&p, pfx, add)
 		if err := formatBlockMisuse(&p); err != nil {
 			add("%s: %v", pfx, err)
 		} else if p.Archive != nil {

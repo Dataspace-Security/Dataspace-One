@@ -52,13 +52,21 @@ func (a *Agent) scriptJobs() *scriptJobs {
 // the background and posts the result when it finishes. A refusal is posted
 // at once, as the command's error.
 func (a *Agent) startScript(ctx context.Context, cmd protocol.Command) {
-	jobs := a.scriptJobs()
 	refuse := func(reason string) {
 		a.log.Warn("script refused", "command_id", cmd.ID, "reason", reason)
 		if err := a.api().PostCommandResult(ctx, cmd.ID, protocol.CommandResult{Error: reason}); err != nil {
 			a.log.Debug("could not post command result", "command_id", cmd.ID, "err", err)
 		}
 	}
+	// S-01: the tenant's switch, as the signed ops document says it, is the
+	// device-side authority. The server already refuses to issue the command
+	// when the capability is off; this check is what makes the agent itself
+	// fail-safe, the same way remote sessions are refused (remoteConnectOn).
+	if !a.scriptExecutionOn(ctx) {
+		refuse("script execution is switched off for this organisation")
+		return
+	}
+	jobs := a.scriptJobs()
 	job, err := jobs.runner.Open(cmd.Payload)
 	if err != nil {
 		refuse("script refused: " + err.Error())

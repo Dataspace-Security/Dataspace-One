@@ -246,7 +246,7 @@ export function SectionTabs({
           nav={nav}
           isOwner={isOwner}
           counts={
-            detect && pending.data ? { "/approvals": pending.data } : undefined
+            detect && pending.data ? { "/requests": pending.data } : undefined
           }
         />
       ) : null}

@@ -727,6 +727,43 @@ func (db *DB) ExportAuditEntries(ctx context.Context, tenantID uuid.UUID, f Audi
 	return n, nil
 }
 
+// ExportAuditSince reads audit rows with seq strictly above after, oldest
+// first, at most limit. The WORM exporter uses this so a daily pass resumes
+// from the last checkpoint instead of re-reading the oldest AuditExportMax
+// rows and skipping them in memory. Once the log is longer than that cap,
+// the oldest window no longer contains anything new and the checkpoint
+// would stop moving.
+func (db *DB) ExportAuditSince(ctx context.Context, tenantID uuid.UUID, after int64, limit int, fn func(AuditEntry) error) (int, error) {
+	if limit <= 0 || limit > AuditExportMax {
+		limit = AuditExportMax
+	}
+	n := 0
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select `+auditSelectCols+`
+			from audit_log where seq > $1
+			order by seq asc limit $2`, after, limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			e, err := scanAuditRow(rows)
+			if err != nil {
+				return err
+			}
+			if err := fn(e); err != nil {
+				return err
+			}
+			n++
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return n, fmt.Errorf("store: export audit since: %w", err)
+	}
+	return n, nil
+}
+
 // AuditStats is the Audit log's stat band.
 type AuditStats struct {
 	// Entries, Actors and Sensitive count the entries since the window start:

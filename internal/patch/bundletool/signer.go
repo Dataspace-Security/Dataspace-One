@@ -1,11 +1,9 @@
 // Package bundletool holds the reusable acquisition-zone bundle tooling that
 // cmd/dssonectl exposes as `dssonectl patch keygen|build|inspect|send`. It
 // was folded out of the retired cmd/pmctl (Phase 6): the four verbs the brief
-// kept now live here as library functions over the untagged internal/patch
-// packages (manifest for sign/verify/bundle I/O, transfer for the one-way
-// drop/command send adapter), with no dependency on the acquisition zone
-// (fetch/auto/intel and the Authenticode re-verification stay behind the
-// dssone_patch_legacy build tag for a later re-home).
+// kept now live here as library functions over internal/patch
+// (manifest for sign/verify/bundle I/O, transfer for the one-way
+// drop/command send adapter). Acquisition lives in internal/patch/acquire.
 package bundletool
 
 import (

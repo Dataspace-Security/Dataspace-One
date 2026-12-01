@@ -65,6 +65,32 @@ func tpStageItem(t *testing.T, payload []byte, mut func(*protocol.PatchTicket)) 
 	return it, tk
 }
 
+func TestDownloadFallsBackWhenTheSiteMirrorFails(t *testing.T) {
+	payload := []byte("package-bytes-for-the-mirror-fallback")
+	var mirrorHits, originHits atomic.Int32
+	mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mirrorHits.Add(1)
+		http.Error(w, "site copy missing", http.StatusServiceUnavailable)
+	}))
+	defer mirror.Close()
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		originHits.Add(1)
+		w.Write(payload)
+	}))
+	defer origin.Close()
+
+	it, tk := tpStageItem(t, payload, nil)
+	src := &tpGrantSource{grant: protocol.PatchDownloadGrant{
+		Mode: protocol.PatchGrantPresigned, URL: origin.URL + "/obj", MirrorURL: mirror.URL + "/obj",
+	}}
+	if err := tpDownloader(src).Fetch(context.Background(), it, tk, nil); err != nil {
+		t.Fatal(err)
+	}
+	if mirrorHits.Load() != 1 || originHits.Load() != 1 {
+		t.Fatalf("mirror hits %d, origin hits %d", mirrorHits.Load(), originHits.Load())
+	}
+}
+
 func TestDownloadResumesWithRange(t *testing.T) {
 	payload := tpPayload(20000)
 	var gotRange atomic.Value
@@ -264,6 +290,20 @@ func TestRangeStartsAt(t *testing.T) {
 	for _, c := range cases {
 		if got := rangeStartsAt(c.h, c.want); got != c.ok {
 			t.Errorf("rangeStartsAt(%q, %d) = %v, want %v", c.h, c.want, got, c.ok)
+		}
+	}
+}
+
+func TestFetchPresignedRejectsLinkLocalMetadata(t *testing.T) {
+	d := &Downloader{AllowHTTP: true}
+	for _, raw := range []string{
+		"https://169.254.169.254/latest/meta-data",
+		"http://[fe80::1]/obj",
+		"https://0.0.0.0/obj",
+		"https://metadata.google.internal/computeMetadata/v1/",
+	} {
+		if _, err := d.fetchPresigned(context.Background(), raw, 0); err == nil {
+			t.Errorf("fetchPresigned(%q) succeeded, want error", raw)
 		}
 	}
 }

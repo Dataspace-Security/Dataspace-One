@@ -711,6 +711,8 @@ the device reports no restart pending.
 
 #### Patch signing key rotation
 
+The sync request may carry `lenient_tickets: true` when this agent accepts a ticket field it does not know. Agents that omit it are sent the ticket shape from main: no `kind`, `keep_apps_open`, `health_checks`, window days, window timezone, or restart flags. A repair is not signed for them.
+
 The sync request may carry `key_rotation_seq` (the last rotation the device applied, 0 if
 none) and the response may carry `key_rotations`: up to 8 `SignedPatchKeyRotation`
 (`doc`, `signature`, `signer_key_id`) with a higher sequence, in ascending order. Enrollment

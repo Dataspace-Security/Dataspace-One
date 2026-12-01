@@ -338,7 +338,8 @@ func (db *DB) FilteredNotifications(ctx context.Context, tenantID, userID uuid.U
 		}
 		rows, err = tx.Query(ctx, `
 			select id, tenant_id, user_id, kind, title, body, link, created_at, read_at,
-			       email_timing, email_after, emailed_at
+			       email_timing, email_after, emailed_at, kind_class,
+			       acknowledged_at, acknowledged_by
 			from notifications `+where+`
 			order by created_at desc, id desc
 			limit $7`, userID, kinds, f.UnreadOnly, f.Since, f.Before, exclude, f.Limit)
@@ -349,7 +350,8 @@ func (db *DB) FilteredNotifications(ctx context.Context, tenantID, userID uuid.U
 		for rows.Next() {
 			var n Notification
 			if err := rows.Scan(&n.ID, &n.TenantID, &n.UserID, &n.Kind, &n.Title, &n.Body, &n.Link,
-				&n.CreatedAt, &n.ReadAt, &n.EmailTiming, &n.EmailAfter, &n.EmailedAt); err != nil {
+				&n.CreatedAt, &n.ReadAt, &n.EmailTiming, &n.EmailAfter, &n.EmailedAt,
+				&n.KindClass, &n.AcknowledgedAt, &n.AcknowledgedBy); err != nil {
 				return err
 			}
 			out.Rows = append(out.Rows, n)

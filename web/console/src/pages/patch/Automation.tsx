@@ -14,8 +14,9 @@ import { useAsync } from "../../lib/useAsync";
 import { ConfirmButton, EmptyState, Notice } from "../../components/ui";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
+import { TimeField } from "../../components/date-time";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { CARD, CardHead, PanelHead } from "./shared";
+import { CARD, CardHead, NUM, PanelHead } from "./shared";
 
 /**
  * Automation, on the Patches page (owners and admins): auto-approve rules,
@@ -34,6 +35,8 @@ export function AutomationPanel({ onChanged }: { onChanged: () => void }) {
         description="Standing approvals, how machines restart after an update, and the known-exploited list that ranks patches first."
       />
       <RulesCard onChanged={onChanged} />
+      <ApprovalRulesCard onChanged={onChanged} />
+      <AutoDownloadPolicyCard />
       <RebootCard />
       <KEVCard onChanged={onChanged} />
     </section>
@@ -143,10 +146,10 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
               onChange={(e) => setDraft({ ...draft, name: e.target.value })}
             />
           </div>
-          <fieldset className="field">
-            <legend>Classifications (none: any)</legend>
+          <fieldset className="m-0 flex flex-wrap gap-x-4 gap-y-1 border-0 p-0">
+            <legend className="mb-1 w-full text-xs font-semibold">Classifications. None selected means any.</legend>
             {CLASSIFICATIONS.map((c) => (
-              <label key={c} className="checkbox">
+              <label key={c} className="checkbox !mb-0">
                 <input
                   type="checkbox"
                   checked={draft.classifications.includes(c)}
@@ -161,10 +164,10 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
               </label>
             ))}
           </fieldset>
-          <fieldset className="field">
-            <legend>Severities (none: any)</legend>
+          <fieldset className="m-0 flex flex-wrap gap-x-4 gap-y-1 border-0 p-0">
+            <legend className="mb-1 w-full text-xs font-semibold">Severities. None selected means any.</legend>
             {SEVERITIES.map((s) => (
-              <label key={s} className="checkbox">
+              <label key={s} className="checkbox !mb-0">
                 <input
                   type="checkbox"
                   checked={draft.severities.includes(s)}
@@ -196,7 +199,7 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
             <Input
               id="rule-delay"
               type="number"
-              className="max-w-[120px]"
+              className={NUM}
               min={0}
               max={8760}
               value={draft.delay_hours}
@@ -206,21 +209,22 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
             />
           </div>
           <div className="field">
-            <label htmlFor="rule-ring">Deploy on its own up to</label>
-            <select
-              id="rule-ring"
-              className="select"
-              value={draft.max_ring}
-              onChange={(e) =>
-                setDraft({ ...draft, max_ring: Number(e.target.value) })
-              }
+            <label htmlFor="rule-ring">Stop automatic rollout at</label>
+            <Select
+              value={String(draft.max_ring)}
+              onValueChange={(v) => setDraft({ ...draft, max_ring: Number(v) })}
             >
-              {FLEET_RINGS.map((name, i) => (
-                <option key={name} value={i}>
-                  the {name} ring
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="rule-ring" className="w-full max-w-md">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {FLEET_RINGS.map((name, i) => (
+                  <SelectItem key={name} value={String(i)}>
+                    The {name} ring. It does not widen past this.
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="field">
             <label htmlFor="rule-speed">Speed</label>
@@ -329,7 +333,7 @@ function RebootCard() {
           value={r.mode}
           onValueChange={(v) => set({ mode: v })}
         >
-          <SelectTrigger id="rb-mode">
+          <SelectTrigger id="rb-mode" className="w-full max-w-md">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -346,72 +350,35 @@ function RebootCard() {
         </Select>
       </div>
       {r.mode === "deferrable" ? (
-        <>
+        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 [&_.field]:mb-0">
           <div className="field">
-            <label htmlFor="rb-n">
-              The user may put it off (times, 0 = no limit by count)
-            </label>
-            <Input
-              id="rb-n"
-              type="number"
-              className="max-w-[120px]"
-              min={0}
-              max={20}
-              value={r.max_deferrals}
-              onChange={(e) => set({ max_deferrals: Number(e.target.value) })}
-            />
+            <label htmlFor="rb-n">Times they may wait (0 = no cap)</label>
+            <Input id="rb-n" type="number" className={NUM} min={0} max={20} value={r.max_deferrals} onChange={(e) => set({ max_deferrals: Number(e.target.value) })} />
           </div>
           <div className="field">
-            <label htmlFor="rb-h">
-              for at most (hours, 0 = no limit by time)
-            </label>
-            <Input
-              id="rb-h"
-              type="number"
-              className="max-w-[120px]"
-              min={0}
-              max={720}
-              value={r.max_defer_hours}
-              onChange={(e) => set({ max_defer_hours: Number(e.target.value) })}
-            />
+            <label htmlFor="rb-h">For at most (hours, 0 = no cap)</label>
+            <Input id="rb-h" type="number" className={NUM} min={0} max={720} value={r.max_defer_hours} onChange={(e) => set({ max_defer_hours: Number(e.target.value) })} />
           </div>
           <div className="field">
-            <label htmlFor="rb-step">One deferral lasts (minutes)</label>
-            <Input
-              id="rb-step"
-              type="number"
-              className="max-w-[120px]"
-              min={5}
-              max={1440}
-              value={r.defer_step_minutes}
-              onChange={(e) =>
-                set({ defer_step_minutes: Number(e.target.value) })
-              }
-            />
+            <label htmlFor="rb-step">Each wait lasts (minutes)</label>
+            <Input id="rb-step" type="number" className={NUM} min={5} max={1440} value={r.defer_step_minutes} onChange={(e) => set({ defer_step_minutes: Number(e.target.value) })} />
           </div>
-        </>
+        </div>
       ) : null}
       {r.mode !== "never" ? (
         <>
-          <div className="field">
-            <label htmlFor="rb-ws">
-              Maintenance window start (UTC
-              {r.mode === "deferrable" ? ", optional" : ""})
-            </label>
-            <Input
+          <div className="grid items-start gap-3 sm:grid-cols-2">
+            <TimeField
               id="rb-ws"
-              type="time"
+              label={`Window start, UTC${r.mode === "deferrable" ? " (optional)" : ""}`}
               value={r.window_start}
-              onChange={(e) => set({ window_start: e.target.value })}
+              onChange={(v) => set({ window_start: v })}
             />
-          </div>
-          <div className="field">
-            <label htmlFor="rb-we">Maintenance window end (UTC)</label>
-            <Input
+            <TimeField
               id="rb-we"
-              type="time"
+              label="Window end, UTC"
               value={r.window_end}
-              onChange={(e) => set({ window_end: e.target.value })}
+              onChange={(v) => set({ window_end: v })}
             />
           </div>
           <div className="field">
@@ -421,7 +388,7 @@ function RebootCard() {
             <Input
               id="rb-cd"
               type="number"
-              className="max-w-[120px]"
+              className={NUM}
               min={1}
               max={120}
               value={r.countdown_minutes}
@@ -506,5 +473,298 @@ function KEVCard({ onChanged }: { onChanged: () => void }) {
         </Button>
       </div>
     </form>
+  );
+}
+
+function ApprovalRulesCard({ onChanged }: { onChanged: () => void }) {
+  const loaded = useAsync(() => patchLiveApi.approvalSettings(), []);
+  const general = useAsync(() => patchLiveApi.patchSettings(), []);
+  const [minApprovers, setMinApprovers] = useState(1);
+  const [sod, setSod] = useState(false);
+  const [critDays, setCritDays] = useState(7);
+  const [highDays, setHighDays] = useState(30);
+  const [medDays, setMedDays] = useState(60);
+  const [lowDays, setLowDays] = useState(90);
+  const [unverifiedHrs, setUnverifiedHrs] = useState(6);
+  const [autoRepair, setAutoRepair] = useState(false);
+  const [seeded, setSeeded] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const [notice, setNotice] = useState<string | undefined>();
+
+  if (!seeded && loaded.data && general.data) {
+    const a = loaded.data;
+    setMinApprovers(a.min_approvers || 1);
+    setSod(Boolean(a.separation_of_duties));
+    setCritDays(a.deadline_critical_hours ? Math.round(a.deadline_critical_hours / 24) : 7);
+    setHighDays(a.deadline_high_hours ? Math.round(a.deadline_high_hours / 24) : 30);
+    setMedDays(a.deadline_medium_hours ? Math.round(a.deadline_medium_hours / 24) : 60);
+    setLowDays(a.deadline_low_hours ? Math.round(a.deadline_low_hours / 24) : 90);
+    setUnverifiedHrs(general.data.unverified_after_hours || 6);
+    setAutoRepair(Boolean(general.data.auto_repair));
+    setSeeded(true);
+  }
+
+  const save = async () => {
+    setBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      await patchLiveApi.setApprovalSettings({
+        min_approvers: minApprovers,
+        separation_of_duties: sod,
+        deadline_critical_hours: Math.max(1, critDays) * 24,
+        deadline_high_hours: Math.max(1, highDays) * 24,
+        deadline_medium_hours: Math.max(1, medDays) * 24,
+        deadline_low_hours: Math.max(1, lowDays) * 24,
+      });
+      await patchLiveApi.setPatchSettings({
+        unverified_after_hours: Math.max(1, unverifiedHrs),
+        auto_repair: autoRepair,
+      });
+      setNotice("Approval rules, severity deadlines, and verification timeout saved.");
+      loaded.reload();
+      general.reload();
+      onChanged();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save approval rules");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form
+      className={CARD}
+      onSubmit={(e) => {
+        e.preventDefault();
+        void save();
+      }}
+    >
+      <CardHead
+        title="Approval rules and deadlines"
+        description="How many people must approve, how long each severity may wait, and when a missing install is repaired."
+      />
+      {error ? <Notice>{error}</Notice> : null}
+      {notice ? <Notice tone="success">{notice}</Notice> : null}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6 [&_.field]:mb-0">
+        <div className="field">
+          <label htmlFor="pol-min-approvers" title="Distinct people required before a package or deployment proceeds.">Approvers</label>
+          <Input id="pol-min-approvers" type="number" className={NUM} min={1} max={10} value={minApprovers} onChange={(e) => setMinApprovers(Number(e.target.value))} />
+        </div>
+        <div className="field">
+          <label htmlFor="pol-unverified-hrs" title="Hours an install may wait for inventory before it counts as failed.">Confirm within (h)</label>
+          <Input id="pol-unverified-hrs" type="number" className={NUM} min={1} max={720} value={unverifiedHrs} onChange={(e) => setUnverifiedHrs(Number(e.target.value))} />
+        </div>
+        <div className="field">
+          <label htmlFor="pol-dl-crit" title="Days until a critical update is non-compliant.">Critical (days)</label>
+          <Input id="pol-dl-crit" type="number" className={NUM} min={1} value={critDays} onChange={(e) => setCritDays(Number(e.target.value))} />
+        </div>
+        <div className="field">
+          <label htmlFor="pol-dl-high" title="Days until a high update is non-compliant.">High (days)</label>
+          <Input id="pol-dl-high" type="number" className={NUM} min={1} value={highDays} onChange={(e) => setHighDays(Number(e.target.value))} />
+        </div>
+        <div className="field">
+          <label htmlFor="pol-dl-med" title="Days until a medium update is non-compliant.">Medium (days)</label>
+          <Input id="pol-dl-med" type="number" className={NUM} min={1} value={medDays} onChange={(e) => setMedDays(Number(e.target.value))} />
+        </div>
+        <div className="field">
+          <label htmlFor="pol-dl-low" title="Days until a low update is non-compliant.">Low (days)</label>
+          <Input id="pol-dl-low" type="number" className={NUM} min={1} value={lowDays} onChange={(e) => setLowDays(Number(e.target.value))} />
+        </div>
+      </div>
+      <div className="flex flex-wrap gap-x-6 gap-y-2">
+      <label className="checkbox !mb-0" title="The person who approved a package cannot deploy it.">
+        <input type="checkbox" checked={sod} onChange={(e) => setSod(e.target.checked)} />
+        Approver cannot deploy the same package
+      </label>
+      <label className="checkbox !mb-0" title="Opens a repair deployment for approval. A rollback or a block is left alone.">
+        <input type="checkbox" checked={autoRepair} onChange={(e) => setAutoRepair(e.target.checked)} />
+        Repair a device when a verified install disappears
+      </label>
+      </div>
+      <Button type="submit" intent="approve" disabled={busy} title="Save approval rules, SLA deadlines, and verification timeout for this workspace.">
+        {busy ? "Saving…" : "Save approval rules"}
+      </Button>
+    </form>
+  );
+}
+
+function AutoDownloadPolicyCard() {
+  const st = useAsync(() => patchLiveApi.acqPolicy(), []);
+  const [appId, setAppId] = useState("");
+  const [product, setProduct] = useState("Windows 11 Version 24H2");
+  const [maxGB, setMaxGB] = useState<number | undefined>();
+  const [keepN, setKeepN] = useState<number | undefined>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const [notice, setNotice] = useState<string | undefined>();
+
+  const cur = st.data?.file?.policy;
+  const maxDown = maxGB ?? cur?.limits?.max_download_gb_per_run ?? 0;
+  const keepLast = keepN ?? cur?.limits?.keep_last_n_versions ?? 0;
+
+  const save = async (next: NonNullable<typeof cur>, reason: string) => {
+    setBusy(true);
+    setError(undefined);
+    setNotice(undefined);
+    try {
+      const res = await patchLiveApi.setAcqPolicy({ policy: next, reason });
+      setNotice(res.requires_approval ? "Submitted source change for second administrator approval." : `Saved auto-download policy v${res.file.policy_version}.`);
+      st.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save auto-download policy");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const addApp = () => {
+    if (!appId.trim() || !cur) return;
+    const next = {
+      ...cur,
+      apps: [...(cur.apps ?? []), { source: "winget", id: appId.trim(), arch: ["x64"], channel: "latest", enabled: true, note: "" }],
+    };
+    setAppId("");
+    void save(next, `Add ${appId.trim()}`);
+  };
+
+  const addWin = () => {
+    if (!product.trim() || !cur) return;
+    const next = {
+      ...cur,
+      windows: [...(cur.windows ?? []), { product: product.trim(), build: 26100, arch: "x64", classification: "security", enabled: true }],
+    };
+    void save(next, `Track ${product.trim()}`);
+  };
+
+  return (
+    <div className={CARD}>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <CardHead
+          title="Auto-download policy"
+          description="A new source waits for a second administrator. Nothing is downloaded unless this server may reach the internet."
+        />
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busy || st.data?.outbound_enabled === false}
+          title={st.data?.outbound_enabled === false ? "This server is not allowed to download. Set DLP_PATCH_ACQUIRE=1 on a host that may reach the internet." : "Ask this server to fetch approved requests now."}
+          onClick={() => {
+            setBusy(true);
+            setError(undefined);
+            patchLiveApi
+              .runNowAcqPolicy()
+              .then(() => {
+                setNotice("Acquisition Run now requested.");
+                st.reload();
+              })
+              .catch((err) => setError(err instanceof Error ? err.message : "Run now failed"))
+              .finally(() => setBusy(false));
+          }}
+        >
+          Run now
+        </Button>
+      </div>
+      {error ? <Notice>{error}</Notice> : null}
+      {notice ? <Notice tone="success">{notice}</Notice> : null}
+      {st.data?.pending ? (
+        <div className="mb-3 rounded-[8px] border border-border bg-muted/40 p-3 text-xs">
+          <p className="m-0 font-medium">
+            Pending source change proposed by {st.data.pending.proposed_by} ({relativeTime(st.data.pending.proposed_at)})
+          </p>
+          <div className="mt-2 flex gap-2">
+            <Button
+              type="button"
+              size="sm"
+              intent="approve"
+              disabled={busy}
+              onClick={() => {
+                if (!st.data?.pending) return;
+                setBusy(true);
+                patchLiveApi
+                  .approveAcqPolicy(st.data.pending.id)
+                  .then(() => {
+                    setNotice("Pending auto-download policy approved.");
+                    st.reload();
+                  })
+                  .catch((err) => setError(err instanceof Error ? err.message : "Approve failed"))
+                  .finally(() => setBusy(false));
+              }}
+            >
+              Approve change
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => {
+                if (!st.data?.pending) return;
+                setBusy(true);
+                patchLiveApi
+                  .rejectAcqPolicy(st.data.pending.id, "Rejected in console")
+                  .then(() => {
+                    setNotice("Pending change rejected.");
+                    st.reload();
+                  })
+                  .catch((err) => setError(err instanceof Error ? err.message : "Reject failed"))
+                  .finally(() => setBusy(false));
+              }}
+            >
+              Reject
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {cur ? (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-end gap-3 [&_.field]:mb-0">
+            <div className="field">
+              <label htmlFor="acq-max-gb">Max GB per run (0 = no cap)</label>
+              <Input id="acq-max-gb" type="number" className={NUM} min={0} max={10000} value={maxDown} onChange={(e) => setMaxGB(Number(e.target.value))} />
+            </div>
+            <div className="field">
+              <label htmlFor="acq-keep-n">Versions to keep (0 = by age)</label>
+              <Input id="acq-keep-n" type="number" className={NUM} min={0} max={100} value={keepLast} onChange={(e) => setKeepN(Number(e.target.value))} />
+            </div>
+            <div className="field min-w-[220px] flex-1">
+              <label htmlFor="acq-win">Windows release</label>
+              <Input id="acq-win" className="h-9" value={product} onChange={(e) => setProduct(e.target.value)} />
+            </div>
+            <Button type="button" size="sm" variant="outline" disabled={busy || !product.trim()} onClick={addWin}>Add</Button>
+            <div className="field min-w-[180px] flex-1">
+              <label htmlFor="acq-app">Winget id</label>
+              <Input id="acq-app" className="h-9" placeholder="Mozilla.Firefox" value={appId} onChange={(e) => setAppId(e.target.value)} />
+            </div>
+            <Button type="button" size="sm" variant="outline" disabled={busy || !appId.trim()} onClick={addApp}>Add</Button>
+          </div>
+          {st.data?.outbound_enabled === false ? (
+            <p className="m-0 text-xs text-muted-foreground">This server will not download until DLP_PATCH_ACQUIRE=1 is set.</p>
+          ) : null}
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>
+              Version v{st.data?.file.policy_version ?? 0} · {(cur.windows ?? []).length} Windows · {(cur.apps ?? []).length} apps · {(cur.sources ?? []).length} custom sources
+              {st.data?.run_now_requested_at ? ` · Last run-now: ${relativeTime(st.data.run_now_requested_at)}` : ""}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              intent="approve"
+              disabled={busy}
+              onClick={() =>
+                void save(
+                  { ...cur, limits: { max_download_gb_per_run: maxDown, keep_last_n_versions: keepLast } },
+                  "Update limits",
+                )
+              }
+            >
+              Save auto-download policy
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }

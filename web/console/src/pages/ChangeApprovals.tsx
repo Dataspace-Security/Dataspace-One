@@ -85,9 +85,11 @@ import {
 export function ChangeApprovals({
   session,
   onUnauthenticated,
+  embedded = false,
 }: {
   session: SessionInfo;
   onUnauthenticated: () => void;
+  embedded?: boolean;
 }) {
   const [error, setError] = useState<string | undefined>();
   const [done, setDone] = useState<string | undefined>();
@@ -315,18 +317,29 @@ export function ChangeApprovals({
 
   return (
     <>
-      <PageHeader
-        title="Change approvals"
-        description="A second person checks risky changes before they take effect. Nobody can approve their own change."
-        actions={
+      {embedded ? (
+        <div className="flex flex-wrap items-center justify-end gap-2">
           <InfoTooltip text="Opens the Audit log, where every decision and its note are recorded alongside the change they made.">
             <Link to="/audit" className={buttonVariants({ intent: "export", size: "sm" })}>
               <History aria-hidden="true" />
               Audit log
             </Link>
           </InfoTooltip>
-        }
-      />
+        </div>
+      ) : (
+        <PageHeader
+          title="Change approvals"
+          description="A second person checks risky changes before they take effect. Nobody can approve their own change."
+          actions={
+            <InfoTooltip text="Opens the Audit log, where every decision and its note are recorded alongside the change they made.">
+              <Link to="/audit" className={buttonVariants({ intent: "export", size: "sm" })}>
+                <History aria-hidden="true" />
+                Audit log
+              </Link>
+            </InfoTooltip>
+          }
+        />
+      )}
 
       <div className="mt-4">
         <StatBand cells={cells} />

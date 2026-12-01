@@ -62,10 +62,13 @@ describe("Settings home", () => {
     );
   });
 
-  it("links Legal hold to the retention page without a dead anchor", async () => {
+  it("links the retention tile to the retention page without a dead anchor", async () => {
     m.legalHold.mockResolvedValue(null);
     page();
-    await screen.findByText("Legal hold");
+    // The merged tile (A11): one "Retention & legal hold" tile in
+    // Data & privacy, live hold chip, a plain /settings/retention link.
+    const tile = (await screen.findByText("Retention & legal hold")).closest("a");
+    expect(tile?.getAttribute("href")).toBe("/settings/retention");
     for (const a of screen.getAllByRole("link"))
       expect(a.getAttribute("href") ?? "").not.toContain("#legal-hold");
   });
@@ -137,10 +140,10 @@ describe("Settings home", () => {
     expect(tile.getAttribute("href")).toBe("/notifications/settings");
   });
 
-  it("shows the Workspaces tile once, in Organisation, and keeps My activity and Sign out", async () => {
+  it("shows the Workspaces tile once, under Members & roles, and keeps My activity and Sign out", async () => {
     m.legalHold.mockResolvedValue(null);
     page();
-    await screen.findByText("Legal hold");
+    await screen.findByText("off");
     const links = screen.getAllByRole("link").filter((a) => a.getAttribute("href") === "/workspaces");
     expect(links.length).toBe(1);
     expect(screen.getByText("My activity")).toBeTruthy();
@@ -164,13 +167,17 @@ describe("Settings search finds the two-step tile by the words people type", () 
         <SettingsHome session={{ ...session, role: "owner", email: "owner@alpha.example" }} nav={{}} onSignOut={() => {}} />
       </MemoryRouter>,
     );
+    // The tile's own description stands for the tile: the group's heading
+    // carries the nav item's name too.
+    const signInTile = () =>
+      screen.queryByText("Identity provider, SAML, your own two-step, sessions");
     const box = (await screen.findByRole("searchbox")) as HTMLInputElement;
     for (const word of ["mfa", "2FA", "authenticator"]) {
       fireEvent.change(box, { target: { value: word } });
-      expect(await screen.findByText("Sign-in & SSO")).toBeTruthy();
+      expect(await waitFor(() => signInTile())).toBeTruthy();
     }
     fireEvent.change(box, { target: { value: "zzzz" } });
-    await waitFor(() => expect(screen.queryByText("Sign-in & SSO")).toBeNull());
+    await waitFor(() => expect(signInTile()).toBeNull());
     vi.unstubAllGlobals();
   });
 });

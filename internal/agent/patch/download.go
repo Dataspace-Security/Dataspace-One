@@ -120,8 +120,8 @@ func retryJitter(base time.Duration) time.Duration {
 // times in one call, with jittered backoff in between. On success payload.bin
 // exists and matches the ticket.
 func (d *Downloader) Fetch(ctx context.Context, st *Staged, tk protocol.PatchTicket, progress func(done int64)) error {
-	if tk.Operation != protocol.PatchOpInstall {
-		return errors.New("patch download: only an install ticket has a payload")
+	if !protocol.OperationHasPayload(tk.Operation) {
+		return errors.New("patch download: this ticket has no payload")
 	}
 	var lastErr error
 	restart := false
@@ -174,15 +174,7 @@ func (d *Downloader) transfer(ctx context.Context, st *Staged, tk protocol.Patch
 	dctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
-	var resp *http.Response
-	switch grant.Mode {
-	case protocol.PatchGrantPresigned:
-		resp, err = d.fetchPresigned(dctx, grant.URL, have)
-	case protocol.PatchGrantStream:
-		resp, err = d.Source.PatchContent(dctx, tk.DeploymentID, tk.PackageID, have)
-	default:
-		return false, fmt.Errorf("patch download: unknown grant mode %q", grant.Mode)
-	}
+	resp, err := d.openGrant(dctx, tk, grant, have)
 	if err != nil {
 		return false, err
 	}
@@ -243,6 +235,12 @@ func (d *Downloader) transfer(ctx context.Context, st *Staged, tk protocol.Patch
 		return progressed, io.ErrUnexpectedEOF // short: keep the partial and resume
 	case n != tk.Size || !strings.EqualFold(h, tk.SHA256):
 		_ = os.Remove(part)
+		if grant.MirrorURL != "" {
+			// A mirror that returns the wrong bytes must not pin the site.
+			// The same attempt continues from the central grant.
+			grant.MirrorURL = ""
+			return d.transfer(ctx, st, tk, grant, progress)
+		}
 		return progressed, ErrDownloadMismatch
 	}
 	if err := os.Rename(part, st.PayloadPath()); err != nil {
@@ -250,6 +248,29 @@ func (d *Downloader) transfer(ctx context.Context, st *Staged, tk protocol.Patch
 	}
 	syncDir(st.Dir)
 	return progressed, nil
+}
+
+// openGrant fetches the package. A site mirror is tried first when the
+// grant names one; a transport error or a non-success status falls back
+// to the central grant. The bytes are still checked against the ticket.
+func (d *Downloader) openGrant(ctx context.Context, tk protocol.PatchTicket, grant protocol.PatchDownloadGrant, from int64) (*http.Response, error) {
+	if grant.MirrorURL != "" {
+		resp, err := d.fetchPresigned(ctx, grant.MirrorURL, from)
+		if err == nil && (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusPartialContent) {
+			return resp, nil
+		}
+		if resp != nil {
+			resp.Body.Close()
+		}
+	}
+	switch grant.Mode {
+	case protocol.PatchGrantPresigned:
+		return d.fetchPresigned(ctx, grant.URL, from)
+	case protocol.PatchGrantStream:
+		return d.Source.PatchContent(ctx, tk.DeploymentID, tk.PackageID, from)
+	default:
+		return nil, fmt.Errorf("patch download: unknown grant mode %q", grant.Mode)
+	}
 }
 
 // fetchPresigned GETs a presigned URL with the plain client. It requires https
@@ -261,6 +282,9 @@ func (d *Downloader) fetchPresigned(ctx context.Context, raw string, from int64)
 	}
 	if u.Scheme != "https" && !(u.Scheme == "http" && d.AllowHTTP) {
 		return nil, fmt.Errorf("patch download: refusing %s presigned URL (https required)", u.Scheme)
+	}
+	if isBlockedPresignedHost(u.Hostname()) {
+		return nil, fmt.Errorf("patch download: refusing link-local or unspecified host %q", u.Hostname())
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
@@ -280,6 +304,20 @@ func (d *Downloader) fetchPresigned(ctx context.Context, raw string, from int64)
 		return nil, errRedirectRefused
 	}
 	return resp, nil
+}
+
+// isBlockedPresignedHost blocks link-local / cloud-metadata (169.254.0.0/16,
+// fe80::/10) and unspecified addresses while still permitting enterprise LAN
+// distribution points and localhost test servers.
+func isBlockedPresignedHost(host string) bool {
+	if strings.EqualFold(host, "metadata.google.internal") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified()
 }
 
 // rangeStartsAt reports whether a Content-Range header ("bytes 10-99/100")

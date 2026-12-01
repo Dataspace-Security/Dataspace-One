@@ -13,6 +13,35 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/verdict"
 )
 
+// settleTimeoutTruth reconciles a recorded event with the answer the channel
+// actually gave when its decision budget ran out.
+//
+// The channel answers the kernel (or the user's click) within its budget and
+// does not wait for a slow content inspection: on a fail-open timeout it
+// answers allow, so the data goes through even under a block policy. The
+// decider that is still evaluating that same operation finishes after the
+// answer and would otherwise spool "policy blocked it" -- the opposite of
+// what happened. When the budget has already expired, stamp the record to
+// match the answer that actually went out.
+//
+// ctx is the channel's budgeted decision context; it is a plain (never
+// deadline-carrying) context on the paths that have no budget, in which case
+// nothing was ever answered on a timeout and the record stands as computed.
+func (a *Agent) settleTimeoutTruth(ctx context.Context, obs collector.Observation, result *decision.Result) {
+	if ctx == nil || ctx.Err() != context.DeadlineExceeded {
+		return
+	}
+	// A fail-closed policy answers a budget expiry with a deny: the operation
+	// was actually stopped, so the record (Enforced already true) is the
+	// truth and is left alone. Only a fail-open expiry let the data through,
+	// and that is the record to correct.
+	if a.loop.FailClosedFor(obs) {
+		return
+	}
+	result.Event.Verdict.Enforced = false
+	result.Event.Verdict.AnsweredByTimeout = true
+}
+
 // shimDecider answers the kernel shim from the same decision loop the
 // collectors use.
 //
@@ -22,8 +51,8 @@ import (
 // customer uses before turning blocking on.
 type shimDecider struct{ a *Agent }
 
-func (d shimDecider) Evaluate(obs collector.Observation) (verdict.Result, error) {
-	result, err := d.a.decideAndRecord(obs, "enforced")
+func (d shimDecider) Evaluate(ctx context.Context, obs collector.Observation) (verdict.Result, error) {
+	result, err := d.a.decideAndRecord(ctx, obs, "enforced")
 	if err != nil {
 		return verdict.Result{}, err
 	}
@@ -46,9 +75,14 @@ func (d shimDecider) Evaluate(obs collector.Observation) (verdict.Result, error)
 // say why, and an incident nobody can review, which is most of what a DLP
 // deployment is bought for.
 //
+// ctx is the channel's budgeted decision context. The caller still records
+// after the budget has expired (that is how a slow inspection is observed
+// without a leak), so the record is reconciled with the answer that actually
+// went out before it is spooled: see settleTimeoutTruth.
+//
 // Spooling failure is logged and swallowed. Failing to record a block is bad;
 // failing to answer the thing that is holding a user's click is worse.
-func (a *Agent) decideAndRecord(obs collector.Observation, what string) (decision.Result, error) {
+func (a *Agent) decideAndRecord(ctx context.Context, obs collector.Observation, what string) (decision.Result, error) {
 	result, err := a.loop.Evaluate(obs)
 	if err != nil {
 		return decision.Result{}, err
@@ -56,6 +90,7 @@ func (a *Agent) decideAndRecord(obs collector.Observation, what string) (decisio
 	// The shim applies this verdict as it is: a single-use grant that waived
 	// it is spent exactly when the operation is let through.
 	a.loop.Settle(result, !result.Applied)
+	a.settleTimeoutTruth(ctx, obs, &result)
 	a.record(result, what)
 	return result, nil
 }
@@ -92,7 +127,7 @@ type browserDecider struct{ a *Agent }
 // content that the browser server's own cache has resolved by the time it
 // reaches here, if it has been resolved at all. Either way: one operation,
 // one event, whichever way it was decided, and none while it still is not.
-func (d browserDecider) Evaluate(obs collector.Observation) (browser.Result, error) {
+func (d browserDecider) Evaluate(ctx context.Context, obs collector.Observation) (browser.Result, error) {
 	result, err := d.a.loop.Evaluate(obs)
 	if err != nil {
 		return browser.Result{}, err
@@ -107,6 +142,10 @@ func (d browserDecider) Evaluate(obs collector.Observation) (browser.Result, err
 	// allowed answer it sent back in time -- and settles the single-use
 	// grants this decision holds then (browser.Result.Settle).
 	wrapped.Settle = d.a.loop.Settler(result)
+	// When the extension's budget expired, the operation was let through and
+	// the record must say so: a block recorded for a click that actually
+	// happened is the same lie as the kernel path's.
+	d.a.settleTimeoutTruth(ctx, obs, &result)
 	if !pending {
 		d.a.record(result, "browser")
 		// Only a recorded event can be reported as a false positive.

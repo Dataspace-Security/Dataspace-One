@@ -55,17 +55,45 @@ func (s *Server) patchLiveRoutes() {
 	s.mux.Handle("POST /api/v1/patch/deployments/{id}/pull", s.authenticated(s.handlePatchPull))
 	s.mux.Handle("GET /api/v1/patch/kev", s.authenticated(s.handleGetPatchKEV))
 	s.mux.Handle("POST /api/v1/patch/kev", s.authenticated(s.handleImportPatchKEV))
+	s.mux.Handle("POST /api/v1/patch/cve-scores", s.authenticated(s.handleImportCVEScores))
 	s.mux.Handle("GET /api/v1/patch/rules", s.authenticated(s.handleListPatchRules))
 	s.mux.Handle("POST /api/v1/patch/rules", s.authenticated(s.handleCreatePatchRule))
 	s.mux.Handle("PUT /api/v1/patch/rules/{id}", s.authenticated(s.handleUpdatePatchRule))
 	s.mux.Handle("DELETE /api/v1/patch/rules/{id}", s.authenticated(s.handleDeletePatchRule))
 	s.mux.Handle("GET /api/v1/patch/settings/reboot", s.authenticated(s.handleGetPatchReboot))
 	s.mux.Handle("PUT /api/v1/patch/settings/reboot", s.authenticated(s.handleSetPatchReboot))
+	s.mux.Handle("GET /api/v1/patch/settings/approval", s.authenticated(s.handleGetPatchApprovalSettings))
+	s.mux.Handle("PUT /api/v1/patch/settings/approval", s.authenticated(s.handleSetPatchApprovalSettings))
+	s.mux.Handle("GET /api/v1/patch/settings/general", s.authenticated(s.handleGetPatchGeneralSettings))
+	s.mux.Handle("PUT /api/v1/patch/settings/general", s.authenticated(s.handleSetPatchGeneralSettings))
 	s.mux.Handle("GET /api/v1/patch/controls", s.authenticated(s.handleListPatchControls))
 	s.mux.Handle("POST /api/v1/patch/controls", s.authenticated(s.handleCreatePatchControl))
 	s.mux.Handle("PUT /api/v1/patch/controls/{id}", s.authenticated(s.handleUpdatePatchControl))
 	s.mux.Handle("POST /api/v1/patch/controls/{id}/retire", s.authenticated(s.handleRetirePatchControl))
 	s.mux.Handle("GET /api/v1/patch/devices/{id}", s.authenticated(s.handlePatchDevice))
+	s.mux.Handle("GET /api/v1/patch/devices/{id}/history", s.authenticated(s.handlePatchDeviceHistory))
+	s.mux.Handle("POST /api/v1/patch/devices/{id}/restart", s.authenticated(s.handlePatchDeviceRestart))
+	s.mux.Handle("PUT /api/v1/patch/devices/{id}/meta", s.authenticated(s.handlePatchDeviceMeta))
+	s.mux.Handle("POST /api/v1/patch/devices/bulk-meta", s.authenticated(s.handlePatchDevicesBulkMeta))
+	// Exceptions (G-53, G-54) and deployment prerequisites (G-52).
+	s.mux.Handle("GET /api/v1/patch/exceptions", s.authenticated(s.handleListPatchExceptions))
+	s.mux.Handle("POST /api/v1/patch/exceptions", s.authenticated(s.handleCreatePatchException))
+	s.mux.Handle("DELETE /api/v1/patch/exceptions/{id}", s.authenticated(s.handleDeletePatchException))
+	s.mux.Handle("PUT /api/v1/patch/deployments/{id}/prerequisite", s.authenticated(s.handleSetPatchPrerequisite))
+	// Maintenance windows and network limits (G-50, G-51).
+	s.mux.Handle("GET /api/v1/patch/maintenance-windows", s.authenticated(s.handleListMaintenanceWindows))
+	s.mux.Handle("POST /api/v1/patch/maintenance-windows", s.authenticated(s.handleCreateMaintenanceWindow))
+	s.mux.Handle("PUT /api/v1/patch/maintenance-windows/{id}", s.authenticated(s.handleUpdateMaintenanceWindow))
+	s.mux.Handle("DELETE /api/v1/patch/maintenance-windows/{id}", s.authenticated(s.handleDeleteMaintenanceWindow))
+	s.mux.Handle("GET /api/v1/patch/network-limits", s.authenticated(s.handleListNetworkLimits))
+	s.mux.Handle("PUT /api/v1/patch/network-limits/fleet", s.authenticated(s.handleSetFleetNetworkLimit))
+	s.mux.Handle("PUT /api/v1/patch/network-limits/sites/{site}", s.authenticated(s.handleSetSiteNetworkLimit))
+	s.mux.Handle("GET /api/v1/patch/distribution-points", s.authenticated(s.handleListDistributionPoints))
+	s.mux.Handle("PUT /api/v1/patch/distribution-points/{site}", s.authenticated(s.handleSetDistributionPoint))
+	s.mux.Handle("DELETE /api/v1/patch/distribution-points/{site}", s.authenticated(s.handleDeleteDistributionPoint))
+	s.mux.Handle("GET /api/v1/patch/blocklist", s.authenticated(s.handleListPatchBlocks))
+	s.mux.Handle("POST /api/v1/patch/packages/{id}/block", s.authenticated(s.handleBlockPatchPackage))
+	s.mux.Handle("DELETE /api/v1/patch/packages/{id}/block", s.authenticated(s.handleUnblockPatchPackage))
 	s.registerExpediteExecutor()
 }
 
@@ -345,6 +373,29 @@ func (s *Server) handleImportPatchKEV(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusCreated, imp)
 }
 
+func (s *Server) handleImportCVEScores(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchIntake)
+	if !ok {
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, patchsvc.MaxScoreBytes+1))
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeError(w, r, http.StatusRequestEntityTooLarge, "the score file is too large")
+			return
+		}
+		writeError(w, r, http.StatusBadRequest, "reading the score file failed")
+		return
+	}
+	imp, err := s.patch.ImportCVEScores(r.Context(), p.TenantID, patchActor(p.Email), raw)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusCreated, imp)
+}
+
 func (s *Server) handleListPatchRules(w http.ResponseWriter, r *http.Request) {
 	tenantID, ok := s.patchReader(w, r)
 	if !ok {
@@ -447,6 +498,68 @@ func (s *Server) handleSetPatchReboot(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, rs)
 }
 
+func (s *Server) handleGetPatchApprovalSettings(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := s.patchReader(w, r)
+	if !ok {
+		return
+	}
+	ap, err := s.patch.ApprovalSettings(r.Context(), tenantID)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, ap.Wire())
+}
+
+func (s *Server) handleSetPatchApprovalSettings(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	var in patchsvc.ApprovalPolicyWire
+	if err := decodeJSON(w, r, &in); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	ap, err := s.patch.SetApprovalSettings(r.Context(), p.TenantID, patchActor(p.Email), in.ToPolicy())
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, ap.Wire())
+}
+
+func (s *Server) handleGetPatchGeneralSettings(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := s.patchReader(w, r)
+	if !ok {
+		return
+	}
+	ps, err := s.patch.PatchSettings(r.Context(), tenantID)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, ps)
+}
+
+func (s *Server) handleSetPatchGeneralSettings(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	var in patchsvc.PatchSettings
+	if err := decodeJSON(w, r, &in); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	ps, err := s.patch.SetPatchSettings(r.Context(), p.TenantID, patchActor(p.Email), in)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, ps)
+}
+
 func (s *Server) handleListPatchControls(w http.ResponseWriter, r *http.Request) {
 	tenantID, ok := s.patchReader(w, r)
 	if !ok {
@@ -540,4 +653,465 @@ func (s *Server) handlePatchDevice(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, r, http.StatusOK, st)
+}
+
+// Maintenance window handlers (G-50).
+
+type maintenanceWindowRequest struct {
+	Name           string     `json:"name"`
+	GroupID        *uuid.UUID `json:"group_id,omitempty"`
+	Days           []string   `json:"days"`
+	WindowStart    string     `json:"window_start"`
+	WindowEnd      string     `json:"window_end"`
+	Timezone       string     `json:"timezone"`
+	RestartAllowed bool       `json:"restart_allowed"`
+}
+
+func (s *Server) handleListMaintenanceWindows(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := s.patchReader(w, r)
+	if !ok {
+		return
+	}
+	windows, err := s.patch.ListMaintenanceWindows(r.Context(), tenantID, nil)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"windows": windows})
+}
+
+func (s *Server) handleCreateMaintenanceWindow(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	var req maintenanceWindowRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	mw, err := s.patch.CreateMaintenanceWindow(r.Context(), p.TenantID, patchActor(p.Email), patchsvc.MaintenanceWindow{
+		GroupID:        req.GroupID,
+		Name:           req.Name,
+		Days:           req.Days,
+		WindowStart:    req.WindowStart,
+		WindowEnd:      req.WindowEnd,
+		Timezone:       req.Timezone,
+		RestartAllowed: req.RestartAllowed,
+	})
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusCreated, mw)
+}
+
+func (s *Server) handleUpdateMaintenanceWindow(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed window id")
+		return
+	}
+	var req maintenanceWindowRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	mw, err := s.patch.UpdateMaintenanceWindow(r.Context(), p.TenantID, patchActor(p.Email), id, patchsvc.MaintenanceWindow{
+		GroupID:        req.GroupID,
+		Name:           req.Name,
+		Days:           req.Days,
+		WindowStart:    req.WindowStart,
+		WindowEnd:      req.WindowEnd,
+		Timezone:       req.Timezone,
+		RestartAllowed: req.RestartAllowed,
+	})
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, mw)
+}
+
+func (s *Server) handleDeleteMaintenanceWindow(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed window id")
+		return
+	}
+	if err := s.patch.DeleteMaintenanceWindow(r.Context(), p.TenantID, patchActor(p.Email), id); err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Network-limit handlers (G-51).
+
+type networkLimitRequest struct {
+	Site            string `json:"site,omitempty"`
+	DownloadCapKbps int    `json:"download_cap_kbps"`
+	SpeedLimitKbps  int    `json:"speed_limit_kbps"`
+	OverrideParent  bool   `json:"override_parent"`
+}
+
+func (s *Server) handleListNetworkLimits(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := s.patchReader(w, r)
+	if !ok {
+		return
+	}
+	fleetCap, err := s.patch.FleetDownloadCap(r.Context(), tenantID)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	siteParam := r.URL.Query().Get("site")
+	var sites []patchsvc.NetworkLimit
+	if siteParam != "" {
+		nl, err := s.patch.SiteLimit(r.Context(), tenantID, siteParam)
+		if err == nil {
+			sites = append(sites, nl)
+		}
+	} else {
+		sites, err = s.patch.ListNetworkLimits(r.Context(), tenantID)
+		if err != nil {
+			s.patchFail(w, r, err)
+			return
+		}
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"fleet_download_cap_kbps": fleetCap,
+		"sites":                   sites,
+	})
+}
+
+func (s *Server) handleSetFleetNetworkLimit(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	var req networkLimitRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	nl, err := s.patch.SetFleetDownloadCap(r.Context(), p.TenantID, patchActor(p.Email), req.DownloadCapKbps)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, nl)
+}
+
+func (s *Server) handleSetSiteNetworkLimit(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	site := r.PathValue("site")
+	var req networkLimitRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	nl, err := s.patch.SetSiteLimit(r.Context(), p.TenantID, patchActor(p.Email), site, req.DownloadCapKbps, req.SpeedLimitKbps, req.OverrideParent)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, nl)
+}
+
+func (s *Server) handleListPatchBlocks(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := s.patchReader(w, r)
+	if !ok {
+		return
+	}
+	rows, err := s.patch.Blocks(r.Context(), tenantID)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"blocked": rows})
+}
+
+func (s *Server) handleBlockPatchPackage(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	var req struct {
+		Reason    string `json:"reason"`
+		Uninstall bool   `json:"uninstall"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	out, err := s.patch.BlockPackage(r.Context(), p.TenantID, patchActor(p.Email), r.PathValue("id"), req.Reason, req.Uninstall)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, out)
+}
+
+func (s *Server) handleUnblockPatchPackage(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	if err := s.patch.UnblockPackage(r.Context(), p.TenantID, patchActor(p.Email), r.PathValue("id")); err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"blocked": false})
+}
+
+func (s *Server) handleListDistributionPoints(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := s.patchReader(w, r)
+	if !ok {
+		return
+	}
+	out, err := s.patch.ListDistributionPoints(r.Context(), tenantID)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	if out == nil {
+		out = []patchsvc.DistributionPoint{}
+	}
+	writeJSON(w, r, http.StatusOK, out)
+}
+
+func (s *Server) handleDeleteDistributionPoint(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	if err := s.patch.DeleteDistributionPoint(r.Context(), p.TenantID, patchActor(p.Email), r.PathValue("site")); err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"deleted": true})
+}
+
+func (s *Server) handleSetDistributionPoint(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	var req struct {
+		BaseURL string `json:"base_url"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	dp, err := s.patch.SetDistributionPoint(r.Context(), p.TenantID, patchActor(p.Email), r.PathValue("site"), req.BaseURL)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, dp)
+}
+
+// --- Endpoint history, remote restart, metadata, exceptions, prerequisites --
+
+func (s *Server) handlePatchDeviceHistory(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := s.patchReader(w, r)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed device id")
+		return
+	}
+	if r.URL.Query().Get("format") == "csv" {
+		csvBytes, err := s.patch.EndpointHistoryCSV(r.Context(), tenantID, id.String())
+		if err != nil {
+			s.patchFail(w, r, err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="patch-history-%s.csv"`, id.String()))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(csvBytes)
+		return
+	}
+	entries, err := s.patch.ListEndpointHistory(r.Context(), tenantID, id.String(), 200)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"history": entries})
+}
+
+func (s *Server) handlePatchDeviceRestart(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed device id")
+		return
+	}
+	var req patchReasonRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	at, err := s.patch.RequestDeviceRestart(r.Context(), p.TenantID, patchActor(p.Email), id.String(), req.Reason)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"requested_at": at})
+}
+
+func (s *Server) handlePatchDeviceMeta(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed device id")
+		return
+	}
+	var in patchsvc.EndpointMetaInput
+	if err := decodeJSON(w, r, &in); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	n, err := s.patch.BulkUpdateEndpointMeta(r.Context(), p.TenantID, patchActor(p.Email), []string{id.String()}, in)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"updated": n})
+}
+
+type bulkEndpointMetaRequest struct {
+	EndpointIDs []string `json:"endpoint_ids"`
+	Site        *string  `json:"site,omitempty"`
+	Owner       *string  `json:"owner,omitempty"`
+	Criticality *string  `json:"criticality,omitempty"`
+}
+
+func (s *Server) handlePatchDevicesBulkMeta(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	var req bulkEndpointMetaRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	n, err := s.patch.BulkUpdateEndpointMeta(r.Context(), p.TenantID, patchActor(p.Email), req.EndpointIDs, patchsvc.EndpointMetaInput{
+		Site: req.Site, Owner: req.Owner, Criticality: req.Criticality,
+	})
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"updated": n})
+}
+
+type patchExceptionRequest struct {
+	Scope             string `json:"scope"`
+	EndpointID        string `json:"endpoint_id,omitempty"`
+	GroupID           string `json:"group_id,omitempty"`
+	PackageID         string `json:"package_id"`
+	Owner             string `json:"owner"`
+	Reason            string `json:"reason"`
+	ExpiresAt         string `json:"expires_at"`
+	ReinstallOnExpiry bool   `json:"reinstall_on_expiry"`
+}
+
+func (s *Server) handleListPatchExceptions(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := s.patchReader(w, r)
+	if !ok {
+		return
+	}
+	ex, err := s.patch.ListExceptions(r.Context(), tenantID)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"exceptions": ex})
+}
+
+func (s *Server) handleCreatePatchException(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchApprove)
+	if !ok {
+		return
+	}
+	var req patchExceptionRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	exp, err := time.Parse(time.RFC3339, req.ExpiresAt)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "expires_at must be RFC 3339")
+		return
+	}
+	ex, err := s.patch.CreateException(r.Context(), p.TenantID, patchActor(p.Email), patchsvc.PatchExceptionInput{
+		Scope:             req.Scope,
+		EndpointID:        req.EndpointID,
+		GroupID:           req.GroupID,
+		PackageID:         req.PackageID,
+		Owner:             req.Owner,
+		Reason:            req.Reason,
+		ExpiresAt:         exp,
+		ReinstallOnExpiry: req.ReinstallOnExpiry,
+	})
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusCreated, ex)
+}
+
+func (s *Server) handleDeletePatchException(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchApprove)
+	if !ok {
+		return
+	}
+	if err := s.patch.DeleteException(r.Context(), p.TenantID, patchActor(p.Email), r.PathValue("id")); err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (s *Server) handleSetPatchPrerequisite(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	var body struct {
+		PrerequisiteDeploymentID string `json:"prerequisite_deployment_id"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	if err := s.patch.SetPrerequisite(r.Context(), p.TenantID, r.PathValue("id"), body.PrerequisiteDeploymentID); err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]string{"ok": "updated"})
 }

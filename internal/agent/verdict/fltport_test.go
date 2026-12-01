@@ -127,7 +127,7 @@ func waitReply(t *testing.T, p *fakePort) []byte {
 
 type decideFunc func(collector.Observation) (Result, error)
 
-func (f decideFunc) Evaluate(o collector.Observation) (Result, error) { return f(o) }
+func (f decideFunc) Evaluate(_ context.Context, o collector.Observation) (Result, error) { return f(o) }
 
 func blockEverything() decideFunc {
 	return func(collector.Observation) (Result, error) {

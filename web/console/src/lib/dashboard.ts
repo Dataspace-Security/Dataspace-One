@@ -346,7 +346,7 @@ export function needsYou(input: {
             : a.channel,
         )
         .join(", "),
-      href: "/approvals",
+      href: "/requests",
       action: "Decide",
     });
   }
@@ -370,7 +370,7 @@ export function needsYou(input: {
         .slice(0, 2)
         .map((c) => c.requested_by_email || c.action)
         .join(", "),
-      href: "/change-approvals",
+      href: "/requests?tab=changes",
       action: "Review",
     });
   }

@@ -27,8 +27,8 @@ func newSettleDecider(r browser.Result, delay time.Duration) *settleDecider {
 	return d
 }
 
-func (d *settleDecider) Evaluate(obs collector.Observation) (browser.Result, error) {
-	r, err := d.stubDecider.Evaluate(obs)
+func (d *settleDecider) Evaluate(_ context.Context, obs collector.Observation) (browser.Result, error) {
+	r, err := d.stubDecider.Evaluate(context.Background(), obs)
 	r.Settle = func(taken bool) {
 		d.mu.Lock()
 		d.settled = append(d.settled, taken)

@@ -1,4 +1,3 @@
-//go:build dssone_patch_legacy
 
 // Package acqrequest is the "acquisition request": a small JSON file an
 // operator exports from the isolated console (Updates page) and carries to

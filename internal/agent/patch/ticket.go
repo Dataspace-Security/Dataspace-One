@@ -129,10 +129,11 @@ func (t Trust) VerifyTicket(s protocol.SignedPatchTicket) (protocol.PatchTicket,
 		return zeroT, zeroP, ErrBadSignature
 	}
 
-	// 3. Strict decode of the signed bytes.
+	// 3. Decode of the signed bytes. Unknown fields are ignored so an agent
+	// keeps accepting a ticket after the server adds one. The signature is
+	// over the exact bytes, so ignoring a field does not widen what was signed.
 	var tk protocol.PatchTicket
 	dec := json.NewDecoder(bytes.NewReader(s.Ticket))
-	dec.DisallowUnknownFields()
 	if err := dec.Decode(&tk); err != nil {
 		return zeroT, zeroP, fmt.Errorf("%w: %v", ErrMalformed, err)
 	}
@@ -142,7 +143,7 @@ func (t Trust) VerifyTicket(s protocol.SignedPatchTicket) (protocol.PatchTicket,
 	if tk.V != protocol.PatchTicketVersion {
 		return zeroT, zeroP, fmt.Errorf("%w: unsupported version %d", ErrMalformed, tk.V)
 	}
-	if tk.Operation != protocol.PatchOpInstall && tk.Operation != protocol.PatchOpRollback {
+	if tk.Operation != protocol.PatchOpInstall && tk.Operation != protocol.PatchOpRollback && tk.Operation != protocol.PatchOpRepair {
 		return zeroT, zeroP, fmt.Errorf("%w: unknown operation %q", ErrMalformed, tk.Operation)
 	}
 	if s.KeyID != "" && tk.KeyID != s.KeyID {

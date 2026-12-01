@@ -162,6 +162,15 @@ func (s *Sim) Install(ctx context.Context, p manifest.Package, file string) Resu
 		}
 		st.Products = slices.DeleteFunc(st.Products, func(it patchtypes.InventoryItem) bool { return msixMatch(p, it) })
 		st.Products = append(st.Products, patchtypes.InventoryItem{Kind: "appx", ID: p.Msix.PackageFamilyName, Name: p.Msix.Name, Version: p.Msix.Version, Source: "provisioned"})
+	} else if p.Kind == manifest.KindDriver || p.Kind == manifest.KindFirmware || p.Kind == manifest.KindFeature {
+		it, why := channelInventory(p)
+		if why != "" {
+			return Result{State: "failed", ExitCode: -1, Detail: why}
+		}
+		st.Products = slices.DeleteFunc(st.Products, func(old patchtypes.InventoryItem) bool {
+			return old.Kind == it.Kind && strings.EqualFold(old.ID, it.ID)
+		})
+		st.Products = append(st.Products, it)
 	} else if p.Kind == manifest.KindExe {
 		if p.Exe == nil {
 			return Result{State: "failed", ExitCode: -1, Detail: "exe package without an exe block"}
@@ -183,7 +192,7 @@ func (s *Sim) Install(ctx context.Context, p manifest.Package, file string) Resu
 		// An MSI upgrade replaces the product's entry (one per product code),
 		// as Windows Installer does.
 		st.Products = slices.DeleteFunc(st.Products, func(it patchtypes.InventoryItem) bool { return msiCopy(p, it) })
-		st.Products = append(st.Products, patchtypes.InventoryItem{Kind: "product", ID: p.ProductCode, Name: p.Title, Version: p.Version})
+		st.Products = append(st.Products, patchtypes.InventoryItem{Kind: "product", ID: p.ProductCode, Name: p.Title, Version: p.Version, UpgradeCode: p.UpgradeCode})
 	}
 	res := Result{State: "installed", ExitCode: 0, Detail: "simulated install succeeded"}
 	if s.cfg.Reboot {
@@ -193,6 +202,21 @@ func (s *Sim) Install(ctx context.Context, p manifest.Package, file string) Resu
 	if err := s.save(st); err != nil {
 		return Result{State: "failed", ExitCode: 1, Detail: err.Error()}
 	}
+	return res
+}
+
+// Repair re-runs the simulated install. The stand-in has no separate
+// repair engine; a second install is how the tests see a repair.
+func (s *Sim) Repair(ctx context.Context, p manifest.Package, file string) Result {
+	res := s.Install(ctx, p, file)
+	if res.State != "installed" && res.State != "pending_reboot" {
+		return res
+	}
+	if args := repairArgv(p); len(args) > 0 {
+		res.Detail = "repair command: " + strings.Join(args, " ")
+		return res
+	}
+	res.Detail = "simulated repair: " + res.Detail
 	return res
 }
 

@@ -364,7 +364,7 @@ export function InstallPatchDialog({
 /** Small link to the Patches page for approvals. */
 export function ApprovalsLink() {
   return (
-    <Link to="/patches/approvals" className="text-link">
+    <Link to="/requests?tab=patches" className="text-link">
       <Send aria-hidden="true" className="mr-1 inline size-3.5" />
       Open approvals
     </Link>

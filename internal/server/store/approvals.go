@@ -421,34 +421,43 @@ func (db *DB) ListDecidedApprovals(ctx context.Context, tenantID uuid.UUID, limi
 // that is still pending: a request already decided, or one that never
 // existed in this tenant, both fail with ErrApprovalNotFound -- an approver
 // double-clicking Approve should never overwrite a Deny that landed first.
-func (db *DB) DecideApprovalRequest(ctx context.Context, tenantID, id uuid.UUID,
+// DecideApprovalRequestTx records the decision inside a transaction the
+// caller holds, so the decision and its audit row commit together.
+// DecideApprovalRequest is the one-transaction form.
+func (db *DB) DecideApprovalRequestTx(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID,
 	approve bool, decidedBy uuid.UUID, note string) error {
 
 	status := ApprovalDenied
 	if approve {
 		status = ApprovalApproved
 	}
+	var kind string
+	var deviceID uuid.UUID
+	err := tx.QueryRow(ctx, `
+		update approval_requests
+		set status = $3, decided_at = now(), decided_by = $4, note = $5
+		where tenant_id = $1 and id = $2 and status = 'pending'
+		returning kind, device_id`,
+		tenantID, id, status, decidedBy, nullable(note)).Scan(&kind, &deviceID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrApprovalNotFound
+	}
+	if err != nil {
+		return err
+	}
+	// The person who asked for an exception is told the outcome through
+	// their device's exceptions document, so it moves on.
+	if kind == ApprovalKindException {
+		return bumpExceptionSeqTx(ctx, tx, tenantID, deviceID)
+	}
+	return nil
+}
+
+func (db *DB) DecideApprovalRequest(ctx context.Context, tenantID, id uuid.UUID,
+	approve bool, decidedBy uuid.UUID, note string) error {
+
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var kind string
-		var deviceID uuid.UUID
-		err := tx.QueryRow(ctx, `
-			update approval_requests
-			set status = $3, decided_at = now(), decided_by = $4, note = $5
-			where tenant_id = $1 and id = $2 and status = 'pending'
-			returning kind, device_id`,
-			tenantID, id, status, decidedBy, nullable(note)).Scan(&kind, &deviceID)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return ErrApprovalNotFound
-		}
-		if err != nil {
-			return err
-		}
-		// The person who asked for an exception is told the outcome through
-		// their device's exceptions document, so it moves on.
-		if kind == ApprovalKindException {
-			return bumpExceptionSeqTx(ctx, tx, tenantID, deviceID)
-		}
-		return nil
+		return db.DecideApprovalRequestTx(ctx, tx, tenantID, id, approve, decidedBy, note)
 	})
 	if err != nil && !errors.Is(err, ErrApprovalNotFound) {
 		return fmt.Errorf("store: decide approval request: %w", err)

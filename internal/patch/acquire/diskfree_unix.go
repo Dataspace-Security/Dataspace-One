@@ -1,4 +1,4 @@
-//go:build dssone_patch_legacy && unix
+//go:build unix
 
 package acquire
 

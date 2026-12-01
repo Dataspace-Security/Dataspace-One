@@ -54,7 +54,7 @@ describe("the six jobs", () => {
       "/",
       "/incidents",
       "/events",
-      "/approvals",
+      "/requests",
       "/policies",
       "/rollout",
       "/data-types",
@@ -75,7 +75,6 @@ describe("the six jobs", () => {
       "/siem",
       "/ticketing",
       "/notifications",
-      "/change-approvals",
       "/break-glass",
       "/developers",
       "/billing",
@@ -110,10 +109,9 @@ describe("the six jobs", () => {
     ]);
   });
 
-  it("put exception requests with incidents and change approvals in Settings", () => {
-    expect(groupOf("/approvals")).toBe("incidents");
+  it("put requests with incidents and break-glass in Settings", () => {
+    expect(groupOf("/requests")).toBe("incidents");
     expect(groupOf("/events")).toBe("incidents");
-    expect(groupOf("/change-approvals")).toBe("settings");
     expect(groupOf("/break-glass")).toBe("settings");
   });
 });
@@ -127,7 +125,6 @@ describe("groupsFor", () => {
       expect(to).not.toContain("/settings/sign-in");
       expect(to).not.toContain("/billing");
       // ...but leaves them what they can use.
-      expect(to).toContain("/change-approvals");
       expect(to).toContain("/break-glass");
     }
   });
@@ -244,7 +241,7 @@ describe("pageTitle", () => {
     expect(pageTitle("/incidents")).toBe("Incidents · DSS ONE");
     expect(pageTitle("/events")).toBe("Events · DSS ONE");
     // The Requests tab's page keeps the mockup's longer name.
-    expect(pageTitle("/approvals")).toBe("Exception requests · DSS ONE");
+    expect(pageTitle("/requests")).toBe("Requests · DSS ONE");
     expect(pageTitle("/inventory")).toBe("Data at rest · DSS ONE");
   });
   it("names a tab inside a page with the page", () => {

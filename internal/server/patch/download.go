@@ -29,6 +29,9 @@ type DownloadGrant struct {
 	SHA256    string    `json:"sha256"`
 	Size      int64     `json:"size"`
 	FileName  string    `json:"file_name"`
+	// MirrorURL is the device's site distribution point, when one is
+	// configured. Empty means the central grant is the only copy.
+	MirrorURL string `json:"mirror_url,omitempty"`
 }
 
 // maxGrantsPerTarget is how many presigned URLs one assignment may be granted
@@ -160,6 +163,7 @@ func (s *Service) AuthorizeDownload(ctx context.Context, tenantID, deviceID uuid
 		} else {
 			ttl = s.presignTTL.String()
 		}
+		grant.MirrorURL = s.siteMirror(ctx, tx, deviceID, p.SHA256)
 
 		// A presigned URL is a bearer capability, so the number of them one
 		// assignment may mint is capped. The conditional update is the atomic

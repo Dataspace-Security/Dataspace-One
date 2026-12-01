@@ -85,6 +85,30 @@ jobs:
       - name: Race — metrics
         run: CI=1 go test -race -count=1 ./internal/server/metrics/
 
+  # G-117: bounded fuzzing of the untrusted-input surface. The fuzzers replay
+  # their committed corpora as ordinary tests and run a short fuzz pass on top;
+  # a crash is a real bug, not a finding to file. Two minutes of fuzzing per
+  # fuzzer is enough to catch what the corpora miss without doubling the build;
+  # a deeper hunt is `go test -fuzz` by hand (the fuzzer file says how).
+  fuzz:
+    name: Fuzz
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - name: Fuzz manifest (parse, extract, verify)
+        run: go test -run='^$' -fuzz=FuzzParse -fuzztime=2m ./internal/patch/manifest/
+      - name: Fuzz extract
+        run: go test -run='^$' -fuzz=FuzzExtractSafe -fuzztime=2m ./internal/patch/manifest/
+      - name: Fuzz verify
+        run: go test -run='^$' -fuzz=FuzzVerify -fuzztime=2m ./internal/patch/manifest/
+      - name: Fuzz intake events
+        run: go test -run='^$' -fuzz=FuzzIntakeEvent -fuzztime=2m ./e2e/
+
   # The agent ships to Windows and nobody on this team runs Windows daily. A
   # compile error in code that only builds under GOOS=windows is otherwise found
   # at release time.
@@ -122,10 +146,8 @@ jobs:
       - name: Run verdict package tests
         run: go test -race -count=1 ./internal/agent/verdict/
 
-  # The absorbed patch domain keeps its SQLite-era behaviour behind the
-  # dssone_patch_legacy build tag; the default build and go test never compile
-  # it. Without this job a commit that breaks the gated tree would pass every
-  # other gate green.
+  # Phase Z removed the SQLite patch server. This job still calls
+  # make build-legacy, which now builds the default tree.
   build-legacy:
     name: Legacy build tag
     runs-on: ubuntu-latest

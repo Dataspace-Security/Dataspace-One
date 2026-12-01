@@ -190,6 +190,15 @@ type VerdictSummary struct {
 	// no macro part to strip.
 	Redacted  bool `json:"redacted,omitempty"`
 	Sanitized bool `json:"sanitized,omitempty"`
+	// AnsweredByTimeout is true when the enforcement channel let the operation
+	// go under its decision budget before the verdict was ready, so the
+	// decision is recorded as what policy *would* have done rather than what
+	// stopped the operation. In that case Enforced is cleared to false: the
+	// kernel answered allow, so the operation actually went through. A
+	// reviewer must be able to tell "policy blocked it" from "policy would
+	// have, but the endpoint let it slide on a timeout" -- the second is a
+	// protection gap, not a stop.
+	AnsweredByTimeout bool `json:"answered_by_timeout,omitempty"`
 }
 
 type AgentInfo struct {
@@ -236,7 +245,13 @@ type Health struct {
 	// and nobody could see the hole before this.
 	EventsDropped  int   `json:"events_dropped,omitempty"`
 	VerdictTimeout int64 `json:"verdict_timeouts"` // shim gave up and failed open
-	Crashes        int64 `json:"crashes"`
+	// VerdictOverload is how many times the shim's decision queue was full and
+	// the answer was "available, allow" without a decision. Unlike a timeout
+	// (one slow decision beat the clock), a storm of these is the whole
+	// engine saturated -- a cache-miss wave of content -- and the fleet
+	// answer is fail-open, which nobody can see without this field.
+	VerdictOverload int64 `json:"verdict_overloads"`
+	Crashes         int64 `json:"crashes"`
 	ShimHealthy    bool  `json:"shim_healthy"`
 	ExtensionOK    bool  `json:"extension_ok"` // browser extension present and reporting
 

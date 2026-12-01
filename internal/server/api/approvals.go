@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -9,6 +10,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // handleListApprovals returns the tenant's queue of undecided remote-approval
@@ -125,7 +127,15 @@ func (s *Server) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
 		return // approveException has answered
 	}
 	if outcome == notAnException {
-		err = s.db.DecideApprovalRequest(r.Context(), p.TenantID, id, req.Approve, p.UserID, req.Note)
+		// The decision and its audit row commit in one transaction: a lost
+		// audit insert must not leave a decided request with no record of
+		// who decided it.
+		err = s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+			if err := s.db.DecideApprovalRequestTx(ctx, tx, p.TenantID, id, req.Approve, p.UserID, req.Note); err != nil {
+				return err
+			}
+			return s.auditInTx(ctx, tx, p, "approval.decide", "approval_request", id.String(), detail)
+		})
 		switch {
 		case err == nil:
 			// fall through to the response below
@@ -136,9 +146,12 @@ func (s *Server) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
+	} else {
+		// ExceptionGranted: the grant was committed atomically by
+		// ApproveException (decision and grant in one transaction); this
+		// records it. The change itself cannot be orphaned from its grant.
+		s.auditOn(r, p, "approval.decide", "approval_request", id.String(), detail)
 	}
-
-	s.auditOn(r, p, "approval.decide", "approval_request", id.String(), detail)
 
 	status := "denied"
 	if req.Approve {

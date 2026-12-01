@@ -68,11 +68,17 @@ import {
   linkLive,
   packFileURL,
   reportPackExtrasApi,
+  reportPackTrustApi,
   type PackFormat,
   type ReportPackLink,
 } from "../lib/api-p8";
 import { FormatMark, formatWord, PackSettingsDialog, PreviewSheet } from "./reportPackExtras";
 import { SHARE_HINT, SharePackSheet } from "./reportPackShare";
+import {
+  AttestSheet,
+  PackSigningKeyBlock,
+  ProfilesList,
+} from "./reportPackTrust";
 
 /** History's range chip; "All time" (every pack loaded) by default. */
 const HISTORY_RANGES: WindowOption[] = [
@@ -160,8 +166,15 @@ export function ReportPacks({
   // gaps-p8 (GC3): the file keep period and the links sent, for History.
   const settings = useAsync(() => reportPackExtrasApi.settings(), [], {});
   const links = useAsync(() => reportPackExtrasApi.links(), [], {});
+  // R2 (G-83): the deployment's pack-signing identity, for Verification.
+  const signingKey = useAsync(() => reportPackTrustApi.signingKey(), [], {});
+  // R2 (G-85): the pack whose sign-off sheet is open.
+  const [attesting, setAttesting] = useState<ReportPack | undefined>();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const canSchedule = session.role === "owner" || session.role === "admin";
+  // R2 (G-85): the sign-off step is the auditor's whole purpose, so the
+  // owner, admin and auditor may record a stance; an analyst may not.
+  const canAttest = canSchedule || session.role === "auditor";
   const stagger = useStaggerContainer();
 
   // The schedule form's state lives here so the header's New schedule
@@ -290,6 +303,36 @@ export function ReportPacks({
       <motion.section
         variants={StaggerChildVariants}
         className="min-w-0"
+        aria-labelledby="trust-title"
+      >
+        <SectionHead
+          id="trust-title"
+          title="Verification & sign-off"
+          sub="How a pack is checked and who has assessed one, before it goes to a regulator."
+        />
+        <div className={cn(CARD, "flex flex-col gap-3 p-4")}>
+          <PackSigningKeyBlock signingKey={signingKey} />
+          <div>
+            <InfoTooltip text="The saved report configurations this workspace generates packs from; opening one shows its current settings and every version it has replaced.">
+              <span tabIndex={0} className="cursor-help text-[12.5px] font-medium text-foreground-secondary">
+                Report configurations
+              </span>
+            </InfoTooltip>
+            <ProfilesList />
+          </div>
+        </div>
+        {attesting ? (
+          <AttestSheet
+            pack={attesting}
+            canAttest={canAttest}
+            onClose={() => setAttesting(undefined)}
+          />
+        ) : null}
+      </motion.section>
+
+      <motion.section
+        variants={StaggerChildVariants}
+        className="min-w-0"
         aria-labelledby="history-title"
       >
         <SectionHead
@@ -335,6 +378,7 @@ export function ReportPacks({
             links={links.data ?? []}
             canRevoke={canSchedule}
             onLinksChanged={links.reload}
+            onAssess={canAttest ? setAttesting : undefined}
           />
         ) : (
           <BlockSkeleton rows={6} />
@@ -466,6 +510,9 @@ function Generate({
   const [chosen, setChosen] = useState<string[]>([]);
   const [from, setFrom] = useState(initial.from);
   const [to, setTo] = useState(initial.to);
+  // G-86: a redacted copy pseudonymises owners and user ids and masks IP
+  // addresses in the evidence text; off by default.
+  const [redacted, setRedacted] = useState(false);
   // What is being generated: "several" for the header, or one framework id.
   const [busy, setBusy] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
@@ -491,7 +538,15 @@ function Generate({
     setError(undefined);
     setMade(undefined);
     try {
-      setMade(await api.generateReportPacks({ framework_ids: ids, from, to, format }));
+      setMade(
+        await api.generateReportPacks({
+          framework_ids: ids,
+          from,
+          to,
+          format,
+          redacted,
+        }),
+      );
       onDone();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not generate");
@@ -605,6 +660,18 @@ function Generate({
                 className="h-8 w-[146px]"
               />
             </label>
+            <InfoTooltip text="Builds a redacted copy: owners, user ids and IP addresses in the evidence are stable pseudonyms, so the file names no machine or person. A pack that cannot be redacted here says so on its cover page.">
+              <span className="inline-flex cursor-help items-center gap-1.5 rounded-[8px] border border-border px-2 py-1.5">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  checked={redacted}
+                  onChange={(e) => setRedacted(e.target.checked)}
+                  className="size-3.5 accent-[var(--primary)]"
+                />
+                <span className="text-[12.5px] font-medium">Redacted copy</span>
+              </span>
+            </InfoTooltip>
             <InfoTooltip text="Tick Include on several rows, then this builds one PDF per ticked framework for this period from live data; each is added to History and nothing is sent.">
               <Button
                 size="sm"
@@ -1043,11 +1110,13 @@ function PackHistory({
   links,
   canRevoke = false,
   onLinksChanged,
+  onAssess,
 }: {
   packs: ReportPack[];
   links: ReportPackLink[];
   canRevoke?: boolean;
   onLinksChanged?: () => void;
+  onAssess?: (p: ReportPack) => void;
 }) {
   const [q, setQ] = useState("");
   const [frameworks, setFrameworks] = useState<string[]>([]);
@@ -1144,7 +1213,12 @@ function PackHistory({
           <EmptyState title="No pack matches these filters." hint="Widen the range or reset a filter." />
         ) : (
           <LinkActions.Provider
-            value={{ canRevoke, onChanged: onLinksChanged, onShare: canRevoke ? setSharing : undefined }}
+            value={{
+              canRevoke,
+              onChanged: onLinksChanged,
+              onShare: canRevoke ? setSharing : undefined,
+              onAssess,
+            }}
           >
             <PackTable
               packs={shown}
@@ -1338,11 +1412,13 @@ function Controls({ p }: { p: ReportPack }) {
 }
 
 /** Whether the reader may revoke and share links, what to do after one
- *  changes, and how to open a pack's Share sheet (RP-2). */
+ *  changes, how to open a pack's Share sheet (RP-2) and its sign-off
+ *  sheet (R2, G-85). */
 const LinkActions = createContext<{
   canRevoke: boolean;
   onChanged?: () => void;
   onShare?: (p: ReportPack) => void;
+  onAssess?: (p: ReportPack) => void;
 }>({
   canRevoke: false,
 });
@@ -1467,7 +1543,7 @@ function EmailedDelivery({
 }
 
 function DownloadLink({ p }: { p: ReportPack }) {
-  const { onShare } = useContext(LinkActions);
+  const { onShare, onAssess } = useContext(LinkActions);
   return (
     <span className="inline-flex items-center gap-2 whitespace-nowrap">
       {onShare ? (
@@ -1482,6 +1558,21 @@ function DownloadLink({ p }: { p: ReportPack }) {
           >
             <Link2 aria-hidden="true" />
             Share
+          </Button>
+        </InfoTooltip>
+      ) : null}
+      {onAssess ? (
+        <InfoTooltip text="Records your assessment of this pack; a pack with no recorded stance shows as not assessed.">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="text-link"
+            onClick={() => onAssess(p)}
+            aria-label={`Assess ${p.framework_name || p.framework_id} pack`}
+          >
+            <CircleCheck aria-hidden="true" />
+            Assess
           </Button>
         </InfoTooltip>
       ) : null}

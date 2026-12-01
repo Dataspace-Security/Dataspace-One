@@ -69,6 +69,31 @@ func main() {
 			fmt.Fprintln(os.Stderr, "dssonectl:", err)
 			os.Exit(1)
 		}
+	case "verify-report":
+		if err := runVerifyReport(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "dssonectl:", err)
+			os.Exit(1)
+		}
+	case "verify-audit":
+		if err := runVerifyAudit(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "dssonectl:", err)
+			os.Exit(1)
+		}
+	case "acquire":
+		if len(os.Args) < 3 {
+			acquireUsage()
+			os.Exit(2)
+		}
+		handler, ok := acquireCommands[os.Args[2]]
+		if !ok {
+			fmt.Fprintf(os.Stderr, "dssonectl acquire: unknown subcommand %q\n", os.Args[2])
+			acquireUsage()
+			os.Exit(2)
+		}
+		if err := handler(os.Args[3:]); err != nil {
+			fmt.Fprintln(os.Stderr, "dssonectl:", err)
+			os.Exit(1)
+		}
 	case "detectors":
 		for _, id := range detection.Default().IDs() {
 			fmt.Println(id)
@@ -92,7 +117,9 @@ Usage:
   dssonectl content sign | show
   dssonectl label set | show | clear
   dssonectl sanitize -out <file> <file>
-  dssonectl patch keygen | build | inspect | send
+  dssonectl patch keygen | build | inspect | lifecycle | send
+  dssonectl verify-report -file <pack> -key <public key file> [-sig <base64 sig>] [-key-id <id>]
+  dssonectl verify-audit  -dir <export dir> -key <public key file>
   dssonectl detectors
   dssonectl version
 `)

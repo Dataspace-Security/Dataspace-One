@@ -37,6 +37,9 @@ type Service struct {
 	// case bundles carry no indexes and any policy naming one simply never
 	// matches.
 	datasets DatasetSource
+	// onDatasetDropped fires when a publish ships policies that name a
+	// dataset the catalog does not have. Nil stays quiet.
+	onDatasetDropped func(context.Context, uuid.UUID, []string)
 	// fingerprints is nil when no document fingerprints are configured, in
 	// which case bundles carry none -- the same "costs nothing unused"
 	// shape as datasets.
@@ -107,6 +110,43 @@ func New(db *store.DB, sealer pki.Sealer, now Clock) *Service {
 }
 
 func (s *Service) Notifier() *Notifier { return s.notifier }
+
+// SetDatasetDroppedAlert is called when a publish names a dataset that is
+// not in the catalog.
+func (s *Service) SetDatasetDroppedAlert(fn func(context.Context, uuid.UUID, []string)) {
+	if s != nil {
+		s.onDatasetDropped = fn
+	}
+}
+
+// failClosedBlocking is the workspace choice for blocking policies. No
+// saved row means off. ADR-0004: fail closed is never the default. Monitor
+// mode, a device with no bundle, and the kernel's own timeout stay unchanged.
+func (s *Service) failClosedBlocking(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	var on bool
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `select coalesce((select fail_closed_blocking from server_settings), false)`).Scan(&on)
+		return err
+	})
+	if err != nil {
+		return false, err
+	}
+	return on, nil
+}
+
+// applyFailClosed marks every blocking policy fail-closed when the workspace
+// has opted in. Draft and publish both call it, so the digest a second person
+// approves is the digest that ships.
+func applyFailClosed(policies []policy.Policy, on bool) {
+	if !on {
+		return
+	}
+	for i := range policies {
+		if policies[i].Action.Verdict.Blocks() {
+			policies[i].Action.FailClosed = true
+		}
+	}
+}
 
 // EnsureSigningKey returns the tenant's active bundle signing key, generating
 // one on first use.
@@ -279,6 +319,11 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 	if err != nil {
 		return store.Bundle{}, err
 	}
+	if on, err := s.failClosedBlocking(ctx, tenantID); err != nil {
+		return store.Bundle{}, err
+	} else {
+		applyFailClosed(compiled, on)
+	}
 
 	// Indexes are loaded before signing so the bundle a device verifies is the
 	// bundle it can evaluate: a policy naming a dataset whose index arrived on
@@ -448,7 +493,19 @@ func (s *Service) signAndRoll(ctx context.Context, tenantID uuid.UUID, groupID, 
 		return store.Bundle{}, err
 	}
 
-	manifest, err := json.Marshal(ManifestOf(b))
+	manifestDoc := ManifestOf(b)
+	if missing := droppedDatasetNames(b.Policies, b.Datasets); len(missing) > 0 {
+		for _, name := range missing {
+			manifestDoc.Classifiers = append(manifestDoc.Classifiers, ManifestClassifier{
+				Kind: KindDatasetDropped, Name: name, Hash: digest("dropped:" + name),
+				Summary: "named by a policy and missing from the catalog; that condition cannot match",
+			})
+		}
+		if s.onDatasetDropped != nil {
+			s.onDatasetDropped(ctx, tenantID, missing)
+		}
+	}
+	manifest, err := json.Marshal(manifestDoc)
 	if err != nil {
 		return store.Bundle{}, fmt.Errorf("bundle: manifest: %w", err)
 	}

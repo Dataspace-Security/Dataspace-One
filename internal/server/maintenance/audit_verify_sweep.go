@@ -7,7 +7,12 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/google/uuid"
 )
+
+// ChainAlert is told when a workspace's audit hash chain does not verify.
+// Nil means the sweep only logs, which is how it behaved before the alert.
+type ChainAlert func(ctx context.Context, tenantID uuid.UUID, detail string)
 
 // AuditVerifySweepInterval is how often the sweep looks for workspaces whose
 // audit chain has not been checked for a day.
@@ -25,14 +30,14 @@ const auditVerifyClaimKind = "audit_verify_sweep"
 // and records the outcome (gaps-p8, GC2), so the Audit log can say when the
 // chain was last verified even if nobody pressed "Verify chain". Read-only on
 // the log itself; replicas racing check each workspace once (a claim).
-func RunAuditVerifySweep(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry) {
+func RunAuditVerifySweep(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, alert ChainAlert) {
 	if log == nil {
 		log = slog.Default()
 	}
 	ticker := time.NewTicker(AuditVerifySweepInterval)
 	defer ticker.Stop()
 	for {
-		AuditVerifySweepOnce(ctx, db, log, reg, time.Now())
+		AuditVerifySweepOnce(ctx, db, log, reg, time.Now(), alert)
 		select {
 		case <-ctx.Done():
 			return
@@ -43,7 +48,7 @@ func RunAuditVerifySweep(ctx context.Context, db *store.DB, log *slog.Logger, re
 
 // AuditVerifySweepOnce checks every workspace whose last recorded check is
 // older than a day (or that has none). Exported for tests.
-func AuditVerifySweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, now time.Time) int {
+func AuditVerifySweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, now time.Time, alert ChainAlert) int {
 	tenants, err := db.AllTenantIDs(ctx)
 	if err != nil {
 		reg.WorkerPass("audit_verify", err)
@@ -92,6 +97,9 @@ func AuditVerifySweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, r
 		}
 		if !v.Verified {
 			log.Error("audit chain does not verify", "tenant", t, "detail", v.Detail)
+			if alert != nil {
+				alert(ctx, t, v.Detail)
+			}
 		}
 		n++
 	}

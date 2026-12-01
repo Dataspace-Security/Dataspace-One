@@ -10,10 +10,12 @@ import {
 import { useAsync } from "../../lib/useAsync";
 import { ConfirmReason, EmptyState, Notice } from "../../components/ui";
 import { Input } from "@/components/ui/input";
+import { DateField } from "../../components/date-time";
 import { Hint } from "@/components/ui/hint";
 import { X } from "lucide-react";
 import { api } from "../../lib/api";
 import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CARD, PanelHead, TABLE_CARD, ToneBadge } from "./shared";
 
 /**
@@ -263,35 +265,38 @@ function ControlForm({
         />
       </div>
       <div className="field">
-        <label htmlFor="ctl-pkg">or the patch it stands in for</label>
-        <select
-          id="ctl-pkg"
-          className="select"
-          value={c.package_id}
-          onChange={(e) => setC({ ...c, package_id: e.target.value })}
+        <label htmlFor="ctl-pkg">Patch this stands in for</label>
+        <Select
+          value={c.package_id || "none"}
+          onValueChange={(v) => setC({ ...c, package_id: v === "none" ? "" : v })}
         >
-          <option value="">None</option>
-          {updates.map((u) => (
-            <option key={u.package_id} value={u.package_id}>
-              {u.title}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger id="ctl-pkg" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">No single package. Name the CVE instead.</SelectItem>
+            {updates.map((u) => (
+              <SelectItem key={u.package_id} value={u.package_id}>
+                {u.title}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       <div className="field">
-        <label htmlFor="ctl-kind">Control</label>
-        <select
-          id="ctl-kind"
-          className="select"
-          value={c.control}
-          onChange={(e) => setC({ ...c, control: e.target.value })}
-        >
-          {Object.entries(kinds).map(([k, label]) => (
-            <option key={k} value={k}>
-              {label}
-            </option>
-          ))}
-        </select>
+        <label htmlFor="ctl-kind">What stands in for the patch</label>
+        <Select value={c.control} onValueChange={(v) => setC({ ...c, control: v })}>
+          <SelectTrigger id="ctl-kind" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {Object.entries(kinds).map(([k, label]) => (
+              <SelectItem key={k} value={k}>
+                {label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       <div className="field">
         <label htmlFor="ctl-desc">What exactly is done</label>
@@ -382,15 +387,12 @@ function ControlForm({
           onChange={(e) => setC({ ...c, owner: e.target.value })}
         />
       </div>
-      <div className="field">
-        <label htmlFor="ctl-review">Review by (within a year)</label>
-        <Input
-          id="ctl-review"
-          type="date"
-          value={c.review_date}
-          onChange={(e) => setC({ ...c, review_date: e.target.value })}
-        />
-      </div>
+      <DateField
+        id="ctl-review"
+        label="Review by (within a year)"
+        value={c.review_date}
+        onChange={(v) => setC({ ...c, review_date: v })}
+      />
       <Button type="submit" disabled={busy || !ready}>
         {busy ? "Saving…" : "Record control"}
       </Button>

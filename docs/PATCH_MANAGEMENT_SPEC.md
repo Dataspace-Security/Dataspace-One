@@ -79,10 +79,10 @@ Ivanti) do it.
   package is pinned, later versions must match); revocation checks.
 - The acquisition code: winget manifest parsing, vendor version feeds,
   Authenticode and `.pkg` (xar) verification, known silent switches, resumable
-  downloads with a stall watchdog. In this repo it already exists as
-  `internal/patch/acquire` and `internal/patch/intel` behind the
-  `dssone_patch_legacy` build tag, and depends only on `manifest` and `safezip`,
-  so it is revived rather than re-ported.
+  downloads with a stall watchdog. In this repo it lives as
+  `internal/patch/acquire` and `internal/patch/intel` on the default build,
+  and depends on `manifest` and `safezip`. The winget index reader still
+  opens the community SQLite index read-only; that is not the retired server.
 - Exceptions with an owner, compensating controls and an expiry.
 - Signed auditor evidence export and a hash-chained audit trail.
 

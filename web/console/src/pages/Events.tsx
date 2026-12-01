@@ -854,9 +854,10 @@ function Th({
  * every verdict is a "would", never a claim that it happened. The raw
  * verdict stays in the chip's title.
  */
-function outcome(e: Pick<EventRow, "verdict" | "enforced">): {
+function outcome(e: Pick<EventRow, "verdict" | "enforced" | "answered_by_timeout">): {
   label: string;
   tone: StatusTone;
+  timedOut: boolean;
 } {
   const tones: Record<string, StatusTone> = {
     block: "danger",
@@ -865,7 +866,8 @@ function outcome(e: Pick<EventRow, "verdict" | "enforced">): {
     justify: "info",
     approve: "info",
   };
-  return { label: verdictOutcome(e), tone: tones[e.verdict] ?? "neutral" };
+  const timedOut = Boolean(e.answered_by_timeout) && !e.enforced;
+  return { label: verdictOutcome(e), tone: timedOut ? "warning" : tones[e.verdict] ?? "neutral", timedOut };
 }
 
 function EventLine({
@@ -959,7 +961,12 @@ function EventLine({
         </td>
       ) : null}
       {show("channel") ? (
-        <td data-label="Channel" data-card="meta" className={td} title={event.channel}>
+        <td
+          data-label="Channel"
+          data-card="meta"
+          className={td}
+          title={channelLabel(event.channel)}
+        >
           <ChannelChip channel={event.channel} />
         </td>
       ) : null}
@@ -1036,7 +1043,11 @@ function EventLine({
         <td data-label="Outcome" data-card="badge" className={td}>
           <span
             className={cn(CHIP_TINT, STATUS_TONE_CLASS[out.tone])}
-            title={`${event.verdict}${event.enforced ? "" : " (monitored)"}`}
+            title={
+              out.timedOut
+                ? "The endpoint could not decide within its decision budget and let the operation through, so this verdict is what the policy would have done, not what stopped it."
+                : `${event.verdict}${event.enforced ? "" : " (monitored)"}`
+            }
           >
             {out.label}
           </span>
@@ -1076,7 +1087,7 @@ function EventLine({
             )}
             title={`Open device ${host ? `${host} (${event.device_id})` : event.device_id}`}
           >
-            {host || event.device_id.slice(0, 8)}
+            {host || `ID ${event.device_id.slice(0, 8)}`}
           </Link>
         </td>
       ) : null}
@@ -1349,7 +1360,7 @@ function EventDetail({
                   className={cn("text-link hover:underline", !host && "mono")}
                   title={`Open device ${host ? `${host} (${event.device_id})` : event.device_id}`}
                 >
-                  {host || event.device_id.slice(0, 8)}
+                  {host || `ID ${event.device_id.slice(0, 8)}`}
                 </Link>
               </dd>
             </dl>

@@ -35,6 +35,23 @@ func TestJudgeIgnoresDevicesAPackageManagerUpdates(t *testing.T) {
 	}
 }
 
+// A ring whose decision engine is saturated fails open the same way a ring
+// full of timeouts does: protection is off on every endpoint that took the
+// version. Overloads hold the promotion just like timeouts (0370), and a
+// ring with no overload figure reports clean on that axis.
+func TestJudgeHoldsARingWhoseEngineIsSaturated(t *testing.T) {
+	// 10 overloads across 3 devices is 3.33 per device, over the 2.0 limit.
+	if ok, why := Judge(store.AgentRingHealth{Devices: 3, OnVersion: 3, VerdictOverloads: 10}); ok {
+		t.Fatal("a saturated decision engine passed the health check")
+	} else if !strings.Contains(why, "overload") {
+		t.Fatalf("held for the wrong reason: %s", why)
+	}
+	// 3 overloads across 3 devices is at the limit, not over it.
+	if ok, why := Judge(store.AgentRingHealth{Devices: 3, OnVersion: 3, VerdictOverloads: 3}); !ok {
+		t.Fatalf("a ring at the overload limit was held: %s", why)
+	}
+}
+
 // A mixed fleet: Windows machines that update themselves, and Linux machines
 // installed from the deb whose package manager updates them. The update
 // widens on the Windows evidence; had the Linux machines tried the swap and

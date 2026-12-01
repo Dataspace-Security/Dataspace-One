@@ -68,6 +68,12 @@ type IncomingEvent struct {
 	PolicyID      *uuid.UUID
 	PolicyVersion *int
 	Enforced      bool
+	// AnsweredByTimeout is the flag set by the agent when the enforcement
+	// channel let the operation go on a fail-open decision-budget timeout:
+	// Enforced is false here, and the verdict is what policy would have
+	// done rather than what stopped the operation. See
+	// protocol.VerdictSummary.AnsweredByTimeout for the whole rule.
+	AnsweredByTimeout bool
 	// Redacted and Sanitized say whether a redact_content or
 	// sanitize_attachment action actually rewrote the content that left the
 	// endpoint -- see protocol.VerdictSummary's own comment for why this is
@@ -175,13 +181,14 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 				matches, verdict, policy_id, policy_version, enforced, agent_version, evidence,
 				datasets, justification, justification_declined,
 				destination_vid, destination_pid, approved, user_applied, fingerprints,
-				redacted, sanitized, bundle_version, unverified_mailbox, destination_account)
+				redacted, sanitized, bundle_version, unverified_mailbox, destination_account,
+				answered_by_timeout)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
 			        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32,
 			        $33, $34,
 			        coalesce(nullif($35::bigint, 0),
 			                 (select nullif(bundle_version, 0) from devices where id = $4)),
-			        $36, $37)
+			        $36, $37, $38)
 			on conflict (tenant_id, event_id, occurred_at) do nothing
 			returning id, coalesce(bundle_version, 0)`,
 			eventUUID, tenantID, ev.EventID, ev.DeviceID, ev.OccurredAt, ev.Channel, ev.Operation,
@@ -194,6 +201,7 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			nullable(ev.DestinationVID), nullable(ev.DestinationPID), ev.Approved, ev.UserApplied,
 			fingerprints, ev.Redacted, ev.Sanitized, ev.BundleVersion,
 			nullable(ev.UnverifiedMailbox), nullable(ev.DestinationAccount),
+			ev.AnsweredByTimeout,
 		).Scan(&res.EventUUID, &ev.BundleVersion)
 
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -393,6 +401,10 @@ type Event struct {
 	Fingerprints json.RawMessage `json:"fingerprints,omitempty"`
 	Verdict      string          `json:"verdict"`
 	Enforced     bool            `json:"enforced"`
+	// AnsweredByTimeout: the enforcement channel let this operation go on a
+	// fail-open decision-budget timeout, so Enforced is false and the
+	// verdict is what policy would have done. 0369.
+	AnsweredByTimeout bool `json:"answered_by_timeout,omitempty"`
 	// Redacted and Sanitized say whether a redact_content or
 	// sanitize_attachment action actually rewrote the content that left the
 	// endpoint, not merely that the policy asked for it -- see
@@ -527,7 +539,8 @@ const eventColumns = `id, event_id, device_id, incident_id, occurred_at, receive
 	       user_applied, fingerprints, redacted, sanitized, policy_id,
 	       (select d.device_group_id from devices d where d.id = events.device_id),
 	       coalesce(unverified_mailbox, ''), coalesce(destination_account, ''),
-	       coalesce(object_size, 0), policy_version`
+	       coalesce(object_size, 0), policy_version,
+	       answered_by_timeout`
 
 func scanEvent(rows pgx.Row) (Event, error) {
 	var e Event
@@ -538,7 +551,8 @@ func scanEvent(rows pgx.Row) (Event, error) {
 		&e.DestinationKind, &e.DestinationDetail,
 		&e.DestinationVID, &e.DestinationPID, &e.Approved, &e.UserApplied,
 		&e.Fingerprints, &e.Redacted, &e.Sanitized, &e.PolicyID,
-		&e.DeviceGroupID, &e.UnverifiedMailbox, &e.DestinationAccount, &e.ObjectSize, &e.PolicyVersion)
+		&e.DeviceGroupID, &e.UnverifiedMailbox, &e.DestinationAccount, &e.ObjectSize, &e.PolicyVersion,
+		&e.AnsweredByTimeout)
 	return e, err
 }
 

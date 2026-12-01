@@ -461,3 +461,27 @@ database at an early schema, seeds it, applies everything since, and compares th
 against a freshly migrated database column by column, constraint by constraint, index by
 index, grant by grant. A migration whose effect differs between the two — a default applied
 on one path and not the other — fails there. So does one that only breaks when rows exist.
+
+## Post-Nov-6 Additions (Patcher, Evidence & Security)
+
+All tenant-scoped tables below enforce row-level security (`tenant_id = app.tenant_id()`)
+and are accessed via `db.InTenant` (`dlp_app` role), while cross-tenant background sweeps
+run via `db.InSystem` (`dlp_system` role, `BYPASSRLS` disabled for `dlp_app`):
+
+- **Patch control plane & acquisition**: `patch_blocklist` (kill switch), `patch_cve_scores`
+  (imported CVSS/EPSS exposure scores), `patch_distribution_points` (per-site mirror URLs),
+  `patch_acq_policies`, `patch_acq_policy_pending` (two-person approval), and
+  `patch_acquisition_reports` (signed auto-runner reports).
+- **Compliance & WORM evidence**: `report_pack_attestations` (reviewer sign-off),
+  `report_profiles` (versioned regulatory profiles), and `audit_export_checkpoints`
+  (Ed25519-signed WORM export checkpoints).
+- **Identity & instance settings**: `server_settings` (private-edition instance flags, HSTS,
+  egress-lock, fail-closed, `updated_by`) and `mfa_lockouts` (persistent per-account
+  lockout counters).
+
+### Deliberate `InSystem` audit exceptions (outside `auditInTx`)
+
+Three identity/admin mutations run on the `BYPASSRLS` system pool (`db.InSystem`) because
+they operate across tenants or before a tenant-scoped session is active, so they cannot
+join a tenant `InTenant` transaction and instead record their audit row via `auditOn`
+after commit: `SetOIDCDefaultRole`, `SetOTPFallback`, and `RedeemRecoveryCode`.

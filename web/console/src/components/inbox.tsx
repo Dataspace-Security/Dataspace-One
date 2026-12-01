@@ -110,7 +110,7 @@ export function NeedsDecisionStrip({ session }: { session: SessionInfo }) {
         <ul className="m-0 list-none p-0 text-[13px] text-foreground-secondary">
           {shown.map((r) => (
             <li key={r.id} className="truncate">
-              <Link to="/approvals" className="text-foreground-secondary hover:text-foreground hover:underline">
+              <Link to="/requests" className="text-foreground-secondary hover:text-foreground hover:underline">
                 <strong className="font-medium text-foreground">{kindLabel(r)}</strong> ·{" "}
                 {r.policy_name ? `${r.policy_name} · ` : ""}
                 {channelLabel(r.channel)}
@@ -125,7 +125,7 @@ export function NeedsDecisionStrip({ session }: { session: SessionInfo }) {
         </ul>
       </div>
       <Button asChild intent="neutral" variant="secondary">
-        <Link to="/approvals">
+        <Link to="/requests">
           {rows.length > shown.length
             ? `All ${rows.length} requests`
             : "Open requests"}

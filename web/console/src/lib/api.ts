@@ -194,7 +194,9 @@ export const INCIDENT_CHANGED_EVENT = "dss:incident-changed";
 /** True for the server's "the incident moved under you" refusal. */
 export function isIncidentChanged(err: unknown): boolean {
   return (
-    err instanceof ApiError && err.status === 409 && err.code === "incident_changed"
+    err instanceof ApiError &&
+    err.status === 409 &&
+    err.code === "incident_changed"
   );
 }
 
@@ -206,23 +208,33 @@ export interface IncidentExpectation {
   assigned_to?: string | null;
 }
 
-function expectationBody(expect?: IncidentExpectation): Record<string, unknown> {
+function expectationBody(
+  expect?: IncidentExpectation,
+): Record<string, unknown> {
   if (!expect) return {};
   const out: Record<string, unknown> = {};
   if (expect.status) out.expected_status = expect.status;
-  if (expect.assigned_to !== undefined) out.expected_assigned_to = expect.assigned_to ?? "";
+  if (expect.assigned_to !== undefined)
+    out.expected_assigned_to = expect.assigned_to ?? "";
   return out;
 }
 
 /** Sends an incident write; a stale refusal is announced so the open
  *  incident page reloads, then re-thrown for the caller to show. */
-export function incidentWrite<T>(id: string, path: string, body: Record<string, unknown>, expect?: IncidentExpectation): Promise<T> {
+export function incidentWrite<T>(
+  id: string,
+  path: string,
+  body: Record<string, unknown>,
+  expect?: IncidentExpectation,
+): Promise<T> {
   return request<T>(path, {
     method: "POST",
     body: JSON.stringify({ ...body, ...expectationBody(expect) }),
   }).catch((err: unknown) => {
     if (isIncidentChanged(err) && typeof window !== "undefined") {
-      window.dispatchEvent(new CustomEvent(INCIDENT_CHANGED_EVENT, { detail: { id } }));
+      window.dispatchEvent(
+        new CustomEvent(INCIDENT_CHANGED_EVENT, { detail: { id } }),
+      );
     }
     throw err;
   });
@@ -369,6 +381,18 @@ export interface Home {
   incidents_resolved_week: number;
   policies_enabled: number;
   bundle_version: number;
+  /** Quiet-failure facts the server already stores. Absent on an older server. */
+  pipeline?: {
+    dataset_dropped: number;
+    verdict_timeouts: number;
+    /** P1-3: times a saturated decision engine let an operation through
+     *  without deciding it. Absent on an older server. */
+    verdict_overloads?: number;
+    spool_depth: number;
+    spooling_devices: number;
+    /** This UTC hour has already refused a batch. The events stayed on the devices. */
+    ingest_saturated: boolean;
+  };
 }
 
 export interface Incident {
@@ -455,6 +479,10 @@ export interface IncidentSummary {
   destination_account?: string;
   verdict: string;
   enforced: boolean;
+  /** The enforcement channel let this operation go on a fail-open timeout,
+   *  so the verdict is what policy would have done, not what stopped it.
+   *  Absent on older events and on every in-time decision. */
+  answered_by_timeout?: boolean;
 }
 
 /** An employee's "Report as false positive" on the message an event showed
@@ -520,6 +548,10 @@ export interface EventRow {
   }[];
   verdict: string;
   enforced: boolean;
+  /** The enforcement channel let this operation go on a fail-open decision
+   *  budget timeout: Enforced is false and the verdict is what policy would
+   *  have done. Absent when the decision was answered in time. */
+  answered_by_timeout?: boolean;
   /** A redact_content or sanitize_attachment action actually rewrote the
    *  content that left the endpoint -- not merely that the policy asked for
    *  it. A policy can pair either with block and still have nothing to
@@ -720,6 +752,8 @@ export interface EnrollmentToken {
   revoked_at?: string;
   usable: boolean;
   device_group_id?: string;
+  device_group_ids?: string[];
+  site?: string;
 }
 
 export interface CreatedToken {
@@ -729,6 +763,8 @@ export interface CreatedToken {
   max_uses: number;
   expires_at: string;
   device_group_id?: string;
+  device_group_ids?: string[];
+  site?: string;
   /** Where endpoints should be pointed. Absent when the deployment has not set
    *  `-agent-url`; the console then shows a placeholder and says why, rather
    *  than printing a command built from a guess. */
@@ -816,7 +852,9 @@ export interface ScimGroupExt {
 }
 
 /** The note a create or update shows when its Admin mapping was held. */
-export function scimGroupHeldNote(g: ScimGroup | undefined): string | undefined {
+export function scimGroupHeldNote(
+  g: ScimGroup | undefined,
+): string | undefined {
   const pending = g?.[SCIM_GROUP_EXT]?.pendingRole;
   if (!pending) return undefined;
   const role = pending.charAt(0).toUpperCase() + pending.slice(1);
@@ -1952,6 +1990,17 @@ export interface NotificationRouteInput {
   routing_key?: string;
 }
 
+export interface NotificationDeliveryRow {
+  id: string;
+  notification_id?: string;
+  channel: string;
+  status: string;
+  attempts: number;
+  error?: string;
+  sent_at: string;
+  delivered_at?: string;
+}
+
 /**
  * The account's standing, from GET /api/v1/account (and attached to
  * GET /api/v1/session as `account_state`). The server decides the mode and
@@ -2015,6 +2064,26 @@ export interface SessionInfo {
 export interface AuthMethods {
   /** Set while a break-glass owner has opened email codes to everyone. */
   otp_fallback_until?: string;
+  local_auth?: boolean;
+}
+
+export interface ServerInfoResponse {
+  version: string;
+  commit: string;
+  mode: string;
+  keys?: Array<{ name: string; label: string; scope?: string }>;
+  storage: { backend: string; bucket?: string };
+  intake: { mode: string; batch_max: number };
+  settings: {
+    instance_name: string;
+    console_name: string;
+    hsts_enabled: boolean;
+    hsts_max_age: number;
+    mfa_required: string;
+    egress_lock_enabled: boolean;
+    fail_closed_blocking: boolean;
+    backup_retention: number;
+  };
 }
 
 /* --- Patch distribution: mirrors internal/server/patch (json tags) -------- */
@@ -2095,6 +2164,8 @@ export interface PatchNewDeployment {
   soak_minutes?: number;
   min_success_pct?: number;
   auto_ring_limit?: number;
+  health_checks?: Array<{ type: "service_running" | "tcp_listening"; name: string }>;
+  prerequisite_deployment_id?: string;
 }
 
 export interface PatchDeployment extends PatchNewDeployment {
@@ -2119,6 +2190,8 @@ export interface PatchDeployment extends PatchNewDeployment {
   ring_entered_at?: string;
   /** manual | rule | expedite */
   source?: string;
+  /** Empty when rollback is supported; otherwise the reason it is not. */
+  rollback_unsupported: string;
   /** The promoter's reading of the current ring (gated deployments). */
   promotion?: { ring_name: string; reason: string; promote: boolean };
 }
@@ -2175,6 +2248,8 @@ export interface PatchNeededPackage {
   /** Why the endpoint needs it; says so when the gap cannot be confirmed. */
   reason?: string;
   superseded_by?: string;
+  importable?: string;
+  import_reason?: string;
 }
 
 export interface PatchNeededEndpoint {
@@ -2211,6 +2286,55 @@ export const api = {
     request<AuthMethods>(
       `/api/v1/auth/methods${tenant ? `?tenant=${encodeURIComponent(tenant)}` : ""}`,
     ),
+
+  localLogin: (email: string, password: string) =>
+    request<SessionInfo>("/api/v1/auth/local/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+
+  changeMyPassword: (currentPassword: string, newPassword: string) =>
+    request<{ updated: boolean }>("/api/v1/me/password", {
+      method: "POST",
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_password: newPassword,
+      }),
+    }),
+
+  createLocalUser: (body: {
+    email: string;
+    display_name?: string;
+    role?: string;
+    password: string;
+  }) =>
+    request<{ id: string; email: string; role: string }>(
+      "/api/v1/admin/users/local",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
+  unlockLocalUser: (userId: string) =>
+    request<{ unlocked: boolean }>(
+      `/api/v1/admin/users/${encodeURIComponent(userId)}/unlock`,
+      { method: "POST", body: "{}" },
+    ),
+
+  serverInfo: () => request<ServerInfoResponse>("/api/v1/admin/server"),
+
+  updateServerSettings: (body: {
+    instance_name?: string;
+    console_name?: string;
+    hsts_enabled?: boolean;
+    hsts_max_age?: number;
+    mfa_required?: string;
+    egress_lock_enabled?: boolean;
+    fail_closed_blocking?: boolean;
+    backup_retention?: number;
+  }) =>
+    request<{ ok: string }>("/api/v1/admin/server", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
 
   signIn: (token: string) =>
     request<SessionInfo>("/api/v1/session", {
@@ -2275,7 +2399,9 @@ export const api = {
   /** Remove the workspace's OIDC identity provider: owner-only, step-up,
    *  audited, as removing SAML is. */
   deleteOIDCConfig: () =>
-    request<{ removed: boolean }>("/api/v1/auth/oidc/config", { method: "DELETE" }),
+    request<{ removed: boolean }>("/api/v1/auth/oidc/config", {
+      method: "DELETE",
+    }),
 
   summary: () => request<Summary>("/api/v1/summary"),
   home: () => request<Home>("/api/v1/home"),
@@ -2299,7 +2425,11 @@ export const api = {
 
   /** expect, when given, is what the page last saw; a change since is
    *  refused with 409 incident_changed (see isIncidentChanged). */
-  assignIncident: (id: string, assignedTo: string | null, expect?: IncidentExpectation) =>
+  assignIncident: (
+    id: string,
+    assignedTo: string | null,
+    expect?: IncidentExpectation,
+  ) =>
     incidentWrite<{ assigned_to: string | null }>(
       id,
       `/api/v1/incidents/${id}/assign`,
@@ -2341,7 +2471,11 @@ export const api = {
   eventEvidence: (eventID: string) =>
     request<EvidenceItem[]>(`/api/v1/events/${eventID}/evidence`),
 
-  resolveIncident: (id: string, resolution: string, expect?: IncidentExpectation) =>
+  resolveIncident: (
+    id: string,
+    resolution: string,
+    expect?: IncidentExpectation,
+  ) =>
     incidentWrite<{ status: string }>(
       id,
       `/api/v1/incidents/${id}/resolve`,
@@ -2521,6 +2655,8 @@ export const api = {
     max_uses: number;
     expires_in_days: number;
     device_group_id?: string;
+    device_group_ids?: string[];
+    site?: string;
   }) =>
     request<CreatedToken>("/api/v1/enrollment-tokens", {
       method: "POST",
@@ -2732,10 +2868,15 @@ export const api = {
   /** Pause a rolling rollout: it stops widening and its soak clock stops,
    *  until someone resumes it. The reason is required and audited. */
   pauseRollout: (id: string, reason: string) =>
-    request<{ status: string; ring: number; ring_name: string; reason: string }>(
-      `/api/v1/rollouts/${id}/pause`,
-      { method: "POST", body: JSON.stringify({ reason }) },
-    ),
+    request<{
+      status: string;
+      ring: number;
+      ring_name: string;
+      reason: string;
+    }>(`/api/v1/rollouts/${id}/pause`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
 
   /** Resume a paused rollout from the ring it was paused at. A 202 (on the
    *  pilot ring under the second-person gate) answers with approval_id. */
@@ -2763,6 +2904,12 @@ export const api = {
       `/api/v1/patch/packages${state ? `?state=${encodeURIComponent(state)}` : ""}`,
     ),
 
+  deletePatchPackage: (id: string, reason: string) =>
+    request<void>(`/api/v1/patch/packages/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+      body: JSON.stringify({ reason }),
+    }),
+
   patchPackageAction: (
     id: string,
     action: "approve" | "reject" | "revoke",
@@ -2772,6 +2919,23 @@ export const api = {
       `/api/v1/patch/packages/${encodeURIComponent(id)}/${action}`,
       { method: "POST", body: JSON.stringify({ reason }) },
     ),
+
+  /** Stop install and repair of a package. uninstall also opens a removal
+   *  deployment for approval. */
+  blockPatchPackage: (id: string, reason: string, uninstall: boolean) =>
+    request<{ package_id: string; blocked: boolean; rollback_deployment_id?: string; note?: string }>(
+      `/api/v1/patch/packages/${encodeURIComponent(id)}/block`,
+      { method: "POST", body: JSON.stringify({ reason, uninstall }) },
+    ),
+
+  unblockPatchPackage: (id: string) =>
+    request<{ blocked: boolean }>(
+      `/api/v1/patch/packages/${encodeURIComponent(id)}/block`,
+      { method: "DELETE" },
+    ),
+
+  patchBlocklist: () =>
+    request<{ blocked: Array<{ package_id: string; reason: string }> }>("/api/v1/patch/blocklist"),
 
   patchDeployments: () =>
     request<{ deployments: PatchDeployment[] }>("/api/v1/patch/deployments"),
@@ -2808,6 +2972,12 @@ export const api = {
     request<PatchInstallResult>(
       `/api/v1/patch/deployments/${encodeURIComponent(id)}/install`,
       { method: "POST", body: JSON.stringify({ scope, reason }) },
+    ),
+
+  retryFailedPatch: (id: string) =>
+    request<{ retried: number }>(
+      `/api/v1/patch/deployments/${encodeURIComponent(id)}/retry-failed`,
+      { method: "POST", body: "{}" },
     ),
 
   patchNeeded: () => request<PatchNeeded>("/api/v1/patch/needed"),
@@ -3294,6 +3464,9 @@ export const api = {
     to: string;
     /** gaps-p8 (GC3): "pdf" (the default) or "csv_zip". */
     format?: "pdf" | "csv_zip";
+    /** R2 (G-86): the redacted copy — owners, user ids and IP addresses
+     *  as stable pseudonyms; off by default. */
+    redacted?: boolean;
   }) =>
     request<{ packs: ReportPack[] | null }>("/api/v1/report-packs", {
       method: "POST",
@@ -3548,9 +3721,13 @@ export const api = {
   /** The same read with the Owner or Admin invitations still waiting for a
    *  second person, which are not invitations yet. */
   invitationsAndPending: () =>
-    request<{ invitations: Invitation[] | null; pending?: PendingInvitation[] | null }>(
-      "/api/v1/invitations",
-    ).then((r) => ({ invitations: r.invitations ?? [], pending: r.pending ?? [] })),
+    request<{
+      invitations: Invitation[] | null;
+      pending?: PendingInvitation[] | null;
+    }>("/api/v1/invitations").then((r) => ({
+      invitations: r.invitations ?? [],
+      pending: r.pending ?? [],
+    })),
 
   // POST /api/v1/invitations
   createInvitations: (emails: string[], role: string) =>
@@ -3735,10 +3912,13 @@ export const api = {
   // POST /api/v1/me/notifications/read -- ids, or "all"
   // Returns the ids it marked (newer servers), for Mark all read's Undo.
   markNotificationsRead: (ids: string[] | "all") =>
-    request<{ marked: number; ids?: string[] }>("/api/v1/me/notifications/read", {
-      method: "POST",
-      body: JSON.stringify(ids === "all" ? { all: true } : { ids }),
-    }),
+    request<{ marked: number; ids?: string[] }>(
+      "/api/v1/me/notifications/read",
+      {
+        method: "POST",
+        body: JSON.stringify(ids === "all" ? { all: true } : { ids }),
+      },
+    ),
 
   // POST /api/v1/me/notifications/unread -- this person's own notices back
   // to unread: a row's dot, and the Undo after Mark all read.
@@ -3787,6 +3967,12 @@ export const api = {
       { method: "POST" },
     ),
 
+  // GET /api/v1/notifications/deliveries (admin, G-73)
+  notificationDeliveries: (limit = 50) =>
+    request<{ deliveries: NotificationDeliveryRow[] }>(
+      `/api/v1/notifications/deliveries?limit=${limit}`,
+    ).then((r) => r.deliveries ?? []),
+
   /* --- SCIM groups -----------------------------------------------------
    * The identity provider's view of "who belongs to which role group".
    * Reached with a bearer token rather than the session cookie, because
@@ -3801,7 +3987,9 @@ export const api = {
   /** M-7: the same list, read-only, with the console session (Owners and
    *  Admins): reviewing the mappings needs no SCIM key. */
   scimGroupsView: () =>
-    request<ScimGroupList>("/api/v1/scim-groups").then((r) => r.Resources ?? []),
+    request<ScimGroupList>("/api/v1/scim-groups").then(
+      (r) => r.Resources ?? [],
+    ),
 
   scimGroup: (id: string, bearer: string) =>
     request<ScimGroup>(`/scim/v2/Groups/${encodeURIComponent(id)}`, {}, bearer),
@@ -4843,11 +5031,7 @@ export const EVENT_VERDICTS = [
  */
 /** What the operator says the deployment is (the server's -environment). */
 export type DeploymentEnvironment =
-  | "production"
-  | "staging"
-  | "development"
-  | "local"
-  | "test";
+  "production" | "staging" | "development" | "local" | "test";
 
 export interface LicenseState {
   licensed: boolean;

@@ -212,6 +212,23 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	}
 
 	now := time.Now()
+	if hb.Health.VerdictTimeout > 0 {
+		prev, err := s.db.DeviceVerdictTimeouts(r.Context(), device.TenantID, device.DeviceID)
+		if err == nil && hb.Health.VerdictTimeout > prev {
+			s.noteEnforcementFailOpen(r.Context(), device.TenantID, hb.Health.VerdictTimeout-prev)
+		}
+	}
+	// The overload counter is the other fail-open route: the engine was
+	// saturated and let the operation through without a decision at all.
+	// Until 0370 it was counted on the device and never sent, so a cache-
+	// miss wave that failed the whole fleet open left the console a healthy
+	// green row.
+	if hb.Health.VerdictOverload > 0 {
+		prev, err := s.db.DeviceVerdictOverloads(r.Context(), device.TenantID, device.DeviceID)
+		if err == nil && hb.Health.VerdictOverload > prev {
+			s.noteEnforcementOverloaded(r.Context(), device.TenantID, hb.Health.VerdictOverload-prev)
+		}
+	}
 	// The device id comes from the certificate, never from the body: an agent
 	// does not get to report health on another device's behalf.
 	if err := s.db.Heartbeat(r.Context(), device.TenantID, device.DeviceID, now,
@@ -225,7 +242,12 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 			// and the store treats that as "leave what is stored" rather
 			// than as a clean report.
 			CustomRejected: hb.Health.CustomRejected,
-			ShimHealthy:    hb.Health.ShimHealthy,
+			// Assigned, not accumulated, like verdict_timeouts: the agent's
+			// counter counts since start, and a restart resets both the counter
+			// and the stored figure. The delta test above only fires on a
+			// rising counter, so restarts never re-alert.
+			VerdictOverloads: hb.Health.VerdictOverload,
+			ShimHealthy:      hb.Health.ShimHealthy,
 			SpoolBytes:     hb.Health.SpoolBytes,
 			UptimeSeconds:  hb.Health.UptimeSeconds,
 			RSSBytes:       hb.Health.RSSBytes,

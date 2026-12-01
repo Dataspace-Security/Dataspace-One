@@ -15,7 +15,6 @@ import {
   FingerprintPattern,
   Gauge,
   SlidersHorizontal,
-  Gavel,
   GitBranch,
   History,
   Home,
@@ -161,9 +160,9 @@ export const SECTIONS: readonly NavSection[] = [
       { to: "/incidents", label: "Incidents", icon: ShieldAlert },
       { to: "/events", label: "Events", icon: Activity },
       {
-        to: "/approvals",
+        to: "/requests",
         label: "Requests",
-        title: "Exception requests",
+        title: "Requests",
         icon: Inbox,
       },
     ],
@@ -255,6 +254,13 @@ export const SECTIONS: readonly NavSection[] = [
         also: ["/patches"],
         requires: { product: "patcher" },
         locked: "Available with Patcher",
+        children: [
+          { to: "/patches/needed", label: "Needed", title: "Patches", icon: Wrench },
+          { to: "/patches/deployments", label: "Deployments", icon: Rocket },
+          { to: "/patches/catalogue", label: "Catalogue & intake", icon: Package },
+          { to: "/patches/automation", label: "Automation & rules", icon: SlidersHorizontal },
+          { to: "/patches/reports", label: "Reports", icon: FileBarChart },
+        ],
       },
       { to: "/software", label: "Software", icon: Package },
       {
@@ -374,13 +380,6 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "What changed across your workspace, and what needs you.",
       },
       {
-        to: "/change-approvals",
-        label: "Change approvals",
-        icon: Gavel,
-        group: "Change approvals & break-glass",
-        hint: "A second pair of eyes on risky changes.",
-      },
-      {
         // Every role: without breakglass.view a caller reads their own
         // grants, and the auditor's read-only view is the reason the page
         // exists for that role at all.
@@ -413,21 +412,22 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "Working hours and privileged users, which the risk score weighs.",
       },
       {
-        // Readable by every role, as the retention API is; editing is the
-        // owner's and administrator's, and may wait on a second person.
+        // One tile: the retention windows and the legal hold are two cards
+        // of the same page; the Settings grid links to the page and its
+        // live hold state, never a dead #legal-hold anchor.
         to: "/settings/retention",
-        label: "Data retention",
+        label: "Retention & legal hold",
         icon: Archive,
         group: "Data & privacy",
-        hint: "How long each kind of data is kept, and the plan's limit.",
+        hint: "How long each kind of data is kept, and the hold that freezes deletion.",
       },
       {
         to: "/settings/employee-notice",
-        label: "Employee notice",
+        label: "Employee notice & privacy",
         icon: BadgeInfo,
         roles: ADMINS,
         group: "Data & privacy",
-        hint: "The page employees read: what DSS ONE records on their device.",
+        hint: "What employees are told, and how much of a person the console shows.",
       },
       {
         to: "/developers",

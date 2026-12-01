@@ -31,7 +31,7 @@ type loopDecider struct {
 	last decision.Result
 }
 
-func (d *loopDecider) Evaluate(obs collector.Observation) (Result, error) {
+func (d *loopDecider) Evaluate(_ context.Context, obs collector.Observation) (Result, error) {
 	r, err := d.loop.Evaluate(obs)
 	if err != nil {
 		return Result{}, err

@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
-import { Bot, KeyRound, Monitor, Users as UsersIcon } from "lucide-react";
+import { Bot, KeyRound, Monitor, Server as ServerIcon } from "lucide-react";
 import {
   api,
   type OIDCConfig,
+  type ServerInfoResponse,
   type SessionInfo,
   type SessionListEntry,
-  type Tenant,
 } from "../lib/api";
 import { Link } from "react-router-dom";
 import { absoluteTime, describeUserAgent, relativeTime } from "../lib/format";
@@ -81,7 +81,6 @@ export function Settings({
   // configured, not a form they would fill in only to be refused.
   const isOwner = session.role === "owner";
   const config = useAsync(() => api.oidcConfig(), [], { onUnauthenticated });
-  const tenant = useAsync(() => api.tenant(), [], { onUnauthenticated });
 
   return (
     <>
@@ -108,15 +107,18 @@ export function Settings({
           )}
           {isOwner ? <SamlCard onUnauthenticated={onUnauthenticated} /> : null}
           {isAdmin ? <GoogleSignInCard onUnauthenticated={onUnauthenticated} /> : null}
+          <ServerSettingsCard
+            isOwner={isOwner}
+            onUnauthenticated={onUnauthenticated}
+          />
+          <LocalAuthCard
+            isAdmin={isAdmin}
+            onUnauthenticated={onUnauthenticated}
+          />
         </div>
 
         <div className="split-aside">
           <TwoStepCard onUnauthenticated={onUnauthenticated} />
-
-          <UsersCard
-            tenant={tenant.data}
-            onUnauthenticated={onUnauthenticated}
-          />
 
           <SessionsCard
             isAdmin={isAdmin}
@@ -128,69 +130,37 @@ export function Settings({
             onUnauthenticated={onUnauthenticated}
           />
 
-          {/* Service accounts moved to Developers, beside API keys: both
-              are credentials a script signs in with. */}
+          {/* One signpost card for the pages that live elsewhere, so the
+              Settings page keeps the way to them without duplicating the
+              tables. */}
           <div className="card" style={{ marginTop: 20 }}>
             <h2 className="card-title">
               <Bot size={16} strokeWidth={2} />
-              Service accounts
+              Related pages
             </h2>
             <p className="tile-note" style={{ marginTop: -6, marginBottom: 12 }}>
               Accounts and tokens for scripts and integrations are on
-              Developers, with the API keys.
+              Developers, with the API keys. Roles, invitations,
+              suspensions and removals are managed on the Members page.
             </p>
-            <Link
-              className={buttonVariants({ variant: "outline", size: "sm" })}
-              to="/developers#service-accounts"
-            >
-              Open service accounts →
-            </Link>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              <Link
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+                to="/developers#service-accounts"
+              >
+                Open service accounts →
+              </Link>
+              <Link
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+                to="/members"
+              >
+                Manage members →
+              </Link>
+            </div>
           </div>
         </div>
       </div>
     </>
-  );
-}
-
-/**
- * Who has a console account lives on its own page now -- Members, where
- * roles are changed, people invited, suspended and removed. This card is
- * the signpost: a count and a link, so the Settings page keeps the one
- * fact it used to show without duplicating a table that has an editor
- * elsewhere.
- */
-function UsersCard({
-  tenant,
-  onUnauthenticated,
-}: {
-  tenant: Tenant | undefined;
-  onUnauthenticated: () => void;
-}) {
-  const users = useAsync(() => api.users(), [], { onUnauthenticated });
-  const rows = users.data ?? [];
-
-  return (
-    <div className="card" style={{ marginTop: 20 }}>
-      <h2 className="card-title">
-        <UsersIcon size={16} strokeWidth={2} />
-        Members
-        {tenant ? (
-          <span className="muted" style={{ fontWeight: 400, fontSize: 13 }}>
-            {tenant.name}, {tenant.edition === "private" ? "private edition" : "SaaS"}
-          </span>
-        ) : null}
-      </h2>
-      <p className="tile-note" style={{ marginTop: -6, marginBottom: 12 }}>
-        {users.loading && !users.data
-          ? "Counting…"
-          : users.error
-            ? users.error
-            : `${rows.length} human account${rows.length === 1 ? "" : "s"} on this tenant. Roles, invitations, suspensions and removals are managed on the Members page.`}
-      </p>
-      <Link className={buttonVariants({ variant: "outline", size: "sm" })} to="/members">
-        Manage members →
-      </Link>
-    </div>
   );
 }
 
@@ -794,6 +764,307 @@ function SSOCard({
           </InfoTooltip>
         ) : null}
       </div>
+    </div>
+  );
+}
+
+/** O3 (G-115): Deployment info, runtime backend details, and owner-editable server settings. */
+function ServerSettingsCard({
+  isOwner,
+  onUnauthenticated,
+}: {
+  isOwner: boolean;
+  onUnauthenticated: () => void;
+}) {
+  const info = useAsync(
+    () =>
+      typeof api.serverInfo === "function"
+        ? api.serverInfo()
+        : Promise.resolve(undefined),
+    [],
+    { onUnauthenticated },
+  );
+  const [draft, setDraft] = useState<ServerInfoResponse["settings"] | undefined>();
+  const [saving, setSaving] = useState(false);
+  const [note, setNote] = useState<string | undefined>();
+  const [err, setErr] = useState<string | undefined>();
+
+  const s = draft ?? info.data?.settings;
+  const upd = (patch: Partial<ServerInfoResponse["settings"]>) => {
+    if (!s) return;
+    setNote(undefined);
+    setDraft({ ...s, ...patch });
+  };
+
+  const save = async () => {
+    if (!s) return;
+    setSaving(true);
+    setErr(undefined);
+    setNote(undefined);
+    try {
+      await api.updateServerSettings(s);
+      setNote("Server settings saved.");
+      info.reload();
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not save server settings");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="card" style={{ marginTop: 20 }}>
+      <h2 className="card-title">
+        <ServerIcon size={16} strokeWidth={2} />
+        Server configuration
+      </h2>
+      {info.loading && !info.data ? (
+        <Loading />
+      ) : info.error ? (
+        <Notice>{info.error}</Notice>
+      ) : info.data && s ? (
+        <>
+          <p className="tile-note" style={{ marginTop: -6, marginBottom: 12 }}>
+            Version {info.data.version || "dev"}
+            {info.data.commit ? ` (${info.data.commit.slice(0, 8)})` : ""} · Mode{" "}
+            {info.data.mode} · Storage {info.data.storage.backend || "filesystem"}
+            {info.data.storage.bucket ? ` (${info.data.storage.bucket})` : ""} · Intake{" "}
+            {info.data.intake.mode}
+          </p>
+          {err ? <Notice>{err}</Notice> : null}
+          {note ? <Notice tone="success">{note}</Notice> : null}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="field">
+              <label htmlFor="srv-inst">Instance name</label>
+              <Input
+                id="srv-inst"
+                disabled={!isOwner}
+                value={s.instance_name}
+                onChange={(e) => upd({ instance_name: e.target.value })}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="srv-con">Console name</label>
+              <Input
+                id="srv-con"
+                disabled={!isOwner}
+                value={s.console_name}
+                onChange={(e) => upd({ console_name: e.target.value })}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="srv-mfa">MFA policy</label>
+              <Select
+                disabled={!isOwner}
+                value={s.mfa_required || "off"}
+                onValueChange={(v) => upd({ mfa_required: v })}
+              >
+                <SelectTrigger id="srv-mfa">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="off">Optional</SelectItem>
+                  <SelectItem value="admins">Admins &amp; Owners</SelectItem>
+                  <SelectItem value="all">All users</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="field">
+              <label htmlFor="srv-ret">Backup retention (days)</label>
+              <Input
+                id="srv-ret"
+                type="number"
+                min={1}
+                disabled={!isOwner}
+                value={s.backup_retention}
+                onChange={(e) => upd({ backup_retention: Number(e.target.value) })}
+              />
+            </div>
+          </div>
+          <label className="mt-2 flex items-center gap-2 text-xs">
+            <input
+              type="checkbox"
+              disabled={!isOwner}
+              checked={s.hsts_enabled}
+              onChange={(e) => upd({ hsts_enabled: e.target.checked })}
+            />
+            Enforce HTTP Strict Transport Security (HSTS)
+          </label>
+          <label className="mt-1 flex items-center gap-2 text-xs">
+            <input
+              type="checkbox"
+              disabled={!isOwner}
+              checked={s.egress_lock_enabled}
+              onChange={(e) => upd({ egress_lock_enabled: e.target.checked })}
+            />
+            Internal destinations only (air-gapped egress lock)
+          </label>
+          <label
+            className="mt-1 flex items-center gap-2 text-xs"
+            title="Off unless an owner turns it on. When it is on, a blocking policy denies if the decision runs past its budget. Monitor mode, a device with no policy, and the kernel's own timeout still allow. The next publish applies it."
+          >
+            <input
+              type="checkbox"
+              disabled={!isOwner}
+              checked={s.fail_closed_blocking}
+              onChange={(e) => upd({ fail_closed_blocking: e.target.checked })}
+            />
+            Blocking policies fail closed when the decision budget runs out
+          </label>
+          {isOwner ? (
+            <div className="mt-3">
+              <button
+                type="button"
+                className={buttonVariants({ variant: "default", size: "sm" })}
+                disabled={saving}
+                onClick={() => void save()}
+              >
+                {saving ? "Saving…" : "Save server settings"}
+              </button>
+            </div>
+          ) : null}
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** I1 (G-100..G-105): Local password management on single-tenant private installs. */
+function LocalAuthCard({
+  isAdmin,
+  onUnauthenticated,
+}: {
+  isAdmin: boolean;
+  onUnauthenticated: () => void;
+}) {
+  const methods = useAsync(() => api.authMethods(), [], { onUnauthenticated });
+  const [curPw, setCurPw] = useState("");
+  const [newPw, setNewPw] = useState("");
+  const [userEmail, setUserEmail] = useState("");
+  const [userPw, setUserPw] = useState("");
+  const [userRole, setUserRole] = useState("analyst");
+  const [unlockId, setUnlockId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | undefined>();
+  const [okMsg, setOkMsg] = useState<string | undefined>();
+
+  if (!methods.data?.local_auth) return null;
+
+  const updateOwn = async () => {
+    setBusy(true);
+    setErr(undefined);
+    setOkMsg(undefined);
+    try {
+      await api.changeMyPassword(curPw, newPw);
+      setCurPw("");
+      setNewPw("");
+      setOkMsg("Password updated.");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not update password");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const upsertLocalUser = async () => {
+    setBusy(true);
+    setErr(undefined);
+    setOkMsg(undefined);
+    try {
+      const created = await api.createLocalUser({
+        email: userEmail.trim(),
+        role: userRole,
+        password: userPw,
+      });
+      setUserEmail("");
+      setUserPw("");
+      setOkMsg(`Local password set for ${created.email}.`);
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not save local account");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const unlock = async () => {
+    if (!unlockId.trim()) return;
+    setBusy(true);
+    setErr(undefined);
+    setOkMsg(undefined);
+    try {
+      await api.unlockLocalUser(unlockId.trim());
+      setUnlockId("");
+      setOkMsg("Account lockout cleared.");
+    } catch (e) {
+      setErr(e instanceof Error ? e.message : "Could not unlock account");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="card" style={{ marginTop: 20 }}>
+      <h2 className="card-title">
+        <KeyRound size={16} strokeWidth={2} />
+        Local password accounts
+      </h2>
+      {err ? <Notice>{err}</Notice> : null}
+      {okMsg ? <Notice tone="success">{okMsg}</Notice> : null}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <div className="field">
+          <label htmlFor="pw-cur">Current password</label>
+          <Input id="pw-cur" type="password" value={curPw} onChange={(e) => setCurPw(e.target.value)} />
+        </div>
+        <div className="field">
+          <label htmlFor="pw-new">New password (min 12 chars)</label>
+          <Input id="pw-new" type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
+        </div>
+      </div>
+      <button
+        type="button"
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+        disabled={busy || newPw.length < 12}
+        onClick={() => void updateOwn()}
+      >
+        Change my password
+      </button>
+
+      {isAdmin ? (
+        <div className="mt-4 border-t border-border pt-3">
+          <h3 className="m-0 mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Create or reset local user
+          </h3>
+          <div className="grid gap-2 sm:grid-cols-3">
+            <Input placeholder="Email" value={userEmail} onChange={(e) => setUserEmail(e.target.value)} />
+            <Input type="password" placeholder="Password (min 12)" value={userPw} onChange={(e) => setUserPw(e.target.value)} />
+            <Input placeholder="Role (analyst|admin|auditor)" value={userRole} onChange={(e) => setUserRole(e.target.value)} />
+          </div>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+              disabled={busy || !userEmail.trim() || userPw.length < 12}
+              onClick={() => void upsertLocalUser()}
+            >
+              Set user password
+            </button>
+            <Input
+              className="max-w-xs"
+              placeholder="User UUID to unlock"
+              value={unlockId}
+              onChange={(e) => setUnlockId(e.target.value)}
+            />
+            <button
+              type="button"
+              className={buttonVariants({ variant: "outline", size: "sm" })}
+              disabled={busy || !unlockId.trim()}
+              onClick={() => void unlock()}
+            >
+              Unlock account
+            </button>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

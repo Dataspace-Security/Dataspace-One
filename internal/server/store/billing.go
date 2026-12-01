@@ -74,24 +74,31 @@ func (db *DB) BillingState(ctx context.Context, tenantID uuid.UUID) (BillingStat
 // trial end are deliberately not among them: the region is fixed for the
 // life of a workspace, and a trial's end is set when the workspace is made,
 // not by anything on the billing page.
-func (db *DB) SetBillingState(ctx context.Context, tenantID uuid.UUID, s BillingState) error {
+// SetBillingStateTx applies the state inside a transaction the caller holds,
+// so the change and the audit row that records it commit together.
+// SetBillingState is the one-transaction form.
+func (db *DB) SetBillingStateTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, s BillingState) error {
 	if s.SeatLimit < 0 {
 		return fmt.Errorf("store: negative seat limit %d", s.SeatLimit)
 	}
+	tag, err := tx.Exec(ctx, `
+		update tenants
+		set plan = $2, billing_cycle = $3, seat_limit = $4,
+		    pending_plan = $5, period_ends_at = $6, cancel_at_period_end = $7
+		where id = $1`,
+		tenantID, s.Plan, s.Cycle, s.SeatLimit, s.PendingPlan, s.PeriodEndsAt, s.CancelAtPeriodEnd)
+	if err != nil {
+		return fmt.Errorf("store: set billing state: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
+}
+
+func (db *DB) SetBillingState(ctx context.Context, tenantID uuid.UUID, s BillingState) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
-			update tenants
-			set plan = $2, billing_cycle = $3, seat_limit = $4,
-			    pending_plan = $5, period_ends_at = $6, cancel_at_period_end = $7
-			where id = $1`,
-			tenantID, s.Plan, s.Cycle, s.SeatLimit, s.PendingPlan, s.PeriodEndsAt, s.CancelAtPeriodEnd)
-		if err != nil {
-			return fmt.Errorf("store: set billing state: %w", err)
-		}
-		if tag.RowsAffected() == 0 {
-			return pgx.ErrNoRows
-		}
-		return nil
+		return db.SetBillingStateTx(ctx, tx, tenantID, s)
 	})
 }
 
@@ -282,11 +289,12 @@ func (db *DB) BillingDetails(ctx context.Context, tenantID uuid.UUID) (BillingDe
 // SetBillingDetails upserts the row. The card columns are written as given
 // and, with no provider to tokenise a card, the API layer only ever passes
 // nil for them today.
-func (db *DB) SetBillingDetails(ctx context.Context, tenantID uuid.UUID, d BillingDetails) (BillingDetails, error) {
-	switch d.PaymentMethodKind {
-	case "card", "invoice", "none":
-	default:
-		return BillingDetails{}, fmt.Errorf("store: unknown payment method kind %q", d.PaymentMethodKind)
+// SetBillingDetailsTx writes the details inside a transaction the caller
+// holds, so the change and its audit row commit together. SetBillingDetails is
+// the one-transaction form.
+func (db *DB) SetBillingDetailsTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, d BillingDetails) (BillingDetails, error) {
+	if err := validateBillingDetails(d); err != nil {
+		return BillingDetails{}, err
 	}
 	d.LegalName = strings.TrimSpace(d.LegalName)
 	d.GSTIN = strings.ToUpper(strings.TrimSpace(d.GSTIN))
@@ -294,26 +302,46 @@ func (db *DB) SetBillingDetails(ctx context.Context, tenantID uuid.UUID, d Billi
 	d.PONumber = strings.TrimSpace(d.PONumber)
 	now := time.Now()
 	d.UpdatedAt = &now
-	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `
-			insert into billing_details
-			    (tenant_id, legal_name, gstin, invoice_email, po_number,
-			     payment_method_kind, card_last4, card_expiry, updated_at)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-			on conflict (tenant_id) do update set
-			    legal_name = excluded.legal_name, gstin = excluded.gstin,
-			    invoice_email = excluded.invoice_email, po_number = excluded.po_number,
-			    payment_method_kind = excluded.payment_method_kind,
-			    card_last4 = excluded.card_last4, card_expiry = excluded.card_expiry,
-			    updated_at = excluded.updated_at`,
-			tenantID, d.LegalName, d.GSTIN, d.InvoiceEmail, d.PONumber,
-			d.PaymentMethodKind, d.CardLast4, d.CardExpiry, now)
-		return err
-	})
-	if err != nil {
+	if _, err := tx.Exec(ctx, `
+		insert into billing_details
+		    (tenant_id, legal_name, gstin, invoice_email, po_number,
+		     payment_method_kind, card_last4, card_expiry, updated_at)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		on conflict (tenant_id) do update set
+		    legal_name = excluded.legal_name, gstin = excluded.gstin,
+		    invoice_email = excluded.invoice_email, po_number = excluded.po_number,
+		    payment_method_kind = excluded.payment_method_kind,
+		    card_last4 = excluded.card_last4, card_expiry = excluded.card_expiry,
+		    updated_at = excluded.updated_at`,
+		tenantID, d.LegalName, d.GSTIN, d.InvoiceEmail, d.PONumber,
+		d.PaymentMethodKind, d.CardLast4, d.CardExpiry, now); err != nil {
 		return BillingDetails{}, fmt.Errorf("store: set billing details: %w", err)
 	}
 	return d, nil
+}
+
+// validateBillingDetails is the write-time check on the payment method kind:
+// the only kind this build can record. The two write paths (this method and
+// SetBillingDetailsTx) share it so a new kind is refused in both places.
+func validateBillingDetails(d BillingDetails) error {
+	switch d.PaymentMethodKind {
+	case "card", "invoice", "none":
+		return nil
+	}
+	return fmt.Errorf("store: unknown payment method kind %q", d.PaymentMethodKind)
+}
+
+func (db *DB) SetBillingDetails(ctx context.Context, tenantID uuid.UUID, d BillingDetails) (BillingDetails, error) {
+	var out BillingDetails
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = db.SetBillingDetailsTx(ctx, tx, tenantID, d)
+		return err
+	})
+	if err != nil {
+		return BillingDetails{}, err
+	}
+	return out, nil
 }
 
 // PlanChange is one move between plans, as it took effect.
@@ -328,26 +356,37 @@ type PlanChange struct {
 }
 
 // RecordPlanChange appends to the history.
-func (db *DB) RecordPlanChange(ctx context.Context, tenantID uuid.UUID, pc PlanChange) (PlanChange, error) {
+// RecordPlanChangeTx appends the history row inside a transaction the caller
+// holds. RecordPlanChange is the one-transaction form.
+func (db *DB) RecordPlanChangeTx(ctx context.Context, tx pgx.Tx, pc PlanChange) (PlanChange, error) {
 	pc.ID = NewID()
-	pc.TenantID = tenantID
 	if pc.Actor == "" {
 		pc.Actor = "system"
 	}
 	if pc.EffectiveAt.IsZero() {
 		pc.EffectiveAt = time.Now()
 	}
-	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `
-			insert into plan_changes (id, tenant_id, from_plan, to_plan, effective_at, actor, reason)
-			values ($1, $2, $3, $4, $5, $6, $7)`,
-			pc.ID, tenantID, pc.FromPlan, pc.ToPlan, pc.EffectiveAt, pc.Actor, pc.Reason)
-		return err
-	})
-	if err != nil {
+	if _, err := tx.Exec(ctx, `
+		insert into plan_changes (id, tenant_id, from_plan, to_plan, effective_at, actor, reason)
+		values ($1, $2, $3, $4, $5, $6, $7)`,
+		pc.ID, pc.TenantID, pc.FromPlan, pc.ToPlan, pc.EffectiveAt, pc.Actor, pc.Reason); err != nil {
 		return PlanChange{}, fmt.Errorf("store: record plan change: %w", err)
 	}
 	return pc, nil
+}
+
+func (db *DB) RecordPlanChange(ctx context.Context, tenantID uuid.UUID, pc PlanChange) (PlanChange, error) {
+	pc.TenantID = tenantID
+	var out PlanChange
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = db.RecordPlanChangeTx(ctx, tx, pc)
+		return err
+	})
+	if err != nil {
+		return PlanChange{}, err
+	}
+	return out, nil
 }
 
 // ListPlanChanges returns the history, newest first.

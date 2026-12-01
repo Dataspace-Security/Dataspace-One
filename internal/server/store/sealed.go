@@ -211,6 +211,18 @@ var sealedColumns = []struct {
 			where content_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
 		reseal: `update file_retrievals set content_sealed = $2 where id = $1`,
 	},
+	{
+		kind: "report pack redaction key",
+		// One per tenant (0356). The HMAC key stable pseudonyms in redacted
+		// compliance packs are derived under; left behind by a rekey, every
+		// new pack would start a fresh pseudonym space and cross-pack joins
+		// the regulator depends on would silently break.
+		list: `
+			select tenant_id, 'created ' || to_char(created_at, 'YYYY-MM-DD'), key_sealed, false, tenant_id
+			from report_pack_redaction
+			where $1::uuid is null or tenant_id = $1`,
+		reseal: `update report_pack_redaction set key_sealed = $2 where tenant_id = $1`,
+	},
 }
 
 func (db *DB) sealedValues(ctx context.Context, only uuid.UUID) ([]SealedValue, error) {

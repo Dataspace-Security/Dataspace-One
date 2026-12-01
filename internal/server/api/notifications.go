@@ -311,13 +311,15 @@ func (s *Server) handleTestNotificationEmail(w http.ResponseWriter, r *http.Requ
 }
 
 type notificationJSON struct {
-	ID        uuid.UUID  `json:"id"`
-	Kind      string     `json:"kind"`
-	Title     string     `json:"title"`
-	Body      string     `json:"body,omitempty"`
-	Link      string     `json:"link,omitempty"`
-	CreatedAt time.Time  `json:"created_at"`
-	ReadAt    *time.Time `json:"read_at,omitempty"`
+	ID              uuid.UUID  `json:"id"`
+	Kind            string     `json:"kind"`
+	Title           string     `json:"title"`
+	Body            string     `json:"body,omitempty"`
+	Link            string     `json:"link,omitempty"`
+	CreatedAt       time.Time  `json:"created_at"`
+	ReadAt          *time.Time `json:"read_at,omitempty"`
+	KindClass       string     `json:"kind_class,omitempty"`
+	AcknowledgedAt  *time.Time `json:"acknowledged_at,omitempty"`
 }
 
 // GET /api/v1/me/notifications?unread=1&limit=20 -- what the bell shows.
@@ -346,6 +348,7 @@ func (s *Server) handleListNotifications(w http.ResponseWriter, r *http.Request)
 		out = append(out, notificationJSON{
 			ID: n.ID, Kind: n.Kind, Title: n.Title, Body: n.Body, Link: n.Link,
 			CreatedAt: n.CreatedAt, ReadAt: n.ReadAt,
+			KindClass: n.KindClass, AcknowledgedAt: n.AcknowledgedAt,
 		})
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
@@ -421,6 +424,34 @@ func (s *Server) handleMarkNotificationsUnread(w http.ResponseWriter, r *http.Re
 	writeJSON(w, r, http.StatusOK, map[string]any{"marked_unread": n})
 }
 
+// POST /api/v1/me/notifications/{id}/acknowledge acknowledges an event alert
+// for the caller. Condition alerts cannot be acknowledged; this returns 409
+// when the notification is a condition.
+func (s *Server) handleAcknowledgeNotification(w http.ResponseWriter, r *http.Request) {
+	p, err := tenancy.FromContext(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed notification id")
+		return
+	}
+	now := time.Now().UTC()
+	err = s.db.AcknowledgeNotification(r.Context(), p.TenantID, p.UserID, id, p.UserID, now)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, r, http.StatusConflict, "this alert cannot be acknowledged")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "notification.acknowledged", "notification", id.String(), nil)
+	writeJSON(w, r, http.StatusOK, map[string]any{"acknowledged_at": now})
+}
+
 // --- Workspace routing ------------------------------------------------------
 
 type routeJSON struct {
@@ -483,7 +514,7 @@ func (s *Server) handleListNotificationRoutes(w http.ResponseWriter, r *http.Req
 func (s *Server) validateRoute(ctx context.Context, req routeRequest) (store.NotificationRoute, []byte, error) {
 	kind := strings.ToLower(strings.TrimSpace(req.Kind))
 	if !notify.ValidRouteKind(kind) {
-		return store.NotificationRoute{}, nil, errors.New("kind must be slack, teams, email, webhook or pagerduty")
+		return store.NotificationRoute{}, nil, errors.New("kind must be slack, teams, email, webhook, pagerduty or sms")
 	}
 	if len(req.Events) == 0 {
 		return store.NotificationRoute{}, nil, errors.New("pick at least one event for this route")
@@ -517,6 +548,14 @@ func (s *Server) validateRoute(ctx context.Context, req routeRequest) (store.Not
 			}
 		}
 		route.Destination = strings.Join(addrs, ", ")
+		return route, nil, nil
+
+	case notify.RouteSMS:
+		// SMS destinations are phone numbers or email-to-SMS addresses.
+		if dest == "" {
+			return store.NotificationRoute{}, nil, errors.New("an SMS route needs a destination phone number or gateway address")
+		}
+		route.Destination = dest
 		return route, nil, nil
 
 	case notify.RoutePagerDuty:
@@ -746,4 +785,32 @@ func (s *Server) notifyAssigned(r *http.Request, p tenancy.Principal, incidentID
 		Link:      notify.IncidentLink(incidentID),
 		Recipient: &to,
 	})
+}
+
+// GET /api/v1/notifications/deliveries lists per-message email/SMS/webhook
+// delivery attempts for the workspace (G-73).
+func (s *Server) handleListNotificationDeliveries(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	var notifID *uuid.UUID
+	if raw := strings.TrimSpace(r.URL.Query().Get("notification_id")); raw != "" {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			writeError(w, r, http.StatusBadRequest, "malformed notification_id")
+			return
+		}
+		notifID = &id
+	}
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	rows, err := s.db.ListNotificationDeliveries(r.Context(), p.TenantID, notifID, limit)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if rows == nil {
+		rows = []store.NotificationDelivery{}
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"deliveries": rows})
 }

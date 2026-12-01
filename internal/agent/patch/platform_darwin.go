@@ -79,8 +79,10 @@ func installNeedsRestart(out string) bool {
 }
 
 func (m *MacOS) Install(ctx context.Context, p manifest.Package, file string) Result {
+	// Intake accepts .dmg and .zip as package files. Installing them needs a
+	// mounted image and a chosen payload; this agent installs a signed .pkg.
 	if p.Kind != "pkg" {
-		return Result{State: "not_applicable", Detail: "kind " + p.Kind + " is not installable on macOS"}
+		return Result{State: "not_applicable", Detail: "kind " + p.Kind + " is not installable on macOS; this agent installs .pkg"}
 	}
 	ctx, cancel := context.WithTimeout(ctx, time.Hour)
 	defer cancel()

@@ -40,13 +40,13 @@ describe("the crumb strip", () => {
       "Notifications",
       "Notification settings",
     ]);
-    // A tab of the same page adds nothing.
-    expect(crumbsFor("/patches/deployments", "Acme")).toEqual(["Acme", "Patches"]);
+    // A tab of the same page shows its child label under Patches.
+    expect(crumbsFor("/patches/deployments", "Acme")).toEqual(["Acme", "Patches", "Deployments"]);
   });
 
   it("lets a page the sidebar lists stand alone, with the sidebar's label", () => {
     expect(crumbsFor("/events", "Acme")).toEqual(["Acme", "Events"]);
-    expect(crumbsFor("/approvals", "Acme")).toEqual(["Acme", "Requests"]);
+    expect(crumbsFor("/requests", "Acme")).toEqual(["Acme", "Requests"]);
     expect(crumbsFor("/audit", "Acme")).toEqual(["Acme", "Audit log"]);
     expect(crumbsFor("/", "Acme")).toEqual(["Acme", "Overview"]);
   });

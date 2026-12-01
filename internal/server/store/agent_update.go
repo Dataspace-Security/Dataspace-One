@@ -68,14 +68,16 @@ func scanAgentUpdate(row pgx.Row) (AgentUpdateRollout, error) {
 	return u, err
 }
 
-// CreateAgentUpdate records a start or a rollback.
+// CreateAgentUpdateTx records a start or a rollback inside a transaction the
+// caller holds, so the row and the audit line that records it commit or roll
+// back together (P1-1). CreateAgentUpdate is the one-transaction form.
 //
 // A start (u.Status "rolling", u.Ring the pilot ring) supersedes whatever
 // update is still rolling: one moves at a time. A rollback (rolledBack set)
 // closes that rollout as rolled_back in the same transaction, so there is
 // never a moment at which both the bad version and its replacement are
 // offered.
-func (db *DB) CreateAgentUpdate(ctx context.Context, u AgentUpdateRollout, rolledBack *uuid.UUID) (AgentUpdateRollout, error) {
+func (db *DB) CreateAgentUpdateTx(ctx context.Context, tx pgx.Tx, u AgentUpdateRollout, rolledBack *uuid.UUID) (AgentUpdateRollout, error) {
 	if u.ID == uuid.Nil {
 		u.ID = NewID()
 	}
@@ -88,36 +90,45 @@ func (db *DB) CreateAgentUpdate(ctx context.Context, u AgentUpdateRollout, rolle
 	if u.Files == nil {
 		u.Files = map[string]string{}
 	}
-	err := db.InTenant(ctx, u.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		if rolledBack != nil {
-			tag, err := tx.Exec(ctx, `
-				update agent_update_rollouts
-				set status = 'rolled_back', completed_at = now()
-				where id = $1 and status in ('rolling', 'halted', 'complete', 'superseded')`, *rolledBack)
-			if err != nil {
-				return fmt.Errorf("close rolled-back update: %w", err)
-			}
-			if tag.RowsAffected() == 0 {
-				return ErrNoAgentUpdate
-			}
-		}
-		if _, err := tx.Exec(ctx, `
+	if rolledBack != nil {
+		tag, err := tx.Exec(ctx, `
 			update agent_update_rollouts
-			set status = 'superseded', completed_at = now()
-			where status = 'rolling'`); err != nil {
-			return fmt.Errorf("supersede older update: %w", err)
+			set status = 'rolled_back', completed_at = now()
+			where id = $1 and status in ('rolling', 'halted', 'complete', 'superseded')`, *rolledBack)
+		if err != nil {
+			return AgentUpdateRollout{}, fmt.Errorf("close rolled-back update: %w", err)
 		}
-		return tx.QueryRow(ctx, `
-			insert into agent_update_rollouts (id, tenant_id, version, previous_version, rollback,
-			    ring, status, speed, auto_promote, soak_seconds, files, descriptor, signature,
-			    started_by, completed_at, seq)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
-			        case when $7 = 'complete' then now() end, $15)
-			returning started_at, ring_entered_at, completed_at`,
-			u.ID, u.TenantID, u.Version, u.PreviousVersion, u.Rollback, u.Ring, u.Status,
-			u.Speed, u.AutoPromote, u.SoakSeconds, u.Files, u.Descriptor, u.Signature, u.StartedBy,
-			u.Seq,
-		).Scan(&u.StartedAt, &u.RingEnteredAt, &u.CompletedAt)
+		if tag.RowsAffected() == 0 {
+			return AgentUpdateRollout{}, ErrNoAgentUpdate
+		}
+	}
+	if _, err := tx.Exec(ctx, `
+		update agent_update_rollouts
+		set status = 'superseded', completed_at = now()
+		where status = 'rolling'`); err != nil {
+		return AgentUpdateRollout{}, fmt.Errorf("supersede older update: %w", err)
+	}
+	if err := tx.QueryRow(ctx, `
+		insert into agent_update_rollouts (id, tenant_id, version, previous_version, rollback,
+		    ring, status, speed, auto_promote, soak_seconds, files, descriptor, signature,
+		    started_by, completed_at, seq)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14,
+		        case when $7 = 'complete' then now() end, $15)
+		returning started_at, ring_entered_at, completed_at`,
+		u.ID, u.TenantID, u.Version, u.PreviousVersion, u.Rollback, u.Ring, u.Status,
+		u.Speed, u.AutoPromote, u.SoakSeconds, u.Files, u.Descriptor, u.Signature, u.StartedBy,
+		u.Seq,
+	).Scan(&u.StartedAt, &u.RingEnteredAt, &u.CompletedAt); err != nil {
+		return AgentUpdateRollout{}, err
+	}
+	return u, nil
+}
+
+func (db *DB) CreateAgentUpdate(ctx context.Context, u AgentUpdateRollout, rolledBack *uuid.UUID) (AgentUpdateRollout, error) {
+	err := db.InTenant(ctx, u.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		u, err = db.CreateAgentUpdateTx(ctx, tx, u, rolledBack)
+		return err
 	})
 	if err != nil {
 		if errors.Is(err, ErrNoAgentUpdate) {
@@ -134,8 +145,20 @@ func (db *DB) CreateAgentUpdate(ctx context.Context, u AgentUpdateRollout, rolle
 func (db *DB) NextAgentUpdateSeq(ctx context.Context, tenantID uuid.UUID) (int64, error) {
 	var seq int64
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `select nextval('agent_update_seq')`).Scan(&seq)
+		var err error
+		seq, err = db.NextAgentUpdateSeqTx(ctx, tx)
+		return err
 	})
+	if err != nil {
+		return 0, fmt.Errorf("store: next agent update sequence: %w", err)
+	}
+	return seq, nil
+}
+
+// NextAgentUpdateSeqTx is the draw inside a transaction the caller holds.
+func (db *DB) NextAgentUpdateSeqTx(ctx context.Context, tx pgx.Tx) (int64, error) {
+	var seq int64
+	err := tx.QueryRow(ctx, `select nextval('agent_update_seq')`).Scan(&seq)
 	if err != nil {
 		return 0, fmt.Errorf("store: next agent update sequence: %w", err)
 	}
@@ -147,14 +170,29 @@ func (db *DB) AgentUpdateByID(ctx context.Context, tenantID, id uuid.UUID) (Agen
 	var u AgentUpdateRollout
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		u, err = scanAgentUpdate(tx.QueryRow(ctx, `
-			select `+agentUpdateColumns+` from agent_update_rollouts u where u.id = $1`, id))
+		u, err = db.AgentUpdateByIDTx(ctx, tx, id)
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AgentUpdateRollout{}, ErrNoAgentUpdate
 	}
 	return u, err
+}
+
+// AgentUpdateByIDTx is the read inside a transaction the caller holds (RLE:
+// a handler that then moves the row writes under the same one).
+func (db *DB) AgentUpdateByIDTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (AgentUpdateRollout, error) {
+	var u AgentUpdateRollout
+	var err error
+	u, err = scanAgentUpdate(tx.QueryRow(ctx, `
+		select `+agentUpdateColumns+` from agent_update_rollouts u where u.id = $1`, id))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return AgentUpdateRollout{}, ErrNoAgentUpdate
+		}
+		return AgentUpdateRollout{}, err
+	}
+	return u, nil
 }
 
 // ListAgentUpdates returns a tenant's agent update rollouts, newest first.
@@ -191,17 +229,33 @@ func (db *DB) AgentUpdateTargetForRing(ctx context.Context, tenantID uuid.UUID, 
 	var u AgentUpdateRollout
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		u, err = scanAgentUpdate(tx.QueryRow(ctx, `
-			select `+agentUpdateColumns+` from agent_update_rollouts u
-			where u.ring >= $1 and u.status <> 'rolled_back'
-			order by u.seq desc, u.started_at desc, u.id
-			limit 1`, ring))
+		u, err = db.AgentUpdateTargetForRingTx(ctx, tx, ring)
 		return err
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AgentUpdateRollout{}, ErrNoAgentUpdate
 	}
 	return u, err
+}
+
+// AgentUpdateTargetForRingTx is the offer read inside a transaction the
+// caller holds (P1-1: a start that refuses on it writes its row under the
+// same one).
+func (db *DB) AgentUpdateTargetForRingTx(ctx context.Context, tx pgx.Tx, ring int16) (AgentUpdateRollout, error) {
+	var u AgentUpdateRollout
+	var err error
+	u, err = scanAgentUpdate(tx.QueryRow(ctx, `
+		select `+agentUpdateColumns+` from agent_update_rollouts u
+		where u.ring >= $1 and u.status <> 'rolled_back'
+		order by u.seq desc, u.started_at desc, u.id
+		limit 1`, ring))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return AgentUpdateRollout{}, ErrNoAgentUpdate
+		}
+		return AgentUpdateRollout{}, err
+	}
+	return u, nil
 }
 
 // AgentUpdateRolloutsToPromote returns every rolling agent update across all
@@ -228,70 +282,91 @@ func (db *DB) AgentUpdateRolloutsToPromote(ctx context.Context) ([]AgentUpdateRo
 	return out, err
 }
 
-// AdvanceAgentUpdate moves an agent update to the next ring, or completes it
-// at the last. Row-locked, like AdvanceRollout, so two promoters cannot run
-// the same advance; and guarded on expectedRing, the ring the caller read
-// when it judged the ring soaked, so a late second replica is a refusal
-// (ErrStaleAgentUpdate), not a skip of the ring now in place.
+// AdvanceAgentUpdateTx moves an agent update to the next ring, or completes
+// it at the last, inside a transaction the caller holds. Row-locked, like
+// AdvanceRollout, so two promoters cannot run the same advance; and guarded
+// on expectedRing, the ring the caller read when it judged the ring soaked,
+// so a late second replica is a refusal (ErrStaleAgentUpdate), not a skip of
+// the ring now in place. AdvanceAgentUpdate is the one-transaction form.
+func (db *DB) AdvanceAgentUpdateTx(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID, expectedRing int16, now time.Time) (int16, error) {
+	var ring int16
+	var status string
+	if err := tx.QueryRow(ctx, `
+		select ring, status from agent_update_rollouts where id = $1 for update`,
+		id).Scan(&ring, &status); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, ErrNoAgentUpdate
+		}
+		return 0, err
+	}
+	if status != "rolling" {
+		return 0, ErrNoAgentUpdate
+	}
+	if ring != expectedRing {
+		return 0, ErrStaleAgentUpdate
+	}
+	if ring >= MaxRing {
+		if _, err := tx.Exec(ctx, `
+			update agent_update_rollouts set status = 'complete', completed_at = $2
+			where id = $1`, id, now); err != nil {
+			return 0, err
+		}
+		return ring, nil
+	}
+	// gaps-p8 (GC5): a standing hold keeps every update where it is, by
+	// hand or by the promoter, until the workspace resumes.
+	held, err := agentUpdateHeldTx(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
+	if held {
+		return 0, ErrAgentUpdateHeld
+	}
+	ring++
+	if _, err := tx.Exec(ctx, `
+		update agent_update_rollouts set ring = $2, ring_entered_at = $3
+		where id = $1`, id, ring, now); err != nil {
+		return 0, err
+	}
+	return ring, nil
+}
+
 func (db *DB) AdvanceAgentUpdate(ctx context.Context, tenantID, id uuid.UUID, expectedRing int16, now time.Time) (int16, error) {
 	var ring int16
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var status string
-		if err := tx.QueryRow(ctx, `
-			select ring, status from agent_update_rollouts where id = $1 for update`,
-			id).Scan(&ring, &status); err != nil {
-			return err
-		}
-		if status != "rolling" {
-			return ErrNoAgentUpdate
-		}
-		if ring != expectedRing {
-			return ErrStaleAgentUpdate
-		}
-		if ring >= MaxRing {
-			_, err := tx.Exec(ctx, `
-				update agent_update_rollouts set status = 'complete', completed_at = $2
-				where id = $1`, id, now)
-			return err
-		}
-		// gaps-p8 (GC5): a standing hold keeps every update where it is, by
-		// hand or by the promoter, until the workspace resumes.
-		held, err := agentUpdateHeldTx(ctx, tx)
-		if err != nil {
-			return err
-		}
-		if held {
-			return ErrAgentUpdateHeld
-		}
-		ring++
-		_, err = tx.Exec(ctx, `
-			update agent_update_rollouts set ring = $2, ring_entered_at = $3
-			where id = $1`, id, ring, now)
+		var err error
+		ring, err = db.AdvanceAgentUpdateTx(ctx, tx, tenantID, id, expectedRing, now)
 		return err
 	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, ErrNoAgentUpdate
+	if err != nil {
+		return 0, err
 	}
-	return ring, err
+	return ring, nil
 }
 
-// HaltAgentUpdate stops a rolling agent update where it is. Rings it reached
-// keep the version: taking it back is a rollback, a separate act.
-func (db *DB) HaltAgentUpdate(ctx context.Context, tenantID, id uuid.UUID, reason string) error {
+// HaltAgentUpdateTx stops a rolling agent update where it is, inside a
+// transaction the caller holds. Rings it reached keep the version: taking it
+// back is a rollback, a separate act. HaltAgentUpdate is the one-transaction
+// form.
+func (db *DB) HaltAgentUpdateTx(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID, reason string) error {
 	if len(reason) > 1000 {
 		reason = reason[:1000]
 	}
+	tag, err := tx.Exec(ctx, `
+		update agent_update_rollouts set status = 'halted', halt_reason = $2
+		where id = $1 and status = 'rolling'`, id, reason)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrNoAgentUpdate
+	}
+	return nil
+}
+
+func (db *DB) HaltAgentUpdate(ctx context.Context, tenantID, id uuid.UUID, reason string) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
-			update agent_update_rollouts set status = 'halted', halt_reason = $2
-			where id = $1 and status = 'rolling'`, id, reason)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return ErrNoAgentUpdate
-		}
-		return nil
+		return db.HaltAgentUpdateTx(ctx, tx, tenantID, id, reason)
 	})
 }
 
@@ -403,9 +478,11 @@ type AgentRingHealth struct {
 	// they reach it when the organisation's repository does, and count as
 	// on the version from then.
 	Managed         int   `json:"managed"`
-	CrashedDevices  int   `json:"crashed_devices"`
-	TotalCrashes    int64 `json:"total_crashes"`
-	VerdictTimeouts int64 `json:"verdict_timeouts"`
+	CrashedDevices   int   `json:"crashed_devices"`
+	TotalCrashes     int64 `json:"total_crashes"`
+	VerdictTimeouts  int64 `json:"verdict_timeouts"`
+	// VerdictOverloads: the ring's saturated-engine fail-open count, 0370.
+	VerdictOverloads int64 `json:"verdict_overloads"`
 	// Others and OthersCrashed are the same ring's devices on any other
 	// version: the baseline a crash rate is compared with.
 	Others        int `json:"others"`
@@ -427,9 +504,21 @@ func (h AgentRingHealth) Taken() int { return h.OnVersion + h.Failed + h.Silent 
 // healthier. reportedSince is the cutoff for Reporting: a device on the
 // version counts once it has been seen at or after it.
 func (db *DB) AgentRingHealthFor(ctx context.Context, tenantID uuid.UUID, ring int16, version string, silentBefore, reportedSince time.Time) (AgentRingHealth, error) {
-	h := AgentRingHealth{Ring: ring}
+	var h AgentRingHealth
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `
+		var err error
+		h, err = db.AgentRingHealthForTx(ctx, tx, tenantID, ring, version, silentBefore, reportedSince)
+		return err
+	})
+	return h, err
+}
+
+// AgentRingHealthForTx is the aggregate inside a transaction the caller holds:
+// a ring judged under it is widened under the same one, so the evidence a
+// promotion rests on and the advance that uses it cannot drift apart.
+func (db *DB) AgentRingHealthForTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ring int16, version string, silentBefore, reportedSince time.Time) (AgentRingHealth, error) {
+	h := AgentRingHealth{Ring: ring}
+	err := tx.QueryRow(ctx, `
 			select
 			  count(*) filter (where active),
 			  count(*) filter (where active and on_version),
@@ -447,6 +536,7 @@ func (db *DB) AgentRingHealthFor(ctx context.Context, tenantID uuid.UUID, ring i
 			  count(*) filter (where active and on_version and health_crashes > 0),
 			  coalesce(sum(health_crashes) filter (where active and on_version), 0),
 			  coalesce(sum(health_verdict_timeouts) filter (where active and on_version), 0),
+			  coalesce(sum(health_verdict_overloads) filter (where active and on_version), 0),
 			  count(*) filter (where active and not on_version),
 			  count(*) filter (where active and not on_version and health_crashes > 0),
 			  count(*) filter (where active and on_version and last_seen_at >= $4)
@@ -462,8 +552,8 @@ func (db *DB) AgentRingHealthFor(ctx context.Context, tenantID uuid.UUID, ring i
 			) x`,
 			ring, version, silentBefore, reportedSince,
 		).Scan(&h.Devices, &h.OnVersion, &h.Updating, &h.Failed, &h.Silent, &h.Refused, &h.Managed,
-			&h.CrashedDevices, &h.TotalCrashes, &h.VerdictTimeouts, &h.Others, &h.OthersCrashed, &h.Reporting)
-	})
+			&h.CrashedDevices, &h.TotalCrashes, &h.VerdictTimeouts, &h.VerdictOverloads,
+			&h.Others, &h.OthersCrashed, &h.Reporting)
 	return h, err
 }
 

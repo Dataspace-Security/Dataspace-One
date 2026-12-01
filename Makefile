@@ -20,15 +20,11 @@ test:
 test-ci:
 	CI=1 go test -race -count=1 ./...
 
-# The absorbed patch domain still keeps its SQLite-era behaviour behind the
-# dssone_patch_legacy build tag (internal/patch/{store,server,intake,...}).
-# Nothing in the default build or in go test compiles it, so a commit that
-# breaks the gated tree would pass every other gate green -- CI runs this
-# target for exactly that reason.
+# Phase Z deleted the SQLite server (internal/patch/{store,server,...}).
+# The CI job still calls this target; it now builds the default tree only.
 build-legacy:
-	go build -tags dssone_patch_legacy ./...
-	GOOS=windows GOARCH=amd64 go build -tags dssone_patch_legacy ./...
-	GOOS=darwin GOARCH=arm64 go build -tags dssone_patch_legacy ./...
+	@echo "dssone_patch_legacy was removed; building the default tree"
+	go build ./...
 
 # Detection accuracy against the labelled corpus. Run this after any change to a
 # detector, a validator, or the confidence model -- docs/DETECTION.md §3 makes it

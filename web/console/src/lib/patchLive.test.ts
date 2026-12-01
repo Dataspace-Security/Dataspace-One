@@ -7,6 +7,7 @@ import {
   isPatchTab,
   PATCH_TABS,
   complianceTone,
+  exposureRows,
   coverageLine,
   filterFromQuery,
   filterToQuery,
@@ -73,22 +74,43 @@ const ROWS = [
 describe("deep links into the one Patches page", () => {
   it("sends each old sub-page to the tab that holds it now", () => {
     expect(legacyRedirect("catalog")).toBe("/patches/catalogue");
-    expect(legacyRedirect("approve")).toBe("/patches/approvals");
+    expect(legacyRedirect("approve")).toBe("/requests?tab=patches");
+    expect(legacyRedirect("exposure")).toBe("/patches/needed?view=exposure");
+    expect(legacyRedirect("library")).toBe("/patches/catalogue#library");
+    expect(legacyRedirect("imports")).toBe("/patches/catalogue#imports");
+    expect(legacyRedirect("windows")).toBe("/patches/automation#windows");
+    expect(legacyRedirect("exceptions")).toBe("/patches/automation#exceptions");
     expect(legacyRedirect("deploy")).toBe("/patches/deployments");
     expect(legacyRedirect("nonsense")).toBe("/patches/needed");
   });
 
-  it("knows its five tabs and nothing else", () => {
+  it("knows its patch tabs and rejects unknown names", () => {
     expect(PATCH_TABS).toEqual([
       "needed",
       "deployments",
-      "approvals",
-      "automation",
       "catalogue",
+      "automation",
+      "reports",
     ]);
     expect(isPatchTab("automation")).toBe(true);
+    expect(isPatchTab("catalogue")).toBe(true);
     expect(isPatchTab("catalog")).toBe(false);
     expect(isPatchTab(undefined)).toBe(false);
+  });
+
+  it("ranks missing patches by known-exploited, then imported CVSS", () => {
+    const now = new Date("2026-12-01T00:00:00Z");
+    const ranked = exposureRows(
+      [
+        row({ package_id: "low", severity: "low", missing: 3, cvss: 4.1 }),
+        row({ package_id: "none", severity: "critical", missing: 9 }),
+        row({ package_id: "high", severity: "moderate", missing: 1, cvss: 9.8 }),
+        row({ package_id: "kev", severity: "low", missing: 1, cvss: 5, kev: [{ cve: "CVE-2026-1", vendor_project: "", product: "", vulnerability_name: "" }] }),
+        row({ package_id: "installed", severity: "critical", missing: 0, cvss: 10 }),
+      ],
+      now,
+    );
+    expect(ranked.map((r) => r.package_id)).toEqual(["kev", "high", "low", "none"]);
   });
 
   it("reads and writes the filter in the query string", () => {

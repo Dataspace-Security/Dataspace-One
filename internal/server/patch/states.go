@@ -29,6 +29,7 @@ const (
 	StateException        = "exception"
 	StateVerified         = "verified"
 	StateLostAfterInstall = "lost_after_install"
+	StateDrifted          = "drifted"
 	StatePendingReboot    = "pending_reboot"
 	// StateDownloaded is the legacy alias of StateStaged; it is accepted on read
 	// and normalised by canonicalState.
@@ -53,7 +54,13 @@ var transitions = map[string][]string{
 	StateInstalling:    {StateInstalled, StateFailed, StatePendingReboot},
 	StatePendingReboot: {StateInstalled, StateFailed},
 	StateInstalled:     {StateVerified, StateLostAfterInstall},
+	StateVerified:      {StateDrifted},
+	StateDrifted:       {StateVerified},
 	StateFailed:        {StateAssigned}, // retry bump only
+	// A check-in is the only way back. recoverLostAfterInstall does it; a
+	// device cannot report this state, and it cannot report its way out of it
+	// except by the server noticing the device is here again.
+	StateLostAfterInstall: {StateInstalled},
 }
 
 // allowedTransition reports whether a target may move from one state to

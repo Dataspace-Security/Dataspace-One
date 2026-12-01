@@ -1,0 +1,131 @@
+package manifest
+
+import (
+	"regexp"
+	"strings"
+)
+
+// Windows channels beyond the cumulative update and the app installer.
+//
+// A driver is an INF the agent adds with pnputil. Firmware is a vendor
+// command: the payload is that command, and Args are its switches. This
+// agent does not flash a UEFI capsule itself. A feature upgrade is a
+// Windows setup payload (a new OS build), detected by the build the
+// device reports afterwards.
+const (
+	KindDriver   = "driver"
+	KindFirmware = "firmware"
+	KindFeature  = "feature"
+)
+
+// Driver names the INF pnputil publishes. Detection matches inventory
+// items of kind "driver" on this name.
+type Driver struct {
+	InfName string `json:"inf_name"`
+}
+
+// Firmware is the vendor's own installer. Args is required. An empty
+// command is rejected so a blob is never handed to a firmware flasher
+// this agent does not have.
+type Firmware struct {
+	Args []string `json:"args"`
+	// DetectID is what the device reports (inventory kind "firmware")
+	// after the vendor command has applied.
+	DetectID string `json:"detect_id"`
+}
+
+// FeatureUpgrade moves the device to TargetBuild. Args is the silent
+// argv for the setup payload.
+type FeatureUpgrade struct {
+	TargetBuild int      `json:"target_build"`
+	TargetUBR   int      `json:"target_ubr,omitempty"`
+	Args        []string `json:"args"`
+}
+
+// AppRepair is a per-app repair command. Args is passed to the payload
+// with no shell. MSI packages that omit it keep msiexec /fa.
+type AppRepair struct {
+	Args []string `json:"args,omitempty"`
+}
+
+func validateArgv(args []string, pfx string, add func(string, ...any)) {
+	if len(args) > maxSilentArgs {
+		add("%s: at most %d arguments", pfx, maxSilentArgs)
+	}
+	for _, a := range args {
+		if !safeText(a, maxSilentArgLen) {
+			add("%s entry %q invalid", pfx, a)
+		}
+	}
+}
+
+func validateDriver(p *Package, pfx string, add func(string, ...any)) {
+	if p.Driver == nil || !infNameRe.MatchString(p.Driver.InfName) {
+		add("%s.driver.inf_name must look like netrtwlan.inf", pfx)
+	}
+	if !strings.HasSuffix(strings.ToLower(p.File.Name), ".inf") {
+		add("%s.file.name must end in .inf for a driver", pfx)
+	}
+}
+
+func validateFirmware(p *Package, pfx string, add func(string, ...any)) {
+	if p.Firmware == nil || len(p.Firmware.Args) == 0 || !safeText(p.Firmware.DetectID, maxExeText) {
+		add("%s: firmware needs args and detect_id; this agent does not flash UEFI itself", pfx)
+		return
+	}
+	validateArgv(p.Firmware.Args, pfx+".firmware.args", add)
+	if !strings.HasSuffix(strings.ToLower(p.File.Name), ".exe") {
+		add("%s.file.name must be the vendor command (.exe)", pfx)
+	}
+}
+
+func validateFeature(p *Package, pfx string, add func(string, ...any)) {
+	if p.Feature == nil || p.Feature.TargetBuild < 10240 || p.Feature.TargetBuild > 300000 {
+		add("%s.feature.target_build must be a Windows build number", pfx)
+		return
+	}
+	if p.Feature.TargetUBR < 0 || p.Feature.TargetUBR > 1<<20 {
+		add("%s.feature.target_ubr out of range", pfx)
+	}
+	if len(p.Feature.Args) == 0 {
+		add("%s.feature.args required (the setup payload's silent switches)", pfx)
+	}
+	validateArgv(p.Feature.Args, pfx+".feature.args", add)
+	if !strings.HasSuffix(strings.ToLower(p.File.Name), ".exe") {
+		add("%s.file.name must be the setup command (.exe)", pfx)
+	}
+}
+
+func validateAppRepair(p *Package, pfx string, add func(string, ...any)) {
+	if p.Repair == nil {
+		return
+	}
+	if len(p.Repair.Args) == 0 {
+		add("%s.repair.args required when a repair block is present", pfx)
+		return
+	}
+	validateArgv(p.Repair.Args, pfx+".repair.args", add)
+}
+
+// channelBlockMisuse rejects a channel block on the wrong kind.
+func channelBlockMisuse(p *Package) error {
+	if p.Driver != nil && p.Kind != KindDriver {
+		return errChannel("driver")
+	}
+	if p.Firmware != nil && p.Kind != KindFirmware {
+		return errChannel("firmware")
+	}
+	if p.Feature != nil && p.Kind != KindFeature {
+		return errChannel("feature")
+	}
+	return nil
+}
+
+type channelError string
+
+func errChannel(kind string) error { return channelError(kind + " block is only for kind " + kind) }
+
+func (e channelError) Error() string { return string(e) }
+
+// infNameRe is a published INF file name, not a path.
+var infNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.inf$`)

@@ -166,6 +166,8 @@ type Identity struct {
 	Subject  string
 	Email    string
 	Name     string
+	Groups   []string
+	Role     string
 	// RedirectTo is where the console should land, already validated.
 	RedirectTo string
 	// MFA is whether the identity provider says the person used a second
@@ -245,6 +247,7 @@ func (s *Service) Complete(ctx context.Context, sealedState, code, returnedState
 		EmailVerified *bool    `json:"email_verified"`
 		Name          string   `json:"name"`
 		PreferredName string   `json:"preferred_username"`
+		Groups        []string `json:"groups"`
 		AMR           []string `json:"amr"`
 		ACR           string   `json:"acr"`
 	}
@@ -267,11 +270,29 @@ func (s *Service) Complete(ctx context.Context, sealedState, code, returnedState
 		return Identity{}, fmt.Errorf("%w: %s is not in an allowed domain", ErrRejected, email)
 	}
 
+	// Determine the role from group mapping if configured.
+	role := ""
+	if len(cfg.GroupRoleMap) > 0 && len(claims.Groups) > 0 {
+		for _, group := range claims.Groups {
+			if mappedRole, ok := cfg.GroupRoleMap[group]; ok {
+				role = mappedRole
+				break
+			}
+		}
+	}
+
+	// Enforce IdP MFA if the tenant requires it.
+	if cfg.EnforceIDPMFA && !AssertedMFA(claims.AMR, claims.ACR) {
+		return Identity{}, fmt.Errorf("%w: multi-factor authentication is required by this workspace", ErrRejected)
+	}
+
 	return Identity{
 		TenantID:   state.TenantID,
 		Subject:    idToken.Subject,
 		Email:      email,
 		Name:       firstNonEmpty(claims.Name, claims.PreferredName, email),
+		Groups:     claims.Groups,
+		Role:       role,
 		RedirectTo: state.RedirectTo,
 		MFA:        AssertedMFA(claims.AMR, claims.ACR),
 	}, nil
@@ -304,12 +325,16 @@ type Provisioned struct {
 
 // ResolveUserGated is ResolveUser with a gate on the role a newly created
 // account gets. A nil gate gives the configured default role, as before. An
-// existing account's role is never changed here.
+// existing account's role is never changed here, unless the tenant's group
+// mapping overrides it.
 func (s *Service) ResolveUserGated(ctx context.Context, identity Identity, gate RoleGate) (store.User, Provisioned, error) {
 	user, err := s.db.UserByEmail(ctx, identity.TenantID, identity.Email)
 	if err == nil {
 		if user.Disabled {
 			return store.User{}, Provisioned{}, fmt.Errorf("%w: account is disabled", ErrRejected)
+		}
+		if identity.Role != "" {
+			user.Role = identity.Role
 		}
 		return user, Provisioned{}, nil
 	}
@@ -320,8 +345,11 @@ func (s *Service) ResolveUserGated(ctx context.Context, identity Identity, gate 
 	}
 
 	role := cfg.DefaultRole
+	if identity.Role != "" {
+		role = identity.Role
+	}
 	if gate != nil {
-		if role, err = gate(ctx, identity.TenantID, cfg.DefaultRole); err != nil {
+		if role, err = gate(ctx, identity.TenantID, role); err != nil {
 			return store.User{}, Provisioned{}, fmt.Errorf("oidc: provision user: %w", err)
 		}
 	}

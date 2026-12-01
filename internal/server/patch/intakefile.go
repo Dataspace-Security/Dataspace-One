@@ -1,9 +1,8 @@
 package patch
 
-// IntakeFile is the live, untagged intake path: one uploaded .pmb bundle is
-// checked in the order the legacy file-watching intake used
-// (internal/patch/intake, still behind dssone_patch_legacy), using only the
-// untagged libraries:
+// IntakeFile is the live intake path: one uploaded .pmb bundle is
+// checked in the order the retired file-watching intake used, using the
+// shared libraries:
 //
 //	size -> structure (manifest.ExtractSafe into a local scratch dir)
 //	-> manifest_parse -> manifest_schema -> trusted_key -> key_status
@@ -26,8 +25,10 @@ import (
 	"strings"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
+	"github.com/dataspace-security/dssone/internal/patch/msi"
 	"github.com/dataspace-security/dssone/internal/patch/repo"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // IntakeOptions describe one IntakeFile call.
@@ -77,11 +78,41 @@ func (s *Service) IntakeFile(ctx context.Context, tenantID uuid.UUID, path strin
 		return ok
 	}
 	reject := func() (Bundle, error) {
+		if ctx.Err() == nil && s.db != nil {
+			etype := EvidenceRejectedBundle
+			scanRes := "rejected"
+			for _, c := range b.Checks {
+				if c.Name == "content_scan" && !c.OK {
+					etype = EvidenceVirusDetected
+					scanRes = c.Detail
+					break
+				}
+			}
+			_ = s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+				_, err := s.RecordEvidenceCopy(ctx, tx, tenantID, b.BundleID, "", etype, path, scanRes, map[string]any{
+					"filename": name,
+					"checks":   b.Checks,
+				})
+				return err
+			})
+		}
 		discard()
 		if err := ctx.Err(); err != nil {
 			// Cancelled (client gone, shutting down): not a verdict.
 			return Bundle{}, err
 		}
+		alertKind := "patch.rejected_bundle"
+		alertTitle := "Patch bundle rejected at intake"
+		for _, c := range b.Checks {
+			if !c.OK && (c.Name == "signature" || c.Name == "trusted_key" || c.Name == "vendor_signature") {
+				alertKind = "patch.signature_failure"
+				alertTitle = "Patch bundle signature verification failed"
+				break
+			}
+		}
+		s.emitAlert(ctx, tenantID, alertKind, alertTitle,
+			fmt.Sprintf("Bundle %s (%s) was rejected at intake.", name, b.BundleID),
+			"/patches/imports")
 		in.Bundle, in.Manifest = b, nil
 		return s.IngestBundle(ctx, tenantID, in)
 	}
@@ -151,11 +182,19 @@ func (s *Service) IntakeFile(ctx context.Context, tenantID uuid.UUID, path strin
 	in.Vendor = map[string]manifest.VendorSignature{}
 	var lines []string
 	refused := false
-	for _, p := range m.Packages {
+	for i := range m.Packages {
+		p := &m.Packages[i]
+		if p.Kind == "msi" && p.UpgradeCode == "" {
+			if f, ok := ex.Files[p.File.Name]; ok {
+				if info, err := msi.ReadInfo(f.Path); err == nil {
+					p.UpgradeCode = info.UpgradeCode
+				}
+			}
+		}
 		if _, done := in.Vendor[p.File.Name]; done {
 			continue
 		}
-		vs, why := s.vendor.check(ex.Files[p.File.Name].Path, p)
+		vs, why := s.vendor.check(ex.Files[p.File.Name].Path, *p)
 		in.Vendor[p.File.Name] = vs
 		signer := ""
 		if vs.Signer != "" {
@@ -172,7 +211,11 @@ func (s *Service) IntakeFile(ctx context.Context, tenantID uuid.UUID, path strin
 	if !check("vendor_signature", !refused, "%s", strings.Join(lines, "; ")) {
 		return reject()
 	}
-	check("content_scan", true, "no scanner configured (skipped)")
+	// Content scan: call the optional external scanner on every payload file.
+	// A finding fails the bundle; a scanner error is recorded but does not.
+	if !checkContentScan(ctx, &b, s.scanner, ex.Files) {
+		return reject()
+	}
 
 	if err := ctx.Err(); err != nil {
 		discard()
@@ -211,4 +254,39 @@ func errText(err error, ok string) string {
 		return err.Error()
 	}
 	return ok
+}
+
+// checkContentScan runs the optional external scanner on every extracted
+// payload file. The first file with findings fails the bundle; a scanner
+// error on any file is recorded but does not fail. Nil scanner skips.
+func checkContentScan(ctx context.Context, b *Bundle, scanner ScannerHook, files map[string]manifest.ExtractedFile) bool {
+	if scanner == nil {
+		b.Checks = append(b.Checks, Check{Name: "content_scan", OK: true, Detail: "no scanner configured (skipped)"})
+		return true
+	}
+	var findings []string
+	scanned := 0
+	for _, f := range files {
+		result := scanner(ctx, f.Path)
+		if result.Engine != "" && !result.Clean && len(result.Findings) > 0 {
+			findings = append(findings, fmt.Sprintf("%s: %s", filepath.Base(f.Path), strings.Join(result.Findings, ", ")))
+		}
+		scanned++
+	}
+	detail := fmt.Sprintf("%s scanned %d file(s)", scannerName(scanner), scanned)
+	ok := len(findings) == 0
+	if !ok {
+		detail += "; findings: " + strings.Join(findings, "; ")
+	}
+	b.Checks = append(b.Checks, Check{Name: "content_scan", OK: ok, Detail: detail})
+	return ok
+}
+
+// scannerName derives a short label from the ScannerHook. A typed function
+// has no useful name, so callers wrap it with a named method or the engine
+// string is captured in ScanResult.Engine.
+func scannerName(h ScannerHook) string {
+	// The hook's result carries the engine; we return a placeholder and
+	// let the per-file detail speak. A wrapper like clamavHook sets it.
+	return "scanner"
 }

@@ -82,7 +82,10 @@ export function ToneBadge({
 
 /** A card (DESIGN-SYSTEM §3): 12 px radius, tinted card, soft shadow. */
 export const CARD =
-  "rounded-lg border border-border bg-card p-5 text-card-foreground shadow-sm";
+  "rounded-lg border border-border bg-card p-4 text-card-foreground shadow-sm";
+
+/** A short number. The input component is full width; a count should not be. */
+export const NUM = "h-9 w-24";
 
 /**
  * A list table flush in its card, with the data table's header row (the

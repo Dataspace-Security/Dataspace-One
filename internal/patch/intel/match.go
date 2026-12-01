@@ -1,5 +1,3 @@
-//go:build dssone_patch_legacy
-
 package intel
 
 import (
@@ -13,10 +11,11 @@ import (
 
 // Item is one installed thing reported by an endpoint (store.InventoryItem).
 type Item struct {
-	Kind    string // kb | product | app | pkg | agent
-	ID      string // KB number, MSI product code or uninstall-registry key name
-	Name    string // display name
-	Version string // display version
+	Kind        string // kb | product | app | pkg | agent
+	ID          string // KB number, MSI product code or uninstall-registry key name
+	Name        string // display name
+	Version     string // display version
+	UpgradeCode string // MSI UpgradeCode, when the agent reported one
 }
 
 // Endpoint is what the matcher needs to know about one machine.
@@ -234,6 +233,11 @@ func (ix *Index) lookup(it Item) (int, string) {
 
 func (ix *Index) lookupSlow(it Item) (int, string) {
 	norm := Normalize(it.Name)
+	if it.UpgradeCode != "" {
+		if c := ix.byCode[strings.ToLower(it.UpgradeCode)]; len(c) == 1 {
+			return c[0], "upgrade_code"
+		}
+	}
 	if c := ix.byCode[strings.ToLower(it.ID)]; len(c) > 0 {
 		if len(c) == 1 {
 			return c[0], "product_code"

@@ -271,6 +271,19 @@ Design to these numbers; do not over-engineer past them.
 The agent resource ceiling is a hard product requirement, not a goal. Endpoint agents get
 ripped out for being slow far more often than for missing features.
 
+The decision engine enforces the RSS half of it at admission: beyond its
+concurrent-queue cap, the one unbounded quantity is concurrency (MaxInFlight
+decisions, each holding up to the 8 MiB inspect budget plus its extracted
+text). It therefore charges every in-flight decision its expected content
+bytes against a process-wide cap (`verdict.DefaultMaxInflightBytes`, ~48 MiB
+of raw content at the default inspect budget, headroom reserved for the
+extracted text) and sheds requests that would exceed it — answered allow,
+without a decision, counted into the `Overloaded` counter the heartbeat
+reports, so the fleet sees engine shedding for memory exactly as it sees
+queue saturation. Shedding fails open rather than letting the OOM killer
+take the agent down, which would lose both protection and the telemetry
+that would say so.
+
 ## 8. Stack
 
 | Layer | Choice | Rationale |

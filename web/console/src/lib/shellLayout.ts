@@ -249,7 +249,7 @@ export function withChildCrumb(
 export const SIDEBAR_LABELS: Readonly<Record<string, string>> = {
   "/": "Overview",
   "/events": "Events",
-  "/approvals": "Requests",
+  "/requests": "Requests",
 };
 
 /** The pages the sidebar lists (Sidebar.tsx's four groups), plus the bell's
@@ -259,7 +259,7 @@ export const SIDEBAR_LABELS: Readonly<Record<string, string>> = {
 export const STANDALONE_ROWS: readonly string[] = [
   "/incidents",
   "/events",
-  "/approvals",
+  "/requests",
   "/policies",
   "/device-control",
   "/data-types",

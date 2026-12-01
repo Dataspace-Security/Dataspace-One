@@ -26,10 +26,24 @@ func (s *Server) handleHome(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
-	h, err := s.computeHome(r.Context(), tenantID, time.Now())
+	now := time.Now()
+	h, err := s.computeHome(r.Context(), tenantID, now)
 	if err != nil {
 		s.fail(w, r, err)
 		return
+	}
+	pipe, err := s.db.PipelineFacts(r.Context(), tenantID, now)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	h.Pipeline = &home.Pipeline{
+		DatasetDropped:   pipe.DatasetDropped,
+		VerdictTimeouts:  pipe.VerdictTimeouts,
+		VerdictOverloads: pipe.VerdictOverloads,
+		SpoolDepth:       pipe.SpoolDepth,
+		SpoolingDevices:  pipe.SpoolingDevices,
+		IngestSaturated:  pipe.IngestSaturated,
 	}
 	writeJSON(w, r, http.StatusOK, h)
 }

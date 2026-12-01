@@ -89,6 +89,12 @@ type Config struct {
 	// through a store review.
 	AssistantHosts []string `json:"assistant_hosts,omitempty"`
 
+	// AIProxyListen is the address of the local explicit proxy that judges
+	// direct calls to named AI APIs (api.openai.com, api.anthropic.com).
+	// Empty means the proxy is not started. A program has to be pointed at
+	// it; other hosts are tunneled and not decrypted.
+	AIProxyListen string `json:"ai_proxy_listen,omitempty"`
+
 	// MaxInspectBytes caps content inspection. Beyond it a file is recorded
 	// with metadata only and flagged for asynchronous review, because blocking
 	// user I/O to hash a 4 GB disk image is worse than not knowing.
@@ -123,6 +129,13 @@ type Config struct {
 	// heartbeat so the console can say so, rather than showing the device as
 	// protected the way a system service protects it.
 	UserMode bool `json:"user_mode,omitempty"`
+
+	// ScriptsDisabled and RemoteSessionsDisabled are local hard stops for a
+	// patch-only air-gapped machine. They win over the signed ops document:
+	// the control plane cannot turn scripts or remote sessions back on.
+	// Set them in config.json. They are not a server setting.
+	ScriptsDisabled        bool `json:"scripts_disabled,omitempty"`
+	RemoteSessionsDisabled bool `json:"remote_sessions_disabled,omitempty"`
 
 	// Proxy is the explicit HTTP(S) proxy for every connection to the
 	// control plane, as "host:port" or a URL; "none" connects directly.

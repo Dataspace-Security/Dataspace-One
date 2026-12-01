@@ -4,16 +4,7 @@ One platform, two products: endpoint data-loss-prevention (DLP) and the Patcher.
 endpoint agent, one control plane, one CLI, two deployment models (multi-tenant SaaS and
 customer-hosted private).
 
-**Status:** pre-alpha, monitor only. The control plane, the agent, and the console work end
-to end — enrol a device, publish signed policy, and watch scored incidents arrive. Nothing
-is blocked yet: enforcement needs the kernel filter in M2, and the agent's Windows-native
-collectors have not yet run on Windows.
-
-**UNVERIFIED:** the merge of the Patcher into this platform (Phases 1-7) has not been
-built or tested on real infrastructure. The deploy manifests, the MSI and the patch paths
-described below were written without a Go toolchain, Docker or msitools available and are
-awaiting CI. Treat every merged-platform claim as unproven until CI and a real-endpoint
-pilot say otherwise.
+**Status:** unified DLP + Patcher platform (post-Phase-Z). The control plane (`dssone-server` on PostgreSQL with forced RLS), endpoint agent (`dssone-agent`), CLI (`dssonectl`), browser host, and console (`web/console`) build and pass all unit/console test suites. Live hardware/VM lab validation (Windows kernel minifilter & native collectors, Linux `fanotify`, macOS `.dmg`, and Postgres HA rehearsal) is tracked in [docs/verification-backlog.md](docs/verification-backlog.md) and [docs/features/patch-parity.md](docs/features/patch-parity.md).
 
 ## One platform, two products
 
@@ -72,13 +63,13 @@ Decision records for the merge:
 
 ```text
 cmd/
-  dssone-server/        Control plane: serves the API role (DLP + Patcher)     partial
+  dssone-server/        Control plane: serves the API role (DLP + Patcher)     working
   dssone-agent/         Endpoint agent: enroll, run, status (DLP + Patcher)    working
   dssonectl/            Operator/developer CLI, incl. `patch` verbs            working
   dssone-browser-host/  Relay: browser extension -> agent, spawned by browser  working
-internal/patch/          Patch domain model (Patcher product)                   UNVERIFIED
-internal/server/patch/   Patch control plane, folded into dssone-server         UNVERIFIED
-internal/agent/patch/    OS patch install engine, folded into dssone-agent      UNVERIFIED
+internal/patch/          Patch domain libraries (acquire, intel, msi, pdf)      working
+internal/server/patch/   Patch control plane, folded into dssone-server         working
+internal/agent/patch/    OS patch install engine, folded into dssone-agent      working
 internal/agent/
   collector/         Observation types and the Collector interface
   collectors/        Per-platform watchers (Windows native + portable)

@@ -336,7 +336,7 @@ func TestPrePushAnswersByVerdict(t *testing.T) {
 // justify until answered, recording the answer.
 type recordingDecider struct{ recorded []string }
 
-func (d *recordingDecider) Evaluate(obs collector.Observation) (browser.Result, error) {
+func (d *recordingDecider) Evaluate(_ context.Context, obs collector.Observation) (browser.Result, error) {
 	if obs.Justification != "" {
 		d.recorded = append(d.recorded, obs.Channel+":"+obs.Justification)
 	}

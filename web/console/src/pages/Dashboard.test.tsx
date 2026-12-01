@@ -61,6 +61,33 @@ vi.mock("../lib/api-p1", async () => {
   };
 });
 
+vi.mock("../lib/api-p8", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p8")>("../lib/api-p8");
+  return {
+    ...actual,
+    auditP8Api: {
+      ...actual.auditP8Api,
+      stats: vi.fn(() =>
+        Promise.resolve({
+          since: "",
+          entries: 0,
+          actors: 0,
+          sensitive: 0,
+          total: 1,
+          head_seq: 1,
+          last_verification: {
+            verified: true,
+            verified_at: "2026-12-01T00:00:00Z",
+            rows_checked: 1,
+            head_seq: 1,
+          },
+        }),
+      ),
+    },
+  };
+});
+
 vi.mock("../lib/coverage", async () => {
   const actual =
     await vi.importActual<typeof import("../lib/coverage")>("../lib/coverage");
@@ -217,6 +244,7 @@ describe("Overview parity with the pre-revamp Home", () => {
   it("defaults to the last 7 days, and keeps ?range=24h selectable (O5)", async () => {
     renderOverview();
     await screen.findByRole("heading", { level: 1 });
+    expect(await screen.findByRole("region", { name: "Audit chain" })).toBeTruthy();
     expect(api.summaryRange).toHaveBeenCalledWith("7d");
     expect(
       screen.getByRole("tab", { name: "7 days" }).getAttribute("aria-selected"),

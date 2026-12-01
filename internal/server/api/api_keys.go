@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -272,26 +273,35 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 	body := strings.TrimPrefix(plaintext, pki.ServiceAccountTokenPrefix)
 	prefix := body[:min(8, len(body))]
 
-	key, err := s.db.CreateAPIKey(r.Context(), p.TenantID, account.ID, hash, req.Name, prefix, scopes, expiresAt, &p.UserID)
+	// The minted credential and the audit row that records it commit in one
+	// transaction, so a lost audit insert cannot leave a live token with no
+	// record of who created it.
+	var key store.APIKey
+	err = s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		k, err := s.db.CreateAPIKeyTx(ctx, tx, p.TenantID, account.ID, hash, req.Name, prefix, scopes, expiresAt, &p.UserID)
+		if err != nil {
+			return err
+		}
+		key = k
+		detail := map[string]any{
+			"name":               key.Name,
+			"scopes":             scopes,
+			"prefix":             prefix,
+			"service_account_id": account.ID.String(),
+			"token":              pki.RedactToken(plaintext, pki.ServiceAccountTokenPrefix),
+		}
+		if expiresAt != nil {
+			detail["expires_at"] = expiresAt.UTC().Format(time.RFC3339)
+		} else {
+			detail["expires_at"] = nil
+		}
+		return s.auditInTx(ctx, tx, p, "api_key.create", "service_account_token", key.ID.String(), detail)
+	})
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	key.Role = account.Role
-
-	detail := map[string]any{
-		"name":               key.Name,
-		"scopes":             scopes,
-		"prefix":             prefix,
-		"service_account_id": account.ID.String(),
-		"token":              pki.RedactToken(plaintext, pki.ServiceAccountTokenPrefix),
-	}
-	if expiresAt != nil {
-		detail["expires_at"] = expiresAt.UTC().Format(time.RFC3339)
-	} else {
-		detail["expires_at"] = nil
-	}
-	s.auditOn(r, p, "api_key.create", "service_account_token", key.ID.String(), detail)
 
 	writeJSON(w, r, http.StatusCreated, map[string]any{
 		// Returned here and never again, the same rule every other bearer
@@ -339,17 +349,25 @@ func (s *Server) handleRevokeAPIKey(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	if err := s.db.RevokeServiceAccountToken(r.Context(), p.TenantID, id, time.Now()); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, r, http.StatusNotFound, "not found")
-			return
+	// The revocation and its audit row commit in one transaction: a lost
+	// audit insert must not leave a disabled credential with no record of
+	// who revoked it.
+	err = s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := s.db.RevokeServiceAccountTokenTx(ctx, tx, id, time.Now()); err != nil {
+			return err
 		}
+		return s.auditInTx(ctx, tx, p, "api_key.revoke", "service_account_token", id.String(), map[string]any{
+			"name": key.Name, "prefix": key.Prefix, "scopes": key.Scopes,
+		})
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, r, http.StatusNotFound, "not found")
+		return
+	}
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "api_key.revoke", "service_account_token", id.String(), map[string]any{
-		"name": key.Name, "prefix": key.Prefix, "scopes": key.Scopes,
-	})
 	writeJSON(w, r, http.StatusOK, map[string]any{"revoked": true})
 }
 

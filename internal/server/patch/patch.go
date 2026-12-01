@@ -93,14 +93,23 @@ type Service struct {
 	notify       func(tenant, device uuid.UUID)
 	// Intake (intakefile.go): local scratch directory, upload cap and the
 	// vendor-signature checker.
-	quarantineDir  string
-	maxBundleBytes int64
-	vendor         VendorChecker
+	quarantineDir   string
+	maxBundleBytes  int64
+	vendor          VendorChecker
+	vendorRootsFile string
 	// onHalt announces an automatic halt (fleetrings.go); nil means nobody.
 	onHalt func(ctx context.Context, tenantID uuid.UUID, title, body, link string)
+	// onLost announces a lost-after-install (sweep.go); nil means nobody.
+	onLost func(ctx context.Context, tenantID uuid.UUID, endpointID, depID, detail string)
+	// onAlert emits typed patch alerts (G-70); nil means nobody.
+	onAlert func(ctx context.Context, tenantID uuid.UUID, kind, title, body, link string)
 	// detect is the optional detection hook (hooks.go); nil means inventory
 	// alone decides whether a patch is present.
 	detect DetectHook
+	// scanner is the optional external virus/malware scanner (watcher.go).
+	scanner ScannerHook
+	// rateLimiter is the optional intake rate limiter (watcher.go).
+	rateLimiter RateLimiter
 }
 
 // Download modes for Options.DownloadMode.
@@ -155,6 +164,10 @@ type Options struct {
 	// RequireVendorSignature rejects a bundle with an invalid or unsigned
 	// payload at intake (unverified formats still pass).
 	RequireVendorSignature bool
+	// VendorRootsFile is the PEM the operator pinned. The automation pass
+	// reads it to warn before a certificate in it expires. Empty means
+	// the host system roots, which are not alerted on.
+	VendorRootsFile string
 }
 
 // DefaultMaxBundleBytes caps an uploaded bundle when Options.MaxBundleBytes is
@@ -201,8 +214,9 @@ func New(db *store.DB, objects objstore.Store, sealer pki.Sealer, opts Options) 
 		presignTTL:   ttl,
 		notify:       opts.Notify,
 
-		quarantineDir:  opts.QuarantineDir,
-		maxBundleBytes: opts.MaxBundleBytes,
+		quarantineDir:   opts.QuarantineDir,
+		maxBundleBytes:  opts.MaxBundleBytes,
+		vendorRootsFile: opts.VendorRootsFile,
 	}
 	if s.now == nil {
 		s.now = time.Now

@@ -22,6 +22,16 @@ const (
 	MaxDeferStepMinutes     = 10080
 )
 
+// nullIfEmpty stores a blank prerequisite as NULL. The column is a foreign
+// key, and an empty string matches no deployment.
+func nullIfEmpty(s string) any {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
 // unverifiedDetail prefixes the detail of an install the agent reported done
 // that inventory never confirmed. Such a target counts as a failure for the
 // auto-pause threshold -- the verification/tamper check. The time-based sweep
@@ -37,18 +47,21 @@ const depCols = `id, deployment_id, package_id, name, state, emergency, justific
 	deadline, max_concurrent, reboot_policy, ignore_windows, health_checks, operation, auto_advance,
 	approvals_required, rejected_by, rejected_at, activated_at, keep_apps_open,
 	admin_only, bandwidth_kbps, defer_step_minutes, policy_rev,
-	ring_mode, speed, soak_minutes, min_success_pct, auto_ring_limit, ring_entered_at, source, rule_id`
+	ring_mode, speed, soak_minutes, min_success_pct, auto_ring_limit, ring_entered_at, source, rule_id,
+	prerequisite_deployment_id`
 
 func scanDeployment(sc interface{ Scan(...any) error }) (Deployment, error) {
 	var d Deployment
 	var rings, hc string
 	var limit int
+	var prereq *string
 	err := sc.Scan(&d.ID, &d.DeploymentID, &d.PackageID, &d.Name, &d.State, &d.Emergency, &d.Justification, &rings,
 		&d.CurrentRing, &d.MaxFailurePct, &d.MaxRetries, &d.WindowStart, &d.WindowEnd, &d.CreatedBy, &d.CreatedAt,
 		&d.UpdatedAt, &d.StateReason, &d.Deadline, &d.MaxConcurrent, &d.RebootPolicy, &d.IgnoreWindows, &hc,
 		&d.Operation, &d.AutoAdvance, &d.ApprovalsRequired, &d.RejectedBy, &d.RejectedAt, &d.ActivatedAt, &d.KeepAppsOpen,
 		&d.AdminOnly, &d.BandwidthKbps, &d.DeferStepMinutes, &d.PolicyRev,
-		&d.RingMode, &d.Speed, &d.SoakMinutes, &d.MinSuccessPct, &limit, &d.RingEnteredAt, &d.Source, &d.RuleID)
+		&d.RingMode, &d.Speed, &d.SoakMinutes, &d.MinSuccessPct, &limit, &d.RingEnteredAt, &d.Source, &d.RuleID,
+		&prereq)
 	if err != nil {
 		return d, err
 	}
@@ -62,6 +75,9 @@ func scanDeployment(sc interface{ Scan(...any) error }) (Deployment, error) {
 	}
 	d.Counts = map[string]int{}
 	d.Approvals = []Approval{}
+	if prereq != nil {
+		d.PrerequisiteDeploymentID = *prereq
+	}
 	return d, nil
 }
 
@@ -201,6 +217,60 @@ func queryTargets(ctx context.Context, tx pgx.Tx, now time.Time, where string, a
 	return out, rows.Err()
 }
 
+// --- prerequisite deployments -------------------------------------------------
+
+// SetPrerequisite links deploymentID to a prerequisite deployment that must
+// reach a terminal state before deploymentID may activate.
+func (s *Service) SetPrerequisite(ctx context.Context, tenantID uuid.UUID, deploymentID, prereqID string) error {
+	return s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := getDeployment(ctx, tx, deploymentID); err != nil {
+			return err
+		}
+		if _, err := getDeployment(ctx, tx, prereqID); err != nil {
+			return err
+		}
+		if deploymentID == prereqID {
+			return errf(ErrInvalid, "a deployment cannot be its own prerequisite")
+		}
+		now := s.nowStr()
+		if _, err := tx.Exec(ctx, `
+			update patch_deployments set prerequisite_deployment_id = $2, updated_at = $3
+			where deployment_id = $1`,
+			deploymentID, prereqID, now); err != nil {
+			return err
+		}
+		return s.audit(ctx, tx, tenantID, ev{Actor: "system:scheduler", Action: "deployment.prerequisite_set", ObjectType: "deployment", ObjectID: deploymentID,
+			Details: map[string]any{"prerequisite": prereqID}})
+	})
+}
+
+// terminalStates are the deployment states a prerequisite must be in.
+var terminalStates = map[string]bool{
+	"completed":   true,
+	"rolled_back": true,
+	"halted":      true,
+	"superseded":  true,
+	"cancelled":   true,
+	"rejected":    true,
+}
+
+// checkPrerequisite returns an error if the deployment's prerequisite is not
+// yet in a terminal state. If the prerequisite is missing the deployment stays
+// in pending_approval with reason.
+func (s *Service) checkPrerequisite(ctx context.Context, tx pgx.Tx, d Deployment) error {
+	if d.PrerequisiteDeploymentID == "" {
+		return nil
+	}
+	pr, err := getDeployment(ctx, tx, d.PrerequisiteDeploymentID)
+	if err != nil {
+		return errf(ErrConflict, "prerequisite deployment %s not found", d.PrerequisiteDeploymentID)
+	}
+	if !terminalStates[pr.State] {
+		return errf(ErrConflict, "prerequisite deployment %s is %s; it must reach a terminal state (completed, rolled_back, halted, superseded, cancelled or rejected) first", d.PrerequisiteDeploymentID, pr.State)
+	}
+	return nil
+}
+
 // --- validation -----------------------------------------------------------
 
 var (
@@ -281,8 +351,9 @@ func (n *NewDeployment) validate() error {
 		if strings.TrimSpace(n.Justification) == "" {
 			errs = append(errs, "rollback deployments require a justification")
 		}
+	case "repair":
 	default:
-		errs = append(errs, "operation must be install or rollback")
+		errs = append(errs, "operation must be install, repair or rollback")
 	}
 	if n.BandwidthKbps < 0 {
 		errs = append(errs, "bandwidth_kbps must be >= 0")
@@ -296,7 +367,7 @@ func (n *NewDeployment) validate() error {
 		// A rollback removes bad content: an end user never gets to postpone it.
 		n.AdminOnly = true
 	}
-	if n.Operation == "install" && !n.AdminOnly && n.Deadline == "" {
+	if (n.Operation == "install" || n.Operation == "repair") && !n.AdminOnly && n.Deadline == "" {
 		// Without a deadline a user could defer forever.
 		errs = append(errs, "an install that end users may defer needs a deadline (or set admin_only)")
 	}
@@ -395,7 +466,11 @@ func (s *Service) createDeploymentTx(ctx context.Context, tx pgx.Tx, tenantID uu
 		if err := s.overlappingDeployment(ctx, tx, n); err != nil {
 			return err
 		}
-		if s.policy.SeparationOfDuties {
+		pol, err := s.effectivePolicyTx(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if pol.SeparationOfDuties {
 			for _, a := range p.Approvals {
 				if a.By == actor {
 					return errf(ErrConflict, "separation of duties: %s approved this package, so a different operator must deploy it", actor)
@@ -405,7 +480,7 @@ func (s *Service) createDeploymentTx(ctx context.Context, tx pgx.Tx, tenantID uu
 
 		id := newBusinessID("d-")
 		now := s.nowStr()
-		need := s.policy.RequiredDeploymentApprovals()
+		need := pol.RequiredDeploymentApprovals()
 		action := "deployment.created"
 		if n.Emergency {
 			action = "deployment.created_emergency"
@@ -419,14 +494,15 @@ func (s *Service) createDeploymentTx(ctx context.Context, tx pgx.Tx, tenantID uu
 				created_by, created_at, updated_at, state_reason, deadline, max_concurrent, reboot_policy,
 				ignore_windows, health_checks, operation, auto_advance, approvals_required, rejected_by,
 				rejected_at, activated_at, scope_at, keep_apps_open, admin_only, bandwidth_kbps,
-				defer_step_minutes, policy_rev, ring_mode, speed, soak_minutes, min_success_pct, auto_ring_limit)
+				defer_step_minutes, policy_rev, ring_mode, speed, soak_minutes, min_success_pct, auto_ring_limit,
+				prerequisite_deployment_id)
 			values ($1,$2,$3,$4,$5,'pending_approval',$6,$7,$8,0,$9,$10,$11,$12,$13,$14,$14,$15,$16,$17,$18,
-				$19,$20,$21,$22,$23,'','','','',$24,$25,$26,$27,1,$28,$29,$30,$31,$32)`,
+				$19,$20,$21,$22,$23,'','','','',$24,$25,$26,$27,1,$28,$29,$30,$31,$32,$33)`,
 			store.NewID(), tenantID, id, n.PackageID, n.Name, n.Emergency, n.Justification, mustJSON(n.Rings),
 			n.MaxFailurePct, n.MaxRetries, n.WindowStart, n.WindowEnd, actor, now, awaitingReason(0, need),
 			n.Deadline, n.MaxConcurrent, n.RebootPolicy, n.IgnoreWindows, mustJSON(n.HealthChecks), n.Operation,
 			n.AutoAdvance, need, n.KeepAppsOpen, n.AdminOnly, n.BandwidthKbps, n.DeferStepMinutes,
-			n.RingMode, n.Speed, n.SoakMinutes, n.MinSuccessPct, n.ringLimit()); err != nil {
+			n.RingMode, n.Speed, n.SoakMinutes, n.MinSuccessPct, n.ringLimit(), nullIfEmpty(n.PrerequisiteDeploymentID)); err != nil {
 			return err
 		}
 		if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: action, ObjectType: "deployment", ObjectID: id, PackageID: n.PackageID,
@@ -439,6 +515,11 @@ func (s *Service) createDeploymentTx(ctx context.Context, tx pgx.Tx, tenantID uu
 		out, err = s.getDeploymentCounted(ctx, tx, id)
 		return err
 	}()
+	if err == nil && out.State == "pending_approval" {
+		s.emitAlert(ctx, tenantID, "patch.waiting_approval", "Patch deployment awaiting approval",
+			fmt.Sprintf("%s (%s) requires %d approval(s) before starting.", out.Name, out.PackageID, out.ApprovalsRequired),
+			"/patches/approvals")
+	}
 	return out, err
 }
 

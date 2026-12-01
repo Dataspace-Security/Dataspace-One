@@ -18,22 +18,34 @@ import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { looksLikeEmail } from "../lib/signup";
 import { NoticeTranslations } from "../components/NoticeTranslations";
 import { retentionExtrasApi } from "../lib/api-p8";
+import {
+  overrideState,
+  privacyApi,
+  type CoachingNote,
+  type PrivacySettings,
+} from "../lib/privacy";
 
 const MAX_TEXT = 1000;
 
-const TITLE = "Employee notice";
+const TITLE = "Employee notice & privacy";
 const DESCRIPTION =
-  "What DSS ONE records on this device: a plain-language page employees can open without a console account.";
+  "The plain-language page employees open, and how much of a person the console shows in its lists.";
 
 /**
- * Settings › Employee notice: the plain-language page an employee reads to
- * learn what DSS ONE records on their device, served without a console
- * account at /notice/<workspace>.
+ * Settings › Employee notice & privacy: the one home for everything that
+ * tells a person what DSS ONE does with their data.
  *
- * The page's content is shipped and fixed -- policy events only, what is
- * never collected, how long things are kept -- so the tenant cannot make it
- * claim less than the product does. What the tenant adds is whom to contact
- * and one short paragraph of its own.
+ * The notice is the plain-language page an employee reads to learn what DSS
+ * ONE records on their device, served without a console account at
+ * /notice/<workspace>. Its content is shipped and fixed -- policy events
+ * only, what is never collected, how long things are kept -- so the tenant
+ * cannot make it claim less than the product does. What the tenant adds is
+ * whom to contact and one short paragraph of its own.
+ *
+ * Below it, the privacy settings this page used to scatter across the
+ * Settings home sheet: pseudonyms until a case is opened, and the coaching
+ * wording a block or warn message links to. One page, one data source, so
+ * the two cannot drift.
  */
 export function EmployeeNotice({
   session,
@@ -54,7 +66,307 @@ export function EmployeeNotice({
           onUnauthenticated={onUnauthenticated}
         />
       </motion.div>
+      <motion.div variants={StaggerChildVariants}>
+        <PrivacySection session={session} />
+      </motion.div>
     </motion.div>
+  );
+}
+
+/**
+ * Employee privacy: pseudonyms until a case is opened, and the coaching
+ * notes a block or warn message links to (what the Settings home's sheet
+ * showed; moved here so the employee-facing settings live with the notice).
+ *
+ * Owners switch pseudonyms (turning them off shows every analyst every
+ * name); owners and administrators switch coaching and reword notes. Both
+ * coaching changes reach devices with the next policy publish, because they
+ * travel in the signed bundle.
+ */
+export function PrivacySection({ session }: { session: SessionInfo }) {
+  const settings = useAsync(() => privacyApi.settings(), []);
+  // As the Settings sheet's card: both reads run once on mount; a saved
+  // change reloads them itself (the card's own reloads), so no effect loop.
+  const catalogue = useAsync(() => privacyApi.coaching(), []);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | undefined>();
+  const [editing, setEditing] = useState<string | undefined>();
+
+  const isOwner = session.role === "owner";
+  const canEdit = isOwner || session.role === "admin";
+  const s = settings.data;
+
+  const change = async (
+    patch: Partial<
+      Pick<PrivacySettings, "coaching_enabled" | "pseudonymise_users">
+    >,
+    done: string,
+  ) => {
+    setBusy(true);
+    setMessage(undefined);
+    try {
+      await privacyApi.setSettings(patch);
+      settings.reload();
+      catalogue.reload();
+      setMessage(done);
+    } catch (err) {
+      setMessage(err instanceof Error ? err.message : "Could not save");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section
+      aria-labelledby="employee-privacy-title"
+      className="rounded-lg border border-border bg-card p-5 shadow-sm"
+    >
+      <div className="mb-3.5 flex flex-wrap items-center gap-3">
+        <IconTile tone="violet">
+          <Mask aria-hidden="true" />
+        </IconTile>
+        <div className="min-w-0 flex-1">
+          <h2
+            id="employee-privacy-title"
+            className="text-[15px] font-semibold tracking-tight text-foreground"
+          >
+            Employee privacy
+          </h2>
+          <p className="text-[13px] text-foreground-secondary">
+            DSS ONE records policy events, not people. These settings decide
+            how much of a person the console shows, and what the people your
+            policies stop are told.
+          </p>
+        </div>
+      </div>
+      {s ? (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <div>
+            <Switch
+              checked={s.pseudonymise_users}
+              disabled={busy || !isOwner || !s.pseudonyms_available}
+              onChange={(checked) =>
+                void change(
+                  { pseudonymise_users: checked },
+                  checked
+                    ? "Lists now show pseudonyms. A name appears when someone opens or assigns the case, and that is recorded in the audit log."
+                    : "Lists show recorded user names again.",
+                )
+              }
+              label="Show pseudonyms until a case is opened"
+            />
+            <p className="mt-1.5 text-[12px] text-foreground-secondary">
+              {s.pseudonyms_available
+                ? "Lists, exports, the SIEM feed, webhooks and notifications show “User 7F3A2C” in place of the person. Opening or assigning a case shows its name and is audited as a reveal."
+                : "Needs a key-encryption key on this deployment, which seals the pseudonym key."}
+              {s.may_identify && s.pseudonymise_users
+                ? " Your role sees real names regardless."
+                : ""}
+            </p>
+          </div>
+          <div>
+            <Switch
+              checked={s.coaching_enabled}
+              disabled={busy || !canEdit}
+              onChange={(checked) =>
+                void change(
+                  { coaching_enabled: checked },
+                  "Saved. Devices pick this up with the next policy publish.",
+                )
+              }
+              label="Link block and warn messages to a short coaching note"
+              title={
+                canEdit
+                  ? undefined
+                  : "Only an owner or administrator can change this"
+              }
+            />
+            <p className="mt-1.5 text-[12px] text-foreground-secondary">
+              Two or three sentences in English and Hindi on why the data
+              matters and what to do instead. The note is shown on the
+              device; nobody is told who read it.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      {s?.coaching_enabled && catalogue.data ? (
+        <ul className="m-0 mt-4 list-none border-t border-border p-0">
+          {catalogue.data.notes.map((note) => (
+            <li key={note.topic}>
+              <CoachingNoteRow
+                note={note}
+                maxChars={catalogue.data!.max_chars}
+                canEdit={canEdit}
+                open={editing === note.topic}
+                onToggle={() =>
+                  setEditing(editing === note.topic ? undefined : note.topic)
+                }
+                onSaved={(text) => {
+                  catalogue.reload();
+                  setMessage(text);
+                  setEditing(undefined);
+                }}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : null}
+
+      {message ? (
+        <p className="mt-2 text-[12px] text-foreground-secondary" role="status">
+          {message}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/** The mockup's mask glyph: a square with a circle cut in it. */
+function Mask({ size = 20 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z" />
+      <path d="M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" />
+    </svg>
+  );
+}
+
+function CoachingNoteRow({
+  note,
+  maxChars,
+  canEdit,
+  open,
+  onToggle,
+  onSaved,
+}: {
+  note: CoachingNote;
+  maxChars: number;
+  canEdit: boolean;
+  open: boolean;
+  onToggle: () => void;
+  onSaved: (message: string) => void;
+}) {
+  const [en, setEN] = useState(note.override?.text_en ?? "");
+  const [hi, setHI] = useState(note.override?.text_hi ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const state = overrideState(note);
+
+  const save = async (textEN: string, textHI: string) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await privacyApi.setCoachingOverride(note.topic, textEN, textHI);
+      onSaved(
+        textEN || textHI
+          ? "Saved. Devices pick up the new wording with the next policy publish."
+          : "Back to the shipped wording from the next policy publish.",
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not save");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="border-b border-border py-3 text-[13px] last:border-b-0">
+      <strong>
+        {note.en.title} · <span lang="hi">{note.hi.title}</span>
+      </strong>
+      <div className="text-[12px] text-foreground-secondary">
+        {state === "default"
+          ? "Shipped wording"
+          : state === "both"
+            ? "Your wording in English and Hindi"
+            : state === "english"
+              ? "Your wording in English; shipped Hindi"
+              : "Your wording in Hindi; shipped English"}
+        {canEdit ? (
+          <>
+            {" · "}
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              onClick={onToggle}
+              aria-expanded={open}
+            >
+              {open ? "Close" : "Reword"}
+            </Button>
+          </>
+        ) : null}
+      </div>
+      {open ? (
+        <div style={{ display: "grid", gap: 6, marginTop: 6 }}>
+          <Textarea
+            rows={3}
+            aria-label={`${note.en.title}: English text`}
+            placeholder={note.en.text}
+            maxLength={maxChars}
+            value={en}
+            onChange={(e) => setEN(e.target.value)}
+          />
+          <Textarea
+            rows={3}
+            lang="hi"
+            aria-label={`${note.en.title}: Hindi text`}
+            placeholder={note.hi.text}
+            maxLength={maxChars}
+            value={hi}
+            onChange={(e) => setHI(e.target.value)}
+          />
+          <span className="text-[12px] text-foreground-secondary">
+            Leave a language empty to keep the shipped text, shown greyed.
+          </span>
+          <div style={{ display: "flex", gap: 8 }}>
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              disabled={busy}
+              onClick={() => void save(en.trim(), hi.trim())}
+            >
+              Save
+            </Button>
+            {state !== "default" ? (
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  setEN("");
+                  setHI("");
+                  void save("", "");
+                }}
+              >
+                Use shipped wording
+              </Button>
+            ) : null}
+            {error ? (
+              <span
+                className="text-[12px] text-foreground-secondary"
+                role="alert"
+              >
+                {error}
+              </span>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

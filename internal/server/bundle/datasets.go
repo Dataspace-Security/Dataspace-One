@@ -61,3 +61,20 @@ func referencedDatasets(policies []policy.Policy) []string {
 	}
 	return order
 }
+
+// droppedDatasetNames are the datasets a policy names that this publish
+// did not load. The condition then cannot match, and the publish says so
+// instead of shipping a bundle that looks complete.
+func droppedDatasetNames(policies []policy.Policy, indexes []edm.Index) []string {
+	have := map[string]bool{}
+	for _, ix := range indexes {
+		have[ix.Dataset] = true
+	}
+	var missing []string
+	for _, name := range referencedDatasets(policies) {
+		if !have[name] {
+			missing = append(missing, name)
+		}
+	}
+	return missing
+}

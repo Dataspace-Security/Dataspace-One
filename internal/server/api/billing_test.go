@@ -144,8 +144,17 @@ func TestUpgradeAppliesNowAndIssuesAnInvoice(t *testing.T) {
 		t.Errorf("wrote %d billing.plan_change rows, want 1", got)
 	}
 	detail := f.lastAuditDetail(t, "billing.plan_change")
-	if detail["from"] != "trial" || detail["to"] != "team" || detail["invoice"] == nil {
+	if detail["from"] != "trial" || detail["to"] != "team" || detail["invoice"] != nil {
 		t.Errorf("audit detail = %v", detail)
+	}
+	// The external charge now has its own audit row, written after the
+	// plan-change transaction commits.
+	if got := f.countAudit(t, "billing.invoice_issued"); got != 1 {
+		t.Errorf("wrote %d billing.invoice_issued rows, want 1", got)
+	}
+	invDetail := f.lastAuditDetail(t, "billing.invoice_issued")
+	if invDetail["invoice"] == nil || invDetail["amount_paise"] != 2760000.0 || invDetail["plan"] != "team" {
+		t.Errorf("invoice_issued detail = %v", invDetail)
 	}
 
 	rec = f.do(t, http.MethodGet, "/api/v1/billing/invoices", "token-a-auditor")

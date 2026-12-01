@@ -110,6 +110,9 @@ type authMethods struct {
 	// uses Microsoft sign-in" or that it could not match it.
 	Discovered bool   `json:"discovered,omitempty"`
 	Domain     string `json:"domain,omitempty"`
+	// LocalAuth reports whether local email+password authentication is
+	// available (private on-prem deployments only).
+	LocalAuth bool `json:"local_auth,omitempty"`
 }
 
 // handleAuthMethods tells the sign-in page what to offer.
@@ -172,6 +175,9 @@ func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
 			methods.OTPFallbackUntil = a.OTPFallbackUntil
 		}
 	}
+	// Local email+password authentication is available on private (single-tenant)
+	// deployments where local accounts are supported.
+	methods.LocalAuth = s.singleTenant
 
 	writeJSON(w, r, http.StatusOK, methods)
 }
@@ -368,12 +374,14 @@ func oidcProviderFor(issuer string) string {
 // --- Configuration --------------------------------------------------------
 
 type oidcConfigRequest struct {
-	Issuer         string   `json:"issuer"`
-	ClientID       string   `json:"client_id"`
-	ClientSecret   string   `json:"client_secret"`
-	AllowedDomains []string `json:"allowed_domains"`
-	ProvisionUsers bool     `json:"provision_users"`
-	DefaultRole    string   `json:"default_role"`
+	Issuer         string            `json:"issuer"`
+	ClientID       string            `json:"client_id"`
+	ClientSecret   string            `json:"client_secret"`
+	AllowedDomains []string          `json:"allowed_domains"`
+	ProvisionUsers bool              `json:"provision_users"`
+	DefaultRole    string            `json:"default_role"`
+	GroupRoleMap   map[string]string `json:"group_role_map"`
+	EnforceIDPMFA  bool              `json:"enforce_idp_mfa"`
 }
 
 // validateOIDCConfigSettings checks the auto-provisioning default role a
@@ -398,12 +406,14 @@ func validateOIDCConfigSettings(callerRole string, req oidcConfigRequest) error 
 }
 
 type oidcConfigResponse struct {
-	Issuer         string   `json:"issuer"`
-	Provider       string   `json:"provider,omitempty"`
-	ClientID       string   `json:"client_id"`
-	AllowedDomains []string `json:"allowed_domains"`
-	ProvisionUsers bool     `json:"provision_users"`
-	DefaultRole    string   `json:"default_role"`
+	Issuer         string            `json:"issuer"`
+	Provider       string            `json:"provider,omitempty"`
+	ClientID       string            `json:"client_id"`
+	AllowedDomains []string          `json:"allowed_domains"`
+	ProvisionUsers bool              `json:"provision_users"`
+	DefaultRole    string            `json:"default_role"`
+	GroupRoleMap   map[string]string `json:"group_role_map"`
+	EnforceIDPMFA  bool              `json:"enforce_idp_mfa"`
 	// The secret is never returned. There is no endpoint that can read one
 	// back, because there is no reason for the console to ever hold it.
 	SecretSet bool `json:"secret_set"`
@@ -436,10 +446,15 @@ func (s *Server) handleGetOIDCConfig(w http.ResponseWriter, r *http.Request) {
 		// page go blank on an uncaught TypeError.
 		domains = []string{}
 	}
+	groupRoleMap := cfg.GroupRoleMap
+	if groupRoleMap == nil {
+		groupRoleMap = map[string]string{}
+	}
 	writeJSON(w, r, http.StatusOK, oidcConfigResponse{
 		Issuer: cfg.Issuer, Provider: oidcProviderFor(cfg.Issuer), ClientID: cfg.ClientID,
 		AllowedDomains: domains, ProvisionUsers: cfg.ProvisionUsers,
 		DefaultRole: cfg.DefaultRole, SecretSet: len(cfg.ClientSecret) > 0,
+		GroupRoleMap: groupRoleMap, EnforceIDPMFA: cfg.EnforceIDPMFA,
 	})
 }
 
@@ -544,6 +559,8 @@ func (s *Server) handlePutOIDCConfig(w http.ResponseWriter, r *http.Request) {
 		TenantID: p.TenantID, Issuer: issuer, ClientID: strings.TrimSpace(req.ClientID),
 		ClientSecret: sealed, AllowedDomains: req.AllowedDomains,
 		ProvisionUsers: req.ProvisionUsers, DefaultRole: defaultRole,
+		GroupRoleMap:  req.GroupRoleMap,
+		EnforceIDPMFA: req.EnforceIDPMFA,
 	}, p.UserID, hashRecoveryCode(recovery)); err != nil {
 		s.fail(w, r, err)
 		return

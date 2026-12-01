@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
@@ -109,6 +109,8 @@ type Manager struct {
 	prompting map[string]bool
 	// installMu allows one installer at a time.
 	installMu sync.Mutex
+	// blocked is the server kill switch, persisted across restarts.
+	blocked map[string]struct{}
 
 	// owned by the main loop goroutine
 	lastSync  time.Time
@@ -120,6 +122,10 @@ type Manager struct {
 	// reports one).
 	osReboot bool
 	started  time.Time
+	// restartQueued: an MSU installed earlier in this evaluation pass asked
+	// for a restart. Further MSU installs wait for it instead of failing in
+	// wusa (0x80070BC9).
+	restartQueued bool
 }
 
 // NewManager opens the staging store and builds the manager.
@@ -144,11 +150,13 @@ func NewManager(opt ManagerOptions) (*Manager, error) {
 	if dl == nil {
 		dl = &Downloader{Source: opt.API, AllowHTTP: opt.AllowHTTP, Log: opt.Log}
 	}
-	return &Manager{
+	m := &Manager{
 		opt: opt, store: store, dl: dl, log: opt.Log,
 		wake: make(chan struct{}, 1), dlWake: make(chan struct{}, 1), syncWake: make(chan struct{}, 1),
-		prompting: map[string]bool{}, started: opt.Now(),
-	}, nil
+		prompting: map[string]bool{}, blocked: map[string]struct{}{}, started: opt.Now(),
+	}
+	m.loadBlocked()
+	return m, nil
 }
 
 func (m *Manager) now() time.Time { return m.opt.Now() }
@@ -255,7 +263,10 @@ func (m *Manager) fatal(err error) bool {
 
 // evaluatePass looks at every staged or deferred item and starts what policy
 // calls for, nudges the downloader, and cleans up now and then.
+// restartQueued is reset each pass: it is set when an MSU earlier this pass
+// asked for a servicing restart, and defers later MSU installs.
 func (m *Manager) evaluatePass(ctx context.Context) {
+	m.restartQueued = false
 	items, errs := m.store.List()
 	for _, e := range errs {
 		m.log.Debug("unreadable staged item", "err", e)
@@ -488,6 +499,8 @@ func (m *Manager) fetchOne(ctx context.Context, it *Staged) {
 
 // evaluate looks at one staged or deferred item and starts what policy calls
 // for: a remembered admin request, the deadline install, or the user prompt.
+// An update installed earlier in this cycle needs a restart: the next MSU
+// waits for it instead of failing in wusa (0x80070BC9).
 func (m *Manager) evaluate(ctx context.Context, it *Staged) {
 	st := it.State
 	now := m.now()
@@ -500,6 +513,17 @@ func (m *Manager) evaluate(ctx context.Context, it *Staged) {
 		return
 	}
 	p := tk.Policy
+
+	// A restart an earlier MSU asked for this cycle is still pending: defer
+	// later MSU installs until the machine restarts.
+	if m.restartQueued && tk.Kind == "msu" && tk.Operation == protocol.PatchOpInstall {
+		_, _ = m.mutate(it.Name(), func(s *StageState) {
+			s.State, s.DeferredUntil = TargetDeferred, time.Time{}
+			s.LastError, s.Detail = restartFirst, restartFirst
+		})
+		m.Wake()
+		return
+	}
 
 	switch {
 	case st.AdminRequested:
@@ -580,6 +604,14 @@ func (m *Manager) installNow(ctx context.Context, name string, trig Trigger, tri
 		m.noteVerifyFailure(it, err)
 		return failedReport(tk, err), err
 	}
+	if tk.Operation != protocol.PatchOpRollback && m.packageBlocked(tk.PackageID) {
+		e := fmt.Errorf("package %s is blocked", tk.PackageID)
+		_, _ = m.mutate(name, func(s *StageState) {
+			s.State, s.LastError, s.Detail, s.ExitCode = TargetFailed, e.Error(), e.Error(), -1
+		})
+		m.Wake()
+		return failedReport(tk, e), e
+	}
 	rep := patchtypes.Report{DeploymentID: tk.DeploymentID, PackageID: tk.PackageID, State: it.State.State}
 
 	if s := it.State.State; s != TargetStaged && s != TargetDeferred {
@@ -594,7 +626,7 @@ func (m *Manager) installNow(ctx context.Context, name string, trig Trigger, tri
 		return rep, e
 	}
 
-	if tk.Operation == protocol.PatchOpInstall {
+	if protocol.OperationHasPayload(tk.Operation) {
 		if verr := it.Verify(tk); verr != nil {
 			// Corrupted or swapped after staging: install nothing, drop the
 			// file, and fail the target so the server can re-assign it.
@@ -609,7 +641,7 @@ func (m *Manager) installNow(ctx context.Context, name string, trig Trigger, tri
 	}
 
 	var size int64
-	if tk.Operation == protocol.PatchOpInstall {
+	if protocol.OperationHasPayload(tk.Operation) {
 		size = tk.Size
 	}
 	if why := m.preflight(ctx, size, pkg.Applicability.OS); why != "" {
@@ -642,8 +674,20 @@ func (m *Manager) installNow(ctx context.Context, name string, trig Trigger, tri
 	case "not_applicable":
 		detail = "not applicable: " + res.Detail
 	}
-	// The ticket's package carries no health-check list (manifest.Package has
-	// none), so there is no post-install health step to run here.
+
+	// G-07: run post-install health checks when the ticket carries them.
+	if final == TargetInstalled && len(tk.HealthChecks) > 0 && m.opt.Platform != nil {
+		hcs := make([]patchtypes.HealthCheck, len(tk.HealthChecks))
+		for i, c := range tk.HealthChecks {
+			hcs[i] = patchtypes.HealthCheck{Type: c.Type, Name: c.Name}
+		}
+		ok, hd := m.opt.Platform.Health(ctx, hcs)
+		if !ok {
+			final = TargetFailed
+			detail = "health_check_failed: " + hd
+		}
+	}
+
 	it2, merr := m.mutate(name, func(s *StageState) {
 		s.State, s.Detail, s.ExitCode, s.AdminRequested = final, detail, res.ExitCode, false
 		s.RebootPending = final == TargetPendingReboot
@@ -659,6 +703,20 @@ func (m *Manager) installNow(ctx context.Context, name string, trig Trigger, tri
 	}
 	if final == TargetPendingReboot {
 		m.maybeReboot(ctx, tk)
+	}
+	// A servicing restart was needed: later MSU installs in this cycle wait
+	// for it (wusa would fail with 0x80070BC9).
+	if res.State == "deferred" && tk.Kind == "msu" && uint32(res.ExitCode) == exitFailRebootRequired {
+		m.restartQueued = true
+		m.markRestartWanted()
+	}
+	if final == TargetPendingReboot && tk.Kind == "msu" {
+		m.restartQueued = true
+	}
+	// G-12: trigger a fresh inventory after a successful install so the
+	// server verifies the new version promptly (within ~20 s).
+	if final == TargetInstalled {
+		m.rescan.Store(true)
 	}
 	m.Wake()
 	return patchtypes.Report{DeploymentID: tk.DeploymentID, PackageID: tk.PackageID, State: final, ExitCode: res.ExitCode, Detail: detail}, nil
@@ -677,7 +735,8 @@ func (m *Manager) runPlatform(ctx context.Context, tk protocol.PatchTicket, pkg 
 	if plat == nil {
 		return Result{State: "failed", ExitCode: -1, Detail: "no platform integration on this device"}
 	}
-	ictx := withCloseApps(context.WithoutCancel(ctx), false)
+	// KeepAppsOpen=true means do NOT close apps (close = !tk.KeepAppsOpen).
+	ictx := withCloseApps(context.WithoutCancel(ctx), !tk.KeepAppsOpen)
 	if tk.Operation == protocol.PatchOpRollback {
 		u, ok := plat.(uninstaller)
 		if !ok {
@@ -685,12 +744,34 @@ func (m *Manager) runPlatform(ctx context.Context, tk protocol.PatchTicket, pkg 
 		}
 		return u.Uninstall(ictx, pkg)
 	}
+	if tk.Operation == protocol.PatchOpRepair {
+		if r, ok := plat.(repairer); ok {
+			return r.Repair(ictx, pkg, payload)
+		}
+		// A platform without its own repair re-runs the installer. That is
+		// what an EXE silent install and a macOS pkg reinstall already do.
+		return plat.Install(ictx, pkg, payload)
+	}
 	return plat.Install(ictx, pkg, payload)
+}
+
+// repairer re-applies a package that is already on the machine.
+type repairer interface {
+	Repair(ctx context.Context, p manifest.Package, file string) Result
 }
 
 // maybeReboot restarts only if the signed reboot policy allows it right now.
 func (m *Manager) maybeReboot(ctx context.Context, tk protocol.PatchTicket) {
 	if tk.Policy.RebootPolicy != protocol.RebootNever && m.rebootManaged() {
+		// G-11: record health checks for evaluation after the restart, so the
+		// Manager itself (not only the legacy agent loop) re-checks them.
+		if len(tk.HealthChecks) > 0 {
+			hcs := make([]patchtypes.HealthCheck, len(tk.HealthChecks))
+			for i, c := range tk.HealthChecks {
+				hcs[i] = patchtypes.HealthCheck{Type: c.Type, Name: c.Name}
+			}
+			m.rememberRebootHealth(tk.DeploymentID, tk.PackageID, hcs, 0, "")
+		}
 		// The tenant's reboot policy decides when (reboot.go): ask, defer,
 		// then force in the window.
 		m.noteRebootPending()
@@ -708,6 +789,14 @@ func (m *Manager) maybeReboot(ctx context.Context, tk protocol.PatchTicket) {
 	if err := m.opt.Platform.Reboot(ctx, "Restart required to finish installing an approved update."); err != nil {
 		m.log.Error("restart failed", "err", err)
 		return
+	}
+	// G-11: record health checks for evaluation after the restart.
+	if len(tk.HealthChecks) > 0 {
+		hcs := make([]patchtypes.HealthCheck, len(tk.HealthChecks))
+		for i, c := range tk.HealthChecks {
+			hcs[i] = patchtypes.HealthCheck{Type: c.Type, Name: c.Name}
+		}
+		m.rememberRebootHealth(tk.DeploymentID, tk.PackageID, hcs, 0, "")
 	}
 	m.log.Info("restart scheduled to finish the update")
 }
@@ -917,7 +1006,7 @@ func (m *Manager) maybeSync(ctx context.Context, urgent, holding bool) bool {
 }
 
 func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
-	req := protocol.PatchSyncRequest{AgentVersion: m.opt.AgentVersion}
+	req := protocol.PatchSyncRequest{AgentVersion: m.opt.AgentVersion, LenientTickets: true}
 	if m.opt.Keys != nil {
 		req.KeyRotationSeq = m.opt.Keys.Seq()
 	}
@@ -932,6 +1021,10 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 		if inv, reboot, err := plat.Inventory(); err == nil {
 			m.osReboot = reboot
 			if !reboot {
+				// G-11: the OS no longer reports a restart pending — run the
+				// post-reboot health checks that were recorded before the
+				// restart (legacy reboothealth.go logic, now in the Manager).
+				m.runPostRebootHealth(ctx, reboot)
 				// The OS no longer reports a restart pending: if ours was
 				// scheduled, or pending since before this agent started,
 				// it has happened.
@@ -947,6 +1040,7 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 				req.Inventory = append(req.Inventory, protocol.PatchInventoryItem{
 					Kind: it.Kind, ID: it.ID, Name: it.Name, Version: it.Version, Source: it.Source,
 					Scope: it.Scope, Hidden: it.Hidden, View: it.View, Provisioned: it.Provisioned,
+					UpgradeCode: it.UpgradeCode,
 				})
 			}
 		} else {
@@ -1028,12 +1122,18 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 			m.log.Warn("server could not refresh a ticket", "key", dep, "reason", reason)
 		}
 	}
+	m.applyBlocked(resp.Blocked)
 	m.applyCancel(resp.Cancel)
 	m.setRebootPolicy(resp.RebootPolicy)
 	// Rotations first: a re-issued ticket may be signed by a key this very
 	// response introduces.
 	m.applyKeyRotations(resp.KeyRotations)
 	m.applyTickets(resp.Tickets)
+	if resp.RestartRequested && m.opt.Platform != nil {
+		if err := m.opt.Platform.Reboot(ctx, "Administrator requested a restart."); err != nil {
+			m.log.Warn("remote restart failed", "err", err)
+		}
+	}
 	if more {
 		m.Wake()
 	}

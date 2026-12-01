@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/csv"
 	"errors"
 	"fmt"
@@ -14,6 +15,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
+	"github.com/jackc/pgx/v5"
 )
 
 // Billing and plan: what this workspace pays for, how much of it is in use,
@@ -359,13 +361,18 @@ func (s *Server) planChange(w http.ResponseWriter, r *http.Request, p tenancy.Pr
 		next := cur
 		next.PendingPlan = &plan.Key
 		next.CancelAtPeriodEnd = false
-		if err := s.db.SetBillingState(r.Context(), p.TenantID, next); err != nil {
+		// The state change and its audit row commit in one transaction.
+		if err := s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+			if err := s.db.SetBillingStateTx(ctx, tx, p.TenantID, next); err != nil {
+				return err
+			}
+			return s.auditInTx(ctx, tx, p, "billing.plan_schedule", "tenant", p.TenantID.String(), map[string]any{
+				"from": cur.Plan, "to": plan.Key, "effective_at": cur.PeriodEndsAt,
+			})
+		}); err != nil {
 			s.fail(w, r, err)
 			return
 		}
-		s.auditOn(r, p, "billing.plan_schedule", "tenant", p.TenantID.String(), map[string]any{
-			"from": cur.Plan, "to": plan.Key, "effective_at": cur.PeriodEndsAt,
-		})
 		body, err := s.billingSummary(r, p)
 		if err != nil {
 			s.fail(w, r, err)
@@ -390,37 +397,49 @@ func (s *Server) planChange(w http.ResponseWriter, r *http.Request, p tenancy.Pr
 	next.PendingPlan = nil
 	next.PeriodEndsAt = &periodEnd
 	next.CancelAtPeriodEnd = false
-	if err := s.db.SetBillingState(r.Context(), p.TenantID, next); err != nil {
+	reason := "owner request"
+	if converting {
+		reason = "trial converted"
+	}
+	planDetail := map[string]any{
+		"from": cur.Plan, "to": plan.Key, "from_cycle": cur.Cycle, "cycle": req.Cycle, "seats": seats,
+	}
+	if converting && cur.PendingPlan != nil {
+		planDetail["trial_of"] = *cur.PendingPlan
+	}
+	// The plan state, its history row, and its audit row commit in one
+	// transaction so a crash before the external invoice call cannot leave a
+	// live plan change without an audit entry.
+	if err := s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := s.db.SetBillingStateTx(ctx, tx, p.TenantID, next); err != nil {
+			return err
+		}
+		if _, err := s.db.RecordPlanChangeTx(ctx, tx, store.PlanChange{
+			TenantID: p.TenantID, FromPlan: cur.Plan, ToPlan: plan.Key,
+			EffectiveAt: now, Actor: p.Email, Reason: reason,
+		}); err != nil {
+			return err
+		}
+		return s.auditInTx(ctx, tx, p, "billing.plan_change", "tenant", p.TenantID.String(), planDetail)
+	}); err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	// An owner paying their way out of an ended trial is let back in on the
 	// next request, not when the cached trial_ended state expires.
 	s.forgetAccountState(p.TenantID)
-	reason := "owner request"
-	if converting {
-		reason = "trial converted"
-	}
-	if _, err := s.db.RecordPlanChange(r.Context(), p.TenantID, store.PlanChange{
-		FromPlan: cur.Plan, ToPlan: plan.Key, EffectiveAt: now, Actor: p.Email, Reason: reason,
-	}); err != nil {
-		s.fail(w, r, err)
-		return
-	}
+	// The charge is an external provider call, so it follows the database
+	// transaction; a failed charge leaves the plan state and its record.
 	inv, err := billing.IssuePeriodInvoice(r.Context(), s.db, s.billingProvider(), p.TenantID,
 		plan.Key, req.Cycle, seats, now, periodEnd, now)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	detail := map[string]any{
-		"from": cur.Plan, "to": plan.Key, "from_cycle": cur.Cycle, "cycle": req.Cycle,
-		"seats": seats, "invoice": inv.Number, "amount_paise": inv.AmountPaise,
-	}
-	if converting && cur.PendingPlan != nil {
-		detail["trial_of"] = *cur.PendingPlan
-	}
-	s.auditOn(r, p, "billing.plan_change", "tenant", p.TenantID.String(), detail)
+	s.auditOn(r, p, "billing.invoice_issued", "tenant", p.TenantID.String(), map[string]any{
+		"plan": plan.Key, "cycle": req.Cycle, "seats": seats,
+		"invoice": inv.Number, "amount_paise": inv.AmountPaise,
+	})
 	body, err := s.billingSummary(r, p)
 	if err != nil {
 		s.fail(w, r, err)
@@ -466,13 +485,18 @@ func (s *Server) handleAddSeats(w http.ResponseWriter, r *http.Request) {
 	}
 	next := cur
 	next.SeatLimit = cur.SeatLimit + req.Add
-	if err := s.db.SetBillingState(r.Context(), p.TenantID, next); err != nil {
+	// The seat change and its audit row commit in one transaction.
+	if err := s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := s.db.SetBillingStateTx(ctx, tx, p.TenantID, next); err != nil {
+			return err
+		}
+		return s.auditInTx(ctx, tx, p, "billing.seats_add", "tenant", p.TenantID.String(), map[string]any{
+			"add": req.Add, "before": cur.SeatLimit, "after": next.SeatLimit,
+		})
+	}); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "billing.seats_add", "tenant", p.TenantID.String(), map[string]any{
-		"add": req.Add, "before": cur.SeatLimit, "after": next.SeatLimit,
-	})
 	body, err := s.billingSummary(r, p)
 	if err != nil {
 		s.fail(w, r, err)
@@ -517,13 +541,18 @@ func (s *Server) handleCancel(w http.ResponseWriter, r *http.Request) {
 	next := cur
 	next.CancelAtPeriodEnd = true
 	next.PendingPlan = nil
-	if err := s.db.SetBillingState(r.Context(), p.TenantID, next); err != nil {
+	// The cancellation and its audit row commit in one transaction.
+	if err := s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := s.db.SetBillingStateTx(ctx, tx, p.TenantID, next); err != nil {
+			return err
+		}
+		return s.auditInTx(ctx, tx, p, "billing.cancel", "tenant", p.TenantID.String(), map[string]any{
+			"reason": req.Reason, "period_ends_at": cur.PeriodEndsAt,
+		})
+	}); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "billing.cancel", "tenant", p.TenantID.String(), map[string]any{
-		"reason": req.Reason, "period_ends_at": cur.PeriodEndsAt,
-	})
 
 	notified := s.notifyOwners(r, p, "Subscription cancelled at period end", fmt.Sprintf(
 		"%s cancelled this workspace's %s subscription. It stays on that plan until %s and is marked cancelled then.\n\n"+
@@ -582,11 +611,16 @@ func (s *Server) handleKeep(w http.ResponseWriter, r *http.Request) {
 	}
 	next := cur
 	next.CancelAtPeriodEnd = false
-	if err := s.db.SetBillingState(r.Context(), p.TenantID, next); err != nil {
+	// The undo and its audit row commit in one transaction.
+	if err := s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := s.db.SetBillingStateTx(ctx, tx, p.TenantID, next); err != nil {
+			return err
+		}
+		return s.auditInTx(ctx, tx, p, "billing.keep", "tenant", p.TenantID.String(), nil)
+	}); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "billing.keep", "tenant", p.TenantID.String(), nil)
 	body, err := s.billingSummary(r, p)
 	if err != nil {
 		s.fail(w, r, err)
@@ -672,18 +706,28 @@ func (s *Server) handlePutBillingDetails(w http.ResponseWriter, r *http.Request)
 		s.fail(w, r, err)
 		return
 	}
-	after, err := s.db.SetBillingDetails(r.Context(), p.TenantID, store.BillingDetails{
+	// The details write and its audit row commit in one transaction; the Tx
+	// core validates the payment-method kind and normalises the fields the
+	// same way the public wrapper did.
+	details := store.BillingDetails{
 		LegalName: req.LegalName, GSTIN: req.GSTIN, InvoiceEmail: req.InvoiceEmail, PONumber: req.PONumber,
 		PaymentMethodKind: req.PaymentMethodKind,
-	})
-	if err != nil {
+	}
+	var after store.BillingDetails
+	if err := s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		after, err = s.db.SetBillingDetailsTx(ctx, tx, p.TenantID, details)
+		if err != nil {
+			return err
+		}
+		return s.auditInTx(ctx, tx, p, "billing.details_update", "tenant", p.TenantID.String(), map[string]any{
+			"before": map[string]any{"details": detailsToJSON(before), "payment_method": before.PaymentMethodKind},
+			"after":  map[string]any{"details": detailsToJSON(after), "payment_method": after.PaymentMethodKind},
+		})
+	}); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "billing.details_update", "tenant", p.TenantID.String(), map[string]any{
-		"before": map[string]any{"details": detailsToJSON(before), "payment_method": before.PaymentMethodKind},
-		"after":  map[string]any{"details": detailsToJSON(after), "payment_method": after.PaymentMethodKind},
-	})
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"details": detailsToJSON(after),
 		"payment_method": billingPaymentMethodJSON{

@@ -154,6 +154,29 @@ var tenantScopedTables = []string{
 	"agent_security_policy", "change_approval_policy",
 	// The shared "Sign in with Google" opt-in (0250).
 	"tenant_google_signin",
+	// Per-tenant server settings (0347) and backup manifests (0346). Both
+	// were created without a policy; 0361 forces the same isolation as the
+	// rest of the tenant tables.
+	"server_settings", "backup_manifests",
+	// A site's content origin (0362). Devices there try it before the
+	// central object store.
+	"patch_distribution_points",
+	// The package kill switch (0363).
+	"patch_blocklist",
+	// Imported CVSS and EPSS figures (0365). No row means no score was imported.
+	"patch_cve_scores",
+	// Identity lockouts and recovery (0342, 0343, 0360).
+	"user_recovery_codes", "account_lockouts", "mfa_lockouts",
+	// Patch operations added after the first catalogue (0310-0358).
+	"patch_maintenance_windows", "patch_network_limits", "patch_exceptions",
+	"patch_endpoint_history", "notification_deliveries", "patch_reports",
+	"patch_fleet_daily", "patch_intel_snapshots", "patch_acquisition_requests",
+	"patch_transfer_receipts", "patch_library", "patch_library_tags",
+	"patch_evidence", "patch_acq_policies", "patch_acq_policy_pending",
+	"patch_acquisition_reports",
+	// Report packs and the audit export cursor (0353-0356).
+	"report_pack_attestations", "report_profiles", "report_profile_versions",
+	"audit_export_checkpoints", "report_pack_redaction",
 }
 
 func pgCode(err error) string {

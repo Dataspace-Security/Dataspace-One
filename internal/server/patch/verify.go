@@ -108,6 +108,12 @@ func RollbackUnsupported(p Package) string {
 		return "macOS .pkg installers have no uninstall; deploy the previous version's .pkg instead"
 	case "agent":
 		return "the agent cannot be rolled back by a deployment; reinstall the previous agent version"
+	case manifest.KindDriver:
+		return "a driver added with pnputil is not removed by a deployment"
+	case manifest.KindFirmware:
+		return "firmware is applied by the vendor command and is not rolled back by this agent"
+	case manifest.KindFeature:
+		return "a Windows feature upgrade is not rolled back by a deployment; deploy the previous build's setup instead"
 	default:
 		return "unknown package kind " + p.Kind
 	}
@@ -159,7 +165,17 @@ func presentOn(inv []InventoryItem, os OSFacts, p Package, sup map[string]bool) 
 		case it.Kind == "product" && p.ProductCode != "" && strings.EqualFold(it.ID, p.ProductCode) &&
 			(p.Version == "" || it.Version == "" || VersionAtLeast(it.Version, p.Version)):
 			return true, "inventory shows product " + p.ProductCode, evidenceLine(it)
+		case p.Kind == manifest.KindDriver && p.Driver != nil && it.Kind == "driver" && strings.EqualFold(it.ID, p.Driver.InfName):
+			return true, "inventory shows driver " + p.Driver.InfName, evidenceLine(it)
+		case p.Kind == manifest.KindFirmware && p.Firmware != nil && it.Kind == "firmware" && strings.EqualFold(it.ID, p.Firmware.DetectID):
+			return true, "inventory shows firmware " + p.Firmware.DetectID, evidenceLine(it)
+		case p.Kind == manifest.KindFeature && p.Feature != nil && it.Kind == "feature" && it.ID == fmt.Sprint(p.Feature.TargetBuild):
+			return true, "inventory shows feature build " + it.ID, evidenceLine(it)
 		}
+	}
+	if p.Kind == manifest.KindFeature && featureReached(os, p.Feature) {
+		rev := fmt.Sprintf("%d.%d", os.Build, os.UBR)
+		return true, fmt.Sprintf("Windows reports build %s, at or past %d.%d", rev, p.Feature.TargetBuild, p.Feature.TargetUBR), "os_version build " + rev
 	}
 	if p.Kind == "msu" && os.UBR > 0 {
 		if want := kbUBR(p, os); want > 0 && os.UBR >= want {
@@ -316,7 +332,16 @@ func exePresent(p Package, it InventoryItem) bool {
 }
 
 func msiCodeMatch(p Package, it InventoryItem) bool {
-	return p.Kind == "msi" && p.ProductCode != "" && it.Kind == "product" && it.Scope != "user" && strings.EqualFold(it.ID, p.ProductCode)
+	if p.Kind != "msi" || it.Kind != "product" || it.Scope == "user" {
+		return false
+	}
+	if p.ProductCode != "" && strings.EqualFold(it.ID, p.ProductCode) {
+		return true
+	}
+	// A later MSI of the same product gets a new ProductCode and keeps the
+	// UpgradeCode. Both sides must carry it; an older agent that omits the
+	// field still matches by ProductCode above.
+	return p.UpgradeCode != "" && it.UpgradeCode != "" && strings.EqualFold(it.UpgradeCode, p.UpgradeCode)
 }
 
 func msiAppMatch(p Package, it InventoryItem) bool {
@@ -404,6 +429,27 @@ func titleUBR(title string, build int) int {
 // unknown: the package's expected_ubr (for its min_build), the known checkpoint
 // updates, then the catalog title. The update-intelligence hint the SQLite
 // store consulted after these is deferred with the acquisition phase.
+//
+// A zero result is intentional. When this build's UBR is newer than the table,
+// the "already at this revision" shortcut is skipped and the device counts as
+// missing until inventory names the KB or a superseding one. That over-reports
+// missing on a build the table has not caught up with; it does not report a
+// missing patch as installed. Refreshing the checkpoint table is how the
+// shortcut comes back. Inventing a UBR that is not in the table is not.
+
+// featureReached reports whether the device's Windows build is already
+// the feature upgrade's target, or newer. A target UBR of 0 means any
+// revision of that build counts.
+func featureReached(os OSFacts, f *manifest.FeatureUpgrade) bool {
+	if f == nil || os.Build <= 0 {
+		return false
+	}
+	if os.Build > f.TargetBuild {
+		return true
+	}
+	return os.Build == f.TargetBuild && (f.TargetUBR == 0 || os.UBR >= f.TargetUBR)
+}
+
 func kbUBR(p Package, os OSFacts) int {
 	if os.Build <= 0 || p.KB == "" {
 		return 0

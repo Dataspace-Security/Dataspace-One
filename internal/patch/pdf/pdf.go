@@ -1,4 +1,3 @@
-//go:build dssone_patch_legacy
 
 // Package pdf is a small PDF 1.4 writer for the server's reports: A4
 // pages, the standard Helvetica / Helvetica-Bold / Courier fonts with

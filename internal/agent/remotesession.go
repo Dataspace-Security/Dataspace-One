@@ -39,6 +39,9 @@ func newRemoteManager(a *Agent) *agentremote.Manager {
 // predate the owner switching the capability on; anything but a verified
 // "on" is off.
 func (a *Agent) remoteConnectOn(ctx context.Context) bool {
+	if a.cfg.RemoteSessionsDisabled {
+		return false
+	}
 	if a.ops == nil {
 		return false
 	}
@@ -52,6 +55,32 @@ func (a *Agent) remoteConnectOn(ctx context.Context) bool {
 	defer cancel()
 	_ = a.refreshOps(ctx)
 	return a.ops.Settings().Capabilities.RemoteConnect
+}
+
+// scriptExecutionOn reports whether script execution is on in the signed ops
+// document. It is the device-side authority for scripts (S-01): the server
+// already refuses to issue a script command when the capability is off, but
+// the agent must be fail-safe on its own, exactly as remote sessions are
+// (remoteConnectOn). A document that says off -- or no document at all -- is
+// looked at once more, fetched and verified, since it may predate the owner
+// switching the capability on; anything but a verified "on" is off.
+func (a *Agent) scriptExecutionOn(ctx context.Context) bool {
+	if a.cfg.ScriptsDisabled {
+		return false
+	}
+	if a.ops == nil {
+		return false
+	}
+	if a.ops.Settings().Capabilities.ScriptExecution {
+		return true
+	}
+	if a.api() == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	_ = a.refreshOps(ctx)
+	return a.ops.Settings().Capabilities.ScriptExecution
 }
 
 // remoteLoop serves the helper channel until ctx ends. A failure to open it

@@ -75,41 +75,49 @@ func (db *DB) SetOIDCDefaultRole(ctx context.Context, tenantID uuid.UUID, role s
 // defaultRole is not empty, and each group in groupRoles (added or
 // replaced; groups not named are kept). ErrNoSAMLConfig when the workspace
 // has no SAML configuration.
-func (db *DB) SetSAMLRoles(ctx context.Context, tenantID uuid.UUID, defaultRole string, groupRoles map[string]string) error {
-	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var (
-			raw []byte
-			def string
-		)
-		err := tx.QueryRow(ctx, `
-			select group_roles, default_role from tenant_saml where tenant_id = $1 for update`, tenantID,
-		).Scan(&raw, &def)
+// SetSAMLRolesTx changes the SAML role mapping inside a transaction the
+// caller holds, so the change and its audit row commit together.
+// SetSAMLRoles is the one-transaction form.
+func (db *DB) SetSAMLRolesTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, defaultRole string, groupRoles map[string]string) error {
+	var (
+		raw []byte
+		def string
+	)
+	if err := tx.QueryRow(ctx, `
+		select group_roles, default_role from tenant_saml where tenant_id = $1 for update`, tenantID,
+	).Scan(&raw, &def); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoSAMLConfig
 		}
-		if err != nil {
-			return err
-		}
-		current := map[string]string{}
-		if len(raw) > 0 {
-			if err := json.Unmarshal(raw, &current); err != nil {
-				return fmt.Errorf("decode group roles: %w", err)
-			}
-		}
-		for g, r := range groupRoles {
-			current[g] = r
-		}
-		if defaultRole != "" {
-			def = defaultRole
-		}
-		enc, err := json.Marshal(current)
-		if err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, `
-			update tenant_saml set group_roles = $2, default_role = $3, updated_at = now()
-			where tenant_id = $1`, tenantID, enc, def)
 		return err
+	}
+	current := map[string]string{}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &current); err != nil {
+			return fmt.Errorf("decode group roles: %w", err)
+		}
+	}
+	for g, r := range groupRoles {
+		current[g] = r
+	}
+	if defaultRole != "" {
+		def = defaultRole
+	}
+	enc, err := json.Marshal(current)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		update tenant_saml set group_roles = $2, default_role = $3, updated_at = now()
+		where tenant_id = $1`, tenantID, enc, def); err != nil {
+		return fmt.Errorf("store: set saml roles: %w", err)
+	}
+	return nil
+}
+
+func (db *DB) SetSAMLRoles(ctx context.Context, tenantID uuid.UUID, defaultRole string, groupRoles map[string]string) error {
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return db.SetSAMLRolesTx(ctx, tx, tenantID, defaultRole, groupRoles)
 	})
 	if errors.Is(err, ErrNoSAMLConfig) {
 		return err

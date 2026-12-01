@@ -121,6 +121,15 @@ func (w *Windows) installPerUser(ctx context.Context, p manifest.Package, file s
 		return sigFailure(err)
 	}
 	var runs []userRun
+	// Runs whose installer reported success but whose Apps & features entry
+	// is not there yet: all checked together afterwards (userARPWait once,
+	// not once per user).
+	type entryWait struct {
+		run  int
+		sid  string
+		code int
+	}
+	var waits []entryWait
 	for _, s := range sessions {
 		if userHasVersion(p, userUninstallItems(s.sidS)) {
 			runs = append(runs, userRun{User: s.name, Skipped: true})
@@ -136,10 +145,16 @@ func (w *Windows) installPerUser(ctx context.Context, p manifest.Package, file s
 		if res != nil {
 			r = *res
 		}
-		if (r.State == "installed" || r.State == "pending_reboot") && !userHasVersion(p, userUninstallItems(s.sidS)) {
-			r = Result{State: "failed", ExitCode: code, Detail: fmt.Sprintf("the installer finished (exit code %d) but the user's Apps & features shows no %s %s", code, exeDetect(p).DisplayName, exeWantVersion(p))}
-		}
 		runs = append(runs, userRun{User: s.name, Result: r})
+		if r.State == "installed" || r.State == "pending_reboot" {
+			waits = append(waits, entryWait{len(runs) - 1, s.sidS, code})
+		}
+	}
+	missing := awaitAll(len(waits), userARPWait, userARPPoll, func(i int) bool { return userHasVersion(p, userUninstallItems(waits[i].sid)) })
+	for _, i := range missing {
+		w := waits[i]
+		runs[w.run].Result = Result{State: "failed", ExitCode: w.code, Detail: fmt.Sprintf("the installer finished (exit code %d) but after %s the user's Apps & features still shows no %s %s",
+			w.code, userARPWait, exeDetect(p).DisplayName, exeWantVersion(p))}
 	}
 	return aggregateUserRuns(runs)
 }

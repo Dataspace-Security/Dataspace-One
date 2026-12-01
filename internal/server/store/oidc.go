@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -22,6 +23,8 @@ type OIDCConfig struct {
 	AllowedDomains []string
 	ProvisionUsers bool
 	DefaultRole    string
+	GroupRoleMap   map[string]string
+	EnforceIDPMFA  bool
 	UpdatedAt      time.Time
 }
 
@@ -99,10 +102,16 @@ func putOIDCConfigTx(ctx context.Context, tx pgx.Tx, cfg OIDCConfig) error {
 	if cfg.AllowedDomains == nil {
 		cfg.AllowedDomains = []string{}
 	}
+	if cfg.GroupRoleMap == nil {
+		cfg.GroupRoleMap = map[string]string{}
+	}
+	// An empty map is {} , not NULL. The column is jsonb not null (0345).
+	groupRoleMapJSON, _ := json.Marshal(cfg.GroupRoleMap)
 	_, err := tx.Exec(ctx, `
 		insert into tenant_oidc (tenant_id, issuer, client_id, client_secret,
-		                         allowed_domains, provision_users, default_role)
-		values ($1, $2, $3, $4, $5, $6, $7)
+		                         allowed_domains, provision_users, default_role,
+		                         group_role_map, enforce_idp_mfa)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		on conflict (tenant_id) do update
 		set issuer = excluded.issuer,
 		    client_id = excluded.client_id,
@@ -110,9 +119,12 @@ func putOIDCConfigTx(ctx context.Context, tx pgx.Tx, cfg OIDCConfig) error {
 		    allowed_domains = excluded.allowed_domains,
 		    provision_users = excluded.provision_users,
 		    default_role = excluded.default_role,
+		    group_role_map = excluded.group_role_map,
+		    enforce_idp_mfa = excluded.enforce_idp_mfa,
 		    updated_at = now()`,
 		cfg.TenantID, cfg.Issuer, cfg.ClientID, cfg.ClientSecret,
-		cfg.AllowedDomains, cfg.ProvisionUsers, cfg.DefaultRole)
+		cfg.AllowedDomains, cfg.ProvisionUsers, cfg.DefaultRole,
+		groupRoleMapJSON, cfg.EnforceIDPMFA)
 	return err
 }
 
@@ -125,22 +137,35 @@ func putOIDCConfigTx(ctx context.Context, tx pgx.Tx, cfg OIDCConfig) error {
 // returned.
 func (db *DB) OIDCConfigBySlug(ctx context.Context, slug string) (OIDCConfig, error) {
 	var cfg OIDCConfig
+	var groupRoleMapRaw json.RawMessage
+	var enforceMFA *bool
 
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			select o.tenant_id, o.issuer, o.client_id, o.client_secret,
-			       o.allowed_domains, o.provision_users, o.default_role, o.updated_at
+			       o.allowed_domains, o.provision_users, o.default_role,
+			       o.group_role_map, o.enforce_idp_mfa, o.updated_at
 			from tenant_oidc o
 			join tenants t on t.id = o.tenant_id
 			where t.slug = $1 and t.deleted_at is null`, slug,
 		).Scan(&cfg.TenantID, &cfg.Issuer, &cfg.ClientID, &cfg.ClientSecret,
-			&cfg.AllowedDomains, &cfg.ProvisionUsers, &cfg.DefaultRole, &cfg.UpdatedAt)
+			&cfg.AllowedDomains, &cfg.ProvisionUsers, &cfg.DefaultRole,
+			&groupRoleMapRaw, &enforceMFA, &cfg.UpdatedAt)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return OIDCConfig{}, ErrNoOIDCConfig
 	}
 	if err != nil {
 		return OIDCConfig{}, fmt.Errorf("store: read oidc config: %w", err)
+	}
+	if len(groupRoleMapRaw) > 0 && string(groupRoleMapRaw) != "null" {
+		_ = json.Unmarshal(groupRoleMapRaw, &cfg.GroupRoleMap)
+	}
+	if cfg.GroupRoleMap == nil {
+		cfg.GroupRoleMap = map[string]string{}
+	}
+	if enforceMFA != nil {
+		cfg.EnforceIDPMFA = *enforceMFA
 	}
 	return cfg, nil
 }
@@ -148,20 +173,32 @@ func (db *DB) OIDCConfigBySlug(ctx context.Context, slug string) (OIDCConfig, er
 // OIDCConfigByTenant is the same lookup for a tenant already established.
 func (db *DB) OIDCConfigByTenant(ctx context.Context, tenantID uuid.UUID) (OIDCConfig, error) {
 	var cfg OIDCConfig
+	var groupRoleMapRaw json.RawMessage
+	var enforceMFA *bool
 
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			select tenant_id, issuer, client_id, client_secret, allowed_domains,
-			       provision_users, default_role, updated_at
+			       provision_users, default_role, group_role_map, enforce_idp_mfa, updated_at
 			from tenant_oidc where tenant_id = $1`, tenantID,
 		).Scan(&cfg.TenantID, &cfg.Issuer, &cfg.ClientID, &cfg.ClientSecret,
-			&cfg.AllowedDomains, &cfg.ProvisionUsers, &cfg.DefaultRole, &cfg.UpdatedAt)
+			&cfg.AllowedDomains, &cfg.ProvisionUsers, &cfg.DefaultRole,
+			&groupRoleMapRaw, &enforceMFA, &cfg.UpdatedAt)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return OIDCConfig{}, ErrNoOIDCConfig
 	}
 	if err != nil {
 		return OIDCConfig{}, fmt.Errorf("store: read oidc config: %w", err)
+	}
+	if len(groupRoleMapRaw) > 0 && string(groupRoleMapRaw) != "null" {
+		_ = json.Unmarshal(groupRoleMapRaw, &cfg.GroupRoleMap)
+	}
+	if cfg.GroupRoleMap == nil {
+		cfg.GroupRoleMap = map[string]string{}
+	}
+	if enforceMFA != nil {
+		cfg.EnforceIDPMFA = *enforceMFA
 	}
 	return cfg, nil
 }

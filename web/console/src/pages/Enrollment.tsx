@@ -457,6 +457,8 @@ function FleetToken({
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [groupID, setGroupID] = useState("");
+  const [extraGroups, setExtraGroups] = useState<string[]>([]);
+  const [site, setSite] = useState("");
   const [maxUses, setMaxUses] = useState("50");
   // Counted as typed, so a long label is refused with a reason rather than
   // cut off silently at the limit.
@@ -467,6 +469,7 @@ function FleetToken({
     label: useId(),
     labelCount: useId(),
     group: useId(),
+    site: useId(),
     max: useId(),
     days: useId(),
   };
@@ -490,11 +493,14 @@ function FleetToken({
     setBusy(true);
     setError(undefined);
     try {
+      const allGroups = [groupID, ...extraGroups].filter(Boolean);
       const token = await api.createEnrollmentToken({
         label: String(form.get("label") ?? "").trim(),
         max_uses: Number(form.get("max_uses") ?? 0),
         expires_in_days: Number(form.get("expires_in_days") ?? 7),
         device_group_id: groupID || undefined,
+        device_group_ids: allGroups.length ? Array.from(new Set(allGroups)) : undefined,
+        site: site.trim() || undefined,
       });
       setCreated(token);
       onCreated();
@@ -502,6 +508,8 @@ function FleetToken({
       setLabel("");
       setMaxUses("50");
       setGroupID("");
+      setExtraGroups([]);
+      setSite("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create token");
     } finally {
@@ -631,6 +639,57 @@ function FleetToken({
               {busy ? "Creating…" : "Create"}
             </Button>
           </div>
+        </div>
+        <div className="mt-3 grid grid-cols-1 gap-3 border-t border-border/60 pt-3 sm:grid-cols-2">
+          <div className="flex min-w-0 flex-col gap-1.5">
+            <FieldLabel
+              htmlFor={ids.site}
+              hint="Optional site code assigned to every device enrolled with this token."
+            >
+              Site constraint
+            </FieldLabel>
+            <Input
+              id={ids.site}
+              name="site"
+              placeholder="e.g. BLR-HQ"
+              value={site}
+              onChange={(e) => setSite(e.target.value)}
+            />
+          </div>
+          {groups.length > 0 ? (
+            <div className="flex min-w-0 flex-col gap-1.5">
+              <FieldLabel
+                htmlFor="extra-groups-list"
+                hint="Optional extra groups attached alongside the primary group."
+              >
+                Additional groups
+              </FieldLabel>
+              <div className="flex flex-wrap gap-2">
+                {groups
+                  .filter((g) => g.ID !== groupID)
+                  .map((g) => {
+                    const checked = extraGroups.includes(g.ID);
+                    return (
+                      <label
+                        key={g.ID}
+                        className="flex cursor-pointer items-center gap-1.5 rounded-md border border-border px-2 py-1 text-xs"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setExtraGroups((cur) =>
+                              checked ? cur.filter((id) => id !== g.ID) : [...cur, g.ID],
+                            )
+                          }
+                        />
+                        {g.Name}
+                      </label>
+                    );
+                  })}
+              </div>
+            </div>
+          ) : null}
         </div>
         <p className="m-0 mt-3 text-xs text-muted-foreground">
           Prefer a finite cap: a token is a bearer credential that ends up in
@@ -826,7 +885,12 @@ function TokenList({
                       )}
                     </td>
                     <td data-label="Group" className="text-foreground-secondary">
-                      {groupName(token.device_group_id) ?? "Tenant-wide"}
+                      {(token.device_group_ids && token.device_group_ids.length > 0
+                        ? token.device_group_ids
+                            .map((id) => groupName(id) ?? id)
+                            .join(", ")
+                        : groupName(token.device_group_id) ?? "Tenant-wide") +
+                        (token.site ? ` · Site ${token.site}` : "")}
                     </td>
                     <td data-label="Uses">
                       <UsesBar uses={token.uses} max={token.max_uses} />

@@ -7,6 +7,26 @@ import {
   type NavItem,
 } from "./nav";
 import { SIDEBAR_LABELS } from "./shellLayout";
+import { Building2, UserCircle, type LucideIcon } from "lucide-react";
+
+/**
+ * Two pages the palette lists but no section tab does: both stand alone
+ * (the Settings tiles, the Topbar's bell and the workspace switcher open
+ * them) and are open to every console role -- the Settings tiles exist for
+ * every role, and both routes sit in the same Shell (docs/screens/
+ * my-activity.md: the employee shell is My activity itself). Same pattern
+ * as NOTIFICATION_SETTINGS: a local entry the palette adds on its own.
+ * /welcome, /devices/add, /signup and /status stay URL-only: transient
+ * flows nobody names in the palette.
+ */
+const EXTRA_PAGES: readonly {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+}[] = [
+  { to: "/my-activity", label: "My activity", icon: UserCircle },
+  { to: "/workspaces", label: "Workspaces", icon: Building2 },
+];
 
 /**
  * The command palette's rules, as plain functions.
@@ -146,6 +166,11 @@ export function pagesFor(role: string): NavItem[] {
   if (settings && !seen.has(settings.to)) {
     out.push({ to: settings.to, label: settings.label, icon: settings.icon });
   }
+  // The two stand-alone pages (EXTRA_PAGES): open to every role the
+  // palette serves, so they are listed for every one of them.
+  for (const p of EXTRA_PAGES) {
+    if (!seen.has(p.to)) out.push(p);
+  }
   return out;
 }
 
@@ -159,7 +184,7 @@ const PAGE_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
   "/": ["Home"],
   "/incidents": ["Cases"],
   "/events": ["All events"],
-  "/approvals": ["Exception requests", "Exceptions"],
+  "/requests": ["Exception requests", "Exceptions", "Change approvals", "Patch approvals"],
 };
 
 export function pageNames(p: Pick<NavItem, "to" | "label" | "title">): string[] {

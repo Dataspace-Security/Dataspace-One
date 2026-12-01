@@ -12,7 +12,17 @@ const PatchTicketVersion = 1
 const (
 	PatchOpInstall  = "install"
 	PatchOpRollback = "rollback"
+	// PatchOpRepair re-runs the installer against a product that is already
+	// present. It still carries the payload, unlike a rollback.
+	PatchOpRepair = "repair"
 )
+
+// OperationHasPayload reports whether the agent must download the package
+// file before it acts. A rollback uses the product code or KB already on
+// the machine.
+func OperationHasPayload(op string) bool {
+	return op == PatchOpInstall || op == PatchOpRepair
+}
 
 // Reboot policies a DeliveryPolicy can carry.
 const (
@@ -35,10 +45,12 @@ type ApprovalRef struct {
 type DeliveryPolicy struct {
 	// DeadlineAt is when the install becomes mandatory. Nil means no deadline.
 	DeadlineAt *time.Time `json:"deadline_at,omitempty"`
-	// WindowStart and WindowEnd are the UTC HH:MM maintenance window. Both empty
-	// means no window.
-	WindowStart string `json:"window_start,omitempty"`
-	WindowEnd   string `json:"window_end,omitempty"`
+	// WindowStart and WindowEnd are the HH:MM maintenance window (in
+	// WindowTimezone, or UTC when empty). Both empty means no window.
+	WindowStart    string   `json:"window_start,omitempty"`
+	WindowEnd      string   `json:"window_end,omitempty"`
+	WindowDays     []string `json:"window_days,omitempty"`
+	WindowTimezone string   `json:"window_timezone,omitempty"`
 	// BandwidthKbps caps the download rate. 0 means unlimited.
 	BandwidthKbps int `json:"bandwidth_kbps,omitempty"`
 	// RebootPolicy is one of never, in_window, at_deadline.
@@ -52,6 +64,9 @@ type DeliveryPolicy struct {
 	DeferStepMinutes int `json:"defer_step_minutes,omitempty"`
 	// PolicyRev increments whenever the deployment's delivery policy changes.
 	PolicyRev int `json:"policy_rev,omitempty"`
+	// RestartAllowed is false when the maintenance window forbids restarts.
+	RestartAllowed   bool `json:"restart_allowed,omitempty"`
+	RestartForbidden bool `json:"restart_forbidden,omitempty"`
 }
 
 // PatchTicket is the server's signed statement that THIS device may install (or
@@ -70,6 +85,7 @@ type PatchTicket struct {
 	DeviceID     string          `json:"device_id"`
 	DeploymentID string          `json:"deployment_id"`
 	PackageID    string          `json:"package_id"`
+	Kind         string          `json:"kind,omitempty"`
 	Operation    string          `json:"operation"`
 	SHA256       string          `json:"sha256"`
 	Size         int64           `json:"size"`
@@ -80,6 +96,12 @@ type PatchTicket struct {
 	IssuedAt     time.Time       `json:"issued_at"`
 	NotAfter     time.Time       `json:"not_after"`
 	KeyID        string          `json:"key_id"`
+	// KeepAppsOpen: before an application update the agent may keep the app's
+	// open windows running (services are always stopped and restarted).
+	// Older agents ignore this field.
+	KeepAppsOpen bool `json:"keep_apps_open,omitempty"`
+	// HealthChecks are fixed post-install checks. Older agents ignore this field.
+	HealthChecks []HealthCheck `json:"health_checks,omitempty"`
 }
 
 // SignedPatchTicket is the wire form: the exact signed bytes, never a
@@ -89,4 +111,11 @@ type SignedPatchTicket struct {
 	Ticket    []byte `json:"ticket"`
 	Signature []byte `json:"signature"`
 	KeyID     string `json:"key_id"`
+}
+
+// HealthCheck is a fixed, non-executable post-install check. Older agents
+// ignore it.
+type HealthCheck struct {
+	Type string `json:"type"` // service_running | tcp_listening
+	Name string `json:"name"` // service name, or port number
 }

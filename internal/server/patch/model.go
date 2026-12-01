@@ -105,6 +105,7 @@ type Package struct {
 	Version           string                   `json:"version"`
 	KB                string                   `json:"kb"`
 	ProductCode       string                   `json:"product_code"`
+	UpgradeCode       string                   `json:"upgrade_code,omitempty"`
 	Severity          string                   `json:"severity"`
 	ReleaseDate       string                   `json:"release_date"`
 	Supersedes        []string                 `json:"supersedes"`
@@ -128,6 +129,10 @@ type Package struct {
 	Archive           *manifest.Archive        `json:"archive,omitempty"`
 	Portable          *manifest.Portable       `json:"portable,omitempty"`
 	Msix              *manifest.Msix           `json:"msix,omitempty"`
+	Driver            *manifest.Driver         `json:"driver,omitempty"`
+	Firmware          *manifest.Firmware       `json:"firmware,omitempty"`
+	Feature           *manifest.FeatureUpgrade `json:"feature,omitempty"`
+	Repair            *manifest.AppRepair      `json:"repair,omitempty"`
 	Approvals         []Approval               `json:"approvals"`
 	ApprovalsRequired int                      `json:"approvals_required"`
 	// RollbackUnsupported says why a rollback deployment is impossible ("" =
@@ -169,6 +174,8 @@ type NewDeployment struct {
 	MaxRetries    int           `json:"max_retries"`
 	WindowStart   string        `json:"window_start"`
 	WindowEnd     string        `json:"window_end"`
+	WindowDays    []string      `json:"window_days,omitempty"`
+	WindowTZ      string        `json:"window_timezone,omitempty"`
 	Emergency     bool          `json:"emergency"`
 	Justification string        `json:"justification"`
 	Deadline      string        `json:"deadline"`
@@ -199,6 +206,9 @@ type NewDeployment struct {
 	// AutoRingLimit is the last ring index the promoter widens to on its
 	// own; beyond it a person advances. Nil means every ring.
 	AutoRingLimit *int `json:"auto_ring_limit,omitempty"`
+	// PrerequisiteDeploymentID is an optional deployment that must reach a
+	// terminal state before this one may activate.
+	PrerequisiteDeploymentID string `json:"prerequisite_deployment_id,omitempty"`
 }
 
 // Deployment is a staged rollout and its lifecycle state.
@@ -309,6 +319,10 @@ type InventoryItem struct {
 	Hidden      bool   `json:"hidden,omitempty"`
 	View        string `json:"view,omitempty"` // "64" | "32" registry view
 	Provisioned string `json:"provisioned,omitempty"`
+	// UpgradeCode is the MSI UpgradeCode when the agent could read it.
+	// Older agents omit it. Matching uses it only together with the package's
+	// own UpgradeCode, so a missing field never changes a decision.
+	UpgradeCode string `json:"upgrade_code,omitempty"`
 }
 
 // mustJSON marshals v or panics; the inputs are always marshalable store

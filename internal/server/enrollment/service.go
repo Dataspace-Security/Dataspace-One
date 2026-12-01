@@ -255,9 +255,14 @@ func (s *Service) enroll(ctx context.Context, req Request) (*Result, error) {
 	// is why tokens are short-lived, use-capped, revocable, and audited. A
 	// device group can be configured to require renewal instead of
 	// re-enrollment once agent-side attestation exists.
+	groupID := redemption.DeviceGroupID
+	if groupID == nil && len(redemption.DeviceGroupIDs) > 0 {
+		g := redemption.DeviceGroupIDs[0]
+		groupID = &g
+	}
 	device, err := s.db.EnrollDevice(ctx, store.Device{
 		TenantID:      redemption.TenantID,
-		DeviceGroupID: redemption.DeviceGroupID,
+		DeviceGroupID: groupID,
 		MachineID:     req.MachineID,
 		Hostname:      req.Hostname,
 		OS:            req.OS,
@@ -280,6 +285,7 @@ func (s *Service) enroll(ctx context.Context, req Request) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.db.ApplyDevicePatchScope(ctx, redemption.TenantID, device.ID, req.Hostname, req.OS, req.OSVersion, req.AgentVersion, redemption.Site, redemption.DeviceGroupIDs)
 
 	s.audit(ctx, redemption.TenantID, "device.enroll", device.ID.String(), map[string]any{
 		"machine_id": req.MachineID,

@@ -15,6 +15,8 @@ vi.mock("../../lib/patchLive", async () => {
       deleteRule: vi.fn(),
       reboot: vi.fn(),
       updates: vi.fn(),
+      approvalSettings: vi.fn(),
+      patchSettings: vi.fn(),
     },
   };
 });
@@ -42,6 +44,14 @@ beforeEach(() => {
   vi.mocked(patchLiveApi.deleteRule).mockResolvedValue(undefined as never);
   vi.mocked(patchLiveApi.reboot).mockReturnValue(new Promise(() => {}));
   vi.mocked(patchLiveApi.updates).mockReturnValue(new Promise(() => {}));
+  vi.mocked(patchLiveApi.approvalSettings).mockResolvedValue({
+    min_approvers: 1,
+    separation_of_duties: false,
+  });
+  vi.mocked(patchLiveApi.patchSettings).mockResolvedValue({
+    configured: false,
+    unverified_after_hours: 6,
+  });
 });
 
 afterEach(() => {

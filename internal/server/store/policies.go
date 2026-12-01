@@ -24,7 +24,11 @@ func policyNameTaken(err error) bool {
 		pgErr.ConstraintName == "policies_tenant_id_name_key"
 }
 
-func (db *DB) CreatePolicy(ctx context.Context, p Policy) (Policy, error) {
+// CreatePolicyTx inserts a new policy inside a transaction the caller holds,
+// so the insert and the audit row that records it commit or roll back
+// together. CreatePolicy is the one-transaction form for callers that need
+// nothing written alongside the insert.
+func (db *DB) CreatePolicyTx(ctx context.Context, tx pgx.Tx, p Policy) (Policy, error) {
 	p.ID = NewID()
 	if p.Severity == "" {
 		p.Severity = "medium"
@@ -32,13 +36,10 @@ func (db *DB) CreatePolicy(ctx context.Context, p Policy) (Policy, error) {
 	if p.EvalOrder == 0 {
 		p.EvalOrder = 100
 	}
-	err := db.InTenant(ctx, p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `
-			insert into policies (id, tenant_id, name, enabled, severity, eval_order)
-			values ($1, $2, $3, $4, $5, $6)`,
-			p.ID, p.TenantID, p.Name, p.Enabled, p.Severity, p.EvalOrder)
-		return err
-	})
+	_, err := tx.Exec(ctx, `
+		insert into policies (id, tenant_id, name, enabled, severity, eval_order)
+		values ($1, $2, $3, $4, $5, $6)`,
+		p.ID, p.TenantID, p.Name, p.Enabled, p.Severity, p.EvalOrder)
 	if policyNameTaken(err) {
 		return Policy{}, ErrPolicyNameTaken
 	}
@@ -48,45 +49,67 @@ func (db *DB) CreatePolicy(ctx context.Context, p Policy) (Policy, error) {
 	return p, nil
 }
 
+func (db *DB) CreatePolicy(ctx context.Context, p Policy) (Policy, error) {
+	var out Policy
+	err := db.InTenant(ctx, p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = db.CreatePolicyTx(ctx, tx, p)
+		return err
+	})
+	return out, err
+}
+
 // PublishVersion appends an immutable version of a policy document.
 //
 // The version number is allocated under a row lock on the parent policy, so two
 // concurrent editors get 3 and 4 rather than a duplicate-key error or, worse,
 // one silently overwriting the other.
-func (db *DB) PublishVersion(ctx context.Context, tenantID, policyID uuid.UUID, doc any, author *uuid.UUID) (int, error) {
+// PublishVersionTx appends the new version inside a transaction the caller
+// holds, for the atomic change-and-record pairs (a policy update and its
+// audit row). PublishVersion is the one-transaction form.
+func (db *DB) PublishVersionTx(ctx context.Context, tx pgx.Tx, tenantID, policyID uuid.UUID, doc any, author *uuid.UUID) (int, error) {
 	body, err := json.Marshal(doc)
 	if err != nil {
 		return 0, fmt.Errorf("store: marshal policy document: %w", err)
 	}
 
 	var version int
-	err = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		if err := tx.QueryRow(ctx, `
-			select current_version from policies where id = $1 for update`, policyID,
-		).Scan(&version); err != nil {
-			return err
-		}
-		// Past every version on record, not only the current one: a
-		// discarded draft (DiscardPolicyDraft, 0180) leaves current_version
-		// behind its own versions, and a number is never reused -- an
-		// incident cites a version number, and it must mean one rule.
-		var highest int
-		if err := tx.QueryRow(ctx, `
-			select coalesce(max(version), 0) from policy_versions where policy_id = $1`, policyID,
-		).Scan(&highest); err != nil {
-			return err
-		}
-		version = max(version, highest) + 1
+	if err := tx.QueryRow(ctx, `
+		select current_version from policies where id = $1 for update`, policyID,
+	).Scan(&version); err != nil {
+		return 0, err
+	}
+	// Past every version on record, not only the current one: a
+	// discarded draft (DiscardPolicyDraft, 0180) leaves current_version
+	// behind its own versions, and a number is never reused -- an
+	// incident cites a version number, and it must mean one rule.
+	var highest int
+	if err := tx.QueryRow(ctx, `
+		select coalesce(max(version), 0) from policy_versions where policy_id = $1`, policyID,
+	).Scan(&highest); err != nil {
+		return 0, err
+	}
+	version = max(version, highest) + 1
 
-		if _, err := tx.Exec(ctx, `
-			insert into policy_versions (tenant_id, policy_id, version, document, created_by)
-			values ($1, $2, $3, $4, $5)`,
-			tenantID, policyID, version, body, author); err != nil {
-			return err
-		}
-		_, err := tx.Exec(ctx, `
-			update policies set current_version = $2, updated_at = now() where id = $1`,
-			policyID, version)
+	if _, err := tx.Exec(ctx, `
+		insert into policy_versions (tenant_id, policy_id, version, document, created_by)
+		values ($1, $2, $3, $4, $5)`,
+		tenantID, policyID, version, body, author); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `
+		update policies set current_version = $2, updated_at = now() where id = $1`,
+		policyID, version); err != nil {
+		return 0, err
+	}
+	return version, nil
+}
+
+func (db *DB) PublishVersion(ctx context.Context, tenantID, policyID uuid.UUID, doc any, author *uuid.UUID) (int, error) {
+	var version int
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		version, err = db.PublishVersionTx(ctx, tx, tenantID, policyID, doc, author)
 		return err
 	})
 	if err != nil {

@@ -94,31 +94,43 @@ func (db *DB) PolicySummaries(ctx context.Context, tenantID uuid.UUID, since tim
 	return out, nil
 }
 
-// SetPolicyDescription changes the line shown under a policy's name.
+// SetPolicyDescriptionTx changes the line shown under a policy's name, inside
+// a transaction the caller holds. SetPolicyDescription is the one-transaction
+// form.
+func (db *DB) SetPolicyDescriptionTx(ctx context.Context, tx pgx.Tx, policyID uuid.UUID, description string) error {
+	tag, err := tx.Exec(ctx, `update policies set description = $2 where id = $1`, policyID, description)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
+}
+
 func (db *DB) SetPolicyDescription(ctx context.Context, tenantID, policyID uuid.UUID, description string) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `update policies set description = $2 where id = $1`, policyID, description)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return pgx.ErrNoRows
-		}
-		return nil
+		return db.SetPolicyDescriptionTx(ctx, tx, policyID, description)
 	})
 }
 
-// SetPolicyTemplate records the catalogue template a policy was created from.
+// SetPolicyTemplateTx records the catalogue template a policy was created
+// from, inside a transaction the caller holds. SetPolicyTemplate is the
+// one-transaction form.
+func (db *DB) SetPolicyTemplateTx(ctx context.Context, tx pgx.Tx, policyID uuid.UUID, templateID string) error {
+	tag, err := tx.Exec(ctx, `update policies set template_id = nullif($2, '') where id = $1`, policyID, templateID)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
+}
+
 func (db *DB) SetPolicyTemplate(ctx context.Context, tenantID, policyID uuid.UUID, templateID string) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `update policies set template_id = nullif($2, '') where id = $1`, policyID, templateID)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return pgx.ErrNoRows
-		}
-		return nil
+		return db.SetPolicyTemplateTx(ctx, tx, policyID, templateID)
 	})
 }
 

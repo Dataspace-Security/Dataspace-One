@@ -47,20 +47,21 @@ func templateExists(id string) bool {
 	return false
 }
 
-// applyPolicyMeta stores a create or update's description and, on create,
-// its template. Called after the policy row exists.
-func (s *Server) applyPolicyMeta(ctx context.Context, tenantID, policyID uuid.UUID, req policyRequest, create bool) error {
+// applyPolicyMetaTx stores a create or update's description and, on create,
+// its template, inside the transaction the policy change is on, so the
+// metadata lands atomically with the policy row it belongs to.
+func (s *Server) applyPolicyMetaTx(ctx context.Context, tx pgx.Tx, policyID uuid.UUID, req policyRequest, create bool) error {
 	if req.Description != nil {
 		d, err := validDescription(*req.Description)
 		if err != nil {
 			return err
 		}
-		if err := s.db.SetPolicyDescription(ctx, tenantID, policyID, d); err != nil {
+		if err := s.db.SetPolicyDescriptionTx(ctx, tx, policyID, d); err != nil {
 			return err
 		}
 	}
 	if create && req.TemplateID != "" {
-		if err := s.db.SetPolicyTemplate(ctx, tenantID, policyID, req.TemplateID); err != nil {
+		if err := s.db.SetPolicyTemplateTx(ctx, tx, policyID, req.TemplateID); err != nil {
 			return err
 		}
 	}

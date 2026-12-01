@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"mime/multipart"
@@ -70,17 +71,34 @@ func (s *Server) readerTenant(w http.ResponseWriter, r *http.Request) (uuid.UUID
 	return tenantID, true
 }
 
+// patchErrText is what a patch sentinel error says to the console. The
+// service wraps its sentinels as "patch: conflict: <reason>" (errf), and the
+// reason is the whole point of the message -- but the "patch: conflict:" Go
+// error prefix is not, and a 409 that reads "patch: conflict: you created
+// this deployment" shows the error type, not the fact.
+func patchErrText(err error) string {
+	s := err.Error()
+	for _, prefix := range []string{
+		"patch: not found: ", "patch: conflict: ", "patch: invalid: ", "patch: forbidden: ",
+	} {
+		if rest := strings.TrimPrefix(s, prefix); rest != s {
+			return rest
+		}
+	}
+	return s
+}
+
 // patchFail maps the patch service's sentinels onto HTTP statuses.
 func (s *Server) patchFail(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case errors.Is(err, patchsvc.ErrNotFound):
-		writeError(w, r, http.StatusNotFound, err.Error())
+		writeError(w, r, http.StatusNotFound, patchErrText(err))
 	case errors.Is(err, patchsvc.ErrConflict):
-		writeError(w, r, http.StatusConflict, err.Error())
+		writeError(w, r, http.StatusConflict, patchErrText(err))
 	case errors.Is(err, patchsvc.ErrInvalid):
-		writeError(w, r, http.StatusBadRequest, err.Error())
+		writeError(w, r, http.StatusBadRequest, patchErrText(err))
 	case errors.Is(err, patchsvc.ErrForbidden):
-		writeError(w, r, http.StatusForbidden, err.Error())
+		writeError(w, r, http.StatusForbidden, patchErrText(err))
 	case errors.Is(err, patchsvc.ErrObjectsNotConfigured):
 		writeError(w, r, http.StatusServiceUnavailable, "patch content store not configured")
 	default:
@@ -122,6 +140,27 @@ func (s *Server) handleListPatchPackages(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"packages": pkgs})
+}
+
+// handlePurgePatchPackage permanently removes a superseded or revoked package.
+func (s *Server) handlePurgePatchPackage(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.PatchApprove)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	var req patchReasonRequest
+	if err := decodeOptionalJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	if _, err := s.patch.PurgePackage(r.Context(), p.TenantID, patchActor(p.Email), r.PathValue("id"), req.Reason); err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 // handlePatchPackageAction approves, rejects or revokes a package. Approval
@@ -327,6 +366,23 @@ func (s *Server) handleInstallPatchDeployment(w http.ResponseWriter, r *http.Req
 		return
 	}
 	writeJSON(w, r, http.StatusOK, res)
+}
+
+// handleRetryFailedPatchDeployment re-assigns failed targets back to assigned.
+func (s *Server) handleRetryFailedPatchDeployment(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	n, err := s.patch.RetryFailed(r.Context(), p.TenantID, patchActor(p.Email), r.PathValue("id"))
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"retried": n})
 }
 
 // patchUploadDeadline bounds reading one uploaded bundle and answering: the
@@ -537,4 +593,118 @@ func (s *Server) handleListPatchNeeded(w http.ResponseWriter, r *http.Request) {
 		// unconfirmed, not confirmed.
 		"inventory_unreported": rep.InventoryUnreported,
 	})
+}
+
+// handlePatchReport generates a CSV or PDF report and streams it back.
+func (s *Server) handlePatchReport(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchApprove)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	kind := r.URL.Query().Get("kind")
+	format := r.URL.Query().Get("format")
+	if format != "csv" && format != "pdf" {
+		writeError(w, r, http.StatusBadRequest, "format must be csv or pdf")
+		return
+	}
+	ctx := r.Context()
+	var rep patchsvc.Report
+	var err error
+	switch kind {
+	case "compliance":
+		group := r.URL.Query().Get("group")
+		rep, err = s.patch.GenerateComplianceReport(ctx, p.TenantID, format, group)
+	case "deployment":
+		depID := r.URL.Query().Get("id")
+		if depID == "" {
+			writeError(w, r, http.StatusBadRequest, "id is required for deployment reports")
+			return
+		}
+		rep, err = s.patch.GenerateDeploymentReport(ctx, p.TenantID, depID, format)
+	case "endpoint":
+		epID := r.URL.Query().Get("id")
+		if epID == "" {
+			writeError(w, r, http.StatusBadRequest, "id is required for endpoint reports")
+			return
+		}
+		rep, err = s.patch.GenerateEndpointReport(ctx, p.TenantID, epID, format)
+	case "evidence":
+		depID := r.URL.Query().Get("id")
+		if depID == "" {
+			writeError(w, r, http.StatusBadRequest, "id is required for evidence reports")
+			return
+		}
+		rep, err = s.patch.GenerateEvidenceReport(ctx, p.TenantID, depID, format)
+	default:
+		writeError(w, r, http.StatusBadRequest, "kind must be compliance, deployment, endpoint or evidence")
+		return
+	}
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	ext := rep.Format
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="patch-%s-%d.%s"`, kind, time.Now().Unix(), ext))
+	w.Header().Set("Content-Length", fmt.Sprintf("%d", len(rep.File)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(rep.File)
+}
+
+// handlePatchFleetTrend returns the daily compliance trend as JSON.
+func (s *Server) handlePatchFleetTrend(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchApprove)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	q := r.URL.Query()
+	fromStr := q.Get("from")
+	toStr := q.Get("to")
+	if fromStr == "" || toStr == "" {
+		writeError(w, r, http.StatusBadRequest, "from and to are required (YYYY-MM-DD)")
+		return
+	}
+	from, err := time.Parse("2006-01-02", fromStr)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid from date")
+		return
+	}
+	to, err := time.Parse("2006-01-02", toStr)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "invalid to date")
+		return
+	}
+	rows, err := s.patch.FleetDailyTrend(r.Context(), p.TenantID, from, to)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"trend": rows})
+}
+
+// handlePatchLifecycle is the per-package evidence export (G-89): catalog
+// row, deployments, targets, exceptions, related audit, and chain status.
+func (s *Server) handlePatchLifecycle(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchApprove)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(r.PathValue("id"))
+	if id == "" {
+		writeError(w, r, http.StatusBadRequest, "package id is required")
+		return
+	}
+	exp, err := s.patch.ExportLifecycle(r.Context(), p.TenantID, patchActor(p.Email), id)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	w.Header().Set("Content-Disposition", `attachment; filename="patch-lifecycle.json"`)
+	writeJSON(w, r, http.StatusOK, exp)
 }

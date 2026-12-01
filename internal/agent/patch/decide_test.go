@@ -183,3 +183,29 @@ func TestNextHopNeverSkipsAServerState(t *testing.T) {
 		}
 	}
 }
+
+func TestMaintenanceWindowDaysTimezoneAndRestartForbidden(t *testing.T) {
+	// 2026-11-30 is Monday. 12:00 UTC == 17:30 Asia/Kolkata.
+	monUTC := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
+	pol := protocol.DeliveryPolicy{
+		WindowStart:    "17:00",
+		WindowEnd:      "18:00",
+		WindowDays:     []string{"mon"},
+		WindowTimezone: "Asia/Kolkata",
+		RebootPolicy:   protocol.RebootInWindow,
+	}
+	if !inWindow(pol, monUTC) {
+		t.Fatalf("expected Monday 17:30 IST to match Asia/Kolkata 17:00-18:00 mon")
+	}
+	if !rebootAllowed(pol, monUTC) {
+		t.Fatalf("expected rebootAllowed true when RestartForbidden is false")
+	}
+	pol.RestartForbidden = true
+	if rebootAllowed(pol, monUTC) {
+		t.Fatalf("expected rebootAllowed false when RestartForbidden is true")
+	}
+	pol.WindowDays = []string{"tue"}
+	if inWindow(pol, monUTC) {
+		t.Fatalf("expected Monday not to match Tuesday-only window")
+	}
+}

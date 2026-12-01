@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "targets": [
+    {
+      "name": "intake",
+      "package": "internal/server/ingest",
+      "function": "Fuzz",
+      "corpus": "e2e/fuzz/corpus/intake/"
+    }
+  ]
+}

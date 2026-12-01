@@ -116,7 +116,7 @@ export const ENFORCEMENT: readonly ChannelEnforcement[] = [
     windows: RECORDS,
     macos: NONE,
     linux: NONE,
-    note: "Pasting into a web page is covered by the browser extension on every system (Browser upload).",
+    note: "The desktop clipboard is recorded, not stopped: a Block verdict is stored and the paste still happens. Pasting into a web page is the browser extension, which can stop it.",
   },
   {
     channel: "file",

@@ -182,7 +182,9 @@ func (s *Service) ApproveDeployment(ctx context.Context, tenantID uuid.UUID, act
 }
 
 // activateDeployment starts an approved deployment: state active, approved
-// scope fixed, targets created and evaluated.
+// scope fixed, targets created and evaluated. If the deployment declares a
+// prerequisite that has not reached a terminal state, activation is refused
+// and the deployment stays in pending_approval.
 func (s *Service) activateDeployment(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, d Deployment, approvals []Approval) error {
 	p, err := getPackage(ctx, tx, d.PackageID)
 	if err != nil {
@@ -190,6 +192,15 @@ func (s *Service) activateDeployment(ctx context.Context, tx pgx.Tx, tenantID uu
 	}
 	if d.Operation == "rollback" && p.State != "approved" && p.State != "revoked" || d.Operation != "rollback" && p.State != "approved" {
 		return errf(ErrConflict, "package %s is %s now; this deployment can no longer start (cancel it)", d.PackageID, p.State)
+	}
+	if d.PrerequisiteDeploymentID != "" {
+		if err := s.checkPrerequisite(ctx, tx, d); err != nil {
+			prereqReason := fmt.Sprintf("waiting for prerequisite deployment %s to complete", d.PrerequisiteDeploymentID)
+			if _, uerr := tx.Exec(ctx, `update patch_deployments set state_reason = $2, updated_at = $3 where deployment_id = $1 and state = 'pending_approval'`, d.DeploymentID, prereqReason, s.nowStr()); uerr != nil {
+				return uerr
+			}
+			return nil // stay in pending_approval
+		}
 	}
 	names := make([]string, 0, len(approvals))
 	for _, a := range approvals {

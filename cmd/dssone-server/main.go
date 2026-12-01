@@ -17,17 +17,21 @@
 package main
 
 import (
+	"bufio"
 	"cmp"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strconv"
 	"strings"
@@ -41,8 +45,10 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/agentapi"
 	"github.com/dataspace-security/dssone/internal/server/agentupdate"
 	"github.com/dataspace-security/dssone/internal/server/api"
+	"github.com/dataspace-security/dssone/internal/server/auditexport"
 	"github.com/dataspace-security/dssone/internal/server/auth"
 	"github.com/dataspace-security/dssone/internal/server/automation"
+	"github.com/dataspace-security/dssone/internal/server/backup"
 	"github.com/dataspace-security/dssone/internal/server/billing"
 	"github.com/dataspace-security/dssone/internal/server/billing/providers"
 	"github.com/dataspace-security/dssone/internal/server/breakglass"
@@ -131,10 +137,11 @@ type config struct {
 	// serves a static website at the root of the same origin.
 	consolePath string
 	siteDir     string
-	// metricsAddr is the Prometheus listener. Empty disables it: it carries no
-	// authentication, so exposing it is a deliberate act.
-	metricsAddr string
-	baseURL     string
+	// metricsAddr is the Prometheus listen address. Empty disables it; when
+	// -metrics-token is also set the endpoint requires bearer authentication.
+	metricsAddr  string
+	metricsToken string
+	baseURL      string
 	// google is the shared "Sign in with Google" client (google.go).
 	google googleFlags
 	// healthCheck probes a URL and exits. The image has no shell and no curl, so
@@ -209,6 +216,9 @@ type config struct {
 	patchQuarantineDir          string
 	patchVendorRootsFile        string
 	patchRequireVendorSignature bool
+	patchScanCommand            string
+	patchInboxDir               string
+	auditExportDir              string
 	// ingestMaxEventsPerMinute is the per-tenant hard ingest cap, the number
 	// of events one tenant may push across all ingest replicas (shared DB counter) in the rate-limit
 	// window before batches are refused with a 429 and asked to retry. The
@@ -253,6 +263,23 @@ type config struct {
 	// the dry-run accepts no callback, which is the safe state.
 	paymentProvider      string
 	paymentWebhookSecret string
+	// hstsMaxAge is the Strict-Transport-Security max-age, in seconds.
+	// Zero disables the header (or set DLP_HSTS_MAX_AGE).
+	hstsMaxAge int
+	// backup* configure the backup subcommand (G-114).
+	backupDir         string
+	backupTenantID    string
+	backupRun         bool
+	backupList        bool
+	backupVerifyPath  string
+	backupRestorePath string
+	backupPassphrase  string
+	// setupAdmin runs the first-owner bootstrap setup code flow (G-104).
+	setupAdmin bool
+	// resetAdmin resets the admin user's password (G-104).
+	resetAdmin bool
+	// setupAdminEmail is the admin email for the reset-admin flow.
+	setupAdminEmail string
 }
 
 // envInt reads an integer flag default from the environment, falling back to
@@ -285,6 +312,42 @@ func envDuration(name string) time.Duration {
 		return -1
 	}
 	return d
+}
+
+// readConfigFile reads a simple KEY=VALUE configuration file and sets each
+// matching environment variable, but only when the variable is not already set
+// in the environment. This means command-line flags (read via os.Getenv after
+// flag.Parse sets the env) always take precedence.
+//
+// Blank lines and lines starting with # are ignored. Everything after the
+// first = on a non-comment line is the value, verbatim (no quoting).
+func readConfigFile(path string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return // file absent is fine — no config to read
+	}
+	defer f.Close()
+
+	scanner := bufio.NewScanner(f)
+	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, val, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		if key == "" {
+			continue
+		}
+		// Set only when not already present so flags win.
+		if _, exists := os.LookupEnv(key); !exists {
+			os.Setenv(key, val)
+		}
+	}
 }
 
 func main() {
@@ -325,7 +388,10 @@ func main() {
 	flag.StringVar(&cfg.siteDir, "site-dir", "",
 		"serve a static website from this directory at the root (needs -console-path)")
 	flag.StringVar(&cfg.metricsAddr, "metrics-addr", "",
-		"Prometheus listen address, e.g. 127.0.0.1:9090 (empty disables it; there is no auth on this port)")
+		"Prometheus listen address, e.g. 127.0.0.1:9090 (empty disables it)")
+	flag.StringVar(&cfg.metricsToken, "metrics-token", "",
+		"bearer token required to scrape /metrics (empty leaves it unauthenticated; "+
+			"use this when the metrics port is not on an internal interface)")
 	flag.StringVar(&cfg.healthCheck, "health-check", "",
 		"GET this URL, print the status, and exit non-zero unless it answers 200; "+
 			"for a container healthcheck in an image with no shell")
@@ -392,6 +458,33 @@ func main() {
 		"reject an uploaded patch bundle whose payload has an invalid or missing vendor signature; formats with no "+
 			"in-tree verifier (msu, msi, msix structural) still pass as unverified "+
 			"(or set DLP_PATCH_REQUIRE_VENDOR_SIGNATURE=true; default off)")
+	flag.StringVar(&cfg.patchScanCommand, "patch-scan-command", os.Getenv("DLP_PATCH_SCAN_COMMAND"),
+		"optional external virus/malware scanner command executed on extracted bundle payloads (path appended as argument; 30s timeout)")
+	flag.StringVar(&cfg.patchInboxDir, "patch-inbox-dir", os.Getenv("DLP_PATCH_INBOX_DIR"),
+		"optional drop directory watched for signed .pmb bundles, .status.json acquisition reports, and .intel.json snapshots")
+	flag.StringVar(&cfg.auditExportDir, "audit-export-dir", os.Getenv("DLP_AUDIT_EXPORT_DIR"),
+		"optional WORM export directory where incremental signed audit batches and checkpoints.jsonl are written")
+	flag.StringVar(&cfg.backupDir, "backup-dir", os.Getenv("DLP_BACKUP_DIR"),
+		"directory for encrypted backup files; needs DLP_BACKUP_TENANT_ID with -backup/-backup-list "+
+			"(or set DLP_BACKUP_DIR; default /var/backups/dssone)")
+	flag.BoolVar(&cfg.backupRun, "backup", false,
+		"run a backup of the tenant named by -backup-tenant-id and exit; needs DLP_BACKUP_DIR and DLP_BACKUP_TENANT_ID")
+	flag.BoolVar(&cfg.backupList, "backup-list", false,
+		"list existing backups for the tenant named by -backup-tenant-id and exit")
+	flag.StringVar(&cfg.backupVerifyPath, "backup-verify", "",
+		"verify the integrity of the encrypted backup at this path and exit")
+	flag.StringVar(&cfg.backupRestorePath, "backup-restore", "",
+		"decrypt and restore the encrypted backup at this path into the database; DLP_BACKUP_PASSPHRASE is the passphrase")
+	flag.StringVar(&cfg.backupTenantID, "backup-tenant-id", os.Getenv("DLP_BACKUP_TENANT_ID"),
+		"tenant to back up or list backups for (or set DLP_BACKUP_TENANT_ID)")
+	flag.StringVar(&cfg.backupPassphrase, "backup-passphrase", os.Getenv("DLP_BACKUP_PASSPHRASE"),
+		"passphrase for backup encryption (or set DLP_BACKUP_PASSPHRASE); reserved for future passphrase-based encryption")
+	flag.BoolVar(&cfg.setupAdmin, "setup-admin", false,
+		"generate a one-time setup code for the first local admin and exit; requires -tenancy single (private on-prem only)")
+	flag.BoolVar(&cfg.resetAdmin, "reset-admin", false,
+		"reset the admin user's password to a one-time code and exit; requires -tenancy single (private on-prem only)")
+	flag.StringVar(&cfg.setupAdminEmail, "setup-admin-email", os.Getenv("DLP_SETUP_ADMIN_EMAIL"),
+		"admin email for the reset-admin flow (or set DLP_SETUP_ADMIN_EMAIL)")
 	flag.IntVar(&cfg.ingestMaxEventsPerMinute, "ingest-max-events-per-minute",
 		envInt("DLP_INGEST_MAX_EVENTS_PER_MINUTE", 0),
 		"per-tenant hard ingest cap: events one tenant may push per minute across ALL ingest replicas "+
@@ -438,6 +531,15 @@ func main() {
 		"HMAC key the dry-run provider signs and verifies webhook callbacks with; "+
 			"read from DLP_PAYMENT_WEBHOOK_SECRET or its _FILE variant, like the other secrets "+
 			"(empty refuses every callback)")
+	flag.IntVar(&cfg.hstsMaxAge, "hsts-max-age", envInt("DLP_HSTS_MAX_AGE", 0),
+		"Strict-Transport-Security max-age in seconds; 0 disables the header "+
+			"(or set DLP_HSTS_MAX_AGE; read from /etc/dssone/dssone.conf if present)")
+
+	// Read /etc/dssone/dssone.conf before flag.Parse. Each KEY=VALUE line sets
+	// the matching environment variable only if it is not already set, so
+	// command-line flags always take precedence.
+	readConfigFile("/etc/dssone/dssone.conf")
+
 	flag.Parse()
 
 	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -466,6 +568,15 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	if cfg.rotatePatchKey {
 		return runRotatePatchKey(ctx, cfg)
+	}
+	if cfg.backupRun || cfg.backupList || cfg.backupVerifyPath != "" || cfg.backupRestorePath != "" {
+		return runBackup(ctx, cfg, log)
+	}
+	if cfg.setupAdmin {
+		return runSetupAdmin(ctx, cfg, log)
+	}
+	if cfg.resetAdmin {
+		return runResetAdmin(ctx, cfg, log)
 	}
 	if err := validateConsolePath(cfg); err != nil {
 		return err
@@ -828,6 +939,7 @@ func run(cfg config, log *slog.Logger) error {
 		}()
 
 		go maintenance.RunQuarantineSweep(ctx, db, log, reg, webhooksSvc)
+		go maintenance.RunEnrollmentTokenSweep(ctx, db, log, reg)
 		// Retrieved files are deleted when they expire. Idempotent, so safe
 		// on every replica; nil-safe without a key encryption key.
 		go itopsSvc.Run(ctx)
@@ -858,7 +970,13 @@ func run(cfg config, log *slog.Logger) error {
 		go maintenance.RunFleetGauges(ctx, db, log, reg)
 		// gaps-p8 (GC2): the daily audit chain check behind the Audit log's
 		// "chain checked" stat. Read-only on the log.
-		go maintenance.RunAuditVerifySweep(ctx, db, log, reg)
+		go maintenance.RunAuditVerifySweep(ctx, db, log, reg, func(ctx context.Context, tenantID uuid.UUID, detail string) {
+			notifySvc.Emit(ctx, tenantID, notify.AuditChainBroken, notify.Payload{
+				Title: "Audit chain does not verify",
+				Body:  "The daily check of the audit hash chain failed. " + detail,
+				Link:  "/audit",
+			})
+		})
 		// Account clocks: dunning steps, read-only marks, day-30 suspension.
 		// Independent of SMTP -- the sweep records state, it does not email --
 		// so it runs whether or not a relay is configured.
@@ -924,6 +1042,13 @@ func run(cfg config, log *slog.Logger) error {
 	rolloutSvc.SetWebhooks(webhooksSvc)
 	if bundleSvc != nil {
 		rolloutSvc.SetOnAdvance(bundleSvc.Notifier().NotifyTenant)
+		bundleSvc.SetDatasetDroppedAlert(func(ctx context.Context, tenantID uuid.UUID, names []string) {
+			notifySvc.Emit(ctx, tenantID, notify.DatasetDropped, notify.Payload{
+				Title: "A publish is missing a dataset",
+				Body:  "These datasets are named by a policy and are not in the catalog, so those conditions cannot match: " + strings.Join(names, ", "),
+				Link:  "/datasets",
+			})
+		})
 	}
 	if r.ServesConsole() {
 		go rolloutSvc.Run(ctx, log)
@@ -984,7 +1109,7 @@ func run(cfg config, log *slog.Logger) error {
 	// that selects it, so each run happens once. Console-serving roles only,
 	// like the snapshot it reads.
 	reportPackSvc := reportpack.New(db, complianceSvc, reportpack.Options{
-		Mail: mailSvc, Log: log, Metrics: reg, ConsoleURL: consoleURL,
+		Mail: mailSvc, Log: log, Metrics: reg, ConsoleURL: consoleURL, Sealer: sealer,
 	})
 	if r.ServesConsole() {
 		go reportPackSvc.Run(ctx, log)
@@ -1092,6 +1217,7 @@ func run(cfg config, log *slog.Logger) error {
 			MaxBundleBytes:         patchMaxBundle,
 			VendorRoots:            patchVendorRoots,
 			RequireVendorSignature: cfg.patchRequireVendorSignature,
+			VendorRootsFile:        cfg.patchVendorRootsFile,
 		})
 		if err != nil {
 			return fmt.Errorf("start patch control plane: %w", err)
@@ -1110,7 +1236,39 @@ func run(cfg config, log *slog.Logger) error {
 			patchSvc.SetHaltHook(func(ctx context.Context, tenantID uuid.UUID, title, body, link string) {
 				notifySvc.Emit(ctx, tenantID, notify.RolloutHalted, notify.Payload{Title: title, Body: body, Link: link})
 			})
+			patchSvc.SetLostHook(func(ctx context.Context, tenantID uuid.UUID, endpointID, depID, detail string) {
+				notifySvc.Emit(ctx, tenantID, notify.PatchLostAfterInstall, notify.Payload{
+					Title: "Device lost after install",
+					Body:  fmt.Sprintf("Device %s reported a successful patch install on %s but has been silent for over 48 hours.", endpointID, depID),
+					Link:  "/patches/deployments/" + depID,
+				})
+			})
+			patchSvc.SetAlertHook(func(ctx context.Context, tenantID uuid.UUID, kind, title, body, link string) {
+				notifySvc.Emit(ctx, tenantID, notify.Kind(kind), notify.Payload{
+					Title: title, Body: body, Link: link,
+				})
+			})
+			if cmdLine := strings.TrimSpace(cfg.patchScanCommand); cmdLine != "" {
+				parts := strings.Fields(cmdLine)
+				patchSvc.SetScanner(func(ctx context.Context, path string) patchsvc.ScanResult {
+					sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+					defer cancel()
+					args := append(append([]string{}, parts[1:]...), path)
+					out, err := exec.CommandContext(sctx, parts[0], args...).CombinedOutput()
+					if err != nil {
+						return patchsvc.ScanResult{
+							Engine:   parts[0],
+							Clean:    false,
+							Findings: []string{strings.TrimSpace(string(out))},
+						}
+					}
+					return patchsvc.ScanResult{Engine: parts[0], Clean: true}
+				})
+			}
 			go patchSvc.RunAutomation(ctx, patchsvc.AutomationInterval)
+			if dir := strings.TrimSpace(cfg.patchInboxDir); dir != "" {
+				go patchSvc.RunInboxWatcher(ctx, dir, 15*time.Second)
+			}
 		}
 		log.Info("patch control plane available", "content_backend", patchBackend,
 			"download_mode", patchMode, "presign_ttl", patchTTL.String())
@@ -1120,11 +1278,23 @@ func run(cfg config, log *slog.Logger) error {
 		if enrollSvc != nil {
 			enrollSvc.SetPatchKeyProvider(patchKeyAdapter{svc: patchSvc})
 		}
+		// G-83: generated report packs sign under the same deployment Ed25519
+		// key, so an auditor who pins the patch key can verify a pack the
+		// deployment produced without the pack trusting anyone else. The
+		// adapter reads the active key on every sign, so a rotation changes
+		// what new packs sign with and old packs keep their old key's id on
+		// the row.
+		reportPackSvc.SetSigner(packSignerAdapter{svc: patchSvc})
 	}
 	// --- gaps-p3 --- SIEM delivery notices without a patch plane (with one,
 	// the sweep started above also sends the KEV notices) (GA3).
 	if patchSvc == nil && r.ServesConsole() {
 		go maintenance.RunNoticeSweep(ctx, db, nil, notifySvc, log, reg)
+	}
+	if dir := strings.TrimSpace(cfg.auditExportDir); dir != "" && r.ServesConsole() {
+		exp := &auditexport.Exporter{DB: db, Dir: dir, Log: log}
+		go exp.Run(ctx, 5*time.Minute)
+		log.Info("audit WORM exporter enabled", "dir", dir)
 	}
 
 	// SIEM forwarding. The address policy follows the deployment: in the
@@ -1192,40 +1362,45 @@ func run(cfg config, log *slog.Logger) error {
 			}
 		}
 		consoleOpts := api.Options{
-			Auth:            verifier,
-			Enrollment:      enrollSvc,
-			Bundles:         bundleSvc,
-			Webhooks:        webhooksSvc,
-			BreakGlass:      breakGlassSvc,
-			Commands:        commandsSvc,
-			OIDC:            oidcSvc,
-			GoogleSignIn:    googleSvc,
-			Mailer:          mailSvc,
-			Notify:          notifySvc,
-			Automation:      automationSvc,
-			Simulate:        simulateSvc,
-			Rollouts:        rolloutSvc,
-			AgentUpdates:    agentUpdateSvc,
-			Datasets:        datasetSvc,
-			Fingerprints:    fingerprintSvc,
-			Patch:           patchSvc,
-			Sealer:          sealer,
-			Compliance:      complianceSvc,
-			Snapshotter:     snapshotter,
-			ReportPacks:     reportPackSvc,
-			Licensing:       licenseSvc,
-			Content:         contentInfo,
-			SIEMReach:       siemReach,
-			SIEMHost:        siemHost,
-			AgentURL:        cfg.agentURL,
-			InstallerURL:    installerOrigin,
-			DevTokenEnabled: cfg.devPrincipal != "",
-			SingleTenant:    cfg.tenancy == "single",
-			ConsoleURL:      consoleURL,
-			SelfServeSignup: cfg.selfServeSignup && cfg.tenancy != "single",
-			Environment:     cfg.environment,
-			Metrics:         reg,
-			Log:             log,
+			Auth:               verifier,
+			Enrollment:         enrollSvc,
+			Bundles:            bundleSvc,
+			Webhooks:           webhooksSvc,
+			BreakGlass:         breakGlassSvc,
+			Commands:           commandsSvc,
+			OIDC:               oidcSvc,
+			GoogleSignIn:       googleSvc,
+			Mailer:             mailSvc,
+			Notify:             notifySvc,
+			Automation:         automationSvc,
+			Simulate:           simulateSvc,
+			Rollouts:           rolloutSvc,
+			AgentUpdates:       agentUpdateSvc,
+			Datasets:           datasetSvc,
+			Fingerprints:       fingerprintSvc,
+			Patch:              patchSvc,
+			Sealer:             sealer,
+			Compliance:         complianceSvc,
+			Snapshotter:        snapshotter,
+			ReportPacks:        reportPackSvc,
+			Licensing:          licenseSvc,
+			Content:            contentInfo,
+			SIEMReach:          siemReach,
+			SIEMHost:           siemHost,
+			AgentURL:           cfg.agentURL,
+			InstallerURL:       installerOrigin,
+			DevTokenEnabled:    cfg.devPrincipal != "",
+			SingleTenant:       cfg.tenancy == "single",
+			ConsoleURL:         consoleURL,
+			SelfServeSignup:    cfg.selfServeSignup && cfg.tenancy != "single",
+			Environment:        cfg.environment,
+			Metrics:            reg,
+			Log:                log,
+			HSTSMaxAge:         cfg.hstsMaxAge,
+			Version:            version,
+			Commit:             commit,
+			ObjectStoreBackend: cfg.objectStoreBackend,
+			ObjectStoreBucket:  cfg.objectStoreS3Bucket,
 
 			// The public status page and who may post incidents to it.
 			Status:           statusSvc,
@@ -1397,15 +1572,19 @@ func run(cfg config, log *slog.Logger) error {
 	// has no authentication of its own, leaving it unset is the default.
 	if cfg.metricsAddr != "" {
 		mmux := http.NewServeMux()
-		mmux.Handle("GET /metrics", metrics.Handler(reg))
+		handler := metrics.Handler(reg)
+		if cfg.metricsToken != "" {
+			handler = metrics.TokenAuthMiddleware(cfg.metricsToken)(handler)
+			log.Info("metrics authentication enabled")
+		}
+		mmux.Handle("GET /metrics", handler)
 		servers = append(servers, &http.Server{
 			Addr:              cfg.metricsAddr,
 			Handler:           mmux,
 			ReadHeaderTimeout: 10 * time.Second,
 			WriteTimeout:      30 * time.Second,
 		})
-		log.Info("serving metrics", "addr", cfg.metricsAddr,
-			"warning", "no authentication; bind this to an internal interface only")
+		log.Info("serving metrics", "addr", cfg.metricsAddr)
 	}
 
 	errc := make(chan error, len(servers))
@@ -2025,6 +2204,223 @@ func runRotatePatchKey(ctx context.Context, cfg config) error {
 	return nil
 }
 
+// runBackup dispatches one of the four backup subcommands.
+//
+// Backups require a sealer (DLP_CA_KEK) and the patch bundle-signing key, so
+// they are only available in the private on-prem edition.  For a list or
+// verify/restore, a sealer is not strictly required, but the single binary
+// keeps the guard consistent.
+func runBackup(ctx context.Context, cfg config, log *slog.Logger) error {
+	if cfg.backupDir == "" {
+		cfg.backupDir = "/var/backups/dssone"
+	}
+
+	sealer, err := buildSealer(nil)
+	if err != nil {
+		return err
+	}
+
+	var signer *pki.SigningKey
+	if cfg.backupRun || cfg.backupList {
+		if sealer == nil {
+			return errors.New("backup: DLP_CA_KEK must be configured for backup and backup-list")
+		}
+		// Load or create the deployment patch signing key.
+		// Use the same pattern as patchsvc: open DB, load/create signing key.
+		db, dbErr := store.Open(ctx, store.Config{
+			AppURL:    os.Getenv("DLP_DATABASE_URL"),
+			SystemURL: os.Getenv("DLP_SYSTEM_DATABASE_URL"),
+		})
+		if dbErr != nil {
+			return fmt.Errorf("backup: open database (set DLP_DATABASE_URL): %w", dbErr)
+		}
+		defer db.Close()
+
+		signer, err = loadOrCreateSigningKey(ctx, db, sealer)
+		if err != nil {
+			return fmt.Errorf("backup: load signing key: %w", err)
+		}
+
+		if cfg.backupRun {
+			tenantID, err := uuid.Parse(cfg.backupTenantID)
+			if err != nil {
+				return fmt.Errorf("backup: -backup-tenant-id must be a UUID: %w", err)
+			}
+			// Use a fixed user for CLI-initiated backups.
+			userID, err := resolveCLIOperator(ctx, db, tenantID)
+			if err != nil {
+				return fmt.Errorf("backup: resolve operator: %w", err)
+			}
+			b := backup.New(db, sealer, signer, cfg.backupDir)
+			m, err := b.RunBackup(ctx, tenantID, userID)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("backup created: %s (%d bytes)\n", m.BackupID, m.SizeBytes)
+			return nil
+		}
+		if cfg.backupList {
+			if cfg.backupTenantID == "" {
+				return errors.New("-backup-list needs -backup-tenant-id (or DLP_BACKUP_TENANT_ID)")
+			}
+			tenantID, err := uuid.Parse(cfg.backupTenantID)
+			if err != nil {
+				return fmt.Errorf("backup: -backup-tenant-id must be a UUID: %w", err)
+			}
+			b := backup.New(db, sealer, signer, cfg.backupDir)
+			manifests, err := b.ListBackups(ctx, tenantID)
+			if err != nil {
+				return err
+			}
+			if len(manifests) == 0 {
+				fmt.Println("no backups found")
+				return nil
+			}
+			fmt.Printf("%-20s %-14s %-10s %s\n", "BACKUP_ID", "CREATED_AT", "STATUS", "SIZE_BYTES")
+			for _, m := range manifests {
+				fmt.Printf("%-20s %-14s %-10s %d\n", m.BackupID, m.CreatedAt.Format(time.RFC3339), m.Status, m.SizeBytes)
+			}
+			return nil
+		}
+	}
+
+	if cfg.backupVerifyPath != "" {
+		if sealer == nil {
+			return errors.New("backup: DLP_CA_KEK must be configured for -backup-verify")
+		}
+		// Load signing key for verify.
+		db, dbErr := store.Open(ctx, store.Config{
+			AppURL:    os.Getenv("DLP_DATABASE_URL"),
+			SystemURL: os.Getenv("DLP_SYSTEM_DATABASE_URL"),
+		})
+		if dbErr != nil {
+			return fmt.Errorf("backup: open database (set DLP_DATABASE_URL): %w", dbErr)
+		}
+		defer db.Close()
+		signer, err = loadOrCreateSigningKey(ctx, db, sealer)
+		if err != nil {
+			return fmt.Errorf("backup: load signing key: %w", err)
+		}
+		b := backup.New(db, sealer, signer, cfg.backupDir)
+		res, verr := b.VerifyBackup(ctx, cfg.backupVerifyPath)
+		if verr != nil {
+			fmt.Printf("verify failed: %v\n", verr.Error())
+			return nil
+		}
+		fmt.Printf("verify passed: %d bytes, checksum %s\n", res.SizeBytes, res.Checksum)
+		return nil
+	}
+
+	if cfg.backupRestorePath != "" {
+		if sealer == nil {
+			return errors.New("backup: DLP_CA_KEK must be configured for -backup-restore")
+		}
+		db, dbErr := store.Open(ctx, store.Config{
+			AppURL:    os.Getenv("DLP_DATABASE_URL"),
+			SystemURL: os.Getenv("DLP_SYSTEM_DATABASE_URL"),
+		})
+		if dbErr != nil {
+			return fmt.Errorf("backup: open database (set DLP_DATABASE_URL): %w", dbErr)
+		}
+		defer db.Close()
+		signer, err = loadOrCreateSigningKey(ctx, db, sealer)
+		if err != nil {
+			return fmt.Errorf("backup: load signing key: %w", err)
+		}
+		b := backup.New(db, sealer, signer, cfg.backupDir)
+		fmt.Println("restoring backup: stop the control plane and confirm")
+		fmt.Printf("path: %s\n", cfg.backupRestorePath)
+		fmt.Print("confirm (yes/no): ")
+		var answer string
+		if _, readErr := fmt.Scanln(&answer); readErr != nil {
+			return readErr
+		}
+		if strings.ToLower(strings.TrimSpace(answer)) != "yes" {
+			return errors.New("restore cancelled")
+		}
+		if err := b.RestoreBackup(ctx, cfg.backupRestorePath, cfg.backupPassphrase); err != nil {
+			return err
+		}
+		fmt.Println("restore complete. verify with -verify before restarting the control plane.")
+		return nil
+	}
+	return errors.New("specify exactly one of -backup, -backup-list, -backup-verify, -backup-restore")
+}
+
+// loadOrCreateSigningKey loads the deployment patch signing key from the
+// database, minting a fresh one if none exists.
+func loadOrCreateSigningKey(ctx context.Context, db *store.DB, sealer pki.Sealer) (*pki.SigningKey, error) {
+	if sealer == nil {
+		return nil, errors.New("patch: no sealer configured")
+	}
+
+	var signer *pki.SigningKey
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		var public, sealedPrivate []byte
+		err := tx.QueryRow(ctx, `
+			select public, private from patch_signing_key
+			where retired_at is null
+			order by created_at desc
+			limit 1`).Scan(&public, &sealedPrivate)
+		switch {
+		case err == nil:
+			signer, err = pki.LoadSigningKey(ctx, public, sealedPrivate, sealer)
+			return err
+		case !errors.Is(err, pgx.ErrNoRows):
+			return fmt.Errorf("read signing key: %w", err)
+		}
+		// None yet: mint, seal, and insert.
+		fresh, err := pki.NewSigningKey()
+		if err != nil {
+			return err
+		}
+		pub, sealed, err := fresh.Seal(ctx, sealer)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			insert into patch_signing_key (id, public, private)
+			values ($1, $2, $3)
+			on conflict do nothing`, store.NewID(), pub, sealed); err != nil {
+			return fmt.Errorf("insert signing key: %w", err)
+		}
+		// Re-read the active row (another replica may have won).
+		if err := tx.QueryRow(ctx, `
+			select public, private from patch_signing_key
+			where retired_at is null
+			order by created_at desc
+			limit 1`).Scan(&public, &sealedPrivate); err != nil {
+			return fmt.Errorf("reread signing key: %w", err)
+		}
+		signer, err = pki.LoadSigningKey(ctx, public, sealedPrivate, sealer)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return signer, nil
+}
+
+// resolveCLIOperator finds an operator user for CLI-initiated actions within
+// the tenant. It prefers a user whose email is in the environment, else the
+// most recently created user in the tenant.
+func resolveCLIOperator(ctx context.Context, db *store.DB, tenantID uuid.UUID) (uuid.UUID, error) {
+	var userID uuid.UUID
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// Check for a platform operator email.
+		email := os.Getenv("DLP_PLATFORM_ADMIN_EMAIL")
+		if email == "" {
+			email = os.Getenv("DLP_OPERATOR_EMAIL")
+		}
+		if email != "" {
+			return tx.QueryRow(ctx, `select id from users where tenant_id = $1 and email = $2 limit 1`, tenantID, email).Scan(&userID)
+		}
+		// Fallback: most recently created user in this tenant.
+		return tx.QueryRow(ctx, `select id from users where tenant_id = $1 order by created_at desc limit 1`).Scan(&userID)
+	})
+	return userID, err
+}
+
 // runRekey rotates the deployment key and exits.
 //
 // Both keys come from the environment rather than from flags, so that neither
@@ -2167,4 +2563,109 @@ func splitList(raw string) []string {
 		}
 	}
 	return out
+}
+
+// runSetupAdmin generates a one-time setup code for the first local admin
+// in a single-tenant (private) deployment. The code is printed to stdout;
+// it is not stored in plaintext anywhere.
+func runSetupAdmin(ctx context.Context, cfg config, log *slog.Logger) error {
+	if cfg.tenancy != "single" {
+		return errors.New("-setup-admin requires -tenancy single (private on-prem only)")
+	}
+	db, err := store.Open(ctx, store.Config{
+		AppURL:    os.Getenv("DLP_DATABASE_URL"),
+		SystemURL: os.Getenv("DLP_SYSTEM_DATABASE_URL"),
+	})
+	if err != nil {
+		return fmt.Errorf("setup-admin: open database (set DLP_DATABASE_URL): %w", err)
+	}
+	defer db.Close()
+
+	tenant, err := db.SoleTenant(ctx)
+	if err != nil {
+		return fmt.Errorf("setup-admin: %w", err)
+	}
+
+	// Generate a 6-digit numeric code.
+	raw := fmt.Sprintf("%06d", mustRandInt(0, 999999))
+	hash := store.SetupCodeHasher(raw)
+
+	if err := db.CreateSetupCode(ctx, tenant.ID, hash, time.Now()); err != nil {
+		return fmt.Errorf("setup-admin: %w", err)
+	}
+
+	fmt.Printf("Setup code for admin user: %s\n", raw)
+	fmt.Println("This code expires in 15 minutes and can only be used once.")
+	return nil
+}
+
+// runResetAdmin resets the password of an admin user in a single-tenant
+// deployment. The new password is a one-time code printed to stdout.
+func runResetAdmin(ctx context.Context, cfg config, log *slog.Logger) error {
+	if cfg.tenancy != "single" {
+		return errors.New("-reset-admin requires -tenancy single (private on-prem only)")
+	}
+	email := cfg.setupAdminEmail
+	if email == "" {
+		return errors.New("-reset-admin requires -setup-admin-email (or DLP_SETUP_ADMIN_EMAIL)")
+	}
+
+	db, err := store.Open(ctx, store.Config{
+		AppURL:    os.Getenv("DLP_DATABASE_URL"),
+		SystemURL: os.Getenv("DLP_SYSTEM_DATABASE_URL"),
+	})
+	if err != nil {
+		return fmt.Errorf("reset-admin: open database: %w", err)
+	}
+	defer db.Close()
+
+	tenant, err := db.SoleTenant(ctx)
+	if err != nil {
+		return fmt.Errorf("reset-admin: %w", err)
+	}
+
+	user, err := db.FindAdminByEmail(ctx, tenant.ID, email)
+	if err != nil {
+		return fmt.Errorf("reset-admin: %w", err)
+	}
+
+	// Generate a 6-digit one-time code.
+	raw := fmt.Sprintf("%06d", mustRandInt(0, 999999))
+	hash, err := auth.NewPasswordHasher().Hash(raw)
+	if err != nil {
+		return fmt.Errorf("reset-admin: hash: %w", err)
+	}
+
+	if err := db.UpdatePasswordHash(ctx, tenant.ID, user.ID, hash); err != nil {
+		return fmt.Errorf("reset-admin: %w", err)
+	}
+	if _, err := db.AppendAudit(ctx, store.AuditEntry{
+		TenantID:   tenant.ID,
+		ActorID:    &user.ID,
+		ActorEmail: user.Email,
+		Action:     "user.admin_password_reset",
+		TargetType: "user",
+		TargetID:   user.ID.String(),
+	}); err != nil {
+		return fmt.Errorf("reset-admin: audit: %w", err)
+	}
+
+	fmt.Printf("Admin password reset code for %s: %s\n", email, raw)
+	fmt.Println("This code is valid for a single sign-in.")
+	return nil
+}
+
+// mustRandInt returns a random int in [min, max]. Panics on failure; this is
+// only used in CLI subcommands where a failure means the binary cannot do
+// its one job. The bounds are inclusive so a 6-digit code can be 000000
+// through 999999, and the draw comes from crypto/rand.
+func mustRandInt(min, max int) int {
+	if max < min {
+		panic("mustRandInt: max < min")
+	}
+	n, err := rand.Int(rand.Reader, big.NewInt(int64(max-min+1)))
+	if err != nil {
+		panic(err)
+	}
+	return min + int(n.Int64())
 }

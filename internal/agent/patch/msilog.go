@@ -38,7 +38,12 @@ func withMSILog(r Result, logPath string) Result {
 	if tail == "" {
 		return r
 	}
-	if reason := knownConflictReason(r.ExitCode, tail); reason != "" {
+	if downgradeBlocked(r.ExitCode, tail) {
+		// Nothing to do: the machine already runs a newer version (e.g.
+		// Node.js "Current" installed, the "LTS" package offered).
+		r.State = "not_applicable"
+		r.Detail = newerInstalled
+	} else if reason := knownConflictReason(r.ExitCode, tail); reason != "" {
 		r.Detail = reason
 	}
 	r.Detail += msiLogHeader + tail
@@ -56,6 +61,20 @@ var knownConflicts = []struct {
 }{
 	{1603, "already installed on this system using a standalone executable installer",
 		"blocked: already installed via a different (non-MSI) installer — uninstall it manually, then retry"},
+}
+
+// newerInstalled is the not_applicable detail of an MSI whose downgrade
+// guard stopped it: a newer version is already present, so nothing was changed.
+const newerInstalled = "newer version installed: the MSI's downgrade guard stopped it, so nothing was changed"
+
+// downgradeRe matches the message of an MSI downgrade guard: WiX's
+// "A newer version of <product> is already installed".
+var downgradeRe = regexp.MustCompile(`(?i)\ba (newer|later|higher) version of .{1,120}? is already installed`)
+
+// downgradeBlocked reports whether an MSI exit with this tail means the
+// downgrade guard refused to replace a newer version already present.
+func downgradeBlocked(exitCode int, tail string) bool {
+	return uint32(exitCode) == 1603 && downgradeRe.MatchString(tail)
 }
 
 func knownConflictReason(exitCode int, tail string) string {

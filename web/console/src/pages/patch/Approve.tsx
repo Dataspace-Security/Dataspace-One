@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link } from "react-router-dom";
 import { api, type PatchDeployment, type PatchPackage } from "../../lib/api";
 import { absoluteTime, relativeTime } from "../../lib/format";
 import {
@@ -114,6 +115,16 @@ export function ApprovalsPanel({
         title="Approvals"
         description="Packages and deployments waiting for sign-off, and the approved catalogue (revoke stops every install of a package)."
       />
+      {isAdmin ? (
+        <p className="m-0 text-[12px] text-muted-foreground">
+          Expedite-now requests for a known-exploited patch that need a second
+          person wait on the{" "}
+          <Link to="/requests?tab=changes" className="text-primary hover:underline">
+            Change approvals
+          </Link>{" "}
+          tab, not here.
+        </p>
+      ) : null}
       {error ? <Notice>{error}</Notice> : null}
       {notice ? <Notice tone="success">{notice}</Notice> : null}
       {!isAdmin ? (
@@ -303,6 +314,7 @@ function DeploymentRows({
             <th>Deployment</th>
             <th>State</th>
             <th>Approvals</th>
+            <th>Approvers &amp; comments</th>
             <th>Created by</th>
             <th />
           </tr>
@@ -316,14 +328,35 @@ function DeploymentRows({
                   {d.operation}
                   {d.emergency ? " · emergency" : ""}
                 </div>
+                {d.rollback_unsupported ? (
+                  <div className="text-xs text-warning-foreground bg-warning/10 rounded px-1.5 py-0.5 mt-1">
+                    Cannot roll back: {d.rollback_unsupported}
+                  </div>
+                ) : null}
               </td>
               <td data-label="State" data-card="badge">
-                <ToneBadge tone={deploymentStateTone(d.state)}>
+                <ToneBadge tone={deploymentStateTone(d.state)} title={d.state_reason}>
                   {deploymentStateLabel(d.state)}
                 </ToneBadge>
               </td>
               <td data-label="Approvals" data-card="meta">
                 {d.approvals.length} of {d.approvals_required}
+              </td>
+              <td data-label="Approvers &amp; comments" data-card="meta">
+                {d.approvals.length === 0 ? (
+                  <span className="text-muted-foreground">waiting</span>
+                ) : (
+                  <ul className="m-0 list-none p-0 space-y-0.5">
+                    {d.approvals.map((a, i) => (
+                      <li key={i} className="text-xs">
+                        <span className="font-medium">{a.by}</span>
+                        {a.reason && a.reason !== "deployment.created" && a.reason !== "deployment.created_emergency" && a.reason !== "deployment.created_rollback" ? (
+                          <span className="text-muted-foreground"> — {a.reason}</span>
+                        ) : null}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </td>
               <td data-label="Created by" data-card="meta" className="text-foreground-secondary">
                 {d.created_by}

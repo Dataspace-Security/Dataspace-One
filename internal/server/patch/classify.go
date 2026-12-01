@@ -38,6 +38,12 @@ var appKinds = map[string]bool{"msi": true, "exe": true, "portable": true, "msix
 // (deb, rpm) is a security update when the vendor rated it important or
 // critical and a feature update otherwise. An operator setting always wins.
 func deriveClassification(p Package) string {
+	switch strings.ToLower(p.Kind) {
+	case "driver", "firmware":
+		return ClassDriver
+	case "feature":
+		return ClassFeature
+	}
 	switch {
 	case p.KB != "":
 		return ClassSecurity

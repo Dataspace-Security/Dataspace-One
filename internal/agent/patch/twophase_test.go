@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -549,6 +550,17 @@ func TestPromptAnswers(t *testing.T) {
 }
 
 // --- installing -----------------------------------------------------------------------
+
+func TestBlockedPackageIsNotInstalled(t *testing.T) {
+	e := newTPEnv(t, nil)
+	e.stage(nil)
+	e.m.applyBlocked([]string{"pkg-1"})
+	_, err := e.engine.InstallStaged(context.Background(), "d-1", "pkg-1", "trig-1", false)
+	if err == nil || !strings.Contains(err.Error(), "blocked") {
+		t.Fatalf("install of a blocked package: %v", err)
+	}
+	e.noInstalls()
+}
 
 func TestAdminInstallRunsTheVerifiedInstall(t *testing.T) {
 	e := newTPEnv(t, nil)

@@ -108,8 +108,12 @@ func settle(r Result, taken bool) {
 // operation twice. That rule lives in the implementation, where the verdict is
 // known, rather than in a caller that would have to evaluate the content once
 // to find out and a second time to record it.
+// The context carries the channel's decision budget: a decider that still
+// finishes after it expired is answering an operation the channel already
+// let through on a timeout, and records itself as such (see
+// protocol.VerdictSummary.AnsweredByTimeout).
 type Decider interface {
-	Evaluate(collector.Observation) (Result, error)
+	Evaluate(ctx context.Context, obs collector.Observation) (Result, error)
 }
 
 // Options configure a Server.
@@ -584,7 +588,7 @@ func (s *Server) resolveJustification(ctx context.Context, req Request) Response
 
 	// Recorded now, and exactly once, whichever way the user went. That they
 	// were asked and refused is as much a finding as the reason they gave.
-	r, err := s.opt.Decider.Evaluate(obs)
+	r, err := s.opt.Decider.Evaluate(ctx, obs)
 	if err != nil {
 		s.failures.Add(1)
 		s.opt.Log.Warn("could not record a justification", "err", err)
@@ -669,7 +673,7 @@ func (s *Server) decide(ctx context.Context, obs collector.Observation) (Result,
 	// send when nobody is left to receive.
 	done := make(chan outcome, 1)
 	go func() {
-		r, err := s.opt.Decider.Evaluate(obs)
+		r, err := s.opt.Decider.Evaluate(ctx, obs)
 		done <- outcome{r, err}
 	}()
 

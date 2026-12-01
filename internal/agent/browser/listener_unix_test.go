@@ -458,7 +458,7 @@ type recordingDecider struct {
 	obs    []collector.Observation
 }
 
-func (d *recordingDecider) Evaluate(obs collector.Observation) (Result, error) {
+func (d *recordingDecider) Evaluate(_ context.Context, obs collector.Observation) (Result, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.obs = append(d.obs, obs)

@@ -65,6 +65,7 @@ const (
 	AuthMethodPasskey  = "passkey"
 	AuthMethodToken    = "token"
 	AuthMethodRecovery = "recovery"
+	AuthMethodLocal    = "local"
 )
 
 // The mfa_method values.
@@ -200,7 +201,8 @@ func (db *DB) LookupSession(ctx context.Context, token string, now time.Time) (S
 			                 and f.confirmed_at is not null)
 			       or exists (select 1 from user_passkeys k
 			                  where k.tenant_id = s.tenant_id and k.user_id = s.user_id),
-			       coalesce(i.mfa_required, 'off'), coalesce(i.idle_timeout_minutes, $3),
+			       coalesce(i.mfa_required, case when t.edition = 'private' then 'all' else 'off' end),
+			       coalesce(i.idle_timeout_minutes, $3),
 			       coalesce(i.ip_allowlist, '{}')
 			from sessions s
 			join users u on u.tenant_id = s.tenant_id and u.id = s.user_id

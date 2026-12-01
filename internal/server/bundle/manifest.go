@@ -36,10 +36,14 @@ import (
 
 // Classifier kinds, in the order the console lists them.
 const (
-	KindPolicy           = "policy"
-	KindDetector         = "detector"
-	KindFingerprint      = "fingerprint"
-	KindDataset          = "dataset"
+	KindPolicy      = "policy"
+	KindDetector    = "detector"
+	KindFingerprint = "fingerprint"
+	KindDataset     = "dataset"
+	// KindDatasetDropped is a name a policy still uses and the catalog
+	// does not have. It is a manifest entry so the difference between two
+	// publishes shows the hole.
+	KindDatasetDropped   = "dataset_dropped"
 	KindLabel            = "label"
 	KindDestinationGroup = "destination_group"
 	// KindDetectorOff is a built-in detector the tenant switched off: one
@@ -274,6 +278,11 @@ func (s *Service) Draft(ctx context.Context, tenantID uuid.UUID) (Manifest, erro
 	if err != nil {
 		return Manifest{}, err
 	}
+	if on, err := s.failClosedBlocking(ctx, tenantID); err != nil {
+		return Manifest{}, err
+	} else {
+		applyFailClosed(compiled, on)
+	}
 	// The digest the approval flow records is Digest(ManifestOf(b)) of what a
 	// publish would ship, and publish expands the groups into the policies
 	// before signing (groupsFor in PublishWith). Draft must do the same, or
@@ -325,6 +334,25 @@ func (s *Service) Draft(ctx context.Context, tenantID uuid.UUID) (Manifest, erro
 	}
 	m := assemble(compiled, specs, labels, fps, dss, groupEntries(groups))
 	m.Classifiers = append(m.Classifiers, detectorOffEntries(off)...)
+	// Publish records a dataset a policy names and this bundle did not load.
+	// Draft has to record the same rows, or the approval digest is not the
+	// manifest that ships and "pending changes" never returns to zero.
+	loaded := map[string]bool{}
+	for _, d := range dss {
+		loaded[d.Name] = true
+	}
+	if s.datasets == nil {
+		loaded = map[string]bool{}
+	}
+	for _, name := range referencedDatasets(compiled) {
+		if loaded[name] {
+			continue
+		}
+		m.Classifiers = append(m.Classifiers, ManifestClassifier{
+			Kind: KindDatasetDropped, Name: name, Hash: digest("dropped:" + name),
+			Summary: "named by a policy and missing from the catalog; that condition cannot match",
+		})
+	}
 	return m, nil
 }
 
@@ -400,7 +428,7 @@ func Diff(from, to Manifest) []Change {
 			cls = append(cls, Change{Kind: c.Kind, ID: c.Name, Name: c.Name, Change: "removed", Summary: c.Summary})
 		}
 	}
-	rank := map[string]int{KindDetector: 0, KindFingerprint: 1, KindDataset: 2, KindLabel: 3,
+	rank := map[string]int{KindDetector: 0, KindFingerprint: 1, KindDataset: 2, KindDatasetDropped: 2, KindLabel: 3,
 		KindDestinationGroup: 4}
 	sort.Slice(cls, func(i, j int) bool {
 		if cls[i].Kind != cls[j].Kind {

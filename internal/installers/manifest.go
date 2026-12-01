@@ -121,11 +121,16 @@ type Manifest struct {
 }
 
 // The installer names the build produces (scripts/build-msi.sh via the
-// workflows, build-macos-pkg.sh, build-linux-packages.sh). Anything else in
-// the directory is not an installer.
+// workflows, build-macos-pkg.sh, build-macos-dmg.sh, build-linux-packages.sh).
+// Anything else in the directory is not an installer.
 var (
 	msiRe = regexp.MustCompile(`^DataspaceOneAgent-(x64|arm64)\.msi$`)
 	pkgRe = regexp.MustCompile(`^DataspaceOneAgent-([0-9]+\.[0-9]+\.[0-9]+)\.pkg$`)
+	// G-122: the manual-download macOS pair. The .dmg is what a person
+	// double-clicks; the .zip is the same binaries for a machine that refuses
+	// to attach disk images. Both hold universal binaries.
+	dmgRe = regexp.MustCompile(`^DataspaceOneAgent-([0-9]+\.[0-9]+\.[0-9]+)\.dmg$`)
+	zipRe = regexp.MustCompile(`^DataspaceOneAgent-([0-9]+\.[0-9]+\.[0-9]+)\.zip$`)
 	debRe = regexp.MustCompile(`^dssone-agent_([0-9]+\.[0-9]+\.[0-9]+)-[0-9]+_(amd64|arm64)\.deb$`)
 	rpmRe = regexp.MustCompile(`^dssone-agent-([0-9]+\.[0-9]+\.[0-9]+)-[0-9]+\.(x86_64|aarch64)\.rpm$`)
 )
@@ -164,6 +169,12 @@ func classify(name string) (Installer, bool) {
 	}
 	if m := pkgRe.FindStringSubmatch(name); m != nil {
 		return Installer{File: name, Kind: "pkg", OS: "macos", Arch: "universal", Version: m[1]}, true
+	}
+	if m := dmgRe.FindStringSubmatch(name); m != nil {
+		return Installer{File: name, Kind: "dmg", OS: "macos", Arch: "universal", Version: m[1]}, true
+	}
+	if m := zipRe.FindStringSubmatch(name); m != nil {
+		return Installer{File: name, Kind: "zip", OS: "macos", Arch: "universal", Version: m[1]}, true
 	}
 	if m := debRe.FindStringSubmatch(name); m != nil {
 		return Installer{File: name, Kind: "deb", OS: "linux", Arch: m[2], Version: m[1]}, true
@@ -612,6 +623,13 @@ func checkSignature(what string, s Signature, kind string) error {
 	allowed := map[string][]string{
 		"msi": {SchemeAuthenticode},
 		"pkg": {SchemeDeveloperID, SchemeNotarized},
+		// The .dmg and .zip are signed with the Developer ID Application
+		// identity the binaries carry, and may be notarized (a zip also
+		// staples); a .dmg cannot, so a notarized .dmg is not a thing
+		// stapler would ever produce -- the notarized state is only
+		// claimed for the zip.
+		"dmg": {SchemeDeveloperID, SchemeNotarized},
+		"zip": {SchemeDeveloperID, SchemeNotarized},
 		"deb": {SchemeGPG, SchemeAptRepo},
 		"rpm": {SchemeGPG},
 		"":    {SchemeGPG},

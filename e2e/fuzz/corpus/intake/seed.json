@@ -1,0 +1,31 @@
+{
+  "event_id": "test-event-001",
+  "device_id": "00000000-0000-0000-0000-000000000001",
+  "occurred_at": "2026-01-01T00:00:00Z",
+  "sent_at": "2026-01-01T00:00:00Z",
+  "channel": "file",
+  "operation": "copy",
+  "actor": {
+    "user": "test-user",
+    "process": "notepad.exe"
+  },
+  "object": {
+    "path": "/test/path",
+    "size": 1024,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "classification": {
+    "label": "GENERAL",
+    "confidence": 0.5
+  },
+  "verdict": {
+    "action": "log",
+    "enforced": false,
+    "redacted": false,
+    "sanitized": false
+  },
+  "agent": {
+    "version": "1.0.0",
+    "bundle_version": 1
+  }
+}

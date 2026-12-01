@@ -1,3 +1,4 @@
+import { ExposurePanel } from "./Exposure";
 import { RingsAndWindowsCard, RingsButton, ScanNow, osWord } from "./fleet-p7";
 import { useMemo, useState } from "react";
 import {
@@ -77,6 +78,7 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Tooltip,
   TooltipContent,
@@ -99,11 +101,17 @@ import {
   PageTabsList,
   PageTabsTrigger,
 } from "../pageTabs";
-import { ApprovalsPanel } from "./Approve";
 import { CatalogPanel } from "./Catalog";
 import { DeploymentsPanel } from "./Deploy";
 import { ControlsPanel } from "./Controls";
 import { AutomationPanel } from "./Automation";
+import {
+  ExceptionsPanel,
+  ImportsPanel,
+  LibraryPanel,
+  ReportsPanel,
+  WindowsPanel,
+} from "./ExtrasPanels";
 import {
   CARD,
   TABLE_CARD,
@@ -124,7 +132,7 @@ const TABS: readonly {
   {
     value: "needed",
     label: "Needed",
-    hint: "Every patch the fleet could need, known-exploited fixes first, acted on in its row.",
+    hint: "Every patch the fleet could need, known-exploited fixes first, with a Risk view toggle for CVSS/EPSS exposure.",
   },
   {
     value: "deployments",
@@ -132,35 +140,27 @@ const TABS: readonly {
     hint: "Approved patches rolling out ring by ring, and past deployments.",
   },
   {
-    value: "approvals",
-    label: "Approvals",
-    hint: "Packages and deployments waiting for sign-off, and the compensating controls that stand in for a patch.",
+    value: "catalogue",
+    label: "Catalogue & intake",
+    hint: "Accepted/rejected packages, cached winget library, signed bundle uploads, and transfer receipts.",
   },
   {
     value: "automation",
-    label: "Automation",
-    hint: "Auto-approve rules, how machines restart after an update, and the known-exploited list.",
-    adminOnly: true,
+    label: "Automation & rules",
+    hint: "Auto-approve rules, auto-download, restart policy, KEV feed, maintenance windows, download caps, and patch exceptions.",
   },
   {
-    value: "catalogue",
-    label: "Catalogue",
-    hint: "Every package intake has accepted, rejected or revoked, with its signature check.",
+    value: "reports",
+    label: "Reports",
+    hint: "Export compliance CSV/PDF reports and review the daily fleet compliance trend.",
   },
 ];
 
 /**
- * Patches: one page, five tabs.
- *
- * The header is the fleet's patch compliance -- the same figure Home shows,
- * read from the same endpoint. Under it, tabs, each its own address:
- * Needed (one list of every patch the fleet could need, known-exploited
- * fixes first, filtered by status, severity, classification and device
- * group, each row acted on in place), Deployments (with ring promotion and
- * pull-back), Approvals (with the compensating-controls register),
- * Automation (owners and admins: auto-approve rules, the reboot policy, the
- * KEV feed) and the full Catalogue. The old sub-page addresses redirect to
- * their tab (App.tsx).
+ * Patches: one page, five tabs (Needed + Risk view, Deployments, Catalogue &
+ * intake, Automation & rules, and Reports), each its own /patches/ address.
+ * Package and deployment sign-off lives on the shared Requests page
+ * (/requests?tab=patches); legacy /patches/* addresses redirect cleanly.
  */
 export function Patches({ session, onUnauthenticated }: PatchPageProps) {
   const isAdmin = isPatchAdmin(session);
@@ -182,6 +182,13 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
     navigate({ pathname: `/patches/${t}`, search: search ? `?${search}` : "" });
   };
   const [params, setParams] = useSearchParams();
+  const riskView = params.get("view") === "exposure";
+  const setRiskView = (on: boolean) => {
+    const q = new URLSearchParams(params);
+    if (on) q.set("view", "exposure");
+    else q.delete("view");
+    setParams(q, { replace: true });
+  };
   const filter = filterFromQuery(params);
   const setFilter = (f: Partial<UpdateFilter>) =>
     setParams(filterToQuery({ ...filter, ...f }), { replace: true });
@@ -252,6 +259,25 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
     () => devicesByPackage(needed.data ?? undefined),
     [needed.data],
   );
+  const importHintByPkg = useMemo(() => {
+    const m = new Map<string, { importable?: string; import_reason?: string }>();
+    for (const p of needed.data?.approved_packages ?? []) {
+      m.set(p.package_id, { importable: p.importable, import_reason: p.import_reason });
+    }
+    return m;
+  }, [needed.data]);
+  const requestImport = (row: PatchUpdate) => {
+    setBusy(true);
+    setFailure(undefined);
+    const body = row.kb
+      ? { kbs: [{ kb: row.kb, arch: "x64" }] }
+      : { apps: [{ winget_id: row.package_id, version: row.version }] };
+    patchLiveApi
+      .createAcqRequest(body)
+      .then((req) => setNotice(`Acquisition request ${req.request_id} created for ${row.title}.`))
+      .catch((err) => setFailure(err instanceof Error ? err.message : "Could not request import"))
+      .finally(() => setBusy(false));
+  };
   const can = { approve: isAdmin, deploy: isAdmin };
 
   const description = patchesDescription(data.data?.compliance.total ?? 0);
@@ -316,7 +342,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
           const res = await patchLiveApi.expedite(row.package_id, reason);
           setNotice(
             res.approval_id
-              ? "Expediting this patch needs a second person: the request is under Settings, Change approvals."
+              ? "Expediting a known-exploited patch is a two-person call: the request is waiting on a second person under Requests > Change approvals. Approve it there to push it to every ring."
               : `${row.title} is going to every ring now. Machines install it at their next check-in.`,
           );
           break;
@@ -712,6 +738,18 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
               <X aria-hidden="true" />
             </button>
           ) : null}
+          <Hint text="Switch between the Needed list and CVSS/EPSS risk exposure view.">
+            <button
+              type="button"
+              aria-pressed={riskView}
+              onClick={() => setRiskView(!riskView)}
+              className={cn(
+                buttonVariants({ intent: riskView ? "primary" : "neutral", size: "sm" }),
+              )}
+            >
+              Risk view
+            </button>
+          </Hint>
           <span className="ml-auto lg:hidden">
             <Hint text="Shows the Released column, which is hidden on narrow screens to fit.">
               <button
@@ -730,6 +768,15 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
           </span>
         </div>
 
+        {riskView ? (
+          <ExposurePanel
+            rows={rows}
+            isAdmin={isAdmin}
+            onUnauthenticated={onUnauthenticated}
+            onImported={data.reload}
+          />
+        ) : (
+          <>
         {isAdmin && pickedRows.length > 0 ? (
           <div
             className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/[0.06] px-3 py-2 text-[13px]"
@@ -811,20 +858,20 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                   ? "Approval publishes each package for deployment. The reason goes to the audit log."
                   : actionBody(bulk, bulkTargets(bulk)[0]!)}
                 {bulk === "defer" ? (
-                  <label style={{ display: "block", marginTop: 6 }}>
-                    For{" "}
-                    <select
-                      className="select"
-                      aria-label="Defer for"
-                      value={deferDays}
-                      onChange={(e) => setDeferDays(Number(e.target.value))}
-                    >
-                      {[1, 3, 7, 14, 30, 60, 90].map((d) => (
-                        <option key={d} value={d}>
-                          {d} day{d === 1 ? "" : "s"}
-                        </option>
-                      ))}
-                    </select>
+                  <label className="mt-2 flex items-center gap-2">
+                    Hold the patch for
+                    <Select value={String(deferDays)} onValueChange={(v) => setDeferDays(Number(v))}>
+                      <SelectTrigger aria-label="How long to defer">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {[1, 3, 7, 14, 30, 60, 90].map((d) => (
+                          <SelectItem key={d} value={String(d)}>
+                            {d} day{d === 1 ? "" : "s"}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </label>
                 ) : null}
               </>
@@ -843,20 +890,20 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
               <>
                 {actionBody(pending.action, pending.row)}
                 {pending.action === "defer" ? (
-                  <label style={{ display: "block", marginTop: 6 }}>
-                    For{" "}
-                    <select
-                      className="select"
-                      aria-label="Defer for"
-                      value={deferDays}
-                      onChange={(e) => setDeferDays(Number(e.target.value))}
-                    >
-                      {[1, 3, 7, 14, 30, 60, 90].map((d) => (
-                        <option key={d} value={d}>
-                          {d} day{d === 1 ? "" : "s"}
-                        </option>
-                      ))}
-                    </select>
+                  <label className="mt-2 flex items-center gap-2">
+                    Hold the patch for
+                    <Select value={String(deferDays)} onValueChange={(v) => setDeferDays(Number(v))}>
+                      <SelectTrigger aria-label="How long to defer">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {[1, 3, 7, 14, 30, 60, 90].map((d) => (
+                          <SelectItem key={d} value={String(d)}>
+                            {d} day{d === 1 ? "" : "s"}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
                   </label>
                 ) : null}
               </>
@@ -1083,6 +1130,12 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                       <div className="text-xs text-muted-foreground">
                         {statusDetail(r)}
                       </div>
+                      {importHintByPkg.get(r.package_id)?.importable === "no" &&
+                      importHintByPkg.get(r.package_id)?.import_reason ? (
+                        <div className="text-xs text-destructive" title={importHintByPkg.get(r.package_id)?.import_reason}>
+                          Can&apos;t import: {importHintByPkg.get(r.package_id)?.import_reason}
+                        </div>
+                      ) : null}
                     </td>
                     <td data-label="Actions" data-card="full" data-wide>
                       <RowActions
@@ -1092,6 +1145,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                         busy={busy}
                         onAct={(act) => start(act, r)}
                         onCves={() => setEditing(r)}
+                        onRequestImport={() => requestImport(r)}
                       />
                     </td>
                   </tr>
@@ -1123,6 +1177,8 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
           )}
           <RingsAndWindowsCard canEdit={isAdmin} onUnauthenticated={onUnauthenticated} />
         </div>
+          </>
+        )}
       </PageTabsContent>
 
       <PageTabsContent value="deployments" className="min-w-0">
@@ -1138,25 +1194,54 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
           onChanged={data.reload}
         />
       </PageTabsContent>
-      <PageTabsContent value="approvals" className="min-w-0">
-        <ApprovalsPanel
-          session={session}
-          onUnauthenticated={onUnauthenticated}
-          onChanged={data.reload}
-        />
-        <ControlsPanel
-          isAdmin={isAdmin}
-          updates={rows}
-          onChanged={data.reload}
-        />
+      <PageTabsContent value="catalogue" className="flex min-w-0 flex-col gap-8">
+        <section id="catalogue" className="min-w-0">
+          <CatalogPanel
+            session={session}
+            onUnauthenticated={onUnauthenticated}
+          />
+        </section>
+        <section id="library" className="min-w-0">
+          <LibraryPanel
+            session={session}
+            onUnauthenticated={onUnauthenticated}
+          />
+        </section>
+        {isAdmin ? (
+          <section id="imports" className="min-w-0">
+            <ImportsPanel
+              session={session}
+              onUnauthenticated={onUnauthenticated}
+            />
+          </section>
+        ) : null}
       </PageTabsContent>
-      {isAdmin ? (
-        <PageTabsContent value="automation" className="min-w-0">
-          <AutomationPanel onChanged={data.reload} />
-        </PageTabsContent>
-      ) : null}
-      <PageTabsContent value="catalogue" className="min-w-0">
-        <CatalogPanel
+      <PageTabsContent value="automation" className="flex min-w-0 flex-col gap-8">
+        {isAdmin ? (
+          <section id="automation" className="min-w-0">
+            <AutomationPanel onChanged={data.reload} />
+          </section>
+        ) : null}
+        <section id="windows" className="min-w-0">
+          <WindowsPanel
+            session={session}
+            onUnauthenticated={onUnauthenticated}
+          />
+        </section>
+        <section id="exceptions" className="min-w-0">
+          <ExceptionsPanel
+            session={session}
+            onUnauthenticated={onUnauthenticated}
+          />
+          <ControlsPanel
+            isAdmin={isAdmin}
+            updates={rows}
+            onChanged={data.reload}
+          />
+        </section>
+      </PageTabsContent>
+      <PageTabsContent value="reports" className="min-w-0">
+        <ReportsPanel
           session={session}
           onUnauthenticated={onUnauthenticated}
         />
@@ -1293,19 +1378,19 @@ function MetaEditor({
       </h3>
       {error ? <Notice>{error}</Notice> : null}
       <div className="field">
-        <label htmlFor="meta-class">Classification</label>
-        <select
-          id="meta-class"
-          className="select"
-          value={cls}
-          onChange={(e) => setCls(e.target.value)}
-        >
-          {CLASSIFICATIONS.map((c) => (
-            <option key={c} value={c}>
-              {classificationLabel(c)}
-            </option>
-          ))}
-        </select>
+        <label htmlFor="meta-class">What kind of update this is</label>
+        <Select value={cls} onValueChange={setCls}>
+          <SelectTrigger id="meta-class" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {CLASSIFICATIONS.map((c) => (
+              <SelectItem key={c} value={c}>
+                {classificationLabel(c)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       <div className="field">
         <label htmlFor="meta-cves">
@@ -1522,6 +1607,7 @@ function RowActions({
   busy,
   onAct,
   onCves,
+  onRequestImport,
 }: {
   row: PatchUpdate;
   actions: RowAction[];
@@ -1529,6 +1615,7 @@ function RowActions({
   busy: boolean;
   onAct: (a: RowAction) => void;
   onCves: () => void;
+  onRequestImport: () => void;
 }) {
   const [primary, ...rest] = actions;
   const more: RowAction[] = [
@@ -1580,6 +1667,12 @@ function RowActions({
                   title="What kind of update this is and which CVEs it fixes"
                 >
                   CVEs
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onSelect={onRequestImport}
+                  title="Create an acquisition request for this package"
+                >
+                  Request import
                 </DropdownMenuItem>
               </>
             ) : null}

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -229,14 +230,29 @@ func (s *Server) handleStartAgentUpdate(w http.ResponseWriter, r *http.Request) 
 		writeError(w, r, http.StatusBadRequest, "version is required")
 		return
 	}
-	u, err := s.agentUpdates.Start(r.Context(), p.TenantID, req.Version, req.Speed, principalUser(p))
+	// Prepare (the release check and the signed sequence number) runs on its
+	// own connections, so the row and the audit line that records it can both
+	// land in one tenant transaction: a start that fails to commit leaves
+	// neither.
+	u, err := s.agentUpdates.PrepareStart(r.Context(), p.TenantID, req.Version, req.Speed, principalUser(p))
 	if err != nil {
 		s.agentUpdateError(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "agent_update.start", "agent_update", u.ID.String(), map[string]any{
-		"version": u.Version, "previous_version": u.PreviousVersion, "speed": u.Speed,
+	err = s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		created, err := s.agentUpdates.StartTx(ctx, tx, u)
+		if err != nil {
+			return err
+		}
+		u = created
+		return s.auditInTx(ctx, tx, p, "agent_update.start", "agent_update", u.ID.String(), map[string]any{
+			"version": u.Version, "previous_version": u.PreviousVersion, "speed": u.Speed,
+		})
 	})
+	if err != nil {
+		s.agentUpdateError(w, r, err)
+		return
+	}
 	writeJSON(w, r, http.StatusCreated, agentUpdateRow{AgentUpdateRollout: u, RingName: rollout.RingName(u.Ring)})
 }
 
@@ -267,20 +283,31 @@ func (s *Server) handlePromoteAgentUpdate(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	a, ring, err := s.agentUpdates.PromoteByHand(r.Context(), p.TenantID, id, req.Force)
+	// The ring's judgement and the advance run under one tenant transaction,
+	// with the audit line that records the act: a promote that fails to commit
+	// leaves no widened ring and no record, and vice versa.
+	var a agentupdate.Assessment
+	var ring int16
+	err = s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		a, ring, err = s.agentUpdates.PromoteByHandTx(ctx, tx, p.TenantID, id, req.Force)
+		if err != nil {
+			return err
+		}
+		detail := map[string]any{
+			"from_ring": a.Ring, "to_ring": ring, "forced": req.Force,
+			"soaked": a.Soaked, "outside_window": a.OutsideWindow, "awaiting_devices": a.AwaitingDevices,
+			"health": a.Health,
+		}
+		if reason != "" {
+			detail["reason"] = reason
+		}
+		return s.auditInTx(ctx, tx, p, "agent_update.promote", "agent_update", id.String(), detail)
+	})
 	if err != nil {
 		s.agentUpdateError(w, r, err)
 		return
 	}
-	detail := map[string]any{
-		"from_ring": a.Ring, "to_ring": ring, "forced": req.Force,
-		"soaked": a.Soaked, "outside_window": a.OutsideWindow, "awaiting_devices": a.AwaitingDevices,
-		"health": a.Health,
-	}
-	if reason != "" {
-		detail["reason"] = reason
-	}
-	s.auditOn(r, p, "agent_update.promote", "agent_update", id.String(), detail)
 	writeJSON(w, r, http.StatusOK, map[string]any{"ring": ring, "ring_name": rollout.RingName(ring)})
 }
 
@@ -315,7 +342,27 @@ func (s *Server) handlePromoteAgentUpdateThroughRings(w http.ResponseWriter, r *
 	if !ok {
 		return
 	}
-	walk, u, err := s.agentUpdates.PromoteThroughRings(r.Context(), p.TenantID, id)
+	var walk rollout.Walk
+	var u store.AgentUpdateRollout
+	err = s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		walk, u, err = s.agentUpdates.PromoteThroughRingsTx(ctx, tx, p.TenantID, id)
+		if err != nil {
+			return err
+		}
+		allDetail := map[string]any{
+			"version":     u.Version,
+			"from_ring":   walk.FromRing,
+			"to_ring":     walk.Ring,
+			"steps":       walk.Steps,
+			"stopped":     walk.Stopped,
+			"stop_reason": walk.StopReason,
+		}
+		if reason != "" {
+			allDetail["reason"] = reason
+		}
+		return s.auditInTx(ctx, tx, p, "agent_update.promote_all", "agent_update", id.String(), allDetail)
+	})
 	switch {
 	case errors.Is(err, rollout.ErrPilotNotPassed), errors.Is(err, rollout.ErrAtLastRing):
 		writeError(w, r, http.StatusConflict, err.Error())
@@ -327,18 +374,6 @@ func (s *Server) handlePromoteAgentUpdateThroughRings(w http.ResponseWriter, r *
 		s.agentUpdateError(w, r, err)
 		return
 	}
-	allDetail := map[string]any{
-		"version":     u.Version,
-		"from_ring":   walk.FromRing,
-		"to_ring":     walk.Ring,
-		"steps":       walk.Steps,
-		"stopped":     walk.Stopped,
-		"stop_reason": walk.StopReason,
-	}
-	if reason != "" {
-		allDetail["reason"] = reason
-	}
-	s.auditOn(r, p, "agent_update.promote_all", "agent_update", id.String(), allDetail)
 	writeJSON(w, r, http.StatusOK, walk)
 }
 
@@ -362,7 +397,14 @@ func (s *Server) handleHaltAgentUpdate(w http.ResponseWriter, r *http.Request) {
 	if reason == "" {
 		reason = "halted by " + p.Email
 	}
-	if err := s.db.HaltAgentUpdate(r.Context(), p.TenantID, id, reason); err != nil {
+	// The halt and its audit line commit in one tenant transaction; the alert
+	// follows, as before, only when the halt has landed.
+	if err := s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := s.agentUpdates.HaltTx(ctx, tx, p.TenantID, id, reason); err != nil {
+			return err
+		}
+		return s.auditInTx(ctx, tx, p, "agent_update.halt", "agent_update", id.String(), map[string]any{"reason": reason})
+	}); err != nil {
 		s.agentUpdateError(w, r, err)
 		return
 	}
@@ -371,7 +413,6 @@ func (s *Server) handleHaltAgentUpdate(w http.ResponseWriter, r *http.Request) {
 		Body:  "Halted by " + p.Email + ": " + reason,
 		Link:  "/rollout",
 	})
-	s.auditOn(r, p, "agent_update.halt", "agent_update", id.String(), map[string]any{"reason": reason})
 	writeJSON(w, r, http.StatusOK, map[string]any{"status": "halted", "reason": reason})
 }
 
@@ -389,15 +430,30 @@ func (s *Server) handleRollbackAgentUpdate(w http.ResponseWriter, r *http.Reques
 		writeError(w, r, http.StatusBadRequest, "malformed agent update id")
 		return
 	}
-	u, err := s.agentUpdates.Rollback(r.Context(), p.TenantID, id, principalUser(p))
+	// The signed rollback row is prepared on its own connections; it then lands
+	// with the close of the original update and the audit line in one tenant
+	// transaction, so a rollback that fails to commit offers nothing.
+	orig, row, err := s.agentUpdates.PrepareRollback(r.Context(), p.TenantID, id, principalUser(p))
 	if err != nil {
 		s.agentUpdateError(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "agent_update.rollback", "agent_update", id.String(), map[string]any{
-		"rolled_back": u.PreviousVersion, "restored": u.Version, "rollback_id": u.ID.String(),
+	var created store.AgentUpdateRollout
+	err = s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		created, err = s.agentUpdates.RollbackTx(ctx, tx, orig, row)
+		if err != nil {
+			return err
+		}
+		return s.auditInTx(ctx, tx, p, "agent_update.rollback", "agent_update", id.String(), map[string]any{
+			"rolled_back": created.PreviousVersion, "restored": created.Version, "rollback_id": created.ID.String(),
+		})
 	})
-	writeJSON(w, r, http.StatusOK, agentUpdateRow{AgentUpdateRollout: u, RingName: rollout.RingName(u.Ring)})
+	if err != nil {
+		s.agentUpdateError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, agentUpdateRow{AgentUpdateRollout: created, RingName: rollout.RingName(created.Ring)})
 }
 
 // handleDeviceAgentUpdate is one device's agent version and update state,
