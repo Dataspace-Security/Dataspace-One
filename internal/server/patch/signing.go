@@ -154,14 +154,18 @@ func (s *Service) SigningPublicKeys(ctx context.Context) ([][]byte, error) {
 // unless the package is approved and the deployment is active (see buildTicket),
 // and signs the exact marshaled bytes it returns, never a re-serialisation.
 func (s *Service) IssueTicket(ctx context.Context, tenantID, deviceID uuid.UUID, d Deployment, p Package,
-	approvals []Approval) (protocol.SignedPatchTicket, error) {
+	approvals []Approval, restartAllowed, lenient bool) (protocol.SignedPatchTicket, error) {
 
 	sg := s.activeSigner()
 	if sg == nil {
 		return protocol.SignedPatchTicket{}, errNoTicketSigner
 	}
 	keyID := manifest.KeyID(sg.Public)
-	t, err := buildTicket(s.now(), tenantID, deviceID, d, p, approvals, keyID)
+	t, err := buildTicket(s.now(), tenantID, deviceID, d, p, approvals, keyID, restartAllowed)
+	if err != nil {
+		return protocol.SignedPatchTicket{}, err
+	}
+	t, err = shapeTicketForAgent(t, lenient)
 	if err != nil {
 		return protocol.SignedPatchTicket{}, err
 	}
@@ -182,4 +186,13 @@ func (s *Service) SigningPublicKey() []byte {
 		return nil
 	}
 	return append([]byte(nil), sg.Public...)
+}
+
+// SigningKeyID names the active signing key, "" when none is loaded.
+func (s *Service) SigningKeyID() string {
+	sg := s.activeSigner()
+	if sg == nil {
+		return ""
+	}
+	return manifest.KeyID(sg.Public)
 }

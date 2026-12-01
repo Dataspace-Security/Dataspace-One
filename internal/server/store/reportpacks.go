@@ -277,6 +277,12 @@ type ReportPack struct {
 	SHA256     []byte   `json:"-"`
 	EmailedTo  []string `json:"emailed_to"`
 	EmailError string   `json:"email_error,omitempty"`
+	// Signature is the deployment's Ed25519 signature over the pack's file
+	// bytes (G-83); SignerKeyID names the key that produced it. Empty
+	// signature means a pack produced before signing existed, or on a
+	// deployment whose signing key is not loaded.
+	Signature   []byte `json:"signature_b64,omitempty"`
+	SignerKeyID string `json:"signer_key_id,omitempty"`
 	// PDF is only loaded by ReportPackPDF.
 	PDF []byte `json:"-"`
 }
@@ -284,7 +290,7 @@ type ReportPack struct {
 const reportPackColumns = `p.id, p.tenant_id, p.framework_id, p.framework_name, p.period_from, p.period_to,
 	p.generated_at, p.generated_by, coalesce(u.email, ''), p.schedule_id, coalesce(s.name, ''),
 	p.trigger, p.total, p.satisfied, p.gaps, p.manual, p.unknown, octet_length(p.pdf), p.sha256,
-	p.emailed_to, coalesce(p.email_error, ''), p.format`
+	p.emailed_to, coalesce(p.email_error, ''), p.format, p.signature, p.signer_key_id`
 
 const reportPackFrom = `from report_packs p
 	left join users u on u.id = p.generated_by
@@ -295,7 +301,7 @@ func scanReportPack(row pgx.Row) (ReportPack, error) {
 	err := row.Scan(&p.ID, &p.TenantID, &p.FrameworkID, &p.FrameworkName, &p.PeriodFrom, &p.PeriodTo,
 		&p.GeneratedAt, &p.GeneratedBy, &p.GeneratedByEmail, &p.ScheduleID, &p.ScheduleName,
 		&p.Trigger, &p.Total, &p.Satisfied, &p.Gaps, &p.Manual, &p.Unknown, &p.SizeBytes, &p.SHA256,
-		&p.EmailedTo, &p.EmailError, &p.Format)
+		&p.EmailedTo, &p.EmailError, &p.Format, &p.Signature, &p.SignerKeyID)
 	if p.EmailedTo == nil {
 		p.EmailedTo = []string{}
 	}
@@ -305,7 +311,10 @@ func scanReportPack(row pgx.Row) (ReportPack, error) {
 // ErrReportPackNotFound is returned for a pack id this tenant does not hold.
 var ErrReportPackNotFound = errors.New("store: report pack not found")
 
-// InsertReportPack stores a generated pack and returns it as listed.
+// InsertReportPack stores a generated pack and returns it as listed. The
+// signature and signer_key_id are the deployment's Ed25519 signature over
+// p.PDF and the id of the key that produced it (G-83); both empty when the
+// pack was produced without a signing key.
 func (db *DB) InsertReportPack(ctx context.Context, p ReportPack) (ReportPack, error) {
 	var out ReportPack
 	err := db.InTenant(ctx, p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
@@ -314,11 +323,12 @@ func (db *DB) InsertReportPack(ctx context.Context, p ReportPack) (ReportPack, e
 			insert into report_packs
 				(id, tenant_id, framework_id, framework_name, period_from, period_to, generated_at,
 				 generated_by, schedule_id, trigger, total, satisfied, gaps, manual, unknown,
-				 pdf, sha256, format)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
+				 pdf, sha256, format, signature, signer_key_id)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)`,
 			id, p.TenantID, p.FrameworkID, p.FrameworkName, p.PeriodFrom, p.PeriodTo, p.GeneratedAt,
 			p.GeneratedBy, p.ScheduleID, p.Trigger, p.Total, p.Satisfied, p.Gaps, p.Manual, p.Unknown,
-			p.PDF, p.SHA256, packFormatOr(p.Format)); err != nil {
+			p.PDF, p.SHA256, packFormatOr(p.Format),
+			nonNilBytes(p.Signature), clipText(p.SignerKeyID, 64)); err != nil {
 			return err
 		}
 		var err error
@@ -454,9 +464,26 @@ func (db *DB) FrameworkHistory(ctx context.Context, tenantID uuid.UUID, framewor
 	return out, nil
 }
 
+func clipText(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
+}
+
 func nonNilStrings(s []string) []string {
 	if s == nil {
 		return []string{}
 	}
 	return s
+}
+
+// nonNilBytes keeps a NOT NULL bytea column out of the realm of SQL NULL:
+// an empty signature is stored as the zero-length bytea, which scans back as
+// an empty slice rather than nil.
+func nonNilBytes(b []byte) []byte {
+	if b == nil {
+		return []byte{}
+	}
+	return b
 }

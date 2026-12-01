@@ -171,9 +171,11 @@ export function isoUtc(iso: string | null | undefined): string {
 export function Approvals({
   session,
   onUnauthenticated,
+  embedded = false,
 }: {
   session: SessionInfo;
   onUnauthenticated: () => void;
+  embedded?: boolean;
 }) {
   const [error, setError] = useState<string | undefined>();
   const [noteDrafts, setNoteDrafts] = useState<Record<string, string>>({});
@@ -555,72 +557,77 @@ export function Approvals({
     }
   };
 
+  const headerActions = (
+    <>
+      {canConfigure ? (
+        <InfoTooltip text="Change how long requests wait before they expire and which roles can decide them.">
+          <Button
+            variant="outline"
+            size="sm"
+            intent="configure"
+            onClick={() => setSettingsOpen(true)}
+            data-testid="request-settings"
+          >
+            <Settings aria-hidden="true" />
+            Request settings
+          </Button>
+        </InfoTooltip>
+      ) : null}
+      <InfoTooltip text="Download the decided requests shown below as CSV.">
+        <Button
+          variant="outline"
+          size="sm"
+          intent="export"
+          onClick={() => void exportCsv()}
+        >
+          <Download aria-hidden="true" />
+          Export
+        </Button>
+      </InfoTooltip>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="outline"
+            size="sm"
+            aria-haspopup="menu"
+            aria-label="More actions"
+          >
+            <MoreHorizontal aria-hidden="true" />
+            More
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end">
+          <DropdownMenuItem
+            onClick={() =>
+              activeShown ? setActiveShown(false) : setActiveShown(true)
+            }
+          >
+            {activeShown ? "Hide" : "Show"} in-force exceptions
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild>
+            <Link
+              to="/devices"
+              title="Offline exception codes are generated per device, from the Devices drawer."
+            >
+              Offline exception codes
+            </Link>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
+  );
+
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader
-        title="Exception requests"
-        description="People asked to go ahead with something a policy stopped. Approving lets that action through; the policy itself doesn't change."
-        foldActions={
-          <>
-            {canConfigure ? (
-              <InfoTooltip text="Change how long requests wait before they expire and which roles can decide them.">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  intent="configure"
-                  onClick={() => setSettingsOpen(true)}
-                  data-testid="request-settings"
-                >
-                  <Settings aria-hidden="true" />
-                  Request settings
-                </Button>
-              </InfoTooltip>
-            ) : null}
-            <InfoTooltip
-              text="Download the decided requests shown below as CSV."
-            >
-              <Button
-                variant="outline"
-                size="sm"
-                intent="export"
-                onClick={() => void exportCsv()}
-              >
-                <Download aria-hidden="true" />
-                Export
-              </Button>
-            </InfoTooltip>
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  aria-haspopup="menu"
-                  aria-label="More actions"
-                >
-                  <MoreHorizontal aria-hidden="true" />
-                  More
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem
-                  onClick={() =>
-                    activeShown ? setActiveShown(false) : setActiveShown(true)
-                  }
-                >
-                  {activeShown ? "Hide" : "Show"} in-force exceptions
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <Link
-                    to="/devices"
-                    title="Offline exception codes are generated per device, from the Devices drawer."
-                  >
-                    Offline exception codes
-                  </Link>
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </>
-        }
+      {embedded ? (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {headerActions}
+        </div>
+      ) : (
+        <PageHeader
+          title="Exception requests"
+          description="People asked to go ahead with something a policy stopped. Approving lets that action through; the policy itself doesn't change."
+          foldActions={headerActions}
         // Below 640 the header folds these into its one ⋯ menu: the same
         // three actions as items, with no second "More" menu inside it.
         foldMenuItems={
@@ -655,6 +662,7 @@ export function Approvals({
           </>
         }
       />
+      )}
 
       {error ? <Notice>{error}</Notice> : null}
 
@@ -708,7 +716,7 @@ export function Approvals({
                 ? `pending · oldest ${relativeTime(oldestPending)}`
                 : "pending",
             hint: "Requests waiting on a decision, and how long the oldest has waited.",
-            to: "/approvals",
+            to: "/requests",
           },
           {
             key: "decided",
@@ -717,7 +725,7 @@ export function Approvals({
             value: decidedThisWeek.length,
             label: "decided this week",
             hint: "Approvals and denials since Monday 00:00, from the same source the Requests KPI on the Overview reads. Expired requests are counted separately.",
-            to: "/approvals",
+            to: "/requests",
           },
           {
             key: "median",

@@ -385,6 +385,7 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 		s.reg.Counter(metrics.IngestThrottled,
 			"Batches refused because the tenant that sent them was over its per-tenant ingest rate limit.",
 			nil, 1)
+		s.noteIngestSaturated(ctx, device.TenantID)
 		return ack, fmt.Errorf("%w: tenant %s", ErrIngestRateLimited, device.TenantID)
 	case ingestBackpressure:
 		// Accepted and stored in full -- the loop below runs exactly as it
@@ -656,6 +657,9 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		Fingerprints:       fingerprints,
 		Verdict:            verdict,
 		Enforced:           ev.Verdict.Enforced,
+		// Never true on its own: a decider that stamped it also cleared
+		// Enforced, so the stored pair is exactly what the channel did.
+		AnsweredByTimeout: ev.Verdict.AnsweredByTimeout,
 		Redacted:           ev.Verdict.Redacted,
 		Sanitized:          ev.Verdict.Sanitized,
 		AgentVersion:       truncate(ev.Agent.Version, 64),

@@ -4,13 +4,10 @@ import { Link } from "react-router-dom";
 import {
   BellRing,
   Building2,
-  Radio,
   ChevronRight,
   Code,
   Crown,
-  Database,
   Gavel,
-  GitPullRequest,
   Globe,
   Headset,
   KeyRound,
@@ -18,28 +15,33 @@ import {
   Lock,
   LogOut,
   Mail,
-  Megaphone,
   Network,
+  Radio,
   Receipt,
   Search,
   ShieldHalf,
-  SlidersHorizontal,
   ShieldUser,
+  SlidersHorizontal,
   Ticket,
   UserCircle,
   Users,
   Zap,
 } from "lucide-react";
-import { api, type SessionInfo } from "../lib/api";
+import { api, type LegalHold, type SessionInfo } from "../lib/api";
 import { planName } from "../lib/billing";
-import { mailAddinApi } from "../lib/mailAddin";
+import { mailAddinApi, type MailAddinView } from "../lib/mailAddin";
 import { addinDeployment } from "../lib/api-p9";
-import { supportAccessApi, supportStatus } from "../lib/supportAccess";
+import {
+  supportAccessApi,
+  supportStatus,
+  type SupportAccessState,
+} from "../lib/supportAccess";
 import { identityApi } from "../lib/identity";
 import {
   groupsFor,
   itemState,
   NOTIFICATION_SETTINGS,
+  SETTINGS_GROUPS,
   type NavContext,
   type NavItem,
 } from "../lib/nav";
@@ -59,7 +61,6 @@ import {
 import { CorporateDomainsCard } from "../components/CorporateDomains";
 import { WindowsDomainsCard } from "../components/WindowsDomains";
 import { OutlookAddinCard } from "../components/OutlookAddinCard";
-import { PrivacyCard } from "../components/PrivacyCard";
 
 /**
  * Settings, as one page: every setting under its heading, one click from
@@ -81,7 +82,7 @@ interface TileDef {
   title: string;
   description: string;
   to?: string;
-  sheet?: "domains" | "outlook" | "privacy";
+  sheet?: "domains" | "outlook";
   icon: React.ComponentType<{ size?: number; strokeWidth?: number }>;
   tone?: IconTileTone;
   /** Locked tiles carry the plan that includes them. */
@@ -92,6 +93,210 @@ interface TileDef {
   chipLoading?: boolean;
 }
 
+
+/**
+ * The tile's page-local extras, keyed by the nav item's `to`: the heading
+ * and description are the nav's own (a new settings page shows up on the
+ * grid from nav.ts alone); the overlay only adds icon, tone, a link that
+ * is not the item's own page (the Notifications tile opens the
+ * preferences, not the inbox), a live chip, and the sheet toggle.
+ */
+interface TileOverlay {
+  title?: string;
+  description?: string;
+  tone?: IconTileTone;
+  icon?: TileDef["icon"];
+  href?: string;
+  chip?: { tone: StatusTone; text: string } | ((f: Facts) => { tone: StatusTone; text: string } | undefined);
+  chipLoading?: boolean | ((f: Facts) => boolean);
+  sheet?: "domains" | "outlook";
+}
+
+/** The live facts a tile chip or the stat band reports. */
+interface Facts {
+  addin: MailAddinView | undefined;
+  addinLoading: boolean;
+  support: SupportAccessState | undefined;
+  supportLoading: boolean;
+  hold: LegalHold | null | undefined;
+  holdLoading: boolean;
+}
+
+const TILE_OVERLAYS: Record<string, TileOverlay> = {
+  "/billing": {
+    title: "Billing & plan",
+    description: "Plan, invoices and payment method",
+    tone: "emerald",
+    icon: Receipt,
+  },
+  "/usage": {
+    title: "Usage",
+    description: "Devices, events and quotas against your limits",
+    tone: "violet",
+    icon: DonutIcon,
+  },
+  "/settings/sign-in": {
+    title: "Sign-in & SSO",
+    description: "Identity provider, SAML, your own two-step, sessions",
+    tone: "indigo",
+    icon: KeyRound,
+  },
+  "/settings/security": {
+    description:
+      "Require SSO, two-step policy, tamper protection, uninstall codes, risky capabilities",
+    tone: "rose",
+    icon: ShieldHalf,
+  },
+  "/break-glass": {
+    description: "Time-boxed emergency access",
+    tone: "orange",
+    icon: LifeBuoy,
+  },
+  "/settings/risk-scoring": {
+    description: "Working hours and privileged users the score weighs",
+    tone: "violet",
+    icon: SlidersHorizontal,
+  },
+  "/members": {
+    title: "Members",
+    description: "Who can sign in and what they may do",
+    tone: "indigo",
+    icon: Users,
+  },
+  "/roles": {
+    title: "Roles",
+    description: "Built-in and custom roles",
+    tone: "violet",
+    icon: ShieldUser,
+  },
+  "/scim-groups": {
+    description: "Users and groups from your directory",
+    tone: "emerald",
+    icon: Network,
+  },
+  "/siem": {
+    description: "Splunk, Sentinel or syslog",
+    tone: "sky",
+    icon: Radio,
+  },
+  "/ticketing": {
+    description: "ServiceNow, Jira or a webhook",
+    tone: "indigo",
+    icon: Ticket,
+  },
+  "/playbooks": {
+    description: "When an incident matches: notify, ticket, tag",
+    tone: "orange",
+    icon: Zap,
+  },
+  "/notifications": {
+    description: "Email, Slack, Teams and PagerDuty",
+    tone: "rose",
+    icon: BellRing,
+    // Where the tile's link goes when it is not the nav item's own page
+    // (the tile opens the preferences, not the inbox).
+    href: NOTIFICATION_SETTINGS.to,
+  },
+  "/developers": {
+    description: "API keys and webhooks",
+    tone: "violet",
+    icon: Code,
+  },
+  "/settings/retention": {
+    // The merged tile (two cards of one page): the live hold's state
+    // chips it, and it links to the page, never a dead #legal-hold anchor.
+    tone: "rose",
+    icon: Gavel,
+    chip: (f) =>
+      f.hold === undefined
+        ? undefined
+        : f.hold
+          ? { tone: "danger", text: "On" }
+          : { tone: "neutral", text: "Off" },
+    chipLoading: (f) => f.hold === undefined && f.holdLoading,
+  },
+  "/settings/employee-notice": {
+    // The one home for the employee-facing settings (the notice text and
+    // the privacy toggles it sits beside); the Settings home sheet that
+    // used to hold them is gone, so the tile is a link, not a toggle.
+    tone: "violet",
+    icon: MaskIcon,
+  },
+};
+
+/** The tiles that live on no nav item of each, keyed by the heading they
+ *  sit under: the sheets (Email domains, Outlook add-in) and Vendor support
+ *  access, which is offered only while the sign-in page is. */
+interface ExtraTile {
+  heading: string;
+  make: (f: Facts, items: readonly NavItem[]) => TileDef | null;
+}
+const EXTRA_TILES: readonly ExtraTile[] = [
+  {
+    // The workspace's own card: no nav item stands for it (the mockup's
+    // "Organisation" slot), so it is drawn here, once.
+    heading: "Members & roles",
+    make: () => ({
+      key: "workspaces",
+      title: "Workspaces",
+      description: "Name and test-data label; switch to, or create, another",
+      to: "/workspaces",
+      icon: Building2,
+      tone: "indigo" as const,
+    }),
+  },
+  {
+    heading: "Sign-in & SSO",
+    make: () => ({
+      key: "domains-sheet",
+      title: "Email domains",
+      description: "Which accounts count as corporate",
+      sheet: "domains" as const,
+      icon: Globe,
+      tone: "sky" as const,
+    }),
+  },
+  {
+    heading: "Sign-in & SSO",
+    make: (f, items) =>
+      items.some((it) => it.to === "/settings/sign-in")
+        ? {
+            key: "vendor-support",
+            title: "Vendor support access",
+            description: "Off until you grant it",
+            to: "/settings/sign-in",
+            icon: Headset,
+            tone: "sky" as const,
+            chip: f.support === undefined
+              ? undefined
+              : f.support.active
+                ? { tone: "success", text: supportStatus(f.support) }
+                : { tone: "neutral", text: "Off" },
+            chipLoading: f.support === undefined && f.supportLoading,
+          }
+        : null,
+  },
+  {
+    heading: "Integrations",
+    make: (f) => ({
+      key: "outlook-sheet",
+      title: "Outlook add-in",
+      description: "Check mail as it is sent",
+      sheet: "outlook" as const,
+      icon: Mail,
+      tone: "indigo" as const,
+      // GC13: deployed = the add-in has checked mail with the
+      // current token lately, not merely that a token exists.
+      chip:
+        f.addin === undefined
+          ? undefined
+          : addinDeployment(f.addin.token).state === "deployed"
+            ? { tone: "success", text: addinDeployment(f.addin.token).chip }
+            : { tone: "neutral", text: addinDeployment(f.addin.token).chip },
+      chipLoading: f.addin === undefined && f.addinLoading,
+    }),
+  },
+];
 
 /** Search words that mean a tile's own wording, after norm(). */
 const SEARCH_ALIASES: Record<string, string> = {
@@ -136,177 +341,69 @@ export function SettingsHome({
     [],
   );
 
-  // The nav's own matrix (roles + plan gates), re-grouped for the page; the
-  // sidebar and the section tabs keep their own grouping.
-  const byTo = useMemo(() => {
+  const groups = useMemo(() => {
+    // The nav's own matrix (roles + plan gates), re-grouped for the page:
+    // every settings item of nav.ts lands under its group's heading, in the
+    // order SETTINGS_GROUPS declares; the sidebar and the section tabs keep
+    // their own grouping.
     const settings = groupsFor(role).find((s) => s.id === "settings");
-    const all = (settings?.items ?? []).filter(
+    const items = (settings?.items ?? []).filter(
       (it) => itemState(it, nav) !== "hidden",
     );
-    return new Map(all.map((it) => [it.to, it]));
-  }, [role, nav]);
-
-  const visible = (to: string): NavItem | undefined => {
-    const it = byTo.get(to);
-    return it && itemState(it, nav) !== "hidden" ? it : undefined;
-  };
-
-  const linkTile = (
-    to: string,
-    title: string,
-    description: string,
-    tone: IconTileTone,
-    icon?: TileDef["icon"],
-    /** Where the tile goes when that is not the nav item's own page (the
-     *  Notifications tile opens the preferences, not the inbox). */
-    href?: string,
-  ): TileDef | null => {
-    const it = visible(to);
-    if (!it) return null;
-    const st = itemState(it, nav);
-    return {
-      key: href ?? to,
-      title,
-      description,
-      to: st === "locked" ? undefined : (href ?? it.to),
-      icon: icon ?? it.icon,
-      tone,
-      lockedText: st === "locked" ? it.locked : undefined,
+    const facts: Facts = {
+      addin: addin.data,
+      addinLoading: addin.loading,
+      support: support.data,
+      supportLoading: support.loading,
+      hold: hold.data,
+      holdLoading: hold.loading,
     };
-  };
-
-  const addinView = addin.data;
-  const supportState = support.data;
-  const holdData = hold.data;
-
-  const groups = useMemo(() => {
-    return [
-      {
-        heading: "Organisation",
-        tiles: [
-          {
-            key: "workspaces",
-            title: "Workspaces",
-            description: "Name and test-data label; switch to, or create, another",
-            to: "/workspaces",
-            icon: Building2,
-            tone: "indigo",
-          },
-          {
-            key: "domains-sheet",
-            title: "Email domains",
-            description: "Which accounts count as corporate",
-            sheet: "domains" as const,
-            icon: Globe,
-            tone: "sky" as const,
-          },
-          linkTile("/billing", "Billing & plan", "Plan, invoices and payment method", "emerald", Receipt),
-          linkTile("/usage", "Usage", "Devices, events and quotas against your limits", "violet", DonutIcon),
-        ].filter((t): t is TileDef => !!t),
-      },
-      {
-        heading: "Sign-in & security",
-        tiles: [
-          // M-2: Require SSO and the two-step policy live on Security
-          // controls (Sign-in security); this tile is the identity provider
-          // and each person's own second factor.
-          linkTile("/settings/sign-in", "Sign-in & SSO", "Identity provider, SAML, your own two-step, sessions", "indigo", KeyRound),
-          linkTile("/settings/security", "Security controls", "Require SSO, two-step policy, tamper protection, uninstall codes, risky capabilities", "rose", ShieldHalf),
-          linkTile("/break-glass", "Break-glass", "Time-boxed emergency access", "orange", LifeBuoy),
-          linkTile("/settings/risk-scoring", "Risk scoring", "Working hours and privileged users the score weighs", "violet", SlidersHorizontal),
-          visible("/settings/sign-in")
-            ? {
-                key: "vendor-support",
-                title: "Vendor support access",
-                description: "Off until you grant it",
-                to: "/settings/sign-in",
-                icon: Headset,
-                tone: "sky" as const,
-                chip: supportState === undefined
-                  ? undefined
-                  : supportState.active
-                    ? ({ tone: "success", text: supportStatus(supportState) } as const)
-                    : ({ tone: "neutral", text: "Off" } as const),
-                chipLoading: supportState === undefined && support.loading,
-              }
-            : null,
-        ].filter((t): t is TileDef => !!t),
-      },
-      {
-        heading: "People",
-        tiles: [
-          linkTile("/members", "Members", "Who can sign in and what they may do", "indigo", Users),
-          linkTile("/roles", "Roles", "Built-in and custom roles", "violet", ShieldUser),
-          linkTile("/scim-groups", "Directory (SCIM)", "Users and groups from your directory", "emerald", Network),
-          linkTile("/change-approvals", "Change approvals", "A second pair of eyes on risky changes", "orange", GitPullRequest),
-        ].filter((t): t is TileDef => !!t),
-      },
-      {
-        heading: "Integrations",
-        tiles: [
-          linkTile("/siem", "SIEM", "Splunk, Sentinel or syslog", "sky", Radio),
-          linkTile("/ticketing", "Ticketing", "ServiceNow, Jira or a webhook", "indigo", Ticket),
-          linkTile("/playbooks", "Playbooks", "When an incident matches: notify, ticket, tag", "orange", Zap),
-          linkTile(
-            "/notifications",
-            "Notifications",
-            "Email, Slack, Teams and PagerDuty",
-            "rose",
-            BellRing,
-            NOTIFICATION_SETTINGS.to,
-          ),
-          {
-            key: "outlook-sheet",
-            title: "Outlook add-in",
-            description: "Check mail as it is sent",
-            sheet: "outlook" as const,
-            icon: Mail,
-            tone: "indigo" as const,
-            // GC13: deployed = the add-in has checked mail with the
-            // current token lately, not merely that a token exists.
-            chip:
-              addinView === undefined
-                ? undefined
-                : addinDeployment(addinView.token).state === "deployed"
-                  ? { tone: "success", text: addinDeployment(addinView.token).chip }
-                  : { tone: "neutral", text: addinDeployment(addinView.token).chip },
-            chipLoading: addinView === undefined && addin.loading,
-          },
-          linkTile("/developers", "API & developers", "API keys and webhooks", "violet", Code),
-        ].filter((t): t is TileDef => !!t),
-      },
-      {
-        heading: "Data & privacy",
-        tiles: [
-          linkTile("/settings/retention", "Data retention", "How long each kind of data is kept", "emerald", Database),
-          {
-            key: "legal-hold",
-            title: "Legal hold",
-            description: "Freeze deletion during a legal matter",
-            to: "/settings/retention",
-            icon: Gavel,
-            tone: "rose",
-            chip:
-              holdData === undefined
-                ? undefined
-                : holdData
-                  ? { tone: "danger", text: "On" }
-                  : { tone: "neutral", text: "Off" },
-            chipLoading: holdData === undefined && hold.loading,
-          },
-          {
-            key: "privacy-sheet",
-            title: "Employee privacy",
-            description: "Pseudonyms until a case is opened",
-            sheet: "privacy" as const,
-            icon: MaskIcon,
-            tone: "violet",
-          },
-          linkTile("/settings/employee-notice", "Employee notice", "What employees are told on their device", "sky", Megaphone),
-        ].filter((t): t is TileDef => !!t),
-      },
-    ];
-  }, [byTo, nav, addinView, supportState, holdData]);
+    const overlayTile = (it: NavItem): TileDef | null => {
+      const ov = TILE_OVERLAYS[it.to];
+      if (!ov) return null;
+      const st = itemState(it, nav);
+      const chip =
+        typeof ov.chip === "function" ? ov.chip(facts) : ov.chip;
+      const chipLoading =
+        typeof ov.chipLoading === "function" ? ov.chipLoading(facts) : ov.chipLoading;
+      return {
+        key: ov.href ?? it.to,
+        title: ov.title ?? it.label,
+        description: ov.description ?? it.hint ?? "",
+        to: st === "locked" ? undefined : (ov.href ?? it.to),
+        icon: ov.icon ?? it.icon,
+        tone: ov.tone,
+        lockedText: st === "locked" ? it.locked : undefined,
+        chip,
+        chipLoading,
+        sheet: ov.sheet,
+      };
+    };
+    return SETTINGS_GROUPS.map((heading) => ({
+      heading,
+      tiles: [
+        ...items
+          .filter((it) => it.group === heading)
+          .map((it) => {
+            const ov = TILE_OVERLAYS[it.to];
+            return ov ? overlayTile(it) : null;
+          })
+          .filter((t): t is TileDef => !!t),
+        ...EXTRA_TILES.map((x) =>
+          x.heading === heading ? x.make(facts, items) : null,
+        ).filter((t): t is TileDef => !!t),
+      ],
+    }));
+  }, [
+    role,
+    nav,
+    addin.data,
+    addin.loading,
+    support.data,
+    support.loading,
+    hold.data,
+    hold.loading,
+  ]);
 
   // The "You" group, which the mockup omits but must stay (it is also where
   // sign-out lives on phones).
@@ -319,16 +416,16 @@ export function SettingsHome({
       icon: UserCircle,
       tone: "indigo",
     },
-    // Workspaces lives in the Organisation group (the mockup's slot), so it
-    // is not repeated here.
+    // Workspaces lives under the Members & roles heading (the mockup's
+    // Organisation slot), so it is not repeated here.
   ];
 
   const [query, setQuery] = useState("");
-  const [sheet, setSheet] = useState<"domains" | "outlook" | "privacy" | undefined>();
+  const [sheet, setSheet] = useState<"domains" | "outlook" | undefined>();
   // The tile that opened the sheet gets focus back when it closes. The sheet
   // is opened by state, not by a Radix trigger, so Radix can't do it itself.
   const opener = useRef<HTMLElement | null>(null);
-  const openSheet = (k: "domains" | "outlook" | "privacy") => {
+  const openSheet = (k: "domains" | "outlook") => {
     opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setSheet(k);
   };
@@ -530,15 +627,6 @@ export function SettingsHome({
             >
               <OutlookAddinCard canEdit={canEdit} />
             </SheetShell>
-          ) : sheet === "privacy" ? (
-            <SheetShell
-              tone="indigo"
-              icon={<MaskIcon size={20} />}
-              title="Employee privacy"
-              subtitle="How much of a person the console shows, and what a block or warn message tells the person."
-            >
-              <PrivacyCard role={role} />
-            </SheetShell>
           ) : null}
         </SheetContent>
       </Sheet>
@@ -577,7 +665,7 @@ function SettingsGroup({
   heading: string;
   tiles: TileDef[];
   isOwner: boolean;
-  onOpenSheet: (k: "domains" | "outlook" | "privacy") => void;
+  onOpenSheet: (k: "domains" | "outlook") => void;
   signOut?: { email: string; onSignOut: () => void };
 }) {
   if (tiles.length === 0 && !signOut) return null;
@@ -656,7 +744,7 @@ function SettingTile({
 }: {
   tile: TileDef;
   isOwner: boolean;
-  onOpenSheet: (k: "domains" | "outlook" | "privacy") => void;
+  onOpenSheet: (k: "domains" | "outlook") => void;
 }) {
   const Icon = tile.icon;
   const cls = `group flex min-h-[84px] items-start gap-3 rounded-[12px] border p-5 text-left shadow-sm transition-all focus-visible:outline-2 focus-visible:outline-ring ${

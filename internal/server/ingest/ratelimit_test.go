@@ -128,6 +128,43 @@ func TestIngestBackpressureIsSignalledBetweenTheSoftThresholdAndTheHardCap(t *te
 	}
 }
 
+// TestIngestBurstDoesNotStoreRefusedEvents: a batch past the hard cap is
+// not a partial write. None of its events are stored, and none are marked
+// rejected, so the agent keeps them and retries.
+func TestIngestBurstDoesNotStoreRefusedEvents(t *testing.T) {
+	h := newHarness(t)
+	h.svc.SetIngestRateLimit(time.Minute, 2)
+	ctx := context.Background()
+
+	if _, err := h.svc.Ingest(ctx, h.device, protocol.EventBatch{Events: h.batchOf(2)}); err != nil {
+		t.Fatalf("under the cap: %v", err)
+	}
+	burst := h.batchOf(20)
+	ack, err := h.svc.Ingest(ctx, h.device, protocol.EventBatch{Events: burst})
+	if !errors.Is(err, ingest.ErrIngestRateLimited) {
+		t.Fatalf("burst: err = %v, want ErrIngestRateLimited", err)
+	}
+	if len(ack.Accepted) != 0 || len(ack.Rejected) != 0 {
+		t.Fatalf("burst ack = %+v, want nothing accepted or rejected", ack)
+	}
+	events, err := h.env.DB.ListEvents(ctx, h.tenant.ID, store.EventFilter{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(events) != 2 {
+		t.Fatalf("stored %d events, want only the 2 from before the burst", len(events))
+	}
+	kept := map[string]bool{}
+	for _, e := range events {
+		kept[e.EventID] = true
+	}
+	for _, ev := range burst {
+		if kept[ev.EventID] {
+			t.Fatalf("refused event %s was stored", ev.EventID)
+		}
+	}
+}
+
 // TestIngestRateLimitTenantsAreIndependent: the budget bounds load on shared
 // infrastructure from one tenant, not the deployment as a whole. A noisy
 // tenant tripping its own limit must not cost any other tenant a single

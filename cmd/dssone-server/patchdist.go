@@ -10,6 +10,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/objstore"
 	"github.com/dataspace-security/dssone/internal/patch/acquire/authenticode"
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
+	"github.com/dataspace-security/dssone/internal/server/reportpack"
 )
 
 // Bounds for -patch-presign-ttl. A presigned URL is a bearer credential for one
@@ -87,6 +88,30 @@ func (a patchKeyAdapter) PatchPublicKeys(ctx context.Context) ([][]byte, error) 
 // delivered keys already reflect (enrollment.PatchKeySeqProvider).
 func (a patchKeyAdapter) CurrentKeySeq(ctx context.Context) int64 {
 	return a.svc.CurrentKeySeq(ctx)
+}
+
+// packSignerAdapter is the reportpack.PackSigner that signs generated
+// compliance report packs with the patch plane's deployment Ed25519 key (G-83):
+// one key, one thing to pin, and an auditor who already trusts the patch
+// bundles can verify the packs without a second trust relationship. It is
+// only constructed when the patch plane is up (main.go wires it there), so
+// every call has a key to sign with.
+type packSignerAdapter struct{ svc *patchsvc.Service }
+
+var _ reportpack.PackSigner = packSignerAdapter{}
+
+func (a packSignerAdapter) Sign(payload []byte) ([]byte, error) {
+	sig, err := a.svc.SignManifest(payload)
+	if err != nil {
+		return nil, fmt.Errorf("sign report pack: %w", err)
+	}
+	return sig, nil
+}
+
+func (a packSignerAdapter) KeyID() string { return a.svc.SigningKeyID() }
+
+func (a packSignerAdapter) PublicKey() []byte {
+	return a.svc.SigningPublicKey()
 }
 
 // patchContentStore picks where approved package content lives: the configured

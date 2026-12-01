@@ -768,12 +768,18 @@ const VERDICT_OUTCOMES: Record<string, [string, string]> = {
 
 /**
  * A verdict as what happened: on a device that only monitors every verdict
- * is a "would", never a claim that it happened. An unknown verdict is
+ * is a "would", never a claim that it happened. When the enforcement channel
+ * let the operation go on a fail-open timeout, it is "let through (timed
+ * out)" -- the data moved even under a blocking verdict, which is different
+ * from a monitor that never blocks by design. An unknown verdict is
  * humanized rather than printed raw.
  */
-export function verdictOutcome(e: { verdict: string; enforced?: boolean }): string {
+export function verdictOutcome(
+  e: { verdict: string; enforced?: boolean; answered_by_timeout?: boolean },
+): string {
   const hit = VERDICT_OUTCOMES[e.verdict];
   if (!hit) return humanize(e.verdict || "—");
+  if (e.answered_by_timeout && !e.enforced) return "Let through (timed out)";
   return e.enforced ? hit[0] : hit[1];
 }
 

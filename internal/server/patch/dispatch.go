@@ -88,6 +88,9 @@ func (s *Service) dispatchAll(ctx context.Context, tenants []uuid.UUID) (int, er
 type dispatchCandidate struct {
 	depID, endpointID, packageID string
 	maxConcurrent                int
+	// Device group and site for maintenance window and network limit checks.
+	deviceGroupID uuid.UUID
+	site          string
 }
 
 // dispatchTenant assigns pending targets for one tenant, then wakes the devices
@@ -97,14 +100,16 @@ func (s *Service) dispatchTenant(ctx context.Context, tenantID uuid.UUID) (int, 
 	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		woken = nil
 		rows, err := tx.Query(ctx, `
-			select t.deployment_id, t.endpoint_id, t.package_id, d.max_concurrent
+			select t.deployment_id, t.endpoint_id, t.package_id, d.max_concurrent,
+			       coalesce(dv.device_group_id, '00000000-0000-0000-0000-000000000000'), coalesce(e.site, '')
 			from patch_targets t
 			  join patch_deployments d on d.deployment_id = t.deployment_id
 			  join patch_endpoints e on e.endpoint_id = t.endpoint_id
+			  left join devices dv on dv.id::text = t.endpoint_id
 			where t.state = 'pending' and d.state = 'active' and t.ring <= d.current_ring
 			  and e.retired_at = ''
 			  and exists (select 1 from devices dv where dv.id::text = t.endpoint_id)
-			order by t.ring, t.deployment_id, t.endpoint_id
+			order by d.emergency desc, t.ring, t.deployment_id, t.endpoint_id
 			limit $1
 			for update of t skip locked`, dispatchBatch)
 		if err != nil {
@@ -113,7 +118,7 @@ func (s *Service) dispatchTenant(ctx context.Context, tenantID uuid.UUID) (int, 
 		var cands []dispatchCandidate
 		for rows.Next() {
 			var c dispatchCandidate
-			if err := rows.Scan(&c.depID, &c.endpointID, &c.packageID, &c.maxConcurrent); err != nil {
+			if err := rows.Scan(&c.depID, &c.endpointID, &c.packageID, &c.maxConcurrent, &c.deviceGroupID, &c.site); err != nil {
 				rows.Close()
 				return err
 			}
@@ -126,7 +131,13 @@ func (s *Service) dispatchTenant(ctx context.Context, tenantID uuid.UUID) (int, 
 
 		inflight := map[string]int{}
 		deps := map[string]Deployment{}
+		toldBlocked := false
 		for _, c := range cands {
+			if skip, err := s.skipBlocked(ctx, tx, tenantID, c.packageID, c.depID, &toldBlocked); err != nil {
+				return err
+			} else if skip {
+				continue
+			}
 			deviceID, err := uuid.Parse(c.endpointID)
 			if err != nil {
 				continue // not a device-backed endpoint
@@ -154,9 +165,18 @@ func (s *Service) dispatchTenant(ctx context.Context, tenantID uuid.UUID) (int, 
 				}
 				deps[c.depID] = d
 			}
+			// Maintenance-window gate: if the device's group has a window and
+			// we are outside it, leave the target pending for the next pass.
+			mw, mwErr := s.GetEffectiveMaintenanceWindow(ctx, tenantID, c.deviceGroupID)
+			if mwErr != nil {
+				return mwErr
+			}
+			if mw.ID != uuid.Nil && !mw.InWindow(s.now()) {
+				continue
+			}
 			// Fail-safe: a package that is no longer approved, or a missing
 			// signer, simply leaves the target pending. Nothing is sent.
-			st, err := s.ticketFor(ctx, tx, tenantID, deviceID, d, c.packageID)
+			st, err := s.ticketFor(ctx, tx, tenantID, deviceID, d, c.packageID, c.site)
 			if err != nil {
 				continue
 			}
@@ -193,18 +213,25 @@ func (s *Service) assign(ctx context.Context, tx pgx.Tx, tenantID, deviceID uuid
 		return err
 	}
 	ticketID, notAfter := ticketMeta(st)
+	lenient, err := endpointLenient(ctx, tx, deviceID)
+	if err != nil {
+		return err
+	}
 	now := s.nowStr()
 	tag, err := tx.Exec(ctx, `
 		update patch_targets set state = 'assigned', assigned_at = $3, command_id = $4, ticket_id = $5,
 			ticket_not_after = $6, policy_rev = $7, detail = '', updated_at = $3,
-			grants_issued = 0
+			grants_issued = 0, ticket_lenient = $8
 		where deployment_id = $1 and endpoint_id = $2 and state = 'pending'`,
-		c.depID, c.endpointID, now, cmdID, ticketID, notAfter, d.PolicyRev)
+		c.depID, c.endpointID, now, cmdID, ticketID, notAfter, d.PolicyRev, lenient)
 	if err != nil {
 		return err
 	}
 	if tag.RowsAffected() != 1 {
 		return errf(ErrConflict, "target %s/%s changed during dispatch", c.depID, c.endpointID)
+	}
+	if err := recordEndpointHistory(ctx, tx, tenantID, c.endpointID, c.depID, c.packageID, "assigned", 0, ""); err != nil {
+		return err
 	}
 	return s.audit(ctx, tx, tenantID, ev{Actor: "system:dispatcher", Action: "target.assigned", ObjectType: "target",
 		ObjectID: c.depID + "/" + c.endpointID, PackageID: c.packageID,

@@ -9,6 +9,25 @@ import (
 	"github.com/google/uuid"
 )
 
+// noteIngestSaturated tells operators once an hour that batches are being
+// refused. The events stay on the agent and retry; the alert is the part
+// that was only a counter.
+func (s *Service) noteIngestSaturated(ctx context.Context, tenantID uuid.UUID) {
+	if s.notifier == nil || s.db == nil {
+		return
+	}
+	key := s.now().UTC().Format("2006-01-02T15")
+	claimed, err := s.db.ClaimNotification(ctx, tenantID, "ingest_saturated", key)
+	if err != nil || !claimed {
+		return
+	}
+	s.notifier.Emit(ctx, tenantID, notify.IngestSaturated, notify.Payload{
+		Title: "Event ingest is over its cap",
+		Body:  "Batches are being refused and kept on the devices until this workspace is back under its cap. Nothing was discarded.",
+		Link:  "/activity",
+	})
+}
+
 // WithNotifier makes an incident that opens at high or critical risk
 // announce itself through the notification fan-out. Returns the service
 // for chaining at construction; nil leaves ingest silent, the same

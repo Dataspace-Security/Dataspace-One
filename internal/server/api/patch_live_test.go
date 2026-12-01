@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -136,8 +137,20 @@ func TestPatchExpediteGoesBehindChangeApproval(t *testing.T) {
 	}
 	// Not KEV-listed yet: refused before any request is filed.
 	path := "/api/v1/patch/packages/" + pf.pkgID + "/expedite"
-	if rec := pf.postJSON(t, path, "token-a", map[string]string{"reason": "exploited in the wild"}); rec.Code != http.StatusConflict {
-		t.Fatalf("non-KEV expedite = %d %s", rec.Code, rec.Body)
+	expedite := pf.postJSON(t, path, "token-a", map[string]string{"reason": "exploited in the wild"})
+	if expedite.Code != http.StatusConflict {
+		t.Fatalf("non-KEV expedite = %d %s", expedite.Code, expedite.Body)
+	}
+	// The console shows this body verbatim: it must read as the reason, not
+	// as a Go error type with its sentinel prefix.
+	var body map[string]string
+	if err := json.Unmarshal(expedite.Body.Bytes(), &body); err != nil {
+		t.Fatalf("unmarshal 409 body: %v", err)
+	}
+	for _, prefix := range []string{"patch: conflict: ", "patch: not found: ", "patch: invalid: ", "patch: forbidden: "} {
+		if strings.HasPrefix(body["error"], prefix) {
+			t.Fatalf("409 leaks the Go sentinel prefix: %q", body["error"])
+		}
 	}
 	if rec := pf.sendJSON(t, http.MethodPut, "/api/v1/patch/packages/"+pf.pkgID+"/meta", "token-a",
 		map[string]any{"cves": []string{"CVE-2026-4242"}}); rec.Code != http.StatusOK {

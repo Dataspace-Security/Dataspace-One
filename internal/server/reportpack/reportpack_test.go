@@ -15,6 +15,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/server/compliance"
 	"github.com/dataspace-security/dssone/internal/server/mailer"
+	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/reportpack"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/storetest"
@@ -519,5 +520,23 @@ func TestEmailFailuresAreRecorded(t *testing.T) {
 	if msgs := plain.messages(); len(msgs) != 1 || len(msgs[0].attachments) != 0 ||
 		!strings.Contains(msgs[0].body, "ready to download") {
 		t.Errorf("plain mailer messages = %+v", msgs)
+	}
+}
+
+// The pack is signed over its exact file bytes. Flipping one byte must fail
+// verification. This is the same check dssonectl verify-report runs.
+func TestPackSignatureRejectsAFlippedByte(t *testing.T) {
+	key, err := pki.NewSigningKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pack := []byte("%PDF-1.4 one compliance report pack")
+	sig := key.Sign(pack)
+	if err := pki.Verify(key.Public, pack, sig); err != nil {
+		t.Fatal(err)
+	}
+	pack[0] ^= 0xff
+	if err := pki.Verify(key.Public, pack, sig); err == nil {
+		t.Fatal("a flipped byte still verified")
 	}
 }

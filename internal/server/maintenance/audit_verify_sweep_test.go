@@ -22,7 +22,7 @@ func TestRacingAuditVerifySweepsCheckEachWorkspaceOnce(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			AuditVerifySweepOnce(ctx, env.DB, log, nil, now)
+			AuditVerifySweepOnce(ctx, env.DB, log, nil, now, nil)
 		}()
 	}
 	wg.Wait()
@@ -36,7 +36,7 @@ func TestRacingAuditVerifySweepsCheckEachWorkspaceOnce(t *testing.T) {
 		t.Fatalf("%d checks recorded by 4 racing passes, want 1", n)
 	}
 	// A day on, it is due again and checked again.
-	AuditVerifySweepOnce(ctx, env.DB, log, nil, now.Add(25*time.Hour))
+	AuditVerifySweepOnce(ctx, env.DB, log, nil, now.Add(25*time.Hour), nil)
 	if err := env.AdminConn(t).QueryRow(ctx,
 		`select count(*) from audit_verifications where tenant_id = $1`, a.ID).Scan(&n); err != nil {
 		t.Fatal(err)

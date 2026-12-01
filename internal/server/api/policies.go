@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -805,10 +806,38 @@ func (s *Server) handleCreatePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	created, err := s.db.CreatePolicy(r.Context(), store.Policy{
-		TenantID: p.TenantID, Name: strings.TrimSpace(req.Name),
-		Severity: req.Severity, EvalOrder: req.EvalOrder, Enabled: req.Enabled,
+	// One transaction holds the policy row, its first version, its metadata
+	// and the audit row that records all of it: a lost audit insert would
+	// leave a live policy with no record, a gap the hash chain cannot say
+	// was ever a hole. Rolling back together is what closes that.
+	var created store.Policy
+	var version int
+	err := s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		created, err = s.db.CreatePolicyTx(ctx, tx, store.Policy{
+			TenantID: p.TenantID, Name: strings.TrimSpace(req.Name),
+			Severity: req.Severity, EvalOrder: req.EvalOrder, Enabled: req.Enabled,
+		})
+		if err != nil {
+			return err
+		}
+		version, err = s.db.PublishVersionTx(ctx, tx, p.TenantID, created.ID, req.Document, &p.UserID)
+		if err != nil {
+			return err
+		}
+		if err := s.applyPolicyMetaTx(ctx, tx, created.ID, req, true); err != nil {
+			return err
+		}
+		detail := map[string]any{
+			"name": created.Name, "verdict": string(req.Document.Action.Verdict),
+			"enabled": created.Enabled, "fail_closed": req.Document.Action.FailClosed,
+		}
+		if req.TemplateID != "" {
+			detail["template_id"] = req.TemplateID
+		}
+		return s.auditInTx(ctx, tx, p, "policy.create", "policy", created.ID.String(), detail)
 	})
+	created.CurrentVersion = version
 	if errors.Is(err, store.ErrPolicyNameTaken) {
 		writeError(w, r, http.StatusConflict, nameTakenMessage(req.Name))
 		return
@@ -817,26 +846,6 @@ func (s *Server) handleCreatePolicy(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-
-	version, err := s.db.PublishVersion(r.Context(), p.TenantID, created.ID, req.Document, &p.UserID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	created.CurrentVersion = version
-	if err := s.applyPolicyMeta(r.Context(), p.TenantID, created.ID, req, true); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-
-	createDetail := map[string]any{
-		"name": created.Name, "verdict": string(req.Document.Action.Verdict),
-		"enabled": created.Enabled, "fail_closed": req.Document.Action.FailClosed,
-	}
-	if req.TemplateID != "" {
-		createDetail["template_id"] = req.TemplateID
-	}
-	s.audit(r, p, "policy.create", created.ID.String(), createDetail)
 
 	writeJSON(w, r, http.StatusCreated, created)
 }
@@ -889,40 +898,46 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.db.UpdatePolicy(r.Context(), p.TenantID, store.Policy{
-		ID: policyID, Name: strings.TrimSpace(req.Name), Severity: req.Severity,
-		EvalOrder: req.EvalOrder, Enabled: req.Enabled,
-	}); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, r, http.StatusNotFound, "not found")
-			return
+	// The update, the new version, the metadata and the audit row land in
+	// one transaction: a lost audit insert rolls back the whole change
+	// rather than leaving a live rule with no record of it.
+	var version int
+	err = s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := s.db.UpdatePolicyTx(ctx, tx, store.Policy{
+			ID: policyID, Name: strings.TrimSpace(req.Name), Severity: req.Severity,
+			EvalOrder: req.EvalOrder, Enabled: req.Enabled,
+		}); err != nil {
+			return err
 		}
-		if errors.Is(err, store.ErrPolicyNameTaken) {
-			writeError(w, r, http.StatusConflict, nameTakenMessage(req.Name))
-			return
+		v, err := s.db.PublishVersionTx(ctx, tx, p.TenantID, policyID, req.Document, &p.UserID)
+		if err != nil {
+			return err
 		}
-		s.fail(w, r, err)
+		version = v
+		if err := s.applyPolicyMetaTx(ctx, tx, policyID, req, false); err != nil {
+			return err
+		}
+		detail := map[string]any{
+			"name": req.Name, "version": version, "enabled": req.Enabled,
+			"fail_closed": req.Document.Action.FailClosed,
+		}
+		if len(weakens) > 0 {
+			detail["weakens"] = weakens
+		}
+		return s.auditInTx(ctx, tx, p, "policy.update", "policy", policyID.String(), detail)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, r, http.StatusNotFound, "not found")
 		return
 	}
-
-	version, err := s.db.PublishVersion(r.Context(), p.TenantID, policyID, req.Document, &p.UserID)
+	if errors.Is(err, store.ErrPolicyNameTaken) {
+		writeError(w, r, http.StatusConflict, nameTakenMessage(req.Name))
+		return
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if err := s.applyPolicyMeta(r.Context(), p.TenantID, policyID, req, false); err != nil {
-		s.fail(w, r, err)
-		return
-	}
-
-	detail := map[string]any{
-		"name": req.Name, "version": version, "enabled": req.Enabled,
-		"fail_closed": req.Document.Action.FailClosed,
-	}
-	if len(weakens) > 0 {
-		detail["weakens"] = weakens
-	}
-	s.audit(r, p, "policy.update", policyID.String(), detail)
 
 	writeJSON(w, r, http.StatusOK, map[string]any{"version": version})
 }
@@ -961,16 +976,23 @@ func (s *Server) handleDeletePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := s.db.DeletePolicy(r.Context(), p.TenantID, policyID); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, r, http.StatusNotFound, "not found")
-			return
+	// The delete and its audit row commit together: a lost audit insert must
+	// not leave a deleted rule with no record of the deletion.
+	err = s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := s.db.DeletePolicyTx(ctx, tx, policyID); err != nil {
+			return err
 		}
+		return s.auditInTx(ctx, tx, p, "policy.delete", "policy", policyID.String(), nil)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, r, http.StatusNotFound, "not found")
+		return
+	}
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 
-	s.audit(r, p, "policy.delete", policyID.String(), nil)
 	writeJSON(w, r, http.StatusOK, map[string]any{"deleted": true})
 }
 
@@ -1108,6 +1130,51 @@ func (s *Server) audit(r *http.Request, p tenancy.Principal, action, target stri
 }
 
 // auditOn is audit for anything that is not a policy.
+// auditInTx writes the audit row inside the transaction the caller is
+// already holding, so the change it records and the record commit or roll
+// back together. auditOn is the one-transaction convenience form; a failed
+// auditInTx fails the surrounding request, because the change it would have
+// recorded rolls back with it and there is no gap in the chain to leave.
+//
+// The detail enrichment (elevation grant, step-up, replay) is read from the
+// request context, so computing it before the transaction started is
+// equivalent to computing it inside.
+func (s *Server) auditInTx(ctx context.Context, tx pgx.Tx, p tenancy.Principal, action, targetType, target string, detail map[string]any) error {
+	if p.ElevationGrantID != uuid.Nil {
+		withGrant := make(map[string]any, len(detail)+1)
+		for k, v := range detail {
+			withGrant[k] = v
+		}
+		withGrant["elevation_grant"] = p.ElevationGrantID.String()
+		detail = withGrant
+	}
+	if stepUp := stepUpAuditDetail(ctx); stepUp != nil {
+		withStepUp := make(map[string]any, len(detail)+1)
+		for k, v := range detail {
+			withStepUp[k] = v
+		}
+		withStepUp["step_up"] = stepUp
+		detail = withStepUp
+	}
+	detail = withReplayAudit(ctx, detail)
+	body := []byte("{}")
+	if detail != nil {
+		marshalled, err := json.Marshal(detail)
+		if err != nil {
+			return fmt.Errorf("marshal audit detail: %w", err)
+		}
+		body = marshalled
+	}
+	uid := p.UserID
+	if _, err := s.db.AppendAuditTx(ctx, tx, store.AuditEntry{
+		TenantID: p.TenantID, ActorID: &uid, ActorEmail: p.Email,
+		Action: action, TargetType: targetType, TargetID: target, Detail: body,
+	}); err != nil {
+		return fmt.Errorf("record %s: %w", action, err)
+	}
+	return nil
+}
+
 func (s *Server) auditOn(r *http.Request, p tenancy.Principal, action, targetType, target string, detail map[string]any) {
 	// A nil map marshals to `null`, not `{}`, and that is what fourteen call
 	// sites passing nil have been storing. canonicalJSON treats an *empty*
@@ -1246,15 +1313,6 @@ func (s *Server) handleSetPolicyEnabled(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if err := s.db.SetPolicyEnabled(r.Context(), p.TenantID, policyID, *req.Enabled); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, r, http.StatusNotFound, "not found")
-			return
-		}
-		s.fail(w, r, err)
-		return
-	}
-
 	// Two actions rather than one with a field, because "who turned enforcement
 	// off" is a question somebody asks of the audit log directly, and an action
 	// name is what they can filter on.
@@ -1266,7 +1324,22 @@ func (s *Server) handleSetPolicyEnabled(w http.ResponseWriter, r *http.Request) 
 	if len(weakens) > 0 {
 		detail = map[string]any{"weakens": weakens}
 	}
-	s.audit(r, p, action, policyID.String(), detail)
+	// The toggle and its audit row land in one transaction, so a lost audit
+	// insert cannot leave a switched control with no record of the switch.
+	err = s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := s.db.SetPolicyEnabledTx(ctx, tx, policyID, *req.Enabled); err != nil {
+			return err
+		}
+		return s.auditInTx(ctx, tx, p, action, "policy", policyID.String(), detail)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, r, http.StatusNotFound, "not found")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 
 	writeJSON(w, r, http.StatusOK, map[string]any{"enabled": *req.Enabled})
 }

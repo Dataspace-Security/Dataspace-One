@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,6 +48,19 @@ func recoverer(log *slog.Logger, next http.Handler) http.Handler {
 				writeError(w, r, http.StatusInternalServerError, "internal error")
 			}
 		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// hsts sets the Strict-Transport-Security header when maxAge is greater than
+// zero. A value of zero or less disables the header, which is the right
+// behaviour for a deployment that terminates TLS upstream.
+func hsts(next http.Handler, maxAge int) http.Handler {
+	if maxAge <= 0 {
+		return next
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Strict-Transport-Security", "max-age="+strconv.Itoa(maxAge))
 		next.ServeHTTP(w, r)
 	})
 }

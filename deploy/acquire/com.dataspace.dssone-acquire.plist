@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.dataspace.dssone-acquire</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/dssonectl</string>
+    <string>acquire</string>
+    <string>auto</string>
+    <string>-config</string>
+    <string>/etc/dssone/acquire.json</string>
+    <string>-drop-dir</string>
+    <string>/var/lib/dssone/patch-inbox</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>1</integer>
+    <key>Minute</key>
+    <integer>30</integer>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>/var/log/dssone/acquire-auto.log</string>
+  <key>StandardErrorPath</key>
+  <string>/var/log/dssone/acquire-auto.err.log</string>
+</dict>
+</plist>

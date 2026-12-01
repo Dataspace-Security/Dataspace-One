@@ -260,6 +260,12 @@ type Server struct {
 	// take its RP ID from; samlSP is SAML sign-in (identity.go, saml.go).
 	webauthn *webauthn.WebAuthn
 	samlSP   *samlsp.Service
+	// Stamped at build time.
+	version string
+	commit  string
+	// Object store configuration (from -objectstore-backend flag).
+	objectStoreBackend string
+	objectStoreBucket  string
 
 	log    *slog.Logger
 	mux    *http.ServeMux
@@ -428,6 +434,17 @@ type Options struct {
 	// builds an ingest service on this process's database, notifier and
 	// webhooks, which is what tests get.
 	MailRecorder mailcheck.Recorder
+	// HSTSMaxAge is the value written into the Strict-Transport-Security
+	// header, in seconds. Zero disables the header entirely.
+	HSTSMaxAge int
+	// Version and Commit are stamped at build time by scripts/build-release.sh.
+	Version string
+	Commit  string
+	// ObjectStoreBackend and ObjectStoreBucket mirror the -objectstore-backend
+	// and -objectstore-s3-bucket flags so the server-info endpoint can report
+	// them without importing cmd.
+	ObjectStoreBackend string
+	ObjectStoreBucket  string
 }
 
 func New(db *store.DB, opt Options) *Server {
@@ -463,6 +480,10 @@ func New(db *store.DB, opt Options) *Server {
 		patch:           opt.Patch,
 		trustedProxies:  opt.TrustedProxies,
 		log:             log, mux: http.NewServeMux(),
+		version:          opt.Version,
+		commit:           opt.Commit,
+		objectStoreBackend: opt.ObjectStoreBackend,
+		objectStoreBucket:  opt.ObjectStoreBucket,
 	}
 	s.extensionUpdateURL = opt.ExtensionUpdateURL
 	s.status, s.statusAdminToken = opt.Status, opt.StatusAdminToken
@@ -536,7 +557,7 @@ func New(db *store.DB, opt Options) *Server {
 
 	// Outermost first: a panic in authentication should still produce a 500
 	// with a request id rather than killing the connection.
-	s.handle = requestID(recoverer(s.log, s.resolveClientIP(metrics.Middleware(opt.Metrics, "console", s.mux))))
+	s.handle = requestID(recoverer(s.log, hsts(s.resolveClientIP(metrics.Middleware(opt.Metrics, "console", s.mux)), opt.HSTSMaxAge)))
 	return s
 }
 
@@ -567,6 +588,7 @@ func (s *Server) routes() {
 	s.googleSignInRoutes()
 	s.mux.HandleFunc("POST /api/v1/auth/otp/request", s.handleRequestOTP)
 	s.mux.HandleFunc("POST /api/v1/auth/otp/verify", s.handleVerifyOTP)
+	s.localAuthRoutes()
 	// Self-serve workspace sign-up; each answers 404 unless Options.SelfServeSignup.
 	s.mux.HandleFunc("GET /api/v1/signup/availability", s.handleSignupAvailability)
 	s.mux.HandleFunc("POST /api/v1/signup", s.handleSignup)
@@ -595,6 +617,10 @@ func (s *Server) routes() {
 	// What detection content this deployment distributes, and what the fleet is
 	// actually running. Two different facts; see the handler.
 	s.mux.Handle("GET /api/v1/content", s.authenticated(s.handleGetContent))
+
+	// Server info and settings (owner-only for writes).
+	s.mux.Handle("GET /api/v1/admin/server", s.authenticated(s.handleGetServerInfo))
+	s.mux.Handle("PUT /api/v1/admin/server", s.authenticated(s.handlePutServerSettings))
 
 	// Everything below is authenticated. There is no route pattern carrying a
 	// tenant id, by design -- see the package comment.
@@ -771,6 +797,8 @@ func (s *Server) routes() {
 	// authenticated caller; every mutation is owner/admin. Each answers 503
 	// "patch control plane not configured" while s.patch is nil.
 	s.mux.Handle("GET /api/v1/patch/packages", s.authenticated(s.handleListPatchPackages))
+	s.mux.Handle("GET /api/v1/patch/packages/{id}/lifecycle", s.authenticated(s.handlePatchLifecycle))
+	s.mux.Handle("DELETE /api/v1/patch/packages/{id}", s.authenticated(s.handlePurgePatchPackage))
 	s.mux.Handle("POST /api/v1/patch/packages/{id}/{action}", s.authenticated(s.handlePatchPackageAction))
 	s.mux.Handle("GET /api/v1/patch/deployments", s.authenticated(s.handleListPatchDeployments))
 	s.mux.Handle("POST /api/v1/patch/deployments", s.authenticated(s.handleCreatePatchDeployment))
@@ -779,6 +807,7 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/patch/deployments/{id}/approve", s.authenticated(s.handleApprovePatchDeployment))
 	s.mux.Handle("POST /api/v1/patch/deployments/{id}/reject", s.authenticated(s.handleRejectPatchDeployment))
 	s.mux.Handle("POST /api/v1/patch/deployments/{id}/install", s.authenticated(s.handleInstallPatchDeployment))
+	s.mux.Handle("POST /api/v1/patch/deployments/{id}/retry-failed", s.authenticated(s.handleRetryFailedPatchDeployment))
 	s.mux.Handle("GET /api/v1/patch/needed", s.authenticated(s.handleListPatchNeeded))
 	// Bundle intake (owner/admin; an admin API key with patch:intake) and the
 	// tenant's trusted bundle-signing keys it verifies against.
@@ -786,9 +815,14 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/patch/keys", s.authenticated(s.handleListPatchKeys))
 	s.mux.Handle("POST /api/v1/patch/keys", s.authenticated(s.handleRegisterPatchKey))
 	s.mux.Handle("POST /api/v1/patch/keys/{key_id}/retire", s.authenticated(s.handleRetirePatchKey))
+	// Patch reports: CSV and PDF exports (G-80/G-81).
+	s.mux.Handle("GET /api/v1/patch/reports", s.authenticated(s.handlePatchReport))
+	s.mux.Handle("GET /api/v1/patch/reports/fleet-trend", s.authenticated(s.handlePatchFleetTrend))
 	// Patching live: compliance, the one Patches list, KEV, rules, rings,
 	// reboots and compensating controls (patch_live.go).
 	s.patchLiveRoutes()
+	// Acquisition imports, library, intel and requests (patch_acquisition.go).
+	s.patchImportRoutes()
 
 	// Whether the fleet *can* block, as distinct from whether it is *willing* to.
 	// The kill switch above answers the second; only this one answers the first,
@@ -973,12 +1007,14 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/me/notifications", s.authenticated(s.handleListNotifications))
 	s.mux.Handle("POST /api/v1/me/notifications/read", s.authenticated(s.handleMarkNotificationsRead))
 	s.mux.Handle("POST /api/v1/me/notifications/unread", s.authenticated(s.handleMarkNotificationsUnread))
+	s.mux.Handle("POST /api/v1/me/notifications/{id}/acknowledge", s.authenticated(s.handleAcknowledgeNotification))
 	s.mux.Handle("GET /api/v1/notification-routes", s.authenticated(s.handleListNotificationRoutes))
 	s.mux.Handle("POST /api/v1/notification-routes", s.authenticated(s.handleCreateNotificationRoute))
 	s.mux.Handle("DELETE /api/v1/notification-routes/{id}", s.authenticated(s.handleDeleteNotificationRoute))
 	s.mux.Handle("POST /api/v1/notification-routes/{id}/test", s.authenticated(s.handleTestNotificationRoute))
 	s.mux.Handle("POST /api/v1/notification-routes/{id}/pause", s.authenticated(s.handlePauseNotificationRoute))
 	s.mux.Handle("POST /api/v1/notification-routes/{id}/resume", s.authenticated(s.handleResumeNotificationRoute))
+	s.mux.Handle("GET /api/v1/notifications/deliveries", s.authenticated(s.handleListNotificationDeliveries))
 	// about one person. POST because the identifier is PII that does not
 	// belong in a URL -- see the handler.
 	s.mux.Handle("POST /api/v1/dsar/export", s.authenticated(s.handleDSARExport))

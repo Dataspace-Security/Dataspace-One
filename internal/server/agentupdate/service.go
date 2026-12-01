@@ -22,6 +22,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/rollout"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 )
 
 // Soak is how long an agent version holds in a ring before it may widen at
@@ -58,6 +59,11 @@ const (
 	// MaxVerdictTimeoutRate is verdict timeouts per device on the version: a
 	// shim that stops getting answers is failing open.
 	MaxVerdictTimeoutRate = 2.0
+	// MaxVerdictOverloadRate is saturated-engine (overload) fail-opens per
+	// device on the version: the decision queue is full and the engine lets
+	// operations through without deciding them. The whole ring is failing
+	// open, so it holds a promotion just like timeouts.
+	MaxVerdictOverloadRate = 2.0
 )
 
 var (
@@ -187,6 +193,14 @@ func Judge(h store.AgentRingHealth) (ok bool, reason string) {
 			return false, fmt.Sprintf("%.1f verdict timeouts per device on this version (limit %.1f) — the shim is failing open",
 				t, MaxVerdictTimeoutRate)
 		}
+		// An overload is the same protection-off state, one step worse:
+		// the engine was not late on a decision, it could not take one.
+		// Older servers store no overload figure, so a zero never holds a
+		// ring that would otherwise promote.
+		if o := float64(h.VerdictOverloads) / float64(h.OnVersion); o > MaxVerdictOverloadRate {
+			return false, fmt.Sprintf("%.1f verdict overloads per device on this version (limit %.1f) — the decision engine is saturated and failing open",
+				o, MaxVerdictOverloadRate)
+		}
 	}
 	return true, ""
 }
@@ -200,6 +214,13 @@ func soakFor(u store.AgentUpdateRollout) time.Duration {
 
 // Assess judges whether a rolling update's current ring may widen.
 func (s *Service) Assess(ctx context.Context, u store.AgentUpdateRollout) (Assessment, error) {
+	return s.assess(ctx, nil, u)
+}
+
+// assess is the read-only judgement Assess makes; when tx is non-nil every
+// read runs inside the transaction the caller holds, so a ring judged under
+// it advances under the same one.
+func (s *Service) assess(ctx context.Context, tx pgx.Tx, u store.AgentUpdateRollout) (Assessment, error) {
 	now := s.now()
 	soak := soakFor(u)
 	a := Assessment{
@@ -207,7 +228,13 @@ func (s *Service) Assess(ctx context.Context, u store.AgentUpdateRollout) (Asses
 		Soaked:     now.Sub(u.RingEnteredAt) >= soak,
 		SoakEndsAt: u.RingEnteredAt.Add(soak),
 	}
-	h, err := s.db.AgentRingHealthFor(ctx, u.TenantID, u.Ring, u.Version, now.Add(-SilentAfter), u.RingEnteredAt)
+	var h store.AgentRingHealth
+	var err error
+	if tx == nil {
+		h, err = s.db.AgentRingHealthFor(ctx, u.TenantID, u.Ring, u.Version, now.Add(-SilentAfter), u.RingEnteredAt)
+	} else {
+		h, err = s.db.AgentRingHealthForTx(ctx, tx, u.TenantID, u.Ring, u.Version, now.Add(-SilentAfter), u.RingEnteredAt)
+	}
 	if err != nil {
 		return Assessment{}, fmt.Errorf("agentupdate: read ring health: %w", err)
 	}
@@ -269,7 +296,12 @@ func (s *Service) Assess(ctx context.Context, u store.AgentUpdateRollout) (Asses
 	if u.Speed == rollout.SpeedEmergency {
 		return a, nil
 	}
-	w, err := s.db.GetRolloutWindow(ctx, u.TenantID)
+	var w store.RolloutWindow
+	if tx == nil {
+		w, err = s.db.GetRolloutWindow(ctx, u.TenantID)
+	} else {
+		w, err = s.db.GetRolloutWindowTx(ctx, tx, u.TenantID)
+	}
 	if err != nil {
 		return Assessment{}, fmt.Errorf("agentupdate: read promotion window: %w", err)
 	}
@@ -287,6 +319,22 @@ func (s *Service) Assess(ctx context.Context, u store.AgentUpdateRollout) (Asses
 
 // Start begins rolling version out from the pilot ring.
 func (s *Service) Start(ctx context.Context, tenantID uuid.UUID, version, speed string, by *uuid.UUID) (store.AgentUpdateRollout, error) {
+	u, err := s.PrepareStart(ctx, tenantID, version, speed, by)
+	if err != nil {
+		return store.AgentUpdateRollout{}, err
+	}
+	return s.db.CreateAgentUpdate(ctx, u, nil)
+}
+
+// PrepareStart does every read and the signing a start needs and returns the
+// rollout ready to be written, without writing it: it validates the speed,
+// loads and checks the release, refuses a downgrade or a repeat, and draws and
+// signs the sequence number. It runs those on its own connections, so a
+// handler may open one tenant transaction afterwards and land the row and the
+// audit line that records it together (P1-1): the sequence draw and the write
+// are then one step apart, and a start that fails to commit has simply
+// consumed a number the tenant will not see, which the design already allows.
+func (s *Service) PrepareStart(ctx context.Context, tenantID uuid.UUID, version, speed string, by *uuid.UUID) (store.AgentUpdateRollout, error) {
 	if !s.Configured() {
 		return store.AgentUpdateRollout{}, ErrNotConfigured
 	}
@@ -337,7 +385,15 @@ func (s *Service) Start(ctx context.Context, tenantID uuid.UUID, version, speed 
 	default:
 		u.AutoPromote, u.SoakSeconds = true, &soak
 	}
-	return s.db.CreateAgentUpdate(ctx, u, nil)
+	return u, nil
+}
+
+// StartTx opens the rolling row inside a transaction the caller holds, so
+// the update and the audit row that records it commit or roll back together
+// (P1-1). The row is already prepared (PrepareStart), so this is the write
+// step only.
+func (s *Service) StartTx(ctx context.Context, tx pgx.Tx, u store.AgentUpdateRollout) (store.AgentUpdateRollout, error) {
+	return s.db.CreateAgentUpdateTx(ctx, tx, u, nil)
 }
 
 // generalVersion is the version the general ring is on: the newest update
@@ -460,7 +516,23 @@ func (s *Service) auditSkip(ctx context.Context, u store.AgentUpdateRollout, to 
 //
 // Only after the pilot ring has passed (rollout.ErrPilotNotPassed).
 func (s *Service) PromoteThroughRings(ctx context.Context, tenantID, id uuid.UUID) (rollout.Walk, store.AgentUpdateRollout, error) {
-	u, err := s.db.AgentUpdateByID(ctx, tenantID, id)
+	var walk rollout.Walk
+	var u store.AgentUpdateRollout
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		walk, u, err = s.PromoteThroughRingsTx(ctx, tx, tenantID, id)
+		return err
+	})
+	return walk, u, err
+}
+
+// PromoteThroughRingsTx is the walk under a transaction the caller holds:
+// every window read, ring judgement, and advance in the walk runs on that
+// one transaction, so a console handler that records the act on the audit
+// chain does it in the same transaction (P1-1), and a walk that is refused
+// part-way rolls its earlier advances back with it.
+func (s *Service) PromoteThroughRingsTx(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID) (rollout.Walk, store.AgentUpdateRollout, error) {
+	u, err := s.db.AgentUpdateByIDTx(ctx, tx, id)
 	if err != nil {
 		return rollout.Walk{}, u, err
 	}
@@ -476,7 +548,7 @@ func (s *Service) PromoteThroughRings(ctx context.Context, tenantID, id uuid.UUI
 	walk := rollout.Walk{FromRing: int(u.Ring), Ring: int(u.Ring), RingName: rollout.RingName(u.Ring)}
 	for u.Ring < store.MaxRing {
 		now := s.now()
-		w, err := s.db.GetRolloutWindow(ctx, tenantID)
+		w, err := s.db.GetRolloutWindowTx(ctx, tx, tenantID)
 		if err != nil {
 			return walk, u, fmt.Errorf("agentupdate: read promotion window: %w", err)
 		}
@@ -484,7 +556,7 @@ func (s *Service) PromoteThroughRings(ctx context.Context, tenantID, id uuid.UUI
 			walk.Stop(rollout.RingName(u.Ring), why, frozen)
 			break
 		}
-		a, err := s.Assess(ctx, u)
+		a, err := s.assess(ctx, tx, u)
 		if err != nil {
 			return walk, u, err
 		}
@@ -492,7 +564,7 @@ func (s *Service) PromoteThroughRings(ctx context.Context, tenantID, id uuid.UUI
 			walk.Stop(rollout.RingName(u.Ring), a.Reason, false)
 			break
 		}
-		ring, err := s.db.AdvanceAgentUpdate(ctx, tenantID, id, u.Ring, now)
+		ring, err := s.db.AdvanceAgentUpdateTx(ctx, tx, tenantID, id, u.Ring, now)
 		if err != nil {
 			if errors.Is(err, store.ErrAgentUpdateHeld) {
 				walk.Stop(rollout.RingName(u.Ring), "agent updates are held at the pilot ring; switch Security controls back to Automatic first", false)
@@ -515,14 +587,30 @@ func (s *Service) PromoteThroughRings(ctx context.Context, tenantID, id uuid.UUI
 // all "not yet", which the person promoting overrides; a failed health check
 // or a freeze needs force.
 func (s *Service) PromoteByHand(ctx context.Context, tenantID, id uuid.UUID, force bool) (Assessment, int16, error) {
-	u, err := s.db.AgentUpdateByID(ctx, tenantID, id)
+	var a Assessment
+	var ring int16
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		a, ring, err = s.PromoteByHandTx(ctx, tx, tenantID, id, force)
+		return err
+	})
+	return a, ring, err
+}
+
+// PromoteByHandTx runs the whole promote under a transaction the caller holds:
+// the row read, the ring's health judgement, and the advance all run on that
+// one transaction, so a handler that records the act on the audit chain does
+// it in the same transaction (P1-1), and a ring judged here is widened under
+// the very same lock.
+func (s *Service) PromoteByHandTx(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID, force bool) (Assessment, int16, error) {
+	u, err := s.db.AgentUpdateByIDTx(ctx, tx, id)
 	if err != nil {
 		return Assessment{}, 0, err
 	}
 	if u.Status != "rolling" {
 		return Assessment{}, 0, store.ErrNoAgentUpdate
 	}
-	a, err := s.Assess(ctx, u)
+	a, err := s.assess(ctx, tx, u)
 	if err != nil {
 		return Assessment{}, 0, err
 	}
@@ -533,7 +621,7 @@ func (s *Service) PromoteByHand(ctx context.Context, tenantID, id uuid.UUID, for
 		// A freeze holds a promote by hand whatever the ring is waiting for
 		// (its soak, reporting devices, or a person). Assess reads the
 		// window only for a ring that would otherwise widen, so read it here.
-		w, err := s.db.GetRolloutWindow(ctx, tenantID)
+		w, err := s.db.GetRolloutWindowTx(ctx, tx, tenantID)
 		if err != nil {
 			return a, 0, fmt.Errorf("agentupdate: read promotion window: %w", err)
 		}
@@ -545,7 +633,7 @@ func (s *Service) PromoteByHand(ctx context.Context, tenantID, id uuid.UUID, for
 	// u.Ring, not the row's ring when the advance lands: a second operator
 	// may have widened it while this assessment was in flight, and the
 	// advance must then be a refusal, not a skip of a freshly entered ring.
-	ring, err := s.db.AdvanceAgentUpdate(ctx, tenantID, id, u.Ring, s.now())
+	ring, err := s.db.AdvanceAgentUpdateTx(ctx, tx, tenantID, id, u.Ring, s.now())
 	return a, ring, err
 }
 
@@ -554,46 +642,75 @@ func (s *Service) Halt(ctx context.Context, tenantID, id uuid.UUID, reason strin
 	return s.db.HaltAgentUpdate(ctx, tenantID, id, reason)
 }
 
+// HaltTx stops a rolling update where it is, inside a transaction the caller
+// holds, so a handler can record the halt on the audit chain in the same
+// transaction (P1-1).
+func (s *Service) HaltTx(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID, reason string) error {
+	return s.db.HaltAgentUpdateTx(ctx, tx, tenantID, id, reason)
+}
+
 // Rollback sends every ring back to the version the update replaced. The
 // update is closed as rolled_back and a rollback row, complete at every ring,
 // offers the earlier version with a signed rollback flag: the one offer an
 // agent accepts that is older than what it runs.
 func (s *Service) Rollback(ctx context.Context, tenantID, id uuid.UUID, by *uuid.UUID) (store.AgentUpdateRollout, error) {
-	if s.signer == nil {
-		return store.AgentUpdateRollout{}, ErrNotConfigured
-	}
-	u, err := s.db.AgentUpdateByID(ctx, tenantID, id)
+	u, row, err := s.PrepareRollback(ctx, tenantID, id, by)
 	if err != nil {
 		return store.AgentUpdateRollout{}, err
 	}
+	return s.db.CreateAgentUpdate(ctx, row, &u.ID)
+}
+
+// PrepareRollback does every read and the signing a rollback needs, on its
+// own connections, and returns the two pieces the write step needs: the update
+// being rolled back (whose row must close) and the signed rollback row ready
+// to be written. It writes nothing, so a handler opens one tenant transaction
+// afterwards and lands the rollback row, the close of the original, and the
+// audit line that records them together (P1-1).
+func (s *Service) PrepareRollback(ctx context.Context, tenantID, id uuid.UUID, by *uuid.UUID) (store.AgentUpdateRollout, store.AgentUpdateRollout, error) {
+	if s.signer == nil {
+		return store.AgentUpdateRollout{}, store.AgentUpdateRollout{}, ErrNotConfigured
+	}
+	u, err := s.db.AgentUpdateByID(ctx, tenantID, id)
+	if err != nil {
+		return store.AgentUpdateRollout{}, store.AgentUpdateRollout{}, err
+	}
 	if u.Rollback || u.PreviousVersion == nil || *u.PreviousVersion == "" {
-		return store.AgentUpdateRollout{}, ErrNothingToRollBack
+		return u, store.AgentUpdateRollout{}, ErrNothingToRollBack
 	}
 	switch u.Status {
 	case "rolling", "halted", "complete":
 	default:
-		return store.AgentUpdateRollout{}, ErrNothingToRollBack
+		return u, store.AgentUpdateRollout{}, ErrNothingToRollBack
 	}
 	recent, err := s.db.ListAgentUpdates(ctx, tenantID, 100)
 	if err != nil {
-		return store.AgentUpdateRollout{}, err
+		return u, store.AgentUpdateRollout{}, err
 	}
 	if len(recent) > 0 && recent[0].ID != u.ID {
-		return store.AgentUpdateRollout{}, ErrNewerExists
+		return u, store.AgentUpdateRollout{}, ErrNewerExists
 	}
 
 	target := *u.PreviousVersion
 	files := s.filesFor(target, recent)
 	descriptor, signature, seq, err := s.sign(ctx, tenantID, target, true, files)
 	if err != nil {
-		return store.AgentUpdateRollout{}, err
+		return u, store.AgentUpdateRollout{}, err
 	}
 	bad := u.Version
-	return s.db.CreateAgentUpdate(ctx, store.AgentUpdateRollout{
+	row := store.AgentUpdateRollout{
 		TenantID: tenantID, Version: target, PreviousVersion: &bad, Rollback: true,
 		Ring: store.MaxRing, Status: "complete", Speed: u.Speed, AutoPromote: true,
 		Files: files, Descriptor: descriptor, Signature: signature, StartedBy: by, Seq: seq,
-	}, &u.ID)
+	}
+	return u, row, nil
+}
+
+// RollbackTx writes the prepared rollback row and closes the original update,
+// inside a transaction the caller holds, so the rollback and the audit row
+// that records it commit or roll back together (P1-1).
+func (s *Service) RollbackTx(ctx context.Context, tx pgx.Tx, u, row store.AgentUpdateRollout) (store.AgentUpdateRollout, error) {
+	return s.db.CreateAgentUpdateTx(ctx, tx, row, &u.ID)
 }
 
 // filesFor finds the sums for a version being rolled back to: the release on

@@ -45,6 +45,10 @@ func manifestPackage(p Package) manifest.Package {
 		Archive:         p.Archive,
 		Portable:        p.Portable,
 		Msix:            p.Msix,
+		Driver:          p.Driver,
+		Firmware:        p.Firmware,
+		Feature:         p.Feature,
+		Repair:          p.Repair,
 	}
 }
 
@@ -66,13 +70,13 @@ func ticketNotAfter(now time.Time, deadline *time.Time) time.Time {
 // it refuses unless the package is approved (a revoked package may only be
 // rolled back) and the deployment is active, and unless somebody approved.
 func buildTicket(now time.Time, tenantID, deviceID uuid.UUID, d Deployment, p Package,
-	approvals []Approval, keyID string) (protocol.PatchTicket, error) {
+	approvals []Approval, keyID string, restartAllowed bool) (protocol.PatchTicket, error) {
 
 	op := d.Operation
 	if op == "" {
 		op = protocol.PatchOpInstall
 	}
-	if op != protocol.PatchOpInstall && op != protocol.PatchOpRollback {
+	if op != protocol.PatchOpInstall && op != protocol.PatchOpRollback && op != protocol.PatchOpRepair {
 		return protocol.PatchTicket{}, errf(ErrInvalid, "unknown operation %q", op)
 	}
 	if d.State != "active" {
@@ -112,35 +116,74 @@ func buildTicket(now time.Time, tenantID, deviceID uuid.UUID, d Deployment, p Pa
 	for _, a := range approvals {
 		refs = append(refs, protocol.ApprovalRef{By: a.By, At: a.At})
 	}
+	hcs := make([]protocol.HealthCheck, 0, len(d.HealthChecks))
+	for _, c := range d.HealthChecks {
+		hcs = append(hcs, protocol.HealthCheck{Type: c.Type, Name: c.Name})
+	}
 	now = now.UTC()
-	return protocol.PatchTicket{
+	tk := protocol.PatchTicket{
 		V:            protocol.PatchTicketVersion,
 		TicketID:     uuid.NewString(),
 		TenantID:     tenantID.String(),
 		DeviceID:     deviceID.String(),
 		DeploymentID: d.DeploymentID,
 		PackageID:    p.PackageID,
+		Kind:         p.Kind,
 		Operation:    op,
 		SHA256:       p.SHA256,
 		Size:         p.Size,
 		FileName:     p.FileName,
 		Package:      pkgJSON,
 		ApprovalRefs: refs,
+		KeepAppsOpen: d.KeepAppsOpen,
+		HealthChecks: hcs,
 		Policy: protocol.DeliveryPolicy{
 			DeadlineAt:       deadline,
 			WindowStart:      d.WindowStart,
 			WindowEnd:        d.WindowEnd,
+			WindowDays:       d.WindowDays,
+			WindowTimezone:   d.WindowTZ,
 			RebootPolicy:     d.RebootPolicy,
 			IgnoreWindows:    d.IgnoreWindows,
 			AdminOnly:        d.AdminOnly,
 			BandwidthKbps:    d.BandwidthKbps,
 			DeferStepMinutes: d.DeferStepMinutes,
 			PolicyRev:        d.PolicyRev,
+			RestartAllowed:   restartAllowed,
+			RestartForbidden: !restartAllowed,
 		},
 		IssuedAt: now,
 		NotAfter: ticketNotAfter(now, deadline),
 		KeyID:    keyID,
-	}, nil
+	}
+	return tk, nil
+}
+
+// shapeTicketForAgent drops every ticket field an agent built from main does
+// not know. Those agents decode with DisallowUnknownFields, so one extra
+// field makes them refuse the ticket and the fleet stops patching. A lenient
+// agent has said, on its sync, that it accepts unknown fields. The version
+// string is not used: releases from main are already numbered past 0.10.1.
+//
+// A repair cannot be expressed in the old shape, so it is not signed. The
+// assignment stays pending until that device runs an agent that accepts it.
+// An old agent treats the maintenance window as UTC and does not see a
+// restart prohibition; those apply once it checks in as lenient.
+func shapeTicketForAgent(tk protocol.PatchTicket, lenient bool) (protocol.PatchTicket, error) {
+	if lenient {
+		return tk, nil
+	}
+	if tk.Operation == protocol.PatchOpRepair {
+		return protocol.PatchTicket{}, errf(ErrForbidden, "this device's agent cannot take a repair ticket")
+	}
+	tk.Kind = ""
+	tk.KeepAppsOpen = false
+	tk.HealthChecks = nil
+	tk.Policy.WindowDays = nil
+	tk.Policy.WindowTimezone = ""
+	tk.Policy.RestartAllowed = false
+	tk.Policy.RestartForbidden = false
+	return tk, nil
 }
 
 var errNoTicketSigner = errors.New("patch: no signing key loaded")

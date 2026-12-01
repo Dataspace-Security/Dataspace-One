@@ -503,5 +503,11 @@ describe("words for stored codes (I-8 low)", () => {
     expect(verdictOutcome({ verdict: "block", enforced: false })).toBe("Would block");
     expect(verdictOutcome({ verdict: "block", enforced: true })).toBe("Blocked");
     expect(verdictOutcome({ verdict: "some_verdict", enforced: true })).toBe("Some verdict");
+    // Fail-open timeout: the operation went through even under a block verdict.
+    expect(verdictOutcome({ verdict: "block", enforced: false, answered_by_timeout: true })).toBe(
+      "Let through (timed out)",
+    );
+    // An enforced verdict is never timeout-answered.
+    expect(verdictOutcome({ verdict: "block", enforced: true, answered_by_timeout: true })).toBe("Blocked");
   });
 });

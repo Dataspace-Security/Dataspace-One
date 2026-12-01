@@ -155,6 +155,9 @@ export function Login({
     ...(methods.oidc || methods.saml || !knownTenant || sharedGoogle
       ? [{ id: "sso" as const, label: "Single sign-on", icon: ShieldCheck }]
       : []),
+    ...(methods.local_auth
+      ? [{ id: "local" as const, label: "Password", icon: KeyRound }]
+      : []),
     ...(methods.email_otp
       ? [{ id: "otp" as const, label: "Email code", icon: Mail }]
       : []),
@@ -206,6 +209,22 @@ export function Login({
               onSignedIn={onSignedIn}
               setError={setError}
             />
+          ) : null}
+
+          {activeTab === "local" ? (
+            <LocalPasswordTab
+              onSignedIn={onSignedIn}
+              setError={setError}
+            />
+          ) : null}
+          {methods.local_auth && activeTab !== "local" && activeTab !== "recovery" ? (
+            <button
+              type="button"
+              className="mt-3 flex w-full justify-center text-[13px] font-medium text-link hover:underline"
+              onClick={() => setTab("local")}
+            >
+              Sign in with email &amp; password
+            </button>
           ) : null}
 
           {activeTab === "token" ? (
@@ -390,6 +409,62 @@ function TroubleSigningIn({
 
 /** Light / dark / system, top-right of the form side (the shell's own
  *  toggle; the choice is stored where the shell reads it). */
+function LocalPasswordTab({
+  onSignedIn,
+  setError,
+}: {
+  onSignedIn: (s: SessionInfo) => void;
+  setError: (e: string | undefined) => void;
+}) {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    try {
+      const info = await api.localLogin(email.trim(), password);
+      onSignedIn(info);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not sign in");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <form onSubmit={submit} className="mt-3 flex flex-col gap-3">
+      <div className="field">
+        <label htmlFor="local-email">Work email</label>
+        <Input
+          id="local-email"
+          type="email"
+          autoComplete="username"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          required
+        />
+      </div>
+      <div className="field">
+        <label htmlFor="local-password">Password</label>
+        <Input
+          id="local-password"
+          type="password"
+          autoComplete="current-password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+        />
+      </div>
+      <Button type="submit" disabled={busy || !email.trim() || !password}>
+        {busy ? "Signing in…" : "Sign in"}
+      </Button>
+    </form>
+  );
+}
+
 function LoginThemeToggle() {
   return (
     <div className="absolute top-5 right-5 [&_button]:size-10 [&_button]:rounded-lg [&_button]:bg-intent-neutral [&_button]:text-intent-neutral-foreground">

@@ -7,14 +7,17 @@
 package mailer
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"strings"
 	"time"
@@ -69,6 +72,18 @@ type SMTPSender struct {
 	Username, Password string
 	// From is the envelope and header sender.
 	From string
+	// RelayCACert is a custom CA certificate (PEM-encoded) used to verify the
+	// SMTP relay's TLS certificate. Empty uses the system CA pool.
+	RelayCACert string
+	// ImplicitTLS connects with TLS from the start (port 465), skipping
+	// STARTTLS. When true, the Port should normally be "465".
+	ImplicitTLS bool
+	// AuthMode selects the SMTP authentication mechanism: "plain" (default),
+	// "login", or "none".
+	AuthMode string
+	// InternalDestinationsOnly refuses to send to external addresses. Used
+	// for air-gapped deployments that must not relay outside their network.
+	InternalDestinationsOnly bool
 }
 
 // ErrNotConfigured means Host or From is empty -- the zero value, not a
@@ -133,7 +148,11 @@ func (m *SMTPSender) open(ctx context.Context) (*smtp.Client, error) {
 	}
 	port := m.Port
 	if port == "" {
-		port = "587"
+		if m.ImplicitTLS {
+			port = "465"
+		} else {
+			port = "587"
+		}
 	}
 	addr := net.JoinHostPort(m.Host, port)
 
@@ -145,29 +164,185 @@ func (m *SMTPSender) open(ctx context.Context) (*smtp.Client, error) {
 	}
 	_ = conn.SetDeadline(time.Now().Add(writeTimeout))
 
+	if m.ImplicitTLS {
+		tlsCfg, err := m.tlsConfig()
+		if err != nil {
+			conn.Close()
+			return nil, fmt.Errorf("mailer: tls config: %w", err)
+		}
+		tlsConn := tls.Client(conn, tlsCfg)
+		if err := tlsConn.HandshakeContext(ctx); err != nil {
+			conn.Close()
+			return nil, fmt.Errorf("mailer: implicit tls handshake: %w", err)
+		}
+		conn = tlsConn
+	}
+
 	client, err := smtp.NewClient(conn, m.Host)
 	if err != nil {
 		conn.Close()
 		return nil, fmt.Errorf("mailer: smtp handshake: %w", err)
 	}
 
-	if ok, _ := client.Extension("STARTTLS"); !ok {
-		client.Close()
-		return nil, fmt.Errorf("mailer: %s does not offer STARTTLS; refusing to send a sign-in code in clear", m.Host)
-	}
-	if err := client.StartTLS(&tls.Config{ServerName: m.Host}); err != nil {
-		client.Close()
-		return nil, fmt.Errorf("mailer: starttls: %w", err)
+	if !m.ImplicitTLS {
+		if ok, _ := client.Extension("STARTTLS"); !ok {
+			client.Close()
+			return nil, fmt.Errorf("mailer: %s does not offer STARTTLS; refusing to send a sign-in code in clear", m.Host)
+		}
+		tlsCfg, err := m.tlsConfig()
+		if err != nil {
+			client.Close()
+			return nil, fmt.Errorf("mailer: tls config: %w", err)
+		}
+		if err := client.StartTLS(tlsCfg); err != nil {
+			client.Close()
+			return nil, fmt.Errorf("mailer: starttls: %w", err)
+		}
 	}
 
-	if m.Username != "" {
-		auth := smtp.PlainAuth("", m.Username, m.Password, m.Host)
+	authMode := strings.ToLower(strings.TrimSpace(m.AuthMode))
+	if authMode == "" {
+		authMode = "plain"
+	}
+	if m.Username != "" && authMode != "none" {
+		var auth smtp.Auth
+		switch authMode {
+		case "login":
+			auth = &loginAuth{username: m.Username, password: m.Password}
+		default:
+			auth = smtp.PlainAuth("", m.Username, m.Password, m.Host)
+		}
 		if err := client.Auth(auth); err != nil {
 			client.Close()
 			return nil, fmt.Errorf("mailer: authenticate: %w", err)
 		}
 	}
 	return client, nil
+}
+
+// tlsConfig builds a tls.Config for the SMTP connection, using a custom CA
+// when RelayCACert is set.
+func (m *SMTPSender) tlsConfig() (*tls.Config, error) {
+	cfg := &tls.Config{ServerName: m.Host}
+	if m.RelayCACert != "" {
+		pool := x509.NewCertPool()
+		certBlock, _ := pemDecode([]byte(m.RelayCACert))
+		if certBlock == nil {
+			return nil, fmt.Errorf("mailer: relay_ca_cert is not valid PEM")
+		}
+		if _, err := x509.ParseCertificate(certBlock); err != nil {
+			return nil, fmt.Errorf("mailer: relay_ca_cert parse: %w", err)
+		}
+		pool.AppendCertsFromPEM([]byte(m.RelayCACert))
+		cfg.RootCAs = pool
+	}
+	return cfg, nil
+}
+
+// pemDecode extracts the first PEM block from data and returns its DER bytes
+// and the remaining bytes after the block.
+func pemDecode(data []byte) (der, rest []byte) {
+	for len(data) > 0 {
+		marker := []byte("-----BEGIN ")
+		endMarker := []byte("-----END ")
+		start := bytesIndex(data, marker)
+		if start < 0 {
+			return nil, data
+		}
+		start += len(marker)
+		endStart := bytesIndex(data[start:], endMarker)
+		if endStart < 0 {
+			return nil, data
+		}
+		endStart += start + len(endMarker)
+		endEnd := bytesIndex(data[endStart:], []byte("-----"))
+		if endEnd < 0 {
+			return nil, data
+		}
+		endEnd += endStart + len([]byte("-----"))
+		bodyStart := bytesIndex(data, []byte("\n\n"))
+		if bodyStart < 0 {
+			bodyStart = bytesIndex(data, []byte("\r\n\r\n"))
+		}
+		if bodyStart < 0 {
+			return nil, data
+		}
+		bodyStart++
+		bodyEnd := endStart
+		bodyText := data[bodyStart:bodyEnd]
+		out := make([]byte, 0, len(bodyText))
+		for _, line := range strings.Split(string(bodyText), "\n") {
+			line = strings.TrimSpace(line)
+			if line == "" || strings.HasPrefix(line, "-") {
+				continue
+			}
+			out = append(out, line...)
+		}
+		rest = data[endEnd:]
+		return out, rest
+	}
+	return nil, data
+}
+
+// bytesIndex returns the index of needle in haystack, or -1.
+func bytesIndex(haystack, needle []byte) int {
+	for i := 0; i <= len(haystack)-len(needle); i++ {
+		if bytes.Equal(haystack[i:i+len(needle)], needle) {
+			return i
+		}
+	}
+	return -1
+}
+
+// loginAuth returns an smtp.Auth that implements the LOGIN mechanism.
+type loginAuth struct {
+	username, password string
+}
+
+func (a *loginAuth) Start(_ *smtp.ServerInfo) (string, []byte, error) {
+	return "LOGIN", nil, nil
+}
+
+func (a *loginAuth) Next(fromServer []byte, more bool) ([]byte, error) {
+	if more {
+		switch {
+		case bytes.Equal(fromServer, []byte("Username:")):
+			return []byte(a.username), nil
+		case bytes.Equal(fromServer, []byte("Password:")):
+			return []byte(a.password), nil
+		default:
+			return nil, fmt.Errorf("unexpected LOGIN challenge: %s", fromServer)
+		}
+	}
+	return nil, nil
+}
+
+// internalDestination reports whether to is an internal address. When
+// InternalDestinationsOnly is on, only the sender's own domain and the
+// tenant's registered domains are internal.
+func (m *SMTPSender) internalDestination(to string) bool {
+	if !m.InternalDestinationsOnly {
+		return true
+	}
+	addr, err := mail.ParseAddress(to)
+	if err != nil {
+		return false
+	}
+	domain := ""
+	if idx := strings.LastIndex(addr.Address, "@"); idx >= 0 {
+		domain = strings.ToLower(addr.Address[idx+1:])
+	}
+	// The sender's own From domain is always internal.
+	fromAddr, _ := mail.ParseAddress(m.From)
+	if fromAddr != nil {
+		if idx := strings.LastIndex(fromAddr.Address, "@"); idx >= 0 {
+			if strings.ToLower(fromAddr.Address[idx+1:]) == domain {
+				return true
+			}
+		}
+	}
+	// Without a tenant-domain list we cannot make a decision, so we refuse.
+	return false
 }
 
 func (m *SMTPSender) Send(ctx context.Context, to, subject, body string) error {
@@ -182,6 +357,9 @@ func (m *SMTPSender) SendWithAttachments(ctx context.Context, to, subject, body 
 }
 
 func (m *SMTPSender) deliver(ctx context.Context, to, msg string) error {
+	if !m.internalDestination(to) {
+		return fmt.Errorf("mailer: internal_destinations_only is on; refusing external address %s", to)
+	}
 	client, err := m.open(ctx)
 	if err != nil {
 		return err

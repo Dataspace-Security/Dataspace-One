@@ -1291,7 +1291,10 @@ function WhoFact({ incident, others }: { incident: Incident; others: number }) {
  * minutes, the fleet's own rule).
  */
 function DeviceFact({ incident, device }: { incident: Incident; device: Device | null }) {
-  const name = device?.Hostname || incident.hostname || shortPath(incident.device_id, 20) || "—";
+  const name =
+    device?.Hostname ||
+    incident.hostname ||
+    (incident.device_id ? `ID ${shortPath(incident.device_id, 20)}` : "—");
   const os = device ? osDisplay(device.OS, device.OSVersion) : undefined;
   const seen = device?.LastSeenAt ? Date.now() - new Date(device.LastSeenAt).getTime() : undefined;
   const meta = device

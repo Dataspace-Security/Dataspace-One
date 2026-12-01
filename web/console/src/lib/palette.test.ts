@@ -99,7 +99,7 @@ describe("pages", () => {
       "/",
       "/incidents",
       "/events",
-      "/approvals",
+      "/requests",
     ]);
     expect(owner).toContain("/settings/sign-in");
     expect(owner).toContain("/data-types/fingerprints");
@@ -111,6 +111,31 @@ describe("pages", () => {
       expect(to).not.toContain("/members");
       // Settings itself is everyone's: it holds integrations and approvals.
       expect(to).toContain("/settings");
+    }
+  });
+
+  it("lists the two stand-alone pages for every role, after the section pages", () => {
+    for (const role of ["owner", "admin", "analyst", "auditor"]) {
+      const pages = pagesFor(role);
+      const to = pages.map((p) => p.to);
+      // Both are open to every console role (the Settings tiles and the
+      // Topbar / workspace switcher reach them), so every role's palette
+      // offers them.
+      expect(to).toContain("/my-activity");
+      expect(to).toContain("/workspaces");
+      // They stay out of the section model: no section tab names them.
+      const last = to.slice(-2);
+      expect(last).toEqual(["/my-activity", "/workspaces"]);
+      expect(new Set(to).size).toBe(to.length);
+      // Their palette rows answer to their own names, as the browser tab
+      // and the Settings tile do.
+      expect(pageItems(role, "my activity")[0]?.to).toBe("/my-activity");
+      expect(pageItems(role, "workspace")[0]?.to).toBe("/workspaces");
+      expect(pageItems(role, "my activity")[0]?.title).toBe("My activity");
+      expect(pageItems(role, "workspace")[0]?.title).toBe("Workspaces");
+      // The transient flows stay URL-only: the palette never lists them.
+      for (const t of ["/welcome", "/devices/add", "/signup", "/status"])
+        expect(to).not.toContain(t);
     }
   });
 
@@ -309,8 +334,8 @@ describe("page names", () => {
   });
 
   it("finds the renamed sidebar rows by their sidebar labels and their old names", () => {
-    expect(pageItems("owner", "requests")[0]!.to).toBe("/approvals");
-    expect(pageItems("owner", "exception")[0]!.to).toBe("/approvals");
+    expect(pageItems("owner", "requests")[0]!.to).toBe("/requests");
+    expect(pageItems("owner", "exception")[0]!.to).toBe("/requests");
     expect(pageItems("owner", "overview")[0]!.to).toBe("/");
     expect(pageItems("owner", "events")[0]!.to).toBe("/events");
   });

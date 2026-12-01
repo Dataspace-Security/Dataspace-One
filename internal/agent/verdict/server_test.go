@@ -20,7 +20,7 @@ import (
 // deciderFunc adapts a function to the Decider interface.
 type deciderFunc func(collector.Observation) (verdict.Result, error)
 
-func (f deciderFunc) Evaluate(obs collector.Observation) (verdict.Result, error) { return f(obs) }
+func (f deciderFunc) Evaluate(_ context.Context, obs collector.Observation) (verdict.Result, error) { return f(obs) }
 
 // blockAll is the decider a policy that stops everything would produce.
 func blockAll() deciderFunc {
@@ -75,6 +75,7 @@ func start(t *testing.T, d verdict.Decider, budget time.Duration) *harness {
 	return &harness{server: srv, conn: conn, cancel: cancel}
 }
 
+
 // ask sends one request and waits for its answer.
 func (h *harness) ask(t *testing.T, req verdict.Request) verdict.Response {
 	t.Helper()
@@ -122,6 +123,73 @@ func TestBlockingPolicyDenies(t *testing.T) {
 //
 // The agent holding a file operation open is the whole machine stalling. When
 // we cannot decide in time we permit, and we do it on our own deadline rather
+// The decider is handed the channel's budgeted context. That is what lets a
+// recording decider tell "my evaluation finished in time" from "the channel
+// already answered allow and I am late": on the late path the same context
+// reports DeadlineExceeded, which is how the recorded event learns that the
+// block it computed never happened (protocol.AnsweredByTimeout).
+func TestDeciderSeesTheBudget(t *testing.T) {
+	type probe struct {
+		hasDeadline bool
+		err         error // ctx.Err() at the moment of evaluation
+	}
+	p := probe{}
+	spy := deciderFuncWithCtx(func(ctx context.Context, obs collector.Observation) (verdict.Result, error) {
+		_, p.hasDeadline = ctx.Deadline()
+		p.err = ctx.Err()
+		return verdict.Result{Verdict: policy.Allow}, nil
+	})
+
+	h := start(t, spy, verdict.Budget)
+	resp := h.ask(t, usbCopy(9001))
+	if resp.Decision != verdict.DecisionAllow {
+		t.Fatalf("decision = %d, want allow", resp.Decision)
+	}
+	if !p.hasDeadline {
+		t.Error("the decider's context does not carry the channel's decision budget; "+
+			"a recording decider cannot detect a fail-open timeout")
+	}
+	if p.err != nil {
+		t.Errorf("in-time answer saw ctx.Err() = %v, want nil", p.err)
+	}
+
+	// The late case: the decider still running when the budget expires sees
+	// DeadlineExceeded on the very context the server handed it.
+	late := make(chan struct{})
+	fin := make(chan probe, 1)
+	slow := deciderFuncWithCtx(func(ctx context.Context, obs collector.Observation) (verdict.Result, error) {
+		<-late
+		_, hasDeadline := ctx.Deadline()
+		fin <- probe{hasDeadline: hasDeadline, err: ctx.Err()}
+		return verdict.Result{Verdict: policy.Block, Applied: true}, nil
+	})
+	h2 := start(t, slow, 50*time.Millisecond)
+	resp2 := h2.ask(t, usbCopy(9002))
+	if resp2.Decision != verdict.DecisionAllow || resp2.Reason != verdict.ReasonTimeout {
+		t.Fatalf("late decision = %d/%d, want allow on timeout", resp2.Decision, resp2.Reason)
+	}
+	// Release the late decider; the server abandoned it on the timeout but
+	// the evaluation itself still runs to completion and reports the ctx it
+	// was handed.
+	close(late)
+	got := <-fin
+	if !got.hasDeadline {
+		t.Error("late decider's context does not carry the channel's decision budget")
+	}
+	if got.err != context.DeadlineExceeded {
+		t.Errorf("late decider saw ctx.Err() = %v, want DeadlineExceeded; this is the signal "+
+			"the recording decider uses to mark AnsweredByTimeout", got.err)
+	}
+}
+
+// deciderFuncWithCtx is the deciderFunc above, with the context kept: the
+// production decider (shim.go) reads it at record time.
+type deciderFuncWithCtx func(ctx context.Context, obs collector.Observation) (verdict.Result, error)
+
+func (f deciderFuncWithCtx) Evaluate(ctx context.Context, obs collector.Observation) (verdict.Result, error) {
+	return f(ctx, obs)
+}
+
 // than letting the shim's harder one expire -- so the fail-open is a recorded
 // decision with a reason rather than a number in a driver nobody can see.
 func TestBudgetExceededPermits(t *testing.T) {
@@ -230,6 +298,243 @@ func TestOverloadPermitsImmediately(t *testing.T) {
 	if got := h.server.Stats().Overloaded; got != 1 {
 		t.Errorf("overloaded = %d, want 1", got)
 	}
+}
+
+// startOpts runs a server with the options given, standing in for the kernel
+// shim the way start does.
+func startOpts(t *testing.T, opts verdict.Options) *harness {
+	t.Helper()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	srv := verdict.New(opts)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = srv.Serve(ctx, ln)
+	}()
+
+	conn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		cancel()
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() {
+		conn.Close()
+		cancel()
+		<-done
+	})
+
+	return &harness{server: srv, conn: conn, cancel: cancel}
+}
+
+// holdingDecider blocks every admitted decision until release is closed, so a
+// test can hold the engine's content byte budget full and watch what the next
+// request does.
+type holdingDecider struct {
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (h *holdingDecider) Evaluate(_ context.Context, obs collector.Observation) (verdict.Result, error) {
+	// A request that names content holds the decider until release; one that
+	// names none (zero size) is answered at once, so a test can pair a held
+	// heavy request with a tiny one.
+	if obs.Object.Size > 0 {
+		h.entered <- struct{}{}
+		<-h.release
+	}
+	return verdict.Result{Verdict: policy.Block, Applied: true}, nil
+}
+
+// TestContentBudgetShedsWhenSaturated. The one unbounded dimension the engine
+// holds is concurrency: MaxInFlight decisions, each reading up to the inspect
+// budget and its extracted text, is a gigabyte at the defaults -- the OOM
+// killer's excuse, and the 250 MB ceiling in ARCHITECTURE.md §7 is a hard
+// requirement. The byte budget bounds it; a request that would push the total
+// past the cap is answered allow, without a decision, and counted into
+// Overloaded, the counter the fleet's visibility chain already reads.
+func TestContentBudgetShedsWhenSaturated(t *testing.T) {
+	inspect := int64(1 << 20)
+	budget := 3 * inspect
+
+	entered := make(chan struct{}, 8)
+	release := make(chan struct{})
+	dec := &holdingDecider{entered: entered, release: release}
+
+	srv := verdict.New(verdict.Options{
+		Decider:          dec,
+		InspectBytes:     inspect,
+		MaxInflightBytes: budget,
+		Log:              slog.New(slog.DiscardHandler),
+	})
+
+	big := func(id uint64) verdict.Request {
+		r := usbCopy(id)
+		r.Size = 100 << 20 // far past inspect; the charge clamps to it
+		return r
+	}
+
+	// Three full-size inspections in flight charge exactly the budget.
+	var wg sync.WaitGroup
+	for i := 0; i < 3; i++ {
+		wg.Add(1)
+		go func(id uint64) {
+			defer wg.Done()
+			_ = srv.Decide(context.Background(), big(id))
+		}(uint64(i))
+	}
+	for i := 0; i < 3; i++ {
+		<-entered
+	}
+
+	// A fourth would exceed it, so it is shed rather than decided.
+	if resp := srv.Decide(context.Background(), big(99)); resp.Decision != verdict.DecisionAllow || resp.Reason != verdict.ReasonUnavailable {
+		t.Fatalf("fourth = %+v, want allow + ReasonUnavailable (shed)", resp)
+	}
+	if got := srv.Stats().Overloaded; got != 1 {
+		t.Errorf("overloaded = %d, want 1", got)
+	}
+
+	// Let the held inspections finish; the budget frees and the same request is
+	// decided again rather than shed.
+	close(release)
+	wg.Wait()
+	if resp := srv.Decide(context.Background(), big(100)); resp.Decision != verdict.DecisionDeny {
+		t.Fatalf("after release = %+v, want the decider's block", resp)
+	}
+	if got := srv.Stats().Overloaded; got != 1 {
+		t.Errorf("overloaded = %d, want 1 (no new shed)", got)
+	}
+}
+
+// TestSocketPathShedsTheSameWay. The wire path acquires the queue slot and
+// the byte charge together, so a shed on the socket must release both: the
+// two held inspections fill the budget, and the third that arrives over the
+// same connection is answered allow without a decision.
+func TestSocketPathShedsTheSameWay(t *testing.T) {
+	inspect := int64(1 << 20)
+	entered := make(chan struct{}, 4)
+	release := make(chan struct{})
+	dec := &holdingDecider{entered: entered, release: release}
+
+	h := startOpts(t, verdict.Options{
+		Decider:          dec,
+		InspectBytes:     inspect,
+		MaxInflightBytes: 2 * inspect,
+		Budget:           10 * time.Second,
+		Log:              slog.New(slog.DiscardHandler),
+	})
+
+	big := func(id uint64) verdict.Request {
+		r := usbCopy(id)
+		r.Size = 100 << 20
+		return r
+	}
+
+	// Two held inspections fill the budget.
+	if err := verdict.EncodeRequest(h.conn, big(1)); err != nil {
+		t.Fatal(err)
+	}
+	<-entered
+	if err := verdict.EncodeRequest(h.conn, big(2)); err != nil {
+		t.Fatal(err)
+	}
+	<-entered
+
+	// The third request would exceed it, so the engine answers it without
+	// deciding. The two held responses cannot have been written yet, so the
+	// shed is the next frame on the connection.
+	if err := verdict.EncodeRequest(h.conn, big(3)); err != nil {
+		t.Fatal(err)
+	}
+	_ = h.conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	resp, err := verdict.DecodeResponse(h.conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.ID != 3 {
+		t.Fatalf("first response is id %d, want 3, the shed", resp.ID)
+	}
+	if resp.Decision != verdict.DecisionAllow || resp.Reason != verdict.ReasonUnavailable {
+		t.Fatalf("shed = %+v, want allow + ReasonUnavailable", resp)
+	}
+	if got := h.server.Stats().Overloaded; got != 1 {
+		t.Errorf("overloaded = %d, want 1", got)
+	}
+
+	// The held two finish and their responses arrive; the budget is free
+	// again, so a fourth request is decided, not shed.
+	close(release)
+	for i := 0; i < 2; i++ {
+		if _, err := verdict.DecodeResponse(h.conn); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := verdict.EncodeRequest(h.conn, big(4)); err != nil {
+		t.Fatal(err)
+	}
+	_ = h.conn.SetReadDeadline(time.Now().Add(10 * time.Second))
+	resp, err = verdict.DecodeResponse(h.conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Decision != verdict.DecisionDeny {
+		t.Fatalf("fourth = %+v, want the decider's block, not a shed", resp)
+	}
+	if got := h.server.Stats().Overloaded; got != 1 {
+		t.Errorf("overloaded = %d, want 1, no new shed", got)
+	}
+}
+
+// TestContentBudgetNeverShedsZeroContentRequests. A request that names no
+// content charges nothing, so a full budget still decides it: shedding a
+// content-free operation would withhold protection for no memory saved.
+func TestContentBudgetNeverShedsZeroContentRequests(t *testing.T) {
+	entered := make(chan struct{}, 1)
+	release := make(chan struct{})
+	dec := &holdingDecider{entered: entered, release: release}
+
+	srv := verdict.New(verdict.Options{
+		Decider:          dec,
+		InspectBytes:     1 << 20,
+		MaxInflightBytes: 1 << 20,
+		Budget:           10 * time.Second,
+		Log:              slog.New(slog.DiscardHandler),
+	})
+
+	// Park one held full-size inspection in a goroutine: it fills the whole
+	// budget and stays there (its charge is released only when the decision
+	// finishes, and the decider holds it until release).
+	full := usbCopy(1)
+	full.Size = 1 << 20
+	fullDone := make(chan struct{})
+	go func() {
+		defer close(fullDone)
+		_ = srv.Decide(context.Background(), full)
+	}()
+	<-entered // the decider is holding it now; the budget is full.
+
+	// A zero-content request is free, so it is decided even with a full
+	// budget. The decider answers it at once and it is a deny.
+	zero := usbCopy(2)
+	zero.Size = 0
+	if resp := srv.Decide(context.Background(), zero); resp.Decision != verdict.DecisionDeny {
+		t.Fatalf("zero = %+v, want it decided, not shed", resp)
+	}
+	if got := srv.Stats().Overloaded; got != 0 {
+		t.Errorf("overloaded = %d, want 0 (nothing shed)", got)
+	}
+
+	// Let the held inspection finish; it frees the charge it held.
+	close(release)
+	<-fullDone
 }
 
 // TestMonitorModeNeverDenies. The verdict is computed and recorded either way;

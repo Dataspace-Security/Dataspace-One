@@ -123,9 +123,9 @@ func TestVerifyTicketFailures(t *testing.T) {
 			s.Signature = s.Signature[:10]
 			return goodTrust(pub), s
 		}, ErrBadSignature},
-		{"unknown field", func(pub ed25519.PublicKey, priv ed25519.PrivateKey) (Trust, protocol.SignedPatchTicket) {
+		{"two json values", func(pub ed25519.PublicKey, priv ed25519.PrivateKey) (Trust, protocol.SignedPatchTicket) {
 			raw, _ := json.Marshal(baseTicket(pub))
-			raw = append(raw[:len(raw)-1], []byte(`,"extra":1}`)...)
+			raw = append(raw, []byte(`{}`)...)
 			return goodTrust(pub), protocol.SignedPatchTicket{Ticket: raw, Signature: ed25519.Sign(priv, raw), KeyID: manifest.KeyID(pub)}
 		}, ErrMalformed},
 		{"wrong device", func(pub ed25519.PublicKey, priv ed25519.PrivateKey) (Trust, protocol.SignedPatchTicket) {
@@ -213,6 +213,23 @@ func TestVerifyTicketFailures(t *testing.T) {
 				t.Errorf("a failed verification returned data: %+v %+v", tk, pkg)
 			}
 		})
+	}
+}
+
+func TestVerifyTicketIgnoresAnUnknownField(t *testing.T) {
+	pub, priv := newTicketKey(t)
+	raw, err := json.Marshal(baseTicket(pub))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = append(raw[:len(raw)-1], []byte(`,"extra":1}`)...)
+	s := protocol.SignedPatchTicket{Ticket: raw, Signature: ed25519.Sign(priv, raw), KeyID: manifest.KeyID(pub)}
+	tk, _, err := goodTrust(pub).VerifyTicket(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tk.TicketID != "t-1" || tk.PackageID != "pkg-1" {
+		t.Fatalf("ticket = %+v", tk)
 	}
 }
 

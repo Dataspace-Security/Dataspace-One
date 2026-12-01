@@ -107,6 +107,32 @@ func TestComputeStateCompliance(t *testing.T) {
 	}
 }
 
+func TestLostAndFailedTargetsChangeTheDeviceStatus(t *testing.T) {
+	fresh := liveNow.Add(-time.Hour)
+	stale := liveNow.Add(-4 * 24 * time.Hour)
+	in := stateInput{
+		now: liveNow,
+		endpoints: []Endpoint{
+			winEndpoint("patched", kbInv("KB1"), fresh, "finance"),
+			winEndpoint("quiet", kbInv("KB1"), stale, "ops"),
+		},
+		packages:      []Package{kbPkg("p1", "KB1", "critical", "approved")},
+		lostTargets:   map[string]bool{"quiet": true},
+		failedTargets: map[string]bool{"patched": true},
+	}
+	byID := map[string]DeviceState{}
+	for _, d := range computeState(in).Devices {
+		byID[d.EndpointID] = d
+	}
+	if byID["patched"].State != DeviceFailed {
+		t.Fatalf("failed target shows as %s, want %s", byID["patched"].State, DeviceFailed)
+	}
+	// Stale inventory would otherwise say offline. Lost is the more specific fact.
+	if byID["quiet"].State != DeviceLostAfterInstall {
+		t.Fatalf("lost target shows as %s, want %s", byID["quiet"].State, DeviceLostAfterInstall)
+	}
+}
+
 func TestComputeStateSilenceIsNeverCompliance(t *testing.T) {
 	// No approved patch at all: a fresh device is compliant, a silent one is not.
 	st := computeState(stateInput{now: liveNow, endpoints: []Endpoint{

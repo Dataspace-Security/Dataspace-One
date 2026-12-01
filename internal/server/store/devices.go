@@ -195,6 +195,9 @@ func (db *DB) ListDevices(ctx context.Context, tenantID uuid.UUID) ([]Device, er
 type DeviceHealth struct {
 	Crashes         int64
 	VerdictTimeouts int64
+	// VerdictOverloads is how many times the device's decision engine was
+	// saturated and let an operation through without deciding it (0370).
+	VerdictOverloads int64
 	RSSBytes        int64
 	CPUPercent      float64
 	SpoolDepth      int
@@ -310,6 +313,40 @@ func customRejectedJSON(m map[string]string) []byte {
 	return raw
 }
 
+// DeviceVerdictTimeouts is how many times this device's shim has allowed an
+// operation because the decision did not answer. Zero when the device has
+// never reported one.
+func (db *DB) DeviceVerdictTimeouts(ctx context.Context, tenantID, deviceID uuid.UUID) (int64, error) {
+	var n int64
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `select coalesce(health_verdict_timeouts, 0) from devices where id = $1`, deviceID).Scan(&n)
+		if errors.Is(err, pgx.ErrNoRows) {
+			n = 0
+			return nil
+		}
+		return err
+	})
+	return n, err
+}
+
+// DeviceVerdictOverloads is how many times this device's decision engine was
+// saturated and let an operation through without deciding it (0370). A
+// timeout is one slow decision; an overload wave is the whole engine unable
+// to queue the next request, which is every operation on the device failing
+// open at once.
+func (db *DB) DeviceVerdictOverloads(ctx context.Context, tenantID, deviceID uuid.UUID) (int64, error) {
+	var n int64
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `select coalesce(health_verdict_overloads, 0) from devices where id = $1`, deviceID).Scan(&n)
+		if errors.Is(err, pgx.ErrNoRows) {
+			n = 0
+			return nil
+		}
+		return err
+	})
+	return n, err
+}
+
 // Heartbeat records liveness and health. Returns pgx.ErrNoRows when the device
 // does not belong to the tenant, because RLS hides the row from the UPDATE.
 //
@@ -323,6 +360,7 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			    quarantined_at = null, quarantine_reason = null,
 			    health_crashes = $4,
 			    health_verdict_timeouts = $5,
+			    health_verdict_overloads = $23,
 			    health_rss_bytes = $6,
 			    health_cpu_percent = $7,
 			    health_spool_depth = $8,
@@ -361,7 +399,8 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			health.ShimHealthy, health.SpoolBytes, health.UptimeSeconds,
 			health.EventsDropped, health.InsecureTransport, health.UserMode, health.Mode,
 			health.BrowserInstall.json(), health.OCR, UninstallTombstoneGrace,
-			customRejectedJSON(health.CustomRejected))
+			customRejectedJSON(health.CustomRejected),
+			health.VerdictOverloads)
 		if err != nil {
 			return err
 		}

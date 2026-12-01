@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"context"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/collector"
@@ -120,7 +121,10 @@ func (s *Server) recordAbandoned(prompts []pendingPrompt) {
 		obs := p.obs
 		obs.Declined = true
 		s.denied.Add(1)
-		r, err := s.opt.Decider.Evaluate(obs)
+		// No channel context here: these prompts expired with nobody
+		// waiting, and the record is a real decline, so no budget can have
+		// out-lived the evaluation.
+		r, err := s.opt.Decider.Evaluate(context.Background(), obs)
 		if err != nil {
 			s.failures.Add(1)
 			s.opt.Log.Warn("could not record an abandoned prompt", "err", err)

@@ -35,7 +35,7 @@ type stubDecider struct {
 // justify or an approve nobody has answered yet. The distinction is the
 // whole point of both flows, so the double has to honour it or the tests
 // would be about a different program.
-func (d *stubDecider) Evaluate(obs collector.Observation) (browser.Result, error) {
+func (d *stubDecider) Evaluate(_ context.Context, obs collector.Observation) (browser.Result, error) {
 	result, err := d.run(obs)
 	justifyAnswered := obs.Justification != "" || obs.Declined
 	approveAnswered := obs.Approved || obs.ApprovalDenied

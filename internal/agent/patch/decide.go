@@ -1,9 +1,9 @@
 package agent
 
 import (
+	"strings"
 	"time"
 
-	"github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
@@ -81,7 +81,33 @@ func pastDeadline(p protocol.DeliveryPolicy, now time.Time) bool {
 }
 
 func inWindow(p protocol.DeliveryPolicy, now time.Time) bool {
-	return patchtypes.InWindow(p.WindowStart, p.WindowEnd, now)
+	local := now.UTC()
+	if tz := strings.TrimSpace(p.WindowTimezone); tz != "" {
+		if loc, err := time.LoadLocation(tz); err == nil {
+			local = now.In(loc)
+		}
+	}
+	if len(p.WindowDays) > 0 {
+		day := strings.ToLower(local.Weekday().String()[:3])
+		matched := false
+		for _, d := range p.WindowDays {
+			if strings.EqualFold(strings.TrimSpace(d), day) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	if p.WindowStart == "" {
+		return true
+	}
+	cur := local.Format("15:04")
+	if p.WindowStart <= p.WindowEnd {
+		return cur >= p.WindowStart && cur < p.WindowEnd
+	}
+	return cur >= p.WindowStart || cur < p.WindowEnd
 }
 
 // decide applies the rules to one trigger. It never reads the clock or the
@@ -133,6 +159,9 @@ func decide(p protocol.DeliveryPolicy, now time.Time, trig Trigger) Decision {
 // rebootAllowed applies the ticket's reboot policy. Platform.Reboot is called
 // only when it returns true.
 func rebootAllowed(p protocol.DeliveryPolicy, now time.Time) bool {
+	if p.RestartForbidden {
+		return false
+	}
 	switch p.RebootPolicy {
 	case protocol.RebootInWindow:
 		return inWindow(p, now)

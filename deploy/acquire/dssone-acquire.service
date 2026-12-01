@@ -1,0 +1,16 @@
+[Unit]
+Description=DSS ONE Patch Acquisition Auto Runner
+Documentation=man:dssonectl(1)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=dssone
+Group=dssone
+ExecStart=/usr/local/bin/dssonectl acquire auto -config /etc/dssone/acquire.json -drop-dir /var/lib/dssone/patch-inbox -lock /run/dssone/acquire.lock
+RuntimeDirectory=dssone
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/dssone

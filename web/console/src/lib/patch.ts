@@ -41,6 +41,7 @@ const TARGET_LABELS: Record<string, string> = {
   not_applicable: "Not applicable",
   exception: "Exception",
   lost_after_install: "Lost after install",
+  drifted: "Drifted",
   cancelled: "Pulled back",
 };
 
@@ -56,6 +57,7 @@ export function targetStateTone(state: string): PatchTone {
       return "good";
     case "failed":
     case "lost_after_install":
+    case "drifted":
       return "critical";
     case "deferred":
     case "pending_reboot":

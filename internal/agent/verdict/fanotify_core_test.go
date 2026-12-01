@@ -67,7 +67,7 @@ func (f *fakeIO) wait(t *testing.T, within time.Duration) fakeAnswer {
 
 type testDecider func(collector.Observation) (Result, error)
 
-func (d testDecider) Evaluate(o collector.Observation) (Result, error) { return d(o) }
+func (d testDecider) Evaluate(_ context.Context, o collector.Observation) (Result, error) { return d(o) }
 
 func quietLog() *slog.Logger { return slog.New(slog.DiscardHandler) }
 

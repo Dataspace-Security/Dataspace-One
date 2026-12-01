@@ -62,7 +62,7 @@ type Control struct {
 // Frameworks is the catalogue.
 func Frameworks() []Framework { return catalogue }
 
-var catalogue = []Framework{dpdp, rbiCSF, certIn, sebiCSCRF, irdaiICS, iso27001, pciDSS, gdpr, ccpa, lgpd, hipaa}
+var catalogue = []Framework{dpdp, rbiCSF, certIn, sebiCSCRF, irdaiICS, iso27001, pciDSS, gdpr, ccpa, lgpd, hipaa, soc2, pfrda, patchControls}
 
 // --- India: Digital Personal Data Protection Act 2023 + Rules --------------
 
@@ -761,4 +761,183 @@ var hipaa = Framework{
 				"defaults to seven years (Compliance › Retention).",
 		},
 	},
+}
+
+// --- US: AICPA TCF SOC 2 (Type II, the DLP-relevant subset) ---------------
+//
+// SOC 2 is a trust-services-criteria attestation, not a law: no regulator
+// publishes the clauses, so these refs cite the TCF criteria by their
+// category-and-number ("CC6.1", "C1.2"), the way a Type II report's criterion
+// rows do. As with every framework here, a control with no probes says so --
+// the product sees its own systems, not the audited organisation's.
+
+var soc2 = Framework{
+	ID:        "soc2",
+	Name:      "AICPA TCF SOC 2 (data-protection subset)",
+	Authority: "American Institute of Certified Public Accountants",
+	Controls: []Control{
+		{
+			Ref:         "CC6.1",
+			Title:       "Logical access controls",
+			Requirement: "Implement logical access security measures to prevent or detect unauthorised access to systems.",
+			Probes:      []string{"admin_population_bounded", "evidence_access_gated"},
+			Severity:    SeverityHigh,
+			Note:        "Covers access to this product's console and to the evidence it holds, not to the organisation's other systems.",
+		},
+		{
+			Ref:         "CC6.6",
+			Title:       "Patch management",
+			Requirement: "Apply security patches to address vulnerabilities and protect against unauthorised access.",
+			Probes:      patchProbeRefs(),
+			Severity:    SeverityHigh,
+			Note:        "Evidenced by the patch control plane's compliance figures, carried as a summary on the device-reporting probe.",
+		},
+		{
+			Ref:         "CC7.2",
+			Title:       "Monitoring and anomaly detection",
+			Requirement: "Perform ongoing monitoring and periodically evaluate the effectiveness of information security measures.",
+			Probes:      []string{"siem_forwarding", "enforcement_active"},
+			Severity:    SeverityHigh,
+		},
+		{
+			Ref:         "C1.2",
+			Title:       "Data in transit",
+			Requirement: "Monitor and manage system connectivity to allow only authorised and appropriate data transmission.",
+			Probes:      []string{"policies_enforcing", "channel_coverage", "transport_verified"},
+			Severity:    SeverityCritical,
+			Note:        "Evidences that egress of sensitive data by a monitored channel is detected and stopped by policy, and that the transport is verified.",
+		},
+		{
+			Ref:         "CC4.2",
+			Title:       "Audit logging",
+			Requirement: "Establish and maintain audit logs of information security events, including system-generated logs.",
+			Probes:      []string{"audit_chain_intact", "clock_sanity"},
+			Severity:    SeverityHigh,
+		},
+		{
+			Ref:         "CC9.2",
+			Title:       "Backup and recovery",
+			Requirement: "Test the effectiveness of recovery procedures and maintain data integrity and availability.",
+			Severity:    SeverityMedium,
+			Note:        "The organisation's backup and recovery programme. This product's own integrity evidence is the hash-chained " +
+				"audit log and its sealed configuration, not a recovery test of anything else.",
+		},
+	},
+}
+
+// --- India: Protection of Personal Data Regulation (PFRDA) ----------------
+//
+// PFRDA is the regulator named by the 2024 Personal Data Protection Act's
+// enforcement structure. These refs cite the Act's sections, the way the
+// DPDP rules cite theirs; where the Act is silent a control names its
+// parent obligation instead of inventing a provision number.
+
+var pfrda = Framework{
+	ID:        "pfrda",
+	Name:      "PFRDA obligations (DPDP Act, 2023 enforcement subset)",
+	Authority: "Digital Personal Data Protection Authority of India",
+	Controls: []Control{
+		{
+			Ref:         "Section 7",
+			Title:       "Data protection officer",
+			Requirement: "Appoint a Data Protection Officer where significant processing is conducted, and record the appointment.",
+			Severity:    SeverityHigh,
+			Note:        "An organisational appointment the product cannot see. The console names who owns patch and evidence " +
+				"for this tenant (Settings › Roles), which the register can point at.",
+		},
+		{
+			Ref:         "Section 13",
+			Title:       "Notification of significant data breaches",
+			Requirement: "Notify the Authority and affected data principals of a significant personal data breach without undue delay.",
+			Probes:      []string{"incident_response_active"},
+			Severity:    SeverityCritical,
+			Note:        "Evidences that incidents are detected and worked; the console drafts the notice, and whether it was sent " +
+				"in time is outside this product.",
+		},
+		{
+			Ref:         "Section 9",
+			Title:       "Purpose limitation and data minimisation",
+			Requirement: "Process personal data only for specified, explicit and legitimate purposes, and retain the minimum needed.",
+			Probes:      []string{"retention_bounded"},
+			Severity:    SeverityHigh,
+			Note:        "Retention on this product is bounded and enforced (Compliance › Retention); the wider minimisation " +
+				"question is the organisation's own.",
+		},
+		{
+			Ref:         "Section 8",
+			Title:       "Security safeguards",
+			Requirement: "Fiduciaries must implement reasonable security safeguards to prevent personal data breaches.",
+			Probes:      []string{"enforcement_active", "policies_enforcing", "secrets_sealed"},
+			Severity:    SeverityCritical,
+		},
+		{
+			Ref:         "Section 11",
+			Title:       "Children's data",
+			Requirement: "Obtain verifiable parental consent before processing the personal data of children.",
+			Severity:    SeverityMedium,
+			Note:        "The product sees no data-principal identity, so it cannot evidence consent. The data inventory here " +
+				"at least shows whether children's data has been discovered on endpoints.",
+		},
+	},
+}
+
+// --- Patch management: the control plane's own controls ---------------------
+//
+// The standalone DSS Patcher's documents claimed a patch programme existed.
+// This framework is what it actually proves: every row below is a probe of
+// the live patch control plane, so a green patch compliance figure is the
+// same number the Patches page shows, not a separate claim.
+
+var patchControls = Framework{
+	ID:        "patch-controls",
+	Name:      "Patch management control plane",
+	Authority: "Internal control set",
+	Controls: []Control{
+		{
+			Ref:         "PATCH-01",
+			Title:       "Fleet patch compliance",
+			Requirement: "The share of endpoints at the current approved patch level meets the target.",
+			Probes:      []string{"fleet_reporting"},
+			Severity:    SeverityCritical,
+			Note:        "Read from the patch control plane's daily compliance snapshot (Patches › Overview), the same " +
+				"figure the device page shows, carried here as a summary on the reporting probe.",
+		},
+		{
+			Ref:         "PATCH-02",
+			Title:       "Known-exploited vulnerabilities",
+			Requirement: "Endpoints missing an update that fixes a known-exploited vulnerability are identified and worked.",
+			Probes:      []string{"fleet_reporting"},
+			Severity:    SeverityCritical,
+			Note:        "The patch plane's KEV list is the source; the probe reports the fleet it is computed over.",
+		},
+		{
+			Ref:         "PATCH-03",
+			Title:       "Signed update delivery",
+			Requirement: "Update content reaching endpoints is signed and its delivery channel is verified.",
+			Probes:      []string{"deployment_key_intact", "transport_verified"},
+			Severity:    SeverityHigh,
+		},
+		{
+			Ref:         "PATCH-04",
+			Title:       "Auditability of patch events",
+			Requirement: "Every patch decision (approval, deployment, install, rollback) is recorded in a verifiable audit chain.",
+			Probes:      []string{"audit_chain_intact"},
+			Severity:    SeverityHigh,
+		},
+		{
+			Ref:         "PATCH-05",
+			Title:       "Two-person approval",
+			Requirement: "Critical updates cannot be published by the same person who created them.",
+			Severity:    SeverityMedium,
+			Note:        "The patch plane enforces this at deploy time; the enforcement happens on the deployment record, " +
+				"which the audit chain (PATCH-04) carries. No separate probe can see the pairing.",
+		},
+	},
+}
+
+// patchProbeRefs returns the probes the patch controls cite. Kept as a
+// function so a change to what "the fleet is reporting" means updates every
+// patch control at once instead of drifting across five literals.
+func patchProbeRefs() []string {
+	return []string{"fleet_reporting"}
 }

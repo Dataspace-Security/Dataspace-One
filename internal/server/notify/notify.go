@@ -91,6 +91,59 @@ const (
 	// ChangeApprovalRequested is a change waiting for a second person's
 	// approval, sent to the workspace's approvers (gaps-p8, GC6).
 	ChangeApprovalRequested Kind = "change_approval.requested"
+	// --- Patch alert kinds (N1, G-70) ------------------------------------------
+	// PatchLostAfterInstall is a device that went silent after an install.
+	PatchLostAfterInstall Kind = "patch.lost_after_install"
+	// PatchPackageBlocked is the kill switch: a package will not be installed.
+	PatchPackageBlocked Kind = "patch.package_blocked"
+	// PatchDrifted is a verified install that inventory no longer shows.
+	PatchDrifted Kind = "patch.drifted"
+	// PatchDriftRepairSuppressed is the drift loop refusing to open another
+	// auto-repair deployment because a persistent removal cause has hit the
+	// churn cap; a human should look at why the package keeps leaving.
+	PatchDriftRepairSuppressed Kind = "patch.drift_repair_suppressed"
+	// PatchCompromisedKey tells administrators a signing key was compromised
+	// or revoked.
+	PatchCompromisedKey Kind = "patch.compromised_key"
+	// PatchSignatureFailure means a bundle's signature check failed.
+	PatchSignatureFailure Kind = "patch.signature_failure"
+	// PatchInstallFailure is a device whose install failed.
+	PatchInstallFailure Kind = "patch.install_failure"
+	// PatchHealthCheckFailure is a post-install health check failure.
+	PatchHealthCheckFailure Kind = "patch.health_check_failure"
+	// PatchRejectedBundle is a bundle that was rejected at intake.
+	PatchRejectedBundle Kind = "patch.rejected_bundle"
+	// PatchOutOfSupportBuild is a device running an out-of-support OS build.
+	PatchOutOfSupportBuild Kind = "patch.out_of_support_build"
+	// PatchStaleAcquisition is a stale acquisition report (> 8 days).
+	PatchStaleAcquisition Kind = "patch.stale_acquisition"
+	// PatchStaleIntel is stale intelligence data.
+	PatchStaleIntel Kind = "patch.stale_intel"
+	// PatchExpiringCert is a signing cert that is expiring soon.
+	PatchExpiringCert Kind = "patch.expiring_cert"
+	// PatchExpiringException is an exception expiring within 7 days.
+	PatchExpiringException Kind = "patch.expiring_exception"
+	// PatchWaitingApproval is a package or deployment waiting for approval.
+	PatchWaitingApproval Kind = "patch.waiting_approval"
+	// PatchSignInFlood is repeated failed sign-in attempts.
+	PatchSignInFlood Kind = "patch.sign_in_flood"
+	// PatchRecentResetApproved is a recently-reset account that was approved.
+	PatchRecentResetApproved Kind = "patch.recent_reset_approved"
+	// DatasetDropped is a publish whose policies name a dataset the catalog
+	// no longer has. Those conditions cannot match.
+	DatasetDropped Kind = "dataset.dropped"
+	// AuditChainBroken is a daily chain check that did not verify.
+	AuditChainBroken Kind = "audit.chain_broken"
+	// IngestSaturated is a tenant over its hard ingest cap. Batches are
+	// refused and stay on the agent; nothing is dropped on purpose.
+	IngestSaturated Kind = "ingest.saturated"
+	// EnforcementFailOpen is a device whose shim allowed an operation
+	// because the decision did not answer in time.
+	EnforcementFailOpen Kind = "enforcement.fail_open"
+	// EnforcementOverloaded is the same failure by the other route: the
+	// device's decision engine was saturated (its queue full) and let the
+	// operation through without a decision at all.
+	EnforcementOverloaded Kind = "enforcement.overloaded"
 )
 
 // Timing is how often a person wants email for a kind.
@@ -116,6 +169,9 @@ type Definition struct {
 	// Critical kinds wake a person through quiet hours when they asked for
 	// that ("still wake me for critical incidents and enforcement changes").
 	Critical bool
+	// KindClass is whether the alert is a condition (auto-closes) or an event
+	// (needs acknowledgement).
+	KindClass string
 }
 
 // Catalog is every kind in the order the console lists them.
@@ -187,6 +243,51 @@ var Catalog = []Definition{
 	{Kind: ChangeApprovalRequested, Label: "Change waiting for approval",
 		Note:         "Someone proposed a change that needs a second person to approve it",
 		DefaultEmail: true, DefaultTiming: TimingInstant},
+	// --- Patch alert kinds (N1, G-70) ------------------------------------------
+	{Kind: PatchLostAfterInstall, Label: "Patch: device lost after install",
+		Note: "A device went silent after a patch was installed", DefaultEmail: true, DefaultTiming: TimingDaily},
+	{Kind: PatchPackageBlocked, Label: "Patch: package blocked",
+		Note: "A package was blocked and will not be installed", DefaultEmail: true, DefaultTiming: TimingInstant, Critical: true},
+	{Kind: PatchDrifted, Label: "Patch: install drifted",
+		Note: "A verified install is no longer on a device", DefaultEmail: true, DefaultTiming: TimingDaily},
+	{Kind: PatchDriftRepairSuppressed, Label: "Patch: auto-repair paused",
+		Note: "Inventory kept dropping a package, so no new repair deployment is opened while the cap holds", DefaultEmail: true, DefaultTiming: TimingDaily},
+	{Kind: DatasetDropped, Label: "Dataset missing from a publish",
+		Note: "A policy names a dataset that is not in the catalog, so that condition cannot match", DefaultEmail: true, DefaultTiming: TimingInstant, Critical: true},
+	{Kind: AuditChainBroken, Label: "Audit chain does not verify",
+		Note: "The daily check of the audit hash chain failed", DefaultEmail: true, DefaultTiming: TimingInstant, Critical: true},
+	{Kind: IngestSaturated, Label: "Event ingest is over its cap",
+		Note: "Events were refused and kept on the device until the tenant is under its cap", DefaultEmail: true, DefaultTiming: TimingInstant},
+	{Kind: EnforcementFailOpen, Label: "Enforcement allowed an operation it did not decide",
+		Note: "A device's shim timed out and allowed the operation", DefaultEmail: true, DefaultTiming: TimingInstant, Critical: true},
+	{Kind: EnforcementOverloaded, Label: "Enforcement engine saturated; operations let through",
+		Note: "A device's decision queue was full, so it allowed operations it did not decide at all", DefaultEmail: true, DefaultTiming: TimingInstant, Critical: true},
+	{Kind: PatchCompromisedKey, Label: "Patch: signing key compromised",
+		Note: "A patch signing key was compromised or revoked", DefaultEmail: true, DefaultTiming: TimingInstant, Critical: true},
+	{Kind: PatchSignatureFailure, Label: "Patch: signature verification failed",
+		Note: "A patch bundle's signature check failed", DefaultEmail: true, DefaultTiming: TimingInstant},
+	{Kind: PatchInstallFailure, Label: "Patch: install failed",
+		Note: "A device failed to install a patch", DefaultEmail: true, DefaultTiming: TimingDaily},
+	{Kind: PatchHealthCheckFailure, Label: "Patch: health check failed",
+		Note: "A post-install health check failed on a device", DefaultEmail: true, DefaultTiming: TimingDaily},
+	{Kind: PatchRejectedBundle, Label: "Patch: bundle rejected",
+		Note: "A patch bundle was rejected at intake", DefaultEmail: true, DefaultTiming: TimingInstant},
+	{Kind: PatchOutOfSupportBuild, Label: "Patch: out-of-support OS build",
+		Note: "A device is on an OS build no longer supported by patch policy", DefaultEmail: true, DefaultTiming: TimingDaily},
+	{Kind: PatchStaleAcquisition, Label: "Patch: stale acquisition report",
+		Note: "An acquisition report has not been received in over 8 days", DefaultEmail: true, DefaultTiming: TimingDaily},
+	{Kind: PatchStaleIntel, Label: "Patch: stale intelligence data",
+		Note: "Patch intelligence data has not been updated", DefaultEmail: true, DefaultTiming: TimingDaily},
+	{Kind: PatchExpiringCert, Label: "Patch: signing cert expiring",
+		Note: "A patch signing certificate is expiring soon", DefaultEmail: true, DefaultTiming: TimingDaily},
+	{Kind: PatchExpiringException, Label: "Patch: exception expiring",
+		Note: "A patch exception is expiring within 7 days", DefaultEmail: true, DefaultTiming: TimingDaily},
+	{Kind: PatchWaitingApproval, Label: "Patch: waiting for approval",
+		Note: "A patch package or deployment is waiting for approval", DefaultEmail: true, DefaultTiming: TimingInstant},
+	{Kind: PatchSignInFlood, Label: "Patch: sign-in flood detected",
+		Note: "Repeated failed sign-in attempts detected", DefaultEmail: true, DefaultTiming: TimingInstant, Critical: true},
+	{Kind: PatchRecentResetApproved, Label: "Patch: recently-reset account approved",
+		Note: "A recently-reset account was approved for access", DefaultEmail: false, DefaultTiming: TimingHourly},
 }
 
 // Lookup finds a kind's definition.
@@ -197,6 +298,15 @@ func Lookup(kind string) (Definition, bool) {
 		}
 	}
 	return Definition{}, false
+}
+
+// EffectiveKindClass returns the kind class for a Definition, defaulting to
+// "event" when the catalog entry does not specify one.
+func EffectiveKindClass(d Definition) string {
+	if d.KindClass == "" {
+		return "event"
+	}
+	return d.KindClass
 }
 
 // ValidTiming reports whether a timing value is one the schema accepts.
@@ -240,6 +350,22 @@ type Options struct {
 	// leaves it false so an ingest batch is never held behind a relay or
 	// a Slack endpoint.
 	SyncDelivery bool
+	// SMS is the configuration for the SMS gateway. Nil disables SMS
+	// delivery entirely.
+	SMS *SMSConfig
+	// InternalDestinationsOnly refuses to send to external addresses.
+	// Used for air-gapped deployments.
+	InternalDestinationsOnly bool
+}
+
+// SMSConfig holds the configuration for the SMS gateway.
+type SMSConfig struct {
+	// GatewayURL is the HTTP endpoint for sending SMS messages.
+	GatewayURL string
+	// APIKey authenticates to the gateway.
+	APIKey string
+	// From is the sender ID displayed on the recipient's device.
+	From string
 }
 
 // Service fans events out. A nil *Service is safe to call: every method
@@ -256,6 +382,9 @@ type Service struct {
 	sync    bool
 	// people names users under the tenant's pseudonym setting; see Who.
 	people *people.Resolver
+	// SMS gateway configuration.
+	sms         *SMSConfig
+	smsInternal bool
 }
 
 // New builds a Service.
@@ -263,8 +392,10 @@ func New(db *store.DB, opt Options) *Service {
 	s := &Service{
 		db: db, mail: opt.Mailer, sealer: opt.Sealer, reach: opt.Reach,
 		baseURL: strings.TrimRight(opt.BaseURL, "/"), log: opt.Log, now: opt.Now,
-		sync:   opt.SyncDelivery,
-		people: people.NewResolver(db, opt.Sealer),
+		sync:        opt.SyncDelivery,
+		people:      people.NewResolver(db, opt.Sealer),
+		sms:         opt.SMS,
+		smsInternal: opt.InternalDestinationsOnly,
 	}
 	if s.log == nil {
 		s.log = slog.Default()
@@ -323,7 +454,7 @@ func (s *Service) Emit(ctx context.Context, tenantID uuid.UUID, kind Kind, p Pay
 	for _, r := range recipients {
 		n := store.Notification{
 			UserID: r.UserID, Kind: string(kind), Title: p.Title, Body: p.Body, Link: p.Link,
-			CreatedAt: now, EmailTiming: "none", EmailAfter: now,
+			CreatedAt: now, EmailTiming: "none", EmailAfter: now, KindClass: EffectiveKindClass(def),
 		}
 		pref := effectivePreference(def, r)
 		if pref.Email && s.mail != nil {
@@ -367,13 +498,48 @@ func (s *Service) deliverInstant(ctx context.Context, tenantID uuid.UUID, kind K
 		n := rows[i]
 		to := recipientEmail(recipients, n.UserID)
 		subject, body := s.singleEmail(n)
-		if err := s.mail.Send(ctx, to, subject, body); err != nil {
+		var err error
+		attempts := 0
+		for attempts = 1; attempts <= 3; attempts++ {
+			err = s.mail.Send(ctx, to, subject, body)
+			if err == nil {
+				break
+			}
+			if attempts == 3 {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				err = ctx.Err()
+				attempts = 3
+			case <-time.After(time.Duration(attempts) * 200 * time.Millisecond):
+			}
+		}
+		now := s.now().UTC()
+		nid := n.ID
+		if err != nil {
 			// Left unmarked: the digest tick retries it as a pending instant
 			// row, so a relay blip delays the notice rather than losing it.
 			s.log.Warn("notify: email failed", "kind", kind, "to", to, "err", err)
+			_, _ = s.db.RecordNotificationDelivery(ctx, tenantID, store.NotificationDelivery{
+				NotificationID: &nid,
+				Channel:        "email",
+				Status:         "failed",
+				Attempts:       attempts,
+				Error:          err.Error(),
+				SentAt:         now,
+			})
 			continue
 		}
-		if err := s.db.MarkNotificationsEmailed(ctx, tenantID, []uuid.UUID{n.ID}, s.now().UTC()); err != nil {
+		_, _ = s.db.RecordNotificationDelivery(ctx, tenantID, store.NotificationDelivery{
+			NotificationID: &nid,
+			Channel:        "email",
+			Status:         "sent",
+			Attempts:       attempts,
+			SentAt:         now,
+			DeliveredAt:    &now,
+		})
+		if err := s.db.MarkNotificationsEmailed(ctx, tenantID, []uuid.UUID{n.ID}, now); err != nil {
 			s.log.Warn("notify: mark emailed failed", "err", err)
 		}
 	}

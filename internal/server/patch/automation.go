@@ -2,6 +2,7 @@ package patch
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -33,8 +34,8 @@ const automationLockKey int64 = 0x5041544348415554
 const AutomationInterval = time.Minute
 
 // UnverifiedAfter is how long an install the agent reported may wait for an
-// inventory that shows it before it counts as a failure (spec §9.3).
-const UnverifiedAfter = 24 * time.Hour
+// inventory that shows it before it counts as a failure (G-03: default 6h).
+const UnverifiedAfter = 6 * time.Hour
 
 // RunAutomation runs the automation pass every interval until ctx ends.
 func (s *Service) RunAutomation(ctx context.Context, every time.Duration) {
@@ -68,8 +69,8 @@ func (s *Service) AutomationPass(ctx context.Context) {
 		if !got {
 			return nil // another replica has this pass
 		}
-		tenants, err := ruleTenants(ctx, tx)
-		if err != nil {
+		var tenants []uuid.UUID
+		if err := tx.QueryRow(ctx, `select coalesce(array_agg(distinct tenant_id), '{}') from patch_auto_approve_rules where enabled`).Scan(&tenants); err != nil {
 			return err
 		}
 		for _, t := range tenants {
@@ -77,14 +78,63 @@ func (s *Service) AutomationPass(ctx context.Context) {
 				slog.Warn("patch auto-approve rules failed", "tenant", t, "err", err)
 			}
 		}
-		if err := s.PromoteDeployments(ctx); err != nil {
-			slog.Warn("patch promoter failed", "err", err)
+		// Run unverified-install sweep for every tenant with active/paused
+		// deployments, honouring each tenant's configured timeout (default 6h).
+		var sweepTenants []uuid.UUID
+		if err := tx.QueryRow(ctx, `select coalesce(array_agg(distinct tenant_id), '{}') from patch_deployments where state in ('active','paused')`).Scan(&sweepTenants); err != nil {
+			return err
 		}
-		if err := s.SweepUnverified(ctx, UnverifiedAfter); err != nil {
-			slog.Warn("patch unverified sweep failed", "err", err)
+		for _, t := range sweepTenants {
+			after := UnverifiedAfter
+			if ps, err := s.PatchSettings(ctx, t); err == nil {
+				after = ps.GetUnverifiedAfter()
+			}
+			if err := s.SweepUnverifiedTenant(ctx, t, after); err != nil {
+				slog.Warn("patch unverified sweep failed", "tenant", t, "err", err)
+			}
 		}
 		if err := s.SweepDeployments(ctx); err != nil {
 			slog.Warn("patch deployment sweep failed", "err", err)
+		}
+		if err := s.SweepLostAfterInstall(ctx); err != nil {
+			slog.Warn("patch lost after install sweep failed", "err", err)
+		}
+		if err := s.ExpireExceptions(ctx, func(ctx context.Context, tenantID uuid.UUID, kind string, payload map[string]any) error {
+			pkg, _ := payload["package_id"].(string)
+			s.emitAlert(ctx, tenantID, kind, "Patch exception expiring soon",
+				fmt.Sprintf("Patch exception for %s expires within 7 days.", pkg),
+				"/patches/exceptions")
+			return nil
+		}); err != nil {
+			slog.Warn("patch exception expiry failed", "err", err)
+		}
+		if err := s.RunAcquisitionPass(ctx); err != nil {
+			slog.Warn("patch acquisition pass failed", "err", err)
+		}
+		if err := s.SweepStaleAcquisition(ctx); err != nil {
+			slog.Warn("patch stale acquisition sweep failed", "err", err)
+		}
+		if err := s.SweepStaleIntel(ctx); err != nil {
+			slog.Warn("patch stale intel sweep failed", "err", err)
+		}
+		if err := s.SweepExpiringCerts(ctx); err != nil {
+			slog.Warn("patch expiring cert sweep failed", "err", err)
+		}
+		// Snapshot daily patch compliance per active patch tenant (G-81).
+		var fleetTenants []uuid.UUID
+		if err := tx.QueryRow(ctx, `select coalesce(array_agg(distinct tenant_id), '{}') from patch_endpoints`).Scan(&fleetTenants); err == nil {
+			now := s.now()
+			for _, t := range fleetTenants {
+				st, err := s.PatchState(ctx, t, "")
+				if err != nil {
+					slog.Warn("patch daily snapshot failed", "tenant", t, "err", err)
+					continue
+				}
+				if err := s.RecordFleetDaily(ctx, t, now, st.Compliance); err != nil {
+					slog.Warn("patch daily snapshot failed", "tenant", t, "err", err)
+				}
+				s.alertOutOfSupport(ctx, t, st)
+			}
 		}
 		return nil
 	})

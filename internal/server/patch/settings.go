@@ -28,6 +28,256 @@ import (
 // that cannot reach the server still keeps to the last policy it had. A
 // deployment whose own reboot rule is "never" is never restarted by this.
 
+// PatchSettings is the tenant's patch-wide settings.
+type PatchSettings struct {
+	Configured         bool `json:"configured"`
+	UnverifiedAfterHrs int  `json:"unverified_after_hours"`
+	// AutoRepair, when set, asks the server to open a repair deployment
+	// after a verified install disappears from inventory. Nil on a write
+	// leaves the saved value alone, so a client that only sets the timeout
+	// does not turn repair off.
+	AutoRepair *bool      `json:"auto_repair,omitempty"`
+	UpdatedBy  string     `json:"updated_by,omitempty"`
+	UpdatedAt  *time.Time `json:"updated_at,omitempty"`
+}
+
+// DefaultPatchSettings is what an unconfigured tenant reads.
+func DefaultPatchSettings() PatchSettings {
+	return PatchSettings{UnverifiedAfterHrs: 6}
+}
+
+// GetUnverifiedAfter returns the unverified timeout as a duration.
+func (p PatchSettings) GetUnverifiedAfter() time.Duration {
+	if p.UnverifiedAfterHrs <= 0 {
+		return 6 * time.Hour
+	}
+	return time.Duration(p.UnverifiedAfterHrs) * time.Hour
+}
+
+// patchSettingsTx reads the tenant's patch settings.
+func patchSettingsTx(ctx context.Context, tx pgx.Tx) (PatchSettings, error) {
+	r := DefaultPatchSettings()
+	var at time.Time
+	var auto bool
+	err := tx.QueryRow(ctx, `
+		select coalesce(unverified_after_hours, 6), auto_repair, updated_by, updated_at
+		from patch_settings`).Scan(&r.UnverifiedAfterHrs, &auto, &r.UpdatedBy, &at)
+	if noRows(err) {
+		off := false
+		r.AutoRepair = &off
+		return r, nil
+	}
+	if err != nil {
+		return r, err
+	}
+	r.Configured, r.UpdatedAt, r.AutoRepair = true, &at, &auto
+	return r, nil
+}
+
+// PatchSettings returns the tenant's patch settings.
+func (s *Service) PatchSettings(ctx context.Context, tenantID uuid.UUID) (PatchSettings, error) {
+	var out PatchSettings
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = patchSettingsTx(ctx, tx)
+		return err
+	})
+	return out, err
+}
+
+// SetPatchSettings updates the tenant's general patch settings (currently
+// unverified_after_hours, defaulting to 6h).
+func (s *Service) SetPatchSettings(ctx context.Context, tenantID uuid.UUID, actor string, in PatchSettings) (PatchSettings, error) {
+	if in.UnverifiedAfterHrs < 1 || in.UnverifiedAfterHrs > 720 {
+		return PatchSettings{}, errf(ErrInvalid, "unverified_after_hours must be between 1 and 720")
+	}
+	var out PatchSettings
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		before, err := patchSettingsTx(ctx, tx)
+		if err != nil {
+			return err
+		}
+		auto := false
+		if before.AutoRepair != nil {
+			auto = *before.AutoRepair
+		}
+		if in.AutoRepair != nil {
+			auto = *in.AutoRepair
+		}
+		if _, err := tx.Exec(ctx, `
+			insert into patch_settings (tenant_id, unverified_after_hours, auto_repair, updated_by, updated_at)
+			values ($1, $2, $3, $4, $5)
+			on conflict (tenant_id) do update set
+				unverified_after_hours = excluded.unverified_after_hours,
+				auto_repair = excluded.auto_repair,
+				updated_by = excluded.updated_by,
+				updated_at = excluded.updated_at`,
+			tenantID, in.UnverifiedAfterHrs, auto, actor, s.now().UTC()); err != nil {
+			return err
+		}
+		if err := s.audit(ctx, tx, tenantID, ev{
+			Actor: actor, Action: "patch.settings_changed", ObjectType: "patch_settings", ObjectID: tenantID.String(),
+			Details: map[string]any{
+				"unverified_after_hours":          in.UnverifiedAfterHrs,
+				"previous_unverified_after_hours": before.UnverifiedAfterHrs,
+				"auto_repair":                     auto,
+			},
+		}); err != nil {
+			return err
+		}
+		out, err = patchSettingsTx(ctx, tx)
+		return err
+	})
+	return out, err
+}
+
+// effectivePolicyTx merges the service-level Policy with the tenant's saved
+// patch_settings approval rules and severity deadlines (G-01, G-17).
+func (s *Service) effectivePolicyTx(ctx context.Context, tx pgx.Tx) (Policy, error) {
+	p := Policy{
+		SeparationOfDuties:  s.policy.SeparationOfDuties,
+		DeploymentApprovals: s.policy.DeploymentApprovals,
+		ApprovalsRequired:   map[string]int{},
+		Deadlines:           map[string]time.Duration{},
+	}
+	for k, v := range s.policy.ApprovalsRequired {
+		p.ApprovalsRequired[k] = v
+	}
+	for k, v := range s.policy.Deadlines {
+		p.Deadlines[k] = v
+	}
+	ap, err := approvalSettingsTx(ctx, tx)
+	if err != nil {
+		return p, err
+	}
+	if ap.SeparationOfDuties {
+		p.SeparationOfDuties = true
+	}
+	if ap.MinApprovers > 1 {
+		for _, sev := range []string{"low", "medium", "moderate", "high", "important", "critical"} {
+			if ap.MinApprovers > p.ApprovalsRequired[sev] {
+				p.ApprovalsRequired[sev] = ap.MinApprovers
+			}
+		}
+		if ap.MinApprovers > p.DeploymentApprovals {
+			p.DeploymentApprovals = ap.MinApprovers
+		}
+	}
+	if ap.DeadlineLow != nil && *ap.DeadlineLow > 0 {
+		p.Deadlines["low"] = *ap.DeadlineLow
+	}
+	if ap.DeadlineMedium != nil && *ap.DeadlineMedium > 0 {
+		p.Deadlines["medium"] = *ap.DeadlineMedium
+		p.Deadlines["moderate"] = *ap.DeadlineMedium
+	}
+	if ap.DeadlineHigh != nil && *ap.DeadlineHigh > 0 {
+		p.Deadlines["high"] = *ap.DeadlineHigh
+		p.Deadlines["important"] = *ap.DeadlineHigh
+	}
+	if ap.DeadlineCritical != nil && *ap.DeadlineCritical > 0 {
+		p.Deadlines["critical"] = *ap.DeadlineCritical
+	}
+	return p, nil
+}
+
+// --- approval settings -------------------------------------------------------
+
+// approvalSettingsTx reads the approval columns from patch_settings.
+func approvalSettingsTx(ctx context.Context, tx pgx.Tx) (ApprovalPolicy, error) {
+	a := DefaultApprovalPolicy()
+	var dl, dm, dh, dc *int
+	err := tx.QueryRow(ctx, `
+		select coalesce(approval_min_approvers, 1), coalesce(approval_separation_of_duties, false),
+		       approval_deadline_low, approval_deadline_medium, approval_deadline_high, approval_deadline_critical
+		from patch_settings`).Scan(&a.MinApprovers, &a.SeparationOfDuties, &dl, &dm, &dh, &dc)
+	if noRows(err) {
+		return a, nil
+	}
+	if err != nil {
+		return a, err
+	}
+	if dl != nil {
+		d := time.Duration(*dl) * time.Hour
+		a.DeadlineLow = &d
+	}
+	if dm != nil {
+		d := time.Duration(*dm) * time.Hour
+		a.DeadlineMedium = &d
+	}
+	if dh != nil {
+		d := time.Duration(*dh) * time.Hour
+		a.DeadlineHigh = &d
+	}
+	if dc != nil {
+		d := time.Duration(*dc) * time.Hour
+		a.DeadlineCritical = &d
+	}
+	return a, nil
+}
+
+// ApprovalSettings returns the tenant's approval policy.
+func (s *Service) ApprovalSettings(ctx context.Context, tenantID uuid.UUID) (ApprovalPolicy, error) {
+	var out ApprovalPolicy
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = approvalSettingsTx(ctx, tx)
+		return err
+	})
+	return out, err
+}
+
+// SetApprovalSettings stores the tenant's approval policy.
+func (s *Service) SetApprovalSettings(ctx context.Context, tenantID uuid.UUID, actor string, in ApprovalPolicy) (ApprovalPolicy, error) {
+	if err := in.Validate(); err != nil {
+		return ApprovalPolicy{}, err
+	}
+	var out ApprovalPolicy
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		before, err := approvalSettingsTx(ctx, tx)
+		if err != nil {
+			return err
+		}
+		var dl, dm, dh, dc *int
+		if in.DeadlineLow != nil {
+			d := int(in.DeadlineLow.Hours())
+			dl = &d
+		}
+		if in.DeadlineMedium != nil {
+			d := int(in.DeadlineMedium.Hours())
+			dm = &d
+		}
+		if in.DeadlineHigh != nil {
+			d := int(in.DeadlineHigh.Hours())
+			dh = &d
+		}
+		if in.DeadlineCritical != nil {
+			d := int(in.DeadlineCritical.Hours())
+			dc = &d
+		}
+		if _, err := tx.Exec(ctx, `
+			insert into patch_settings (tenant_id, approval_min_approvers, approval_separation_of_duties,
+				approval_deadline_low, approval_deadline_medium, approval_deadline_high, approval_deadline_critical)
+			values ($1,$2,$3,$4,$5,$6,$7)
+			on conflict (tenant_id) do update set approval_min_approvers = excluded.approval_min_approvers,
+				approval_separation_of_duties = excluded.approval_separation_of_duties,
+				approval_deadline_low = excluded.approval_deadline_low,
+				approval_deadline_medium = excluded.approval_deadline_medium,
+				approval_deadline_high = excluded.approval_deadline_high,
+				approval_deadline_critical = excluded.approval_deadline_critical`,
+			tenantID, in.MinApprovers, in.SeparationOfDuties, dl, dm, dh, dc); err != nil {
+			return err
+		}
+		if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: "patch.approval_policy_changed", ObjectType: "patch_settings", ObjectID: tenantID.String(),
+			Details: map[string]any{"min_approvers": in.MinApprovers, "separation_of_duties": in.SeparationOfDuties,
+				"previous_min_approvers": before.MinApprovers, "previous_separation_of_duties": before.SeparationOfDuties}}); err != nil {
+			return err
+		}
+		out, err = approvalSettingsTx(ctx, tx)
+		return err
+	})
+	return out, err
+}
+
 // RebootSettings is the tenant setting.
 type RebootSettings struct {
 	// Configured is false when the tenant never saved one: devices then follow

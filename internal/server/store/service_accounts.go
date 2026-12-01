@@ -218,18 +218,25 @@ func (db *DB) ListServiceAccountTokens(ctx context.Context, tenantID, userID uui
 // RevokeServiceAccountToken takes one token out of use immediately, without
 // touching any other token the same service account holds -- the operation
 // rotation actually needs.
+// RevokeServiceAccountTokenTx revokes the token inside a transaction the
+// caller holds, so the revocation and its audit row commit together.
+// RevokeServiceAccountToken is the one-transaction form.
+func (db *DB) RevokeServiceAccountTokenTx(ctx context.Context, tx pgx.Tx, tokenID uuid.UUID, now time.Time) error {
+	tag, err := tx.Exec(ctx, `
+		update service_account_tokens set revoked_at = $2
+		where id = $1 and revoked_at is null`, tokenID, now)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return pgx.ErrNoRows
+	}
+	return nil
+}
+
 func (db *DB) RevokeServiceAccountToken(ctx context.Context, tenantID, tokenID uuid.UUID, now time.Time) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
-			update service_account_tokens set revoked_at = $2
-			where id = $1 and revoked_at is null`, tokenID, now)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return pgx.ErrNoRows
-		}
-		return nil
+		return db.RevokeServiceAccountTokenTx(ctx, tx, tokenID, now)
 	})
 }
 

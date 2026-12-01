@@ -395,17 +395,23 @@ func (s *Server) handleApplySAMLRoles(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusForbidden, err.Error())
 		return
 	}
-	if err := s.db.SetSAMLRoles(r.Context(), p.TenantID, body.DefaultRole, body.GroupRoles); err != nil {
-		if errors.Is(err, store.ErrNoSAMLConfig) {
-			writeError(w, r, http.StatusConflict, "SAML is no longer configured for this workspace")
-			return
+	// The role mapping and its audit row commit in one transaction.
+	err := s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := s.db.SetSAMLRolesTx(ctx, tx, p.TenantID, body.DefaultRole, body.GroupRoles); err != nil {
+			return err
 		}
+		return s.auditInTx(ctx, tx, p, "saml.roles", "tenant", p.TenantID.String(), map[string]any{
+			"default_role": body.DefaultRole, "group_roles": body.GroupRoles,
+		})
+	})
+	if errors.Is(err, store.ErrNoSAMLConfig) {
+		writeError(w, r, http.StatusConflict, "SAML is no longer configured for this workspace")
+		return
+	}
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "saml.roles", "tenant", p.TenantID.String(), map[string]any{
-		"default_role": body.DefaultRole, "group_roles": body.GroupRoles,
-	})
 	writeJSON(w, r, http.StatusOK, map[string]any{"applied": true})
 }
 
@@ -522,18 +528,26 @@ func (s *Server) handleApplyAPIKeyAccount(w http.ResponseWriter, r *http.Request
 		writeError(w, r, http.StatusBadRequest, "only an Admin-level key account is held for approval")
 		return
 	}
-	account, err := s.db.EnsureAPIKeyAccount(r.Context(), p.TenantID, body.Name, apiKeyAccountEmail(body.Name), body.Role)
-	if err != nil {
-		if errors.Is(err, store.ErrAPIKeyAccountMismatch) {
-			writeError(w, r, http.StatusConflict, "that name now belongs to a service account with a different access level")
-			return
+	// The service account and its audit row commit in one transaction.
+	var account store.User
+	err := s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		u, err := s.db.EnsureAPIKeyAccountTx(ctx, tx, p.TenantID, body.Name, apiKeyAccountEmail(body.Name), body.Role)
+		if err != nil {
+			return err
 		}
+		account = u
+		return s.auditInTx(ctx, tx, p, "api_key.account_create", "user", account.ID.String(), map[string]any{
+			"name": body.Name, "role": body.Role,
+		})
+	})
+	if errors.Is(err, store.ErrAPIKeyAccountMismatch) {
+		writeError(w, r, http.StatusConflict, "that name now belongs to a service account with a different access level")
+		return
+	}
+	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "api_key.account_create", "user", account.ID.String(), map[string]any{
-		"name": body.Name, "role": body.Role,
-	})
 	writeJSON(w, r, http.StatusOK, map[string]any{"service_account_id": account.ID})
 }
 

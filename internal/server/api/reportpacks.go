@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -133,6 +134,11 @@ type generateReportPacksRequest struct {
 	To           string   `json:"to"`
 	// Format is "pdf" (the default) or "csv_zip" (gaps-p8, GC3).
 	Format string `json:"format"`
+	// Redacted produces the G-86 redacted copy: owners and user ids are
+	// stable HMAC pseudonyms and IP addresses in evidence text are
+	// masked. Without a key manager on the deployment the pack comes
+	// back unredacted and says so on its cover page.
+	Redacted bool `json:"redacted"`
 }
 
 // handleGenerateReportPacks produces one pack per framework now.
@@ -155,7 +161,7 @@ func (s *Server) handleGenerateReportPacks(w http.ResponseWriter, r *http.Reques
 	by := p.UserID
 	packs, err := s.reportPacks.Generate(r.Context(), reportpack.Request{
 		TenantID: p.TenantID, FrameworkIDs: req.FrameworkIDs, From: from, To: to,
-		By: &by, ByLabel: p.Email, Format: req.Format,
+		By: &by, ByLabel: p.Email, Format: req.Format, Redacted: req.Redacted,
 	})
 	if errors.Is(err, reportpack.ErrInvalid) {
 		writeError(w, r, http.StatusBadRequest, strings.TrimPrefix(err.Error(), reportpack.ErrInvalid.Error()+": "))
@@ -172,7 +178,8 @@ func (s *Server) handleGenerateReportPacks(w http.ResponseWriter, r *http.Reques
 		ids = append(ids, pk.ID.String())
 	}
 	s.auditOn(r, p, "report_pack.generate", "report_pack", strings.Join(ids, ","), map[string]any{
-		"frameworks": req.FrameworkIDs, "from": req.From, "to": req.To, "format": formatOrPDF(req.Format),
+		"frameworks": req.FrameworkIDs, "from": req.From, "to": req.To,
+		"format": formatOrPDF(req.Format), "redacted": req.Redacted,
 	})
 	writeJSON(w, r, http.StatusCreated, map[string]any{"packs": rows})
 }
@@ -204,6 +211,14 @@ func (s *Server) handleReportPackPDF(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", reportpack.PackContentType(pack.Format))
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, reportpack.PackFilename(pack)))
 	w.Header().Set("X-Content-SHA256", hex.EncodeToString(pack.SHA256))
+	// G-83: the deployment signature, served with the file it signs so a
+	// download can be checked against the public key from /signing-key.
+	// Empty signature (a pack from before signing, or a deployment without
+	// a key) omits the header: its absence means "not signed", not "bad".
+	if len(pack.Signature) > 0 {
+		w.Header().Set("X-Report-Pack-Signature", base64.StdEncoding.EncodeToString(pack.Signature))
+		w.Header().Set("X-Report-Pack-Signer-Key", pack.SignerKeyID)
+	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	_, _ = w.Write(pack.PDF)
 }

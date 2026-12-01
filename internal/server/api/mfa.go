@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/dataspace-security/dssone/internal/server/totp"
@@ -324,7 +325,50 @@ func (s *Server) handleConfirmTOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditOn(r, p, "mfa.totp_enrol", "user", p.UserID.String(), nil)
-	writeJSON(w, r, http.StatusOK, map[string]any{"enrolled": true, "step_up_until": until})
+	body := map[string]any{"enrolled": true, "step_up_until": until}
+	if codes, err := s.db.CreateRecoveryCodes(r.Context(), p.TenantID, p.UserID, userRecoveryBatch); err != nil {
+		s.log.Warn("could not mint recovery codes after authenticator enrolment", "err", err)
+	} else {
+		body["recovery_codes"] = codes
+	}
+	writeJSON(w, r, http.StatusOK, body)
+}
+
+// userRecoveryBatch is the set shown once when an authenticator is confirmed
+// and again when the person asks for a new set. One code signs in when the
+// authenticator is unavailable; the rest stay until they are used or replaced.
+const userRecoveryBatch = 10
+
+// handleMintUserRecoveryCodes replaces the unused per-user codes and returns
+// the new set this once. Step-up, because the codes are a way past the
+// authenticator.
+func (s *Server) handleMintUserRecoveryCodes(w http.ResponseWriter, r *http.Request) {
+	p, ok := sessionPrincipal(w, r)
+	if !ok || !s.requireStepUp(w, r, p, "mfa.recovery_codes") {
+		return
+	}
+	codes, err := s.db.CreateRecoveryCodes(r.Context(), p.TenantID, p.UserID, userRecoveryBatch)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "mfa.recovery_codes_minted", "user", p.UserID.String(), map[string]any{"count": len(codes)})
+	writeJSON(w, r, http.StatusOK, map[string]any{"recovery_codes": codes})
+}
+
+// noteMFALock records a bad authenticator code and, once the growing lock
+// starts, tells the tenant. Further guesses while the lock holds are refused
+// before this runs, so the alert is one per new lock window.
+func (s *Server) noteMFALock(r *http.Request, p tenancy.Principal) {
+	lock, err := s.db.RecordFailedMFA(r.Context(), p.TenantID, p.UserID)
+	if err != nil || lock == nil || lock.FailedCount < 5 || s.notify == nil {
+		return
+	}
+	s.notify.Emit(r.Context(), p.TenantID, notify.PatchSignInFlood, notify.Payload{
+		Title: "Repeated authenticator failures locked an account",
+		Body:  "Account " + p.Email + " is locked after failed authenticator codes.",
+		Link:  "/members",
+	})
 }
 
 // handleVerifyMFA proves the authenticator app on this session: the second
@@ -333,6 +377,13 @@ func (s *Server) handleConfirmTOTP(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleVerifyMFA(w http.ResponseWriter, r *http.Request) {
 	p, ok := sessionPrincipal(w, r)
 	if !ok {
+		return
+	}
+	if locked, _, err := s.db.IsMFALocked(r.Context(), p.TenantID, p.UserID); err != nil {
+		s.fail(w, r, err)
+		return
+	} else if locked {
+		writeError(w, r, http.StatusTooManyRequests, "authenticator attempts are locked; try again later or use a recovery code")
 		return
 	}
 	if !s.checkAttemptBudget(w, r, "mfa-verify:"+p.UserID.String(), mfaVerifyWindow, mfaVerifyMax) {
@@ -353,10 +404,12 @@ func (s *Server) handleVerifyMFA(w http.ResponseWriter, r *http.Request) {
 			s.auditOn(r, p, "mfa.verify_failed", "user", p.UserID.String(), map[string]any{
 				"method": store.MFAMethodTOTP, "ip": clientIP(r),
 			})
+			s.noteMFALock(r, p)
 		}
 		writeError(w, r, status, msg)
 		return
 	}
+	_ = s.db.ClearMFALockout(r.Context(), p.TenantID, p.UserID)
 	until, err := s.markMFA(r, p, store.MFAMethodTOTP)
 	if err != nil {
 		s.fail(w, r, err)

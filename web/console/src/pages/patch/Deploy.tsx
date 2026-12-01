@@ -31,6 +31,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { DateTimeField, TimeField } from "../../components/date-time";
 import {
   ConfirmReason,
   EmptyState,
@@ -333,6 +335,36 @@ function DeploymentDetail({
         {d.window_start ? `, window ${d.window_start}-${d.window_end} UTC` : ""}
         .
       </p>
+      <div className="flex flex-wrap gap-2">
+        <ToneBadge tone="info" title="Operation">{d.operation}</ToneBadge>
+        {d.emergency ? <ToneBadge tone="critical" title="Emergency deployment">emergency</ToneBadge> : null}
+        {d.ring_mode === "fleet" ? <ToneBadge tone="info" title="Ring mode">fleet · {d.speed || "standard"}</ToneBadge> : null}
+        {d.max_concurrent > 0 ? <ToneBadge tone="info" title="Concurrency cap">{d.max_concurrent} concurrent</ToneBadge> : <ToneBadge tone="info" title="Concurrency">unlimited</ToneBadge>}
+        {d.keep_apps_open ? <ToneBadge tone="info" title="Keep apps open">apps open</ToneBadge> : null}
+        {d.ignore_windows ? <ToneBadge tone="good" title="Ignores windows">ignore windows</ToneBadge> : null}
+        {d.admin_only ? <ToneBadge tone="good" title="Admin only">admin only</ToneBadge> : null}
+        {d.auto_advance ? <ToneBadge tone="good" title="Auto advance">auto advance</ToneBadge> : null}
+      </div>
+      {d.deadline ? (
+        <p className="m-0 text-xs text-muted-foreground">
+          Deadline: {deadlineText(d.deadline, false)}
+        </p>
+      ) : null}
+      {d.approvals.length > 0 ? (
+        <div className="text-xs">
+          <span className="font-semibold">Approvals:</span>
+          <ul className="m-0 mt-0.5 list-disc list-inside text-muted-foreground">
+            {d.approvals.map((a, i) => (
+              <li key={i}>
+                <span className="text-foreground">{a.by}</span>
+                {a.reason && a.reason !== "deployment.created" && a.reason !== "deployment.created_emergency" && a.reason !== "deployment.created_rollback" ? (
+                  <span> — {a.reason}</span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       {d.promotion ? (
         <p className="m-0 rounded-md bg-selection px-3 py-2 text-[13px] text-selection-foreground">
           <span className="font-semibold">
@@ -351,23 +383,21 @@ function DeploymentDetail({
           <label htmlFor="pull-ring" className="text-sm text-foreground-secondary">
             Pull back to
           </label>
-          <select
-            id="pull-ring"
-            className="select"
-            value={pullTo ?? ""}
-            onChange={(e) =>
-              setPullTo(
-                e.target.value === "" ? undefined : Number(e.target.value),
-              )
-            }
+          <Select
+            value={pullTo === undefined ? undefined : String(pullTo)}
+            onValueChange={(v) => setPullTo(Number(v))}
           >
-            <option value="">choose a ring</option>
-            {d.rings.slice(0, d.current_ring).map((r, i) => (
-              <option key={i} value={i}>
-                {r.name}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger id="pull-ring">
+              <SelectValue placeholder="Choose an earlier ring" />
+            </SelectTrigger>
+            <SelectContent>
+              {d.rings.slice(0, d.current_ring).map((r, i) => (
+                <SelectItem key={i} value={String(i)}>
+                  {r.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       ) : null}
       {pullTo !== undefined ? (
@@ -406,6 +436,32 @@ function DeploymentDetail({
           role="group"
           aria-label="Rollout controls"
         >
+          {isAdmin && (d.state === "active" || d.state === "paused") && (d.counts?.failed ?? 0) > 0 ? (
+            <Button
+              type="button"
+              size="sm"
+              intent="approve"
+              disabled={working}
+              onClick={async () => {
+                setWorking(true)
+                setFailure(undefined)
+                setNotice(undefined)
+                try {
+                  const res = await api.retryFailedPatch(d.deployment_id)
+                  setNotice(`Retried ${res.retried} failed machine${res.retried === 1 ? "" : "s"}.`)
+                  detail.reload()
+                  onChanged()
+                } catch (err) {
+                  setFailure(err instanceof Error ? err.message : "Could not retry")
+                } finally {
+                  setWorking(false)
+                }
+              }}
+              title="Re-assign failed machines back to assigned with a fresh attempt count"
+            >
+              Retry failed
+            </Button>
+          ) : null}
           {controls.map((c) =>
             c.action === "advance-all" ? (
               <PromoteThroughRingsButton
@@ -476,6 +532,7 @@ function TargetTable({ targets }: { targets: PatchTarget[] }) {
             <th>Device</th>
             <th>Ring</th>
             <th>State</th>
+            <th>Exit code</th>
             <th>Deadline</th>
             <th>Deferred until</th>
             <th>Staged</th>
@@ -506,6 +563,15 @@ function TargetTable({ targets }: { targets: PatchTarget[] }) {
                       {t.trigger_by ? ` (${t.trigger_by})` : ""}
                     </div>
                   ) : null}
+                </td>
+                <td data-label="Exit code" data-card="meta">
+                  {t.exit_code !== 0 || t.state === "failed" || t.state === "installed" || t.state === "verified" ? (
+                    <span className={t.exit_code === 0 ? "text-foreground" : "text-critical"}>
+                      {t.exit_code !== 0 ? t.exit_code : "0"}
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground">-</span>
+                  )}
                 </td>
                 <td data-label="Deadline" data-card="chips">
                   {t.overdue ? (
@@ -611,19 +677,20 @@ function InstallStaged({
         </p>
         {error ? <Notice>{error}</Notice> : null}
         <div className="field">
-          <label htmlFor="install-scope">Scope</label>
-          <select
-            id="install-scope"
-            className="select"
+          <label htmlFor="install-scope">Which devices install now</label>
+          <Select
             value={scopeKind}
-            onChange={(e) =>
-              setScopeKind(e.target.value as "all" | "ring" | "devices")
-            }
+            onValueChange={(v) => setScopeKind(v as "all" | "ring" | "devices")}
           >
-            <option value="all">Every staged device</option>
-            <option value="ring">One ring</option>
-            <option value="devices">Selected devices</option>
-          </select>
+            <SelectTrigger id="install-scope" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Every device that has the patch staged</SelectItem>
+              <SelectItem value="ring">One ring</SelectItem>
+              <SelectItem value="devices">Devices I name</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
         {scopeKind === "ring" ? (
           <div className="field">
@@ -693,6 +760,7 @@ function CreateDeployment({
   initialPackageId?: string;
 }) {
   const approved = useAsync(() => api.patchPackages("approved"), []);
+  const existingDeps = useAsync(() => api.patchDeployments(), []);
   const [packageId, setPackageId] = useState(initialPackageId ?? "");
   const [name, setName] = useState("");
   const [ringMode, setRingMode] = useState<"fleet" | "groups">("fleet");
@@ -708,21 +776,41 @@ function CreateDeployment({
   const [adminOnly, setAdminOnly] = useState(false);
   const [ignoreWindows, setIgnoreWindows] = useState(false);
   const [autoAdvance, setAutoAdvance] = useState(false);
+  const [emergency, setEmergency] = useState(false);
+  const [keepAppsOpen, setKeepAppsOpen] = useState(false);
+  const [maxConcurrent, setMaxConcurrent] = useState(0);
+  const [prerequisiteId, setPrerequisiteId] = useState("");
+  const [healthChecks, setHealthChecks] = useState<Array<{ type: "service_running" | "tcp_listening"; name: string }>>([]);
   const [justification, setJustification] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
 
+  // Auto-fill when a package is pre-selected via initialPackageId.
+  useEffect(() => {
+    if (initialPackageId && approved.data?.packages) {
+      const pkg = approved.data.packages.find((p) => p.package_id === initialPackageId);
+      if (pkg && name === "") {
+        setName(pkg.title + " — " + new Date().toLocaleString());
+        const d = new Date();
+        d.setDate(d.getDate() + 7);
+        setDeadline(d.toISOString().slice(0, 16));
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialPackageId, approved.data]);
+
   const rings = parseRings(ringsText);
   const rollback = operation === "rollback";
   const forcedAdminOnly = rollback || adminOnly;
-  const needsDeadline = operation === "install" && !adminOnly && !deadline;
+  const needsDeadline = (operation === "install" || operation === "repair") && !forcedAdminOnly && !deadline;
   const fleet = ringMode === "fleet";
+  const needsJustification = emergency || rollback;
   const ready =
     packageId !== "" &&
     name.trim() !== "" &&
     (fleet || rings.length > 0) &&
     !needsDeadline &&
-    (!rollback || justification.trim() !== "");
+    (!needsJustification || justification.trim() !== "");
 
   const submit = async () => {
     const body: PatchNewDeployment = {
@@ -735,18 +823,20 @@ function CreateDeployment({
       max_retries: 2,
       window_start: windowStart,
       window_end: windowEnd,
-      emergency: false,
+      emergency: emergency,
       justification: justification.trim(),
       deadline: localToRFC3339(deadline),
-      max_concurrent: 0,
+      max_concurrent: maxConcurrent,
       reboot_policy: rebootPolicy,
       ignore_windows: ignoreWindows,
       operation,
       auto_advance: autoAdvance,
-      keep_apps_open: false,
+      keep_apps_open: keepAppsOpen,
       admin_only: forcedAdminOnly,
       bandwidth_kbps: bandwidth,
       defer_step_minutes: deferStep,
+      health_checks: healthChecks.filter((h) => h.name.trim() !== "").map((h) => ({ type: h.type, name: h.name.trim() })),
+      prerequisite_deployment_id: prerequisiteId || undefined,
     };
     setBusy(true);
     setError(undefined);
@@ -761,7 +851,7 @@ function CreateDeployment({
 
   return (
     <form
-      className={CARD}
+      className={`${CARD} flex flex-col gap-3 [&_.field]:mb-0`}
       onSubmit={(e) => {
         e.preventDefault();
         if (ready) void submit();
@@ -773,24 +863,25 @@ function CreateDeployment({
       {error ? <Notice>{error}</Notice> : null}
       <div className="field">
         <label htmlFor="dep-package">Approved package</label>
-        <select
-          id="dep-package"
-          className="select"
-          value={packageId}
-          onChange={(e) => setPackageId(e.target.value)}
-        >
-          <option value="">Choose a package</option>
-          {(approved.data?.packages ?? []).map((p) => (
-            <option key={p.id} value={p.package_id}>
-              {p.title} {p.version}
-            </option>
-          ))}
-        </select>
+        <Select value={packageId || undefined} onValueChange={setPackageId}>
+          <SelectTrigger id="dep-package" className="w-full">
+            <SelectValue placeholder="Choose an approved package" />
+          </SelectTrigger>
+          <SelectContent>
+            {(approved.data?.packages ?? []).map((p) => (
+              <SelectItem key={p.id} value={p.package_id}>
+                {p.title} {p.version}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
+      <div className="grid items-start gap-x-4 gap-y-3 sm:grid-cols-2">
       <div className="field">
         <label htmlFor="dep-name">Name</label>
         <Input
           id="dep-name"
+          className="h-9"
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
@@ -801,12 +892,15 @@ function CreateDeployment({
           value={operation}
           onValueChange={(v) => setOperation(v)}
         >
-          <SelectTrigger id="dep-op">
+          <SelectTrigger id="dep-op" className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="install">
               Install
+            </SelectItem>
+            <SelectItem value="repair">
+              Repair (re-run the installer)
             </SelectItem>
             <SelectItem value="rollback">
               Roll back (admin only)
@@ -820,7 +914,7 @@ function CreateDeployment({
           value={ringMode}
           onValueChange={(v) => setRingMode(v as "fleet" | "groups")}
         >
-          <SelectTrigger id="dep-ringmode">
+          <SelectTrigger id="dep-ringmode" className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -840,7 +934,7 @@ function CreateDeployment({
             value={speed}
             onValueChange={(v) => setSpeed(v)}
           >
-            <SelectTrigger id="dep-speed">
+            <SelectTrigger id="dep-speed" className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -870,127 +964,179 @@ function CreateDeployment({
           />
         </div>
       )}
-      <div className="field">
-        <label htmlFor="dep-deadline">
-          Install deadline
-          {needsDeadline ? " (required when users may defer)" : ""}
-        </label>
-        <Input
+      </div>
+      <div className="grid items-start gap-x-4 gap-y-3 sm:grid-cols-2">
+        <DateTimeField
           id="dep-deadline"
-          type="datetime-local"
+          label={needsDeadline ? "Install deadline (required if users may defer)" : "Install deadline"}
           value={deadline}
-          onChange={(e) => setDeadline(e.target.value)}
+          onChange={setDeadline}
         />
+        <div className="field !mb-0">
+          <label htmlFor="dep-reboot">Reboot</label>
+          <Select value={rebootPolicy} onValueChange={setRebootPolicy}>
+            <SelectTrigger id="dep-reboot" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="never">Never reboot</SelectItem>
+              <SelectItem value="in_window">Reboot inside the window</SelectItem>
+              <SelectItem value="at_deadline">Reboot at the deadline</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <TimeField id="dep-ws" label="Window start (UTC)" value={windowStart} onChange={setWindowStart} />
+        <TimeField id="dep-we" label="Window end (UTC)" value={windowEnd} onChange={setWindowEnd} />
+        <div className="field !mb-0">
+          <label htmlFor="dep-bw">Download limit (kbps, 0 = none)</label>
+          <Input id="dep-bw" type="number" className="h-9 max-w-[140px]" min={0} value={bandwidth} onChange={(e) => setBandwidth(Number(e.target.value))} />
+        </div>
+        <div className="field !mb-0">
+          <label htmlFor="dep-defer">Longest postponement (minutes)</label>
+          <Input id="dep-defer" type="number" className="h-9 max-w-[140px]" min={5} max={10080} value={deferStep} onChange={(e) => setDeferStep(Number(e.target.value))} />
+        </div>
+        <div className="field !mb-0">
+          <label htmlFor="dep-max-concurrent" title="Machines updating at the same time. 0 means no limit.">
+            Machines at once (0 = no limit)
+          </label>
+          <Input id="dep-max-concurrent" type="number" className="h-9 max-w-[140px]" min={0} value={maxConcurrent} onChange={(e) => setMaxConcurrent(Number(e.target.value))} />
+        </div>
       </div>
-      <div className="field">
-        <label htmlFor="dep-ws">Maintenance window start (UTC, HH:MM)</label>
-        <Input
-          id="dep-ws"
-          type="time"
-          value={windowStart}
-          onChange={(e) => setWindowStart(e.target.value)}
-        />
-      </div>
-      <div className="field">
-        <label htmlFor="dep-we">Maintenance window end (UTC, HH:MM)</label>
-        <Input
-          id="dep-we"
-          type="time"
-          value={windowEnd}
-          onChange={(e) => setWindowEnd(e.target.value)}
-        />
-      </div>
-      <div className="field">
-        <label htmlFor="dep-reboot">Reboot policy</label>
-        <Select
-          value={rebootPolicy}
-          onValueChange={(v) => setRebootPolicy(v)}
-        >
-          <SelectTrigger id="dep-reboot">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="never">
-              Never reboot
-            </SelectItem>
-            <SelectItem value="in_window">
-              Reboot inside the window
-            </SelectItem>
-            <SelectItem value="at_deadline">
-              Reboot at the deadline
-            </SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="field">
-        <label htmlFor="dep-bw">
-          Download bandwidth limit (kbps, 0 = none)
+      <div className="my-3 grid gap-2 sm:grid-cols-2">
+        <label className="flex items-start gap-2 text-sm">
+          <Checkbox checked={forcedAdminOnly} disabled={rollback} onCheckedChange={(v) => setAdminOnly(v === true)} />
+          End users cannot defer or start the install
         </label>
-        <Input
-          id="dep-bw"
-          type="number"
-          className="max-w-[120px]"
-          min={0}
-          value={bandwidth}
-          onChange={(e) => setBandwidth(Number(e.target.value))}
-        />
-      </div>
-      <div className="field">
-        <label htmlFor="dep-defer">
-          Longest single postponement (minutes, 5 to 10080)
+        <label className="flex items-start gap-2 text-sm">
+          <Checkbox checked={ignoreWindows} onCheckedChange={(v) => setIgnoreWindows(v === true)} />
+          Admins may install outside the window
         </label>
-        <Input
-          id="dep-defer"
-          type="number"
-          className="max-w-[120px]"
-          min={5}
-          max={10080}
-          value={deferStep}
-          onChange={(e) => setDeferStep(Number(e.target.value))}
-        />
-      </div>
-      <label className="checkbox">
-        <input
-          type="checkbox"
-          checked={forcedAdminOnly}
-          disabled={rollback}
-          onChange={(e) => setAdminOnly(e.target.checked)}
-        />
-        Admin only: end users cannot defer or start the install
-      </label>
-      <label className="checkbox">
-        <input
-          type="checkbox"
-          checked={ignoreWindows}
-          onChange={(e) => setIgnoreWindows(e.target.checked)}
-        />
-        Allow administrators to install outside the maintenance window
-      </label>
-      {fleet ? null : (
-        <label className="checkbox">
-          <input
-            type="checkbox"
-            checked={autoAdvance}
-            onChange={(e) => setAutoAdvance(e.target.checked)}
-          />
-          Advance to the next ring automatically
+        {fleet ? null : (
+          <label className="flex items-start gap-2 text-sm">
+            <Checkbox checked={autoAdvance} onCheckedChange={(v) => setAutoAdvance(v === true)} />
+            Advance to the next ring on its own
+          </label>
+        )}
+        <label className="flex items-start gap-2 text-sm" title="Uses the emergency speed. It still waits for approval.">
+          <Checkbox checked={emergency} onCheckedChange={(v) => setEmergency(v === true)} />
+          Emergency speed
         </label>
-      )}
-      {rollback ? (
+        <label className="flex items-start gap-2 text-sm" title="Leave applications open while the patch installs.">
+          <Checkbox checked={keepAppsOpen} onCheckedChange={(v) => setKeepAppsOpen(v === true)} />
+          Keep applications open during install
+        </label>
+      </div>
+      {needsJustification ? (
         <div className="field">
           <label htmlFor="dep-just">
-            Justification (required for a rollback)
+            {rollback ? "Justification (required for a rollback)" : "Emergency justification (required)"}
           </label>
           <Input
             id="dep-just"
             value={justification}
             onChange={(e) => setJustification(e.target.value)}
+            placeholder={
+              rollback
+                ? "Why is this rollback needed?"
+                : "Why is this emergency?"
+            }
           />
         </div>
       ) : null}
-      <Button type="submit" disabled={busy || !ready}>
-        {busy ? "Creating…" : "Create deployment"}
-      </Button>
+      <div className="field">
+        <label htmlFor="dep-prereq" title="Optional deployment that must finish before this deployment can start.">
+          Wait for another deployment
+        </label>
+        <Select
+          value={prerequisiteId || "none"}
+          onValueChange={(v) => setPrerequisiteId(v === "none" ? "" : v)}
+        >
+          <SelectTrigger id="dep-prereq" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="none">None. This one can start on its own.</SelectItem>
+            {(existingDeps.data?.deployments ?? []).map((dep) => (
+              <SelectItem key={dep.deployment_id} value={dep.deployment_id}>
+                {dep.name} ({dep.state})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      <div className="field">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-sm font-medium" title="Fixed post-install checks the agent verifies after installing the update.">
+            Post-install health checks
+          </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setHealthChecks([...healthChecks, { type: "service_running", name: "" }])}
+            title="Add a service or TCP port check that must succeed after install."
+          >
+            Add check
+          </Button>
+        </div>
+        {healthChecks.map((hc, idx) => (
+          <div key={idx} className="mt-2 flex flex-wrap items-center gap-2">
+            <Select
+              value={hc.type}
+              onValueChange={(v) => {
+                const next = [...healthChecks];
+                next[idx] = { ...hc, type: v as "service_running" | "tcp_listening" };
+                setHealthChecks(next);
+              }}
+            >
+              <SelectTrigger aria-label={`Health check ${idx + 1} type`} className="w-[220px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="service_running">A Windows service is running</SelectItem>
+                <SelectItem value="tcp_listening">A TCP port is accepting connections</SelectItem>
+              </SelectContent>
+            </Select>
+            <Input
+              aria-label={`Health check ${idx + 1} target`}
+              className="max-w-[220px]"
+              placeholder={hc.type === "service_running" ? "Service name (e.g. wuauserv)" : "Port (e.g. 443)"}
+              value={hc.name}
+              onChange={(e) => {
+                const next = [...healthChecks];
+                next[idx] = { ...hc, name: e.target.value };
+                setHealthChecks(next);
+              }}
+              title="Service name or TCP port number to verify after install."
+            />
+            <Button
+              type="button"
+              size="sm"
+              intent="danger"
+              onClick={() => setHealthChecks(healthChecks.filter((_, j) => j !== idx))}
+              title="Remove this post-install health check."
+            >
+              Remove
+            </Button>
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" disabled={busy || !ready}>
+          {busy ? "Creating…" : "Create deployment"}
+        </Button>
+        {initialPackageId && ready ? (
+          <Button
+            type="button"
+            intent="approve"
+            disabled={busy}
+            onClick={() => void submit()}
+            title="Create this deployment immediately using the pre-filled fleet and deadline defaults."
+          >
+            Patch now with defaults
+          </Button>
+        ) : null}
+      </div>
     </form>
   );
 }

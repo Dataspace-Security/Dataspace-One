@@ -57,6 +57,9 @@ type InventoryItem struct {
 	// users have now (they get the provisioned one at their next sign-in).
 	// Only Version proves an MSIX package installed.
 	Provisioned string `json:"provisioned,omitempty"`
+	// UpgradeCode is the MSI UpgradeCode for a product-code entry, when the
+	// Windows Installer UpgradeCodes key could be read. Empty otherwise.
+	UpgradeCode string `json:"upgrade_code,omitempty"`
 }
 
 // Hardware is the endpoint's hardware and system snapshot, reported by the

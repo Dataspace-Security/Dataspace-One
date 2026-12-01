@@ -22,7 +22,9 @@ package reportpack
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -32,6 +34,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/compliance"
 	"github.com/dataspace-security/dssone/internal/server/mailer"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
+	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 )
@@ -87,6 +90,24 @@ type Evaluator interface {
 	Evaluate(ctx context.Context, tenantID uuid.UUID) ([]compliance.FrameworkStatus, error)
 }
 
+// PackSigner signs a rendered pack's exact bytes with the deployment's
+// Ed25519 key (G-83), and names that key and its public half. The deployment
+// already mints one Ed25519 key that the whole fleet pins to verify update
+// tickets (the patch signing key, 0068); reusing it means an auditor who
+// trusts a patch bundle trusts a pack from the same key. main.go wires an
+// adapter over the patch signing key into Options.Signer; nil means packs are
+// produced unsigned (their SHA-256 still stands).
+type PackSigner interface {
+	// Sign returns the Ed25519 signature over payload. The caller signs the
+	// exact bytes it stores and serves -- never a re-serialisation.
+	Sign(payload []byte) ([]byte, error)
+	// KeyID names the signing key, "ed25519:" + 16 hex of its SHA-256.
+	KeyID() string
+	// PublicKey is the raw 32-byte public half, for /report-packs/signing-key.
+	// Empty when the signer cannot expose it (a KMS-backed signer may not).
+	PublicKey() []byte
+}
+
 // Service generates and delivers packs.
 type Service struct {
 	db      *store.DB
@@ -98,21 +119,34 @@ type Service struct {
 	// consoleURL, when set, is linked from emails so a recipient can find
 	// the pack history.
 	consoleURL string
+	// signer, when set, signs every generated pack's file bytes (G-83).
+	// nil means unsigned packs.
+	signer PackSigner
+	// sealer, when set, mints and opens the tenant's redaction key (G-86);
+	// nil means redacted packs fall back to unredacted, the way unsigned
+	// packs fall back when there is no signer.
+	sealer pki.Sealer
 }
 
 // Options configures a Service. Mail may be nil: schedules that deliver by
 // email then keep their packs for download and record why nothing was sent.
+// Signer may be nil: packs are then unsigned (G-83). Sealer may be nil: a
+// redacted pack is then produced unredacted (G-86), the same fail-soft as
+// a missing signer.
 type Options struct {
 	Mail       mailer.Sender
 	Now        func() time.Time
 	Log        *slog.Logger
 	Metrics    *metrics.Registry
 	ConsoleURL string
+	Signer     PackSigner
+	Sealer     pki.Sealer
 }
 
 func New(db *store.DB, eval Evaluator, opt Options) *Service {
 	s := &Service{db: db, eval: eval, mail: opt.Mail, now: opt.Now, log: opt.Log,
-		metrics: opt.Metrics, consoleURL: strings.TrimRight(opt.ConsoleURL, "/")}
+		metrics: opt.Metrics, consoleURL: strings.TrimRight(opt.ConsoleURL, "/"),
+		signer: opt.Signer, sealer: opt.Sealer}
 	if s.now == nil {
 		s.now = time.Now
 	}
@@ -122,8 +156,88 @@ func New(db *store.DB, eval Evaluator, opt Options) *Service {
 	return s
 }
 
+// SigningKey returns the deployment's pack-signing identity for the
+// /report-packs/signing-key endpoint: the key's id, its public half in
+// base64, and whether a signer is configured at all. ok is false when no
+// signer was wired, which the endpoint reports rather than a 500.
+func (s *Service) SigningKey() (keyID, publicB64 string, ok bool) {
+	if s.signer == nil {
+		return "", "", false
+	}
+	pub := s.signer.PublicKey()
+	return s.signer.KeyID(), base64.StdEncoding.EncodeToString(pub), true
+}
+
+// SignerConfigured reports whether generated packs are signed (G-83).
+func (s *Service) SignerConfigured() bool { return s.signer != nil }
+
+// SetSigner wires the signer after construction: main.go builds the patch
+// control plane (the deployment Ed25519 key it signs with) after this
+// service, so the signer cannot be in Options when the service is made.
+// A rotation of the key is transparent: the signer reads the active key on
+// every Sign, so packs sign under whatever key is active at generation time.
+func (s *Service) SetSigner(signer PackSigner) { s.signer = signer }
+
 // MailConfigured reports whether email delivery is possible at all.
 func (s *Service) MailConfigured() bool { return s.mail != nil }
+
+// newRedactionKey returns a fresh 32-byte HMAC key. The size is the HMAC-SHA-256
+// block size; shorter keys would shave security for no storage gain.
+func newRedactionKey() ([]byte, error) {
+	key := make([]byte, 32)
+	if _, err := rand.Read(key); err != nil {
+		return nil, err
+	}
+	return key, nil
+}
+
+// redactionKey returns the tenant's G-86 redaction key, minting it on first
+// use: a fresh 32-byte random value sealed under the deployment key, so it
+// survives restarts and is the same key in every pack the tenant generates.
+// ok is false only when no sealer is wired (a deployment without key
+// management), which the caller turns into an unredacted pack with a note.
+func (s *Service) redactionKey(ctx context.Context, tenantID uuid.UUID) (key []byte, ok bool) {
+	if s.sealer == nil {
+		return nil, false
+	}
+	rec, err := s.db.GetReportPackRedaction(ctx, tenantID)
+	if err != nil && !errors.Is(err, store.ErrReportPackRedactionNotFound) {
+		return nil, false
+	}
+	if err != nil {
+		// None yet: mint, seal, and insert. Two replicas minting at once
+		// race harmlessly: the insert is on-conflict-do-nothing, so the
+		// first writer's key is the one that stands, and re-reading picks
+		// up the winner.
+		if key, err = newRedactionKey(); err != nil {
+			s.log.Warn("report pack redaction key: generate", "err", err)
+			return nil, false
+		}
+		sealed, err := s.sealer.Seal(ctx, key)
+		if err != nil {
+			s.log.Warn("report pack redaction key: seal", "err", err)
+			return nil, false
+		}
+		if err := s.db.CreateReportPackRedaction(ctx, tenantID, sealed); err != nil {
+			s.log.Warn("report pack redaction key: store", "err", err)
+			return nil, false
+		}
+		if rec, err = s.db.GetReportPackRedaction(ctx, tenantID); err != nil {
+			s.log.Warn("report pack redaction key: reread", "err", err)
+			return nil, false
+		}
+	}
+	key, err = s.sealer.Open(ctx, rec.KeySealed)
+	if err != nil {
+		// The key exists but will not open: the deployment key was rotated
+		// without a rekey, or the sealer changed. An unopenable redaction
+		// key is worse than none -- a half-opened pseudonym space joins to
+		// nothing -- so the pack is unredacted, not guessed at.
+		s.log.Warn("report pack redaction key: open", "err", err)
+		return nil, false
+	}
+	return key, true
+}
 
 // ErrInvalid wraps every request error a caller should show as a 400.
 var ErrInvalid = errors.New("reportpack: invalid request")
@@ -145,6 +259,12 @@ type Request struct {
 	ScheduleID *uuid.UUID
 	// Format is FormatPDF (the default) or FormatCSVZip.
 	Format string
+	// Redacted, when true, substitutes hostnames, endpoint ids and IP
+	// addresses in the rendered pack with stable HMAC pseudonyms (G-86),
+	// and says so in the pack's summary. The redaction key is sealed per
+	// tenant under the deployment key; without one the pack is produced
+	// unredacted and the caller is told.
+	Redacted bool
 }
 
 // Frameworks is the catalogue a pack may be produced for.
@@ -233,6 +353,25 @@ func (s *Service) Generate(ctx context.Context, req Request) ([]store.ReportPack
 		return nil, err
 	}
 
+	// G-86: a redacted pack pseudonymises identities under the tenant's
+	// stable HMAC key, loaded (and minted on first use) before any page is
+	// rendered, so every framework in the run shares one pseudonym space.
+	// redacted says whether the pack is in fact redacted: it is not when the
+	// deployment has no key manager to hold the key, and the cover note then
+	// says the requested redaction could not be applied.
+	redacted := false
+	var (
+		redactionKey  []byte
+		redactionNote string
+	)
+	if req.Redacted {
+		redactionKey, redacted = s.redactionKey(ctx, req.TenantID)
+		if !redacted {
+			redactionNote = "Redaction was requested but this deployment cannot produce a " +
+				"redacted copy (no key manager is configured); the pack is unredacted."
+		}
+	}
+
 	var out []store.ReportPack
 	for _, id := range req.FrameworkIDs {
 		fw, ok := byID[id]
@@ -262,6 +401,10 @@ func (s *Service) Generate(ctx context.Context, req Request) ([]store.ReportPack
 			Framework: fw, TenantName: tenantName, From: from, To: to,
 			GeneratedAt: generatedAt, GeneratedBy: req.ByLabel, History: history,
 			Owners: owners[id], Outside: outside[id],
+			// redacted (not req.Redacted) says the redaction was in fact
+			// applied: the cover note carries the requested-but-unavailable
+			// message when it was not.
+			Redacted: redacted, RedactionKey: redactionKey, RedactionNote: redactionNote,
 		}
 		render := compliance.PackPDF
 		if format == FormatCSVZip {
@@ -271,6 +414,19 @@ func (s *Service) Generate(ctx context.Context, req Request) ([]store.ReportPack
 			return nil, fmt.Errorf("reportpack: render %s: %w", id, err)
 		}
 		sum := sha256.Sum256(buf.Bytes())
+
+		// G-83: sign the exact bytes that are stored and served, before the
+		// hash row and the file go their separate ways.
+		var sig []byte
+		var keyID string
+		if s.signer != nil {
+			signed, err := s.signer.Sign(buf.Bytes())
+			if err != nil {
+				return nil, fmt.Errorf("reportpack: sign %s: %w", id, err)
+			}
+			sig, keyID = signed, s.signer.KeyID()
+		}
+
 		pack, err := s.db.InsertReportPack(ctx, store.ReportPack{
 			TenantID: req.TenantID, FrameworkID: id, FrameworkName: fw.Name,
 			PeriodFrom: from, PeriodTo: to, GeneratedAt: generatedAt,
@@ -278,6 +434,7 @@ func (s *Service) Generate(ctx context.Context, req Request) ([]store.ReportPack
 			Total: fw.Summary.Total, Satisfied: fw.Summary.Satisfied, Gaps: fw.Summary.Gaps,
 			Manual: fw.Summary.Manual, Unknown: fw.Summary.Unknown,
 			PDF: buf.Bytes(), SHA256: sum[:], Format: format,
+			Signature: sig, SignerKeyID: keyID,
 		})
 		if err != nil {
 			return nil, err

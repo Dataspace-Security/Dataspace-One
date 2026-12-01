@@ -33,7 +33,7 @@ import (
 )
 
 // Version is set at build time: -ldflags "-X github.com/dataspace-security/dssone/internal/agent/patch.Version=1.2.3".
-var Version = "0.10.1"
+var Version = "0.10.2"
 
 // State is persisted in <state-dir>/agent.json (0600).
 type State struct {
@@ -109,6 +109,9 @@ func (s *State) Save(dir string) error {
 func PlatformFor(s *State, dir string) (Platform, error) {
 	switch s.Platform {
 	case "sim":
+		// Sim is the supported stand-in for a Windows endpoint. It is selected
+		// by agent.json "platform": "sim", not by a compile flag, so the same
+		// binary can rehearse install, inventory and health without a VM.
 		cfg := SimConfig{}
 		if s.Sim != nil {
 			cfg = *s.Sim
@@ -914,6 +917,7 @@ func (a *Agent) rollback(ctx context.Context, as patchtypes.Assignment, pkg mani
 	present := false
 	for _, it := range inv {
 		if (pkg.KB != "" && it.Kind == "kb" && strings.EqualFold(it.ID, pkg.KB)) || (pkg.ProductCode != "" && it.Kind == "product" && strings.EqualFold(it.ID, pkg.ProductCode)) ||
+			(pkg.UpgradeCode != "" && it.UpgradeCode != "" && it.Kind == "product" && strings.EqualFold(it.UpgradeCode, pkg.UpgradeCode)) ||
 			(pkg.PackageName != "" && it.Kind == "pkg" && it.ID == pkg.PackageName) || (pkg.Kind == manifest.KindExe && exeAppMatch(pkg, it)) || formatAppMatch(pkg, it) {
 			present = true
 		}

@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { patchLiveApi, rebootLine } from "../lib/patchLive";
 import { useAsync } from "../lib/useAsync";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 // Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
 // status badge keeps its meaning on the new primitives.
 function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
@@ -25,6 +27,17 @@ function badgeVariant(tone: string): "success" | "warning" | "destructive" | "mu
 const STATE_WORDS: Record<string, [string, string]> = {
   compliant: ["Fully patched", "good"],
   missing: ["Missing patches", "critical"],
+  updates_available: ["Updates available", "info"],
+  out_of_support: ["Out of support", "critical"],
+  restart_needed: ["Restart needed", "warning"],
+  failed: ["Failed", "critical"],
+  not_compliant: ["Not compliant", "critical"],
+  offline: ["Offline", "warning"],
+  inventory_stale: ["Inventory stale", "warning"],
+  lost_after_install: ["Lost after install", "critical"],
+  drifted: ["Drifted", "critical"],
+  waiting_first_checkin: ["Waiting for check-in", "warning"],
+  retired: ["Retired", "info"],
   unknown: ["Not confirmed", "warning"],
 };
 
@@ -38,6 +51,11 @@ export function DevicePatches({ deviceId }: { deviceId: string }) {
   const st = useAsync(() => patchLiveApi.device(deviceId), [deviceId], {
     refreshMs: 60_000,
   });
+  const hist = useAsync(() => patchLiveApi.deviceHistory(deviceId), [deviceId], {
+    refreshMs: 60_000,
+  });
+  const [restartMsg, setRestartMsg] = useState<string | undefined>();
+  const [restarting, setRestarting] = useState(false);
   const d = st.data;
   if (!d) {
     return st.error ? (
@@ -48,9 +66,44 @@ export function DevicePatches({ deviceId }: { deviceId: string }) {
     ) : null;
   }
   const [word, tone] = STATE_WORDS[d.state] ?? [d.state, "neutral"];
+  const requestRestart = async () => {
+    setRestarting(true);
+    setRestartMsg(undefined);
+    try {
+      await patchLiveApi.requestDeviceRestart(deviceId, "Requested from device details");
+      setRestartMsg("Restart requested; the agent will restart on its next check-in.");
+    } catch (err) {
+      setRestartMsg(err instanceof Error ? err.message : "Could not request restart");
+    } finally {
+      setRestarting(false);
+    }
+  };
+  const historyRows = (hist.data ?? []).slice(0, 8);
   return (
     <section aria-label="Patches" style={{ marginTop: 12 }}>
-      <h3 className="card-title">Patches</h3>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="card-title">Patches</h3>
+        <div className="flex flex-wrap items-center gap-2">
+          <a
+            href={`/api/v1/patch/devices/${encodeURIComponent(deviceId)}/history?format=csv`}
+            className="text-xs text-primary underline-offset-4 hover:underline"
+            title="Download this endpoint's full patch transition history as a CSV file."
+          >
+            Export history CSV
+          </a>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={restarting}
+            onClick={() => void requestRestart()}
+            title="Schedule a remote restart for this endpoint on its next patch check-in."
+          >
+            {restarting ? "Requesting…" : "Request restart"}
+          </Button>
+        </div>
+      </div>
+      {restartMsg ? <p className="mt-1 text-xs text-muted-foreground">{restartMsg}</p> : null}
       <dl className="device-fields">
         <div>
           <dt>Patch state</dt>
@@ -95,6 +148,27 @@ export function DevicePatches({ deviceId }: { deviceId: string }) {
           </dd>
         </div>
       </dl>
+      {historyRows.length > 0 ? (
+        <div className="mt-3">
+          <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+            Recent patch history
+          </h4>
+          <ul className="mt-1 space-y-1 text-xs">
+            {historyRows.map((h) => (
+              <li key={h.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 py-1 last:border-b-0">
+                <span>
+                  <strong>{h.package_id || h.deployment_id || "update"}</strong> · {h.state}
+                  {h.exit_code ? ` (exit ${h.exit_code})` : ""}
+                  {h.detail ? ` — ${h.detail}` : ""}
+                </span>
+                <span className="text-muted-foreground" title={absoluteTime(h.reported_at)}>
+                  {relativeTime(h.reported_at)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </section>
   );
 }

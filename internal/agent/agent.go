@@ -20,6 +20,7 @@ import (
 	"math/rand/v2"
 	"os"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -351,6 +352,12 @@ func New(opt Options) (*Agent, error) {
 		// (macOS); this turns them into the drive-letter paths and account
 		// names policy is written in. Nil on Linux.
 		Enrich: verdict.PlatformEnrich(),
+		// The engine's content byte budget charges what the loop will in fact
+		// hold: at most the loop's inspect budget of content per decision.
+		// Without it the engine's worst case is MaxInFlight full-size
+		// inspections, a gigabyte, and the OOM killer takes the agent down
+		// instead of shedding requests it cannot fit.
+		InspectBytes: opt.Config.MaxInspectBytes,
 	})
 	a.browser = browser.New(browser.Options{
 		Decider: browserDecider{a}, Log: opt.Log,
@@ -390,6 +397,13 @@ func New(opt Options) (*Agent, error) {
 	plat, perr := patchengine.NativePlatform(opt.Config.DataDir + string(os.PathSeparator) + "patch-logs")
 	if perr != nil {
 		opt.Log.Warn("patch install engine unavailable on this platform; patch commands will fail safe", "err", perr)
+	}
+	// G-13: when the state was enrolled with -platform sim, build the sim
+	// platform instead of the native one.
+	if s, err := patchengine.LoadState(opt.Config.DataDir); err == nil && s.Platform == "sim" {
+		if plat, err = patchengine.PlatformFor(s, opt.Config.DataDir); err != nil {
+			opt.Log.Warn("sim platform unavailable; patch commands will fail safe", "err", err)
+		}
 	}
 	// Tickets are verified under the patch signing keys pinned at enrollment,
 	// never the policy key. A device enrolled before patch distribution has
@@ -514,6 +528,9 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("policy", func() { a.policyLoop(ctx) })
 	start("commands", func() { a.commandLoop(ctx) })
 	start("shim", func() { a.shimLoop(ctx) })
+	if addr := strings.TrimSpace(a.cfg.AIProxyListen); addr != "" {
+		start("ai-proxy", func() { a.serveAIProxy(ctx, addr) })
+	}
 	// The patch manager is the FAIL-SAFE path and shares nothing with the DLP
 	// loops above except this recover wrapper: if it panics or errors, the
 	// collectors, decision loop, spool and upload keep running (ADR-0004).
@@ -996,7 +1013,11 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 			// means protection is off on every endpoint that took it while
 			// everything outwardly looks healthy.
 			VerdictTimeout: shim.Timeouts,
-			ShimHealthy:    a.shim.ShimAttached(),
+			// A saturated engine answers "available, allow" for every operation
+			// it cannot decide: a cache-miss storm fails the whole device open,
+			// and without this counter that failure is invisible.
+			VerdictOverload: shim.Overloaded,
+			ShimHealthy:     a.shim.ShimAttached(),
 			// A disabled extension is a blind spot on the channel most people
 			// actually exfiltrate through, and it is a blind spot the user
 			// chooses. Reporting it turns "we have browser coverage" from a

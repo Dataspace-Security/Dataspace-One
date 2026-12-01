@@ -21,6 +21,9 @@ type NeededPackage struct {
 	// Reason is why the endpoint needs this package.
 	Reason       string `json:"reason"`
 	SupersededBy string `json:"superseded_by,omitempty"`
+	// Importable is "yes", "no", or "unknown" for Library-backed imports.
+	Importable   string `json:"importable,omitempty"`
+	ImportReason string `json:"import_reason,omitempty"`
 }
 
 // NeededEndpoint is one endpoint's entry in the gap report.
@@ -89,16 +92,51 @@ func (s *Service) NeededReport(ctx context.Context, tenantID uuid.UUID) (NeededR
 
 		byUpper := buildSupersessionMap(pkgs)
 
+		// Load Library importability hints keyed by lower-case winget_id (G-40).
+		type libHint struct {
+			importable string
+			reason     string
+		}
+		libHints := map[string]libHint{}
+		if lrows, lerr := tx.Query(ctx, `select lower(winget_id), importable, import_reason from patch_library order by resolved_at desc`); lerr == nil {
+			for lrows.Next() {
+				var wid, imp, reason string
+				if lrows.Scan(&wid, &imp, &reason) == nil && wid != "" {
+					if _, seen := libHints[wid]; !seen {
+						libHints[wid] = libHint{importable: imp, reason: reason}
+					}
+				}
+			}
+			lrows.Close()
+		}
+		lookupImportHint := func(p Package) (string, string) {
+			if h, ok := libHints[strings.ToLower(p.PackageID)]; ok {
+				return h.importable, h.reason
+			}
+			if p.PackageName != "" {
+				if h, ok := libHints[strings.ToLower(p.PackageName)]; ok {
+					return h.importable, h.reason
+				}
+			}
+			if p.KB != "" {
+				return "yes", ""
+			}
+			return "unknown", "no resolved winget installer in library"
+		}
+
 		approvedPkgs := make([]NeededPackage, len(pkgs))
 		for i, p := range pkgs {
+			imp, impReason := lookupImportHint(p)
 			approvedPkgs[i] = NeededPackage{
-				PackageID: p.PackageID,
-				Title:     p.Title,
-				Vendor:    p.Vendor,
-				Version:   p.Version,
-				KB:        p.KB,
-				Severity:  p.Severity,
-				Kind:      p.Kind,
+				PackageID:    p.PackageID,
+				Title:        p.Title,
+				Vendor:       p.Vendor,
+				Version:      p.Version,
+				KB:           p.KB,
+				Severity:     p.Severity,
+				Kind:         p.Kind,
+				Importable:   imp,
+				ImportReason: impReason,
 			}
 		}
 
@@ -140,6 +178,7 @@ func (s *Service) NeededReport(ctx context.Context, tenantID uuid.UUID) (NeededR
 				case why == "":
 					why = "not installed"
 				}
+				imp, impReason := lookupImportHint(p)
 				needs = append(needs, NeededPackage{
 					PackageID:    p.PackageID,
 					Title:        p.Title,
@@ -150,6 +189,8 @@ func (s *Service) NeededReport(ctx context.Context, tenantID uuid.UUID) (NeededR
 					Kind:         p.Kind,
 					Reason:       why,
 					SupersededBy: findSuperseder(p.KB, byUpper),
+					Importable:   imp,
+					ImportReason: impReason,
 				})
 			}
 

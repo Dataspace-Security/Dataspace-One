@@ -26,7 +26,11 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/patch/bundletool"
@@ -41,6 +45,8 @@ Usage:
   dssonectl patch build   -key <file.key|exec:cmd> [-pub <file.pub>] -spec <spec.json> -out <bundle.pmb>
                       [-source s] [-seq n] [-state f] [-ttl 720h]
   dssonectl patch inspect -bundle <bundle.pmb> [-pub <file.pub>]
+  dssonectl patch lifecycle -to <console URL> -token-file <file> -package <id> [-out file.json]
+                      download one package's evidence export (catalog, deployments, targets, exceptions, audit)
   dssonectl patch send    -bundle <bundle.pmb> [-via dropdir|command|api] [-to <dir|console URL>] [-command "cmd {file}"]
                       [-token-file <file>] [-key <file.key|exec:cmd>] [-pub <file.pub>] [-log sent.jsonl] [-timeout 2h]
                       -via api uploads to <console URL>/api/v1/patch/bundles with the API token in
@@ -63,6 +69,8 @@ func runPatch(args []string) error {
 		return runPatchBuild(args[1:])
 	case "inspect":
 		return runPatchInspect(args[1:])
+	case "lifecycle":
+		return runPatchLifecycle(args[1:])
 	case "send":
 		return runPatchSend(args[1:])
 	case "-h", "--help", "help":
@@ -172,4 +180,67 @@ func runPatchSend(args []string) error {
 	b, _ := json.MarshalIndent(rc, "", "  ")
 	fmt.Println(string(b))
 	return nil
+}
+
+// fetchLifecycle GETs the package evidence export. client is nil in production.
+func fetchLifecycle(client *http.Client, consoleURL, token, packageID string) ([]byte, error) {
+	base := strings.TrimRight(strings.TrimSpace(consoleURL), "/")
+	if base == "" || !strings.HasPrefix(base, "https://") && !strings.HasPrefix(base, "http://127.0.0.1") && !strings.HasPrefix(base, "http://localhost") {
+		return nil, fmt.Errorf("-to must be an https console URL")
+	}
+	id := strings.TrimSpace(packageID)
+	if id == "" {
+		return nil, fmt.Errorf("-package is required")
+	}
+	if strings.TrimSpace(token) == "" {
+		return nil, fmt.Errorf("API token is empty")
+	}
+	if client == nil {
+		client = &http.Client{Timeout: 2 * time.Minute}
+	}
+	req, err := http.NewRequest(http.MethodGet, base+"/api/v1/patch/packages/"+url.PathEscape(id)+"/lifecycle", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 32<<20))
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("lifecycle export: %s: %s", resp.Status, strings.TrimSpace(string(body)))
+	}
+	return body, nil
+}
+
+func runPatchLifecycle(args []string) error {
+	fs := flag.NewFlagSet("patch lifecycle", flag.ExitOnError)
+	to := fs.String("to", "", "console base URL (https://...)")
+	tokenFile := fs.String("token-file", "", "file holding the API token")
+	packageID := fs.String("package", "", "package id")
+	out := fs.String("out", "", "write the JSON here instead of stdout")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	tok, err := os.ReadFile(*tokenFile)
+	if err != nil {
+		return fmt.Errorf("read token: %w", err)
+	}
+	body, err := fetchLifecycle(nil, *to, strings.TrimSpace(string(tok)), *packageID)
+	if err != nil {
+		return err
+	}
+	if *out == "" {
+		_, err = os.Stdout.Write(body)
+		if err == nil && len(body) > 0 && body[len(body)-1] != '\n' {
+			_, err = os.Stdout.Write([]byte("\n"))
+		}
+		return err
+	}
+	return os.WriteFile(*out, body, 0o600)
 }

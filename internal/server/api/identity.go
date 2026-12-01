@@ -638,6 +638,7 @@ func (s *Server) identityRoutes() {
 	s.mux.Handle("GET /api/v1/me/mfa", s.authenticated(s.handleGetMyMFA))
 	s.mux.Handle("POST /api/v1/me/mfa/totp/enroll", s.authenticated(s.handleEnrollTOTP))
 	s.mux.Handle("POST /api/v1/me/mfa/totp/confirm", s.authenticated(s.handleConfirmTOTP))
+	s.mux.Handle("POST /api/v1/me/recovery-codes", s.authenticated(s.handleMintUserRecoveryCodes))
 	s.mux.Handle("DELETE /api/v1/me/mfa/totp", s.authenticated(s.handleDeleteTOTP))
 	s.mux.Handle("POST /api/v1/me/mfa/verify", s.authenticated(s.handleVerifyMFA))
 	s.mux.Handle("POST /api/v1/me/mfa/passkey/begin", s.authenticated(s.handleBeginPasskeyVerify))

@@ -2,10 +2,12 @@ package patch
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/patch/intel"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -34,11 +36,21 @@ import (
 // FreshnessWindow is how old an inventory may be and still count.
 const FreshnessWindow = 3 * 24 * time.Hour
 
-// Device states.
+// Device states (11 per PATCH-MANAGEMENT-README.md G-15).
 const (
-	DeviceCompliant = "compliant"
-	DeviceMissing   = "missing"
-	DeviceUnknown   = "unknown"
+	DeviceCompliant           = "compliant"
+	DeviceMissing             = "missing"
+	DeviceUpdatesAvailable    = "updates_available"
+	DeviceOutOfSupport        = "out_of_support"
+	DeviceRestartNeeded       = "restart_needed"
+	DeviceFailed              = "failed"
+	DeviceNotCompliant        = "not_compliant"
+	DeviceOffline             = "offline"
+	DeviceInventoryStale      = "inventory_stale"
+	DeviceLostAfterInstall    = "lost_after_install"
+	DeviceDrifted             = "drifted"
+	DeviceWaitingFirstCheckin = "waiting_first_checkin"
+	DeviceRetired             = "retired"
 )
 
 // Update statuses on the Patches page.
@@ -92,6 +104,7 @@ type DeviceState struct {
 	// misses with a compensating control standing in.
 	Missing            []string `json:"missing"`
 	Excepted           []string `json:"excepted"`
+	PolicyExcepted     []string `json:"policy_excepted,omitempty"`
 	InventoryAt        string   `json:"inventory_at,omitempty"`
 	LastSeen           string   `json:"last_seen,omitempty"`
 	RebootPending      bool     `json:"reboot_pending"`
@@ -136,7 +149,9 @@ type UpdateRow struct {
 	KEV               []KEVEntry `json:"kev"`
 	// KEVDue is the earliest CISA due date among its KEV CVEs.
 	KEVDue string `json:"kev_due,omitempty"`
-	Status string `json:"status"`
+	// Deadline is the required install date from severity SLA (7/30/60/90d) or KEV due date.
+	Deadline string `json:"deadline,omitempty"`
+	Status   string `json:"status"`
 	// OS is the operating system the package applies to, from its signed
 	// manifest's applicability: windows, macos or linux; empty when the
 	// manifest names none (gaps-p7).
@@ -154,6 +169,14 @@ type UpdateRow struct {
 	DeferredTo  *time.Time     `json:"deferred_until,omitempty"`
 	DeferReason string         `json:"defer_reason,omitempty"`
 	Controls    int            `json:"controls"`
+	// CVSS and EPSS come from an imported score file, for the one CVE on this
+	// package with the highest CVSS (or the highest EPSS when none has a
+	// CVSS). Absent means that CVE has no imported score. The server does
+	// not call NVD or FIRST.
+	CVSS           *float64 `json:"cvss,omitempty"`
+	CVSSVersion    string   `json:"cvss_version,omitempty"`
+	EPSS           *float64 `json:"epss,omitempty"`
+	EPSSPercentile *float64 `json:"epss_percentile,omitempty"`
 }
 
 // PatchState is everything the Patches page shows, from one read.
@@ -176,18 +199,32 @@ type notReporting struct {
 
 // stateInput is what computeState reads; loaded by loadState.
 type stateInput struct {
-	endpoints    []Endpoint
-	notReporting []notReporting
-	packages     []Package // quarantined and approved
-	cves         map[string][]string
-	kev          map[string]KEVEntry
-	controls     []CompensatingControl
-	deferrals    map[string]Deferral
-	deployments  map[string]Deployment // per package: the active one, else the latest
-	group        string
-	now          time.Time
+	endpoints     []Endpoint
+	notReporting  []notReporting
+	packages      []Package // quarantined and approved
+	cves          map[string][]string
+	kev           map[string]KEVEntry
+	scores        map[string]CVEScore
+	controls      []CompensatingControl
+	deferrals     map[string]Deferral
+	deployments   map[string]Deployment // per package: the active one, else the latest
+	group         string
+	now           time.Time
+	failedTargets map[string]bool // endpoints with a failed install
+	lostTargets   map[string]bool // endpoints silent after install
+	driftTargets  map[string]bool // verified install no longer in inventory
 	// present is the optional detection hook (hooks.go).
 	present func(e Endpoint, p Package) bool
+	// exceptions maps package_id ("" for all) -> endpoint_id -> exception.
+	exceptions map[string]map[string]PatchException
+	// groupExceptions maps package_id ("" for all) -> group_id -> exception.
+	groupExceptions map[string]map[string]PatchException
+	// endpointGroupIDs maps endpoint_id -> device_group_id (for group exceptions).
+	endpointGroupIDs map[string]string
+	// policy is the effective tenant policy (approval rules + severity deadlines).
+	policy Policy
+	// intel is the latest update intelligence index for out_of_support detection.
+	intel *intel.Index
 }
 
 func inGroup(groups []string, g string) bool {
@@ -253,6 +290,24 @@ func computeState(in stateInput) PatchState {
 				}
 			}
 		}
+		if d := packageDeadline(p, r.KEVDue, in.policy); !d.IsZero() {
+			r.Deadline = d.UTC().Format("2006-01-02")
+		}
+		if sc, ok := bestScore(cves, in.scores); ok {
+			if sc.HasCVSS {
+				v := sc.CVSS
+				r.CVSS = &v
+				r.CVSSVersion = sc.CVSSVersion
+			}
+			if sc.HasEPSS {
+				v := sc.EPSS
+				r.EPSS = &v
+			}
+			if sc.HasPercentile {
+				v := sc.EPSSPercentile
+				r.EPSSPercentile = &v
+			}
+		}
 		for _, c := range in.controls {
 			if c.Status == "active" && (c.PackageID == p.PackageID || (c.CVE != "" && contains(cves, c.CVE))) {
 				r.Controls++
@@ -275,6 +330,9 @@ func computeState(in stateInput) PatchState {
 		fresh := hasInv && in.now.Sub(invAt) <= FreshnessWindow
 		osF := osFacts(e.OSVersion, e.Build)
 		osF.Arch = e.Arch
+		hasQuarantinedMissing := false
+		hasOverdueApproved := false
+		epGroupID := in.endpointGroupIDs[e.EndpointID]
 		for i, p := range in.packages {
 			if ok, _ := applicable(p, e); !ok {
 				continue
@@ -310,41 +368,93 @@ func computeState(in stateInput) PatchState {
 				}
 				continue
 			}
+			// Check active policy exceptions (endpoint or group scope, specific
+			// package or wildcard ""). Excepted devices do not count as missing,
+			// but NEVER count as compliant (G-53, G-54).
+			if hasActiveException(in.exceptions, in.groupExceptions, p.PackageID, e.EndpointID, epGroupID) {
+				r.Excepted++
+				if p.State == "approved" {
+					ds.PolicyExcepted = append(ds.PolicyExcepted, p.PackageID)
+				}
+				continue
+			}
 			r.Missing++
 			for _, g := range e.Groups {
 				rowGroups[i][g] = true
 			}
 			if p.State == "approved" {
 				ds.Missing = append(ds.Missing, p.PackageID)
+				if dl := packageDeadline(p, r.KEVDue, in.policy); !dl.IsZero() && in.now.After(dl) {
+					hasOverdueApproved = true
+				}
+			} else if p.State == "quarantined" {
+				hasQuarantinedMissing = true
 			}
 		}
 		switch {
 		case !hasInv:
-			ds.State, ds.Reason = DeviceUnknown, "no software inventory reported yet"
+			ds.State, ds.Reason = DeviceWaitingFirstCheckin, "no software inventory reported yet"
 		case !fresh:
-			ds.State, ds.Reason = DeviceUnknown, "the last software inventory is more than 3 days old"
+			lastSeen, hasSeen := parseStamp(e.LastSeen)
+			offlineCutoff := in.now.Add(-72 * time.Hour)
+			if hasSeen && lastSeen.Before(offlineCutoff) {
+				ds.State, ds.Reason = DeviceOffline, "device has not reported in over 72 hours"
+			} else {
+				ds.State, ds.Reason = DeviceInventoryStale, "the last software inventory is more than 3 days old"
+			}
 		case len(ds.Missing) > 0:
-			ds.State, ds.Reason = DeviceMissing, "missing approved patches"
+			if hasOverdueApproved {
+				ds.State, ds.Reason = DeviceNotCompliant, "missing approved patches past required deadline"
+			} else {
+				ds.State, ds.Reason = DeviceMissing, "missing approved patches"
+			}
+		case len(ds.PolicyExcepted) > 0:
+			ds.State, ds.Reason = DeviceNotCompliant, "has active patch exceptions (exceptions never count as compliant)"
 		default:
 			ds.State, ds.Reason = DeviceCompliant, "every approved patch that applies is installed"
 			if len(ds.Excepted) > 0 {
 				ds.Reason = "compliant with compensating controls standing in for some patches"
 			}
+			if hasQuarantinedMissing {
+				ds.State, ds.Reason = DeviceUpdatesAvailable, "approved patches installed; unapproved updates are available in the catalogue"
+			}
+		}
+		// Lost-after-install is a target fact, not an inventory fact. It wins over
+		// "compliant" and over "offline": the sweep already decided the device
+		// went silent after an install, and that is the status the page shows
+		// until the device checks in. A failed install still yields to offline
+		// and stale inventory, because the device simply has not reported.
+		if in.lostTargets[ds.EndpointID] {
+			ds.State, ds.Reason = DeviceLostAfterInstall, "device went silent after an install was reported"
+		} else if in.driftTargets[ds.EndpointID] {
+			ds.State, ds.Reason = DeviceDrifted, "a verified install is no longer in inventory"
+		} else if in.failedTargets[ds.EndpointID] &&
+			ds.State != DeviceWaitingFirstCheckin && ds.State != DeviceOffline && ds.State != DeviceInventoryStale {
+			ds.State, ds.Reason = DeviceFailed, "a patch install failed on this device"
+		}
+		if ds.RebootPending && (ds.State == DeviceCompliant || ds.State == DeviceUpdatesAvailable) {
+			ds.State, ds.Reason = DeviceRestartNeeded, "a restart is pending after an update"
+		}
+		if fresh && ds.RebootPending {
+			c.RebootPending++
+		}
+		if in.intel != nil && (ds.State == DeviceCompliant || ds.State == DeviceUpdatesAvailable) {
+			if sup, lastUpd := in.intel.OSSupport(intel.Endpoint{OS: e.OS, OSVersion: e.OSVersion, Build: e.Build, Arch: e.Arch}); sup == "out_of_support" {
+				ds.State = DeviceOutOfSupport
+				ds.Reason = "OS build is out of vendor support (last cumulative update " + lastUpd + ")"
+			}
 		}
 		c.Total++
 		switch ds.State {
-		case DeviceCompliant:
+		case DeviceCompliant, DeviceUpdatesAvailable:
 			c.Compliant++
 			if len(ds.Excepted) > 0 {
 				c.Excepted++
 			}
-		case DeviceMissing:
+		case DeviceMissing, DeviceNotCompliant, DeviceOutOfSupport, DeviceDrifted:
 			c.Missing++
 		default:
 			c.Unknown++
-		}
-		if fresh && ds.RebootPending {
-			c.RebootPending++
 		}
 		out.Devices = append(out.Devices, ds)
 	}
@@ -360,7 +470,7 @@ func computeState(in stateInput) PatchState {
 			groups = append(groups, d.Group)
 		}
 		out.Devices = append(out.Devices, DeviceState{EndpointID: d.ID, Hostname: d.Hostname, Groups: groups,
-			FleetRing: -1, State: DeviceUnknown, Reason: "has never reported patch state", Missing: []string{}, Excepted: []string{}})
+			FleetRing: -1, State: DeviceWaitingFirstCheckin, Reason: "has never reported patch state", Missing: []string{}, Excepted: []string{}})
 	}
 	c.Percent = percent(c.Compliant, c.Total)
 
@@ -569,6 +679,12 @@ func (s *Service) loadState(ctx context.Context, tx pgx.Tx, group string) (state
 		in.packages[i].Approvals = ap[in.packages[i].PackageID]
 		in.packages[i].ApprovalsRequired = s.policy.required(in.packages[i].Severity)
 	}
+	if effPol, err := s.effectivePolicyTx(ctx, tx); err == nil {
+		in.policy = effPol
+		for i := range in.packages {
+			in.packages[i].ApprovalsRequired = effPol.required(in.packages[i].Severity)
+		}
+	}
 	if in.cves, err = packageCVEs(ctx, tx, in.packages); err != nil {
 		return in, err
 	}
@@ -577,6 +693,9 @@ func (s *Service) loadState(ctx context.Context, tx pgx.Tx, group string) (state
 		all = append(all, cs...)
 	}
 	if in.kev, err = kevFor(ctx, tx, all); err != nil {
+		return in, err
+	}
+	if in.scores, err = cveScores(ctx, tx, all); err != nil {
 		return in, err
 	}
 	if in.controls, err = s.listControls(ctx, tx, false); err != nil {
@@ -613,15 +732,161 @@ func (s *Service) loadState(ctx context.Context, tx pgx.Tx, group string) (state
 		}
 		in.deployments[deps[i].PackageID] = deps[i]
 	}
+	tenantID, _ := ctx.Value(tenantKey{}).(uuid.UUID)
 	if s.detect != nil {
-		tenantID, _ := ctx.Value(tenantKey{}).(uuid.UUID)
 		in.present = func(e Endpoint, p Package) bool { return s.detect.Present(ctx, tenantID, e.EndpointID, p) }
+	}
+	// Load active exceptions (endpoint + group scope) and device group IDs.
+	in.exceptions, in.groupExceptions, err = loadActiveExceptions(ctx, tx, tenantID, in.now)
+	if err != nil {
+		return in, err
+	}
+	in.endpointGroupIDs = map[string]string{}
+	grows, err := tx.Query(ctx, `select id::text, device_group_id::text from devices where device_group_id is not null`)
+	if err == nil {
+		defer grows.Close()
+		for grows.Next() {
+			var did, gid string
+			if err := grows.Scan(&did, &gid); err == nil {
+				in.endpointGroupIDs[did] = gid
+			}
+		}
+	}
+	// Target facts the device page reads. The sweep writes lost_after_install
+	// and a report writes failed; without this query both maps stay empty and
+	// those two statuses never appear.
+	in.lostTargets = map[string]bool{}
+	in.failedTargets = map[string]bool{}
+	in.driftTargets = map[string]bool{}
+	trows, err := tx.Query(ctx, `
+		select endpoint_id, state from patch_targets
+		where state in ('lost_after_install', 'failed', 'drifted')`)
+	if err != nil {
+		return in, err
+	}
+	for trows.Next() {
+		var ep, st string
+		if err := trows.Scan(&ep, &st); err != nil {
+			trows.Close()
+			return in, err
+		}
+		switch st {
+		case StateLostAfterInstall:
+			in.lostTargets[ep] = true
+		case StateFailed:
+			in.failedTargets[ep] = true
+		case StateDrifted:
+			in.driftTargets[ep] = true
+		}
+	}
+	trows.Close()
+	if err := trows.Err(); err != nil {
+		return in, err
+	}
+	// Load latest intel snapshot for out_of_support detection (G-15).
+	var winJSON, appsJSON []byte
+	var genAt string
+	if err := tx.QueryRow(ctx, `
+		select generated_at, windows, apps from patch_intel_snapshots
+		order by imported_at desc limit 1`).Scan(&genAt, &winJSON, &appsJSON); err == nil {
+		var doc intel.Doc
+		doc.GeneratedAt = genAt
+		_ = json.Unmarshal(winJSON, &doc.Windows)
+		_ = json.Unmarshal(appsJSON, &doc.Apps)
+		in.intel = intel.NewIndex(doc)
 	}
 	return in, nil
 }
 
-// tenantKey carries the tenant into loadState for the detection hook.
-type tenantKey struct{}
+func packageDeadline(p Package, kevDue string, pol Policy) time.Time {
+	var best time.Time
+	if kevDue != "" {
+		if t, err := time.Parse("2006-01-02", kevDue); err == nil {
+			best = t.Add(24 * time.Hour)
+		}
+	}
+	if sla := pol.DeadlineFor(p.Severity); sla > 0 {
+		if base, ok := parseStamp(p.ReleaseDate); ok {
+			d := base.Add(sla)
+			if best.IsZero() || d.Before(best) {
+				best = d
+			}
+		} else if len(p.ReleaseDate) >= 10 {
+			if base, err := time.Parse("2006-01-02", p.ReleaseDate[:10]); err == nil {
+				d := base.Add(sla)
+				if best.IsZero() || d.Before(best) {
+					best = d
+				}
+			}
+		}
+	}
+	return best
+}
+
+func hasActiveException(epMap, grpMap map[string]map[string]PatchException, packageID, endpointID, groupID string) bool {
+	for _, pkgKey := range []string{packageID, "", "*"} {
+		if endpointID != "" {
+			if m, ok := epMap[pkgKey]; ok {
+				if _, hit := m[endpointID]; hit {
+					return true
+				}
+			}
+		}
+		if groupID != "" {
+			if m, ok := grpMap[pkgKey]; ok {
+				if _, hit := m[groupID]; hit {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// loadActiveExceptions loads exceptions that have not expired, split by endpoint and group scope.
+func loadActiveExceptions(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, now time.Time) (map[string]map[string]PatchException, map[string]map[string]PatchException, error) {
+	rows, err := tx.Query(ctx, `
+		select package_id, endpoint_id, id, scope, group_id, owner, reason, expires_at,
+		       reinstall_on_expiry, alerted_at, created_by, created_at
+		from patch_exceptions
+		where tenant_id = $1 and expires_at > $2`, tenantID, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	epOut := map[string]map[string]PatchException{}
+	grpOut := map[string]map[string]PatchException{}
+	for rows.Next() {
+		var e PatchException
+		var gid *uuid.UUID
+		var epID *string
+		err := rows.Scan(&e.PackageID, &epID, &e.ID, &e.Scope, &gid, &e.Owner, &e.Reason, &e.ExpiresAt,
+			&e.ReinstallOnExpiry, &e.AlertedAt, &e.CreatedBy, &e.CreatedAt)
+		if err != nil {
+			return nil, nil, err
+		}
+		if gid != nil {
+			e.GroupID = gid.String()
+		}
+		if epID != nil {
+			e.EndpointID = *epID
+		}
+		e.TenantID = tenantID
+		if e.EndpointID != "" {
+			if epOut[e.PackageID] == nil {
+				epOut[e.PackageID] = map[string]PatchException{}
+			}
+			epOut[e.PackageID][e.EndpointID] = e
+		}
+		if e.Scope == string(ExceptionGroup) && e.GroupID != "" {
+			if grpOut[e.PackageID] == nil {
+				grpOut[e.PackageID] = map[string]PatchException{}
+			}
+			grpOut[e.PackageID][e.GroupID] = e
+		}
+	}
+	return epOut, grpOut, rows.Err()
+}
 
 // PatchState computes the Patches page for a tenant, optionally for one
 // device group.
@@ -638,6 +903,9 @@ func (s *Service) PatchState(ctx context.Context, tenantID uuid.UUID, group stri
 	})
 	return out, err
 }
+
+// tenantKey carries the tenant into loadState for the detection hook.
+type tenantKey struct{}
 
 // Compliance is the tenant's patch compliance: the figure the Home card, the
 // Patches page header and the needed report all show.
@@ -675,6 +943,37 @@ func (s *Service) DeviceStatus(ctx context.Context, tenantID uuid.UUID, endpoint
 			}
 		}
 		return out, nil
+	}
+	// If the endpoint exists but is retired, surface DeviceRetired instead of 404 (G-15).
+	var retiredEP DevicePatchStatus
+	var foundRetired bool
+	_ = s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var host, osName, invAt, lastSeen, retReason string
+		err := tx.QueryRow(ctx, `
+			select hostname, os, inventory_at, last_seen, retired_reason
+			from patch_endpoints where endpoint_id = $1 and retired_at <> ''`, endpointID).
+			Scan(&host, &osName, &invAt, &lastSeen, &retReason)
+		if err == nil {
+			foundRetired = true
+			reason := "device is retired"
+			if retReason != "" {
+				reason = "device retired: " + retReason
+			}
+			retiredEP = DevicePatchStatus{
+				DeviceState: DeviceState{
+					EndpointID: endpointID, Hostname: host, OS: osName,
+					Groups: []string{}, Missing: []string{}, Excepted: []string{},
+					InventoryAt: invAt, LastSeen: lastSeen,
+					State: DeviceRetired, Reason: reason,
+				},
+				MissingPatches:  []UpdateRow{},
+				ExceptedPatches: []UpdateRow{},
+			}
+		}
+		return nil
+	})
+	if foundRetired {
+		return retiredEP, nil
 	}
 	return DevicePatchStatus{}, errf(ErrNotFound, "device %s", endpointID)
 }

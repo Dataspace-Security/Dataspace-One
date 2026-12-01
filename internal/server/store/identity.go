@@ -104,6 +104,15 @@ func (db *DB) IdentitySettingsFor(ctx context.Context, tenantID uuid.UUID) (Iden
 	if out.IPAllowlist == nil {
 		out.IPAllowlist = []string{}
 	}
+	// A private install that has never saved sign-in rules is MFA-mandatory.
+	// A hosted tenant keeps the historical default (off) so an upgrade does
+	// not start refusing sessions that were valid yesterday. A saved row,
+	// including an explicit "off", is left as the owner wrote it.
+	if out.UpdatedAt == nil {
+		if t, err := db.GetTenant(ctx, tenantID); err == nil && t.Edition == "private" {
+			out.MFARequired = MFAPolicyAll
+		}
+	}
 	return out, nil
 }
 

@@ -23,6 +23,7 @@ import {
   ApiError,
   type DataFlowEdge,
   type EnforcementCapability,
+  type Home,
   type PatchNeeded,
   type RangedSummary,
   type SessionInfo,
@@ -68,6 +69,7 @@ import {
   type ChannelKey,
   type Range as ActivityRange,
 } from "../lib/activityChart";
+import { auditP8Api } from "../lib/api-p8";
 import {
   p1Api,
   type OsCapability,
@@ -560,6 +562,9 @@ export function Dashboard({
           posture: postureQ.data,
         })}
       />
+
+      <AuditChainTile onUnauthenticated={onUnauthenticated} />
+      <PipelineTiles pipeline={home.data?.pipeline} />
 
       {/* Row 1 (index-home .r1): the activity chart and the open queue. */}
       <div className={cn(ROW, "xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]")}>
@@ -2094,6 +2099,97 @@ interface StripCell {
  * honest "—"), and pending exception requests with the decisions of the
  * last 7 days.
  */
+function PipelineTiles({
+  pipeline,
+}: {
+  pipeline: Home["pipeline"];
+}) {
+  if (!pipeline) return null;
+  const cells = [
+    {
+      label: "Datasets missing at publish",
+      value: String(pipeline.dataset_dropped),
+      title:
+        "Names a current policy still uses that the newest bundle's catalog does not have. That condition cannot match.",
+      href: "/datasets",
+    },
+    {
+      label: "Shim timeouts",
+      value: String(pipeline.verdict_timeouts),
+      title:
+        "Times a device allowed an operation because the kernel wait expired. This is not the decision-budget fail-closed setting.",
+      href: "/devices",
+    },
+    // Only a server new enough to report it; an older server omits the field.
+    ...(pipeline.verdict_overloads !== undefined
+      ? [
+          {
+            label: "Engine overloads",
+            value: String(pipeline.verdict_overloads),
+            title:
+              "Times a device's decision engine was already saturated and let an operation through without deciding it. A rising figure is the fleet failing open under load.",
+            href: "/devices",
+          },
+        ]
+      : []),
+    {
+      label: "Events waiting on devices",
+      value:
+        pipeline.spooling_devices === 0
+          ? "0"
+          : `${pipeline.spool_depth} on ${pipeline.spooling_devices}`,
+      title:
+        "Events the agents still hold because they have not been accepted yet. A waiting event has not been discarded.",
+      href: "/events",
+    },
+    {
+      label: "Ingest this hour",
+      value: pipeline.ingest_saturated ? "Over cap" : "Under cap",
+      title: pipeline.ingest_saturated
+        ? "A batch was refused this hour and kept on the devices. It retries when the workspace is back under its cap."
+        : "No batch has been refused this hour.",
+      href: "/events",
+    },
+  ];
+  return (
+    <section aria-label="Pipeline health" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      {cells.map((c) => (
+        <Link
+          key={c.label}
+          to={c.href}
+          title={c.title}
+          className="rounded-xl border border-border bg-card px-4 py-3 text-sm text-inherit no-underline hover:bg-muted/40"
+        >
+          <div className="text-muted-foreground">{c.label}</div>
+          <div className="mt-1 font-medium text-foreground">{c.value}</div>
+        </Link>
+      ))}
+    </section>
+  );
+}
+
+function AuditChainTile({ onUnauthenticated }: { onUnauthenticated: () => void }) {
+  const stats = useAsync(() => auditP8Api.stats(), [], { onUnauthenticated });
+  const chain = stats.data?.last_verification;
+  let line = "No chain check has been recorded yet.";
+  if (stats.error) line = "The chain status could not be loaded.";
+  else if (chain && !chain.verified) line = "The hash chain did not verify on the last check.";
+  else if (chain?.verified) line = `Hash chain verified at ${new Date(chain.verified_at).toLocaleString()}.`;
+  return (
+    <section aria-label="Audit chain" className="rounded-xl border border-border bg-card px-4 py-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="font-medium text-foreground">Audit chain</div>
+          <p className="text-muted-foreground">{line}</p>
+        </div>
+        <Link to="/audit" className="font-medium underline">
+          Open audit log
+        </Link>
+      </div>
+    </section>
+  );
+}
+
 export function kpiStripCells(f: {
   summary: RangedSummary;
   protectedCount: number;
@@ -2239,7 +2335,7 @@ export function kpiStripCells(f: {
       // GA5: requests waiting at each of the last 7 days (the server's
       // count, for the roles that read the queue); otherwise decisions per day.
       spark: pendingSpark ?? (perDay?.some((v) => v > 0) ? perDay : undefined),
-      to: "/approvals",
+      to: "/requests",
     },
   ];
 }

@@ -75,7 +75,7 @@ describe("activeTab", () => {
   it("lights the section a page belongs to", () => {
     expect(activeTab("/")).toBe("home");
     expect(activeTab("/welcome")).toBe("home");
-    expect(activeTab("/approvals")).toBe("incidents");
+    expect(activeTab("/requests")).toBe("incidents");
     expect(activeTab("/data-types/fingerprints")).toBe("protect");
     expect(activeTab("/enrollment")).toBe("devices");
     expect(activeTab("/devices/abc")).toBe("devices");

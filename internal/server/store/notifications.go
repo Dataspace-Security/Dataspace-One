@@ -215,6 +215,13 @@ type Notification struct {
 	EmailTiming string
 	EmailAfter  time.Time
 	EmailedAt   *time.Time
+
+	// KindClass classifies the notification as 'condition' or 'event'.
+	// Condition alerts auto-close; event alerts need acknowledgement.
+	KindClass string
+	// AcknowledgedAt and AcknowledgedBy track event acknowledgement.
+	AcknowledgedAt *time.Time
+	AcknowledgedBy *uuid.UUID
 }
 
 // InsertNotifications writes one row per recipient and fills in each id.
@@ -236,13 +243,18 @@ func (db *DB) InsertNotifications(ctx context.Context, tenantID uuid.UUID, rows 
 			if n.EmailAfter.IsZero() {
 				n.EmailAfter = n.CreatedAt
 			}
+			if n.KindClass == "" {
+				n.KindClass = "event"
+			}
 			if _, err := tx.Exec(ctx, `
 				insert into notifications
 					(id, tenant_id, user_id, kind, title, body, link, created_at,
-					 email_timing, email_after, emailed_at)
-				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+					 email_timing, email_after, emailed_at, kind_class,
+					 acknowledged_at, acknowledged_by)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
 				n.ID, tenantID, n.UserID, n.Kind, n.Title, n.Body, n.Link, n.CreatedAt,
-				n.EmailTiming, n.EmailAfter, n.EmailedAt); err != nil {
+				n.EmailTiming, n.EmailAfter, n.EmailedAt, n.KindClass,
+				n.AcknowledgedAt, n.AcknowledgedBy); err != nil {
 				return fmt.Errorf("store: insert notification: %w", err)
 			}
 		}
@@ -269,7 +281,8 @@ func (db *DB) ListNotifications(ctx context.Context, tenantID, userID uuid.UUID,
 		}
 		rows, err := tx.Query(ctx, `
 			select id, tenant_id, user_id, kind, title, body, link, created_at, read_at,
-			       email_timing, email_after, emailed_at
+			       email_timing, email_after, emailed_at, kind_class,
+			       acknowledged_at, acknowledged_by
 			from notifications
 			where user_id = $1 and ($2 = false or read_at is null)
 			order by created_at desc, id desc
@@ -281,7 +294,8 @@ func (db *DB) ListNotifications(ctx context.Context, tenantID, userID uuid.UUID,
 		for rows.Next() {
 			var n Notification
 			if err := rows.Scan(&n.ID, &n.TenantID, &n.UserID, &n.Kind, &n.Title, &n.Body, &n.Link,
-				&n.CreatedAt, &n.ReadAt, &n.EmailTiming, &n.EmailAfter, &n.EmailedAt); err != nil {
+				&n.CreatedAt, &n.ReadAt, &n.EmailTiming, &n.EmailAfter, &n.EmailedAt,
+				&n.KindClass, &n.AcknowledgedAt, &n.AcknowledgedBy); err != nil {
 				return err
 			}
 			out = append(out, n)
@@ -374,7 +388,8 @@ func (db *DB) PendingNotificationEmails(ctx context.Context, now time.Time) ([]P
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			select n.id, n.tenant_id, n.user_id, n.kind, n.title, n.body, n.link, n.created_at, n.read_at,
-			       n.email_timing, n.email_after, n.emailed_at, u.email
+			       n.email_timing, n.email_after, n.emailed_at, n.kind_class,
+			       n.acknowledged_at, n.acknowledged_by, u.email
 			from notifications n
 			join users u on u.tenant_id = n.tenant_id and u.id = n.user_id
 			where n.emailed_at is null and n.email_timing <> 'none' and n.email_after <= $1
@@ -387,7 +402,8 @@ func (db *DB) PendingNotificationEmails(ctx context.Context, now time.Time) ([]P
 		for rows.Next() {
 			var p PendingNotificationEmail
 			if err := rows.Scan(&p.ID, &p.TenantID, &p.UserID, &p.Kind, &p.Title, &p.Body, &p.Link,
-				&p.CreatedAt, &p.ReadAt, &p.EmailTiming, &p.EmailAfter, &p.EmailedAt, &p.UserEmail); err != nil {
+				&p.CreatedAt, &p.ReadAt, &p.EmailTiming, &p.EmailAfter, &p.EmailedAt,
+				&p.KindClass, &p.AcknowledgedAt, &p.AcknowledgedBy, &p.UserEmail); err != nil {
 				return err
 			}
 			out = append(out, p)
@@ -411,6 +427,185 @@ func (db *DB) MarkNotificationsEmailed(ctx context.Context, tenantID uuid.UUID, 
 			where id = any($1) and emailed_at is null`, ids, now)
 		return err
 	})
+}
+
+// AcknowledgeNotification marks an event notification as acknowledged by a
+// user. Condition alerts cannot be acknowledged; the function returns
+// ErrNoRows when the row is a condition or does not belong to the caller.
+func (db *DB) AcknowledgeNotification(ctx context.Context, tenantID, userID, notificationID uuid.UUID, by uuid.UUID, now time.Time) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update notifications
+			set acknowledged_at = $5, acknowledged_by = $6
+			where id = $1 and tenant_id = $2 and user_id = $3
+			  and kind_class = 'event' and acknowledged_at is null`,
+			notificationID, tenantID, userID, by, now)
+		if err != nil {
+			return fmt.Errorf("store: acknowledge notification: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return pgx.ErrNoRows
+		}
+		return nil
+	})
+}
+
+// CloseConditionNotifications closes all open condition notifications of the
+// given kinds for a device or user. Used by the patch system when a condition
+// clears (e.g., a device that was lost comes back online).
+func (db *DB) CloseConditionNotifications(ctx context.Context, tenantID uuid.UUID, kinds []string, userID, deviceRef uuid.UUID, now time.Time) (int64, error) {
+	var n int64
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update notifications
+			set read_at = $5
+			where tenant_id = $1 and kind = any($2) and kind_class = 'condition'
+			  and read_at is null
+			  and ($3::uuid is null or user_id = $3)`,
+			tenantID, kinds, userID, deviceRef, now)
+		if err != nil {
+			return fmt.Errorf("store: close condition notifications: %w", err)
+		}
+		n = tag.RowsAffected()
+		return nil
+	})
+	return n, err
+}
+
+// --- Notification deliveries --------------------------------------------------
+
+// NotificationDelivery is one delivery attempt.
+type NotificationDelivery struct {
+	ID             uuid.UUID  `json:"id"`
+	TenantID       uuid.UUID  `json:"-"`
+	NotificationID *uuid.UUID `json:"notification_id,omitempty"`
+	Channel        string     `json:"channel"`
+	Status         string     `json:"status"`
+	Attempts       int        `json:"attempts"`
+	Error          string     `json:"error,omitempty"`
+	SentAt         time.Time  `json:"sent_at"`
+	DeliveredAt    *time.Time `json:"delivered_at,omitempty"`
+}
+
+// ListNotificationDeliveries returns recent deliveries for a tenant.
+func (db *DB) ListNotificationDeliveries(ctx context.Context, tenantID uuid.UUID, notificationID *uuid.UUID, limit int) ([]NotificationDelivery, error) {
+	if limit <= 0 || limit > 200 {
+		limit = 50
+	}
+	var out []NotificationDelivery
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var rows pgx.Rows
+		var err error
+		if notificationID != nil {
+			rows, err = tx.Query(ctx, `
+				select id, tenant_id, notification_id, channel, status, attempts,
+				       coalesce(error, ''), sent_at, delivered_at
+				from notification_deliveries
+				where tenant_id = $1 and notification_id = $2
+				order by sent_at desc
+				limit $3`, tenantID, *notificationID, limit)
+		} else {
+			rows, err = tx.Query(ctx, `
+				select id, tenant_id, notification_id, channel, status, attempts,
+				       coalesce(error, ''), sent_at, delivered_at
+				from notification_deliveries
+				where tenant_id = $1
+				order by sent_at desc
+				limit $2`, tenantID, limit)
+		}
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var d NotificationDelivery
+			if err := rows.Scan(&d.ID, &d.TenantID, &d.NotificationID, &d.Channel, &d.Status,
+				&d.Attempts, &d.Error, &d.SentAt, &d.DeliveredAt); err != nil {
+				return err
+			}
+			out = append(out, d)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: list notification deliveries: %w", err)
+	}
+	return out, nil
+}
+
+// RecordNotificationDelivery records a single delivery attempt.
+func (db *DB) RecordNotificationDelivery(ctx context.Context, tenantID uuid.UUID, d NotificationDelivery) (NotificationDelivery, error) {
+	d.ID = NewID()
+	if d.TenantID == uuid.Nil {
+		d.TenantID = tenantID
+	}
+	var out NotificationDelivery
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = scanNotificationDelivery(tx.QueryRow(ctx, `
+			insert into notification_deliveries
+				(id, tenant_id, notification_id, channel, status, attempts, error, sent_at, delivered_at)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			returning id, tenant_id, notification_id, channel, status, attempts,
+			          coalesce(error, ''), sent_at, delivered_at`,
+			d.ID, d.TenantID, d.NotificationID, d.Channel, d.Status,
+			d.Attempts, d.Error, d.SentAt, d.DeliveredAt))
+		return err
+	})
+	if err != nil {
+		return NotificationDelivery{}, fmt.Errorf("store: record notification delivery: %w", err)
+	}
+	return out, nil
+}
+
+// RetryingNotificationDeliveries lists deliveries that need retry.
+func (db *DB) RetryingNotificationDeliveries(ctx context.Context, now time.Time, maxAttempts int) ([]NotificationDelivery, error) {
+	var out []NotificationDelivery
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select id, tenant_id, notification_id, channel, status, attempts,
+			       coalesce(error, ''), sent_at, delivered_at
+			from notification_deliveries
+			where status = 'retrying' and attempts < $1 and sent_at <= $2
+			order by sent_at asc
+			limit 100`, maxAttempts, now)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var d NotificationDelivery
+			if err := rows.Scan(&d.ID, &d.TenantID, &d.NotificationID, &d.Channel, &d.Status,
+				&d.Attempts, &d.Error, &d.SentAt, &d.DeliveredAt); err != nil {
+				return err
+			}
+			out = append(out, d)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: retrying notification deliveries: %w", err)
+	}
+	return out, nil
+}
+
+// UpdateNotificationDeliveryStatus updates the status and error of a delivery.
+func (db *DB) UpdateNotificationDeliveryStatus(ctx context.Context, tenantID, id uuid.UUID, status string, errorMsg string, attempts int, deliveredAt *time.Time) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			update notification_deliveries
+			set status = $2, error = $3, attempts = $4, delivered_at = $5
+			where id = $1`, id, status, errorMsg, attempts, deliveredAt)
+		return err
+	})
+}
+
+// scanNotificationDelivery scans one row into NotificationDelivery.
+func scanNotificationDelivery(row pgx.Row) (NotificationDelivery, error) {
+	var d NotificationDelivery
+	err := row.Scan(&d.ID, &d.TenantID, &d.NotificationID, &d.Channel, &d.Status,
+		&d.Attempts, &d.Error, &d.SentAt, &d.DeliveredAt)
+	return d, err
 }
 
 // --- Workspace routing ------------------------------------------------------

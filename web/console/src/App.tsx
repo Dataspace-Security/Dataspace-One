@@ -37,7 +37,7 @@ import { Incidents } from "./pages/Incidents";
 import { IncidentDetail } from "./pages/IncidentDetail";
 import { MyActivity } from "./pages/MyActivity";
 import { EmployeeShell } from "./components/EmployeeShell";
-import { Approvals } from "./pages/Approvals";
+import { Requests } from "./pages/Requests";
 import { Login } from "./pages/Login";
 import { Policies } from "./pages/Policies";
 import { PolicyTemplates } from "./pages/PolicyTemplates";
@@ -80,7 +80,6 @@ import { Workspaces } from "./pages/Workspaces";
 import { Developers } from "./pages/Developers";
 import { Roles } from "./pages/Roles";
 import { ScimGroups } from "./pages/ScimGroups";
-import { ChangeApprovals } from "./pages/ChangeApprovals";
 import { BreakGlass } from "./pages/BreakGlass";
 import { SecurityControls } from "./pages/SecurityControls";
 import { Patches } from "./pages/patch/Patches";
@@ -470,14 +469,15 @@ function Shell({
                   }
                 />
                 <Route
-                  path="/approvals"
+                  path="/requests"
                   element={
-                    <Approvals
+                    <Requests
                       session={session}
                       onUnauthenticated={onSignedOut}
                     />
                   }
                 />
+                <Route path="/approvals" element={<ApprovalsRedirect />} />
                 <Route
                   path="/events"
                   element={
@@ -831,12 +831,7 @@ function Shell({
                 />
                 <Route
                   path="/change-approvals"
-                  element={
-                    <ChangeApprovals
-                      session={session}
-                      onUnauthenticated={onSignedOut}
-                    />
-                  }
+                  element={<Navigate to="/requests?tab=changes" replace />}
                 />
                 <Route
                   path="/break-glass"
@@ -917,6 +912,10 @@ function Shell({
                   element={<Navigate to="/patches/needed" replace />}
                 />
                 <Route
+                  path="/patches/approvals"
+                  element={<Navigate to="/requests?tab=patches" replace />}
+                />
+                <Route
                   path="/patches/:tab"
                   element={
                     <Patches
@@ -925,7 +924,18 @@ function Shell({
                     />
                   }
                 />
-                {(["catalog", "approve", "deploy"] as const).map((view) => (
+                {(
+                  [
+                    "catalog",
+                    "approve",
+                    "deploy",
+                    "exposure",
+                    "library",
+                    "imports",
+                    "windows",
+                    "exceptions",
+                  ] as const
+                ).map((view) => (
                   <Route
                     key={view}
                     path={`/patches/${view}`}
@@ -970,4 +980,9 @@ function Shell({
       ) : null}
     </div>
   );
+}
+
+function ApprovalsRedirect() {
+  const { search } = useLocation();
+  return <Navigate to={`/requests${search}`} replace />;
 }

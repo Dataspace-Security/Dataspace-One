@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -120,16 +121,18 @@ func (db *DB) CAByFingerprint(ctx context.Context, fingerprint []byte) (TenantCA
 // --- Enrollment tokens ----------------------------------------------------
 
 type EnrollmentToken struct {
-	ID            uuid.UUID
-	TenantID      uuid.UUID
-	DeviceGroupID *uuid.UUID
-	Label         string
-	MaxUses       int
-	Uses          int
-	ExpiresAt     time.Time
-	RevokedAt     *time.Time
-	CreatedBy     *uuid.UUID
-	CreatedAt     time.Time
+	ID             uuid.UUID
+	TenantID       uuid.UUID
+	DeviceGroupID  *uuid.UUID
+	DeviceGroupIDs []uuid.UUID
+	Site           string
+	Label          string
+	MaxUses        int
+	Uses           int
+	ExpiresAt      time.Time
+	RevokedAt      *time.Time
+	CreatedBy      *uuid.UUID
+	CreatedAt      time.Time
 }
 
 // Usable reports whether a token would be accepted right now. For display only:
@@ -145,13 +148,20 @@ func (t EnrollmentToken) Usable(now time.Time) bool {
 // to the operator once, and passes only the hash.
 func (db *DB) CreateEnrollmentToken(ctx context.Context, t EnrollmentToken, hash []byte) (EnrollmentToken, error) {
 	t.ID = NewID()
+	if t.DeviceGroupIDs == nil {
+		t.DeviceGroupIDs = []uuid.UUID{}
+	}
+	if t.DeviceGroupID == nil && len(t.DeviceGroupIDs) > 0 {
+		g := t.DeviceGroupIDs[0]
+		t.DeviceGroupID = &g
+	}
 	err := db.InTenant(ctx, t.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			insert into enrollment_tokens
-			    (id, tenant_id, device_group_id, token_hash, label, max_uses, expires_at, created_by)
-			values ($1, $2, $3, $4, $5, $6, $7, $8)
+			    (id, tenant_id, device_group_id, device_group_ids, site, token_hash, label, max_uses, expires_at, created_by)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 			returning created_at`,
-			t.ID, t.TenantID, t.DeviceGroupID, hash, t.Label, t.MaxUses, t.ExpiresAt, t.CreatedBy,
+			t.ID, t.TenantID, t.DeviceGroupID, t.DeviceGroupIDs, t.Site, hash, t.Label, t.MaxUses, t.ExpiresAt, t.CreatedBy,
 		).Scan(&t.CreatedAt)
 	})
 	if err != nil {
@@ -162,9 +172,11 @@ func (db *DB) CreateEnrollmentToken(ctx context.Context, t EnrollmentToken, hash
 
 // Redemption is what a successfully redeemed token grants.
 type Redemption struct {
-	TokenID       uuid.UUID
-	TenantID      uuid.UUID
-	DeviceGroupID *uuid.UUID
+	TokenID        uuid.UUID
+	TenantID       uuid.UUID
+	DeviceGroupID  *uuid.UUID
+	DeviceGroupIDs []uuid.UUID
+	Site           string
 }
 
 // RedeemEnrollmentToken consumes one use of a token.
@@ -186,9 +198,9 @@ func (db *DB) RedeemEnrollmentToken(ctx context.Context, hash []byte, now time.T
 			  and revoked_at is null
 			  and expires_at > $2
 			  and (max_uses = 0 or uses < max_uses)
-			returning id, tenant_id, device_group_id`,
+			returning id, tenant_id, device_group_id, device_group_ids, site`,
 			hash, now,
-		).Scan(&r.TokenID, &r.TenantID, &r.DeviceGroupID)
+		).Scan(&r.TokenID, &r.TenantID, &r.DeviceGroupID, &r.DeviceGroupIDs, &r.Site)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Redemption{}, ErrTokenNotUsable
@@ -203,7 +215,7 @@ func (db *DB) ListEnrollmentTokens(ctx context.Context, tenantID uuid.UUID) ([]E
 	var out []EnrollmentToken
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select id, tenant_id, device_group_id, label, max_uses, uses,
+			select id, tenant_id, device_group_id, device_group_ids, site, label, max_uses, uses,
 			       expires_at, revoked_at, created_by, created_at
 			from enrollment_tokens
 			order by created_at desc`)
@@ -214,7 +226,7 @@ func (db *DB) ListEnrollmentTokens(ctx context.Context, tenantID uuid.UUID) ([]E
 
 		for rows.Next() {
 			var t EnrollmentToken
-			if err := rows.Scan(&t.ID, &t.TenantID, &t.DeviceGroupID, &t.Label,
+			if err := rows.Scan(&t.ID, &t.TenantID, &t.DeviceGroupID, &t.DeviceGroupIDs, &t.Site, &t.Label,
 				&t.MaxUses, &t.Uses, &t.ExpiresAt, &t.RevokedAt, &t.CreatedBy,
 				&t.CreatedAt); err != nil {
 				return err
@@ -224,6 +236,123 @@ func (db *DB) ListEnrollmentTokens(ctx context.Context, tenantID uuid.UUID) ([]E
 		return rows.Err()
 	})
 	return out, err
+}
+
+// ApplyDevicePatchScope records token-level site and group assignments on
+// patch_endpoints when an endpoint enrolls with a scoped token (E1, G-58).
+func (db *DB) ApplyDevicePatchScope(ctx context.Context, tenantID, deviceID uuid.UUID, hostname, osName, osVer, agentVer, site string, groupIDs []uuid.UUID) {
+	if site == "" && len(groupIDs) == 0 {
+		return
+	}
+	now := time.Now().UTC().Format(time.RFC3339)
+	_ = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		groups := make([]string, 0, len(groupIDs))
+		for _, gid := range groupIDs {
+			var name string
+			if err := tx.QueryRow(ctx, `select name from device_groups where id = $1`, gid).Scan(&name); err == nil && name != "" {
+				groups = append(groups, name)
+			} else {
+				groups = append(groups, gid.String())
+			}
+		}
+		groupsJSON, _ := json.Marshal(groups)
+		_, err := tx.Exec(ctx, `
+			insert into patch_endpoints (
+				id, tenant_id, endpoint_id, hostname, os, os_version, build, arch,
+				groups, site, last_seen, agent_version, enrolled_at, secret_hash
+			)
+			values ($1,$2,$3,$4,$5,$6,0,'',$7,$8,$9,$10,$9,'')
+			on conflict (tenant_id, endpoint_id) do update set
+				site = case when $8 <> '' then $8 else patch_endpoints.site end,
+				groups = case when $7 <> '[]' then $7 else patch_endpoints.groups end`,
+			NewID(), tenantID, deviceID.String(), hostname, osName, osVer, string(groupsJSON), site, now, agentVer)
+		return err
+	})
+}
+
+// EnrollmentTokenSweep is one token the sweeper closed.
+type EnrollmentTokenSweep struct {
+	ID       uuid.UUID
+	TenantID uuid.UUID
+	Uses     int
+	// Reason is "expired" or "exhausted". An expired token that was never
+	// redeemed is still "expired"; the audit detail records uses so an
+	// operator can see it was unused.
+	Reason string
+}
+
+// SweepEnrollmentTokens revokes tokens that can no longer enroll and writes
+// one audit row per token in the same transaction as the revoke.
+//
+// A token is closed when it is past expires_at, or when a finite use cap is
+// already spent. Unused tokens that are still inside their window are left
+// alone: a golden-image token is unused until imaging day, and only an
+// operator revoke should take that away. Safe on every replica: the update
+// matches revoked_at is null, so a second pass finds nothing.
+func (db *DB) SweepEnrollmentTokens(ctx context.Context, now time.Time) (int, error) {
+	var due []EnrollmentTokenSweep
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select id, tenant_id, uses,
+			       case when expires_at <= $1 then 'expired' else 'exhausted' end
+			from enrollment_tokens
+			where revoked_at is null
+			  and (expires_at <= $1 or (max_uses > 0 and uses >= max_uses))`, now)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var s EnrollmentTokenSweep
+			if err := rows.Scan(&s.ID, &s.TenantID, &s.Uses, &s.Reason); err != nil {
+				return err
+			}
+			due = append(due, s)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return 0, fmt.Errorf("store: sweep enrollment tokens: %w", err)
+	}
+	n := 0
+	for _, s := range due {
+		closed := false
+		err := db.InTenant(ctx, s.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+			tag, err := tx.Exec(ctx, `
+				update enrollment_tokens set revoked_at = $2
+				where id = $1 and revoked_at is null
+				  and (expires_at <= $2 or (max_uses > 0 and uses >= max_uses))`,
+				s.ID, now)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return nil
+			}
+			detail, err := json.Marshal(map[string]any{
+				"reason": s.Reason, "uses": s.Uses,
+			})
+			if err != nil {
+				return err
+			}
+			if _, err := db.AppendAuditTx(ctx, tx, AuditEntry{
+				TenantID: s.TenantID, ActorEmail: "system",
+				Action: "enrollment_token.expire", TargetType: "enrollment_token",
+				TargetID: s.ID.String(), Detail: detail, OccurredAt: now,
+			}); err != nil {
+				return err
+			}
+			closed = true
+			return nil
+		})
+		if err != nil {
+			return n, fmt.Errorf("store: sweep enrollment tokens: %w", err)
+		}
+		if closed {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // RevokeEnrollmentToken takes a token out of use immediately.

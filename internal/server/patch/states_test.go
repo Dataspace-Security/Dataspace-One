@@ -20,6 +20,9 @@ func TestAllowedTransition(t *testing.T) {
 		{StateInstalling, StatePendingReboot, true},
 		{StatePendingReboot, StateInstalled, true},
 		{StateFailed, StateAssigned, true}, // retry bump
+		// Check-in recovery. Verified still has to be earned from inventory.
+		{StateLostAfterInstall, StateInstalled, true},
+		{StateLostAfterInstall, StateVerified, false},
 
 		// The legacy alias behaves as staged on both sides.
 		{StateDownloaded, StateInstalling, true},
@@ -32,6 +35,8 @@ func TestAllowedTransition(t *testing.T) {
 		{StateInstalled, StateInstalling, false},
 		{StateInstalled, StateFailed, false},
 		{StateFailed, StateInstalled, false},
+		{StateVerified, StateDrifted, true},
+		{StateDrifted, StateVerified, true},
 		{StateVerified, StateAssigned, false},
 		{StateInstalling, StateStaged, false},
 

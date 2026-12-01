@@ -682,6 +682,10 @@ type RingHealth struct {
 	TotalCrashes    int64   `json:"total_crashes"`
 	CrashedDevices  int     `json:"crashed_devices"`
 	VerdictTimeouts int64   `json:"verdict_timeouts"`
+	// VerdictOverloads: the ring's saturated-engine count, 0370. A timeout
+	// beats the clock on one decision; an overload is the engine unable to
+	// queue the next one, so the whole ring fails open at once.
+	VerdictOverloads int64 `json:"verdict_overloads"`
 	MaxRSSBytes     int64   `json:"max_rss_bytes"`
 	AvgCPUPercent   float64 `json:"avg_cpu_percent"`
 
@@ -725,6 +729,7 @@ func (db *DB) HealthForRing(ctx context.Context, tenantID uuid.UUID, groupID *uu
 			  coalesce(sum(health_crashes) filter (where bundle_version >= $2), 0),
 			  count(*) filter (where bundle_version >= $2 and health_crashes > 0),
 			  coalesce(sum(health_verdict_timeouts) filter (where bundle_version >= $2), 0),
+			  coalesce(sum(health_verdict_overloads) filter (where bundle_version >= $2), 0),
 			  coalesce(max(health_rss_bytes) filter (where bundle_version >= $2), 0),
 			  coalesce(avg(health_cpu_percent) filter (where bundle_version >= $2), 0),
 			  count(*) filter (where bundle_version >= $2 and mode = 'enforce'),
@@ -736,7 +741,7 @@ func (db *DB) HealthForRing(ctx context.Context, tenantID uuid.UUID, groupID *uu
 			  and `+InRolloutScope("devices", "$4")+``,
 			ring, version, since, groupID,
 		).Scan(&h.Devices, &h.Reporting, &h.OnVersion, &h.TotalCrashes,
-			&h.CrashedDevices, &h.VerdictTimeouts, &h.MaxRSSBytes, &h.AvgCPUPercent,
+			&h.CrashedDevices, &h.VerdictTimeouts, &h.VerdictOverloads, &h.MaxRSSBytes, &h.AvgCPUPercent,
 			&h.Enforcing, &h.Blocking, &h.ReportingOnVersion)
 	})
 	return h, err

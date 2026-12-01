@@ -74,6 +74,10 @@ type SyncRequest struct {
 	RebootPendingSince string `json:"reboot_pending_since,omitempty"`
 	RebootDeferrals    int    `json:"reboot_deferrals,omitempty"`
 	RebootForcedAt     string `json:"reboot_forced_at,omitempty"`
+	// LenientTickets is true when this agent accepts a ticket field it does
+	// not know. Older agents omit it. The version string is not a substitute:
+	// a 1.x build from main still decodes tickets strictly.
+	LenientTickets bool `json:"lenient_tickets,omitempty"`
 }
 
 // SyncResponse tells the device what to do next.
@@ -90,6 +94,13 @@ type SyncResponse struct {
 	KeyRotations []protocol.SignedPatchKeyRotation `json:"key_rotations,omitempty"`
 	// RebootPolicy is the tenant's reboot policy (settings.go), nil when none.
 	RebootPolicy *protocol.PatchRebootPolicy `json:"reboot_policy,omitempty"`
+	// ApprovalPolicy is the tenant's package-approval configuration.
+	ApprovalPolicy *protocol.ApprovalPolicyWire `json:"approval_policy,omitempty"`
+	// RestartRequested tells the device an admin asked it to restart (G-56).
+	RestartRequested bool `json:"restart_requested,omitempty"`
+	// Blocked is every package the device must not install, including one
+	// whose ticket was signed before the block. Rollback is still allowed.
+	Blocked []string `json:"blocked,omitempty"`
 }
 
 // reportable are the states a device may report. pending, assigned, verified
@@ -129,6 +140,11 @@ func (s *Service) Sync(ctx context.Context, tenantID, deviceID uuid.UUID, req Sy
 		if err := s.upsertEndpoint(ctx, tx, tenantID, deviceID, req); err != nil {
 			return err
 		}
+		// The device is here, so it is not lost. Clear that mark before reports
+		// are applied, so a repeat of "installed" is a same-state no-op.
+		if err := s.recoverLostAfterInstall(ctx, tx, tenantID, epID); err != nil {
+			return err
+		}
 		for _, r := range req.Targets {
 			why, err := s.applyReport(ctx, tx, tenantID, deviceID, r)
 			if err != nil {
@@ -142,7 +158,15 @@ func (s *Service) Sync(ctx context.Context, tenantID, deviceID uuid.UUID, req Sy
 			if err := s.verifyInstalled(ctx, tx, tenantID, deviceID, req); err != nil {
 				return err
 			}
+			if err := s.noteDrift(ctx, tx, tenantID, deviceID, req); err != nil {
+				return err
+			}
 		}
+		blocked, err := blockedPackageIDs(ctx, tx)
+		if err != nil {
+			return err
+		}
+		resp.Blocked = blocked
 		cancel, err := s.cancellations(ctx, tx, tenantID, epID)
 		if err != nil {
 			return err
@@ -153,6 +177,11 @@ func (s *Service) Sync(ctx context.Context, tenantID, deviceID uuid.UUID, req Sy
 			return err
 		}
 		resp.RebootPolicy = rs.wire()
+		var reqRestartAt string
+		if err := tx.QueryRow(ctx, `select reboot_requested_at from patch_endpoints where endpoint_id = $1`, epID).Scan(&reqRestartAt); err == nil && reqRestartAt != "" {
+			resp.RestartRequested = true
+			_, _ = tx.Exec(ctx, `update patch_endpoints set reboot_requested_at = '' where endpoint_id = $1`, epID)
+		}
 		return s.refreshTickets(ctx, tx, tenantID, deviceID, &resp)
 	})
 	if err != nil {
@@ -211,8 +240,8 @@ func (s *Service) upsertEndpoint(ctx context.Context, tx pgx.Tx, tenantID, devic
 	_, err = tx.Exec(ctx, `
 		insert into patch_endpoints (id, tenant_id, endpoint_id, hostname, os, os_version, build, arch, groups,
 			site, last_seen, inventory_at, reboot_pending, agent_version, enrolled_at, secret_hash, inventory,
-			reboot_pending_since, reboot_deferrals, reboot_forced_at)
-		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'',$10,$11,$12,$13,$10,$14,$15,$16,$17,$18)
+			reboot_pending_since, reboot_deferrals, reboot_forced_at, lenient_tickets)
+		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'',$10,$11,$12,$13,$10,$14,$15,$16,$17,$18,$19)
 		on conflict (tenant_id, endpoint_id) do update set
 			hostname = excluded.hostname, os = excluded.os, os_version = excluded.os_version,
 			build = excluded.build, arch = excluded.arch, groups = excluded.groups,
@@ -220,6 +249,7 @@ func (s *Service) upsertEndpoint(ctx context.Context, tx pgx.Tx, tenantID, devic
 			reboot_pending_since = excluded.reboot_pending_since, reboot_deferrals = excluded.reboot_deferrals,
 			reboot_forced_at = excluded.reboot_forced_at,
 			agent_version = excluded.agent_version,
+			lenient_tickets = excluded.lenient_tickets,
 			inventory_at = case when excluded.inventory_at <> '' then excluded.inventory_at else patch_endpoints.inventory_at end,
 			inventory = case when excluded.inventory_at <> '' then excluded.inventory else patch_endpoints.inventory end,
 			retired_at = '', retired_reason = ''`,
@@ -227,8 +257,69 @@ func (s *Service) upsertEndpoint(ctx context.Context, tx pgx.Tx, tenantID, devic
 		truncate(firstNonEmpty(req.Hostname, host), 255), strings.ToLower(truncate(firstNonEmpty(req.OS, osName), 64)),
 		truncate(firstNonEmpty(req.OSVersion, osVer), 255), req.Build, truncate(req.Arch, 32), string(mustJSON(groups)),
 		now, invAt, reboot, truncate(firstNonEmpty(req.AgentVersion, agent), 64), "device:"+deviceID.String(), inv,
-		since, deferrals, forced)
+		since, deferrals, forced, req.LenientTickets)
 	return err
+}
+
+// recoverLostAfterInstall puts this device's lost-after-install targets back
+// to installed. The sweep marks a target lost when the device stays silent
+// after reporting an install; a sync is the device coming back, so the mark
+// is no longer true. The restored state is installed, not verified: inventory
+// on this same sync still has to prove the install. A failed target is left
+// alone. An auto-pause caused by the loss is left alone too; an operator
+// resumes the deployment.
+func (s *Service) recoverLostAfterInstall(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, endpointID string) error {
+	rows, err := tx.Query(ctx, `
+		select deployment_id, detail from patch_targets
+		where endpoint_id = $1 and state = $2
+		for update`, endpointID, StateLostAfterInstall)
+	if err != nil {
+		return err
+	}
+	type lostRow struct{ dep, detail string }
+	var lost []lostRow
+	for rows.Next() {
+		var r lostRow
+		if err := rows.Scan(&r.dep, &r.detail); err != nil {
+			rows.Close()
+			return err
+		}
+		lost = append(lost, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	now := s.nowStr()
+	for _, r := range lost {
+		restored := strings.TrimPrefix(r.detail, lostAfterInstallDetail)
+		detail := "recovered: " + restored
+		tag, err := tx.Exec(ctx, `
+			update patch_targets
+			set state = $1, detail = $2, updated_at = $3
+			where deployment_id = $4 and endpoint_id = $5 and state = $6`,
+			StateInstalled, detail, now, r.dep, endpointID, StateLostAfterInstall)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			continue
+		}
+		if err := s.audit(ctx, tx, tenantID, ev{
+			Actor:      "device:" + endpointID,
+			Action:     "target.recovered_after_install",
+			ObjectType: "deployment",
+			ObjectID:   r.dep + "/" + endpointID,
+			Details: map[string]any{
+				"endpoint_id": endpointID,
+				"deployment":  r.dep,
+				"detail":      detail,
+			},
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // targetRow is the persisted part of a target that a report is judged against.
@@ -387,12 +478,28 @@ func (s *Service) applyReport(ctx context.Context, tx pgx.Tx, tenantID, deviceID
 		}
 	}
 
+	// Record the transition in history.
+	if err := recordEndpointHistory(ctx, tx, tenantID, epID, r.DeploymentID, cur.packageID, newState, r.ExitCode, truncate(r.Detail, maxDetailLen)); err != nil {
+		return "", err
+	}
+
 	details := map[string]any{"deployment": r.DeploymentID, "device": epID, "from": from, "to": to,
 		"detail": truncate(r.Detail, maxDetailLen), "attempts": attempts}
 	switch to {
 	case StateFailed:
 		details["exit_code"] = r.ExitCode
 		details["requeued"] = requeued
+		if !requeued {
+			kind := "patch.install_failure"
+			title := "Patch install failed"
+			if strings.HasPrefix(r.Detail, "health_check_failed:") {
+				kind = "patch.health_check_failure"
+				title = "Post-install health check failed"
+			}
+			s.emitAlert(ctx, tenantID, kind, title,
+				fmt.Sprintf("Device %s failed %s on deployment %s: %s", epID, cur.packageID, r.DeploymentID, truncate(r.Detail, 200)),
+				"/patches/deployments")
+		}
 	case StateDeferred:
 		details["deferred_until"] = deferredUntil
 		details["defer_count"] = deferCount
@@ -559,6 +666,9 @@ func (s *Service) cancellations(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 		        and (d.state not in ('active','paused')
 		             or (p.state <> 'approved' and not (d.operation = 'rollback' and p.state = 'revoked'))))
 		       -- pulled back from an outer ring after the device was told
+		       or (t.state in ('assigned','downloading','staged','downloaded','deferred')
+		           and d.operation <> 'rollback'
+		           and exists (select 1 from patch_blocklist b where b.package_id = t.package_id))
 		       or (t.state = 'cancelled' and t.assigned_at <> ''))`,
 		epID, cancelDetail)
 	if err != nil {
@@ -596,14 +706,21 @@ func (s *Service) cancellations(ctx context.Context, tx pgx.Tx, tenantID uuid.UU
 }
 
 // refreshTickets re-issues the ticket of every open assignment whose
-// deployment policy is newer than the one the ticket was issued under.
+// deployment policy is newer than the one the ticket was issued under, and
+// any ticket signed in a shape this agent cannot decode.
 func (s *Service) refreshTickets(ctx context.Context, tx pgx.Tx, tenantID, deviceID uuid.UUID, resp *SyncResponse) error {
 	epID := deviceID.String()
+	var lenient bool
+	if err := tx.QueryRow(ctx, `select lenient_tickets from patch_endpoints where endpoint_id = $1`, epID).Scan(&lenient); err != nil && !noRows(err) {
+		return err
+	}
 	rows, err := tx.Query(ctx, `
 		select t.deployment_id, t.package_id, d.policy_rev
-		from patch_targets t join patch_deployments d on d.deployment_id = t.deployment_id
+		from patch_targets t
+		join patch_deployments d on d.deployment_id = t.deployment_id
 		where t.endpoint_id = $1 and t.state in ('assigned','downloading','staged','downloaded','deferred')
-		  and d.state = 'active' and t.policy_rev < d.policy_rev`, epID)
+		  and d.state = 'active'
+		  and (t.policy_rev < d.policy_rev or t.ticket_lenient is distinct from $2)`, epID, lenient)
 	if err != nil {
 		return err
 	}
@@ -629,7 +746,7 @@ func (s *Service) refreshTickets(ctx context.Context, tx pgx.Tx, tenantID, devic
 		if err != nil {
 			return err
 		}
-		st, err := s.ticketFor(ctx, tx, tenantID, deviceID, d, r.pkg)
+		st, err := s.ticketFor(ctx, tx, tenantID, deviceID, d, r.pkg, "")
 		if err != nil {
 			// Fail-safe: no ticket is better than a wrong one. Say why.
 			resp.Reject["ticket:"+r.dep] = err.Error()
@@ -637,8 +754,8 @@ func (s *Service) refreshTickets(ctx context.Context, tx pgx.Tx, tenantID, devic
 		}
 		id, notAfter := ticketMeta(st)
 		if _, err := tx.Exec(ctx, `
-			update patch_targets set policy_rev = $3, ticket_id = $4, ticket_not_after = $5
-			where deployment_id = $1 and endpoint_id = $2`, r.dep, epID, r.rev, id, notAfter); err != nil {
+			update patch_targets set policy_rev = $3, ticket_id = $4, ticket_not_after = $5, ticket_lenient = $6
+			where deployment_id = $1 and endpoint_id = $2`, r.dep, epID, r.rev, id, notAfter, lenient); err != nil {
 			return err
 		}
 		resp.Tickets = append(resp.Tickets, st)
@@ -648,18 +765,72 @@ func (s *Service) refreshTickets(ctx context.Context, tx pgx.Tx, tenantID, devic
 
 // ticketFor mints the ticket for one (deployment, package, device), merging the
 // package and deployment approvers as the approval evidence.
-func (s *Service) ticketFor(ctx context.Context, tx pgx.Tx, tenantID, deviceID uuid.UUID, d Deployment, packageID string) (protocol.SignedPatchTicket, error) {
+func (s *Service) ticketFor(ctx context.Context, tx pgx.Tx, tenantID, deviceID uuid.UUID, d Deployment, packageID, site string) (protocol.SignedPatchTicket, error) {
 	p, err := s.loadPackage(ctx, tx, packageID)
 	if err != nil {
 		return protocol.SignedPatchTicket{}, err
 	}
+	if blocked, berr := packageBlocked(ctx, tx, packageID); berr != nil {
+		return protocol.SignedPatchTicket{}, berr
+	} else if blocked && d.Operation != protocol.PatchOpRollback {
+		return protocol.SignedPatchTicket{}, errf(ErrForbidden, "package %s is blocked", packageID)
+	}
 	if err := s.fillApprovals(ctx, tx, &d); err != nil {
 		return protocol.SignedPatchTicket{}, err
+	}
+	// G-51: apply the effective network bandwidth cap and per-site speed limit
+	// (choosing the tighter non-zero cap between deployment, fleet/site cap,
+	// and site speed limit).
+	for _, fn := range []func(context.Context, uuid.UUID, string) (int, error){
+		s.EffectiveDownloadCap,
+		s.EffectiveSpeedLimit,
+	} {
+		if lim, lerr := fn(ctx, tenantID, site); lerr == nil && lim > 0 {
+			if d.BandwidthKbps == 0 || lim < d.BandwidthKbps {
+				d.BandwidthKbps = lim
+			}
+		}
+	}
+	// G-50: read the group's effective maintenance window so the ticket carries
+	// the window schedule and restart_allowed flag to the agent.
+	restartAllowed := true
+	var groupID uuid.UUID
+	var groupIDStr string
+	if err := tx.QueryRow(ctx, `
+		select coalesce(dv.device_group_id::text, '00000000-0000-0000-0000-000000000000')
+		from devices dv where dv.tenant_id = $1 and dv.id = $2`, tenantID, deviceID).Scan(&groupIDStr); err == nil {
+		if gid, parseErr := uuid.Parse(groupIDStr); parseErr == nil {
+			groupID = gid
+		}
+	}
+	if mw, mwErr := s.GetEffectiveMaintenanceWindow(ctx, tenantID, groupID); mwErr == nil && mw.ID != uuid.Nil {
+		restartAllowed = mw.RestartAllowed
+		if d.WindowStart == "" && d.WindowEnd == "" {
+			d.WindowStart = mw.WindowStart
+			d.WindowEnd = mw.WindowEnd
+			d.WindowDays = mw.Days
+			d.WindowTZ = mw.Timezone
+		}
 	}
 	approvals := make([]Approval, 0, len(p.Approvals)+len(d.Approvals))
 	approvals = append(approvals, p.Approvals...)
 	approvals = append(approvals, d.Approvals...)
-	return s.IssueTicket(ctx, tenantID, deviceID, d, p, approvals)
+	lenient, err := endpointLenient(ctx, tx, deviceID)
+	if err != nil {
+		return protocol.SignedPatchTicket{}, err
+	}
+	return s.IssueTicket(ctx, tenantID, deviceID, d, p, approvals, restartAllowed, lenient)
+}
+
+// endpointLenient reports whether this device's agent accepts ticket fields
+// it does not know. No row, or a sync that did not say so, means it does not.
+func endpointLenient(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID) (bool, error) {
+	var on bool
+	err := tx.QueryRow(ctx, `select lenient_tickets from patch_endpoints where endpoint_id = $1`, deviceID.String()).Scan(&on)
+	if noRows(err) {
+		return false, nil
+	}
+	return on, err
 }
 
 // ticketMeta reads the id and expiry out of a signed ticket for bookkeeping.

@@ -22,16 +22,26 @@ const packageCols = `id, package_id, bundle_id, title, vendor, kind, version, kb
 
 // packageFormats is the formats column: the manifest's app-format blocks.
 type packageFormats struct {
-	Archive  *manifest.Archive  `json:"archive,omitempty"`
-	Portable *manifest.Portable `json:"portable,omitempty"`
-	Msix     *manifest.Msix     `json:"msix,omitempty"`
+	Archive     *manifest.Archive        `json:"archive,omitempty"`
+	Portable    *manifest.Portable       `json:"portable,omitempty"`
+	Msix        *manifest.Msix           `json:"msix,omitempty"`
+	UpgradeCode string                   `json:"upgrade_code,omitempty"`
+	Driver      *manifest.Driver         `json:"driver,omitempty"`
+	Firmware    *manifest.Firmware       `json:"firmware,omitempty"`
+	Feature     *manifest.FeatureUpgrade `json:"feature,omitempty"`
+	Repair      *manifest.AppRepair      `json:"repair,omitempty"`
 }
 
 func formatsJSON(p manifest.Package) string {
-	if p.Archive == nil && p.Portable == nil && p.Msix == nil {
+	f := packageFormats{
+		Archive: p.Archive, Portable: p.Portable, Msix: p.Msix, UpgradeCode: p.UpgradeCode,
+		Driver: p.Driver, Firmware: p.Firmware, Feature: p.Feature, Repair: p.Repair,
+	}
+	if f.Archive == nil && f.Portable == nil && f.Msix == nil && f.UpgradeCode == "" &&
+		f.Driver == nil && f.Firmware == nil && f.Feature == nil && f.Repair == nil {
 		return ""
 	}
-	return string(mustJSON(packageFormats{Archive: p.Archive, Portable: p.Portable, Msix: p.Msix}))
+	return string(mustJSON(f))
 }
 
 func exeJSON(e *manifest.ExeInstall) string {
@@ -59,6 +69,8 @@ func scanPackage(sc interface{ Scan(...any) error }) (Package, error) {
 		var f packageFormats
 		if json.Unmarshal([]byte(formats), &f) == nil {
 			p.Archive, p.Portable, p.Msix = f.Archive, f.Portable, f.Msix
+			p.UpgradeCode = f.UpgradeCode
+			p.Driver, p.Firmware, p.Feature, p.Repair = f.Driver, f.Firmware, f.Feature, f.Repair
 		}
 	}
 	if exe != "" {
@@ -128,7 +140,11 @@ func (s *Service) loadPackage(ctx context.Context, tx pgx.Tx, id string) (Packag
 	if p.Approvals == nil {
 		p.Approvals = []Approval{}
 	}
-	p.ApprovalsRequired = s.policy.required(p.Severity)
+	pol, err := s.effectivePolicyTx(ctx, tx)
+	if err != nil {
+		return p, err
+	}
+	p.ApprovalsRequired = pol.required(p.Severity)
 	return p, nil
 }
 
@@ -175,12 +191,16 @@ func (s *Service) ListPackages(ctx context.Context, tenantID uuid.UUID, state st
 		if err != nil {
 			return err
 		}
+		pol, err := s.effectivePolicyTx(ctx, tx)
+		if err != nil {
+			return err
+		}
 		for i := range pkgs {
 			pkgs[i].Approvals = ap[pkgs[i].PackageID]
 			if pkgs[i].Approvals == nil {
 				pkgs[i].Approvals = []Approval{}
 			}
-			pkgs[i].ApprovalsRequired = s.policy.required(pkgs[i].Severity)
+			pkgs[i].ApprovalsRequired = pol.required(pkgs[i].Severity)
 		}
 		out = pkgs
 		return nil
@@ -330,9 +350,10 @@ func (s *Service) cancelInstallsForRevoke(ctx context.Context, tx pgx.Tx, tenant
 	return nil
 }
 
-// PurgePackage frees a quarantined or rejected package's file and marks the
-// catalog entry "purged" (kept for history). Approved and revoked content is
-// never eligible: once published, the repository is immutable.
+// PurgePackage permanently removes a superseded or revoked package from the
+// catalog (marks it "purged", moves the file to a .purged prefix, and audits).
+// The package must not be referenced by any active/paused deployment and must
+// not be listed as a prerequisite by any other package.
 func (s *Service) PurgePackage(ctx context.Context, tenantID uuid.UUID, actor, id, reason string) (Package, error) {
 	if err := requireReason(reason); err != nil {
 		return Package{}, err
@@ -343,9 +364,32 @@ func (s *Service) PurgePackage(ctx context.Context, tenantID uuid.UUID, actor, i
 		if err != nil {
 			return err
 		}
-		if p.State != "quarantined" && p.State != "rejected" {
-			return errf(ErrConflict, "package is %s; only quarantined or rejected packages can be purged (approved content is kept for audit)", p.State)
+		if p.State != "superseded" && p.State != "revoked" {
+			return errf(ErrConflict, "package is %s; only superseded or revoked packages can be purged", p.State)
 		}
+
+		// Guard: no active or paused deployment may reference this package.
+		var depCount int
+		if err := tx.QueryRow(ctx, `
+			select count(*) from patch_deployments
+			where package_id = $1 and state in ('active','paused')`, id).Scan(&depCount); err != nil {
+			return err
+		}
+		if depCount > 0 {
+			return errf(ErrConflict, "package is referenced by %d active or paused deployment(s)", depCount)
+		}
+
+		// Guard: no other package may list this one as a prerequisite.
+		var prereqCount int
+		if err := tx.QueryRow(ctx, `
+			select count(*) from patch_packages
+			where prerequisites @> $1 and package_id <> $2`, fmt.Sprintf(`["%s"]`, id), id).Scan(&prereqCount); err != nil {
+			return err
+		}
+		if prereqCount > 0 {
+			return errf(ErrConflict, "package is listed as a prerequisite by %d other package(s)", prereqCount)
+		}
+
 		now := s.nowStr()
 		if _, err := tx.Exec(ctx, `
 			update patch_packages set state = 'purged', state_reason = $2, state_by = $3, state_at = $4
@@ -353,7 +397,7 @@ func (s *Service) PurgePackage(ctx context.Context, tenantID uuid.UUID, actor, i
 			return err
 		}
 		if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: "package.purged", ObjectType: "package", ObjectID: id, PackageID: id,
-			Details: map[string]any{"from": p.State, "reason": reason, "sha256": p.SHA256, "file_name": p.FileName}}); err != nil {
+			Details: map[string]any{"from": p.State, "to": "purged", "reason": reason, "sha256": p.SHA256, "file_name": p.FileName}}); err != nil {
 			return err
 		}
 		p.State, p.StateReason, p.StateBy, p.StateAt = "purged", reason, actor, now
@@ -363,20 +407,31 @@ func (s *Service) PurgePackage(ctx context.Context, tenantID uuid.UUID, actor, i
 	if err != nil {
 		return Package{}, err
 	}
+
+	// Move the content to a .purged prefix for evidence retention rather than
+	// deleting it. For quarantine objects, the same logic applies via the repo.
 	if repo.IsQuarantineKey(out.QuarantinePath) {
-		// Same rule as the local file below, for a quarantine object.
-		if rmErr := s.dropQuarantined(ctx, tenantID, out.QuarantinePath); rmErr != nil {
-			return out, fmt.Errorf("catalog entry purged, but removing its quarantined object failed: %w", rmErr)
+		if rErr := s.moveQuarantineToPurged(ctx, tenantID, out.QuarantinePath); rErr != nil {
+			return out, fmt.Errorf("catalog entry purged, but moving quarantine object to .purged failed: %w", rErr)
 		}
 	} else if out.QuarantinePath != "" {
-		// The state change committed; once "purged" the guard refuses a second
-		// call, so the file simply outlives the catalog entry on a removal
-		// failure. The caller decides what to tell the operator.
-		if rmErr := os.Remove(out.QuarantinePath); rmErr != nil && !os.IsNotExist(rmErr) {
-			return out, fmt.Errorf("catalog entry purged, but removing its file failed: %w", rmErr)
+		purgedPath := out.QuarantinePath + ".purged"
+		if mvErr := os.Rename(out.QuarantinePath, purgedPath); mvErr != nil && !os.IsNotExist(mvErr) {
+			return out, fmt.Errorf("catalog entry purged, but renaming its file to .purged failed: %w", mvErr)
 		}
 	}
 	return out, nil
+}
+
+// moveQuarantineToPurged moves a quarantine object to a .purged/ key via the
+// repo layer, so the content remains on the object store for evidence after the
+// catalog entry is purged.
+func (s *Service) moveQuarantineToPurged(ctx context.Context, tenantID uuid.UUID, oldKey string) error {
+	r := s.repoFor(tenantID)
+	if r == nil {
+		return nil
+	}
+	return r.QuarantineMove(ctx, oldKey, s.QuarantineDir())
 }
 
 // SignedManifest returns the original signed bytes of the bundle that delivered

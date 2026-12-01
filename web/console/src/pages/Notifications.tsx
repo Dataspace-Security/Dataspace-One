@@ -486,7 +486,7 @@ export function Notifications({
               ? "request waiting on you"
               : "requests waiting on you",
           hint: "Exception requests open on the Requests page.",
-          to: "/approvals",
+          to: "/requests",
         }]
       : []),
     {
@@ -1793,6 +1793,14 @@ function RoutesCard({
   const feed = useAsync(() => api.notificationRoutes(), [], {
     onUnauthenticated,
   });
+  const deliveries = useAsync(
+    () =>
+      typeof api.notificationDeliveries === "function"
+        ? api.notificationDeliveries(25)
+        : Promise.resolve([]),
+    [],
+    { onUnauthenticated },
+  );
   const routes = feed.data?.routes ?? [];
   const [adding, setAdding] = useState(false);
   const [busyID, setBusyID] = useState<string | undefined>();
@@ -1947,6 +1955,55 @@ function RoutesCard({
             <Plus size={14} strokeWidth={2.25} aria-hidden="true" />
             Add a route
           </button>
+        )}
+      </div>
+
+      <div className="border-t border-border px-5 py-4">
+        <div className="mb-2 flex items-center justify-between gap-2">
+          <h3 className="m-0 text-sm font-semibold">Recent delivery log</h3>
+          <button
+            type="button"
+            className={buttonVariants({ variant: "ghost", size: "sm" })}
+            onClick={() => deliveries.reload()}
+          >
+            Refresh
+          </button>
+        </div>
+        {(deliveries.data ?? []).length === 0 ? (
+          <p className="m-0 text-xs text-muted-foreground">
+            No email, SMS, or webhook route deliveries recorded yet.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs">
+              <thead>
+                <tr className="border-b border-border text-muted-foreground">
+                  <th className="py-1.5 pr-3 font-medium">Channel</th>
+                  <th className="py-1.5 pr-3 font-medium">Status</th>
+                  <th className="py-1.5 pr-3 font-medium">Attempts</th>
+                  <th className="py-1.5 pr-3 font-medium">When</th>
+                  <th className="py-1.5 font-medium">Error</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(deliveries.data ?? []).map((d) => (
+                  <tr key={d.id} className="border-b border-border/50 last:border-0">
+                    <td className="py-1.5 pr-3 font-mono">{d.channel}</td>
+                    <td className="py-1.5 pr-3">
+                      <Badge className="badge" data-tone={d.status === "sent" ? "good" : "danger"}>
+                        {d.status}
+                      </Badge>
+                    </td>
+                    <td className="py-1.5 pr-3 tabular-nums">{d.attempts}</td>
+                    <td className="py-1.5 pr-3 text-muted-foreground" title={absoluteTime(d.sent_at)}>
+                      {relativeTime(d.sent_at)}
+                    </td>
+                    <td className="py-1.5 text-destructive">{d.error || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </div>
     </div>

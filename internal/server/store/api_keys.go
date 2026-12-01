@@ -62,39 +62,46 @@ func (k APIKey) Usable(now time.Time) bool {
 // service-account list, which shows these accounts like any other.
 //
 // Reuse is strict on purpose -- see ErrAPIKeyAccountMismatch.
+// EnsureAPIKeyAccountTx resolves or creates the service-account user inside a
+// transaction the caller holds, so the account and the audit row that records
+// it commit together. EnsureAPIKeyAccount is the one-transaction form.
+func (db *DB) EnsureAPIKeyAccountTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, name, email, role string) (User, error) {
+	var u User
+	err := tx.QueryRow(ctx, `
+		select id, role, disabled
+		from users
+		where email = $1 and is_service_account`, email,
+	).Scan(&u.ID, &u.Role, &u.Disabled)
+	switch {
+	case err == nil:
+		if u.Disabled || u.Role != role {
+			return User{}, ErrAPIKeyAccountMismatch
+		}
+	case errors.Is(err, pgx.ErrNoRows):
+		u = User{ID: NewID(), Role: role}
+		if _, err = tx.Exec(ctx, `
+			insert into users (id, tenant_id, email, display_name, role, is_service_account)
+			values ($1, $2, $3, $4, $5, true)`,
+			u.ID, tenantID, email, name, role); err != nil {
+			return User{}, fmt.Errorf("store: ensure api key account: %w", err)
+		}
+	default:
+		return User{}, err
+	}
+	u.TenantID, u.Email, u.DisplayName, u.IsServiceAccount = tenantID, email, name, true
+	return u, nil
+}
+
 func (db *DB) EnsureAPIKeyAccount(ctx context.Context, tenantID uuid.UUID, name, email, role string) (User, error) {
 	var u User
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `
-			select id, role, disabled
-			from users
-			where email = $1 and is_service_account`, email,
-		).Scan(&u.ID, &u.Role, &u.Disabled)
-		switch {
-		case err == nil:
-			if u.Disabled || u.Role != role {
-				return ErrAPIKeyAccountMismatch
-			}
-			return nil
-		case errors.Is(err, pgx.ErrNoRows):
-		default:
-			return err
-		}
-
-		u = User{ID: NewID(), Role: role}
-		_, err = tx.Exec(ctx, `
-			insert into users (id, tenant_id, email, display_name, role, is_service_account)
-			values ($1, $2, $3, $4, $5, true)`,
-			u.ID, tenantID, email, name, role)
+		var err error
+		u, err = db.EnsureAPIKeyAccountTx(ctx, tx, tenantID, name, email, role)
 		return err
 	})
 	if err != nil {
-		if errors.Is(err, ErrAPIKeyAccountMismatch) {
-			return User{}, err
-		}
-		return User{}, fmt.Errorf("store: ensure api key account: %w", err)
+		return User{}, err
 	}
-	u.TenantID, u.Email, u.DisplayName, u.IsServiceAccount = tenantID, email, name, true
 	return u, nil
 }
 
@@ -102,7 +109,10 @@ func (db *DB) EnsureAPIKeyAccount(ctx context.Context, tenantID uuid.UUID, name,
 // and display prefix. The plaintext never reaches this package, the same
 // split CreateServiceAccountToken keeps. A nil expiresAt is "never"; the API
 // layer owns who may ask for that.
-func (db *DB) CreateAPIKey(ctx context.Context, tenantID, userID uuid.UUID, hash []byte, name, prefix string, scopes []string, expiresAt *time.Time, createdBy *uuid.UUID) (APIKey, error) {
+// CreateAPIKeyTx mints the token inside a transaction the caller holds, so
+// the credential and the audit row that records it commit together.
+// CreateAPIKey is the one-transaction form.
+func (db *DB) CreateAPIKeyTx(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, hash []byte, name, prefix string, scopes []string, expiresAt *time.Time, createdBy *uuid.UUID) (APIKey, error) {
 	if scopes == nil {
 		scopes = []string{}
 	}
@@ -110,17 +120,27 @@ func (db *DB) CreateAPIKey(ctx context.Context, tenantID, userID uuid.UUID, hash
 		ID: NewID(), TenantID: tenantID, ServiceAccountID: userID,
 		Name: name, Prefix: prefix, Scopes: scopes, ExpiresAt: expiresAt, CreatedBy: createdBy,
 	}
+	if err := tx.QueryRow(ctx, `
+		insert into service_account_tokens
+		    (id, tenant_id, user_id, token_hash, label, prefix, scopes, expires_at, created_by)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+		returning created_at`,
+		k.ID, k.TenantID, k.ServiceAccountID, hash, k.Name, k.Prefix, k.Scopes, k.ExpiresAt, k.CreatedBy,
+	).Scan(&k.CreatedAt); err != nil {
+		return APIKey{}, fmt.Errorf("store: create api key: %w", err)
+	}
+	return k, nil
+}
+
+func (db *DB) CreateAPIKey(ctx context.Context, tenantID, userID uuid.UUID, hash []byte, name, prefix string, scopes []string, expiresAt *time.Time, createdBy *uuid.UUID) (APIKey, error) {
+	var k APIKey
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `
-			insert into service_account_tokens
-			    (id, tenant_id, user_id, token_hash, label, prefix, scopes, expires_at, created_by)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-			returning created_at`,
-			k.ID, k.TenantID, k.ServiceAccountID, hash, k.Name, k.Prefix, k.Scopes, k.ExpiresAt, k.CreatedBy,
-		).Scan(&k.CreatedAt)
+		var err error
+		k, err = db.CreateAPIKeyTx(ctx, tx, tenantID, userID, hash, name, prefix, scopes, expiresAt, createdBy)
+		return err
 	})
 	if err != nil {
-		return APIKey{}, fmt.Errorf("store: create api key: %w", err)
+		return APIKey{}, err
 	}
 	return k, nil
 }

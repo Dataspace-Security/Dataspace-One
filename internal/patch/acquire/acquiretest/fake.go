@@ -1,4 +1,3 @@
-//go:build dssone_patch_legacy
 
 // Package acquiretest provides an httptest TLS server that imitates the
 // Microsoft Update Catalog, its download host, the MSRC CVRF API and a

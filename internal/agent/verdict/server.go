@@ -41,11 +41,49 @@ const (
 // unresponsive.
 const MaxInFlight = 64
 
+// DefaultInspectBytes is how much of one file the engine will read to inspect
+// it, when the embedder does not say otherwise. It mirrors the decision loop's
+// own budget (internal/agent/decision); the two numbers must agree, which is
+// why the agent passes its own configured value here rather than trusting this
+// default.
+const DefaultInspectBytes = 8 << 20
+
+// DefaultMaxInflightBytes caps the total bytes of file content the engine may
+// hold in memory at once, across every in-flight decision.
+//
+// The verdict cache and the OCR runner are each bounded on their own; the one
+// dimension that is not is concurrency, and without this cap the engine's
+// worst case is MaxInFlight full-size inspections -- 64 files at 8 MiB of
+// content plus 8 MiB of extracted text each, a gigabyte -- which hands the
+// OOM killer the excuse to take the agent down. That costs the machine its
+// protection and the very telemetry that would say so, on top of the 250 MB
+// process ceiling in ARCHITECTURE.md §7 that the agent is required to stay
+// under.
+//
+// Each in-flight decision charges the content it will hold, min(request size,
+// inspect budget); the extracted text adds at most one more inspect budget
+// per decision, so what the cap actually bounds is twice the charged total.
+// The default is six times the 8 MiB inspect budget: at most six full-size
+// inspections in flight, ~96 MiB of held content at the default, leaving
+// more than half the ceiling for the spool, the verdict cache, the OCR
+// runner and the working set. A request that would push the total past the
+// cap is answered allow, without a decision, and counted into Overloaded --
+// the same answer and the same counter as a saturated queue, so the
+// visibility chain built on that counter (heartbeat, daily critical alert,
+// the ring's promotion gate, the Overview tile) sees memory-driven shedding
+// exactly as it sees queue-driven overload.
+const DefaultMaxInflightBytes = 6 * DefaultInspectBytes
+
 // Decider turns an intercepted operation into a verdict. The decision loop
 // implements it; the interface exists so this package can be tested without
 // building a detection engine and a policy bundle behind it.
+//
+// The context is the Server's budgeted decision context: a decider that
+// records what it decided at answer time can compare its own deadline with
+// ctx and say "this decision finished after the channel already answered
+// allow" instead of reporting a block that did not happen.
 type Decider interface {
-	Evaluate(collector.Observation) (Result, error)
+	Evaluate(ctx context.Context, obs collector.Observation) (Result, error)
 }
 
 // Result is what the decider concluded.
@@ -99,6 +137,23 @@ type Server struct {
 
 	enrich func(Request) Request
 
+	// inspectBytes is the decision loop's content budget, for charging each
+	// in-flight decision: it will read up to that much and hold that much
+	// extracted text alongside it. The engine holds nothing else that grows
+	// with load.
+	inspectBytes int64
+	// maxInflightBytes is the total content the engine may hold in flight at
+	// once; a request that would push the total past it is shed, see admit.
+	maxInflightBytes int64
+	// inflightBytes is what is charged right now, one entry per in-flight
+	// decision. It is the deterministic part of the 250 MB process ceiling
+	// in ARCHITECTURE.md §7: the held memory scales with this number, so
+	// capping it caps the engine.
+	inflightBytes atomic.Int64
+	// inflightSheds counts byte-budget sheds since the last log line, so a
+	// sustained shed logs a handful of lines rather than one per request.
+	inflightSheds atomic.Int64
+
 	// active is how many shim connections are open right now.
 	//
 	// Live count rather than "has one ever connected", because the question the
@@ -128,6 +183,20 @@ type Options struct {
 	// directory lookup costs a timeout-allow, never a hang. PlatformEnrich
 	// returns the production function for this OS.
 	Enrich func(Request) Request
+	// InspectBytes is the decision loop's content budget -- the loop's own
+	// MaxInspectBytes, so the engine and the loop charge what will in fact
+	// be held: a file read of at most that many bytes, and the extracted
+	// text that comes out of it. Zero means DefaultInspectBytes.
+	InspectBytes int64
+	// MaxInflightBytes caps the total content the engine may hold in flight
+	// at once, see DefaultMaxInflightBytes. A request that would push the
+	// total past the cap is answered allow + ReasonUnavailable, without a
+	// decision, and counted into Overloaded, so the visibility chain built
+	// on that counter (heartbeat, daily critical alert, the ring's
+	// promotion gate, the Overview tile) sees the engine shedding for
+	// memory exactly as it sees it shedding for a saturated queue. Zero
+	// means DefaultMaxInflightBytes.
+	MaxInflightBytes int64
 }
 
 func New(opt Options) *Server {
@@ -140,15 +209,62 @@ func New(opt Options) *Server {
 	if opt.Now == nil {
 		opt.Now = time.Now
 	}
+	inspectBytes := opt.InspectBytes
+	if inspectBytes <= 0 {
+		inspectBytes = DefaultInspectBytes
+	}
+	maxInflightBytes := opt.MaxInflightBytes
+	if maxInflightBytes <= 0 {
+		maxInflightBytes = DefaultMaxInflightBytes
+	}
 	return &Server{
-		decider: opt.Decider,
-		log:     opt.Log,
-		now:     opt.Now,
-		budget:  opt.Budget,
-		sem:     make(chan struct{}, MaxInFlight),
+		decider:          opt.Decider,
+		log:              opt.Log,
+		now:              opt.Now,
+		budget:           opt.Budget,
+		inspectBytes:     inspectBytes,
+		maxInflightBytes: maxInflightBytes,
+		sem:              make(chan struct{}, MaxInFlight),
 
 		failClosed: opt.FailClosed,
 		enrich:     opt.Enrich,
+	}
+}
+
+// admit charges a request's expected held content against the engine's byte
+// budget and returns the release to run when the decision finishes. When the
+// charge would push the total past maxInflightBytes it returns false: the
+// request is shed, answered allow without a decision, and counted into
+// Overloaded like any other fail-open.
+//
+// The charge is min(request size, inspect budget): that is the content the
+// decision will read, and the extracted text it produces adds at most one
+// more inspect budget's worth, which the cap's headroom reserves. A request
+// that names nothing (size unknown, or an inline channel that carries no
+// file) charges nothing and is never shed.
+func (s *Server) admit(req Request) (release func(), ok bool) {
+	charge := req.Size
+	if charge > s.inspectBytes {
+		charge = s.inspectBytes
+	}
+	if charge <= 0 {
+		return func() {}, true
+	}
+	for {
+		cur := s.inflightBytes.Load()
+		if cur+charge > s.maxInflightBytes {
+			n := s.inflightSheds.Add(1)
+			// First shed, then every hundredth: a sustained shed is a
+			// handful of log lines, not one per request.
+			if n == 1 || n%100 == 0 {
+				s.log.Warn("decision engine at its content budget; permitting without deciding",
+					"inflight_bytes", cur, "budget", s.maxInflightBytes, "sheds", n)
+			}
+			return nil, false
+		}
+		if s.inflightBytes.CompareAndSwap(cur, cur+charge) {
+			return func() { s.inflightBytes.Add(-charge) }, true
+		}
 	}
 }
 
@@ -234,18 +350,29 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 
 		s.requests.Add(1)
 
+		// Two admission checks, and both fail open: the queue, because
+		// queueing past it stalls file I/O across the machine; the byte
+		// budget, because the held content is what can take the process past
+		// the ceiling ARCHITECTURE.md §7 sets. Shedding answers allow without
+		// a decision and is counted into Overloaded, the counter the fleet's
+		// visibility chain already reads.
 		select {
 		case s.sem <- struct{}{}:
 		default:
-			// Overloaded. Answer now rather than queue: a decision that arrives
-			// after the shim's deadline is worse than no decision, because the
-			// user waited for it.
+			s.overloaded.Add(1)
+			s.respond(conn, Response{ID: req.ID, Decision: DecisionAllow, Reason: ReasonUnavailable})
+			continue
+		}
+		release, ok := s.admit(req)
+		if !ok {
+			<-s.sem
 			s.overloaded.Add(1)
 			s.respond(conn, Response{ID: req.ID, Decision: DecisionAllow, Reason: ReasonUnavailable})
 			continue
 		}
 
 		go func(req Request) {
+			defer release()
 			defer func() { <-s.sem }()
 			s.respond(conn, s.decide(ctx, req))
 		}(req)
@@ -301,7 +428,10 @@ func (s *Server) decide(ctx context.Context, req Request) Response {
 		if s.enrich != nil {
 			r = s.enrich(r)
 		}
-		result, err := s.decider.Evaluate(ObservationOf(r))
+		// ctx carries the budget: a decider that still finishes after it
+		// expired is a late answer to an operation the channel already let
+		// through, and records itself as such.
+		result, err := s.decider.Evaluate(ctx, ObservationOf(r))
 		done <- outcome{result: result, err: err}
 	}()
 
@@ -371,9 +501,18 @@ func (s *Server) shouldFailClosed(req Request) (deny bool) {
 // Decide evaluates one request within the budget, exactly as the socket path
 // does. Exported for in-process shims (the Linux fanotify enforcer) that
 // reuse the Decider, the budget and the counters without a wire protocol. It
-// does not apply the MaxInFlight bound; the caller owns that.
+// does not apply the MaxInFlight bound; the caller owns that. The engine's
+// content byte budget is process-wide, though: one decider, one held memory,
+// so a request the enforcer drives is charged against the same cap and shed
+// the same way (allow, counted into Overloaded).
 func (s *Server) Decide(ctx context.Context, req Request) Response {
 	s.requests.Add(1)
+	release, ok := s.admit(req)
+	if !ok {
+		s.overloaded.Add(1)
+		return Response{ID: req.ID, Decision: DecisionAllow, Reason: ReasonUnavailable}
+	}
+	defer release()
 	resp := s.decide(ctx, req)
 	if resp.Decision == DecisionDeny {
 		s.denied.Add(1)

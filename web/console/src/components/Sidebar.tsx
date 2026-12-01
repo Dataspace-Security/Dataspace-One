@@ -252,7 +252,7 @@ function NavBody({
 const GROUP_OF: Record<string, string> = {
   "/incidents": "Investigate",
   "/events": "Investigate",
-  "/approvals": "Investigate",
+  "/requests": "Investigate",
   "/policies": "Protect",
   "/device-control": "Protect",
   "/data-types": "Protect",
@@ -273,7 +273,7 @@ const ROW_ORDER = Object.keys(GROUP_OF);
  *  (the model's icons stay for the section tabs and the palette). */
 const ROW_ICONS: Record<string, LucideIcon> = {
   "/": LayoutDashboard,
-  "/approvals": UserQuestion,
+  "/requests": UserQuestion,
   "/policies": ShieldCheck,
   "/device-control": UsbVertical,
   "/data-types": Fingerprint,
@@ -296,7 +296,7 @@ const COUNT_KEYS: Record<
   { key: "incidents" | "requests" | "devices" | "patches"; tone: "danger" | "warn" | "neutral" }
 > = {
   "/incidents": { key: "incidents", tone: "danger" },
-  "/approvals": { key: "requests", tone: "warn" },
+  "/requests": { key: "requests", tone: "warn" },
   "/devices": { key: "devices", tone: "warn" },
   "/patches/needed": { key: "patches", tone: "warn" },
 };

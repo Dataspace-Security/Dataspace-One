@@ -69,15 +69,24 @@ type datasetSummary struct {
 }
 
 func (s *Server) handleListDatasets(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := tenancy.TenantID(r.Context())
+	p, err := tenancy.FromContext(r.Context())
 	if err != nil {
 		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
-
-	stored, err := s.db.ListDatasets(r.Context(), tenantID)
+	stored, err := s.db.ListDatasets(r.Context(), p.TenantID)
 	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	// The catalogue names the tenant's own PII indexes, so a workspace without
+	// exact-data-matching that has no indexes has nothing here to enumerate:
+	// a 402 is what the console's PlanNotice(feature=edm) anticipates. A
+	// downgraded workspace keeps its indexes until an owner deletes them, so
+	// a non-empty catalogue stays readable -- listing is how the owner sees
+	// what still has to go. Uploads and new policies stay behind the gate.
+	if !s.planAllows(r.Context(), p.TenantID, billing.FeatureEDM) && len(stored) == 0 {
+		writePlanRequired(w, r, billing.FeatureEDM)
 		return
 	}
 

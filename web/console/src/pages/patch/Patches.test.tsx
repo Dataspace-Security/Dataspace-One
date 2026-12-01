@@ -41,7 +41,7 @@ vi.mock("../../lib/api", async () => {
     api: new Proxy(actual.api, {
       get: (t, name: string) =>
         name === "patchNeeded" || name === "patchDeployments"
-          ? () => new Promise(() => {})
+          ? () => new Promise(() => { })
           : (t as Record<string, unknown>)[name],
     }),
   };
@@ -52,6 +52,13 @@ vi.mock("./Automation", () => ({
   AutomationPanel: () => <p>automation panel</p>,
 }));
 vi.mock("./Catalog", () => ({ CatalogPanel: () => <p>catalogue panel</p> }));
+vi.mock("./ExtrasPanels", () => ({
+  LibraryPanel: () => <p>library panel</p>,
+  ImportsPanel: () => <p>imports panel</p>,
+  WindowsPanel: () => <p>windows panel</p>,
+  ExceptionsPanel: () => <p>exceptions panel</p>,
+  ReportsPanel: () => <p>reports panel</p>,
+}));
 
 import {
   legacyRedirect,
@@ -135,7 +142,7 @@ function renderAt(path: string, role = "owner") {
             path="/patches/:tab"
             element={
               <>
-                <Patches session={session} onUnauthenticated={() => {}} />
+                <Patches session={session} onUnauthenticated={() => { }} />
                 <Where />
               </>
             }
@@ -157,9 +164,9 @@ beforeEach(() => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      observe() {}
-      unobserve() {}
-      disconnect() {}
+      observe() { }
+      unobserve() { }
+      disconnect() { }
     },
   );
   vi.mocked(patchLiveApi.updates).mockResolvedValue({
@@ -178,7 +185,7 @@ afterEach(() => {
 });
 
 describe("Patches tabs", () => {
-  it("shows five tabs and only the Needed list on /patches/needed", async () => {
+  it("shows the patch tabs and only the Needed list on /patches/needed", async () => {
     renderAt("/patches/needed");
     const list = await screen.findByRole("tablist", { name: "Patches" });
     const tabs = within(list).getAllByRole("tab");
@@ -186,9 +193,9 @@ describe("Patches tabs", () => {
       // The Needed tab counts what is needed (patches.html "Needed 3").
       "Needed0",
       "Deployments",
-      "Approvals",
-      "Automation",
-      "Catalogue",
+      "Catalogue & intake",
+      "Automation & rules",
+      "Reports",
     ]);
     expect(
       screen.getByRole("tab", { name: /^Needed/ }).getAttribute("data-state"),
@@ -199,11 +206,13 @@ describe("Patches tabs", () => {
   });
 
   it("opens the tab its address names", async () => {
-    renderAt("/patches/approvals");
-    expect(await screen.findByText("approvals panel")).toBeTruthy();
+    renderAt("/patches/automation");
+    expect(await screen.findByText("automation panel")).toBeTruthy();
+    expect(screen.getByText("windows panel")).toBeTruthy();
+    expect(screen.getByText("exceptions panel")).toBeTruthy();
     expect(screen.getByText("controls panel")).toBeTruthy();
     expect(
-      screen.getByRole("tab", { name: "Approvals" }).getAttribute("data-state"),
+      screen.getByRole("tab", { name: "Automation & rules" }).getAttribute("data-state"),
     ).toBe("active");
   });
 
@@ -215,12 +224,10 @@ describe("Patches tabs", () => {
     );
   });
 
-  it("hides Automation from an analyst and sends its address to Needed", async () => {
+  it("hides Automation panel from an analyst while keeping windows and exceptions", async () => {
     renderAt("/patches/automation", "analyst");
-    await waitFor(() =>
-      expect(screen.getByTestId("where").textContent).toBe("/patches/needed"),
-    );
-    expect(screen.queryByRole("tab", { name: "Automation" })).toBeNull();
+    expect(await screen.findByText("windows panel")).toBeTruthy();
+    expect(screen.getByText("exceptions panel")).toBeTruthy();
     expect(screen.queryByText("automation panel")).toBeNull();
   });
 
@@ -453,7 +460,7 @@ describe("Patches tabs", () => {
       { button: 0, ctrlKey: false },
     );
     const items = (await screen.findAllByRole("menuitem")).map((m) => m.textContent);
-    expect(items).toEqual(["Defer", "Expedite now", "CVEs"]);
+    expect(items).toEqual(["Defer", "Expedite now", "CVEs", "Request import"]);
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     const plainRow = screen.getByText("Chrome 131").closest("tr")!;
     expect(plainRow.getAttribute("data-kev")).toBeNull();

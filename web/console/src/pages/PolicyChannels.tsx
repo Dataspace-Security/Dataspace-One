@@ -171,8 +171,12 @@ export function PolicyChannels({
                       </td>
                     );
                   })}
-                  <td className="px-4 text-foreground-secondary">
-                    {blocksOn.length ? blocksOn.join(", ") : "Records only"}
+                  <td className="px-4 text-foreground-secondary" title={e?.note}>
+                    {blocksOn.length
+                      ? `Blocks on ${blocksOn.join(", ")}`
+                      : e && OSES.some((os) => e[os].sees)
+                        ? "Detection only"
+                        : "Not available"}
                   </td>
                 </tr>
               );

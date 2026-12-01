@@ -101,6 +101,13 @@ export interface PatchUpdate {
   cves: string[];
   kev: KEVEntry[];
   kev_due?: string;
+  /** Required install date from the severity SLA or the KEV due date. */
+  deadline?: string;
+  /** Highest imported CVSS among this package's CVEs. Absent means no score file named them. */
+  cvss?: number;
+  cvss_version?: string;
+  epss?: number;
+  epss_percentile?: number;
   status: UpdateStatus;
   applicable: number;
   missing: number;
@@ -112,6 +119,13 @@ export interface PatchUpdate {
   deferred_until?: string;
   defer_reason?: string;
   controls: number;
+}
+
+export interface ScoreImport {
+  entries: number;
+  skipped?: number;
+  source?: string;
+  imported_at: string;
 }
 
 export interface KEVImport {
@@ -268,6 +282,10 @@ export const patchLiveApi = {
       { method: "POST", body: JSON.stringify({ to_ring: toRing, reason }) },
     ),
   /** The CISA file is JSON, so it is sent as the body as it is. */
+  importCVEScores: (file: Blob) =>
+    file.text().then((text) =>
+      request<ScoreImport>("/api/v1/patch/cve-scores", { method: "POST", body: text }),
+    ),
   importKEV: (file: Blob) =>
     file
       .text()
@@ -317,7 +335,337 @@ export const patchLiveApi = {
     }),
   device: (id: string) =>
     request<DevicePatchStatus>(`/api/v1/patch/devices/${enc(id)}`),
+  deviceHistory: (id: string) =>
+    request<{ history: PatchEndpointHistoryEntry[] }>(`/api/v1/patch/devices/${enc(id)}/history`).then((r) => r.history ?? []),
+  requestDeviceRestart: (id: string, reason: string) =>
+    request<{ requested_at: string }>(`/api/v1/patch/devices/${enc(id)}/restart`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  approvalSettings: () =>
+    request<ApprovalPolicySettings>("/api/v1/patch/settings/approval"),
+  setApprovalSettings: (s: ApprovalPolicySettings) =>
+    request<ApprovalPolicySettings>("/api/v1/patch/settings/approval", {
+      method: "PUT",
+      body: JSON.stringify(s),
+    }),
+  patchSettings: () =>
+    request<PatchGeneralSettings>("/api/v1/patch/settings/general"),
+  setPatchSettings: (s: { unverified_after_hours: number; auto_repair?: boolean }) =>
+    request<PatchGeneralSettings>("/api/v1/patch/settings/general", {
+      method: "PUT",
+      body: JSON.stringify(s),
+    }),
+  maintenanceWindows: () =>
+    request<{ windows: MaintenanceWindow[] }>("/api/v1/patch/maintenance-windows").then((r) => r.windows ?? []),
+  createMaintenanceWindow: (w: Omit<MaintenanceWindow, "id" | "tenant_id" | "created_at" | "updated_at">) =>
+    request<MaintenanceWindow>("/api/v1/patch/maintenance-windows", {
+      method: "POST",
+      body: JSON.stringify(w),
+    }),
+  deleteMaintenanceWindow: (id: string) =>
+    request<void>(`/api/v1/patch/maintenance-windows/${enc(id)}`, { method: "DELETE" }),
+  networkLimits: () =>
+    request<NetworkLimitsResponse>("/api/v1/patch/network-limits"),
+  distributionPoints: () =>
+    request<Array<{ site: string; base_url: string; updated_at: string }>>("/api/v1/patch/distribution-points"),
+  setDistributionPoint: (site: string, baseURL: string) =>
+    request<{ site: string; base_url: string }>(
+      `/api/v1/patch/distribution-points/${enc(site)}`,
+      { method: "PUT", body: JSON.stringify({ base_url: baseURL }) },
+    ),
+  deleteDistributionPoint: (site: string) =>
+    request<void>(`/api/v1/patch/distribution-points/${enc(site)}`, { method: "DELETE" }),
+  setFleetDownloadCap: (download_cap_kbps: number) =>
+    request<unknown>("/api/v1/patch/network-limits/fleet", {
+      method: "PUT",
+      body: JSON.stringify({ download_cap_kbps }),
+    }),
+  setSiteNetworkLimit: (site: string, body: { download_cap_kbps: number; speed_limit_kbps: number; override_parent: boolean }) =>
+    request<unknown>(`/api/v1/patch/network-limits/sites/${enc(site)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  exceptions: () =>
+    request<{ exceptions: PatchException[] }>("/api/v1/patch/exceptions").then((r) => r.exceptions ?? []),
+  createException: (body: CreatePatchExceptionInput) =>
+    request<PatchException>("/api/v1/patch/exceptions", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  deleteException: (id: string) =>
+    request<void>(`/api/v1/patch/exceptions/${enc(id)}`, { method: "DELETE" }),
+  fleetTrend: (from: string, to: string) =>
+    request<{ trend: FleetDailyRow[] }>(`/api/v1/patch/reports/fleet-trend?from=${enc(from)}&to=${enc(to)}`).then((r) => r.trend ?? []),
+  library: (q = "") =>
+    request<{ entries: LibraryEntry[] }>(`/api/v1/admin/patch/library${q ? `?q=${enc(q)}` : ""}`).then((r) => r.entries ?? []),
+  imports: () =>
+    request<{ bundles: AdminBundle[] }>("/api/v1/admin/patch/imports").then((r) => r.bundles ?? []),
+  receipts: () =>
+    request<{ receipts: TransferReceipt[] }>("/api/v1/admin/patch/imports/receipts").then((r) => r.receipts ?? []),
+  reconcileTransfers: () =>
+    request<{ total_receipts: number; matched: number; unmatched: number }>("/api/v1/admin/patch/imports/reconcile", { method: "POST" }),
+  evidence: () =>
+    request<{ evidence: EvidenceRecord[] }>("/api/v1/admin/patch/evidence").then((r) => r.evidence ?? []),
+  acqRequests: () =>
+    request<{ requests: AcquisitionRequest[] }>("/api/v1/admin/patch/requests").then((r) => r.requests ?? []),
+  keys: () =>
+    request<{ keys: Array<{ key_id: string; public_key: string; sources: string[]; status: string }> }>("/api/v1/patch/keys").then((r) => r.keys ?? []),
+  registerKey: (body: { public_key: string; sources: string[] }) =>
+    request<{ key_id: string }>("/api/v1/patch/keys", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  acqPolicy: () => request<AcqPolicyState>("/api/v1/admin/patch/acquisition-policy"),
+  setAcqPolicy: (body: { policy: AcqPolicy; reason?: string; require_two_person?: boolean }) =>
+    request<AcqPolicyState>("/api/v1/admin/patch/acquisition-policy", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  approveAcqPolicy: (pendingId: string) =>
+    request<AcqPolicyState>("/api/v1/admin/patch/acquisition-policy/approve", {
+      method: "POST",
+      body: JSON.stringify({ pending_id: pendingId }),
+    }),
+  rejectAcqPolicy: (pendingId: string, reason: string) =>
+    request<{ status: string }>("/api/v1/admin/patch/acquisition-policy/reject", {
+      method: "POST",
+      body: JSON.stringify({ pending_id: pendingId, reason }),
+    }),
+  runNowAcqPolicy: () =>
+    request<AcqPolicyState>("/api/v1/admin/patch/acquisition-policy/run-now", {
+      method: "POST",
+      body: "{}",
+    }),
+  acqReports: () =>
+    request<{ reports: AcqStatusReport[]; stale: boolean }>("/api/v1/admin/patch/acquisition-reports"),
+  createAcqRequest: (body: { apps?: Array<{ winget_id: string; version?: string; arch?: string }>; kbs?: Array<{ kb: string; product?: string; arch?: string }> }) =>
+    request<AcquisitionRequest>("/api/v1/admin/patch/requests", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  approveAcqRequest: (id: string) =>
+    request<AcquisitionRequest>(`/api/v1/admin/patch/requests/${enc(id)}/approve`, {
+      method: "POST",
+      body: "{}",
+    }),
 };
+
+export interface AcqPolicyWindows {
+  product: string;
+  build: number;
+  arch: string;
+  classification: string;
+  enabled: boolean;
+}
+
+export interface AcqPolicyApp {
+  source: string;
+  id: string;
+  arch: string[];
+  channel: string;
+  enabled: boolean;
+  note: string;
+}
+
+export interface AcqPolicySource {
+  id: string;
+  type: string;
+  enabled: boolean;
+  added_by: string;
+  note: string;
+  url?: string;
+}
+
+export interface AcqPolicy {
+  windows: AcqPolicyWindows[];
+  apps: AcqPolicyApp[];
+  sources: AcqPolicySource[];
+  limits: {
+    max_download_gb_per_run: number;
+    keep_last_n_versions: number;
+  };
+}
+
+export interface AcqPolicyState {
+  file: {
+    policy_version: number;
+    edited_by: string;
+    edited_at: string;
+    sha256: string;
+    policy: AcqPolicy;
+  };
+  run_now_requested_at?: string;
+  run_now_requested_by?: string;
+  pending?: {
+    id: string;
+    proposed_by: string;
+    proposed_at: string;
+    reason?: string;
+    state: string;
+  };
+  policy_signing_key_id?: string;
+  requires_approval?: boolean;
+  /** True only when this server is allowed to fetch from Microsoft and winget. */
+  outbound_enabled?: boolean;
+}
+
+export interface AcqStatusReport {
+  id: string;
+  source: string;
+  host: string;
+  started_at: string;
+  finished_at: string;
+  outcome: string;
+  error?: string;
+  new_count: number;
+  skipped_count: number;
+  bundle_id?: string;
+  verified: boolean;
+  key_id?: string;
+  received_at: string;
+}
+
+export interface ApprovalPolicySettings {
+  min_approvers: number;
+  separation_of_duties: boolean;
+  deadline_low_hours?: number;
+  deadline_medium_hours?: number;
+  deadline_high_hours?: number;
+  deadline_critical_hours?: number;
+}
+
+export interface PatchGeneralSettings {
+  configured: boolean;
+  unverified_after_hours: number;
+  auto_repair?: boolean;
+  updated_by?: string;
+  updated_at?: string;
+}
+
+export interface PatchEndpointHistoryEntry {
+  id: string;
+  endpoint_id: string;
+  deployment_id?: string;
+  package_id?: string;
+  state: string;
+  exit_code?: number;
+  detail?: string;
+  reported_at: string;
+}
+
+export interface MaintenanceWindow {
+  id: string;
+  name: string;
+  group_id?: string;
+  days: string[];
+  window_start: string;
+  window_end: string;
+  timezone: string;
+  restart_allowed: boolean;
+}
+
+export interface NetworkLimitsResponse {
+  fleet_download_cap_kbps: number;
+  sites: Array<{
+    id: string;
+    site?: string;
+    download_cap_kbps: number;
+    speed_limit_kbps: number;
+    override_parent: boolean;
+  }>;
+}
+
+export interface PatchException {
+  id: string;
+  scope: "endpoint" | "group";
+  endpoint_id?: string;
+  group_id?: string;
+  package_id: string;
+  owner: string;
+  reason: string;
+  expires_at: string;
+  reinstall_on_expiry: boolean;
+  created_by: string;
+  created_at: string;
+}
+
+export interface CreatePatchExceptionInput {
+  scope: "endpoint" | "group";
+  endpoint_id?: string;
+  group_id?: string;
+  package_id: string;
+  owner: string;
+  reason: string;
+  expires_at: string;
+  reinstall_on_expiry: boolean;
+}
+
+export interface FleetDailyRow {
+  date: string;
+  compliant: number;
+  missing: number;
+  updates_available: number;
+  out_of_support: number;
+  restart_needed: number;
+  failed: number;
+  not_compliant: number;
+  offline: number;
+  inventory_stale: number;
+  lost_after_install: number;
+  waiting_first_checkin: number;
+  retired: number;
+  total: number;
+  compliance_pct?: number;
+}
+
+export interface LibraryEntry {
+  id: string;
+  winget_id: string;
+  version: string;
+  publisher: string;
+  package_name: string;
+  installer_type: string;
+}
+
+export interface AdminBundle {
+  bundle_id: string;
+  source: string;
+  state: string;
+  filename: string;
+  package_count: number;
+  received_at: string;
+  error?: string;
+}
+
+export interface TransferReceipt {
+  id: string;
+  filename: string;
+  file_sha256: string;
+  size: number;
+  adapter: string;
+  sent_at: string;
+  received_at: string;
+  bundle_id?: string;
+}
+
+export interface EvidenceRecord {
+  id: string;
+  bundle_id?: string;
+  evidence_type: string;
+  file_sha256: string;
+  file_size: number;
+  scan_result?: string;
+  recorded_at: string;
+}
+
+export interface AcquisitionRequest {
+  request_id: string;
+  state: string;
+  requested_by: string;
+  requested_at: string;
+  note?: string;
+}
 
 /* --- Filters and deep links -------------------------------------------- */
 
@@ -345,13 +693,49 @@ export const DEFAULT_FILTER: UpdateFilter = {
   group: "",
 };
 
+const SEVERITY_RANK: Record<string, number> = {
+  critical: 0,
+  important: 1,
+  moderate: 2,
+  low: 3,
+};
+
+function daysPast(deadline: string | undefined, now: Date): number {
+  if (!deadline) return 0;
+  const due = Date.parse(`${deadline}T00:00:00Z`);
+  if (Number.isNaN(due)) return 0;
+  return Math.max(0, Math.floor((now.getTime() - due) / 86_400_000));
+}
+
+/** Packages at least one device still misses, known-exploited first, then
+ *  the highest imported CVSS, then severity, then days past the install
+ *  deadline. A row with no CVSS sorts after one that has a score. */
+export function exposureRows(rows: readonly PatchUpdate[], now: Date): PatchUpdate[] {
+  return rows
+    .filter((r) => r.missing > 0)
+    .slice()
+    .sort((a, b) => {
+      const kev = Number(b.kev.length > 0) - Number(a.kev.length > 0);
+      if (kev) return kev;
+      const cvss = (b.cvss ?? -1) - (a.cvss ?? -1);
+      if (cvss) return cvss;
+      const sev = (SEVERITY_RANK[a.severity] ?? 4) - (SEVERITY_RANK[b.severity] ?? 4);
+      if (sev) return sev;
+      return daysPast(b.deadline, now) - daysPast(a.deadline, now);
+    });
+}
+
+export function daysPastDeadline(deadline: string | undefined, now: Date): number {
+  return daysPast(deadline, now);
+}
+
 /** The Patches page's tabs, each its own address under /patches/. */
 export const PATCH_TABS = [
   "needed",
   "deployments",
-  "approvals",
-  "automation",
   "catalogue",
+  "automation",
+  "reports",
 ] as const;
 export type PatchTab = (typeof PATCH_TABS)[number];
 
@@ -366,13 +750,31 @@ export function isPatchTab(v: string | undefined): v is PatchTab {
 export const LEGACY_VIEWS: Readonly<Record<string, PatchTab>> = {
   needed: "needed",
   catalog: "catalogue",
-  approve: "approvals",
+  library: "catalogue",
+  imports: "catalogue",
+  windows: "automation",
+  exceptions: "automation",
   deploy: "deployments",
 };
 
 /** The address a legacy sub-page redirects to. */
 export function legacyRedirect(view: string): string {
-  return `/patches/${LEGACY_VIEWS[view] ?? "needed"}`;
+  switch (view) {
+    case "approve":
+      return "/requests?tab=patches";
+    case "exposure":
+      return "/patches/needed?view=exposure";
+    case "library":
+      return "/patches/catalogue#library";
+    case "imports":
+      return "/patches/catalogue#imports";
+    case "windows":
+      return "/patches/automation#windows";
+    case "exceptions":
+      return "/patches/automation#exceptions";
+    default:
+      return `/patches/${LEGACY_VIEWS[view] ?? "needed"}`;
+  }
 }
 
 /** The filter a URL's query string describes. */

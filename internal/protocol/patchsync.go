@@ -40,6 +40,10 @@ type PatchDownloadGrant struct {
 	SHA256    string    `json:"sha256"`
 	Size      int64     `json:"size"`
 	FileName  string    `json:"file_name"`
+	// MirrorURL is an optional site copy of the same object, addressed by
+	// its sha256. The agent may try it before URL. The signed ticket still
+	// decides whether the bytes are the approved package.
+	MirrorURL string `json:"mirror_url,omitempty"`
 }
 
 // PatchDownloadRequest is the body of POST /api/agent/v1/patch/download.
@@ -59,6 +63,7 @@ type PatchInventoryItem struct {
 	Hidden      bool   `json:"hidden,omitempty"`
 	View        string `json:"view,omitempty"`
 	Provisioned string `json:"provisioned,omitempty"`
+	UpgradeCode string `json:"upgrade_code,omitempty"`
 }
 
 // PatchTargetReport is the device's report on one assignment.
@@ -97,6 +102,10 @@ type PatchSyncRequest struct {
 	RebootPendingSince string `json:"reboot_pending_since,omitempty"`
 	RebootDeferrals    int    `json:"reboot_deferrals,omitempty"`
 	RebootForcedAt     string `json:"reboot_forced_at,omitempty"`
+	// LenientTickets is true when this build accepts a ticket field it does
+	// not know. Agents built from main omit it and reject those fields, so
+	// the server must not send them.
+	LenientTickets bool `json:"lenient_tickets,omitempty"`
 }
 
 // Reboot modes of a PatchRebootPolicy.
@@ -148,4 +157,20 @@ type PatchSyncResponse struct {
 	// RebootPolicy is the tenant's reboot policy; absent when the tenant has
 	// none, and the device then follows each ticket's own reboot rule.
 	RebootPolicy *PatchRebootPolicy `json:"reboot_policy,omitempty"`
+	// RestartRequested is true when an administrator requested a remote restart (G-56).
+	RestartRequested bool `json:"restart_requested,omitempty"`
+	// Blocked lists packages the device must refuse to install, even when it
+	// already holds a signed ticket. Rollback is not refused.
+	Blocked []string `json:"blocked,omitempty"`
+}
+
+// ApprovalPolicyWire is what the approval policy travels as on every patch
+// sync, so agents can surface the right "waiting for N approvals" UI.
+type ApprovalPolicyWire struct {
+	MinApprovers       int  `json:"min_approvers"`
+	SeparationOfDuties bool `json:"separation_of_duties"`
+	DeadlineLow        *int `json:"deadline_low_hours,omitempty"`
+	DeadlineMedium     *int `json:"deadline_medium_hours,omitempty"`
+	DeadlineHigh       *int `json:"deadline_high_hours,omitempty"`
+	DeadlineCritical   *int `json:"deadline_critical_hours,omitempty"`
 }

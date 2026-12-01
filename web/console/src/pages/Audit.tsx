@@ -278,6 +278,19 @@ export function Audit({
                 </a>
               </Button>
             </InfoTooltip>
+            <InfoTooltip text="Downloads the filtered audit entries as an A4 PDF document for offline auditor review.">
+              <Button variant="outline" intent="export" className="px-3.5" asChild>
+                <a
+                  href={auditP8Api
+                    .exportURL(filter, oldestFirst ? "asc" : "desc")
+                    .replace("/api/v1/audit/export.csv", "/api/v1/audit/export.pdf")}
+                  download={auditExportName(new Date()).replace(/\.csv$/, ".pdf")}
+                >
+                  <Download aria-hidden="true" />
+                  Export PDF
+                </a>
+              </Button>
+            </InfoTooltip>
           </div>
         ) : null
       }
@@ -1186,15 +1199,32 @@ function EntryDetail({
   onTarget: (type: string, id?: string) => void;
 }) {
   const [copied, setCopied] = useState(false);
+  const [showRaw, setShowRaw] = useState(false);
   const names = useContext(NamesContext);
   const hasDiff = Boolean(e.before || e.after);
+  // The raw JSON the server recorded, as lines — the "evidence" view.
+  const rawLines: DiffLine[] = e.detail
+    ? JSON.stringify(e.detail, null, 2)
+        .split("\n")
+        .map((text) => ({ sign: " " as const, text }))
+    : [];
+  // Structured view: one "k": value line per field, the shape of the diff view,
+  // so a reader sees fields rather than a JSON blob. A scalar detail has no
+  // fields, so it falls back to the raw form.
+  const detailLines: DiffLine[] =
+    e.detail && typeof e.detail === "object"
+      ? Object.entries(e.detail)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .map(([k, v], i, arr) => ({
+            sign: " " as const,
+            text: `  "${k}": ${JSON.stringify(v)}${i < arr.length - 1 ? "," : ""}`,
+          }))
+      : rawLines;
   const lines: DiffLine[] = hasDiff
     ? diffLines(e.before, e.after)
-    : e.detail
-      ? JSON.stringify(e.detail, null, 2)
-          .split("\n")
-          .map((text) => ({ sign: " " as const, text }))
-      : [];
+    : showRaw
+      ? rawLines
+      : detailLines;
   const added = lines.filter((l) => l.sign === "+").length;
   const removed = lines.filter((l) => l.sign === "-").length;
   const short = (h?: string) => (h ? `sha256:${h.slice(0, 4)}…${h.slice(-4)}` : "—");
@@ -1220,7 +1250,18 @@ function EntryDetail({
             <>
               <FileText aria-hidden="true" className="size-3.5" />
               <b className="font-semibold text-foreground">Detail</b>
-              <span className="ml-auto text-muted-foreground">As recorded with the entry</span>
+              <span className="ml-auto flex items-center gap-2 text-muted-foreground">
+                {rawLines.length > 0 ? (
+                  <button
+                    type="button"
+                    className="text-[11.5px] text-primary no-underline hover:underline"
+                    onClick={() => setShowRaw((s) => !s)}
+                  >
+                    {showRaw ? "Fields" : "Raw JSON"}
+                  </button>
+                ) : null}
+                As recorded with the entry
+              </span>
             </>
           )}
         </div>

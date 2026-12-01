@@ -3,14 +3,15 @@ package patch
 // Trusted patch-bundle signing keys (patch_trusted_keys, 0080), per tenant.
 // Intake accepts a bundle only when its manifest key_id names an active key
 // here (or one supplied in IntakeOptions.TrustedKeys) that may sign for the
-// manifest's source. Rotation by signed trust document stays with the legacy
-// intake (dssone_patch_legacy); here an admin registers and retires keys.
+// manifest's source. An admin registers and retires keys.
 
 import (
 	"context"
 	"crypto/ed25519"
 	"encoding/json"
+	"fmt"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
@@ -149,6 +150,11 @@ func (s *Service) RetireTrustedKey(ctx context.Context, tenantID uuid.UUID, acto
 		out, err = scanTrustedKey(tx.QueryRow(ctx, `select `+trustedKeyCols+` from patch_trusted_keys where key_id = $1`, keyID))
 		return err
 	})
+	if err == nil && strings.Contains(strings.ToLower(reason), "compromis") {
+		s.emitAlert(ctx, tenantID, "patch.compromised_key", "Patch signing key retired as compromised",
+			fmt.Sprintf("Trusted signing key %s was retired: %s", keyID, reason),
+			"/patches/imports")
+	}
 	return out, err
 }
 

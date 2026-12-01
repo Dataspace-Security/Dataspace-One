@@ -168,7 +168,7 @@ func ringCountsFor(ctx context.Context, tx pgx.Tx, d Deployment, ring int) (ring
 		select count(*),
 		  coalesce(sum(case when state in ('not_applicable','exception','cancelled') then 1 else 0 end),0),
 		  coalesce(sum(case when state = 'verified' then 1 else 0 end),0),
-		  coalesce(sum(case when state = 'failed' and attempts > $1 then 1 else 0 end),0),
+		  coalesce(sum(case when (state = 'failed' and attempts > $1) or state = 'drifted' then 1 else 0 end),0),
 		  coalesce(sum(case when health = 'failed' and state not in ('failed','lost_after_install') then 1 else 0 end),0),
 		  coalesce(sum(case when state = 'lost_after_install' then 1 else 0 end),0),
 		  coalesce(sum(case when state = 'pending_reboot' then 1 else 0 end),0),
@@ -523,6 +523,33 @@ func (s *Service) announceHalt(ctx context.Context, tenantID uuid.UUID, n haltNo
 // promoter pass. Set once at startup.
 func (s *Service) SetHaltHook(f func(ctx context.Context, tenantID uuid.UUID, title, body, link string)) {
 	s.onHalt = f
+}
+
+// announceLost calls the lost hook, if one is set. main.go wires it to
+// notify.Emit so a tenant's observers see the alert.
+func (s *Service) announceLost(ctx context.Context, tenantID uuid.UUID, endpointID, depID, detail string) {
+	if s.onLost == nil {
+		return
+	}
+	s.onLost(ctx, tenantID, endpointID, depID, detail)
+}
+
+// SetLostHook registers what is told when a device is detected lost after
+// install. Set once at startup.
+func (s *Service) SetLostHook(f func(ctx context.Context, tenantID uuid.UUID, endpointID, depID, detail string)) {
+	s.onLost = f
+}
+
+// SetAlertHook registers a callback for typed patch alerts (G-70).
+func (s *Service) SetAlertHook(f func(ctx context.Context, tenantID uuid.UUID, kind, title, body, link string)) {
+	s.onAlert = f
+}
+
+func (s *Service) emitAlert(ctx context.Context, tenantID uuid.UUID, kind, title, body, link string) {
+	if s.onAlert == nil {
+		return
+	}
+	s.onAlert(ctx, tenantID, kind, title, body, link)
 }
 
 // AdvanceThroughRings widens an active deployment ring by ring through every

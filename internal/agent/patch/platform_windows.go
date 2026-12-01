@@ -21,6 +21,7 @@ import (
 
 	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
+	"github.com/dataspace-security/dssone/internal/patch/msi"
 )
 
 // Windows installs .msu via wusa.exe and .msi via msiexec.exe. It reboots
@@ -205,7 +206,62 @@ func msiProducts() ([]patchtypes.InventoryItem, error) {
 		}
 		items = append(items, found...)
 	}
+	attachUpgradeCodes(items)
 	return items, nil
+}
+
+// attachUpgradeCodes fills UpgradeCode from the Windows Installer
+// UpgradeCodes key. The product code in Apps & features changes on a major
+// upgrade; the UpgradeCode does not. A missing key leaves the items unchanged.
+func attachUpgradeCodes(items []patchtypes.InventoryItem) {
+	byProduct := map[string]string{}
+	for _, path := range []string{
+		`SOFTWARE\Microsoft\Windows\CurrentVersion\Installer\UpgradeCodes`,
+		`SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Installer\UpgradeCodes`,
+	} {
+		readUpgradeCodeKey(path, byProduct)
+	}
+	if len(byProduct) == 0 {
+		return
+	}
+	for i := range items {
+		if code, ok := byProduct[strings.ToUpper(items[i].ID)]; ok {
+			items[i].UpgradeCode = code
+		}
+	}
+}
+
+func readUpgradeCodeKey(path string, byProduct map[string]string) {
+	k, err := registry.OpenKey(registry.LOCAL_MACHINE, path, registry.ENUMERATE_SUB_KEYS|registry.WOW64_64KEY)
+	if err != nil {
+		return
+	}
+	names, err := k.ReadSubKeyNames(-1)
+	k.Close()
+	if err != nil {
+		return
+	}
+	for _, packedUpgrade := range names {
+		upgrade := msi.UnpackGUID(packedUpgrade)
+		if upgrade == "" {
+			continue
+		}
+		sk, err := registry.OpenKey(registry.LOCAL_MACHINE, path+`\`+packedUpgrade, registry.QUERY_VALUE|registry.WOW64_64KEY)
+		if err != nil {
+			continue
+		}
+		values, err := sk.ReadValueNames(-1)
+		sk.Close()
+		if err != nil {
+			continue
+		}
+		for _, packedProduct := range values {
+			product := msi.UnpackGUID(packedProduct)
+			if product != "" {
+				byProduct[product] = upgrade
+			}
+		}
+	}
 }
 
 // userProducts lists per-user installs from every loaded user hive
@@ -295,25 +351,38 @@ func rebootPending() bool {
 	return false
 }
 
-// installTimeout bounds one wusa/msiexec run (a cumulative update can take
-// well over an hour on slow disks).
-const installTimeout = 2 * time.Hour
+// installTimeout bounds one msiexec/EXE run. msuInstallTimeout bounds one
+// wusa run: a cumulative update (with its checkpoint) can take several
+// hours on slow disks, and stopping it half-way is worse than waiting.
+const (
+	installTimeout    = 2 * time.Hour
+	msuInstallTimeout = 4 * time.Hour
+)
 
 // runInstaller runs an installer to completion even when the agent is told
 // to stop: killing wusa/msiexec mid-way can leave a half-applied update. Only
 // installTimeout stops it, and that is reported explicitly.
 func runInstaller(ctx context.Context, name string, args ...string) (code int, res *Result) {
-	return runInstallerCmd(ctx, name, func(ctx context.Context) *exec.Cmd { return exec.CommandContext(ctx, name, args...) })
+	return runInstallerFor(ctx, installTimeout, name, args...)
+}
+
+// runInstallerFor is runInstaller with its own timeout.
+func runInstallerFor(ctx context.Context, timeout time.Duration, name string, args ...string) (code int, res *Result) {
+	return runInstallerCmdFor(ctx, timeout, name, func(ctx context.Context) *exec.Cmd { return exec.CommandContext(ctx, name, args...) })
 }
 
 // runInstallerCmd is runInstaller for a prepared command (EXE installers:
 // exact command line, private working and temp directory).
 func runInstallerCmd(ctx context.Context, name string, build func(context.Context) *exec.Cmd) (code int, res *Result) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), installTimeout)
+	return runInstallerCmdFor(ctx, installTimeout, name, build)
+}
+
+func runInstallerCmdFor(ctx context.Context, timeout time.Duration, name string, build func(context.Context) *exec.Cmd) (code int, res *Result) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 	err := build(ctx).Run()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return -1, &Result{State: "failed", ExitCode: -1, Detail: fmt.Sprintf("timed out: %s still running after %s; it was stopped", filepath.Base(name), installTimeout)}
+		return -1, &Result{State: "failed", ExitCode: -1, Detail: fmt.Sprintf("timed out: %s still running after %s; it was stopped", filepath.Base(name), timeout)}
 	}
 	if err != nil {
 		var ee *exec.ExitError
@@ -323,6 +392,13 @@ func runInstallerCmd(ctx context.Context, name string, build func(context.Contex
 		return ee.ExitCode(), nil
 	}
 	return 0, nil
+}
+
+// wusaLog is the event log path for one wusa run (.evtx; wusa /log).
+func (w *Windows) wusaLog(p manifest.Package) string {
+	os.MkdirAll(w.LogDir, 0o750)
+	pruneOldest(w.LogDir, ".evtx", maxInstallerLogs)
+	return filepath.Join(w.LogDir, fmt.Sprintf("%s-wusa-%d.evtx", p.PackageID, time.Now().Unix()))
 }
 
 func (w *Windows) msiLog(p manifest.Package, op string) string {
@@ -364,17 +440,27 @@ func (w *Windows) install(ctx context.Context, p manifest.Package, file string) 
 	case "msu":
 		// A wusa failure says why only in the servicing log: append its tail
 		// to the detail, like the msiexec verbose log is appended below.
+		// wusaLog is the event log path (wusa /log); installMsu uses the 4h
+		// msuInstallTimeout and falls back to DISM when wuauserv is disabled.
 		cbs := cbsLogPathFor()
-		code, res = runInstaller(ctx, filepath.Join(sys, "wusa.exe"), file, "/quiet", "/norestart")
-		if res != nil {
-			return withCBSLog(*res, cbs)
-		}
-		return withCBSLog(classifyInstall("msu", code), cbs)
+		return withCBSLog(installMsu(ctx, sys, file, w.wusaLog(p)), cbs)
 	case manifest.KindExe:
 		return w.installExe(ctx, p, file)
 	case "msi":
 		logPath = w.msiLog(p, "")
 		code, res = runInstaller(ctx, filepath.Join(sys, "msiexec.exe"), "/i", file, "/qn", "/norestart", "/l*v", logPath)
+	case manifest.KindDriver:
+		code, res = runInstaller(ctx, filepath.Join(sys, "pnputil.exe"), "/add-driver", file, "/install")
+	case manifest.KindFirmware:
+		if _, why := channelInventory(p); why != "" {
+			return Result{State: "failed", ExitCode: -1, Detail: why}
+		}
+		code, res = runInstaller(ctx, file, p.Firmware.Args...)
+	case manifest.KindFeature:
+		if _, why := channelInventory(p); why != "" {
+			return Result{State: "failed", ExitCode: -1, Detail: why}
+		}
+		code, res = runInstaller(ctx, file, p.Feature.Args...)
 	default:
 		return Result{State: "failed", ExitCode: -1, Detail: "unsupported kind " + p.Kind}
 	}
@@ -382,6 +468,28 @@ func (w *Windows) install(ctx context.Context, p manifest.Package, file string) 
 		return withMSILog(*res, logPath)
 	}
 	return withMSILog(classifyInstall(p.Kind, code), logPath)
+}
+
+// Repair re-applies an MSI that is already installed (msiexec /fa). Every
+// other kind is repaired by running its installer again.
+func (w *Windows) Repair(ctx context.Context, p manifest.Package, file string) Result {
+	if args := repairArgv(p); len(args) > 0 {
+		code, res := runInstaller(ctx, file, args...)
+		if res != nil {
+			return *res
+		}
+		return classifyInstall(p.Kind, code)
+	}
+	if p.Kind == "msi" && msiGUID.MatchString(p.ProductCode) {
+		logPath := w.msiLog(p, "-repair")
+		sys := filepath.Join(os.Getenv("SystemRoot"), "System32")
+		code, res := runInstaller(ctx, filepath.Join(sys, "msiexec.exe"), "/fa", p.ProductCode, "/qn", "/norestart", "/l*v", logPath)
+		if res != nil {
+			return withMSILog(*res, logPath)
+		}
+		return withMSILog(classifyInstall(p.Kind, code), logPath)
+	}
+	return w.Install(ctx, p, file)
 }
 
 // Uninstall rolls back an .msu (wusa /uninstall /kb:N) or an .msi

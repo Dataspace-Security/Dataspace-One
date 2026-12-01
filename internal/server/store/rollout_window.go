@@ -61,6 +61,17 @@ func (db *DB) GetRolloutWindow(ctx context.Context, tenantID uuid.UUID) (Rollout
 	return w, nil
 }
 
+// GetRolloutWindowTx is the read inside a transaction the caller holds: an
+// agent update promoted under that transaction judges its window under the
+// same one.
+func (db *DB) GetRolloutWindowTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) (RolloutWindow, error) {
+	w, err := RolloutWindowTx(ctx, tx)
+	if err != nil {
+		return RolloutWindow{}, fmt.Errorf("store: rollout window: %w", err)
+	}
+	return w, nil
+}
+
 // RolloutWindowTx reads the window inside a tenant transaction the caller
 // holds (the patch promoter judges a ring in the same transaction that widens
 // it).

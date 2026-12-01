@@ -31,6 +31,7 @@ package patch
 import (
 	"archive/zip"
 	"bytes"
+	"context"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/xml"
@@ -42,6 +43,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/patch/acquire"
 	"github.com/dataspace-security/dssone/internal/patch/acquire/authenticode"
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/dataspace-security/dssone/internal/patch/msi"
@@ -63,6 +65,13 @@ type VendorChecker struct {
 	// RequireValid rejects a bundle in which any payload is invalid or
 	// unsigned. unverified (no in-tree verifier for the format) still passes.
 	RequireValid bool
+	// CheckRevocation enables CRL checking at intake using Revocation (or a
+	// default RevocationChecker if nil).
+	CheckRevocation bool
+	Revocation      *acquire.RevocationChecker
+	// PinnedThumbprints optionally pins expected MSIX signer thumbprints when
+	// PowerShell Get-AuthenticodeSignature runs on Windows hosts.
+	PinnedThumbprints []string
 	// Now is the verification time when a signature has no timestamp.
 	Now func() time.Time
 }
@@ -109,6 +118,16 @@ func (c VendorChecker) check(path string, p manifest.Package) (manifest.VendorSi
 		case err != nil:
 			return vs(VendorInvalid, ""), "Authenticode: " + err.Error()
 		}
+		if (c.CheckRevocation || c.Revocation != nil) && res.Leaf != nil {
+			rc := c.Revocation
+			if rc == nil {
+				rc = &acquire.RevocationChecker{}
+			}
+			rev := rc.Check(context.Background(), res.Leaf, res.IssuerCert, res.SignedAt)
+			if rev.Status == acquire.RevocationRevoked {
+				return vs(VendorInvalid, res.Signer), "Authenticode certificate revoked: " + rev.Detail
+			}
+		}
 		return vs(VendorValid, res.Signer), fmt.Sprintf("Authenticode valid, signer %q issued by %q", res.Signer, res.Issuer)
 	case ".msix", ".appx", ".msixbundle", ".appxbundle":
 		return c.checkMsix(path, p, vs)
@@ -122,6 +141,14 @@ func (c VendorChecker) check(path string, p manifest.Package) (manifest.VendorSi
 		return vs(VendorUnverified, ""), detail
 	case ".zip":
 		return vs(VendorUnverified, ""), "archive payload: the installer inside is not verified at intake"
+	case ".pkg", ".mpkg", ".dmg":
+		if hr := acquire.VerifyMacOSPackage(context.Background(), path); hr.Supported {
+			if hr.Valid {
+				return vs(VendorValid, hr.Signer), hr.Detail
+			}
+			return vs(VendorInvalid, hr.Signer), hr.Detail
+		}
+		return vs(VendorUnverified, ""), "macOS Developer ID & notarization check requires a darwin host"
 	}
 	if ext == "" {
 		ext = "(no extension)"
@@ -175,6 +202,12 @@ func (c VendorChecker) checkMsix(path string, p manifest.Package, vs func(string
 	}
 	if !samePublisher(publisher, subjectDN(signer.Subject)) {
 		return vs(VendorInvalid, ""), fmt.Sprintf("MSIX: signer %q does not match publisher %q", subjectDN(signer.Subject), publisher)
+	}
+	if hr := acquire.VerifyMSIXSignature(context.Background(), path, c.PinnedThumbprints); hr.Supported {
+		if hr.Valid {
+			return vs(VendorValid, signer.Subject.CommonName), hr.Detail
+		}
+		return vs(VendorInvalid, signer.Subject.CommonName), hr.Detail
 	}
 	return vs(VendorUnverified, signer.Subject.CommonName),
 		fmt.Sprintf("MSIX structural check only (signature and block map NOT verified): signer %q matches publisher", signer.Subject.CommonName)

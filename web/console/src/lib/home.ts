@@ -341,7 +341,7 @@ export function fleetCaption(
 }
 
 export const FLEET_HINT =
-  "Uninstalled devices are left out; offline and long-unseen devices count against protection.";
+  "Uninstalled devices are left out. A device is protected only when it is online, in scope of a policy, set to enforce, and on an operating system that can block the operation. Windows and macOS are detection-only for file, USB and share copies, so they are not in this number. Browser uploads are still stopped by the extension.";
 
 export function fleetFigures(c: Home["counts"]): FleetFigures {
   return {

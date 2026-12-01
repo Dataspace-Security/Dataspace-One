@@ -324,6 +324,91 @@ export function linkLive(l: ReportPackLink, now = Date.now()): boolean {
   return !l.revoked_at && new Date(l.expires_at).getTime() > now;
 }
 
+/* --- R2: the report-pack trust chain (G-83 / G-85 / G-87) ------------------- */
+
+/** The deployment's pack-signing identity, or "not signed" here. */
+export interface ReportPackSigningKey {
+  signed: boolean;
+  /** The key's id ("ed25519:" + 16 hex), present when signed. */
+  key_id?: string;
+  /** The raw 32-byte public half, base64. Public material. */
+  public_key?: string;
+  note?: string;
+}
+
+/** One reviewer's recorded stance on a pack (G-85): "attested" or
+ *  "not_assessed". Absence of a row is the third state -- "not
+ *  assessed" is what a pack shows until someone records one. */
+export interface ReportPackAttestation {
+  id: string;
+  pack_id: string;
+  reviewer: string;
+  reviewer_email?: string;
+  status: "attested" | "not_assessed";
+  note?: string;
+  recorded_at: string;
+}
+
+/** A saved report configuration (G-87) and one superseded version of it.
+ *  The config is free-form JSON the consumer understands; the server
+ *  stores it byte for byte and bumps the version when it changes. */
+export interface ReportProfile {
+  id: string;
+  name: string;
+  config: Record<string, unknown>;
+  version: number;
+  created_by?: string;
+  updated_by?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ReportProfileVersion {
+  version: number;
+  config: Record<string, unknown>;
+  created_by?: string;
+  created_at: string;
+}
+
+export const reportPackTrustApi = {
+  /** GET /report-packs/signing-key: what offline verification needs. */
+  signingKey: () => request<ReportPackSigningKey>("/api/v1/report-packs/signing-key"),
+  attest: (packId: string, body: { status: "attested" | "not_assessed"; note?: string }) =>
+    request<ReportPackAttestation>(`/api/v1/report-packs/${encodeURIComponent(packId)}/attest`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  attestations: (packId: string) =>
+    request<{ attestations: ReportPackAttestation[] }>(
+      `/api/v1/report-packs/${encodeURIComponent(packId)}/attestations`,
+    ).then((r) => r.attestations ?? []),
+  profiles: () =>
+    request<{ profiles: ReportProfile[] }>("/api/v1/report-profiles").then(
+      (r) => r.profiles ?? [],
+    ),
+  createProfile: (body: { name: string; config: Record<string, unknown> }) =>
+    request<ReportProfile>("/api/v1/report-profiles", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+  profile: (id: string) =>
+    request<ReportProfile>(`/api/v1/report-profiles/${encodeURIComponent(id)}`),
+  updateProfile: (
+    id: string,
+    body: { name?: string; config?: Record<string, unknown> },
+  ) =>
+    request<ReportProfile>(`/api/v1/report-profiles/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  deleteProfile: (id: string) =>
+    request<void>(`/api/v1/report-profiles/${encodeURIComponent(id)}`, { method: "DELETE" }),
+  profileVersions: (id: string) =>
+    request<{ versions: ReportProfileVersion[] }>(
+      `/api/v1/report-profiles/${encodeURIComponent(id)}/versions`,
+    ).then((r) => r.versions ?? []),
+};
+
 export const reportPackExtrasApi = {
   preview: (frameworkId: string, from?: string, to?: string) => {
     const q = new URLSearchParams({ framework: frameworkId });

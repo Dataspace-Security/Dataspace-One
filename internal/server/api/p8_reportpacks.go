@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -310,5 +311,11 @@ func (s *Server) handleRedeemReportPackLink(w http.ResponseWriter, r *http.Reque
 	w.Header().Set("Content-Disposition", `attachment; filename="`+reportpack.PackFilename(pack)+`"`)
 	w.Header().Set("X-Content-SHA256", hex.EncodeToString(pack.SHA256))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// G-83: the deployment signature rides the download that leaves the
+	// product, checkable offline against the public key from /signing-key.
+	if len(pack.Signature) > 0 {
+		w.Header().Set("X-Report-Pack-Signature", base64.StdEncoding.EncodeToString(pack.Signature))
+		w.Header().Set("X-Report-Pack-Signer-Key", pack.SignerKeyID)
+	}
 	_, _ = w.Write(pack.PDF)
 }

@@ -1,4 +1,3 @@
-//go:build dssone_patch_legacy
 
 // Package acqpolicy is the "auto-download policy": what the acquisition
 // zone (pmctl auto) downloads on every run, edited by the super admin in the

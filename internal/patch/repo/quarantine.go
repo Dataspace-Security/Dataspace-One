@@ -88,6 +88,50 @@ func (r *Repo) QuarantineDelete(ctx context.Context, key string) error {
 	return r.st.Delete(ctx, key)
 }
 
+// QuarantineMove copies a quarantined payload to a .purged/ key and deletes
+// the original. The content is preserved under a new object-store key for
+// evidence retention.
+func (r *Repo) QuarantineMove(ctx context.Context, key, tmpDir string) error {
+	rc, info, err := r.QuarantineOpen(ctx, key)
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+
+	if err := os.MkdirAll(tmpDir, 0o750); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(tmpDir, "purge-quarantine-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath)
+	if _, err := io.Copy(tmp, io.LimitReader(rc, info.Size+1)); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+
+	rest, ok := strings.CutPrefix(key, QuarantinePrefix)
+	if !ok {
+		return errors.New("not a quarantine key")
+	}
+	purgedKey := QuarantinePrefix + ".purged/" + rest
+
+	pf, err := os.Open(tmpPath)
+	if err != nil {
+		return err
+	}
+	defer pf.Close()
+	if err := r.st.Put(ctx, purgedKey, pf, objstore.PutOptions{ContentType: "application/octet-stream"}); err != nil {
+		return err
+	}
+	return r.st.Delete(ctx, key)
+}
+
 // PublishQuarantined copies a quarantine object into the repository: it is
 // downloaded to a scratch file in tmpDir and published with Publish, which
 // re-hashes both the source and the stored object. Already-published content

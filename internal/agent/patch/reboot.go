@@ -253,6 +253,146 @@ func (m *Manager) noteRebootDone() {
 	})
 }
 
+// rebootHealthPath returns the path of the post-restart health list.
+func (m *Manager) rebootHealthPath() string { return filepath.Join(m.opt.DataDir, rebootHealthFile) }
+
+// loadRebootHealth reads the post-restart health list from disk.
+func (m *Manager) loadRebootHealth() []rebootHealth {
+	b, err := os.ReadFile(m.rebootHealthPath())
+	if err != nil {
+		return nil
+	}
+	var l []rebootHealth
+	if err := json.Unmarshal(b, &l); err != nil {
+		m.log.Warn("ignoring unreadable post-restart health list", "err", err)
+		return nil
+	}
+	return l
+}
+
+// saveRebootHealth writes the post-restart health list to disk.
+func (m *Manager) saveRebootHealth(l []rebootHealth) {
+	if len(l) == 0 {
+		_ = os.Remove(m.rebootHealthPath())
+		return
+	}
+	b, err := json.Marshal(l)
+	if err != nil {
+		return
+	}
+	if err := writeFileAtomic(m.rebootHealthPath(), b, 0o600); err != nil {
+		m.log.Warn("could not save the post-restart health list", "err", err)
+	}
+}
+
+// rememberRebootHealth records a target that needs a post-restart health check.
+func (m *Manager) rememberRebootHealth(deploymentID, packageID string, checks []patchtypes.HealthCheck, exitCode int, detail string) {
+	e := rebootHealth{
+		DeploymentID: deploymentID, PackageID: packageID, Checks: checks,
+		ExitCode: exitCode, Detail: detail, RecordedAt: m.now(),
+	}
+	l := m.loadRebootHealth()
+	out := make([]rebootHealth, 0, len(l)+1)
+	for _, x := range l {
+		if x.DeploymentID != e.DeploymentID || x.PackageID != e.PackageID {
+			out = append(out, x)
+		}
+	}
+	out = append(out, e)
+	if len(out) > maxRebootHealth {
+		out = out[len(out)-maxRebootHealth:]
+	}
+	m.saveRebootHealth(out)
+}
+
+// runPostRebootHealth processes any post-restart health checks after the OS
+// reports that a restart is no longer pending. This is the Manager equivalent
+// of the legacy agent's postRebootHealth.
+func (m *Manager) runPostRebootHealth(ctx context.Context, rebootPending bool) {
+	l := m.loadRebootHealth()
+	if len(l) == 0 {
+		return
+	}
+	boot, bootKnown := m.bootTime()
+	keep := make([]rebootHealth, 0, len(l))
+	changed := false
+	for _, e := range l {
+		if ctx.Err() != nil {
+			keep = append(keep, e)
+			continue
+		}
+		switch rebootHealthDue(e, m.now(), boot, bootKnown, m.started, rebootPending) {
+		case rhWait:
+			keep = append(keep, e)
+			continue
+		case rhDrop:
+			m.log.Info("no restart after the install for two weeks; post-restart health check dropped",
+				"deployment", e.DeploymentID, "package", e.PackageID)
+			changed = true
+			continue
+		}
+		if m.reportPostRebootHealth(ctx, e, boot, bootKnown) {
+			changed = true
+		} else {
+			keep = append(keep, e) // server unreachable: try again next cycle
+		}
+	}
+	if changed {
+		m.saveRebootHealth(keep)
+	}
+}
+
+// reportPostRebootHealth checks one target after restart and reports it;
+// false means the server could not be reached.
+func (m *Manager) reportPostRebootHealth(ctx context.Context, e rebootHealth, boot time.Time, bootKnown bool) bool {
+	log := m.log.With("deployment", e.DeploymentID, "package", e.PackageID)
+	if m.opt.Platform == nil {
+		return false
+	}
+	ok, detail := m.opt.Platform.Health(ctx, e.Checks)
+	health := map[bool]string{true: "ok", false: "failed"}[ok]
+	if !ok {
+		log.Warn("post-restart health check failed", "detail", detail)
+	}
+	rctx, cancel := context.WithTimeout(ctx, reportTimeout)
+	defer cancel()
+	_, err := m.opt.API.PatchSync(rctx, protocol.PatchSyncRequest{
+		AgentVersion: m.opt.AgentVersion, LenientTickets: true,
+		Targets: []protocol.PatchTargetReport{{
+			DeploymentID: e.DeploymentID, PackageID: e.PackageID,
+			State:    "installed",
+			ExitCode: e.ExitCode,
+			Detail:   restartedDetail(e.Detail),
+		}},
+	})
+	var se *serverError
+	switch {
+	case err == nil:
+		log.Info("post-restart health reported", "health", health)
+		return true
+	case errors.As(err, &se) && se.Code/100 == 4:
+		log.Info("post-restart health not recorded by the server", "err", err)
+		return true
+	default:
+		log.Warn("post-restart health report failed; will retry", "err", err)
+		return false
+	}
+}
+
+// bootTime returns the OS boot time when the platform provides it.
+func (m *Manager) bootTime() (time.Time, bool) {
+	bt, ok := m.opt.Platform.(bootTimer)
+	if !ok {
+		return time.Time{}, false
+	}
+	t, err := bt.BootTime()
+	if err != nil {
+		m.log.Debug("boot time unknown", "err", err)
+		return time.Time{}, false
+	}
+	return t, true
+}
+
 // rebootReport fills the sync request's reboot fields.
 func (m *Manager) rebootReport(req *protocol.PatchSyncRequest) {
 	m.mu.Lock()
