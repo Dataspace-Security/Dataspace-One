@@ -207,7 +207,7 @@ func (s *Server) handleSetLabelFloor(w http.ResponseWriter, r *http.Request) {
 		}
 		if _, ok := detection.ParseLabelNameIn(tenantLabelsAsDetection(custom), req.Label); !ok {
 			writeError(w, r, http.StatusBadRequest,
-				"label must be PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED, or one of this tenant's own labels")
+				"label must be PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED, HIGHLY_RESTRICTED, or one of this tenant's own labels")
 			return
 		}
 	}

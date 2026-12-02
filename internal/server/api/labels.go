@@ -69,7 +69,7 @@ func (s *Server) handlePutLabel(w http.ResponseWriter, r *http.Request) {
 	// as an edge case for that function to resolve.
 	if _, builtIn := detection.ParseLabelName(name); builtIn {
 		writeError(w, r, http.StatusBadRequest,
-			"name collides with a built-in label (PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED)")
+			"name collides with a built-in label (PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED, HIGHLY_RESTRICTED)")
 		return
 	}
 	if req.Rank < 0 || req.Rank > maxTenantLabelRank {

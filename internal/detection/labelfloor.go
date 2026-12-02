@@ -31,15 +31,18 @@ const LabelFloorExt = ".dlplabel"
 // sidecar file will not reliably match a Go constant's exact casing, and
 // there is no reason this should be pickier than it has to be.
 //
-// Just the four built-in labels -- ParseLabelName's own contract, unchanged.
+// The five built-in labels. ParseLabelName's contract. HighlyRestricted is
+// set by a person, a policy, or a detector mapped to it. classify does not
+// emit it on its own.
 // A tenant's own custom labels are a bundle-carried list (policy.Bundle.Labels),
 // not a package-level set: checking one means calling ParseLabelNameIn with
 // it, not editing this map. See that function's own comment.
 var labelsByName = map[string]Label{
-	strings.ToLower(Public.Name):       Public,
-	strings.ToLower(Internal.Name):     Internal,
-	strings.ToLower(Confidential.Name): Confidential,
-	strings.ToLower(Restricted.Name):   Restricted,
+	strings.ToLower(Public.Name):           Public,
+	strings.ToLower(Internal.Name):         Internal,
+	strings.ToLower(Confidential.Name):     Confidential,
+	strings.ToLower(Restricted.Name):       Restricted,
+	strings.ToLower(HighlyRestricted.Name): HighlyRestricted,
 }
 
 // LabelFloor reads path+LabelFloorExt and reports the label it names, if
@@ -87,7 +90,7 @@ func LabelFloorIn(custom []Label, path string) (Label, bool) {
 }
 
 // ParseLabelName matches name, trimmed and case-insensitively, against the
-// four built-in labels -- the same lookup LabelFloor applies to a sidecar
+// five built-in labels -- the same lookup LabelFloor applies to a sidecar
 // file's contents, exported so a writer (dssonectl's "label set" command is the
 // first one) validates against the exact set a reader will later recognise,
 // rather than keeping its own copy of the same four names to drift out of

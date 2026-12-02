@@ -27,6 +27,18 @@ func TestRestrictedDataToUSBIsHigh(t *testing.T) {
 // TestOnePolicyMatchIsNotCritical: CRITICAL has to mean something is actively
 // going wrong. If a single ordinary match reaches the top band, the top band
 // stops being a signal and the queue stops being triaged.
+func TestHighlyRestrictedOutranksRestrictedAndStaysHigh(t *testing.T) {
+	base := risk.Input{Channel: "usb", Destination: "removable", Verdict: "block"}
+	restricted := risk.Score(risk.Input{Label: "RESTRICTED", Channel: base.Channel, Destination: base.Destination, Verdict: base.Verdict})
+	high := risk.Score(risk.Input{Label: "HIGHLY_RESTRICTED", Channel: base.Channel, Destination: base.Destination, Verdict: base.Verdict})
+	if high.Score <= restricted.Score {
+		t.Fatalf("highly restricted %d is not above restricted %d", high.Score, restricted.Score)
+	}
+	if high.Band == risk.Critical {
+		t.Fatalf("one highly restricted USB block is %s (%d); critical is for more than one match", high.Band, high.Score)
+	}
+}
+
 func TestOnePolicyMatchIsNotCritical(t *testing.T) {
 	got := risk.Score(risk.Input{
 		Label: "RESTRICTED", Channel: "usb", Destination: "removable",

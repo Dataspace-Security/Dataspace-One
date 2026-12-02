@@ -1435,7 +1435,7 @@ export interface FingerprintSummary {
 }
 
 /** A tenant's own classification level, beyond the four built-in ones
- *  (PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED). Only `rank` is meaningful
+ *  (PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED, HIGHLY_RESTRICTED). Only `rank` is meaningful
  *  to the policy evaluator and the label-floor raise-never-lower rule. */
 /** An organisation's own detector, from GET /api/v1/detectors/custom. */
 export interface CustomDetector {

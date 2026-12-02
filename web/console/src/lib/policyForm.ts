@@ -170,6 +170,7 @@ export function detectorLabel(id: string): string {
 
 export const LABELS = [
   "",
+  "HIGHLY_RESTRICTED",
   "RESTRICTED",
   "CONFIDENTIAL",
   "INTERNAL",

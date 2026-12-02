@@ -19,7 +19,7 @@ func labelUsage() {
 	fmt.Fprint(os.Stderr, `dssonectl label - user-applied classification sidecar files
 
 Usage:
-  dssonectl label set <file> <PUBLIC|INTERNAL|CONFIDENTIAL|RESTRICTED>
+  dssonectl label set <file> <PUBLIC|INTERNAL|CONFIDENTIAL|RESTRICTED|HIGHLY_RESTRICTED>
   dssonectl label show <file>
   dssonectl label clear <file>
 
@@ -59,7 +59,7 @@ func runLabelSet(args []string) error {
 
 	label, ok := detection.ParseLabelName(name)
 	if !ok {
-		return fmt.Errorf("set: %q is not one of PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED", name)
+		return fmt.Errorf("set: %q is not one of PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED, HIGHLY_RESTRICTED", name)
 	}
 	if err := detection.SetLabelFloor(path, label); err != nil {
 		return fmt.Errorf("set: %w", err)

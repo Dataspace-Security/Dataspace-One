@@ -174,7 +174,7 @@ func (a *Agent) answerLabel(payload json.RawMessage) protocol.CommandResult {
 		label, ok := detection.ParseLabelNameIn(custom, p.Label)
 		if !ok {
 			return protocol.CommandResult{Error: fmt.Sprintf(
-				"%q is not one of this tenant's labels (PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED, "+
+				"%q is not one of this tenant's labels (PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED, HIGHLY_RESTRICTED, "+
 					"or a custom one configured for this tenant)", p.Label)}
 		}
 		if err := detection.SetLabelFloor(p.Path, label); err != nil {

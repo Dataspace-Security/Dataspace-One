@@ -751,7 +751,7 @@ func severityFor(verdict, label string) string {
 	case "block", "quarantine":
 		return "high"
 	case "warn", "justify", "approve", "encrypt":
-		if strings.EqualFold(label, "RESTRICTED") {
+		if strings.EqualFold(label, "RESTRICTED") || strings.EqualFold(label, "HIGHLY_RESTRICTED") {
 			return "high"
 		}
 		return "medium"

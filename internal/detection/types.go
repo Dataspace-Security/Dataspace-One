@@ -15,10 +15,11 @@ type Label struct {
 }
 
 var (
-	Public       = Label{Name: "PUBLIC", Rank: 0}
-	Internal     = Label{Name: "INTERNAL", Rank: 1}
-	Confidential = Label{Name: "CONFIDENTIAL", Rank: 2}
-	Restricted   = Label{Name: "RESTRICTED", Rank: 3}
+	Public           = Label{Name: "PUBLIC", Rank: 0}
+	Internal         = Label{Name: "INTERNAL", Rank: 1}
+	Confidential     = Label{Name: "CONFIDENTIAL", Rank: 2}
+	Restricted       = Label{Name: "RESTRICTED", Rank: 3}
+	HighlyRestricted = Label{Name: "HIGHLY_RESTRICTED", Rank: 4}
 )
 
 // Match is one detected instance of sensitive data.

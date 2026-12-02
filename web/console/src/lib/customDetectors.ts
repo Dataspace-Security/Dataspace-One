@@ -47,7 +47,7 @@ export interface CustomDetectorForm {
   pattern: string;
   context: string;
   requireContext: boolean;
-  label: "" | "CONFIDENTIAL" | "RESTRICTED";
+  label: "" | "CONFIDENTIAL" | "RESTRICTED" | "HIGHLY_RESTRICTED";
 }
 
 /** The request body for the form: only the half of keywords/pattern the

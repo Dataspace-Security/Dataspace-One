@@ -14,6 +14,16 @@ func writeSidecar(t *testing.T, path, content string) {
 	}
 }
 
+func TestHighlyRestrictedIsABuiltInAboveRestricted(t *testing.T) {
+	got, ok := ParseLabelName("highly_restricted")
+	if !ok || got != HighlyRestricted {
+		t.Fatalf("label = %+v, ok=%v", got, ok)
+	}
+	if HighlyRestricted.Rank <= Restricted.Rank {
+		t.Fatalf("rank %d is not above Restricted %d", HighlyRestricted.Rank, Restricted.Rank)
+	}
+}
+
 func TestLabelFloorReadsARecognisedLabel(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "memo.docx")

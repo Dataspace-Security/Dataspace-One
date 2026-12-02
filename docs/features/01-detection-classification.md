@@ -214,8 +214,10 @@ README.md used to state this plainly as pending, and it was: everything else in 
 pillar is detection-derived, a label from what the content matched, never from a person
 marking a document "Confidential" regardless of what it contains. First slice, exactly as
 this entry used to describe it: `detection.LabelFloor` reads a `<path>.dlplabel` sidecar
-file beside the file it labels and reports the label it names, if any of the four built-in
-ones. A sidecar file, not an extended attribute -- this codebase's only established
+file beside the file it labels and reports the label it names, if any of the five built-in
+ones (PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED, HIGHLY_RESTRICTED). Automatic
+classification still stops at RESTRICTED. HIGHLY_RESTRICTED is set by a person, a policy,
+or a custom detector that names it. A sidecar file, not an extended attribute -- this codebase's only established
 cross-platform pattern is a build-tag file per OS behind a shared interface
 (`internal/agent/collectors`), never a syscall-level abstraction, and xattr has no Windows
 equivalent at all.
