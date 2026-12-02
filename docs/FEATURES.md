@@ -77,10 +77,10 @@ These are product-boundary decisions, not gaps waiting to be filled — see
 - Email gateway (MTA-level) integration
 - Native mobile endpoint agents
 - Building an MDM/UEM rather than integrating with one (pillar 7)
-- Building a vulnerability scanner rather than, eventually, integrating with one — in
-  pillar 8, patch *deployment* is now built (the Patcher product, UNVERIFIED on real
-  infrastructure), but CVE-feed vulnerability visibility is still an "integrate instead of
-  build" question, not yet decided either way
+- A second agent. Vulnerability assessment is a loop in `dssone-agent` on
+  that machine, matched to a signed catalogue. It is not a network scanner
+  and not a live NVD call. Pillar 8 still has the work unbuilt. Patch
+  deployment there is UNVERIFIED on real infrastructure.
 
 The enterprise target — DLP plus the full patch lifecycle, the reliability rules, and what is already in the product versus still a backlog — is [ENTERPRISE_PLATFORM.md](ENTERPRISE_PLATFORM.md). That file is the requirements catalogue. It does not change the counts above. A line there is shipped only when a pillar file marks it `[x]`.
 

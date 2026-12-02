@@ -25,15 +25,16 @@ device identity and posture. It is not an MDM. In scope for the DLP module:
   device and USB identity, posture, remote diagnostics). Jamf and Intune stay the systems
   that enrol and lock a machine. Deploy the agent through the customer's MDM, and read
   posture from it. Do not duplicate what those products already do well.
-- Ad-hoc fleet visibility and query (the osquery/Fleet shape): searchable live inventory,
-  file-integrity monitoring, YARA/IoC malware scanning, CVE-feed vulnerability visibility,
-  asset discovery for unmanaged devices. (Patch *deployment* is no longer in this list: the
-  Patcher is a second product on the same platform, see
-  [features/08](features/08-vulnerability-patch-management.md); it is UNVERIFIED on real
-  infrastructure.) The collector framework in `internal/agent/
-  collectors` is the right foundation for this — one interface, per-OS implementations —
-  but today it only feeds the decision loop, and nothing here answers an ad-hoc query
-  against a device. Not started.
+- Ad-hoc fleet query in the osquery shape, YARA/IoC malware scanning, and
+  discovery of machines with no agent. Vulnerability assessment of *this*
+  machine is in scope: `dssone-agent` matches installed software to a signed
+  catalogue (see [ENTERPRISE_PLATFORM.md](ENTERPRISE_PLATFORM.md) item 20).
+  It does not scan the network. Patch deployment is the Patch module on the
+  same agent, UNVERIFIED on real infrastructure
+  ([features/08](features/08-vulnerability-patch-management.md)). The collector
+  framework in `internal/agent/collectors` is the right foundation for a
+  future query — one interface, per-OS implementations — but today it only
+  feeds the decision loop. Not started.
 
 ## 2. Deployment models
 
