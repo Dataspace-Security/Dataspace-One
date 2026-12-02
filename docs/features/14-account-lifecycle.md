@@ -26,7 +26,7 @@ permissions and a banner:
 | Mode | When | Console | Enrollment | Banner |
 | --- | --- | --- | --- | --- |
 | `active` | paid plan, nothing wrong | read/write | yes | none |
-| `trial` | `plan = 'trial'`, before `trial_ends_at` | read/write | yes | countdown from 4 days out (day 10 of 14) |
+| `trial` | `plan = 'trial'`, before `trial_ends_at` | read/write | yes | countdown from 4 days out (day 11 of 15) |
 | `trial_ended` | `trial_ends_at` passed | read-only | stopped | "Trial ended. Console is read-only." |
 | `dunning` | `payment_failed_at` set, steps 1–3 (day 0, 3, 7) | read/write | yes | step 1–2 owners only, step 3 owners and admins |
 | `read_only` | dunning step 4 (day 14), or `plan = 'cancelled'` (the billing sweep's period-end mark) | read-only | stopped | everyone; a cancelled subscription says "Subscription ended. Console is read-only." with the action "Choose a plan", and the console gate reads `plan` to word it like the trial-ended gate |

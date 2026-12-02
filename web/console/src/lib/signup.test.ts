@@ -7,6 +7,8 @@ import {
   isWorkEmail,
   PLAN_PRICE_NOTE,
   PLANS,
+  defaultWorkspace,
+  freeSlug,
   slugValid,
   slugify,
   trialEndLabel,
@@ -129,6 +131,35 @@ describe("isWorkEmail", () => {
   });
 });
 
+describe("defaultWorkspace", () => {
+  it("names the workspace from the email domain", () => {
+    expect(defaultWorkspace("samiran@acme.in")).toEqual({
+      org: "Acme",
+      slug: "acme",
+    });
+    expect(defaultWorkspace("a@northwind-logistics.in")).toEqual({
+      org: "Northwind Logistics",
+      slug: "northwind-logistics",
+    });
+  });
+
+  it("lengthens a one-letter domain so the address is valid", () => {
+    const got = defaultWorkspace("a@x.com");
+    expect(got.slug).toBe("x-workspace");
+    expect(slugValid(got.slug)).toBe(true);
+  });
+
+  it("keeps a free address and takes the server's suggestion when it is taken", () => {
+    expect(freeSlug("acme", { available: true, suggestion: "acme-2" })).toBe(
+      "acme",
+    );
+    expect(freeSlug("acme", { available: false, suggestion: "acme-hq" })).toBe(
+      "acme-hq",
+    );
+    expect(freeSlug("acme", { available: false, suggestion: "-" })).toBe("acme");
+  });
+});
+
 describe("slugify", () => {
   it("turns an organisation name into its address", () => {
     expect(slugify("Acme India")).toBe("acme-india");
@@ -228,7 +259,7 @@ describe("invites", () => {
 });
 
 describe("trialEndLabel", () => {
-  it("is fourteen days on, in the board's format", () => {
-    expect(trialEndLabel(new Date(2026, 9, 1, 12))).toBe("15 Oct 2026");
+  it("is fifteen days on, in the board's format", () => {
+    expect(trialEndLabel(new Date(2026, 9, 1, 12))).toBe("16 Oct 2026");
   });
 });

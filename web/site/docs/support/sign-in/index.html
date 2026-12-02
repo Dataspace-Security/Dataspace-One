@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign-in and the code email | Dataspace One Docs</title>
+<meta name="description" content="What to check when a code never arrives, Google is missing, or the domain does not match.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/support/sign-in/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>Sign-in and the code email</h1>
+<p class="lede">Written from the sign-in code and from a local relay that refused the certificate. This has not been a customer incident yet. The page always says the code is on its way, including when nothing was sent.</p>
+<h2>Which build you are looking at</h2>
+<p>Release 2026.12.1 asks for a name and a work email on Create a workspace. An older console bundle still shows organisation, address, region, and plan. The server still requires those four values. The new page fills them in. If the form is the long one, the browser is on a console that was built before this release. What changed in the console stays on the previous release until the server process is rebuilt with the new notes.</p>
+<h2>The code never arrives</h2>
+<ol>
+<li>Check the spam folder, then wait out the ten minutes and request a new code. A code is single-use. Five wrong tries spend it.</li>
+<li>On the server log, look for <code>could not send a one-time code</code>. If that line is there, the account may exist and the relay refused the message. The page does not say so.</li>
+<li>The mailer requires STARTTLS and checks the certificate. A local relay with a certificate the process does not trust fails with <code>x509: certificate signed by unknown authority</code>. Do not turn TLS off to make the code go out in clear.</li>
+<li>A personal mailbox is refused at sign-up. Sign-in of an existing member still uses the work address that was stored.</li>
+<li>If the domain is not verified, Continue asks for the workspace name (the address, such as <code>acme-india</code>). That is expected. Verify the domain under settings so the next person is matched from the email alone.</li>
+</ol>
+<h2>Google is not on the card</h2>
+<p>The button is a property of the deployment. It is absent until both a Google client id and a client secret are set on the server, and an owner or admin has allowed it for that workspace. Either half missing leaves it off. It signs in an existing member. It does not create a workspace. A workspace that requires its own single sign-on refuses the shared button unless that workspace's own provider is Google.</p>
+<h2>Password is not on the card</h2>
+<p>Email and password is a private single-workspace install. The hosted service does not offer it. Look under More options only on that kind of install.</p>
+<h2>Single sign-on is required and the provider is down</h2>
+<p>The emailed code is refused while single sign-on is required. Use the owner recovery code under More options. That code was shown once when single sign-on was saved, or minted under Security controls. It opens a short session so an owner can repair the provider or the IP allow-list.</p>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

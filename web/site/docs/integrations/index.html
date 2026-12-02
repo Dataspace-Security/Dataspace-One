@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Integrations | Dataspace One Docs</title>
+<meta name="description" content="SIEM, webhooks, and ticketing, and what is not a native Jira client.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/integrations/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>Integrations</h1>
+<p class="lede">Events leave the console by a destination you configure. Ticketing uses the same shape every system already has: a signed webhook.</p>
+<h2>SIEM</h2>
+<p><span class="tag ok">Shipped</span> Syslog over TCP, syslog over TLS (RFC 5424 header, CEF body), a signed JSON webhook, or Splunk HEC. The forwarder runs on the console process, about every ten seconds. A destination takes a short lease so two replicas do not double-send. Events below the destination's minimum risk (default 40) are not sent. A failed send leaves the cursor where it was and retries. Nothing is dropped for a failed send. Delivery is at least once, so the receiver should tolerate a duplicate.</p>
+<p>The signature on a webhook is <code>X-Dataspace-Signature: sha256=</code> an HMAC of <code>timestamp.body</code>, with <code>X-Dataspace-Timestamp</code>. Destination URLs are checked so they cannot be used to probe your own network. When the Health column says Failing, use <a href="/docs/support/siem/">SIEM forwarding</a>.</p>
+<h2>Ticketing</h2>
+<p><span class="tag part">Partial</span> There is no native Jira or ServiceNow client. An analyst files from the incident page, or a destination auto-files on SLA breach or a risk threshold. The payload is severity, status, score, channel, and a summary. Match evidence is not included. Put Zapier, Tines, n8n, or the ticketing system's own webhook in front of it if you need a ticket in a specific product.</p>
+<h2>Not built</h2>
+<p>A feed of HR or IAM context (leavers, role changes from Okta, Entra, or Workday) as a risk input. Reading or writing labels a customer already has in Microsoft Purview or Google Workspace. This product uses its own taxonomy.</p>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

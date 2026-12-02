@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mass deployment | Dataspace One Docs</title>
+<meta name="description" content="Intune, Group Policy, Linux packages, Jamf, and the browser extension.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/deploy/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>Mass deployment</h1>
+<p class="lede">Putting the agent on many machines uses the tools IT already runs. Every route ends in the same command, so the settings have the same names: an enrolment code, and optionally a control plane address, a proxy, and the browser extension's update URL.</p>
+<h2>The routes</h2>
+<table>
+<thead><tr><th>Platform</th><th>How</th></tr></thead>
+<tbody>
+<tr><td>Windows, Microsoft Intune</td><td>The MSI as a Win32 app.</td></tr>
+<tr><td>Windows, Group Policy or Configuration Manager</td><td>A startup script, Software Installation with a transform, an SCCM application, or a push from an admin workstation.</td></tr>
+<tr><td>Linux</td><td>deb and rpm, enrolled from <code>/etc/dssone/agent.env</code>. An Ansible example ships with the guide in the repository.</td></tr>
+<tr><td>macOS, Jamf Pro</td><td>A policy that drops the package and the enrolment file.</td></tr>
+<tr><td>Browser extension</td><td>The same extension on every platform, pointed at the update URL in the enrolment settings.</td></tr>
+</tbody>
+</table>
+<p>The step-by-step for each route, including silent install, detection rules, upgrades, uninstall under tamper protection, proxies, and where the logs are, lives with the product source under <code>docs/deploy/</code>. This page is the map. Those files are the procedure.</p>
+<h2>What has actually been run</h2>
+<p><span class="tag part">Partial</span> None of these routes has been run against a real fleet. Linux packages are installed, started under systemd, upgraded, and removed nightly in Ubuntu, Debian, and Rocky containers. The MSI is built and its tables are checked. Its install test on a Windows VM is written and has not had its first run. Enrolment from a package against a real control plane has not been run.</p>
+<p>The binaries are unsigned until the EV code-signing certificate and the Apple Developer ID arrive. Expect SmartScreen and Gatekeeper warnings, and allow-list by hash until then. Agent self-update does not yet work on the Linux packages. Upgrade those with the package.</p>
+<h2>After they are enrolled</h2>
+<p>Agents update themselves ring by ring once enrolled, except the Linux packages noted above. A device that never appears is <a href="/docs/support/agent/">A device stopped reporting</a>. A policy that does not arrive is <a href="/docs/support/rollout/">A rollout is not moving</a>.</p>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

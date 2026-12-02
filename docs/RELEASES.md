@@ -17,6 +17,32 @@ Format, which `internal/server/releases` parses:
 Agent releases are not listed here. They roll out per ring, a fleet is often on
 several versions at once, and the Software page already reports which.
 
+## 2026.12.1 — 2026-12-02
+
+### [feature] Create a workspace from your name and work email
+The create form no longer asks for the organisation, the workspace address, the data
+region or the plan. It asks for your name and a work email, then emails a code. The
+organisation and the address come from the email's domain, the first workspace keeps its
+data in India, and the plan starts as a 15-day Team trial. After the code signs you in,
+rename the workspace, change the plan under Billing, or create another workspace in a
+different region.
+Link: /signup | Create a workspace
+
+### [deprecation] Region and plan are no longer chosen on the create form
+The create form used to collect the data region and the plan before the workspace
+existed. It no longer does. The API still requires both, and the page sends India and
+Team. A workspace in another region is created from Workspaces once you are signed in.
+An older console build still shows the old fields; rebuild the console to pick this up.
+Link: /signup | Create a workspace
+
+### [feature] Sign-in lists only the doors this deployment can open
+The card is the work email and Continue. Password, a passkey, owner recovery and the
+development access token sit under More options, and only when this server actually has
+that door. Continue with Google appears only when a Google client id and secret are
+configured. The help page lists every door and what support checks when the code email
+does not arrive.
+Link: / | Sign in
+
 ## 2026.11.1 — 2026-11-26
 
 ### [security] Break-glass two-person rule

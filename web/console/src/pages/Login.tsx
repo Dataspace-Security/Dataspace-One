@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { useNavigate } from "react-router-dom";
 import {
@@ -54,14 +54,10 @@ function providerTooltip(methods: AuthMethods): string {
 /**
  * Sign in.
  *
- * Three independent paths, each shown only when the server says it is
- * available: single sign-on (the real path for a production deployment),
- * an emailed one-time code (a fallback for a user who already has an
- * account but whose organisation has not set up SSO, or who cannot reach
- * it), and a pasted access token (development only — see the note near the
- * bottom of this file). Nothing here ever touches a password: SSO redirects
- * to the identity provider, and the code and the token are both single-use
- * or scoped credentials the server verifies on its own.
+ * The card shows one thing: a work email and Continue. Continue finds the
+ * workspace and either redirects to its identity provider or emails a code.
+ * Password, the development token, a passkey, and owner recovery stay
+ * behind More options, and only when the server says that door exists.
  *
  * The brand half is the marketing panel: what the product is and its
  * privacy promise, static and true. The air-gapped deployment needs no
@@ -180,8 +176,8 @@ export function Login({
         </div>
 
         <div className="card login-card">
-          <h1>Sign in to DSS ONE</h1>
-          <p className="sub">Use your work account to continue.</p>
+          <h1>Sign in</h1>
+          <p className="sub">Enter your work email.</p>
 
           {signedOutNotice && !error ? (
             <Notice tone="info">{signedOutNotice}</Notice>
@@ -212,19 +208,21 @@ export function Login({
           ) : null}
 
           {activeTab === "local" ? (
-            <LocalPasswordTab
-              onSignedIn={onSignedIn}
-              setError={setError}
-            />
-          ) : null}
-          {methods.local_auth && activeTab !== "local" && activeTab !== "recovery" ? (
-            <button
-              type="button"
-              className="mt-3 flex w-full justify-center text-[13px] font-medium text-link hover:underline"
-              onClick={() => setTab("local")}
-            >
-              Sign in with email &amp; password
-            </button>
+            <>
+              <LocalPasswordTab
+                onSignedIn={onSignedIn}
+                setError={setError}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="mt-2 w-full"
+                onClick={() => setTab("sso")}
+              >
+                Use your work email instead
+              </Button>
+            </>
           ) : null}
 
           {activeTab === "token" ? (
@@ -241,27 +239,6 @@ export function Login({
               </Button>
             </>
           ) : null}
-          {methods.dev_token && activeTab !== "token" && activeTab !== "recovery" ? (
-            <button
-              type="button"
-              className="mt-3 flex w-full justify-center text-[13px] font-medium text-link hover:underline"
-              onClick={() => setTab("token")}
-              title="Development builds only: sign in with an access token."
-            >
-              Use an access token
-            </button>
-          ) : null}
-
-          {methods.passkey &&
-          activeTab !== "recovery" &&
-          webauthnSupported() ? (
-            <PasskeySignIn
-              knownTenant={knownTenant}
-              organisation={organisation}
-              onSignedIn={onSignedIn}
-              setError={setError}
-            />
-          ) : null}
 
           {activeTab === "recovery" ? (
             <RecoveryTab
@@ -272,26 +249,27 @@ export function Login({
               onSignedIn={onSignedIn}
               onBack={() => setTab("sso")}
             />
-          ) : activeTab === "sso" || activeTab === "otp" ? (
-            <InfoTooltip text="Opens the owners' break-glass sign-in, which uses the recovery code instead of the identity provider.">
-              <button
-                type="button"
-                className="mt-4 flex w-full items-center justify-center gap-1.5 rounded-md py-1 text-[13px] font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                onClick={() => setTab("recovery")}
-              >
-                <LifeBuoy size={13} strokeWidth={2} aria-hidden="true" />
-                Can&rsquo;t sign in with SSO? Owner recovery
-              </button>
-            </InfoTooltip>
-          ) : null}
-
-          {activeTab !== "recovery" ? (
-            <TroubleSigningIn
+          ) : (
+            <MoreOptions
+              localAuth={!!methods.local_auth && activeTab !== "local"}
+              devToken={!!methods.dev_token && activeTab !== "token"}
+              passkey={
+                !!methods.passkey && webauthnSupported() ? (
+                  <PasskeySignIn
+                    knownTenant={knownTenant}
+                    organisation={organisation}
+                    onSignedIn={onSignedIn}
+                    setError={setError}
+                  />
+                ) : null
+              }
               sso={tabs.some((t) => t.id === "sso")}
               emailCode={!!methods.email_otp}
+              onLocal={() => setTab("local")}
+              onToken={() => setTab("token")}
               onRecovery={() => setTab("recovery")}
             />
-          ) : null}
+          )}
         </div>
 
         {/* Its own line under the card, not the end of a sentence about
@@ -340,68 +318,92 @@ export function Login({
 }
 
 /**
- * "Trouble signing in?" (the mockup's help link): what to try, and who can
- * help, in a few true lines -- the workspace name, the code email, the
- * owner's recovery path when single sign-on is in use, an owner or admin
- * who can resend an invitation, and the Status page.
+ * Everything that is not the work-email path. Closed until asked for, so
+ * the card stays one field and one button. Each door is rendered only when
+ * this deployment actually has it.
  */
-function TroubleSigningIn({
+function MoreOptions({
+  localAuth,
+  devToken,
+  passkey,
   sso,
   emailCode,
+  onLocal,
+  onToken,
   onRecovery,
 }: {
+  localAuth: boolean;
+  devToken: boolean;
+  passkey: ReactNode;
   sso: boolean;
   emailCode: boolean;
-  /** Opens Owner recovery, from whichever sign-in mode is showing. */
+  onLocal: () => void;
+  onToken: () => void;
   onRecovery: () => void;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <div className="mt-[18px] text-[13px]">
       <div className="flex justify-center">
-        <InfoTooltip text="Shows what to try if you can't sign in and how to reach your workspace owner.">
-          <button
-            type="button"
-            aria-expanded={open}
-            aria-controls="login-trouble"
-            onClick={() => setOpen((o) => !o)}
-            className="rounded-md font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          >
-            Trouble signing in?
-          </button>
-        </InfoTooltip>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls="login-more"
+          onClick={() => setOpen((o) => !o)}
+          className="rounded-md font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          More options
+        </button>
       </div>
       {open ? (
-        <ul
-          id="login-trouble"
-          className="mt-2.5 flex list-disc flex-col gap-1.5 rounded-[10px] border border-border bg-muted/50 py-3 pr-3.5 pl-7 text-left text-foreground-secondary"
-        >
-          <li>Check the workspace name; your owner or admin can tell you what it is.</li>
-          {emailCode ? (
-            <li>Codes are sent by email: look in spam, and ask for a new code if it stopped working.</li>
+        <div id="login-more" className="mt-2.5 flex flex-col gap-2 text-left">
+          {localAuth ? (
+            <button
+              type="button"
+              className="font-medium text-link hover:underline"
+              onClick={onLocal}
+            >
+              Sign in with email &amp; password
+            </button>
           ) : null}
+          {devToken ? (
+            <button
+              type="button"
+              className="font-medium text-link hover:underline"
+              title="Development builds only: sign in with an access token."
+              onClick={onToken}
+            >
+              Use an access token
+            </button>
+          ) : null}
+          {passkey}
           {sso ? (
-            <li>
-              If the identity provider is down, a workspace owner can still get in with{" "}
-              <button
-                type="button"
-                onClick={onRecovery}
-                className="rounded-sm font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-              >
-                Owner recovery
-              </button>{" "}
-              and the recovery code.
-            </li>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1.5 font-medium text-link hover:underline"
+              onClick={onRecovery}
+            >
+              <LifeBuoy size={13} strokeWidth={2} aria-hidden="true" />
+              Owner recovery
+            </button>
           ) : null}
-          <li>
-            A new member signs in from their invitation; an owner or admin can resend it
-            from Members.
-          </li>
-          <li>
-            The <Link to="/status" className="text-link hover:underline">Status</Link> page
-            says whether the service is having trouble.
-          </li>
-        </ul>
+          <ul className="flex list-disc flex-col gap-1.5 rounded-[10px] border border-border bg-muted/50 py-3 pr-3.5 pl-7 text-foreground-secondary">
+            <li>Check the workspace name; your owner or admin can tell you what it is.</li>
+            {emailCode ? (
+              <li>Codes are sent by email: look in spam, and ask for a new code if it stopped working.</li>
+            ) : null}
+            {sso ? (
+              <li>If the identity provider is down, a workspace owner can still get in with Owner recovery and the recovery code.</li>
+            ) : null}
+            <li>
+              A new member signs in from their invitation; an owner or admin can resend it from Members.
+            </li>
+            <li>
+              The <Link to="/status" className="text-link hover:underline">Status</Link> page
+              says whether the service is having trouble.
+            </li>
+          </ul>
+        </div>
       ) : null}
     </div>
   );
@@ -624,16 +626,7 @@ function PasskeySignIn({
   };
 
   return (
-    <>
-      <div
-        className="my-[22px] flex items-center gap-3 text-xs text-muted-foreground"
-        aria-hidden="true"
-      >
-        <span className="h-px flex-1 bg-border" />
-        or
-        <span className="h-px flex-1 bg-border" />
-      </div>
-      <InfoTooltip text="Your browser offers the passkeys it holds for this site; the passkey is the whole sign-in.">
+    <InfoTooltip text="Your browser offers the passkeys it holds for this site; the passkey is the whole sign-in.">
       <Button
         type="button"
         variant="secondary"
@@ -645,8 +638,7 @@ function PasskeySignIn({
         <Fingerprint size={16} strokeWidth={2} />
         {busy ? "Waiting for your passkey…" : "Sign in with a passkey"}
       </Button>
-      </InfoTooltip>
-    </>
+    </InfoTooltip>
   );
 }
 

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Channels | Dataspace One Docs</title>
+<meta name="description" content="Where data can leave, and what is deliberately out of scope.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/channels/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>Channels</h1>
+<p class="lede">A channel is a way data can leave the endpoint. A policy names the channel, the content, and the action.</p>
+<h2>What is watched</h2>
+<ul>
+<li><span class="tag ok">Shipped</span> File activity: create, modify, rename, and delete on watched directories.</li>
+<li><span class="tag ok">Shipped</span> USB and removable media, identified by the hardware serial, not the volume label. Reformatting the stick does not dodge an allow-list.</li>
+<li><span class="tag ok">Shipped</span> Clipboard and print jobs.</li>
+<li><span class="tag ok">Shipped</span> Browser uploads, pastes, and AI-assistant prompts, through the browser extension. See <a href="/docs/ai/">AI usage</a>.</li>
+<li><span class="tag ok">Shipped</span> Disk-at-rest scanning. A scheduled scan of what is already on the disk, checkpointed and resumable, and it backs off while someone is using the machine.</li>
+</ul>
+<h2>Read and write are separate</h2>
+<p>A policy can allow reading from a USB drive and block writing to it. A contractor can keep their own reference files without copying anything off.</p>
+<h2>Not covered</h2>
+<p>These are a scope decision, not a gap waiting in a queue: network or inline proxy DLP, an email gateway, cloud and SaaS API scanning (Drive, SharePoint, Salesforce, Slack), database and object-storage scanning, mobile devices, print watermarking, and turning a detected secret into a rotation workflow. The full list is on <a href="/docs/not-built/">What is not built</a>.</p>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Detection and classification | Dataspace One Docs</title>
+<meta name="description" content="What the endpoint recognises, how confidence is scored, and how evidence is stored.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/detection/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>Detection and classification</h1>
+<p class="lede">Everything else sits on this: what a piece of content contains, and how sensitive it is. Detection runs on the endpoint.</p>
+<h2>Pattern detectors</h2>
+<p><span class="tag ok">Shipped</span> Aadhaar, PAN, GSTIN, IFSC, UPI handles, and payment cards are checked against their checksums (Verhoeff, Luhn), not only against a shape. AWS access keys, JWTs, and private keys are included. Every match is masked before it is stored as evidence, so an analyst can correlate an alert with a record they already hold without the raw identifier sitting in the product's database.</p>
+<h2>Confidence</h2>
+<p>A match is not a bare yes or no. Confidence depends on how strong the validator is, whether the words around it support it ("aadhaar: …") or argue against it ("test", "sample", "0000"), and whether several weak signals agree. That is what keeps the analyst queue from filling with guesses.</p>
+<p>The detector set is checked against a 26-document labelled set on every code change. The current measured result is 98.2% precision and 100% recall. That number is from the labelled set, not a marketing claim about your data.</p>
+<h2>Your own records</h2>
+<p><span class="tag ok">Shipped</span> Exact data matching. Upload a CSV of customer names, account numbers, or policy numbers. The product indexes them salted and never stores the raw values, so it can recognise "this is one of ours" for fields no generic pattern could describe.</p>
+<h2>Macros</h2>
+<p><span class="tag ok">Shipped</span> An Office file carrying an embedded VBA macro (.docm, .xlsm, .pptm) is recognised. A policy can strip the macro and let the disarmed copy through the browser upload channel, instead of stopping the file.</p>
+<h2>Content packs</h2>
+<p><span class="tag ok">Shipped</span> New payment providers, document terms, and token shapes arrive as a signed content pack. The server and every agent verify it against a key baked into the agent binary. A compromised control plane can withhold an update. It cannot forge one. The Devices page has a Detection column for who is on the current pack and who rejected one.</p>
+<h2>Labels a person applies</h2>
+<p><span class="tag part">Partial</span> An operator can mark a file Public, Internal, Confidential, or Restricted from a command-line tool, for a document that is sensitive by context and contains no regulated identifier. The label is honoured by live policy, at-rest scanning, and the preview scan, and the console marks it "via label floor". There is no console button for this yet.</p>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

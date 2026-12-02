@@ -170,8 +170,8 @@ func TestCompleteSignupMakesTenantOwnerAndSession(t *testing.T) {
 	if billing.Plan != "trial" || billing.PendingPlan == nil || *billing.PendingPlan != "starter" {
 		t.Errorf("new tenant plan = %q pending %v, want trial of starter", billing.Plan, billing.PendingPlan)
 	}
-	if billing.TrialEndsAt == nil || billing.TrialEndsAt.Sub(now) < 13*24*time.Hour {
-		t.Errorf("trial_ends_at = %v, want about 14 days after %v", billing.TrialEndsAt, now)
+	if billing.TrialEndsAt == nil || billing.TrialEndsAt.Sub(now) < 14*24*time.Hour || billing.TrialEndsAt.Sub(now) > 16*24*time.Hour {
+		t.Errorf("trial_ends_at = %v, want about 15 days after %v", billing.TrialEndsAt, now)
 	}
 
 	// The session resolves to the owner, and the owner is findable the way

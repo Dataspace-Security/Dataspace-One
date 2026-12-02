@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A device stopped reporting | Dataspace One Docs</title>
+<meta name="description" content="What to check when Last seen stops moving, a new install never appears, or a fleet goes quiet.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/support/agent/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>A device stopped reporting</h1>
+<p class="lede">Written from the code on 24 November 2026. Not yet exercised in a live incident. A silent agent keeps enforcing its last bundle and keeps events on an encrypted spool (500 MB, no age limit). It is a visibility problem until the endpoint starts dropping events.</p>
+<h2>How severe</h2>
+<table>
+<thead><tr><th>Situation</th><th>Severity</th></tr></thead>
+<tbody>
+<tr><td>Most of a fleet, or several workspaces, not reporting, or endpoints dropping events</td><td>Sev1</td></tr>
+<tr><td>One workspace, or one site, or new installs failing for one workspace</td><td>Sev2</td></tr>
+<tr><td>One device, or a handful with an obvious local cause</td><td>Sev3</td></tr>
+<tr><td>A question about a laptop that is shown as silent and nothing is broken</td><td>Sev4</td></tr>
+</tbody>
+</table>
+<h2>First five minutes</h2>
+<ol>
+<li>Open the public status page. Agent API and Event ingestion only prove the database answers. Green does not prove a laptop can reach the listener. Red means the database is the incident.</li>
+<li>From outside, connect to the agent host and port. A heartbeat posted with no client certificate should answer 401. That means the network, TLS, and the listener are up. A timeout or a TLS error is the incident.</li>
+<li>On the ingest process, heartbeats should be about one success per device per minute. A rising count of client errors means devices arrive and are refused. Watch events rejected, ingest throttled, and enrolments.</li>
+<li>On Devices, Last seen and the Coverage gaps chip. A device is silent after the workspace's silent hours, 24 by default. Needs attention does not include silence until the 60-day quarantine.</li>
+<li>On the ingest log, look for agent authentication failed, certificate recovery refused, rate limited, ingest failed, and heartbeat failed.</li>
+</ol>
+<p>There is no per-device heartbeat history. Last seen and the health columns hold only the latest beat.</p>
+<h2>What the symptom usually means</h2>
+<table>
+<thead><tr><th>What you see</th><th>Likely cause</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td>Every device, every workspace, and almost no heartbeats</td><td>The listener is down or unreachable</td><td>Restore the listener. Devices retry with backoff up to five minutes and then drain their spools.</td></tr>
+<tr><td>The listener certificate is expired</td><td>It was not renewed</td><td>Renew it and restart the listener.</td></tr>
+<tr><td>Every call is 401, and the log says no client certificate</td><td>Something ends TLS in the middle: a proxy, an HTTP route, a TLS-inspecting proxy</td><td>The agent host must be DNS-only, with TLS passed through. Do not re-enrol. It will not help.</td></tr>
+<tr><td>Everything refused after an ingest redeploy</td><td>The key-encryption key on the ingest host differs from the console</td><td>Put the console's key on the ingest host.</td></tr>
+<tr><td>One device logs that its certificate was rejected</td><td>Revoked, or superseded by a re-enrolment of the same machine</td><td>Re-enrol. Purging discards events that were not delivered. Reinstate a retired device first.</td></tr>
+<tr><td>The device was off longer than its 30-day certificate</td><td>Expected. The agent recovers its certificate itself</td><td>None, unless recovery is refused. Then the certificate was revoked or replaced, and it needs a re-enrolment.</td></tr>
+<tr><td>The agent says the clock is far ahead</td><td>The device clock is wrong</td><td>Fix the clock.</td></tr>
+<tr><td>New installs answer 403</td><td>Token expired, used up, or revoked; machine retired; private-edition seats exhausted</td><td>Mint a new token. Reinstate a retired machine.</td></tr>
+<tr><td>New installs answer 429</td><td>Thirty enrolments per five minutes per source address. An office behind one NAT shares that</td><td>Wait five minutes or stagger the rollout. Install does not retry a 429.</td></tr>
+</tbody>
+</table>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

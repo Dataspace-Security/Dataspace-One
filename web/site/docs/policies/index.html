@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Policies | Dataspace One Docs</title>
+<meta name="description" content="Verdicts, versioning, simulation, and what encrypt does not do yet.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/policies/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>Policies</h1>
+<p class="lede">A policy matches a channel, a data type, a destination, or an operation, and applies an action. Devices receive a signed bundle and reject anything older than what they already hold.</p>
+<h2>Publish and history</h2>
+<p><span class="tag ok">Shipped</span> An admin publishes and a connected device has the bundle within seconds, verified by signature. Every edit is kept. Click the version number to read an earlier one. Reading history is open to any role. Changing it is not.</p>
+<p>Simulate replays a candidate against events you already collected, so you can see whether the rule would have fired on last month's traffic before it goes live.</p>
+<h2>Verdicts</h2>
+<table>
+<thead><tr><th>Verdict</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td>allow, log, warn</td><td>Let it happen. Warn tells the person and does not stop them.</td></tr>
+<tr><td>justify</td><td>Ask for a business reason. If they give one, the operation proceeds and the reason is recorded.</td></tr>
+<tr><td>block, quarantine</td><td>Stop it, or hold the file.</td></tr>
+<tr><td>approve</td><td>Hold it for a person in the console. Browser upload and AI prompt only, because those callers can wait. The Approvals page is the queue and the history of who decided what.</td></tr>
+<tr><td>encrypt</td><td><span class="tag no">Not built</span> The name is recognised and validated. It does nothing yet.</td></tr>
+</tbody>
+</table>
+<p>Two modifiers ride alongside a verdict rather than replacing it: redact-and-allow (browser only) and sanitize the attachment (strip a macro on browser upload).</p>
+<h2>Scope and risk inputs</h2>
+<p>A rule can target a device group, so a policy can go to the branch laptops only. Business hours are set per workspace, and an event outside them scores higher. Named privileged accounts score higher. Neither is hard-coded.</p>
+<p>Turning enforcement on is a separate decision from publishing the rule. Stay in monitor until you have read what the rule would have stopped, then move ring by ring. See <a href="/docs/support/rollout/">A rollout is not moving</a> if devices stay on the old bundle.</p>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

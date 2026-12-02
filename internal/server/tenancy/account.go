@@ -92,7 +92,7 @@ type State struct {
 var DunningDays = [5]int{0, 3, 7, 14, 30}
 
 // TrialBannerDays is how many days before the end the trial countdown
-// appears: day 10 of a 14-day trial, as the board puts it.
+// appears: the last 4 days of the 15-day workspace trial.
 const TrialBannerDays = 4
 
 // DataRetentionAfterStop is how long data is kept once the console goes

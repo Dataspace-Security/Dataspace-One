@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SIEM forwarding | Dataspace One Docs</title>
+<meta name="description" content="What Failing means, why a quiet workspace looks behind, and how a test send works.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/support/siem/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>SIEM forwarding</h1>
+<p class="lede">Written from the code on 24 November 2026. Not yet exercised in a live incident. Outbound event webhooks on the Developers page are a different path and are not this article.</p>
+<h2>How forwarding works</h2>
+<p>The forwarder runs only on a process that serves the console. About every ten seconds it walks every enabled destination, takes a five-minute lease so two replicas do not double-send, and reads events up to thirty seconds old, at most eight batches of 250. Events below the destination's minimum risk, 40 unless you changed it, are not sent. The cursor moves past everything it read. A failed send records the error and leaves the cursor where it was. The next pass retries the same events. Nothing is dropped. Delivery is at least once, so the receiver should accept a duplicate.</p>
+<p>Kinds are syslog over TCP, syslog over TLS (RFC 5424 header, CEF body), a JSON webhook signed with <code>X-Dataspace-Signature</code>, and Splunk HEC. Secrets are sealed under the key-encryption key.</p>
+<h2>How severe</h2>
+<table>
+<thead><tr><th>Situation</th><th>Severity</th></tr></thead>
+<tbody>
+<tr><td>Forwarding stopped for several workspaces, or the forwarder is not running</td><td>Sev1</td></tr>
+<tr><td>One workspace's feed is down or hours behind, and the fault is on this side</td><td>Sev2</td></tr>
+<tr><td>One destination is failing because of the collector, the firewall, or the token</td><td>Sev3</td></tr>
+<tr><td>A question about format or fields</td><td>Sev4</td></tr>
+</tbody>
+</table>
+<h2>First five minutes</h2>
+<ol>
+<li>On the SIEM page, Health says Failing with the last error, or Delivering with the last success. Sent is the running total. Send test posts one synthetic event, ignores the minimum risk, waits up to twenty seconds, and shows the error at once. Changing a destination and sending a test need an admin.</li>
+<li>The public status line Webhooks and SIEM counts SIEM and ticketing destinations. It turns degraded only when destinations of two or more workspaces are failing. One workspace's collector can be down and the status page stays green.</li>
+<li>In the console log, look for siem delivery failed, siem forwarder pass failed, and could not record siem failure.</li>
+<li>Read "behind" carefully. The cursor moves only when there are events to read. A workspace that produced nothing for an hour looks an hour behind with nothing owed. If a count of events after the cursor is zero, nothing is late.</li>
+</ol>
+<h2>What the error usually means</h2>
+<table>
+<thead><tr><th>Error</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td>A private, loopback, or link-local address is not allowed</td><td>The hosted service refuses those, including a hostname that resolves to one. The collector needs a public address, or the workspace runs the private edition, which allows private addresses.</td></tr>
+<tr><td>Must be https, or must be host and port</td><td>Correct the URL. Plain HTTP is allowed only on the private edition.</td></tr>
+<tr><td>Timeout, connection refused, no such host</td><td>Usually the collector, the firewall, or DNS from the API host. Dial waits five seconds, the write ten.</td></tr>
+<tr><td>TLS or certificate errors</td><td>The collector's certificate is not trusted by this process. Fix the certificate. Do not disable verification to make the feed move.</td></tr>
+<tr><td>401 or 403 from Splunk or the webhook</td><td>The token or the HMAC secret on the collector does not match what was saved. Rotate it on both sides. The secret is shown once when it is set.</td></tr>
+<tr><td>Health stays Failing and Send test succeeds</td><td>The test ignores minimum risk. Real events may all be under the threshold, or the cursor is stuck on a batch the collector rejects. Lower the threshold or read the last error from a real pass, not the test.</td></tr>
+</tbody>
+</table>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

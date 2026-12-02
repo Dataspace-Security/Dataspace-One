@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sign in and workspaces | Dataspace One Docs</title>
+<meta name="description" content="Every sign-in method, roles, and how a workspace is created.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/sign-in/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>Sign in and workspaces</h1>
+<p class="lede">The sign-in card is your work email and Continue. Every other door is drawn only when this deployment can complete it. A missing button is off, not hidden.</p>
+<h2>Work email and a code</h2>
+<p><span class="tag ok">Shipped</span> Six digits, ten minutes, single-use, five wrong tries spend it. It signs in an account that already exists. It does not create one. It is off until the server has a mail relay.</p>
+<p>If the domain of the address is a verified domain of a workspace, Continue already knows where to send you. If it is not, the page asks for the workspace name. Verifying the domain is the first unfinished step of Get started: publish the DNS TXT record, then press Verify.</p>
+<p>The sentence "a sign-in code is on its way" is the same whether or not the account exists and whether or not the send worked. When nothing arrives, use <a href="/docs/support/sign-in/">Sign-in and the code email</a>.</p>
+<h2>The workspace's own single sign-on</h2>
+<p><span class="tag ok">Shipped</span> Each workspace configures its own Google Workspace, Microsoft Entra ID, Okta, or SAML provider under Settings, Sign-in. Picking a preset only fills the issuer shape. Verification is the same for all of them. Roles come from this product's own records. An unknown person is refused unless the workspace has turned on automatic provisioning.</p>
+<p>While "Require single sign-on" is on, the emailed code is refused for members. Single sign-on, the owner recovery code, and an open break-glass window stay available. Turning that setting off asks for a second factor.</p>
+<h2>Continue with Google</h2>
+<p><span class="tag part">Partial</span> A deployment-wide button, separate from a workspace's own provider. It appears only when the operator has set both a Google client id and a client secret, and an owner or admin has allowed it for the workspace. It signs in an existing member whose Google account uses the same verified email. It never creates a user or a workspace, and it does not change a role. It is not a second factor. A workspace that requires its own single sign-on refuses the shared button unless that workspace's own provider is Google.</p>
+<h2>Password, passkey, recovery, and the development token</h2>
+<p>These sit under More options, and only when the deployment has them.</p>
+<ul>
+<li><span class="tag part">Partial</span> Email and password is a private single-workspace install only. The hosted service does not offer it.</li>
+<li><span class="tag ok">Shipped</span> A passkey, when WebAuthn is on and the browser supports it. The passkey is the whole sign-in.</li>
+<li><span class="tag ok">Shipped</span> Owner recovery. The code is shown once when single sign-on is saved, or minted by an owner under Security controls. It buys a short session to repair the identity provider or the IP allow-list.</li>
+<li><span class="tag part">Partial</span> An access token appears only while the server was started with a development principal. It is not a customer sign-in.</li>
+</ul>
+<h2>Service accounts</h2>
+<p><span class="tag ok">Shipped</span> For scripts, not for a person at the sign-in card. An admin mints a bearer token, shown once, with a mandatory expiry up to about 400 days. Rotate by minting the replacement, then revoking the old one. Disable the account to kill every token it issued. Each token records when it was last used.</p>
+<h2>Sessions and your own activity</h2>
+<p>Settings lists every place your account is signed in: browser, IP, last active. End one session without ending the one you are using. My activity is a plain-language history of your own console actions. It is not a view for the person whose USB copy was blocked. That person usually has no console account.</p>
+<h2>Roles</h2>
+<ul>
+<li><strong>Owner</strong> changes the plan and manages roles, as well as everything an admin can do.</li>
+<li><strong>Admin</strong> configures single sign-on, policies, device groups, retention, and users.</li>
+<li><strong>Analyst</strong> triages incidents, assigns them, queries a live device, and decides approval requests. Evidence behind a match needs a separate grant.</li>
+<li><strong>Auditor</strong> reads. An auditor does not act on a live device. Incident notes, decided approvals, and policy history are readable.</li>
+</ul>
+<p>Custom roles that add permissions on top of a built-in role are in the tree and are not treated as available here until they have been verified. A custom role, where it exists, never removes access.</p>
+<h2>Create a workspace</h2>
+<p><span class="tag ok">Shipped</span> On a server started with sign-up enabled, Create a workspace asks for your name and a work email. Personal mailboxes are refused. The organisation name and the address come from the email's domain. The first workspace keeps its data in India and starts as a 15-day Team trial. Entering the emailed code creates the workspace, the owner, and the session together.</p>
+<p>After you are in: rename the workspace under Workspaces, change the plan under Billing, or create another workspace in Frankfurt or Oregon. The first workspace's events stay in India. Inviting the team is optional on the last step and can be done later from Members.</p>
+<p>Older console builds still ask for the organisation, the address, the region, and the plan on that form. This release does not.</p>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>
