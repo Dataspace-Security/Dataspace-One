@@ -36,6 +36,7 @@ import (
 // hosts its download links point at) and the MSRC API.
 var DefaultSourceHosts = []string{
 	"cdn.winget.microsoft.com",
+	"storeedgefd.dsx.mp.microsoft.com",
 	"raw.githubusercontent.com",
 	"www.catalog.update.microsoft.com",
 	"catalog.update.microsoft.com",

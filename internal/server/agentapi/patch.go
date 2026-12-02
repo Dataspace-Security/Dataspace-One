@@ -29,6 +29,13 @@ const (
 // patchStreamTimeout is how long one streamed package response may take.
 const patchStreamTimeout = 30 * time.Minute
 
+// maxPatchStreams is how many fleet packages the API tier streams at once.
+// Each stream is copied from disk to the device; the cap keeps a mass
+// rollout from opening one reader per device in the same process.
+const maxPatchStreams = 8
+
+var patchStreamSlots = make(chan struct{}, maxPatchStreams)
+
 // maxPatchIDLen bounds the identifiers in a patch request; real ones are
 // short business keys ("d-<12 hex>", vendor package ids).
 const maxPatchIDLen = 256
@@ -177,6 +184,15 @@ func (s *Server) handlePatchContent(w http.ResponseWriter, r *http.Request) {
 	deployment, pkg := r.PathValue("deployment"), r.PathValue("package")
 	if deployment == "" || pkg == "" || len(deployment) > maxPatchIDLen || len(pkg) > maxPatchIDLen {
 		writeError(w, http.StatusBadRequest, "malformed request")
+		return
+	}
+
+	select {
+	case patchStreamSlots <- struct{}{}:
+		defer func() { <-patchStreamSlots }()
+	default:
+		w.Header().Set("Retry-After", "15")
+		writeError(w, http.StatusTooManyRequests, "the server is already streaming patches to other devices; try again shortly")
 		return
 	}
 

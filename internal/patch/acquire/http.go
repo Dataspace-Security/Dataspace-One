@@ -18,6 +18,10 @@ import (
 	"time"
 )
 
+func asHTTP(err error, target **HTTPStatusError) bool {
+	return errors.As(err, target)
+}
+
 const (
 	// DefaultUserAgent identifies the tool to Microsoft endpoints.
 	DefaultUserAgent = "offpatch-pmctl/1 (+acquisition zone)"
@@ -69,6 +73,9 @@ func clientOrDefault(c *http.Client) *http.Client {
 type HTTPStatusError struct {
 	Method, URL string
 	Code        int
+	// RetryAfter is the pause the server asked for with Retry-After.
+	// Zero means the server did not say.
+	RetryAfter time.Duration
 }
 
 func (e *HTTPStatusError) Error() string {
@@ -88,6 +95,11 @@ const readAttempts = 3
 // RetryBackoff is the wait before retry n (1-based); tests shorten it.
 var RetryBackoff = func(n int) time.Duration { return time.Duration(n*n) * 2 * time.Second }
 
+// maxReadWait caps how long one page request sleeps on Retry-After.
+// The host is still paused for the full period, up to maxSitePause, so the
+// rest of the run does not hammer it. Tests set this to zero.
+var maxReadWait = 30 * time.Second
+
 func retryable(err error) bool {
 	var he *HTTPStatusError
 	if errors.As(err, &he) {
@@ -99,10 +111,24 @@ func retryable(err error) bool {
 // doRead performs req and returns the body (bounded by limit) for a 200
 // response, retrying transient failures up to readAttempts times.
 func doRead(ctx context.Context, hc *http.Client, req *http.Request, limit int64) ([]byte, error) {
+	host := ""
+	if req.URL != nil {
+		host = req.URL.Hostname()
+	}
+	if err := sitePaused(host); err != nil {
+		return nil, err
+	}
 	var lastErr error
 	for attempt := 1; attempt <= readAttempts; attempt++ {
 		if attempt > 1 {
-			t := time.NewTimer(RetryBackoff(attempt - 1))
+			wait := RetryBackoff(attempt - 1)
+			if ra := retryAfterOf(lastErr); ra > wait {
+				wait = ra
+			}
+			if wait > maxReadWait {
+				wait = maxReadWait
+			}
+			t := time.NewTimer(wait)
 			select {
 			case <-ctx.Done():
 				t.Stop()
@@ -120,13 +146,16 @@ func doRead(ctx context.Context, hc *http.Client, req *http.Request, limit int64
 		}
 		b, err := doReadOnce(hc, r, limit)
 		if err == nil {
+			noteSiteOK(host)
 			return b, nil
 		}
 		lastErr = err
 		if ctx.Err() != nil || !retryable(err) {
+			noteSiteResult(host, err)
 			return nil, err
 		}
 	}
+	noteSiteResult(host, lastErr)
 	return nil, fmt.Errorf("%w (after %d attempts)", lastErr, readAttempts)
 }
 
@@ -141,7 +170,7 @@ func doReadOnce(hc *http.Client, req *http.Request, limit int64) ([]byte, error)
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
-		return nil, &HTTPStatusError{Method: req.Method, URL: req.URL.Redacted(), Code: resp.StatusCode}
+		return nil, &HTTPStatusError{Method: req.Method, URL: req.URL.Redacted(), Code: resp.StatusCode, RetryAfter: retryAfterHeader(resp.Header.Get("Retry-After"))}
 	}
 	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {

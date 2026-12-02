@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Console experience | Dataspace One Docs</title>
+<meta name="description" content="The console (`web/console`, Vite + React) is one application with one set of pages. How it is laid out is a function of the viewport, decided in two places t...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/console/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Console experience</h1>
+<p class="lede">The console (<code>web/console</code>, Vite + React) is one application with one set of pages. How it is laid out is a function of the viewport, decided in two places that are written from the same numbers: <code>src/lib/responsive.ts</code> holds the breakpoints and the small-screen navigation rules as plain functions with tests, and <code>src/styles.css</code> carries the matching media queries. This file is where the shell&#x27;s own behaviour is written down; a page&#x27;s behaviour stays in the pillar that owns the page.</p>
+<h2 id="status">Status</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Items</th></tr></thead><tbody><tr><td>Shipped</td><td>1</td></tr></tbody></table></div>
+<h2 id="shipped">Shipped</h2>
+<h3 id="small-screens">Small screens</h3>
+<p><code>src/lib/responsive.ts</code>, <code>src/lib/useMediaQuery.ts</code>, <code>src/components/Sidebar.tsx</code>, <code>src/components/Topbar.tsx</code>, the phone section at the end of <code>src/styles.css</code>, and small changes to the six pages a person is likely to open from a phone. Boards: <code>design/console/boards/Phone*.dc.html</code> and <code>TabletOverview.dc.html</code>.</p>
+<ul><li><strong>Three layouts, two numbers.</strong> Below 900px is a phone, 900px to 1180px is a</li><li><strong>Phone shell.</strong> The sidebar becomes a fixed bottom tab bar (<code>.phone-tabs</code>):</li><li><strong>Tablet shell.</strong> The sidebar collapses to a 72px icon rail (<code>.rail-nav</code>): 44px</li><li><strong>Pages at phone width.</strong> Done in CSS first. Grids go to one column, stat tiles</li><li><strong>Verifying it.</strong> <code>scripts/mock-api.mjs</code> serves the built console with fixture</li><li><strong>Not built, and why.</strong> The boards&#x27; phone Devices sheet shows a per-device</li></ul>
+<h2 id="related-pillars">Related pillars</h2>
+<ul><li><a href="/docs/incidents/">05 Incident response &amp; risk</a> -- the Incidents and</li><li><a href="/docs/fleet/">06 Fleet visibility</a> -- the Devices and Events pages,</li><li><a href="/docs/policies/">04 Policy enforcement</a> -- the Rollout page.</li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

@@ -3,52 +3,58 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>A device stopped reporting | Dataspace One Docs</title>
-<meta name="description" content="What to check when Last seen stops moving, a new install never appears, or a fleet goes quiet.">
+<title>Runbook: a device, or a fleet, stopped reporting | Dataspace One Docs</title>
+<meta name="description" content="Status: written from the code (2026-11-24); not yet exercised in a live incident.">
 <link rel="canonical" href="https://one.dataspacesecurity.com/docs/support/agent/">
 <link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/site-assets/docs.css">
 </head>
 <body class="docs">
 <div id="docs-app"><main><article>
+<h1>Runbook: a device, or a fleet, stopped reporting</h1>
+<p class="lede">Status: written from the code (2026-11-24); not yet exercised in a live incident.</p>
+<h2 id="when-to-use-this">When to use this</h2>
+<p>A device&#x27;s &quot;Last seen&quot; on the Devices page stopped moving, a customer says machines vanished from the console, a new install never appeared, or <code>DLPFleetGoneQuiet</code> fired. Agents keep enforcing their last bundle while they cannot report, and keep events on disk (encrypted spool, 500 MB cap, no age limit; <code>internal/agent/config/config.go</code>, <code>internal/agent/spool</code>), so a silent device is a visibility problem first and a data-loss problem only once <code>dssone_endpoint_events_dropped_total</code> moves.</p>
+<h2 id="severity-docs-slo-md">Severity (docs/SLO.md)</h2>
+<div class="table-wrap"><table><thead><tr><th>Situation</th><th>Severity</th></tr></thead><tbody><tr><td>Most of a fleet, or devices of several tenants, not reporting; or endpoints dropping events</td><td>Sev1</td></tr><tr><td>One tenant&#x27;s fleet, or one site, not reporting; new installs failing for a tenant</td><td>Sev2</td></tr><tr><td>One device, or a handful with an obvious local cause</td><td>Sev3</td></tr><tr><td>&quot;Why is this laptop shown as silent?&quot; with nothing broken</td><td>Sev4</td></tr></tbody></table></div>
+<h2 id="first-five-minutes">First five minutes</h2>
+<ol><li><strong>Status page</strong> <code>/public/status</code>: &quot;Agent API&quot; and &quot;Event ingestion&quot;. Both only probe the</li><li><strong>The listener from outside</strong> (the name and port in <code>DLP_AGENT_URL</code>):</li><li><strong>Metrics</strong> on the ingest process (<code>-metrics-addr</code>; on the ingest host <code>127.0.0.1:9100</code>):<ul><li><code>rate(dssone_http_requests_total{listener=&quot;agent&quot;,route=&quot;/api/agent/v1/heartbeat&quot;}[5m])</code> by <code>status</code>. Healthy is roughly one <code>2xx</code> per device per minute (heartbeat 60 s, jittered). <code>4xx</code> rising means devices arrive and are refused (401).</li><li><code>dssone_events_total{outcome=...}</code>, <code>dssone_events_rejected_total</code>, <code>dssone_ingest_throttled_total</code>, <code>dssone_enrollments_total{outcome=...}</code>.</li><li>Alerts in <code>deploy/monitoring/alert-rules.yml</code>: <code>DLPFleetGoneQuiet</code>, <code>DLPEndpointSpoolBackingUp</code>, <code>DLPEndpointsDroppingEvents</code>, <code>DLPControlPlaneRejectingEvents</code>.</li><li><code>dssone_fleet_devices</code> and <code>dssone_endpoint_spool_events(_max)</code> are published only by a process that serves the console (api or combined) and has <code>-metrics-addr</code>; the Temps CMD in <code>.github/workflows/deploy-temps.yml</code> passes none. <code>dssone_fleet_devices</code> counts every enrolled, non-retired, non-quarantined device whether or not it reports, so it does not fall when devices go quiet.</li></ul></li><li><strong>Console, Devices page</strong>: the &quot;Last seen&quot; column, the &quot;Coverage gaps&quot; chip (a device is</li><li><strong>Server log</strong> on the ingest host: <code>docker compose logs --tail 200 ingest</code> (from</li></ol>
+<p>There is no per-device heartbeat history: <code>devices.last_seen_at</code> and the <code>health_*</code> columns hold only the latest beat.</p>
+<h2 id="read-only-queries">Read-only queries</h2>
+<p>Run as <code>dlp_system</code> or the superuser (<code>dlp_app</code> sees only a bound tenant under RLS).</p>
+<pre><code>-- Which tenants have devices that stopped checking in.
+select t.slug,
+       count(*) filter (where d.last_seen_at &gt; now() - interval &#x27;10 minutes&#x27;) as seen_10m,
+       count(*) filter (where d.last_seen_at &lt;= now() - interval &#x27;10 minutes&#x27;) as older,
+       count(*) filter (where d.last_seen_at is null) as never,
+       max(d.last_seen_at) as latest
+from devices d join tenants t on t.id = d.tenant_id
+where d.retired_at is null
+group by t.slug order by older desc;
 
-<h1>A device stopped reporting</h1>
-<p class="lede">Written from the code on 24 November 2026. Not yet exercised in a live incident. A silent agent keeps enforcing its last bundle and keeps events on an encrypted spool (500 MB, no age limit). It is a visibility problem until the endpoint starts dropping events.</p>
-<h2>How severe</h2>
-<table>
-<thead><tr><th>Situation</th><th>Severity</th></tr></thead>
-<tbody>
-<tr><td>Most of a fleet, or several workspaces, not reporting, or endpoints dropping events</td><td>Sev1</td></tr>
-<tr><td>One workspace, or one site, or new installs failing for one workspace</td><td>Sev2</td></tr>
-<tr><td>One device, or a handful with an obvious local cause</td><td>Sev3</td></tr>
-<tr><td>A question about a laptop that is shown as silent and nothing is broken</td><td>Sev4</td></tr>
-</tbody>
-</table>
-<h2>First five minutes</h2>
-<ol>
-<li>Open the public status page. Agent API and Event ingestion only prove the database answers. Green does not prove a laptop can reach the listener. Red means the database is the incident.</li>
-<li>From outside, connect to the agent host and port. A heartbeat posted with no client certificate should answer 401. That means the network, TLS, and the listener are up. A timeout or a TLS error is the incident.</li>
-<li>On the ingest process, heartbeats should be about one success per device per minute. A rising count of client errors means devices arrive and are refused. Watch events rejected, ingest throttled, and enrolments.</li>
-<li>On Devices, Last seen and the Coverage gaps chip. A device is silent after the workspace's silent hours, 24 by default. Needs attention does not include silence until the 60-day quarantine.</li>
-<li>On the ingest log, look for agent authentication failed, certificate recovery refused, rate limited, ingest failed, and heartbeat failed.</li>
-</ol>
-<p>There is no per-device heartbeat history. Last seen and the health columns hold only the latest beat.</p>
-<h2>What the symptom usually means</h2>
-<table>
-<thead><tr><th>What you see</th><th>Likely cause</th><th>What to do</th></tr></thead>
-<tbody>
-<tr><td>Every device, every workspace, and almost no heartbeats</td><td>The listener is down or unreachable</td><td>Restore the listener. Devices retry with backoff up to five minutes and then drain their spools.</td></tr>
-<tr><td>The listener certificate is expired</td><td>It was not renewed</td><td>Renew it and restart the listener.</td></tr>
-<tr><td>Every call is 401, and the log says no client certificate</td><td>Something ends TLS in the middle: a proxy, an HTTP route, a TLS-inspecting proxy</td><td>The agent host must be DNS-only, with TLS passed through. Do not re-enrol. It will not help.</td></tr>
-<tr><td>Everything refused after an ingest redeploy</td><td>The key-encryption key on the ingest host differs from the console</td><td>Put the console's key on the ingest host.</td></tr>
-<tr><td>One device logs that its certificate was rejected</td><td>Revoked, or superseded by a re-enrolment of the same machine</td><td>Re-enrol. Purging discards events that were not delivered. Reinstate a retired device first.</td></tr>
-<tr><td>The device was off longer than its 30-day certificate</td><td>Expected. The agent recovers its certificate itself</td><td>None, unless recovery is refused. Then the certificate was revoked or replaced, and it needs a re-enrolment.</td></tr>
-<tr><td>The agent says the clock is far ahead</td><td>The device clock is wrong</td><td>Fix the clock.</td></tr>
-<tr><td>New installs answer 403</td><td>Token expired, used up, or revoked; machine retired; private-edition seats exhausted</td><td>Mint a new token. Reinstate a retired machine.</td></tr>
-<tr><td>New installs answer 429</td><td>Thirty enrolments per five minutes per source address. An office behind one NAT shares that</td><td>Wait five minutes or stagger the rollout. Install does not retry a 429.</td></tr>
-</tbody>
-</table>
+-- One device, and its certificates.
+select d.id, d.os, d.agent_version, d.enrolled_at, d.last_seen_at, d.quarantined_at, d.retired_at,
+       d.health_spool_depth, d.health_events_dropped, d.health_user_mode, d.health_reported_at
+from devices d join tenants t on t.id = d.tenant_id
+where t.slug = &#x27;&lt;tenant-slug&gt;&#x27; and d.hostname = &#x27;&lt;hostname&gt;&#x27;;
+select serial_number, not_after, revoked_at from device_certificates
+where device_id = &#x27;&lt;device-id&gt;&#x27; order by not_after desc limit 3;
 
+-- Enrolment and recovery throttle buckets (keyed by source address).
+select key, window_start, attempts from login_rate_limits
+where key like &#x27;enroll:%&#x27; or key like &#x27;recover:%&#x27; order by attempts desc limit 20;</code></pre>
+<h2 id="diagnosis">Diagnosis</h2>
+<div class="table-wrap"><table><thead><tr><th>Symptom</th><th>Likely cause</th><th>How to confirm</th><th>Fix</th></tr></thead><tbody><tr><td>Every device of every tenant at once; heartbeat <code>2xx</code> and <code>4xx</code> both near zero</td><td>Listener down or unreachable: container stopped, ingest host cannot reach Postgres, DNS or the Temps TLS route changed</td><td>Step 2 fails; <code>docker compose ps</code>; the container&#x27;s healthcheck (<code>/readyz</code> on 8080)</td><td>Restore the listener (<code>deploy/ingest-host/README.md</code>). Devices retry with backoff up to 5 min and drain their spools; nothing to do on them</td></tr><tr><td>Step 2 shows an expired certificate</td><td>Listener certificate not renewed</td><td><code>NotAfter</code> in the openssl output; <code>sudo certbot renew --dry-run</code></td><td>Renew; <code>renew-hook.sh</code> copies it and restarts the listener</td></tr><tr><td>Devices reach us but every call is 401; enrolment may still succeed</td><td>Something ends TLS between device and listener, so the client certificate never arrives: Cloudflare proxy turned on (must be DNS only), an HTTP rather than TLS route in Temps, a TLS-inspecting corporate proxy</td><td>Server log <code>agent authentication failed</code> with <code>no client certificate presented</code>; the issuer in step 2, run from the customer network, is not the listener&#x27;s</td><td>DNS only, a TLS (SNI passthrough) route, a proxy bypass for the agent host. Do not re-enrol: it will not help. (Derived from the code, <code>agentapi/handlers.go</code> <code>requireDevice</code>; not yet seen in the field)</td></tr><tr><td>Devices connect but all are refused after an ingest redeploy</td><td><code>DLP_CA_KEK</code> on the ingest host differs from the console&#x27;s</td><td>Per <code>deploy/ingest-host/README.md</code></td><td>Put the console&#x27;s key in <code>secrets/ca_kek</code></td></tr><tr><td>One device: agent logs <code>control plane rejected our certificate; re-enrollment may be required</code> every 15 min</td><td>Its certificate was revoked, or superseded by a re-enrolment of the same machine id elsewhere</td><td>Server log reason <code>certificate has been revoked</code> or <code>certificate is not recognised</code>; <code>revoked_at</code> above</td><td>Re-enrol: <code>dssone-agent uninstall -purge</code> (with <code>-code</code> if tamper protection is on), then <code>dssone-agent install &lt;enrolment-code&gt;</code>. <code>-purge</code> discards undelivered events. A retired device must be reinstated first</td></tr><tr><td>Device was off longer than its 30-day certificate</td><td>Expected: the agent recovers by itself (<code>/api/agent/v1/certificate/recover</code>)</td><td>Audit <code>device.certificate.recover</code></td><td>None. If refused (403), the agent logs <code>will not renew our expired certificate</code> and retries hourly: the certificate was revoked or replaced; re-enrol</td></tr><tr><td>Agent logs <code>the system clock is far ahead of the control plane&#x27;s</code></td><td>Device clock wrong</td><td>Device time</td><td>Fix the clock</td></tr><tr><td>New installs fail with <code>enroll rejected: 403</code></td><td>Token expired, used up or revoked; machine retired; licence seats (private edition)</td><td><code>dssone_enrollments_total{outcome=&quot;rejected&quot;}</code>; audit <code>device.enroll.rejected</code> (written only when the token itself was valid)</td><td>New token from the Enrollment page; reinstate a retired machine</td></tr><tr><td>New installs fail with <code>429 ... too many attempts</code></td><td>Enrolment throttle: 30 per 5 minutes per source address (<code>agentapi/ratelimit.go</code>). A whole office behind one NAT shares it</td><td><code>enroll:</code> rows above; <code>rate limited</code> in the server log</td><td><code>enroll</code> and <code>install</code> try once and exit non-zero, they do not retry a 429 (<code>client.Enroll</code>). Re-run after 5 minutes, or stagger the rollout</td></tr><tr><td>Device checks in but its spool grows</td><td>Uploads refused: tenant ingest cap (429), events rejected, or 5xx</td><td><code>dssone_ingest_throttled_total</code>, <code>dssone_events_rejected_total</code>, <code>ingest failed</code> in the log; agent log <code>event rejected by control plane</code></td><td>Throttled batches stay spooled and drain; rejected events are lost, so find the reason label</td></tr><tr><td>One device silent, nothing in any log</td><td>Agent not running, machine off, or a per-user install whose user is signed out (<code>health_user_mode</code>)</td><td>Service status below</td><td>Start the service; prefer a system install</td></tr><tr><td>Many devices of one site silent</td><td>The site needs a proxy, or lost egress to the agent host and port</td><td>Step 2 from that site</td><td><code>install -proxy &lt;host:port&gt;</code>, or <code>HTTPS_PROXY</code> / the WinHTTP setting</td></tr><tr><td>Devices dark after the listener moved</td><td>Each device keeps the address it enrolled with (<code>server_url</code> in <code>config.json</code>)</td><td><code>config.json</code> on a device</td><td>Publish the old address again during the move (<code>deploy/ingest-host/docker-compose.yml</code>)</td></tr></tbody></table></div>
+<p>Quarantine (60 days of silence, <code>internal/server/maintenance/quarantine.go</code>) is only a flag and a <code>device.offline</code> webhook. It clears on the next heartbeat; nothing needs to be undone.</p>
+<h2 id="on-the-device">On the device</h2>
+<ul><li><code>dssone-agent status</code> prints the device id, machine id, enrolment time and data directory.</li><li>Service: Windows <code>sc query DataspaceDLPAgent</code>; Linux <code>systemctl status DataspaceDLPAgent</code> and</li><li>Data directory: <code>C:\ProgramData\Dataspace\DLP</code>, <code>/Library/Application Support/Dataspace/DLP</code>,</li><li>Logs: <code>agent.log</code> in the data directory on macOS and for per-user installs on Windows; the</li><li>The agent logs at Info. A failed heartbeat, upload or policy poll is logged at Debug and so</li></ul>
+<h2 id="what-to-tell-the-customer">What to tell the customer</h2>
+<blockquote><p>We are looking into devices not reporting to the console since &lt;time&gt;. Your agents keep enforcing their current policy and hold their events locally; they will send them when the connection is back. We will update you by &lt;time&gt;.</p></blockquote>
+<p>For a single device, ask for the hostname, whether it is switched on and online, and the output of the curl check in step 2 run from that machine.</p>
+<h2 id="escalate-when">Escalate when</h2>
+<ul><li>More than one tenant is affected, or <code>dssone_endpoint_events_dropped_total</code> is rising.</li><li>The listener is down and the ingest host is not yours to restart.</li><li>Devices are refused with a reason you cannot match to the table above.</li></ul>
+<h2 id="after-the-incident">After the incident</h2>
+<p>Record: start and end of silence (from <code>last_seen_at</code>), tenants and device counts, the cause, whether any events were dropped (<code>health_events_dropped</code> per device), and anything changed on the ingest host, DNS or certificates.</p>
 </article></main></div>
 <script src="/site-assets/docs.js"></script>
 </body>

@@ -4,50 +4,62 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Backup and restore | Dataspace One Docs</title>
-<meta name="description" content="What a complete backup contains, and what a restore must prove before you trust it.">
+<meta name="description" content="How to back up a DSS ONE control plane and how to bring one back from a backup, for the three Postgres shapes this repository deploys. The incident-time deci...">
 <link rel="canonical" href="https://one.dataspacesecurity.com/docs/support/backup/">
 <link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/site-assets/docs.css">
 </head>
 <body class="docs">
 <div id="docs-app"><main><article>
-
 <h1>Backup and restore</h1>
-<p class="lede">The logical backup and restore path has been exercised on a local Postgres 16 with seeded data. The physical point-in-time path, and anything specific to the hosted cluster, has not been run from this repository. Where a fact about the hosted cluster is not recorded here, this page does not guess.</p>
-<h2>What a backup has to include</h2>
-<p>The server process holds no state. A backup is complete only when it covers every row that applies.</p>
-<table>
-<thead><tr><th>What</th><th>Without it</th></tr></thead>
-<tbody>
-<tr><td>The PostgreSQL database</td><td>Nothing comes back: workspaces, devices, events, policy, audit.</td></tr>
-<tr><td>The key-encryption key, stored apart from the database</td><td>Every sealed value is permanently unreadable: workspace certificate authorities, bundle signing keys, webhook and SIEM secrets.</td></tr>
-<tr><td>Role passwords and platform tokens</td><td>Recoverable by resetting them. The server does not start until you do.</td></tr>
-<tr><td>The object store, if one is configured</td><td>Evidence files, reports, and the log lake.</td></tr>
-<tr><td>The patch repository, if one is configured</td><td>Published patch packages. They can be republished from intake.</td></tr>
-<tr><td>The agent listener certificate</td><td>Re-issuable. Devices pin the certificate authority, not this leaf.</td></tr>
-</tbody>
-</table>
-<p>Store the key-encryption key apart from the database backups, with a different access list. Someone with both has every sealed secret. Someone with only the database has rows nobody can open.</p>
-<h2>Which database you are backing up</h2>
-<table>
-<thead><tr><th>Shape</th><th>Who runs backups</th></tr></thead>
-<tbody>
-<tr><td>Hosted service</td><td>The platform operator. This repository does not record whether the hosted cluster has WAL archiving or base backups, where they go, or how long they are kept. Confirm that before you promise a restore time.</td></tr>
-<tr><td>Your own Postgres</td><td>You. Managed Postgres or a self-managed cluster. The production notes in the repository are the guidance.</td></tr>
-<tr><td>Air-gapped bundle</td><td>You. One Postgres 16 container and a volume. There is no standby, so backups are the only protection.</td></tr>
-</tbody>
-</table>
-<h2>Logical backup</h2>
-<p>Take a consistent <code>pg_dump</code> of the one database at least daily, and before every release that ships a migration. Restore it onto the same major version or newer. The role that owns the schema cannot dump tenant tables: row-level security is forced, so that dump stops or, if row security is enabled for the dump, writes empty tables. Use a role that can read every table. The commands, the role grants, and the exact flags are in the operator runbook in the repository, <code>docs/runbooks/backup-restore.md</code>.</p>
-<h2>What restore must prove</h2>
-<ol>
-<li>Migrations have been applied to the restored database before the server starts.</li>
-<li>Row counts for workspaces, devices, and recent events match what you recorded at backup time.</li>
-<li>The audit chain verifies. A restore that breaks the chain is not a successful restore.</li>
-<li>The product's verify step opens every encrypted value with the key. A service that merely starts has not proved the key matches the rows.</li>
-</ol>
-<p>There is no stated recovery-time or recovery-point target. The drill that has been run was a small database, not production-scale data. Do not quote a number this page does not have.</p>
-
+<p class="lede">How to back up a DSS ONE control plane and how to bring one back from a backup, for the three Postgres shapes this repository deploys. The incident-time decision tree is <a href="/docs/support/disaster-recovery/">disaster-recovery.md</a>; the scheduled rehearsal is <a href="/docs/support/drill/">dr-drill.md</a>; the <code>-verify</code> output is explained in <a href="/docs/support/restore/#reading-the-verify-output">restore-drill.md</a>.</p>
+<p>Status: the logical backup and restore path below (<code>pg_dump</code>, <code>pg_restore</code>, <code>-migrate</code>, <code>-verify</code>, row counts, audit chain) is exercised by <code>scripts/restore-drill.sh</code>, which was run on a local Postgres 16 with seeded data (see <a href="/docs/support/drill/#drill-log">dr-drill.md</a>). The physical/PITR path and anything specific to the hosted cluster has <strong>not</strong> been run by the author of this page. Where a fact about the hosted cluster is not in this repository, this page says so instead of guessing.</p>
+<h2 id="what-you-are-protecting">What you are protecting</h2>
+<p>The <code>dssone-server</code> process holds no state. Everything is in these places, and a backup is only complete when it covers all that apply:</p>
+<div class="table-wrap"><table><thead><tr><th>What</th><th>Where</th><th>Without it</th></tr></thead><tbody><tr><td>The database</td><td>one PostgreSQL database (<code>dlp</code>)</td><td>nothing: tenants, devices, events, policy, audit</td></tr><tr><td>The key encryption key</td><td><code>DLP_CA_KEK</code> / <code>DLP_CA_KEK_FILE</code> (<code>secrets/ca_kek</code>), or the key manager key behind <code>DLP_KMS_*</code></td><td>every sealed value (tenant CAs, bundle signing keys, webhook and SIEM secrets) is permanently unreadable</td></tr><tr><td>Role passwords and platform tokens</td><td><code>.env</code> / <code>~/dssone/secrets.env</code> / Temps environment</td><td>recoverable: reset them, but the server cannot start until you do</td></tr><tr><td>Object store, if <code>-objectstore-backend</code> is set</td><td>S3 / MinIO bucket, or the <code>fs</code> directory</td><td>evidence files, reports and the log lake</td></tr><tr><td>Patch repository, if <code>-patch-repo-dir</code> is set</td><td>that directory (or the object store)</td><td>published patch packages; re-publishable from intake</td></tr><tr><td>Agent listener TLS certificate</td><td><code>deploy/ingest-host</code> (<code>issue-cert.sh</code>)</td><td>re-issuable; devices pin the CA, not this leaf</td></tr></tbody></table></div>
+<p><strong>Store the KEK backup apart from the database backups.</strong> A thief with both has every sealed secret; an operator with only the database has rows nobody can open. Two different locations, two different access lists.</p>
+<h2 id="the-three-shapes">The three shapes</h2>
+<div class="table-wrap"><table><thead><tr><th>Shape</th><th>Postgres</th><th>Who runs backups</th></tr></thead><tbody><tr><td>Hosted service on Temps (<code>deploy/temps/deploy.sh</code>)</td><td><code>postgres-main</code>, three members on the Temps mesh; the current primary is the member whose role agent answers <code>up</code> on port 6268</td><td>the platform operator. <strong>This repository does not record whether <code>postgres-main</code> has WAL archiving or base backups configured, where they go, or how long they are kept.</strong> Confirm it and write the answer into the table at the end of this page.</td></tr><tr><td>Your own Postgres (<code>deploy/production/</code>)</td><td>managed (RDS, Cloud SQL, Azure) or self-managed Patroni</td><td>you; POSTGRES_HA.md is the guidance</td></tr><tr><td>Air-gapped bundle (<code>deploy/airgap/</code>)</td><td>one <code>postgres:16</code> container, volume <code>pgdata</code></td><td>you; there is no standby, so backups are the only protection</td></tr></tbody></table></div>
+<h2 id="backups">Backups</h2>
+<h3 id="1-logical-pg-dump-every-shape">1. Logical: <code>pg_dump</code> (every shape)</h3>
+<p>A consistent snapshot of the one database, restorable anywhere with the same major version or newer. Take it at least daily, and before every release that ships a migration.</p>
+<pre><code># Run on a host that can reach the database, as a role that can read every table.
+# The superuser is simplest. dlp_migrate owns the schema but every tenant table is
+# FORCE ROW LEVEL SECURITY, so its pg_dump stops with &quot;query would be affected by
+# row-level security policy&quot; (or, with --enable-row-security, dumps empty tables).
+pg_dump --format=custom --file=&quot;dlp-$(date -u +%Y%m%dT%H%MZ).dump&quot; &quot;$SUPERUSER_URL&quot;</code></pre>
+<ul><li><strong>On Temps</strong>, point it at the current primary or at a standby. Find the primary the way</li><li><strong>Air-gapped</strong>: <code>docker compose exec -T postgres pg_dump -U postgres --format=custom dlp &gt; dlp.dump</code></li><li>Encrypt the file before it leaves the host, and copy it off the host. A dump on the same</li><li>Keep enough generations to cover your slowest &quot;we noticed late&quot; window, not only the last</li></ul>
+<p>A logical dump is the right tool for: restoring into a scratch database for a drill, moving to a new cluster, and recovering from &quot;the cluster is gone&quot;. It is the wrong tool for &quot;the minute before a bad <code>DELETE</code>&quot;: that is PITR.</p>
+<h3 id="2-physical-and-point-in-time-wal-archiving-ha-clusters">2. Physical and point-in-time: WAL archiving (HA clusters)</h3>
+<p>Continuous WAL archiving plus periodic base backups (pgBackRest or WAL-G), so a restore can target a moment in time. Settings, a cadence and the restore command are in POSTGRES_HA.md. On a managed database, turn on the provider&#x27;s automated backups and PITR. Multi-AZ replication is not a backup: it replicates a bad <code>DELETE</code> faithfully.</p>
+<h3 id="3-the-key">3. The key</h3>
+<pre><code># Wherever the KEK lives today (example: the production compose secret)
+install -m 0400 deploy/production/secrets/ca_kek /secure/offline/location/ca_kek-$(date -u +%Y%m%d)</code></pre>
+<p>Record which KEK was current at each backup. After a rotation (<code>-rekey</code>), backups taken before it need the <strong>old</strong> key; keep it until the last backup sealed under it has expired.</p>
+<h3 id="4-check-every-backup-not-only-the-first">4. Check every backup, not only the first</h3>
+<p>A backup nobody has restored is a hope. Run <code>scripts/restore-drill.sh</code> against a recent backup at least monthly (<a href="/docs/support/drill/">dr-drill.md</a>), and the full drill quarterly.</p>
+<h2 id="restore">Restore</h2>
+<h3 id="a-whole-database-from-a-dump">A. Whole database, from a dump</h3>
+<p>Use this when the database is gone or unusable and a dump is the newest good copy.</p>
+<ol><li><strong>Stop writers.</strong> Scale the console and the agent listener to zero (Temps: stop the</li><li><strong>Create an empty database and the roles.</strong> On a new or repaired cluster:</li></ol>
+<p>``<code>sh createdb dlp_restored psql -d dlp_restored -v migrate_password=... -v app_password=... -v system_password=... \ -f deploy/bootstrap.sql </code>``</p>
+<p>Roles are cluster-wide. If they already exist, <code>bootstrap.sql</code> leaves them and their passwords alone and only fixes schema ownership.</p>
+<ol><li><strong>Restore.</strong></li></ol>
+<p>``<code>sh pg_restore --clean --if-exists --dbname=dlp_restored dlp-YYYYMMDDTHHMMZ.dump </code>``</p>
+<p>Warnings about objects that already exist are expected. The verdict is step 5.</p>
+<ol><li><strong>Migrate</strong> if the running release is newer than the dump:</li><li><strong>Verify</strong> with the key that sealed the dump:</li></ol>
+<p>``<code>sh DLP_DATABASE_URL=postgres://dlp_app:...@&lt;host&gt;/dlp_restored \ DLP_SYSTEM_DATABASE_URL=postgres://dlp_system:...@&lt;host&gt;/dlp_restored \ DLP_CA_KEK_FILE=/path/to/the-kek-current-at-backup-time \ dssone-server -verify </code>``</p>
+<p>It must end with <code>preflight: this database is usable by this process</code>, and <code>audit chain</code> must be <code>ok</code>. If <code>deployment key</code> or <code>sealed values</code> fail, you have the wrong key: see <a href="/docs/support/restore/#wrong-key-or-corrupt-restore">restore-drill.md</a>. Never reach for <code>-accept-kek-change</code> to make a restore pass.</p>
+<ol><li><strong>Compare row counts</strong> against the dump&#x27;s source if it is still readable (the query is</li><li><strong>Switch over.</strong> Either rename (`alter database dlp rename to dlp_broken; alter database</li><li><strong>Start</strong> the console, then the agent listener. Watch <code>dssone_events_total{outcome=&quot;accepted&quot;}</code></li><li><strong>Write down</strong> what was lost: console-side changes (policies, users, incident notes)</li></ol>
+<h3 id="b-point-in-time-after-logical-damage">B. Point in time, after logical damage</h3>
+<p>The database is up but wrong (a bad migration, a bulk delete). Restore the cluster to a time before the damage into a <strong>new</strong> data directory per POSTGRES_HA.md, then continue from step 4 above. On a managed database, use the provider&#x27;s &quot;restore to point in time&quot; into a new instance and repoint the URLs. Record the target time you asked for and the time recovery reports it reached.</p>
+<h3 id="c-primary-lost-standby-healthy">C. Primary lost, standby healthy</h3>
+<p>Not a restore. The cluster promotes a standby (Patroni or the provider). On Temps, the role agent on the new primary starts answering <code>up</code> on 6268; the next <code>deploy.sh</code> run migrates against it. The server&#x27;s pool reconnects by itself; <code>/readyz</code> is 503 meanwhile. Run <code>dssone-server -verify</code> once afterwards. If the standby was asynchronous, the audit chain check is what tells you whether the cut left a chain inconsistent.</p>
+<h3 id="d-one-tenant">D. One tenant</h3>
+<p>There is no per-tenant restore. Every tenant shares the database, and the audit chain is per tenant but its rows sit beside everyone else&#x27;s. Restoring one tenant&#x27;s rows into a live database by hand would also break that tenant&#x27;s chain. If a single tenant needs data back, restore the whole dump into a scratch database (path A, steps 2 to 5), and export what they need from there with the console or the API.</p>
+<h2 id="what-you-need-on-hand-during-an-incident">What you need on hand during an incident</h2>
+<p>Fill this in for your deployment and keep it with the on-call notes, not in this repository.</p>
+<div class="table-wrap"><table><thead><tr><th>Question</th><th>Answer</th></tr></thead><tbody><tr><td>Where are the nightly dumps, and who can read them?</td><td></td></tr><tr><td>Is WAL archiving on for <code>postgres-main</code> / your cluster? Where to? Retention?</td><td></td></tr><tr><td>Where is the KEK backup, and who holds access to it?</td><td></td></tr><tr><td>Which KEK was current for each backup generation (rotation dates)?</td><td></td></tr><tr><td>Who can stop and start the Temps service and the ingest host?</td><td></td></tr><tr><td>Last successful drill (date, backup used, total time)</td><td></td></tr></tbody></table></div>
 </article></main></div>
 <script src="/site-assets/docs.js"></script>
 </body>

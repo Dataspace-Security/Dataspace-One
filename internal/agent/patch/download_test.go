@@ -261,6 +261,31 @@ func TestDownloadRequiresHTTPSUnlessAllowed(t *testing.T) {
 	}
 }
 
+func TestAgentModeStoresTheApprovedFileOnTheDevice(t *testing.T) {
+	payload := []byte("approved-package-bytes-for-the-agent")
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Write(payload)
+	}))
+	defer srv.Close()
+	it, tk := tpStageItem(t, payload, nil)
+	src := &tpGrantSource{grant: protocol.PatchDownloadGrant{Mode: protocol.PatchGrantAgent, URL: srv.URL + "/pkg"}}
+	if err := tpDownloader(src).Fetch(context.Background(), it, tk, nil); err != nil {
+		t.Fatal(err)
+	}
+	if src.contents.Load() != 0 {
+		t.Fatal("the server was asked to stream a package the agent should fetch itself")
+	}
+	if hits.Load() != 1 {
+		t.Fatalf("vendor hits = %d", hits.Load())
+	}
+	got, err := os.ReadFile(it.PayloadPath())
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("stored %q %v", got, err)
+	}
+}
+
 func TestDownloadRefusesAnUnknownGrantModeAndARollbackTicket(t *testing.T) {
 	payload := tpPayload(100)
 	it, tk := tpStageItem(t, payload, nil)

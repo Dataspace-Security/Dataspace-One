@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Platform operator console | Dataspace One Docs</title>
+<meta name="description" content="The platform operator is the person who runs the deployment, not a member of any workspace. They sign in to a console of their own at `/platform` (under the...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/support/platform-operator/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Platform operator console</h1>
+<p class="lede">The platform operator is the person who runs the deployment, not a member of any workspace. They sign in to a console of their own at <code>/platform</code> (under the console&#x27;s base path, so <code>/app/platform</code> on the hosted deployment), and from it they run every workspace: plan, device limit, negotiated prices, features, data residency, suspension, kill switches, and the platform audit log.</p>
+<p>The console is a client of the same <code>/api/v1/platform/*</code> API the shared <code>DLP_PLATFORM_ADMIN_TOKEN</code> reaches. Anything the console does, a script can do with the token, and every act, from either, lands on the one platform audit chain.</p>
+<h2 id="who-is-an-operator">Who is an operator</h2>
+<p>Operators are a <strong>server setting</strong>, not data:</p>
+<pre><code>DLP_PLATFORM_OPERATORS=ops@example.com,second-person@example.com</code></pre>
+<p>(or <code>-platform-operators</code>). A comma-separated list of email addresses.</p>
+<ul><li>No workspace owner or admin can grant or remove it. An operator&#x27;s address is</li><li>Removing an address from the setting ends that person&#x27;s access on their very</li><li>Empty (the default) turns operator sign-in off. The shared token still works</li><li>Sign-in emails a code, so the deployment needs its mail relay</li></ul>
+<p>To set it on the hosted deployment, add <code>DLP_PLATFORM_OPERATORS</code> to the service&#x27;s environment in Temps and redeploy. Nothing else changes.</p>
+<h2 id="signing-in">Signing in</h2>
+<p>Open <code>/app/platform</code>, enter an operator address, and type the six-digit code mailed to it (valid ten minutes, five guesses, never honoured twice). The session lasts four hours, shorter than a workspace session because it can change any workspace&#x27;s plan, prices and access.</p>
+<p>The sign-in answers every address identically, so the page cannot be used to find out who the operators are. The session cookie (<code>dlp_operator</code>) is <code>HttpOnly</code>, <code>SameSite=Strict</code>, scoped to <code>/api/v1/platform</code>, and state-changing requests are refused unless they come from the console&#x27;s own origin.</p>
+<p>A workspace member&#x27;s session, or a workspace admin&#x27;s API token, is never a platform credential, and an operator&#x27;s session is never a workspace one.</p>
+<h2 id="what-the-operator-can-do">What the operator can do</h2>
+<div class="table-wrap"><table><thead><tr><th>Section</th><th>Does</th></tr></thead><tbody><tr><td>Workspaces</td><td>List every workspace with plan, devices against limit, members, per-device price, status. Create a workspace.</td></tr><tr><td>Subscription</td><td>Set plan, billing cycle, device limit. No payment is taken and no invoice is issued; the next billing pass invoices what the workspace now is.</td></tr><tr><td>Negotiated pricing</td><td>A per-device price (monthly and yearly) and per-feature prices that replace list price for <strong>that workspace only</strong>. Applied to its seat invoice, its metered add-on invoice, its Billing page and its Usage page. Enterprise gets a priced seat invoice this way.</td></tr><tr><td>Features</td><td>Grant or revoke each paid add-on, per product. A workspace on a live trial sees every paid feature of both products without a grant, so it can try them; nothing is stored for that and it is never metered or invoiced, and it ends with the trial.</td></tr><tr><td>Data residency</td><td>Pin a workspace&#x27;s stored objects to a region.</td></tr><tr><td>Account</td><td>Suspend (with the reason shown to the owners) or reinstate.</td></tr><tr><td>Support access</td><td>Enter the workspace, see below.</td></tr><tr><td>Pricing and controls</td><td>Revenue, list prices for add-on features, platform-wide kill switches.</td></tr><tr><td>Audit log</td><td>Every platform act, naming who did it.</td></tr></tbody></table></div>
+<p>On a licence-governed (on-prem) deployment the signed licence is the authority on plan, features and prices, so the writes for those are refused with 409; reads and the other controls work.</p>
+<h3 id="negotiated-prices">Negotiated prices</h3>
+<p>Prices are stored as one value on the workspace&#x27;s row. Empty means list price. Per-device prices need both cycles; a feature left empty stays at list price. A price is bounded (₹1,00,000 per device or feature per month) so a stray digit is refused rather than invoiced. Returning to list prices is one button. Each change records the previous and the new sheet on the platform audit chain.</p>
+<h3 id="entering-a-workspace">Entering a workspace</h3>
+<p>&quot;Enter workspace&quot; signs the operator in to that workspace as <strong>Dataspace support</strong> for up to one hour:</p>
+<ul><li>only while a workspace owner has granted support access (Settings, Sign-in</li><li>an administrator, so support can be done in the workspace&#x27;s own console;</li><li><strong>without</strong> evidence access;</li><li>only for a signed-in operator, never for the shared token, because access to a</li><li>only with a written reason of 10 to 500 characters.</li></ul>
+<p>It is recorded twice. The platform audit log names the operator and the reason. The workspace&#x27;s own audit log shows its owners <code>platform.support.enter</code>, who, why and until when -- and <code>platform.support.enter_refused</code> (on the platform log, <code>platform.tenant.enter_refused</code>) for an attempt without a grant. If a workspace owner disables the &quot;Dataspace support&quot; user, entry is refused for that workspace even with a grant.</p>
+<h2 id="audit">Audit</h2>
+<p><code>GET /api/v1/platform/audit</code> (and the console&#x27;s Audit log) lists every act with its actor: the operator&#x27;s address, or <code>platform</code> for the shared token. Sign-in and sign-out are recorded. The chain is hash-linked and separate from every workspace&#x27;s own chain.</p>
+<h2 id="api-summary">API summary</h2>
+<div class="table-wrap"><table><thead><tr><th>Method and path</th><th>Does</th></tr></thead><tbody><tr><td><code>POST /api/v1/platform/auth/request</code> <code>{email}</code></td><td>Email a code (same answer for any address)</td></tr><tr><td><code>POST /api/v1/platform/auth/verify</code> <code>{email, code}</code></td><td>Sign in; sets the operator cookie</td></tr><tr><td><code>GET /api/v1/platform/auth/me</code></td><td>Who is signed in</td></tr><tr><td><code>POST /api/v1/platform/auth/logout</code></td><td>Sign out</td></tr><tr><td><code>GET /api/v1/platform/tenants</code></td><td>Every workspace, and the plan catalogue</td></tr><tr><td><code>GET /api/v1/platform/tenants/{slug}</code></td><td>One workspace with its entitlements</td></tr><tr><td><code>PUT /api/v1/platform/tenants/{slug}/plan</code></td><td><code>{plan, cycle, seat_limit}</code></td></tr><tr><td><code>PUT</code> / <code>DELETE /api/v1/platform/tenants/{slug}/pricing</code></td><td>Set or clear negotiated prices</td></tr><tr><td><code>POST /api/v1/platform/tenants/{slug}/suspend</code> <code>{reason}</code>, <code>.../unsuspend</code></td><td>Suspend or reinstate</td></tr><tr><td><code>POST /api/v1/platform/tenants/{slug}/enter</code></td><td><code>{reason}</code>; operator session only</td></tr></tbody></table></div>
+<p>The existing routes (features, entitlements, residency, kill switches, cost, audit, create tenant) accept an operator session as well as the token. The token-only account routes (<code>/api/v1/account/suspend</code> and friends) still take the token; the operator cookie does not travel to them, so the console uses the <code>/api/v1/platform/tenants/{slug}/suspend</code> spelling.</p>
+<h2 id="if-something-looks-wrong">If something looks wrong</h2>
+<ul><li><strong>Sign-in says &quot;not configured&quot;</strong>: <code>DLP_PLATFORM_OPERATORS</code> is empty, or no</li><li><strong>No code arrives</strong>: the server log has one line per code sent (&quot;operator</li><li><strong>403 &quot;cross-origin request refused&quot;</strong>: the request did not come from the</li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

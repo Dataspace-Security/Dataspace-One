@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Device enrolment on the Temps deployment | Dataspace One Docs</title>
+<meta name="description" content="Devices enrol, and then report, over a listener of their own: mutual TLS on a separate port. It cannot share the console&#x27;s address, because the console sits...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/support/agent-listener/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Device enrolment on the Temps deployment</h1>
+<blockquote><p><strong>Recommended: run the listener on its own host.</strong> Temps publishes web traffic only, so the device listener cannot be reached through it. The supported shape is <code>-role=api</code> on Temps and <code>-role=ingest</code> on a host devices reach directly: see deploy/ingest-host/README.md. On Temps you then set only <code>DLP_AGENT_URL</code>. The rest of this page is for a platform that can publish the port itself.</p></blockquote>
+<p class="lede">Devices enrol, and then report, over a listener of their own: mutual TLS on a separate port. It cannot share the console&#x27;s address, because the console sits behind Cloudflare and Temps&#x27;s web proxy, which end the TLS connection and so never pass a device&#x27;s client certificate on. It needs a name that points straight at the host, with Cloudflare&#x27;s proxy off (DNS only), and a port that reaches the container untouched.</p>
+<p>This runbook is for <code>https://oneagent.dataspacesecurity.com</code>, on port 9443.</p>
+<p><strong>Which port.</strong> Any port works: nothing in the code cares, and the container listens on 8443 inside whatever the host publishes. We use 9443. Devices are installed by an administrator, who opens that one outbound port as part of the rollout (or Dataspace installs the agent for them); it is not assumed to be open. The port is saved on each device when it enrols, so changing it later means publishing both ports for a while rather than re-enrolling devices (see <code>deploy/ingest-host/docker-compose.yml</code>).</p>
+<h2 id="what-to-set">What to set</h2>
+<p>In the Temps project&#x27;s environment variables (the same place as <code>DLP_DATABASE_URL</code>):</p>
+<div class="table-wrap"><table><thead><tr><th>Variable</th><th>Value</th></tr></thead><tbody><tr><td><code>DLP_AGENT_ADDR</code></td><td><code>0.0.0.0:8443</code></td></tr><tr><td><code>DLP_AGENT_URL</code></td><td><code>https://oneagent.dataspacesecurity.com:9443</code></td></tr><tr><td><code>DLP_AGENT_CERT_PEM</code></td><td>the certificate chain, as PEM text, for <code>oneagent.dataspacesecurity.com</code></td></tr><tr><td><code>DLP_AGENT_KEY_PEM</code></td><td>its private key, as unencrypted PEM text</td></tr></tbody></table></div>
+<p><code>DLP_AGENT_CERT</code> and <code>DLP_AGENT_KEY</code> (file paths) work too on a host that has a filesystem; the PEM text wins when both are set. The certificate and key are secrets: set them as secret variables, never as repository variables or flags.</p>
+<p><code>DLP_CA_KEK</code> must already be set (it is, for the console): the listener refuses to start without it, because it issues each device its certificate.</p>
+<h2 id="the-certificate">The certificate</h2>
+<p>Devices verify the listener by name, so the certificate must name <code>oneagent.dataspacesecurity.com</code> and be one the devices already trust. Release agents refuse <code>-insecure</code>.</p>
+<ul><li><strong>Publicly trusted (simplest).</strong> Issue one with Let&#x27;s Encrypt using the DNS-01</li><li><strong>Your own CA.</strong> Sign it with a CA the endpoints trust (deployed by the same</li><li><strong>Self-signed</strong> (<code>agent-certs.sh self-signed &lt;host&gt;</code>) is for a pilot only.</li></ul>
+<p>The server checks at start that the certificate covers the name in <code>DLP_AGENT_URL</code> and logs an ERROR if it does not, but keeps serving the console: a wrong certificate breaks enrolment, not everyone&#x27;s console.</p>
+<h2 id="the-port">The port</h2>
+<p>Host port 9443 on the address <code>oneagent</code> resolves to must reach the container&#x27;s 8443 directly. Temps publishes web traffic only and cannot publish a raw TCP port, so the listener runs on a host of its own (<code>deploy/ingest-host</code>), with the old Patcher still on 8443. Test from outside:</p>
+<pre><code>openssl s_client -connect oneagent.dataspacesecurity.com:9443 \
+  -servername oneagent.dataspacesecurity.com &lt;/dev/null 2&gt;/dev/null \
+  | grep -E &#x27;subject=|issuer=|Verification&#x27;</code></pre>
+<p>You should see the new certificate and <code>Verification: OK</code>. The old Patcher&#x27;s &quot;offpatch internal CA&quot; certificate means something else still answers: only one service can hold a port, and machines enrolled to the old Patcher stop reporting if it is the one that goes. Keep it on 8443 until they are migrated.</p>
+<h2 id="order-matters">Order matters</h2>
+<p>Set <code>DLP_AGENT_ADDR</code> only once the certificate variables are in place: with the listener on and no certificate the server refuses to start, and the deploy fails. Setting <code>DLP_AGENT_URL</code> alone is the opposite mistake: the console hands out codes that point at nothing (the log says so). Set all four together, then deploy.</p>
+<h2 id="how-to-tell-it-worked">How to tell it worked</h2>
+<ul><li>The server log, on start, has no <code>agent listener ... disagree</code> or `-agent-url</li><li>A new token on the Enrollment page shows an enrolment code (<code>dsone1.…</code>) and</li><li>A test machine runs <code>dssone-agent install -token &lt;code&gt;</code> and appears under</li></ul>
+<h2 id="if-something-looks-wrong">If something looks wrong</h2>
+<ul><li><strong>&quot;-agent-url is not set&quot; in the log</strong>: the listener is on but the console has</li><li><strong>The console says install commands will appear later</strong>: <code>DLP_AGENT_URL</code> is</li><li><strong>&quot;certificate invalid&quot; on a device</strong>: the certificate does not name the host</li><li><strong>&quot;agent listener: ... do not form a key pair&quot;</strong>: the key is not the one for</li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shared &quot;Sign in with Google&quot; | Dataspace One Docs</title>
+<meta name="description" content="One Google OAuth client for the whole deployment. When it is configured, the console&#x27;s sign-in page shows **Continue with Google** to everyone, beside the wo...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/deploy/google/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Shared &quot;Sign in with Google&quot;</h1>
+<p class="lede">One Google OAuth client for the whole deployment. When it is configured, the console&#x27;s sign-in page shows <strong>Continue with Google</strong> to everyone, beside the work-email sign-in and each workspace&#x27;s own SSO.</p>
+<p>It only signs people in to accounts that already exist:</p>
+<ul><li>Google must report the address as verified (<code>email_verified=true</code>). The</li><li>The address is matched, ignoring case, to <strong>active human members</strong>. It</li><li>A workspace takes part only after an owner or admin turns on</li><li>If a workspace has <strong>SSO required</strong> set, the shared button is refused for</li><li>If the address belongs to several workspaces that allow it, the person</li><li>The member keeps their own role. A Google sign-in doesn&#x27;t count as a</li></ul>
+<h2 id="configuration">Configuration</h2>
+<div class="table-wrap"><table><thead><tr><th>Setting</th><th>Where</th><th>Notes</th></tr></thead><tbody><tr><td><code>DLP_GOOGLE_CLIENT_ID</code></td><td>environment, or <code>-google-client-id</code></td><td>Public. Google puts it in every sign-in URL.</td></tr><tr><td><code>DLP_GOOGLE_CLIENT_SECRET</code></td><td>environment, <strong>or</strong> <code>DLP_GOOGLE_CLIENT_SECRET_FILE</code> (path to a file holding it)</td><td>Secret. There is no flag for it, because flags show in <code>ps</code>. Set only one of the two.</td></tr><tr><td><code>-base-url</code></td><td>flag</td><td>Already needed for SSO. The redirect URI is built from it.</td></tr><tr><td><code>DLP_CA_KEK</code></td><td>environment</td><td>Already needed for SSO. It seals the short-lived sign-in cookies.</td></tr></tbody></table></div>
+<p>If the client id or the secret is missing, the feature is off. The sign-in page shows no button, and <code>/api/v1/auth/google/*</code> answers 404. The workspace switch can still be read, and it says the feature isn&#x27;t set up on this deployment.</p>
+<p><code>-google-issuer-for-testing</code> exists <strong>only</strong> for end-to-end tests against a local fake provider. Leave it at its default (<code>https://accounts.google.com</code>) everywhere else. The server logs a warning whenever it is changed.</p>
+<h2 id="google-cloud-console-steps">Google Cloud console steps</h2>
+<ol><li>Open <strong>Google Cloud console › APIs &amp; Services</strong> in the project that</li><li>Set up the <strong>OAuth consent screen</strong>:<ul><li>User type: <strong>External</strong>. Members of many companies sign in, not only your own Google Workspace.</li><li>App name: <code>DSS ONE</code>. Also set the support email and your privacy policy and terms URLs.</li><li>Scopes: <code>openid</code>, <code>email</code>, <code>profile</code> only.</li><li>Publish the app. While it is in testing, only listed test users can sign in.</li></ul></li><li>Go to <strong>Credentials › Create credentials › OAuth client ID</strong>:<ul><li>Application type: <strong>Web application</strong>.</li><li>Authorised redirect URI: <code>&lt;base-url&gt;/api/v1/auth/google/callback</code>. This must match exactly, for example <code>https://one.example.com/api/v1/auth/google/callback</code>.</li><li>No JavaScript origins are needed. The browser never talks to Google&#x27;s APIs directly.</li></ul></li><li>Copy the client ID and client secret into your secret store, and give</li><li>Restart the server. It logs</li><li>In each workspace that wants the button, an owner or admin turns on</li></ol>
+<p>To rotate the secret, add a new secret to the OAuth client in Google, update <code>DLP_GOOGLE_CLIENT_SECRET</code>, restart, then delete the old secret in Google.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

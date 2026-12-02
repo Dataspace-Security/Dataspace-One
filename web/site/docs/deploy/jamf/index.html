@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deploying the agent to Macs with Jamf Pro | Dataspace One Docs</title>
+<meta name="description" content="Nothing here has been run on a Mac or in a Jamf instance; there is neither in this project yet. The pieces are checked as far as they can be without one, as...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/deploy/jamf/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Deploying the agent to Macs with Jamf Pro</h1>
+<p class="lede">Nothing here has been run on a Mac or in a Jamf instance; there is neither in this project yet. The pieces are checked as far as they can be without one, as noted against each.</p>
+<h2 id="what-to-upload">What to upload</h2>
+<div class="table-wrap"><table><thead><tr><th>Piece</th><th>Where</th><th>What it does</th></tr></thead><tbody><tr><td><code>DataspaceOneAgent-&lt;version&gt;.pkg</code></td><td><code>scripts/build-macos-pkg.sh</code> (needs a Mac; unsigned)</td><td><code>/usr/local/bin/dssone-agent</code> and <code>/usr/local/bin/dssone-browser-host</code>, universal binaries</td></tr><tr><td><code>install-agent.sh</code></td><td><code>deploy/macos/jamf/</code></td><td>policy script, priority <strong>After</strong>: enrols with parameter 4 (TOKEN), 5 (SERVER), 6 (PROXY)</td></tr><tr><td><code>uninstall-agent.sh</code></td><td><code>deploy/macos/jamf/</code></td><td>removal: parameter 4 <code>purge</code> to delete the identity, parameter 5 the device&#x27;s uninstall code while tamper protection is on</td></tr><tr><td><code>dssone-agent-pppc.mobileconfig</code></td><td><code>deploy/macos/profiles/</code></td><td>Full Disk Access (code requirement is a placeholder until the agent is signed)</td></tr><tr><td><code>dssone-agent-login-items.mobileconfig</code></td><td><code>deploy/macos/profiles/</code></td><td>keeps the LaunchDaemon from being switched off in Login Items</td></tr><tr><td><code>dssone-extension.mobileconfig</code></td><td><code>deploy/macos/profiles/</code></td><td>force-installs the DSS ONE browser extension in Chrome and Edge (below)</td></tr></tbody></table></div>
+<p>The profiles are parsed with Python&#x27;s <code>plistlib</code> and checked for the keys and identifiers that matter in <code>deploy/macos_profiles_test.go</code>.</p>
+<h2 id="the-browser-extension">The browser extension</h2>
+<p><code>dssone-agent install</code> on a Mac registers the extension&#x27;s native messaging host with Chrome, Edge and Chromium (<code>/Library/Google/Chrome/NativeMessagingHosts/com.dataspace.dlp.json</code> and the like), pointing at <code>/usr/local/bin/dssone-browser-host</code>. It does <strong>not</strong> put the extension into the browsers, because it cannot: on macOS, Chrome and Edge read force-install policy only from managed preferences installed by an MDM profile, and honour an install from outside their stores only on an MDM-managed Mac.</p>
+<p>So the extension comes from the profile:</p>
+<ol><li>Open <code>deploy/macos/profiles/dssone-extension.mobileconfig</code> and replace</li><li>In Jamf Pro: <strong>Computers &gt; Configuration Profiles &gt; Upload</strong>, scope it to</li><li>On a Mac, <code>chrome://policy</code> and <code>edge://policy</code> should then list</li></ol>
+<p>It holds two payloads, <code>com.google.Chrome</code> and <code>com.microsoft.Edge</code>. If you already push a Chrome or Edge profile with its own <code>ExtensionInstallForcelist</code>, add the entry to that list instead: two profiles setting the same key for the same browser do not merge.</p>
+<p>The agent reports on each heartbeat whether a profile names the extension (read from <code>/Library/Managed Preferences</code>), and the device page shows it under Protection. An extension that is installed but not reporting on a Mac is expected for a system install today: see &quot;Linux and macOS limitation&quot; in <a href="/docs/deploy/browser/">browser-extension.md</a>.</p>
+<p>What is not covered: Safari (no extension), Brave (no documented machine-wide native host location on macOS; it is registered per user by <code>install -user</code>), and Firefox (blocked on Mozilla signing; see <a href="/docs/deploy/browser/">browser-extension.md</a>).</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

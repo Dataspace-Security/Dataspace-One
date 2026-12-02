@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Self-serve sign-up | Dataspace One Docs</title>
+<meta name="description" content="A person with a work email creates a workspace for their organisation without an operator provisioning it: the tenant, its owner and the owner&#x27;s first sessio...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/signup/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Self-serve sign-up</h1>
+<p class="lede">A person with a work email creates a workspace for their organisation without an operator provisioning it: the tenant, its owner and the owner&#x27;s first session, made from a four-step form and a 6-digit code typed back from their inbox. The multi-tenant service&#x27;s front door; the private edition never has one.</p>
+<h2 id="status">Status</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Items</th></tr></thead><tbody><tr><td>Shipped</td><td>1</td></tr><tr><td>Partial</td><td>1</td></tr><tr><td>Not started</td><td>1</td></tr></tbody></table></div>
+<h2 id="shipped">Shipped</h2>
+<h3 id="workspace-sign-up">Workspace sign-up</h3>
+<p><code>internal/server/api/signup.go</code>, <code>internal/server/store/signups.go</code>, migration <code>0053_signups.sql</code>, <code>web/console/src/pages/Signup.tsx</code>, <code>web/console/src/lib/signup.ts</code>.</p>
+<p>Three unauthenticated endpoints, each answering 404 unless the server was started with <code>-signup</code> (<code>api.Options.SelfServeSignup</code>; <code>-tenancy single</code> ignores the flag, so the private edition cannot grow a second tenant through it). <code>GET /api/v1/auth/methods</code> gains <code>signup: bool</code> so the sign-in page can link to <code>/signup</code> only where it exists.</p>
+<ul><li><code>GET /api/v1/signup/availability?slug=</code> — <code>{slug, available, suggestion?}</code>. The slug is</li><li><code>POST /api/v1/signup</code> — <code>{name, email, org_name, slug, region, plan, billing_cycle?}</code>.</li><li><code>POST /api/v1/signup/verify</code> — <code>{signup_id, code}</code>. <code>store.CompleteSignup</code> checks the code</li></ul>
+<p>The <code>signups</code> table is a system table: no <code>tenant_id</code>, no RLS, reachable only through the system role, the same position <code>login_rate_limits</code> takes and for the same reason -- the row exists precisely because its tenant does not yet. Only the code&#x27;s hash is stored. The migration also adds the tenant&#x27;s commercial columns (<code>region</code>, <code>plan</code>, <code>trial_ends_at</code>, <code>seat_limit</code>, <code>billing_cycle</code>) with <code>add column if not exists</code>, shared with the billing feature&#x27;s migration.</p>
+<p>Rate limits are the email-code sign-in&#x27;s pattern with their own keys: five sign-ups per source per five minutes, ten verify attempts per fifteen, and a looser 120 per five minutes on the availability check. From release 2026.12.1 the page calls that check once, when the person presses <strong>Email me a code</strong>, rather than on every pause in typing.</p>
+<p>The console page (<code>Signup.tsx</code>) is three steps: your name and work email, the emailed code, then an optional invite. The board it started from (<code>design/console/boards/Signup.dc.html</code>) walked account → workspace → plan → team and asked for the organisation, the address, the region and the plan up front. Those four are still required by <code>POST /api/v1/signup</code>; the page fills them in and says so. The organisation and the address come from the email&#x27;s domain (<code>defaultWorkspace</code> in <code>lib/signup.ts</code>); a taken address is replaced with the availability endpoint&#x27;s suggestion. The region is India (<code>ap-south-1</code>) and the plan is Team, sent as the trial&#x27;s <code>pending_plan</code>, for <code>store.TrialLength</code> (15 days). After the code signs the owner in, they rename the workspace, change the plan under Billing, or create another workspace in a different region. There is still no password. The invite step calls <code>api.createInvitations</code> once per role; where that endpoint is not deployed the page says so and continues to <code>/welcome</code>. The person-facing write-up is <a href="/docs/sign-in/">docs/help/signing-in-and-workspaces.md</a>.</p>
+<h2 id="partial">Partial</h2>
+<h3 id="social-sign-up-buttons">Social sign-up buttons</h3>
+<p>The board offers &quot;Continue with Google&quot; and &quot;Continue with Microsoft&quot; on the account step. Single sign-on here is per-tenant (docs/features/10), configured after a workspace exists; there is no Dataspace-wide IdP to sign up through, so the page offers email only. Left out rather than faked.</p>
+<h2 id="not-started">Not started</h2>
+<h3 id="abandoned-sign-up-sweep">Abandoned sign-up sweep</h3>
+<p><code>signups</code> rows that expire unconsumed are never deleted (<code>signups_expiry_idx</code> is there for when they are). Cardinality is bounded by sign-ups started, which is small; cleanup belongs with the other retention sweeps in <code>internal/server/maintenance</code>.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

@@ -14,8 +14,13 @@ const (
 	// object store. It is fetched WITHOUT the device certificate.
 	PatchGrantPresigned = "presigned"
 	// PatchGrantStream: URL is a path on the control plane (mTLS) that streams
-	// the object.
+	// the object. Used for a fleet rollout, where the server keeps one copy
+	// on disk and each agent stores its own.
 	PatchGrantStream = "stream"
+	// PatchGrantAgent: URL is the approved package's own https address. The
+	// agent downloads and stores it. The server has approved the hash and
+	// does not hold the bytes. The signed ticket still decides the hash.
+	PatchGrantAgent = "agent"
 )
 
 // Target states a device reports (the server's two-phase state machine).

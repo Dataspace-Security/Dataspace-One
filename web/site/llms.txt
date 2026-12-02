@@ -12,7 +12,7 @@
 - [Security](https://one.dataspacesecurity.com/security/): How the product limits what a compromise can do: on-device decisions, signed bundles, hash-chained audit log.
 - [About](https://one.dataspacesecurity.com/about/): The cybersecurity and compliance firm behind Dataspace One and GovernanceOps AI.
 - [Contact](https://one.dataspacesecurity.com/contact/): Book a demo of Dataspace One or ask about the private edition.
-- [Documentation](https://one.dataspacesecurity.com/docs/): Product documentation and support. Start at the overview, then detection, policies, incidents, deployment, and the support articles.
+- [Documentation](https://one.dataspacesecurity.com/docs/): The user guide, every product area, the deployment guides, and the support procedures. Start at the overview.
 
 ## Contact
 

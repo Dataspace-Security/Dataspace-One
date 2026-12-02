@@ -300,6 +300,7 @@ func RunAuto(ctx context.Context, cfg AutoConfig) (acqstatus.Report, error) {
 		}
 	}
 
+	report.Sites = siteReports(nowFn())
 	report.FinishedAt = nowFn().UTC().Format(time.RFC3339)
 
 	if !cfg.DryRun && cfg.StateFile != "" {

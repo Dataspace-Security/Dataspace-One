@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The DSS ONE Outlook add-in: email policy in desktop Outlook | Dataspace One Docs</title>
+<meta name="description" content="The browser extension covers Gmail and Outlook on the web. Mail written in a desktop client never passes through a browser, so the email channel there is an...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/deploy/outlook/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>The DSS ONE Outlook add-in: email policy in desktop Outlook</h1>
+<blockquote><p><strong>Status: built, not yet tested against a real Outlook.</strong> The add-in&#x27;s logic is tested against a stand-in for Office.js, and the server endpoint end to end against a real database. Nobody has yet loaded it into Outlook for Windows, Outlook for Mac, the new Outlook or Outlook on the web. Treat the first deployment as a pilot: deploy to a test group first (below).</p></blockquote>
+<p class="lede">The browser extension covers Gmail and Outlook on the web. Mail written in a desktop client never passes through a browser, so the email channel there is an Outlook add-in: when someone presses <strong>Send</strong>, Outlook runs the add-in (Smart Alerts, <code>OnMessageSend</code>), the add-in posts the message to DSS ONE, and DSS ONE answers with what the tenant&#x27;s email policies say:</p>
+<div class="table-wrap"><table><thead><tr><th>Verdict</th><th>What the person sees</th></tr></thead><tbody><tr><td>allow, log</td><td>Nothing; the message is sent.</td></tr><tr><td>warn</td><td>The policy&#x27;s message, with <strong>Send anyway</strong> and <strong>Don&#x27;t send</strong>.</td></tr><tr><td>justify</td><td>The policy&#x27;s message and <strong>Give a reason</strong>, which opens the DSS ONE pane: the person picks or writes a business reason, it is recorded, and the next Send goes through.</td></tr><tr><td>block (and approve, which has no queue an add-in can wait on)</td><td>The policy&#x27;s message; the message is not sent.</td></tr></tbody></table></div>
+<p>The check is the endpoint&#x27;s own: <code>POST /api/v1/mail/check</code> runs <code>internal/agent/decision</code> over the tenant&#x27;s latest published bundle, so the same rule blocks the same PAN to the same outside recipient in Gmail and in Outlook, with the same message. Events are recorded as channel <code>email</code> against a stand-in device called <strong>Outlook add-in</strong> (retired from the moment it is created: it takes no seat and raises no coverage gap). Only messages a policy matched, or that carry confidential or restricted data, are recorded -- not every message the organisation sends.</p>
+<p>The sending mailbox is <strong>not</strong> the event&#x27;s user. The add-in sends the address Outlook reports, but nothing it sends lets DSS ONE verify it (see &quot;The token&quot; below), so the event records no user and shows the address as <strong>unverified mailbox</strong>; an incident the event opens names nobody. The policy is still evaluated against that mailbox, so a rule scoped to a person decides that person&#x27;s send the same way.</p>
+<h2 id="what-leaves-outlook">What leaves Outlook</h2>
+<ul><li>the subject and the body as plain text;</li><li>the recipients&#x27; <strong>domains</strong> (To, Cc, Bcc), never their addresses;</li><li>file attachments up to 5 MB each, at most ten (larger ones by name and size</li><li>the sending mailbox&#x27;s address.</li></ul>
+<p>Nothing is kept beyond the event the policy produces, which carries no message content -- the same rule as every other channel. Messages are not stored.</p>
+<h2 id="requirements">Requirements</h2>
+<ul><li>A DSS ONE server reachable from every mailbox over HTTPS, with its public</li><li>Outlook with Mailbox requirement set <strong>1.12</strong> (Smart Alerts): Outlook on the</li><li>Microsoft 365 with permission to deploy add-ins (Global admin, or Exchange</li></ul>
+<h2 id="deploying">Deploying</h2>
+<ol><li><strong>Issue the token.</strong> In the DSS ONE console: **Settings → Outlook add-in →</li><li><strong>Deploy it centrally.</strong> In the <a href="https://admin.microsoft.com">Microsoft 365 admin centre</a>:</li><li><strong>Wait.</strong> Centralised deployment reaches Outlook within a few hours (up to</li></ol>
+<p>Microsoft&#x27;s reference: <em>Deploy add-ins in the Microsoft 365 admin center</em> and <em>Smart Alerts and OnMessageSend walkthrough</em>. Smart Alerts add-ins cannot be published to AppSource with <code>SendMode</code> other than <code>PromptUser</code>; this one uses <code>SoftBlock</code> and is deployed centrally only, which is what that mode is for.</p>
+<h2 id="the-token">The token</h2>
+<ul><li>Scoped to <code>POST /api/v1/mail/check</code> and nothing else: it cannot read events,</li><li>It is in the manifest every mailbox loads, so it is **not a secret from the</li><li><strong>Rotate</strong> it in the console when it may have leaked or a person with access</li><li>The token travels in the add-in&#x27;s URLs (<code>?k=</code>). The DSS ONE server does not</li></ul>
+<h2 id="failing-open">Failing open</h2>
+<p><code>SendMode=&quot;SoftBlock&quot;</code>: a message a policy blocks is not sent, but if the add-in cannot run, Outlook lets the person send. If DSS ONE does not answer within 20 seconds, answers with an error, or the token is revoked, the add-in lets the message go. That is the same stance every other DSS ONE channel takes: a mail outage caused by the DLP product is not a trade anyone accepts.</p>
+<h2 id="what-it-does-not-cover">What it does not cover</h2>
+<ul><li>Mail sent from other clients (Apple Mail, Thunderbird, mobile apps) or from</li><li>Mail sent by scripts, connectors or transport rules (no Send button).</li><li>Text inside image attachments (the server has no OCR), encrypted or</li><li><code>Send anyway with a reason</code> is recorded per message; someone determined to</li></ul>
+<h2 id="files">Files</h2>
+<div class="table-wrap"><table><thead><tr><th>File</th><th></th></tr></thead><tbody><tr><td><code>web/outlook-addin/manifest.xml</code></td><td>the add-in-only manifest template (<code>{{ORIGIN}}</code>, <code>{{TOKEN}}</code>)</td></tr><tr><td><code>web/outlook-addin/launchevent.js</code></td><td>the on-send handler; one file, because classic Outlook on Windows loads it alone in a JavaScript-only runtime</td></tr><tr><td><code>web/outlook-addin/commands.html</code></td><td>the event runtime page for the web and new Outlook</td></tr><tr><td><code>web/outlook-addin/taskpane.html</code>, <code>taskpane.js</code></td><td>the &quot;Give a reason&quot; pane</td></tr><tr><td><code>internal/server/api/mail_addin.go</code></td><td>the endpoint, the token, serving the files</td></tr><tr><td><code>internal/server/mailcheck</code></td><td>the check</td></tr></tbody></table></div>
+<p>Tests: <code>node --test web/outlook-addin/test/launchevent.test.js</code>, <code>go test ./internal/server/mailcheck/</code>, and the DB-backed <code>TestACheckRecordsTheEventAgainstTheAddinDeviceAndRotationRevokes</code> in <code>internal/server/api</code>.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

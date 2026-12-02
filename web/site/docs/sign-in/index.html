@@ -3,51 +3,47 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in and workspaces | Dataspace One Docs</title>
-<meta name="description" content="Every sign-in method, roles, and how a workspace is created.">
+<title>Help and support: signing in and creating a workspace | Dataspace One Docs</title>
+<meta name="description" content="Who this is for: someone opening the console for the first time, and the person supporting them. It describes console release **2026.12.1** (2026-12-02). A b...">
 <link rel="canonical" href="https://one.dataspacesecurity.com/docs/sign-in/">
 <link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/site-assets/docs.css">
 </head>
 <body class="docs">
 <div id="docs-app"><main><article>
-
-<h1>Sign in and workspaces</h1>
-<p class="lede">The sign-in card is your work email and Continue. Every other door is drawn only when this deployment can complete it. A missing button is off, not hidden.</p>
-<h2>Work email and a code</h2>
-<p><span class="tag ok">Shipped</span> Six digits, ten minutes, single-use, five wrong tries spend it. It signs in an account that already exists. It does not create one. It is off until the server has a mail relay.</p>
-<p>If the domain of the address is a verified domain of a workspace, Continue already knows where to send you. If it is not, the page asks for the workspace name. Verifying the domain is the first unfinished step of Get started: publish the DNS TXT record, then press Verify.</p>
-<p>The sentence "a sign-in code is on its way" is the same whether or not the account exists and whether or not the send worked. When nothing arrives, use <a href="/docs/support/sign-in/">Sign-in and the code email</a>.</p>
-<h2>The workspace's own single sign-on</h2>
-<p><span class="tag ok">Shipped</span> Each workspace configures its own Google Workspace, Microsoft Entra ID, Okta, or SAML provider under Settings, Sign-in. Picking a preset only fills the issuer shape. Verification is the same for all of them. Roles come from this product's own records. An unknown person is refused unless the workspace has turned on automatic provisioning.</p>
-<p>While "Require single sign-on" is on, the emailed code is refused for members. Single sign-on, the owner recovery code, and an open break-glass window stay available. Turning that setting off asks for a second factor.</p>
-<h2>Continue with Google</h2>
-<p><span class="tag part">Partial</span> A deployment-wide button, separate from a workspace's own provider. It appears only when the operator has set both a Google client id and a client secret, and an owner or admin has allowed it for the workspace. It signs in an existing member whose Google account uses the same verified email. It never creates a user or a workspace, and it does not change a role. It is not a second factor. A workspace that requires its own single sign-on refuses the shared button unless that workspace's own provider is Google.</p>
-<h2>Password, passkey, recovery, and the development token</h2>
-<p>These sit under More options, and only when the deployment has them.</p>
-<ul>
-<li><span class="tag part">Partial</span> Email and password is a private single-workspace install only. The hosted service does not offer it.</li>
-<li><span class="tag ok">Shipped</span> A passkey, when WebAuthn is on and the browser supports it. The passkey is the whole sign-in.</li>
-<li><span class="tag ok">Shipped</span> Owner recovery. The code is shown once when single sign-on is saved, or minted by an owner under Security controls. It buys a short session to repair the identity provider or the IP allow-list.</li>
-<li><span class="tag part">Partial</span> An access token appears only while the server was started with a development principal. It is not a customer sign-in.</li>
-</ul>
-<h2>Service accounts</h2>
-<p><span class="tag ok">Shipped</span> For scripts, not for a person at the sign-in card. An admin mints a bearer token, shown once, with a mandatory expiry up to about 400 days. Rotate by minting the replacement, then revoking the old one. Disable the account to kill every token it issued. Each token records when it was last used.</p>
-<h2>Sessions and your own activity</h2>
-<p>Settings lists every place your account is signed in: browser, IP, last active. End one session without ending the one you are using. My activity is a plain-language history of your own console actions. It is not a view for the person whose USB copy was blocked. That person usually has no console account.</p>
-<h2>Roles</h2>
-<ul>
-<li><strong>Owner</strong> changes the plan and manages roles, as well as everything an admin can do.</li>
-<li><strong>Admin</strong> configures single sign-on, policies, device groups, retention, and users.</li>
-<li><strong>Analyst</strong> triages incidents, assigns them, queries a live device, and decides approval requests. Evidence behind a match needs a separate grant.</li>
-<li><strong>Auditor</strong> reads. An auditor does not act on a live device. Incident notes, decided approvals, and policy history are readable.</li>
-</ul>
-<p>Custom roles that add permissions on top of a built-in role are in the tree and are not treated as available here until they have been verified. A custom role, where it exists, never removes access.</p>
-<h2>Create a workspace</h2>
-<p><span class="tag ok">Shipped</span> On a server started with sign-up enabled, Create a workspace asks for your name and a work email. Personal mailboxes are refused. The organisation name and the address come from the email's domain. The first workspace keeps its data in India and starts as a 15-day Team trial. Entering the emailed code creates the workspace, the owner, and the session together.</p>
-<p>After you are in: rename the workspace under Workspaces, change the plan under Billing, or create another workspace in Frankfurt or Oregon. The first workspace's events stay in India. Inviting the team is optional on the last step and can be done later from Members.</p>
-<p>Older console builds still ask for the organisation, the address, the region, and the plan on that form. This release does not.</p>
-
+<h1>Help and support: signing in and creating a workspace</h1>
+<p class="lede">Who this is for: someone opening the console for the first time, and the person supporting them. It describes console release <strong>2026.12.1</strong> (2026-12-02). A build older than that still shows organisation, workspace address, data region and plan on the create form. The API underneath did not change: it still requires those four values, and the page now sends them.</p>
+<p>The engineering detail lives in <a href="/docs/signup/">14-self-serve-sign-up</a>, <a href="/docs/identity/">identity, access and administration</a>, <a href="/docs/deploy/google/">shared Sign in with Google</a> and the <a href="/docs/support/sign-in/">sign-in runbook</a>. This page is the one to hand to a person.</p>
+<h2 id="what-the-card-shows">What the card shows</h2>
+<p>The sign-in page asks the server what this deployment can actually complete (<code>GET /api/v1/auth/methods</code> and <code>GET /api/v1/auth/google</code>) and draws only those doors. A button that is missing is off, not hidden behind another click.</p>
+<div class="table-wrap"><table><thead><tr><th>Door</th><th>When it is on the page</th><th>What it does</th></tr></thead><tbody><tr><td>Work email, then a 6-digit code</td><td>The server has an SMTP relay (<code>email_otp: true</code>). This is the primary card.</td><td>Signs in an account that already exists. It does not create one. The code lasts 10 minutes, is single-use, and five wrong tries spend it.</td></tr><tr><td>Continue with Google</td><td>The process has both <code>DLP_GOOGLE_CLIENT_ID</code> and <code>DLP_GOOGLE_CLIENT_SECRET</code> (<code>GET /api/v1/auth/google</code> is <code>{enabled: true}</code>), and the workspace has allowed it.</td><td>Signs in an existing member whose Google account uses the same verified email. It never creates a user or a workspace, and it does not change their role.</td></tr><tr><td>The workspace&#x27;s own single sign-on</td><td>That workspace has OIDC or SAML configured, and the email&#x27;s domain is a verified domain of the workspace, or the person typed the workspace name.</td><td>Sends the browser to that workspace&#x27;s own Google Workspace, Microsoft Entra ID, Okta, or SAML provider.</td></tr><tr><td>Email and password</td><td><strong>More options</strong>, and only on a private single-workspace install (<code>local_auth: true</code>). The hosted multi-workspace service does not offer it.</td><td>The local password for that one install.</td></tr><tr><td>Access token</td><td><strong>More options</strong>, and only while the process was started with <code>-dev-principal</code>.</td><td>A development stand-in. It is not a customer sign-in.</td></tr><tr><td>Passkey</td><td><strong>More options</strong>, when this deployment has WebAuthn and the browser supports it.</td><td>The passkey is the whole sign-in.</td></tr><tr><td>Owner recovery</td><td><strong>More options</strong>. Useful after a workspace has saved a recovery code (an SSO save, or Security controls).</td><td>A short break-glass session for an owner when the identity provider is down.</td></tr></tbody></table></div>
+<p>Creating a workspace is the link under the card, <strong>Create a workspace</strong>, and only when the server was started with <code>-signup</code>. A private single-workspace install has no such link.</p>
+<h2 id="sign-in">Sign in</h2>
+<ol><li>Open the console and type the work email.</li><li>Press <strong>Continue</strong>.</li><li>If that email&#x27;s domain is a verified domain of one workspace, the page already knows</li><li>If the domain is not verified, the page says it could not match the domain and asks for</li><li>Enter the code from the email. It expires in 10 minutes.</li></ol>
+<p>The sentence &quot;a sign-in code is on its way&quot; is the same whether or not that address has an account. A missing inbox does not tell you the account is absent. See <a href="#the-code-never-arrives">The code never arrives</a>.</p>
+<h2 id="continue-with-google">Continue with Google</h2>
+<p>The button is a property of the deployment, not a tab on the card.</p>
+<ul><li>Both the client id and the client secret have to be set. Either one missing leaves the</li><li>An owner or admin turns the workspace&#x27;s own switch on under <strong>Settings › Sign-in &amp; SSO</strong>.</li><li>A workspace that requires its own single sign-on refuses the shared button, unless that</li><li>An address in more than one workspace that allows the button is asked to pick one.</li></ul>
+<p>Details and the exact environment variables are in <a href="/docs/deploy/google/">docs/deploy/google-signin.md</a>.</p>
+<h2 id="create-a-workspace">Create a workspace</h2>
+<p>The form is two fields.</p>
+<ol><li><strong>Your name.</strong></li><li><strong>Work email.</strong> A personal mailbox (Gmail, Outlook, Yahoo, iCloud, Proton, and the same</li><li><strong>Email me a code.</strong></li></ol>
+<p>The page fills in the rest, because the server still requires them before it will email the code:</p>
+<div class="table-wrap"><table><thead><tr><th>What the server stores</th><th>What the page sends</th></tr></thead><tbody><tr><td>Organisation name</td><td>The company label of the email domain. <code>samiran@acme.in</code> becomes Acme.</td></tr><tr><td>Workspace address</td><td>That name as an address (<code>acme</code>). If it is taken, the server&#x27;s free suggestion (<code>acme-hq</code>, <code>acme-2</code>, and so on).</td></tr><tr><td>Data region</td><td>India (<code>ap-south-1</code>).</td></tr><tr><td>Plan</td><td>Team, as a trial. The trial lasts 15 days (<code>store.TrialLength</code>). The workspace&#x27;s plan stays <code>trial</code>; Team is <code>pending_plan</code>.</td></tr><tr><td>Billing cycle</td><td>Monthly.</td></tr></tbody></table></div>
+<p>The line under the fields says this: a 15-day Team trial in India. After sign-in:</p>
+<ul><li><strong>Rename the workspace</strong> under Workspaces. An owner can change the display name. The</li><li><strong>Change the plan</strong> under Billing. Choosing the plan the trial was started for converts</li><li><strong>Another region</strong> is a second workspace, created from Workspaces after you are signed</li></ul>
+<p>Then:</p>
+<ol><li>The code step. Enter the 6-digit code. That is the moment the workspace, the owner and</li><li>Invite teammates. Optional. The same people can be invited later from Members.</li><li>The welcome guide (<code>/welcome</code>).</li></ol>
+<h2 id="the-code-never-arrives">The code never arrives</h2>
+<p>The page still says the code is on its way. That is deliberate: the request answers &quot;sent&quot; so the response cannot be used to learn whether an account exists.</p>
+<p>Support confirms delivery in the server log, not in the page copy.</p>
+<div class="table-wrap"><table><thead><tr><th>Log line</th><th>Meaning</th></tr></thead><tbody><tr><td><code>one-time sign-in code emailed</code> or the sign-up equivalent</td><td>The relay accepted it. Look in spam and quarantine.</td></tr><tr><td><code>could not send a one-time code</code></td><td>The relay refused it. Nothing was sent. Read <code>err</code>.</td></tr><tr><td><code>one-time code requested for an address with no account or open invitation</code></td><td>Sign-in only. There is no user and no open invite. The page still says the code is coming.</td></tr><tr><td><code>sign-up needs email configured</code> (HTTP 503)</td><td>This process has no relay. <code>-smtp-host</code> or <code>-smtp-from</code> is unset.</td></tr></tbody></table></div>
+<p>A local Mailpit that offers STARTTLS with a certificate this process does not trust fails with <code>mailer: starttls: tls: failed to verify certificate: x509: certificate signed by unknown authority</code>. The same relay serves sign-in codes and sign-up codes, so both flows stop at the code step. The relay has to present a certificate the server trusts, or STARTTLS has to be offered with a CA the mailer is configured to use. The server refuses to send a sign-in code in clear when the relay does not offer STARTTLS.</p>
+<h2 id="the-page-could-not-match-the-email-domain">The page could not match the email domain</h2>
+<p><strong>Continue</strong> looks up the workspace by the domain only, never by the person&#x27;s own part of the address. A domain that has not been verified on the workspace is not a match, even when people with that address already have accounts. The page then asks for the workspace name.</p>
+<p>Verifying the domain is step 1 of the welcome guide: publish the DNS TXT record, then press Verify. Until that succeeds, every sign-in of that domain asks for the workspace name.</p>
+<h2 id="which-build-a-person-is-looking-at">Which build a person is looking at</h2>
+<p>The dev server (port 5173 while <code>npm run dev</code> is running) shows the source, including this shorter form. The API&#x27;s own console (the <code>console-dir</code> it was started with, usually <code>web/console/dist</code>) shows the last <code>npm run build</code>. A dist built before 2026.12.1 still has <strong>Data region</strong> and <strong>Plan</strong> on the create form. Rebuild the console and point the API at that <code>dist</code> before treating a screenshot of port 8080 as this release.</p>
 </article></main></div>
 <script src="/site-assets/docs.js"></script>
 </body>
