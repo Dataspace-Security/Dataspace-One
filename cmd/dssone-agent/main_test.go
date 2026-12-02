@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/dataspace-security/dssone/internal/agent/config"
+	"github.com/dataspace-security/dssone/internal/doctor"
 )
 
 // The wiring between enrolling and starting.
@@ -377,5 +378,31 @@ func TestUninstallLooksWhereInstallPutTheState(t *testing.T) {
 	body := funcBody(t, agentSource(t), "func runUninstall(")
 	if !strings.Contains(body, "installDataDir(*userMode)") {
 		t.Error("uninstall does not default to install's directory, so -purge can delete a per-user agent's state")
+	}
+}
+
+func TestDoctorExitStaysQuietOnlyWhenEveryLineIsClear(t *testing.T) {
+	clear := []doctor.Finding{{State: doctor.StateOK}, {State: doctor.StateFixed}}
+	if doctorExit(clear) != 0 {
+		t.Fatal("ok and fixed should exit 0")
+	}
+	for _, state := range []string{doctor.StateAttention, doctor.StateFailed} {
+		if doctorExit([]doctor.Finding{{State: state}}) != 1 {
+			t.Fatalf("%s should exit 1", state)
+		}
+	}
+}
+
+func TestDoctorIsACommandAndDoesNotInventACertificate(t *testing.T) {
+	source := agentSource(t)
+	if !strings.Contains(source, `case "doctor":`) {
+		t.Fatal("doctor is not a command")
+	}
+	body := funcBody(t, source, "func runDoctor(")
+	if strings.Contains(body, "Issue") || strings.Contains(body, "SetSystemTime") {
+		t.Fatal("doctor must not issue a certificate or set the clock")
+	}
+	if !strings.Contains(body, "doctor.Examine") || !strings.Contains(body, "Fix:") {
+		t.Fatal("doctor does not call Examine with -fix")
 	}
 }
