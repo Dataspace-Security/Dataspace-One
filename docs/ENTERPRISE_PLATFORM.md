@@ -200,12 +200,12 @@ redact or record-only. The policy editor reads the same table, so a verdict
 the OS cannot perform is explained before save. This is the explicit support
 matrix. It does not add enforcement.
 
-### 7. Fifth classification level, only as an operator label
+### 7. Fifth classification level, only as an operator label — done
 
-Add Highly Restricted as a built-in rank above Restricted for labels a person
-or a policy sets. Automatic content classification does not start emitting it
-until a detector is explicitly mapped to it. Do not rename the four existing
-ranks.
+HIGHLY_RESTRICTED is a built-in rank above RESTRICTED. A person, a policy, or
+a custom detector that names it can set it. Automatic classification still
+returns RESTRICTED for the built-in detectors. Recorded in
+[features/01-detection-classification.md](features/01-detection-classification.md).
 
 ### 8. More built-in detectors
 

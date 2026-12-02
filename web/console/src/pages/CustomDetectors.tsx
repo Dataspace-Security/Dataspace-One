@@ -420,6 +420,7 @@ export function CustomDetectors({
                     <option value="">No change</option>
                     <option value="CONFIDENTIAL">Confidential</option>
                     <option value="RESTRICTED">Restricted</option>
+                    <option value="HIGHLY_RESTRICTED">Highly restricted</option>
                   </select>
                 </div>
               </div>

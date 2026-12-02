@@ -94,10 +94,11 @@ type Result struct {
 // to mean something is actively going wrong: volume, a privileged actor, or
 // several aggravating factors at once.
 var labelPoints = map[string]int{
-	"RESTRICTED":   35,
-	"CONFIDENTIAL": 20,
-	"INTERNAL":     8,
-	"PUBLIC":       0,
+	"HIGHLY_RESTRICTED": 42,
+	"RESTRICTED":        35,
+	"CONFIDENTIAL":      20,
+	"INTERNAL":          8,
+	"PUBLIC":            0,
 }
 
 // channelPoints reflects how hard the movement is to undo or observe after the

@@ -389,7 +389,8 @@ func keywordRegex(keywords []string) (string, error) {
 	return "(?i)(?:" + strings.Join(alts, "|") + ")", nil
 }
 
-// labelFor resolves a detector's label: none, CONFIDENTIAL or RESTRICTED.
+// labelFor resolves a detector's label. Empty means the detector does not
+// raise one. HIGHLY_RESTRICTED is only returned when the detector names it.
 func labelFor(name string) (*Label, error) {
 	switch strings.ToUpper(strings.TrimSpace(name)) {
 	case "":
@@ -400,8 +401,11 @@ func labelFor(name string) (*Label, error) {
 	case Restricted.Name:
 		l := Restricted
 		return &l, nil
+	case HighlyRestricted.Name:
+		l := HighlyRestricted
+		return &l, nil
 	}
-	return nil, fmt.Errorf("label %q is not CONFIDENTIAL or RESTRICTED", name)
+	return nil, fmt.Errorf("label %q is not CONFIDENTIAL, RESTRICTED, or HIGHLY_RESTRICTED", name)
 }
 
 // redactorFor resolves a named masking strategy. A fixed set rather than a

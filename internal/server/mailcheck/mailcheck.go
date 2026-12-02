@@ -391,7 +391,7 @@ func worthRecording(r decision.Result) bool {
 		return true
 	}
 	switch r.Event.Classification.Label {
-	case "RESTRICTED", "CONFIDENTIAL":
+	case "HIGHLY_RESTRICTED", "RESTRICTED", "CONFIDENTIAL":
 		return true
 	}
 	return false

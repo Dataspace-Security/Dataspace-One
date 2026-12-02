@@ -31,7 +31,13 @@ const LABELS = ["RESTRICTED", "CONFIDENTIAL"];
 // detection.ParseLabelName recognises on its own. A tenant's own custom
 // labels (configured below) are appended to this at render time -- see
 // floorOptions.
-const BUILT_IN_FLOORS = ["RESTRICTED", "CONFIDENTIAL", "INTERNAL", "PUBLIC"];
+const BUILT_IN_FLOORS = [
+  "HIGHLY_RESTRICTED",
+  "RESTRICTED",
+  "CONFIDENTIAL",
+  "INTERNAL",
+  "PUBLIC",
+];
 
 /** "Restricted" from RESTRICTED: the label as a word in a sentence. */
 function labelWord(label: string): string {
@@ -231,7 +237,7 @@ export function Inventory({
         description="What the last scan found on the fleet, and where it is sitting."
         actions={
           isAdmin ? (
-            <Hint text="Opens the custom classification levels beyond PUBLIC, INTERNAL, CONFIDENTIAL and RESTRICTED, which the label floor on each file can use.">
+            <Hint text="Opens the custom classification levels beyond PUBLIC, INTERNAL, CONFIDENTIAL, RESTRICTED and HIGHLY_RESTRICTED, which the label floor on each file can use.">
               <Button intent="configure" onClick={() => setLabelsOpen(true)}>
                 <Tags aria-hidden="true" />
                 Label hierarchy
@@ -294,7 +300,7 @@ export function Inventory({
               <SheetTitle className="text-[15px]">Label hierarchy</SheetTitle>
               <SheetDescription className="text-[13px]">
                 Custom classification levels beyond PUBLIC, INTERNAL,
-                CONFIDENTIAL and RESTRICTED. Rank decides where a custom label
+                CONFIDENTIAL, RESTRICTED and HIGHLY_RESTRICTED. Rank decides where a custom label
                 sits: a label floor only ever raises a file&apos;s
                 classification, never lowers it, so a label ranked above
                 RESTRICTED (rank 3) outranks everything detection can produce on
