@@ -80,6 +80,8 @@ These are product-boundary decisions, not gaps waiting to be filled — see
   infrastructure), but CVE-feed vulnerability visibility is still an "integrate instead of
   build" question, not yet decided either way
 
+The enterprise target — DLP plus the full patch lifecycle, the reliability rules, and what is already in the product versus still a backlog — is [ENTERPRISE_PLATFORM.md](ENTERPRISE_PLATFORM.md). That file is the requirements catalogue. It does not change the counts above. A line there is shipped only when a pillar file marks it `[x]`.
+
 ## How to use this
 
 Pick one `[ ]` item from any pillar's file, or one whole pillar. Say so, and implementation
