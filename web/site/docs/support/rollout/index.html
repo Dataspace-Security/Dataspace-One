@@ -3,54 +3,55 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>A rollout is not moving | Dataspace One Docs</title>
-<meta name="description" content="Why a published bundle stays on the old ring, and how to pause, halt, or roll back.">
+<title>Runbook: a published bundle is not reaching devices | Dataspace One Docs</title>
+<meta name="description" content="Status: written from the code (2026-11-24); not yet exercised in a live incident.">
 <link rel="canonical" href="https://one.dataspacesecurity.com/docs/support/rollout/">
 <link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/site-assets/docs.css">
 </head>
 <body class="docs">
 <div id="docs-app"><main><article>
+<h1>Runbook: a published bundle is not reaching devices</h1>
+<p class="lede">Status: written from the code (2026-11-24); not yet exercised in a live incident.</p>
+<h2 id="when-to-use-this">When to use this</h2>
+<p>Someone published policy and devices still run the old version, or the Rollout page shows a rollout that has not moved for longer than expected. If the bundle itself is hurting endpoints (blocking the wrong thing, agents crashing), go straight to &quot;Stop the damage&quot; below.</p>
+<h2 id="severity-docs-slo-md">Severity (docs/SLO.md)</h2>
+<div class="table-wrap"><table><thead><tr><th>Situation</th><th>Severity</th></tr></thead><tbody><tr><td>A bundle is blocking work across tenants, or publishing fails for every tenant</td><td>Sev1</td></tr><tr><td>One tenant cannot get an urgent policy out, or its rollout is halted on agent health</td><td>Sev2</td></tr><tr><td>A rollout waiting on soak, a window or a person; a few devices behind</td><td>Sev3</td></tr><tr><td>&quot;How long until v12 reaches everyone?&quot;</td><td>Sev4</td></tr></tbody></table></div>
+<h2 id="how-a-rollout-moves">How a rollout moves</h2>
+<p>Rings are pilot (hand-picked), canary (1%), early (10%), broad (50%), general (100%); a device&#x27;s ring comes from a hash of its id unless pinned (<code>internal/server/store/rollout.go</code>). A device is offered the newest bundle whose rollout has reached its ring; a device holding no policy at all gets the newest bundle of any ring. The promoter runs every minute, only on processes that serve the console (<code>-role=api</code> or <code>combined</code>), and per ring (<code>internal/server/rollout/rollout.go</code>):</p>
+<ul><li><strong>Soak</strong>: 30 minutes per ring for standard and cautious, none for emergency. An empty ring is</li><li><strong>Health gate</strong> (fail = <strong>halt</strong>): over 5% of devices on the bundle crashed, over 2 verdict</li><li><strong>Impact gate</strong> (fail = <strong>hold</strong> for a person): blocks, warnings, overrides or new incidents at</li><li><strong>Speed</strong>: cautious never widens on its own. Emergency always needs a second person.</li><li><strong>Window and freeze</strong> (<code>rollout_windows</code>): automatic promotion waits outside the window</li></ul>
+<h2 id="first-five-minutes">First five minutes</h2>
+<ol><li><strong>Console, Rollout page</strong> (<code>/rollout</code>): each rolling bundle with its ring, the assessment</li><li><strong>Change approvals</strong> (<code>/change-approvals</code>): an emergency publish, or any publish when the</li><li><strong>Status page</strong> <code>/public/status</code>, &quot;Bundle signing&quot;: &quot;Outage, no signing key loaded&quot; means the</li><li><strong>Devices page</strong>, &quot;All columns&quot;: the bundle each device reports on its heartbeat.</li><li><strong>Logs</strong> of the console process: <code>rollout promoted</code>, <code>rollout halted</code>, <code>promotion failed</code>,</li></ol>
+<p>There is no rollout metric, and the promoter does not report to <code>dssone_worker_last_run_timestamp_seconds</code>, so <code>DLPBackgroundWorkerStalled</code> cannot see it stop.</p>
+<h2 id="read-only-queries">Read-only queries</h2>
+<p>Run as <code>dlp_system</code> or the superuser.</p>
+<pre><code>select b.version, b.device_group_id, r.status, r.ring, r.speed, r.auto_promote,
+       r.ring_entered_at, r.held_at, r.held_reason, r.halt_reason, r.updated_at
+from policy_rollouts r
+join policy_bundles b on b.id = r.bundle_id
+join tenants t on t.id = r.tenant_id
+where t.slug = &#x27;&lt;tenant-slug&gt;&#x27; order by b.version desc limit 5;
 
-<h1>A rollout is not moving</h1>
-<p class="lede">Written from the code on 24 November 2026. Not yet exercised in a live incident. If the bundle is blocking the wrong thing or crashing agents, go to Stop the damage and do not wait for the diagnosis.</p>
-<h2>How a rollout moves</h2>
-<p>Rings are pilot (hand-picked), canary (1%), early (10%), broad (50%), and general (100%). A device's ring comes from a hash of its id unless you pin it. A device is offered the newest bundle whose rollout has reached its ring. A device with no policy at all gets the newest bundle of any ring.</p>
-<p>The promoter runs every minute, only on a process that serves the console. For each ring:</p>
-<ul>
-<li>Soak is 30 minutes for standard and cautious, and none for emergency. An empty ring is skipped. Fewer than three devices on the version promotes on soak time alone.</li>
-<li>The health gate halts the rollout if more than 5% of devices on the bundle crashed, verdict timeouts are over two per device, fewer than 80% of enforce-mode devices have a shim attached, an agent is over 250 MB, or average CPU is over 5%.</li>
-<li>The impact gate holds for a person if blocks, warnings, overrides, or new incidents are over three times the ring's earlier rate, above a floor. Emergency skips this gate.</li>
-<li>Cautious never widens on its own. Emergency always needs a second person.</li>
-<li>A promotion window and a freeze, when enabled, hold automatic promotion. A manual promote is allowed outside the window. During a freeze it needs force.</li>
-</ul>
-<h2>First five minutes</h2>
-<ol>
-<li>Open Rollout. Read the ring, the assessment reason, the health tiles, the window, and Emergency stop.</li>
-<li>Open change approvals. An emergency publish, or any publish the workspace put behind two people, creates no rollout until a different person approves. Requests expire after 24 hours.</li>
-<li>On the public status page, Bundle signing saying there is no signing key means every publish answers that policy distribution is not configured.</li>
-<li>On Devices, with all columns, read the bundle each device reports.</li>
-<li>In the console log, look for rollout promoted, rollout halted, promotion failed, and could not read rollouts.</li>
-</ol>
-<h2>What the reason means</h2>
-<table>
-<thead><tr><th>Reason</th><th>What to do</th></tr></thead>
-<tbody>
-<tr><td>Soaking for another N</td><td>Wait, or promote to the next ring by hand. A manual promote overrides an unelapsed soak and is audited.</td></tr>
-<tr><td>Waiting for someone to widen it</td><td>The speed is cautious. Promote each ring by hand.</td></tr>
-<tr><td>Held for review</td><td>The impact gate. If the change is intended, promote anyway. If it is not, halt or roll back.</td></tr>
-<tr><td>Ready to widen, but the window is closed or promotion is frozen</td><td>Wait for the window. A manual promote works outside the window. A freeze needs force.</td></tr>
-<tr><td>Halted</td><td>Final. Promote answers that no rollout is in progress. Fix the cause, then roll back or publish a new bundle.</td></tr>
-<tr><td>No new version at all</td><td>Waiting for the second approver, or refused: no signing key, bundle too large, or the plan does not include it.</td></tr>
-<tr><td>It would promote, and the rings never move</td><td>The promoter is not running. Restore the console process.</td></tr>
-<tr><td>Complete, and some devices stay on the old version</td><td>Those devices are not checking in. See <a href="/docs/support/agent/">A device stopped reporting</a>.</td></tr>
-<tr><td>Devices check in and the version stays</td><td>The agent refused the bundle: bad signature, an older version, or a failed self-test. The server is not told. Read the agent log.</td></tr>
-<tr><td>A device group never gets the workspace-wide bundle</td><td>A group with bundles of its own is served only its own. Publish for that group too.</td></tr>
-</tbody>
-</table>
-<h2>Stop the damage</h2>
-<p>Pause stops the rollout widening and stops the soak clock. Rings it already reached keep that bundle. Resume continues from the same ring with the soak time left. Halt is one-way. Roll back publishes the previous bundle as a new rollout. Do not edit the old bundle in place.</p>
+-- Which bundle each ring is actually running.
+select d.rollout_ring, d.bundle_version, count(*), max(d.last_seen_at)
+from devices d join tenants t on t.id = d.tenant_id
+where t.slug = &#x27;&lt;tenant-slug&gt;&#x27; and d.retired_at is null and d.quarantined_at is null
+group by 1, 2 order by 1, 2;
 
+select w.enabled, w.start_minute, w.end_minute, w.days, w.timezone, w.freeze_until, w.freeze_reason
+from rollout_windows w join tenants t on t.id = w.tenant_id where t.slug = &#x27;&lt;tenant-slug&gt;&#x27;;</code></pre>
+<h2 id="diagnosis">Diagnosis</h2>
+<div class="table-wrap"><table><thead><tr><th>Symptom</th><th>Likely cause</th><th>How to confirm</th><th>Fix</th></tr></thead><tbody><tr><td>Reason &quot;soaking for another N&quot;</td><td>Normal: 30 min per ring, about 2.5 hours pilot to complete</td><td>Assessment</td><td>Wait, or &quot;Promote to the next ring&quot; (a manual promote overrides an unelapsed soak, audited <code>rollout.promote</code>)</td></tr><tr><td>Reason ends &quot;waiting for someone to widen it&quot;</td><td>Cautious speed</td><td><code>speed = &#x27;cautious&#x27;</code></td><td>Promote each ring by hand</td></tr><tr><td>Reason &quot;held for review: ...&quot;; <code>held_at</code> set</td><td>Impact gate: the bundle changes behaviour much more than earlier versions</td><td>Impact table on the page</td><td>If intended, &quot;Promote anyway&quot; (force, recorded as an override); if not, Halt or Roll back</td></tr><tr><td>Reason &quot;ready to widen (...), but ...&quot; the window is closed or promotion is frozen</td><td><code>rollout_windows</code></td><td>Window card; query above</td><td>Wait for <code>window_opens_at</code>. A manual promote is allowed outside the window; during a freeze it needs force</td></tr><tr><td>Status <code>halted</code>, <code>halt_reason</code> set</td><td>Health gate, or a person pressed Halt</td><td>Rollout page; <code>rollout.halted</code> webhook; audit <code>rollout.halt</code></td><td>Halted is final: promote answers 404 &quot;no such rollout is in progress&quot;. Fix the cause, then Roll back or publish a new bundle</td></tr><tr><td>Status <code>superseded</code></td><td>A newer publish for the same scope replaced it</td><td>Recent table</td><td>Follow the newer rollout</td></tr><tr><td>No new version at all</td><td>Publish waiting for approval (step 2), or refused: 503 no signing key, 422 bundle too large, a plan-required message</td><td>Publish response; audit <code>bundle.publish</code> absent</td><td>Approve, or fix the refusal and publish again</td></tr><tr><td>Assessment says it would promote, but rings never move</td><td>Promoter not running: no console-serving process up, or it cannot read the database</td><td>No <code>rollout promoted</code> lines; <code>could not read rollouts</code>; <code>/readyz</code> on that process</td><td>Restore the api/combined process</td></tr><tr><td>Rollout at general or complete, some devices on the old version</td><td>Those devices are not checking in</td><td><code>last_seen_at</code> in the second query</td><td><a href="/docs/support/agent/">agent-not-reporting.md</a></td></tr><tr><td>As above, devices check in but <code>bundle_version</code> stays</td><td>The agent refused the bundle: bad signature, an older version, or failed self-test</td><td>Agent log <code>refused policy bundle</code> (on the device only; the server is not told)</td><td>Publish a corrected bundle; escalate a signature failure</td></tr><tr><td>As above, agent logged at enrolment <code>the control plane did not supply a bundle signing key</code></td><td>Device has no pinned key and installs no policy</td><td>Agent log; <code>dssone-agent status</code> shows <code>pinned_key: false</code></td><td>Re-enrol the device</td></tr><tr><td>A device group never gets the tenant-wide bundle</td><td>A group that has bundles of its own is served only its own (<code>bundle.Service.LatestForRing</code>)</td><td><code>device_group_id</code> on the bundles</td><td>Publish for that group too</td></tr><tr><td>One device stays behind its ring</td><td>It is pinned to the pilot ring, or hashed into a later ring</td><td><code>rollout_ring</code></td><td>Expected; pin or unpin on the Devices page</td></tr></tbody></table></div>
+<p>In the split topology (console on Temps, listener on the ingest host) a promotion reaches waiting agents within seconds: the ingest process polls for publishes and rollout changes every 2 seconds (<code>internal/server/bundle/notifier.go</code>), and a policy long poll lasts up to 5 minutes.</p>
+<h2 id="stop-the-damage">Stop the damage</h2>
+<ul><li><strong>Pause</strong> (Rollout page or the Policies rollout card, or <code>POST /api/v1/rollouts/{id}/pause</code></li><li><strong>Halt</strong> (Rollout page, or <code>POST /api/v1/rollouts/{id}/halt</code>): one-way; a halted rollout is</li><li><strong>Roll back</strong> (<code>POST /api/v1/rollouts/{id}/rollback</code>): publishes the previous content as a</li><li><strong>Emergency stop</strong>, the kill switch (Overview, <code>PUT /api/v1/enforcement</code>): every agent stops</li></ul>
+<h2 id="what-to-tell-the-customer">What to tell the customer</h2>
+<blockquote><p>Policy version &lt;n&gt; is rolling out in stages and is currently at the &lt;ring&gt; ring. &lt;It is waiting for: soak time / your approval / your promotion window / review of a rise in blocks.&gt; Devices already on it keep working; we will update you by &lt;time&gt;.</p></blockquote>
+<p>If it was halted on agent health, say so plainly and what is being done before it is retried.</p>
+<h2 id="escalate-when">Escalate when</h2>
+<ul><li>A bundle is blocking legitimate work and the customer cannot reach someone with</li><li>Agents refuse a bundle for its signature, or &quot;Bundle signing&quot; is in outage.</li><li>The promoter is not running and the console process is not yours to restart.</li></ul>
+<h2 id="after-the-incident">After the incident</h2>
+<p>Record: bundle version, scope (tenant-wide or group), speed, the ring it stopped at and why (assessment reason, <code>halt_reason</code> or <code>held_reason</code>), who promoted, halted or forced what (audit <code>rollout.promote</code>, <code>rollout.halt</code>), and how many devices took the bundle.</p>
 </article></main></div>
 <script src="/site-assets/docs.js"></script>
 </body>

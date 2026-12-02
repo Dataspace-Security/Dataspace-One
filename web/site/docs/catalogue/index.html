@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Features: the one-stop-DLP catalogue | Dataspace One Docs</title>
+<meta name="description" content="The index of every capability across every pillar of a genuinely one-stop, end-to-end DLP and data-security platform — not only endpoint DLP, but AI-native c...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/catalogue/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Features: the one-stop-DLP catalogue</h1>
+<p class="lede">The index of every capability across every pillar of a genuinely one-stop, end-to-end DLP and data-security platform — not only endpoint DLP, but AI-native controls, fleet visibility, device management, and production readiness. Each pillar has its own detailed file in <code>docs/features/</code>: what&#x27;s shipped and where it lives, what&#x27;s partial and exactly what&#x27;s missing, what&#x27;s not started and what it would take. This file is the table of contents.</p>
+<p>Thirteen pillars today, across the two products of Dataspace One (endpoint DLP and the Patcher; pillar 8 is the Patcher&#x27;s home). The count is not fixed — a pillar gets added the same way an item does: when it names a real, distinct piece of the product, it gets its own file.</p>
+<p>Status per item, used consistently across every file in <code>docs/features/</code>:</p>
+<ul><li><code><span class="tag ok">Shipped</span></code> <strong>Shipped.</strong> Real code, tested, in <code>main</code> or on this branch.</li><li><code><span class="tag part">Partial</span></code> <strong>Partial.</strong> Declared in the model (a field, a channel, a verdict) but not fully</li><li><code><span class="tag no">Not built</span></code> <strong>Not started.</strong></li></ul>
+<h2 id="pillars">Pillars</h2>
+<div class="table-wrap"><table><thead><tr><th>#</th><th>Pillar</th><th>Shipped</th><th>Partial</th><th>Not started</th></tr></thead><tbody><tr><td>1</td><td><a href="/docs/detection/">Detection &amp; classification engine</a></td><td>7</td><td>3</td><td>1</td></tr><tr><td>2</td><td><a href="/docs/channels/">Data channels</a></td><td>6</td><td>0</td><td>7</td></tr><tr><td>3</td><td><a href="/docs/ai/">AI-native DLP</a></td><td>2</td><td>1</td><td>14</td></tr><tr><td>4</td><td><a href="/docs/policies/">Policy &amp; enforcement</a></td><td>10</td><td>1</td><td>1</td></tr><tr><td>5</td><td><a href="/docs/incidents/">Incident response &amp; risk</a></td><td>5</td><td>1</td><td>1</td></tr><tr><td>6</td><td><a href="/docs/fleet/">Fleet visibility &amp; endpoint security</a></td><td>3</td><td>0</td><td>2</td></tr><tr><td>7</td><td><a href="/docs/devices/">Device management (MDM/UEM)</a></td><td>0</td><td>0</td><td>3</td></tr><tr><td>8</td><td><a href="/docs/patches/">Vulnerability &amp; patch management</a></td><td>4</td><td>1</td><td>2</td></tr><tr><td>9</td><td><a href="/docs/compliance/">Compliance &amp; governance</a></td><td>9</td><td>1</td><td>1</td></tr><tr><td>10</td><td><a href="/docs/identity/">Identity, access &amp; administration</a></td><td>7</td><td>1</td><td>1</td></tr><tr><td>11</td><td><a href="/docs/platform/">Platform &amp; deployment</a></td><td>6</td><td>2</td><td>2</td></tr><tr><td>12</td><td><a href="/docs/integrations/">Integrations</a></td><td>1</td><td>0</td><td>3</td></tr><tr><td>13</td><td><a href="/docs/operations/">Production readiness &amp; operations</a></td><td>0</td><td>5</td><td>2</td></tr><tr><td></td><td><strong>Total</strong></td><td><strong>60</strong></td><td><strong>16</strong></td><td><strong>40</strong></td></tr></tbody></table></div>
+<p>Pillars are ordered the way docs/ROADMAP.md&#x27;s own build order reasons about risk and sellability — the earliest pillars are the ones a customer already runs in production today.</p>
+<h2 id="stage-5-additions-unverified">Stage 5 additions (UNVERIFIED)</h2>
+<p>Written on a host with no Go toolchain; nothing below was compiled, run or tested, so none of it is counted as <code><span class="tag ok">Shipped</span></code> in the table above. Status per ENTERPRISE_SAAS_PLAN.md Stage 5.</p>
+<ul><li><code><span class="tag part">Partial</span></code> Linux user-mode enforcement via fanotify, per-policy fail-closed at budget expiry</li><li><code><span class="tag no">Not built</span></code> Windows minifilter/WFP and macOS Endpoint Security shims (pillar 4) -- scaffolding</li><li><code><span class="tag part">Partial</span></code> SCIM Groups, deny-by-default RBAC with custom roles, two-person change approvals,</li><li><code><span class="tag part">Partial</span></code> Resilience preflight, public status page, PITR/HA docs, restore drill (pillar 13) --</li><li><code><span class="tag part">Partial</span></code> Patch signing key rotation, bounded presigned download grants (pillar 8) --</li><li><code><span class="tag no">Not built</span></code> Real-hardware validation -- plan written, never executed --</li></ul>
+<h2 id="deliberately-out-of-scope-restated">Deliberately out of scope, restated</h2>
+<p>These are product-boundary decisions, not gaps waiting to be filled — see docs/ARCHITECTURE.md for the full reasoning on each:</p>
+<ul><li>Network DLP / inline proxy / CASB as a standalone product surface (the AI-egress-proxy</li><li>Server-side DSPM in databases and object storage</li><li>Email gateway (MTA-level) integration</li><li>Native mobile endpoint agents</li><li>Building an MDM/UEM rather than integrating with one (pillar 7)</li><li>Building a vulnerability scanner rather than, eventually, integrating with one — in</li></ul>
+<h2 id="how-to-use-this">How to use this</h2>
+<p>Pick one <code><span class="tag no">Not built</span></code> item from any pillar&#x27;s file, or one whole pillar. Say so, and implementation starts against that line — with the same standard the rest of this repository holds itself to: tested end to end, honestly scoped, and never claiming a wider effect than the code actually has. Each pillar file, and this index&#x27;s counts, is updated in the same commit that changes an item&#x27;s status, the same way docs/ROADMAP.md already is.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

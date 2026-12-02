@@ -4,36 +4,94 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Overview | Dataspace One Docs</title>
-<meta name="description" content="What Dataspace One is, what it does today, and how to read these docs.">
+<meta name="description" content="What the product is, and every page on this site.">
 <link rel="canonical" href="https://one.dataspacesecurity.com/docs/">
 <link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/site-assets/docs.css">
 </head>
 <body class="docs">
 <div id="docs-app"><main><article>
-
 <h1>Dataspace One documentation</h1>
-<p class="lede">Endpoint data-loss prevention and patch management on one agent and one console. These pages describe what you can do today, what is partial, and what is not built. Support articles are at the bottom of the sidebar.</p>
+<p class="lede">Endpoint data-loss prevention and patch management on one agent and one console. These pages are the product guide, every feature area, every deployment guide, and every support procedure.</p>
 <p>Release <strong>2026.12.1</strong> (2 December 2026). A status mark on a section means:</p>
 <ul>
 <li><span class="tag ok">Shipped</span> You can use it end to end in the console.</li>
 <li><span class="tag part">Partial</span> Part of it works. The page says which part does not.</li>
 <li><span class="tag no">Not built</span> Named so nobody treats it as available. The list is on <a href="/docs/not-built/">What is not built</a>.</li>
 </ul>
-<h2>How the product is shaped</h2>
+<h2 id="how-the-product-is-shaped">How the product is shaped</h2>
 <p>Detection, classification, and the policy decision happen on the endpoint, against a policy bundle cached on the device. The control plane hands out policy and collects what happened. It is not in the path of allowing or denying a copy. File contents do not have to leave the network for a decision. If the agent loses contact, it keeps enforcing the bundle it already has.</p>
 <p>Two ways to run it: the multi-tenant hosted service, or a private edition inside your own network, including with no internet. The same containers are both.</p>
 <p>Enforcement that actually blocks a copy needs a kernel component that has been built and reviewed and has not yet been run on real Windows hardware. Until that, the honest operating mode is monitor: the product records what a rule would have stopped.</p>
-<h2>Where to start</h2>
+<h2 id="where-to-start">Where to start</h2>
 <ol>
 <li><a href="/docs/sign-in/">Sign in or create a workspace</a>. The create form asks for your name and a work email. The first workspace is a 15-day Team trial with its data in India.</li>
 <li><a href="/docs/get-started/">Get started</a>. Enrol one laptop, publish a starter bundle in monitor mode, watch the first events, invite the team.</li>
-<li>Read the product page for the area you are turning on: detection, channels, policies, incidents, fleet, compliance, integrations, or patches.</li>
+<li>Read the <a href="/docs/guide/">user guide</a> for the job you are doing, then the product page for the area you are turning on.</li>
 <li>If something is down, open the matching article under Support. Those articles are written from the code. They have not all been exercised in a live incident, and each one says so.</li>
 </ol>
-<h2>Who these pages are for</h2>
-<p>An owner or admin setting the workspace up, an analyst working incidents, an auditor reading what happened, and the person supporting them. Engineering file paths stay in the repository. These pages name the console screens and the behaviour.</p>
-
+<h2 id="first-steps">First steps</h2>
+<ul>
+<li><a href="/docs/guide/">User guide</a>. What an owner, an analyst, and an auditor can do.</li>
+<li><a href="/docs/get-started/">Get started</a>. Enrol one laptop, publish a monitor bundle, invite the team.</li>
+<li><a href="/docs/sign-in/">Sign in and workspaces</a>. Every door on the sign-in card, and how a workspace is created.</li>
+<li><a href="/docs/catalogue/">Feature catalogue</a>. Shipped, partial, and not started, counted by pillar.</li>
+</ul>
+<h2 id="product">Product</h2>
+<ul>
+<li><a href="/docs/detection/">Detection and classification</a>. What the endpoint recognises, and how confidence is scored.</li>
+<li><a href="/docs/channels/">Channels</a>. Where data can leave, and which of those paths are watched.</li>
+<li><a href="/docs/ai/">AI usage</a>. Prompts, uploads, and assistants.</li>
+<li><a href="/docs/policies/">Policies</a>. Rules, bundles, monitor and enforce, and what a verdict does.</li>
+<li><a href="/docs/incidents/">Incidents and risk</a>. How an analyst works what the agent reported.</li>
+<li><a href="/docs/fleet/">Fleet</a>. What is on a device, and what the agent reports about it.</li>
+<li><a href="/docs/devices/">Device management</a>. What this product does not try to be an MDM for.</li>
+<li><a href="/docs/patches/">Patch management</a>. Patch deployment, and what is not a vulnerability scanner.</li>
+<li><a href="/docs/patches/checklist/">Patch checklist</a>. The patch capability checklist.</li>
+<li><a href="/docs/compliance/">Compliance and audit</a>. Evidence, retention, and the audit chain.</li>
+<li><a href="/docs/identity/">Identity and access</a>. Roles, sessions, SSO, and who can do what.</li>
+<li><a href="/docs/billing/">Plans and billing</a>. Trial, plans, and what a plan change does.</li>
+<li><a href="/docs/account/">Account and trial</a>. The 15-day trial, read-only after expiry, and closing a workspace.</li>
+<li><a href="/docs/signup/">Creating a workspace</a>. Name and work email, then the code.</li>
+<li><a href="/docs/notifications/">Notifications</a>. What the console tells a person, and when.</li>
+<li><a href="/docs/webhooks/">Webhooks</a>. Outbound events to a system you run.</li>
+<li><a href="/docs/console/">Console</a>. How the console is organised.</li>
+<li><a href="/docs/search/">Search and the command palette</a>. Finding a screen, a device, or an incident from the keyboard.</li>
+<li><a href="/docs/integrations/">Integrations</a>. SIEM, ticketing, and what is not connected.</li>
+</ul>
+<h2 id="run-the-product">Run the product</h2>
+<ul>
+<li><a href="/docs/platform/">Platform and licensing</a>. Hosted and private edition, and how a deployment is licensed.</li>
+<li><a href="/docs/operations/">Production operations</a>. What has to be true before calling a deployment production.</li>
+<li><a href="/docs/deploy/">Mass deployment</a>. Put the agent on many machines with the tools you already run.</li>
+<li><a href="/docs/deploy/intune/">Intune</a>. Windows, through Microsoft Intune.</li>
+<li><a href="/docs/deploy/gpo/">Group Policy and SCCM</a>. Windows, through Group Policy or Configuration Manager.</li>
+<li><a href="/docs/deploy/linux/">Linux</a>. deb, rpm, and a configuration tool you already run.</li>
+<li><a href="/docs/deploy/jamf/">Jamf</a>. macOS, through Jamf Pro.</li>
+<li><a href="/docs/deploy/browser/">Browser extension</a>. The extension, on top of any of the agent guides.</li>
+<li><a href="/docs/deploy/outlook/">Outlook add-in</a>. The Outlook add-in.</li>
+<li><a href="/docs/deploy/google/">Google sign-in</a>. When the shared Google button is available.</li>
+<li><a href="/docs/deploy/remote/">Remote connect</a>. The per-user helper and the TURN relay.</li>
+<li><a href="/docs/deploy/sentinel/">Sentinel</a>. Forwarding to Microsoft Sentinel.</li>
+<li><a href="/docs/deploy/signing/">Installer signing</a>. What is signed today, and what is not.</li>
+<li><a href="/docs/not-built/">What is not built</a>. The absences a plan should not assume.</li>
+</ul>
+<h2 id="support">Support</h2>
+<ul>
+<li><a href="/docs/support/sign-in/">Sign-in and the code email</a>. People cannot get into the console.</li>
+<li><a href="/docs/support/agent/">A device stopped reporting</a>. An enrolled device has gone quiet.</li>
+<li><a href="/docs/support/rollout/">A rollout is not moving</a>. A policy bundle is not reaching devices.</li>
+<li><a href="/docs/support/siem/">SIEM forwarding</a>. Events are not arriving at the SIEM.</li>
+<li><a href="/docs/support/backup/">Backup and restore</a>. Take a backup, and put a workspace back.</li>
+<li><a href="/docs/support/disaster-recovery/">Disaster recovery</a>. When the control plane itself is down.</li>
+<li><a href="/docs/support/restore/">Restore drill</a>. Prove a backup can be restored.</li>
+<li><a href="/docs/support/drill/">DR drill</a>. The disaster-recovery drill.</li>
+<li><a href="/docs/support/break-glass/">Break glass</a>. Temporary extra permission for someone already signed in.</li>
+<li><a href="/docs/support/patch-keys/">Patch key rotation</a>. Rotate the key that signs patch bundles.</li>
+<li><a href="/docs/support/platform-operator/">Platform operator</a>. How a platform operator signs in.</li>
+<li><a href="/docs/support/audit-rollback/">Audit chain rollback</a>. Rolling back past the audit v2 migration.</li>
+<li><a href="/docs/support/agent-listener/">Agent listener</a>. The agent listener and its health.</li>
+</ul>
 </article></main></div>
 <script src="/site-assets/docs.js"></script>
 </body>

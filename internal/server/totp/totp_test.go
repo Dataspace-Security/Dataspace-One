@@ -66,3 +66,24 @@ func TestSecretAndURI(t *testing.T) {
 		t.Fatalf("uri %s", got)
 	}
 }
+
+func TestClockOffsetIsNotAccepted(t *testing.T) {
+	secret, _ := NewSecret()
+	now := time.Unix(1_800_000_000, 0)
+	code := Code(secret, now.Add(5*time.Hour+30*time.Minute))
+	if _, ok := Verify(secret, code, now, 0); ok {
+		t.Fatal("a code five hours ahead was accepted")
+	}
+	off, ok := ClockOffset(secret, code, now, 0)
+	if !ok || off != 5*time.Hour+30*time.Minute {
+		t.Fatalf("offset = %v %v", off, ok)
+	}
+	behind := Code(secret, now.Add(-2*time.Hour))
+	off, ok = ClockOffset(secret, behind, now, 0)
+	if !ok || off != -2*time.Hour {
+		t.Fatalf("behind = %v %v", off, ok)
+	}
+	if _, ok := ClockOffset(secret, "000000", now, 0); ok {
+		t.Fatal("a random code looked like a clock error")
+	}
+}

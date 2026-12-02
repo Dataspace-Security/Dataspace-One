@@ -112,6 +112,16 @@ func newDLFixture(t *testing.T, objects objstore.Store, mode string) *dlFixture 
 	return f
 }
 
+func (f *dlFixture) setPackageSource(t *testing.T, source string) {
+	t.Helper()
+	f.exec(t, `update patch_packages set source_url = $1 where package_id = $2`, source, f.packageI)
+}
+
+func (f *dlFixture) setRingMode(t *testing.T, mode string) {
+	t.Helper()
+	f.exec(t, `update patch_deployments set ring_mode = $1 where deployment_id = $2`, mode, f.depID)
+}
+
 func (f *dlFixture) exec(t *testing.T, q string, args ...any) {
 	t.Helper()
 	err := f.s.db.InTenant(context.Background(), f.tenant, func(ctx context.Context, tx pgx.Tx) error {

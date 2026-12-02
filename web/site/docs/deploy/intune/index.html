@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deploying the agent to Windows with Microsoft Intune | Dataspace One Docs</title>
+<meta name="description" content="The agent goes out as a **Win32 app** wrapping the MSI. A Win32 app, rather than a line-of-business MSI, because it gives you a detection rule you choose, re...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/deploy/intune/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Deploying the agent to Windows with Microsoft Intune</h1>
+<p class="lede">The agent goes out as a <strong>Win32 app</strong> wrapping the MSI. A Win32 app, rather than a line-of-business MSI, because it gives you a detection rule you choose, return codes, retries and ordering, and because the install has to run in the device (SYSTEM) context with properties on its command line.</p>
+<p>Read <a href="/docs/deploy/">README.md</a> first: it has the settings every route shares, the &quot;not yet verified on a real fleet&quot; note, and the fact that the MSI is not yet Authenticode-signed.</p>
+<h2 id="prerequisites">Prerequisites</h2>
+<ul><li>Windows 10 or 11, <strong>x64</strong>. The MSI is x64 only (it installs into</li><li>Devices enrolled in Intune. That also matters for the browser extension:</li><li>The MSI: <code>DataspaceOneAgent.msi</code> from <code>scripts/build-msi.sh</code>, or the</li><li>The <strong>Microsoft Win32 Content Prep Tool</strong> (<code>IntuneWinAppUtil.exe</code>).</li><li>An enrolment code from <strong>Devices → Add devices</strong> (<code>dsone1.…</code>). Give it a</li><li>The extension&#x27;s update URL, if the console serves the extension:</li><li>Outbound HTTPS from the devices to the control plane&#x27;s agent port, directly</li></ul>
+<h2 id="1-package-the-msi">1. Package the MSI</h2>
+<p>Put the MSI alone in a folder, then:</p>
+<pre><code>IntuneWinAppUtil.exe -c C:\pkg\dssone -s DataspaceOneAgent.msi -o C:\pkg\out</code></pre>
+<p>This writes <code>DataspaceOneAgent.intunewin</code>. Note the MSI&#x27;s <strong>product code</strong>, which Intune reads from the package and shows on the app; it changes with every build (the MSI uses a new product code per version so each one upgrades the last), so each new version is a new app or a supersedence, not an edit of the old one.</p>
+<h2 id="2-create-the-app">2. Create the app</h2>
+<p><strong>Apps → Windows → Add → Windows app (Win32)</strong>, upload the <code>.intunewin</code>, then:</p>
+<p><strong>Program</strong></p>
+<div class="table-wrap"><table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody><tr><td>Install command</td><td><code>msiexec /i &quot;DataspaceOneAgent.msi&quot; TOKEN=dsone1.… EXTENSION_UPDATE_URL=https://one.example.com/downloads/extension/update.xml /qn /norestart /l*v &quot;%WINDIR%\Temp\dssone-install.log&quot;</code></td></tr><tr><td>Uninstall command</td><td><code>msiexec /x {PRODUCT-CODE} /qn /norestart</code> (Intune fills this in from the package; see <a href="#uninstall">Uninstall</a> for tamper protection)</td></tr><tr><td>Install behavior</td><td><strong>System</strong></td></tr><tr><td>Device restart behavior</td><td>Determine behavior based on return codes</td></tr></tbody></table></div>
+<p>Add <code>SERVER=https://dlp.bank.example:8443</code> only when the token is a plain <code>dsdlp_ent_…</code> token rather than a <code>dsone1.</code> code, and <code>PROXY=proxy.corp:3128</code> only if the devices need a proxy the WinHTTP setting does not already give. <code>TOKEN</code>, <code>PROXY</code> and <code>UNINSTALLCODE</code> are kept out of the installer&#x27;s own log (<code>MsiHiddenProperties</code>); they are still in the Intune app definition.</p>
+<p><strong>Return codes</strong>: keep Intune&#x27;s defaults (0 success, 1707 success, 3010 soft reboot, 1641 hard reboot, 1618 retry). <strong>1603</strong> is the one to expect when something is wrong: the agent&#x27;s install step failed (most often enrolment — a wrong, used-up or expired code, or no route to the control plane), and the MSI rolled everything back, so the machine is left as it was and Intune will retry.</p>
+<p><strong>Requirements</strong>: Operating system architecture <strong>x64</strong>; minimum OS as your estate requires.</p>
+<h2 id="3-detection-rules">3. Detection rules</h2>
+<p>Any one of these works; they are what <code>scripts/test-msi.ps1</code> checks after an install.</p>
+<div class="table-wrap"><table><thead><tr><th>Rule type</th><th>Configuration</th><th>Means</th></tr></thead><tbody><tr><td>File</td><td>Path <code>C:\Program Files\Dataspace One</code>, file <code>dssone-agent.exe</code>, <strong>File or folder exists</strong>, 32-bit app on 64-bit clients: <strong>No</strong></td><td>installed. The MSI rolls back on a failed enrolment, so the file is only there after one succeeded.</td></tr><tr><td>Registry</td><td><code>HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\DataspaceDLPAgent</code>, <strong>Key exists</strong>, 32-bit: <strong>No</strong></td><td>the service is registered (the agent&#x27;s <code>install</code> writes this, not the MSI)</td></tr><tr><td>MSI</td><td>the product code Intune shows</td><td>this exact MSI version is installed</td></tr><tr><td>Script</td><td>below</td><td>installed, service registered, and enrolled</td></tr></tbody></table></div>
+<p>The script rule is the strictest. Upload it as a <code>.ps1</code>, with <em>Run script as 32-bit process on 64-bit clients</em> <strong>No</strong> and <em>Enforce script signature check</em> as your policy requires:</p>
+<pre><code>$exe = Join-Path $env:ProgramFiles &#x27;Dataspace One\dssone-agent.exe&#x27;
+if (-not (Test-Path $exe)) { exit 1 }
+if (-not (Get-Service DataspaceDLPAgent -ErrorAction SilentlyContinue)) { exit 1 }
+if ((&amp; $exe status 2&gt;$null) -match &#x27;^device_id:&#x27;) { Write-Output &#x27;Dataspace One agent enrolled&#x27;; exit 0 }
+exit 1</code></pre>
+<p>Avoid the MSI rule if you rely on self-update (below): it stays true while the agent updates itself, which is fine, but it becomes false the moment you upload the next MSI as a new app, so plan supersedence when you use it.</p>
+<h2 id="4-assign">4. Assign</h2>
+<p>Assign as <strong>Required</strong> to a pilot device group first, a handful of machines. Check each one in the console (step 6) before assigning to wider groups. If you also use the console&#x27;s <strong>pilot</strong> ring for policy and agent updates, the same machines make a good pilot here.</p>
+<h2 id="5-the-browser-extension">5. The browser extension</h2>
+<p>With <code>EXTENSION_UPDATE_URL</code> set, the agent&#x27;s install writes Chrome&#x27;s and Edge&#x27;s <code>ExtensionInstallForcelist</code> under <code>HKLM\SOFTWARE\Policies</code> (in the first free numbered slot, never replacing someone else&#x27;s entry) and registers the native messaging host for Chrome, Edge, Chromium and Brave. Intune-managed machines count as managed, so the browsers install it.</p>
+<p>If you already manage <code>ExtensionInstallForcelist</code> from Intune (Settings catalog, or an ADMX-backed profile), do not let two owners write the same list: install with <code>EXTENSION_UPDATE_URL=none</code> and add this entry to your Intune policy instead:</p>
+<pre><code>kjmlincpmmlchhfolkpeodjfbdbfedah;https://&lt;console&gt;/downloads/extension/update.xml</code></pre>
+<p>The native host is registered either way. Details, and what Firefox needs: <a href="/docs/deploy/browser/">browser-extension.md</a>.</p>
+<h2 id="6-verify-in-the-console">6. Verify in the console</h2>
+<p>Open <strong>Devices</strong>: each machine appears under its hostname within a minute or so of the service starting. Open one and check <strong>Protection on this device</strong> reads <em>Protected</em>, or read the line that says what is missing. Check <strong>Browser extension</strong> in particular once a user has opened Chrome or Edge. More in <a href="/docs/deploy/#checking-a-machine-in-the-console">README.md</a>.</p>
+<p>On the machine itself:</p>
+<pre><code>&amp; &quot;$env:ProgramFiles\Dataspace One\dssone-agent.exe&quot; status   # device_id: …
+Get-Service DataspaceDLPAgent                                     # Running</code></pre>
+<h2 id="upgrades">Upgrades</h2>
+<p>Two routes, which coexist:</p>
+<ul><li><strong>Self-update</strong> (preferred once enrolled). The control plane offers a new</li><li><strong>A new MSI</strong> through Intune, as a new app that supersedes the old one</li></ul>
+<h2 id="uninstall">Uninstall</h2>
+<p>While tamper protection is off, the uninstall command above works as is.</p>
+<p>While it is <strong>on</strong>, <code>msiexec /x</code> without the device&#x27;s code fails with 1603, rolls back, leaves the agent running, and reports the attempt to the console. A single machine is removed with its own code:</p>
+<pre><code>msiexec /x {PRODUCT-CODE} UNINSTALLCODE=XXXX-XXXX-XXXX-XXXX /qn /norestart</code></pre>
+<p>The code is per device: <code>POST /api/v1/devices/{id}/uninstall-code</code> returns it (the console&#x27;s device page, where your version shows it). A retired device still accepts its code. Intune cannot put a different code on each device&#x27;s command line, so to remove the agent from many machines:</p>
+<ol><li>Turn tamper protection off for the tenant (<code>PUT /api/v1/security/agent</code></li><li>Wait for the devices to check in; the change reaches each one on its next</li><li>Assign the app as <strong>Uninstall</strong>.</li><li>Turn tamper protection back on if any machines keep the agent.</li></ol>
+<p>Uninstall keeps the enrolled identity in <code>C:\ProgramData\Dataspace\DLP</code>, so a reinstalled machine comes back as the same device. To retire a device, retire it in the console; to make it enrol as a new one, delete that folder after uninstalling.</p>
+<h2 id="proxy">Proxy</h2>
+<p>The agent picks the first of:</p>
+<ol><li><code>PROXY</code> (saved at install, so it survives restarts and upgrades), or the</li><li><code>HTTPS_PROXY</code> / <code>HTTP_PROXY</code> with <code>NO_PROXY</code>, from the <strong>service&#x27;s</strong></li><li>The <strong>WinHTTP</strong> proxy, with its bypass list: <code>netsh winhttp show proxy</code> to</li></ol>
+<p>PAC files are not followed. <code>NO_PROXY</code> is honoured even with an explicit proxy. A proxy that inspects TLS will break the agent&#x27;s mutual-TLS connection to the control plane: exempt the agent port from inspection.</p>
+<p>To change the proxy on enrolled machines, re-running the MSI does nothing (an installed MSI does not run its install action again). Run the agent&#x27;s own command as SYSTEM instead, from an Intune platform script or remediation:</p>
+<pre><code>&amp; &quot;$env:ProgramFiles\Dataspace One\dssone-agent.exe&quot; install -proxy proxy.corp:3128</code></pre>
+<p>No token is needed: the machine is already enrolled. The setting is saved in the agent&#x27;s configuration and used from the agent&#x27;s next start (the next reboot, upgrade or service restart).</p>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<div class="table-wrap"><table><thead><tr><th>What</th><th>Where</th></tr></thead><tbody><tr><td>Install / uninstall</td><td>the <code>/l*v</code> log you passed (<code>%WINDIR%\Temp\dssone-install.log</code> above); search for <code>RunAgentInstall</code> and the line after it. Intune&#x27;s own: <code>C:\ProgramData\Microsoft\IntuneManagementExtension\Logs\IntuneManagementExtension.log</code></td></tr><tr><td>Is it enrolled?</td><td><code>dssone-agent.exe status</code></td></tr><tr><td>Service</td><td><code>Get-Service DataspaceDLPAgent</code>; <strong>Event Viewer → Windows Logs → System</strong>, source <em>Service Control Manager</em>, for starts, stops and crashes</td></tr><tr><td>Agent log</td><td>the system service logs to standard error, which Windows does not keep. Its heartbeat in the console (Last check-in, Agent stability, Event delivery) is the running record. To watch it live on one machine, stop the service (tamper protection must be off) and run <code>dssone-agent.exe run</code> in an elevated console. A per-user install writes <code>agent.log</code> in <code>%LOCALAPPDATA%\Dataspace\DLP</code>.</td></tr><tr><td>Browser extension</td><td><code>chrome://policy</code> or <code>edge://policy</code> for the forcelist entry; <code>chrome://extensions</code> for the extension; the native host is <code>HKLM\SOFTWARE\Google\Chrome\NativeMessagingHosts\com.dataspace.dlp</code> (and the Edge, Chromium and Brave equivalents) pointing at <code>C:\Program Files\Dataspace One\com.dataspace.dlp.json</code>. The host talks to the agent on <code>\\.\pipe\dataspace-dlp-browser</code>.</td></tr></tbody></table></div>
+<p>Common failures:</p>
+<ul><li><strong>1603 on install</strong>: read the <code>/l*v</code> log. `install: -server and -token are</li><li>*<em>Device enrolled but </em>Browser extension<em> not reporting</em>*: the extension</li><li><strong>SmartScreen or EDR blocks the binaries</strong>: they are not signed yet; allow</li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

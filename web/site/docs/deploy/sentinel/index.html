@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sending events and incidents to Microsoft Sentinel | Dataspace One Docs</title>
+<meta name="description" content="DSS ONE writes to Sentinel&#x27;s Log Analytics workspace through the Azure Monitor **Logs Ingestion API**: a data collection endpoint (DCE) receives the rows, an...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/deploy/sentinel/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Sending events and incidents to Microsoft Sentinel</h1>
+<p class="lede">DSS ONE writes to Sentinel&#x27;s Log Analytics workspace through the Azure Monitor <strong>Logs Ingestion API</strong>: a data collection endpoint (DCE) receives the rows, and a data collection rule (DCR) puts them in two custom tables.</p>
+<div class="table-wrap"><table><thead><tr><th>Table</th><th>One row per</th></tr></thead><tbody><tr><td><code>DSSOneEvents_CL</code></td><td>policy event above the destination&#x27;s minimum risk</td></tr><tr><td><code>DSSOneIncidents_CL</code></td><td>change to an incident (opened, grew, assigned, escalated, resolved). Take the latest row per <code>IncidentId</code> for its current state.</td></tr></tbody></table></div>
+<p>What is sent is what the console&#x27;s lists show: detector names and counts, the file or destination, the user, the verdict, the risk score. <strong>Match evidence and file contents are never sent.</strong> While &quot;Show pseudonyms until a case is opened&quot; is on, the user is the pseudonym and the account name in a home-directory path is masked, as in every other feed.</p>
+<p><strong>Not yet verified against a real workspace.</strong> The sink is tested against fakes of the Entra ID token endpoint and the ingestion endpoint that follow Microsoft&#x27;s documented request and response shapes. Check the first rows arrive (step 6) before relying on the feed.</p>
+<h2 id="1-create-the-tables">1. Create the tables</h2>
+<p>In the Sentinel workspace, create both tables from <code>deploy/sentinel/tables.json</code>. With the Azure CLI, one call per table:</p>
+<pre><code>WS=/subscriptions/&lt;sub&gt;/resourceGroups/&lt;rg&gt;/providers/Microsoft.OperationalInsights/workspaces/&lt;workspace&gt;
+for t in DSSOneEvents_CL DSSOneIncidents_CL; do
+  jq &quot;.$t&quot; deploy/sentinel/tables.json &gt; /tmp/$t.json
+  az rest --method PUT --url &quot;https://management.azure.com$WS/tables/$t?api-version=2022-10-01&quot; --body @/tmp/$t.json
+done</code></pre>
+<h2 id="2-create-a-data-collection-endpoint">2. Create a data collection endpoint</h2>
+<p><strong>Monitor → Data collection endpoints → Create</strong>, in the workspace&#x27;s region. Copy its <strong>Logs ingestion</strong> URL (<code>https://&lt;name&gt;.&lt;region&gt;-1.ingest.monitor.azure.com</code>).</p>
+<h2 id="3-create-the-data-collection-rule">3. Create the data collection rule</h2>
+<p>Fill the placeholders in <code>deploy/sentinel/dcr.json</code> (region, the DCE&#x27;s resource id, the workspace&#x27;s resource id) and create it:</p>
+<pre><code>az rest --method PUT \
+  --url &quot;https://management.azure.com/subscriptions/&lt;sub&gt;/resourceGroups/&lt;rg&gt;/providers/Microsoft.Insights/dataCollectionRules/dssone?api-version=2023-03-11&quot; \
+  --body @deploy/sentinel/dcr.json</code></pre>
+<p>Open the rule&#x27;s <strong>JSON view</strong> and copy its <strong>immutableId</strong> (<code>dcr-</code> and 32 hex digits).</p>
+<h2 id="4-register-an-application-and-grant-it-the-rule">4. Register an application and grant it the rule</h2>
+<ol><li><strong>Entra ID → App registrations → New registration</strong> (single tenant, no</li><li><strong>Certificates &amp; secrets → New client secret.</strong> Copy the value now; it is</li><li>On the <strong>data collection rule</strong> (not the workspace): **Access control →</li></ol>
+<p>That role lets the application write to these two streams and nothing else. It cannot read the workspace. Role assignments take a few minutes to apply; a <code>403</code> in the meantime is expected.</p>
+<h2 id="5-add-the-destination-in-dss-one">5. Add the destination in DSS ONE</h2>
+<p><strong>Settings → Integrations → SIEM</strong>, kind <strong>Microsoft Sentinel</strong>:</p>
+<div class="table-wrap"><table><thead><tr><th>Field</th><th>Value</th></tr></thead><tbody><tr><td>URL</td><td>the DCE&#x27;s logs ingestion URL from step 2</td></tr><tr><td>Directory (tenant) ID, Application (client) ID</td><td>from step 4</td></tr><tr><td>DCR immutable ID</td><td>from step 3</td></tr><tr><td>Client secret</td><td>from step 4. Sealed under the deployment&#x27;s key, never shown again</td></tr><tr><td>Streams</td><td>leave the defaults unless you renamed them in the DCR</td></tr><tr><td>Minimum risk</td><td>events below it are not sent; incidents are always sent</td></tr></tbody></table></div>
+<p>Press <strong>Send test</strong>. A test row (<code>Channel == &quot;test&quot;</code>) arrives in <code>DSSOneEvents_CL</code>; ingestion takes a few minutes to become queryable.</p>
+<h2 id="6-check-it">6. Check it</h2>
+<pre><code>DSSOneEvents_CL | where TimeGenerated &gt; ago(1h) | take 10
+DSSOneIncidents_CL | summarize arg_max(TimeGenerated, *) by IncidentId | where Status != &quot;resolved&quot;</code></pre>
+<h2 id="how-delivery-behaves">How delivery behaves</h2>
+<ul><li>Every ten seconds, about thirty seconds behind live (the same lag as every</li><li>Requests are split under the API&#x27;s 1 MB limit. A throttled (<code>429</code>) or</li><li>If a batch still fails, the reason is shown on the destination</li><li>Tokens are requested from <code>login.microsoftonline.com</code> with the</li><li>Only the Azure public cloud is supported.</li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

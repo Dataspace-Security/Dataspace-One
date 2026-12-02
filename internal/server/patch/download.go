@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/objstore"
@@ -17,6 +18,10 @@ import (
 const (
 	GrantPresigned = "presigned"
 	GrantStream    = "stream"
+	// GrantAgent: the device downloads the package's own https address and
+	// stores it locally. The server has approved the package and does not
+	// hold the bytes. A fleet rollout does not use this mode.
+	GrantAgent = "agent"
 )
 
 // DownloadGrant tells an authorised device where to fetch one package. SHA256
@@ -120,6 +125,16 @@ func authorizeTx(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID, deploymentI
 	return p, nil
 }
 
+// agentSourceURL reports whether the catalog address is one the agent may
+// fetch itself: https, a host, and no embedded userinfo.
+func agentSourceURL(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.User != nil {
+		return false
+	}
+	return u.Scheme == "https" && u.Hostname() != ""
+}
+
 // AuthorizeDownload decides whether this device may download this package for
 // this deployment and, if so, returns how. The decision and its audit row
 // commit together.
@@ -144,7 +159,18 @@ func (s *Service) AuthorizeDownload(ctx context.Context, tenantID, deviceID uuid
 		}
 
 		grant = DownloadGrant{SHA256: p.SHA256, Size: p.Size, FileName: p.FileName, ExpiresAt: s.now().Add(s.presignTTL)}
-		if s.downloadMode != DownloadStream {
+		var ringMode string
+		if err := tx.QueryRow(ctx, `select ring_mode from patch_deployments where deployment_id = $1`, deploymentID).Scan(&ringMode); err != nil {
+			return err
+		}
+		// A rollout that is not a fleet keeps the bytes off the server when
+		// the approved package already has an https address. The agent
+		// downloads that address and checks it against the signed ticket.
+		// A fleet rollout keeps one copy on disk and streams it; the server
+		// process does not hold a copy per device.
+		if ringMode != "fleet" && agentSourceURL(p.SourceURL) {
+			grant.Mode, grant.URL = GrantAgent, p.SourceURL
+		} else if s.downloadMode != DownloadStream {
 			u, perr := rp.Presign(ctx, p.SHA256, s.presignTTL)
 			switch {
 			case perr == nil:
@@ -160,16 +186,30 @@ func (s *Service) AuthorizeDownload(ctx context.Context, tenantID, deviceID uuid
 		ttl := ""
 		if grant.Mode == "" {
 			grant.Mode, grant.URL = GrantStream, ContentPath(deploymentID, packageID)
-		} else {
+		} else if grant.Mode != GrantAgent {
 			ttl = s.presignTTL.String()
 		}
-		grant.MirrorURL = s.siteMirror(ctx, tx, deviceID, p.SHA256)
+		// The agent-fetched address is the approved vendor URL. A site mirror
+		// is a copy of the server's object, so it belongs only to a fleet grant.
+		if grant.Mode != GrantAgent {
+			grant.MirrorURL = s.siteMirror(ctx, tx, deviceID, p.SHA256)
+		}
 
 		// A presigned URL is a bearer capability, so the number of them one
 		// assignment may mint is capped. The conditional update is the atomic
 		// check-and-increment; a stream grant carries no bearer URL and is not
 		// counted. The counter is reset when the target is (re)dispatched.
 		ip := clientIPFrom(ctx)
+		if grant.Mode == GrantAgent {
+			return s.audit(ctx, tx, tenantID, ev{
+				Actor: "device:" + deviceID.String(), Action: "patch.download_granted",
+				ObjectType: "deployment", ObjectID: deploymentID, PackageID: packageID,
+				Details: map[string]any{
+					"device": deviceID.String(), "deployment": deploymentID, "package": packageID,
+					"mode": grant.Mode, "sha256": p.SHA256, "client_ip": ip,
+				},
+			})
+		}
 		if grant.Mode == GrantPresigned {
 			tag, err := tx.Exec(ctx, `
 				update patch_targets
@@ -210,13 +250,20 @@ func (s *Service) OpenContent(ctx context.Context, tenantID, deviceID uuid.UUID,
 	}
 
 	var p Package
+	var ringMode string
 	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
 		p, err = authorizeTx(ctx, tx, deviceID, deploymentID, packageID)
-		return err
+		if err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `select ring_mode from patch_deployments where deployment_id = $1`, deploymentID).Scan(&ringMode)
 	})
 	if err != nil {
 		return nil, objstore.ObjectInfo{}, "", err
+	}
+	if ringMode != "fleet" && agentSourceURL(p.SourceURL) {
+		return nil, objstore.ObjectInfo{}, "", errf(ErrForbidden, "this package is downloaded by the agent from its approved address")
 	}
 
 	switch s.downloadMode {

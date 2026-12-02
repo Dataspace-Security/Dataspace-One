@@ -1,34 +1,230 @@
 (function () {
   var NAV = [
-    { group: "First steps", items: [
-      ["Overview", "/docs/"],
-      ["Get started", "/docs/get-started/"],
-      ["Sign in and workspaces", "/docs/sign-in/"],
-    ]},
-    { group: "Product", items: [
-      ["Detection and classification", "/docs/detection/"],
-      ["Channels", "/docs/channels/"],
-      ["AI usage", "/docs/ai/"],
-      ["Policies", "/docs/policies/"],
-      ["Incidents and risk", "/docs/incidents/"],
-      ["Fleet", "/docs/fleet/"],
-      ["Compliance and audit", "/docs/compliance/"],
-      ["Integrations", "/docs/integrations/"],
-      ["Patch management", "/docs/patches/"],
-    ]},
-    { group: "Run the product", items: [
-      ["Platform and licensing", "/docs/platform/"],
-      ["Mass deployment", "/docs/deploy/"],
-      ["What is not built", "/docs/not-built/"],
-    ]},
-    { group: "Support", items: [
-      ["Sign-in and the code email", "/docs/support/sign-in/"],
-      ["A device stopped reporting", "/docs/support/agent/"],
-      ["A rollout is not moving", "/docs/support/rollout/"],
-      ["SIEM forwarding", "/docs/support/siem/"],
-      ["Backup and restore", "/docs/support/backup/"],
-    ]},
-  ];
+  {
+    "group": "First steps",
+    "items": [
+      [
+        "Overview",
+        "/docs/"
+      ],
+      [
+        "User guide",
+        "/docs/guide/"
+      ],
+      [
+        "Get started",
+        "/docs/get-started/"
+      ],
+      [
+        "Sign in and workspaces",
+        "/docs/sign-in/"
+      ],
+      [
+        "Feature catalogue",
+        "/docs/catalogue/"
+      ]
+    ]
+  },
+  {
+    "group": "Product",
+    "items": [
+      [
+        "Detection and classification",
+        "/docs/detection/"
+      ],
+      [
+        "Channels",
+        "/docs/channels/"
+      ],
+      [
+        "AI usage",
+        "/docs/ai/"
+      ],
+      [
+        "Policies",
+        "/docs/policies/"
+      ],
+      [
+        "Incidents and risk",
+        "/docs/incidents/"
+      ],
+      [
+        "Fleet",
+        "/docs/fleet/"
+      ],
+      [
+        "Device management",
+        "/docs/devices/"
+      ],
+      [
+        "Patch management",
+        "/docs/patches/"
+      ],
+      [
+        "Patch checklist",
+        "/docs/patches/checklist/"
+      ],
+      [
+        "Compliance and audit",
+        "/docs/compliance/"
+      ],
+      [
+        "Identity and access",
+        "/docs/identity/"
+      ],
+      [
+        "Plans and billing",
+        "/docs/billing/"
+      ],
+      [
+        "Account and trial",
+        "/docs/account/"
+      ],
+      [
+        "Creating a workspace",
+        "/docs/signup/"
+      ],
+      [
+        "Notifications",
+        "/docs/notifications/"
+      ],
+      [
+        "Webhooks",
+        "/docs/webhooks/"
+      ],
+      [
+        "Console",
+        "/docs/console/"
+      ],
+      [
+        "Search and the command palette",
+        "/docs/search/"
+      ],
+      [
+        "Integrations",
+        "/docs/integrations/"
+      ]
+    ]
+  },
+  {
+    "group": "Run the product",
+    "items": [
+      [
+        "Platform and licensing",
+        "/docs/platform/"
+      ],
+      [
+        "Production operations",
+        "/docs/operations/"
+      ],
+      [
+        "Mass deployment",
+        "/docs/deploy/"
+      ],
+      [
+        "Intune",
+        "/docs/deploy/intune/"
+      ],
+      [
+        "Group Policy and SCCM",
+        "/docs/deploy/gpo/"
+      ],
+      [
+        "Linux",
+        "/docs/deploy/linux/"
+      ],
+      [
+        "Jamf",
+        "/docs/deploy/jamf/"
+      ],
+      [
+        "Browser extension",
+        "/docs/deploy/browser/"
+      ],
+      [
+        "Outlook add-in",
+        "/docs/deploy/outlook/"
+      ],
+      [
+        "Google sign-in",
+        "/docs/deploy/google/"
+      ],
+      [
+        "Remote connect",
+        "/docs/deploy/remote/"
+      ],
+      [
+        "Sentinel",
+        "/docs/deploy/sentinel/"
+      ],
+      [
+        "Installer signing",
+        "/docs/deploy/signing/"
+      ],
+      [
+        "What is not built",
+        "/docs/not-built/"
+      ]
+    ]
+  },
+  {
+    "group": "Support",
+    "items": [
+      [
+        "Sign-in and the code email",
+        "/docs/support/sign-in/"
+      ],
+      [
+        "A device stopped reporting",
+        "/docs/support/agent/"
+      ],
+      [
+        "A rollout is not moving",
+        "/docs/support/rollout/"
+      ],
+      [
+        "SIEM forwarding",
+        "/docs/support/siem/"
+      ],
+      [
+        "Backup and restore",
+        "/docs/support/backup/"
+      ],
+      [
+        "Disaster recovery",
+        "/docs/support/disaster-recovery/"
+      ],
+      [
+        "Restore drill",
+        "/docs/support/restore/"
+      ],
+      [
+        "DR drill",
+        "/docs/support/drill/"
+      ],
+      [
+        "Break glass",
+        "/docs/support/break-glass/"
+      ],
+      [
+        "Patch key rotation",
+        "/docs/support/patch-keys/"
+      ],
+      [
+        "Platform operator",
+        "/docs/support/platform-operator/"
+      ],
+      [
+        "Audit chain rollback",
+        "/docs/support/audit-rollback/"
+      ],
+      [
+        "Agent listener",
+        "/docs/support/agent-listener/"
+      ]
+    ]
+  }
+];
   var here = location.pathname.replace(/index\.html$/, "");
   if (!here.endsWith("/")) here += "/";
 
@@ -58,7 +254,11 @@
   input.type = "search";
   input.placeholder = "Search docs";
   input.setAttribute("aria-label", "Search docs");
+  input.setAttribute("autocomplete", "off");
+  var hits = el("div", "hits");
+  hits.hidden = true;
   search.appendChild(input);
+  search.appendChild(hits);
   var end = el("div", "end");
   var web = el("a", "btn", "Website");
   web.href = "/";
@@ -73,14 +273,20 @@
 
   var side = el("aside", "side");
   side.id = "docs-side";
-  NAV.forEach(function (g) {
-    side.appendChild(el("div", "g", g.group));
-    g.items.forEach(function (it) {
-      var a = el("a", here === it[1] ? "on" : "", it[0]);
-      a.href = it[1];
-      side.appendChild(a);
+
+  function paintNav() {
+    side.textContent = "";
+    NAV.forEach(function (g) {
+      side.appendChild(el("div", "g", g.group));
+      g.items.forEach(function (it) {
+        var a = el("a", here === it[1] ? "on" : "", it[0]);
+        a.href = it[1];
+        side.appendChild(a);
+      });
     });
-  });
+    var current = side.querySelector("a.on");
+    if (current) current.scrollIntoView({ block: "nearest" });
+  }
 
   var app = document.getElementById("docs-app");
   var main = app.querySelector("main");
@@ -104,22 +310,59 @@
   app.remove();
 
   menu.addEventListener("click", function () { side.classList.toggle("open"); });
-  input.addEventListener("input", function () {
-    var q = input.value.trim().toLowerCase();
-    side.querySelectorAll("a").forEach(function (a) {
-      a.classList.toggle("hide", q.length > 0 && a.textContent.toLowerCase().indexOf(q) < 0);
+
+  var index = [];
+  function showHits(q) {
+    hits.textContent = "";
+    if (q.length < 2) {
+      hits.hidden = true;
+      return;
+    }
+    var found = index.filter(function (item) {
+      return (item.title + " " + item.text + " " + item.group).toLowerCase().indexOf(q) >= 0;
+    }).slice(0, 8);
+    if (!found.length) {
+      hits.appendChild(el("p", "empty", "No matching page"));
+      hits.hidden = false;
+      return;
+    }
+    found.forEach(function (item) {
+      var a = el("a", "", "");
+      a.href = item.href;
+      a.appendChild(el("b", "", item.title));
+      a.appendChild(el("span", "", item.group));
+      hits.appendChild(a);
     });
+    hits.hidden = false;
+  }
+  input.addEventListener("input", function () {
+    showHits(input.value.trim().toLowerCase());
   });
+  input.addEventListener("keydown", function (ev) {
+    if (ev.key === "Escape") {
+      hits.hidden = true;
+      input.blur();
+    }
+  });
+  document.addEventListener("click", function (ev) {
+    if (!search.contains(ev.target)) hits.hidden = true;
+  });
+  fetch("/site-assets/docs-index.json")
+    .then(function (r) { return r.json(); })
+    .then(function (data) { index = data; })
+    .catch(function () { index = []; });
+
   var links = toc.querySelectorAll("a");
   function mark() {
-    var y = window.scrollY + 90;
+    var line = main.getBoundingClientRect().top + 24;
     var current = links[0];
     links.forEach(function (a) {
       var node = document.getElementById(a.getAttribute("href").slice(1));
-      if (node && node.offsetTop <= y) current = a;
+      if (node && node.getBoundingClientRect().top <= line) current = a;
     });
     links.forEach(function (a) { a.classList.toggle("on", a === current); });
   }
-  document.addEventListener("scroll", mark, { passive: true });
+  main.addEventListener("scroll", mark, { passive: true });
   mark();
+  paintNav();
 })();

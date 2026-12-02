@@ -264,7 +264,9 @@ func (d *Downloader) openGrant(ctx context.Context, tk protocol.PatchTicket, gra
 		}
 	}
 	switch grant.Mode {
-	case protocol.PatchGrantPresigned:
+	case protocol.PatchGrantPresigned, protocol.PatchGrantAgent:
+		// agent: the approved vendor address. presigned: the one fleet copy.
+		// Neither carries the device certificate. The ticket's hash decides.
 		return d.fetchPresigned(ctx, grant.URL, from)
 	case protocol.PatchGrantStream:
 		return d.Source.PatchContent(ctx, tk.DeploymentID, tk.PackageID, from)

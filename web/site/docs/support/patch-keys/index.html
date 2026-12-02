@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rotating the patch signing key | Dataspace One Docs</title>
+<meta name="description" content="Status: UNVERIFIED. Written without a Go toolchain or Postgres; nothing here has been compiled or run. CI is the first execution.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/support/patch-keys/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Rotating the patch signing key</h1>
+<p class="lede">Status: UNVERIFIED. Written without a Go toolchain or Postgres; nothing here has been compiled or run. CI is the first execution.</p>
+<p>The deployment signs every patch ticket with one Ed25519 key. Devices pin its public half at enrollment and install nothing that does not verify under a pinned key. This runbook replaces that key without re-enrolling the fleet.</p>
+<h2 id="how-it-works">How it works</h2>
+<p>A rotation mints a new key, retires the old one, and publishes a signed rotation document. The document is signed by the OLD key, so devices that pin only the old key accept it. Trust chains forward from enrollment; a network attacker cannot introduce a key.</p>
+<p>Devices receive the documents on the existing patch sync channel (<code>key_rotations</code> in the <code>patch/sync</code> response, asked for by <code>key_rotation_seq</code> in the request). The agent applies each one only if all of these hold, in this order:</p>
+<ul><li>a patch key is pinned, and the signature (over a domain-separated prefix plus the document)</li><li>the document decodes strictly (no unknown fields, no trailing data, version 1);</li><li>its <code>seq</code> is exactly the last applied <code>seq</code> plus one (no skipping, no replay);</li><li>it is not issued in the future and not past its <code>not_after</code>;</li><li>every added key is 32 bytes, at most 8 are added, at most 16 keys end up pinned, and the</li></ul>
+<p>The agent writes the new keys and sequence to its identity file first, and only then uses them. A certificate renewal keeps the rotated keys.</p>
+<h2 id="rotating">Rotating</h2>
+<p>Run the rotation with the control plane&#x27;s database and key environment (<code>DLP_DATABASE_URL</code>, <code>DLP_SYSTEM_DATABASE_URL</code>, <code>DLP_CA_KEK</code> or the key manager variables):</p>
+<pre><code>dssone-server -rotate-patch-key -rotate-patch-key-reason &quot;scheduled annual rotation&quot;</code></pre>
+<p>It prints the old and new key ids and the rotation sequence, and exits non-zero on failure. The reason is required and is recorded inside the signed document.</p>
+<p>Add <code>-rotate-patch-key-revoke-old</code> to also tell devices to stop trusting the old key.</p>
+<p>Then restart every API replica.</p>
+<h2 id="limits-you-should-know-about">Limits you should know about</h2>
+<ol><li>Rotation chains from a key the device still trusts. It CANNOT recover from theft of the</li><li>Other API replicas keep signing tickets with the retired key until they are restarted.</li><li>A device that was offline for several rotations applies the documents in order when it</li><li>Use revoke-old to decommission a key whose private half is not believed compromised. A</li><li>A device enrolled before rotation existed starts at sequence 0 and applies documents from</li></ol>
+<h2 id="checking">Checking</h2>
+<ul><li><code>patch_key_rotations</code> (deployment-wide, append-only) holds one row per rotation.</li><li>An agent whose rotation was refused logs `patch key rotation not applied; keeping the</li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

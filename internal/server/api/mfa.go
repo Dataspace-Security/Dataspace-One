@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -286,6 +287,9 @@ func (s *Server) checkTOTP(r *http.Request, p tenancy.Principal, code string, pe
 	now := time.Now()
 	step, ok := totp.Verify(secret, code, now, e.LastStep)
 	if !ok {
+		if off, skewed := totp.ClockOffset(secret, code, now, e.LastStep); skewed {
+			return http.StatusUnauthorized, clockCodeMessage(off), nil
+		}
 		return http.StatusUnauthorized, "invalid code", nil
 	}
 	if err := s.db.UseTOTPStep(r.Context(), p.TenantID, p.UserID, step, now); err != nil {
@@ -295,6 +299,28 @@ func (s *Server) checkTOTP(r *http.Request, p tenancy.Principal, code string, pe
 		return 0, "", err
 	}
 	return 0, "", nil
+}
+
+func clockCodeMessage(off time.Duration) string {
+	dir := "ahead of"
+	if off < 0 {
+		dir = "behind"
+		off = -off
+	}
+	off = off.Round(time.Minute)
+	if off < time.Minute {
+		off = time.Minute
+	}
+	h := int(off / time.Hour)
+	m := int((off % time.Hour) / time.Minute)
+	how := fmt.Sprintf("%d min", m)
+	if h > 0 && m > 0 {
+		how = fmt.Sprintf("%d h %d min", h, m)
+	} else if h > 0 {
+		how = fmt.Sprintf("%d h", h)
+	}
+	return "that code is for a different time. The authenticator's clock is about " + how + " " + dir +
+		" this server. Set the phone's time to automatic and enter the new code."
 }
 
 func (s *Server) handleConfirmTOTP(w http.ResponseWriter, r *http.Request) {

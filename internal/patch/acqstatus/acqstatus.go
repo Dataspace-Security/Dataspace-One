@@ -73,6 +73,17 @@ type Report struct {
 	Defaults *acqpolicy.Base `json:"defaults,omitempty"`
 	// RunRequest: the console "Run now" request this run served.
 	RunRequest string `json:"run_request,omitempty"`
+	// Sites: per-host outcome of this run. A host that answered 429 is
+	// rate_limited and is not called again until Until.
+	Sites []Site `json:"sites,omitempty"`
+}
+
+// Site is one download host this run talked to.
+type Site struct {
+	Host   string `json:"host"`
+	Status string `json:"status"` // ok | failed | rate_limited
+	Detail string `json:"detail,omitempty"`
+	Until  string `json:"until,omitempty"`
 }
 
 // SourceResult is what one policy entry did in one run.

@@ -3,25 +3,38 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Patch management | Dataspace One Docs</title>
-<meta name="description" content="What the patcher does on this platform, and what has not been proven on real infrastructure.">
+<title>Vulnerability &amp; patch management | Dataspace One Docs</title>
+<meta name="description" content="The Patcher is the second product on Dataspace One. It was merged into this platform across Phases 1-7: it is no longer a separate server, agent or CLI, and...">
 <link rel="canonical" href="https://one.dataspacesecurity.com/docs/patches/">
 <link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/site-assets/docs.css">
 </head>
 <body class="docs">
 <div id="docs-app"><main><article>
-
-<h1>Patch management</h1>
-<p class="lede">Patch deployment lives in the same server, the same agent, and the same database as data-loss prevention. It is off until the operator sets a patch repository directory and a sealer. Vulnerability visibility, a CVE feed matched against inventory, is not built.</p>
-<h2>What is in the product</h2>
-<p><span class="tag part">Partial</span> The control plane covers intake, approval, staged rollout, and verification, under the same row-level security as the rest of the workspace. Bundles are signed offline and carried across, including into an air-gapped install. Each device's signed bundle says which features that device is entitled to.</p>
-<p>Treat this as implemented in the product and not yet proven on real infrastructure. The packages, the approval flow, and an end-to-end send against a running server have not been exercised as a customer rollout. Do not plan a fleet cutover on this page alone.</p>
-<h2>What is not a vulnerability scanner</h2>
-<p>Software inventory is real. Matching that inventory to CVEs, and a compliance view of missing patches as vulnerabilities, is not. The product does not replace a vulnerability scanner.</p>
-<h2>How it relates to DLP rollouts</h2>
-<p>Policy bundles and patch bundles are different objects. A policy that is not reaching devices is <a href="/docs/support/rollout/">A rollout is not moving</a>. That article is about the policy promoter, not the patch catalogue.</p>
-
+<h1>Vulnerability &amp; patch management</h1>
+<p class="lede">The Patcher is the second product on Dataspace One. It was merged into this platform across Phases 1-7: it is no longer a separate server, agent or CLI, and no longer an &quot;integrate versus build&quot; question for patch <em>deployment</em>. Vulnerability <em>visibility</em> (a CVE feed matched against inventory) is still not built. The plan for update discovery, the app catalogue, policies and compliance is PATCH_MANAGEMENT_SPEC.md.</p>
+<p><strong>Everything marked <code><span class="tag ok">Shipped</span></code> or <code><span class="tag part">Partial</span></code> below is UNVERIFIED on real infrastructure.</strong> It is code on this branch, written on a host with no Go toolchain, Docker or msitools, and not yet built or tested by CI. <code><span class="tag ok">Shipped</span></code> here means &quot;implemented on this branch&quot;, not &quot;proven&quot;. See ADR-0010, ADR-0011 and ADR-0012.</p>
+<h2 id="status">Status</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Items</th></tr></thead><tbody><tr><td>Shipped</td><td>4</td></tr><tr><td>Partial</td><td>1</td></tr><tr><td>Not started</td><td>2</td></tr></tbody></table></div>
+<h2 id="shipped-on-this-branch-unverified-on-real-infrastructure">Shipped (on this branch, UNVERIFIED on real infrastructure)</h2>
+<h3 id="patch-control-plane-on-postgresql-rls">Patch control plane on PostgreSQL + RLS</h3>
+<p><code>internal/patch</code>, <code>internal/server/patch</code>. Intake, approval, staged rollout and verification over <code>patch_*</code> tables, in the same PostgreSQL and under the same forced row-level security as DLP, folded into <code>dssone-server</code> (ADR-0010). Off by default: constructed only when <code>-patch-repo-dir</code> (<code>DLP_PATCH_REPO_DIR</code>) is set and a sealer is configured. UNVERIFIED: migrations, RLS coverage and the folded role have not been run in CI.</p>
+<h3 id="signed-patch-bundles-and-the-dssonectl-patch-cli">Signed patch bundles and the <code>dssonectl patch</code> CLI</h3>
+<p><code>dssonectl patch keygen|build|inspect|send</code>. Offline-built, signed bundles that the air-gap workflow carries across to the control plane. UNVERIFIED: not exercised end to end against a running server.</p>
+<h3 id="per-device-effective-feature-set-in-the-signed-bundle">Per-device effective feature set in the signed bundle</h3>
+<p>The server resolves what each device is entitled to (<code>billing.EffectiveFeatures</code>) and carries the result in the signed policy bundle, so the agent verifies rather than trusts it (ADR-0012). UNVERIFIED.</p>
+<h3 id="patcher-commercial-features">Patcher commercial features</h3>
+<p>Entitlement-gated features: <code>staged_rollout</code>, <code>multi_os</code>, <code>auto_approve</code>, <code>compliance_reporting</code>, <code>airgap_multi_machine</code>. Defaults granted without purchase: <code>inventory</code>, <code>manual_approval</code>, <code>windows</code>. UNVERIFIED: metering and prices have not been reconciled against any real invoice.</p>
+<h2 id="partial">Partial</h2>
+<h3 id="os-install-engine-in-the-agent">OS install engine in the agent</h3>
+<p><code>internal/agent/patch</code>, folded into <code>dssone-agent</code>. The engine fails safe: it installs nothing that is unverified, unapproved or not entitled for the device (ADR-0011). <code><span class="tag part">Partial</span></code> because it has never run on real endpoints on any OS, and the combined MSI that deploys it has never been installed. Windows is the default platform; other operating systems are gated behind <code>multi_os</code> and are least proven.</p>
+<h2 id="not-started">Not started</h2>
+<h3 id="read-only-vulnerability-visibility">Read-only vulnerability visibility</h3>
+<p>Installed software and version, matched against a CVE feed (NVD, or a commercial feed for fresher data). Pure consumer of <a href="/docs/fleet/">06-fleet-visibility.md</a>&#x27;s scheduled-inventory data. This is the one place where &quot;integrate instead of build&quot; is still a genuinely open question.</p>
+<h3 id="cisa-kev-correlation-maintenance-windows">CISA KEV correlation, maintenance windows</h3>
+<p>Cross-references the vulnerability feed above against CISA&#x27;s Known Exploited Vulnerabilities list, so &quot;vulnerable&quot; and &quot;actively being exploited in the wild right now&quot; are visibly different severities — the same &quot;don&#x27;t overclaim what a signal actually means&quot; discipline <a href="/docs/compliance/">09-compliance-governance.md</a> already holds its probes to. Maintenance windows are the scheduling mechanism that would keep patch installation out of a bank&#x27;s business hours.</p>
+<h2 id="related-pillars">Related pillars</h2>
+<ul><li><a href="/docs/fleet/">06-fleet-visibility.md</a> — the inventory data vulnerability</li><li><a href="/docs/incidents/">05-incident-response-risk.md</a> — where a discovered</li><li><a href="/docs/platform/">11-platform-deployment.md</a> — the one image, one agent that</li></ul>
 </article></main></div>
 <script src="/site-assets/docs.js"></script>
 </body>

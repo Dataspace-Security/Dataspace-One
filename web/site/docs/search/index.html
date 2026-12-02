@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>14. Console search and the command palette | Dataspace One Docs</title>
+<meta name="description" content="Design board: `design/console/boards/Palette.dc.html`.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/search/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>14. Console search and the command palette</h1>
+<p class="lede">Design board: <code>design/console/boards/Palette.dc.html</code>.</p>
+<h2 id="search-endpoint">Search endpoint</h2>
+<p><code>GET /api/v1/search?q=&lt;text&gt;&amp;limit=&lt;n&gt;</code> (<code>internal/server/api/search.go</code>, store side in <code>internal/server/store/search.go</code>). One request, one tenant, a handful of hits per kind of thing:</p>
+<pre><code>{
+  &quot;query&quot;: &quot;priya&quot;, &quot;exact&quot;: false,
+  &quot;devices&quot;:   [{ &quot;id&quot;: &quot;…&quot;, &quot;hostname&quot;: &quot;IN-LT-0417&quot;, &quot;user&quot;: &quot;priya.n@acme.in&quot;, &quot;status&quot;: &quot;monitor&quot; }],
+  &quot;users&quot;:     [{ &quot;id&quot;: &quot;…&quot;, &quot;email&quot;: &quot;priya.n@acme.in&quot;, &quot;display_name&quot;: &quot;Priya N&quot;, &quot;role&quot;: &quot;analyst&quot; }],
+  &quot;incidents&quot;: [{ &quot;id&quot;: &quot;…&quot;, &quot;summary&quot;: &quot;High · usb&quot;, &quot;risk_score&quot;: 72, &quot;status&quot;: &quot;new&quot;, &quot;user&quot;: &quot;priya.n@acme.in&quot; }],
+  &quot;policies&quot;:  [{ &quot;id&quot;: &quot;…&quot;, &quot;name&quot;: &quot;PII exfil via web upload&quot;, &quot;severity&quot;: &quot;high&quot;, &quot;enabled&quot;: true }],
+  &quot;datasets&quot;:  [{ &quot;id&quot;: &quot;…&quot;, &quot;name&quot;: &quot;customers-in&quot;, &quot;records&quot;: 1200 }]
+}</code></pre>
+<p>Matching is case-insensitive substring over identifying columns only -- hostnames and machine ids, emails and display names, policy and dataset names, an incident&#x27;s actor, channel, severity and the start of its id -- with prefix matches sorted first. <code>%</code>, <code>_</code> and <code>\</code> in the text are escaped before they reach <code>LIKE</code>, so a query of <code>%</code> finds nothing rather than everything (store test). Every group is always present, empty or not, and each is capped at 5: <code>limit</code> may lower that, never raise it. An empty or whitespace-only <code>q</code> is a 400, as is anything over 200 characters. No audit row: this is a read.</p>
+<p>Two short-circuits. Text that is a UUID naming one of the tenant&#x27;s incidents, or that equals a device&#x27;s hostname outright, returns that one thing alone with <code>exact: true</code> -- pasting an id from a ticket lands on the incident, not on five things sharing a prefix.</p>
+<p>Open to every authenticated role, because every role has somewhere to go: an auditor types a hostname to reach the device like anyone else. Scoped by role in one place: console accounts (<code>users</code>) are searched only for owners and admins, since the Settings page a user result opens is theirs alone and the palette promises that what it lists can be opened. Tenant scoping is RLS as everywhere else; tenant B pasting tenant A&#x27;s incident id gets an empty answer, not a 404 that confirms the id exists.</p>
+<p>Nothing an event holds is searched. Matches and evidence sit behind the <code>may_view_evidence</code> grant (see feature 05), and a search box that found them would be that grant&#x27;s bypass; a test seeds an incident whose event path and evidence both carry words the search is then asked for, and asserts every group comes back empty. Tested in <code>internal/server/api/search_test.go</code>: every kind of result, event contents never read, role scoping, tenant isolation, empty-query 400, the per-group cap, both short-circuits, 401 without credentials.</p>
+<p>No migration. Per-tenant tables of this size answer an <code>ilike</code> under RLS in well under the palette&#x27;s debounce; trigram indexes can follow in their own numbered migration if a tenant&#x27;s fleet ever proves otherwise.</p>
+<h2 id="command-palette">Command palette</h2>
+<p><code>web/console/src/components/CommandPalette.tsx</code>, mounted in the shell (<code>App.tsx</code>) and opened three ways: ⌘K / Ctrl+K anywhere (the chord toggles), the search box in the top bar (<code>components/Topbar.tsx</code> -- clicking it or typing into it opens the palette carrying the text; the box itself never holds any), or the &quot;Go to…&quot; action inside the palette.</p>
+<p>A <code>role=&quot;dialog&quot;</code> with <code>aria-modal</code>, the query box a combobox over a listbox of rows. Focus is held inside: Tab steps the scope chips (All, Pages, Devices, Users, Incidents, Policies, Actions) rather than leaving, Shift+Tab steps back, Esc closes, ↑/↓ move with wrap-around, Enter opens, the mouse moves the cursor without taking focus from the box. Pages and Actions are matched locally and show at once; the server is asked 150 ms after typing pauses and its groups slot in beneath, with answers to superseded queries dropped. An exact server hit shows alone. Rows are real links, so a modified click still opens a new tab.</p>
+<p>Where a row goes: a page to its route; a device to <code>/devices?q=&lt;hostname&gt;</code> (the Devices page pre-fills its filter from <code>?q=</code>); an incident to <code>/incidents?id=&lt;id&gt;</code> (the Incidents page selects it from <code>?id=</code>); a user to Settings; a policy to Policies; a dataset to Datasets. The Actions group holds Go to… (switches to the Pages scope), Toggle theme (cycles like the top bar button and stays open so the change is seen) and Sign out.</p>
+<p>The rules live in <code>web/console/src/lib/palette.ts</code> with DOM-less tests in <code>palette.test.ts</code>: query normalisation, label ranking (exact &gt; prefix or word start &gt; anywhere), which pages a role may see, how server rows become rows with somewhere to go, exact-hit handling, scope narrowing, index wrap-around, scope cycling, the shortcut chord and the platform hint.</p>
+<p>Not built from the board: the &quot;Publish bundle…&quot; and &quot;Disable enforcement…&quot; commands, which need confirmations and reasons the palette has no room for and which their own pages already provide; and the per-row counts in page subtitles (&quot;3 waiting on a decision&quot;), which would cost a request per page on every keystroke.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

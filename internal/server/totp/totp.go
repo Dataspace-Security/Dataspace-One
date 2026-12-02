@@ -86,6 +86,29 @@ func Verify(secret []byte, code string, now time.Time, lastStep int64) (int64, b
 	return 0, false
 }
 
+// ClockOffset reports how far ahead of now a code was minted when it matches
+// a step outside the accepted window. ahead is negative when the
+// authenticator's clock is behind. It does not accept the code.
+func ClockOffset(secret []byte, code string, now time.Time, lastStep int64) (time.Duration, bool) {
+	code = strings.ReplaceAll(strings.TrimSpace(code), " ", "")
+	if len(code) != Digits {
+		return 0, false
+	}
+	cur := Step(now)
+	const span = int64((8 * time.Hour) / (Period * time.Second))
+	for d := int64(Skew + 1); d <= span; d++ {
+		for _, s := range []int64{cur + d, cur - d} {
+			if s <= lastStep || s < 0 {
+				continue
+			}
+			if subtle.ConstantTimeCompare([]byte(HOTP(secret, uint64(s), Digits)), []byte(code)) == 1 {
+				return time.Duration(s-cur) * Period * time.Second, true
+			}
+		}
+	}
+	return 0, false
+}
+
 // URI is the otpauth:// URI for a QR code: label "<issuer>:<account>".
 func URI(issuer, account, secretB32 string) string {
 	label := url.PathEscape(issuer) + ":" + url.PathEscape(account)

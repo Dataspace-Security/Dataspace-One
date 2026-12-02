@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deploying the agent to Windows with Group Policy or Configuration Manager | Dataspace One Docs</title>
+<meta name="description" content="Three routes for an Active Directory estate, all installing the same MSI:">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/deploy/gpo/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Deploying the agent to Windows with Group Policy or Configuration Manager</h1>
+<p class="lede">Three routes for an Active Directory estate, all installing the same MSI:</p>
+<ul><li><strong>Configuration Manager (SCCM / MECM)</strong>: an Application with a Windows</li><li><strong>Group Policy</strong>: a computer startup script, or Software Installation with</li><li><strong>A push from an admin workstation</strong>: <code>deploy/gpo/deploy-endpoints.ps1</code></li></ul>
+<p>Read <a href="/docs/deploy/">README.md</a> first: it has the settings every route shares, the &quot;not yet verified on a real fleet&quot; note, and the fact that the MSI is not yet Authenticode-signed (allow it by hash in AppLocker or WDAC until it is).</p>
+<h2 id="prerequisites">Prerequisites</h2>
+<ul><li>Windows 10 or 11, or Windows Server, <strong>x64</strong>. The MSI is x64 only.</li><li>The MSI: <code>DataspaceOneAgent.msi</code> from <code>scripts/build-msi.sh</code>, or the</li><li>An enrolment code from <strong>Devices → Add devices</strong> (<code>dsone1.…</code>) with a finite</li><li>The extension&#x27;s update URL if the console serves the extension:</li><li>Outbound HTTPS from the machines to the control plane&#x27;s agent port,</li></ul>
+<p>The silent install command every route below runs:</p>
+<pre><code>msiexec /i &quot;\\fs01\deploy$\dssone\DataspaceOneAgent-x64.msi&quot; TOKEN=dsone1.… ^
+    EXTENSION_UPDATE_URL=https://one.example.com/downloads/extension/update.xml ^
+    /qn /norestart /l*v &quot;%WINDIR%\Temp\dssone-install.log&quot;</code></pre>
+<p>Add <code>SERVER=</code> only with a plain <code>dsdlp_ent_…</code> token, and <code>PROXY=</code> only if the WinHTTP proxy is not already right. Exit code 0 is success; <strong>1603</strong> means the agent&#x27;s install step failed (usually enrolment: a bad or used-up code, or no route to the control plane) and everything was rolled back.</p>
+<h2 id="configuration-manager">Configuration Manager</h2>
+<ol><li>**Software Library → Application Management → Applications → Create</li><li>On the deployment type, <strong>Programs</strong>:<ul><li>Installation program: the <code>msiexec /i</code> command above with the local name, <code>msiexec /i &quot;DataspaceOneAgent-x64.msi&quot; TOKEN=… /qn /norestart /l*v &quot;%WINDIR%\Temp\dssone-install.log&quot;</code></li><li>Uninstall program: <code>msiexec /x {PRODUCT-CODE} /qn /norestart</code> (see <a href="#uninstall">Uninstall</a>)</li></ul></li><li><strong>Detection method</strong>: the product code ConfigMgr filled in is fine for<ul><li>File system: <code>%ProgramFiles%\Dataspace One\dssone-agent.exe</code> exists (*This file or folder is associated with a 32-bit application on 64-bit systems<em>: </em><em>unchecked</em>*).</li><li>Registry: <code>HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\DataspaceDLPAgent</code> exists (the agent&#x27;s <code>install</code> writes it; <em>64-bit</em>).</li><li>Script (PowerShell), installed <strong>and enrolled</strong>: ```powershell $exe = Join-Path $env:ProgramFiles &#x27;Dataspace One\dssone-agent.exe&#x27; if ((Test-Path $exe) -and (Get-Service DataspaceDLPAgent -ErrorAction SilentlyContinue) -and ((&amp; $exe status 2&gt;$null) -match &#x27;^device_id:&#x27;)) { Write-Output &#x27;installed&#x27; } ```</li></ul></li><li><strong>User Experience</strong>: <em>Install for system</em>, *Whether or not a user is</li><li>Deploy as <strong>Required</strong> to a pilot collection, check the machines in the</li></ol>
+<p>New versions: create a new Application (or deployment type) for the new MSI and set <strong>Supersedence</strong> on the old one <em>without</em> &quot;Uninstall&quot;: the MSI&#x27;s MajorUpgrade replaces the old version itself, keeps the enrolled identity and needs neither token nor uninstall code.</p>
+<h2 id="group-policy">Group Policy</h2>
+<h3 id="option-a-a-computer-startup-script">Option A: a computer startup script</h3>
+<p>Simple and transparent. The script runs as SYSTEM at boot, installs once, and does nothing on later boots.</p>
+<p>Keep the enrolment code out of SYSVOL, which every domain user can read. Put it in a file on a share only the computer accounts can read, for example <code>\\fs01\dssone$\token.txt</code> with <em>Domain Computers: Read</em> and no user groups, and have the script read it:</p>
+<pre><code>@echo off
+rem DSS ONE agent: install once. Computer Configuration &gt; Policies &gt;
+rem Windows Settings &gt; Scripts (Startup/Shutdown) &gt; Startup.
+if exist &quot;%ProgramFiles%\Dataspace One\dssone-agent.exe&quot; exit /b 0
+set /p DSSONE_TOKEN=&lt;\\fs01\dssone$\token.txt
+msiexec /i &quot;\\fs01\deploy$\dssone\DataspaceOneAgent-x64.msi&quot; TOKEN=%DSSONE_TOKEN% ^
+    EXTENSION_UPDATE_URL=https://one.example.com/downloads/extension/update.xml ^
+    /qn /norestart /l*v &quot;%WINDIR%\Temp\dssone-install.log&quot;
+exit /b 0</code></pre>
+<p>Link the GPO to a pilot OU first. Startup scripts run only at boot, and only once the network is up: enable <em>Computer Configuration → Administrative Templates → System → Logon → Always wait for the network at computer startup and logon</em> if machines report nothing after a reboot.</p>
+<h3 id="option-b-software-installation-with-a-transform">Option B: Software Installation with a transform</h3>
+<p><em>Computer Configuration → Policies → Software Settings → Software installation</em> assigns an MSI but cannot pass properties on a command line, so <code>TOKEN</code> has to go into a transform (<code>.mst</code>):</p>
+<ol><li>Open the MSI in <strong>Orca</strong> (Windows SDK), <strong>Transform → New Transform</strong>.</li><li>In the <strong>Property</strong> table add <code>TOKEN</code> (and <code>EXTENSION_UPDATE_URL</code>, and</li><li><strong>Transform → Generate Transform</strong>, save beside the MSI.</li><li>New package → <em>Advanced</em> → <strong>Modifications</strong> tab → add the <code>.mst</code>.</li></ol>
+<p>The transform holds the code in clear text and the share must be readable by the computers; any user who can read the share can read the code, so keep the code&#x27;s <strong>Max uses</strong> tight and revoke it once machines have enrolled. Be aware that Software Installation uninstalls a package when the GPO stops applying to a machine, and while tamper protection is on that removal is refused and fails; take machines out of scope only after turning protection off.</p>
+<h3 id="the-browser-extension-through-group-policy">The browser extension through Group Policy</h3>
+<p>If browser policy in your domain already comes from GPO, let it keep owning <code>ExtensionInstallForcelist</code>: install the MSI with <code>EXTENSION_UPDATE_URL=none</code> and create the policy with <code>deploy/gpo/create-extension-deploy-gpo.ps1</code> (<code>-UpdateXmlUrl https://&lt;console&gt;/downloads/extension/update.xml</code>, <code>-Slot</code> a free number in your list). The agent&#x27;s install still registers the native messaging host. See <a href="/docs/deploy/browser/">browser-extension.md</a> and deploy/gpo/README.md.</p>
+<h2 id="a-push-from-an-admin-workstation">A push from an admin workstation</h2>
+<p><code>deploy/gpo/deploy-endpoints.ps1</code> runs the same silent install on every machine in a CSV, over psexec (as SYSTEM) or WinRM, then runs <code>dssone-agent status</code> on each and writes a PASS/ERROR report:</p>
+<pre><code>$env:DLP_ENROLLMENT_TOKEN = &#x27;dsone1.…&#x27;
+.\deploy\gpo\deploy-endpoints.ps1 -MsiUrl &#x27;\\fs01\deploy$\dssone\DataspaceOneAgent-x64.msi&#x27; `
+    -ServerUrl &#x27;https://dlp.bank.example:8443&#x27; -Machines pilot.csv -DryRun</code></pre>
+<p>Drop <code>-DryRun</code> once the preview looks right. Parameters and prerequisites: deploy/gpo/README.md.</p>
+<h2 id="verify-in-the-console">Verify in the console</h2>
+<p>Open <strong>Devices</strong>: each machine appears under its hostname within a minute or so of the service starting. Open one and check <strong>Protection on this device</strong> reads <em>Protected</em>, or read the line that says what is missing; check <strong>Browser extension</strong> once someone has used Chrome or Edge on it. More in <a href="/docs/deploy/#checking-a-machine-in-the-console">README.md</a>.</p>
+<p>On a machine: <code>&quot;%ProgramFiles%\Dataspace One\dssone-agent.exe&quot; status</code> prints <code>device_id: …</code>, and <code>sc query DataspaceDLPAgent</code> shows <code>RUNNING</code>.</p>
+<h2 id="upgrades">Upgrades</h2>
+<ul><li><strong>Self-update</strong>, once machines are enrolled: the control plane offers new</li><li><strong>A new MSI</strong>: supersedence in ConfigMgr, or replace the package in the GPO</li></ul>
+<h2 id="uninstall">Uninstall</h2>
+<p>Tamper protection off: <code>msiexec /x {PRODUCT-CODE} /qn /norestart</code>, or remove the ConfigMgr deployment with an uninstall deployment.</p>
+<p>Tamper protection <strong>on</strong>: removal without the device&#x27;s code fails with 1603, rolls back, and is reported to the console. For one machine:</p>
+<pre><code>msiexec /x {PRODUCT-CODE} UNINSTALLCODE=XXXX-XXXX-XXXX-XXXX /qn /norestart</code></pre>
+<p>or <code>&quot;%ProgramFiles%\Dataspace One\dssone-agent.exe&quot; uninstall -code XXXX-XXXX-XXXX-XXXX</code> followed by the MSI removal. The code is per device (<code>POST /api/v1/devices/{id}/uninstall-code</code>, or the device&#x27;s page in the console where your version shows it). For many machines, turn tamper protection off for the tenant (<code>PUT /api/v1/security/agent</code> <code>{&quot;tamper_protection&quot;: false}</code>), wait a heartbeat (about a minute), then uninstall, then turn it back on if machines keep the agent.</p>
+<p>The enrolled identity in <code>C:\ProgramData\Dataspace\DLP</code> is kept, so a reinstalled machine comes back as the same device. Retire devices in the console.</p>
+<h2 id="proxy">Proxy</h2>
+<p>The agent uses the first of: <code>PROXY</code> (saved at install) or a machine-wide <code>DSSONE_PROXY</code>; then <code>HTTPS_PROXY</code>/<code>HTTP_PROXY</code> with <code>NO_PROXY</code> from the machine environment; then the <strong>WinHTTP</strong> proxy and its bypass list. On a domain, WinHTTP is usually the one to set, by GPO preference or a startup script:</p>
+<pre><code>netsh winhttp set proxy proxy.corp:3128 &quot;&lt;local&gt;;*.corp.example&quot;</code></pre>
+<p><code>PROXY=none</code> forces a direct connection. PAC files are not followed. Exempt the agent port from TLS inspection: the agent uses mutual TLS and an inspecting proxy breaks it. To change the proxy on enrolled machines, run <code>dssone-agent.exe install -proxy &lt;proxy&gt;</code> as SYSTEM (re-running the MSI does not run its install action again); it is used from the agent&#x27;s next start.</p>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<div class="table-wrap"><table><thead><tr><th>What</th><th>Where</th></tr></thead><tbody><tr><td>Install / uninstall</td><td>the <code>/l*v</code> log (<code>%WINDIR%\Temp\dssone-install.log</code> above); search for <code>RunAgentInstall</code> / <code>RunAgentUninstall</code>. ConfigMgr: <code>AppEnforce.log</code> and <code>AppDiscovery.log</code> in <code>C:\Windows\CCM\Logs</code>. GPO Software Installation: Event Viewer → Application, source <em>Application Management Group Policy</em>.</td></tr><tr><td>Is it enrolled?</td><td><code>dssone-agent.exe status</code></td></tr><tr><td>Service</td><td><code>sc query DataspaceDLPAgent</code>; Event Viewer → <strong>System</strong>, source <em>Service Control Manager</em></td></tr><tr><td>Agent log</td><td>the system service logs to standard error, which Windows does not keep; its heartbeat in the console is the running record. On one machine, with tamper protection off, stop the service and run <code>dssone-agent.exe run</code> in an elevated console to watch it.</td></tr><tr><td>Browser extension</td><td><code>chrome://policy</code>, <code>edge://policy</code>, <code>chrome://extensions</code>; native host registration under <code>HKLM\SOFTWARE\Google\Chrome\NativeMessagingHosts\com.dataspace.dlp</code> (and Edge, Chromium, Brave)</td></tr></tbody></table></div>
+<ul><li><strong>1603 with <code>install: -server and -token are required</code></strong> in the log: the</li><li><strong>1603 with a TLS or connection error</strong>: the machine cannot reach the</li><li><strong>Startup script never runs</strong>: <code>gpresult /h report.html</code> on the machine,</li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

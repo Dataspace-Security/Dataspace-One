@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Runbook: break-glass elevation | Dataspace One Docs</title>
+<meta name="description" content="Status: written without a Go toolchain (Stage 5 FEAT-004); not yet exercised against a running server.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/support/break-glass/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Runbook: break-glass elevation</h1>
+<p class="lede">Status: written without a Go toolchain (Stage 5 FEAT-004); not yet exercised against a running server.</p>
+<p>Break-glass gives someone who is already signed in extra permission for a short, audited window. It is not the SSO recovery session, which is a way to sign in when the identity provider is broken.</p>
+<h2 id="when-to-use-it">When to use it</h2>
+<p>Use it when a person without the permission they need must act now and no one who has it is reachable: a policy publish during an incident, a rollout halt at night. Do not use it for routine work; ask an admin for a custom role instead (<code>/api/v1/rbac/roles</code>).</p>
+<h2 id="what-it-gives-and-what-it-never-gives">What it gives, and what it never gives</h2>
+<p>A grant adds the admin permission set, minus:</p>
+<ul><li><code>rbac.manage</code> (cannot create roles or assign them),</li><li><code>approval.configure</code> (cannot change which actions need two people),</li><li><code>breakglass.*</code> (cannot request another grant or revoke someone else&#x27;s).</li></ul>
+<p>It does not bypass two-person approval: a covered action still answers <code>202</code> and waits for a second person.</p>
+<h2 id="taking-it">Taking it</h2>
+<p><code>POST /api/v1/break-glass</code> with <code>{&quot;reason&quot;: &quot;...&quot;, &quot;minutes&quot;: 30}</code>.</p>
+<ul><li>The reason must be at least 15 characters and says why, not who.</li><li><code>minutes</code> is 1 to 120; omit it for 30. Over 120 is refused with 400.</li><li>You cannot extend. When it ends, a new request needs a new reason. While one is live, a</li><li>Auditors are refused (403).</li></ul>
+<h2 id="what-the-owners-see">What the owners see</h2>
+<p>On activation, every owner gets, at once:</p>
+<ul><li>an in-app notification and an email (<code>breakglass.activated</code>; this kind cannot be turned</li><li>a <code>breakglass.activated</code> webhook, if an endpoint subscribes to it,</li><li>the audit entry <code>break_glass.activate</code> with the reason, the expiry and the client address.</li></ul>
+<p>A Warn line is logged by the server and <code>breakglass_activations_total</code> is incremented. Route <code>breakglass.activated</code> to the on-call channel (Settings, Notifications, routes).</p>
+<h2 id="reviewing-a-grant">Reviewing a grant</h2>
+<ol><li><code>GET /api/v1/break-glass</code> as an owner, auditor or admin lists every grant in the workspace</li><li>In the audit log, filter on <code>elevation_grant</code> equal to the grant id. Every change made</li><li><code>-verify</code> still passes: the grant and its audit entry commit together, and the chain is</li></ol>
+<h2 id="ending-one-early">Ending one early</h2>
+<p>The holder or an owner (<code>breakglass.revoke</code>): <code>POST /api/v1/break-glass/{id}/revoke</code> with an optional <code>{&quot;why&quot;: &quot;...&quot;}</code>. It takes effect on the holder&#x27;s next request, because permissions are computed per request and never cached. <code>break_glass.revoke</code> is audited and <code>breakglass.ended</code> is sent.</p>
+<h2 id="expiry">Expiry</h2>
+<p>A grant stops working at <code>expires_at</code> because every request compares the time in SQL; no worker has to run. The <code>breakglass_expiry</code> worker (every minute, every replica) writes the <code>break_glass.expire</code> audit entry and sends <code>breakglass.ended</code> once. If <code>dssone_worker_last_run_timestamp_seconds{worker=&quot;breakglass_expiry&quot;}</code> goes stale, grants still expire; only the end-of-grant audit entry and alert are late.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

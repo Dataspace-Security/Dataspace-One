@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"sort"
@@ -18,7 +17,15 @@ import (
 // repository's per-version YAML (github.com/microsoft/winget-pkgs).
 
 // DefaultWingetManifestsURL is the raw manifests tree of the community repository.
+// It is the fallback. The primary copy is Microsoft's own manifest service
+// (see wingetRESTBase), which is what winget itself uses.
 const DefaultWingetManifestsURL = "https://raw.githubusercontent.com/microsoft/winget-pkgs/master/manifests"
+
+// wingetRESTBase is Microsoft's package-manifest service. A bank network
+// rate-limits raw.githubusercontent.com per public address; this host is
+// the one winget uses, and GitHub is only tried when this service has no
+// manifest. Tests point it at a local server.
+var wingetRESTBase = "https://storeedgefd.dsx.mp.microsoft.com/v9.0/packageManifests"
 
 const maxWingetManifest = 1 << 20
 
@@ -112,6 +119,18 @@ func FetchWingetManifest(ctx context.Context, hc *http.Client, base, id, version
 	if hc == nil {
 		hc = DefaultHTTPClient()
 	}
+	if base == "" || base == DefaultWingetManifestsURL {
+		m, u, err := fetchWingetREST(ctx, hc, id, version)
+		if err == nil {
+			return m, u, nil
+		}
+		// Microsoft's service is missing this version, rate-limited, or down:
+		// the GitHub copy is the fallback. A document that names a different
+		// package is refused instead of papered over.
+		if strings.Contains(err.Error(), "winget manifest service returned ") {
+			return nil, u, err
+		}
+	}
 	for _, u := range WingetManifestURLs(base, id, version) {
 		if !strings.HasPrefix(u, "https://") {
 			return nil, "", fmt.Errorf("winget manifests URL must be https: %s", u)
@@ -141,25 +160,15 @@ func getManifest(ctx context.Context, hc *http.Client, u string) ([]byte, error)
 		return nil, err
 	}
 	req.Header.Set("User-Agent", DefaultUserAgent)
-	resp, err := hc.Do(req)
-	if err != nil {
-		return nil, err
+	b, err := doRead(ctx, hc, req, maxWingetManifest)
+	if err == nil {
+		return b, nil
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
+	var he *HTTPStatusError
+	if errors.As(err, &he) && he.Code == http.StatusNotFound {
 		return nil, ErrWingetNotFound
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: HTTP %d", u, resp.StatusCode)
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxWingetManifest+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(b) > maxWingetManifest {
-		return nil, fmt.Errorf("GET %s: manifest larger than %d bytes", u, maxWingetManifest)
-	}
-	return b, nil
+	return nil, err
 }
 
 // ParseWingetManifest reads an installer (or singleton) manifest.

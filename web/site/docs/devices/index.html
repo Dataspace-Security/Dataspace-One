@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Device management (MDM/UEM) | Dataspace One Docs</title>
+<meta name="description" content="Deliberately out of scope as a product boundary — see [docs/ARCHITECTURE.md](../ARCHITECTURE.md). The plan is integration with a customer&#x27;s existing Jamf, In...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/devices/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Device management (MDM/UEM)</h1>
+<p class="lede">Deliberately out of scope as a product boundary — see docs/ARCHITECTURE.md. The plan is integration with a customer&#x27;s existing Jamf, Intune, or Workspace ONE, not this product becoming one of them. Included here as its own pillar precisely so that boundary is a decision on record, not a gap nobody chose.</p>
+<h2 id="status">Status</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Items</th></tr></thead><tbody><tr><td>Shipped</td><td>0</td></tr><tr><td>Not started</td><td>3</td></tr></tbody></table></div>
+<h2 id="why-integrate-rather-than-build">Why integrate rather than build</h2>
+<p>MDM/UEM (device enrollment profiles, OS configuration, conditional access, lock/wipe, app deployment) is a different product with a different buyer — an IT operations team, not a security/compliance team — and a mature, entrenched competitive set (Jamf Pro, Workspace ONE, Intune, all covered in earlier discussion of this catalogue&#x27;s scope). This product already has the one piece that would matter if it did build native MDM — a per-tenant PKI (<a href="/docs/platform/">11-platform-deployment.md</a>) — but building enrollment profiles, conditional access, and app deployment on top of it is a multi-quarter program competing directly with entrenched vendors, for a capability this product&#x27;s actual buyer does not need it to own.</p>
+<h2 id="not-started">Not started</h2>
+<h3 id="deploy-the-agent-through-a-customer-s-existing-mdm">Deploy the agent through a customer&#x27;s existing MDM</h3>
+<p>Packaging work, not a new subsystem. A Jamf policy, an Intune Win32/LOB app, an SCCM package, so a bank&#x27;s existing device team pushes this agent the way they push everything else. <code>cmd/dssone-agent</code>&#x27;s single unattended <code>install</code> command already anticipates this shape (see the code comment at <code>cmd/dssone-agent/main.go</code> naming Jamf directly as an example deployment mechanism) — what&#x27;s missing is the actual packaging artifact for each tool beyond the raw MSI.</p>
+<h3 id="read-device-compliance-posture-from-jamf-intune-apis">Read device compliance posture from Jamf/Intune APIs</h3>
+<p>As a risk-scoring input: disk encryption on/off, OS patch level, jailbreak/root state, pulled from the Graph API (Intune) or the Jamf Pro API. Feeds directly into <a href="/docs/incidents/">05-incident-response-risk.md</a>&#x27;s additive risk model — &quot;unencrypted, unpatched laptop just tried to copy a customer file to USB&quot; is a materially higher-risk incident than the same event on a compliant machine, and today&#x27;s risk score has no way to know the difference.</p>
+<h3 id="native-enrollment-profiles-os-configuration-conditional-access-lock-wipe">Native enrollment profiles, OS configuration, conditional access, lock/wipe</h3>
+<p>Only if the product boundary above is deliberately revisited. Not planned. Listed here so the option is visible rather than silently foreclosed, not because it is recommended.</p>
+<h2 id="related-pillars">Related pillars</h2>
+<ul><li><a href="/docs/platform/">11-platform-deployment.md</a> — the per-tenant PKI a native MDM</li><li><a href="/docs/fleet/">06-fleet-visibility.md</a> — device inventory this pillar&#x27;s</li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

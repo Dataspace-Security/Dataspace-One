@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Disaster recovery drill | Dataspace One Docs</title>
+<meta name="description" content="A scheduled rehearsal of [backup-restore.md](backup-restore.md), producing evidence an auditor or a customer&#x27;s security reviewer can read: what was restored,...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/support/drill/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Disaster recovery drill</h1>
+<p class="lede">A scheduled rehearsal of <a href="/docs/support/backup/">backup-restore.md</a>, producing evidence an auditor or a customer&#x27;s security reviewer can read: what was restored, how long each step took, and the <code>-verify</code> output. The incident-time procedure is <a href="/docs/support/disaster-recovery/">disaster-recovery.md</a>; the line-by-line <code>-verify</code> guide is <a href="/docs/support/restore/">restore-drill.md</a>.</p>
+<p><strong>Never point a drill at production.</strong> It creates and drops databases. Run it on a scratch Postgres, or on a scratch database on the same cluster with a superuser who cannot touch anything else. The script only drops the <code>drill_*_&lt;pid&gt;</code> databases it created itself.</p>
+<h2 id="cadence">Cadence</h2>
+<div class="table-wrap"><table><thead><tr><th>Drill</th><th>How often</th><th>What it proves</th></tr></thead><tbody><tr><td>Scripted, seeded</td><td>every CI run (<code>restore-drill</code> job), and locally before a release that ships a migration</td><td>dump/restore mechanics and every <code>-verify</code> check work on the current schema; real rows, a sealed signing key and an audit chain survive; the chain check catches an edited row</td></tr><tr><td>Scripted, against a real backup</td><td>monthly</td><td>the backups you actually have restore and open under the key you actually hold</td></tr><tr><td>Full, timed</td><td>quarterly, and after any change to backups, keys, the database host or the object store</td><td>the whole recovery, people included, and a measured recovery time</td></tr></tbody></table></div>
+<h2 id="the-scripted-drill">The scripted drill</h2>
+<pre><code>go build -o dssone-server ./cmd/dssone-server
+
+# Seeded: a tenant, users, policies, a bundle, devices, events, incidents and an
+# audit chain from e2e/cmd/seed, dumped and restored.
+PGHOST=&lt;scratch-host&gt; PGPORT=5432 PGUSER=postgres PGPASSWORD=&lt;superuser-password&gt; \
+DRILL_SOURCE=seed DRILL_OUT=./drill-evidence \
+  bash scripts/restore-drill.sh
+
+# Against a restored copy of a real backup (load the backup into a scratch
+# database first; the script only reads the source).
+PGHOST=... PGUSER=... PGPASSWORD=... \
+DRILL_SOURCE=dlp_from_backup DLP_CA_KEK_FILE=/path/to/kek DRILL_ROLE_PASSWORD=&lt;role-password&gt; \
+DRILL_OUT=./drill-evidence \
+  bash scripts/restore-drill.sh</code></pre>
+<p>What it does, in order, and fails on the first thing that is wrong:</p>
+<ol><li>Creates the source (<code>fresh</code> or <code>seed</code>) or uses the database you named, read only.</li><li>Runs <code>dssone-server -verify</code> on the source. Every check must be <code>ok</code> or deliberately</li><li>Counts the rows of every table on the source, as the superuser (no row-level security).</li><li><code>pg_dump --format=custom</code>, then a fresh database, <code>deploy/bootstrap.sql</code>, <code>pg_restore</code>.</li><li><code>-verify</code> on the restored copy, with the same requirements.</li><li>Counts every table on the copy and requires the two lists to be identical.</li><li>Requires the audit chain&#x27;s verified row count to equal <code>audit_log</code>&#x27;s row count on both</li><li><strong>Negative control</strong>: edits one audit row in the restored copy and requires <code>-verify</code> to</li><li>Prints the timings and drops what it created. <code>DRILL_OUT</code> keeps the evidence:</li></ol>
+<p>No <code>psql</code>, <code>pg_dump</code> or <code>pg_restore</code> on the host? Set <code>PSQL</code>, <code>PG_DUMP</code> and <code>PG_RESTORE</code> to wrappers that run them in a container next to the database (the script uses stdin and stdout for the dump, so a <code>docker exec -i</code> wrapper works).</p>
+<h2 id="the-full-drill-quarterly">The full drill (quarterly)</h2>
+<p>Run as a timed exercise with a scribe. The point is the clock and the gaps you find, not a green run.</p>
+<ol><li><strong>Pick the backup</strong> you would use in a real incident: the newest nightly dump, or a PITR</li><li><strong>Fetch the key</strong> from where it is kept, as the on-call person would. If that needs a</li><li><strong>Stand up the target</strong>: a scratch Postgres of the same major version, sized like</li><li><strong>Restore</strong> following <a href="/docs/support/backup/">backup-restore.md</a>, path A (dump) or B (PITR).</li><li><strong>Migrate, verify, count</strong>: <code>-migrate</code>, <code>-verify</code>, and the row counts. Or run</li><li><strong>Serve it</strong>: start a server against the copy on a scratch port with</li><li><strong>Agent check</strong> (optional, recommended): enrol a test VM against the scratch server, or</li><li><strong>Object store</strong>: if one is configured, restore one evidence object from versioning or</li><li><strong>Tear down</strong>: drop the scratch databases, delete the scratch bucket, shred the key copy.</li><li><strong>Record</strong> the result in the drill log below and file the findings.</li></ol>
+<h2 id="pass-criteria">Pass criteria</h2>
+<ul><li><code>-verify</code> ends <code>this database is usable by this process</code> on the restored copy, with</li><li>Row counts are identical between the backup source and the copy (or, for a PITR target,</li><li>The negative control fails as expected.</li><li>A console page shows restored tenant data.</li><li>The total time is recorded. Not compared against a target: there is no RTO in this</li></ul>
+<h2 id="drill-log">Drill log</h2>
+<p>Append one row per drill. Never edit an old row; add a correction row instead.</p>
+<div class="table-wrap"><table><thead><tr><th>Date (UTC)</th><th>Kind</th><th>Source</th><th>Tables / rows / audit rows</th><th>Dump size</th><th>Restore time</th><th>Total</th><th>Result</th><th>Notes</th></tr></thead><tbody><tr><td>2026-11-24</td><td>scripted, seeded</td><td><code>e2e/cmd/seed</code> into a scratch database, local Postgres 16 (docker, 127.0.0.1:5433)</td><td>101 / 207 / 5</td><td>445 KiB</td><td>4.0 s (bootstrap + restore)</td><td>7.8 s</td><td>pass; negative control caught the edit</td><td>Local sandbox, toy data. Says nothing about production restore time. <code>deployment key</code> and <code>patch signing key</code> were <code>skipped</code> because no server had ever started against the source.</td></tr><tr><td>2026-11-24</td><td>scripted, existing database</td><td>a separately seeded scratch database, read only</td><td>101 / 207 / 5</td><td>445 KiB</td><td>3.7 s</td><td>4.8 s</td><td>pass; negative control caught the edit</td><td>Same sandbox. Proves the &quot;existing source&quot; path and that the key must be supplied.</td></tr><tr><td>2026-11-24</td><td>scripted, fresh</td><td>migrated empty schema</td><td>101 / 122 / 0</td><td>436 KiB</td><td>3.9 s</td><td>7.0 s</td><td>pass</td><td>122 rows are migration-seeded static data.</td></tr></tbody></table></div>
+<p>Not yet done, and needed before any recovery time is quoted to a customer: a full drill against a production-sized backup of <code>postgres-main</code> on production-like hardware.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

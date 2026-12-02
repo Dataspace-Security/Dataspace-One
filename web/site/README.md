@@ -16,7 +16,7 @@ requests: fonts, icons and illustrations are in this folder.
 | `/security/` | `security/index.html` |
 | `/about/` | `about/index.html` |
 | `/contact/` | `contact/index.html` |
-| `/docs/` | `docs/index.html` and the articles under `docs/` (product, deployment, support). Shared chrome is `site-assets/docs.css` and `site-assets/docs.js`. |
+| `/docs/` | `docs/index.html` and the articles under `docs/` (user guide, every feature file, every deploy guide, every support runbook). Shared chrome is `site-assets/docs.css` and `site-assets/docs.js`. Regenerate with `python3 web/site/build_docs.py`. |
 | not found | `404.html` |
 
 `site-assets/home.css` styles the home page, `site-assets/pages.css` the inner pages. Both carry the

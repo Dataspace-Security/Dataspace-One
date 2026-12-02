@@ -241,6 +241,9 @@ func fetchToPart(ctx context.Context, hc *http.Client, req DownloadRequest, part
 		return false, err
 	}
 	hreq.Header.Set("User-Agent", DefaultUserAgent)
+	if err := sitePaused(hreq.URL.Hostname()); err != nil {
+		return false, err
+	}
 	if offset > 0 {
 		hreq.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
 	}
@@ -270,8 +273,11 @@ func fetchToPart(ctx context.Context, hc *http.Client, req DownloadRequest, part
 		flags |= os.O_TRUNC // server ignored Range (or fresh download): start over
 		offset = 0
 	default:
-		return false, &HTTPStatusError{Method: http.MethodGet, URL: hreq.URL.Redacted(), Code: resp.StatusCode}
+		err := &HTTPStatusError{Method: http.MethodGet, URL: hreq.URL.Redacted(), Code: resp.StatusCode, RetryAfter: retryAfterHeader(resp.Header.Get("Retry-After"))}
+		noteSiteResult(hreq.URL.Hostname(), err)
+		return false, err
 	}
+	noteSiteOK(hreq.URL.Hostname())
 
 	total := int64(-1)
 	if resp.ContentLength >= 0 {

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Runbook: rolling the server back past migration 0210 (audit hash version 2) | Dataspace One Docs</title>
+<meta name="description" content="Status: written from the code (2026-11-28); not yet exercised in a live rollback.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/support/audit-rollback/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Runbook: rolling the server back past migration 0210 (audit hash version 2)</h1>
+<p class="lede">Status: written from the code (2026-11-28); not yet exercised in a live rollback.</p>
+<h2 id="what-changes-at-0210">What changes at 0210</h2>
+<p>Migration <code>0210_audit_enrichment.sql</code> adds <code>hash_version</code> and the enrichment columns (role, address, client, result, sensitive, before/after state) to <code>audit_log</code>. A server built with it writes every new audit row as <code>hash_version = 2</code>, whose <code>row_hash</code> covers the old fields <strong>and</strong> the new ones. Rows written before keep <code>hash_version = 1</code> and verify exactly as they always did.</p>
+<p>A server binary built <strong>before</strong> 0210 does not know <code>hash_version</code>. Its chain check re-hashes the version 1 fields only, so at the first version 2 row it reports</p>
+<p>row_hash does not match the row contents</p>
+<p>That is a <strong>false tamper signal</strong>: nothing was altered. It appears wherever the old binary checks the chain: &quot;Verify chain&quot; on the Audit log screen, the audit chain line of <code>dssone-server -verify</code> (preflight), and the restore drill.</p>
+<h2 id="when-this-happens">When this happens</h2>
+<ul><li><strong>Rollback.</strong> The image is reverted to a build before 0210 while the migrations stay applied</li><li><strong>Mixed versions during a rolling deploy.</strong> For as long as an old replica still serves the</li></ul>
+<h2 id="what-to-do">What to do</h2>
+<ol><li><strong>Do not treat it as tampering yet, and do not edit audit rows.</strong> Rewriting a row, or setting</li><li>Confirm it is this case: the failing row is the tenant&#x27;s first version 2 row.</li></ol>
+<p>``<code>sql -- as dlp_migrate or another role that bypasses RLS select seq, hash_version, occurred_at from audit_log where tenant_id = &#x27;&lt;tenant id&gt;&#x27; and seq between &lt;failing seq&gt; - 2 and &lt;failing seq&gt; + 2 order by seq; </code>``</p>
+<p>If the reported <code>seq</code> is where <code>hash_version</code> changes from 1 to 2, this is the version mismatch. If the failure is on a version 1 row, or on a later version 2 row, it is <strong>not</strong> this case: follow the normal integrity-incident path.</p>
+<ol><li><strong>Roll forward.</strong> Deploy any build at or after 0210 again; it verifies both versions, and the</li><li>If you must keep running the old build for a while, tell everyone who reads the Audit log</li><li>For a rolling deploy, do not run &quot;Verify chain&quot; until every replica runs the new build.</li></ol>
+<h2 id="why-the-data-is-not-wrong">Why the data is not wrong</h2>
+<p>The new build chains version 1 and version 2 rows into the same sequence and checks each by its own version. A version 2 row downgraded to version 1 to strip its enrichment fails that check, so the mismatch on an old binary is a limit of the old binary, not of the stored chain.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>
