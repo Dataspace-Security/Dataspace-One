@@ -1,6 +1,7 @@
 package detection
 
 import (
+	"fmt"
 	"sort"
 	"strings"
 )
@@ -90,6 +91,15 @@ var catalogue = map[string]Info{
 	"us_ssn": {Description: "US Social Security numbers",
 		Validation: "ddd-dd-dddd outside the ranges never issued; needs SSN nearby",
 		Region:     "United States", Passed: "Issued range and labelled nearby"},
+	"nhs_number": {Description: "UK NHS numbers",
+		Validation: "10 digits, modulus 11; needs the word NHS nearby",
+		Region:     "United Kingdom", Passed: "Check digit passed and labelled nearby", Failed: "Failed the NHS check digit, not counted"},
+	"es_nif": {Description: "Spanish DNI and NIE numbers",
+		Validation: "Check letter from the number mod 23; needs DNI, NIF or NIE nearby",
+		Region:     "Spain", Passed: "Check letter passed and labelled nearby", Failed: "Wrong check letter, not counted"},
+	"nl_bsn": {Description: "Dutch citizen service numbers",
+		Validation: "9 digits, elfproef; needs BSN nearby",
+		Region:     "Netherlands", Passed: "Elfproef passed and labelled nearby", Failed: "Failed the elfproef, not counted"},
 	"abha_number":           {Description: "Ayushman Bharat health account numbers", Validation: "14 digits; needs a word like ABHA or health ID nearby", Region: "India", Passed: "ABHA format and labelled nearby"},
 	"medical_record_number": {Description: "Hospital MRN / UHID numbers", Validation: "A value right after a label such as MRN, UHID or patient ID", Region: "Global", Passed: "Value after a medical record label"},
 	"icd10_code":            {Description: "ICD-10 diagnosis codes", Validation: "ICD-10 shape; needs a word like diagnosis or ICD nearby", Region: "Global", Passed: "Code shape and a diagnosis label nearby"},
@@ -127,6 +137,21 @@ func examples() map[string]string {
 	}
 	if c, ok := GSTINCheckChar("27ABCPK1234F1Z"); ok {
 		out["gstin"] = "27ABCPK1234F1Z" + string(c)
+	}
+	for i := 0; i < 100000; i++ {
+		payload := fmt.Sprintf("%09d", 200000000+i)
+		if d, ok := nhsCheckDigit(payload); ok {
+			out["nhs_number"] = payload[:3] + " " + payload[3:6] + " " + payload[6:] + string(d)
+			break
+		}
+	}
+	out["es_nif"] = fmt.Sprintf("%08d%c", 12345678, nifLetters[12345678%23])
+	for i := 100000000; i < 100010000; i++ {
+		s := fmt.Sprintf("%d", i)
+		if BSNValid(s) {
+			out["nl_bsn"] = s
+			break
+		}
 	}
 	return out
 }

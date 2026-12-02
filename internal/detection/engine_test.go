@@ -7,6 +7,46 @@ import (
 	"testing"
 )
 
+func TestNHSSpanishAndDutchNeedContextAndAValidCheck(t *testing.T) {
+	nhs := synthNHS(t)
+	spaced := nhs[0:3] + " " + nhs[3:6] + " " + nhs[6:]
+	reg := Default()
+	if got := reg.Scan("NHS number: "+spaced, DefaultOptions()); got.Count("nhs_number") != 1 || got.Label != Restricted {
+		t.Fatalf("nhs = count %d label %s", got.Count("nhs_number"), got.Label.Name)
+	}
+	bad := nhs[:9] + string(byte('0'+(nhs[9]-'0'+1)%10))
+	if reg.Scan("NHS number: "+bad, DefaultOptions()).Count("nhs_number") != 0 {
+		t.Fatal("an NHS number with a bad check digit matched")
+	}
+	if reg.Scan("Order "+spaced, DefaultOptions()).Count("nhs_number") != 0 {
+		t.Fatal("an NHS-shaped number without the word NHS matched")
+	}
+
+	n := 12345678
+	nif := fmt.Sprintf("%08d%c", n, nifLetters[n%23])
+	if reg.Scan("DNI: "+nif, DefaultOptions()).Count("es_nif") != 1 {
+		t.Fatal("DNI with its letter did not match")
+	}
+	if reg.Scan("DNI: "+nif[:8]+"A", DefaultOptions()).Count("es_nif") != 0 && nif[8] != 'A' {
+		t.Fatal("a DNI with the wrong letter matched")
+	}
+
+	var bsn string
+	for i := 100000000; i < 100010000; i++ {
+		s := fmt.Sprintf("%d", i)
+		if BSNValid(s) {
+			bsn = s
+			break
+		}
+	}
+	if reg.Scan("BSN: "+bsn, DefaultOptions()).Count("nl_bsn") != 1 {
+		t.Fatal("BSN did not match")
+	}
+	if reg.Scan("Ticket "+bsn, DefaultOptions()).Count("nl_bsn") != 0 {
+		t.Fatal("a nine-digit number without BSN matched")
+	}
+}
+
 func TestScanFindsAadhaarWithContext(t *testing.T) {
 	n := synthAadhaar(t, "23456789012")
 	spaced := n[0:4] + " " + n[4:8] + " " + n[8:12]

@@ -468,6 +468,7 @@ func classify(r Result) Label {
 	restrictedTypes := []string{"aadhaar", "pan", "payment_card", "gstin", "private_key", "aws_access_key",
 		// Government identity numbers.
 		"in_passport", "in_voter_id", "in_driving_licence", "us_ssn",
+		"nhs_number", "es_nif", "nl_bsn",
 		// A health account number identifies a patient's records.
 		"abha_number",
 		// Live credentials.

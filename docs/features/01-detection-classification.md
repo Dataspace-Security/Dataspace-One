@@ -16,6 +16,10 @@ pillar decides a piece of content *is*.
 ## Shipped
 
 ### Pattern detectors with checksum validation
+
+NHS numbers, Spanish DNI/NIE (`es_nif`) and Dutch BSN (`nl_bsn`) use the
+published check digit and still require the words that name the identifier.
+A number with the right shape and a wrong check digit is not a match.
 `internal/detection/detectors.go`. Aadhaar (Verhoeff check digit), PAN, GSTIN, IFSC, UPI
 VPA, payment cards (Luhn), AWS access keys, JWTs, private keys. Each carries a `redact`
 function that produces the masked form retained as evidence — `maskAllButLast(n)` for most,
