@@ -117,7 +117,8 @@ export function filterSessions(
     )
       return false;
     if (!withinHours(s.requested_at, f.hours, now)) return false;
-    if (f.status.length && !f.status.includes(sessionStatus(s).key)) return false;
+    if (f.status.length && !f.status.includes(sessionStatus(s).key))
+      return false;
     if (f.consent.length && !f.consent.includes(s.consent)) return false;
     if (f.starter.length && !f.starter.includes(starterOf(s))) return false;
     return true;
@@ -151,7 +152,10 @@ export function RemoteSessions({
   const navigate = useNavigate();
   const sessionParam = params.get("session");
   useEffect(() => {
-    if (sessionParam) navigate(`/remote/${encodeURIComponent(sessionParam)}`, { replace: true });
+    if (sessionParam)
+      navigate(`/remote/${encodeURIComponent(sessionParam)}`, {
+        replace: true,
+      });
   }, [sessionParam, navigate]);
   const list = useAsync(
     () =>
@@ -214,7 +218,8 @@ export function RemoteSessions({
         counts: countBy(
           [...all].sort(
             (a, b) =>
-              STATUS_ORDER[sessionStatus(a).key] - STATUS_ORDER[sessionStatus(b).key],
+              STATUS_ORDER[sessionStatus(a).key] -
+              STATUS_ORDER[sessionStatus(b).key],
           ),
           (s) => sessionStatus(s).key,
         ),
@@ -239,7 +244,10 @@ export function RemoteSessions({
         label: "Started by",
         counts: starters,
         valueLabels: Object.fromEntries(
-          all.map((s) => [starterOf(s), s.technician_name || s.technician_email]),
+          all.map((s) => [
+            starterOf(s),
+            s.technician_name || s.technician_email,
+          ]),
         ),
         appliedValues: starterF,
         onToggle: (v) => setStarterF((l) => toggled(l, v)),
@@ -283,11 +291,16 @@ export function RemoteSessions({
                     60_000,
                 ),
               0,
-            ) /
-              ended.length,
+            ) / ended.length,
           )
         : undefined;
-    return { active, week: week.length, consented, ended: ended.length, avgMin };
+    return {
+      active,
+      week: week.length,
+      consented,
+      ended: ended.length,
+      avgMin,
+    };
   }, [rows]);
 
   const cells = useMemo<StatCell[]>(() => {
@@ -315,8 +328,7 @@ export function RemoteSessions({
         tileTone: "indigo",
         valueLabel: stats.avgMin !== undefined ? `${stats.avgMin} min` : "—",
         label: "average length",
-        hint:
-          "The mean length of this week's ended sessions; — until one has ended.",
+        hint: "The mean length of this week's ended sessions; — until one has ended.",
       },
     ];
     c.push({
@@ -396,7 +408,10 @@ export function RemoteSessions({
           const s = row.original as RemoteSession;
           const live = s.state === "active";
           return (
-            <div className="flex min-w-0 items-center gap-2.5" title={s.technician_email}>
+            <div
+              className="flex min-w-0 items-center gap-2.5"
+              title={s.technician_email}
+            >
               {s.technician_email ? (
                 <Avatar
                   email={s.technician_email}
@@ -489,7 +504,9 @@ export function RemoteSessions({
               <span className="inline-flex items-center gap-2 whitespace-nowrap">
                 <StatusChip tone={st.tone}>
                   {st.label}
-                  {s.state === "active" && liveLength(s) ? ` ${liveLength(s)}` : ""}
+                  {s.state === "active" && liveLength(s)
+                    ? ` ${liveLength(s)}`
+                    : ""}
                 </StatusChip>
                 {length ? (
                   <span className="text-[12.5px] tabular-nums text-foreground-secondary">
@@ -513,7 +530,9 @@ export function RemoteSessions({
         cell: ({ row }) => {
           const s = row.original as RemoteSession;
           return s.capabilities_used.length ? (
-            <span className="text-[13px]">{s.capabilities_used.join(", ")}</span>
+            <span className="text-[13px]">
+              {s.capabilities_used.join(", ")}
+            </span>
           ) : (
             <span className="text-foreground-secondary">—</span>
           );
@@ -547,7 +566,11 @@ export function RemoteSessions({
                     className="text-tone-danger-fg"
                   />
                 ) : (
-                  <VideoOff size={15} aria-hidden="true" className="text-muted-foreground" />
+                  <VideoOff
+                    size={15}
+                    aria-hidden="true"
+                    className="text-muted-foreground"
+                  />
                 )}
                 {s.recorded ? "On" : "Off"}
               </span>
@@ -631,7 +654,11 @@ export function RemoteSessions({
                 // A disabled button takes no pointer events or focus, so the
                 // reason goes on a focusable wrapper (as PromoteThroughRings).
                 <InfoTooltip text="Nothing to export: no sessions are listed below.">
-                  <span tabIndex={0} className="inline-flex" data-slot="export-disabled">
+                  <span
+                    tabIndex={0}
+                    className="inline-flex"
+                    data-slot="export-disabled"
+                  >
                     <Button intent="export" disabled>
                       <Download aria-hidden="true" />
                       Export
@@ -731,7 +758,10 @@ export function RemoteSessions({
           </div>
         ) : rows && rows.length === 0 && !capabilityOff ? (
           <div className="rounded-lg border border-border bg-card shadow-sm">
-            <EmptyState title="No remote sessions yet." hint="A session appears here the moment someone asks to see a screen." />
+            <EmptyState
+              title="No remote sessions yet."
+              hint="A session appears here the moment someone asks to see a screen."
+            />
           </div>
         ) : !rows || rows.length === 0 ? null : (
           <DataTable
@@ -787,7 +817,9 @@ export function RemoteSessions({
                       ) : (
                         <StatusChip tone={st.tone}>
                           {st.label}
-                          {r.state === "active" && liveLength(r) ? ` ${liveLength(r)}` : ""}
+                          {r.state === "active" && liveLength(r)
+                            ? ` ${liveLength(r)}`
+                            : ""}
                         </StatusChip>
                       )}
                     </span>
@@ -898,10 +930,34 @@ function ViewLogButton({
 
 /** The band's four cells with no figures (remote connect off, or loading). */
 const DASH_CELLS: StatCell[] = [
-  { key: "active", icon: <Radio aria-hidden="true" />, tileTone: "danger", valueLabel: "—", label: "active now" },
-  { key: "week", icon: <CalendarDays aria-hidden="true" />, tileTone: "sky", valueLabel: "—", label: "sessions this week" },
-  { key: "avg", icon: <Clock aria-hidden="true" />, tileTone: "indigo", valueLabel: "—", label: "average length" },
-  { key: "consent", icon: <Hand aria-hidden="true" />, tileTone: "emerald", valueLabel: "—", label: "needed the person's OK" },
+  {
+    key: "active",
+    icon: <Radio aria-hidden="true" />,
+    tileTone: "danger",
+    valueLabel: "—",
+    label: "active now",
+  },
+  {
+    key: "week",
+    icon: <CalendarDays aria-hidden="true" />,
+    tileTone: "sky",
+    valueLabel: "—",
+    label: "sessions this week",
+  },
+  {
+    key: "avg",
+    icon: <Clock aria-hidden="true" />,
+    tileTone: "indigo",
+    valueLabel: "—",
+    label: "average length",
+  },
+  {
+    key: "consent",
+    icon: <Hand aria-hidden="true" />,
+    tileTone: "emerald",
+    valueLabel: "—",
+    label: "needed the person's OK",
+  },
 ];
 
 /**
@@ -947,13 +1003,16 @@ function StartSessionCard() {
         </InfoTooltip>
       </div>
       <p className="m-0 flex items-start gap-2.5 rounded-[10px] bg-tone-info-bg px-3 py-2.5 text-[13px] leading-[1.45] text-tone-info-fg">
-        <ShieldCheck aria-hidden="true" className="mt-px size-[17px] shrink-0" />
+        <ShieldCheck
+          aria-hidden="true"
+          className="mt-px size-[17px] shrink-0"
+        />
         <span>
           A session starts from its device: open the device and choose Remote
           control. The person sees a banner with your name and reason and{" "}
-          <b className="font-semibold">must accept</b> (a server or kiosk
-          device allowed unattended sessions does not ask). The banner stays
-          on screen for the whole session, and they can end it at any time.
+          <b className="font-semibold">must accept</b> (a server or kiosk device
+          allowed unattended sessions does not ask). The banner stays on screen
+          for the whole session, and they can end it at any time.
         </span>
       </p>
     </section>
@@ -1029,13 +1088,12 @@ function CapabilityOff({ owner }: { owner: boolean }) {
           <>
             No session can start until you switch on the Remote connect
             capability under{" "}
-            <Link to="/settings/security">Settings › Security controls</Link>
-            , and allow remote connect on the same page.
+            <Link to="/settings/security">Settings › Security controls</Link>,
+            and allow remote connect on the same page.
           </>
         ) : (
           <>
-            No session can start until the workspace owner switches it on
-            under{" "}
+            No session can start until the workspace owner switches it on under{" "}
             <Link to="/settings/security">Settings › Security controls</Link>.
             Only the owner can.
           </>

@@ -64,7 +64,12 @@ const catalogue = {
   countries: ["india"],
   // Framework metadata (GA25): the server derives it from each template.
   frameworks: [
-    { id: "dpdp", label: "DPDP", citation: "DPDP Act 2023, Section 8(5)", count: 2 },
+    {
+      id: "dpdp",
+      label: "DPDP",
+      citation: "DPDP Act 2023, Section 8(5)",
+      count: 2,
+    },
     { id: "pci_dss", label: "PCI DSS", citation: "PCI DSS v4.0", count: 1 },
   ],
   packs: [
@@ -76,7 +81,10 @@ const catalogue = {
       count: 2,
       templates: [
         { ...tpl("a", "dpdp", "Aadhaar to USB", "usb"), frameworks: ["dpdp"] },
-        { ...tpl("b", "dpdp", "Aadhaar by email", "email"), frameworks: ["dpdp"] },
+        {
+          ...tpl("b", "dpdp", "Aadhaar by email", "email"),
+          frameworks: ["dpdp"],
+        },
       ],
     },
     {
@@ -85,7 +93,10 @@ const catalogue = {
       blurb: "Prompts",
       count: 1,
       templates: [
-        { ...tpl("c", "genai", "Aadhaar to AI", "ai_prompt"), frameworks: ["pci_dss"] },
+        {
+          ...tpl("c", "genai", "Aadhaar to AI", "ai_prompt"),
+          frameworks: ["pci_dss"],
+        },
       ],
     },
   ],
@@ -163,7 +174,9 @@ describe("the template gallery", () => {
     ).toBeTruthy();
     expect(screen.getByText(/The policy was created in Simulate/)).toBeTruthy();
     // The grid gives way to the editor.
-    expect(screen.queryByRole("button", { name: "Aadhaar by email: Block" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Aadhaar by email: Block" }),
+    ).toBeNull();
   });
 
   it("narrows by framework and search without changing what the server sent", async () => {
@@ -227,7 +240,9 @@ describe("the template gallery", () => {
       await screen.findByRole("button", { name: "Create policy in Simulate" }),
     );
     await waitFor(() => expect(policyApi.create).toHaveBeenCalled());
-    expect(await screen.findByText("In use here", { selector: "*" })).toBeTruthy();
+    expect(
+      await screen.findByText("In use here", { selector: "*" }),
+    ).toBeTruthy();
     expect(vi.mocked(templateUses)).toHaveBeenCalledTimes(2);
   });
 
@@ -248,7 +263,9 @@ describe("the template gallery", () => {
   it("tells a non-admin that saving needs an admin role, and hides Blank policy", async () => {
     mount({ role: "analyst" } as SessionInfo);
     expect(
-      await screen.findByText(/saving the policy it pre-fills needs an admin role/),
+      await screen.findByText(
+        /saving the policy it pre-fills needs an admin role/,
+      ),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Blank policy/ })).toBeNull();
   });
@@ -260,7 +277,9 @@ describe("the template gallery", () => {
     );
     await screen.findByRole("button", { name: "Create policy in Simulate" });
     // Only the editor: no gallery header, chips or grid around it.
-    expect(screen.queryByRole("heading", { name: "Policy templates", level: 1 })).toBeNull();
+    expect(
+      screen.queryByRole("heading", { name: "Policy templates", level: 1 }),
+    ).toBeNull();
     expect(screen.queryByRole("group", { name: "Pack" })).toBeNull();
     fireEvent.click(screen.getByRole("link", { name: "Policy templates" }));
     expect(await screen.findByText("Aadhaar by email")).toBeTruthy();

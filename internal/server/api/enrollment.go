@@ -159,8 +159,8 @@ func (s *Server) handleCreateEnrollmentToken(w http.ResponseWriter, r *http.Requ
 	writeJSON(w, r, http.StatusCreated, createTokenResponse{
 		ExtensionUpdateURL: extension,
 
-		EnrolmentCode: code,
-		InstallerURL:  installer,
+		EnrolmentCode:  code,
+		InstallerURL:   installer,
 		ID:             saved.ID,
 		Token:          plaintext,
 		Label:          saved.Label,

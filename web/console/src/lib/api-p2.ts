@@ -18,18 +18,25 @@ import { withViewerTimeZone } from "./format";
 /** INC-1043 for an incident with a number; the id's first eight characters
  *  (mono) for one from before numbers existed, never an invented number. */
 export function incidentRef(i: Pick<Incident, "id" | "number">): string {
-  return i.number ? `INC-${String(i.number).padStart(4, "0")}` : i.id.slice(0, 8);
+  return i.number
+    ? `INC-${String(i.number).padStart(4, "0")}`
+    : i.id.slice(0, 8);
 }
 
 /** REQ-0412 for a request with a number; its id's first eight otherwise. */
 export function requestRef(r: { id: string; number?: number }): string {
-  return r.number ? `REQ-${String(r.number).padStart(4, "0")}` : r.id.slice(0, 8);
+  return r.number
+    ? `REQ-${String(r.number).padStart(4, "0")}`
+    : r.id.slice(0, 8);
 }
 
 /* --- GA12 ---------------------------------------------------------------- */
 
 /** The event filters, with channel and verdict taking several values. */
-export interface EventGroupQuery extends Omit<EventQuery, "channel" | "verdict" | "before"> {
+export interface EventGroupQuery extends Omit<
+  EventQuery,
+  "channel" | "verdict" | "before"
+> {
   channel?: string[] | string;
   verdict?: string[] | string;
   /** Fold repeats (the default) or list every event. */
@@ -157,20 +164,22 @@ export interface DetectorFeedback {
 export const p2Api = {
   /** GET /api/v1/incidents/:id -- the incident, its story, why, related. */
   incident: (id: string) =>
-    request<IncidentDetailResponse>(`/api/v1/incidents/${encodeURIComponent(id)}`).then(
-      (r) => ({
-        ...r,
-        timeline: r.timeline ?? [],
-        related: r.related ?? [],
-      }),
-    ),
+    request<IncidentDetailResponse>(
+      `/api/v1/incidents/${encodeURIComponent(id)}`,
+    ).then((r) => ({
+      ...r,
+      timeline: r.timeline ?? [],
+      related: r.related ?? [],
+    })),
 
   /** GET /api/v1/events/groups -- one page of folded events, with totals. */
   eventGroups: (q: EventGroupQuery) =>
-    request<EventGroupPage>(`/api/v1/events/groups${eventQueryString(q)}`).then((r) => ({
-      ...r,
-      groups: r.groups ?? [],
-    })),
+    request<EventGroupPage>(`/api/v1/events/groups${eventQueryString(q)}`).then(
+      (r) => ({
+        ...r,
+        groups: r.groups ?? [],
+      }),
+    ),
 
   /** The CSV export's address for the same filters (a download link). */
   exportUrl: (q: EventGroupQuery) => {
@@ -189,7 +198,11 @@ export const p2Api = {
       `/api/v1/events/${encodeURIComponent(eventId)}/feedback`,
       {
         method: "POST",
-        body: JSON.stringify({ not_sensitive: true, detector: detector ?? "", note: note ?? "" }),
+        body: JSON.stringify({
+          not_sensitive: true,
+          detector: detector ?? "",
+          note: note ?? "",
+        }),
       },
     ),
 

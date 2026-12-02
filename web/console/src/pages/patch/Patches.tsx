@@ -78,7 +78,13 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   Tooltip,
   TooltipContent,
@@ -260,9 +266,15 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
     [needed.data],
   );
   const importHintByPkg = useMemo(() => {
-    const m = new Map<string, { importable?: string; import_reason?: string }>();
+    const m = new Map<
+      string,
+      { importable?: string; import_reason?: string }
+    >();
     for (const p of needed.data?.approved_packages ?? []) {
-      m.set(p.package_id, { importable: p.importable, import_reason: p.import_reason });
+      m.set(p.package_id, {
+        importable: p.importable,
+        import_reason: p.import_reason,
+      });
     }
     return m;
   }, [needed.data]);
@@ -274,8 +286,16 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
       : { apps: [{ winget_id: row.package_id, version: row.version }] };
     patchLiveApi
       .createAcqRequest(body)
-      .then((req) => setNotice(`Acquisition request ${req.request_id} created for ${row.title}.`))
-      .catch((err) => setFailure(err instanceof Error ? err.message : "Could not request import"))
+      .then((req) =>
+        setNotice(
+          `Acquisition request ${req.request_id} created for ${row.title}.`,
+        ),
+      )
+      .catch((err) =>
+        setFailure(
+          err instanceof Error ? err.message : "Could not request import",
+        ),
+      )
       .finally(() => setBusy(false));
   };
   const can = { approve: isAdmin, deploy: isAdmin };
@@ -363,7 +383,10 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
     if (action === "deploy") {
       const q = new URLSearchParams(location.search);
       q.set("deploy", row.package_id);
-      navigate({ pathname: "/patches/deployments", search: `?${q.toString()}` });
+      navigate({
+        pathname: "/patches/deployments",
+        search: `?${q.toString()}`,
+      });
       return;
     }
     setPending({ action, row });
@@ -375,7 +398,10 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
   // A figure's "Needs attention" flag, kept on the line under it.
   const flag = (on: boolean | undefined) =>
     on ? (
-      <span className="font-medium text-tone-warning-fg"> · needs attention</span>
+      <span className="font-medium text-tone-warning-fg">
+        {" "}
+        · needs attention
+      </span>
     ) : null;
   const noCatalogue = c.total === 0 || c.approved_packages === 0;
   // Devices with a fresh software inventory: the only ones a missing patch
@@ -416,7 +442,9 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
       key: "missing",
       icon: <Package aria-hidden="true" />,
       tileTone: "warn",
-      ...(noCatalogue || noInventory ? { valueLabel: "—" } : { value: c.missing }),
+      ...(noCatalogue || noInventory
+        ? { valueLabel: "—" }
+        : { value: c.missing }),
       label: "devices need updates",
       hint:
         !noCatalogue && noInventory
@@ -525,7 +553,9 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
           );
         done++;
       } catch (err) {
-        failed.push(`${r.title}: ${err instanceof Error ? err.message : "failed"}`);
+        failed.push(
+          `${r.title}: ${err instanceof Error ? err.message : "failed"}`,
+        );
       }
     }
     setBusy(false);
@@ -608,7 +638,11 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
         }
       />
 
-      <div role="group" aria-label="Patch compliance" data-testid="patch-stat-band">
+      <div
+        role="group"
+        aria-label="Patch compliance"
+        data-testid="patch-stat-band"
+      >
         <StatBand cells={stats} />
       </div>
 
@@ -714,7 +748,9 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
             counts={vendorCounts(rows)}
             applied={vendors}
             onToggle={(v) =>
-              setVendors((l) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v]))
+              setVendors((l) =>
+                l.includes(v) ? l.filter((x) => x !== v) : [...l, v],
+              )
             }
             onClear={() => setVendors([])}
           />
@@ -744,7 +780,10 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
               aria-pressed={riskView}
               onClick={() => setRiskView(!riskView)}
               className={cn(
-                buttonVariants({ intent: riskView ? "primary" : "neutral", size: "sm" }),
+                buttonVariants({
+                  intent: riskView ? "primary" : "neutral",
+                  size: "sm",
+                }),
               )}
             >
               Risk view
@@ -777,406 +816,479 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
           />
         ) : (
           <>
-        {isAdmin && pickedRows.length > 0 ? (
-          <div
-            className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/[0.06] px-3 py-2 text-[13px]"
-            role="group"
-            aria-label="Bulk actions"
-          >
-            <span className="font-medium text-foreground">
-              {pickedRows.length} selected
-            </span>
-            <Hint text="Approves every selected patch that waits for approval, with one reason for the audit log.">
-              <span className="inline-flex">
-                <Button
-                  type="button"
-                  size="sm"
-                  intent="approve"
-                  disabled={busy || bulkTargets("approve").length === 0}
-                  onClick={() => setBulk("approve")}
-                >
-                  Approve…
-                </Button>
-              </span>
-            </Hint>
-            <Hint text="Defers every selected patch that can be deferred, for the days you choose, with one reason for the audit log.">
-              <span className="inline-flex">
-                <Button
-                  type="button"
-                  size="sm"
-                  intent="undo"
-                  disabled={busy || bulkTargets("defer").length === 0}
-                  onClick={() => setBulk("defer")}
-                >
-                  Defer…
-                </Button>
-              </span>
-            </Hint>
-            <Button
-              type="button"
-              size="sm"
-              variant="ghost"
-              onClick={() => setPicked(new Set())}
-            >
-              Clear selection
-            </Button>
-          </div>
-        ) : null}
-
-        {bulk && bulkTargets(bulk).length > 0 ? (
-          <ConfirmReason
-            title={
-              bulk === "approve"
-                ? `Approve ${bulkTargets("approve").length} patch${bulkTargets("approve").length === 1 ? "" : "es"}?`
-                : `Defer ${bulkTargets("defer").length} patch${bulkTargets("defer").length === 1 ? "" : "es"}?`
-            }
-            body={
-              <>
-                {bulk === "approve" ? (
-                  // Each patch's own rule (NEW-2): how many people its
-                  // severity needs.
-                  <ul className="m-0 mb-1 list-disc pl-5">
-                    {bulkTargets(bulk).map((r) => (
-                      <li key={r.package_id}>
-                        {r.title}
-                        {": "}
-                        {r.approvals_required > 1
-                          ? `needs ${r.approvals_required} people at this severity`
-                          : "one approval publishes it"}
-                      </li>
-                    ))}
-                  </ul>
-                ) : (
-                  <>
-                    {bulkTargets(bulk)
-                      .map((r) => r.title)
-                      .join(", ")}
-                    {". "}
-                  </>
-                )}
-                {bulk === "approve"
-                  ? "Approval publishes each package for deployment. The reason goes to the audit log."
-                  : actionBody(bulk, bulkTargets(bulk)[0]!)}
-                {bulk === "defer" ? (
-                  <label className="mt-2 flex items-center gap-2">
-                    Hold the patch for
-                    <Select value={String(deferDays)} onValueChange={(v) => setDeferDays(Number(v))}>
-                      <SelectTrigger aria-label="How long to defer">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {[1, 3, 7, 14, 30, 60, 90].map((d) => (
-                          <SelectItem key={d} value={String(d)}>
-                            {d} day{d === 1 ? "" : "s"}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </label>
-                ) : null}
-              </>
-            }
-            confirmLabel={bulk === "approve" ? "Approve" : "Defer"}
-            busy={busy}
-            onConfirm={(reason) => void runBulk(bulk, reason)}
-            onCancel={() => setBulk(undefined)}
-          />
-        ) : null}
-
-        {pending ? (
-          <ConfirmReason
-            title={`${actionLabel(pending.action)}: ${pending.row.title}`}
-            body={
-              <>
-                {actionBody(pending.action, pending.row)}
-                {pending.action === "defer" ? (
-                  <label className="mt-2 flex items-center gap-2">
-                    Hold the patch for
-                    <Select value={String(deferDays)} onValueChange={(v) => setDeferDays(Number(v))}>
-                      <SelectTrigger aria-label="How long to defer">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {[1, 3, 7, 14, 30, 60, 90].map((d) => (
-                          <SelectItem key={d} value={String(d)}>
-                            {d} day{d === 1 ? "" : "s"}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </label>
-                ) : null}
-              </>
-            }
-            confirmLabel={actionLabel(pending.action)}
-            busy={busy}
-            onConfirm={(reason) => void act(pending.action, pending.row, reason)}
-            onCancel={() => setPending(undefined)}
-          />
-        ) : null}
-
-        {editing ? (
-          <MetaEditor
-            row={editing}
-            onDone={(msg) => {
-              setEditing(undefined);
-              if (msg) {
-                setNotice(msg);
-                data.reload();
-              }
-            }}
-          />
-        ) : null}
-
-        {shown.length === 0 ? (
-          <EmptyState>
-            {rows.length === 0
-              ? "No patches in the catalogue yet. Upload a signed bundle, or let an acquisition host send one."
-              : filter.status === "needed" && !anyFilter
-                ? "Every device is up to date."
-                : filter.status === "needed"
-                  ? "Nothing needed matches these filters."
-                  : "No patch matches these filters."}
-          </EmptyState>
-        ) : (
-          <div className={TABLE_CARD}>
-            <table className="table-cards" data-cards="lines">
-              <thead>
-                <tr>
-                  {isAdmin ? (
-                    <th className="w-11">
-                      <Checkbox
-                        aria-label="Select every patch shown"
-                        checked={
-                          shown.length > 0 && shown.every((r) => picked.has(r.package_id))
-                            ? true
-                            : pickedRows.length > 0
-                              ? "indeterminate"
-                              : false
-                        }
-                        onCheckedChange={() =>
-                          setPicked(
-                            shown.every((r) => picked.has(r.package_id))
-                              ? new Set()
-                              : new Set(shown.map((r) => r.package_id)),
-                          )
-                        }
-                      />
-                    </th>
-                  ) : null}
-                  <SortTh label="Package" k="package" sort={sort} onSort={toggleSort} />
-                  <SortTh label="Severity" k="severity" sort={sort} onSort={toggleSort} />
-                  <th className="max-[1439.98px]:hidden">CVEs</th>
-                  <th>Devices</th>
-                  <SortTh
-                    label="Released"
-                    k="released"
-                    sort={sort}
-                    onSort={toggleSort}
-                    className={showReleased ? undefined : "max-lg:hidden"}
-                  />
-                  <th>Status</th>
-                  <th>
-                    <span className="sr-only">Actions</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((r) => (
-                  <tr
-                    key={r.package_id}
-                    data-kev={r.kev.length > 0 ? "true" : undefined}
-                    className={picked.has(r.package_id) ? "bg-primary/[0.07]" : undefined}
-                  >
-                    {isAdmin ? (
-                      <td
-                        className={cn(
-                          "w-11",
-                          r.kev.length > 0 &&
-                            "shadow-[inset_3px_0_0_var(--tone-danger-dot)]",
-                        )}
-                        data-label=""
-                        // Its own short line on a phone card, not half of it.
-                        data-wide
-                      >
-                        <Checkbox
-                          aria-label={`Select ${r.title}`}
-                          checked={picked.has(r.package_id)}
-                          onCheckedChange={() =>
-                            setPicked((cur) => {
-                              const next = new Set(cur);
-                              if (next.has(r.package_id)) next.delete(r.package_id);
-                              else next.add(r.package_id);
-                              return next;
-                            })
-                          }
-                        />
-                      </td>
-                    ) : null}
-                    <td
-                      data-label="Package" data-card="title"
-                      data-wide
-                      // Known-exploited rows carry a 3 px red edge (patches.md §4.2).
-                      className={cn(
-                        r.kev.length > 0 &&
-                          !isAdmin &&
-                          "shadow-[inset_3px_0_0_var(--tone-danger-dot)]",
-                      )}
+            {isAdmin && pickedRows.length > 0 ? (
+              <div
+                className="flex flex-wrap items-center gap-2 rounded-lg border border-primary/30 bg-primary/[0.06] px-3 py-2 text-[13px]"
+                role="group"
+                aria-label="Bulk actions"
+              >
+                <span className="font-medium text-foreground">
+                  {pickedRows.length} selected
+                </span>
+                <Hint text="Approves every selected patch that waits for approval, with one reason for the audit log.">
+                  <span className="inline-flex">
+                    <Button
+                      type="button"
+                      size="sm"
+                      intent="approve"
+                      disabled={busy || bulkTargets("approve").length === 0}
+                      onClick={() => setBulk("approve")}
                     >
-                      <div className="flex items-center gap-3">
-                        <IconTile tone="slate" size="sm" className="bg-muted shadow-none">
-                          <Package aria-hidden="true" />
-                        </IconTile>
-                        <div className="min-w-0">
-                          <div
-                            className="text-sm leading-[21px] font-semibold min-[900px]:max-w-[230px] min-[900px]:truncate"
-                            title={r.title}
-                          >
+                      Approve…
+                    </Button>
+                  </span>
+                </Hint>
+                <Hint text="Defers every selected patch that can be deferred, for the days you choose, with one reason for the audit log.">
+                  <span className="inline-flex">
+                    <Button
+                      type="button"
+                      size="sm"
+                      intent="undo"
+                      disabled={busy || bulkTargets("defer").length === 0}
+                      onClick={() => setBulk("defer")}
+                    >
+                      Defer…
+                    </Button>
+                  </span>
+                </Hint>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() => setPicked(new Set())}
+                >
+                  Clear selection
+                </Button>
+              </div>
+            ) : null}
+
+            {bulk && bulkTargets(bulk).length > 0 ? (
+              <ConfirmReason
+                title={
+                  bulk === "approve"
+                    ? `Approve ${bulkTargets("approve").length} patch${bulkTargets("approve").length === 1 ? "" : "es"}?`
+                    : `Defer ${bulkTargets("defer").length} patch${bulkTargets("defer").length === 1 ? "" : "es"}?`
+                }
+                body={
+                  <>
+                    {bulk === "approve" ? (
+                      // Each patch's own rule (NEW-2): how many people its
+                      // severity needs.
+                      <ul className="m-0 mb-1 list-disc pl-5">
+                        {bulkTargets(bulk).map((r) => (
+                          <li key={r.package_id}>
                             {r.title}
-                          </div>
-                          {/* KB, vendor, classification and version, visible
-                              at every width as before. */}
-                          <div className="font-mono text-xs leading-[18px] text-muted-foreground min-[900px]:max-w-[230px] min-[900px]:truncate">
-                            {[
-                              r.kb,
-                              r.vendor,
-                              classificationLabel(r.classification),
-                              r.version,
-                            ]
-                              .filter(Boolean)
-                              .join(" · ")}
-                          </div>
-                          {/* Below 1440 there is no CVEs column: the IDs (up
-                              to four) sit here instead, phone cards included. */}
-                          {r.cves.length > 0 ? (
-                            <div
-                              className="font-mono text-xs leading-[18px] text-muted-foreground min-[1440px]:hidden"
-                              data-slot="package-cves"
+                            {": "}
+                            {r.approvals_required > 1
+                              ? `needs ${r.approvals_required} people at this severity`
+                              : "one approval publishes it"}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <>
+                        {bulkTargets(bulk)
+                          .map((r) => r.title)
+                          .join(", ")}
+                        {". "}
+                      </>
+                    )}
+                    {bulk === "approve"
+                      ? "Approval publishes each package for deployment. The reason goes to the audit log."
+                      : actionBody(bulk, bulkTargets(bulk)[0]!)}
+                    {bulk === "defer" ? (
+                      <label className="mt-2 flex items-center gap-2">
+                        Hold the patch for
+                        <Select
+                          value={String(deferDays)}
+                          onValueChange={(v) => setDeferDays(Number(v))}
+                        >
+                          <SelectTrigger aria-label="How long to defer">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {[1, 3, 7, 14, 30, 60, 90].map((d) => (
+                              <SelectItem key={d} value={String(d)}>
+                                {d} day{d === 1 ? "" : "s"}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </label>
+                    ) : null}
+                  </>
+                }
+                confirmLabel={bulk === "approve" ? "Approve" : "Defer"}
+                busy={busy}
+                onConfirm={(reason) => void runBulk(bulk, reason)}
+                onCancel={() => setBulk(undefined)}
+              />
+            ) : null}
+
+            {pending ? (
+              <ConfirmReason
+                title={`${actionLabel(pending.action)}: ${pending.row.title}`}
+                body={
+                  <>
+                    {actionBody(pending.action, pending.row)}
+                    {pending.action === "defer" ? (
+                      <label className="mt-2 flex items-center gap-2">
+                        Hold the patch for
+                        <Select
+                          value={String(deferDays)}
+                          onValueChange={(v) => setDeferDays(Number(v))}
+                        >
+                          <SelectTrigger aria-label="How long to defer">
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {[1, 3, 7, 14, 30, 60, 90].map((d) => (
+                              <SelectItem key={d} value={String(d)}>
+                                {d} day{d === 1 ? "" : "s"}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </label>
+                    ) : null}
+                  </>
+                }
+                confirmLabel={actionLabel(pending.action)}
+                busy={busy}
+                onConfirm={(reason) =>
+                  void act(pending.action, pending.row, reason)
+                }
+                onCancel={() => setPending(undefined)}
+              />
+            ) : null}
+
+            {editing ? (
+              <MetaEditor
+                row={editing}
+                onDone={(msg) => {
+                  setEditing(undefined);
+                  if (msg) {
+                    setNotice(msg);
+                    data.reload();
+                  }
+                }}
+              />
+            ) : null}
+
+            {shown.length === 0 ? (
+              <EmptyState>
+                {rows.length === 0
+                  ? "No patches in the catalogue yet. Upload a signed bundle, or let an acquisition host send one."
+                  : filter.status === "needed" && !anyFilter
+                    ? "Every device is up to date."
+                    : filter.status === "needed"
+                      ? "Nothing needed matches these filters."
+                      : "No patch matches these filters."}
+              </EmptyState>
+            ) : (
+              <div className={TABLE_CARD}>
+                <table className="table-cards" data-cards="lines">
+                  <thead>
+                    <tr>
+                      {isAdmin ? (
+                        <th className="w-11">
+                          <Checkbox
+                            aria-label="Select every patch shown"
+                            checked={
+                              shown.length > 0 &&
+                              shown.every((r) => picked.has(r.package_id))
+                                ? true
+                                : pickedRows.length > 0
+                                  ? "indeterminate"
+                                  : false
+                            }
+                            onCheckedChange={() =>
+                              setPicked(
+                                shown.every((r) => picked.has(r.package_id))
+                                  ? new Set()
+                                  : new Set(shown.map((r) => r.package_id)),
+                              )
+                            }
+                          />
+                        </th>
+                      ) : null}
+                      <SortTh
+                        label="Package"
+                        k="package"
+                        sort={sort}
+                        onSort={toggleSort}
+                      />
+                      <SortTh
+                        label="Severity"
+                        k="severity"
+                        sort={sort}
+                        onSort={toggleSort}
+                      />
+                      <th className="max-[1439.98px]:hidden">CVEs</th>
+                      <th>Devices</th>
+                      <SortTh
+                        label="Released"
+                        k="released"
+                        sort={sort}
+                        onSort={toggleSort}
+                        className={showReleased ? undefined : "max-lg:hidden"}
+                      />
+                      <th>Status</th>
+                      <th>
+                        <span className="sr-only">Actions</span>
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((r) => (
+                      <tr
+                        key={r.package_id}
+                        data-kev={r.kev.length > 0 ? "true" : undefined}
+                        className={
+                          picked.has(r.package_id)
+                            ? "bg-primary/[0.07]"
+                            : undefined
+                        }
+                      >
+                        {isAdmin ? (
+                          <td
+                            className={cn(
+                              "w-11",
+                              r.kev.length > 0 &&
+                                "shadow-[inset_3px_0_0_var(--tone-danger-dot)]",
+                            )}
+                            data-label=""
+                            // Its own short line on a phone card, not half of it.
+                            data-wide
+                          >
+                            <Checkbox
+                              aria-label={`Select ${r.title}`}
+                              checked={picked.has(r.package_id)}
+                              onCheckedChange={() =>
+                                setPicked((cur) => {
+                                  const next = new Set(cur);
+                                  if (next.has(r.package_id))
+                                    next.delete(r.package_id);
+                                  else next.add(r.package_id);
+                                  return next;
+                                })
+                              }
+                            />
+                          </td>
+                        ) : null}
+                        <td
+                          data-label="Package"
+                          data-card="title"
+                          data-wide
+                          // Known-exploited rows carry a 3 px red edge (patches.md §4.2).
+                          className={cn(
+                            r.kev.length > 0 &&
+                              !isAdmin &&
+                              "shadow-[inset_3px_0_0_var(--tone-danger-dot)]",
+                          )}
+                        >
+                          <div className="flex items-center gap-3">
+                            <IconTile
+                              tone="slate"
+                              size="sm"
+                              className="bg-muted shadow-none"
                             >
-                              {cveLine(r.cves)}
+                              <Package aria-hidden="true" />
+                            </IconTile>
+                            <div className="min-w-0">
+                              <div
+                                className="text-sm leading-[21px] font-semibold min-[900px]:max-w-[230px] min-[900px]:truncate"
+                                title={r.title}
+                              >
+                                {r.title}
+                              </div>
+                              {/* KB, vendor, classification and version, visible
+                              at every width as before. */}
+                              <div className="font-mono text-xs leading-[18px] text-muted-foreground min-[900px]:max-w-[230px] min-[900px]:truncate">
+                                {[
+                                  r.kb,
+                                  r.vendor,
+                                  classificationLabel(r.classification),
+                                  r.version,
+                                ]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </div>
+                              {/* Below 1440 there is no CVEs column: the IDs (up
+                              to four) sit here instead, phone cards included. */}
+                              {r.cves.length > 0 ? (
+                                <div
+                                  className="font-mono text-xs leading-[18px] text-muted-foreground min-[1440px]:hidden"
+                                  data-slot="package-cves"
+                                >
+                                  {cveLine(r.cves)}
+                                </div>
+                              ) : null}
+                            </div>
+                          </div>
+                        </td>
+                        <td data-label="Severity" data-card="chips">
+                          <div className="flex flex-nowrap items-center gap-1.5">
+                            {r.kev.length > 0 ? (
+                              <ToneBadge
+                                tone="critical"
+                                variant="tint"
+                                title={kevLine(r)}
+                              >
+                                <span aria-hidden="true">KEV</span>
+                                <span className="sr-only">Known exploited</span>
+                              </ToneBadge>
+                            ) : null}
+                            <ToneBadge
+                              tone={severityTone(r.severity)}
+                              variant="tint"
+                            >
+                              {severityLabel(r.severity || "unrated")}
+                            </ToneBadge>
+                          </div>
+                        </td>
+                        <td
+                          data-label="CVEs"
+                          data-card="hide"
+                          className="max-[1439.98px]:hidden"
+                        >
+                          {r.cves.length > 0 ? (
+                            <span
+                              className="whitespace-nowrap"
+                              title={r.cves.join(", ")}
+                            >
+                              <span className="font-mono text-xs text-foreground-secondary">
+                                {r.cves[0]}
+                              </span>
+                              {r.cves.length > 1 ? (
+                                <span className="text-xs text-muted-foreground">
+                                  {" "}
+                                  +{r.cves.length - 1} more
+                                </span>
+                              ) : null}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </td>
+                        <td
+                          data-label="Devices"
+                          data-card="meta"
+                          className="text-[13px] lg:min-w-[124px]"
+                        >
+                          {coverageLine(r)}
+                          <DeviceNames list={missingOn.get(r.package_id)} />
+                          {r.groups.length > 0 ? (
+                            <div className="text-xs text-muted-foreground">
+                              {r.groups.join(", ")}
                             </div>
                           ) : null}
-                        </div>
-                      </div>
-                    </td>
-                    <td data-label="Severity" data-card="chips">
-                      <div className="flex flex-nowrap items-center gap-1.5">
-                        {r.kev.length > 0 ? (
-                          <ToneBadge tone="critical" variant="tint" title={kevLine(r)}>
-                            <span aria-hidden="true">KEV</span>
-                            <span className="sr-only">Known exploited</span>
-                          </ToneBadge>
-                        ) : null}
-                        <ToneBadge tone={severityTone(r.severity)} variant="tint">
-                          {severityLabel(r.severity || "unrated")}
-                        </ToneBadge>
-                      </div>
-                    </td>
-                    <td data-label="CVEs" data-card="hide" className="max-[1439.98px]:hidden">
-                      {r.cves.length > 0 ? (
-                        <span className="whitespace-nowrap" title={r.cves.join(", ")}>
-                          <span className="font-mono text-xs text-foreground-secondary">
-                            {r.cves[0]}
-                          </span>
-                          {r.cves.length > 1 ? (
-                            <span className="text-xs text-muted-foreground">
-                              {" "}+{r.cves.length - 1} more
-                            </span>
-                          ) : null}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                    </td>
-                    <td data-label="Devices" data-card="meta" className="text-[13px] lg:min-w-[124px]">
-                      {coverageLine(r)}
-                      <DeviceNames list={missingOn.get(r.package_id)} />
-                      {r.groups.length > 0 ? (
-                        <div className="text-xs text-muted-foreground">
-                          {r.groups.join(", ")}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td
-                      data-label="Released" data-card="meta"
-                      className={showReleased ? undefined : "max-lg:hidden"}
-                    >
-                      {r.release_date ? (
-                        <>
-                          <div className="text-[13px] whitespace-nowrap">
-                            {new Date(r.release_date).toLocaleDateString("en-GB", {
-                              day: "numeric",
-                              month: "short",
-                            })}
-                          </div>
-                          <div
-                            className="text-xs text-muted-foreground"
-                            title={absoluteTime(r.release_date)}
+                        </td>
+                        <td
+                          data-label="Released"
+                          data-card="meta"
+                          className={showReleased ? undefined : "max-lg:hidden"}
+                        >
+                          {r.release_date ? (
+                            <>
+                              <div className="text-[13px] whitespace-nowrap">
+                                {new Date(r.release_date).toLocaleDateString(
+                                  "en-GB",
+                                  {
+                                    day: "numeric",
+                                    month: "short",
+                                  },
+                                )}
+                              </div>
+                              <div
+                                className="text-xs text-muted-foreground"
+                                title={absoluteTime(r.release_date)}
+                              >
+                                {relativeTime(r.release_date)}
+                              </div>
+                            </>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
+                        </td>
+                        <td data-label="Status" data-card="badge">
+                          <ToneBadge
+                            tone={statusTone(r.status)}
+                            title={r.deployment?.state_reason}
                           >
-                            {relativeTime(r.release_date)}
+                            {statusLabel(r.status)}
+                          </ToneBadge>
+                          <div className="text-xs text-muted-foreground">
+                            {statusDetail(r)}
                           </div>
-                        </>
-                      ) : (
-                        <span className="text-muted-foreground">—</span>
-                      )}
-                    </td>
-                    <td data-label="Status" data-card="badge">
-                      <ToneBadge
-                        tone={statusTone(r.status)}
-                        title={r.deployment?.state_reason}
-                      >
-                        {statusLabel(r.status)}
-                      </ToneBadge>
-                      <div className="text-xs text-muted-foreground">
-                        {statusDetail(r)}
-                      </div>
-                      {importHintByPkg.get(r.package_id)?.importable === "no" &&
-                      importHintByPkg.get(r.package_id)?.import_reason ? (
-                        <div className="text-xs text-destructive" title={importHintByPkg.get(r.package_id)?.import_reason}>
-                          Can&apos;t import: {importHintByPkg.get(r.package_id)?.import_reason}
-                        </div>
-                      ) : null}
-                    </td>
-                    <td data-label="Actions" data-card="full" data-wide>
-                      <RowActions
-                        row={r}
-                        actions={rowActions(r, can)}
-                        isAdmin={isAdmin}
-                        busy={busy}
-                        onAct={(act) => start(act, r)}
-                        onCves={() => setEditing(r)}
-                        onRequestImport={() => requestImport(r)}
-                      />
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-        {shown.length > 0 ? (
-          <p className="m-0 px-1 text-[13px] text-muted-foreground" aria-live="polite">
-            {isAdmin ? `${pickedRows.length} of ${shown.length} selected · ` : ""}
-            Showing {shown.length} of {rows.length} patch
-            {rows.length === 1 ? "" : "es"}
-          </p>
-        ) : null}
-
-        {/* patches.html: "Running now" under the table, beside "Rings and
-            windows" (NEW-5). */}
-        <div className="mt-3 grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-          {running.length > 0 ? (
-            <RunningNow deployments={running} onOpen={() => goTab("deployments")} />
-          ) : (
-            <section className={CARD} aria-label="Running now">
-              <h3 className="m-0 text-[15px] font-semibold tracking-tight">Running now</h3>
-              <p className="mt-1 mb-0 text-[13px] text-foreground-secondary">
-                Nothing is deploying. Deploy a package above to start with the pilot ring.
+                          {importHintByPkg.get(r.package_id)?.importable ===
+                            "no" &&
+                          importHintByPkg.get(r.package_id)?.import_reason ? (
+                            <div
+                              className="text-xs text-destructive"
+                              title={
+                                importHintByPkg.get(r.package_id)?.import_reason
+                              }
+                            >
+                              Can&apos;t import:{" "}
+                              {importHintByPkg.get(r.package_id)?.import_reason}
+                            </div>
+                          ) : null}
+                        </td>
+                        <td data-label="Actions" data-card="full" data-wide>
+                          <RowActions
+                            row={r}
+                            actions={rowActions(r, can)}
+                            isAdmin={isAdmin}
+                            busy={busy}
+                            onAct={(act) => start(act, r)}
+                            onCves={() => setEditing(r)}
+                            onRequestImport={() => requestImport(r)}
+                          />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {shown.length > 0 ? (
+              <p
+                className="m-0 px-1 text-[13px] text-muted-foreground"
+                aria-live="polite"
+              >
+                {isAdmin
+                  ? `${pickedRows.length} of ${shown.length} selected · `
+                  : ""}
+                Showing {shown.length} of {rows.length} patch
+                {rows.length === 1 ? "" : "es"}
               </p>
-            </section>
-          )}
-          <RingsAndWindowsCard canEdit={isAdmin} onUnauthenticated={onUnauthenticated} />
-        </div>
+            ) : null}
+
+            {/* patches.html: "Running now" under the table, beside "Rings and
+            windows" (NEW-5). */}
+            <div className="mt-3 grid min-w-0 items-start gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
+              {running.length > 0 ? (
+                <RunningNow
+                  deployments={running}
+                  onOpen={() => goTab("deployments")}
+                />
+              ) : (
+                <section className={CARD} aria-label="Running now">
+                  <h3 className="m-0 text-[15px] font-semibold tracking-tight">
+                    Running now
+                  </h3>
+                  <p className="mt-1 mb-0 text-[13px] text-foreground-secondary">
+                    Nothing is deploying. Deploy a package above to start with
+                    the pilot ring.
+                  </p>
+                </section>
+              )}
+              <RingsAndWindowsCard
+                canEdit={isAdmin}
+                onUnauthenticated={onUnauthenticated}
+              />
+            </div>
           </>
         )}
       </PageTabsContent>
@@ -1194,7 +1306,10 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
           onChanged={data.reload}
         />
       </PageTabsContent>
-      <PageTabsContent value="catalogue" className="flex min-w-0 flex-col gap-8">
+      <PageTabsContent
+        value="catalogue"
+        className="flex min-w-0 flex-col gap-8"
+      >
         <section id="catalogue" className="min-w-0">
           <CatalogPanel
             session={session}
@@ -1216,7 +1331,10 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
           </section>
         ) : null}
       </PageTabsContent>
-      <PageTabsContent value="automation" className="flex min-w-0 flex-col gap-8">
+      <PageTabsContent
+        value="automation"
+        className="flex min-w-0 flex-col gap-8"
+      >
         {isAdmin ? (
           <section id="automation" className="min-w-0">
             <AutomationPanel onChanged={data.reload} />
@@ -1241,10 +1359,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
         </section>
       </PageTabsContent>
       <PageTabsContent value="reports" className="min-w-0">
-        <ReportsPanel
-          session={session}
-          onUnauthenticated={onUnauthenticated}
-        />
+        <ReportsPanel session={session} onUnauthenticated={onUnauthenticated} />
       </PageTabsContent>
     </PageTabs>
   );
@@ -1255,7 +1370,8 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
 /** Up to four CVE IDs and how many more, as the list always showed them. */
 function cveLine(cves: readonly string[]): string {
   return (
-    cves.slice(0, 4).join(", ") + (cves.length > 4 ? ` +${cves.length - 4}` : "")
+    cves.slice(0, 4).join(", ") +
+    (cves.length > 4 ? ` +${cves.length - 4}` : "")
   );
 }
 
@@ -1448,14 +1564,20 @@ function VendorFacet({
             {on ? (
               <span className="ml-1 border-l border-border pl-2">
                 <span className="rounded-[4px] bg-selection px-1.5 text-xs text-selection-foreground">
-                  {applied.length > 2 ? `${applied.length} selected` : applied.join(", ")}
+                  {applied.length > 2
+                    ? `${applied.length} selected`
+                    : applied.join(", ")}
                 </span>
               </span>
             ) : null}
           </button>
         </DropdownMenuTrigger>
       </Hint>
-      <DropdownMenuContent align="start" collisionPadding={8} className="min-w-52">
+      <DropdownMenuContent
+        align="start"
+        collisionPadding={8}
+        className="min-w-52"
+      >
         <DropdownMenuLabel>Vendor</DropdownMenuLabel>
         {Object.keys(counts).length === 0 ? (
           <DropdownMenuItem disabled>No vendors in the list</DropdownMenuItem>
@@ -1468,7 +1590,9 @@ function VendorFacet({
             onCheckedChange={() => onToggle(v)}
           >
             <span className="flex-1">{v}</span>
-            <span className="ml-3 text-xs text-muted-foreground tabular-nums">{n}</span>
+            <span className="ml-3 text-xs text-muted-foreground tabular-nums">
+              {n}
+            </span>
           </DropdownMenuCheckboxItem>
         ))}
         {on ? (
@@ -1501,7 +1625,9 @@ function SortTh({
   return (
     <th
       className={className}
-      aria-sort={active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}
+      aria-sort={
+        active ? (sort.dir === "asc" ? "ascending" : "descending") : "none"
+      }
     >
       <button
         type="button"
@@ -1562,9 +1688,12 @@ function RunningNow({
     <section className={CARD} aria-label="Running now">
       <div className="mb-2 flex flex-wrap items-end gap-3">
         <div className="min-w-0 flex-1">
-          <h3 className="m-0 text-[15px] font-semibold tracking-tight">Running now</h3>
+          <h3 className="m-0 text-[15px] font-semibold tracking-tight">
+            Running now
+          </h3>
           <p className="mt-0.5 text-[13px] text-foreground-secondary">
-            Deployments rolling out ring by ring; pause, promote or cancel them on Deployments.
+            Deployments rolling out ring by ring; pause, promote or cancel them
+            on Deployments.
           </p>
         </div>
         <button type="button" className="linklike text-[13px]" onClick={onOpen}>
@@ -1580,12 +1709,15 @@ function RunningNow({
             <div className="min-w-0 flex-1">
               <div className="truncate text-sm font-medium">{d.name}</div>
               <div className="truncate text-xs text-muted-foreground">
-                {d.rings[d.current_ring]?.name ?? `ring ${d.current_ring + 1}`} (
-                {d.current_ring + 1} of {d.rings.length})
+                {d.rings[d.current_ring]?.name ?? `ring ${d.current_ring + 1}`}{" "}
+                ({d.current_ring + 1} of {d.rings.length})
                 {countsSummary(d.counts) ? ` · ${countsSummary(d.counts)}` : ""}
               </div>
             </div>
-            <ToneBadge tone={deploymentStateTone(d.state)} title={d.state_reason}>
+            <ToneBadge
+              tone={deploymentStateTone(d.state)}
+              title={d.state_reason}
+            >
               {deploymentStateLabel(d.state)}
             </ToneBadge>
           </li>
@@ -1649,7 +1781,11 @@ function RowActions({
               <MoreHorizontal aria-hidden="true" />
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" collisionPadding={8} className="min-w-44">
+          <DropdownMenuContent
+            align="end"
+            collisionPadding={8}
+            className="min-w-44"
+          >
             {more.map((a) => (
               <DropdownMenuItem
                 key={a}

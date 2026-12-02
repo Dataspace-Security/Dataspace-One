@@ -69,7 +69,11 @@ import { ErrorState } from "../components/ErrorState";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { ChannelChip } from "../components/ChannelIcon";
-import { CHIP_TINT, STATUS_TONE_CLASS, type StatusTone } from "@/components/ui/status-chip";
+import {
+  CHIP_TINT,
+  STATUS_TONE_CLASS,
+  type StatusTone,
+} from "@/components/ui/status-chip";
 import { Hint } from "@/components/ui/hint";
 import { cn } from "@/lib/utils";
 import { StatBand } from "../components/StatBand";
@@ -96,13 +100,14 @@ const PHONE_PAGE = 5;
 const DEFAULT_WINDOW_HOURS = 24 * 7;
 
 /** The windows an analyst actually asks for, rather than a date picker. */
-const WINDOWS: { label: string; short: string; hours: number; band: string }[] = [
-  { label: "Last hour", short: "1 h", hours: 1, band: "last hour" },
-  { label: "Last 24 hours", short: "24 h", hours: 24, band: "24 hours" },
-  { label: "Last 7 days", short: "7 d", hours: 24 * 7, band: "7 days" },
-  { label: "Last 30 days", short: "30 d", hours: 24 * 30, band: "30 days" },
-  { label: "All time", short: "All time", hours: 0, band: "all time" },
-];
+const WINDOWS: { label: string; short: string; hours: number; band: string }[] =
+  [
+    { label: "Last hour", short: "1 h", hours: 1, band: "last hour" },
+    { label: "Last 24 hours", short: "24 h", hours: 24, band: "24 hours" },
+    { label: "Last 7 days", short: "7 d", hours: 24 * 7, band: "7 days" },
+    { label: "Last 30 days", short: "30 d", hours: 24 * 30, band: "30 days" },
+    { label: "All time", short: "All time", hours: 0, band: "all time" },
+  ];
 
 const CARD = "rounded-lg border border-border bg-card shadow-sm";
 
@@ -163,7 +168,10 @@ export function filtersFromUrl(params: URLSearchParams): EventFilters {
       const n = Number(v);
       if (Number.isFinite(n) && n > 0) f.min_risk = n;
     } else if (LIST_FILTERS.has(field)) {
-      const list = v.split(",").map((x) => x.trim()).filter(Boolean);
+      const list = v
+        .split(",")
+        .map((x) => x.trim())
+        .filter(Boolean);
       if (list.length) (f as Record<string, string[]>)[field] = list;
     } else (f as Record<string, string>)[field] = v;
   }
@@ -184,7 +192,8 @@ export function eventsUrl(
   const next = new URLSearchParams(params);
   for (const [key, field] of URL_FILTERS) {
     const v = filters[field];
-    if (v === undefined || v === "" || (Array.isArray(v) && v.length === 0)) next.delete(key);
+    if (v === undefined || v === "" || (Array.isArray(v) && v.length === 0))
+      next.delete(key);
     else next.set(key, Array.isArray(v) ? v.join(",") : String(v));
   }
   if (windowHours === DEFAULT_WINDOW_HOURS) next.delete("range");
@@ -279,8 +288,12 @@ export function channelChoiceLabel(c: string): string {
 }
 
 /** The chosen channels as the filter shows them: "removable" reads as USB. */
-export function shownChannels(channel: readonly string[] | undefined): string[] {
-  return [...new Set((channel ?? []).map((c) => (c === "removable" ? "usb" : c)))];
+export function shownChannels(
+  channel: readonly string[] | undefined,
+): string[] {
+  return [
+    ...new Set((channel ?? []).map((c) => (c === "removable" ? "usb" : c))),
+  ];
 }
 
 /** The channels to ask for: choosing USB asks for removable media too. */
@@ -300,7 +313,9 @@ export function Events({
   // Every filter, the window, the grouping and the page are in the address:
   // read once on arrival, written back on every change.
   const [params, setParams] = useSearchParams();
-  const [filters, setFiltersState] = useState<EventFilters>(() => filtersFromUrl(params));
+  const [filters, setFiltersState] = useState<EventFilters>(() =>
+    filtersFromUrl(params),
+  );
   // Separate from `filters` so that typing does not fire a request per
   // keystroke against a table that may hold a year of a bank's activity.
   const [pathDraft, setPathDraft] = useState(() => params.get("q") ?? "");
@@ -308,14 +323,20 @@ export function Events({
     () => windowFromRange(params.get("range")) ?? DEFAULT_WINDOW_HOURS,
   );
   // Group repeats: on, as the mockup opens; ?repeats=each lists every event.
-  const [grouped, setGroupedState] = useState(() => params.get("repeats") !== "each");
+  const [grouped, setGroupedState] = useState(
+    () => params.get("repeats") !== "each",
+  );
   const phone = useLayout() === "phone";
   const [rowsPerPage, setRowsPerPage] = useState(() => {
     const n = Number(params.get("rows"));
-    return (PAGE_SIZES as readonly number[]).includes(n) ? n : DEFAULT_PAGE_SIZE;
+    return (PAGE_SIZES as readonly number[]).includes(n)
+      ? n
+      : DEFAULT_PAGE_SIZE;
   });
   const pageSize = phone ? PHONE_PAGE : rowsPerPage;
-  const [page, setPage] = useState(() => Math.max(0, Number(params.get("page") ?? 1) - 1 || 0));
+  const [page, setPage] = useState(() =>
+    Math.max(0, Number(params.get("page") ?? 1) - 1 || 0),
+  );
   // The page size flips between 5 (phone) and the chosen rows per page when
   // the layout changes. Keep the first row on screen in view rather than
   // keeping a page number that now means other rows, or none.
@@ -328,7 +349,9 @@ export function Events({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageSize]);
   // Any change of what is asked for goes back to the first page.
-  const setFilters = (next: EventFilters | ((f: EventFilters) => EventFilters)) => {
+  const setFilters = (
+    next: EventFilters | ((f: EventFilters) => EventFilters),
+  ) => {
     setFiltersState(next);
     setPage(0);
   };
@@ -341,8 +364,16 @@ export function Events({
     setPage(0);
   };
   useEffect(() => {
-    const next = eventsUrl(params, filters, windowHours, grouped, page, rowsPerPage);
-    if (next.toString() !== params.toString()) setParams(next, { replace: true });
+    const next = eventsUrl(
+      params,
+      filters,
+      windowHours,
+      grouped,
+      page,
+      rowsPerPage,
+    );
+    if (next.toString() !== params.toString())
+      setParams(next, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filters, windowHours, grouped, page, rowsPerPage]);
   // The View menu's hidden columns, kept in this browser.
@@ -362,7 +393,10 @@ export function Events({
   // Device names for the Device column and the search, and policy names for
   // the open row: two lists the page already may read.
   const devices = useAsync(() => api.devices().catch(() => []), []);
-  const policies = useAsync(() => api.policies().catch(() => [] as Policy[]), []);
+  const policies = useAsync(
+    () => api.policies().catch(() => [] as Policy[]),
+    [],
+  );
   const hostById = useMemo(
     () => new Map((devices.data ?? []).map((d) => [d.ID, d.Hostname])),
     [devices.data],
@@ -390,12 +424,18 @@ export function Events({
   // or every minute. The 20-second poll keeps the newest rows fresh anyway:
   // the window has no upper bound.
   const scopeKey = JSON.stringify({ filters, windowHours, grouped });
-  const [anchor, setAnchor] = useState(() => ({ scope: scopeKey, at: minuteNow(), rev: 0 }));
+  const [anchor, setAnchor] = useState(() => ({
+    scope: scopeKey,
+    at: minuteNow(),
+    rev: 0,
+  }));
   if (anchor.scope !== scopeKey) {
     setAnchor((a) => ({ scope: scopeKey, at: minuteNow(), rev: a.rev }));
   }
   const since =
-    windowHours > 0 ? new Date(anchor.at - windowHours * 3600_000).toISOString() : undefined;
+    windowHours > 0
+      ? new Date(anchor.at - windowHours * 3600_000).toISOString()
+      : undefined;
 
   const query: EventGroupQuery = {
     ...filters,
@@ -406,7 +446,8 @@ export function Events({
   };
   const key = `${JSON.stringify(query)}#${anchor.rev}`;
   /** Refresh: re-anchor the window to now and load the current page again. */
-  const refresh = () => setAnchor((a) => ({ scope: a.scope, at: minuteNow(), rev: a.rev + 1 }));
+  const refresh = () =>
+    setAnchor((a) => ({ scope: a.scope, at: minuteNow(), rev: a.rev + 1 }));
 
   const events = useAsync(() => p2Api.eventGroups(query), [key], {
     // Polling only on the first page: a refresh that moved the rows under
@@ -456,7 +497,10 @@ export function Events({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
       const t = e.target instanceof Element ? e.target : null;
-      if (t?.closest("input,textarea,select,[contenteditable=true],[role=dialog]")) return;
+      if (
+        t?.closest("input,textarea,select,[contenteditable=true],[role=dialog]")
+      )
+        return;
       e.preventDefault();
       searchBox.current?.focus();
     };
@@ -466,9 +510,13 @@ export function Events({
   /** Up and down arrows move between the rows' open buttons (E2). */
   const moveBetweenRows = (e: React.KeyboardEvent<HTMLElement>) => {
     if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
-    const here = (e.target as HTMLElement).closest<HTMLElement>("[data-event-toggle]");
+    const here = (e.target as HTMLElement).closest<HTMLElement>(
+      "[data-event-toggle]",
+    );
     if (!here) return;
-    const all = [...e.currentTarget.querySelectorAll<HTMLElement>("[data-event-toggle]")];
+    const all = [
+      ...e.currentTarget.querySelectorAll<HTMLElement>("[data-event-toggle]"),
+    ];
     const at = all.indexOf(here);
     const to = all[at + (e.key === "ArrowDown" ? 1 : -1)];
     if (!to) return;
@@ -508,7 +556,12 @@ export function Events({
             </Button>
           </InfoTooltip>
           <InfoTooltip text="Load the newest events now; the list also refreshes every 20 seconds.">
-            <Button type="button" variant="outline" intent="refresh" onClick={refresh}>
+            <Button
+              type="button"
+              variant="outline"
+              intent="refresh"
+              onClick={refresh}
+            >
               <RefreshCw aria-hidden="true" />
               Refresh
             </Button>
@@ -531,7 +584,11 @@ export function Events({
       <div className="flex flex-col gap-4">
         {header}
         <div className={CARD}>
-          <ErrorState what="events" hint={events.error} onRetry={events.reload} />
+          <ErrorState
+            what="events"
+            hint={events.error}
+            onRetry={events.reload}
+          />
         </div>
       </div>
     );
@@ -540,8 +597,9 @@ export function Events({
   const groups = data.groups;
   const shownColumns = COLUMNS.filter((c) => !hidden.has(c.id));
   const active =
-    Object.values(filters).filter((v) => (Array.isArray(v) ? v.length > 0 : Boolean(v))).length +
-    (windowHours !== DEFAULT_WINDOW_HOURS ? 1 : 0);
+    Object.values(filters).filter((v) =>
+      Array.isArray(v) ? v.length > 0 : Boolean(v),
+    ).length + (windowHours !== DEFAULT_WINDOW_HOURS ? 1 : 0);
   const resetAll = () => {
     setFilters({});
     setPathDraft("");
@@ -553,7 +611,8 @@ export function Events({
   const pages = Math.max(1, Math.ceil(totalGroups / pageSize));
   const from = totalGroups === 0 ? 0 : page * pageSize + 1;
   const to = Math.min(totalGroups, page * pageSize + groups.length);
-  const windowBand = WINDOWS.find((w) => w.hours === windowHours)?.band ?? "7 days";
+  const windowBand =
+    WINDOWS.find((w) => w.hours === windowHours)?.band ?? "7 days";
   // A link's event that this list doesn't hold is said, not silently lost.
   const linkedMissing =
     !!linked.current &&
@@ -562,10 +621,17 @@ export function Events({
 
   return (
     <div className="flex flex-col gap-4">
-      {events.error ? <LoadError message={events.error} onRetry={events.reload} stale /> : null}
+      {events.error ? (
+        <LoadError message={events.error} onRetry={events.reload} stale />
+      ) : null}
       {header}
 
-      <TotalsBand counts={data.counts} window={windowBand} filtered={active > 0} className="mb-1" />
+      <TotalsBand
+        counts={data.counts}
+        window={windowBand}
+        filtered={active > 0}
+        className="mb-1"
+      />
 
       {phone ? (
         <PhoneFilters
@@ -599,9 +665,14 @@ export function Events({
       )}
 
       {linkedMissing ? (
-        <p className="m-0 text-[13px] text-foreground-secondary" data-testid="events-linked-missing">
-          The linked event isn&apos;t in this list: it may be on another page, outside{" "}
-          {windowBand === "all time" ? "the filters" : `the last ${windowBand}`}, or no longer kept.
+        <p
+          className="m-0 text-[13px] text-foreground-secondary"
+          data-testid="events-linked-missing"
+        >
+          The linked event isn&apos;t in this list: it may be on another page,
+          outside{" "}
+          {windowBand === "all time" ? "the filters" : `the last ${windowBand}`}
+          , or no longer kept.
         </p>
       ) : null}
       <div className={cn(CARD, "overflow-hidden")}>
@@ -617,7 +688,12 @@ export function Events({
             }
             action={
               active > 0 ? (
-                <Button type="button" variant="ghost" size="sm" onClick={resetAll}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  onClick={resetAll}
+                >
                   Reset
                 </Button>
               ) : undefined
@@ -669,11 +745,23 @@ export function Events({
                         session={session}
                         span={shownColumns.length}
                         phone={phone}
-                        policy={event.policy_id ? policyById.get(event.policy_id) : undefined}
-                        policiesLoaded={!!policies.data && policies.data.length > 0}
+                        policy={
+                          event.policy_id
+                            ? policyById.get(event.policy_id)
+                            : undefined
+                        }
+                        policiesLoaded={
+                          !!policies.data && policies.data.length > 0
+                        }
                         host={hostById.get(event.device_id)}
-                        reported={reported[event.id] ?? group.not_sensitive?.mine ?? false}
-                        onReported={(on) => setReported((r) => ({ ...r, [event.id]: on }))}
+                        reported={
+                          reported[event.id] ??
+                          group.not_sensitive?.mine ??
+                          false
+                        }
+                        onReported={(on) =>
+                          setReported((r) => ({ ...r, [event.id]: on }))
+                        }
                       />
                     ) : null}
                   </Fragment>
@@ -774,13 +862,25 @@ function Pager({
           {totalEvents.toLocaleString()} events
         </span>
         <span className="flex items-center gap-2">
-          <button type="button" className={btn} aria-label="Previous page" disabled={page === 0} onClick={() => onPage(page - 1)}>
+          <button
+            type="button"
+            className={btn}
+            aria-label="Previous page"
+            disabled={page === 0}
+            onClick={() => onPage(page - 1)}
+          >
             <ChevronLeft size={16} aria-hidden="true" />
           </button>
           <span className="tabular-nums">
             Page {page + 1} of {pages}
           </span>
-          <button type="button" className={btn} aria-label="Next page" disabled={page >= pages - 1} onClick={() => onPage(page + 1)}>
+          <button
+            type="button"
+            className={btn}
+            aria-label="Next page"
+            disabled={page >= pages - 1}
+            onClick={() => onPage(page + 1)}
+          >
             <ChevronRight size={16} aria-hidden="true" />
           </button>
         </span>
@@ -810,16 +910,40 @@ function Pager({
           Page {page + 1} of {pages}
         </span>
         <span className="flex items-center gap-1">
-          <button type="button" className={btn} aria-label="First page" disabled={page === 0} onClick={() => onPage(0)}>
+          <button
+            type="button"
+            className={btn}
+            aria-label="First page"
+            disabled={page === 0}
+            onClick={() => onPage(0)}
+          >
             <ChevronsLeft size={16} aria-hidden="true" />
           </button>
-          <button type="button" className={btn} aria-label="Previous page" disabled={page === 0} onClick={() => onPage(page - 1)}>
+          <button
+            type="button"
+            className={btn}
+            aria-label="Previous page"
+            disabled={page === 0}
+            onClick={() => onPage(page - 1)}
+          >
             <ChevronLeft size={16} aria-hidden="true" />
           </button>
-          <button type="button" className={btn} aria-label="Next page" disabled={page >= pages - 1} onClick={() => onPage(page + 1)}>
+          <button
+            type="button"
+            className={btn}
+            aria-label="Next page"
+            disabled={page >= pages - 1}
+            onClick={() => onPage(page + 1)}
+          >
             <ChevronRight size={16} aria-hidden="true" />
           </button>
-          <button type="button" className={btn} aria-label="Last page" disabled={page >= pages - 1} onClick={() => onPage(pages - 1)}>
+          <button
+            type="button"
+            className={btn}
+            aria-label="Last page"
+            disabled={page >= pages - 1}
+            onClick={() => onPage(pages - 1)}
+          >
             <ChevronsRight size={16} aria-hidden="true" />
           </button>
         </span>
@@ -854,7 +978,9 @@ function Th({
  * every verdict is a "would", never a claim that it happened. The raw
  * verdict stays in the chip's title.
  */
-function outcome(e: Pick<EventRow, "verdict" | "enforced" | "answered_by_timeout">): {
+function outcome(
+  e: Pick<EventRow, "verdict" | "enforced" | "answered_by_timeout">,
+): {
   label: string;
   tone: StatusTone;
   timedOut: boolean;
@@ -867,7 +993,11 @@ function outcome(e: Pick<EventRow, "verdict" | "enforced" | "answered_by_timeout
     approve: "info",
   };
   const timedOut = Boolean(e.answered_by_timeout) && !e.enforced;
-  return { label: verdictOutcome(e), tone: timedOut ? "warning" : tones[e.verdict] ?? "neutral", timedOut };
+  return {
+    label: verdictOutcome(e),
+    tone: timedOut ? "warning" : (tones[e.verdict] ?? "neutral"),
+    timedOut,
+  };
 }
 
 function EventLine({
@@ -902,7 +1032,9 @@ function EventLine({
   );
   const name = event.object_path?.split(/[\\/]/).pop() ?? "";
   const folder = event.object_path
-    ? event.object_path.slice(0, event.object_path.length - name.length).replace(/[\\/]$/, "")
+    ? event.object_path
+        .slice(0, event.object_path.length - name.length)
+        .replace(/[\\/]$/, "")
     : "";
   const out = outcome(event);
   const found = describeMatches(event.matches);
@@ -935,7 +1067,9 @@ function EventLine({
             type="button"
             data-event-toggle
             aria-expanded={open}
-            aria-label={open ? "Hide this event's detail" : "Show this event's detail"}
+            aria-label={
+              open ? "Hide this event's detail" : "Show this event's detail"
+            }
             className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-muted"
             onClick={onToggle}
           >
@@ -1022,10 +1156,14 @@ function EventLine({
               )}
               title={found.replace(/, /g, " · ")}
             >
-              <span className="min-w-0 truncate">{found.replace(/, /g, " · ")}</span>
+              <span className="min-w-0 truncate">
+                {found.replace(/, /g, " · ")}
+              </span>
             </span>
           ) : (
-            <span className="text-muted-foreground max-[899.98px]:hidden">—</span>
+            <span className="text-muted-foreground max-[899.98px]:hidden">
+              —
+            </span>
           )}
           {event.datasets && event.datasets.length > 0 ? (
             <div className="mt-1 text-xs font-medium text-tone-warning-fg">
@@ -1073,7 +1211,9 @@ function EventLine({
           {event.risk_score > 0 ? (
             <RiskBadge score={event.risk_score} />
           ) : (
-            <span className="text-muted-foreground max-[899.98px]:hidden">—</span>
+            <span className="text-muted-foreground max-[899.98px]:hidden">
+              —
+            </span>
           )}
         </td>
       ) : null}
@@ -1092,7 +1232,11 @@ function EventLine({
         </td>
       ) : null}
       {show("label") ? (
-        <td data-label="Label" data-card="hide" className={cn(td, "text-[13px]")}>
+        <td
+          data-label="Label"
+          data-card="hide"
+          className={cn(td, "text-[13px]")}
+        >
           {event.label ? (
             <span className="block max-w-[96px] truncate" title={event.label}>
               {event.label}
@@ -1139,7 +1283,8 @@ function EventDestination({
   onSelectDevice: (q: { vid?: string; detail?: string }) => void;
 }) {
   const { device, detail } = describeDestination(event);
-  if (!device && !detail) return <span className="text-muted-foreground">—</span>;
+  if (!device && !detail)
+    return <span className="text-muted-foreground">—</span>;
   const kind = device ? device.charAt(0).toUpperCase() + device.slice(1) : "";
   const filterable = Boolean(event.destination_vid || event.destination_detail);
   return (
@@ -1192,7 +1337,11 @@ const DETAIL_LABEL = "text-xs leading-5 text-muted-foreground";
 function destinationLine(event: EventRow): string {
   const { device } = describeDestination(event);
   const [kind, ...rest] = device ? device.split(" · ") : [];
-  return [kind ? destinationWord(kind) : "", ...rest, event.destination_detail ?? ""]
+  return [
+    kind ? destinationWord(kind) : "",
+    ...rest,
+    event.destination_detail ?? "",
+  ]
     .filter(Boolean)
     .join(" · ");
 }
@@ -1249,10 +1398,16 @@ function EventDetail({
   const missing = <span className="text-muted-foreground">—</span>;
   return (
     <tr className="event-detail" data-card-row="detail">
-      {phone ? null : <td className={cn(cell, "shadow-[inset_3px_0_0_var(--primary)]")} />}
+      {phone ? null : (
+        <td className={cn(cell, "shadow-[inset_3px_0_0_var(--primary)]")} />
+      )}
       <td
         colSpan={span}
-        className={cn(cell, "px-4 py-3", phone && "shadow-[inset_3px_0_0_var(--primary)]")}
+        className={cn(
+          cell,
+          "px-4 py-3",
+          phone && "shadow-[inset_3px_0_0_var(--primary)]",
+        )}
       >
         {/* Every opened event has the same three sections, in the same
             order, whatever it carries: Why, Details, Actions. A missing
@@ -1260,12 +1415,16 @@ function EventDetail({
             knows where to look. */}
         <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.35fr)_216px] lg:gap-0">
           <section aria-label="Why" className={DETAIL_SECTION}>
-            <h3 className={DETAIL_HEADING}>{scored ? `Why · ${event.risk_score}` : "Why"}</h3>
+            <h3 className={DETAIL_HEADING}>
+              {scored ? `Why · ${event.risk_score}` : "Why"}
+            </h3>
             {scored || (event.risk_factors?.length ?? 0) > 0 ? (
               <RiskFactors factors={event.risk_factors} />
             ) : (
               <>
-                <div className="text-[13px] font-medium text-foreground">Not scored</div>
+                <div className="text-[13px] font-medium text-foreground">
+                  Not scored
+                </div>
                 <p className="m-0 mt-0.5 text-[13px] text-foreground-secondary">
                   {/* Scores are counted only for an event that opens or
                       joins an incident (store.IngestEvent), so a labelled
@@ -1273,7 +1432,9 @@ function EventDetail({
                   {event.policy_id
                     ? "This event opened no incident, so it wasn't scored; the policy alone decided its outcome."
                     : `No policy matched, so this event opened no incident and is recorded only. Risk points${
-                        event.label ? `, such as those for a ${event.label} label,` : ""
+                        event.label
+                          ? `, such as those for a ${event.label} label,`
+                          : ""
                       } are counted only for events that open an incident.`}
                 </p>
               </>
@@ -1295,17 +1456,27 @@ function EventDetail({
                         : "The policy that decided this event, at its current version"
                     }
                   >
-                    {policy ? policy.Name : policiesLoaded ? "Deleted policy" : "Open the policy that decided this"}
+                    {policy
+                      ? policy.Name
+                      : policiesLoaded
+                        ? "Deleted policy"
+                        : "Open the policy that decided this"}
                     {policy && version ? ` · v${version}` : ""}
                   </Link>
                 ) : (
-                  <span className="text-muted-foreground">No policy matched</span>
+                  <span className="text-muted-foreground">
+                    No policy matched
+                  </span>
                 )}
               </dd>
               <dt className={DETAIL_LABEL}>Person</dt>
               <dd className="m-0 min-w-0">
                 {event.actor_user ? (
-                  <UserName user={event.actor_user} pseudonymous={event.user_pseudonymous} max={40} />
+                  <UserName
+                    user={event.actor_user}
+                    pseudonymous={event.user_pseudonymous}
+                    max={40}
+                  />
                 ) : (
                   missing
                 )}
@@ -1335,7 +1506,11 @@ function EventDetail({
               </dd>
               <dt className={DETAIL_LABEL}>Full path</dt>
               <dd className="m-0 min-w-0 [overflow-wrap:anywhere]">
-                {event.object_path ? <span className="font-mono text-xs">{event.object_path}</span> : missing}
+                {event.object_path ? (
+                  <span className="font-mono text-xs">{event.object_path}</span>
+                ) : (
+                  missing
+                )}
               </dd>
               <dt className={DETAIL_LABEL}>Destination</dt>
               <dd className="m-0 min-w-0 [overflow-wrap:anywhere]">
@@ -1372,7 +1547,9 @@ function EventDetail({
               {event.incident_id ? (
                 <InfoTooltip text="Open the incident this event belongs to.">
                   <Button asChild variant="outline" size="sm" intent="neutral">
-                    <Link to={`/incidents/${encodeURIComponent(event.incident_id)}`}>
+                    <Link
+                      to={`/incidents/${encodeURIComponent(event.incident_id)}`}
+                    >
                       <ShieldAlert aria-hidden="true" />
                       Open incident
                     </Link>
@@ -1404,7 +1581,9 @@ function EventDetail({
                   </div>
                 </InfoTooltip>
               ) : null}
-              {session && session.role !== "auditor" && Object.keys(event.matches ?? {}).length > 0 ? (
+              {session &&
+              session.role !== "auditor" &&
+              Object.keys(event.matches ?? {}).length > 0 ? (
                 <NotSensitive
                   event={event}
                   reported={reported}
@@ -1417,7 +1596,8 @@ function EventDetail({
         </div>
         {group.count > 1 ? (
           <div className="mt-2.5 text-xs text-muted-foreground">
-            {group.count} occurrences between {hm(group.first)} and {hm(group.last)} ·{" "}
+            {group.count} occurrences between {hm(group.first)} and{" "}
+            {hm(group.last)} ·{" "}
             <button
               type="button"
               className="border-0 bg-transparent p-0 font-semibold text-link hover:underline"
@@ -1429,16 +1609,20 @@ function EventDetail({
             {each ? (
               <ul className="m-0 mt-1.5 list-none border-l-2 border-border py-0 pl-2.5">
                 {group.occurrences.map((o) => (
-                  <li key={o.id} className="tabular-nums" title={absoluteTime(o.occurred_at)}>
-                    {clockTime(o.occurred_at)} ·{" "}
-                    {operationLabel(o.operation)} · {outcome(o).label}
+                  <li
+                    key={o.id}
+                    className="tabular-nums"
+                    title={absoluteTime(o.occurred_at)}
+                  >
+                    {clockTime(o.occurred_at)} · {operationLabel(o.operation)} ·{" "}
+                    {outcome(o).label}
                     {o.object_size ? ` · ${formatBytes(o.object_size)}` : ""}
                   </li>
                 ))}
                 {group.occurrences.length < group.count ? (
                   <li>
-                    The newest {group.occurrences.length} of {group.count}; untick Group repeats to page
-                    through every one.
+                    The newest {group.occurrences.length} of {group.count};
+                    untick Group repeats to page through every one.
                   </li>
                 ) : null}
               </ul>
@@ -1474,9 +1658,12 @@ function NotSensitive({
   // stored report names, else the only one.
   const [picked, setPicked] = useState<string | undefined>();
   const [withdrawn, setWithdrawn] = useState(false);
-  const detectors = Object.entries(event.matches ?? {}).sort(([, a], [, b]) => b.count - a.count);
+  const detectors = Object.entries(event.matches ?? {}).sort(
+    ([, a], [, b]) => b.count - a.count,
+  );
   const only = detectors.length === 1 ? detectors[0]![0] : undefined;
-  const named = picked ?? (withdrawn ? undefined : reportedDetector || undefined) ?? only;
+  const named =
+    picked ?? (withdrawn ? undefined : reportedDetector || undefined) ?? only;
   const send = async (detector?: string) => {
     setBusy(true);
     setError(undefined);
@@ -1505,7 +1692,13 @@ function NotSensitive({
         <DropdownMenu>
           <InfoTooltip text="Choose which detector matched data that is not sensitive, so that detector can be tuned.">
             <DropdownMenuTrigger asChild>
-              <Button type="button" variant="ghost" size="sm" className="text-link" disabled={busy}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-link"
+                disabled={busy}
+              >
                 {label}
               </Button>
             </DropdownMenuTrigger>
@@ -1519,7 +1712,9 @@ function NotSensitive({
             ))}
           </DropdownMenuContent>
         </DropdownMenu>
-        {error ? <span className="text-xs text-destructive">{error}</span> : null}
+        {error ? (
+          <span className="text-xs text-destructive">{error}</span>
+        ) : null}
       </span>
     );
   return (
@@ -1542,7 +1737,9 @@ function NotSensitive({
         >
           {label}
         </Button>
-        {error ? <span className="text-xs text-destructive">{error}</span> : null}
+        {error ? (
+          <span className="text-xs text-destructive">{error}</span>
+        ) : null}
       </span>
     </InfoTooltip>
   );
@@ -1565,7 +1762,9 @@ function TotalsBand({
   filtered: boolean;
   className?: string;
 }) {
-  const channels = Object.entries(counts.by_channel ?? {}).sort((a, b) => b[1] - a[1]);
+  const channels = Object.entries(counts.by_channel ?? {}).sort(
+    (a, b) => b[1] - a[1],
+  );
   const scope = filtered ? "matching these filters" : "in this window";
   const blockedLabel =
     counts.blocked === 0 || counts.blocked_enforced === 0
@@ -1610,26 +1809,37 @@ function TotalsBand({
           label: "by channel",
           custom: (
             <div className="flex min-w-0 flex-col justify-center gap-1.5">
-              <div className="text-[12.5px] text-foreground-secondary">by channel</div>
+              <div className="text-[12.5px] text-foreground-secondary">
+                by channel
+              </div>
               {counts.events > 0 ? (
                 <>
                   <div
                     className="flex h-2 w-full max-w-[150px] overflow-hidden rounded-full bg-muted"
                     role="img"
-                    aria-label={channels.map(([c, n]) => `${channelLabel(c)} ${n}`).join(", ")}
-                    title={channels.map(([c, n]) => `${channelLabel(c)} ${n}`).join(" · ")}
+                    aria-label={channels
+                      .map(([c, n]) => `${channelLabel(c)} ${n}`)
+                      .join(", ")}
+                    title={channels
+                      .map(([c, n]) => `${channelLabel(c)} ${n}`)
+                      .join(" · ")}
                   >
                     {channels.map(([c, n]) => (
                       <span
                         key={c}
-                        style={{ width: `${(n / counts.events) * 100}%`, background: channelColor(c) }}
+                        style={{
+                          width: `${(n / counts.events) * 100}%`,
+                          background: channelColor(c),
+                        }}
                       />
                     ))}
                   </div>
                   <div className="text-xs leading-[1.35] text-muted-foreground">
                     {channels
                       .slice(0, 3)
-                      .map(([c, n]) => `${channelLabel(c)} ${n.toLocaleString()}`)
+                      .map(
+                        ([c, n]) => `${channelLabel(c)} ${n.toLocaleString()}`,
+                      )
                       .join(" · ")}
                     {channels.length > 3 ? " · …" : ""}
                   </div>
@@ -1772,7 +1982,10 @@ function RemovableEstate({
                 <tr className="estate-anon text-foreground-secondary">
                   <td className={td}>
                     <Hint text="These devices reported no USB vendor ID, so they can't be grouped by maker; the name on each event is what the device calls itself.">
-                      <span tabIndex={0} className="cursor-help underline decoration-dotted underline-offset-2">
+                      <span
+                        tabIndex={0}
+                        className="cursor-help underline decoration-dotted underline-offset-2"
+                      >
                         No vendor ID
                       </span>
                     </Hint>
@@ -1913,7 +2126,8 @@ function Toolbar({
                 setFocused(false);
               }}
             >
-              Person is “{needle}” <span className="text-muted-foreground">(exact)</span>
+              Person is “{needle}”{" "}
+              <span className="text-muted-foreground">(exact)</span>
             </button>
             {deviceHits.map((d) => (
               <button
@@ -1939,7 +2153,10 @@ function Toolbar({
         label="Channel"
         values={shownChannels(filters.channel)}
         onChange={(v) => onChange({ ...filters, channel: askedChannels(v) })}
-        options={CHANNEL_CHOICES.map((c) => ({ value: c, label: channelChoiceLabel(c) }))}
+        options={CHANNEL_CHOICES.map((c) => ({
+          value: c,
+          label: channelChoiceLabel(c),
+        }))}
       />
       {/* "What left on removable media" is the first question an
           investigation asks, and until the server returned these columns the
@@ -1948,13 +2165,22 @@ function Toolbar({
         label="Destination"
         value={filters.destination_kind ?? ""}
         onChange={(v) => set("destination_kind", v)}
-        shown={filters.destination_kind ? destinationWord(filters.destination_kind) : undefined}
-        options={DESTINATION_KINDS.map((k) => ({ value: k, label: destinationWord(k) }))}
+        shown={
+          filters.destination_kind
+            ? destinationWord(filters.destination_kind)
+            : undefined
+        }
+        options={DESTINATION_KINDS.map((k) => ({
+          value: k,
+          label: destinationWord(k),
+        }))}
       />
       <MultiFacet
         label="Outcome"
         values={filters.verdict ?? []}
-        onChange={(v) => onChange({ ...filters, verdict: v.length ? v : undefined })}
+        onChange={(v) =>
+          onChange({ ...filters, verdict: v.length ? v : undefined })
+        }
         options={EVENT_VERDICTS.map((v) => ({
           value: v,
           label: VERDICT_WORDS[v] ?? v,
@@ -1965,8 +2191,8 @@ function Toolbar({
         label="Risk"
         value={String(filters.min_risk ?? "")}
         shown={
-          RISK_OPTIONS.find((o) => o.value === String(filters.min_risk ?? ""))?.label ??
-          (filters.min_risk ? `≥ ${filters.min_risk}` : undefined)
+          RISK_OPTIONS.find((o) => o.value === String(filters.min_risk ?? ""))
+            ?.label ?? (filters.min_risk ? `≥ ${filters.min_risk}` : undefined)
         }
         onChange={(v) =>
           onChange({ ...filters, min_risk: v ? Number(v) : undefined })
@@ -2053,58 +2279,71 @@ function Toolbar({
       ) : null}
 
       <span className="ml-auto flex flex-wrap items-center gap-2">
-      <InfoTooltip text="Folds repeats of the same file to the same place on one device within an hour into one line with a ×N count.">
-        <label className="inline-flex h-[30px] cursor-pointer items-center gap-1.5 text-[13px] text-foreground-secondary">
-          <input
-            type="checkbox"
-            checked={grouped}
-            onChange={(e) => onGroupedChange(e.target.checked)}
-          />
-          Group repeats
-        </label>
-      </InfoTooltip>
-      <label className="relative inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-semibold text-foreground">
-        <Calendar size={13} aria-hidden="true" className="text-muted-foreground" />
-        {windowLabel}
-        <ChevronDown size={13} aria-hidden="true" className="text-muted-foreground" />
-        <select
-          aria-label="When"
-          className="absolute inset-0 cursor-pointer opacity-0"
-          value={windowHours}
-          onChange={(e) => onWindowChange(Number(e.target.value))}
-        >
-          {WINDOWS.map((w) => (
-            <option key={w.hours} value={w.hours}>
-              {w.label}
-            </option>
-          ))}
-        </select>
-      </label>
-      <DropdownMenu>
-        <InfoTooltip text="Choose which columns the table shows; the choice is kept in this browser.">
-          <DropdownMenuTrigger asChild>
-            <Button type="button" variant="outline" size="sm" intent="neutral">
-              <SlidersHorizontal aria-hidden="true" />
-              View
-            </Button>
-          </DropdownMenuTrigger>
+        <InfoTooltip text="Folds repeats of the same file to the same place on one device within an hour into one line with a ×N count.">
+          <label className="inline-flex h-[30px] cursor-pointer items-center gap-1.5 text-[13px] text-foreground-secondary">
+            <input
+              type="checkbox"
+              checked={grouped}
+              onChange={(e) => onGroupedChange(e.target.checked)}
+            />
+            Group repeats
+          </label>
         </InfoTooltip>
-        <DropdownMenuContent align="end" className="w-48">
-          <DropdownMenuLabel>Columns</DropdownMenuLabel>
-          {COLUMNS.map((c) => (
-            <DropdownMenuCheckboxItem
-              key={c.id}
-              checked={!hidden.has(c.id)}
-              // The file is what a row is about; it can't be hidden.
-              disabled={c.id === "what"}
-              onSelect={(e) => e.preventDefault()}
-              onCheckedChange={() => onToggleColumn(c.id)}
-            >
-              {c.label}
-            </DropdownMenuCheckboxItem>
-          ))}
-        </DropdownMenuContent>
-      </DropdownMenu>
+        <label className="relative inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-semibold text-foreground">
+          <Calendar
+            size={13}
+            aria-hidden="true"
+            className="text-muted-foreground"
+          />
+          {windowLabel}
+          <ChevronDown
+            size={13}
+            aria-hidden="true"
+            className="text-muted-foreground"
+          />
+          <select
+            aria-label="When"
+            className="absolute inset-0 cursor-pointer opacity-0"
+            value={windowHours}
+            onChange={(e) => onWindowChange(Number(e.target.value))}
+          >
+            {WINDOWS.map((w) => (
+              <option key={w.hours} value={w.hours}>
+                {w.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <DropdownMenu>
+          <InfoTooltip text="Choose which columns the table shows; the choice is kept in this browser.">
+            <DropdownMenuTrigger asChild>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                intent="neutral"
+              >
+                <SlidersHorizontal aria-hidden="true" />
+                View
+              </Button>
+            </DropdownMenuTrigger>
+          </InfoTooltip>
+          <DropdownMenuContent align="end" className="w-48">
+            <DropdownMenuLabel>Columns</DropdownMenuLabel>
+            {COLUMNS.map((c) => (
+              <DropdownMenuCheckboxItem
+                key={c.id}
+                checked={!hidden.has(c.id)}
+                // The file is what a row is about; it can't be hidden.
+                disabled={c.id === "what"}
+                onSelect={(e) => e.preventDefault()}
+                onCheckedChange={() => onToggleColumn(c.id)}
+              >
+                {c.label}
+              </DropdownMenuCheckboxItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </span>
     </div>
   );
@@ -2195,7 +2434,9 @@ function PhoneFilters({
               const now = shownChannels(filters.channel);
               onChange({
                 ...filters,
-                channel: askedChannels(now.includes(c) ? now.filter((x) => x !== c) : [...now, c]),
+                channel: askedChannels(
+                  now.includes(c) ? now.filter((x) => x !== c) : [...now, c],
+                ),
               });
             }}
           >
@@ -2271,7 +2512,10 @@ function RiskFactors({
       {opening}
       <ul className="m-0 flex list-none flex-col gap-1 p-0">
         {factors.map((f) => (
-          <li key={f.name + f.reason} className="flex items-baseline justify-between gap-3">
+          <li
+            key={f.name + f.reason}
+            className="flex items-baseline justify-between gap-3"
+          >
             <span className="min-w-0">{riskReasonText(f.reason)}</span>
             <span className="shrink-0 rounded-full border border-border bg-card px-1.5 text-xs leading-[18px] font-semibold tabular-nums">
               +{f.points}
@@ -2280,7 +2524,9 @@ function RiskFactors({
         ))}
       </ul>
       {sum > 100 ? (
-        <div className="mt-1 text-xs text-muted-foreground">= {sum}, capped at 100</div>
+        <div className="mt-1 text-xs text-muted-foreground">
+          = {sum}, capped at 100
+        </div>
       ) : null}
     </div>
   );

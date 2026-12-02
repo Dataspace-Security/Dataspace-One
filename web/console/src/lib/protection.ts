@@ -230,7 +230,8 @@ export function changeLabel(c: BundleChange): Badge {
   // manifest calls switching off "added" and back on "removed".
   if (c.kind === "detector_off") {
     if (c.change === "added") return { label: "Switched off", tone: "serious" };
-    if (c.change === "removed") return { label: "Switched back on", tone: "good" };
+    if (c.change === "removed")
+      return { label: "Switched back on", tone: "good" };
   }
   switch (c.change) {
     case "added":

@@ -71,7 +71,9 @@ export function CorporateDomainsCard({ canEdit }: { canEdit: boolean }) {
           ) : null}
           <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
             {changed ? (
-              <Button variant="outline" size="sm"
+              <Button
+                variant="outline"
+                size="sm"
                 type="button"
                 disabled={busy || parsed.invalid.length > 0}
                 onClick={() => void save()}
@@ -80,7 +82,10 @@ export function CorporateDomainsCard({ canEdit }: { canEdit: boolean }) {
               </Button>
             ) : null}
             {message ? (
-              <span className="text-xs text-muted-foreground mt-1.5" role="status">
+              <span
+                className="text-xs text-muted-foreground mt-1.5"
+                role="status"
+              >
                 {message}
               </span>
             ) : null}

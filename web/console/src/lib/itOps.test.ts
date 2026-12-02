@@ -152,14 +152,28 @@ describe("isolation", () => {
   });
 
   it("flags a console path any program besides the agent can use", () => {
-    const words = (control_path_scope?: ControlPathScope, status: IsolationStatus = "active") =>
-      controlPathScopeWords({ status, control_path_scope });
-    expect(words("agent")).toMatchObject({ open: false, label: "Console path: agent only" });
-    expect(words("root")).toMatchObject({ open: true, label: "Console path: open to root programs" });
+    const words = (
+      control_path_scope?: ControlPathScope,
+      status: IsolationStatus = "active",
+    ) => controlPathScopeWords({ status, control_path_scope });
+    expect(words("agent")).toMatchObject({
+      open: false,
+      label: "Console path: agent only",
+    });
+    expect(words("root")).toMatchObject({
+      open: true,
+      label: "Console path: open to root programs",
+    });
     expect(words("account")?.open).toBe(true);
-    expect(words("all")).toMatchObject({ open: true, label: "Console path: open to every program" });
+    expect(words("all")).toMatchObject({
+      open: true,
+      label: "Console path: open to every program",
+    });
     // An agent too old to report it left the path open to every program.
-    expect(words(undefined)).toMatchObject({ open: true, label: "Console path: not reported" });
+    expect(words(undefined)).toMatchObject({
+      open: true,
+      label: "Console path: not reported",
+    });
     // Nothing to say before the device applied it, or after it ended.
     expect(words("all", "pending")).toBeUndefined();
     expect(words("all", "released")).toBeUndefined();
@@ -217,14 +231,13 @@ describe("isolate request", () => {
 describe("retrieval notice sentence", () => {
   const asked = { employee_notified: true };
   it("says what the device reported, never that anyone read it", () => {
-    expect(
-      retrievalNoticeSentence({ ...asked, agent_notified: true }),
-    ).toBe("A notice was shown on the device.");
+    expect(retrievalNoticeSentence({ ...asked, agent_notified: true })).toBe(
+      "A notice was shown on the device.",
+    );
     const why: Record<string, string> = {
       no_session: "No notice was shown (no one was signed in).",
       locked: "No notice was shown (screen locked).",
-      no_notifier:
-        "No notice was shown (no desktop notifier on this OS yet).",
+      no_notifier: "No notice was shown (no desktop notifier on this OS yet).",
       failed: "No notice was shown (the notice failed).",
       timeout: "No notice was shown (the notice timed out).",
     };
@@ -237,15 +250,20 @@ describe("retrieval notice sentence", () => {
         }),
       ).toBe(want);
     }
-    expect(
-      retrievalNoticeSentence({ ...asked, agent_notified: false }),
-    ).toBe("No notice was shown.");
+    expect(retrievalNoticeSentence({ ...asked, agent_notified: false })).toBe(
+      "No notice was shown.",
+    );
     // Asked, but the device has not answered: no claim either way.
-    expect(retrievalNoticeSentence({ ...asked, agent_notified: null })).toBe("");
+    expect(retrievalNoticeSentence({ ...asked, agent_notified: null })).toBe(
+      "",
+    );
     expect(retrievalNoticeSentence(asked)).toBe("");
     // Never asked: the notifier is not the reason.
     expect(
-      retrievalNoticeSentence({ employee_notified: false, agent_notified: false }),
+      retrievalNoticeSentence({
+        employee_notified: false,
+        agent_notified: false,
+      }),
     ).toBe("No notice was shown (this workspace does not tell them).");
   });
 
@@ -257,7 +275,10 @@ describe("retrieval notice sentence", () => {
       retrievalTerms({ notify_employee: true, max_mb: 5 }),
       retrievalTerms({ notify_employee: false, max_mb: 5 }),
       retrievalNoticeSentence({ employee_notified: false }),
-      retrievalNoticeSentence({ employee_notified: true, agent_notified: true }),
+      retrievalNoticeSentence({
+        employee_notified: true,
+        agent_notified: true,
+      }),
       ...["no_session", "locked", "no_notifier", "failed", "timeout", "?"].map(
         (reason) =>
           retrievalNoticeSentence({

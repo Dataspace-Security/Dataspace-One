@@ -55,19 +55,33 @@ export function RiskScoring({
   session: SessionInfo;
   onUnauthenticated: () => void;
 }) {
-  const workingHours = useAsync(() => api.workingHours(), [], { onUnauthenticated });
-  const privilegedUsers = useAsync(() => api.privilegedUsers(), [], { onUnauthenticated });
+  const workingHours = useAsync(() => api.workingHours(), [], {
+    onUnauthenticated,
+  });
+  const privilegedUsers = useAsync(() => api.privilegedUsers(), [], {
+    onUnauthenticated,
+  });
   const canEdit = session.role === "owner" || session.role === "admin";
   const stagger = useStaggerContainer();
 
   const card = (
-    state: { data?: unknown; error?: string; loading: boolean; reload: () => void },
+    state: {
+      data?: unknown;
+      error?: string;
+      loading: boolean;
+      reload: () => void;
+    },
     what: string,
     body: React.ReactNode,
   ) =>
     state.error && !state.data ? (
       <div className="rounded-lg border border-border bg-card shadow-sm">
-        <ErrorState what={what} hint={state.error} onRetry={state.reload} retrying={state.loading} />
+        <ErrorState
+          what={what}
+          hint={state.error}
+          onRetry={state.reload}
+          retrying={state.loading}
+        />
       </div>
     ) : !state.data ? (
       <BlockSkeleton rows={4} label={`Loading ${what}`} />
@@ -87,7 +101,11 @@ export function RiskScoring({
         {card(
           workingHours,
           "working hours",
-          <WorkingHoursCard data={workingHours.data} canEdit={canEdit} onSaved={workingHours.reload} />,
+          <WorkingHoursCard
+            data={workingHours.data}
+            canEdit={canEdit}
+            onSaved={workingHours.reload}
+          />,
         )}
         {card(
           privilegedUsers,
@@ -183,9 +201,9 @@ export function WorkingHoursCard({
         <p className="text-[13px] text-foreground-secondary">
           Risk scoring weighs a restricted action outside this window more
           heavily than the same action during it — a copy to a USB stick at
-          03:00 on a Sunday is not the same event as the identical one at
-          11:00 on a Tuesday. Every tenant starts on the shipped default
-          (09:00–19:00, Monday–Friday, India time) until this is changed.
+          03:00 on a Sunday is not the same event as the identical one at 11:00
+          on a Tuesday. Every tenant starts on the shipped default (09:00–19:00,
+          Monday–Friday, India time) until this is changed.
         </p>
       </div>
       <div className="flex flex-col gap-4 p-5">
@@ -203,7 +221,9 @@ export function WorkingHoursCard({
                   id="wh-start"
                   type="time"
                   value={draft.start}
-                  onChange={(e) => setDraft({ ...draft, start: e.target.value })}
+                  onChange={(e) =>
+                    setDraft({ ...draft, start: e.target.value })
+                  }
                 />
               </div>
               <div>
@@ -371,13 +391,16 @@ export function PrivilegedUsersCard({
         <p className="text-[13px] text-foreground-secondary">
           Risk scoring adds points when the actor on an event matches one of
           these identifiers — an executive, an administrator, anyone whose
-          ordinary access already carries more risk if misused. Enter the
-          exact form an endpoint reports (check an event&rsquo;s actor on the{" "}
-          <Link to="/events" className="font-medium text-foreground hover:underline">
+          ordinary access already carries more risk if misused. Enter the exact
+          form an endpoint reports (check an event&rsquo;s actor on the{" "}
+          <Link
+            to="/events"
+            className="font-medium text-foreground hover:underline"
+          >
             Events
           </Link>{" "}
-          page) — an email address, an OS username, and a domain-qualified
-          name count as different identifiers, not variations of one.
+          page) — an email address, an OS username, and a domain-qualified name
+          count as different identifiers, not variations of one.
         </p>
       </div>
       <div className="flex flex-col gap-4 p-5">

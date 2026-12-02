@@ -28,9 +28,10 @@ vi.mock("../lib/agentSecurity", async () => {
 });
 
 vi.mock("../lib/agentUpdate", async () => {
-  const actual = await vi.importActual<typeof import("../lib/agentUpdate")>(
-    "../lib/agentUpdate",
-  );
+  const actual =
+    await vi.importActual<typeof import("../lib/agentUpdate")>(
+      "../lib/agentUpdate",
+    );
   return {
     ...actual,
     agentUpdateApi: {
@@ -248,7 +249,9 @@ describe("Security controls", () => {
     page("admin");
     expect(await screen.findByText(/No kernel component/)).toBeTruthy();
     expect(
-      screen.getByText(/Windows service hardening has not yet been run on a real fleet/),
+      screen.getByText(
+        /Windows service hardening has not yet been run on a real fleet/,
+      ),
     ).toBeTruthy();
     expect(screen.queryByText(/local admins included/)).toBeNull();
     expect(screen.queryByText(/Each code works once/)).toBeNull();
@@ -266,9 +269,13 @@ describe("Security controls", () => {
     });
     page("owner");
     expect(
-      await screen.findByText("Rotating every agent secret needs a second approver."),
+      await screen.findByText(
+        "Rotating every agent secret needs a second approver.",
+      ),
     ).toBeTruthy();
-    expect(screen.queryByText(/Changes on this page need a second approver/)).toBeNull();
+    expect(
+      screen.queryByText(/Changes on this page need a second approver/),
+    ).toBeNull();
   });
 
   it("shows the server's message when the page cannot load", async () => {
@@ -279,12 +286,18 @@ describe("Security controls", () => {
       recent: [],
     });
     page("admin");
-    expect(await screen.findByText("the database is not reachable")).toBeTruthy();
+    expect(
+      await screen.findByText("the database is not reachable"),
+    ).toBeTruthy();
   });
 
   it("shows the server's note with a revealed code", async () => {
     m.get.mockResolvedValue(
-      settings({ configured: true, tamper_protection: true, code_generation: 2 }),
+      settings({
+        configured: true,
+        tamper_protection: true,
+        code_generation: 2,
+      }),
     );
     m.summary.mockResolvedValue({
       devices_tampered: 0,
@@ -315,7 +328,11 @@ describe("Security controls", () => {
 
   it("offers only agents still in the fleet in the code's device picker", async () => {
     m.get.mockResolvedValue(
-      settings({ configured: true, tamper_protection: true, code_generation: 2 }),
+      settings({
+        configured: true,
+        tamper_protection: true,
+        code_generation: 2,
+      }),
     );
     m.summary.mockResolvedValue({
       devices_tampered: 0,
@@ -323,7 +340,12 @@ describe("Security controls", () => {
       recent: [],
     });
     vi.mocked(api.devices).mockResolvedValueOnce([
-      { ID: "d-1", Hostname: "fin-lt-07", OS: "windows", AgentVersion: "1.4.0" },
+      {
+        ID: "d-1",
+        Hostname: "fin-lt-07",
+        OS: "windows",
+        AgentVersion: "1.4.0",
+      },
       {
         ID: "d-2",
         Hostname: "old-lt-01",
@@ -331,7 +353,12 @@ describe("Security controls", () => {
         AgentVersion: "1.3.0",
         RetiredAt: "2026-11-01T00:00:00Z",
       },
-      { ID: "d-3", Hostname: "Outlook add-in", OS: "m365", AgentVersion: "outlook-addin" },
+      {
+        ID: "d-3",
+        Hostname: "Outlook add-in",
+        OS: "m365",
+        AgentVersion: "outlook-addin",
+      },
     ] as never);
     page("admin");
     fireEvent.click(await screen.findByText("Get a code…"));
@@ -347,22 +374,40 @@ describe("Security controls", () => {
 describe("the uninstall-code dialog", () => {
   const ready = () => {
     m.get.mockResolvedValue(
-      settings({ configured: true, tamper_protection: true, code_generation: 2 }),
+      settings({
+        configured: true,
+        tamper_protection: true,
+        code_generation: 2,
+      }),
     );
-    m.summary.mockResolvedValue({ devices_tampered: 0, open_reports: 0, recent: [] });
+    m.summary.mockResolvedValue({
+      devices_tampered: 0,
+      open_reports: 0,
+      recent: [],
+    });
   };
 
   it("lets a single device be chosen, and reveals that one", async () => {
     ready();
-    m.revealCode.mockResolvedValue({ code: "ONE-CODE", generation: 2, current_generation: 2, device_generation: 2 } as never);
+    m.revealCode.mockResolvedValue({
+      code: "ONE-CODE",
+      generation: 2,
+      current_generation: 2,
+      device_generation: 2,
+    } as never);
     page("admin");
     fireEvent.click(await screen.findByText("Get a code…"));
     await screen.findByRole("option", { name: "fin-lt-07" });
     const select = screen.getByLabelText("Device") as HTMLSelectElement;
     // Nothing is chosen until it is picked, so the pick always fires.
     expect(select.value).toBe("");
-    fireEvent.change(screen.getByLabelText(/Reason \(required/), { target: { value: "Reimage" } });
-    expect((screen.getByText("Show code").closest("button") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), {
+      target: { value: "Reimage" },
+    });
+    expect(
+      (screen.getByText("Show code").closest("button") as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
     fireEvent.change(select, { target: { value: "d-1" } });
     fireEvent.click(screen.getByText("Show code"));
     expect(await screen.findByText("ONE-CODE")).toBeTruthy();
@@ -378,12 +423,23 @@ describe("the uninstall-code dialog", () => {
     page("admin");
     fireEvent.click(await screen.findByText("Get a code…"));
     await screen.findByRole("option", { name: "alpha-lt" });
-    fireEvent.change(screen.getByLabelText("Device"), { target: { value: "d-a" } });
-    fireEvent.change(screen.getByLabelText(/Reason \(required/), { target: { value: "Reimage" } });
+    fireEvent.change(screen.getByLabelText("Device"), {
+      target: { value: "d-a" },
+    });
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), {
+      target: { value: "Reimage" },
+    });
     // Filtering alpha out leaves the select on its placeholder, not on beta.
-    fireEvent.change(screen.getByPlaceholderText("Filter by name…"), { target: { value: "beta" } });
-    expect((screen.getByLabelText("Device") as HTMLSelectElement).value).toBe("");
-    expect((screen.getByText("Show code").closest("button") as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByPlaceholderText("Filter by name…"), {
+      target: { value: "beta" },
+    });
+    expect((screen.getByLabelText("Device") as HTMLSelectElement).value).toBe(
+      "",
+    );
+    expect(
+      (screen.getByText("Show code").closest("button") as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
     expect(m.revealCode).not.toHaveBeenCalled();
   });
 
@@ -393,8 +449,12 @@ describe("the uninstall-code dialog", () => {
     page("admin");
     fireEvent.click(await screen.findByText("Get a code…"));
     await screen.findByRole("option", { name: "fin-lt-07" });
-    fireEvent.change(screen.getByLabelText("Device"), { target: { value: "d-1" } });
-    fireEvent.change(screen.getByLabelText(/Reason \(required/), { target: { value: "Reimage" } });
+    fireEvent.change(screen.getByLabelText("Device"), {
+      target: { value: "d-1" },
+    });
+    fireEvent.change(screen.getByLabelText(/Reason \(required/), {
+      target: { value: "Reimage" },
+    });
     fireEvent.click(screen.getByText("Show code"));
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe("device has no code yet");
@@ -404,36 +464,66 @@ describe("the uninstall-code dialog", () => {
 
 describe("holdsUninstallCode", () => {
   it("is an agent still in the fleet: not retired, not the Outlook add-in", () => {
-    expect(holdsUninstallCode({ OS: "windows", AgentVersion: "1.4.0" })).toBe(true);
-    expect(holdsUninstallCode({ OS: "linux", AgentVersion: "0.0.0-dev" })).toBe(true);
+    expect(holdsUninstallCode({ OS: "windows", AgentVersion: "1.4.0" })).toBe(
+      true,
+    );
+    expect(holdsUninstallCode({ OS: "linux", AgentVersion: "0.0.0-dev" })).toBe(
+      true,
+    );
     expect(
-      holdsUninstallCode({ OS: "windows", AgentVersion: "1.4.0", RetiredAt: "2026-11-01T00:00:00Z" }),
+      holdsUninstallCode({
+        OS: "windows",
+        AgentVersion: "1.4.0",
+        RetiredAt: "2026-11-01T00:00:00Z",
+      }),
     ).toBe(false);
-    expect(holdsUninstallCode({ OS: "m365", AgentVersion: "outlook-addin" })).toBe(false);
+    expect(
+      holdsUninstallCode({ OS: "m365", AgentVersion: "outlook-addin" }),
+    ).toBe(false);
   });
 });
 
 describe("Agent updates", () => {
   it("says a failed read with the server's message and Try again, not a skeleton forever", async () => {
     m.get.mockResolvedValue(settings({ configured: true }));
-    m.summary.mockResolvedValue({ devices_tampered: 0, open_reports: 0, recent: [] });
-    vi.mocked(agentUpdateApi.status).mockRejectedValue(new Error("update service unavailable"));
+    m.summary.mockResolvedValue({
+      devices_tampered: 0,
+      open_reports: 0,
+      recent: [],
+    });
+    vi.mocked(agentUpdateApi.status).mockRejectedValue(
+      new Error("update service unavailable"),
+    );
     page("admin");
     expect(await screen.findByText(/update service unavailable/)).toBeTruthy();
-    expect((await screen.findAllByRole("button", { name: /Try again/ })).length).toBeGreaterThan(0);
+    expect(
+      (await screen.findAllByRole("button", { name: /Try again/ })).length,
+    ).toBeGreaterThan(0);
   });
 });
 
 describe("Security controls: Recent changes after a change here", () => {
   it("reads the Audit log again right after a rotation (Govern live test)", async () => {
     m.get.mockResolvedValue(settings({ configured: true }));
-    m.summary.mockResolvedValue({ devices_tampered: 0, open_reports: 0, recent: [] });
+    m.summary.mockResolvedValue({
+      devices_tampered: 0,
+      open_reports: 0,
+      recent: [],
+    });
     m.rotate.mockResolvedValue(settings());
-    const list = vi.spyOn(auditP8Api, "list").mockResolvedValue({ entries: [], nextBefore: undefined, nextAfter: undefined });
+    const list = vi.spyOn(auditP8Api, "list").mockResolvedValue({
+      entries: [],
+      nextBefore: undefined,
+      nextAfter: undefined,
+    });
     page("owner");
     await screen.findByRole("region", { name: "Recent changes" });
     await waitFor(() => expect(list).toHaveBeenCalledTimes(1));
-    fireEvent.click(await screen.findByText("Rotate all agent secrets", { selector: "button" }));
+    fireEvent.click(
+      await screen.findByText("Rotate all agent secrets", {
+        selector: "button",
+      }),
+    );
     fireEvent.click(screen.getByText("Rotate now"));
     await waitFor(() => expect(m.rotate).toHaveBeenCalled());
     await waitFor(() => expect(list).toHaveBeenCalledTimes(2));
@@ -443,7 +533,11 @@ describe("Security controls: Recent changes after a change here", () => {
 describe("Security controls: Recent changes", () => {
   it("reads every action this page can change in one request, and words a capability change", async () => {
     m.get.mockResolvedValue(settings());
-    m.summary.mockResolvedValue({ devices_tampered: 0, open_reports: 0, recent: [] });
+    m.summary.mockResolvedValue({
+      devices_tampered: 0,
+      open_reports: 0,
+      recent: [],
+    });
     const list = vi.spyOn(auditP8Api, "list").mockResolvedValue({
       entries: [
         {
@@ -461,7 +555,9 @@ describe("Security controls: Recent changes", () => {
     });
     page("owner");
     const card = await screen.findByRole("region", { name: "Recent changes" });
-    await waitFor(() => expect(card.textContent).toMatch(/turned on Remote connect/));
+    await waitFor(() =>
+      expect(card.textContent).toMatch(/turned on Remote connect/),
+    );
     expect(list).toHaveBeenCalledTimes(1);
     const asked = list.mock.calls[0]![0]!.actions!;
     for (const a of [
@@ -484,19 +580,33 @@ describe("Security controls: Recent changes", () => {
 
   it("words a codes-only rotation as codes only, and keeps the actor's email as written", async () => {
     m.get.mockResolvedValue(settings());
-    m.summary.mockResolvedValue({ devices_tampered: 0, open_reports: 0, recent: [] });
+    m.summary.mockResolvedValue({
+      devices_tampered: 0,
+      open_reports: 0,
+      recent: [],
+    });
     const at = new Date().toISOString();
     const list = vi.spyOn(auditP8Api, "list").mockResolvedValue({
       entries: [
         {
-          seq: 11, occurred_at: at, actor: "samiran@acme.in",
-          action: "agent.secrets.rotate", target_type: "tenant", target_id: "t",
-          detail: { scope: "codes", code_generation: 2 }, row_hash: "h",
+          seq: 11,
+          occurred_at: at,
+          actor: "samiran@acme.in",
+          action: "agent.secrets.rotate",
+          target_type: "tenant",
+          target_id: "t",
+          detail: { scope: "codes", code_generation: 2 },
+          row_hash: "h",
         },
         {
-          seq: 10, occurred_at: at, actor: "samiran@acme.in",
-          action: "agent.secrets.rotate", target_type: "tenant", target_id: "t",
-          detail: { scope: "all" }, row_hash: "g",
+          seq: 10,
+          occurred_at: at,
+          actor: "samiran@acme.in",
+          action: "agent.secrets.rotate",
+          target_type: "tenant",
+          target_id: "t",
+          detail: { scope: "all" },
+          row_hash: "g",
         },
       ],
       nextBefore: undefined,
@@ -504,7 +614,11 @@ describe("Security controls: Recent changes", () => {
     });
     page("owner");
     const card = await screen.findByRole("region", { name: "Recent changes" });
-    await waitFor(() => expect(card.textContent).toMatch(/rotated the uninstall codes \(certificates were not touched\)/));
+    await waitFor(() =>
+      expect(card.textContent).toMatch(
+        /rotated the uninstall codes \(certificates were not touched\)/,
+      ),
+    );
     const items = within(card).getAllByRole("listitem");
     expect(items[0]!.textContent).not.toMatch(/every agent secret/);
     expect(items[1]!.textContent).toMatch(/rotated every agent secret/);
@@ -516,19 +630,33 @@ describe("Security controls: Recent changes", () => {
   // D8: tamper on and off read the same.
   it("says whether tamper protection was turned on or off", async () => {
     m.get.mockResolvedValue(settings());
-    m.summary.mockResolvedValue({ devices_tampered: 0, open_reports: 0, recent: [] });
+    m.summary.mockResolvedValue({
+      devices_tampered: 0,
+      open_reports: 0,
+      recent: [],
+    });
     const at = new Date().toISOString();
     const list = vi.spyOn(auditP8Api, "list").mockResolvedValue({
       entries: [
         {
-          seq: 21, occurred_at: at, actor: "samiran@acme.in",
-          action: "agent.tamper_protection", target_type: "tenant", target_id: "t",
-          detail: { from: true, to: false }, row_hash: "b",
+          seq: 21,
+          occurred_at: at,
+          actor: "samiran@acme.in",
+          action: "agent.tamper_protection",
+          target_type: "tenant",
+          target_id: "t",
+          detail: { from: true, to: false },
+          row_hash: "b",
         },
         {
-          seq: 20, occurred_at: at, actor: "samiran@acme.in",
-          action: "agent.tamper_protection", target_type: "tenant", target_id: "t",
-          detail: { from: false, to: true }, row_hash: "a",
+          seq: 20,
+          occurred_at: at,
+          actor: "samiran@acme.in",
+          action: "agent.tamper_protection",
+          target_type: "tenant",
+          target_id: "t",
+          detail: { from: false, to: true },
+          row_hash: "a",
         },
       ],
       nextBefore: undefined,
@@ -536,10 +664,16 @@ describe("Security controls: Recent changes", () => {
     });
     page("owner");
     const card = await screen.findByRole("region", { name: "Recent changes" });
-    await waitFor(() => expect(within(card).getAllByRole("listitem")).toHaveLength(2));
+    await waitFor(() =>
+      expect(within(card).getAllByRole("listitem")).toHaveLength(2),
+    );
     const items = within(card).getAllByRole("listitem");
-    expect(items[0]!.textContent).toMatch(/turned off tamper protection for the whole workspace/);
-    expect(items[1]!.textContent).toMatch(/turned on tamper protection for the whole workspace/);
+    expect(items[0]!.textContent).toMatch(
+      /turned off tamper protection for the whole workspace/,
+    );
+    expect(items[1]!.textContent).toMatch(
+      /turned on tamper protection for the whole workspace/,
+    );
     list.mockRestore();
   });
 });

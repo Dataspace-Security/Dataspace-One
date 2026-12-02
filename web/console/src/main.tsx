@@ -5,6 +5,7 @@ import { MotionConfig } from "motion/react";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { Toaster } from "@/components/ui/sonner";
 import { App } from "./App";
+import { startTelemetry } from "./lib/telemetry";
 // Fonts ship inside the bundle rather than loading from a CDN: the private
 // edition runs air-gapped, and a sign-in page that phones a third party for
 // its typeface is the wrong first impression for a DLP product.
@@ -15,6 +16,8 @@ import "@fontsource-variable/geist-mono";
 // (shadcn names vs the legacy --accent/--page names) and every shadcn
 // utility wins over a legacy rule where they conflict.
 import "./index.css";
+
+startTelemetry();
 
 const root = document.getElementById("root");
 if (!root) {

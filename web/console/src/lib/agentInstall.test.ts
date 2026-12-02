@@ -30,12 +30,20 @@ const token = {
 describe("detectOS", () => {
   it("reads the platform hint first, then the user agent", () => {
     expect(detectOS({ userAgentData: { platform: "macOS" } })).toBe("macos");
-    expect(detectOS({ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" })).toBe("windows");
-    expect(detectOS({ userAgent: "Mozilla/5.0 (X11; Linux x86_64)" })).toBe("linux");
-    expect(detectOS({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)" })).toBe("macos");
+    expect(
+      detectOS({ userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64)" }),
+    ).toBe("windows");
+    expect(detectOS({ userAgent: "Mozilla/5.0 (X11; Linux x86_64)" })).toBe(
+      "linux",
+    );
+    expect(
+      detectOS({ userAgent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5)" }),
+    ).toBe("macos");
   });
   it("does not pick Linux for an Android phone", () => {
-    expect(detectOS({ userAgent: "Mozilla/5.0 (Linux; Android 14)" })).toBe("windows");
+    expect(detectOS({ userAgent: "Mozilla/5.0 (Linux; Android 14)" })).toBe(
+      "windows",
+    );
   });
 });
 
@@ -62,7 +70,9 @@ describe("commands", () => {
     expect(previewCommand("windows", false, origin)).toBe(
       `$env:DSSONE_CODE='dsone1.…'; irm ${origin}/install/windows.ps1 | iex`,
     );
-    expect(previewCommand("linux", true, origin)).toBe("dssone-agent install dsone1.…");
+    expect(previewCommand("linux", true, origin)).toBe(
+      "dssone-agent install dsone1.…",
+    );
   });
 
   it("gives the one-line install, the manual enrol, or the reason there is none", () => {
@@ -70,13 +80,15 @@ describe("commands", () => {
       kind: "install",
       command: `curl -fsSL ${origin}/install/unix.sh | sudo sh -s -- '${code}'`,
     });
-    expect(oneDeviceCommand({ ...token, installer_url: undefined }, "linux")).toEqual({
+    expect(
+      oneDeviceCommand({ ...token, installer_url: undefined }, "linux"),
+    ).toEqual({
       kind: "manual",
       command: `dssone-agent install ${code}`,
     });
-    expect(oneDeviceCommand({ ...token, enrolment_code: undefined }, "linux").kind).toBe(
-      "unavailable",
-    );
+    expect(
+      oneDeviceCommand({ ...token, enrolment_code: undefined }, "linux").kind,
+    ).toBe("unavailable");
   });
 
   it("builds the fleet tabs only when the server hosts the agent", () => {
@@ -87,12 +99,21 @@ describe("commands", () => {
       },
       { msiHosted: true },
     );
-    expect(tabs.map((t) => t.id)).toEqual(["intune", "gpo", "jamf", "linux", "image"]);
+    expect(tabs.map((t) => t.id)).toEqual([
+      "intune",
+      "gpo",
+      "jamf",
+      "linux",
+      "image",
+    ]);
     expect(tabs[0]!.code).toBe(
       `msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code} EXTENSION_UPDATE_URL=${origin}/downloads/extension/update.xml /quiet`,
     );
     // The extension note belongs to the Windows tabs only.
-    expect(tabs.filter((t) => t.extensionNote).map((t) => t.id)).toEqual(["intune", "gpo"]);
+    expect(tabs.filter((t) => t.extensionNote).map((t) => t.id)).toEqual([
+      "intune",
+      "gpo",
+    ]);
     expect(fleetRecipes({ ...token, installer_url: undefined })).toEqual([]);
   });
 
@@ -101,7 +122,13 @@ describe("commands", () => {
       ...token,
       extension_update_url: `${origin}/downloads/extension/update.xml`,
     });
-    expect(tabs.map((t) => t.id)).toEqual(["intune", "gpo", "jamf", "linux", "image"]);
+    expect(tabs.map((t) => t.id)).toEqual([
+      "intune",
+      "gpo",
+      "jamf",
+      "linux",
+      "image",
+    ]);
     for (const t of tabs.slice(0, 2)) {
       expect(t.code).toBe(
         `$env:DSSONE_CODE='${code}'; $env:DSSONE_REQUIRE_SYSTEM='1'; irm ${origin}/install/windows.ps1 | iex`,
@@ -109,11 +136,17 @@ describe("commands", () => {
       expect(t.note).toBe(NO_MSI_NOTE);
       expect(t.extensionNote).toBeFalsy();
     }
-    expect(tabs.map((t) => `${t.code} ${t.howTo.join(" ")}`).join(" ")).not.toMatch(/\.msi/);
+    expect(
+      tabs.map((t) => `${t.code} ${t.howTo.join(" ")}`).join(" "),
+    ).not.toMatch(/\.msi/);
   });
 
   it("reads whether the agent list names the MSI", () => {
-    expect(sumsListMsi("aa  dssone-agent-windows-amd64.exe\nbb  DataspaceOneAgent-x64.msi\n")).toBe(true);
+    expect(
+      sumsListMsi(
+        "aa  dssone-agent-windows-amd64.exe\nbb  DataspaceOneAgent-x64.msi\n",
+      ),
+    ).toBe(true);
     expect(sumsListMsi("aa *DataspaceOneAgent-x64.msi")).toBe(true);
     expect(sumsListMsi("aa  dssone-agent-windows-amd64.exe\n")).toBe(false);
     expect(sumsListMsi("")).toBe(false);
@@ -123,14 +156,31 @@ describe("commands", () => {
 describe("tokenStatus", () => {
   const base = { uses: 0, max_uses: 50, expires_at: "2030-01-01T00:00:00Z" };
   it("maps each state to its tone", () => {
-    expect(tokenStatus({ ...base, usable: true })).toEqual({ label: "Active", tone: "success" });
-    expect(tokenStatus({ ...base, max_uses: 0, usable: true })).toEqual({ label: "Unlimited", tone: "info" });
-    expect(tokenStatus({ ...base, uses: 50, usable: false })).toEqual({ label: "Spent", tone: "neutral" });
+    expect(tokenStatus({ ...base, usable: true })).toEqual({
+      label: "Active",
+      tone: "success",
+    });
+    expect(tokenStatus({ ...base, max_uses: 0, usable: true })).toEqual({
+      label: "Unlimited",
+      tone: "info",
+    });
+    expect(tokenStatus({ ...base, uses: 50, usable: false })).toEqual({
+      label: "Spent",
+      tone: "neutral",
+    });
     expect(
-      tokenStatus({ ...base, usable: false, expires_at: "2020-01-01T00:00:00Z" }),
+      tokenStatus({
+        ...base,
+        usable: false,
+        expires_at: "2020-01-01T00:00:00Z",
+      }),
     ).toEqual({ label: "Expired", tone: "neutral" });
     expect(
-      tokenStatus({ ...base, usable: false, revoked_at: "2026-01-01T00:00:00Z" }),
+      tokenStatus({
+        ...base,
+        usable: false,
+        revoked_at: "2026-01-01T00:00:00Z",
+      }),
     ).toEqual({ label: "Revoked", tone: "danger" });
   });
 });
@@ -153,10 +203,19 @@ describe("findJoinedDevice", () => {
 
 describe("osDisplay", () => {
   it("names the release, not the kernel", () => {
-    expect(osDisplay("windows", "10.0.22631")).toMatchObject({ name: "Windows 11", tone: "windows" });
+    expect(osDisplay("windows", "10.0.22631")).toMatchObject({
+      name: "Windows 11",
+      tone: "windows",
+    });
     expect(osDisplay("windows", "10.0.19045").name).toBe("Windows 10");
-    expect(osDisplay("darwin", "23.5.0")).toMatchObject({ name: "macOS 14", detail: "Darwin 23.5.0" });
-    expect(osDisplay("linux", "6.8.0-151-generic")).toMatchObject({ name: "Linux", detail: "6.8.0-151-generic" });
+    expect(osDisplay("darwin", "23.5.0")).toMatchObject({
+      name: "macOS 14",
+      detail: "Darwin 23.5.0",
+    });
+    expect(osDisplay("linux", "6.8.0-151-generic")).toMatchObject({
+      name: "Linux",
+      detail: "6.8.0-151-generic",
+    });
     expect(osDisplay("plan9", "4")).toEqual({ name: "plan9", detail: "4" });
   });
   it("says the mode in words", () => {

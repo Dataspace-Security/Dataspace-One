@@ -311,15 +311,15 @@ func (s *Server) handleTestNotificationEmail(w http.ResponseWriter, r *http.Requ
 }
 
 type notificationJSON struct {
-	ID              uuid.UUID  `json:"id"`
-	Kind            string     `json:"kind"`
-	Title           string     `json:"title"`
-	Body            string     `json:"body,omitempty"`
-	Link            string     `json:"link,omitempty"`
-	CreatedAt       time.Time  `json:"created_at"`
-	ReadAt          *time.Time `json:"read_at,omitempty"`
-	KindClass       string     `json:"kind_class,omitempty"`
-	AcknowledgedAt  *time.Time `json:"acknowledged_at,omitempty"`
+	ID             uuid.UUID  `json:"id"`
+	Kind           string     `json:"kind"`
+	Title          string     `json:"title"`
+	Body           string     `json:"body,omitempty"`
+	Link           string     `json:"link,omitempty"`
+	CreatedAt      time.Time  `json:"created_at"`
+	ReadAt         *time.Time `json:"read_at,omitempty"`
+	KindClass      string     `json:"kind_class,omitempty"`
+	AcknowledgedAt *time.Time `json:"acknowledged_at,omitempty"`
 }
 
 // GET /api/v1/me/notifications?unread=1&limit=20 -- what the bell shows.

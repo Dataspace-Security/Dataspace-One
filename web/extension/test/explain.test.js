@@ -322,7 +322,10 @@ describe("translated messages and the policy link (GA24)", () => {
   });
 
   it("carries only an https policy link", () => {
-    const ok = explanationOf({ ...BLOCK, policy_link: "https://acme.example/dh" });
+    const ok = explanationOf({
+      ...BLOCK,
+      policy_link: "https://acme.example/dh",
+    });
     expect(ok.policyLink).toBe("https://acme.example/dh");
     const bad = explanationOf({ ...BLOCK, policy_link: "javascript:alert(1)" });
     expect(bad.policyLink).toBe("");

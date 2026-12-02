@@ -1,10 +1,4 @@
-import {
-  useEffect,
-  useId,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { Building2, KeyRound, Monitor, Moon, Sun } from "lucide-react";
 import type { EventRow, RiskBand } from "../lib/api";
 import {
@@ -198,10 +192,7 @@ export function ChannelTag({
   channel: string | null | undefined;
 }) {
   return (
-    <Badge
-      variant="muted"
-      className="gap-1.5"
-    >
+    <Badge variant="muted" className="gap-1.5">
       <span
         className="size-2 shrink-0 rounded-full"
         aria-hidden="true"
@@ -218,9 +209,7 @@ export function SeverityBadge({ severity }: { severity: string }) {
   if (tone === "neutral") {
     return (
       <StatusChip tone="neutral" dot={false}>
-        {severity
-          ? severity.charAt(0).toUpperCase() + severity.slice(1)
-          : "—"}
+        {severity ? severity.charAt(0).toUpperCase() + severity.slice(1) : "—"}
       </StatusChip>
     );
   }
@@ -272,9 +261,9 @@ export function RiskDistribution({
         <div
           className="flex h-3 overflow-hidden rounded-sm gap-px"
           role="img"
-          aria-label={BANDS.map((b) => `${bandLabel(b)} ${counts[b] ?? 0}`).join(
-            ", ",
-          )}
+          aria-label={BANDS.map(
+            (b) => `${bandLabel(b)} ${counts[b] ?? 0}`,
+          ).join(", ")}
         >
           {BANDS.map((band) => {
             const count = counts[band] ?? 0;
@@ -317,8 +306,10 @@ export function Notice({
 }) {
   const cls: Record<typeof tone, string> = {
     error: "border-tone-danger-dot/40 bg-tone-danger-bg text-tone-danger-fg",
-    success: "border-tone-success-dot/40 bg-tone-success-bg text-tone-success-fg",
-    warning: "border-tone-warning-dot/40 bg-tone-warning-bg text-tone-warning-fg",
+    success:
+      "border-tone-success-dot/40 bg-tone-success-bg text-tone-success-fg",
+    warning:
+      "border-tone-warning-dot/40 bg-tone-warning-bg text-tone-warning-fg",
     info: "border-border bg-muted text-foreground",
   };
   const icon: Record<typeof tone, string> = {
@@ -708,12 +699,7 @@ export function ConfirmReason({
           placeholder="Required, and written to the audit log."
           className="min-w-52 flex-1"
         />
-        <Button
-          type="submit"
-          size="sm"
-          variant="destructive"
-          disabled={!ready}
-        >
+        <Button type="submit" size="sm" variant="destructive" disabled={!ready}>
           {busy ? "Working…" : confirmLabel}
         </Button>
         <Button
@@ -837,7 +823,9 @@ export function ConfirmButton({
       size="sm"
       className={className}
       disabled={disabled}
-      title={armed ? "Click again to confirm. This cannot be undone." : undefined}
+      title={
+        armed ? "Click again to confirm. This cannot be undone." : undefined
+      }
       onClick={() => {
         if (armed) {
           setArmed(false);

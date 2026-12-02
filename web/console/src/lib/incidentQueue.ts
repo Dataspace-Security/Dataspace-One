@@ -20,7 +20,10 @@ import { isOverdue, type InboxTab } from "./inbox";
  * channel, under which policy.
  */
 export function incidentSentence(
-  incident: Pick<Incident, "channel" | "event_count" | "policy_name" | "summary">,
+  incident: Pick<
+    Incident,
+    "channel" | "event_count" | "policy_name" | "summary"
+  >,
 ): string {
   // With the incident's top event in brief (the server sends it on every
   // incident row), the plain sentence the mockup shows: "Copied a file with

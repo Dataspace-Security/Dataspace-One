@@ -80,7 +80,8 @@ export function Login({
   const [sharedGoogle, setSharedGoogle] = useState(false);
   // Back from Google with more than one workspace to pick from.
   const [googleChoosing, setGoogleChoosing] = useState(
-    () => new URLSearchParams(window.location.search).get("google_choose") === "1",
+    () =>
+      new URLSearchParams(window.location.search).get("google_choose") === "1",
   );
 
   useEffect(() => {
@@ -161,7 +162,10 @@ export function Login({
       ? [{ id: "token" as const, label: "Access token", icon: KeyRound }]
       : []),
   ];
-  const activeTab = activeLoginTab(tab, tabs.map((t) => t.id));
+  const activeTab = activeLoginTab(
+    tab,
+    tabs.map((t) => t.id),
+  );
 
   return (
     <div className="login">
@@ -209,10 +213,7 @@ export function Login({
 
           {activeTab === "local" ? (
             <>
-              <LocalPasswordTab
-                onSignedIn={onSignedIn}
-                setError={setError}
-              />
+              <LocalPasswordTab onSignedIn={onSignedIn} setError={setError} />
               <Button
                 type="button"
                 variant="ghost"
@@ -388,19 +389,32 @@ function MoreOptions({
             </button>
           ) : null}
           <ul className="flex list-disc flex-col gap-1.5 rounded-[10px] border border-border bg-muted/50 py-3 pr-3.5 pl-7 text-foreground-secondary">
-            <li>Check the workspace name; your owner or admin can tell you what it is.</li>
+            <li>
+              Check the workspace name; your owner or admin can tell you what it
+              is.
+            </li>
             {emailCode ? (
-              <li>Codes are sent by email: look in spam, and ask for a new code if it stopped working.</li>
+              <li>
+                Codes are sent by email: look in spam, and ask for a new code if
+                it stopped working.
+              </li>
             ) : null}
             {sso ? (
-              <li>If the identity provider is down, a workspace owner can still get in with Owner recovery and the recovery code.</li>
+              <li>
+                If the identity provider is down, a workspace owner can still
+                get in with Owner recovery and the recovery code.
+              </li>
             ) : null}
             <li>
-              A new member signs in from their invitation; an owner or admin can resend it from Members.
+              A new member signs in from their invitation; an owner or admin can
+              resend it from Members.
             </li>
             <li>
-              The <Link to="/status" className="text-link hover:underline">Status</Link> page
-              says whether the service is having trouble.
+              The{" "}
+              <Link to="/status" className="text-link hover:underline">
+                Status
+              </Link>{" "}
+              page says whether the service is having trouble.
             </li>
           </ul>
         </div>
@@ -744,7 +758,12 @@ function OTPTab({
             placeholder="000000"
           />
         </div>
-        <Button variant="default" type="submit" className="h-[42px] w-full" disabled={busy || code.length !== 6}>
+        <Button
+          variant="default"
+          type="submit"
+          className="h-[42px] w-full"
+          disabled={busy || code.length !== 6}
+        >
           {busy ? "Verifying…" : "Verify and sign in"}
         </Button>
         <Button
@@ -808,7 +827,12 @@ function OTPTab({
           {note}
         </p>
       ) : null}
-      <Button variant="default" type="submit" className="h-[42px] w-full" disabled={busy}>
+      <Button
+        variant="default"
+        type="submit"
+        className="h-[42px] w-full"
+        disabled={busy}
+      >
         <Mail size={16} strokeWidth={2} />
         {busy ? "Sending…" : "Email me a code"}
       </Button>
@@ -851,7 +875,12 @@ function TokenTab({ onSignedIn }: { onSignedIn: (info: SessionInfo) => void }) {
           />
         </div>
         {error ? <Notice>{error}</Notice> : null}
-        <Button variant="outline" type="submit" className="h-[42px] w-full" disabled={busy}>
+        <Button
+          variant="outline"
+          type="submit"
+          className="h-[42px] w-full"
+          disabled={busy}
+        >
           {busy ? "Signing in…" : "Sign in with a token"}
         </Button>
       </form>
@@ -1035,7 +1064,11 @@ function RecoveryTab({
         />
       </div>
       {note ? <Notice tone="warning">{note}</Notice> : null}
-      <Button type="submit" className="h-[42px] w-full" disabled={busy || !complete}>
+      <Button
+        type="submit"
+        className="h-[42px] w-full"
+        disabled={busy || !complete}
+      >
         {busy ? "Checking…" : "Continue"}
       </Button>
       <Button
@@ -1084,7 +1117,9 @@ function EmailFirst({
   );
   const [unmatched, setUnmatched] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
-  const [codeStep, setCodeStep] = useState<{ email: string; note: string } | undefined>();
+  const [codeStep, setCodeStep] = useState<
+    { email: string; note: string } | undefined
+  >();
   const [lastAsked, setLastAsked] = useState("");
 
   const tenant = found?.tenant || organisation.trim();
@@ -1095,14 +1130,25 @@ function EmailFirst({
   const knownFromStart = Boolean(methods.tenant);
   const domain = (found as AuthMethodsP3 | undefined)?.domain;
   const hint =
-    found && (found as AuthMethodsP3).discovered && domain && (found.oidc || found.saml)
-      ? ssoHint(domain, found.oidc ? found.oidc_provider : undefined, found.email_otp, false)
+    found &&
+    (found as AuthMethodsP3).discovered &&
+    domain &&
+    (found.oidc || found.saml)
+      ? ssoHint(
+          domain,
+          found.oidc ? found.oidc_provider : undefined,
+          found.email_otp,
+          false,
+        )
       : undefined;
 
-  const looksLikeEmail = (v: string) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.trim());
+  const looksLikeEmail = (v: string) =>
+    /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v.trim());
 
   /** Ask which workspace the address's domain belongs to. */
-  const discover = async (address: string): Promise<AuthMethodsP3 | undefined> => {
+  const discover = async (
+    address: string,
+  ): Promise<AuthMethodsP3 | undefined> => {
     const a = address.trim().toLowerCase();
     if (!looksLikeEmail(a)) return undefined;
     setLastAsked(a);
@@ -1120,7 +1166,9 @@ function EmailFirst({
       }
       return knownFromStart ? methods : undefined;
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not check that address");
+      setError(
+        err instanceof Error ? err.message : "Could not check that address",
+      );
       return undefined;
     }
   };
@@ -1158,7 +1206,8 @@ function EmailFirst({
     try {
       let m: AuthMethods | undefined = found;
       if (!knownFromStart && address !== lastAsked) m = await discover(address);
-      if (!m?.tenant && organisation.trim()) m = await api.authMethods(organisation.trim());
+      if (!m?.tenant && organisation.trim())
+        m = await api.authMethods(organisation.trim());
       const slug = m?.tenant || organisation.trim();
       if (!m || !slug) {
         if (!unmatched) setUnmatched(address.split("@")[1]);
@@ -1172,7 +1221,9 @@ function EmailFirst({
         setBusy(false);
         return;
       }
-      setError("This workspace has no sign-in method this page can offer. Ask your workspace owner.");
+      setError(
+        "This workspace has no sign-in method this page can offer. Ask your workspace owner.",
+      );
       setBusy(false);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not continue");
@@ -1199,7 +1250,8 @@ function EmailFirst({
   // The shared Google button, unless the workspace's own provider button
   // already says "Continue with Google".
   const showSharedGoogle =
-    !!sharedGoogle && !(ownProviderRow && found?.oidc && found.oidc_provider === "google");
+    !!sharedGoogle &&
+    !(ownProviderRow && found?.oidc && found.oidc_provider === "google");
   const showProviderRow = ownProviderRow || showSharedGoogle;
 
   return (
@@ -1207,9 +1259,7 @@ function EmailFirst({
       {showProviderRow ? (
         <div className="flex flex-col gap-2.5">
           {ownProviderRow && found?.oidc ? (
-            <InfoTooltip
-              text={idp ? idp.title : providerTooltip(found)}
-            >
+            <InfoTooltip text={idp ? idp.title : providerTooltip(found)}>
               <Button
                 className={cn("button-sso idp-btn", "w-full")}
                 type="button"
@@ -1255,7 +1305,8 @@ function EmailFirst({
         {unmatched && !methods.tenant ? (
           <>
             <p className="tile-note" role="status" style={{ marginBottom: 12 }}>
-              We couldn&rsquo;t match {unmatched} to a workspace. Enter your workspace name.
+              We couldn&rsquo;t match {unmatched} to a workspace. Enter your
+              workspace name.
             </p>
             <div className="field">
               <label htmlFor="organisation">Organisation</label>
@@ -1288,7 +1339,8 @@ function EmailFirst({
               onChange={(e) => setEmail(e.target.value)}
               onBlur={() => {
                 const a = email.trim().toLowerCase();
-                if (!knownFromStart && looksLikeEmail(a) && a !== lastAsked) void discover(a);
+                if (!knownFromStart && looksLikeEmail(a) && a !== lastAsked)
+                  void discover(a);
               }}
               placeholder="you@company.com"
             />
@@ -1300,7 +1352,11 @@ function EmailFirst({
             role="status"
             data-testid="sso-hint"
           >
-            <ShieldCheck size={14} aria-hidden="true" className="mt-0.5 shrink-0" />
+            <ShieldCheck
+              size={14}
+              aria-hidden="true"
+              className="mt-0.5 shrink-0"
+            />
             <span>
               <strong>{hint.split(".")[0]}.</strong>
               {hint.slice(hint.indexOf(".") + 1)}
@@ -1308,12 +1364,19 @@ function EmailFirst({
           </p>
         ) : null}
         <InfoTooltip text="Checks how your email domain signs in, then takes you to that sign-in step.">
-          <Button variant="default" type="submit" className="h-[42px] w-full" disabled={busy}>
+          <Button
+            variant="default"
+            type="submit"
+            className="h-[42px] w-full"
+            disabled={busy}
+          >
             {busy ? "Checking…" : "Continue"}
             <ArrowRight size={16} aria-hidden="true" />
           </Button>
         </InfoTooltip>
-        {found?.email_otp && (found.oidc || found.saml) && looksLikeEmail(email) ? (
+        {found?.email_otp &&
+        (found.oidc || found.saml) &&
+        looksLikeEmail(email) ? (
           <button
             type="button"
             className="mt-2 flex w-full justify-center text-[13px] font-medium text-link hover:underline"
@@ -1323,7 +1386,11 @@ function EmailFirst({
               setError(undefined);
               sendCode(tenant, email.trim().toLowerCase())
                 .catch((err) =>
-                  setError(err instanceof Error ? err.message : "Could not send a code"),
+                  setError(
+                    err instanceof Error
+                      ? err.message
+                      : "Could not send a code",
+                  ),
                 )
                 .finally(() => setBusy(false));
             }}

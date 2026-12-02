@@ -633,9 +633,7 @@ export function retrievalNoticeSentence(r: {
   if (r.agent_notified === true) return "A notice was shown on the device.";
   if (r.agent_notified === false) {
     const why = r.notify_reason ? NOTICE_REASONS[r.notify_reason] : undefined;
-    return why
-      ? `No notice was shown (${why}).`
-      : "No notice was shown.";
+    return why ? `No notice was shown (${why}).` : "No notice was shown.";
   }
   return "";
 }

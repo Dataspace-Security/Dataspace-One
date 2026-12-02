@@ -1,10 +1,18 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/api", async () => {
-  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
   return {
     ...actual,
     api: {
@@ -37,7 +45,9 @@ const unsigned = { signed: false };
 const sha = "0123456789abcdef".repeat(4);
 
 function manifest(signed: boolean): InstallersManifest {
-  const gpg = signed ? { signed: true, scheme: "gpg", verified_by: "rpm -K" } : unsigned;
+  const gpg = signed
+    ? { signed: true, scheme: "gpg", verified_by: "rpm -K" }
+    : unsigned;
   return {
     schema: 1,
     version: "0.1.7",
@@ -50,7 +60,13 @@ function manifest(signed: boolean): InstallersManifest {
         version: "0.1.7",
         size: 9_812_000,
         sha256: sha,
-        signature: signed ? { signed: true, scheme: "authenticode", verified_by: "signtool verify /pa" } : unsigned,
+        signature: signed
+          ? {
+              signed: true,
+              scheme: "authenticode",
+              verified_by: "signtool verify /pa",
+            }
+          : unsigned,
       },
       {
         file: "dssone-agent_0.1.7-1_amd64.deb",
@@ -60,7 +76,13 @@ function manifest(signed: boolean): InstallersManifest {
         version: "0.1.7",
         size: 10_513_714,
         sha256: "f".repeat(64),
-        signature: signed ? { signed: true, scheme: "apt-repository", verified_by: "gpgv InRelease; Packages SHA256" } : unsigned,
+        signature: signed
+          ? {
+              signed: true,
+              scheme: "apt-repository",
+              verified_by: "gpgv InRelease; Packages SHA256",
+            }
+          : unsigned,
       },
       {
         file: "dssone-agent-0.1.7-1.x86_64.rpm",
@@ -78,7 +100,9 @@ function manifest(signed: boolean): InstallersManifest {
         kind: "apt",
         files: ["Packages", "Release", ...(signed ? ["InRelease"] : [])],
         ...(signed ? { key: "dssone-archive-keyring.gpg" } : {}),
-        signature: signed ? { signed: true, scheme: "gpg", verified_by: "gpgv" } : unsigned,
+        signature: signed
+          ? { signed: true, scheme: "gpg", verified_by: "gpgv" }
+          : unsigned,
       },
     ],
   };
@@ -102,7 +126,15 @@ function renderPage(url = "/devices/add") {
   return render(
     <MemoryRouter initialEntries={[url]}>
       <Enrollment
-        session={{ user_id: "u", tenant_id: "t", email: "a@acme.in", role: "admin", may_view_evidence: false } as never}
+        session={
+          {
+            user_id: "u",
+            tenant_id: "t",
+            email: "a@acme.in",
+            role: "admin",
+            may_view_evidence: false,
+          } as never
+        }
         onUnauthenticated={() => {}}
       />
     </MemoryRouter>,
@@ -116,9 +148,14 @@ beforeEach(() => {
   m.deviceGroups!.mockResolvedValue([]);
   m.authMethods!.mockResolvedValue({ agent_distribution_enabled: true });
   m.devices!.mockResolvedValue([]);
-  m.home!.mockResolvedValue({ counts: { live: 9, offline: 2, protected: 8, quarantined: 1 } });
+  m.home!.mockResolvedValue({
+    counts: { live: 9, offline: 2, protected: 8, quarantined: 1 },
+  });
   writeText = vi.fn().mockResolvedValue(undefined);
-  Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+  Object.defineProperty(navigator, "clipboard", {
+    value: { writeText },
+    configurable: true,
+  });
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -140,15 +177,23 @@ describe("Add devices: packaged installers (G7)", () => {
     stubFetch(manifest(false));
     renderPage();
     const band = await screen.findByTestId("add-devices-stat-band");
-    await waitFor(() => expect(within(band).getByText("Unsigned")).toBeTruthy());
-    expect(within(band).getByText("3 installers, none signed yet")).toBeTruthy();
+    await waitFor(() =>
+      expect(within(band).getByText("Unsigned")).toBeTruthy(),
+    );
+    expect(
+      within(band).getByText("3 installers, none signed yet"),
+    ).toBeTruthy();
     expect(within(band).queryByText("Signed")).toBeNull();
 
     const windows = screen.getByRole("radio", { name: /^Windows/ });
-    expect(within(windows).getByTestId("trust-chip").textContent).toContain("Unsigned");
+    expect(within(windows).getByTestId("trust-chip").textContent).toContain(
+      "Unsigned",
+    );
     // macOS has no installer here: Not published, never "Notarized".
     const mac = screen.getByRole("radio", { name: /^macOS/ });
-    expect(within(mac).getByTestId("trust-chip").textContent).toContain("Not published");
+    expect(within(mac).getByTestId("trust-chip").textContent).toContain(
+      "Not published",
+    );
     expect(screen.queryByText("Notarized")).toBeNull();
     expect(screen.queryByText("Signed repo")).toBeNull();
   });
@@ -162,8 +207,14 @@ describe("Add devices: packaged installers (G7)", () => {
     expect(line.textContent).toContain("9.8 MB");
     expect(line.textContent).toContain("v0.1.7");
     const dl = within(line).getByRole("link", { name: /Download \.msi/ });
-    expect(dl.getAttribute("href")).toBe("/downloads/agent/DataspaceOneAgent-x64.msi");
-    fireEvent.click(within(line).getByRole("button", { name: "Copy SHA-256 of DataspaceOneAgent-x64.msi" }));
+    expect(dl.getAttribute("href")).toBe(
+      "/downloads/agent/DataspaceOneAgent-x64.msi",
+    );
+    fireEvent.click(
+      within(line).getByRole("button", {
+        name: "Copy SHA-256 of DataspaceOneAgent-x64.msi",
+      }),
+    );
     await waitFor(() => expect(writeText).toHaveBeenCalledWith(sha));
     // Showing the package mints no code.
     expect(m.createEnrollmentToken).not.toHaveBeenCalled();
@@ -178,9 +229,11 @@ describe("Add devices: packaged installers (G7)", () => {
     const lin = cards.querySelector('[data-os="linux"]') as HTMLElement;
     expect(win.textContent).toContain("DataspaceOneAgent-x64.msi");
     expect(win.textContent).toContain("Intune · ConfigMgr · GPO");
-    expect(within(win).getByRole("link", { name: "Download DataspaceOneAgent-x64.msi" }).getAttribute("href")).toBe(
-      "/downloads/agent/DataspaceOneAgent-x64.msi",
-    );
+    expect(
+      within(win)
+        .getByRole("link", { name: "Download DataspaceOneAgent-x64.msi" })
+        .getAttribute("href"),
+    ).toBe("/downloads/agent/DataspaceOneAgent-x64.msi");
     expect(mac.textContent).toContain("Not published on this server");
     expect(within(mac).queryByRole("link")).toBeNull();
     expect(lin.textContent).toContain(".deb / .rpm");
@@ -195,12 +248,18 @@ describe("Add devices: packaged installers (G7)", () => {
     stubFetch(manifest(true));
     renderPage();
     const band = await screen.findByTestId("add-devices-stat-band");
-    await waitFor(() => expect(within(band).getByText("installers verified")).toBeTruthy());
+    await waitFor(() =>
+      expect(within(band).getByText("installers verified")).toBeTruthy(),
+    );
     expect(within(band).getByText("Signed")).toBeTruthy();
     const windows = screen.getByRole("radio", { name: /^Windows/ });
-    expect(within(windows).getByTestId("trust-chip").textContent).toContain("Signed");
+    expect(within(windows).getByTestId("trust-chip").textContent).toContain(
+      "Signed",
+    );
     const linux = screen.getByRole("radio", { name: /^Linux/ });
-    expect(within(linux).getByTestId("trust-chip").textContent).toContain("Signed repo");
+    expect(within(linux).getByTestId("trust-chip").textContent).toContain(
+      "Signed repo",
+    );
   });
 
   for (const [name, served] of [
@@ -212,12 +271,16 @@ describe("Add devices: packaged installers (G7)", () => {
       renderPage();
       const band = await screen.findByTestId("add-devices-stat-band");
       await waitFor(() =>
-        expect(within(band).getByText("no signed installers published")).toBeTruthy(),
+        expect(
+          within(band).getByText("no signed installers published"),
+        ).toBeTruthy(),
       );
       expect(within(band).getByText("Unsigned")).toBeTruthy();
       for (const os of [/^macOS/, /^Linux/]) {
         const card = screen.getByRole("radio", { name: os });
-        expect(within(card).getByTestId("trust-chip").textContent).toContain("Not published");
+        expect(within(card).getByTestId("trust-chip").textContent).toContain(
+          "Not published",
+        );
       }
       fireEvent.click(screen.getByRole("radio", { name: /^Windows/ }));
       expect(await screen.findByText("Unsigned script")).toBeTruthy();
@@ -233,6 +296,10 @@ describe("Add devices: packaged installers (G7)", () => {
     await screen.findByText("Off");
     expect(screen.queryByTestId("package-cards")).toBeNull();
     expect(screen.queryByTestId("trust-chip")).toBeNull();
-    expect((globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.some(([u]) => String(u).endsWith("installers.json"))).toBe(false);
+    expect(
+      (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls.some(([u]) =>
+        String(u).endsWith("installers.json"),
+      ),
+    ).toBe(false);
   });
 });

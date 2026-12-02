@@ -24,22 +24,31 @@ import { Input } from "@/components/ui/input";
 
 const DAY = (iso?: string) =>
   iso
-    ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+    ? new Date(iso).toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+      })
     : "—";
 
-const SCOPE_TEXT: Record<Exclude<RotateScope, "all">, { label: string; ask: string; done: string; pending: string; hint: string }> = {
+const SCOPE_TEXT: Record<
+  Exclude<RotateScope, "all">,
+  { label: string; ask: string; done: string; pending: string; hint: string }
+> = {
   codes: {
     label: "Rotate codes…",
     ask: "Every uninstall code issued so far stops working as each device checks in; certificates are not touched.",
     done: "Uninstall codes rotated. Each device takes its new code at its next heartbeat.",
-    pending: "Code rotation requested. Nothing changes until a second person approves it in Change approvals.",
+    pending:
+      "Code rotation requested. Nothing changes until a second person approves it in Change approvals.",
     hint: "Replaces every device's uninstall code; codes already used aren't affected.",
   },
   certificates: {
     label: "Rotate now…",
     ask: "Every device is told to renew its certificate at its next heartbeat; uninstall codes are not touched.",
     done: "Certificates rotated. Each device renews its own at its next heartbeat.",
-    pending: "Certificate rotation requested. Nothing changes until a second person approves it in Change approvals.",
+    pending:
+      "Certificate rotation requested. Nothing changes until a second person approves it in Change approvals.",
     hint: "Has every device renew its certificate at its next heartbeat; its current one keeps working until then.",
   },
 };
@@ -70,7 +79,10 @@ export function ScopedRotate({
       const out = await agentSecurityDetailApi.rotate(scope, reason.trim());
       setAsking(false);
       setReason("");
-      onDone(isPendingChange(out) ? t.pending : t.done, isPendingChange(out) ? "info" : "success");
+      onDone(
+        isPendingChange(out) ? t.pending : t.done,
+        isPendingChange(out) ? "info" : "success",
+      );
     } catch (err) {
       onError(err instanceof Error ? err.message : "Could not rotate");
     } finally {
@@ -104,11 +116,17 @@ export function ScopedRotate({
         if (!problem && !busy) void go();
       }}
     >
-      <span className="block text-[13px] text-foreground-secondary">{t.ask}</span>
+      <span className="block text-[13px] text-foreground-secondary">
+        {t.ask}
+      </span>
       <Input
         className="mt-2"
         aria-label={gated ? "Reason (required)" : "Reason (optional)"}
-        placeholder={gated ? "Why: the approver reads this" : "Why (optional): written to the audit log"}
+        placeholder={
+          gated
+            ? "Why: the approver reads this"
+            : "Why (optional): written to the audit log"
+        }
         maxLength={500}
         autoFocus
         value={reason}
@@ -118,12 +136,20 @@ export function ScopedRotate({
         <Button type="submit" size="sm" disabled={busy || !!problem}>
           {busy ? "Working…" : gated ? "Ask for approval" : "Rotate"}
         </Button>
-        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => setAsking(false)}>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => setAsking(false)}
+        >
           Cancel
         </Button>
       </div>
       {problem && reason ? (
-        <span className="mt-1.5 block text-[12.5px] font-medium text-tone-danger-fg">{problem}</span>
+        <span className="mt-1.5 block text-[12.5px] font-medium text-tone-danger-fg">
+          {problem}
+        </span>
       ) : null}
     </form>
   );
@@ -155,7 +181,9 @@ export function UpdateModeControl({
           : "Agent updates widen ring by ring again as their health allows.",
       );
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not change the update mode");
+      onError(
+        err instanceof Error ? err.message : "Could not change the update mode",
+      );
     } finally {
       setBusy(false);
     }
@@ -191,9 +219,14 @@ export function UpdateModeControl({
         </InfoTooltip>
       )}
       {mode === "hold_at_pilot" && detail.policy.held_at ? (
-        <span className="text-[12px] text-tone-warning-fg" title={absoluteTime(detail.policy.held_at)}>
+        <span
+          className="text-[12px] text-tone-warning-fg"
+          title={absoluteTime(detail.policy.held_at)}
+        >
           Held {relativeTime(detail.policy.held_at)}
-          {detail.policy.held_by_email ? ` by ${detail.policy.held_by_email}` : ""}
+          {detail.policy.held_by_email
+            ? ` by ${detail.policy.held_by_email}`
+            : ""}
         </span>
       ) : null}
     </div>
@@ -225,10 +258,18 @@ function Row({
           <h3 className="text-sm leading-[21px] font-semibold">{title}</h3>
           {chip}
         </div>
-        <p className="mt-0.5 max-w-[640px] text-[13px] leading-[1.5] text-foreground-secondary">{children}</p>
-        {meta ? <div className="mt-1 text-[12px] text-muted-foreground">{meta}</div> : null}
+        <p className="mt-0.5 max-w-[640px] text-[13px] leading-[1.5] text-foreground-secondary">
+          {children}
+        </p>
+        {meta ? (
+          <div className="mt-1 text-[12px] text-muted-foreground">{meta}</div>
+        ) : null}
       </div>
-      {controls ? <div className="flex shrink-0 flex-wrap items-center gap-2.5">{controls}</div> : null}
+      {controls ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+          {controls}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -259,10 +300,15 @@ export function CertificatesGroup({
     setBusy(true);
     try {
       const out = await agentSecurityDetailApi.setPolicy(
-        on ? { auto_rotate: true, rotate_every_days: every } : { auto_rotate: false },
+        on
+          ? { auto_rotate: true, rotate_every_days: every }
+          : { auto_rotate: false },
       );
       if (isPendingChange(out))
-        onDone("Turning on automatic rotation waits for a second person in Change approvals.", "info");
+        onDone(
+          "Turning on automatic rotation waits for a second person in Change approvals.",
+          "info",
+        );
       else
         onDone(
           on
@@ -271,7 +317,9 @@ export function CertificatesGroup({
           "success",
         );
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not change the schedule");
+      onError(
+        err instanceof Error ? err.message : "Could not change the schedule",
+      );
     } finally {
       setBusy(false);
     }
@@ -286,7 +334,10 @@ export function CertificatesGroup({
           <>
             {" "}
             (
-            <Link to={`/devices/${c.soonest_expiry_device_id}`} className="text-link underline-offset-2 hover:underline">
+            <Link
+              to={`/devices/${c.soonest_expiry_device_id}`}
+              className="text-link underline-offset-2 hover:underline"
+            >
               {c.soonest_expiry_device}
             </Link>
             )
@@ -297,17 +348,30 @@ export function CertificatesGroup({
   for (const s of c.stale.slice(0, 2))
     meta.push(
       <span key={s.device_id}>
-        <Link to={`/devices/${s.device_id}`} className="text-link underline-offset-2 hover:underline">
+        <Link
+          to={`/devices/${s.device_id}`}
+          className="text-link underline-offset-2 hover:underline"
+        >
           {s.hostname}
         </Link>
-        {s.last_seen ? ` hasn't reported since ${DAY(s.last_seen)}` : "'s certificate expired"} and will need re-enrolling
+        {s.last_seen
+          ? ` hasn't reported since ${DAY(s.last_seen)}`
+          : "'s certificate expired"}{" "}
+        and will need re-enrolling
       </span>,
     );
   if (c.expired > c.stale.length)
-    meta.push(<span key="more">{c.expired - c.stale.length} more expired</span>);
+    meta.push(
+      <span key="more">{c.expired - c.stale.length} more expired</span>,
+    );
   if (c.pending_renewal > 0)
-    meta.push(<span key="pend">{c.pending_renewal} still to renew after the last rotation</span>);
-  if (c.ca_expiry) meta.push(<span key="ca">workspace CA expires {DAY(c.ca_expiry)}</span>);
+    meta.push(
+      <span key="pend">
+        {c.pending_renewal} still to renew after the last rotation
+      </span>,
+    );
+  if (c.ca_expiry)
+    meta.push(<span key="ca">workspace CA expires {DAY(c.ca_expiry)}</span>);
 
   const scheduleHint = pol.auto_rotate
     ? `Every agent secret (codes, certificates and signed settings) rotates every ${pol.rotate_every_days} days${detail.next_auto_rotation ? `; next on ${DAY(detail.next_auto_rotation)}` : ""}. When off, devices still renew their own certificates.`
@@ -316,7 +380,9 @@ export function CertificatesGroup({
   return (
     <section aria-label="Certificates">
       <div className="mb-2.5">
-        <h2 className="text-[13px] font-semibold text-foreground-secondary">Certificates</h2>
+        <h2 className="text-[13px] font-semibold text-foreground-secondary">
+          Certificates
+        </h2>
       </div>
       <div className="rounded-lg border border-border bg-card shadow-sm">
         <Row
@@ -351,7 +417,13 @@ export function CertificatesGroup({
           controls={
             isOwner ? (
               <>
-                <ScopedRotate scope="certificates" gated={gated} available={detail.available} onDone={onDone} onError={onError} />
+                <ScopedRotate
+                  scope="certificates"
+                  gated={gated}
+                  available={detail.available}
+                  onDone={onDone}
+                  onError={onError}
+                />
                 <InfoTooltip text={scheduleHint}>
                   <span className="inline-flex items-center gap-2">
                     <Switch
@@ -369,7 +441,12 @@ export function CertificatesGroup({
                     className="h-8 rounded-md border border-border bg-background px-2 text-[13px]"
                     value={pol.rotate_every_days}
                     disabled={busy}
-                    onChange={(e) => void setSchedule(true, Number(e.target.value) as 30 | 90 | 180 | 365)}
+                    onChange={(e) =>
+                      void setSchedule(
+                        true,
+                        Number(e.target.value) as 30 | 90 | 180 | 365,
+                      )
+                    }
                   >
                     {EVERY.map((d) => (
                       <option key={d} value={d}>
@@ -381,13 +458,16 @@ export function CertificatesGroup({
               </>
             ) : (
               <span className="text-[12.5px] text-muted-foreground">
-                {pol.auto_rotate ? `Rotates every ${pol.rotate_every_days} days` : "No rotation schedule"}
+                {pol.auto_rotate
+                  ? `Rotates every ${pol.rotate_every_days} days`
+                  : "No rotation schedule"}
               </span>
             )
           }
         >
-          Each device proves who it is with its own certificate, valid for {detail.device_cert_validity_days} days.
-          A device renews its own half-way through, the next time it reports.
+          Each device proves who it is with its own certificate, valid for{" "}
+          {detail.device_cert_validity_days} days. A device renews its own
+          half-way through, the next time it reports.
           {pol.auto_rotate && detail.next_auto_rotation
             ? ` Every agent secret also rotates every ${pol.rotate_every_days} days; next on ${DAY(detail.next_auto_rotation)}.`
             : ""}
@@ -408,14 +488,25 @@ export function CertificatesGroup({
             }
             meta={
               !server.covers_host && server.host ? (
-                <span className="text-tone-danger-fg">It does not cover {server.host}, so devices will fail to connect.</span>
+                <span className="text-tone-danger-fg">
+                  It does not cover {server.host}, so devices will fail to
+                  connect.
+                </span>
               ) : undefined
             }
           >
-            <span className="font-mono text-[12.5px]">{server.host || server.subject || server.names[0]}</span>
-            {server.self_signed ? " · self-signed" : server.issuer ? ` · issued by ${server.issuer}` : ""}
+            <span className="font-mono text-[12.5px]">
+              {server.host || server.subject || server.names[0]}
+            </span>
+            {server.self_signed
+              ? " · self-signed"
+              : server.issuer
+                ? ` · issued by ${server.issuer}`
+                : ""}
             {" · expires "}
-            <span title={absoluteTime(server.not_after)}>{DAY(server.not_after)}</span>
+            <span title={absoluteTime(server.not_after)}>
+              {DAY(server.not_after)}
+            </span>
           </Row>
         ) : null}
       </div>

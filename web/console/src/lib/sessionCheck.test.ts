@@ -22,7 +22,11 @@ describe("the start-up session check", () => {
       new ApiError(429, "too many attempts", undefined, undefined, 12),
       0,
     );
-    expect(f).toEqual({ kind: "retry", delayMs: 12_000, reason: "rate-limited" });
+    expect(f).toEqual({
+      kind: "retry",
+      delayMs: 12_000,
+      reason: "rate-limited",
+    });
     expect(reconnectingText(f)).toBe(
       "Reconnecting… The server asked us to slow down. Trying again in 12 s.",
     );
@@ -56,7 +60,9 @@ describe("the start-up session check", () => {
   });
 
   it("treats any other refusal as signed out, as before", () => {
-    expect(classifySessionError(new ApiError(403, "forbidden"), 0).kind).toBe("out");
+    expect(classifySessionError(new ApiError(403, "forbidden"), 0).kind).toBe(
+      "out",
+    );
     expect(classifySessionError(new ApiError(400, "bad"), 0).kind).toBe("out");
   });
 });
@@ -66,10 +72,13 @@ describe("Retry-After on an API error", () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue(
-        new Response(JSON.stringify({ error: "too many attempts; try again later" }), {
-          status: 429,
-          headers: { "Retry-After": "300" },
-        }),
+        new Response(
+          JSON.stringify({ error: "too many attempts; try again later" }),
+          {
+            status: 429,
+            headers: { "Retry-After": "300" },
+          },
+        ),
       ),
     );
     const err = (await api.session().catch((e) => e)) as ApiError;

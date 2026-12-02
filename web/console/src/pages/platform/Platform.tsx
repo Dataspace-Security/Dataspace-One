@@ -206,7 +206,10 @@ function OperatorSignIn({
               </button>
               <button
                 type="button"
-                className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
+                className={cn(
+                  buttonVariants({ variant: "outline", size: "sm" }),
+                  "login-link-button",
+                )}
                 onClick={() => {
                   setSent(false);
                   setCode("");

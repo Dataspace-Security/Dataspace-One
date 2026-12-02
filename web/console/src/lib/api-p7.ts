@@ -29,7 +29,12 @@ export interface DeviceFacts {
   collected_at?: string;
   reported_at?: string;
   /** Only for the roles that read tamper state. */
-  tamper?: { reported: boolean; protected: boolean; detected: boolean; at?: string };
+  tamper?: {
+    reported: boolean;
+    protected: boolean;
+    detected: boolean;
+    at?: string;
+  };
 }
 
 export interface GroupChange {
@@ -43,7 +48,12 @@ export interface GroupChange {
 
 export interface InstallOnDeviceResult {
   mode: "triggered" | "deployment";
-  trigger?: { trigger_id: string; requested: number; ignore_window: boolean; endpoints: string[] };
+  trigger?: {
+    trigger_id: string;
+    requested: number;
+    ignore_window: boolean;
+    endpoints: string[];
+  };
   deployment?: PatchDeployment & { approvals_required?: number };
 }
 
@@ -123,7 +133,12 @@ export interface SoftwareSummary {
 /* --- File integrity ------------------------------------------------------- */
 
 export type FimOp = "created" | "modified" | "deleted" | "permissions";
-export const FIM_OPS: FimOp[] = ["created", "modified", "deleted", "permissions"];
+export const FIM_OPS: FimOp[] = [
+  "created",
+  "modified",
+  "deleted",
+  "permissions",
+];
 
 export interface FimWatch {
   id: string;
@@ -184,7 +199,12 @@ async function forbiddenAs<T>(p: Promise<T>): Promise<FimLoad<T>> {
   try {
     return await p;
   } catch (err) {
-    if (err && typeof err === "object" && "status" in err && (err as { status: number }).status === 403) {
+    if (
+      err &&
+      typeof err === "object" &&
+      "status" in err &&
+      (err as { status: number }).status === 403
+    ) {
       return { forbidden: true };
     }
     throw err;
@@ -195,7 +215,9 @@ export const fleetApi = {
   deviceFacts: (id: string) =>
     request<DeviceFacts>(`/api/v1/devices/${encodeURIComponent(id)}/facts`),
   listDeviceFacts: () =>
-    request<{ facts: DeviceFacts[] }>("/api/v1/devices/facts").then((r) => r.facts ?? []),
+    request<{ facts: DeviceFacts[] }>("/api/v1/devices/facts").then(
+      (r) => r.facts ?? [],
+    ),
   setDeviceGroup: (id: string, groupId: string | null, reason: string) =>
     request<GroupChange>(`/api/v1/devices/${encodeURIComponent(id)}/group`, {
       method: "PUT",
@@ -214,7 +236,9 @@ export const fleetApi = {
       `/api/v1/software/summary${q ? `?q=${encodeURIComponent(q)}` : ""}`,
     ),
   softwarePolicy: () =>
-    request<{ policy: SoftwarePolicy[] }>("/api/v1/software/policy").then((r) => r.policy ?? []),
+    request<{ policy: SoftwarePolicy[] }>("/api/v1/software/policy").then(
+      (r) => r.policy ?? [],
+    ),
   putSoftwarePolicy: (p: {
     name: string;
     publisher: string;
@@ -225,9 +249,15 @@ export const fleetApi = {
     /** Required to change an app already on the list; without it the
      *  server answers 409 software_policy_exists with the entry. */
     replace?: boolean;
-  }) => request<SoftwarePolicy>("/api/v1/software/policy", { method: "PUT", ...json(p) }),
+  }) =>
+    request<SoftwarePolicy>("/api/v1/software/policy", {
+      method: "PUT",
+      ...json(p),
+    }),
   deleteSoftwarePolicy: (id: string) =>
-    request<void>(`/api/v1/software/policy/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    request<void>(`/api/v1/software/policy/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
   fimWatches: (days = 7) =>
     forbiddenAs(request<FimWatches>(`/api/v1/fim/watches?days=${days}`)),
   addFimWatch: (w: {
@@ -235,32 +265,56 @@ export const fleetApi = {
     device_group_id: string | null;
     ops: FimOp[];
     scan_sensitive: boolean;
-  }) => request<FimWatch>("/api/v1/fim/watches", { method: "POST", ...json(w) }),
-  updateFimWatch: (id: string, u: { ops?: FimOp[]; scan_sensitive?: boolean; enabled?: boolean }) =>
-    request<FimWatch>(`/api/v1/fim/watches/${encodeURIComponent(id)}`, { method: "PUT", ...json(u) }),
+  }) =>
+    request<FimWatch>("/api/v1/fim/watches", { method: "POST", ...json(w) }),
+  updateFimWatch: (
+    id: string,
+    u: { ops?: FimOp[]; scan_sensitive?: boolean; enabled?: boolean },
+  ) =>
+    request<FimWatch>(`/api/v1/fim/watches/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      ...json(u),
+    }),
   removeFimWatch: (id: string) =>
-    request<void>(`/api/v1/fim/watches/${encodeURIComponent(id)}`, { method: "DELETE" }),
-  fimChanges: (days = 7, view: "" | "review" | "sensitive" = "", deviceId?: string) => {
+    request<void>(`/api/v1/fim/watches/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+  fimChanges: (
+    days = 7,
+    view: "" | "review" | "sensitive" = "",
+    deviceId?: string,
+  ) => {
     const q = new URLSearchParams({ days: String(days) });
     if (view) q.set("view", view);
     if (deviceId) q.set("device_id", deviceId);
     return forbiddenAs(
-      request<{ capability_enabled: boolean; days: number; changes: FimChange[] }>(
-        `/api/v1/fim/changes?${q}`,
-      ),
+      request<{
+        capability_enabled: boolean;
+        days: number;
+        changes: FimChange[];
+      }>(`/api/v1/fim/changes?${q}`),
     );
   },
-  reviewFimChange: (c: Pick<FimChange, "device_id" | "day" | "path" | "kind">) =>
+  reviewFimChange: (
+    c: Pick<FimChange, "device_id" | "day" | "path" | "kind">,
+  ) =>
     request<FimChange>("/api/v1/fim/changes/review", {
       method: "POST",
-      ...json({ device_id: c.device_id, day: c.day, path: c.path, kind: c.kind }),
+      ...json({
+        device_id: c.device_id,
+        day: c.day,
+        path: c.path,
+        kind: c.kind,
+      }),
     }),
 };
 
 /* --- Pure helpers (tested in api-p7.test.ts) ---------------------------- */
 
 /** "212 GB of 476 GB" and the used share, or undefined when not reported. */
-export function diskWords(f?: DeviceFacts): { text: string; freePct: number } | undefined {
+export function diskWords(
+  f?: DeviceFacts,
+): { text: string; freePct: number } | undefined {
   if (!f?.reported || !f.disk_total_bytes) return undefined;
   const gb = (n: number) => `${Math.round(n / 1024 ** 3)} GB`;
   return {
@@ -270,10 +324,11 @@ export function diskWords(f?: DeviceFacts): { text: string; freePct: number } | 
 }
 
 /** The label the header and Health card give disk encryption. */
-export function encryptionWords(f?: DeviceFacts): { label: string; tone: "success" | "danger" | "neutral" } | undefined {
+export function encryptionWords(
+  f?: DeviceFacts,
+): { label: string; tone: "success" | "danger" | "neutral" } | undefined {
   if (!f?.reported) return undefined;
-  if (f.disk_encryption === "on")
-    return { label: "On", tone: "success" };
+  if (f.disk_encryption === "on") return { label: "On", tone: "success" };
   if (f.disk_encryption === "off") return { label: "Off", tone: "danger" };
   return { label: "Unknown", tone: "neutral" };
 }
@@ -298,7 +353,12 @@ export function softwareStatus(a: SoftwareApp): {
   reason?: string;
 } {
   if (a.policy?.status === "blocked")
-    return { key: "unapproved", label: "Unapproved", tone: "danger", reason: a.policy.category || undefined };
+    return {
+      key: "unapproved",
+      label: "Unapproved",
+      tone: "danger",
+      reason: a.policy.category || undefined,
+    };
   if (a.outdated > 0)
     return {
       key: "outdated",
@@ -307,7 +367,12 @@ export function softwareStatus(a: SoftwareApp): {
       reason: "Behind the newest version in your fleet",
     };
   if (a.policy?.status === "approved")
-    return { key: "approved", label: "Approved", tone: "success", reason: a.policy.category || undefined };
+    return {
+      key: "approved",
+      label: "Approved",
+      tone: "success",
+      reason: a.policy.category || undefined,
+    };
   return { key: "current", label: "Up to date", tone: "success" };
 }
 
@@ -326,9 +391,14 @@ export function shortHash(h?: string): string {
 export function dayTime(iso: string, now = new Date()): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const time = d.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
   const sameDay = (a: Date, b: Date) =>
-    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate();
   if (sameDay(d, now)) return `Today, ${time}`;
   const y = new Date(now);
   y.setDate(y.getDate() - 1);

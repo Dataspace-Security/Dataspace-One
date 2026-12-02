@@ -26,7 +26,9 @@ const errorText = (err: unknown, fallback: string) =>
 export function CopyButton({ text, label }: { text: string; label: string }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   return (
-    <Button variant="outline" size="sm"
+    <Button
+      variant="outline"
+      size="sm"
       type="button"
       aria-label={`Copy ${label}`}
       onClick={async () => {
@@ -69,7 +71,8 @@ export function CodeInput({
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <Input className="login-code-input"
+      <Input
+        className="login-code-input"
         id={id}
         autoFocus={autoFocus}
         inputMode="numeric"
@@ -136,12 +139,16 @@ export function TotpEnrol({
     return (
       <div className="identity-steps">
         {error ? <Notice>{error}</Notice> : null}
-        <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
+        <p
+          className="text-xs text-muted-foreground mt-1.5"
+          style={{ margin: 0 }}
+        >
           Use any authenticator app: Google Authenticator, Microsoft
           Authenticator, 1Password, Authy and the like.
         </p>
         <div className="identity-actions">
-          <Button variant="default"
+          <Button
+            variant="default"
             type="button"
             disabled={busy}
             onClick={() => void start()}
@@ -185,14 +192,16 @@ export function TotpEnrol({
       <CodeInput id="totp-confirm" value={code} onChange={setCode} autoFocus />
       {error ? <Notice>{error}</Notice> : null}
       <div className="identity-actions">
-        <Button variant="default"
+        <Button
+          variant="default"
           type="submit"
           disabled={busy || code.length !== 6}
         >
           {busy ? "Checking…" : "Confirm and turn on"}
         </Button>
         {onCancel ? (
-          <Button variant="outline"
+          <Button
+            variant="outline"
             type="button"
             disabled={busy}
             onClick={onCancel}
@@ -251,7 +260,8 @@ export function PasskeyAdd({
           {busy ? "Waiting for your device…" : "Add a passkey"}
         </Button>
         {onCancel ? (
-          <Button variant="outline"
+          <Button
+            variant="outline"
             type="button"
             disabled={busy}
             onClick={onCancel}
@@ -334,7 +344,10 @@ export function TwoStepCard({
         <Fingerprint size={16} strokeWidth={2} />
         Two-step verification
       </h2>
-      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: -6, marginBottom: 12 }}>
+      <p
+        className="text-xs text-muted-foreground mt-1.5"
+        style={{ marginTop: -6, marginBottom: 12 }}
+      >
         A second factor after your usual sign-in: an authenticator app or a
         passkey. High-risk actions, such as the emergency stop or rotating agent
         secrets, also ask for it again.
@@ -359,7 +372,10 @@ export function TwoStepCard({
             <div className="identity-row">
               <span>
                 <Badge variant="success">
-                  <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+                  <span
+                    className="size-1.5 shrink-0 rounded-full bg-current"
+                    aria-hidden="true"
+                  />
                   On
                 </Badge>{" "}
                 {data.totp.confirmed_at ? (
@@ -398,7 +414,9 @@ export function TwoStepCard({
           ) : (
             <div className="identity-row">
               <span className="muted">Not set up.</span>
-              <Button variant="outline" size="sm"
+              <Button
+                variant="outline"
+                size="sm"
                 type="button"
                 onClick={() => setAdding("totp")}
               >
@@ -426,7 +444,10 @@ export function TwoStepCard({
                     <td>
                       {p.name || <span className="muted">unnamed</span>}
                       {p.backed_up ? (
-                        <div className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
+                        <div
+                          className="text-xs text-muted-foreground mt-1.5"
+                          style={{ margin: 0 }}
+                        >
                           synced across devices
                         </div>
                       ) : null}
@@ -439,7 +460,10 @@ export function TwoStepCard({
                     </td>
                     <td>
                       <ConfirmButton
-                        className={buttonVariants({ variant: "outline", size: "sm" })}
+                        className={buttonVariants({
+                          variant: "outline",
+                          size: "sm",
+                        })}
                         label="Remove"
                         armedLabel="Confirm remove"
                         onConfirm={() =>
@@ -471,7 +495,9 @@ export function TwoStepCard({
               onCancel={() => setAdding(undefined)}
             />
           ) : (
-            <Button variant="outline" size="sm"
+            <Button
+              variant="outline"
+              size="sm"
               type="button"
               style={{ marginTop: 8 }}
               onClick={() => setAdding("passkey")}

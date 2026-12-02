@@ -1,4 +1,11 @@
-import { createContext, Fragment, useContext, useEffect, useRef, useState } from "react";
+import {
+  createContext,
+  Fragment,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { toast } from "sonner";
 import { useSearchParams } from "react-router-dom";
 import {
@@ -116,7 +123,8 @@ export function Audit({
     target_id: params.get("target_id") ?? undefined,
   };
   const actionSel = params.getAll("action");
-  const resultSel = (params.get("result") ?? undefined) as AuditResult | undefined;
+  const resultSel = (params.get("result") ?? undefined) as
+    AuditResult | undefined;
   const windowParam = params.get("window");
   const windowHours =
     windowParam !== null ? Number(windowParam) || 0 : linkedTarget ? 0 : 24 * 7;
@@ -165,9 +173,17 @@ export function Audit({
       : undefined;
   const since30 = new Date(minute - 30 * 24 * 3600_000).toISOString();
 
-  const actions = useAsync(() => (mayRead ? api.auditActions() : Promise.resolve([])), [], {});
+  const actions = useAsync(
+    () => (mayRead ? api.auditActions() : Promise.resolve([])),
+    [],
+    {},
+  );
   // AUD-3: every actor in the log, not only those on the loaded page.
-  const actors = useAsync(() => (mayRead ? auditP8Api.actors() : Promise.resolve([])), [], {});
+  const actors = useAsync(
+    () => (mayRead ? auditP8Api.actors() : Promise.resolve([])),
+    [],
+    {},
+  );
   const filter: AuditFilterP8 = {
     ...filters,
     actions: actionSel,
@@ -188,7 +204,11 @@ export function Audit({
             order: oldestFirst ? "asc" : undefined,
             count: true,
           })
-        : Promise.resolve({ entries: [], nextBefore: undefined, nextAfter: undefined }),
+        : Promise.resolve({
+            entries: [],
+            nextBefore: undefined,
+            nextAfter: undefined,
+          }),
     [key],
     { onUnauthenticated },
   );
@@ -214,8 +234,13 @@ export function Audit({
       setChainNow({ ...r, verified_by: session.email });
       if (announce) {
         if (r.verified)
-          toast.success(`Chain verified · ${r.rows_checked.toLocaleString()} entries checked`);
-        else toast.error(`The chain does not verify after #${r.head_seq.toLocaleString()}`);
+          toast.success(
+            `Chain verified · ${r.rows_checked.toLocaleString()} entries checked`,
+          );
+        else
+          toast.error(
+            `The chain does not verify after #${r.head_seq.toLocaleString()}`,
+          );
       }
       stats.reload();
       log.reload();
@@ -268,9 +293,17 @@ export function Audit({
               </Button>
             </InfoTooltip>
             <InfoTooltip text="Downloads the filtered entries as CSV, in the order the table shows them, with each entry's hash and the one before it so the copy can be checked later; the export is recorded in the audit log.">
-              <Button variant="outline" intent="export" className="px-3.5" asChild>
+              <Button
+                variant="outline"
+                intent="export"
+                className="px-3.5"
+                asChild
+              >
                 <a
-                  href={auditP8Api.exportURL(filter, oldestFirst ? "asc" : "desc")}
+                  href={auditP8Api.exportURL(
+                    filter,
+                    oldestFirst ? "asc" : "desc",
+                  )}
                   download={auditExportName(new Date())}
                 >
                   <Download aria-hidden="true" />
@@ -279,12 +312,23 @@ export function Audit({
               </Button>
             </InfoTooltip>
             <InfoTooltip text="Downloads the filtered audit entries as an A4 PDF document for offline auditor review.">
-              <Button variant="outline" intent="export" className="px-3.5" asChild>
+              <Button
+                variant="outline"
+                intent="export"
+                className="px-3.5"
+                asChild
+              >
                 <a
                   href={auditP8Api
                     .exportURL(filter, oldestFirst ? "asc" : "desc")
-                    .replace("/api/v1/audit/export.csv", "/api/v1/audit/export.pdf")}
-                  download={auditExportName(new Date()).replace(/\.csv$/, ".pdf")}
+                    .replace(
+                      "/api/v1/audit/export.csv",
+                      "/api/v1/audit/export.pdf",
+                    )}
+                  download={auditExportName(new Date()).replace(
+                    /\.csv$/,
+                    ".pdf",
+                  )}
                 >
                   <Download aria-hidden="true" />
                   Export PDF
@@ -311,7 +355,8 @@ export function Audit({
   }
 
   const loaded = [...(log.data?.entries ?? []), ...extraPages];
-  const lastPage = extraPages.length > 0 ? extraPages : log.data?.entries ?? [];
+  const lastPage =
+    extraPages.length > 0 ? extraPages : (log.data?.entries ?? []);
   const cursor = loaded.length > 0 ? loaded[loaded.length - 1]!.seq : undefined;
   const more = Boolean(cursor) && lastPage.length === PAGE;
 
@@ -322,7 +367,9 @@ export function Audit({
     try {
       const next = await auditP8Api.list(
         filter,
-        oldestFirst ? { after: cursor, limit: PAGE } : { before: cursor, limit: PAGE },
+        oldestFirst
+          ? { after: cursor, limit: PAGE }
+          : { before: cursor, limit: PAGE },
       );
       setExtraPages((pages) => [...pages, ...next.entries]);
       setExtraNames((n) => ({ ...n, ...next.names }));
@@ -396,7 +443,10 @@ export function Audit({
 
   return (
     <motion.div {...stagger} className="flex flex-col gap-5">
-      <motion.div variants={StaggerChildVariants} className="flex flex-col gap-[18px]">
+      <motion.div
+        variants={StaggerChildVariants}
+        className="flex flex-col gap-[18px]"
+      >
         {header(true)}
         <StatBand cells={cells} loading={stats.loading && !stats.data} />
       </motion.div>
@@ -409,10 +459,17 @@ export function Audit({
           variants={StaggerChildVariants}
           className="rounded-lg border border-border bg-card shadow-sm"
         >
-          <ErrorState what="the audit log" onRetry={log.reload} hint={log.error} />
+          <ErrorState
+            what="the audit log"
+            onRetry={log.reload}
+            hint={log.error}
+          />
         </motion.div>
       ) : (
-        <motion.div variants={StaggerChildVariants} className="flex min-w-0 flex-col gap-3">
+        <motion.div
+          variants={StaggerChildVariants}
+          className="flex min-w-0 flex-col gap-3"
+        >
           <div data-slot="dt-bar" className="flex flex-wrap items-center gap-2">
             <InfoTooltip text="Finds entries, across the whole log, whose sentence, names, reason, actor, target (including a device's hostname or a person) or IP address contain these words.">
               <span className="inline-flex">
@@ -434,7 +491,10 @@ export function Audit({
               selected={actionSel}
               onChange={(next) => update({ action: next })}
             />
-            <ResultFacet value={resultSel} onChange={(result) => update({ result })} />
+            <ResultFacet
+              value={resultSel}
+              onChange={(result) => update({ result })}
+            />
 
             {filters.target_type ? (
               <span
@@ -442,7 +502,10 @@ export function Audit({
                 data-applied
                 className="inline-flex h-[34px] max-w-full items-center gap-1.5 rounded-md border border-[color-mix(in_srgb,var(--primary)_55%,var(--input))] bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))] pl-2.5 pr-1 text-[13px]"
               >
-                <CirclePlus aria-hidden="true" className="size-3.5 text-primary" />
+                <CirclePlus
+                  aria-hidden="true"
+                  className="size-3.5 text-primary"
+                />
                 <span className="font-medium text-foreground">Target</span>
                 <span className="max-w-[260px] truncate rounded-[6px] bg-[color-mix(in_srgb,var(--primary)_14%,transparent)] px-1.5 py-0.5 text-[12px] text-foreground">
                   {filters.target_type}
@@ -452,7 +515,9 @@ export function Audit({
                   type="button"
                   aria-label="Remove the target filter"
                   className="rounded p-0.5 text-foreground-secondary hover:text-foreground"
-                  onClick={() => update({ target_type: undefined, target_id: undefined })}
+                  onClick={() =>
+                    update({ target_type: undefined, target_id: undefined })
+                  }
                 >
                   <X aria-hidden="true" className="size-3" />
                 </button>
@@ -509,7 +574,11 @@ export function Audit({
                     ? "No entries match these filters."
                     : "Nothing has been recorded yet, so there is no chain to verify."
                 }
-                hint={filtered || windowHours > 0 ? "Widen the window or clear a filter." : undefined}
+                hint={
+                  filtered || windowHours > 0
+                    ? "Widen the window or clear a filter."
+                    : undefined
+                }
               />
             ) : (
               <NamesContext.Provider value={names}>
@@ -517,9 +586,13 @@ export function Audit({
                   rows={rows}
                   hidden={hidden}
                   oldestFirst={oldestFirst}
-                  onSort={() => update({ order: oldestFirst ? undefined : "asc" })}
+                  onSort={() =>
+                    update({ order: oldestFirst ? undefined : "asc" })
+                  }
                   chain={chain}
-                  onTarget={(target_type, target_id) => update({ target_type, target_id })}
+                  onTarget={(target_type, target_id) =>
+                    update({ target_type, target_id })
+                  }
                 />
               </NamesContext.Provider>
             )}
@@ -534,7 +607,8 @@ export function Audit({
                   ? `${totalCapped ? "more than " : ""}${total.toLocaleString()}`
                   : `${loaded.length.toLocaleString()}${more ? "+" : ""}`}{" "}
                 {(total ?? loaded.length) === 1 ? "entry" : "entries"}{" "}
-                {oldestFirst ? "oldest first" : "newest first"} · {windowLabel.toLowerCase()}
+                {oldestFirst ? "oldest first" : "newest first"} ·{" "}
+                {windowLabel.toLowerCase()}
                 {st ? ` · ${st.entries.toLocaleString()} in 30 days` : ""}
               </span>
               <div className="flex w-full items-center justify-end gap-3 md:w-auto">
@@ -561,14 +635,24 @@ export function Audit({
                   {more ? "+" : ""}
                 </span>
                 <span className="flex items-center gap-1">
-                  <PagerButton label="First page" disabled={current === 0} onClick={() => setPage(0)}>
+                  <PagerButton
+                    label="First page"
+                    disabled={current === 0}
+                    onClick={() => setPage(0)}
+                  >
                     <ChevronsLeft aria-hidden="true" />
                   </PagerButton>
-                  <PagerButton label="Previous page" disabled={current === 0} onClick={() => setPage(current - 1)}>
+                  <PagerButton
+                    label="Previous page"
+                    disabled={current === 0}
+                    onClick={() => setPage(current - 1)}
+                  >
                     <ChevronLeft aria-hidden="true" />
                   </PagerButton>
                   <PagerButton
-                    label={current < pages - 1 ? "Next page" : "Load older entries"}
+                    label={
+                      current < pages - 1 ? "Next page" : "Load older entries"
+                    }
                     disabled={(current >= pages - 1 && !more) || loadingMore}
                     onClick={() => void goNext()}
                   >
@@ -621,9 +705,14 @@ function PagerButton({
 function checkedAt(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const time = d.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
   const today = new Date().toDateString() === d.toDateString();
-  return today ? time : `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${time}`;
+  return today
+    ? time
+    : `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${time}`;
 }
 
 /** The chain stat: the recorded check's answer, never a guess. */
@@ -655,7 +744,9 @@ function chainCell(
     };
   }
   const when = checkedAt(state.verified_at);
-  const by = state.verified_by ? ` by ${state.verified_by}` : " by the daily check";
+  const by = state.verified_by
+    ? ` by ${state.verified_by}`
+    : " by the daily check";
   if (!state.verified) {
     return {
       key: "chain",
@@ -715,12 +806,14 @@ export function dayLabel(iso: string, now: Date = new Date()): string {
     new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = Math.round((day(now) - day(d)) / 86_400_000);
   const sameYear = d.getFullYear() === now.getFullYear();
-  const text = d.toLocaleDateString("en-GB", {
-    weekday: "short",
-    day: "numeric",
-    month: "short",
-    ...(sameYear ? {} : { year: "numeric" }),
-  }).replace(",", "");
+  const text = d
+    .toLocaleDateString("en-GB", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      ...(sameYear ? {} : { year: "numeric" }),
+    })
+    .replace(",", "");
   if (diff === 0) return `Today · ${text}`;
   if (diff === 1) return `Yesterday · ${text}`;
   return text;
@@ -740,7 +833,9 @@ function clockTime(iso: string): string {
 function initialsOf(email: string): string {
   const name = email.split("@")[0] ?? email;
   const parts = name.split(/[._-]+/).filter(Boolean);
-  return ((parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? parts[0]?.[1] ?? "")).toUpperCase();
+  return (
+    (parts[0]?.[0] ?? "") + (parts[1]?.[0] ?? parts[0]?.[1] ?? "")
+  ).toUpperCase();
 }
 
 /** The actor: a person's initials and email, or the scheduled job. An
@@ -765,7 +860,9 @@ function Actor({ actor, role }: { actor?: string; role?: string }) {
         <span className="flex min-w-0 flex-col leading-tight">
           <span className="truncate text-[13px] text-foreground">{actor}</span>
           {role ? (
-            <span className="truncate text-[11.5px] text-muted-foreground">{roleWord(role)}</span>
+            <span className="truncate text-[11.5px] text-muted-foreground">
+              {roleWord(role)}
+            </span>
           ) : null}
         </span>
       ) : (
@@ -813,11 +910,24 @@ export function clientName(ua?: string): string {
   return [browser, os].filter(Boolean).join(" · ");
 }
 
-const RESULT_TONE: Record<string, { label: string; cls: string; dot: string }> = {
-  success: { label: "Success", cls: "text-tone-success-fg", dot: "bg-tone-success-dot" },
-  denied: { label: "Denied", cls: "text-tone-danger-fg", dot: "bg-tone-danger-dot" },
-  failed: { label: "Failed", cls: "text-tone-warning-fg", dot: "bg-tone-warning-dot" },
-};
+const RESULT_TONE: Record<string, { label: string; cls: string; dot: string }> =
+  {
+    success: {
+      label: "Success",
+      cls: "text-tone-success-fg",
+      dot: "bg-tone-success-dot",
+    },
+    denied: {
+      label: "Denied",
+      cls: "text-tone-danger-fg",
+      dot: "bg-tone-danger-dot",
+    },
+    failed: {
+      label: "Failed",
+      cls: "text-tone-warning-fg",
+      dot: "bg-tone-warning-dot",
+    },
+  };
 
 /** The result as an outline badge with a dot. */
 function ResultBadge({ result }: { result?: string }) {
@@ -851,7 +961,14 @@ function SensitiveMark() {
 }
 
 /** The hideable columns between the caret and Action, and after it. */
-const AUDIT_SHOWN: AuditColumn[] = ["seq", "time", "actor", "target", "ip", "result"];
+const AUDIT_SHOWN: AuditColumn[] = [
+  "seq",
+  "time",
+  "actor",
+  "target",
+  "ip",
+  "result",
+];
 
 const TH =
   "h-[42px] px-3 text-left align-middle font-sans text-xs font-medium text-muted-foreground";
@@ -908,64 +1025,71 @@ function AuditTable({
               {g.entries.map((e) => {
                 const isOpen = open.has(e.seq);
                 return (
-                <li
-                  key={e.seq}
-                  data-open={isOpen || undefined}
-                  className={cn(
-                    "flex flex-col gap-1 border-b border-border/60 px-4 py-3 last:border-0",
-                    isOpen &&
-                      "bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))] shadow-[inset_3px_0_0_0_var(--primary)]",
-                  )}
-                >
-                  <div className="flex items-baseline justify-between gap-3">
-                    <span className="min-w-0 font-medium text-foreground" title={e.action}>
-                      <PartsText parts={actionParts(e)} />
-                      {e.sensitive ? <SensitiveMark /> : null}
-                      {e.result && e.result !== "success" ? (
-                        <span className="ml-2 align-middle">
-                          <ResultBadge result={e.result} />
-                        </span>
-                      ) : null}
-                    </span>
-                    {/* The desktop row's expand: the entry as recorded, its
+                  <li
+                    key={e.seq}
+                    data-open={isOpen || undefined}
+                    className={cn(
+                      "flex flex-col gap-1 border-b border-border/60 px-4 py-3 last:border-0",
+                      isOpen &&
+                        "bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))] shadow-[inset_3px_0_0_0_var(--primary)]",
+                    )}
+                  >
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span
+                        className="min-w-0 font-medium text-foreground"
+                        title={e.action}
+                      >
+                        <PartsText parts={actionParts(e)} />
+                        {e.sensitive ? <SensitiveMark /> : null}
+                        {e.result && e.result !== "success" ? (
+                          <span className="ml-2 align-middle">
+                            <ResultBadge result={e.result} />
+                          </span>
+                        ) : null}
+                      </span>
+                      {/* The desktop row's expand: the entry as recorded, its
                         place in the chain and its hash, Copy JSON and All
                         for this target. */}
-                    <button
-                      type="button"
-                      aria-expanded={isOpen}
-                      aria-label={`${isOpen ? "Hide" : "Show"} entry #${e.seq}`}
-                      title={`row hash ${e.row_hash}`}
-                      onClick={() => toggle(e.seq)}
-                      className="-my-2 -mr-2 inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md px-2 font-mono text-[11.5px] text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
-                    >
-                      #{e.seq}
-                      <ChevronRight
-                        aria-hidden="true"
-                        className={cn(
-                          "size-4 transition-transform duration-150",
-                          isOpen ? "rotate-90 text-primary" : "",
-                        )}
-                      />
-                    </button>
-                  </div>
-                  <div className="text-[13px] text-foreground-secondary">
-                    {e.actor || "system"} ·{" "}
-                    <span title={fullTime(e.occurred_at)}>
-                      {relativeTime(e.occurred_at)}
-                    </span>{" "}
-                    · <Target entry={e} inline />
-                  </div>
-                  {detailLine(e, 3, names) ? (
-                    <div className="text-[12.5px] [overflow-wrap:anywhere] text-muted-foreground">
-                      {detailLine(e, 3, names)}
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        aria-label={`${isOpen ? "Hide" : "Show"} entry #${e.seq}`}
+                        title={`row hash ${e.row_hash}`}
+                        onClick={() => toggle(e.seq)}
+                        className="-my-2 -mr-2 inline-flex min-h-10 shrink-0 items-center gap-1 rounded-md px-2 font-mono text-[11.5px] text-muted-foreground focus-visible:outline-2 focus-visible:outline-ring"
+                      >
+                        #{e.seq}
+                        <ChevronRight
+                          aria-hidden="true"
+                          className={cn(
+                            "size-4 transition-transform duration-150",
+                            isOpen ? "rotate-90 text-primary" : "",
+                          )}
+                        />
+                      </button>
                     </div>
-                  ) : null}
-                  {isOpen ? (
-                    <div className="mt-2 min-w-0">
-                      <EntryDetail entry={e} chain={chain} onTarget={onTarget} />
+                    <div className="text-[13px] text-foreground-secondary">
+                      {e.actor || "system"} ·{" "}
+                      <span title={fullTime(e.occurred_at)}>
+                        {relativeTime(e.occurred_at)}
+                      </span>{" "}
+                      · <Target entry={e} inline />
                     </div>
-                  ) : null}
-                </li>
+                    {detailLine(e, 3, names) ? (
+                      <div className="text-[12.5px] [overflow-wrap:anywhere] text-muted-foreground">
+                        {detailLine(e, 3, names)}
+                      </div>
+                    ) : null}
+                    {isOpen ? (
+                      <div className="mt-2 min-w-0">
+                        <EntryDetail
+                          entry={e}
+                          chain={chain}
+                          onTarget={onTarget}
+                        />
+                      </div>
+                    ) : null}
+                  </li>
                 );
               })}
             </ul>
@@ -986,7 +1110,9 @@ function AuditTable({
             {show("seq") ? (
               <th scope="col" className={cn(TH, "w-[64px]")}>
                 <InfoTooltip text="The entry's number in the hash chain: what makes it citable.">
-                  <span tabIndex={0} className="cursor-help">#</span>
+                  <span tabIndex={0} className="cursor-help">
+                    #
+                  </span>
                 </InfoTooltip>
               </th>
             ) : null}
@@ -999,7 +1125,11 @@ function AuditTable({
                 <button
                   type="button"
                   onClick={onSort}
-                  title={oldestFirst ? "Oldest first; click for newest first" : "Newest first; click for oldest first"}
+                  title={
+                    oldestFirst
+                      ? "Oldest first; click for newest first"
+                      : "Newest first; click for oldest first"
+                  }
                   className="-ml-1.5 inline-flex items-center gap-1 rounded-[6px] px-1.5 py-1 font-medium hover:bg-muted hover:text-foreground"
                 >
                   Time
@@ -1011,22 +1141,37 @@ function AuditTable({
                 </button>
               </th>
             ) : null}
-            {show("actor") ? <th scope="col" className={cn(TH, "w-[174px]")}>Actor</th> : null}
-            <th scope="col" className={TH}>Action</th>
+            {show("actor") ? (
+              <th scope="col" className={cn(TH, "w-[174px]")}>
+                Actor
+              </th>
+            ) : null}
+            <th scope="col" className={TH}>
+              Action
+            </th>
             {show("target") ? (
-              <th scope="col" className={cn(TH, "w-[150px] min-[1500px]:w-[201px]")}>Target</th>
+              <th
+                scope="col"
+                className={cn(TH, "w-[150px] min-[1500px]:w-[201px]")}
+              >
+                Target
+              </th>
             ) : null}
             {show("ip") ? (
               <th scope="col" className={cn(TH, "w-[116px]")}>
                 <InfoTooltip text="The address the action came from, as the server saw it. Entries written before addresses were recorded show a dash.">
-                  <span tabIndex={0} className="cursor-help">IP address</span>
+                  <span tabIndex={0} className="cursor-help">
+                    IP address
+                  </span>
                 </InfoTooltip>
               </th>
             ) : null}
             {show("result") ? (
               <th scope="col" className={cn(TH, "w-[111px]")}>
                 <InfoTooltip text="Whether the action succeeded, was refused or failed.">
-                  <span tabIndex={0} className="cursor-help">Result</span>
+                  <span tabIndex={0} className="cursor-help">
+                    Result
+                  </span>
                 </InfoTooltip>
               </th>
             ) : null}
@@ -1074,13 +1219,18 @@ function AuditTable({
                           aria-hidden="true"
                           className={cn(
                             "size-4 transition-transform duration-150",
-                            isOpen ? "rotate-90 text-primary" : "text-muted-foreground",
+                            isOpen
+                              ? "rotate-90 text-primary"
+                              : "text-muted-foreground",
                           )}
                         />
                       </button>
                     </td>
                     {show("seq") ? (
-                      <td data-col="seq" className="whitespace-nowrap px-3 font-mono text-[11.5px] tabular-nums text-muted-foreground">
+                      <td
+                        data-col="seq"
+                        className="whitespace-nowrap px-3 font-mono text-[11.5px] tabular-nums text-muted-foreground"
+                      >
                         #{e.seq}
                       </td>
                     ) : null}
@@ -1098,7 +1248,10 @@ function AuditTable({
                       </td>
                     ) : null}
                     <td className="max-w-0 px-3">
-                      <div className="flex min-w-0 items-baseline text-sm text-foreground" title={e.action}>
+                      <div
+                        className="flex min-w-0 items-baseline text-sm text-foreground"
+                        title={e.action}
+                      >
                         <span className="min-w-0 truncate">
                           <PartsText parts={actionParts(e)} />
                         </span>
@@ -1125,7 +1278,11 @@ function AuditTable({
                     {show("ip") ? (
                       <td
                         className="whitespace-nowrap px-3 font-mono text-xs text-foreground-secondary"
-                        title={e.ip ? undefined : "Not recorded: this entry predates address recording, or no person made it"}
+                        title={
+                          e.ip
+                            ? undefined
+                            : "Not recorded: this entry predates address recording, or no person made it"
+                        }
                       >
                         {e.ip || "—"}
                       </td>
@@ -1140,7 +1297,11 @@ function AuditTable({
                     <tr className="border-b border-border/60 bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))] last:border-0">
                       <td className="shadow-[inset_3px_0_0_0_var(--primary)]" />
                       <td colSpan={span - 1} className="px-3 pt-3.5 pb-4">
-                        <EntryDetail entry={e} chain={chain} onTarget={onTarget} />
+                        <EntryDetail
+                          entry={e}
+                          chain={chain}
+                          onTarget={onTarget}
+                        />
                       </td>
                     </tr>
                   ) : null}
@@ -1227,7 +1388,8 @@ function EntryDetail({
       : detailLines;
   const added = lines.filter((l) => l.sign === "+").length;
   const removed = lines.filter((l) => l.sign === "-").length;
-  const short = (h?: string) => (h ? `sha256:${h.slice(0, 4)}…${h.slice(-4)}` : "—");
+  const short = (h?: string) =>
+    h ? `sha256:${h.slice(0, 4)}…${h.slice(-4)}` : "—";
   // "Links to" only when the recorded check passed over this entry: a broken
   // or unchecked chain makes no such claim.
   const linked = chain?.verified && e.seq <= chain.head_seq;
@@ -1243,7 +1405,9 @@ function EntryDetail({
               <span className="font-mono text-tone-success-fg">+{added}</span>
               <span className="font-mono text-tone-danger-fg">−{removed}</span>
               <span className="ml-auto text-muted-foreground">
-                {added || removed ? "Changed fields only, plus context" : "Recorded state · nothing changed"}
+                {added || removed
+                  ? "Changed fields only, plus context"
+                  : "Recorded state · nothing changed"}
               </span>
             </>
           ) : (
@@ -1273,8 +1437,10 @@ function EntryDetail({
                 data-sign={l.sign === " " ? undefined : l.sign}
                 className={cn(
                   "grid grid-cols-[36px_18px_minmax(0,1fr)] pr-3 whitespace-pre",
-                  l.sign === "+" && "bg-[color-mix(in_srgb,var(--tone-success-dot)_12%,transparent)] text-foreground",
-                  l.sign === "-" && "bg-[color-mix(in_srgb,var(--tone-danger-dot)_12%,transparent)] text-foreground",
+                  l.sign === "+" &&
+                    "bg-[color-mix(in_srgb,var(--tone-success-dot)_12%,transparent)] text-foreground",
+                  l.sign === "-" &&
+                    "bg-[color-mix(in_srgb,var(--tone-danger-dot)_12%,transparent)] text-foreground",
                 )}
               >
                 <span className="select-none pr-2 text-right text-muted-foreground opacity-80">
@@ -1303,19 +1469,30 @@ function EntryDetail({
       <div className="rounded-[10px] border border-border bg-card px-3.5 py-3">
         <dl className="m-0 grid grid-cols-[96px_minmax(0,1fr)] gap-x-3 gap-y-[7px] text-[12.5px]">
           <dt className="text-muted-foreground">Entry</dt>
-          <dd className="m-0 truncate font-mono text-xs text-foreground-secondary">#{e.seq}</dd>
+          <dd className="m-0 truncate font-mono text-xs text-foreground-secondary">
+            #{e.seq}
+          </dd>
           <dt className="text-muted-foreground">Action</dt>
-          <dd className="m-0 truncate font-mono text-xs text-foreground-secondary" title={e.action}>
+          <dd
+            className="m-0 truncate font-mono text-xs text-foreground-secondary"
+            title={e.action}
+          >
             {e.action}
           </dd>
           <dt className="text-muted-foreground">Hash</dt>
-          <dd className="m-0 truncate font-mono text-xs text-foreground-secondary" title={e.row_hash}>
+          <dd
+            className="m-0 truncate font-mono text-xs text-foreground-secondary"
+            title={e.row_hash}
+          >
             {short(e.row_hash)}
           </dd>
           {e.prev_hash ? (
             <>
               <dt className="text-muted-foreground">Previous hash</dt>
-              <dd className="m-0 truncate font-mono text-xs text-foreground-secondary" title={e.prev_hash}>
+              <dd
+                className="m-0 truncate font-mono text-xs text-foreground-secondary"
+                title={e.prev_hash}
+              >
                 {short(e.prev_hash)}
               </dd>
             </>
@@ -1328,11 +1505,15 @@ function EntryDetail({
                 {e.seq > 1 ? `Links to #${e.seq - 1}` : "First entry"}
               </span>
             ) : (
-              <span className="text-foreground-secondary">Not verified yet</span>
+              <span className="text-foreground-secondary">
+                Not verified yet
+              </span>
             )}
           </dd>
           <dt className="text-muted-foreground">When</dt>
-          <dd className="m-0 truncate text-foreground">{fullTime(e.occurred_at)}</dd>
+          <dd className="m-0 truncate text-foreground">
+            {fullTime(e.occurred_at)}
+          </dd>
           <dt className="text-muted-foreground">Target</dt>
           <dd className="m-0 truncate text-foreground" title={e.target_id}>
             {auditTargetText(e, names) ?? "—"}
@@ -1340,7 +1521,9 @@ function EntryDetail({
           {e.ip ? (
             <>
               <dt className="text-muted-foreground">IP address</dt>
-              <dd className="m-0 truncate font-mono text-xs text-foreground-secondary">{e.ip}</dd>
+              <dd className="m-0 truncate font-mono text-xs text-foreground-secondary">
+                {e.ip}
+              </dd>
             </>
           ) : null}
           {client ? (
@@ -1399,9 +1582,27 @@ function EntryDetail({
  *  last. A cell that a spreadsheet would read as a formula is quoted with a
  *  leading apostrophe. */
 export function auditCsv(rows: readonly AuditEntry[]): string {
-  const head = ["seq", "occurred_at", "actor", "action", "target_type", "target_id", "detail", "row_hash"];
+  const head = [
+    "seq",
+    "occurred_at",
+    "actor",
+    "action",
+    "target_type",
+    "target_id",
+    "detail",
+    "row_hash",
+  ];
   const body = rows.map((e) =>
-    [e.seq, e.occurred_at, e.actor ?? "", e.action, e.target_type ?? "", e.target_id ?? "", e.detail ?? "", e.row_hash]
+    [
+      e.seq,
+      e.occurred_at,
+      e.actor ?? "",
+      e.action,
+      e.target_type ?? "",
+      e.target_id ?? "",
+      e.detail ?? "",
+      e.row_hash,
+    ]
       .map(csvCell)
       .join(","),
   );
@@ -1414,7 +1615,10 @@ function Target({ entry: e, inline }: { entry: AuditEntry; inline?: boolean }) {
   if (!text) return <>—</>;
   if (inline) return <span title={e.target_id ?? text}>{text}</span>;
   return (
-    <span className="block max-w-[150px] truncate min-[1500px]:max-w-[200px]" title={e.target_id ?? text}>
+    <span
+      className="block max-w-[150px] truncate min-[1500px]:max-w-[200px]"
+      title={e.target_id ?? text}
+    >
       {text}
     </span>
   );
@@ -1460,7 +1664,10 @@ function ChainState({
   }
   return (
     <p className="flex items-center gap-1.5 text-[12.5px] text-foreground-secondary">
-      <ShieldCheck aria-hidden="true" className="size-3.5 text-tone-success-dot" />
+      <ShieldCheck
+        aria-hidden="true"
+        className="size-3.5 text-tone-success-dot"
+      />
       Hash chain verified at {checkedAt(state.verified_at)} —{" "}
       {state.rows_checked.toLocaleString()}{" "}
       {state.rows_checked === 1 ? "entry" : "entries"}, each one covering the

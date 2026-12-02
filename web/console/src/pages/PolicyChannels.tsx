@@ -124,7 +124,10 @@ export function PolicyChannels({
                   key={row.channel}
                   className="h-[53px] border-b border-border last:border-b-0"
                 >
-                  <th scope="row" className="px-4 text-left font-sans text-sm font-medium text-foreground">
+                  <th
+                    scope="row"
+                    className="px-4 text-left font-sans text-sm font-medium text-foreground"
+                  >
                     {row.label}
                   </th>
                   {SETTINGS.map((s) => {
@@ -171,7 +174,10 @@ export function PolicyChannels({
                       </td>
                     );
                   })}
-                  <td className="px-4 text-foreground-secondary" title={e?.note}>
+                  <td
+                    className="px-4 text-foreground-secondary"
+                    title={e?.note}
+                  >
                     {blocksOn.length
                       ? `Blocks on ${blocksOn.join(", ")}`
                       : e && OSES.some((os) => e[os].sees)

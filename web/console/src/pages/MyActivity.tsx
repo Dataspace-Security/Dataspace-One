@@ -39,11 +39,7 @@ import {
   type EventRow,
   type SessionInfo,
 } from "../lib/api";
-import {
-  selfServiceApi,
-  type MyNotice,
-  type MyPolicy,
-} from "../lib/api-p4";
+import { selfServiceApi, type MyNotice, type MyPolicy } from "../lib/api-p4";
 import {
   absoluteTime,
   channelColor,
@@ -292,7 +288,9 @@ export function MyActivity({
   useEffect(() => {
     const el = headContact.current;
     if (!el || typeof IntersectionObserver === "undefined") return;
-    const io = new IntersectionObserver(([e]) => setHeadVisible(!!e?.isIntersecting));
+    const io = new IntersectionObserver(([e]) =>
+      setHeadVisible(!!e?.isIntersecting),
+    );
     io.observe(el);
     return () => io.disconnect();
   }, [contact, employee]);
@@ -367,7 +365,11 @@ export function MyActivity({
             </Button>
           </InfoTooltip>
           {contactButton(
-            buttonVariants({ variant: "secondary", size: "sm", intent: "share" }),
+            buttonVariants({
+              variant: "secondary",
+              size: "sm",
+              intent: "share",
+            }),
           )}
         </>
       }
@@ -414,11 +416,10 @@ export function MyActivity({
         {employee ? (
           <span>
             <strong className="font-semibold">
-              Only you and {orgName}&rsquo;s security team can see these
-              events.
+              Only you and {orgName}&rsquo;s security team can see these events.
             </strong>{" "}
-            DSS ONE checks files on your device and records what it found,
-            such as &ldquo;88 PAN numbers&rdquo;, and where the file was going
+            DSS ONE checks files on your device and records what it found, such
+            as &ldquo;88 PAN numbers&rdquo;, and where the file was going
             &mdash; not the file itself. It doesn&rsquo;t record your screen,
             your keystrokes or your browsing.
           </span>
@@ -428,9 +429,9 @@ export function MyActivity({
               This page shows only your own activity.
             </strong>{" "}
             Your organisation&rsquo;s security team sees the same events in its
-            console. Each one is what DSS ONE recorded: what happened, the
-            file, what it found (counted, such as &ldquo;PAN ×12&rdquo;) and
-            the outcome.
+            console. Each one is what DSS ONE recorded: what happened, the file,
+            what it found (counted, such as &ldquo;PAN ×12&rdquo;) and the
+            outcome.
           </span>
         )}
       </p>
@@ -588,7 +589,9 @@ export function MyActivity({
               ) : null}
               {(!showOlder && older.length > 0) || canLoadMore ? (
                 <div className="flex items-center justify-end border-t border-border px-5 py-3">
-                  <InfoTooltip text={`Shows your own events from before the last ${WINDOW_DAYS} days, a page at a time.`}>
+                  <InfoTooltip
+                    text={`Shows your own events from before the last ${WINDOW_DAYS} days, a page at a time.`}
+                  >
                     <Button
                       variant="secondary"
                       intent="neutral"
@@ -631,8 +634,8 @@ export function MyActivity({
 
           <AsideCard title="Something looks wrong?">
             <p className="m-0 text-[13px] text-foreground-secondary">
-              If a file was flagged by mistake, or you have a question about
-              any of this, write to the security team.
+              If a file was flagged by mistake, or you have a question about any
+              of this, write to the security team.
             </p>
             {contact ? (
               <>
@@ -673,7 +676,10 @@ export function MyActivity({
       {employee && contact && !headVisible ? (
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card/95 p-3 backdrop-blur sm:hidden">
           {contactButton(
-            cn(buttonVariants({ intent: "share", variant: "secondary" }), "h-10 w-full"),
+            cn(
+              buttonVariants({ intent: "share", variant: "secondary" }),
+              "h-10 w-full",
+            ),
           )}
         </div>
       ) : null}
@@ -702,7 +708,11 @@ function StripCell({
         className="flex flex-col gap-1 bg-card px-5 py-[18px] outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         <span className="flex items-center gap-2 text-[13px] text-foreground-secondary">
-          <Icon size={15} aria-hidden="true" className="text-muted-foreground" />
+          <Icon
+            size={15}
+            aria-hidden="true"
+            className="text-muted-foreground"
+          />
           {label}
         </span>
         <span className="text-[26px] leading-tight font-semibold tabular-nums">
@@ -938,7 +948,10 @@ function RequestCard({
       <ol className="relative m-0 mt-3.5 list-none p-0 pl-6 before:absolute before:top-1.5 before:bottom-1.5 before:left-[5px] before:w-0.5 before:bg-border">
         <Step state="done">
           <b className="font-semibold">You asked</b>
-          <span className="text-[12.5px] text-muted-foreground" title={absoluteTime(request.requested_at)}>
+          <span
+            className="text-[12.5px] text-muted-foreground"
+            title={absoluteTime(request.requested_at)}
+          >
             {dayLabel(request.requested_at, { time: true })}
           </span>
           {request.reason ? <Quote>{request.reason}</Quote> : null}
@@ -958,15 +971,18 @@ function RequestCard({
           <Step state="now">
             <b className="font-semibold">With the security team</b>
             <span className="text-[12.5px] text-muted-foreground">
-              No decision yet · this page and your device show it once there
-              is one
+              No decision yet · this page and your device show it once there is
+              one
             </span>
           </Step>
         ) : (
           <Step state="done">
             <b className="font-semibold">{decisionWords}</b>
             {request.decided_at ? (
-              <span className="text-[12.5px] text-muted-foreground" title={absoluteTime(request.decided_at)}>
+              <span
+                className="text-[12.5px] text-muted-foreground"
+                title={absoluteTime(request.decided_at)}
+              >
                 {dayLabel(request.decided_at, { time: true })}
               </span>
             ) : null}
@@ -994,7 +1010,8 @@ function RequestCard({
       {others.length > 0 ? (
         <div className="mt-2 text-[12.5px] text-muted-foreground">
           <p className="m-0">
-            You have {others.length} other request{others.length === 1 ? "" : "s"} waiting:
+            You have {others.length} other request
+            {others.length === 1 ? "" : "s"} waiting:
           </p>
           <ul className="m-0 mt-1 flex list-none flex-col gap-1 p-0">
             {others.map((o) => (
@@ -1040,7 +1057,10 @@ function RequestCard({
         </div>
       ) : null}
 
-      <Dialog open={detailsOpen} onOpenChange={(o) => !busy && setDetailsOpen(o)}>
+      <Dialog
+        open={detailsOpen}
+        onOpenChange={(o) => !busy && setDetailsOpen(o)}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Add details to your request</DialogTitle>
@@ -1076,7 +1096,10 @@ function RequestCard({
         </DialogContent>
       </Dialog>
 
-      <AlertDialog open={withdrawOpen} onOpenChange={(o) => !busy && setWithdrawOpen(o)}>
+      <AlertDialog
+        open={withdrawOpen}
+        onOpenChange={(o) => !busy && setWithdrawOpen(o)}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Withdraw this request?</AlertDialogTitle>
@@ -1165,7 +1188,9 @@ function WhyCard({
       </h3>
       <p className="m-0 mt-1.5 flex items-center gap-1.5 text-[13px] text-foreground-secondary">
         The {orgName} policies that apply to you, and why they exist.
-        <InfoTooltip text={`Lists the policies that cover everyone in the workspace, and any policy that matched your own activity in the last ${WINDOW_DAYS} days.`}>
+        <InfoTooltip
+          text={`Lists the policies that cover everyone in the workspace, and any policy that matched your own activity in the last ${WINDOW_DAYS} days.`}
+        >
           <span
             tabIndex={0}
             aria-label="Which policies are listed"
@@ -1181,8 +1206,8 @@ function WhyCard({
         <BlockSkeleton label="Loading the policies" rows={3} size="sm" />
       ) : policies.length === 0 ? (
         <p className="m-0 mt-3 text-[13px] text-muted-foreground">
-          No policy covers everyone here, and none has matched your own
-          activity in the last {WINDOW_DAYS} days.
+          No policy covers everyone here, and none has matched your own activity
+          in the last {WINDOW_DAYS} days.
         </p>
       ) : (
         <div className="mt-3 flex flex-col">
@@ -1229,8 +1254,8 @@ function WhyCard({
                     </>
                   ) : (
                     <span className="text-muted-foreground">
-                      Your security team hasn&rsquo;t written an explanation
-                      for this policy yet.
+                      Your security team hasn&rsquo;t written an explanation for
+                      this policy yet.
                     </span>
                   )}
                 </p>
@@ -1382,7 +1407,9 @@ function ConsoleActions({
   // loaded; "Load more" brings older ones into reach.
   const [kind, setKind] = useState("");
   const [query, setQuery] = useState("");
-  const kinds = [...new Set(auditRows.map((e) => actionCategory(e.action)))].sort();
+  const kinds = [
+    ...new Set(auditRows.map((e) => actionCategory(e.action))),
+  ].sort();
   const lines = auditRows.map((entry) => {
     const target = auditTarget(entry);
     const sentence = actionSentence(entry);
@@ -1444,7 +1471,10 @@ function ConsoleActions({
               onChange={(e) => setQuery(e.target.value)}
             />
             {filtered ? (
-              <span className="text-[12.5px] text-muted-foreground" role="status">
+              <span
+                className="text-[12.5px] text-muted-foreground"
+                role="status"
+              >
                 {shown.length} of {auditRows.length} loaded
               </span>
             ) : null}
@@ -1471,7 +1501,11 @@ function ConsoleActions({
           ) : null}
           {!audit.data ? (
             <div className="p-5">
-              <BlockSkeleton label="Loading your console actions" rows={3} size="sm" />
+              <BlockSkeleton
+                label="Loading your console actions"
+                rows={3}
+                size="sm"
+              />
             </div>
           ) : auditRows.length === 0 ? (
             <EmptyState
@@ -1577,8 +1611,11 @@ function objectWords(o: Record<string, unknown>): string {
     .map(([k, v]) => {
       const key = humanize(k);
       if (Array.isArray(v))
-        return v.every((x) => typeof x !== "object") ? `${key} ${v.join(", ")}` : `${key} ${v.length} items`;
-      if (typeof v === "object") return `${key} (${Object.keys(v as object).length} settings)`;
+        return v.every((x) => typeof x !== "object")
+          ? `${key} ${v.join(", ")}`
+          : `${key} ${v.length} items`;
+      if (typeof v === "object")
+        return `${key} (${Object.keys(v as object).length} settings)`;
       return `${key} ${String(v)}`;
     });
   return parts.length ? parts.join(", ") : "none";
@@ -1592,11 +1629,14 @@ export function readableDetail(detail?: Record<string, unknown>): string {
     .filter(([, v]) => v !== null && v !== undefined && v !== "")
     .map(([k, v]) => {
       const key = humanize(k);
-      if (Array.isArray(v)) return `${key}: ${v.length} ${v.length === 1 ? "item" : "items"}`;
-      if (typeof v === "object") return `${key}: ${objectWords(v as Record<string, unknown>)}`;
+      if (Array.isArray(v))
+        return `${key}: ${v.length} ${v.length === 1 ? "item" : "items"}`;
+      if (typeof v === "object")
+        return `${key}: ${objectWords(v as Record<string, unknown>)}`;
       // A ring is recorded by number (0-4); people know it by name, as the
       // sentence beside it already says: Ring: pilot, never Ring: 0.
-      if (k === "ring" || k.endsWith("_ring")) return `${key}: ${ringName(String(v))}`;
+      if (k === "ring" || k.endsWith("_ring"))
+        return `${key}: ${ringName(String(v))}`;
       return `${key}: ${String(v)}`;
     })
     .join(", ");

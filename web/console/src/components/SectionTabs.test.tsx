@@ -148,7 +148,9 @@ describe("SectionTabs on the settings pages the design draws with tabs", () => {
     tabs("/members");
     const row = screen.getByRole("navigation", { name: "Settings pages" });
     expect(
-      within(row).getByRole("link", { name: "All settings" }).getAttribute("href"),
+      within(row)
+        .getByRole("link", { name: "All settings" })
+        .getAttribute("href"),
     ).toBe("/settings");
     const names = within(row)
       .getAllByRole("link")
@@ -167,7 +169,9 @@ describe("SectionTabs on the settings pages the design draws with tabs", () => {
     );
     const invitations = within(row).getByRole("link", { name: /^Invitations/ });
     expect(await within(invitations).findByText("1")).toBeTruthy();
-    expect(within(row).getByRole("link", { name: "Groups (SCIM)" })).toBeTruthy();
+    expect(
+      within(row).getByRole("link", { name: "Groups (SCIM)" }),
+    ).toBeTruthy();
   });
 
   it("re-reads the counts after an invite or a playbook change, without a page change", async () => {
@@ -193,7 +197,9 @@ describe("SectionTabs on the settings pages the design draws with tabs", () => {
         .getAttribute("aria-current"),
     ).toBe("page");
     expect(
-      screen.getByRole("link", { name: /^Members/ }).getAttribute("aria-current"),
+      screen
+        .getByRole("link", { name: /^Members/ })
+        .getAttribute("aria-current"),
     ).toBeNull();
   });
 

@@ -1,7 +1,13 @@
 import { useState, type FormEvent } from "react";
 import { useAsync } from "../../lib/useAsync";
 import { platformApi } from "../../lib/platformApi";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
 import {
@@ -177,7 +183,10 @@ function CatalogueCard({ onSignedOut }: { onSignedOut: () => void }) {
                     <td>
                       <button
                         type="button"
-                        className={buttonVariants({ variant: "outline", size: "sm" })}
+                        className={buttonVariants({
+                          variant: "outline",
+                          size: "sm",
+                        })}
                         disabled={busy || typed === undefined}
                         onClick={() => void save(f)}
                       >
@@ -282,7 +291,10 @@ function KillSwitchCard({ onSignedOut }: { onSignedOut: () => void }) {
                   <td className="muted">{k.reason || "—"}</td>
                   <td>
                     <ConfirmButton
-                      className={buttonVariants({ variant: "outline", size: "sm" })}
+                      className={buttonVariants({
+                        variant: "outline",
+                        size: "sm",
+                      })}
                       label="Switch back on"
                       armedLabel="Confirm: switch on"
                       disabled={busy}
@@ -307,20 +319,13 @@ function KillSwitchCard({ onSignedOut }: { onSignedOut: () => void }) {
       >
         <div className="field">
           <label htmlFor="ks-product">Product</label>
-          <Select
-            value={product}
-            onValueChange={(v) => setProduct(v)}
-          >
+          <Select value={product} onValueChange={(v) => setProduct(v)}>
             <SelectTrigger id="ks-product">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="dlp">
-                DLP
-              </SelectItem>
-              <SelectItem value="patcher">
-                Patcher
-              </SelectItem>
+              <SelectItem value="dlp">DLP</SelectItem>
+              <SelectItem value="patcher">Patcher</SelectItem>
             </SelectContent>
           </Select>
         </div>

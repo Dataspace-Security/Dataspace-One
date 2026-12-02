@@ -29,18 +29,18 @@ const (
 
 // EvidenceRecord is one retained evidence copy.
 type EvidenceRecord struct {
-	ID          uuid.UUID   `json:"id"`
-	TenantID    uuid.UUID   `json:"-"`
-	BundleID    string      `json:"bundle_id,omitempty"`
-	PackageID   string      `json:"package_id,omitempty"`
-	EvidenceType EvidenceType `json:"evidence_type"`
-	FilePath    string      `json:"file_path,omitempty"`
-	FileSHA256  string      `json:"file_sha256"`
-	FileSize    int64       `json:"file_size"`
-	ScanResult  string      `json:"scan_result,omitempty"`
-	ScanDetails map[string]any `json:"scan_details,omitempty"`
-	RecordedAt  time.Time   `json:"recorded_at"`
-	RecordedBy  string      `json:"recorded_by"`
+	ID           uuid.UUID      `json:"id"`
+	TenantID     uuid.UUID      `json:"-"`
+	BundleID     string         `json:"bundle_id,omitempty"`
+	PackageID    string         `json:"package_id,omitempty"`
+	EvidenceType EvidenceType   `json:"evidence_type"`
+	FilePath     string         `json:"file_path,omitempty"`
+	FileSHA256   string         `json:"file_sha256"`
+	FileSize     int64          `json:"file_size"`
+	ScanResult   string         `json:"scan_result,omitempty"`
+	ScanDetails  map[string]any `json:"scan_details,omitempty"`
+	RecordedAt   time.Time      `json:"recorded_at"`
+	RecordedBy   string         `json:"recorded_by"`
 }
 
 // RecordEvidenceCopy copies the rejected bundle (or a single payload) to an
@@ -108,18 +108,18 @@ func (s *Service) RecordEvidenceCopy(ctx context.Context, tx pgx.Tx, tenantID uu
 		return out, err
 	}
 	return EvidenceRecord{
-		ID:          store.NewID(),
-		TenantID:    tenantID,
-		BundleID:    bundleID,
-		PackageID:   packageID,
+		ID:           store.NewID(),
+		TenantID:     tenantID,
+		BundleID:     bundleID,
+		PackageID:    packageID,
 		EvidenceType: etype,
-		FilePath:    dst,
-		FileSHA256:  sha,
-		FileSize:    info.Size(),
-		ScanResult:  scanResult,
-		ScanDetails: details,
-		RecordedAt:  now,
-		RecordedBy:  "system:intake",
+		FilePath:     dst,
+		FileSHA256:   sha,
+		FileSize:     info.Size(),
+		ScanResult:   scanResult,
+		ScanDetails:  details,
+		RecordedAt:   now,
+		RecordedBy:   "system:intake",
 	}, nil
 }
 

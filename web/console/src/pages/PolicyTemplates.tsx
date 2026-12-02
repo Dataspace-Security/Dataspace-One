@@ -146,12 +146,20 @@ const marketName = (c: string) => c.charAt(0).toUpperCase() + c.slice(1);
 function verdictTone(verdict: string): StatusTone {
   // Block is danger, warn is warning, record is neutral (C3): recording
   // changes nothing for the user, so it is not coloured as an action.
-  return verdict === "block" ? "danger" : verdict === "warn" ? "warning" : "neutral";
+  return verdict === "block"
+    ? "danger"
+    : verdict === "warn"
+      ? "warning"
+      : "neutral";
 }
 
 function verdictTitle(tpl: PolicyTemplate): string {
   return `Once in force, this rule will ${
-    tpl.verdict === "block" ? "stop" : tpl.verdict === "warn" ? "warn on" : "record"
+    tpl.verdict === "block"
+      ? "stop"
+      : tpl.verdict === "warn"
+        ? "warn on"
+        : "record"
   } ${tpl.title.toLowerCase()}`;
 }
 
@@ -288,7 +296,10 @@ function Facet({
           ) : null}
         </button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="start" className="max-h-80 w-56 overflow-y-auto">
+      <DropdownMenuContent
+        align="start"
+        className="max-h-80 w-56 overflow-y-auto"
+      >
         <DropdownMenuLabel>{label}</DropdownMenuLabel>
         {values.map((v) => (
           <DropdownMenuCheckboxItem
@@ -465,7 +476,11 @@ export function PolicyTemplates({
   const fwLabel = (id: string) =>
     frameworks.find((f) => f.id === id)?.label ?? id;
   const inUse = cards.filter((c) => usesOf.has(c.tpl.id)).length;
-  const packValues = packs.map((p) => ({ id: p.id, label: p.label, count: p.count }));
+  const packValues = packs.map((p) => ({
+    id: p.id,
+    label: p.label,
+    count: p.count,
+  }));
 
   const q = query.trim().toLowerCase();
   const visible = cards.filter(
@@ -574,7 +589,10 @@ export function PolicyTemplates({
             icon: <Layers aria-hidden="true" />,
             tileTone: "sky",
             value: frameworks.length,
-            label: frameworks.length === 1 ? "framework covered" : "frameworks covered",
+            label:
+              frameworks.length === 1
+                ? "framework covered"
+                : "frameworks covered",
             hint: "Regulations and standards the templates shown help with, from the data each template protects.",
           },
           {
@@ -621,7 +639,12 @@ export function PolicyTemplates({
             className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 max-[767.98px]:flex-nowrap max-[767.98px]:overflow-x-auto"
           >
             {[
-              { id: "", label: "All", n: count, title: undefined as string | undefined },
+              {
+                id: "",
+                label: "All",
+                n: count,
+                title: undefined as string | undefined,
+              },
               ...frameworks.map((f) => ({
                 id: f.id,
                 label: f.label,
@@ -629,14 +652,17 @@ export function PolicyTemplates({
                 title: `Helps with ${f.citation}` as string | undefined,
               })),
             ].map((c) => {
-              const on = c.id === "" ? fwSel.length === 0 : fwSel.includes(c.id);
+              const on =
+                c.id === "" ? fwSel.length === 0 : fwSel.includes(c.id);
               return (
                 <button
                   key={c.id || "all"}
                   type="button"
                   aria-pressed={on}
                   title={c.title}
-                  onClick={() => setFwSel(c.id === "" ? [] : toggleIn(fwSel, c.id))}
+                  onClick={() =>
+                    setFwSel(c.id === "" ? [] : toggleIn(fwSel, c.id))
+                  }
                   className={cn(
                     "inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-[13px] outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring",
                     on
@@ -645,7 +671,10 @@ export function PolicyTemplates({
                   )}
                 >
                   {on && c.id !== "" ? (
-                    <Check aria-hidden="true" className="size-3.5 text-primary" />
+                    <Check
+                      aria-hidden="true"
+                      className="size-3.5 text-primary"
+                    />
                   ) : null}
                   {c.label}
                   <span
@@ -733,9 +762,7 @@ export function PolicyTemplates({
             </select>
           </span>
         ) : null}
-        {narrowed ? (
-          <ResetButton onClick={reset} />
-        ) : null}
+        {narrowed ? <ResetButton onClick={reset} /> : null}
         <span className="ml-auto text-[13px] tabular-nums text-muted-foreground">
           {templates.data
             ? narrowed
@@ -767,8 +794,8 @@ export function PolicyTemplates({
         </div>
       ) : packs.length === 0 ? (
         <Notice tone="warning">
-          No template is written for this market yet. The whole catalogue is
-          one select away: All markets.
+          No template is written for this market yet. The whole catalogue is one
+          select away: All markets.
         </Notice>
       ) : visible.length === 0 ? (
         <div className="rounded-lg border border-border bg-card shadow-sm">
@@ -798,8 +825,10 @@ export function PolicyTemplates({
                 card={c}
                 tile={
                   TILES[
-                    Math.max(0, packs.findIndex((p) => p.id === c.pack.id)) %
-                      TILES.length
+                    Math.max(
+                      0,
+                      packs.findIndex((p) => p.id === c.pack.id),
+                    ) % TILES.length
                   ]!
                 }
                 previewing={previewId === c.tpl.id}
@@ -995,10 +1024,13 @@ function PreviewSheet({
   onClose: () => void;
   onOpen: () => void;
 }) {
-  const helps = frameworks.filter((f) => (card.tpl.frameworks ?? []).includes(f.id));
+  const helps = frameworks.filter((f) =>
+    (card.tpl.frameworks ?? []).includes(f.id),
+  );
   const { tpl, pack, form } = card;
   const [sim, setSim] = useState<
-    { id: string; busy: boolean; result?: SimulationResult; error?: string } | undefined
+    | { id: string; busy: boolean; result?: SimulationResult; error?: string }
+    | undefined
   >();
   const mine = sim?.id === tpl.id ? sim : undefined;
 
@@ -1143,7 +1175,9 @@ function PreviewSheet({
                     {form.destinationAccount
                       ? `${form.destinationAccount === "personal" ? "Personal" : "Company"} accounts`
                       : ""}
-                    {form.destinationAccount && destinations.length ? " · " : ""}
+                    {form.destinationAccount && destinations.length
+                      ? " · "
+                      : ""}
                     {destinations.length
                       ? `${form.destinationMode === "allow" ? "anywhere except " : ""}${destinations.join(", ")}`
                       : ""}
@@ -1186,7 +1220,10 @@ function PreviewSheet({
           ) : null}
           {uses.length > 0 ? (
             <div className="flex items-start gap-2 rounded-[10px] border border-[color-mix(in_srgb,var(--primary)_22%,transparent)] bg-[color-mix(in_srgb,var(--primary)_7%,var(--card))] px-3 py-2.5 text-[13px] text-foreground-secondary">
-              <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-link" />
+              <Info
+                aria-hidden="true"
+                className="mt-0.5 size-4 shrink-0 text-link"
+              />
               <p className="m-0">
                 {uses.map((u, i) => (
                   <Fragment key={u.policy_id}>
@@ -1206,10 +1243,17 @@ function PreviewSheet({
             </div>
           ) : null}
           {mine ? (
-            <section className="border-t border-border py-3.5" aria-live="polite">
+            <section
+              className="border-t border-border py-3.5"
+              aria-live="polite"
+            >
               <h4 className={h4}>Last 7 days</h4>
               {mine.busy ? (
-                <div className="flex flex-col gap-2" role="status" aria-label="Simulating">
+                <div
+                  className="flex flex-col gap-2"
+                  role="status"
+                  aria-label="Simulating"
+                >
                   <div className="h-4 w-2/3 animate-pulse rounded bg-muted" />
                   <div className="h-4 w-1/2 animate-pulse rounded bg-muted" />
                 </div>
@@ -1223,7 +1267,9 @@ function PreviewSheet({
                     </span>
                     <span className="text-sm text-foreground-secondary">
                       would have matched, on {mine.result.affected_devices}{" "}
-                      {mine.result.affected_devices === 1 ? "device" : "devices"}{" "}
+                      {mine.result.affected_devices === 1
+                        ? "device"
+                        : "devices"}{" "}
                       from {mine.result.affected_users}{" "}
                       {mine.result.affected_users === 1 ? "person" : "people"}
                     </span>

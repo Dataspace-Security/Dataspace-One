@@ -93,7 +93,8 @@ export function RetentionLegalHoldCard({
   const trimmed = reason.trim();
   const people = parsePeople(peopleText);
   const personProblem = scope === "scoped" ? badPerson(people) : undefined;
-  const scopeEmpty = scope === "scoped" && people.length + deviceIds.length === 0;
+  const scopeEmpty =
+    scope === "scoped" && people.length + deviceIds.length === 0;
 
   const needDevices =
     (placing && scope === "scoped") ||
@@ -191,7 +192,11 @@ export function RetentionLegalHoldCard({
       ) : current === undefined ? null : (
         <div className="my-3 flex flex-wrap items-center gap-3 rounded-[10px] border border-border px-3.5 py-3">
           <Hint text={LEGAL_HOLD_STATUS_HINT}>
-            <span tabIndex={0} data-testid="legal-hold-status" className="inline-flex">
+            <span
+              tabIndex={0}
+              data-testid="legal-hold-status"
+              className="inline-flex"
+            >
               <StatusChip tone={current ? "danger" : "neutral"}>
                 {current ? legalHoldStatus(current) : LEGAL_HOLD_OFF}
               </StatusChip>
@@ -212,7 +217,10 @@ export function RetentionLegalHoldCard({
               ) : null}
               {current?.reason ? (
                 <>
-                  Reason: <strong className="font-medium text-foreground">{current.reason}</strong>
+                  Reason:{" "}
+                  <strong className="font-medium text-foreground">
+                    {current.reason}
+                  </strong>
                 </>
               ) : current ? (
                 "Retention deletes nothing until an owner releases it"
@@ -270,9 +278,15 @@ export function RetentionLegalHoldCard({
       )}
 
       {current?.scope === "scoped" ? (
-        <div className="mb-3 flex flex-wrap gap-1.5 text-[12.5px]" aria-label="Held people and devices">
+        <div
+          className="mb-3 flex flex-wrap gap-1.5 text-[12.5px]"
+          aria-label="Held people and devices"
+        >
           {(current.people ?? []).map((p) => (
-            <span key={p} className="rounded-md border border-border bg-muted px-2 py-0.5 text-foreground">
+            <span
+              key={p}
+              className="rounded-md border border-border bg-muted px-2 py-0.5 text-foreground"
+            >
               {p}
             </span>
           ))}
@@ -347,7 +361,9 @@ export function RetentionLegalHoldCard({
               <DialogDescription>{LEGAL_HOLD_PLACE_BODY}</DialogDescription>
             </DialogHeader>
             <div className="mt-3 flex flex-col gap-1.5">
-              <Label htmlFor="legal-hold-reason">{LEGAL_HOLD_REASON_LABEL}</Label>
+              <Label htmlFor="legal-hold-reason">
+                {LEGAL_HOLD_REASON_LABEL}
+              </Label>
               <Hint text={LEGAL_HOLD_REASON_HINT}>
                 <Textarea
                   id="legal-hold-reason"
@@ -370,7 +386,11 @@ export function RetentionLegalHoldCard({
                 What the hold covers
               </legend>
               <Hint text={LEGAL_HOLD_SCOPE_HINT}>
-                <div role="radiogroup" aria-label="What the hold covers" className="flex flex-wrap gap-2">
+                <div
+                  role="radiogroup"
+                  aria-label="What the hold covers"
+                  className="flex flex-wrap gap-2"
+                >
                   {(
                     [
                       ["workspace", "Whole workspace"],
@@ -401,7 +421,9 @@ export function RetentionLegalHoldCard({
               {scope === "scoped" ? (
                 <div className="mt-2 flex flex-col gap-3">
                   <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="legal-hold-people">People (email addresses)</Label>
+                    <Label htmlFor="legal-hold-people">
+                      People (email addresses)
+                    </Label>
                     <Textarea
                       id="legal-hold-people"
                       value={peopleText}
@@ -410,14 +432,18 @@ export function RetentionLegalHoldCard({
                       onChange={(e) => setPeopleText(e.target.value)}
                     />
                     {personProblem ? (
-                      <div role="alert" className="text-[12.5px] text-tone-danger-fg">
+                      <div
+                        role="alert"
+                        className="text-[12.5px] text-tone-danger-fg"
+                      >
                         &ldquo;{personProblem}&rdquo; is not an email address.
                       </div>
                     ) : null}
                   </div>
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor="legal-hold-device-filter">
-                      Devices{deviceIds.length ? ` (${deviceIds.length} chosen)` : ""}
+                      Devices
+                      {deviceIds.length ? ` (${deviceIds.length} chosen)` : ""}
                     </Label>
                     <input
                       id="legal-hold-device-filter"
@@ -428,13 +454,19 @@ export function RetentionLegalHoldCard({
                     />
                     <div className="max-h-40 overflow-y-auto rounded-md border border-border">
                       {devices === undefined ? (
-                        <div className="px-3 py-2 text-[12.5px] text-foreground-secondary">Loading devices…</div>
+                        <div className="px-3 py-2 text-[12.5px] text-foreground-secondary">
+                          Loading devices…
+                        </div>
                       ) : devices.length === 0 ? (
-                        <div className="px-3 py-2 text-[12.5px] text-foreground-secondary">No devices to choose from.</div>
+                        <div className="px-3 py-2 text-[12.5px] text-foreground-secondary">
+                          No devices to choose from.
+                        </div>
                       ) : (
                         devices
                           .filter((d) =>
-                            d.Hostname.toLowerCase().includes(deviceFilter.trim().toLowerCase()),
+                            d.Hostname.toLowerCase().includes(
+                              deviceFilter.trim().toLowerCase(),
+                            ),
                           )
                           .slice(0, 200)
                           .map((d) => (
@@ -447,19 +479,26 @@ export function RetentionLegalHoldCard({
                                 checked={deviceIds.includes(d.ID)}
                                 onChange={(e) =>
                                   setDeviceIds((ids) =>
-                                    e.target.checked ? [...ids, d.ID] : ids.filter((x) => x !== d.ID),
+                                    e.target.checked
+                                      ? [...ids, d.ID]
+                                      : ids.filter((x) => x !== d.ID),
                                   )
                                 }
                               />
                               <span className="font-mono">{d.Hostname}</span>
-                              <span className="text-foreground-secondary">{d.OS}</span>
+                              <span className="text-foreground-secondary">
+                                {d.OS}
+                              </span>
                             </label>
                           ))
                       )}
                     </div>
                   </div>
                   {touched && scopeEmpty ? (
-                    <div role="alert" className="text-[12.5px] text-tone-danger-fg">
+                    <div
+                      role="alert"
+                      className="text-[12.5px] text-tone-danger-fg"
+                    >
                       Name at least one person or device.
                     </div>
                   ) : null}
@@ -481,7 +520,10 @@ export function RetentionLegalHoldCard({
                 Cancel
               </Button>
               <Hint text={LEGAL_HOLD_CONFIRM_HINT}>
-                <Button type="submit" disabled={busy || !trimmed || !!personProblem || scopeEmpty}>
+                <Button
+                  type="submit"
+                  disabled={busy || !trimmed || !!personProblem || scopeEmpty}
+                >
                   {busy ? "Placing…" : "Place hold"}
                 </Button>
               </Hint>
@@ -499,7 +541,9 @@ export function RetentionLegalHoldCard({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>{LEGAL_HOLD_RELEASE_TITLE}</AlertDialogTitle>
-            <AlertDialogDescription>{LEGAL_HOLD_RELEASE_BODY}</AlertDialogDescription>
+            <AlertDialogDescription>
+              {LEGAL_HOLD_RELEASE_BODY}
+            </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>

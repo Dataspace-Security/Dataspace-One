@@ -3,7 +3,14 @@
 // menu button does; Esc, the arrow keys and a dialog opened from an item
 // behave as Radix has them.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import * as React from "react";
 import {
   DropdownMenu,
@@ -41,7 +48,9 @@ function Page({ onOpenChange }: { onOpenChange?: (o: boolean) => void }) {
         </DropdownMenuTrigger>
         <DropdownMenuContent>
           <DropdownMenuItem>Edit</DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setDialog(true)}>Delete…</DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setDialog(true)}>
+            Delete…
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
       <button type="button">After</button>
@@ -78,7 +87,9 @@ describe("DropdownMenuContent and Tab", () => {
     await press("Tab");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole("button", { name: "After" })),
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "After" }),
+      ),
     );
   });
 
@@ -88,7 +99,9 @@ describe("DropdownMenuContent and Tab", () => {
     await press("Tab", { shiftKey: true });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole("button", { name: "Before" })),
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "Before" }),
+      ),
     );
   });
 
@@ -104,7 +117,9 @@ describe("DropdownMenuContent and Tab", () => {
     render(<Page />);
     await openMenu();
     await press("ArrowDown");
-    await waitFor(() => expect(document.activeElement?.textContent).toBe("Delete…"));
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("Delete…"),
+    );
     await press("Escape");
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(trigger()));
@@ -114,19 +129,39 @@ describe("DropdownMenuContent and Tab", () => {
     render(<Page />);
     await openMenu();
     await press("ArrowDown");
-    await waitFor(() => expect(document.activeElement?.textContent).toBe("Delete…"));
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("Delete…"),
+    );
     await press("Enter");
-    expect(await screen.findByRole("alertdialog", { name: "Delete it?" })).toBeTruthy();
+    expect(
+      await screen.findByRole("alertdialog", { name: "Delete it?" }),
+    ).toBeTruthy();
     expect(screen.queryByRole("menu")).toBeNull();
   });
 });
 
 describe("menus and the phone's bottom tab bar", () => {
   it("raises the bottom collision padding by the tab bar's height", () => {
-    expect(menuCollisionPadding(undefined, 57)).toEqual({ top: 0, right: 0, left: 0, bottom: 57 });
-    expect(menuCollisionPadding(8, 57)).toEqual({ top: 8, right: 8, left: 8, bottom: 65 });
-    expect(menuCollisionPadding({ left: 8, bottom: 80 }, 57)).toEqual({ left: 8, bottom: 80 });
-    expect(menuCollisionPadding({ left: 8 }, 57)).toEqual({ left: 8, bottom: 57 });
+    expect(menuCollisionPadding(undefined, 57)).toEqual({
+      top: 0,
+      right: 0,
+      left: 0,
+      bottom: 57,
+    });
+    expect(menuCollisionPadding(8, 57)).toEqual({
+      top: 8,
+      right: 8,
+      left: 8,
+      bottom: 65,
+    });
+    expect(menuCollisionPadding({ left: 8, bottom: 80 }, 57)).toEqual({
+      left: 8,
+      bottom: 80,
+    });
+    expect(menuCollisionPadding({ left: 8 }, 57)).toEqual({
+      left: 8,
+      bottom: 57,
+    });
   });
 
   it("leaves the padding alone where there is no tab bar", () => {
@@ -138,7 +173,9 @@ describe("menus and the phone's bottom tab bar", () => {
     const room = async () => {
       render(<Page />);
       await openMenu();
-      const el = document.querySelector<HTMLElement>("[data-radix-popper-content-wrapper]")!;
+      const el = document.querySelector<HTMLElement>(
+        "[data-radix-popper-content-wrapper]",
+      )!;
       const v = el.style.getPropertyValue("--radix-popper-available-height");
       cleanup();
       return Number.parseFloat(v);
@@ -149,7 +186,15 @@ describe("menus and the phone's bottom tab bar", () => {
     bar.className = "phone-tabs";
     document.body.appendChild(bar);
     vi.spyOn(bar, "getBoundingClientRect").mockReturnValue({
-      top: 787, bottom: 844, left: 0, right: 390, width: 390, height: 57, x: 0, y: 787, toJSON() {},
+      top: 787,
+      bottom: 844,
+      left: 0,
+      right: 390,
+      width: 390,
+      height: 57,
+      x: 0,
+      y: 787,
+      toJSON() {},
     } as DOMRect);
     const withBar = await room();
     bar.remove();

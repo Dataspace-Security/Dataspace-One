@@ -27,10 +27,20 @@ import { InfoTooltip } from "../components/InfoTooltip";
 import { GoogleSignInCard } from "../components/GoogleSignInCard";
 import { SupportAccessCard } from "../components/SupportAccess";
 import { identityApi, type WorkspaceSession } from "../lib/identity";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 
 /**
  * Presets for the identity providers a tenant is most likely to already run:
@@ -106,7 +116,9 @@ export function Settings({
             <OwnerOnlySignIn data={config.data} />
           )}
           {isOwner ? <SamlCard onUnauthenticated={onUnauthenticated} /> : null}
-          {isAdmin ? <GoogleSignInCard onUnauthenticated={onUnauthenticated} /> : null}
+          {isAdmin ? (
+            <GoogleSignInCard onUnauthenticated={onUnauthenticated} />
+          ) : null}
           <ServerSettingsCard
             isOwner={isOwner}
             onUnauthenticated={onUnauthenticated}
@@ -138,10 +150,13 @@ export function Settings({
               <Bot size={16} strokeWidth={2} />
               Related pages
             </h2>
-            <p className="tile-note" style={{ marginTop: -6, marginBottom: 12 }}>
+            <p
+              className="tile-note"
+              style={{ marginTop: -6, marginBottom: 12 }}
+            >
               Accounts and tokens for scripts and integrations are on
-              Developers, with the API keys. Roles, invitations,
-              suspensions and removals are managed on the Members page.
+              Developers, with the API keys. Roles, invitations, suspensions and
+              removals are managed on the Members page.
             </p>
             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
               <Link
@@ -215,7 +230,9 @@ function SessionsCard({
       sessions.reload();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not sign out the other sessions",
+        err instanceof Error
+          ? err.message
+          : "Could not sign out the other sessions",
       );
     } finally {
       setEndingOthers(false);
@@ -253,10 +270,18 @@ function SessionsCard({
       ) : null}
 
       {error ? <Notice>{error}</Notice> : null}
-      {endedNote && scope === "mine" ? <Notice tone="success">{endedNote}</Notice> : null}
+      {endedNote && scope === "mine" ? (
+        <Notice tone="success">{endedNote}</Notice>
+      ) : null}
 
       {scope === "mine" && others > 0 ? (
-        <div style={{ marginBottom: 12, display: "flex", justifyContent: "flex-end" }}>
+        <div
+          style={{
+            marginBottom: 12,
+            display: "flex",
+            justifyContent: "flex-end",
+          }}
+        >
           <InfoTooltip
             text={`Ends your ${others} other ${others === 1 ? "session" : "sessions"} at once; this browser stays signed in.`}
           >
@@ -312,7 +337,10 @@ function SessionsCard({
                 <td>
                   {entry.current ? null : (
                     <button
-                      className={buttonVariants({ variant: "outline", size: "sm" })}
+                      className={buttonVariants({
+                        variant: "outline",
+                        size: "sm",
+                      })}
                       onClick={() => revoke(entry.id)}
                       disabled={revoking === entry.id}
                     >
@@ -401,7 +429,10 @@ function WorkspaceSessions({
                 <td>
                   {entry.current ? null : (
                     <ConfirmButton
-                      className={buttonVariants({ variant: "outline", size: "sm" })}
+                      className={buttonVariants({
+                        variant: "outline",
+                        size: "sm",
+                      })}
                       label={revoking === entry.id ? "Ending…" : "Revoke"}
                       armedLabel="Confirm revoke"
                       disabled={revoking === entry.id}
@@ -537,7 +568,11 @@ function SSOCard({
           .filter(Boolean),
         provision_users: provision,
         default_role: role,
-      })) as { configured: true; recovery_code?: string; pending_approval?: unknown };
+      })) as {
+        configured: true;
+        recovery_code?: string;
+        pending_approval?: unknown;
+      };
       setClientSecret("");
       setRecoveryCode(saved.recovery_code);
       // M1: an Owner or Admin default role waits for a second person; the
@@ -564,7 +599,9 @@ function SSOCard({
     try {
       await api.deleteOIDCConfig();
       setRecoveryCode(undefined);
-      setNote({ text: "Single sign-on was removed. People sign in with email codes, passkeys or SAML." });
+      setNote({
+        text: "Single sign-on was removed. People sign in with email codes, passkeys or SAML.",
+      });
       onSaved();
     } catch (err) {
       setNote({
@@ -582,12 +619,12 @@ function SSOCard({
       </h2>
       <p className="tile-note" style={{ marginTop: -6, marginBottom: 16 }}>
         Your organisation brings its own identity provider here. The only
-        Dataspace-wide option is the shared Sign in with Google button (its
-        card is below), when this deployment offers it and the workspace turns
-        it on; there is no Dataspace-wide Microsoft account. Register this
-        deployment as an OIDC application with your provider first (the redirect
-        URI it needs is shown on the sign-in page once this is saved), then fill
-        in what it gives you back.
+        Dataspace-wide option is the shared Sign in with Google button (its card
+        is below), when this deployment offers it and the workspace turns it on;
+        there is no Dataspace-wide Microsoft account. Register this deployment
+        as an OIDC application with your provider first (the redirect URI it
+        needs is shown on the sign-in page once this is saved), then fill in
+        what it gives you back.
       </p>
 
       {recoveryCode ? (
@@ -716,23 +753,14 @@ function SSOCard({
       {provision ? (
         <div className="field">
           <label htmlFor="sso-role">Role for new accounts</label>
-          <Select
-            value={role}
-            onValueChange={(v) => setRole(v)}
-          >
+          <Select value={role} onValueChange={(v) => setRole(v)}>
             <SelectTrigger id="sso-role">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="analyst">
-                Analyst
-              </SelectItem>
-              <SelectItem value="auditor">
-                Auditor
-              </SelectItem>
-              <SelectItem value="admin">
-                Admin
-              </SelectItem>
+              <SelectItem value="analyst">Analyst</SelectItem>
+              <SelectItem value="auditor">Auditor</SelectItem>
+              <SelectItem value="admin">Admin</SelectItem>
               <SelectItem value="employee">
                 Employee (My activity only)
               </SelectItem>
@@ -784,7 +812,9 @@ function ServerSettingsCard({
     [],
     { onUnauthenticated },
   );
-  const [draft, setDraft] = useState<ServerInfoResponse["settings"] | undefined>();
+  const [draft, setDraft] = useState<
+    ServerInfoResponse["settings"] | undefined
+  >();
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState<string | undefined>();
   const [err, setErr] = useState<string | undefined>();
@@ -826,10 +856,11 @@ function ServerSettingsCard({
         <>
           <p className="tile-note" style={{ marginTop: -6, marginBottom: 12 }}>
             Version {info.data.version || "dev"}
-            {info.data.commit ? ` (${info.data.commit.slice(0, 8)})` : ""} · Mode{" "}
-            {info.data.mode} · Storage {info.data.storage.backend || "filesystem"}
-            {info.data.storage.bucket ? ` (${info.data.storage.bucket})` : ""} · Intake{" "}
-            {info.data.intake.mode}
+            {info.data.commit ? ` (${info.data.commit.slice(0, 8)})` : ""} ·
+            Mode {info.data.mode} · Storage{" "}
+            {info.data.storage.backend || "filesystem"}
+            {info.data.storage.bucket ? ` (${info.data.storage.bucket})` : ""} ·
+            Intake {info.data.intake.mode}
           </p>
           {err ? <Notice>{err}</Notice> : null}
           {note ? <Notice tone="success">{note}</Notice> : null}
@@ -877,7 +908,9 @@ function ServerSettingsCard({
                 min={1}
                 disabled={!isOwner}
                 value={s.backup_retention}
-                onChange={(e) => upd({ backup_retention: Number(e.target.value) })}
+                onChange={(e) =>
+                  upd({ backup_retention: Number(e.target.value) })
+                }
               />
             </div>
           </div>
@@ -1013,11 +1046,21 @@ function LocalAuthCard({
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="field">
           <label htmlFor="pw-cur">Current password</label>
-          <Input id="pw-cur" type="password" value={curPw} onChange={(e) => setCurPw(e.target.value)} />
+          <Input
+            id="pw-cur"
+            type="password"
+            value={curPw}
+            onChange={(e) => setCurPw(e.target.value)}
+          />
         </div>
         <div className="field">
           <label htmlFor="pw-new">New password (min 12 chars)</label>
-          <Input id="pw-new" type="password" value={newPw} onChange={(e) => setNewPw(e.target.value)} />
+          <Input
+            id="pw-new"
+            type="password"
+            value={newPw}
+            onChange={(e) => setNewPw(e.target.value)}
+          />
         </div>
       </div>
       <button
@@ -1035,9 +1078,22 @@ function LocalAuthCard({
             Create or reset local user
           </h3>
           <div className="grid gap-2 sm:grid-cols-3">
-            <Input placeholder="Email" value={userEmail} onChange={(e) => setUserEmail(e.target.value)} />
-            <Input type="password" placeholder="Password (min 12)" value={userPw} onChange={(e) => setUserPw(e.target.value)} />
-            <Input placeholder="Role (analyst|admin|auditor)" value={userRole} onChange={(e) => setUserRole(e.target.value)} />
+            <Input
+              placeholder="Email"
+              value={userEmail}
+              onChange={(e) => setUserEmail(e.target.value)}
+            />
+            <Input
+              type="password"
+              placeholder="Password (min 12)"
+              value={userPw}
+              onChange={(e) => setUserPw(e.target.value)}
+            />
+            <Input
+              placeholder="Role (analyst|admin|auditor)"
+              value={userRole}
+              onChange={(e) => setUserRole(e.target.value)}
+            />
           </div>
           <div className="mt-2 flex flex-wrap gap-2">
             <button

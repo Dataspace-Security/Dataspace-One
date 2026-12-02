@@ -675,19 +675,19 @@ func (db *DB) PinDeviceRing(ctx context.Context, tenantID, deviceID uuid.UUID, r
 
 // RingHealth is the fleet's condition within one ring, on one bundle version.
 type RingHealth struct {
-	Ring            int16   `json:"ring"`
-	Devices         int     `json:"devices"`
-	Reporting       int     `json:"reporting"`
-	OnVersion       int     `json:"on_version"`
-	TotalCrashes    int64   `json:"total_crashes"`
-	CrashedDevices  int     `json:"crashed_devices"`
-	VerdictTimeouts int64   `json:"verdict_timeouts"`
+	Ring            int16 `json:"ring"`
+	Devices         int   `json:"devices"`
+	Reporting       int   `json:"reporting"`
+	OnVersion       int   `json:"on_version"`
+	TotalCrashes    int64 `json:"total_crashes"`
+	CrashedDevices  int   `json:"crashed_devices"`
+	VerdictTimeouts int64 `json:"verdict_timeouts"`
 	// VerdictOverloads: the ring's saturated-engine count, 0370. A timeout
 	// beats the clock on one decision; an overload is the engine unable to
 	// queue the next one, so the whole ring fails open at once.
-	VerdictOverloads int64 `json:"verdict_overloads"`
-	MaxRSSBytes     int64   `json:"max_rss_bytes"`
-	AvgCPUPercent   float64 `json:"avg_cpu_percent"`
+	VerdictOverloads int64   `json:"verdict_overloads"`
+	MaxRSSBytes      int64   `json:"max_rss_bytes"`
+	AvgCPUPercent    float64 `json:"avg_cpu_percent"`
 
 	// Enforcing is devices on this version whose mode is enforce, and Blocking
 	// is how many of those report an attached kernel shim. A ring where the two

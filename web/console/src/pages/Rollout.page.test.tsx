@@ -35,7 +35,8 @@ vi.mock("../lib/api", async () => {
 // gaps-p5: no moves recorded yet, so the history is the per-rollout list;
 // the device detail and gates read nothing.
 vi.mock("../lib/api-p5", () => ({
-  rolloutHistory: () => Promise.resolve({ moves: [], total: 0, limit: 6, offset: 0 }),
+  rolloutHistory: () =>
+    Promise.resolve({ moves: [], total: 0, limit: 6, offset: 0 }),
   rolloutDevices: () => Promise.reject(new Error("not in this test")),
   ringGates: () => Promise.reject(new Error("not in this test")),
   setRingGate: () => Promise.reject(new Error("not in this test")),
@@ -199,17 +200,25 @@ describe("Rollout page", () => {
     // Nothing moved yet: the confirm says what will happen.
     expect(mocked.promoteRollout).not.toHaveBeenCalled();
     const dialog = await screen.findByRole("dialog");
-    expect(dialog.textContent).toContain("Promote bundle v3 to the early ring?");
+    expect(dialog.textContent).toContain(
+      "Promote bundle v3 to the early ring?",
+    );
     expect(dialog.textContent).toContain("No device is in that ring yet");
     expect(dialog.textContent).toContain("You can roll it back");
-    const confirm = within(dialog).getByRole("button", { name: "Promote to early" });
+    const confirm = within(dialog).getByRole("button", {
+      name: "Promote to early",
+    });
     expect((confirm as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "canary looks clean" },
     });
     fireEvent.click(confirm);
     await waitFor(() =>
-      expect(mocked.promoteRollout).toHaveBeenCalledWith("r-3", false, "canary looks clean"),
+      expect(mocked.promoteRollout).toHaveBeenCalledWith(
+        "r-3",
+        false,
+        "canary looks clean",
+      ),
     );
     expect(
       await screen.findByText("Bundle v3 is now at the early ring."),
@@ -217,12 +226,21 @@ describe("Rollout page", () => {
   });
 
   it("shows a promote held for a second person as a warning, not a success", async () => {
-    mocked.promoteRollout.mockResolvedValue({ approval_id: "a-1", status: "pending" });
+    mocked.promoteRollout.mockResolvedValue({
+      approval_id: "a-1",
+      status: "pending",
+    });
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: /Promote to early/ }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Promote to early/ }),
+    );
     const dialog = await screen.findByRole("dialog");
-    fireEvent.change(within(dialog).getByLabelText("Reason"), { target: { value: "ready" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Promote to early" }));
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "ready" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Promote to early" }),
+    );
     const held = await screen.findByText(/waits for a second Owner or Admin/);
     expect(held.closest(".bg-tone-warning-bg")).toBeTruthy();
     expect(held.closest(".bg-tone-success-bg")).toBeNull();
@@ -237,14 +255,18 @@ describe("Rollout page", () => {
     await act(async () => {
       fireEvent.pointerDown(more, { button: 0, pointerType: "mouse" });
     });
-    fireEvent.click(await screen.findByRole("menuitem", { name: /Halt this rollout/ }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: /Halt this rollout/ }),
+    );
     const field = await screen.findByLabelText(/What did you see\?/);
     const dialog = field.closest("[role=dialog]") as HTMLElement;
     // One-way, and it points at Pause for a temporary stop (round 6).
     expect(dialog.textContent).toMatch(/one-way emergency stop/);
     expect(dialog.textContent).toMatch(/a halt cannot be resumed/);
     expect(dialog.textContent).toMatch(/use Pause instead/);
-    const haltBtn = within(dialog).getByRole("button", { name: "Halt" }) as HTMLButtonElement;
+    const haltBtn = within(dialog).getByRole("button", {
+      name: "Halt",
+    }) as HTMLButtonElement;
     expect(haltBtn.disabled).toBe(true);
     fireEvent.submit(field.closest("form")!);
     expect(mocked.haltRollout).not.toHaveBeenCalled();
@@ -252,7 +274,10 @@ describe("Rollout page", () => {
     expect(haltBtn.disabled).toBe(false);
     fireEvent.submit(field.closest("form")!);
     await waitFor(() =>
-      expect(mocked.haltRollout).toHaveBeenCalledWith("r-3", "agents restarting"),
+      expect(mocked.haltRollout).toHaveBeenCalledWith(
+        "r-3",
+        "agents restarting",
+      ),
     );
   });
 
@@ -298,7 +323,9 @@ describe("Rollout page", () => {
       }),
     );
     renderPage();
-    expect(await screen.findByRole("button", { name: /Promote now/ })).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: /Promote now/ }),
+    ).toBeTruthy();
     expect(
       screen.queryByRole("button", { name: /Promote to early/ }),
     ).toBeNull();
@@ -309,7 +336,15 @@ describe("Rollout page", () => {
       status({
         recent: [
           row,
-          { ...row, id: "r-2", bundle_version: 2, ring: 3, ring_name: "broad", status: "stopped", rollback_to: undefined },
+          {
+            ...row,
+            id: "r-2",
+            bundle_version: 2,
+            ring: 3,
+            ring_name: "broad",
+            status: "stopped",
+            rollback_to: undefined,
+          },
         ],
       }),
     );
@@ -319,7 +354,12 @@ describe("Rollout page", () => {
   });
 
   it("does not promise automatic promotion from an empty pilot ring (FL-6)", async () => {
-    const pilot = { ...row, ring: 0, ring_name: "pilot", ring_entered_at: new Date().toISOString() };
+    const pilot = {
+      ...row,
+      ring: 0,
+      ring_name: "pilot",
+      ring_entered_at: new Date().toISOString(),
+    };
     mocked.rolloutStatus.mockResolvedValue(
       status({
         active: pilot,
@@ -329,7 +369,13 @@ describe("Rollout page", () => {
             ...pilot,
             assessment: {
               ring: 0,
-              health: { ...health, ring: 0, devices: 0, reporting: 0, on_version: 0 },
+              health: {
+                ...health,
+                ring: 0,
+                devices: 0,
+                reporting: 0,
+                on_version: 0,
+              },
               promote: false,
               reason: "soaking for another 18 min",
               soaked: false,
@@ -348,8 +394,12 @@ describe("Rollout page", () => {
       "The pilot ring has no devices to report (2 must), so it cannot promote by itself: an owner or admin must promote it.",
     );
     // One promote button, the card's; and the ring gates say the same.
-    expect(within(card).getByRole("button", { name: /Promote now/ })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: /Promote to canary/ })).toBeNull();
+    expect(
+      within(card).getByRole("button", { name: /Promote now/ }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: /Promote to canary/ }),
+    ).toBeNull();
   });
 
   it("offers Promote anyway when a gate failed after the soak", async () => {
@@ -380,9 +430,15 @@ describe("Rollout page", () => {
     fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "crash is a known test machine" },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Promote anyway" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Promote anyway" }),
+    );
     await waitFor(() =>
-      expect(mocked.promoteRollout).toHaveBeenCalledWith("r-3", true, "crash is a known test machine"),
+      expect(mocked.promoteRollout).toHaveBeenCalledWith(
+        "r-3",
+        true,
+        "crash is a known test machine",
+      ),
     );
   });
 
@@ -403,7 +459,12 @@ describe("Rollout page", () => {
   });
 
   it("pauses only after a confirm that says nothing moves and the soak stops, with a required reason", async () => {
-    mocked.pauseRollout.mockResolvedValue({ status: "paused", ring: 1, ring_name: "canary", reason: "x" });
+    mocked.pauseRollout.mockResolvedValue({
+      status: "paused",
+      ring: 1,
+      ring_name: "canary",
+      reason: "x",
+    });
     mocked.rolloutStatus.mockResolvedValue(
       status({
         rolling: [
@@ -428,21 +489,34 @@ describe("Rollout page", () => {
     expect(dialog.textContent).toContain("Pause bundle v3?");
     expect(dialog.textContent).toContain("Nothing is taken back");
     expect(dialog.textContent).toContain("soak clock stops with 20 min left");
-    expect(dialog.textContent).toContain("Resume continues from the canary ring");
-    const confirm = within(dialog).getByRole("button", { name: "Pause" }) as HTMLButtonElement;
+    expect(dialog.textContent).toContain(
+      "Resume continues from the canary ring",
+    );
+    const confirm = within(dialog).getByRole("button", {
+      name: "Pause",
+    }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
     fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "finance laptops slow" },
     });
     fireEvent.click(confirm);
     await waitFor(() =>
-      expect(mocked.pauseRollout).toHaveBeenCalledWith("r-3", "finance laptops slow"),
+      expect(mocked.pauseRollout).toHaveBeenCalledWith(
+        "r-3",
+        "finance laptops slow",
+      ),
     );
-    expect(await screen.findByText(/Paused v3 at the canary ring/)).toBeTruthy();
+    expect(
+      await screen.findByText(/Paused v3 at the canary ring/),
+    ).toBeTruthy();
   });
 
   it("shows a paused rollout as Paused, with Resume from its ring instead of Promote", async () => {
-    mocked.resumeRollout.mockResolvedValue({ status: "rolling", ring: 1, ring_name: "canary" });
+    mocked.resumeRollout.mockResolvedValue({
+      status: "rolling",
+      ring: 1,
+      ring_name: "canary",
+    });
     const paused = {
       ...row,
       status: "paused" as const,
@@ -471,50 +545,87 @@ describe("Rollout page", () => {
     );
     renderPage();
     expect((await screen.findAllByText("Paused")).length).toBeGreaterThan(0);
-    expect(screen.queryByRole("button", { name: /Promote to early/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Promote to early/ }),
+    ).toBeNull();
     expect(screen.queryByRole("button", { name: "Pause…" })).toBeNull();
-    expect(screen.getByText(/Paused at the canary ring \(finance laptops slow\)/)).toBeTruthy();
+    expect(
+      screen.getByText(/Paused at the canary ring \(finance laptops slow\)/),
+    ).toBeTruthy();
     expect(screen.getByText(/stopped while paused, 20 min left/)).toBeTruthy();
     // The history row says paused too.
     expect(screen.getByText("paused")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Resume from canary…" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Resume from canary…" }),
+    );
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("Resume bundle v3?");
-    expect(dialog.textContent).toContain("continues from the canary ring, where it was paused");
-    const confirm = within(dialog).getByRole("button", { name: "Resume from canary" }) as HTMLButtonElement;
+    expect(dialog.textContent).toContain(
+      "continues from the canary ring, where it was paused",
+    );
+    const confirm = within(dialog).getByRole("button", {
+      name: "Resume from canary",
+    }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
     fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "vendor patch landed" },
     });
     fireEvent.click(confirm);
     await waitFor(() =>
-      expect(mocked.resumeRollout).toHaveBeenCalledWith("r-3", "vendor patch landed"),
+      expect(mocked.resumeRollout).toHaveBeenCalledWith(
+        "r-3",
+        "vendor patch landed",
+      ),
     );
-    expect(await screen.findByText(/Resumed v3: it continues from the canary ring/)).toBeTruthy();
+    expect(
+      await screen.findByText(/Resumed v3: it continues from the canary ring/),
+    ).toBeTruthy();
   });
 
   it("shows a resume held for a second person as a warning, not a success", async () => {
-    mocked.resumeRollout.mockResolvedValue({ approval_id: "a-2", status: "pending" });
-    const paused = { ...row, ring: 0, ring_name: "pilot", status: "paused" as const, paused_at: "2026-11-26T09:10:00Z" };
+    mocked.resumeRollout.mockResolvedValue({
+      approval_id: "a-2",
+      status: "pending",
+    });
+    const paused = {
+      ...row,
+      ring: 0,
+      ring_name: "pilot",
+      status: "paused" as const,
+      paused_at: "2026-11-26T09:10:00Z",
+    };
     mocked.rolloutStatus.mockResolvedValue(
       status({
         active: paused,
         rolling: [
           {
             ...paused,
-            assessment: { ring: 0, health, promote: false, reason: "paused", soaked: false, paused: true },
+            assessment: {
+              ring: 0,
+              health,
+              promote: false,
+              reason: "paused",
+              soaked: false,
+              paused: true,
+            },
           },
         ],
         recent: [paused],
       }),
     );
     renderPage();
-    fireEvent.click(await screen.findByRole("button", { name: "Resume from pilot…" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Resume from pilot…" }),
+    );
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("resuming here waits for one too");
-    fireEvent.change(within(dialog).getByLabelText("Reason"), { target: { value: "ready" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Resume from pilot" }));
+    fireEvent.change(within(dialog).getByLabelText("Reason"), {
+      target: { value: "ready" },
+    });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Resume from pilot" }),
+    );
     const held = await screen.findByText(/waits for a second Owner or Admin/);
     expect(held.closest(".bg-tone-warning-bg")).toBeTruthy();
     expect(held.closest(".bg-tone-success-bg")).toBeNull();
@@ -552,8 +663,12 @@ describe("Rollout page", () => {
     expect(
       await screen.findByText("Bundle v3 · halted at the canary ring"),
     ).toBeTruthy();
-    expect(screen.getByText(/agents restarting\. Rings it already/)).toBeTruthy();
-    expect(screen.getByText("No bundle is rolling out right now.")).toBeTruthy();
+    expect(
+      screen.getByText(/agents restarting\. Rings it already/),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("No bundle is rolling out right now."),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Roll back to v2/ }));
     expect(await screen.findByText("Roll back v3?")).toBeTruthy();
   });

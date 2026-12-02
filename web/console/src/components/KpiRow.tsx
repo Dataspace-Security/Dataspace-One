@@ -34,7 +34,9 @@ export function Sparkline({
         [i * stepX, height - 3 - ((v - min) / span) * (height - 6)] as const,
     );
     const line = xy
-      .map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`)
+      .map(
+        ([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`,
+      )
       .join(" ");
     return [line, `${line} L${width},${height} L0,${height} Z`] as const;
   }, [points, width, height]);
@@ -129,12 +131,7 @@ export function KpiRow({
         isLoading ? (
           <BlockSkeleton key={cell.key} className="h-[118px]" />
         ) : (
-          <KpiCellView
-            key={cell.key}
-            cell={cell}
-            tiny={tiny}
-            error={isError}
-          />
+          <KpiCellView key={cell.key} cell={cell} tiny={tiny} error={isError} />
         ),
       )}
       {/* ARIA-STANDARD: skeletons are aria-hidden; one polite "Loading…" is
@@ -167,7 +164,9 @@ function KpiCellView({
       <div className="min-w-0">
         <div className="flex items-center gap-1.5 text-muted-foreground [&_svg]:size-4">
           <span aria-hidden="true">{cell.icon}</span>
-          <span className="text-[13px] text-foreground-secondary">{cell.label}</span>
+          <span className="text-[13px] text-foreground-secondary">
+            {cell.label}
+          </span>
         </div>
         <div
           className="mt-1 text-[30px] font-semibold leading-none tracking-tight text-foreground tabular-nums sm:text-[30px]"
@@ -208,9 +207,7 @@ function KpiCellView({
       {cell.spark && cell.spark.length >= 2 && !tiny ? (
         <Sparkline points={cell.spark} ariaLabel={`${cell.label} trend`} />
       ) : null}
-      {cell.hint ? (
-        <span className="sr-only">{cell.hint}</span>
-      ) : null}
+      {cell.hint ? <span className="sr-only">{cell.hint}</span> : null}
     </div>
   );
 }

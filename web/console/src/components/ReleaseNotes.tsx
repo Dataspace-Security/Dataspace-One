@@ -17,7 +17,9 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 // Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
 // status badge keeps its meaning on the new primitives.
-function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
+function badgeVariant(
+  tone: string,
+): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
   switch (tone) {
     case "good":
     case "success":
@@ -117,7 +119,9 @@ export function ReleaseNotes({
               sidebar
             </span>
           </div>
-          <Button variant="outline" size="sm"
+          <Button
+            variant="outline"
+            size="sm"
             type="button"
             onClick={markRead}
             disabled={unread === 0 || marking}
@@ -129,7 +133,10 @@ export function ReleaseNotes({
           >
             {unread === 0 ? "All read" : marking ? "Marking…" : "Mark all read"}
           </Button>
-          <Button variant="outline" size="sm" className="release-close"
+          <Button
+            variant="outline"
+            size="sm"
+            className="release-close"
             ref={closeRef}
             type="button"
             onClick={onClose}
@@ -205,7 +212,10 @@ function ReleaseRow({
           ) : null}
           {r.title}
           <Badge variant={badgeVariant(kindTone(r.kind))}>
-            <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+            <span
+              className="size-1.5 shrink-0 rounded-full bg-current"
+              aria-hidden="true"
+            />
             {kindLabel(r.kind)}
           </Badge>
         </span>

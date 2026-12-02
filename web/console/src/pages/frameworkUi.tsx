@@ -100,14 +100,16 @@ export function Ring({
         />
       </svg>
       {inner ? (
-      <span
-        className="absolute inset-0 flex items-center justify-center text-[12px] font-semibold tabular-nums text-foreground"
-        aria-label={
-          pct === null ? "No controls to evidence" : `${Math.round(pct)}% of controls evidenced`
-        }
-      >
-        {pct === null ? "—" : `${Math.round(pct)}%`}
-      </span>
+        <span
+          className="absolute inset-0 flex items-center justify-center text-[12px] font-semibold tabular-nums text-foreground"
+          aria-label={
+            pct === null
+              ? "No controls to evidence"
+              : `${Math.round(pct)}% of controls evidenced`
+          }
+        >
+          {pct === null ? "—" : `${Math.round(pct)}%`}
+        </span>
       ) : null}
     </div>
   );
@@ -134,11 +136,23 @@ export const FRAMEWORK_LABEL: Record<
   { short: string; region: string; scope: string }
 > = {
   dpdp: { short: "DPDP Act 2023", region: "IN", scope: "India" },
-  "rbi-csf": { short: "RBI Cyber Security", region: "IN", scope: "India · banks" },
+  "rbi-csf": {
+    short: "RBI Cyber Security",
+    region: "IN",
+    scope: "India · banks",
+  },
   "cert-in": { short: "CERT-In Directions", region: "IN", scope: "India" },
   "sebi-cscrf": { short: "SEBI CSCRF", region: "IN", scope: "India · markets" },
-  "irdai-ics": { short: "IRDAI Cyber Security", region: "IN", scope: "India · insurance" },
-  "iso-27001": { short: "ISO/IEC 27001:2022", region: "INTL", scope: "International" },
+  "irdai-ics": {
+    short: "IRDAI Cyber Security",
+    region: "IN",
+    scope: "India · insurance",
+  },
+  "iso-27001": {
+    short: "ISO/IEC 27001:2022",
+    region: "INTL",
+    scope: "International",
+  },
   "pci-dss": { short: "PCI DSS v4.0", region: "PCI", scope: "Card data" },
   gdpr: { short: "GDPR", region: "EU", scope: "European Union" },
   ccpa: { short: "CCPA / CPRA", region: "US", scope: "California" },

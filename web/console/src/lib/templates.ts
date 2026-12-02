@@ -74,7 +74,9 @@ export function templateEditorState(
  * the editor's default of 100 is what a brand-new workspace gets, and a
  * workspace with policies near it is where the order matters.
  */
-export function nextEvalOrder(existing: readonly { EvalOrder: number }[]): number {
+export function nextEvalOrder(
+  existing: readonly { EvalOrder: number }[],
+): number {
   if (existing.length === 0) return emptyEditorState().evalOrder;
   const max = Math.max(...existing.map((p) => p.EvalOrder));
   return max + 10;

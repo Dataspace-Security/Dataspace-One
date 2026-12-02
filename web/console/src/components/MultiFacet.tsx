@@ -34,13 +34,17 @@ export function MultiFacet({
   const on = values.length > 0;
   const chosen = options.filter((o) => values.includes(o.value));
   const toggle = (v: string) =>
-    onChange(values.includes(v) ? values.filter((x) => x !== v) : [...values, v]);
+    onChange(
+      values.includes(v) ? values.filter((x) => x !== v) : [...values, v],
+    );
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          aria-label={on ? `${label}: ${chosen.map((c) => c.label).join(", ")}` : label}
+          aria-label={
+            on ? `${label}: ${chosen.map((c) => c.label).join(", ")}` : label
+          }
           className={cn(
             "inline-flex h-[34px] items-center gap-1.5 rounded-lg border px-2.5 text-[13px] font-medium text-foreground",
             on
@@ -66,7 +70,9 @@ export function MultiFacet({
                 </span>
               ))}
               {chosen.length > maxPills ? (
-                <span className="text-xs text-muted-foreground">+{chosen.length - maxPills}</span>
+                <span className="text-xs text-muted-foreground">
+                  +{chosen.length - maxPills}
+                </span>
               ) : null}
             </>
           ) : null}
@@ -87,7 +93,9 @@ export function MultiFacet({
         {on ? (
           <>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => onChange([])}>Clear filter</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => onChange([])}>
+              Clear filter
+            </DropdownMenuItem>
           </>
         ) : null}
       </DropdownMenuContent>

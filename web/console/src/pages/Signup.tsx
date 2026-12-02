@@ -254,7 +254,10 @@ export function Signup({
               </p>
               {error ? <Notice>{error}</Notice> : null}
               <button
-                className={cn(buttonVariants({ variant: "default" }), "signup-primary")}
+                className={cn(
+                  buttonVariants({ variant: "default" }),
+                  "signup-primary",
+                )}
                 type="submit"
                 disabled={busy || detailsBlocked}
               >
@@ -298,7 +301,10 @@ export function Signup({
               </div>
               {error ? <Notice>{error}</Notice> : null}
               <button
-                className={cn(buttonVariants({ variant: "default" }), "signup-primary")}
+                className={cn(
+                  buttonVariants({ variant: "default" }),
+                  "signup-primary",
+                )}
                 type="submit"
                 disabled={busy || code.length !== 6}
               >
@@ -308,7 +314,10 @@ export function Signup({
               <div className="signup-actions signup-actions-quiet">
                 <button
                   type="button"
-                  className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
+                  className={cn(
+                    buttonVariants({ variant: "outline", size: "sm" }),
+                    "login-link-button",
+                  )}
                   onClick={() => {
                     setError(undefined);
                     setPhase("account");
@@ -319,7 +328,10 @@ export function Signup({
                 </button>
                 <button
                   type="button"
-                  className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
+                  className={cn(
+                    buttonVariants({ variant: "outline", size: "sm" }),
+                    "login-link-button",
+                  )}
                   onClick={() => void startSignup()}
                   disabled={busy}
                 >
@@ -380,7 +392,10 @@ export function Signup({
                     </select>
                     <button
                       type="button"
-                      className={buttonVariants({ variant: "outline", size: "icon-sm" })}
+                      className={buttonVariants({
+                        variant: "outline",
+                        size: "icon-sm",
+                      })}
                       aria-label="Remove row"
                       onClick={() =>
                         setInvites(invites.filter((_, j) => j !== i))
@@ -411,7 +426,10 @@ export function Signup({
               </div>
               {inviteNote ? <Notice tone="warning">{inviteNote}</Notice> : null}
               <button
-                className={cn(buttonVariants({ variant: "default" }), "signup-primary")}
+                className={cn(
+                  buttonVariants({ variant: "default" }),
+                  "signup-primary",
+                )}
                 type="submit"
                 disabled={busy}
               >
@@ -457,9 +475,7 @@ function SignupHero({ step, embedded }: { step: Step; embedded: boolean }) {
         )}
       </div>
       <div className="signup-hero-body">
-        <h1>
-          Create a workspace, then confirm it with the code we email you.
-        </h1>
+        <h1>Create a workspace, then confirm it with the code we email you.</h1>
         <ol className="signup-steps">
           {STEP_LABELS.map((label, i) => {
             const n = (i + 1) as Step;
@@ -483,9 +499,9 @@ function SignupHero({ step, embedded }: { step: Step; embedded: boolean }) {
           <span className="eyebrow">Your data stays where you put it</span>
           <span>
             This workspace starts in India. Events, evidence hashes and audit
-            rows stay there. After you sign in, change the plan under Billing
-            or create another workspace in a different region. Match contents
-            never leave the endpoint.
+            rows stay there. After you sign in, change the plan under Billing or
+            create another workspace in a different region. Match contents never
+            leave the endpoint.
           </span>
         </div>
       </div>

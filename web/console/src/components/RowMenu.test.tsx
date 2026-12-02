@@ -17,8 +17,28 @@ function layout(left: number, right: number, vw: number) {
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
     function (this: HTMLElement) {
       if (this.classList.contains("row-menu-trigger"))
-        return { left, right, top: 400, bottom: 432, width: right - left, height: 32, x: left, y: 400, toJSON() {} } as DOMRect;
-      return { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON() {} } as DOMRect;
+        return {
+          left,
+          right,
+          top: 400,
+          bottom: 432,
+          width: right - left,
+          height: 32,
+          x: left,
+          y: 400,
+          toJSON() {},
+        } as DOMRect;
+      return {
+        left: 0,
+        right: 0,
+        top: 0,
+        bottom: 0,
+        width: 0,
+        height: 0,
+        x: 0,
+        y: 0,
+        toJSON() {},
+      } as DOMRect;
     },
   );
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(
@@ -38,7 +58,12 @@ function menu(onAction: (id: string) => void = () => {}) {
               subject="ACME-BLR-002"
               items={[
                 { id: "query", label: "Query" },
-                { id: "retire", label: "Retire", danger: true, dividerBefore: true },
+                {
+                  id: "retire",
+                  label: "Retire",
+                  danger: true,
+                  dividerBefore: true,
+                },
               ]}
               onAction={onAction}
             />
@@ -47,7 +72,9 @@ function menu(onAction: (id: string) => void = () => {}) {
       </table>
     </TooltipProvider>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Actions for ACME-BLR-002" }));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Actions for ACME-BLR-002" }),
+  );
   return screen.getByRole("menu");
 }
 

@@ -194,17 +194,17 @@ func (s *Server) handleAdminPatchLibraryImport(w http.ResponseWriter, r *http.Re
 		return
 	}
 	var req struct {
-		WingetID     string                `json:"winget_id"`
-		Version      string                `json:"version"`
-		Publisher    string                `json:"publisher"`
-		Description  string                `json:"description"`
-		License      string                `json:"license,omitempty"`
-		Homepage     string                `json:"homepage,omitempty"`
-		PublisherURL string                `json:"publisher_url,omitempty"`
+		WingetID     string                      `json:"winget_id"`
+		Version      string                      `json:"version"`
+		Publisher    string                      `json:"publisher"`
+		Description  string                      `json:"description"`
+		License      string                      `json:"license,omitempty"`
+		Homepage     string                      `json:"homepage,omitempty"`
+		PublisherURL string                      `json:"publisher_url,omitempty"`
 		Installers   []patchsvc.LibraryInstaller `json:"installers"`
-		ResolvedAt   string                `json:"resolved_at,omitempty"`
-		Importable   string                `json:"importable,omitempty"`
-		ImportReason string                `json:"import_reason,omitempty"`
+		ResolvedAt   string                      `json:"resolved_at,omitempty"`
+		Importable   string                      `json:"importable,omitempty"`
+		ImportReason string                      `json:"import_reason,omitempty"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		// Try multipart manifest.
@@ -224,10 +224,10 @@ func (s *Server) handleAdminPatchLibraryImport(w http.ResponseWriter, r *http.Re
 		defer f.Close()
 		b, _ := io.ReadAll(f)
 		var resolved struct {
-			ID         string                `json:"id"`
-			Version    string                `json:"version"`
-			Publisher  string                `json:"publisher"`
-			ResolvedAt string                `json:"resolved_at"`
+			ID         string                      `json:"id"`
+			Version    string                      `json:"version"`
+			Publisher  string                      `json:"publisher"`
+			ResolvedAt string                      `json:"resolved_at"`
 			Installers []patchsvc.LibraryInstaller `json:"installers"`
 		}
 		if err := json.Unmarshal(b, &resolved); err != nil {
@@ -247,17 +247,17 @@ func (s *Server) handleAdminPatchLibraryImport(w http.ResponseWriter, r *http.Re
 	}
 
 	entry, err := s.patch.UpsertLibraryEntry(ctx, tenantID, patchsvc.LibraryEntry{
-		WingetID:      req.WingetID,
-		Version:       req.Version,
-		Publisher:     req.Publisher,
-		Description:   req.Description,
-		License:       req.License,
-		Homepage:      req.Homepage,
-		PublisherURL:  req.PublisherURL,
-		Installers:    req.Installers,
-		ResolvedAt:    req.ResolvedAt,
-		Importable:    req.Importable,
-		ImportReason:  req.ImportReason,
+		WingetID:     req.WingetID,
+		Version:      req.Version,
+		Publisher:    req.Publisher,
+		Description:  req.Description,
+		License:      req.License,
+		Homepage:     req.Homepage,
+		PublisherURL: req.PublisherURL,
+		Installers:   req.Installers,
+		ResolvedAt:   req.ResolvedAt,
+		Importable:   req.Importable,
+		ImportReason: req.ImportReason,
 	})
 	if err != nil {
 		writeError(w, r, http.StatusInternalServerError, "upsert library: "+err.Error())
@@ -529,9 +529,9 @@ func (s *Server) handleSetAcqPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Policy            acqpolicy.Policy `json:"policy"`
-		Reason            string           `json:"reason"`
-		RequireTwoPerson  bool             `json:"require_two_person"`
+		Policy           acqpolicy.Policy `json:"policy"`
+		Reason           string           `json:"reason"`
+		RequireTwoPerson bool             `json:"require_two_person"`
 	}
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, r, http.StatusBadRequest, "invalid body")

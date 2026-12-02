@@ -15,11 +15,7 @@ export function isOnline(device: Device, now: number = Date.now()): boolean {
 }
 
 export type StatusKey =
-  | "online"
-  | "offline"
-  | "not_seen"
-  | "uninstalled"
-  | "retired";
+  "online" | "offline" | "not_seen" | "uninstalled" | "retired";
 
 /** The Status column's state, in the order it decides it. */
 export function statusKey(
@@ -64,12 +60,7 @@ export const NO_GROUP = "__none__";
 /* --- Patches column ------------------------------------------------------- */
 
 export type PatchCellKind =
-  | "loading"
-  | "out"
-  | "no-catalogue"
-  | "unconfirmed"
-  | "missing"
-  | "up-to-date";
+  "loading" | "out" | "no-catalogue" | "unconfirmed" | "missing" | "up-to-date";
 
 export interface PatchCell {
   kind: PatchCellKind;
@@ -86,7 +77,10 @@ export interface PatchCell {
  * when it is not on the needed list, and the Patches page's "No catalogue
  * yet" before any patch is approved.
  */
-export function patchCell(d: Device, needed: PatchNeeded | undefined): PatchCell {
+export function patchCell(
+  d: Device,
+  needed: PatchNeeded | undefined,
+): PatchCell {
   if (d.RetiredAt || isUninstalled(d))
     return {
       kind: "out",
@@ -95,7 +89,12 @@ export function patchCell(d: Device, needed: PatchNeeded | undefined): PatchCell
       hint: "Out of the fleet, so not in patch scope.",
     };
   if (!needed)
-    return { kind: "loading", label: "—", missing: 0, hint: "Reading the needed list…" };
+    return {
+      kind: "loading",
+      label: "—",
+      missing: 0,
+      hint: "Reading the needed list…",
+    };
   if (needed.total_approved === 0)
     return {
       kind: "no-catalogue",

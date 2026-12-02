@@ -109,10 +109,10 @@ func (w ApprovalPolicyWire) ToPolicy() ApprovalPolicy {
 // ApprovalPolicyWire is what the approval policy travels as on every patch
 // sync, so agents can surface the right "waiting for N approvals" UI.
 type ApprovalPolicyWire struct {
-	MinApprovers       int     `json:"min_approvers"`
-	SeparationOfDuties bool    `json:"separation_of_duties"`
-	DeadlineLow        *int    `json:"deadline_low_hours,omitempty"`
-	DeadlineMedium     *int    `json:"deadline_medium_hours,omitempty"`
-	DeadlineHigh       *int    `json:"deadline_high_hours,omitempty"`
-	DeadlineCritical   *int    `json:"deadline_critical_hours,omitempty"`
+	MinApprovers       int  `json:"min_approvers"`
+	SeparationOfDuties bool `json:"separation_of_duties"`
+	DeadlineLow        *int `json:"deadline_low_hours,omitempty"`
+	DeadlineMedium     *int `json:"deadline_medium_hours,omitempty"`
+	DeadlineHigh       *int `json:"deadline_high_hours,omitempty"`
+	DeadlineCritical   *int `json:"deadline_critical_hours,omitempty"`
 }

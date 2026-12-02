@@ -480,8 +480,8 @@ export function Destinations({
                   >
                     Policies
                   </Link>{" "}
-                  page. Add destination turns on once a list exists, since
-                  every website belongs to a list.
+                  page. Add destination turns on once a list exists, since every
+                  website belongs to a list.
                 </>
               }
               action={

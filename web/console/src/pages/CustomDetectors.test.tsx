@@ -138,9 +138,13 @@ describe("saving a detector whose id is already in use", () => {
       expected_updated_at: "2026-01-01T00:00:00Z",
     });
     expect(m.putCustomDetector.mock.calls[0]![0]).not.toHaveProperty("create");
-    expect(await screen.findByText(/Someone else changed "Falcon"/)).toBeTruthy();
+    expect(
+      await screen.findByText(/Someone else changed "Falcon"/),
+    ).toBeTruthy();
     await waitFor(() =>
-      expect(m.customDetectorsWithStatus.mock.calls.length).toBeGreaterThan(reads),
+      expect(m.customDetectorsWithStatus.mock.calls.length).toBeGreaterThan(
+        reads,
+      ),
     );
   });
 
@@ -169,7 +173,9 @@ describe("what the devices and the server report", () => {
     });
     render(<CustomDetectors session={session} onUnauthenticated={() => {}} />);
     expect(
-      await screen.findByText("Rejected on 3 devices: unsupported regex feature"),
+      await screen.findByText(
+        "Rejected on 3 devices: unsupported regex feature",
+      ),
     ).toBeTruthy();
     expect(screen.queryByText(/Content features inactive/)).toBeNull();
   });
@@ -200,11 +206,14 @@ describe("what the devices and the server report", () => {
 
 describe("row actions (D-1)", () => {
   it("puts Edit and Delete behind the row's ⋯, and Delete asks in a dialog first", async () => {
-    const del = (api as unknown as { deleteCustomDetector: ReturnType<typeof vi.fn> })
-      .deleteCustomDetector;
+    const del = (
+      api as unknown as { deleteCustomDetector: ReturnType<typeof vi.fn> }
+    ).deleteCustomDetector;
     del.mockResolvedValue(undefined);
     render(<CustomDetectors session={session} onUnauthenticated={() => {}} />);
-    const row = (await screen.findByText("Falcon", { selector: "td" })).closest("tr")!;
+    const row = (await screen.findByText("Falcon", { selector: "td" })).closest(
+      "tr",
+    )!;
     // No free-standing Edit or red Delete in the row any more.
     expect(row.querySelectorAll("button")).toHaveLength(1);
     expect(row.querySelector(".bg-destructive")).toBeNull();
@@ -227,6 +236,8 @@ describe("row actions (D-1)", () => {
     await screen.findByText("Falcon", { selector: "td" });
     fireEvent.click(screen.getByRole("button", { name: "Actions for Falcon" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Edit" }));
-    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Falcon");
+    expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
+      "Falcon",
+    );
   });
 });

@@ -149,7 +149,11 @@ function SamlForm({
       // M1: Owner or Admin mappings wait for a second person; the rest of
       // the save applied.
       const held = heldPartMessage(saved);
-      setNote(held ? { text: held, tone: "warning" } : { text: "Saved.", tone: "success" });
+      setNote(
+        held
+          ? { text: held, tone: "warning" }
+          : { text: "Saved.", tone: "success" },
+      );
       onSaved();
     } catch (err) {
       setNote({
@@ -192,7 +196,10 @@ function SamlForm({
         <ShieldCheck size={16} strokeWidth={2} />
         SAML single sign-on
       </h2>
-      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: -6, marginBottom: 16 }}>
+      <p
+        className="text-xs text-muted-foreground mt-1.5"
+        style={{ marginTop: -6, marginBottom: 16 }}
+      >
         For an identity provider that speaks SAML 2.0. Give it the values below,
         then give this page its metadata. Assertions must be signed: an unsigned
         response is refused.
@@ -207,7 +214,9 @@ function SamlForm({
           other break-glass secrets; saving this form again replaces it. Your
           previous recovery code no longer works.
           <code className="secret">{recoveryCode}</code>
-          <Button variant="outline" size="sm"
+          <Button
+            variant="outline"
+            size="sm"
             type="button"
             onClick={() => setRecoveryCode(undefined)}
           >
@@ -272,12 +281,16 @@ function SamlForm({
           <label htmlFor="saml-metadata-xml">
             Metadata XML{" "}
             {data?.configured ? (
-              <span className="text-xs text-muted-foreground mt-1.5" style={{ display: "inline" }}>
+              <span
+                className="text-xs text-muted-foreground mt-1.5"
+                style={{ display: "inline" }}
+              >
                 (leave empty to keep the current metadata)
               </span>
             ) : null}
           </label>
-          <Textarea className="mono"
+          <Textarea
+            className="mono"
             id="saml-metadata-xml"
             rows={5}
             value={metadataXML}
@@ -319,7 +332,10 @@ function SamlForm({
       <div className="field" style={{ marginTop: 12 }}>
         <span className="confirm-inline-label">Group to role</span>
         {rows.length === 0 ? (
-          <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
+          <p
+            className="text-xs text-muted-foreground mt-1.5"
+            style={{ margin: 0 }}
+          >
             No mappings: everyone gets the role below.
           </p>
         ) : null}
@@ -332,7 +348,7 @@ function SamlForm({
               placeholder="DLP-Admins"
             />
             <select
-            className="select"
+              className="select"
               aria-label={`Role for group ${i + 1}`}
               value={r.role}
               onChange={(e) => setRow(i, { role: e.target.value })}
@@ -343,7 +359,9 @@ function SamlForm({
                 </option>
               ))}
             </select>
-            <Button variant="outline" size="icon-sm"
+            <Button
+              variant="outline"
+              size="icon-sm"
               type="button"
               aria-label={`Remove group ${i + 1}`}
               onClick={() => setRows((rs) => rs.filter((_, j) => j !== i))}
@@ -352,7 +370,9 @@ function SamlForm({
             </Button>
           </div>
         ))}
-        <Button variant="outline" size="sm"
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           style={{ alignSelf: "flex-start", marginTop: 6 }}
           onClick={() =>
@@ -365,7 +385,10 @@ function SamlForm({
 
       <div className="field">
         <label htmlFor="saml-domains">
-          Allowed email domains <span className="text-xs text-muted-foreground mt-1.5">(optional)</span>
+          Allowed email domains{" "}
+          <span className="text-xs text-muted-foreground mt-1.5">
+            (optional)
+          </span>
         </label>
         <Input
           id="saml-domains"
@@ -419,10 +442,7 @@ function SamlForm({
       {note ? <Notice tone={note.tone}>{note.text}</Notice> : null}
 
       <div className="identity-actions" style={{ marginTop: 12 }}>
-        <Button variant="default"
-          onClick={() => void save()}
-          disabled={saving}
-        >
+        <Button variant="default" onClick={() => void save()} disabled={saving}>
           {saving ? "Saving…" : "Save"}
         </Button>
         {data?.configured ? (

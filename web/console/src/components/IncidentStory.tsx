@@ -121,13 +121,18 @@ function Item({
   return (
     <li className="relative grid grid-cols-[16px_minmax(0,1fr)] gap-x-2.5 pb-[18px] last:pb-0">
       <span
-        className={cn("relative z-[1] mx-0.5 mt-1 size-3 rounded-full border-[3px] bg-card", ring)}
+        className={cn(
+          "relative z-[1] mx-0.5 mt-1 size-3 rounded-full border-[3px] bg-card",
+          ring,
+        )}
         aria-hidden="true"
       />
       <div className="min-w-0 text-[13px]">
         <div className="flex items-start gap-3 max-sm:flex-col max-sm:gap-0">
           <div className="min-w-0 grow">
-            <strong className="text-sm font-semibold text-foreground">{title}</strong>
+            <strong className="text-sm font-semibold text-foreground">
+              {title}
+            </strong>
             {chip}
           </div>
           <span
@@ -143,7 +148,13 @@ function Item({
   );
 }
 
-function EventRun({ item, session }: { item: TimelineItem; session: SessionInfo }) {
+function EventRun({
+  item,
+  session,
+}: {
+  item: TimelineItem;
+  session: SessionInfo;
+}) {
   const [open, setOpen] = useState(false);
   const event = item.event!;
   const n = item.count ?? 1;
@@ -166,18 +177,28 @@ function EventRun({ item, session }: { item: TimelineItem; session: SessionInfo 
         ) : null
       }
       when={clockSpan(item.at, item.until)}
-      whenTitle={item.until ? `${absoluteTime(item.at)} – ${absoluteTime(item.until)}` : absoluteTime(item.at)}
+      whenTitle={
+        item.until
+          ? `${absoluteTime(item.at)} – ${absoluteTime(item.until)}`
+          : absoluteTime(item.at)
+      }
     >
-      <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]" title={event.object_path}>
+      <div
+        className="text-xs text-muted-foreground [overflow-wrap:anywhere]"
+        title={event.object_path}
+      >
         {fileName(event.object_path) || "—"}
         {folder ? ` · ${folder}` : ""}
-        {[device, detail].filter(Boolean).length ? ` → ${[detail || device].join("")}` : ""}
+        {[device, detail].filter(Boolean).length
+          ? ` → ${[detail || device].join("")}`
+          : ""}
       </div>
       <UnverifiedMailbox mailbox={event.unverified_mailbox} />
       <EmployeeReportNote report={event.employee_fp_report} />
       <div className="text-xs text-muted-foreground">
         {found || "nothing specific found"}
-        {n > 1 ? " each time" : ""} · {outcomePhrase(event.verdict, event.enforced)}
+        {n > 1 ? " each time" : ""} ·{" "}
+        {outcomePhrase(event.verdict, event.enforced)}
         {event.redacted ? " · content redacted" : ""}
         {event.sanitized ? " · attachment sanitized" : ""}
         {event.justification ? ` · reason given: “${event.justification}”` : ""}
@@ -196,7 +217,10 @@ function EventRun({ item, session }: { item: TimelineItem; session: SessionInfo 
           {open ? (
             <ul className="m-0 mt-2 list-none border-l-2 border-border py-0 pl-2.5">
               {[...occ].reverse().map((o) => (
-                <li key={o.id} className="text-xs text-muted-foreground tabular-nums">
+                <li
+                  key={o.id}
+                  className="text-xs text-muted-foreground tabular-nums"
+                >
                   <span title={absoluteTime(o.occurred_at)}>
                     {clockTime(o.occurred_at)}
                   </span>
@@ -207,7 +231,8 @@ function EventRun({ item, session }: { item: TimelineItem; session: SessionInfo 
               ))}
               {occ.length < n ? (
                 <li className="text-xs text-muted-foreground">
-                  The newest {occ.length} of {n} are listed; Raw events has them all.
+                  The newest {occ.length} of {n} are listed; Raw events has them
+                  all.
                 </li>
               ) : null}
             </ul>
@@ -248,9 +273,17 @@ export function IncidentStory({
             return <EventRun key={key} item={item} session={session} />;
           case "opened":
             return (
-              <Item key={key} ring={RING.neutral!} title="Incident opened" when={when} whenTitle={whenTitle}>
+              <Item
+                key={key}
+                ring={RING.neutral!}
+                title="Incident opened"
+                when={when}
+                whenTitle={whenTitle}
+              >
                 <div className="text-xs text-muted-foreground">
-                  {item.policy_version ? `By policy v${item.policy_version} · ` : ""}
+                  {item.policy_version
+                    ? `By policy v${item.policy_version} · `
+                    : ""}
                   same person, channel and policy within an hour
                 </div>
               </Item>
@@ -260,11 +293,17 @@ export function IncidentStory({
               <Item
                 key={key}
                 ring={RING.teal!}
-                title={item.assignee ? `Assigned to ${short(item.assignee)}` : "Unassigned"}
+                title={
+                  item.assignee
+                    ? `Assigned to ${short(item.assignee)}`
+                    : "Unassigned"
+                }
                 when={when}
                 whenTitle={whenTitle}
               >
-                <div className="text-xs text-muted-foreground">by {item.actor || "someone"}</div>
+                <div className="text-xs text-muted-foreground">
+                  by {item.actor || "someone"}
+                </div>
               </Item>
             );
           case "status":
@@ -276,7 +315,9 @@ export function IncidentStory({
                 when={when}
                 whenTitle={whenTitle}
               >
-                <div className="text-xs text-muted-foreground">by {item.actor || "someone"}</div>
+                <div className="text-xs text-muted-foreground">
+                  by {item.actor || "someone"}
+                </div>
               </Item>
             );
           case "note":
@@ -302,7 +343,9 @@ export function IncidentStory({
                 when={when}
                 whenTitle={whenTitle}
               >
-                <div className="text-xs text-muted-foreground">by {item.actor || "someone"}</div>
+                <div className="text-xs text-muted-foreground">
+                  by {item.actor || "someone"}
+                </div>
               </Item>
             );
           case "ticket":
@@ -310,24 +353,43 @@ export function IncidentStory({
               <Item
                 key={key}
                 ring={item.ok === false ? RING.danger! : RING.teal!}
-                title={item.ok === false ? `Ticket to ${item.detail} failed` : `Ticket sent to ${item.detail}`}
+                title={
+                  item.ok === false
+                    ? `Ticket to ${item.detail} failed`
+                    : `Ticket sent to ${item.detail}`
+                }
                 when={when}
                 whenTitle={whenTitle}
               >
-                <div className="text-xs text-muted-foreground">by {item.actor || "someone"}</div>
+                <div className="text-xs text-muted-foreground">
+                  by {item.actor || "someone"}
+                </div>
               </Item>
             );
           case "escalated":
             return (
-              <Item key={key} ring={RING.warning!} title="Escalated to the manager" when={when} whenTitle={whenTitle}>
+              <Item
+                key={key}
+                ring={RING.warning!}
+                title="Escalated to the manager"
+                when={when}
+                whenTitle={whenTitle}
+              >
                 <div className="text-xs text-muted-foreground">
-                  {item.detail ? `${item.detail} · ` : ""}by {item.actor || "someone"}
+                  {item.detail ? `${item.detail} · ` : ""}by{" "}
+                  {item.actor || "someone"}
                 </div>
               </Item>
             );
           case "sla_passed":
             return (
-              <Item key={key} ring={RING.warning!} title="SLA passed" when={when} whenTitle={whenTitle}>
+              <Item
+                key={key}
+                ring={RING.warning!}
+                title="SLA passed"
+                when={when}
+                whenTitle={whenTitle}
+              >
                 <div className="text-xs text-muted-foreground">
                   {item.sla_hours
                     ? `${humanize(incident.severity)} incidents are due within ${item.sla_hours} h`
@@ -344,7 +406,9 @@ export function IncidentStory({
                 when={when}
                 whenTitle={whenTitle}
               >
-                <div className="text-xs text-muted-foreground">by {item.actor || "someone"}</div>
+                <div className="text-xs text-muted-foreground">
+                  by {item.actor || "someone"}
+                </div>
               </Item>
             );
           default:

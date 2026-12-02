@@ -478,9 +478,9 @@ type AgentRingHealth struct {
 	// they reach it when the organisation's repository does, and count as
 	// on the version from then.
 	Managed         int   `json:"managed"`
-	CrashedDevices   int   `json:"crashed_devices"`
-	TotalCrashes     int64 `json:"total_crashes"`
-	VerdictTimeouts  int64 `json:"verdict_timeouts"`
+	CrashedDevices  int   `json:"crashed_devices"`
+	TotalCrashes    int64 `json:"total_crashes"`
+	VerdictTimeouts int64 `json:"verdict_timeouts"`
 	// VerdictOverloads: the ring's saturated-engine fail-open count, 0370.
 	VerdictOverloads int64 `json:"verdict_overloads"`
 	// Others and OthersCrashed are the same ring's devices on any other
@@ -550,10 +550,10 @@ func (db *DB) AgentRingHealthForTx(ctx context.Context, tx pgx.Tx, tenantID uuid
 			  from devices d
 			  where d.rollout_ring = $1 and d.retired_at is null
 			) x`,
-			ring, version, silentBefore, reportedSince,
-		).Scan(&h.Devices, &h.OnVersion, &h.Updating, &h.Failed, &h.Silent, &h.Refused, &h.Managed,
-			&h.CrashedDevices, &h.TotalCrashes, &h.VerdictTimeouts, &h.VerdictOverloads,
-			&h.Others, &h.OthersCrashed, &h.Reporting)
+		ring, version, silentBefore, reportedSince,
+	).Scan(&h.Devices, &h.OnVersion, &h.Updating, &h.Failed, &h.Silent, &h.Refused, &h.Managed,
+		&h.CrashedDevices, &h.TotalCrashes, &h.VerdictTimeouts, &h.VerdictOverloads,
+		&h.Others, &h.OthersCrashed, &h.Reporting)
 	return h, err
 }
 

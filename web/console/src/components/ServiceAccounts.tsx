@@ -398,7 +398,10 @@ function TokenManager({
                   <td>
                     {token.revoked_at ? null : (
                       <ConfirmButton
-                        className={buttonVariants({ variant: "outline", size: "sm" })}
+                        className={buttonVariants({
+                          variant: "outline",
+                          size: "sm",
+                        })}
                         label="Revoke"
                         armedLabel="Confirm revoke"
                         onConfirm={() => revoke(token.id)}

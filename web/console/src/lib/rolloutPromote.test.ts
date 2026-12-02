@@ -24,8 +24,16 @@ const row = {
   assessment: {
     ring: 0,
     health: {
-      ring: 0, devices: 2, reporting: 2, reporting_on_version: 1, on_version: 1,
-      total_crashes: 0, crashed_devices: 0, verdict_timeouts: 0, max_rss_bytes: 0, avg_cpu_percent: 0,
+      ring: 0,
+      devices: 2,
+      reporting: 2,
+      reporting_on_version: 1,
+      on_version: 1,
+      total_crashes: 0,
+      crashed_devices: 0,
+      verdict_timeouts: 0,
+      max_rss_bytes: 0,
+      avg_cpu_percent: 0,
     },
     promote: false,
     reason: "",
@@ -38,8 +46,12 @@ describe("the Promote confirmation (FL-5)", () => {
   it("names the ring, its devices, the evidence and the rollback", () => {
     const p = promoteImpact(rings, row);
     expect(p.title).toBe("Promote bundle v5 to the canary ring?");
-    expect(p.body).toContain("3 devices are in that ring, and will be offered v5.");
-    expect(p.body).toContain("1 of 2 devices reported on v5, none crashed, and its soak is not over.");
+    expect(p.body).toContain(
+      "3 devices are in that ring, and will be offered v5.",
+    );
+    expect(p.body).toContain(
+      "1 of 2 devices reported on v5, none crashed, and its soak is not over.",
+    );
     expect(p.body).toContain("You can roll it back");
     expect(p.body).toContain("v4's content");
     expect(p.confirmLabel).toBe("Promote to canary");
@@ -50,15 +62,24 @@ describe("the Promote confirmation (FL-5)", () => {
       ...row,
       ring: 1,
       ring_name: "canary",
-      assessment: { ...row.assessment!, health: { ...row.assessment!.health, devices: 0 } },
+      assessment: {
+        ...row.assessment!,
+        health: { ...row.assessment!.health, devices: 0 },
+      },
     } as RollingRollout;
     const p = promoteImpact(rings, empty);
     expect(p.body).toContain("No device is in that ring yet");
-    expect(p.body).toContain("The canary ring has no devices, so there is no evidence from it.");
+    expect(p.body).toContain(
+      "The canary ring has no devices, so there is no evidence from it.",
+    );
   });
 
   it("through every ring: the rings, their devices, where it stops; and the first bundle has no rollback", () => {
-    const p = promoteImpact(rings, { ...row, ring: 1, ring_name: "canary", rollback_to: undefined }, { all: true });
+    const p = promoteImpact(
+      rings,
+      { ...row, ring: 1, ring_name: "canary", rollback_to: undefined },
+      { all: true },
+    );
     expect(p.title).toBe("Promote bundle v5 through every remaining ring?");
     expect(p.body).toContain("through the early, broad, general rings");
     expect(p.body).toContain("12 devices are in those rings");

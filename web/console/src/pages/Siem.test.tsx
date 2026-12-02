@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/api", async () => {
@@ -24,7 +30,11 @@ vi.mock("../lib/api-p9", async () => {
     ...actual,
     p9Api: {
       ...actual.p9Api,
-      siemDelivery: vi.fn(async () => ({ since: new Date().toISOString(), hours: [], delay_threshold_seconds: 300 })),
+      siemDelivery: vi.fn(async () => ({
+        since: new Date().toISOString(),
+        hours: [],
+        delay_threshold_seconds: 300,
+      })),
       siemTestAll: vi.fn(),
     },
   };
@@ -78,7 +88,13 @@ describe("Siem", () => {
           last_error: "401 Unauthorized",
           last_error_at: "2026-11-27T08:00:00Z",
         }),
-        dest({ id: "sd-2", name: "qradar", kind: "syslog_tls", url: "q:6514", sent_total: 0 }),
+        dest({
+          id: "sd-2",
+          name: "qradar",
+          kind: "syslog_tls",
+          url: "q:6514",
+          sent_total: 0,
+        }),
       ],
     });
     page("auditor");
@@ -96,7 +112,9 @@ describe("Siem", () => {
     expect(screen.queryByText("Send test")).toBeNull();
     expect(screen.queryByLabelText("Name")).toBeNull();
     expect(
-      screen.getByText("Changing where events are forwarded requires an admin role."),
+      screen.getByText(
+        "Changing where events are forwarded requires an admin role.",
+      ),
     ).toBeTruthy();
     cleanup();
 
@@ -133,12 +151,18 @@ describe("Siem edit and test-all", () => {
     const name = screen.getByLabelText("Name") as HTMLInputElement;
     expect(name.value).toBe("sentinel-eu");
     expect(name.readOnly).toBe(true);
-    expect((screen.getByLabelText("Kind") as HTMLSelectElement).value).toBe("sentinel");
+    expect((screen.getByLabelText("Kind") as HTMLSelectElement).value).toBe(
+      "sentinel",
+    );
     expect((screen.getByLabelText("URL") as HTMLInputElement).value).toBe(
       "https://dce.example.ingest.monitor.azure.com",
     );
-    expect((screen.getByLabelText("Minimum risk") as HTMLInputElement).value).toBe("55");
-    expect((screen.getByLabelText("DCR immutable ID") as HTMLInputElement).value).toBe("dcr-123");
+    expect(
+      (screen.getByLabelText("Minimum risk") as HTMLInputElement).value,
+    ).toBe("55");
+    expect(
+      (screen.getByLabelText("DCR immutable ID") as HTMLInputElement).value,
+    ).toBe("dcr-123");
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(m.putSIEMDestination).toHaveBeenCalled());
     const sent = m.putSIEMDestination.mock.calls[0]![0];
@@ -155,24 +179,36 @@ describe("Siem edit and test-all", () => {
   it("shows a held save's amber notice inside the form, beside Save (INT-5)", async () => {
     const d = dest();
     m.siem.mockResolvedValue({ lagSeconds: 30, destinations: [d] });
-    m.putSIEMDestination.mockResolvedValue({ approval_id: "ap-1", action: "integration.change" } as never);
+    m.putSIEMDestination.mockResolvedValue({
+      approval_id: "ap-1",
+      action: "integration.change",
+    } as never);
     page("admin");
     fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Save changes" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Save changes" }),
+    );
     const notice = await screen.findByText(/waits for a second Owner or Admin/);
-    const form = screen.getByRole("button", { name: "Save destination" }).closest("form")!;
+    const form = screen
+      .getByRole("button", { name: "Save destination" })
+      .closest("form")!;
     expect(form.contains(notice)).toBe(true);
     expect(notice.closest("div")!.className).toContain("bg-tone-warning-bg");
   });
 
   it("names a missing host in plain words, keeping the raw error in the tooltip (INT-4)", async () => {
-    const raw = "dial tcp: lookup siem.qa.invalid on 127.0.0.53:53: no such host";
+    const raw =
+      "dial tcp: lookup siem.qa.invalid on 127.0.0.53:53: no such host";
     m.siem.mockResolvedValue({
       lagSeconds: 30,
-      destinations: [dest({ last_error: raw, last_error_at: "2026-11-27T08:00:00Z" })],
+      destinations: [
+        dest({ last_error: raw, last_error_at: "2026-11-27T08:00:00Z" }),
+      ],
     });
     page("admin");
-    const line = await screen.findByText(/The host name siem\.qa\.invalid could not be found/);
+    const line = await screen.findByText(
+      /The host name siem\.qa\.invalid could not be found/,
+    );
     expect(line.getAttribute("title")).toContain(raw);
   });
 
@@ -193,7 +229,9 @@ describe("Siem edit and test-all", () => {
       ],
     });
     page("admin");
-    fireEvent.click(await screen.findByRole("button", { name: "Send test event" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Send test event" }),
+    );
     await waitFor(() => expect(p9Api.siemTestAll).toHaveBeenCalledTimes(1));
     expect(m.testSIEMDestination).not.toHaveBeenCalled();
     expect(await screen.findByText(/delivered to splunk-soc/)).toBeTruthy();

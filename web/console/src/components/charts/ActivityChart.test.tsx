@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import {
   makeBuckets,
   makeBucketsFromTotals,
@@ -118,8 +124,11 @@ describe("ActivityChart — series per type", () => {
       />,
     );
     expect(
-      (screen.getByRole("button", { name: /Browser: shown/ }) as HTMLButtonElement)
-        .disabled,
+      (
+        screen.getByRole("button", {
+          name: /Browser: shown/,
+        }) as HTMLButtonElement
+      ).disabled,
     ).toBe(true);
     expect(container.querySelectorAll(".recharts-bar")).toHaveLength(1);
   });
@@ -196,7 +205,8 @@ describe("ActivityChart — a11y", () => {
     // Native .focus() drives React's onFocus (fireEvent.focus does not);
     // act() flushes the state update that aims the card.
     const card = () =>
-      container.querySelector("[data-slot='activity-tooltip-card']")?.textContent ?? "";
+      container.querySelector("[data-slot='activity-tooltip-card']")
+        ?.textContent ?? "";
     act(() => {
       buckets[0]?.focus();
     });
@@ -234,12 +244,19 @@ describe("ActivityChart — empty and loading states", () => {
     expect(container.querySelector(".recharts-yAxis")).not.toBeNull();
     expect(container.querySelector(".recharts-xAxis")).not.toBeNull();
     // …but no data point is faked: zero curves.
-    expect(container.querySelectorAll(".recharts-line-curve path")).toHaveLength(0);
+    expect(
+      container.querySelectorAll(".recharts-line-curve path"),
+    ).toHaveLength(0);
   });
 
   it("shows a skeleton the size of the chart while loading", () => {
     const { container, queryByRole } = render(
-      <ActivityChart buckets={sevenDayBuckets()} range="7d" loading height={280} />,
+      <ActivityChart
+        buckets={sevenDayBuckets()}
+        range="7d"
+        loading
+        height={280}
+      />,
     );
     expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
     expect(queryByRole("img")).toBeNull();
@@ -249,17 +266,28 @@ describe("ActivityChart — empty and loading states", () => {
 describe("ActivityChart — plot rules", () => {
   it("draws the dashed avg reference line with its label on 7 days", () => {
     const { container } = render(
-      <ActivityChart buckets={sevenDayBuckets()} range="7d" type="stacked" avgLine={31} />,
+      <ActivityChart
+        buckets={sevenDayBuckets()}
+        range="7d"
+        type="stacked"
+        avgLine={31}
+      />,
     );
     expect(screen.getByText("avg 31/day")).toBeTruthy();
-    expect(
-      container.querySelectorAll(".recharts-reference-line"),
-    ).toHaveLength(2); // baseline + avg line
+    expect(container.querySelectorAll(".recharts-reference-line")).toHaveLength(
+      2,
+    ); // baseline + avg line
   });
 
   it("does not draw the avg line outside 7 days", () => {
-    const b30 = makeBuckets({ range: "30d", channels: { browser: [1, 2, 3] }, now: NOW });
-    render(<ActivityChart buckets={b30} range="30d" type="stacked" avgLine={31} />);
+    const b30 = makeBuckets({
+      range: "30d",
+      channels: { browser: [1, 2, 3] },
+      now: NOW,
+    });
+    render(
+      <ActivityChart buckets={b30} range="30d" type="stacked" avgLine={31} />,
+    );
     expect(screen.queryByText("avg 31/day")).toBeNull();
   });
 

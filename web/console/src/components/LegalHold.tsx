@@ -5,7 +5,11 @@ import { Notice } from "./ui";
 
 /** The legal hold banner, from a hold already read. Nothing when there is
  *  none, or while it is still loading. */
-export function LegalHoldNotice({ hold }: { hold: LegalHold | null | undefined }) {
+export function LegalHoldNotice({
+  hold,
+}: {
+  hold: LegalHold | null | undefined;
+}) {
   if (!hold) return null;
   return <Notice tone="info">{legalHoldBanner(hold)}</Notice>;
 }

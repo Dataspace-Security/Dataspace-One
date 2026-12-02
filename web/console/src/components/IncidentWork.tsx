@@ -192,7 +192,10 @@ export function IncidentActions({
         title="Parked on someone outside the security team. Still open, still on the SLA clock."
         onClick={() =>
           act(
-            () => api.setIncidentStatus(incident.id, "waiting", { status: incident.status }),
+            () =>
+              api.setIncidentStatus(incident.id, "waiting", {
+                status: incident.status,
+              }),
             "Marked as waiting on someone.",
           )
         }
@@ -213,7 +216,10 @@ export function IncidentActions({
         disabled={busy}
         onClick={() =>
           act(
-            () => api.setIncidentStatus(incident.id, "investigating", { status: incident.status }),
+            () =>
+              api.setIncidentStatus(incident.id, "investigating", {
+                status: incident.status,
+              }),
             "Back to investigating.",
           )
         }
@@ -288,7 +294,13 @@ export function IncidentActions({
     ) : null;
 
   const breach = mayDraftBreach ? (
-    <Button asChild variant="outline" size={size} intent="export" className={btn}>
+    <Button
+      asChild
+      variant="outline"
+      size={size}
+      intent="export"
+      className={btn}
+    >
       <a
         href={`/api/v1/incidents/${incident.id}/breach-notification`}
         title="A starting point for the regulator-facing report a severe incident may require -- review with counsel before sending anything."
@@ -417,7 +429,9 @@ function destinationLine(event: EventRow): string {
 /** The same, uncut, for the line's title: the shortened detail in full. */
 function fullDestination(event: EventRow): string {
   const { device, detail } = describeDestination(event);
-  return [device, event.destination_detail || detail].filter(Boolean).join(" · ");
+  return [device, event.destination_detail || detail]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 /** The ring colour of a timeline item, from what the device did. */
@@ -471,7 +485,10 @@ type StoryItem =
  * unfolded and nothing else. Newest first either way.
  */
 export function storyItems(
-  incident: Pick<Incident, "first_seen" | "sla_due_at" | "status" | "resolved_at">,
+  incident: Pick<
+    Incident,
+    "first_seen" | "sla_due_at" | "status" | "resolved_at"
+  >,
   events: readonly EventRow[],
   notes: readonly IncidentNote[],
   mode: "story" | "raw",
@@ -489,7 +506,11 @@ export function storyItems(
   if (mode === "story") {
     items.push({ kind: "opened", at: new Date(incident.first_seen).getTime() });
     for (const note of notes)
-      items.push({ kind: "note", at: new Date(note.created_at).getTime(), note });
+      items.push({
+        kind: "note",
+        at: new Date(note.created_at).getTime(),
+        note,
+      });
     if (incident.sla_due_at) {
       const due = new Date(incident.sla_due_at).getTime();
       const closed = incident.resolved_at
@@ -524,13 +545,18 @@ function Mark({
   return (
     <li className="relative grid grid-cols-[16px_minmax(0,1fr)] gap-x-2.5 pb-[18px] last:pb-0">
       <span
-        className={cn("relative z-[1] mx-0.5 mt-1 size-3 rounded-full border-[3px] bg-card", ring)}
+        className={cn(
+          "relative z-[1] mx-0.5 mt-1 size-3 rounded-full border-[3px] bg-card",
+          ring,
+        )}
         aria-hidden="true"
       />
       <div className="min-w-0 text-[13px]">
         <div className="flex items-start gap-3">
           <div className="min-w-0 grow">
-            <strong className="text-sm font-semibold text-foreground">{title}</strong>
+            <strong className="text-sm font-semibold text-foreground">
+              {title}
+            </strong>
             {children}
           </div>
           <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground tabular-nums">
@@ -594,7 +620,9 @@ export function IncidentTimeline({
                 when={clockSpan(incident.first_seen)}
               >
                 <div className="text-xs text-muted-foreground">
-                  {incident.policy_version ? `By policy v${incident.policy_version} · ` : ""}
+                  {incident.policy_version
+                    ? `By policy v${incident.policy_version} · `
+                    : ""}
                   same person, channel and policy within an hour
                 </div>
               </Mark>
@@ -607,7 +635,10 @@ export function IncidentTimeline({
                 title="SLA passed"
                 when={clockSpan(incident.sla_due_at!)}
               >
-                <div className="text-xs text-muted-foreground" title={absoluteTime(incident.sla_due_at)}>
+                <div
+                  className="text-xs text-muted-foreground"
+                  title={absoluteTime(incident.sla_due_at)}
+                >
                   Due {absoluteTime(incident.sla_due_at)}
                 </div>
               </Mark>
@@ -668,7 +699,10 @@ export function IncidentTimeline({
                       {folderOf(event.object_path) ? (
                         <span className="text-muted-foreground">
                           {" "}
-                          · {breakablePath(shortPath(folderOf(event.object_path), 40))}
+                          ·{" "}
+                          {breakablePath(
+                            shortPath(folderOf(event.object_path), 40),
+                          )}
                         </span>
                       ) : null}
                     </div>
@@ -688,10 +722,8 @@ export function IncidentTimeline({
                   <span title={fullDestination(event) || undefined}>
                     {destinationLine(event)}
                   </span>{" "}
-                  ·{" "}
-                  {describeMatches(event.matches) || "nothing specific"}
-                  {n > 1 ? " each time" : ""} ·{" "}
-                  {event.verdict}
+                  · {describeMatches(event.matches) || "nothing specific"}
+                  {n > 1 ? " each time" : ""} · {event.verdict}
                   {event.enforced ? "" : " (monitored)"}
                   {event.redacted ? " · content redacted" : ""}
                   {event.sanitized ? " · attachment sanitized" : ""}
@@ -720,11 +752,15 @@ export function IncidentTimeline({
                     {expanded ? (
                       <ul className="m-0 mt-2 list-none border-l-2 border-border py-0 pl-2.5">
                         {group.events.map((o) => (
-                          <li key={o.id} className="text-xs text-muted-foreground tabular-nums">
+                          <li
+                            key={o.id}
+                            className="text-xs text-muted-foreground tabular-nums"
+                          >
                             <span title={absoluteTime(o.occurred_at)}>
                               {clockTime(o.occurred_at)}
                             </span>{" "}
-                            · {operationLabel(o.operation)} · {verdictOutcome(o)}
+                            · {operationLabel(o.operation)} ·{" "}
+                            {verdictOutcome(o)}
                           </li>
                         ))}
                       </ul>

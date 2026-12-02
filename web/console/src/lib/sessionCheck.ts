@@ -13,7 +13,11 @@ import { ApiError } from "./api";
  */
 export type SessionFailure =
   | { kind: "out" }
-  | { kind: "retry"; delayMs: number; reason: "rate-limited" | "server" | "network" };
+  | {
+      kind: "retry";
+      delayMs: number;
+      reason: "rate-limited" | "server" | "network";
+    };
 
 /** The backoff cap, and the longest Retry-After the console will honour. */
 export const SESSION_RETRY_MAX_MS = 30_000;

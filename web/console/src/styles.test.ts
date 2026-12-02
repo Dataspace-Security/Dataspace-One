@@ -206,26 +206,44 @@ describe("stacked and card table rows size to their content", () => {
       for (const td of cells) expect(td, page).toContain("max-sm:h-auto");
     }
     // Devices keeps its 54 px rows only while it is a table (from 900 px).
-    expect(read("./pages/Devices.tsx")).toContain("min-[900px]:[&_td]:h-[54px]");
-    expect(read("./pages/Devices.tsx")).not.toMatch(/table-cards \[&_td\]:h-\[54px\]/);
+    expect(read("./pages/Devices.tsx")).toContain(
+      "min-[900px]:[&_td]:h-[54px]",
+    );
+    expect(read("./pages/Devices.tsx")).not.toMatch(
+      /table-cards \[&_td\]:h-\[54px\]/,
+    );
   });
 });
 
 describe("three-line phone cards (RESPONSIVE §4)", () => {
   it("lays a data-cards=lines row out as title + badge, meta, chips", () => {
-    expect(rule('.table-cards[data-cards="lines"] tr')).toMatch(/flex-wrap:\s*wrap/);
-    expect(rule('.table-cards[data-cards="lines"] td[data-card="title"]')).toMatch(/order:\s*1/);
-    expect(rule('.table-cards[data-cards="lines"] td[data-card="badge"]')).toMatch(/order:\s*2/);
-    expect(rule('.table-cards[data-cards="lines"] tr::before')).toMatch(/order:\s*3/);
+    expect(rule('.table-cards[data-cards="lines"] tr')).toMatch(
+      /flex-wrap:\s*wrap/,
+    );
+    expect(
+      rule('.table-cards[data-cards="lines"] td[data-card="title"]'),
+    ).toMatch(/order:\s*1/);
+    expect(
+      rule('.table-cards[data-cards="lines"] td[data-card="badge"]'),
+    ).toMatch(/order:\s*2/);
+    expect(rule('.table-cards[data-cards="lines"] tr::before')).toMatch(
+      /order:\s*3/,
+    );
     expect(rule('.table-cards[data-cards="lines"] td')).toMatch(/order:\s*4/);
     expect(css).toMatch(/\[data-cards="lines"\] tr::after \{\s*order:\s*5;/);
-    expect(rule('.table-cards[data-cards="lines"] td[data-card="chips"]')).toMatch(/order:\s*6/);
+    expect(
+      rule('.table-cards[data-cards="lines"] td[data-card="chips"]'),
+    ).toMatch(/order:\s*6/);
   });
 
   it("shows the row checkbox only in Select mode", () => {
-    expect(rule('.table-cards[data-cards="lines"] td[data-card="select"]')).toMatch(/display:\s*none/);
     expect(
-      rule('.table-cards[data-cards="lines"][data-selecting] td[data-card="select"]'),
+      rule('.table-cards[data-cards="lines"] td[data-card="select"]'),
+    ).toMatch(/display:\s*none/);
+    expect(
+      rule(
+        '.table-cards[data-cards="lines"][data-selecting] td[data-card="select"]',
+      ),
     ).toMatch(/display:\s*block/);
   });
 });
@@ -253,7 +271,11 @@ describe("the app frame", () => {
   });
 
   it("paints the canvas on <html> as well as the body, in both themes", () => {
-    expect(rule("html")).toMatch(/background(-color)?:\s*var\(--shell-canvas\)/);
-    expect(rule("body")).toMatch(/background(-color)?:\s*var\(--shell-canvas\)/);
+    expect(rule("html")).toMatch(
+      /background(-color)?:\s*var\(--shell-canvas\)/,
+    );
+    expect(rule("body")).toMatch(
+      /background(-color)?:\s*var\(--shell-canvas\)/,
+    );
   });
 });

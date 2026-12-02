@@ -66,7 +66,13 @@ describe("KpiRow", () => {
     },
     { key: "b", icon: <ShieldCheck />, label: "Open incidents", value: 6 },
     { key: "c", icon: <ShieldCheck />, label: "Median", valueLabel: "18 h" },
-    { key: "d", icon: <ShieldCheck />, label: "At risk", value: 14, unit: "devices" },
+    {
+      key: "d",
+      icon: <ShieldCheck />,
+      label: "At risk",
+      value: 14,
+      unit: "devices",
+    },
   ];
 
   it("renders 4 cells with the delta chip and the sparkline", () => {
@@ -100,7 +106,13 @@ describe("KpiRow", () => {
     render(
       <KpiRow
         cells={[
-          { key: "o", icon: <ShieldCheck />, label: "Overdue", value: 3, attention: true },
+          {
+            key: "o",
+            icon: <ShieldCheck />,
+            label: "Overdue",
+            value: 3,
+            attention: true,
+          },
           { key: "q", icon: <ShieldCheck />, label: "Quarantined", value: 0 },
         ]}
       />,

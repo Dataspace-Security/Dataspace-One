@@ -151,7 +151,8 @@ export function CustomDetectors({
     // The server enforces the same rule: a new detector (or an edited one
     // given a new id) is a create, refused if the id is taken; saving the
     // detector opened with Edit carries the version it was read at.
-    const editingSame = editingSlug !== undefined && editingSlug === form.slug.trim();
+    const editingSame =
+      editingSlug !== undefined && editingSlug === form.slug.trim();
     try {
       const saved = await api.putCustomDetector({
         ...requestFor(form),

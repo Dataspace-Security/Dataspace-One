@@ -252,8 +252,8 @@ type Health struct {
 	// answer is fail-open, which nobody can see without this field.
 	VerdictOverload int64 `json:"verdict_overloads"`
 	Crashes         int64 `json:"crashes"`
-	ShimHealthy    bool  `json:"shim_healthy"`
-	ExtensionOK    bool  `json:"extension_ok"` // browser extension present and reporting
+	ShimHealthy     bool  `json:"shim_healthy"`
+	ExtensionOK     bool  `json:"extension_ok"` // browser extension present and reporting
 
 	// ContentVersion is the detector content pack the endpoint is running; 0 is
 	// the built-in set. ContentRejected says it was handed one and refused it,

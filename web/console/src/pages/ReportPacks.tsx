@@ -1,4 +1,11 @@
-import { createContext, useContext, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import {
   ArrowDown,
   ArrowUp,
@@ -62,7 +69,12 @@ import { ErrorState } from "../components/ErrorState";
 import { EmptyState } from "../components/EmptyState";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { FacetButton } from "../components/DataTable";
-import { SearchBox, WindowChip, withinHours, type WindowOption } from "./govParts";
+import {
+  SearchBox,
+  WindowChip,
+  withinHours,
+  type WindowOption,
+} from "./govParts";
 import {
   keepLabel,
   linkLive,
@@ -72,7 +84,12 @@ import {
   type PackFormat,
   type ReportPackLink,
 } from "../lib/api-p8";
-import { FormatMark, formatWord, PackSettingsDialog, PreviewSheet } from "./reportPackExtras";
+import {
+  FormatMark,
+  formatWord,
+  PackSettingsDialog,
+  PreviewSheet,
+} from "./reportPackExtras";
 import { SHARE_HINT, SharePackSheet } from "./reportPackShare";
 import {
   AttestSheet,
@@ -113,7 +130,9 @@ export function filterPacks(
           .toLowerCase()
           .includes(needle)) &&
       (f.frameworks.length === 0 || f.frameworks.includes(p.framework_id)) &&
-      (!f.formats || f.formats.length === 0 || f.formats.includes(p.format ?? "pdf")) &&
+      (!f.formats ||
+        f.formats.length === 0 ||
+        f.formats.includes(p.format ?? "pdf")) &&
       withinHours(p.generated_at, f.hours, now),
   );
 }
@@ -122,7 +141,13 @@ type Framework = {
   id: string;
   name: string;
   authority: string;
-  contents?: { ref: string; title: string; status: ComplianceFramework["controls"][number]["status"]; covered: boolean; outside_docs?: number }[];
+  contents?: {
+    ref: string;
+    title: string;
+    status: ComplianceFramework["controls"][number]["status"];
+    covered: boolean;
+    outside_docs?: number;
+  }[];
 };
 
 const TH =
@@ -203,7 +228,11 @@ export function ReportPacks({
     }
     // After the form renders, bring it into view.
     window.setTimeout(
-      () => formRef.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" }),
+      () =>
+        formRef.current?.scrollIntoView?.({
+          block: "nearest",
+          behavior: "smooth",
+        }),
       0,
     );
   };
@@ -215,7 +244,12 @@ export function ReportPacks({
       actions={
         canSchedule && m && editing === undefined ? (
           <InfoTooltip text="Sets up a recurring pack, emailed as a file or as a link that expires, or kept here for download.">
-            <Button variant="outline" intent="share" className="px-3.5" onClick={() => openSchedule()}>
+            <Button
+              variant="outline"
+              intent="share"
+              className="px-3.5"
+              onClick={() => openSchedule()}
+            >
               <CalendarPlus aria-hidden="true" />
               New schedule
             </Button>
@@ -239,7 +273,11 @@ export function ReportPacks({
       <div className="flex flex-col gap-5">
         {header}
         <div className={CARD}>
-          <ErrorState what="report packs" onRetry={meta.reload} hint={meta.error} />
+          <ErrorState
+            what="report packs"
+            onRetry={meta.reload}
+            hint={meta.error}
+          />
         </div>
       </div>
     );
@@ -248,7 +286,10 @@ export function ReportPacks({
 
   return (
     <motion.div {...stagger} className="flex flex-col gap-5">
-      <motion.div variants={StaggerChildVariants} className="flex flex-col gap-[18px]">
+      <motion.div
+        variants={StaggerChildVariants}
+        className="flex flex-col gap-[18px]"
+      >
         {header}
         <StatBand
           cells={statCells(m.frameworks, schedules.data ?? [], packs.data)}
@@ -314,7 +355,10 @@ export function ReportPacks({
           <PackSigningKeyBlock signingKey={signingKey} />
           <div>
             <InfoTooltip text="The saved report configurations this workspace generates packs from; opening one shows its current settings and every version it has replaced.">
-              <span tabIndex={0} className="cursor-help text-[12.5px] font-medium text-foreground-secondary">
+              <span
+                tabIndex={0}
+                className="cursor-help text-[12.5px] font-medium text-foreground-secondary"
+              >
                 Report configurations
               </span>
             </InfoTooltip>
@@ -366,7 +410,11 @@ export function ReportPacks({
         ) : null}
         {packs.error ? (
           <div className={CARD}>
-            <ErrorState what="pack history" onRetry={packs.reload} hint={packs.error} />
+            <ErrorState
+              what="pack history"
+              onRetry={packs.reload}
+              hint={packs.error}
+            />
           </div>
         ) : packs.data && packs.data.length === 0 ? (
           <div className={CARD}>
@@ -409,7 +457,9 @@ function statCells(
   const scheduled = new Set(enabled.flatMap((s) => s.framework_ids)).size;
   const cadences = [...new Set(enabled.map((s) => s.cadence))];
   const cadence =
-    cadences.length === 1 ? (CADENCE_LABEL[cadences[0]!] ?? cadences[0]!).toLowerCase() : undefined;
+    cadences.length === 1
+      ? (CADENCE_LABEL[cadences[0]!] ?? cadences[0]!).toLowerCase()
+      : undefined;
   const nextSchedule = enabled
     .filter((s) => s.next_run_at)
     .sort((a, b) => a.next_run_at!.localeCompare(b.next_run_at!))[0];
@@ -422,7 +472,10 @@ function statCells(
       icon: <Files />,
       tileTone: "c1",
       value: frameworks.length,
-      label: frameworks.length === 1 ? "pack ready to generate" : "packs ready to generate",
+      label:
+        frameworks.length === 1
+          ? "pack ready to generate"
+          : "packs ready to generate",
       hint: "One pack per framework, built from live data whenever you generate it.",
     },
     {
@@ -438,9 +491,16 @@ function statCells(
       icon: <Send />,
       tileTone: "ok",
       valueLabel: next
-        ? new Date(next).toLocaleDateString("en-GB", { day: "numeric", month: "short" })
+        ? new Date(next).toLocaleDateString("en-GB", {
+            day: "numeric",
+            month: "short",
+          })
         : "—",
-      label: next ? (emailed ? "next scheduled send" : "next scheduled pack") : "no schedule running",
+      label: next
+        ? emailed
+          ? "next scheduled send"
+          : "next scheduled pack"
+        : "no schedule running",
       hint: next
         ? `The earliest next run of an enabled schedule: ${fullTime(next)}${emailed ? `, emailed to ${nextSchedule!.recipients.join(", ")}` : ", kept here for download"}.`
         : undefined,
@@ -468,7 +528,10 @@ function SectionHead({
 }) {
   return (
     <div className="mb-2.5 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-      <h2 id={id} className="text-base font-semibold tracking-tight text-foreground">
+      <h2
+        id={id}
+        className="text-base font-semibold tracking-tight text-foreground"
+      >
         {title}
       </h2>
       {sub ? (
@@ -533,7 +596,11 @@ function Generate({
       return next;
     });
 
-  const run = async (ids: string[], what: string, format: PackFormat = "pdf") => {
+  const run = async (
+    ids: string[],
+    what: string,
+    format: PackFormat = "pdf",
+  ) => {
     setBusy(what);
     setError(undefined);
     setMade(undefined);
@@ -575,7 +642,8 @@ function Generate({
     period: `${from} to ${to}`,
     generating: busy === f.id,
     generatingCSV: busy === `${f.id}:csv`,
-    disabled: busy !== undefined || generateProblem([f.id], from, to) !== undefined,
+    disabled:
+      busy !== undefined || generateProblem([f.id], from, to) !== undefined,
     disabledWhy: generateProblem([f.id], from, to),
     onGenerate: () => void run([f.id], f.id),
     onGenerateCSV: () => void run([f.id], `${f.id}:csv`, "csv_zip"),
@@ -588,7 +656,11 @@ function Generate({
   const more =
     rows.length > SHOWN ? (
       <InfoTooltip
-        text={all ? "Shows the first frameworks only." : "Lists every framework this product makes a pack for."}
+        text={
+          all
+            ? "Shows the first frameworks only."
+            : "Lists every framework this product makes a pack for."
+        }
       >
         <button
           type="button"
@@ -596,8 +668,14 @@ function Generate({
           onClick={() => setAll((v) => !v)}
           className="inline-flex items-center gap-1 text-[12.5px] font-medium text-link underline-offset-2 hover:underline"
         >
-          {all ? <ChevronUp aria-hidden="true" className="size-3.5" /> : <ChevronDown aria-hidden="true" className="size-3.5" />}
-          {all ? "Show fewer frameworks" : `Show all ${rows.length} frameworks (${hidden} more)`}
+          {all ? (
+            <ChevronUp aria-hidden="true" className="size-3.5" />
+          ) : (
+            <ChevronDown aria-hidden="true" className="size-3.5" />
+          )}
+          {all
+            ? "Show fewer frameworks"
+            : `Show all ${rows.length} frameworks (${hidden} more)`}
         </button>
       </InfoTooltip>
     ) : null;
@@ -611,7 +689,10 @@ function Generate({
           {made.map((p, i) => (
             <span key={p.id}>
               {i > 0 ? ", " : null}
-              <a className="text-link underline-offset-4 hover:underline" href={packFileURL(p.id)}>
+              <a
+                className="text-link underline-offset-4 hover:underline"
+                href={packFileURL(p.id)}
+              >
                 {p.framework_name} ({formatWord(p.format)})
               </a>
             </span>
@@ -624,7 +705,10 @@ function Generate({
             apply to, in one line, so they cost no row of their own. */}
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-border px-4 py-2.5">
           <div className="flex min-w-0 flex-1 basis-64 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-            <h2 id="generate-title" className="text-base font-semibold tracking-tight text-foreground">
+            <h2
+              id="generate-title"
+              className="text-base font-semibold tracking-tight text-foreground"
+            >
               Frameworks
             </h2>
             <span className="text-[12.5px] text-foreground-secondary">
@@ -633,7 +717,10 @@ function Generate({
                 : `${chosen.length} ${chosen.length === 1 ? "framework" : "frameworks"} ticked: one PDF each.`}
             </span>
             <InfoTooltip text="Evidence in a pack is masked: it carries counts and measurements, never a matched value or a person's name. Each control shows the date range its status was observed over, from the daily compliance record.">
-              <span tabIndex={0} className="inline-flex cursor-help items-center gap-1 text-[12.5px] text-foreground-secondary underline decoration-dotted underline-offset-2">
+              <span
+                tabIndex={0}
+                className="inline-flex cursor-help items-center gap-1 text-[12.5px] text-foreground-secondary underline decoration-dotted underline-offset-2"
+              >
                 <Info aria-hidden="true" className="size-3.5" />
                 Evidence is masked
               </span>
@@ -697,7 +784,9 @@ function Generate({
                 <FrameworkItem key={r.framework.id} {...r} />
               ))}
             </ul>
-            {more ? <div className="border-t border-border px-4 py-2.5">{more}</div> : null}
+            {more ? (
+              <div className="border-t border-border px-4 py-2.5">{more}</div>
+            ) : null}
           </>
         ) : (
           <div className="overflow-x-auto">
@@ -707,14 +796,22 @@ function Generate({
                   <th scope="col" className={cn(TH, "h-9 w-10 pl-4")}>
                     <span className="sr-only">Include</span>
                   </th>
-                  <th scope="col" className={cn(TH, "h-9")}>Framework</th>
+                  <th scope="col" className={cn(TH, "h-9")}>
+                    Framework
+                  </th>
                   <th scope="col" className={cn(TH, "h-9")}>
                     <InfoTooltip text="Today's status of the controls a pack carries: covered ones are evidenced from this workspace's own records.">
-                      <span tabIndex={0} className="cursor-help">Coverage today</span>
+                      <span tabIndex={0} className="cursor-help">
+                        Coverage today
+                      </span>
                     </InfoTooltip>
                   </th>
-                  <th scope="col" className={cn(TH, "h-9")}>Last generated</th>
-                  <th scope="col" className={cn(TH, "h-9")}>Schedule</th>
+                  <th scope="col" className={cn(TH, "h-9")}>
+                    Last generated
+                  </th>
+                  <th scope="col" className={cn(TH, "h-9")}>
+                    Schedule
+                  </th>
                   <th scope="col" className={cn(TH, "h-9 pr-4 text-right")}>
                     <span className="sr-only">Actions</span>
                   </th>
@@ -726,7 +823,9 @@ function Generate({
                 ))}
               </tbody>
             </table>
-            {more ? <div className="border-t border-border px-4 py-2">{more}</div> : null}
+            {more ? (
+              <div className="border-t border-border px-4 py-2">{more}</div>
+            ) : null}
           </div>
         )}
       </div>
@@ -746,14 +845,29 @@ function Generate({
 /** How many framework rows show before "Show all". */
 const SHOWN = 6;
 
-type Coverage = { total: number; satisfied: number; gap: number; manual: number; unknown: number };
+type Coverage = {
+  total: number;
+  satisfied: number;
+  gap: number;
+  manual: number;
+  unknown: number;
+};
 
 /** The counts behind "What's included": the server's contents[] when it
  *  sent them, else today's status, as Included reads them. */
-function coverageOf(fw?: ComplianceFramework, contents?: Framework["contents"]): Coverage | undefined {
+function coverageOf(
+  fw?: ComplianceFramework,
+  contents?: Framework["contents"],
+): Coverage | undefined {
   const source = contents ?? fw?.controls;
   if (!source || source.length === 0) return undefined;
-  const c: Coverage = { total: source.length, satisfied: 0, gap: 0, manual: 0, unknown: 0 };
+  const c: Coverage = {
+    total: source.length,
+    satisfied: 0,
+    gap: 0,
+    manual: 0,
+    unknown: 0,
+  };
   for (const x of source) c[x.status] += 1;
   return c;
 }
@@ -781,23 +895,42 @@ function Included({
   const order = { satisfied: 0, gap: 1, manual: 2, unknown: 3 } as const;
   // gaps-p8 (GC3): the server's contents[] when it sent them (the pack's
   // own list, with outside documents counted); else today's status.
-  const source: { ref: string; title: string; status: keyof typeof order; outside_docs?: number }[] =
-    contents ?? fw?.controls ?? [];
-  const controls = [...source].sort((a, b) => order[a.status] - order[b.status]);
+  const source: {
+    ref: string;
+    title: string;
+    status: keyof typeof order;
+    outside_docs?: number;
+  }[] = contents ?? fw?.controls ?? [];
+  const controls = [...source].sort(
+    (a, b) => order[a.status] - order[b.status],
+  );
   const shown = controls.slice(0, 6);
   const rest = controls.length - shown.length;
   if (controls.length === 0) return null;
-  const note = { satisfied: "", gap: ": open item", manual: ": not covered", unknown: ": not checked" } as const;
+  const note = {
+    satisfied: "",
+    gap: ": open item",
+    manual: ": not covered",
+    unknown: ": not checked",
+  } as const;
   return (
     <div>
-      <div className="mb-2 text-[12.5px] text-muted-foreground">What&rsquo;s included</div>
+      <div className="mb-2 text-[12.5px] text-muted-foreground">
+        What&rsquo;s included
+      </div>
       <ul className="m-0 grid list-none grid-cols-1 gap-x-4 gap-y-1.5 p-0 text-[13px] text-foreground sm:grid-cols-2 lg:grid-cols-3">
         {shown.map((c) => (
           <li key={c.ref} className="flex items-start gap-2">
             {c.status === "satisfied" ? (
-              <CircleCheck aria-label="Covered" className="mt-0.5 size-3.5 shrink-0 text-tone-success-dot" />
+              <CircleCheck
+                aria-label="Covered"
+                className="mt-0.5 size-3.5 shrink-0 text-tone-success-dot"
+              />
             ) : (
-              <CircleAlert aria-label="Not covered" className="mt-0.5 size-3.5 shrink-0 text-tone-warning-dot" />
+              <CircleAlert
+                aria-label="Not covered"
+                className="mt-0.5 size-3.5 shrink-0 text-tone-warning-dot"
+              />
             )}
             <span>
               {c.title}
@@ -810,7 +943,8 @@ function Included({
       </ul>
       {rest > 0 ? (
         <div className="mt-1.5 text-[12.5px] text-muted-foreground">
-          and {rest} more {rest === 1 ? "control" : "controls"}; Preview lists every one
+          and {rest} more {rest === 1 ? "control" : "controls"}; Preview lists
+          every one
         </div>
       ) : null}
     </div>
@@ -857,7 +991,15 @@ function FrameworkName({ f }: { f: Framework }) {
   );
 }
 
-function IncludeBox({ f, chosen, onToggle }: { f: Framework; chosen: boolean; onToggle: (on: boolean) => void }) {
+function IncludeBox({
+  f,
+  chosen,
+  onToggle,
+}: {
+  f: Framework;
+  chosen: boolean;
+  onToggle: (on: boolean) => void;
+}) {
   return (
     <input
       id={`gen-${f.id}`}
@@ -922,7 +1064,13 @@ function CoverageCell({ r }: { r: RowProps }) {
   );
 }
 
-function LastGenerated({ last, compact = false }: { last?: ReportPack; compact?: boolean }) {
+function LastGenerated({
+  last,
+  compact = false,
+}: {
+  last?: ReportPack;
+  compact?: boolean;
+}) {
   if (!last) return <span className="text-foreground-secondary">Not yet</span>;
   const day = new Date(last.generated_at).toLocaleDateString("en-GB", {
     day: "numeric",
@@ -966,11 +1114,14 @@ function ScheduleCell({ r }: { r: RowProps }) {
       {r.schedules.map((s) => (
         <div key={s.id} className="truncate" title={s.name}>
           {CADENCE_LABEL[s.cadence] ?? s.cadence}
-          {(s.delivery === "email" || s.delivery === "link") && s.recipients.length > 0
+          {(s.delivery === "email" || s.delivery === "link") &&
+          s.recipients.length > 0
             ? ` → ${s.recipients.join(", ")}${s.delivery === "link" ? ` (link, ${r.linkDays ?? 7} days)` : ""}`
             : " · saved for download"}
           {s.format === "csv_zip" ? " · CSV" : ""}
-          {!s.enabled ? <span className="text-foreground-secondary"> (paused)</span> : null}
+          {!s.enabled ? (
+            <span className="text-foreground-secondary"> (paused)</span>
+          ) : null}
         </div>
       ))}
     </>
@@ -980,7 +1131,9 @@ function ScheduleCell({ r }: { r: RowProps }) {
 function RowActions({ r }: { r: RowProps }) {
   return (
     <div className="flex flex-wrap items-center gap-1.5 md:flex-nowrap md:justify-end">
-      <InfoTooltip text={`Builds this framework's PDF for ${r.period} from live data now; it is added to History and nothing is sent.`}>
+      <InfoTooltip
+        text={`Builds this framework's PDF for ${r.period} from live data now; it is added to History and nothing is sent.`}
+      >
         <Button
           size="sm"
           className="h-7 px-2.5 text-[12.5px]"
@@ -992,7 +1145,9 @@ function RowActions({ r }: { r: RowProps }) {
           {r.generating ? "Generating…" : "Generate PDF"}
         </Button>
       </InfoTooltip>
-      <InfoTooltip text={`Builds the same evidence as CSV files in a ZIP for ${r.period}, for the auditor's own tools; it is added to History and nothing is sent.`}>
+      <InfoTooltip
+        text={`Builds the same evidence as CSV files in a ZIP for ${r.period}, for the auditor's own tools; it is added to History and nothing is sent.`}
+      >
         <Button
           size="sm"
           variant="outline"
@@ -1023,7 +1178,9 @@ function RowActions({ r }: { r: RowProps }) {
 
 function FrameworkRow(r: RowProps) {
   const f = r.framework;
-  const selected = r.chosen ? "bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))]" : undefined;
+  const selected = r.chosen
+    ? "bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))]"
+    : undefined;
   return (
     <>
       <tr
@@ -1055,7 +1212,11 @@ function FrameworkRow(r: RowProps) {
       {r.open ? (
         <tr className={cn("border-b border-border/60", selected)}>
           <td className="h-auto" />
-          <td id={`included-${f.id}`} colSpan={5} className="h-auto px-3 pb-3 pt-0.5">
+          <td
+            id={`included-${f.id}`}
+            colSpan={5}
+            className="h-auto px-3 pb-3 pt-0.5"
+          >
             <Included fw={r.status} contents={f.contents} />
           </td>
         </tr>
@@ -1132,7 +1293,10 @@ function PackHistory({
   const formatCounts: Record<string, number> = {};
   for (const p of packs) {
     counts[p.framework_id] = (counts[p.framework_id] ?? 0) + 1;
-    labels[p.framework_id] = FRAMEWORK_LABEL[p.framework_id]?.short ?? p.framework_name ?? p.framework_id;
+    labels[p.framework_id] =
+      FRAMEWORK_LABEL[p.framework_id]?.short ??
+      p.framework_name ??
+      p.framework_id;
     const fm = p.format ?? "pdf";
     formatCounts[fm] = (formatCounts[fm] ?? 0) + 1;
   }
@@ -1145,15 +1309,25 @@ function PackHistory({
   }, [links]);
   // RP-2: the pack whose Share sheet is open.
   const [sharing, setSharing] = useState<ReportPack | undefined>();
-  const filtered = q.trim() !== "" || frameworks.length > 0 || formats.length > 0;
-  const range = HISTORY_RANGES.find((r) => r.hours === hours)?.label.toLowerCase() ?? "all time";
+  const filtered =
+    q.trim() !== "" || frameworks.length > 0 || formats.length > 0;
+  const range =
+    HISTORY_RANGES.find((r) => r.hours === hours)?.label.toLowerCase() ??
+    "all time";
   const capped = packs.length >= PACKS_CAP;
   return (
     <>
-      <div data-slot="dt-bar" className="mb-3 flex flex-wrap items-center gap-2">
+      <div
+        data-slot="dt-bar"
+        className="mb-3 flex flex-wrap items-center gap-2"
+      >
         <InfoTooltip text="Narrows the packs listed to those whose framework, recipient, author or schedule contain these words.">
           <span className="inline-flex">
-            <SearchBox value={q} onChange={setQ} placeholder="Filter by pack or recipient…" />
+            <SearchBox
+              value={q}
+              onChange={setQ}
+              placeholder="Filter by pack or recipient…"
+            />
           </span>
         </InfoTooltip>
         <FacetButton
@@ -1164,7 +1338,9 @@ function PackHistory({
             valueLabels: labels,
             appliedValues: frameworks,
             onToggle: (v) =>
-              setFrameworks((l) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v])),
+              setFrameworks((l) =>
+                l.includes(v) ? l.filter((x) => x !== v) : [...l, v],
+              ),
             onClear: () => setFrameworks([]),
             hint: "Shows only the packs of the frameworks you pick.",
           }}
@@ -1178,7 +1354,9 @@ function PackHistory({
               valueLabels: { pdf: "PDF", csv_zip: "CSV · ZIP" },
               appliedValues: formats,
               onToggle: (v) =>
-                setFormats((l) => (l.includes(v) ? l.filter((x) => x !== v) : [...l, v])),
+                setFormats((l) =>
+                  l.includes(v) ? l.filter((x) => x !== v) : [...l, v],
+                ),
               onClear: () => setFormats([]),
               hint: "Shows only the packs in the formats you pick.",
             }}
@@ -1210,7 +1388,10 @@ function PackHistory({
       </div>
       <div className={cn(CARD, "overflow-hidden")}>
         {shown.length === 0 ? (
-          <EmptyState title="No pack matches these filters." hint="Widen the range or reset a filter." />
+          <EmptyState
+            title="No pack matches these filters."
+            hint="Widen the range or reset a filter."
+          />
         ) : (
           <LinkActions.Provider
             value={{
@@ -1253,7 +1434,10 @@ function HashCell({ hash }: { hash: string }) {
   const [copied, setCopied] = useState(false);
   return (
     <span className="inline-flex items-center gap-1">
-      <span className="font-mono text-[12px] text-foreground-secondary" title={`SHA-256 ${hash}`}>
+      <span
+        className="font-mono text-[12px] text-foreground-secondary"
+        title={`SHA-256 ${hash}`}
+      >
         {shortHash(hash)}
       </span>
       <InfoTooltip text="Copies the full SHA-256 so it can be compared with the auditor's copy.">
@@ -1261,12 +1445,17 @@ function HashCell({ hash }: { hash: string }) {
           type="button"
           aria-label="Copy full hash"
           onClick={() => {
-            void navigator.clipboard?.writeText(hash).then(() => setCopied(true));
+            void navigator.clipboard
+              ?.writeText(hash)
+              .then(() => setCopied(true));
           }}
           className="grid size-6 place-items-center rounded-[6px] text-muted-foreground hover:bg-muted hover:text-foreground"
         >
           {copied ? (
-            <Check aria-hidden="true" className="size-3.5 text-tone-success-dot" />
+            <Check
+              aria-hidden="true"
+              className="size-3.5 text-tone-success-dot"
+            />
           ) : (
             <Copy aria-hidden="true" className="size-3.5" />
           )}
@@ -1296,7 +1485,10 @@ function PackTable({
     return (
       <ul aria-label="Packs" className="m-0 list-none p-0">
         {packs.map((p) => (
-          <li key={p.id} className="flex flex-col gap-1 border-b border-border/60 px-4 py-3 last:border-0">
+          <li
+            key={p.id}
+            className="flex flex-col gap-1 border-b border-border/60 px-4 py-3 last:border-0"
+          >
             <div className="flex items-center justify-between gap-2">
               <span className="font-medium text-foreground">
                 {p.framework_name || p.framework_id}
@@ -1307,7 +1499,9 @@ function PackTable({
             </div>
             <div className="text-[13px] text-foreground-secondary">
               {p.period_from} to {p.period_to} ·{" "}
-              <span title={fullTime(p.generated_at)}>{relativeTime(p.generated_at)}</span>{" "}
+              <span title={fullTime(p.generated_at)}>
+                {relativeTime(p.generated_at)}
+              </span>{" "}
               · {packAuthor(p)}
             </div>
             <div className="text-[12.5px] text-foreground-secondary">
@@ -1336,23 +1530,43 @@ function PackTable({
               <button
                 type="button"
                 onClick={onSort}
-                title={oldestFirst ? "Oldest first; click for newest first" : "Newest first; click for oldest first"}
+                title={
+                  oldestFirst
+                    ? "Oldest first; click for newest first"
+                    : "Newest first; click for oldest first"
+                }
                 className="-ml-1.5 inline-flex items-center gap-1 rounded-[6px] px-1.5 py-1 font-semibold hover:bg-muted hover:text-foreground"
               >
                 Generated
-                {oldestFirst ? <ArrowUp size={12} aria-hidden="true" /> : <ArrowDown size={12} aria-hidden="true" />}
+                {oldestFirst ? (
+                  <ArrowUp size={12} aria-hidden="true" />
+                ) : (
+                  <ArrowDown size={12} aria-hidden="true" />
+                )}
               </button>
             </th>
-            <th scope="col" className={TH}>Pack</th>
-            <th scope="col" className={TH}>Period</th>
-            <th scope="col" className={TH}>Format</th>
-            <th scope="col" className={TH}>Size</th>
+            <th scope="col" className={TH}>
+              Pack
+            </th>
+            <th scope="col" className={TH}>
+              Period
+            </th>
+            <th scope="col" className={TH}>
+              Format
+            </th>
+            <th scope="col" className={TH}>
+              Size
+            </th>
             <th scope="col" className={TH}>
               <InfoTooltip text="SHA-256 of the file; compare it with the auditor's copy. Hover a hash for all of it.">
-                <span tabIndex={0} className="cursor-help">SHA-256</span>
+                <span tabIndex={0} className="cursor-help">
+                  SHA-256
+                </span>
               </InfoTooltip>
             </th>
-            <th scope="col" className={TH}>Sent to</th>
+            <th scope="col" className={TH}>
+              Sent to
+            </th>
             <th scope="col" className={cn(TH, "pr-4")}>
               <span className="sr-only">Download</span>
             </th>
@@ -1362,10 +1576,15 @@ function PackTable({
           {packs.map((p) => (
             <tr key={p.id} className={ROW}>
               <td className="px-3 py-2 pl-4">
-                <div className="whitespace-nowrap text-foreground" title={fullTime(p.generated_at)}>
+                <div
+                  className="whitespace-nowrap text-foreground"
+                  title={fullTime(p.generated_at)}
+                >
                   {relativeTime(p.generated_at)}
                 </div>
-                <div className="text-[12px] text-foreground-secondary">{packAuthor(p)}</div>
+                <div className="text-[12px] text-foreground-secondary">
+                  {packAuthor(p)}
+                </div>
               </td>
               <td className="px-3 py-2">
                 <div className="font-medium text-foreground">
@@ -1446,7 +1665,11 @@ function RevokeLink({ link }: { link: ReportPackLink }) {
                 .revokeLink(link.id)
                 .then(() => onChanged?.())
                 .catch((err: unknown) =>
-                  setError(err instanceof Error ? err.message : "Could not revoke the link"),
+                  setError(
+                    err instanceof Error
+                      ? err.message
+                      : "Could not revoke the link",
+                  ),
                 )
                 .finally(() => setBusy(false));
             }}
@@ -1465,7 +1688,9 @@ function Delivery({ p, links }: { p: ReportPack; links?: ReportPackLink[] }) {
   if (p.email_error) {
     return (
       <span className="inline-flex flex-wrap items-center gap-1.5">
-        <span className={cn(CHIP_TINT, STATUS_TONE_CLASS.danger)}>Email failed</span>
+        <span className={cn(CHIP_TINT, STATUS_TONE_CLASS.danger)}>
+          Email failed
+        </span>
         <span>{p.email_error}</span>
       </span>
     );
@@ -1479,7 +1704,10 @@ function Delivery({ p, links }: { p: ReportPack; links?: ReportPackLink[] }) {
         <span tabIndex={0} className="block">
           {sharedLive.length > 0
             ? `${sharedLive.length} shared ${sharedLive.length === 1 ? "link works" : "links work"} until ${fullTime(
-                sharedLive.map((l) => l.expires_at).sort().at(-1),
+                sharedLive
+                  .map((l) => l.expires_at)
+                  .sort()
+                  .at(-1),
               )}`
             : "Shared links have expired or been revoked"}
         </span>
@@ -1496,7 +1724,9 @@ function Delivery({ p, links }: { p: ReportPack; links?: ReportPackLink[] }) {
       <>{packDelivery(p)}</>
     );
   }
-  return <EmailedDelivery links={emailed} canRevoke={canRevoke} extra={sharedLine} />;
+  return (
+    <EmailedDelivery links={emailed} canRevoke={canRevoke} extra={sharedLine} />
+  );
 }
 
 /** A pack sent as emailed links (gaps-p8, GC3): to whom, when they expire
@@ -1512,7 +1742,10 @@ function EmailedDelivery({
 }) {
   const to = [...new Set(links.map((l) => l.recipient))];
   const used = links.reduce((n, l) => n + l.downloads, 0);
-  const expires = links.map((l) => l.expires_at).sort().at(-1)!;
+  const expires = links
+    .map((l) => l.expires_at)
+    .sort()
+    .at(-1)!;
   const live = new Date(expires).getTime() > Date.now();
   const working = links.filter(
     (l) => !l.revoked_at && new Date(l.expires_at).getTime() > Date.now(),
@@ -1532,11 +1765,15 @@ function EmailedDelivery({
       >
         <span tabIndex={0}>
           Link sent to {to.join(", ")} ·{" "}
-          {used === 0 ? "not downloaded yet" : `downloaded ${used} ${used === 1 ? "time" : "times"}`}
+          {used === 0
+            ? "not downloaded yet"
+            : `downloaded ${used} ${used === 1 ? "time" : "times"}`}
           {state}
         </span>
       </InfoTooltip>
-      {canRevoke ? working.map((l) => <RevokeLink key={l.id} link={l} />) : null}
+      {canRevoke
+        ? working.map((l) => <RevokeLink key={l.id} link={l} />)
+        : null}
       {extra}
     </span>
   );
@@ -1578,7 +1815,11 @@ function DownloadLink({ p }: { p: ReportPack }) {
       ) : null}
       <InfoTooltip text="Downloads the file; the download is recorded in the audit log.">
         <a
-          className={buttonVariants({ variant: "ghost", size: "sm", className: "text-link" })}
+          className={buttonVariants({
+            variant: "ghost",
+            size: "sm",
+            className: "text-link",
+          })}
           href={packFileURL(p.id)}
           title={`SHA-256 ${p.sha256}`}
         >
@@ -1638,7 +1879,9 @@ function Schedules({
   draft: Draft;
   setDraft: (d: Draft) => void;
   message: { tone: "success" | "warning" | "error"; text: string } | undefined;
-  setMessage: (m: { tone: "success" | "warning" | "error"; text: string } | undefined) => void;
+  setMessage: (
+    m: { tone: "success" | "warning" | "error"; text: string } | undefined,
+  ) => void;
   onOpen: (s?: ReportSchedule) => void;
   /** After Run now made packs, so History shows them. */
   onRan: () => void;
@@ -1664,7 +1907,8 @@ function Schedules({
       const n = r.packs.length;
       const made = `${n} ${n === 1 ? "pack" : "packs"}`;
       if (r.deliveryError) {
-        const why = r.deliveryError.charAt(0).toUpperCase() + r.deliveryError.slice(1);
+        const why =
+          r.deliveryError.charAt(0).toUpperCase() + r.deliveryError.slice(1);
         setMessage({
           tone: "warning",
           text: `Ran “${s.name}” now: ${made} made, but not delivered. ${why.endsWith(".") ? why : `${why}.`}`,
@@ -1769,12 +2013,24 @@ function Schedules({
             <table className="w-full min-w-[960px] border-collapse text-sm">
               <thead>
                 <tr className="bg-head">
-                  <th scope="col" className={cn(TH, "pl-4")}>Name</th>
-                  <th scope="col" className={TH}>Frameworks</th>
-                  <th scope="col" className={TH}>Cadence</th>
-                  <th scope="col" className={TH}>Delivery</th>
-                  <th scope="col" className={TH}>Next run</th>
-                  <th scope="col" className={TH}>Last run</th>
+                  <th scope="col" className={cn(TH, "pl-4")}>
+                    Name
+                  </th>
+                  <th scope="col" className={TH}>
+                    Frameworks
+                  </th>
+                  <th scope="col" className={TH}>
+                    Cadence
+                  </th>
+                  <th scope="col" className={TH}>
+                    Delivery
+                  </th>
+                  <th scope="col" className={TH}>
+                    Next run
+                  </th>
+                  <th scope="col" className={TH}>
+                    Last run
+                  </th>
                   {canEdit ? (
                     <th scope="col" className={cn(TH, "pr-4")}>
                       <span className="sr-only">Actions</span>
@@ -1788,13 +2044,18 @@ function Schedules({
                     <td className="px-3 pl-4 font-medium text-foreground">
                       {s.name}
                       {!s.enabled ? (
-                        <StatusChip tone="neutral" className="ml-2 align-middle">
+                        <StatusChip
+                          tone="neutral"
+                          className="ml-2 align-middle"
+                        >
                           paused
                         </StatusChip>
                       ) : null}
                     </td>
                     <td className="px-3 text-[13px] text-foreground-secondary">
-                      {s.framework_ids.map((id) => names.get(id) ?? id).join(", ")}
+                      {s.framework_ids
+                        .map((id) => names.get(id) ?? id)
+                        .join(", ")}
                     </td>
                     <td className="px-3 text-foreground">
                       {CADENCE_LABEL[s.cadence] ?? s.cadence}
@@ -1807,13 +2068,18 @@ function Schedules({
                           : "Saved for download"}
                       {s.format === "csv_zip" ? " · CSV in a ZIP" : " · PDF"}
                     </td>
-                    <td className="px-3 text-[13px] text-foreground" title={fullTime(s.next_run_at)}>
+                    <td
+                      className="px-3 text-[13px] text-foreground"
+                      title={fullTime(s.next_run_at)}
+                    >
                       {s.enabled ? fullTime(s.next_run_at) : "—"}
                     </td>
                     <td className="px-3 py-2 text-[13px] text-foreground">
                       {s.last_run_at ? relativeTime(s.last_run_at) : "never"}
                       {s.last_error ? (
-                        <div className="text-[12px] text-tone-danger-fg">{s.last_error}</div>
+                        <div className="text-[12px] text-tone-danger-fg">
+                          {s.last_error}
+                        </div>
                       ) : null}
                     </td>
                     {canEdit ? (
@@ -1832,7 +2098,9 @@ function Schedules({
                               size="sm"
                               disabled={running !== undefined}
                               onClick={() => void runNow(s)}
-                              onBlur={() => setArmedRun((a) => (a === s.id ? undefined : a))}
+                              onBlur={() =>
+                                setArmedRun((a) => (a === s.id ? undefined : a))
+                              }
                             >
                               <Play aria-hidden="true" />
                               {running === s.id
@@ -1842,7 +2110,11 @@ function Schedules({
                                   : "Run now"}
                             </Button>
                           </InfoTooltip>
-                          <Button intent="configure" size="sm" onClick={() => onOpen(s)}>
+                          <Button
+                            intent="configure"
+                            size="sm"
+                            onClick={() => onOpen(s)}
+                          >
                             <Pencil aria-hidden="true" />
                             Edit
                           </Button>
@@ -1865,10 +2137,7 @@ function Schedules({
       ) : null}
 
       {canEdit && editing !== undefined ? (
-        <div
-          ref={formRef}
-          className={cn(CARD, "overflow-hidden")}
-        >
+        <div ref={formRef} className={cn(CARD, "overflow-hidden")}>
           <div className="border-b border-border border-t-[3px] border-t-primary bg-[color-mix(in_srgb,var(--primary)_6%,var(--card))] px-5 py-3">
             <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
               {editing === "" ? "New schedule" : "Edit schedule"}
@@ -1876,7 +2145,10 @@ function Schedules({
           </div>
           <div className="flex flex-col gap-4 p-5">
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="schedule-name" className="text-[13px] font-medium text-foreground">
+              <label
+                htmlFor="schedule-name"
+                className="text-[13px] font-medium text-foreground"
+              >
                 Name
               </label>
               <Input
@@ -1973,7 +2245,9 @@ function Schedules({
                 <select
                   className={SELECT}
                   value={draft.format ?? "pdf"}
-                  onChange={(e) => setDraft({ ...draft, format: e.target.value as PackFormat })}
+                  onChange={(e) =>
+                    setDraft({ ...draft, format: e.target.value as PackFormat })
+                  }
                 >
                   <option value="pdf">PDF</option>
                   <option value="csv_zip">CSV files in a ZIP</option>
@@ -1981,7 +2255,10 @@ function Schedules({
               </label>
             </div>
             <div className="flex flex-col gap-1.5">
-              <label htmlFor="schedule-recipients" className="text-[13px] font-medium text-foreground">
+              <label
+                htmlFor="schedule-recipients"
+                className="text-[13px] font-medium text-foreground"
+              >
                 Recipients{" "}
                 {draft.delivery === "download" ? "(optional, not emailed)" : ""}
               </label>
@@ -2003,7 +2280,9 @@ function Schedules({
               />
             ) : null}
             {problem ? (
-              <p className="text-[12.5px] text-foreground-secondary">{problem}</p>
+              <p className="text-[12.5px] text-foreground-secondary">
+                {problem}
+              </p>
             ) : null}
           </div>
           <div className="flex gap-2 border-t border-border bg-head px-5 py-3">

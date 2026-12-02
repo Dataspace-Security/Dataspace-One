@@ -1,4 +1,3 @@
-
 package main
 
 import (
@@ -58,11 +57,11 @@ func runTrustSignerList(fs *flag.FlagSet) error {
 	}
 
 	type signerRow struct {
-		keyID    string
-		pub      string
-		status   string
-		sources  []string
-		docs     []string
+		keyID   string
+		pub     string
+		status  string
+		sources []string
+		docs    []string
 	}
 	rows := map[string]*signerRow{}
 	for _, e := range entries {

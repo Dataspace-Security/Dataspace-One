@@ -73,21 +73,26 @@ export function SignInSecurityCard({
       ref.current?.scrollIntoView?.({ block: "start" });
   }, [loaded]);
   return (
-    <section ref={ref} id="sign-in-security" className="scroll-mt-20" aria-label="Sign-in security">
+    <section
+      ref={ref}
+      id="sign-in-security"
+      className="scroll-mt-20"
+      aria-label="Sign-in security"
+    >
       <h2 className="mb-2.5 flex items-center gap-1.5 text-[13px] font-semibold text-foreground-secondary">
         <KeyRound size={14} strokeWidth={2} aria-hidden="true" />
         Sign-in security
       </h2>
       <div className="flex flex-col gap-2.5 rounded-xl border border-border bg-card p-5 shadow-sm [&_.identity-subhead]:mt-3 [&_.identity-subhead]:mb-0 [&_.identity-subhead]:text-sm">
-      {settings.error && !settings.data ? (
-        <LoadError message={settings.error} onRetry={settings.reload} />
-      ) : !settings.data ? (
-        <Loading />
-      ) : (
-        <SignInSecurityForm data={settings.data} onSaved={settings.reload} />
-      )}
-      <RecoveryCode onUnauthenticated={onUnauthenticated} isOwner={isOwner} />
-      <MfaCoverage onUnauthenticated={onUnauthenticated} />
+        {settings.error && !settings.data ? (
+          <LoadError message={settings.error} onRetry={settings.reload} />
+        ) : !settings.data ? (
+          <Loading />
+        ) : (
+          <SignInSecurityForm data={settings.data} onSaved={settings.reload} />
+        )}
+        <RecoveryCode onUnauthenticated={onUnauthenticated} isOwner={isOwner} />
+        <MfaCoverage onUnauthenticated={onUnauthenticated} />
       </div>
     </section>
   );
@@ -184,7 +189,10 @@ function SignInSecurityForm({
 
   return (
     <>
-      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: -6 }}>
+      <p
+        className="text-xs text-muted-foreground mt-1.5"
+        style={{ marginTop: -6 }}
+      >
         How people sign in to this console.
         {data.updated_at ? (
           <>
@@ -237,10 +245,10 @@ function SignInSecurityForm({
         </span>
       </Hint>
       <p className="text-xs text-muted-foreground mt-1.5">
-        When on, a member signing in by email with a one-time code is
-        refused: single sign-on is the only regular way in. Turning it off
-        reopens that path and asks for a second factor, the same confirmation
-        as any other weakening of sign-in.
+        When on, a member signing in by email with a one-time code is refused:
+        single sign-on is the only regular way in. Turning it off reopens that
+        path and asks for a second factor, the same confirmation as any other
+        weakening of sign-in.
       </p>
 
       <h3 className="identity-subhead">Break-glass</h3>
@@ -266,7 +274,8 @@ function SignInSecurityForm({
           onChange={(e) => setBreakglassMaxMinutes(e.target.value)}
         />
         <span className="muted">
-          minutes, the longest an elevation may last ({BREAKGLASS_MIN_MINUTES}–{BREAKGLASS_MAX_MINUTES}).
+          minutes, the longest an elevation may last ({BREAKGLASS_MIN_MINUTES}–
+          {BREAKGLASS_MAX_MINUTES}).
         </span>
       </div>
       {bgProblem ? <span className="attention">{bgProblem}</span> : null}
@@ -293,21 +302,25 @@ function SignInSecurityForm({
       <h3 className="identity-subhead">IP allow-list</h3>
       {data.untrusted_forwarded_peer ? (
         <Notice tone="warning">
-          Your current address is the proxy in front of the server, not the
-          end users&rsquo;: requests reach it with a forwarded header it has
-          not been told to trust, so this allow-list is being managed
-          against the proxy&rsquo;s address, not the users&rsquo; addresses.
-          Configure <code>-trusted-proxies</code> to the proxy&rsquo;s
-          addresses to manage real client IPs.
+          Your current address is the proxy in front of the server, not the end
+          users&rsquo;: requests reach it with a forwarded header it has not
+          been told to trust, so this allow-list is being managed against the
+          proxy&rsquo;s address, not the users&rsquo; addresses. Configure{" "}
+          <code>-trusted-proxies</code> to the proxy&rsquo;s addresses to manage
+          real client IPs.
         </Notice>
       ) : null}
-      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 0 }}>
+      <p
+        className="text-xs text-muted-foreground mt-1.5"
+        style={{ marginTop: 0 }}
+      >
         One address or CIDR range per line; empty means no restriction. It
         applies to the console and the API, never to agents. A list that
         excludes your own address is refused, and the owner recovery
         (break-glass) code below still signs an owner in from anywhere.
       </p>
-      <Textarea className="mono"
+      <Textarea
+        className="mono"
         aria-label="Allowed IP addresses and ranges"
         rows={4}
         spellCheck={false}
@@ -320,10 +333,7 @@ function SignInSecurityForm({
           Your current IP: <code>{data.your_ip || "unknown"}</code>
         </span>
         {data.your_ip && !ipInAllowlist(data.your_ip, entries) ? (
-          <Button variant="outline" size="sm"
-            type="button"
-            onClick={addMine}
-          >
+          <Button variant="outline" size="sm" type="button" onClick={addMine}>
             Add it
           </Button>
         ) : null}
@@ -342,10 +352,17 @@ function SignInSecurityForm({
 
       {note ? <Notice tone={note.tone}>{note.text}</Notice> : null}
 
-      <Button variant="default"
+      <Button
+        variant="default"
         type="button"
         style={{ marginTop: 12 }}
-        disabled={busy || !!idleProblem || entryProblems.length > 0 || !!bgProblem || locksOut}
+        disabled={
+          busy ||
+          !!idleProblem ||
+          entryProblems.length > 0 ||
+          !!bgProblem ||
+          locksOut
+        }
         onClick={() => void save()}
       >
         {busy ? "Saving…" : "Save sign-in security"}
@@ -392,7 +409,10 @@ function RecoveryCode({
   return (
     <>
       <h3 className="identity-subhead">Owner recovery code</h3>
-      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 0 }}>
+      <p
+        className="text-xs text-muted-foreground mt-1.5"
+        style={{ marginTop: 0 }}
+      >
         {recoveryCodeSummary(status.data)} It signs an owner in for 60 minutes
         without the identity provider and from outside the IP allow-list, and
         works once.
@@ -405,7 +425,9 @@ function RecoveryCode({
           <strong>Owner recovery code — shown once.</strong> Store it with your
           other break-glass secrets. Any earlier code no longer works.
           <code className="secret">{code}</code>
-          <Button variant="outline" size="sm"
+          <Button
+            variant="outline"
+            size="sm"
             type="button"
             onClick={() => setCode(undefined)}
           >
@@ -433,7 +455,9 @@ function RecoveryCode({
               className="inline-flex"
               tabIndex={busy || !status.data ? 0 : undefined}
             >
-              <Button variant="outline" size="sm"
+              <Button
+                variant="outline"
+                size="sm"
                 type="button"
                 disabled={busy || !status.data}
                 onClick={() => void mint()}
@@ -444,7 +468,9 @@ function RecoveryCode({
           </Hint>
         )
       ) : (
-        <p className="text-xs text-muted-foreground mt-1.5">Only an owner can create a new one.</p>
+        <p className="text-xs text-muted-foreground mt-1.5">
+          Only an owner can create a new one.
+        </p>
       )}
     </>
   );
@@ -502,7 +528,10 @@ function MfaCoverage({ onUnauthenticated }: { onUnauthenticated: () => void }) {
         <EmptyState>No members.</EmptyState>
       ) : (
         <>
-          <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 0 }}>
+          <p
+            className="text-xs text-muted-foreground mt-1.5"
+            style={{ marginTop: 0 }}
+          >
             {covered} of {rows.length} member{rows.length === 1 ? "" : "s"}{" "}
             {covered === 1 ? "has" : "have"} one.
           </p>
@@ -539,7 +568,10 @@ function MfaCoverage({ onUnauthenticated }: { onUnauthenticated: () => void }) {
                     <td>
                       {r.totp || r.passkeys > 0 ? (
                         <ConfirmButton
-                          className={buttonVariants({ variant: "outline", size: "sm" })}
+                          className={buttonVariants({
+                            variant: "outline",
+                            size: "sm",
+                          })}
                           label={
                             busy === r.user_id
                               ? "Resetting…"

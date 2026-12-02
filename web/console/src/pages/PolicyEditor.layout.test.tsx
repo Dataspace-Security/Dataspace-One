@@ -126,7 +126,9 @@ describe("the editor's five steps", () => {
 
   it("moves with Next and Back through the steps in order", () => {
     mount();
-    fireEvent.click(screen.getByRole("button", { name: /Next: Where it goes/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Next: Where it goes/ }),
+    );
     expect(
       screen.getByRole("tab", { name: /^2\. Where it goes/, selected: true }),
     ).toBeTruthy();

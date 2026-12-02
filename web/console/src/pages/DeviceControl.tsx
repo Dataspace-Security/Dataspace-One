@@ -860,7 +860,9 @@ export function DeviceControl({
             <AlertDialogDescription>
               The rule is deleted now.{" "}
               {deleteConsequence(
-                deleting ? pending.data?.policies[deleting.policy_id] : undefined,
+                deleting
+                  ? pending.data?.policies[deleting.policy_id]
+                  : undefined,
                 pending.data?.own_bundle_groups?.length ?? 0,
                 "rule",
               )}
@@ -1709,8 +1711,7 @@ function RuleForm({
         // Take the person to the first field that needs fixing, in form
         // order, rather than leave a note they may have to scroll to find.
         const first = FIELD_ORDER.find((k) => errors[k]);
-        if (first)
-          window.document.getElementById(FIELD_IDS[first])?.focus();
+        if (first) window.document.getElementById(FIELD_IDS[first])?.focus();
       }}
     >
       <SheetHeader className="p-0">

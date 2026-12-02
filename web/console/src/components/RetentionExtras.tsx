@@ -73,7 +73,9 @@ const KIND_LABELS: [keyof RetentionRun, string][] = [
 export function runSummary(r: RetentionRun): string {
   const parts = KIND_LABELS.flatMap(([k, label]) => {
     const n = r[k];
-    return typeof n === "number" && n > 0 ? [`${n.toLocaleString()} ${label}`] : [];
+    return typeof n === "number" && n > 0
+      ? [`${n.toLocaleString()} ${label}`]
+      : [];
   });
   return parts.length ? parts.join(" · ") : "Nothing deleted";
 }
@@ -83,7 +85,8 @@ export function DeletionLogButton() {
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState(false);
   const log = useAsync(
-    () => (open ? retentionExtrasApi.deletionLog(all) : Promise.resolve(undefined)),
+    () =>
+      open ? retentionExtrasApi.deletionLog(all) : Promise.resolve(undefined),
     [open, all],
   );
   return (
@@ -109,11 +112,17 @@ export function DeletionLogButton() {
           </SheetHeader>
           <div className="flex items-center gap-2 border-b border-border px-4 py-2.5 text-[13px] text-foreground-secondary">
             <label className="flex cursor-pointer items-center gap-2">
-              <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={all}
+                onChange={(e) => setAll(e.target.checked)}
+              />
               Show passes that deleted nothing
             </label>
             {log.data?.last_run_at ? (
-              <span className="ml-auto tabular-nums">Last pass {dayTime(log.data.last_run_at)}</span>
+              <span className="ml-auto tabular-nums">
+                Last pass {dayTime(log.data.last_run_at)}
+              </span>
             ) : null}
           </div>
           <div className="min-h-0 flex-1 overflow-y-auto">
@@ -122,7 +131,9 @@ export function DeletionLogButton() {
                 <Notice>{log.error}</Notice>
               </div>
             ) : !log.data ? (
-              <div className="p-4 text-[13px] text-foreground-secondary">Loading…</div>
+              <div className="p-4 text-[13px] text-foreground-secondary">
+                Loading…
+              </div>
             ) : log.data.runs.length === 0 ? (
               <div className="p-4 text-[13px] text-foreground-secondary">
                 {log.data.last_run_at
@@ -132,19 +143,27 @@ export function DeletionLogButton() {
             ) : (
               <ul aria-label="Retention passes" className="m-0 list-none p-0">
                 {log.data.runs.map((r) => (
-                  <li key={r.ran_at} className="border-b border-border px-4 py-3 text-[13px]">
+                  <li
+                    key={r.ran_at}
+                    className="border-b border-border px-4 py-3 text-[13px]"
+                  >
                     <div className="flex items-center gap-2">
-                      <b className="font-medium tabular-nums text-foreground">{dayTime(r.ran_at)}</b>
+                      <b className="font-medium tabular-nums text-foreground">
+                        {dayTime(r.ran_at)}
+                      </b>
                       {r.held ? (
                         <StatusChip tone="warning">
                           {r.held === "scoped" ? "Scoped hold" : "Legal hold"}
                         </StatusChip>
                       ) : null}
                     </div>
-                    <div className="mt-0.5 text-foreground-secondary tabular-nums">{runSummary(r)}</div>
+                    <div className="mt-0.5 text-foreground-secondary tabular-nums">
+                      {runSummary(r)}
+                    </div>
                     {r.capped && r.capped.length > 0 ? (
                       <div className="mt-0.5 text-[12px] text-tone-warning-fg">
-                        More to delete next pass: {r.capped.join(", ").replace(/_/g, " ")}
+                        More to delete next pass:{" "}
+                        {r.capped.join(", ").replace(/_/g, " ")}
                       </div>
                     ) : null}
                   </li>
@@ -172,7 +191,10 @@ export function requestResult(r: DsarRequest): {
   const n = r.row_count.toLocaleString();
   const one = r.row_count === 1;
   if (r.outcome === "withheld")
-    return { text: `Kept · legal hold (${n} ${one ? "row" : "rows"})`, tone: "warning" };
+    return {
+      text: `Kept · legal hold (${n} ${one ? "row" : "rows"})`,
+      tone: "warning",
+    };
   if (r.outcome === "erased")
     return { text: `Erased ${n} ${one ? "row" : "rows"}`, tone: "success" };
   return { text: `${n} ${one ? "record" : "records"} found`, tone: "neutral" };
@@ -184,7 +206,9 @@ export function requestResult(r: DsarRequest): {
  *  erased anything. */
 export function requestSubject(r: DsarRequest): string {
   if (r.subject) return r.subject;
-  return r.outcome === "erased" ? "Erased person" : "Not named · erased earlier";
+  return r.outcome === "erased"
+    ? "Erased person"
+    : "Not named · erased earlier";
 }
 
 function requestSubjectNote(r: DsarRequest): string {
@@ -199,9 +223,13 @@ export function DsarRequestLog({ reloadKey = 0 }: { reloadKey?: number }) {
   const [tick, setTick] = useState(0);
   // Refreshed every 20 s: an export or erasure run from the card above
   // lands here without a reload.
-  const log = useAsync(() => retentionExtrasApi.dsarRequests(90), [reloadKey, tick], {
-    refreshMs: 20_000,
-  });
+  const log = useAsync(
+    () => retentionExtrasApi.dsarRequests(90),
+    [reloadKey, tick],
+    {
+      refreshMs: 20_000,
+    },
+  );
   const [zipOpen, setZipOpen] = useState(false);
   const [who, setWho] = useState("");
   const [busy, setBusy] = useState(false);
@@ -218,7 +246,9 @@ export function DsarRequestLog({ reloadKey = 0 }: { reloadKey?: number }) {
       setWho("");
       setTick((t) => t + 1);
     } catch (err) {
-      setZipError(err instanceof Error ? err.message : "Could not build the ZIP");
+      setZipError(
+        err instanceof Error ? err.message : "Could not build the ZIP",
+      );
     } finally {
       setBusy(false);
     }
@@ -231,11 +261,15 @@ export function DsarRequestLog({ reloadKey = 0 }: { reloadKey?: number }) {
     >
       <div className="flex flex-wrap items-center gap-2 px-5 pt-4 pb-3">
         <div className="min-w-0 flex-1">
-          <h3 id="dsar-log-title" className="text-[14px] font-semibold text-foreground">
+          <h3
+            id="dsar-log-title"
+            className="text-[14px] font-semibold text-foreground"
+          >
             Requests in the last 90 days
           </h3>
           <p className="text-[12.5px] text-foreground-secondary">
-            Each export and erasure run here; an erased person is no longer named.
+            Each export and erasure run here; an erased person is no longer
+            named.
           </p>
         </div>
         <InfoTooltip text="Downloads everything DSS ONE holds about one person as a ZIP: the JSON export, a readable summary and a manifest with each file's SHA-256; the person is not told.">
@@ -250,7 +284,9 @@ export function DsarRequestLog({ reloadKey = 0 }: { reloadKey?: number }) {
           <Notice>{log.error}</Notice>
         </div>
       ) : !log.data ? (
-        <div className="px-5 pb-4 text-[13px] text-foreground-secondary">Loading…</div>
+        <div className="px-5 pb-4 text-[13px] text-foreground-secondary">
+          Loading…
+        </div>
       ) : log.data.requests.length === 0 ? (
         <div className="border-t border-border px-5 py-3.5 text-[13px] text-foreground-secondary">
           No requests in the last 90 days.
@@ -271,12 +307,23 @@ export function DsarRequestLog({ reloadKey = 0 }: { reloadKey?: number }) {
                 const res = requestResult(r);
                 return (
                   <tr key={r.id} className="border-t border-border">
-                    <td className="px-5 py-2.5 font-medium text-foreground">{REQUEST_LABEL[r.kind]}</td>
-                    <td className="max-w-[180px] truncate px-3 py-2.5" title={r.subject ?? requestSubjectNote(r)}>
-                      {r.subject ?? <span className="text-foreground-secondary">{requestSubject(r)}</span>}
+                    <td className="px-5 py-2.5 font-medium text-foreground">
+                      {REQUEST_LABEL[r.kind]}
+                    </td>
+                    <td
+                      className="max-w-[180px] truncate px-3 py-2.5"
+                      title={r.subject ?? requestSubjectNote(r)}
+                    >
+                      {r.subject ?? (
+                        <span className="text-foreground-secondary">
+                          {requestSubject(r)}
+                        </span>
+                      )}
                     </td>
                     <td className="px-3 py-2.5 whitespace-nowrap text-foreground-secondary tabular-nums">
-                      <span title={`by ${r.requested_by_email}`}>{shortDay(r.requested_at)}</span>
+                      <span title={`by ${r.requested_by_email}`}>
+                        {shortDay(r.requested_at)}
+                      </span>
                     </td>
                     <td className="px-5 py-2.5">
                       <StatusChip tone={res.tone}>{res.text}</StatusChip>
@@ -328,7 +375,12 @@ export function DsarRequestLog({ reloadKey = 0 }: { reloadKey?: number }) {
               </div>
             ) : null}
             <DialogFooter className="mt-3">
-              <Button type="button" intent="neutral" disabled={busy} onClick={() => setZipOpen(false)}>
+              <Button
+                type="button"
+                intent="neutral"
+                disabled={busy}
+                onClick={() => setZipOpen(false)}
+              >
                 Cancel
               </Button>
               <Button type="submit" disabled={busy || !valid}>

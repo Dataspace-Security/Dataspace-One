@@ -102,6 +102,27 @@ func TestNestedRootsAreWatchedOnce(t *testing.T) {
 	}
 }
 
+// dirOutsideTheNoiseFilter is a directory the collectors will actually
+// report. On Windows, t.TempDir sits under AppData\Local\Temp, and isNoise
+// drops that tree on purpose.
+func dirOutsideTheNoiseFilter(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	if !isNoise(filepath.Join(dir, "x")) {
+		return dir
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir, err = os.MkdirTemp(home, "dssone-sync-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return dir
+}
+
 // A file written into a sync folder is reported once, as cloud_sync with
 // the provider's host and the account kind -- and not again by the file
 // collector watching the same folder.
@@ -109,7 +130,7 @@ func TestAWriteIntoASyncFolderIsCloudSyncNotAFileWrite(t *testing.T) {
 	if testing.Short() {
 		t.Skip("polls the file system")
 	}
-	root := t.TempDir()
+	root := dirOutsideTheNoiseFilter(t)
 	c := &CloudSyncCollector{
 		actor: func() collector.Actor { return collector.Actor{User: "asha"} },
 		discover: func() []SyncRoot {

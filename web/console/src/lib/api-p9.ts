@@ -134,7 +134,8 @@ export const p9Api = {
   apiUsage: (range: "24h" | "7d") =>
     request<ApiUsage>(`/api/v1/api-keys/usage?range=${range}`),
 
-  workspaceProfile: () => request<WorkspaceProfile>("/api/v1/workspace/profile"),
+  workspaceProfile: () =>
+    request<WorkspaceProfile>("/api/v1/workspace/profile"),
   putWorkspaceProfile: (input: { name?: string; test_data?: boolean }) =>
     request<WorkspaceProfile>("/api/v1/workspace/profile", json("PUT", input)),
   createWorkspace: (input: CreateWorkspaceInput) =>
@@ -193,7 +194,13 @@ export function bucketByLocalDay<T extends { hour: string }>(
   const index = new Map<string, DayBucket>();
   for (let i = days - 1; i >= 0; i--) {
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i);
-    const b: DayBucket = { key: localDayKey(d), date: d, value: 0, delayed: 0, lagSum: 0 };
+    const b: DayBucket = {
+      key: localDayKey(d),
+      date: d,
+      value: 0,
+      delayed: 0,
+      lagSum: 0,
+    };
     out.push(b);
     index.set(b.key, b);
   }
@@ -229,7 +236,11 @@ export function twoStepLabel(
   if (row.passkeys > 0)
     parts.push(row.passkeys === 1 ? "1 passkey" : `${row.passkeys} passkeys`);
   if (parts.length === 0)
-    return { label: "No 2-step", detail: "No second factor enrolled.", enrolled: false };
+    return {
+      label: "No 2-step",
+      detail: "No second factor enrolled.",
+      enrolled: false,
+    };
   return {
     label: "2-step",
     detail: `Second factor: ${parts.join(" and ")}.`,

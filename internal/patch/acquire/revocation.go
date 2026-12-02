@@ -1,4 +1,3 @@
-
 package acquire
 
 // CRL revocation check of an installer's signing certificate (finding H-7).

@@ -119,7 +119,10 @@ export function ApprovalsPanel({
         <p className="m-0 text-[12px] text-muted-foreground">
           Expedite-now requests for a known-exploited patch that need a second
           person wait on the{" "}
-          <Link to="/requests?tab=changes" className="text-primary hover:underline">
+          <Link
+            to="/requests?tab=changes"
+            className="text-primary hover:underline"
+          >
             Change approvals
           </Link>{" "}
           tab, not here.
@@ -246,7 +249,8 @@ function PackageRows({
                 </div>
               </td>
               <td
-                data-label="Vendor signature" data-card="chips"
+                data-label="Vendor signature"
+                data-card="chips"
                 data-wide
                 className="[&_[data-slot=status-chip]]:max-w-full [&_[data-slot=status-chip]]:overflow-hidden"
               >
@@ -260,7 +264,8 @@ function PackageRows({
                 {p.approvals.length} of {p.approvals_required}
               </td>
               <td
-                data-label="Since" data-card="meta"
+                data-label="Since"
+                data-card="meta"
                 className="text-xs whitespace-nowrap text-muted-foreground"
                 title={absoluteTime(p.state_at || p.created_at)}
               >
@@ -335,7 +340,10 @@ function DeploymentRows({
                 ) : null}
               </td>
               <td data-label="State" data-card="badge">
-                <ToneBadge tone={deploymentStateTone(d.state)} title={d.state_reason}>
+                <ToneBadge
+                  tone={deploymentStateTone(d.state)}
+                  title={d.state_reason}
+                >
                   {deploymentStateLabel(d.state)}
                 </ToneBadge>
               </td>
@@ -350,15 +358,25 @@ function DeploymentRows({
                     {d.approvals.map((a, i) => (
                       <li key={i} className="text-xs">
                         <span className="font-medium">{a.by}</span>
-                        {a.reason && a.reason !== "deployment.created" && a.reason !== "deployment.created_emergency" && a.reason !== "deployment.created_rollback" ? (
-                          <span className="text-muted-foreground"> — {a.reason}</span>
+                        {a.reason &&
+                        a.reason !== "deployment.created" &&
+                        a.reason !== "deployment.created_emergency" &&
+                        a.reason !== "deployment.created_rollback" ? (
+                          <span className="text-muted-foreground">
+                            {" "}
+                            — {a.reason}
+                          </span>
                         ) : null}
                       </li>
                     ))}
                   </ul>
                 )}
               </td>
-              <td data-label="Created by" data-card="meta" className="text-foreground-secondary">
+              <td
+                data-label="Created by"
+                data-card="meta"
+                className="text-foreground-secondary"
+              >
                 {d.created_by}
               </td>
               <td data-label="Actions" data-card="full" data-wide>

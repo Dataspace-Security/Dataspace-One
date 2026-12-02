@@ -60,12 +60,23 @@ export function activityFromEntry(e: AuditEntry): ActivityItem {
       return {
         ...base,
         tone: undefined,
-        parts: ["Request sent by ", { b: e.actor ?? s(d, "technician") ?? "a technician" }],
+        parts: [
+          "Request sent by ",
+          { b: e.actor ?? s(d, "technician") ?? "a technician" },
+        ],
       };
     case "remote.session.approve":
-      return { ...base, tone: "ok", parts: ["Approved by ", { b: e.actor ?? "a second person" }] };
+      return {
+        ...base,
+        tone: "ok",
+        parts: ["Approved by ", { b: e.actor ?? "a second person" }],
+      };
     case "remote.session.dispatch":
-      return { ...base, tone: "pri", parts: ["Sent to the device by ", { b: e.actor ?? "the technician" }] };
+      return {
+        ...base,
+        tone: "pri",
+        parts: ["Sent to the device by ", { b: e.actor ?? "the technician" }],
+      };
     case "remote.session.consent": {
       const outcome = s(d, "outcome");
       if (outcome === "accepted")
@@ -77,15 +88,37 @@ export function activityFromEntry(e: AuditEntry): ActivityItem {
       break;
     }
     case "remote.session.capability.granted":
-      return { ...base, tone: undefined, parts: [{ b: person }, ` allowed ${s(d, "capability") ?? "a capability"}`] };
+      return {
+        ...base,
+        tone: undefined,
+        parts: [
+          { b: person },
+          ` allowed ${s(d, "capability") ?? "a capability"}`,
+        ],
+      };
     case "remote.session.capability.revoked":
-      return { ...base, tone: undefined, parts: [{ b: person }, ` took back ${s(d, "capability") ?? "a capability"}`] };
+      return {
+        ...base,
+        tone: undefined,
+        parts: [
+          { b: person },
+          ` took back ${s(d, "capability") ?? "a capability"}`,
+        ],
+      };
     case "remote.session.closed": {
       const state = s(d, "state");
       const by = s(d, "ended_by");
       if (state === "ended")
-        return { ...base, tone: undefined, parts: by ? ["Session ended by ", { b: by }] : ["Session ended"] };
-      return { ...base, tone: undefined, parts: ["Request closed; nothing was shared"] };
+        return {
+          ...base,
+          tone: undefined,
+          parts: by ? ["Session ended by ", { b: by }] : ["Session ended"],
+        };
+      return {
+        ...base,
+        tone: undefined,
+        parts: ["Request closed; nothing was shared"],
+      };
     }
   }
   return { ...base, tone: undefined, parts: actionParts(e) };
@@ -99,7 +132,10 @@ export function activityFromTimes(r: RemoteSession): ActivityItem[] {
       key: "requested",
       at: r.requested_at,
       tone: undefined,
-      parts: ["Request sent by ", { b: r.technician_email || r.technician_name }],
+      parts: [
+        "Request sent by ",
+        { b: r.technician_email || r.technician_name },
+      ],
     },
   ];
   if (r.prompted_at)
@@ -111,20 +147,42 @@ export function activityFromTimes(r: RemoteSession): ActivityItem[] {
     });
   if (r.decided_at) {
     if (r.consent === "accepted")
-      out.push({ key: "decided", at: r.decided_at, tone: "ok", parts: [{ b: person }, " accepted"] });
+      out.push({
+        key: "decided",
+        at: r.decided_at,
+        tone: "ok",
+        parts: [{ b: person }, " accepted"],
+      });
     else if (r.consent === "denied")
-      out.push({ key: "decided", at: r.decided_at, tone: "warn", parts: [{ b: person }, " declined"] });
+      out.push({
+        key: "decided",
+        at: r.decided_at,
+        tone: "warn",
+        parts: [{ b: person }, " declined"],
+      });
     else if (r.consent === "timed_out")
-      out.push({ key: "decided", at: r.decided_at, tone: "warn", parts: ["No answer in time"] });
+      out.push({
+        key: "decided",
+        at: r.decided_at,
+        tone: "warn",
+        parts: ["No answer in time"],
+      });
   }
   if (r.started_at)
-    out.push({ key: "started", at: r.started_at, tone: "pri", parts: ["Connected"] });
+    out.push({
+      key: "started",
+      at: r.started_at,
+      tone: "pri",
+      parts: ["Connected"],
+    });
   if (r.ended_at && r.state === "ended")
     out.push({
       key: "ended",
       at: r.ended_at,
       tone: undefined,
-      parts: r.ended_by ? ["Session ended by ", { b: r.ended_by }] : ["Session ended"],
+      parts: r.ended_by
+        ? ["Session ended by ", { b: r.ended_by }]
+        : ["Session ended"],
     });
   return out.sort((a, b) => a.at.localeCompare(b.at));
 }
@@ -144,7 +202,11 @@ export function useSessionActivity(
   const log = useAsync(
     () =>
       id && canRead && enabled
-        ? api.auditLog({ target_type: "remote_session", target_id: id, limit: 100 })
+        ? api.auditLog({
+            target_type: "remote_session",
+            target_id: id,
+            limit: 100,
+          })
         : Promise.resolve(undefined),
     [id, canRead, enabled],
     { refreshMs: live && enabled ? 15_000 : undefined },
@@ -168,7 +230,11 @@ export function useSessionActivity(
 function clock(iso: string): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return d.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  });
 }
 
 export function PartsText({ parts }: { parts: Part[] }) {
@@ -238,7 +304,8 @@ export function ActivityList({ items }: { items: ActivityItem[] }) {
 export function timesNote(canRead: boolean, error?: string): string {
   if (!canRead)
     return "From the session's own times: reading the audit log needs an owner, admin or auditor role.";
-  if (error) return `From the session's own times: the audit log could not be read (${error}).`;
+  if (error)
+    return `From the session's own times: the audit log could not be read (${error}).`;
   return "From the session's own times: the audit log has no entry for this session yet.";
 }
 
@@ -258,7 +325,10 @@ export function SessionLogSheet({
       <SheetContent className="flex w-full flex-col gap-0 overflow-y-auto p-0 sm:w-[420px] sm:max-w-[420px]">
         <SheetHeader className="border-b border-border px-5 py-4">
           <SheetTitle className="flex items-center gap-2 text-[15px]">
-            <ListTree aria-hidden="true" className="size-4 text-muted-foreground" />
+            <ListTree
+              aria-hidden="true"
+              className="size-4 text-muted-foreground"
+            />
             Session log
           </SheetTitle>
           <SheetDescription className="text-[13px]">

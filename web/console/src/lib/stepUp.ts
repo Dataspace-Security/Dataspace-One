@@ -83,7 +83,8 @@ const ACTION_LABELS: Record<string, string> = {
   "enforcement.disable": "Stop enforcement",
   "breakglass.activate": "Break-glass elevation",
   "webhook.rotate_secret": "Rotate a webhook secret",
-  "service_account.token.protection_scope": "Mint a token that can switch protection off",
+  "service_account.token.protection_scope":
+    "Mint a token that can switch protection off",
   "script.allow_user_installs": "Let people install scripts",
   "script.run.high": "Run a high-tier script",
   "remote.settings": "Change remote access settings",

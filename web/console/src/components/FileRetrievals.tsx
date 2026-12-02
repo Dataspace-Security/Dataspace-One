@@ -22,7 +22,9 @@ import { Badge } from "@/components/ui/badge";
 import { Hint } from "@/components/ui/hint";
 // Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
 // status badge keeps its meaning on the new primitives.
-function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
+function badgeVariant(
+  tone: string,
+): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
   switch (tone) {
     case "good":
     case "success":
@@ -108,7 +110,10 @@ export function FileRetrievals({
     <section aria-label="Original files" className={className}>
       <h3 className="eyebrow">Original files</h3>
       {s.can_retrieve && !resolved ? (
-        <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 0 }}>
+        <p
+          className="text-xs text-muted-foreground mt-1.5"
+          style={{ marginTop: 0 }}
+        >
           <Hint text={NOTIFY_HINT}>
             <span tabIndex={0}>{retrievalTerms(s)}</span>
           </Hint>
@@ -160,14 +165,18 @@ export function FileRetrievals({
                     value={reason}
                     onChange={(e) => setReason(e.target.value)}
                   />
-                  <Button variant="default" size="sm"
+                  <Button
+                    variant="default"
+                    size="sm"
                     type="button"
                     disabled={busy || !!reasonProblem(reason)}
                     onClick={() => void submit()}
                   >
                     {busy ? "Asking…" : "Ask the device"}
                   </Button>
-                  <Button variant="outline" size="sm"
+                  <Button
+                    variant="outline"
+                    size="sm"
                     type="button"
                     disabled={busy}
                     onClick={() => setAsking(undefined)}
@@ -190,7 +199,10 @@ export function FileRetrievals({
       ) : null}
 
       {error ? (
-        <p className="text-xs font-semibold text-destructive mt-1.5" style={{ margin: "4px 0 0" }}>
+        <p
+          className="text-xs font-semibold text-destructive mt-1.5"
+          style={{ margin: "4px 0 0" }}
+        >
           {error}
         </p>
       ) : null}
@@ -216,9 +228,15 @@ function RetrievalRow({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   return (
-    <li className="text-xs text-muted-foreground mt-1.5" style={{ margin: "6px 0" }}>
+    <li
+      className="text-xs text-muted-foreground mt-1.5"
+      style={{ margin: "6px 0" }}
+    >
       <Badge variant={badgeVariant(retrievalTone(r.status))}>
-        <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+        <span
+          className="size-1.5 shrink-0 rounded-full bg-current"
+          aria-hidden="true"
+        />
         {retrievalStatusLabel(r.status)}
       </Badge>{" "}
       <span className="path" title={r.path}>

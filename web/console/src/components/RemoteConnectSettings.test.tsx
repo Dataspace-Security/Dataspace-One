@@ -131,9 +131,7 @@ describe("Remote connect card", () => {
   it("says On when the card and the capability are both on", async () => {
     setup(true, true);
     await waitFor(() =>
-      expect(screen.getByTestId("remote-connect-state").textContent).toBe(
-        "On",
-      ),
+      expect(screen.getByTestId("remote-connect-state").textContent).toBe("On"),
     );
     expect(screen.getByTestId("remote-connect-state").dataset.tone).toBe(
       "success",

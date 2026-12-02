@@ -76,10 +76,15 @@ export function directoryGroupDetail(g: DirectoryGroup): string {
 
 /** The notice under the directory groups for a group a rule cannot reach
  *  everyone in yet -- truthful about who it covers -- or undefined. */
-export function directoryGroupWarning(g: DirectoryGroup, excluded = false): string | undefined {
+export function directoryGroupWarning(
+  g: DirectoryGroup,
+  excluded = false,
+): string | undefined {
   if (!g.unmatched) return undefined;
   const who = g.unmatched === 1 ? "1 person" : `${g.unmatched} people`;
-  const effect = excluded ? "can't exclude them yet" : "can't be enforced for them yet";
+  const effect = excluded
+    ? "can't exclude them yet"
+    : "can't be enforced for them yet";
   return `${g.name}: ${who} not yet seen signed in to any device as their address or as a mapped Windows domain (DOMAIN\\name), so this rule ${effect}.`;
 }
 

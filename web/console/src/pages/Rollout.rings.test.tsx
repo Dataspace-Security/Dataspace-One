@@ -52,7 +52,9 @@ describe("ringShareLabel", () => {
   });
 
   it("puts the cutoff in the hint", () => {
-    expect(ringCutoffHint(1)).toBe("Devices whose id hashes below 1% land here.");
+    expect(ringCutoffHint(1)).toBe(
+      "Devices whose id hashes below 1% land here.",
+    );
     expect(ringCutoffHint(2)).toBe(
       "Devices whose id hashes between 1% and 10% land here.",
     );
@@ -89,7 +91,9 @@ describe("RingLadder", () => {
     }
     // The old fixed-cutoff names are gone.
     expect(
-      screen.queryByText(/canary \(1%\)|early \(10%\)|broad \(50%\)|general \(100%\)/),
+      screen.queryByText(
+        /canary \(1%\)|early \(10%\)|broad \(50%\)|general \(100%\)/,
+      ),
     ).toBeNull();
   });
 
@@ -101,7 +105,11 @@ describe("RingLadder", () => {
       fireEvent.focus(canary);
     });
     expect(
-      (await screen.findAllByText("Devices whose id hashes below 1% land here.")).length,
+      (
+        await screen.findAllByText(
+          "Devices whose id hashes below 1% land here.",
+        )
+      ).length,
     ).toBeGreaterThan(0);
   });
 });

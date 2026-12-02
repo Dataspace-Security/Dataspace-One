@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { ApiError } from "../lib/api";
 import { recoverStepUp } from "../lib/stepUp";
@@ -50,13 +56,16 @@ describe("the step-up prompt", () => {
     expect(getCode).toBeTruthy();
     // Portalled after the open dialog, so it stacks above it…
     expect(
-      getCode.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_FOLLOWING,
+      getCode.compareDocumentPosition(prompt) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     // …and it is not inside the other dialog's tree.
     expect(getCode.contains(prompt)).toBe(false);
     // Its Cancel answers the prompt (the refusal goes back to the page).
     await act(async () => {
-      fireEvent.click(screen.getAllByRole("button", { name: "Cancel" }).at(-1)!);
+      fireEvent.click(
+        screen.getAllByRole("button", { name: "Cancel" }).at(-1)!,
+      );
     });
     await vi.waitFor(() => expect(settled).toBe(refusal));
     expect(screen.queryByRole("dialog", { name: /Confirm/ })).toBeNull();
@@ -94,7 +103,9 @@ describe("the step-up prompt", () => {
       fireEvent.click(screen.getByRole("button", { name: "Set up now" }));
     });
     await vi.waitFor(() => expect(settled).toBe(refusal));
-    expect(screen.getByTestId("where").textContent).toBe("/settings/sign-in#two-step");
+    expect(screen.getByTestId("where").textContent).toBe(
+      "/settings/sign-in#two-step",
+    );
     expect(screen.queryByRole("dialog", { name: /Confirm/ })).toBeNull();
   });
 });

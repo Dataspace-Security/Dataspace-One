@@ -162,7 +162,9 @@ describe("the vendor support access card", () => {
     expect(supportAccessApi.revoke).toHaveBeenCalledTimes(1);
     expect(await c.findByText("Off")).toBeTruthy();
     expect(c.queryByRole("button", { name: "Revoke" })).toBeNull();
-    expect(c.getByText(/any support session in this workspace has ended/)).toBeTruthy();
+    expect(
+      c.getByText(/any support session in this workspace has ended/),
+    ).toBeTruthy();
   });
 
   it("tells the owner support access is now off, until dismissed", async () => {

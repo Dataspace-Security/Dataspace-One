@@ -1,12 +1,19 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 // gaps-p8, GC3: CSV packs, preview, contents, link delivery, file retention.
 
 vi.mock("../lib/api", async () => {
-  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
   return {
     ...actual,
     api: {
@@ -22,7 +29,8 @@ vi.mock("../lib/api", async () => {
 });
 
 vi.mock("../lib/api-p8", async () => {
-  const actual = await vi.importActual<typeof import("../lib/api-p8")>("../lib/api-p8");
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p8")>("../lib/api-p8");
   return {
     ...actual,
     reportPackExtrasApi: {
@@ -65,8 +73,19 @@ function setup() {
         name: "DPDP Act 2023",
         authority: "MeitY",
         contents: [
-          { ref: "s.8(4)", title: "Reasonable security safeguards", status: "satisfied", covered: true },
-          { ref: "s.10", title: "Board-approved policy", status: "manual", covered: false, outside_docs: 1 },
+          {
+            ref: "s.8(4)",
+            title: "Reasonable security safeguards",
+            status: "satisfied",
+            covered: true,
+          },
+          {
+            ref: "s.10",
+            title: "Board-approved policy",
+            status: "manual",
+            covered: false,
+            outside_docs: 1,
+          },
         ],
       },
     ],
@@ -76,7 +95,10 @@ function setup() {
     deliveries: ["email", "link", "download"],
     link_ready: true,
   });
-  m.reportPacks.mockResolvedValue([base, { ...base, id: "pk-2", format: "pdf", emailed_to: [] }]);
+  m.reportPacks.mockResolvedValue([
+    base,
+    { ...base, id: "pk-2", format: "pdf", emailed_to: [] },
+  ]);
   m.reportSchedules.mockResolvedValue([]);
   x.links.mockResolvedValue([
     {
@@ -94,7 +116,13 @@ const page = (role = "owner") =>
   render(
     <MemoryRouter>
       <ReportPacks
-        session={{ user_id: "u", tenant_id: "t", email: `${role}@acme.in`, role, may_view_evidence: false }}
+        session={{
+          user_id: "u",
+          tenant_id: "t",
+          email: `${role}@acme.in`,
+          role,
+          may_view_evidence: false,
+        }}
         onUnauthenticated={() => {}}
       />
     </MemoryRouter>,
@@ -110,8 +138,16 @@ describe("Report packs (GC3)", () => {
     setup();
     m.generateReportPacks.mockResolvedValue([{ ...base, id: "pk-3" }]);
     page();
-    fireEvent.click(await screen.findByRole("button", { name: "What’s included in DPDP Act 2023" }));
-    expect(await screen.findByText(/Board-approved policy: not covered, 1 outside document listed/)).toBeTruthy();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "What’s included in DPDP Act 2023",
+      }),
+    );
+    expect(
+      await screen.findByText(
+        /Board-approved policy: not covered, 1 outside document listed/,
+      ),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "CSV" }));
     await waitFor(() => expect(m.generateReportPacks).toHaveBeenCalled());
     expect(m.generateReportPacks.mock.calls[0]![0].format).toBe("csv_zip");
@@ -122,11 +158,17 @@ describe("Report packs (GC3)", () => {
     setup();
     page();
     expect(await screen.findByText(/Files are kept for 1 year/)).toBeTruthy();
-    expect(await screen.findByText(/Link sent to auditor@firm\.example · downloaded 2 times/)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        /Link sent to auditor@firm\.example · downloaded 2 times/,
+      ),
+    ).toBeTruthy();
     expect(screen.getAllByText("CSV · ZIP").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: /Format/ })).toBeTruthy();
     const links = screen.getAllByRole("link", { name: /^Download$/ });
-    expect(links[0]!.getAttribute("href")).toBe("/api/v1/report-packs/pk-1/file");
+    expect(links[0]!.getAttribute("href")).toBe(
+      "/api/v1/report-packs/pk-1/file",
+    );
   });
 
   it("Preview shows the server's sections and saves nothing", async () => {
@@ -142,15 +184,26 @@ describe("Report packs (GC3)", () => {
       pages: [
         { title: "Cover", lines: ["Compliance report pack · DPDP Act 2023"] },
         { title: "Summary", lines: ["2 controls"] },
-        { title: "Controls", lines: ["s.10  Board-approved policy · needs outside evidence"] },
+        {
+          title: "Controls",
+          lines: ["s.10  Board-approved policy · needs outside evidence"],
+        },
       ],
       contents: [],
       csv_files: ["README.txt", "controls.csv"],
     });
     page();
-    fireEvent.click(await screen.findByRole("button", { name: "Preview DPDP Act 2023" }));
-    expect(await screen.findByText(/Board-approved policy · needs outside evidence/)).toBeTruthy();
-    expect(x.preview).toHaveBeenCalledWith("dpdp", expect.any(String), expect.any(String));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Preview DPDP Act 2023" }),
+    );
+    expect(
+      await screen.findByText(/Board-approved policy · needs outside evidence/),
+    ).toBeTruthy();
+    expect(x.preview).toHaveBeenCalledWith(
+      "dpdp",
+      expect.any(String),
+      expect.any(String),
+    );
     expect(m.generateReportPacks).not.toHaveBeenCalled();
   });
 
@@ -158,16 +211,30 @@ describe("Report packs (GC3)", () => {
     setup();
     m.createReportSchedule.mockResolvedValue({} as never);
     page();
-    fireEvent.click(await screen.findByRole("button", { name: /New schedule/ }));
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Link" } });
+    fireEvent.click(
+      await screen.findByRole("button", { name: /New schedule/ }),
+    );
+    fireEvent.change(screen.getByLabelText("Name"), {
+      target: { value: "Link" },
+    });
     fireEvent.click(screen.getByLabelText("DPDP Act 2023"));
-    fireEvent.change(screen.getByLabelText("Delivery"), { target: { value: "link" } });
-    fireEvent.change(screen.getByLabelText("Format"), { target: { value: "csv_zip" } });
-    fireEvent.change(screen.getByLabelText(/Recipients/), { target: { value: "a@b.example" } });
+    fireEvent.change(screen.getByLabelText("Delivery"), {
+      target: { value: "link" },
+    });
+    fireEvent.change(screen.getByLabelText("Format"), {
+      target: { value: "csv_zip" },
+    });
+    fireEvent.change(screen.getByLabelText(/Recipients/), {
+      target: { value: "a@b.example" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Save schedule" }));
     await waitFor(() =>
       expect(m.createReportSchedule).toHaveBeenCalledWith(
-        expect.objectContaining({ delivery: "link", format: "csv_zip", recipients: ["a@b.example"] }),
+        expect.objectContaining({
+          delivery: "link",
+          format: "csv_zip",
+          recipients: ["a@b.example"],
+        }),
       ),
     );
   });

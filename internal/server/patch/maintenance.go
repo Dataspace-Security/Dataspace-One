@@ -14,18 +14,18 @@ import (
 
 // MaintenanceWindow is one group (or fleet-wide) maintenance window.
 type MaintenanceWindow struct {
-	ID              uuid.UUID `json:"id"`
-	TenantID        uuid.UUID `json:"tenant_id"`
-	GroupID         *uuid.UUID `json:"group_id,omitempty"`
-	Name            string    `json:"name"`
-	Days            []string  `json:"days"`
-	WindowStart     string    `json:"window_start"`
-	WindowEnd       string    `json:"window_end"`
-	Timezone        string    `json:"timezone"`
-	RestartAllowed  bool      `json:"restart_allowed"`
-	CreatedBy       string    `json:"created_by"`
-	CreatedAt       time.Time `json:"created_at"`
-	UpdatedAt       time.Time `json:"updated_at"`
+	ID             uuid.UUID  `json:"id"`
+	TenantID       uuid.UUID  `json:"tenant_id"`
+	GroupID        *uuid.UUID `json:"group_id,omitempty"`
+	Name           string     `json:"name"`
+	Days           []string   `json:"days"`
+	WindowStart    string     `json:"window_start"`
+	WindowEnd      string     `json:"window_end"`
+	Timezone       string     `json:"timezone"`
+	RestartAllowed bool       `json:"restart_allowed"`
+	CreatedBy      string     `json:"created_by"`
+	CreatedAt      time.Time  `json:"created_at"`
+	UpdatedAt      time.Time  `json:"updated_at"`
 }
 
 // Validate rejects impossible values.

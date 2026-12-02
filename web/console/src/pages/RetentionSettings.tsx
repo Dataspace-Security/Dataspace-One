@@ -50,8 +50,15 @@ import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { capNote, DataSubjectRequests } from "./Compliance";
 import { EmployeeNoticeCard } from "./EmployeeNotice";
 import { LegalHoldNotice } from "../components/LegalHold";
-import { isShortening, RetentionShrinkConfirm } from "../components/RetentionShrinkConfirm";
-import { DeletionLogButton, DsarRequestLog, dayTime } from "../components/RetentionExtras";
+import {
+  isShortening,
+  RetentionShrinkConfirm,
+} from "../components/RetentionShrinkConfirm";
+import {
+  DeletionLogButton,
+  DsarRequestLog,
+  dayTime,
+} from "../components/RetentionExtras";
 import { retentionExtrasApi, type RetentionExtras } from "../lib/api-p8";
 
 type Field = keyof RetentionWindows;
@@ -165,8 +172,11 @@ export function RetentionSettings({
   const { hash } = useLocation();
   const loaded = !!data.data;
   useEffect(() => {
-    if (!loaded || (hash !== "#data-requests" && hash !== "#legal-hold")) return;
-    document.getElementById(hash.slice(1))?.scrollIntoView?.({ block: "start" });
+    if (!loaded || (hash !== "#data-requests" && hash !== "#legal-hold"))
+      return;
+    document
+      .getElementById(hash.slice(1))
+      ?.scrollIntoView?.({ block: "start" });
   }, [loaded, hash]);
 
   if (data.loading && !data.data)
@@ -216,7 +226,9 @@ export function RetentionSettings({
   // Sends the change. Throws the server's message, so the shortening
   // confirm (RET-1) can show it where the person is looking.
   const persist = async (why: string) => {
-    const body: Partial<RetentionWindows> & { reason?: string } = { ...changeBody };
+    const body: Partial<RetentionWindows> & { reason?: string } = {
+      ...changeBody,
+    };
     if (why) body.reason = why;
     const result = await api.setRetention(body);
     if (isPendingChange(result)) {
@@ -265,11 +277,18 @@ export function RetentionSettings({
 
   return (
     <motion.div {...stagger} className="flex flex-col gap-5">
-      <motion.div variants={StaggerChildVariants} className="flex flex-col gap-5">
+      <motion.div
+        variants={StaggerChildVariants}
+        className="flex flex-col gap-5"
+      >
         <PageHeader
           title={TITLE}
           description={DESCRIPTION}
-          actions={canEdit || session.role === "auditor" ? <DeletionLogButton /> : undefined}
+          actions={
+            canEdit || session.role === "auditor" ? (
+              <DeletionLogButton />
+            ) : undefined
+          }
         />
         <StatBand cells={statCells(classes, hold.data, extras.data)} />
       </motion.div>
@@ -289,8 +308,8 @@ export function RetentionSettings({
             Retention by kind of data
           </h2>
           <p className="text-[13px] text-foreground-secondary">
-            {configured} {sweepSentence(extras.data)} Each pass that
-            deletes anything is written to the{" "}
+            {configured} {sweepSentence(extras.data)} Each pass that deletes
+            anything is written to the{" "}
             <Link to="/audit?action=retention.swept" className={LINK}>
               audit log
             </Link>
@@ -319,7 +338,10 @@ export function RetentionSettings({
               <span>Keep for</span>
               <span className="md:hidden lg:block">What this means</span>
             </div>
-            <ul aria-label="Retention by kind of data" className="m-0 list-none p-0">
+            <ul
+              aria-label="Retention by kind of data"
+              className="m-0 list-none p-0"
+            >
               {classes.map((c) => (
                 <li
                   key={c.key}
@@ -328,7 +350,9 @@ export function RetentionSettings({
                   <div className="flex min-w-0 items-center gap-3">
                     <KindTile kind={c.key} />
                     <div className="min-w-0">
-                      <b className="block font-semibold text-foreground">{c.label}</b>
+                      <b className="block font-semibold text-foreground">
+                        {c.label}
+                      </b>
                       <span className="block text-[12px] text-foreground-secondary">
                         {c.description}
                       </span>
@@ -339,18 +363,30 @@ export function RetentionSettings({
                     {c.field && canEdit ? (
                       <>
                         {custom.has(c.field) ||
-                        presetsFor(c.min_days, c.max_days, draft[c.field]).length === 0 ? (
-                          <span className={`${KEEP} focus-within:ring-2 focus-within:ring-ring`}>
+                        presetsFor(c.min_days, c.max_days, draft[c.field])
+                          .length === 0 ? (
+                          <span
+                            className={`${KEEP} focus-within:ring-2 focus-within:ring-ring`}
+                          >
                             <input
                               type="number"
                               min={c.min_days}
                               max={c.max_days}
                               step={1}
-                              aria-invalid={problems[c.field] ? true : undefined}
-                              aria-describedby={problems[c.field] ? `retention-${c.field}-problem` : undefined}
+                              aria-invalid={
+                                problems[c.field] ? true : undefined
+                              }
+                              aria-describedby={
+                                problems[c.field]
+                                  ? `retention-${c.field}-problem`
+                                  : undefined
+                              }
                               value={draft[c.field] ?? ""}
                               onChange={(e) =>
-                                setDraft({ ...draft, [c.field!]: e.target.value })
+                                setDraft({
+                                  ...draft,
+                                  [c.field!]: e.target.value,
+                                })
                               }
                               className="w-full min-w-0 bg-transparent font-medium tabular-nums text-foreground outline-none"
                               aria-label={`${c.label} retention in days`}
@@ -361,9 +397,16 @@ export function RetentionSettings({
                           </span>
                         ) : (
                           <InfoTooltip text="Shortening this deletes older data at the next sweep, and deleted data can't be restored. Choose Custom to type any number of days in range.">
-                            <span className={`${KEEP} relative justify-between focus-within:ring-2 focus-within:ring-ring`}>
-                              <span className="truncate">{keepLabel(Number(draft[c.field]))}</span>
-                              <ChevronsUpDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                            <span
+                              className={`${KEEP} relative justify-between focus-within:ring-2 focus-within:ring-ring`}
+                            >
+                              <span className="truncate">
+                                {keepLabel(Number(draft[c.field]))}
+                              </span>
+                              <ChevronsUpDown
+                                aria-hidden="true"
+                                className="size-4 shrink-0 text-muted-foreground"
+                              />
                               <select
                                 aria-label={`${c.label} keep for`}
                                 value={draft[c.field] ?? ""}
@@ -377,7 +420,11 @@ export function RetentionSettings({
                                 }}
                                 className="absolute inset-0 cursor-pointer opacity-0"
                               >
-                                {presetsFor(c.min_days, c.max_days, draft[c.field]).map((d) => (
+                                {presetsFor(
+                                  c.min_days,
+                                  c.max_days,
+                                  draft[c.field],
+                                ).map((d) => (
                                   <option key={d} value={String(d)}>
                                     {keepLabel(d)}
                                   </option>
@@ -404,8 +451,8 @@ export function RetentionSettings({
                         c.plan_cap_days > 0 &&
                         Number(draft[c.field]) > c.plan_cap_days ? (
                           <div className="mt-0.5 text-[12px] text-tone-warning-fg tabular-nums">
-                            Above the plan&rsquo;s {c.plan_cap_days}-day cap: the sweep keeps{" "}
-                            {c.plan_cap_days} days.
+                            Above the plan&rsquo;s {c.plan_cap_days}-day cap:
+                            the sweep keeps {c.plan_cap_days} days.
                           </div>
                         ) : null}
                       </>
@@ -414,7 +461,9 @@ export function RetentionSettings({
                     ) : c.field ? (
                       <span className={KEEP}>Default</span>
                     ) : (
-                      <span className={`${KEEP} justify-between border-transparent bg-muted text-foreground-secondary`}>
+                      <span
+                        className={`${KEEP} justify-between border-transparent bg-muted text-foreground-secondary`}
+                      >
                         Not adjustable
                         <Lock aria-hidden="true" className="size-4 shrink-0" />
                       </span>
@@ -430,7 +479,9 @@ export function RetentionSettings({
                       </b>
                       {cappedByPlan(c) ? ", cut to the plan's cap" : ""} ·
                       Default {daysLabel(c.default_days)}
-                      {c.field ? ` · Plan cap ${capLabel(c.plan_cap_days)}` : ""}
+                      {c.field
+                        ? ` · Plan cap ${capLabel(c.plan_cap_days)}`
+                        : ""}
                     </div>
                   </div>
                 </li>
@@ -444,7 +495,9 @@ export function RetentionSettings({
                   <div className="flex min-w-0 items-center gap-3">
                     <KindTile kind="recordings" />
                     <div className="min-w-0">
-                      <b className="block font-semibold text-foreground">Remote session recordings</b>
+                      <b className="block font-semibold text-foreground">
+                        Remote session recordings
+                      </b>
                       <span className="block text-[12px] text-foreground-secondary">
                         Only sessions where recording was on
                       </span>
@@ -452,15 +505,18 @@ export function RetentionSettings({
                   </div>
                   <div>
                     <InfoTooltip text="Remote session recording is not available yet, so no recording is ever stored and there is nothing to delete.">
-                      <span className={`${KEEP} justify-between border-transparent bg-muted text-foreground-secondary`}>
+                      <span
+                        className={`${KEEP} justify-between border-transparent bg-muted text-foreground-secondary`}
+                      >
                         Not recorded
                         <Lock aria-hidden="true" className="size-4 shrink-0" />
                       </span>
                     </InfoTooltip>
                   </div>
                   <div className="text-[13px] leading-[1.45] text-foreground-secondary md:col-span-2 lg:col-span-1">
-                    Session recording isn&rsquo;t available, so no recording is kept.
-                    The activity log of every session is kept with the audit log.
+                    Session recording isn&rsquo;t available, so no recording is
+                    kept. The activity log of every session is kept with the
+                    audit log.
                   </div>
                 </li>
               ) : null}
@@ -490,7 +546,10 @@ export function RetentionSettings({
                   ) : null}
                 </div>
               ) : null}
-              <Info aria-hidden="true" className="size-4 shrink-0 self-start md:self-center" />
+              <Info
+                aria-hidden="true"
+                className="size-4 shrink-0 self-start md:self-center"
+              />
               {canEdit ? (
                 <>
                   <span className="min-w-0 flex-[1_1_220px]">
@@ -509,7 +568,11 @@ export function RetentionSettings({
                       (gated && gatedReasonProblem(reason) !== undefined)
                     }
                   >
-                    {saving ? "Saving…" : gated ? "Send for approval" : "Save changes"}
+                    {saving
+                      ? "Saving…"
+                      : gated
+                        ? "Send for approval"
+                        : "Save changes"}
                   </Button>
                 </>
               ) : (
@@ -544,17 +607,25 @@ export function RetentionSettings({
         className="grid gap-4 lg:grid-cols-2"
       >
         {/* Settings and others point at #legal-hold: it wraps the card. */}
-        <div id="legal-hold" className="min-w-0 scroll-mt-20 [&>section]:h-full">
+        <div
+          id="legal-hold"
+          className="min-w-0 scroll-mt-20 [&>section]:h-full"
+        >
           <RetentionLegalHoldCard isOwner={isOwner} hold={hold} />
         </div>
 
         {/* retention.html's "Requests about a person's data": the one
             search, export and erasure tool (admin-only on the server);
             Compliance links here (SEG-1). */}
-        <div id="data-requests" className="flex min-w-0 scroll-mt-20 flex-col gap-4">
+        <div
+          id="data-requests"
+          className="flex min-w-0 scroll-mt-20 flex-col gap-4"
+        >
           {canEdit ? (
             <>
-              <DataSubjectRequests onLogged={() => setDsarLogKey((k) => k + 1)} />
+              <DataSubjectRequests
+                onLogged={() => setDsarLogKey((k) => k + 1)}
+              />
               <DsarRequestLog reloadKey={dsarLogKey} />
             </>
           ) : (
@@ -574,14 +645,14 @@ export function RetentionSettings({
                     Requests about a person&rsquo;s data
                   </h2>
                   <p className="text-[13px] text-foreground-secondary">
-                    Export or erase what DSS ONE holds about one person (DPDP Act).
+                    Export or erase what DSS ONE holds about one person (DPDP
+                    Act).
                   </p>
                 </div>
               </div>
               <p className="mt-3.5 text-[13px] text-foreground-secondary">
-                Only an owner or administrator can search for, export or
-                erase a person&rsquo;s data. Each search and erasure is
-                recorded in the{" "}
+                Only an owner or administrator can search for, export or erase a
+                person&rsquo;s data. Each search and erasure is recorded in the{" "}
                 <Link to="/audit" className={LINK}>
                   audit log
                 </Link>
@@ -617,7 +688,10 @@ export function RetentionSettings({
             <ul className="m-0 flex list-none flex-col gap-[7px] p-0 text-[13px] leading-[1.45] text-foreground-secondary">
               {d.not_swept.map((n) => (
                 <li key={n.class} className="flex items-start gap-2">
-                  <CircleSlash aria-hidden="true" className="mt-0.5 size-[15px] shrink-0" />
+                  <CircleSlash
+                    aria-hidden="true"
+                    className="mt-0.5 size-[15px] shrink-0"
+                  />
                   <span>
                     <b className="font-medium text-foreground">{n.class}</b> —{" "}
                     {n.reason}
@@ -693,7 +767,14 @@ function statCells(
     key: "legal-hold",
     icon: <Gavel aria-hidden="true" />,
     tileTone: hold ? "orange" : "indigo",
-    valueLabel: hold === undefined ? "—" : hold ? (hold.scope === "scoped" ? "Scoped" : "On") : "Off",
+    valueLabel:
+      hold === undefined
+        ? "—"
+        : hold
+          ? hold.scope === "scoped"
+            ? "Scoped"
+            : "On"
+          : "Off",
     label: "legal hold",
     hint: "Whether a legal hold is on for this workspace, and whether it covers everyone or only named people and devices; only an owner can place or release one.",
   });
@@ -760,7 +841,8 @@ export function dayWord(iso: string, now = new Date()): string {
 export function sweepSentence(extras?: RetentionExtras): string {
   const h = extras?.sweep.interval_hours ?? 6;
   const base = `Anything older than its period is deleted by the sweep, which runs every ${h} hours and at each server start`;
-  if (extras?.sweep.next_run_at) return `${base}; the next run is due ${dayTime(extras.sweep.next_run_at)}.`;
+  if (extras?.sweep.next_run_at)
+    return `${base}; the next run is due ${dayTime(extras.sweep.next_run_at)}.`;
   return `${base}.`;
 }
 
@@ -780,7 +862,9 @@ export function daysProblem(
 }
 
 /** The "Keep for" presets (retention.html's select: "400 days", "3 years"). */
-const KEEP_PRESETS = [7, 14, 30, 60, 90, 180, 365, 400, 730, 1095, 1825, 2555, 3650];
+const KEEP_PRESETS = [
+  7, 14, 30, 60, 90, 180, 365, 400, 730, 1095, 1825, 2555, 3650,
+];
 
 /** The presets the server's range allows, plus the value now set when it
  *  is not one of them (so the select always shows what is set). Empty
@@ -794,7 +878,8 @@ export function presetsFor(
     (d) => (min === undefined || d >= min) && (max === undefined || d <= max),
   );
   const n = Number(current);
-  if (current === undefined || current.trim() === "" || !Number.isInteger(n)) return [];
+  if (current === undefined || current.trim() === "" || !Number.isInteger(n))
+    return [];
   if (!out.includes(n)) out.push(n);
   return out.sort((a, b) => a - b);
 }

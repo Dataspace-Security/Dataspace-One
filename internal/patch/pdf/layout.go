@@ -1,4 +1,3 @@
-
 package pdf
 
 import "math"

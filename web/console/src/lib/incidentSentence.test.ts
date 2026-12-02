@@ -14,9 +14,9 @@ const usb: IncidentSummary = {
 
 describe("incidentSentence", () => {
   it("says what moved, how much was in it, where it went and how often", () => {
-    expect(incidentSentence({ channel: "usb", event_count: 6, summary: usb })).toBe(
-      "Copied a file with 412 Aadhaar numbers to a USB drive, 6 times",
-    );
+    expect(
+      incidentSentence({ channel: "usb", event_count: 6, summary: usb }),
+    ).toBe("Copied a file with 412 Aadhaar numbers to a USB drive, 6 times");
   });
 
   it("names a personal cloud account", () => {
@@ -32,7 +32,9 @@ describe("incidentSentence", () => {
           destination_account: "personal",
         },
       }),
-    ).toBe("Copied a file with 31 Aadhaar numbers to personal Dropbox, 4 times");
+    ).toBe(
+      "Copied a file with 31 Aadhaar numbers to personal Dropbox, 4 times",
+    );
   });
 
   it("reads a prompt as a paste, with no file", () => {
@@ -58,7 +60,10 @@ describe("incidentSentence", () => {
         event_count: 1,
         summary: {
           ...usb,
-          matches: { pan: { count: 88, confidence: 1 }, aadhaar: { count: 12, confidence: 1 } },
+          matches: {
+            pan: { count: 88, confidence: 1 },
+            aadhaar: { count: 12, confidence: 1 },
+          },
           destination_detail: "drive.google.com",
         },
       }),
@@ -70,7 +75,11 @@ describe("incidentSentence", () => {
       "6 USB events matched a policy",
     );
     expect(
-      incidentSentence({ channel: "usb", event_count: 1, summary: { ...usb, matches: {} } }),
+      incidentSentence({
+        channel: "usb",
+        event_count: 1,
+        summary: { ...usb, matches: {} },
+      }),
     ).toBe("Copied a file to a USB drive");
   });
 });

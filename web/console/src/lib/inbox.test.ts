@@ -350,8 +350,13 @@ describe("filterQueue by person (the Overview's people rows)", () => {
       { id: "a", status: "new", risk_score: 10, user_ref: "User 3F2A1C" },
       { id: "b", status: "new", risk_score: 10, user_ref: "ravi@acme.in" },
     ] as never[];
-    const ids = filterQueue(rows, { tab: "all", highOnly: false, overdueOnly: false, tag: "", user: "User 3F2A1C" })
-      .map((r: { id: string }) => r.id);
+    const ids = filterQueue(rows, {
+      tab: "all",
+      highOnly: false,
+      overdueOnly: false,
+      tag: "",
+      user: "User 3F2A1C",
+    }).map((r: { id: string }) => r.id);
     expect(ids).toEqual(["a"]);
   });
 });

@@ -96,7 +96,12 @@ export function deviceChannels(p: DeviceProtection): DeviceChannelRow[] {
     const canStop =
       reach.stops && enforcing && (row.browser || p.enforcement.can_block);
     if (canStop) {
-      return { ...base, level: "blocks" as const, chip: "Can block", hint: e.note };
+      return {
+        ...base,
+        level: "blocks" as const,
+        chip: "Can block",
+        hint: e.note,
+      };
     }
     const why = !enforcing
       ? p.enforcement.emergency_stop

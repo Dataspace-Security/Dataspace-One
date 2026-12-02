@@ -14,7 +14,7 @@ const FORMULA = /^[=+\-@\t\r]/;
  *  booleans read as themselves); null and undefined as empty. */
 export function csvCell(v: unknown): string {
   let t =
-    v == null ? "" : typeof v === "string" ? v : JSON.stringify(v) ?? "";
+    v == null ? "" : typeof v === "string" ? v : (JSON.stringify(v) ?? "");
   if (FORMULA.test(t)) t = `'${t}`;
   return /[",\n\r]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t;
 }

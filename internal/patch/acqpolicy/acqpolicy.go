@@ -1,4 +1,3 @@
-
 // Package acqpolicy is the "auto-download policy": what the acquisition
 // zone (pmctl auto) downloads on every run, edited by the super admin in the
 // console (Settings → Auto-download) and stored versioned on the server.

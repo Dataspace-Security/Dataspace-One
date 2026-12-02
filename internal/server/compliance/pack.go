@@ -55,8 +55,8 @@ type PackInput struct {
 	// pseudonyms (G-86, under RedactionKey) and says so on the cover page.
 	// Without a RedactionKey the pack is produced unredacted; the caller
 	// (reportpack.Generate) records that in the pack's summary.
-	Redacted      bool
-	RedactionKey  []byte
+	Redacted     bool
+	RedactionKey []byte
 	// RedactionNote is the one-line cover-page note a redacted pack carries.
 	// Empty when Redacted is false.
 	RedactionNote string

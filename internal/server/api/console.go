@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/telemetry"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
@@ -188,6 +189,11 @@ func ConsoleHandler(dir string) (http.Handler, error) {
 		clean := filepath.Clean("/" + strings.TrimPrefix(r.URL.Path, "/"))
 		target := filepath.Join(root, clean)
 
+		if clean == "/index.html" {
+			serveConsoleShell(w, root)
+			return
+		}
+
 		if info, err := os.Stat(target); err == nil && !info.IsDir() {
 			// Hashed asset filenames are immutable; index.html must never be
 			// cached, or a deploy leaves browsers pinned to an old bundle
@@ -216,15 +222,25 @@ func ConsoleHandler(dir string) (http.Handler, error) {
 
 		// Any other path is a client-side route: serve the shell and let the
 		// console router resolve it. A deep link to an incident has to work.
-		index, err := fs.ReadFile(os.DirFS(root), "index.html")
-		if err != nil {
-			http.Error(w, "console is not built", http.StatusNotFound)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = w.Write(index)
+		serveConsoleShell(w, root)
 	}), nil
+}
+
+// serveConsoleShell sends index.html, inserting the telemetry script when
+// this process has a Sentry DSN. The script is same-origin, so the console's
+// script-src 'self' policy already allows it.
+func serveConsoleShell(w http.ResponseWriter, root string) {
+	index, err := fs.ReadFile(os.DirFS(root), "index.html")
+	if err != nil {
+		http.Error(w, "console is not built", http.StatusNotFound)
+		return
+	}
+	if tag := telemetry.BrowserScriptTag(); tag != "" {
+		index = bytes.Replace(index, []byte("<script"), []byte(tag+"\n<script"), 1)
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(index)
 }
 
 func setSecurityHeaders(w http.ResponseWriter) {

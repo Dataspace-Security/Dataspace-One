@@ -8,7 +8,10 @@
 const countsChanged = new EventTarget();
 
 /** Whether a successful request to `path` with `method` can move a count. */
-export function changesNavCounts(path: string, method: string | undefined): boolean {
+export function changesNavCounts(
+  path: string,
+  method: string | undefined,
+): boolean {
   const m = (method ?? "GET").toUpperCase();
   if (m === "GET" || m === "HEAD") return false;
   return /^\/api\/v1\/(incidents|approvals)(\/|\?|$)/.test(path);
@@ -42,7 +45,9 @@ export function changesSettingsCounts(
   if (m === "GET" || m === "HEAD") return false;
   // detectors, fingerprints and datasets: the Data types tab counts
   // (Your patterns, Your documents, Datasets) re-read the same way.
-  return /^\/api\/v1\/(users|invitations|playbooks|detectors|fingerprints|datasets)(\/|\?|$)/.test(path);
+  return /^\/api\/v1\/(users|invitations|playbooks|detectors|fingerprints|datasets)(\/|\?|$)/.test(
+    path,
+  );
 }
 
 /** Call after something that may change the Settings tab counts. */

@@ -43,7 +43,11 @@ export function GoogleSignInCard({
   const s = setting.data;
   const note = s ? googleSettingNote(s) : undefined;
   return (
-    <Card className="card" style={{ marginTop: 20 }} data-testid="google-signin-card">
+    <Card
+      className="card"
+      style={{ marginTop: 20 }}
+      data-testid="google-signin-card"
+    >
       <h2 className="card-title">
         <GoogleMark size={16} />
         Sign in with Google
@@ -51,8 +55,8 @@ export function GoogleSignInCard({
       <p className="tile-note" style={{ marginTop: -6, marginBottom: 16 }}>
         A shared Continue with Google button run by this deployment, separate
         from your own identity provider. It signs in only existing, active
-        members whose Google account has the same verified email, and they
-        keep their role.
+        members whose Google account has the same verified email, and they keep
+        their role.
       </p>
       {setting.loading && !s ? <Loading /> : null}
       {setting.error && !s ? <Notice>{setting.error}</Notice> : null}
@@ -80,10 +84,14 @@ export function GoogleSignInCard({
             </div>
           ) : null}
           {s.effective ? (
-            <p className="tile-note" style={{ marginTop: 12 }} data-testid="google-effective">
-              On: members can use Continue with Google on the sign-in page.
-              It doesn&rsquo;t count as a second factor, so MFA and step-up
-              still ask for their authenticator app or passkey.
+            <p
+              className="tile-note"
+              style={{ marginTop: 12 }}
+              data-testid="google-effective"
+            >
+              On: members can use Continue with Google on the sign-in page. It
+              doesn&rsquo;t count as a second factor, so MFA and step-up still
+              ask for their authenticator app or passkey.
             </p>
           ) : null}
         </>

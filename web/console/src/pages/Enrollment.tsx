@@ -139,7 +139,10 @@ export function Enrollment({
               type="button"
               intent="export"
               onClick={() => {
-                tokensRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+                tokensRef.current?.scrollIntoView({
+                  behavior: "smooth",
+                  block: "start",
+                });
                 tokensRef.current?.focus({ preventScroll: true });
               }}
             >
@@ -224,7 +227,10 @@ export function Enrollment({
           setMode("fleet");
           // After the form renders.
           setTimeout(() => {
-            labelRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+            labelRef.current?.scrollIntoView({
+              behavior: "smooth",
+              block: "center",
+            });
             labelRef.current?.focus({ preventScroll: true });
           }, 0);
         }}
@@ -354,7 +360,9 @@ function useAgentAvailability(enabled: boolean): {
     if (!enabled || typeof fetch === "undefined") return;
     let cancelled = false;
     fetch("/downloads/agent/SHA256SUMS", { credentials: "omit" })
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+      .then((r) =>
+        r.ok ? r.text() : Promise.reject(new Error(String(r.status))),
+      )
       .then((text) => {
         const parsed = parseAgentSums(text);
         const any = Object.values(parsed).some((a) => a.length > 0);
@@ -499,7 +507,9 @@ function FleetToken({
         max_uses: Number(form.get("max_uses") ?? 0),
         expires_in_days: Number(form.get("expires_in_days") ?? 7),
         device_group_id: groupID || undefined,
-        device_group_ids: allGroups.length ? Array.from(new Set(allGroups)) : undefined,
+        device_group_ids: allGroups.length
+          ? Array.from(new Set(allGroups))
+          : undefined,
         site: site.trim() || undefined,
       });
       setCreated(token);
@@ -520,7 +530,9 @@ function FleetToken({
   // add-devices.html: the package cards head step 2, before and after the
   // token exists (the packages themselves hold no code).
   const packages =
-    agentDistributionEnabled !== false && installers && installers.installers.length > 0 ? (
+    agentDistributionEnabled !== false &&
+    installers &&
+    installers.installers.length > 0 ? (
       <PackageCards
         manifest={installers}
         origin={typeof window === "undefined" ? "" : window.location.origin}
@@ -679,7 +691,9 @@ function FleetToken({
                           checked={checked}
                           onChange={() =>
                             setExtraGroups((cur) =>
-                              checked ? cur.filter((id) => id !== g.ID) : [...cur, g.ID],
+                              checked
+                                ? cur.filter((id) => id !== g.ID)
+                                : [...cur, g.ID],
                             )
                           }
                         />
@@ -720,8 +734,8 @@ function FleetToken({
           </div>
           <p className="m-0 text-xs text-muted-foreground">
             Create the token above: its code appears here once, with the
-            commands for each management tool: Intune, Configuration
-            Manager or Group Policy, Jamf, Linux and golden images.
+            commands for each management tool: Intune, Configuration Manager or
+            Group Policy, Jamf, Linux and golden images.
           </p>
         </section>
       ) : null}
@@ -797,7 +811,9 @@ function TokenList({
       await api.revokeEnrollmentToken(token.id);
       reload();
     } catch (err) {
-      setRevokeError(err instanceof Error ? err.message : "Could not revoke token");
+      setRevokeError(
+        err instanceof Error ? err.message : "Could not revoke token",
+      );
     }
   };
 
@@ -810,7 +826,10 @@ function TokenList({
       className="mt-6 flex min-w-0 flex-col gap-3 outline-none"
     >
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-        <h2 id={headingId} className="m-0 mr-auto text-base font-semibold tracking-tight">
+        <h2
+          id={headingId}
+          className="m-0 mr-auto text-base font-semibold tracking-tight"
+        >
           Enrollment tokens
         </h2>
         <div className="flex items-center gap-2">
@@ -833,7 +852,12 @@ function TokenList({
           </Label>
         </div>
         {isAdmin ? (
-          <Button type="button" intent="approve" size="sm" onClick={onNewFleetToken}>
+          <Button
+            type="button"
+            intent="approve"
+            size="sm"
+            onClick={onNewFleetToken}
+          >
             <Plus aria-hidden="true" />
             New fleet token
           </Button>
@@ -879,17 +903,27 @@ function TokenList({
                     {/* Wraps: tokens made before labels were capped can
                         carry one long enough to push every column after it
                         out of the card. */}
-                    <td data-label="Label" data-wide className="max-w-80 [overflow-wrap:anywhere]">
+                    <td
+                      data-label="Label"
+                      data-wide
+                      className="max-w-80 [overflow-wrap:anywhere]"
+                    >
                       {token.label.trim() || (
-                        <span className="text-muted-foreground">unlabelled</span>
+                        <span className="text-muted-foreground">
+                          unlabelled
+                        </span>
                       )}
                     </td>
-                    <td data-label="Group" className="text-foreground-secondary">
-                      {(token.device_group_ids && token.device_group_ids.length > 0
+                    <td
+                      data-label="Group"
+                      className="text-foreground-secondary"
+                    >
+                      {(token.device_group_ids &&
+                      token.device_group_ids.length > 0
                         ? token.device_group_ids
                             .map((id) => groupName(id) ?? id)
                             .join(", ")
-                        : groupName(token.device_group_id) ?? "Tenant-wide") +
+                        : (groupName(token.device_group_id) ?? "Tenant-wide")) +
                         (token.site ? ` · Site ${token.site}` : "")}
                     </td>
                     <td data-label="Uses">
@@ -920,7 +954,8 @@ function TokenList({
                               id: "revoke",
                               label: "Revoke…",
                               danger: true,
-                              title: "Stop this token enrolling any more devices; it cannot be undone.",
+                              title:
+                                "Stop this token enrolling any more devices; it cannot be undone.",
                             },
                           ]}
                           onAction={() => setRevoking(token)}
@@ -977,7 +1012,10 @@ function UsesBar({ uses, max }: { uses: number; max: number }) {
         {text}
       </span>
       {max > 0 ? (
-        <span aria-hidden="true" className="block h-1 w-full max-w-28 overflow-hidden rounded-full bg-muted">
+        <span
+          aria-hidden="true"
+          className="block h-1 w-full max-w-28 overflow-hidden rounded-full bg-muted"
+        >
           <span
             className="block h-full rounded-full bg-primary"
             style={{ width: `${Math.min(100, (uses / max) * 100)}%` }}

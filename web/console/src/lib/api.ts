@@ -2164,7 +2164,10 @@ export interface PatchNewDeployment {
   soak_minutes?: number;
   min_success_pct?: number;
   auto_ring_limit?: number;
-  health_checks?: Array<{ type: "service_running" | "tcp_listening"; name: string }>;
+  health_checks?: Array<{
+    type: "service_running" | "tcp_listening";
+    name: string;
+  }>;
   prerequisite_deployment_id?: string;
 }
 
@@ -2923,10 +2926,15 @@ export const api = {
   /** Stop install and repair of a package. uninstall also opens a removal
    *  deployment for approval. */
   blockPatchPackage: (id: string, reason: string, uninstall: boolean) =>
-    request<{ package_id: string; blocked: boolean; rollback_deployment_id?: string; note?: string }>(
-      `/api/v1/patch/packages/${encodeURIComponent(id)}/block`,
-      { method: "POST", body: JSON.stringify({ reason, uninstall }) },
-    ),
+    request<{
+      package_id: string;
+      blocked: boolean;
+      rollback_deployment_id?: string;
+      note?: string;
+    }>(`/api/v1/patch/packages/${encodeURIComponent(id)}/block`, {
+      method: "POST",
+      body: JSON.stringify({ reason, uninstall }),
+    }),
 
   unblockPatchPackage: (id: string) =>
     request<{ blocked: boolean }>(
@@ -2935,7 +2943,9 @@ export const api = {
     ),
 
   patchBlocklist: () =>
-    request<{ blocked: Array<{ package_id: string; reason: string }> }>("/api/v1/patch/blocklist"),
+    request<{ blocked: Array<{ package_id: string; reason: string }> }>(
+      "/api/v1/patch/blocklist",
+    ),
 
   patchDeployments: () =>
     request<{ deployments: PatchDeployment[] }>("/api/v1/patch/deployments"),

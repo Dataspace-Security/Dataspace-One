@@ -57,7 +57,9 @@ describe("the move history (GA28)", () => {
         <MoveHistory refreshKey={1} narrow={false} fallback={<p>old list</p>} />
       </MemoryRouter>,
     );
-    expect(await screen.findByText("Promote and rollback history")).toBeTruthy();
+    expect(
+      await screen.findByText("Promote and rollback history"),
+    ).toBeTruthy();
     expect(screen.getByText("Gate 1")).toBeTruthy();
     expect(screen.getByText("samiran")).toBeTruthy();
     expect(screen.getByText("Descriptions on every policy")).toBeTruthy();
@@ -68,7 +70,9 @@ describe("the move history (GA28)", () => {
     // recorded move, rollouts from before it vanished).
     const moves = screen.getByText("Promote and rollback history");
     const old = screen.getByText("old list");
-    expect(moves.compareDocumentPosition(old) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      moves.compareDocumentPosition(old) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });
 
@@ -105,7 +109,9 @@ describe("a ring's devices (GA27)", () => {
         />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("link", { name: "ACME-MAC-002" }).getAttribute("href")).toBe("/devices/d1");
+    expect(
+      screen.getByRole("link", { name: "ACME-MAC-002" }).getAttribute("href"),
+    ).toBe("/devices/d1");
     expect(screen.getByText("v4 · 18 h")).toBeTruthy();
     expect(screen.getByText("v3")).toBeTruthy();
   });
@@ -117,15 +123,34 @@ describe("the ring gates card (GA29)", () => {
       default_soak_seconds: 1800,
       can_edit: false,
       gates: [
-        { ring: 0, name: "pilot", next_name: "canary", mode: "auto" as const, set: false },
-        { ring: 1, name: "canary", next_name: "early", mode: "manual" as const, soak_seconds: 86400, set: true },
+        {
+          ring: 0,
+          name: "pilot",
+          next_name: "canary",
+          mode: "auto" as const,
+          set: false,
+        },
+        {
+          ring: 1,
+          name: "canary",
+          next_name: "early",
+          mode: "manual" as const,
+          soak_seconds: 86400,
+          set: true,
+        },
       ],
     };
     render(
       <RingGatesCard
         gates={gates}
         onChanged={() => {}}
-        ringDevices={new Map([[0, 2], [1, 3], [2, 1]])}
+        ringDevices={
+          new Map([
+            [0, 2],
+            [1, 3],
+            [2, 1],
+          ])
+        }
       />,
     );
     expect(screen.getByText(/Gate 1 · Automatic/i)).toBeTruthy();

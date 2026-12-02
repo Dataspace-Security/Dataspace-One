@@ -52,7 +52,10 @@ describe("makeBuckets", () => {
   it("sums channels into total and prevTotal", () => {
     const buckets = makeBuckets({
       range: "7d",
-      channels: { browser: [1, 2, 3, 4, 5, 6, 7], email: [10, 20, 30, 40, 50, 60, 70] },
+      channels: {
+        browser: [1, 2, 3, 4, 5, 6, 7],
+        email: [10, 20, 30, 40, 50, 60, 70],
+      },
       prevChannels: { browser: [1], email: [2] },
       now: TODAY,
     });
@@ -63,9 +66,15 @@ describe("makeBuckets", () => {
   });
 
   it("keeps every bucket count per range", () => {
-    expect(makeBuckets({ range: "24h", channels: {}, now: NOW_24H })).toHaveLength(24);
-    expect(makeBuckets({ range: "7d", channels: {}, now: TODAY })).toHaveLength(7);
-    expect(makeBuckets({ range: "30d", channels: {}, now: TODAY })).toHaveLength(30);
+    expect(
+      makeBuckets({ range: "24h", channels: {}, now: NOW_24H }),
+    ).toHaveLength(24);
+    expect(makeBuckets({ range: "7d", channels: {}, now: TODAY })).toHaveLength(
+      7,
+    );
+    expect(
+      makeBuckets({ range: "30d", channels: {}, now: TODAY }),
+    ).toHaveLength(30);
   });
 
   it("labels 24h buckets by the local hour, last reads now", () => {
@@ -98,7 +107,9 @@ describe("makeBucketsFromTotals (single-series fallback)", () => {
     });
     expect(fb.hasChannelSplit).toBe(false);
     expect(fb.buckets).toHaveLength(7);
-    expect(fb.buckets.map((b) => b.total)).toEqual([29, 36, 35, 47, 40, 19, 12]);
+    expect(fb.buckets.map((b) => b.total)).toEqual([
+      29, 36, 35, 47, 40, 19, 12,
+    ]);
     // No fabricated split: the channel fields stay zero.
     for (const b of fb.buckets) for (const c of CHANNELS) expect(b[c]).toBe(0);
     expect(fb.buckets[3]!.prevTotal).toBe(10);
@@ -114,7 +125,10 @@ describe("makeBucketsFromTotals (single-series fallback)", () => {
 describe("visibleSeries", () => {
   const buckets = makeBuckets({
     range: "7d",
-    channels: { browser: [10, 14, 12, 17, 13, 8, 5], email: [7, 7, 9, 10, 8, 4, 2] },
+    channels: {
+      browser: [10, 14, 12, 17, 13, 8, 5],
+      email: [7, 7, 9, 10, 8, 4, 2],
+    },
     now: TODAY,
   });
 
@@ -161,12 +175,17 @@ describe("chartData / visibleTotalOf", () => {
       now: TODAY,
     });
     const rows = chartData(fb.buckets, ["total"]);
-    expect(rows.map((r) => r.visibleTotal)).toEqual([29, 36, 35, 47, 40, 19, 12]);
+    expect(rows.map((r) => r.visibleTotal)).toEqual([
+      29, 36, 35, 47, 40, 19, 12,
+    ]);
     expect(rows[3]!.bucket).toBe(fb.buckets[3]);
 
     const split = makeBuckets({
       range: "7d",
-      channels: { browser: [10, 14, 12, 17, 13, 8, 5], email: [7, 7, 9, 10, 8, 4, 2] },
+      channels: {
+        browser: [10, 14, 12, 17, 13, 8, 5],
+        email: [7, 7, 9, 10, 8, 4, 2],
+      },
       now: TODAY,
     });
     const vis = chartData(split, ["browser", "email"]);
@@ -227,7 +246,11 @@ describe("labelStep / labeledIndexes", () => {
 });
 
 describe("summarize", () => {
-  function make(channel: ChannelKey, values: number[], prev: number[]): ActivityBucket[] {
+  function make(
+    channel: ChannelKey,
+    values: number[],
+    prev: number[],
+  ): ActivityBucket[] {
     return makeBuckets({
       range: "7d",
       channels: { [channel]: values },
@@ -286,7 +309,10 @@ describe("ariaLabel", () => {
   it("sums the period, names the peak in full and the signed change", () => {
     const b = makeBuckets({
       range: "7d",
-      channels: { browser: [10, 14, 12, 17, 13, 8, 5], email: [7, 7, 9, 10, 8, 4, 2] },
+      channels: {
+        browser: [10, 14, 12, 17, 13, 8, 5],
+        email: [7, 7, 9, 10, 8, 4, 2],
+      },
       prevChannels: { browser: [20, 20, 20, 20, 20, 20, 20] },
       now: TODAY,
     });
@@ -340,12 +366,19 @@ describe("the server's 'other' channel (G1)", () => {
     const now = new Date(2026, 10, 26, 15, 0, 0);
     const buckets = makeBuckets({
       range: "7d",
-      channels: { browser: [0, 0, 0, 0, 0, 0, 2], other: [0, 0, 0, 0, 0, 0, 1] },
+      channels: {
+        browser: [0, 0, 0, 0, 0, 0, 2],
+        other: [0, 0, 0, 0, 0, 0, 1],
+      },
       now,
     });
     expect(buckets[6]!.total).toBe(3);
     expect(visibleSeries(buckets, new Set(), true).series).toContain("other");
-    const none = makeBuckets({ range: "7d", channels: { browser: [0, 0, 0, 0, 0, 0, 2] }, now });
+    const none = makeBuckets({
+      range: "7d",
+      channels: { browser: [0, 0, 0, 0, 0, 0, 2] },
+      now,
+    });
     expect(visibleSeries(none, new Set(), true).series).not.toContain("other");
   });
 });

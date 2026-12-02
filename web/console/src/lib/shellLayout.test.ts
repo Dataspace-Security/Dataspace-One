@@ -34,14 +34,22 @@ describe("detail crumbs", () => {
 
 describe("the crumb strip", () => {
   it("names a page under a listed page by its own name, not its parent's twice", () => {
-    expect(crumbsFor("/devices/add", "Acme")).toEqual(["Acme", "Devices", "Add devices"]);
+    expect(crumbsFor("/devices/add", "Acme")).toEqual([
+      "Acme",
+      "Devices",
+      "Add devices",
+    ]);
     expect(crumbsFor("/notifications/settings", "Acme")).toEqual([
       "Acme",
       "Notifications",
       "Notification settings",
     ]);
     // A tab of the same page shows its child label under Patches.
-    expect(crumbsFor("/patches/deployments", "Acme")).toEqual(["Acme", "Patches", "Deployments"]);
+    expect(crumbsFor("/patches/deployments", "Acme")).toEqual([
+      "Acme",
+      "Patches",
+      "Deployments",
+    ]);
   });
 
   it("lets a page the sidebar lists stand alone, with the sidebar's label", () => {
@@ -52,9 +60,21 @@ describe("the crumb strip", () => {
   });
 
   it("shows another page of a section under the section's landing page", () => {
-    expect(crumbsFor("/policy-templates", "Acme")).toEqual(["Acme", "Policies", "Templates"]);
-    expect(crumbsFor("/data-flow", "Acme")).toEqual(["Acme", "Compliance", "Data flow"]);
-    expect(crumbsFor("/settings/sign-in", "Acme")).toEqual(["Acme", "Settings", "Sign-in & SSO"]);
+    expect(crumbsFor("/policy-templates", "Acme")).toEqual([
+      "Acme",
+      "Policies",
+      "Templates",
+    ]);
+    expect(crumbsFor("/data-flow", "Acme")).toEqual([
+      "Acme",
+      "Compliance",
+      "Data flow",
+    ]);
+    expect(crumbsFor("/settings/sign-in", "Acme")).toEqual([
+      "Acme",
+      "Settings",
+      "Sign-in & SSO",
+    ]);
     expect(crumbsFor("/settings", "Acme")).toEqual(["Acme", "Settings"]);
     expect(crumbsFor("/data-types/fingerprints", "Acme")).toEqual([
       "Acme",
@@ -70,8 +90,16 @@ describe("the crumb strip", () => {
 
 describe("leaf crumbs use the design's page names", () => {
   it("calls Software 'Software inventory' and Publish & rollout 'Rollout'", () => {
-    expect(crumbsFor("/software", "Acme")).toEqual(["Acme", "Devices", "Software inventory"]);
-    expect(crumbsFor("/rollout", "Acme")).toEqual(["Acme", "Policies", "Rollout"]);
+    expect(crumbsFor("/software", "Acme")).toEqual([
+      "Acme",
+      "Devices",
+      "Software inventory",
+    ]);
+    expect(crumbsFor("/rollout", "Acme")).toEqual([
+      "Acme",
+      "Policies",
+      "Rollout",
+    ]);
   });
 });
 

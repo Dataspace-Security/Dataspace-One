@@ -67,7 +67,10 @@ export function PageTabsList({
         active.getBoundingClientRect().left -
         row.getBoundingClientRect().left +
         row.scrollLeft;
-      if (left < row.scrollLeft || left + active.offsetWidth > row.scrollLeft + row.clientWidth) {
+      if (
+        left < row.scrollLeft ||
+        left + active.offsetWidth > row.scrollLeft + row.clientWidth
+      ) {
         row.scrollLeft = Math.max(0, left - 16);
       }
     };
@@ -84,7 +87,9 @@ export function PageTabsList({
       attributeFilter: ["data-state"],
     });
     const ro =
-      typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(sync);
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(sync);
     if (ro && row.firstElementChild) ro.observe(row.firstElementChild);
     return () => {
       mo.disconnect();

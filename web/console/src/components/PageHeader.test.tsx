@@ -50,8 +50,12 @@ describe("PageHeader", () => {
       description: "Detect, block or record sensitive data.",
       actions: <button type="button">New policy</button>,
     });
-    expect(screen.getByRole("heading", { name: "Policies", level: 1 })).toBeTruthy();
-    expect(screen.getByText("Detect, block or record sensitive data.")).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Policies", level: 1 }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText("Detect, block or record sensitive data."),
+    ).toBeTruthy();
     expect(screen.getByRole("button", { name: "New policy" })).toBeTruthy();
   });
 
@@ -60,7 +64,9 @@ describe("PageHeader", () => {
       title: "Policies",
       tabs: <nav aria-label="Section pages">Incidents · Policies · Events</nav>,
     });
-    expect(screen.getByRole("navigation", { name: "Section pages" })).toBeTruthy();
+    expect(
+      screen.getByRole("navigation", { name: "Section pages" }),
+    ).toBeTruthy();
   });
 
   it("folds the secondary actions into a menu below 640 px", () => {

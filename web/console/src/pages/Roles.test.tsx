@@ -77,7 +77,11 @@ describe("the Roles page", () => {
     m.rbacCreateRole.mockRejectedValue(
       new Error("a role with this name already exists"),
     );
-    render(<MemoryRouter><Roles session={session("owner")} onUnauthenticated={() => {}} /></MemoryRouter>);
+    render(
+      <MemoryRouter>
+        <Roles session={session("owner")} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
 
     fireEvent.click(await screen.findByRole("button", { name: /New role/ }));
     fireEvent.change(await screen.findByLabelText("Name"), {
@@ -102,7 +106,11 @@ describe("the Roles page", () => {
   // Regression: an admin was shown New role / Edit / Delete / Assign, and
   // every one of them answered 403 "insufficient permissions".
   it("offers an admin the roles to read and no way to change them", async () => {
-    render(<MemoryRouter><Roles session={session("admin")} onUnauthenticated={() => {}} /></MemoryRouter>);
+    render(
+      <MemoryRouter>
+        <Roles session={session("admin")} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
     await screen.findByText(/You can read them/);
     expect(screen.queryByRole("button", { name: /New role/ })).toBeNull();
   });
@@ -110,7 +118,11 @@ describe("the Roles page", () => {
   // Regression: an analyst or auditor got the raw refusal of an endpoint the
   // page had no business calling for them.
   it("does not ask an analyst for roles it will refuse", async () => {
-    render(<MemoryRouter><Roles session={session("analyst")} onUnauthenticated={() => {}} /></MemoryRouter>);
+    render(
+      <MemoryRouter>
+        <Roles session={session("analyst")} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
     expect(
       (await screen.findAllByText(/visible to owners and admins/)).length,
     ).toBeGreaterThan(0);
@@ -120,15 +132,29 @@ describe("the Roles page", () => {
 
   it("says who holds a role and how many lose it before a delete, then reports the delete as done", async () => {
     m.rbacRoles.mockResolvedValue([
-      { name: "helper", description: "exports", permissions: ["patch.approve"], updated_at: "2026-11-29T00:00:00Z", holders: 1 },
+      {
+        name: "helper",
+        description: "exports",
+        permissions: ["patch.approve"],
+        updated_at: "2026-11-29T00:00:00Z",
+        holders: 1,
+      },
     ]);
     m.rbacDeleteRole.mockResolvedValue(undefined);
-    render(<MemoryRouter><Roles session={session("owner")} onUnauthenticated={() => {}} /></MemoryRouter>);
+    render(
+      <MemoryRouter>
+        <Roles session={session("owner")} onUnauthenticated={() => {}} />
+      </MemoryRouter>,
+    );
     expect(await screen.findByText(/held by 1 person/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
-    const armed = screen.getByRole("button", { name: "Delete, 1 person loses it" });
+    const armed = screen.getByRole("button", {
+      name: "Delete, 1 person loses it",
+    });
     fireEvent.click(armed);
-    await waitFor(() => expect(m.rbacDeleteRole).toHaveBeenCalledWith("helper"));
+    await waitFor(() =>
+      expect(m.rbacDeleteRole).toHaveBeenCalledWith("helper"),
+    );
     const done = await screen.findByText(/Deleted helper\./);
     expect(done.closest("[class*='warning']")).toBeNull();
   });
@@ -141,7 +167,11 @@ describe("the Roles page", () => {
       permissions: ["patch.approve"],
       updated_at: "2026-11-29T00:00:00Z",
     };
-    const held = { approval_id: "ap-1", status: "pending", action: "role.grant_admin" };
+    const held = {
+      approval_id: "ap-1",
+      status: "pending",
+      action: "role.grant_admin",
+    };
 
     it("says an assignment waits for approval, not that it applied", async () => {
       m.rbacRoles.mockResolvedValue([power]);
@@ -155,41 +185,83 @@ describe("the Roles page", () => {
         group_roles: [],
       });
       m.rbacSetUserRoles.mockResolvedValue(held);
-      render(<MemoryRouter><Roles session={session("owner")} onUnauthenticated={() => {}} /></MemoryRouter>);
+      render(
+        <MemoryRouter>
+          <Roles session={session("owner")} onUnauthenticated={() => {}} />
+        </MemoryRouter>,
+      );
 
-      const select = (await screen.findByLabelText("Member")) as HTMLSelectElement;
+      const select = (await screen.findByLabelText(
+        "Member",
+      )) as HTMLSelectElement;
       await screen.findByRole("option", { name: /arjun@acme.in/ });
       fireEvent.change(select, { target: { value: "u-arjun" } });
-      const save = await screen.findByRole("button", { name: "Save assignment" });
+      const save = await screen.findByRole("button", {
+        name: "Save assignment",
+      });
       fireEvent.click(await screen.findByRole("button", { name: "power" }));
       fireEvent.click(save);
 
       await screen.findByText(/waits for another member of this workspace/);
       expect(m.rbacSetUserRoles).toHaveBeenCalledWith("u-arjun", ["power"]);
-      expect(screen.queryByText(/now holds the selected custom roles/)).toBeNull();
+      expect(
+        screen.queryByText(/now holds the selected custom roles/),
+      ).toBeNull();
     });
 
     it("marks a held edit and a held assignment after a reload (M-5)", async () => {
       m.rbacRoles.mockResolvedValue([power]);
       m.rbacPending.mockResolvedValue([
-        { approval_id: "a-1", route: "rbac.role_update", role_name: "power", expires_at: new Date(Date.now() + 3600_000).toISOString() },
-        { approval_id: "a-2", route: "rbac.user_roles", user_id: "u-arjun", roles: ["power"], expires_at: new Date(Date.now() + 3600_000).toISOString() },
+        {
+          approval_id: "a-1",
+          route: "rbac.role_update",
+          role_name: "power",
+          expires_at: new Date(Date.now() + 3600_000).toISOString(),
+        },
+        {
+          approval_id: "a-2",
+          route: "rbac.user_roles",
+          user_id: "u-arjun",
+          roles: ["power"],
+          expires_at: new Date(Date.now() + 3600_000).toISOString(),
+        },
       ]);
-      m.users.mockResolvedValue([{ id: "u-arjun", email: "arjun@acme.in", role: "analyst" }]);
-      m.rbacUserRoles.mockResolvedValue({ user_id: "u-arjun", built_in: "analyst", roles: [], group_roles: [] });
-      render(<MemoryRouter><Roles session={session("owner")} onUnauthenticated={() => {}} /></MemoryRouter>);
+      m.users.mockResolvedValue([
+        { id: "u-arjun", email: "arjun@acme.in", role: "analyst" },
+      ]);
+      m.rbacUserRoles.mockResolvedValue({
+        user_id: "u-arjun",
+        built_in: "analyst",
+        roles: [],
+        group_roles: [],
+      });
+      render(
+        <MemoryRouter>
+          <Roles session={session("owner")} onUnauthenticated={() => {}} />
+        </MemoryRouter>,
+      );
 
       expect(await screen.findByText("Edit pending approval")).toBeTruthy();
-      await screen.findByRole("option", { name: /arjun@acme.in.*pending approval/ });
-      fireEvent.change(screen.getByLabelText("Member"), { target: { value: "u-arjun" } });
+      await screen.findByRole("option", {
+        name: /arjun@acme.in.*pending approval/,
+      });
+      fireEvent.change(screen.getByLabelText("Member"), {
+        target: { value: "u-arjun" },
+      });
       const marker = await screen.findByText("power pending approval");
-      expect(marker.closest("a")?.getAttribute("href")).toBe("/change-approvals");
+      expect(marker.closest("a")?.getAttribute("href")).toBe(
+        "/change-approvals",
+      );
     });
 
     it("says a role edit waits for approval, not that it was updated", async () => {
       m.rbacRoles.mockResolvedValue([power]);
       m.rbacUpdateRole.mockResolvedValue(held);
-      render(<MemoryRouter><Roles session={session("owner")} onUnauthenticated={() => {}} /></MemoryRouter>);
+      render(
+        <MemoryRouter>
+          <Roles session={session("owner")} onUnauthenticated={() => {}} />
+        </MemoryRouter>,
+      );
 
       fireEvent.click(await screen.findByRole("button", { name: /Edit/ }));
       fireEvent.click(await screen.findByRole("button", { name: "Save" }));

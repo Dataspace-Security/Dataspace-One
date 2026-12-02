@@ -40,14 +40,23 @@ export const OS_CHOICES: readonly OsChoice[] = [
     versions: "10, 11",
   },
   { id: "macos", name: "macOS", hint: "in Terminal" },
-  { id: "linux", name: "Linux", hint: "in a terminal, with sudo", versions: "systemd" },
+  {
+    id: "linux",
+    name: "Linux",
+    hint: "in a terminal, with sudo",
+    versions: "systemd",
+  },
 ];
 
 /** The system this browser runs on, or Windows when it cannot tell. */
 export function detectOS(
-  nav: { userAgent?: string; userAgentData?: { platform?: string } } = (
-    typeof navigator === "undefined" ? {} : navigator
-  ) as { userAgent?: string; userAgentData?: { platform?: string } },
+  nav: {
+    userAgent?: string;
+    userAgentData?: { platform?: string };
+  } = (typeof navigator === "undefined" ? {} : navigator) as {
+    userAgent?: string;
+    userAgentData?: { platform?: string };
+  },
 ): OsId {
   const platform = nav.userAgentData?.platform ?? "";
   const ua = nav.userAgent ?? "";
@@ -76,7 +85,10 @@ export const AGENT_MSI = "DataspaceOneAgent-x64.msi";
 export function sumsListMsi(text: string): boolean {
   return text
     .split("\n")
-    .some((line) => (line.trim().split(/\s+/)[1]?.replace(/^\*/, "") ?? "") === AGENT_MSI);
+    .some(
+      (line) =>
+        (line.trim().split(/\s+/)[1]?.replace(/^\*/, "") ?? "") === AGENT_MSI,
+    );
 }
 
 /** What the release build publishes, for when the server's list is unknown. */
@@ -100,7 +112,10 @@ export function parseAgentSums(text: string): Record<OsId, string[]> {
   };
   for (const line of text.split("\n")) {
     const name = line.trim().split(/\s+/)[1]?.replace(/^\*/, "") ?? "";
-    const m = /^dssone-agent-(windows|darwin|linux)-(amd64|arm64|386)(\.exe)?$/.exec(name);
+    const m =
+      /^dssone-agent-(windows|darwin|linux)-(amd64|arm64|386)(\.exe)?$/.exec(
+        name,
+      );
     if (!m) continue;
     const os = goos[m[1]!]!;
     const label = ARCH_LABEL[os][m[2]!]!;
@@ -141,8 +156,13 @@ export function previewCommand(
 ): string {
   if (downloadsOff) return `dssone-agent install ${CODE_PLACEHOLDER}`;
   const fake = "dsone1.PLACEHOLDER";
-  const cmd = commandFor(installCommands({ enrolment_code: fake, installer_url: origin }), os);
-  return cmd ? cmd.replace(fake, CODE_PLACEHOLDER) : `dssone-agent install ${CODE_PLACEHOLDER}`;
+  const cmd = commandFor(
+    installCommands({ enrolment_code: fake, installer_url: origin }),
+    os,
+  );
+  return cmd
+    ? cmd.replace(fake, CODE_PLACEHOLDER)
+    : `dssone-agent install ${CODE_PLACEHOLDER}`;
 }
 
 function commandFor(
@@ -296,9 +316,15 @@ export function fleetRecipes(
 
 /** How a token in the list reads, and its chip tone. */
 export function tokenStatus(
-  token: Pick<EnrollmentToken, "revoked_at" | "usable" | "max_uses" | "uses" | "expires_at">,
+  token: Pick<
+    EnrollmentToken,
+    "revoked_at" | "usable" | "max_uses" | "uses" | "expires_at"
+  >,
   now: number = Date.now(),
-): { label: "Active" | "Unlimited" | "Spent" | "Expired" | "Revoked"; tone: StatusTone } {
+): {
+  label: "Active" | "Unlimited" | "Spent" | "Expired" | "Revoked";
+  tone: StatusTone;
+} {
   if (token.revoked_at) return { label: "Revoked", tone: "danger" };
   if (token.usable) {
     return token.max_uses === 0

@@ -139,9 +139,13 @@ describe("sharing a report pack on demand", () => {
     Object.assign(navigator, { clipboard: { writeText } });
     page("admin");
 
-    fireEvent.click(await screen.findByRole("button", { name: "Share DPDP Act 2023 pack" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Share DPDP Act 2023 pack" }),
+    );
     const sheet = await screen.findByRole("dialog");
-    expect(within(sheet).getByText("No link to this pack works right now.")).toBeTruthy();
+    expect(
+      within(sheet).getByText("No link to this pack works right now."),
+    ).toBeTruthy();
     fireEvent.click(within(sheet).getByRole("radio", { name: "1 day" }));
     fireEvent.change(within(sheet).getByLabelText(/Who it.s for/), {
       target: { value: "Statutory auditor" },
@@ -153,7 +157,9 @@ describe("sharing a report pack on demand", () => {
       days: 1,
       label: "Statutory auditor",
     });
-    const field = (await within(sheet).findByLabelText("Shared link")) as HTMLInputElement;
+    const field = (await within(sheet).findByLabelText(
+      "Shared link",
+    )) as HTMLInputElement;
     expect(field.value).toBe(
       "https://dlp.example.in/public/report-packs/tok_abcdefghijklmnopqrstuvwxyz0123456789",
     );
@@ -163,17 +169,25 @@ describe("sharing a report pack on demand", () => {
     expect(writeText).toHaveBeenCalledWith(field.value);
 
     // The live list re-reads and shows it with its expiry, then revokes it.
-    const live = await within(sheet).findByRole("region", { name: "Live links" });
+    const live = await within(sheet).findByRole("region", {
+      name: "Live links",
+    });
     expect(await within(live).findByText("Statutory auditor")).toBeTruthy();
-    expect(within(live).getByText(/shared by admin@acme\.example/)).toBeTruthy();
+    expect(
+      within(live).getByText(/shared by admin@acme\.example/),
+    ).toBeTruthy();
     expect(within(live).getByText(/^Expires /)).toBeTruthy();
     fireEvent.click(within(live).getByRole("button", { name: "Revoke" }));
     await act(async () => {
-      fireEvent.click(within(live).getByRole("button", { name: "Confirm revoke" }));
+      fireEvent.click(
+        within(live).getByRole("button", { name: "Confirm revoke" }),
+      );
     });
     expect(reportPackExtrasApi.revokeLink).toHaveBeenCalledWith("l-9");
     await waitFor(() =>
-      expect(within(sheet).getByText("No link to this pack works right now.")).toBeTruthy(),
+      expect(
+        within(sheet).getByText("No link to this pack works right now."),
+      ).toBeTruthy(),
     );
   });
 
@@ -182,7 +196,9 @@ describe("sharing a report pack on demand", () => {
     vi.mocked(reportPackExtrasApi.links).mockResolvedValue([]);
     page("auditor");
     // The pack's History row (the frameworks table names it too).
-    expect((await screen.findAllByText("DPDP Act 2023", { selector: "div" })).length).toBeGreaterThan(0);
+    expect(
+      (await screen.findAllByText("DPDP Act 2023", { selector: "div" })).length,
+    ).toBeGreaterThan(0);
     expect(screen.queryByRole("button", { name: /^Share / })).toBeNull();
   });
 });

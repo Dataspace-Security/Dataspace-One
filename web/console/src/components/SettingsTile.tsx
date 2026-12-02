@@ -8,13 +8,7 @@ import { cn } from "@/lib/utils";
  * decorative; status is always said in words beside it.
  */
 export type ToneTileTone =
-  | "ok"
-  | "warn"
-  | "danger"
-  | "primary"
-  | "indigo"
-  | "violet"
-  | "neutral";
+  "ok" | "warn" | "danger" | "primary" | "indigo" | "violet" | "neutral";
 
 const TONE_TEXT: Record<ToneTileTone, string> = {
   ok: "text-[var(--tile-ok-fg)]",

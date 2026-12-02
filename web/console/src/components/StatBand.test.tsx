@@ -42,10 +42,31 @@ describe("StatBand", () => {
       <MemoryRouter>
         <StatBand
           cells={[
-            { key: "a", icon: <BarChart3 />, value: 218, label: "Sensitive events" },
-            { key: "b", icon: <BarChart3 />, valueLabel: "18 h", label: "Median to resolve" },
-            { key: "c", icon: <BarChart3 />, value: 14, unit: "devices", label: "At risk" },
-            { key: "d", icon: <BarChart3 />, valueLabel: "9 / 14", label: "Policies live" },
+            {
+              key: "a",
+              icon: <BarChart3 />,
+              value: 218,
+              label: "Sensitive events",
+            },
+            {
+              key: "b",
+              icon: <BarChart3 />,
+              valueLabel: "18 h",
+              label: "Median to resolve",
+            },
+            {
+              key: "c",
+              icon: <BarChart3 />,
+              value: 14,
+              unit: "devices",
+              label: "At risk",
+            },
+            {
+              key: "d",
+              icon: <BarChart3 />,
+              valueLabel: "9 / 14",
+              label: "Policies live",
+            },
           ]}
         />
       </MemoryRouter>,
@@ -61,7 +82,13 @@ describe("StatBand", () => {
       <MemoryRouter>
         <StatBand
           cells={[
-            { key: "a", icon: <BarChart3 />, value: 218, label: "Events", to: "/events" },
+            {
+              key: "a",
+              icon: <BarChart3 />,
+              value: 218,
+              label: "Events",
+              to: "/events",
+            },
           ]}
         />
       </MemoryRouter>,
@@ -129,7 +156,12 @@ describe("StatBand", () => {
         <StatBand
           cells={[
             { key: "a", icon: <BarChart3 />, value: 1, label: "Events" },
-            { key: "b", icon: null, label: "by channel", custom: <p>channel bar</p> },
+            {
+              key: "b",
+              icon: null,
+              label: "by channel",
+              custom: <p>channel bar</p>,
+            },
           ]}
         />
       </MemoryRouter>,
@@ -172,7 +204,13 @@ describe("StatBand sizing", () => {
       <MemoryRouter>
         <StatBand
           cells={[
-            { key: "a", icon: <BarChart3 />, value: 4, label: "Open", note: "2 since yesterday" },
+            {
+              key: "a",
+              icon: <BarChart3 />,
+              value: 4,
+              label: "Open",
+              note: "2 since yesterday",
+            },
             { key: "b", icon: <BarChart3 />, value: 1, label: "Past SLA" },
           ]}
         />

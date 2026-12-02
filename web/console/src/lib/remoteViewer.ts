@@ -28,7 +28,12 @@ export interface ViewerEvents {
    *  "paste"), from its welcome. A helper that predates them sends none. */
   features?: (features: string[]) => void;
   /** The device's answer to a Ctrl+Alt+Del or a paste. */
-  action?: (answer: { kind: string; ok: boolean; reason?: string; chars?: number }) => void;
+  action?: (answer: {
+    kind: string;
+    ok: boolean;
+    reason?: string;
+    chars?: number;
+  }) => void;
 }
 
 export class RemoteViewer {
@@ -182,7 +187,12 @@ export class RemoteViewer {
       const stats = await pc.getStats();
       let rtt: number | undefined;
       stats.forEach((r) => {
-        const pair = r as { type?: string; state?: string; nominated?: boolean; currentRoundTripTime?: number };
+        const pair = r as {
+          type?: string;
+          state?: string;
+          nominated?: boolean;
+          currentRoundTripTime?: number;
+        };
         if (
           pair.type === "candidate-pair" &&
           pair.state === "succeeded" &&

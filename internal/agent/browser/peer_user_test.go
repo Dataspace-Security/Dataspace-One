@@ -17,7 +17,9 @@ import (
 
 type fixedDecider struct{ result Result }
 
-func (d fixedDecider) Evaluate(_ context.Context, obs collector.Observation) (Result, error) { return d.result, nil }
+func (d fixedDecider) Evaluate(_ context.Context, obs collector.Observation) (Result, error) {
+	return d.result, nil
+}
 
 func peerServer(r Result) *Server {
 	return New(Options{

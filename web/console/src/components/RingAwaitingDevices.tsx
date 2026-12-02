@@ -32,7 +32,9 @@ export function RingAwaitingDevices({
 }) {
   return (
     <div>
-      <Notice tone="warning">{text ?? awaitingDevicesText(ringName, reportingNeeded)}</Notice>
+      <Notice tone="warning">
+        {text ?? awaitingDevicesText(ringName, reportingNeeded)}
+      </Notice>
       {canPromote ? (
         <div className="rollout-actions" style={{ marginBottom: 12 }}>
           <Hint text={PROMOTE_NOW_HINT}>

@@ -160,7 +160,11 @@ export function Topbar({
               </span>
             ) : null}
             {crumb.to !== undefined ? (
-              <Link className="topbar-crumb topbar-crumb-link" to={crumb.to} title={crumb.label}>
+              <Link
+                className="topbar-crumb topbar-crumb-link"
+                to={crumb.to}
+                title={crumb.label}
+              >
                 {crumb.label}
               </Link>
             ) : (
@@ -301,8 +305,7 @@ function AvatarMenu({
    *  has no room for the pill (S3). */
   licensed?: boolean;
 }) {
-  const role =
-    session.role.charAt(0).toUpperCase() + session.role.slice(1);
+  const role = session.role.charAt(0).toUpperCase() + session.role.slice(1);
   // The release notes' state and panel live here, outside the menu: the
   // menu's content unmounts as soon as an item is chosen, and the panel has
   // to outlive it.
@@ -310,72 +313,80 @@ function AvatarMenu({
 
   return (
     <>
-    <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <button
-          type="button"
-          className="topbar-avatar"
-          aria-label="Account menu"
-          title="Account menu"
-        >
-          <Avatar
-            email={session.email}
-            className="size-[34px] max-lg:size-10 bg-tone-info-bg text-xs font-semibold text-tone-info-fg"
-          />
-          <span className="topbar-avatar-dot" aria-hidden="true" />
-        </button>
-      </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-60">
-        <DropdownMenuLabel>
-          <span className="avatar-menu-who">
-            <b>{session.email}</b>
-            <span>{role}</span>
-          </span>
-        </DropdownMenuLabel>
-        {environmentLabel(environment) ? (
-          <DropdownMenuLabel
-            className="avatar-menu-env items-center gap-2 py-1 text-xs font-normal text-foreground-secondary"
-            title={environmentHint(environmentLabel(environment)!)}
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <button
+            type="button"
+            className="topbar-avatar"
+            aria-label="Account menu"
+            title="Account menu"
           >
-            <span className="env-pill-dot" data-env={environment} aria-hidden="true" />
-            {environmentLabel(environment)} environment
+            <Avatar
+              email={session.email}
+              className="size-[34px] max-lg:size-10 bg-tone-info-bg text-xs font-semibold text-tone-info-fg"
+            />
+            <span className="topbar-avatar-dot" aria-hidden="true" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-60">
+          <DropdownMenuLabel>
+            <span className="avatar-menu-who">
+              <b>{session.email}</b>
+              <span>{role}</span>
+            </span>
           </DropdownMenuLabel>
-        ) : null}
-        {licensed ? (
-          <DropdownMenuLabel
-            className="avatar-menu-env items-center gap-2 py-1 text-xs font-normal text-foreground-secondary"
-            title="The deployment's licence state"
+          {environmentLabel(environment) ? (
+            <DropdownMenuLabel
+              className="avatar-menu-env items-center gap-2 py-1 text-xs font-normal text-foreground-secondary"
+              title={environmentHint(environmentLabel(environment)!)}
+            >
+              <span
+                className="env-pill-dot"
+                data-env={environment}
+                aria-hidden="true"
+              />
+              {environmentLabel(environment)} environment
+            </DropdownMenuLabel>
+          ) : null}
+          {licensed ? (
+            <DropdownMenuLabel
+              className="avatar-menu-env items-center gap-2 py-1 text-xs font-normal text-foreground-secondary"
+              title="The deployment's licence state"
+            >
+              <span
+                className="env-pill-dot"
+                data-env="licensed"
+                aria-hidden="true"
+              />
+              Licensed deployment
+            </DropdownMenuLabel>
+          ) : null}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem asChild>
+            <Link to="/my-activity" aria-label="My activity">
+              <History aria-hidden="true" /> My activity
+            </Link>
+          </DropdownMenuItem>
+          <ReleaseNotesItem notes={notes} />
+          {themeItem ? <ThemeMenuItem /> : null}
+          <DropdownMenuSeparator />
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={() => onSignOut()}
+            aria-label="Sign out"
           >
-            <span className="env-pill-dot" data-env="licensed" aria-hidden="true" />
-            Licensed deployment
-          </DropdownMenuLabel>
-        ) : null}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem asChild>
-          <Link to="/my-activity" aria-label="My activity">
-            <History aria-hidden="true" /> My activity
-          </Link>
-        </DropdownMenuItem>
-        <ReleaseNotesItem notes={notes} />
-        {themeItem ? <ThemeMenuItem /> : null}
-        <DropdownMenuSeparator />
-        <DropdownMenuItem
-          variant="destructive"
-          onSelect={() => onSignOut()}
-          aria-label="Sign out"
-        >
-          <LogOut aria-hidden="true" /> Sign out
-        </DropdownMenuItem>
-      </DropdownMenuContent>
-    </DropdownMenu>
-    {notes.open && notes.data ? (
-      <ReleaseNotes
-        releases={notes.entries}
-        lastSeen={notes.lastSeen ?? ""}
-        onMarkRead={notes.markRead}
-        onClose={notes.close}
-      />
-    ) : null}
+            <LogOut aria-hidden="true" /> Sign out
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {notes.open && notes.data ? (
+        <ReleaseNotes
+          releases={notes.entries}
+          lastSeen={notes.lastSeen ?? ""}
+          onMarkRead={notes.markRead}
+          onClose={notes.close}
+        />
+      ) : null}
     </>
   );
 }
@@ -426,7 +437,11 @@ function ThemeMenuItem() {
   const theme = useThemeStore((s) => s.theme);
   const cycle = useThemeStore((s) => s.cycle);
   const label =
-    theme === "light" ? "Light" : theme === "dark" ? "Dark" : "Matching your device";
+    theme === "light"
+      ? "Light"
+      : theme === "dark"
+        ? "Dark"
+        : "Matching your device";
   const Icon = theme === "light" ? Sun : theme === "dark" ? Moon : SunMoon;
   return (
     <DropdownMenuItem
@@ -452,7 +467,9 @@ function ReleaseNotesItem({
     <DropdownMenuItem
       onSelect={() => notes.show()}
       disabled={!notes.data}
-      aria-label={unread > 0 ? `What changed, ${unread} unread` : "What changed"}
+      aria-label={
+        unread > 0 ? `What changed, ${unread} unread` : "What changed"
+      }
     >
       <ScrollText aria-hidden="true" /> What changed
       {unread > 0 ? (

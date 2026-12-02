@@ -63,7 +63,9 @@ export function outcomeTone(event: EventRow): Tone {
 /** Recorded without anything shown to the person: the "logged only" rows
  *  (a log verdict, or an allow nobody had to approve). */
 export function isLoggedOnly(event: EventRow): boolean {
-  return event.verdict === "log" || (event.verdict === "allow" && !event.approved);
+  return (
+    event.verdict === "log" || (event.verdict === "allow" && !event.approved)
+  );
 }
 
 /** The person saw something on screen: a warning or a request for a reason. */
@@ -96,7 +98,8 @@ function wentThrough(event: EventRow): boolean {
 
 function destinationWords(event: EventRow): string {
   const d = event.destination_detail?.trim();
-  if (event.destination_kind === "personal" && d) return `a personal account on ${d}`;
+  if (event.destination_kind === "personal" && d)
+    return `a personal account on ${d}`;
   return d || "";
 }
 
@@ -115,7 +118,10 @@ export function eventSentence(event: EventRow): string {
       return `You ${done ? "emailed" : "started emailing"} ${thing}${toPart}`;
     case "ai_prompt": {
       const counted = Object.entries(event.matches ?? {})
-        .map(([id, m]) => `${m.count} ${findingLabel(id)}${m.count === 1 ? "" : " numbers"}`)
+        .map(
+          ([id, m]) =>
+            `${m.count} ${findingLabel(id)}${m.count === 1 ? "" : " numbers"}`,
+        )
         .slice(0, 2)
         .join(" and ");
       const what = counted ? `text with ${counted}` : "text";
@@ -129,7 +135,9 @@ export function eventSentence(event: EventRow): string {
     case "print":
       return `You ${done ? "printed" : "started printing"} ${thing}`;
     case "clipboard":
-      return file ? `You copied from ${file}` : "You copied text to the clipboard";
+      return file
+        ? `You copied from ${file}`
+        : "You copied text to the clipboard";
     case "cloud_sync":
       return `${file || "A file"} was synced${toPart}`;
     case "network_share":
@@ -176,11 +184,15 @@ export function requestForEvent(
   const file = fileName(event.object_path).toLowerCase();
   const dest = (event.destination_detail ?? "").toLowerCase();
   return requests.find((r) => {
-    if (r.device_id !== event.device_id || r.channel !== event.channel) return false;
+    if (r.device_id !== event.device_id || r.channel !== event.channel)
+      return false;
     const t = new Date(r.requested_at).getTime();
     if (t < at - 10 * 60_000 || t > at + 86_400_000) return false;
     const text = `${r.message} ${r.destination ?? ""}`.toLowerCase();
-    return (file !== "" && text.includes(file)) || (dest !== "" && text.includes(dest));
+    return (
+      (file !== "" && text.includes(file)) ||
+      (dest !== "" && text.includes(dest))
+    );
   });
 }
 
@@ -197,7 +209,10 @@ export function badgeFor(event: EventRow, request?: ApprovalRequest): Badge {
       case "pending":
         return { label: "Waiting for approval", tone: "warning" };
       case "approved":
-        return { label: request.kind === "exception" ? "Approved" : "Approved once", tone: "success" };
+        return {
+          label: request.kind === "exception" ? "Approved" : "Approved once",
+          tone: "success",
+        };
       case "denied":
         return { label: "Denied", tone: "danger" };
       case "withdrawn":
@@ -205,7 +220,8 @@ export function badgeFor(event: EventRow, request?: ApprovalRequest): Badge {
     }
   }
   if (event.approved) return { label: "Approved", tone: "success" };
-  if (event.justification_declined) return { label: "You cancelled", tone: "neutral" };
+  if (event.justification_declined)
+    return { label: "You cancelled", tone: "neutral" };
   if (event.verdict === "justify" && event.justification)
     return { label: "You gave a reason", tone: "neutral" };
   return { label: outcomeFor(event), tone: outcomeTone(event) };
@@ -226,7 +242,10 @@ export interface Todo {
 
 /** What to do next, or what was decided. Nothing when there is nothing
  *  true and useful to say. */
-export function todoFor(event: EventRow, request?: ApprovalRequest): Todo | undefined {
+export function todoFor(
+  event: EventRow,
+  request?: ApprovalRequest,
+): Todo | undefined {
   if (request) {
     const note = request.note ? ` "${request.note}"` : "";
     switch (request.status) {
@@ -247,11 +266,18 @@ export function todoFor(event: EventRow, request?: ApprovalRequest): Todo | unde
           text: `${deciderName(request)} denied it${note ? ":" + note : "."}`,
         };
       case "withdrawn":
-        return { kind: "done", text: "You withdrew your request. Nothing was sent." };
+        return {
+          kind: "done",
+          text: "You withdrew your request. Nothing was sent.",
+        };
     }
   }
   if (event.justification)
-    return { kind: "advice", lead: "Your reason:", text: `"${event.justification}"` };
+    return {
+      kind: "advice",
+      lead: "Your reason:",
+      text: `"${event.justification}"`,
+    };
   if (event.approved)
     return {
       kind: "done",
@@ -261,7 +287,11 @@ export function todoFor(event: EventRow, request?: ApprovalRequest): Todo | unde
   if (event.justification_declined)
     return { kind: "advice", lead: "Next time:", text: adviceFor(event) };
   if (event.enforced && STOPS.includes(event.verdict))
-    return { kind: "advice", lead: "Nothing was sent.", text: `Next time, ${adviceFor(event)}` };
+    return {
+      kind: "advice",
+      lead: "Nothing was sent.",
+      text: `Next time, ${adviceFor(event)}`,
+    };
   return undefined;
 }
 

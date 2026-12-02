@@ -142,8 +142,7 @@ describe("Data types (all)", () => {
       name: "Aadhaar to USB",
     });
     expect(links.length).toBeGreaterThan(0);
-    for (const a of links)
-      expect(a.getAttribute("href")).toBe("/policies/p1");
+    for (const a of links) expect(a.getAttribute("href")).toBe("/policies/p1");
   });
 
   it("narrows to unused data types and back with Reset", async () => {
@@ -418,12 +417,16 @@ describe("Your documents and Your records", () => {
     fireEvent.change(name, { target: { value: "Merger Memo" } });
     fireEvent.click(screen.getByRole("button", { name: /Index/ }));
     expect(
-      await screen.findByText("Use lower-case letters only, for example merger-memo."),
+      await screen.findByText(
+        "Use lower-case letters only, for example merger-memo.",
+      ),
     ).toBeTruthy();
     expect(m.uploadFingerprint).not.toHaveBeenCalled();
 
     fireEvent.change(name, { target: { value: "merger-memo" } });
-    expect(screen.getByText(/already exists; indexing replaces it/)).toBeTruthy();
+    expect(
+      screen.getByText(/already exists; indexing replaces it/),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Index/ }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog.textContent).toMatch(/Replace “merger-memo”\?/);

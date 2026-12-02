@@ -15,7 +15,13 @@ import { Hint } from "@/components/ui/hint";
 import { X } from "lucide-react";
 import { api } from "../../lib/api";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { CARD, PanelHead, TABLE_CARD, ToneBadge } from "./shared";
 
 /**
@@ -145,7 +151,9 @@ export function ControlsPanel({
               {rows.map((c) => (
                 <tr key={c.id}>
                   <td data-label="Vulnerability">
-                    <span className="font-mono font-semibold">{c.cve || "—"}</span>
+                    <span className="font-mono font-semibold">
+                      {c.cve || "—"}
+                    </span>
                     {c.package_id ? (
                       <div className="text-xs text-muted-foreground">
                         {title(c.package_id)}
@@ -268,13 +276,17 @@ function ControlForm({
         <label htmlFor="ctl-pkg">Patch this stands in for</label>
         <Select
           value={c.package_id || "none"}
-          onValueChange={(v) => setC({ ...c, package_id: v === "none" ? "" : v })}
+          onValueChange={(v) =>
+            setC({ ...c, package_id: v === "none" ? "" : v })
+          }
         >
           <SelectTrigger id="ctl-pkg" className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="none">No single package. Name the CVE instead.</SelectItem>
+            <SelectItem value="none">
+              No single package. Name the CVE instead.
+            </SelectItem>
             {updates.map((u) => (
               <SelectItem key={u.package_id} value={u.package_id}>
                 {u.title}
@@ -285,7 +297,10 @@ function ControlForm({
       </div>
       <div className="field">
         <label htmlFor="ctl-kind">What stands in for the patch</label>
-        <Select value={c.control} onValueChange={(v) => setC({ ...c, control: v })}>
+        <Select
+          value={c.control}
+          onValueChange={(v) => setC({ ...c, control: v })}
+        >
           <SelectTrigger id="ctl-kind" className="w-full">
             <SelectValue />
           </SelectTrigger>
@@ -310,15 +325,22 @@ function ControlForm({
         <label htmlFor="ctl-devices">
           Devices{" "}
           <Hint text="The devices this control covers; with none chosen it covers every device the CVE or patch affects.">
-            <span tabIndex={0} className="cursor-help font-normal text-muted-foreground">
+            <span
+              tabIndex={0}
+              className="cursor-help font-normal text-muted-foreground"
+            >
               (none chosen: every affected device)
             </span>
           </Hint>
         </label>
         {picked.length > 0 ? (
-          <div className="mb-1.5 flex flex-wrap gap-1.5" aria-label="Chosen devices">
+          <div
+            className="mb-1.5 flex flex-wrap gap-1.5"
+            aria-label="Chosen devices"
+          >
             {picked.map((id) => {
-              const name = (fleet.data ?? []).find((d) => d.ID === id)?.Hostname ?? id;
+              const name =
+                (fleet.data ?? []).find((d) => d.ID === id)?.Hostname ?? id;
               return (
                 <span
                   key={id}
@@ -350,7 +372,9 @@ function ControlForm({
           className="mt-1.5 max-h-[160px] overflow-y-auto rounded-lg border border-border bg-card p-2"
         >
           {fleet.loading && !fleet.data ? (
-            <div className="px-1 py-0.5 text-[13px] text-foreground-secondary">Loading devices…</div>
+            <div className="px-1 py-0.5 text-[13px] text-foreground-secondary">
+              Loading devices…
+            </div>
           ) : fleet.error && !fleet.data ? (
             <div className="px-1 py-0.5 text-[13px] text-foreground-secondary">
               Couldn&apos;t load the devices.
@@ -358,7 +382,11 @@ function ControlForm({
           ) : null}
           {(fleet.data ?? [])
             .filter((d) => !d.RetiredAt)
-            .filter((d) => !filter.trim() || d.Hostname.toLowerCase().includes(filter.trim().toLowerCase()))
+            .filter(
+              (d) =>
+                !filter.trim() ||
+                d.Hostname.toLowerCase().includes(filter.trim().toLowerCase()),
+            )
             .map((d) => (
               <label
                 key={d.ID}
@@ -370,7 +398,9 @@ function ControlForm({
                   checked={picked.includes(d.ID)}
                   onChange={() =>
                     setPicked(
-                      picked.includes(d.ID) ? picked.filter((x) => x !== d.ID) : [...picked, d.ID],
+                      picked.includes(d.ID)
+                        ? picked.filter((x) => x !== d.ID)
+                        : [...picked, d.ID],
                     )
                   }
                 />

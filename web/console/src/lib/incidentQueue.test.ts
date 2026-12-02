@@ -43,9 +43,13 @@ describe("incidentSentence", () => {
         event_count: 4,
         policy_name: "Aadhaar to removable media",
       }),
-    ).toBe("4 usb events matched under \"Aadhaar to removable media\"");
+    ).toBe('4 usb events matched under "Aadhaar to removable media"');
     expect(
-      incidentSentence({ channel: "usb", event_count: 1, policy_name: undefined }),
+      incidentSentence({
+        channel: "usb",
+        event_count: 1,
+        policy_name: undefined,
+      }),
     ).toBe("1 usb event matched under a deleted policy");
   });
 });
@@ -75,9 +79,23 @@ describe("assigneeMatches", () => {
 
 describe("queueSort", () => {
   const rows = [
-    incident({ id: "a", risk_score: 70, sla_due_at: new Date(NOW_MS - 2 * H).toISOString(), first_seen: new Date(NOW_MS - 4 * H).toISOString() }),
-    incident({ id: "b", risk_score: 90, first_seen: new Date(NOW_MS - 5 * H).toISOString() }),
-    incident({ id: "c", risk_score: 40, sla_due_at: new Date(NOW_MS + 2 * H).toISOString(), first_seen: new Date(NOW_MS - 1 * H).toISOString() }),
+    incident({
+      id: "a",
+      risk_score: 70,
+      sla_due_at: new Date(NOW_MS - 2 * H).toISOString(),
+      first_seen: new Date(NOW_MS - 4 * H).toISOString(),
+    }),
+    incident({
+      id: "b",
+      risk_score: 90,
+      first_seen: new Date(NOW_MS - 5 * H).toISOString(),
+    }),
+    incident({
+      id: "c",
+      risk_score: 40,
+      sla_due_at: new Date(NOW_MS + 2 * H).toISOString(),
+      first_seen: new Date(NOW_MS - 1 * H).toISOString(),
+    }),
   ];
   it("default: overdue first, then risk, then oldest", () => {
     expect(queueSort(rows, "default", NOW_MS).map((i) => i.id)).toEqual([
@@ -115,7 +133,10 @@ describe("slaCell", () => {
     });
   it("overdue: red, full bar", () => {
     expect(
-      slaCell(withSla({ sla_due_at: new Date(NOW_MS - 4 * H).toISOString() }), NOW_MS),
+      slaCell(
+        withSla({ sla_due_at: new Date(NOW_MS - 4 * H).toISOString() }),
+        NOW_MS,
+      ),
     ).toEqual({
       label: "Overdue 4 h",
       tone: "danger",
@@ -164,9 +185,15 @@ describe("the queue's filters in the URL", () => {
     const od = readQueueUrl(new URLSearchParams("overdue=1"));
     expect(od.status).toBe("all");
     expect(od.overdue).toBe(true);
-    expect(readQueueUrl(new URLSearchParams("status=open")).status).toBe("open");
-    expect(readQueueUrl(new URLSearchParams("status=bogus")).status).toBe("open");
-    expect(readQueueUrl(new URLSearchParams("risk=medium")).risk).toBe("medium");
+    expect(readQueueUrl(new URLSearchParams("status=open")).status).toBe(
+      "open",
+    );
+    expect(readQueueUrl(new URLSearchParams("status=bogus")).status).toBe(
+      "open",
+    );
+    expect(readQueueUrl(new URLSearchParams("risk=medium")).risk).toBe(
+      "medium",
+    );
     expect(readQueueUrl(new URLSearchParams("risk=bogus")).risk).toBe("");
   });
 
@@ -187,7 +214,10 @@ describe("the queue's filters in the URL", () => {
   });
 
   it("leaves the defaults out, so the plain queue stays /incidents", () => {
-    const next = writeQueueUrl(new URLSearchParams(""), readQueueUrl(new URLSearchParams("")));
+    const next = writeQueueUrl(
+      new URLSearchParams(""),
+      readQueueUrl(new URLSearchParams("")),
+    );
     expect(next.toString()).toBe("");
     // New chosen while overdue is on has to be written, or a reload says All.
     const od = writeQueueUrl(new URLSearchParams(""), {
@@ -216,12 +246,24 @@ describe("saved views", () => {
     const [view] = upsertSavedView([], "Ravi", s, NOW);
     expect(view!.user).toBe("ravi.k");
     expect(viewToUrlState(view!)).toEqual(s);
-    const url = writeQueueUrl(new URLSearchParams("user=someone.else"), viewToUrlState(view!));
+    const url = writeQueueUrl(
+      new URLSearchParams("user=someone.else"),
+      viewToUrlState(view!),
+    );
     expect(url.get("user")).toBe("ravi.k");
     // A view saved without a person clears one that is set.
-    const [plain] = upsertSavedView([], "All", readQueueUrl(new URLSearchParams("status=all")), NOW);
+    const [plain] = upsertSavedView(
+      [],
+      "All",
+      readQueueUrl(new URLSearchParams("status=all")),
+      NOW,
+    );
     expect(plain!.user).toBeUndefined();
-    expect(writeQueueUrl(new URLSearchParams("user=x"), viewToUrlState(plain!)).get("user")).toBeNull();
+    expect(
+      writeQueueUrl(new URLSearchParams("user=x"), viewToUrlState(plain!)).get(
+        "user",
+      ),
+    ).toBeNull();
   });
 });
 
@@ -248,7 +290,9 @@ describe("filterQueue: Open, assignee and channel", () => {
     expect(ids({ ...base, tab: "open" })).toEqual(["a", "c"]);
   });
   it("assignee me / none / an id, and channel", () => {
-    expect(ids({ ...base, tab: "all", assignee: "me", selfId: "u1" })).toEqual(["a"]);
+    expect(ids({ ...base, tab: "all", assignee: "me", selfId: "u1" })).toEqual([
+      "a",
+    ]);
     expect(ids({ ...base, tab: "all", assignee: "none" })).toEqual(["b", "c"]);
     expect(ids({ ...base, tab: "all", assignee: "u1" })).toEqual(["a"]);
     expect(ids({ ...base, tab: "all", channel: "usb" })).toEqual(["a", "b"]);
@@ -259,8 +303,14 @@ describe("the queue's person filter in the URL", () => {
   it("reads and writes ?user=, and leaves it out when empty", () => {
     const s = readQueueUrl(new URLSearchParams("status=all&user=User+3F2A1C"));
     expect(s.user).toBe("User 3F2A1C");
-    expect(writeQueueUrl(new URLSearchParams(), s).get("user")).toBe("User 3F2A1C");
-    expect(writeQueueUrl(new URLSearchParams("user=x"), { ...s, user: "" }).has("user")).toBe(false);
+    expect(writeQueueUrl(new URLSearchParams(), s).get("user")).toBe(
+      "User 3F2A1C",
+    );
+    expect(
+      writeQueueUrl(new URLSearchParams("user=x"), { ...s, user: "" }).has(
+        "user",
+      ),
+    ).toBe(false);
     expect("user" in readQueueUrl(new URLSearchParams())).toBe(false);
   });
 });
@@ -274,11 +324,18 @@ describe("queue search and export (I-4)", () => {
     policy_name: "Aadhaar to removable media",
     assigned_email: "arjun.analyst@acme.example",
     tags: ["payroll"],
-    summary: { operation: "file_copy", object_path: "C:\\kyc-batch-07.xlsx", matches: {}, verdict: "block", enforced: false },
+    summary: {
+      operation: "file_copy",
+      object_path: "C:\\kyc-batch-07.xlsx",
+      matches: {},
+      verdict: "block",
+      enforced: false,
+    },
   });
 
   it("matches the INC number in any common spelling", () => {
-    for (const q of ["INC-0043", "inc43", "#43", "43"]) expect(matchesQueueSearch(row, q)).toBe(true);
+    for (const q of ["INC-0043", "inc43", "#43", "43"])
+      expect(matchesQueueSearch(row, q)).toBe(true);
     expect(matchesQueueSearch(row, "INC-0044")).toBe(false);
   });
 

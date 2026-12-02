@@ -190,7 +190,9 @@ afterEach(() => {
 describe("Scripts run history", () => {
   it("shows who approved a run and the reason it ran", async () => {
     page();
-    expect(await screen.findByText("approved by ravi@example.com")).toBeTruthy();
+    expect(
+      await screen.findByText("approved by ravi@example.com"),
+    ).toBeTruthy();
     expect(screen.getByText("Printers stuck on floor 3")).toBeTruthy();
   });
 
@@ -208,7 +210,9 @@ describe("Scripts run history", () => {
   it("quotes the workspace's own output retention", async () => {
     page();
     expect(
-      await screen.findByText("Results per device. Output is kept for 45 days."),
+      await screen.findByText(
+        "Results per device. Output is kept for 45 days.",
+      ),
     ).toBeTruthy();
     expect(screen.queryByText(/kept for 30 days/)).toBeNull();
   });
@@ -220,7 +224,9 @@ describe("Scripts library", () => {
     // The library is the first table; the run history is the second.
     const table = (await screen.findAllByRole("table"))[0]!;
     const rows = within(table).getAllByRole("row");
-    const change = rows.find((r) => r.textContent?.includes("Restart spooler"))!;
+    const change = rows.find((r) =>
+      r.textContent?.includes("Restart spooler"),
+    )!;
     const high = rows.find((r) => r.textContent?.includes("Install agent"))!;
     expect(change.textContent).toMatch(/Not needed/);
     expect(high.textContent).toMatch(/Second approver/);
@@ -252,7 +258,9 @@ describe("Scripts library", () => {
     expect(await screen.findByText("No scripts match “zzz”.")).toBeTruthy();
     expect(screen.queryByText("No scripts yet.")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Reset/ }));
-    expect((await screen.findAllByText("Install agent")).length).toBeGreaterThan(0);
+    expect(
+      (await screen.findAllByText("Install agent")).length,
+    ).toBeGreaterThan(0);
     expect(screen.queryByText("No scripts match “zzz”.")).toBeNull();
   });
 
@@ -271,7 +279,9 @@ describe("Scripts run form", () => {
     });
     page();
     fireEvent.click(await screen.findByRole("button", { name: /Run script/ }));
-    const form = await screen.findByRole("form", { name: "Run Restart spooler" });
+    const form = await screen.findByRole("form", {
+      name: "Run Restart spooler",
+    });
     fireEvent.click(await within(form).findByLabelText(/laptop-one/));
     const reason = within(form).getByLabelText(/Reason/);
     fireEvent.change(reason, { target: { value: "Printers stuck again" } });
@@ -288,7 +298,9 @@ describe("Scripts run form device filter", () => {
   it("says no devices match when the filter matches none", async () => {
     page();
     fireEvent.click(await screen.findByRole("button", { name: /Run script/ }));
-    const form = await screen.findByRole("form", { name: "Run Restart spooler" });
+    const form = await screen.findByRole("form", {
+      name: "Run Restart spooler",
+    });
     await within(form).findByLabelText(/laptop-one/);
     expect(within(form).queryByText(/No devices match/)).toBeNull();
     fireEvent.change(within(form).getByPlaceholderText("Filter by name"), {
@@ -311,8 +323,12 @@ describe("the header's Run script", () => {
     });
     page();
     const button = await screen.findByRole("button", { name: /Run script/ });
-    await waitFor(() => expect((button as HTMLButtonElement).disabled).toBe(true));
-    expect(button.getAttribute("title")).toMatch(/Running scripts is switched off/);
+    await waitFor(() =>
+      expect((button as HTMLButtonElement).disabled).toBe(true),
+    );
+    expect(button.getAttribute("title")).toMatch(
+      /Running scripts is switched off/,
+    );
   });
 
   it("opens a lower-tier script before a high-tier one", async () => {
@@ -324,8 +340,12 @@ describe("the header's Run script", () => {
     );
     page();
     fireEvent.click(await screen.findByRole("button", { name: /Run script/ }));
-    expect(await screen.findByRole("form", { name: "Run Restart spooler" })).toBeTruthy();
-    expect(screen.queryByRole("form", { name: "Run Install agent" })).toBeNull();
+    expect(
+      await screen.findByRole("form", { name: "Run Restart spooler" }),
+    ).toBeTruthy();
+    expect(
+      screen.queryByRole("form", { name: "Run Install agent" }),
+    ).toBeNull();
   });
 });
 
@@ -336,10 +356,13 @@ describe("the library row's ⋯ menu", () => {
     const row = within(table)
       .getAllByRole("row")
       .find((r) => r.textContent?.includes(name))!;
-    fireEvent.pointerDown(within(row).getByRole("button", { name: "Row actions" }), {
-      button: 0,
-      ctrlKey: false,
-    });
+    fireEvent.pointerDown(
+      within(row).getByRole("button", { name: "Row actions" }),
+      {
+        button: 0,
+        ctrlKey: false,
+      },
+    );
     return screen.findByRole("menu");
   }
 
@@ -358,22 +381,34 @@ describe("the library row's ⋯ menu", () => {
       "Archive",
     ]);
     press("ArrowDown");
-    await waitFor(() => expect(document.activeElement?.textContent).toBe("Run"));
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("Run"),
+    );
     press("ArrowDown");
-    await waitFor(() => expect(document.activeElement?.textContent).toBe("Edit"));
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("Edit"),
+    );
     press("ArrowDown");
-    await waitFor(() => expect(document.activeElement?.textContent).toBe("Version history"));
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("Version history"),
+    );
     press("ArrowDown");
-    await waitFor(() => expect(document.activeElement?.textContent).toBe("Archive"));
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("Archive"),
+    );
   });
 
   it("Enter on Run opens the run form", async () => {
     page();
     await openRowMenu("Restart spooler");
     press("ArrowDown");
-    await waitFor(() => expect(document.activeElement?.textContent).toBe("Run"));
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("Run"),
+    );
     press("Enter");
-    expect(await screen.findByRole("form", { name: "Run Restart spooler" })).toBeTruthy();
+    expect(
+      await screen.findByRole("form", { name: "Run Restart spooler" }),
+    ).toBeTruthy();
   });
 
   it("archives only on the second Enter, the menu staying open between", async () => {
@@ -381,7 +416,9 @@ describe("the library row's ⋯ menu", () => {
     page();
     const menu = await openRowMenu("Restart spooler");
     press("ArrowUp");
-    await waitFor(() => expect(document.activeElement?.textContent).toBe("Archive"));
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("Archive"),
+    );
     press("Enter");
     expect(await within(menu).findByText("Confirm archive")).toBeTruthy();
     expect(scriptsApi.archive).not.toHaveBeenCalled();
@@ -390,14 +427,22 @@ describe("the library row's ⋯ menu", () => {
     await waitFor(() => expect(scriptsApi.archive).toHaveBeenCalledWith("s1"));
     // The notice says what happened and offers it back.
     vi.mocked(scriptsApi.restore).mockResolvedValue(undefined as never);
-    expect(await screen.findByText(/Restart spooler archived: it can no longer run/)).toBeTruthy();
+    expect(
+      await screen.findByText(/Restart spooler archived: it can no longer run/),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(scriptsApi.restore).toHaveBeenCalledWith("s1"));
-    expect(await screen.findByText(/Restart spooler restored to the library/)).toBeTruthy();
+    expect(
+      await screen.findByText(/Restart spooler restored to the library/),
+    ).toBeTruthy();
   });
 
   it("shows each version with what changed, and restores an old one as a new version", async () => {
-    const v1 = { ...script("s1", "Restart spooler", "change").current, body: "echo one", note: "first" };
+    const v1 = {
+      ...script("s1", "Restart spooler", "change").current,
+      body: "echo one",
+      note: "first",
+    };
     const v2 = {
       ...v1,
       version: 2,
@@ -407,7 +452,11 @@ describe("the library row's ⋯ menu", () => {
       created_by_email: "asha@example.com",
     };
     vi.mocked(scriptsApi.get).mockResolvedValue({
-      script: { ...script("s1", "Restart spooler", "high"), current_version: 2, current: v2 },
+      script: {
+        ...script("s1", "Restart spooler", "high"),
+        current_version: 2,
+        current: v2,
+      },
       versions: [v1, v2],
       lint: { floor: "read_only", prohibited: [], raised: [] } as never,
     });
@@ -425,14 +474,20 @@ describe("the library row's ⋯ menu", () => {
     await waitFor(() => expect(scriptsApi.revise).toHaveBeenCalled());
     const [id, base, draft] = vi.mocked(scriptsApi.revise).mock.calls[0]!;
     expect([id, base]).toEqual(["s1", 2]);
-    expect(draft).toMatchObject({ body: "echo one", tier: "change", note: "Restored from v1" });
+    expect(draft).toMatchObject({
+      body: "echo one",
+      tier: "change",
+      note: "Restored from v1",
+    });
   });
 
   it("moving off an armed Archive disarms it", async () => {
     page();
     const menu = await openRowMenu("Restart spooler");
     press("ArrowUp");
-    await waitFor(() => expect(document.activeElement?.textContent).toBe("Archive"));
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe("Archive"),
+    );
     press("Enter");
     expect(await within(menu).findByText("Confirm archive")).toBeTruthy();
     press("ArrowUp");
@@ -445,21 +500,35 @@ describe("the library row's ⋯ menu", () => {
 describe("Scripts as scripts.html draws it", () => {
   it("opens the run sheet prefilled from ?device=, then drops the link", async () => {
     page("/scripts?device=d1");
-    const form = await screen.findByRole("form", { name: "Run Restart spooler" });
-    expect(await within(form).findByRole("button", { name: "Remove laptop-one" })).toBeTruthy();
-    await waitFor(() => expect(screen.getByTestId("where").textContent).toBe("/scripts"));
+    const form = await screen.findByRole("form", {
+      name: "Run Restart spooler",
+    });
+    expect(
+      await within(form).findByRole("button", { name: "Remove laptop-one" }),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.getByTestId("where").textContent).toBe("/scripts"),
+    );
   });
 
   it("changes the script in the sheet and previews what it runs", async () => {
     page();
     fireEvent.click(await screen.findByRole("button", { name: /Run script/ }));
-    const form = await screen.findByRole("form", { name: "Run Restart spooler" });
+    const form = await screen.findByRole("form", {
+      name: "Run Restart spooler",
+    });
     const pick = within(form).getByLabelText("Script") as HTMLSelectElement;
     fireEvent.change(pick, { target: { value: "s2" } });
-    expect(await screen.findByRole("form", { name: "Run Install agent" })).toBeTruthy();
-    expect(screen.getByLabelText("Install agent v1, read only").textContent).toBe("echo");
+    expect(
+      await screen.findByRole("form", { name: "Run Install agent" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByLabelText("Install agent v1, read only").textContent,
+    ).toBe("echo");
     // The high tier asks for approval rather than running.
-    expect(screen.getByRole("button", { name: "Ask for approval" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Ask for approval" }),
+    ).toBeTruthy();
   });
 
   it("shows a visible Run… on each row and an OS column", async () => {
@@ -478,7 +547,12 @@ describe("Scripts as scripts.html draws it", () => {
       {
         id: "a1",
         action: "script.run.high",
-        params: { script_name: "Install agent", version: 1, mode: "run", devices: 2 },
+        params: {
+          script_name: "Install agent",
+          version: 1,
+          mode: "run",
+          devices: 2,
+        },
         reason: "Roll out the new agent",
         requested_by: "u",
         requested_by_email: "asha@example.com",
@@ -489,7 +563,10 @@ describe("Scripts as scripts.html draws it", () => {
     ]);
     page();
     const label = await screen.findByText("runs awaiting approval");
-    await waitFor(() => expect(label.parentElement!.textContent).toContain("1"), { timeout: 3000 });
+    await waitFor(
+      () => expect(label.parentElement!.textContent).toContain("1"),
+      { timeout: 3000 },
+    );
     expect(screen.getByText("Waiting for approval")).toBeTruthy();
     expect(screen.getByText("run Install agent v1 on 2 devices")).toBeTruthy();
   });
@@ -498,8 +575,18 @@ describe("Scripts as scripts.html draws it", () => {
 describe("Scripts: gaps-p7", () => {
   it("runs on a ring (GB6), sending the ring for the server to resolve", async () => {
     vi.mocked(api.devices).mockResolvedValue([
-      { ID: "d1", Hostname: "laptop-one", OS: "linux", RolloutRing: 3 } as never,
-      { ID: "d2", Hostname: "laptop-two", OS: "linux", RolloutRing: 3 } as never,
+      {
+        ID: "d1",
+        Hostname: "laptop-one",
+        OS: "linux",
+        RolloutRing: 3,
+      } as never,
+      {
+        ID: "d2",
+        Hostname: "laptop-two",
+        OS: "linux",
+        RolloutRing: 3,
+      } as never,
     ]);
     vi.mocked(scriptsApi.run).mockResolvedValue({
       run: { ...run.run, target_device_ids: [], target_rings: [3] },
@@ -507,11 +594,15 @@ describe("Scripts: gaps-p7", () => {
     });
     page();
     fireEvent.click(await screen.findByRole("button", { name: /Run script/ }));
-    const form = await screen.findByRole("form", { name: "Run Restart spooler" });
+    const form = await screen.findByRole("form", {
+      name: "Run Restart spooler",
+    });
     fireEvent.click(within(form).getByRole("radio", { name: /Ring/ }));
     fireEvent.click(await within(form).findByLabelText(/Broad ring/));
     const reason = within(form).getByLabelText(/Reason/);
-    fireEvent.change(reason, { target: { value: "Printers stuck on the broad ring" } });
+    fireEvent.change(reason, {
+      target: { value: "Printers stuck on the broad ring" },
+    });
     fireEvent.submit(reason.closest("form")!);
     await waitFor(() => expect(scriptsApi.run).toHaveBeenCalled());
     expect(vi.mocked(scriptsApi.run).mock.calls[0]![1]).toMatchObject({
@@ -523,27 +614,37 @@ describe("Scripts: gaps-p7", () => {
 
   it("says so when ?run= names a script that is not in the library (NEW-7)", async () => {
     page("/scripts?run=nope");
-    expect(await screen.findByText(/That script is not in the library/)).toBeTruthy();
+    expect(
+      await screen.findByText(/That script is not in the library/),
+    ).toBeTruthy();
     expect(screen.queryByRole("form", { name: /Run / })).toBeNull();
   });
 });
 
 describe("Scripts: round-5 lows", () => {
   it("lists archived scripts on Show archived, each with Restore", async () => {
-    vi.mocked(scriptsApi.library).mockImplementation(async (archived?: boolean) =>
-      library(
-        archived
-          ? [
-              script("s1", "Restart spooler", "change"),
-              { ...script("s9", "Old cleanup", "change"), archived_at: "2026-11-20T00:00:00Z" },
-            ]
-          : [script("s1", "Restart spooler", "change")],
-      ),
+    vi.mocked(scriptsApi.library).mockImplementation(
+      async (archived?: boolean) =>
+        library(
+          archived
+            ? [
+                script("s1", "Restart spooler", "change"),
+                {
+                  ...script("s9", "Old cleanup", "change"),
+                  archived_at: "2026-11-20T00:00:00Z",
+                },
+              ]
+            : [script("s1", "Restart spooler", "change")],
+        ),
     );
     vi.mocked(scriptsApi.restore).mockResolvedValue(undefined as never);
     page();
-    fireEvent.click(await screen.findByRole("button", { name: "Show archived" }));
-    const list = await screen.findByRole("region", { name: "Archived scripts" });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Show archived" }),
+    );
+    const list = await screen.findByRole("region", {
+      name: "Archived scripts",
+    });
     expect(await within(list).findByText("Old cleanup")).toBeTruthy();
     expect(within(list).queryByText("Restart spooler")).toBeNull();
     fireEvent.click(within(list).getByRole("button", { name: /Restore/ }));
@@ -553,11 +654,20 @@ describe("Scripts: round-5 lows", () => {
   it("says a tier refusal once, in the findings, not again as an error", async () => {
     vi.mocked(scriptsApi.lint).mockResolvedValue({
       ok: false,
-      error: "this script needs at least the high tier: line 1 of the script deletes files (\"rm\")",
+      error:
+        'this script needs at least the high tier: line 1 of the script deletes files ("rm")',
       lint: {
         floor: "high",
         prohibited: [],
-        raised: [{ line: 1, part: "body", why: "deletes files", match: "rm", tier: "high" }],
+        raised: [
+          {
+            line: 1,
+            part: "body",
+            why: "deletes files",
+            match: "rm",
+            tier: "high",
+          },
+        ],
       } as never,
     });
     page();
@@ -565,7 +675,9 @@ describe("Scripts: round-5 lows", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Check/ }));
     expect(await screen.findByText(/It cannot be saved as/)).toBeTruthy();
     expect(screen.queryByText(/needs at least the high tier/)).toBeNull();
-    expect(screen.queryByText(/The lowest tier this can be saved under/)).toBeNull();
+    expect(
+      screen.queryByText(/The lowest tier this can be saved under/),
+    ).toBeNull();
   });
 
   it("opens the run form hand-off's refusal as one warning, not two", async () => {
@@ -574,7 +686,13 @@ describe("Scripts: round-5 lows", () => {
       capability: { name: "script.run", enabled: false, wired: true },
     });
     page("/scripts?device=d1");
-    expect(await screen.findByText(/The run form did not open: Running scripts is switched off/)).toBeTruthy();
-    expect(screen.getAllByText(/Running scripts is switched off/)).toHaveLength(1);
+    expect(
+      await screen.findByText(
+        /The run form did not open: Running scripts is switched off/,
+      ),
+    ).toBeTruthy();
+    expect(screen.getAllByText(/Running scripts is switched off/)).toHaveLength(
+      1,
+    );
   });
 });

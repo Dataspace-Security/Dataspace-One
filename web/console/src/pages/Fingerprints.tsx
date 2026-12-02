@@ -81,9 +81,7 @@ export function Fingerprints({
 
   const isAdmin = session.role === "owner" || session.role === "admin";
   const nameProblem = fingerprintNameProblem(name.trim());
-  const taken = (fingerprints.data ?? []).some(
-    (f) => f.name === name.trim(),
-  );
+  const taken = (fingerprints.data ?? []).some((f) => f.name === name.trim());
 
   const upload = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -277,7 +275,8 @@ export function Fingerprints({
                     </FieldNote>
                   ) : taken ? (
                     <FieldNote attention>
-                      “{name.trim()}” already exists; indexing replaces it, after a confirm.
+                      “{name.trim()}” already exists; indexing replaces it,
+                      after a confirm.
                     </FieldNote>
                   ) : (
                     <FieldNote>
@@ -433,9 +432,8 @@ export function Fingerprints({
             <AlertDialogDescription>
               A fingerprint with this name already exists. Indexing this
               document replaces it, and the old one cannot be brought back
-              without its document. Policies that name it match the new
-              document from the next publish; files already labelled keep
-              their label.
+              without its document. Policies that name it match the new document
+              from the next publish; files already labelled keep their label.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

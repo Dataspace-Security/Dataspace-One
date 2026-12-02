@@ -53,10 +53,7 @@ export function remoteSessionTitle(r: RemoteSession): string {
   const what = caps.includes("control") ? "View and control" : "View only";
   const extra = caps.filter((c) => c !== "view" && c !== "control");
   const len = sessionLength(r);
-  return [
-    extra.length ? `${what}, ${extra.join(", ")}` : what,
-    len,
-  ]
+  return [extra.length ? `${what}, ${extra.join(", ")}` : what, len]
     .filter(Boolean)
     .join(" · ");
 }
@@ -69,7 +66,10 @@ export function folderOf(path: string | undefined): string {
 }
 
 /** "Overdue 4 h" / "Overdue 2 d": how long past its SLA an incident is. */
-export function overdueWords(slaDueAt: string | undefined, now = Date.now()): string {
+export function overdueWords(
+  slaDueAt: string | undefined,
+  now = Date.now(),
+): string {
   if (!slaDueAt) return "Overdue";
   const mins = Math.max(0, Math.round((now - Date.parse(slaDueAt)) / 60_000));
   if (!Number.isFinite(mins)) return "Overdue";

@@ -22,8 +22,8 @@ const ev = (id: string, at: string, over: Partial<EventRow> = {}): EventRow =>
 
 describe("groupRepeats", () => {
   it("keeps a burst that crosses a clock hour as one group (RA1)", () => {
-    const rows = ["11:02", "11:00", "10:58", "10:56", "10:54", "10:52"].map((t, i) =>
-      ev(`e${i}`, `2026-11-24T${t}:00Z`),
+    const rows = ["11:02", "11:00", "10:58", "10:56", "10:54", "10:52"].map(
+      (t, i) => ev(`e${i}`, `2026-11-24T${t}:00Z`),
     );
     const g = groupRepeats(rows, { splitOutcome: true });
     expect(g).toHaveLength(1);
@@ -37,6 +37,10 @@ describe("groupRepeats", () => {
       ev("c", "2026-11-24T12:20:00Z", { verdict: "warn" }),
     ];
     const g = groupRepeats(rows, { splitOutcome: true });
-    expect(g.map((x) => x.events.map((e) => e.id))).toEqual([["a"], ["b"], ["c"]]);
+    expect(g.map((x) => x.events.map((e) => e.id))).toEqual([
+      ["a"],
+      ["b"],
+      ["c"],
+    ]);
   });
 });

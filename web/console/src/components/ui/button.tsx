@@ -1,7 +1,7 @@
-import * as React from "react"
-import { cva, type VariantProps } from "class-variance-authority"
-import { cn } from "cn"
-import { Slot } from "radix-ui"
+import * as React from "react";
+import { cva, type VariantProps } from "class-variance-authority";
+import { cn } from "cn";
+import { Slot } from "radix-ui";
 
 /**
  * `intent` (DESIGN-SYSTEM §4): the button's purpose, coloured by what it does,
@@ -27,7 +27,7 @@ export type ButtonIntent =
   | "help"
   | "remote"
   | "undo"
-  | "danger"
+  | "danger";
 
 const buttonVariantClasses = cva(
   "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-all outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -79,12 +79,10 @@ const buttonVariantClasses = cva(
           "bg-intent-share bg-none border border-intent-share-border text-intent-share-foreground font-semibold hover:bg-intent-share-hover hover:text-intent-share-foreground",
         configure:
           "bg-intent-configure bg-none border border-intent-configure-border text-intent-configure-foreground font-semibold hover:bg-intent-configure-hover hover:text-intent-configure-foreground",
-        help:
-          "bg-intent-help bg-none border border-intent-help-border text-intent-help-foreground font-semibold hover:bg-intent-help-hover hover:text-intent-help-foreground",
+        help: "bg-intent-help bg-none border border-intent-help-border text-intent-help-foreground font-semibold hover:bg-intent-help-hover hover:text-intent-help-foreground",
         remote:
           "bg-intent-remote bg-none border border-intent-remote-border text-intent-remote-foreground font-semibold hover:bg-intent-remote-hover hover:text-intent-remote-foreground",
-        undo:
-          "bg-intent-undo bg-none border border-intent-undo-border text-intent-undo-foreground font-semibold hover:bg-intent-undo-hover hover:text-intent-undo-foreground",
+        undo: "bg-intent-undo bg-none border border-intent-undo-border text-intent-undo-foreground font-semibold hover:bg-intent-undo-hover hover:text-intent-undo-foreground",
         danger:
           "bg-intent-danger bg-none border border-intent-danger-border text-intent-danger-foreground font-semibold hover:bg-intent-danger-hover hover:text-intent-danger-foreground",
       },
@@ -94,8 +92,8 @@ const buttonVariantClasses = cva(
       size: "default",
       intent: "primary",
     },
-  }
-)
+  },
+);
 
 /**
  * The class string for a button variant and size, merged the way <Button>
@@ -107,7 +105,7 @@ const buttonVariantClasses = cva(
 function buttonVariants(
   props?: Parameters<typeof buttonVariantClasses>[0],
 ): string {
-  return cn(buttonVariantClasses(props))
+  return cn(buttonVariantClasses(props));
 }
 
 function Button({
@@ -119,11 +117,11 @@ function Button({
   ...props
 }: React.ComponentProps<"button"> &
   VariantProps<typeof buttonVariantClasses> & {
-    asChild?: boolean
+    asChild?: boolean;
     /** The purpose colour (DESIGN-SYSTEM §4); never inferred from the icon. */
-    intent?: ButtonIntent
+    intent?: ButtonIntent;
   }) {
-  const Comp = asChild ? Slot.Root : "button"
+  const Comp = asChild ? Slot.Root : "button";
 
   // ghost and link are quiet by design (DESIGN-SYSTEM §4): they take no
   // intent fill/border, so an intent set on them is a no-op.
@@ -141,7 +139,7 @@ function Button({
       )}
       {...props}
     />
-  )
+  );
 }
 
-export { Button, buttonVariants }
+export { Button, buttonVariants };

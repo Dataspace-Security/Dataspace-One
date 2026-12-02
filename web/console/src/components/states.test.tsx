@@ -30,12 +30,12 @@ describe("EmptyState", () => {
       <EmptyState
         title="No events yet"
         hint="Policies in Monitor mode create incidents when they match."
-        action={
-          <button type="button">Add devices</button>
-        }
+        action={<button type="button">Add devices</button>}
       />,
     );
-    expect(screen.getByRole("note").getAttribute("aria-label")).toBe("No events yet");
+    expect(screen.getByRole("note").getAttribute("aria-label")).toBe(
+      "No events yet",
+    );
     expect(screen.getByText("Add devices")).toBeTruthy();
   });
 });
@@ -48,9 +48,9 @@ describe("ErrorState", () => {
         <ErrorState what="incidents" onRetry={retry} />
       </MemoryRouter>,
     );
-    expect(
-      screen.getByRole("alert").getAttribute("aria-label"),
-    ).toBe("Couldn't load incidents");
+    expect(screen.getByRole("alert").getAttribute("aria-label")).toBe(
+      "Couldn't load incidents",
+    );
     fireEvent.click(screen.getByRole("button", { name: /Retry/ }));
     expect(retry).toHaveBeenCalledTimes(1);
   });
@@ -61,7 +61,10 @@ describe("ErrorState", () => {
         <ErrorState what="patches" onRetry={() => {}} retrying />
       </MemoryRouter>,
     );
-    expect((screen.getByRole("button", { name: /Retrying/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(
+      (screen.getByRole("button", { name: /Retrying/ }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
   });
 });
 
@@ -69,9 +72,9 @@ describe("BlockSkeleton", () => {
   it("is aria-hidden by default and announces once when labelled", () => {
     render(<BlockSkeleton rows={4} />);
     expect(
-      document.querySelector('[data-slot="block-skeleton"]')!.getAttribute(
-        "aria-hidden",
-      ),
+      document
+        .querySelector('[data-slot="block-skeleton"]')!
+        .getAttribute("aria-hidden"),
     ).toBe("true");
 
     cleanup();

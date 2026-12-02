@@ -248,8 +248,7 @@ export function DataTable<T extends object>({
   >(() =>
     Object.fromEntries((defaultHiddenColumns ?? []).map((id) => [id, false])),
   );
-  const [rowSelection, setRowSelection] =
-    React.useState<RowSelectionState>({});
+  const [rowSelection, setRowSelection] = React.useState<RowSelectionState>({});
   const [pagination, setPagination] = React.useState({
     pageIndex: 0,
     pageSize: defaultPageSize,
@@ -341,9 +340,7 @@ export function DataTable<T extends object>({
     onPaginationChange: setPagination,
   });
 
-  const selectedIds = Object.keys(rowSelection).filter(
-    (k) => rowSelection[k],
-  );
+  const selectedIds = Object.keys(rowSelection).filter((k) => rowSelection[k]);
   React.useEffect(() => {
     if (selectable) onSelected?.(selectedIds);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -557,8 +554,7 @@ export function DataTable<T extends object>({
     );
   }
 
-  const showFooter =
-    data.length > 0 && !loading && !error && !noPermission;
+  const showFooter = data.length > 0 && !loading && !error && !noPermission;
 
   // The mockup's list table: the toolbar above the card (12 px under it),
   // the card holding only the table, the footer below it. A table embedded
@@ -693,7 +689,10 @@ function colMeta(col: { columnDef: { meta?: unknown } }): {
   width?: string | number;
   align?: "left" | "right";
 } {
-  return (col.columnDef.meta ?? {}) as { width?: string | number; align?: "left" | "right" };
+  return (col.columnDef.meta ?? {}) as {
+    width?: string | number;
+    align?: "left" | "right";
+  };
 }
 
 /** One faceted-filter button: dashed until applied, then solid teal

@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/api", async () => {
@@ -67,7 +73,9 @@ describe("Settings home", () => {
     page();
     // The merged tile (A11): one "Retention & legal hold" tile in
     // Data & privacy, live hold chip, a plain /settings/retention link.
-    const tile = (await screen.findByText("Retention & legal hold")).closest("a");
+    const tile = (await screen.findByText("Retention & legal hold")).closest(
+      "a",
+    );
     expect(tile?.getAttribute("href")).toBe("/settings/retention");
     for (const a of screen.getAllByRole("link"))
       expect(a.getAttribute("href") ?? "").not.toContain("#legal-hold");
@@ -88,7 +96,9 @@ describe("Settings home", () => {
         />
       </MemoryRouter>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: /Email domains/ }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Email domains/ }),
+    );
     const sheet = await screen.findByRole("dialog");
     const cls = sheet.className.split(/\s+/);
     expect(cls).toContain("w-full");
@@ -136,7 +146,9 @@ describe("Settings home", () => {
   it("opens the notification preferences from its Notifications tile", async () => {
     m.legalHold.mockResolvedValue(null);
     page();
-    const tile = (await screen.findByText("Email, Slack, Teams and PagerDuty")).closest("a")!;
+    const tile = (
+      await screen.findByText("Email, Slack, Teams and PagerDuty")
+    ).closest("a")!;
     expect(tile.getAttribute("href")).toBe("/notifications/settings");
   });
 
@@ -144,7 +156,9 @@ describe("Settings home", () => {
     m.legalHold.mockResolvedValue(null);
     page();
     await screen.findByText("off");
-    const links = screen.getAllByRole("link").filter((a) => a.getAttribute("href") === "/workspaces");
+    const links = screen
+      .getAllByRole("link")
+      .filter((a) => a.getAttribute("href") === "/workspaces");
     expect(links.length).toBe(1);
     expect(screen.getByText("My activity")).toBeTruthy();
   });
@@ -161,16 +175,25 @@ describe("Settings home", () => {
 describe("Settings search finds the two-step tile by the words people type", () => {
   it("matches mfa and 2fa to two-step", async () => {
     m.legalHold.mockResolvedValue(null);
-    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(() => new Promise(() => {})),
+    );
     render(
       <MemoryRouter>
-        <SettingsHome session={{ ...session, role: "owner", email: "owner@alpha.example" }} nav={{}} onSignOut={() => {}} />
+        <SettingsHome
+          session={{ ...session, role: "owner", email: "owner@alpha.example" }}
+          nav={{}}
+          onSignOut={() => {}}
+        />
       </MemoryRouter>,
     );
     // The tile's own description stands for the tile: the group's heading
     // carries the nav item's name too.
     const signInTile = () =>
-      screen.queryByText("Identity provider, SAML, your own two-step, sessions");
+      screen.queryByText(
+        "Identity provider, SAML, your own two-step, sessions",
+      );
     const box = (await screen.findByRole("searchbox")) as HTMLInputElement;
     for (const word of ["mfa", "2FA", "authenticator"]) {
       fireEvent.change(box, { target: { value: word } });

@@ -158,12 +158,17 @@ export function lockedRowNote(
  * "on the ai_prompt channel" (I-8 low).
  */
 export function noticeText(text: string): string {
-  return text.replace(/\bon the ([a-z]+(?:_[a-z]+)+|[a-z]+) channel\b/g, (whole, code: string) => {
-    const name = channelLabel(code);
-    if (name === "—") return whole;
-    const mid = /^[A-Z][a-z]/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
-    return `on the ${mid} channel`;
-  });
+  return text.replace(
+    /\bon the ([a-z]+(?:_[a-z]+)+|[a-z]+) channel\b/g,
+    (whole, code: string) => {
+      const name = channelLabel(code);
+      if (name === "—") return whole;
+      const mid = /^[A-Z][a-z]/.test(name)
+        ? name.charAt(0).toLowerCase() + name.slice(1)
+        : name;
+      return `on the ${mid} channel`;
+    },
+  );
 }
 
 /** A notice and the identical earlier ones folded under it. */

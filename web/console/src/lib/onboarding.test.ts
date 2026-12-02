@@ -35,7 +35,9 @@ function state(
     done: done[id] ?? false,
     detail: `${id} detail`,
     optional:
-      id === "enforcement_mode" || id === "siem_or_ticketing" || id === "first_event",
+      id === "enforcement_mode" ||
+      id === "siem_or_ticketing" ||
+      id === "first_event",
   }));
   const required = steps.filter((s) => !s.optional);
   return {
@@ -67,14 +69,20 @@ describe("step order and selection", () => {
       "alerts_routed",
     ]);
     expect(STEPS.map((s) => s.n)).toEqual([1, 2, 3, 4, 5, 6]);
-    expect(STEPS.filter((s) => s.optional).map((s) => s.id)).toEqual(["siem_or_ticketing"]);
+    expect(STEPS.filter((s) => s.optional).map((s) => s.id)).toEqual([
+      "siem_or_ticketing",
+    ]);
   });
 
   it("opens the first row that is not done", () => {
     expect(nextStep(undefined)).toBe("verify_domain");
-    expect(nextStep(state({ verify_domain: true, invite_team: true }))).toBe("install_agent");
+    expect(nextStep(state({ verify_domain: true, invite_team: true }))).toBe(
+      "install_agent",
+    );
     expect(
-      nextStep(state({ verify_domain: true, invite_team: true, install_agent: true })),
+      nextStep(
+        state({ verify_domain: true, invite_team: true, install_agent: true }),
+      ),
     ).toBe("publish_bundle");
   });
 
@@ -109,16 +117,22 @@ describe("isLocked", () => {
 
 describe("pollIntervalMs", () => {
   it("waits fast for the first heartbeat only once a token was minted", () => {
-    expect(pollIntervalMs(state({}), "install_agent", false)).toBe(POLL_SLOW_MS);
+    expect(pollIntervalMs(state({}), "install_agent", false)).toBe(
+      POLL_SLOW_MS,
+    );
     expect(pollIntervalMs(state({}), "install_agent", true)).toBe(POLL_FAST_MS);
   });
 
   it("waits fast for the first event once a device checked in", () => {
     const s = state({ install_agent: true });
     expect(pollIntervalMs(s, "install_agent", false)).toBe(POLL_FAST_MS);
-    expect(pollIntervalMs(state({ install_agent: true, first_event: true }), "install_agent", true)).toBe(
-      POLL_SLOW_MS,
-    );
+    expect(
+      pollIntervalMs(
+        state({ install_agent: true, first_event: true }),
+        "install_agent",
+        true,
+      ),
+    ).toBe(POLL_SLOW_MS);
   });
 
   it("slows down on a click-driven row and when complete", () => {
@@ -151,13 +165,7 @@ describe("shouldOfferWelcome", () => {
   });
 
   it("stops once the checklist is complete or dismissed", () => {
-    expect(
-      shouldOfferWelcome(
-        owner,
-        state(ALL_ROWS),
-        false,
-      ),
-    ).toBe(false);
+    expect(shouldOfferWelcome(owner, state(ALL_ROWS), false)).toBe(false);
     expect(
       shouldOfferWelcome(owner, { ...fresh, dismissed: true }, false),
     ).toBe(false);

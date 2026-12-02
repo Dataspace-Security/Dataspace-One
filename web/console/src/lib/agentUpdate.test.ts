@@ -214,7 +214,9 @@ describe("devices the rings leave out", () => {
     expect(notSeenRingNote({ not_seen_devices: 2 })).toBe(
       "2 devices not seen for 60 days are not counted in the rings; they rejoin, and are offered the update, when they check in again.",
     );
-    expect(notSeenRingNote({ not_seen_devices: 1 })).toMatch(/^1 device not seen for 60 days is not counted/);
+    expect(notSeenRingNote({ not_seen_devices: 1 })).toMatch(
+      /^1 device not seen for 60 days is not counted/,
+    );
     expect(notSeenRingNote({ not_seen_devices: 0 })).toBeUndefined();
     expect(notSeenRingNote({})).toBeUndefined();
   });
@@ -241,7 +243,20 @@ describe("agent promote confirmation", () => {
     rollback_to: "1.1.0",
     assessment: {
       ring: 0,
-      health: { ring: 0, devices: 2, on_version: 2, updating: 0, failed: 0, silent: 0, refused: 0, crashed_devices: 0, total_crashes: 0, verdict_timeouts: 0, others: 0, others_crashed: 0 },
+      health: {
+        ring: 0,
+        devices: 2,
+        on_version: 2,
+        updating: 0,
+        failed: 0,
+        silent: 0,
+        refused: 0,
+        crashed_devices: 0,
+        total_crashes: 0,
+        verdict_timeouts: 0,
+        others: 0,
+        others_crashed: 0,
+      },
       promote: false,
       unhealthy: false,
       soaked: false,
@@ -262,7 +277,9 @@ describe("agent promote confirmation", () => {
   });
 
   it("says a forced promote is an override, and names every ring for promote all", () => {
-    expect(agentPromoteImpact(rings, row, { force: true }).body).toContain("recorded as an override");
+    expect(agentPromoteImpact(rings, row, { force: true }).body).toContain(
+      "recorded as an override",
+    );
     const all = agentPromoteImpact(rings, row, { all: true });
     expect(all.title).toBe("Promote agent 1.2.0 through every remaining ring?");
     expect(all.body).toContain("through the canary, early rings");

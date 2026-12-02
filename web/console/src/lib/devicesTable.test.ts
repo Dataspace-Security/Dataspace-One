@@ -47,19 +47,40 @@ describe("devices table helpers", () => {
     expect(statusKey(dev({ RetiredAt: ago(1) }), true, NOW)).toBe("retired");
     expect(statusKey(dev({}), true, NOW)).toBe("not_seen");
     expect(statusKey(dev({}), false, NOW)).toBe("online");
-    expect(statusKey(dev({ LastSeenAt: ago(2 * 86_400_000) }), false, NOW)).toBe("offline");
+    expect(
+      statusKey(dev({ LastSeenAt: ago(2 * 86_400_000) }), false, NOW),
+    ).toBe("offline");
   });
 
   it("fills the Patches cell honestly", () => {
     const d = dev({ ID: "a" });
-    expect(patchCell(d, needed({ total_approved: 0 })).label).toBe("No catalogue yet");
+    expect(patchCell(d, needed({ total_approved: 0 })).label).toBe(
+      "No catalogue yet",
+    );
     expect(patchCell(d, needed({})).label).toBe("Up to date");
-    const pkgs = [{ title: "KB1" }, { title: "KB2" }] as PatchNeeded["needed"][0]["packages"];
+    const pkgs = [
+      { title: "KB1" },
+      { title: "KB2" },
+    ] as PatchNeeded["needed"][0]["packages"];
     expect(
-      patchCell(d, needed({ needed: [{ endpoint_id: "a", inventory_at: "x", packages: pkgs } as never] })).label,
+      patchCell(
+        d,
+        needed({
+          needed: [
+            { endpoint_id: "a", inventory_at: "x", packages: pkgs } as never,
+          ],
+        }),
+      ).label,
     ).toBe("2 missing");
     expect(
-      patchCell(d, needed({ needed: [{ endpoint_id: "a", inventory_at: "", packages: pkgs } as never] })).label,
+      patchCell(
+        d,
+        needed({
+          needed: [
+            { endpoint_id: "a", inventory_at: "", packages: pkgs } as never,
+          ],
+        }),
+      ).label,
     ).toBe("Unconfirmed");
     expect(patchCell(dev({ RetiredAt: ago(1) }), needed({})).kind).toBe("out");
     expect(patchCell(d, undefined).kind).toBe("loading");
@@ -72,12 +93,25 @@ describe("devices table helpers", () => {
       dev({ ID: "3", Hostname: "c" }),
     ];
     const q = new Set<string>();
-    expect(sortDevices(rows, "status", "desc", { quarantined: q, now: NOW }).map((d) => d.Hostname)).toEqual(["a", "c", "b"]);
-    expect(sortDevices(rows, "device", "desc", { quarantined: q }).map((d) => d.Hostname)).toEqual(["c", "b", "a"]);
+    expect(
+      sortDevices(rows, "status", "desc", { quarantined: q, now: NOW }).map(
+        (d) => d.Hostname,
+      ),
+    ).toEqual(["a", "c", "b"]);
+    expect(
+      sortDevices(rows, "device", "desc", { quarantined: q }).map(
+        (d) => d.Hostname,
+      ),
+    ).toEqual(["c", "b", "a"]);
     const n = needed({
-      needed: [{ endpoint_id: "3", inventory_at: "x", packages: [{}, {}] } as never],
+      needed: [
+        { endpoint_id: "3", inventory_at: "x", packages: [{}, {}] } as never,
+      ],
     });
-    expect(sortDevices(rows, "patches", "desc", { quarantined: q, needed: n })[0]!.Hostname).toBe("c");
+    expect(
+      sortDevices(rows, "patches", "desc", { quarantined: q, needed: n })[0]!
+        .Hostname,
+    ).toBe("c");
     expect(sortDevices(rows, undefined, "asc", { quarantined: q })).toBe(rows);
   });
 

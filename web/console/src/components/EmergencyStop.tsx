@@ -396,8 +396,8 @@ export function EmergencyBanner({
   if (!state.data?.disabled || location.pathname === "/") return null;
   return (
     <div className="notice notice-error emergency-banner" role="alert">
-      <strong>Emergency stop engaged:</strong> nothing is being blocked in
-      this workspace.
+      <strong>Emergency stop engaged:</strong> nothing is being blocked in this
+      workspace.
       <EngagedDetail state={state.data} />{" "}
       <Link to="/#emergency">Go to the emergency stop</Link>
     </div>

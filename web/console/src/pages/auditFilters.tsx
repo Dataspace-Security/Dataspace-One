@@ -2,7 +2,11 @@ import { useMemo, type ReactNode } from "react";
 import { CirclePlus, SlidersHorizontal, X } from "lucide-react";
 import { actionCategory, actionSentence, words } from "../lib/auditWords";
 import { cn } from "@/lib/utils";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
@@ -33,7 +37,10 @@ function FacetFace({ label, chips }: { label: string; chips: string[] }) {
     <>
       <CirclePlus
         aria-hidden="true"
-        className={cn("size-[13px]", chips.length ? "text-primary" : "text-foreground")}
+        className={cn(
+          "size-[13px]",
+          chips.length ? "text-primary" : "text-foreground",
+        )}
       />
       <span className="text-foreground">{label}</span>
       {chips.length ? (
@@ -84,7 +91,10 @@ export function ActorFacet({
           </PopoverTrigger>
         </InfoTooltip>
         <PopoverContent align="start" className="w-72 p-3">
-          <label className="mb-1 block text-xs font-medium text-muted-foreground" htmlFor="audit-who">
+          <label
+            className="mb-1 block text-xs font-medium text-muted-foreground"
+            htmlFor="audit-who"
+          >
             Exact email
           </label>
           <input
@@ -159,25 +169,46 @@ export function ActionTypeFacet({
   const cats = [...new Set(selected.map((a) => words(actionCategory(a))))];
   const chips =
     selected.length === 1
-      ? [actionSentence({ action: selected[0]!, seq: 0, occurred_at: "", row_hash: "" })]
+      ? [
+          actionSentence({
+            action: selected[0]!,
+            seq: 0,
+            occurred_at: "",
+            row_hash: "",
+          }),
+        ]
       : cats.length > 2
         ? [...cats.slice(0, 2), `+${cats.length - 2}`]
         : cats;
   const toggle = (a: string) =>
-    onChange(selected.includes(a) ? selected.filter((x) => x !== a) : [...selected, a]);
+    onChange(
+      selected.includes(a) ? selected.filter((x) => x !== a) : [...selected, a],
+    );
   return (
-    <span data-facet="action" data-applied={selected.length ? true : undefined} className="inline-flex">
+    <span
+      data-facet="action"
+      data-applied={selected.length ? true : undefined}
+      className="inline-flex"
+    >
       <Popover>
         <InfoTooltip text="Shows only the kinds of action you tick, searched across the whole log.">
           <PopoverTrigger asChild>
-            <button type="button" className={cn(FACET, selected.length ? APPLIED : IDLE)}>
+            <button
+              type="button"
+              className={cn(FACET, selected.length ? APPLIED : IDLE)}
+            >
               <FacetFace label="Action type" chips={chips} />
             </button>
           </PopoverTrigger>
         </InfoTooltip>
-        <PopoverContent align="start" className="max-h-[360px] w-[340px] overflow-y-auto p-2">
+        <PopoverContent
+          align="start"
+          className="max-h-[360px] w-[340px] overflow-y-auto p-2"
+        >
           {groups.length === 0 ? (
-            <p className="m-0 p-2 text-[13px] text-muted-foreground">No actions recorded yet.</p>
+            <p className="m-0 p-2 text-[13px] text-muted-foreground">
+              No actions recorded yet.
+            </p>
           ) : (
             groups.map(([cat, list]) => (
               <fieldset key={cat} className="m-0 border-0 p-0 pb-1">
@@ -198,9 +229,16 @@ export function ActionTypeFacet({
                     />
                     <span className="min-w-0">
                       <span className="block text-[13px] text-foreground">
-                        {actionSentence({ action: a, seq: 0, occurred_at: "", row_hash: "" })}
+                        {actionSentence({
+                          action: a,
+                          seq: 0,
+                          occurred_at: "",
+                          row_hash: "",
+                        })}
                       </span>
-                      <span className="block font-mono text-[11px] text-muted-foreground">{a}</span>
+                      <span className="block font-mono text-[11px] text-muted-foreground">
+                        {a}
+                      </span>
                     </span>
                   </label>
                 ))}
@@ -242,12 +280,19 @@ export function ResultFacet({
   onChange: (v: AuditResult | undefined) => void;
 }) {
   return (
-    <span data-facet="result" data-applied={value ? true : undefined} className="inline-flex">
+    <span
+      data-facet="result"
+      data-applied={value ? true : undefined}
+      className="inline-flex"
+    >
       <DropdownMenu>
         <InfoTooltip text="Shows only the entries that succeeded, were refused, or failed.">
           <DropdownMenuTrigger asChild>
             <button type="button" className={cn(FACET, value ? APPLIED : IDLE)}>
-              <FacetFace label="Result" chips={value ? [RESULT_LABEL[value]] : []} />
+              <FacetFace
+                label="Result"
+                chips={value ? [RESULT_LABEL[value]] : []}
+              />
             </button>
           </DropdownMenuTrigger>
         </InfoTooltip>

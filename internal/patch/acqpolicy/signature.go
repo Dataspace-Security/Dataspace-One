@@ -1,4 +1,3 @@
-
 package acqpolicy
 
 // Signed policy files (finding S-4). pmserver signs every policy file it

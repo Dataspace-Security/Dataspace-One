@@ -51,7 +51,8 @@ export function groupRepeats(
   const open = new Map<string, { group: RepeatGroup; oldest: number }>();
   const groups: RepeatGroup[] = [];
   const sorted = [...events].sort(
-    (a, b) => new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime(),
+    (a, b) =>
+      new Date(b.occurred_at).getTime() - new Date(a.occurred_at).getTime(),
   );
   for (const e of sorted) {
     const k =
@@ -97,8 +98,7 @@ export function outcomeLabel(
   if (e.verdict === "warn") return { label: "Warned", tone: "warning" };
   if (e.verdict === "justify" || e.verdict === "approve")
     return { label: "Asked a reason", tone: "info" };
-  if (e.verdict === "encrypt")
-    return { label: "Encrypted", tone: "neutral" };
+  if (e.verdict === "encrypt") return { label: "Encrypted", tone: "neutral" };
   if (e.verdict === "allow") return { label: "Logged", tone: "neutral" };
   // An unknown verdict is data, not a gap: print it, neutrally.
   return { label: e.verdict, tone: "neutral" };

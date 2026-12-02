@@ -18,7 +18,8 @@ import { StatBand, type StatCell } from "../components/StatBand";
  * surface those pages use. Decorative only; status is always a StatusChip.
  */
 
-export type IntegrationTone = "primary" | "indigo" | "emerald" | "amber" | "violet" | "neutral";
+export type IntegrationTone =
+  "primary" | "indigo" | "emerald" | "amber" | "violet" | "neutral";
 
 // Literal class names so Tailwind's scanner sees each one.
 const TONE_TEXT: Record<IntegrationTone, string> = {
@@ -60,7 +61,12 @@ export function KeyValues({
   className,
 }: {
   /** `text`: a phrase rather than a figure, set a size smaller so it fits. */
-  items: { label: string; value: React.ReactNode; title?: string; text?: boolean }[];
+  items: {
+    label: string;
+    value: React.ReactNode;
+    title?: string;
+    text?: boolean;
+  }[];
   className?: string;
 }) {
   return (
@@ -77,7 +83,9 @@ export function KeyValues({
           className={cn("min-w-0 px-3 py-2", i > 0 && "border-l border-border")}
           title={it.title}
         >
-          <span className="block text-[11.5px] text-muted-foreground">{it.label}</span>
+          <span className="block text-[11.5px] text-muted-foreground">
+            {it.label}
+          </span>
           {/* Values wrap rather than clip, so a short phrase stays readable. */}
           <b
             className={cn(
@@ -101,7 +109,10 @@ export function IntCard({
 }: React.ComponentProps<"section">) {
   return (
     <section
-      className={cn("rounded-lg border border-border bg-card p-5 shadow-sm", className)}
+      className={cn(
+        "rounded-lg border border-border bg-card p-5 shadow-sm",
+        className,
+      )}
       {...props}
     >
       {children}
@@ -123,7 +134,11 @@ export function CardHead({
     <div className="mb-3 flex flex-wrap items-start gap-3">
       <div className="min-w-0 flex-1">
         <h2 className="text-[15px] font-semibold text-foreground">{title}</h2>
-        {sub ? <div className="mt-1 text-[13px] text-foreground-secondary">{sub}</div> : null}
+        {sub ? (
+          <div className="mt-1 text-[13px] text-foreground-secondary">
+            {sub}
+          </div>
+        ) : null}
       </div>
       {aside}
     </div>
@@ -167,9 +182,11 @@ export function networkProblem(text: string | null | undefined): string {
   const t = (text ?? "").trim();
   if (!t) return "";
   let m = /lookup ([^\s:]+).*?: no such host/i.exec(t);
-  if (m) return `The host name ${m[1]} could not be found. Check the address for a typo, and that this server can look it up.`;
+  if (m)
+    return `The host name ${m[1]} could not be found. Check the address for a typo, and that this server can look it up.`;
   m = /dial tcp ([^\s]+?): connect: connection refused/i.exec(t);
-  if (m) return `${m[1]} refused the connection. Check the port, and that the receiver is listening.`;
+  if (m)
+    return `${m[1]} refused the connection. Check the port, and that the receiver is listening.`;
   if (/i\/o timeout|deadline exceeded|Client\.Timeout/i.test(t))
     return "The receiver did not answer in time. Check the address, the port and any firewall in between.";
   m = /x509: (.+)$/i.exec(t);
@@ -212,7 +229,10 @@ export function IntegrationsBand({
   onUnauthenticated: () => void;
 }) {
   const siemRead = useAsync(
-    () => (own === "siem" ? Promise.resolve(undefined) : api.siem().catch(() => undefined)),
+    () =>
+      own === "siem"
+        ? Promise.resolve(undefined)
+        : api.siem().catch(() => undefined),
     [own],
     { onUnauthenticated },
   );
@@ -229,19 +249,25 @@ export function IntegrationsBand({
   );
   const playbooksRead = useAsync(
     () =>
-      own === "playbooks" ? Promise.resolve(undefined) : integrationsApi.playbooks().catch(() => undefined),
+      own === "playbooks"
+        ? Promise.resolve(undefined)
+        : integrationsApi.playbooks().catch(() => undefined),
     [own],
     { onUnauthenticated },
   );
 
   const s = own === "siem" ? siem : siemRead.data;
-  const t = own === "ticketing" ? ticketing : ticketingRead.data?.[0]?.destinations;
-  const th = own === "ticketing" ? threshold : ticketingRead.data?.[1]?.threshold;
+  const t =
+    own === "ticketing" ? ticketing : ticketingRead.data?.[0]?.destinations;
+  const th =
+    own === "ticketing" ? threshold : ticketingRead.data?.[1]?.threshold;
   const p = own === "playbooks" ? playbooks : playbooksRead.data;
 
   // A switched-off destination sends nothing, so it is not "connected"
   // however it last fared.
-  const connected = s?.destinations.filter((d) => d.enabled && d.last_ok_at && !d.last_error).length;
+  const connected = s?.destinations.filter(
+    (d) => d.enabled && d.last_ok_at && !d.last_error,
+  ).length;
   const tool = t?.find((d) => d.enabled);
 
   const cells: StatCell[] = [
@@ -273,7 +299,11 @@ export function IntegrationsBand({
       icon: <TicketIcon aria-hidden="true" />,
       tileTone: "c2",
       // With no destination enabled there is no tool to name.
-      valueLabel: tool ? TICKETING_TOOL[tool.kind ?? "webhook"] : t?.length ? "None enabled" : "—",
+      valueLabel: tool
+        ? TICKETING_TOOL[tool.kind ?? "webhook"]
+        : t?.length
+          ? "None enabled"
+          : "—",
       label: th != null ? `tickets at risk ${th}+` : "tickets",
       hint: "The enabled ticketing destination's tool; when a risk threshold is set, destinations with auto-file on get a ticket at or above it.",
       countUp: false,
@@ -282,7 +312,9 @@ export function IntegrationsBand({
       key: "playbooks",
       icon: <Zap aria-hidden="true" />,
       tileTone: "c4",
-      valueLabel: p ? `${p.filter((x) => x.enabled).length} of ${p.length}` : "—",
+      valueLabel: p
+        ? `${p.filter((x) => x.enabled).length} of ${p.length}`
+        : "—",
       label: "playbooks on",
       hint: "Playbooks that run when an incident matches; the rest are off but kept.",
       countUp: false,

@@ -7,7 +7,13 @@ import {
   platformApi,
   SUPPORT_NOT_GRANTED,
 } from "../../lib/platformApi";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
@@ -243,20 +249,13 @@ function Subscription({
         </div>
         <div className="field">
           <label htmlFor="sub-cycle">Billing cycle</label>
-          <Select
-            value={cycle}
-            onValueChange={(v) => setCycle(v)}
-          >
+          <Select value={cycle} onValueChange={(v) => setCycle(v)}>
             <SelectTrigger id="sub-cycle">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="monthly">
-                monthly
-              </SelectItem>
-              <SelectItem value="yearly">
-                yearly
-              </SelectItem>
+              <SelectItem value="monthly">monthly</SelectItem>
+              <SelectItem value="yearly">yearly</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -654,7 +653,10 @@ function Account({
             <span className="inline-flex" tabIndex={busy ? 0 : undefined}>
               <button
                 type="button"
-                className={buttonVariants({ variant: "destructive", size: "sm" })}
+                className={buttonVariants({
+                  variant: "destructive",
+                  size: "sm",
+                })}
                 disabled={busy}
                 onClick={() => setConfirming(true)}
               >

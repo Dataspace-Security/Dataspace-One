@@ -312,7 +312,10 @@ function Shell({
         .catch((err) => {
           if (cancelled || tries <= 0) return;
           if (err instanceof ApiError && err.status === 429)
-            timer = setTimeout(() => void read(tries - 1), Math.max(1, err.retryAfterSeconds ?? 5) * 1000);
+            timer = setTimeout(
+              () => void read(tries - 1),
+              Math.max(1, err.retryAfterSeconds ?? 5) * 1000,
+            );
         });
     void read(3);
     // A rename on the Workspaces page shows here at once (Workspaces.tsx).
@@ -690,7 +693,14 @@ function Shell({
                 />
                 <Route
                   path="/software"
-                  element={<Software onUnauthenticated={onSignedOut} canEdit={session.role === "owner" || session.role === "admin"} />}
+                  element={
+                    <Software
+                      onUnauthenticated={onSignedOut}
+                      canEdit={
+                        session.role === "owner" || session.role === "admin"
+                      }
+                    />
+                  }
                 />
                 <Route
                   path="/scripts"

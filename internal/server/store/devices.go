@@ -198,9 +198,9 @@ type DeviceHealth struct {
 	// VerdictOverloads is how many times the device's decision engine was
 	// saturated and let an operation through without deciding it (0370).
 	VerdictOverloads int64
-	RSSBytes        int64
-	CPUPercent      float64
-	SpoolDepth      int
+	RSSBytes         int64
+	CPUPercent       float64
+	SpoolDepth       int
 	// ExtensionOK is whether the browser extension is present and reporting.
 	// False is the honest default: a device that has not said otherwise is a
 	// device whose web channel is not being watched.

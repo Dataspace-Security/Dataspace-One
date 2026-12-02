@@ -387,8 +387,7 @@ export function posture(input: {
       id: "devices",
       label: "Devices protected",
       percent: p,
-      value:
-        fleet === 0 ? "None yet" : `${input.protected.protected}`,
+      value: fleet === 0 ? "None yet" : `${input.protected.protected}`,
       sub:
         fleet === 0
           ? "Add your first device"

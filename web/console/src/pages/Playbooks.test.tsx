@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/integrations", async () => {
@@ -19,7 +25,11 @@ vi.mock("../lib/integrations", async () => {
   };
 });
 
-import { integrationsApi, type Playbook, type PlaybookRun } from "../lib/integrations";
+import {
+  integrationsApi,
+  type Playbook,
+  type PlaybookRun,
+} from "../lib/integrations";
 import { relativeTime } from "../lib/format";
 import { Playbooks } from "./Playbooks";
 
@@ -79,7 +89,9 @@ describe("Playbooks", () => {
   });
 
   it("shows the server's message when runs cannot load", async () => {
-    m.playbookRuns.mockRejectedValue(new Error("the database is not reachable"));
+    m.playbookRuns.mockRejectedValue(
+      new Error("the database is not reachable"),
+    );
     render(
       <MemoryRouter>
         <Playbooks session={session} onUnauthenticated={() => {}} />
@@ -142,7 +154,9 @@ describe("Playbooks", () => {
         <Playbooks session={session} onUnauthenticated={() => {}} />
       </MemoryRouter>,
     );
-    const sw = await screen.findByRole("switch", { name: "Tag and ticket on or off" });
+    const sw = await screen.findByRole("switch", {
+      name: "Tag and ticket on or off",
+    });
     fireEvent.click(sw);
     await waitFor(() => expect((sw as HTMLButtonElement).disabled).toBe(true));
     fireEvent.click(sw);
@@ -169,13 +183,18 @@ describe("Playbooks", () => {
     };
     m.playbooks.mockResolvedValue([pb]);
     m.playbookRuns.mockResolvedValue([]);
-    m.updatePlaybook.mockResolvedValue({ approval_id: "ap-1", status: "pending" } as never);
+    m.updatePlaybook.mockResolvedValue({
+      approval_id: "ap-1",
+      status: "pending",
+    } as never);
     render(
       <MemoryRouter>
         <Playbooks session={session} onUnauthenticated={() => {}} />
       </MemoryRouter>,
     );
-    const sw = await screen.findByRole("switch", { name: "Tag and ticket on or off" });
+    const sw = await screen.findByRole("switch", {
+      name: "Tag and ticket on or off",
+    });
     fireEvent.click(sw);
     const notice = await screen.findByText(/waits for a second Owner or Admin/);
     expect(notice.closest("[class*='bg-tone-warning-bg']")).toBeTruthy();
@@ -183,13 +202,19 @@ describe("Playbooks", () => {
     expect(screen.getByText(/Your change waits for approval/)).toBeTruthy();
     await waitFor(() =>
       expect(
-        screen.getByRole("switch", { name: "Tag and ticket on or off" }).getAttribute("aria-checked"),
+        screen
+          .getByRole("switch", { name: "Tag and ticket on or off" })
+          .getAttribute("aria-checked"),
       ).toBe("false"),
     );
     // The toggle sends the whole playbook, so its conditions survive.
     expect(m.updatePlaybook).toHaveBeenCalledWith(
       "pb-1",
-      expect.objectContaining({ enabled: true, device_group_ids: ["g-1"], sla_breached: true }),
+      expect.objectContaining({
+        enabled: true,
+        device_group_ids: ["g-1"],
+        sla_breached: true,
+      }),
     );
   });
 
@@ -213,7 +238,9 @@ describe("Playbooks", () => {
         <Playbooks session={session} onUnauthenticated={() => {}} />
       </MemoryRouter>,
     );
-    fireEvent.click(await screen.findByRole("switch", { name: "Tag and ticket on or off" }));
+    fireEvent.click(
+      await screen.findByRole("switch", { name: "Tag and ticket on or off" }),
+    );
     const notice = await screen.findByText("Tag and ticket turned on.");
     expect(notice.closest("[class*='bg-tone-success-bg']")).toBeTruthy();
   });

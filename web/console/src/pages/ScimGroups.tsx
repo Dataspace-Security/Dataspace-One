@@ -211,8 +211,9 @@ export function ScimGroups({
             >
               Developers
             </Link>{" "}
-            mints one scoped <span className="font-mono">scim</span>. A key whose
-            account cannot manage groups is refused, and the refusal says why.
+            mints one scoped <span className="font-mono">scim</span>. A key
+            whose account cannot manage groups is refused, and the refusal says
+            why.
           </p>
         ) : null}
       </section>
@@ -339,7 +340,8 @@ export function ScimGroups({
 
         {!token && groups.data && groups.data.length > 0 ? (
           <p className="border-b border-border px-4 py-2 text-[12.5px] text-foreground-secondary">
-            Read-only with your session. Paste a scim-scoped key above to change a group.
+            Read-only with your session. Paste a scim-scoped key above to change
+            a group.
           </p>
         ) : null}
         {groups.loading && !groups.data ? (
@@ -526,7 +528,9 @@ function GroupCard({
               tone="warning"
               title="Another member of this workspace approves this in Change approvals; until then the group keeps its current mapping."
             >
-              {ext.pendingRole.charAt(0).toUpperCase() + ext.pendingRole.slice(1)} mapping waiting for approval
+              {ext.pendingRole.charAt(0).toUpperCase() +
+                ext.pendingRole.slice(1)}{" "}
+              mapping waiting for approval
             </StatusChip>
           ) : null}
           <StatusChip variant="tint" tone="info" title="The group's members.">
@@ -613,8 +617,7 @@ function GroupCard({
             </Button>
           </div>
         </div>
-      ) : (
-        token ? (
+      ) : token ? (
         <div className="flex flex-wrap items-center gap-2">
           <Button
             type="button"
@@ -658,13 +661,12 @@ function GroupCard({
             </Button>
           )}
         </div>
-        ) : (
-          <InfoTooltip text="Groups are changed with the identity provider's scim-scoped key, pasted above; your session can read them only.">
-            <span tabIndex={0} className="text-[12.5px] text-muted-foreground">
-              Read-only
-            </span>
-          </InfoTooltip>
-        )
+      ) : (
+        <InfoTooltip text="Groups are changed with the identity provider's scim-scoped key, pasted above; your session can read them only.">
+          <span tabIndex={0} className="text-[12.5px] text-muted-foreground">
+            Read-only
+          </span>
+        </InfoTooltip>
       )}
     </div>
   );

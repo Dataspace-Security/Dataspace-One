@@ -74,7 +74,9 @@ beforeEach(() => {
     device({ ID: "d3", Hostname: "charlie", OS: "darwin" }),
   ];
   answers.quarantinedDevices = [];
-  answers.deviceGroups = [{ ID: "g1", Name: "Branch", TenantID: "t", CreatedAt: "" }];
+  answers.deviceGroups = [
+    { ID: "g1", Name: "Branch", TenantID: "t", CreatedAt: "" },
+  ];
   answers.pinDeviceRing = {};
   vi.stubGlobal(
     "ResizeObserver",
@@ -111,7 +113,9 @@ function renderPage(role = "admin", patcher = false, at = "/devices") {
       <MemoryRouter initialEntries={[at]}>
         <Where />
         <Devices
-          session={{ user_id: "u", tenant_id: "t", email: "a@acme.in", role } as never}
+          session={
+            { user_id: "u", tenant_id: "t", email: "a@acme.in", role } as never
+          }
           onUnauthenticated={() => {}}
         />
       </MemoryRouter>
@@ -120,9 +124,7 @@ function renderPage(role = "admin", patcher = false, at = "/devices") {
 }
 
 const hostOrder = () =>
-  screen
-    .getAllByTitle("Open this device's page")
-    .map((b) => b.textContent);
+  screen.getAllByTitle("Open this device's page").map((b) => b.textContent);
 
 describe("Devices: sorting, facets, selection and Patches", () => {
   it("sorts by Device and by Last seen from the headers", async () => {
@@ -132,7 +134,9 @@ describe("Devices: sorting, facets, selection and Patches", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Device/ }));
     expect(hostOrder()).toEqual(["alpha", "bravo", "charlie"]);
     expect(
-      screen.getByRole("columnheader", { name: /Device/ }).getAttribute("aria-sort"),
+      screen
+        .getByRole("columnheader", { name: /Device/ })
+        .getAttribute("aria-sort"),
     ).toBe("ascending");
     fireEvent.click(screen.getByRole("button", { name: /^Last seen/ }));
     // Most recent first; alpha was seen 5 days ago.
@@ -146,16 +150,22 @@ describe("Devices: sorting, facets, selection and Patches", () => {
       button: 0,
       ctrlKey: false,
     });
-    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: /Linux/ }));
+    fireEvent.click(
+      await screen.findByRole("menuitemcheckbox", { name: /Linux/ }),
+    );
     expect(hostOrder()).toEqual(["alpha"]);
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
     fireEvent.click(await screen.findByRole("button", { name: /Reset/ }));
     expect(hostOrder()).toHaveLength(3);
     fireEvent.pointerDown(screen.getByRole("button", { name: /^Group/ }), {
       button: 0,
       ctrlKey: false,
     });
-    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: /Branch/ }));
+    fireEvent.click(
+      await screen.findByRole("menuitemcheckbox", { name: /Branch/ }),
+    );
     expect(hostOrder()).toEqual(["bravo"]);
   });
 
@@ -166,8 +176,12 @@ describe("Devices: sorting, facets, selection and Patches", () => {
       button: 0,
       ctrlKey: false,
     });
-    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: /Linux/ }));
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.click(
+      await screen.findByRole("menuitemcheckbox", { name: /Linux/ }),
+    );
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
     expect(new URLSearchParams(lastSearch).get("os")).toBe("linux");
     fireEvent.click(screen.getByRole("button", { name: /^Device/ }));
     expect(new URLSearchParams(lastSearch).get("sort")).toBe("device");
@@ -194,14 +208,22 @@ describe("Devices: sorting, facets, selection and Patches", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Select bravo" }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Select alpha" }));
     expect(screen.getByText(/2 of 3 row\(s\) selected/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: /Make pilot machines/ }));
+    fireEvent.click(
+      screen.getByRole("button", { name: /Make pilot machines/ }),
+    );
     expect(calls.some((c) => c.name === "pinDeviceRing")).toBe(false);
     const dialog = await screen.findByRole("alertdialog");
-    expect(within(dialog).getByText(/Make 2 devices pilot machines\?/)).toBeTruthy();
+    expect(
+      within(dialog).getByText(/Make 2 devices pilot machines\?/),
+    ).toBeTruthy();
     await act(async () => {
-      fireEvent.click(within(dialog).getByRole("button", { name: "Make pilot machines" }));
+      fireEvent.click(
+        within(dialog).getByRole("button", { name: "Make pilot machines" }),
+      );
     });
-    const pins = calls.filter((c) => c.name === "pinDeviceRing").map((c) => c.args[0]);
+    const pins = calls
+      .filter((c) => c.name === "pinDeviceRing")
+      .map((c) => c.args[0]);
     expect(pins.sort()).toEqual(["d1", "d2"]);
     expect(
       await screen.findByText(/2 devices added to the pilot ring/),
@@ -222,9 +244,17 @@ describe("Devices: sorting, facets, selection and Patches", () => {
           endpoint_id: "d1",
           hostname: "bravo",
           inventory_at: "2026-11-27T00:00:00Z",
-          packages: [{ package_id: "p1", title: "KB1" }, { package_id: "p2", title: "KB2" }],
+          packages: [
+            { package_id: "p1", title: "KB1" },
+            { package_id: "p2", title: "KB2" },
+          ],
         },
-        { endpoint_id: "d2", hostname: "alpha", inventory_at: "", packages: [{ package_id: "p1", title: "KB1" }] },
+        {
+          endpoint_id: "d2",
+          hostname: "alpha",
+          inventory_at: "",
+          packages: [{ package_id: "p1", title: "KB1" }],
+        },
       ],
       approved_packages: [],
       total_endpoints: 3,
@@ -233,11 +263,15 @@ describe("Devices: sorting, facets, selection and Patches", () => {
       inventory_unreported: 1,
     };
     renderPage("admin", true);
-    const bravo = (await screen.findByRole("link", { name: "bravo" })).closest("tr")!;
+    const bravo = (await screen.findByRole("link", { name: "bravo" })).closest(
+      "tr",
+    )!;
     expect(await within(bravo).findByText("2 missing")).toBeTruthy();
     const alpha = screen.getByRole("link", { name: "alpha" }).closest("tr")!;
     expect(within(alpha).getByText("Unconfirmed")).toBeTruthy();
-    const charlie = screen.getByRole("link", { name: "charlie" }).closest("tr")!;
+    const charlie = screen
+      .getByRole("link", { name: "charlie" })
+      .closest("tr")!;
     expect(within(charlie).getByText("Up to date")).toBeTruthy();
   });
 
@@ -251,9 +285,13 @@ describe("Devices: sorting, facets, selection and Patches", () => {
       inventory_unreported: 0,
     };
     renderPage("admin", true);
-    const bravo = (await screen.findByRole("link", { name: "bravo" })).closest("tr")!;
+    const bravo = (await screen.findByRole("link", { name: "bravo" })).closest(
+      "tr",
+    )!;
     // Said once by the stat band; each row has a dash with the words on hover.
-    expect(await within(bravo).findByLabelText("No catalogue yet")).toBeTruthy();
+    expect(
+      await within(bravo).findByLabelText("No catalogue yet"),
+    ).toBeTruthy();
     expect(within(bravo).queryByText("No catalogue yet")).toBeNull();
   });
 });
@@ -268,7 +306,11 @@ describe("Round-5 lows: bulk actions", () => {
     answers.devices = many();
     renderPage();
     await screen.findByRole("link", { name: "host-00" });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select every device on this page" }));
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "Select every device on this page",
+      }),
+    );
     expect(screen.getByText("10 selected")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Select all 12" }));
     expect(screen.getByText("12 selected")).toBeTruthy();
@@ -296,7 +338,9 @@ describe("Round-5 lows: bulk actions", () => {
       ["d1", "returned laptops"],
       ["d2", "returned laptops"],
     ]);
-    expect(await screen.findByText(/2 devices retired\. 2 certificates revoked\./)).toBeTruthy();
+    expect(
+      await screen.findByText(/2 devices retired\. 2 certificates revoked\./),
+    ).toBeTruthy();
   });
 
   it("queries the selected devices and reports queued answers as information", async () => {
@@ -305,7 +349,9 @@ describe("Round-5 lows: bulk actions", () => {
     await screen.findByRole("link", { name: "bravo" });
     fireEvent.click(screen.getByRole("checkbox", { name: "Select bravo" }));
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Query device info/ }));
+      fireEvent.click(
+        screen.getByRole("button", { name: /Query device info/ }),
+      );
     });
     const note = await screen.findByText(/stays queued until it checks in/);
     expect(note.closest("div")!.className).not.toContain("success");

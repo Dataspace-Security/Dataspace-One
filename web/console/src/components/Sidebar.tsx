@@ -72,7 +72,11 @@ import { fleetFigures } from "../lib/home";
 import { openCount } from "../lib/overview";
 import { onNavCountsChanged } from "../lib/navCounts";
 import { Sheet, SheetContent, SheetTitle } from "@/components/ui/sheet";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -139,9 +143,7 @@ export function Sidebar({
   if (band === "phone" || isSheetBand(band)) {
     return (
       <>
-        {band === "phone" ? (
-          <PhoneTabs session={session} nav={ctx} />
-        ) : null}
+        {band === "phone" ? <PhoneTabs session={session} nav={ctx} /> : null}
         <NavSheet
           open={sheetOpen}
           onOpenChange={setSheetOpen}
@@ -293,7 +295,10 @@ const SECTION_BY_GROUP: Record<(typeof GROUP_LABELS)[number], string> = {
 /** Which rows carry a live count, and the tone that count reads with. */
 const COUNT_KEYS: Record<
   string,
-  { key: "incidents" | "requests" | "devices" | "patches"; tone: "danger" | "warn" | "neutral" }
+  {
+    key: "incidents" | "requests" | "devices" | "patches";
+    tone: "danger" | "warn" | "neutral";
+  }
 > = {
   "/incidents": { key: "incidents", tone: "danger" },
   "/requests": { key: "requests", tone: "warn" },
@@ -378,7 +383,9 @@ function navGroupsFor(role: string, ctx: NavContext): GroupItem[][] {
     for (const [to, item] of byKey) {
       if (GROUP_OF[to] === label) items.push(item);
     }
-    return items.sort((a, b) => ROW_ORDER.indexOf(a.to) - ROW_ORDER.indexOf(b.to));
+    return items.sort(
+      (a, b) => ROW_ORDER.indexOf(a.to) - ROW_ORDER.indexOf(b.to),
+    );
   }).filter((g) => g.length > 0);
 }
 
@@ -416,8 +423,11 @@ function useNavCounts(
   useEffect(() => onNavCountsChanged(() => setTick((t) => t + 1)), []);
 
   const apply = useCallback(
-    (patch: Partial<Record<NonNullable<GroupItem["countKey"]>, number | undefined>>) =>
-      setCounts((c) => ({ ...c, ...patch })),
+    (
+      patch: Partial<
+        Record<NonNullable<GroupItem["countKey"]>, number | undefined>
+      >,
+    ) => setCounts((c) => ({ ...c, ...patch })),
     [],
   );
 
@@ -458,7 +468,10 @@ function useNavCounts(
       .then((h) => set({ devices: devicesNeedingAttention(h.counts) }))
       .catch(() => {});
     if (patcher) {
-      api.patchNeeded().then((p) => set({ patches: p.total_needed })).catch(() => {});
+      api
+        .patchNeeded()
+        .then((p) => set({ patches: p.total_needed }))
+        .catch(() => {});
     }
     return () => {
       cancelled = true;
@@ -564,7 +577,9 @@ function useScrollFade<T extends HTMLElement>() {
     window.addEventListener("resize", measure);
     // The box itself changes height with the window and the footer.
     const ro =
-      typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
+      typeof ResizeObserver === "undefined"
+        ? undefined
+        : new ResizeObserver(measure);
     ro?.observe(el);
     return () => {
       el.removeEventListener("scroll", measure);
@@ -576,7 +591,8 @@ function useScrollFade<T extends HTMLElement>() {
   // after every render (an unchanged value does not re-render).
   useEffect(() => {
     const el = ref.current;
-    if (el) setFade(scrollFadeOf(el.scrollTop, el.clientHeight, el.scrollHeight));
+    if (el)
+      setFade(scrollFadeOf(el.scrollTop, el.clientHeight, el.scrollHeight));
   });
   return { ref, fade };
 }
@@ -628,7 +644,9 @@ function NavGroups({
                   section={section}
                   active={active === item.to}
                   count={
-                    item.countKey !== undefined ? counts[item.countKey] : undefined
+                    item.countKey !== undefined
+                      ? counts[item.countKey]
+                      : undefined
                   }
                   rail={rail}
                 />
@@ -680,7 +698,10 @@ function NavRow({
     <span className="rail-tip-line">
       {item.label}
       {count !== undefined && count > 0 ? (
-        <span className="rail-tip-count" data-tone={item.countTone ?? "neutral"}>
+        <span
+          className="rail-tip-count"
+          data-tone={item.countTone ?? "neutral"}
+        >
           {count}
         </span>
       ) : null}
@@ -701,7 +722,9 @@ function NavRow({
         // row's name for a screen reader.
         <span className="sr-only">{`${item.label} · ${item.locked}`}</span>
       ) : null}
-      {item.locked ? <span className="nav-locked-note">{item.locked}</span> : null}
+      {item.locked ? (
+        <span className="nav-locked-note">{item.locked}</span>
+      ) : null}
       {countEl}
     </span>
   ) : (
@@ -711,7 +734,9 @@ function NavRow({
       data-section={section}
       aria-current={active ? "page" : undefined}
       title={rail ? item.label : undefined}
-      aria-label={rail ? (hint ? `${item.label} · ${hint}` : item.label) : undefined}
+      aria-label={
+        rail ? (hint ? `${item.label} · ${hint}` : item.label) : undefined
+      }
     >
       <item.icon size={20} strokeWidth={2} aria-hidden="true" />
       {label ? <span className="nav-label">{label}</span> : null}
@@ -894,7 +919,11 @@ function WorkspaceSwitcher({
         // A dialog, not a menu: it holds a text field, and a menu's
         // arrow-key contract would fight the caret in it. Rows are plain
         // buttons and links, reached with Tab like any other.
-        <div className="ws-menu ws-menu-sidebar" role="dialog" aria-label="Workspaces">
+        <div
+          className="ws-menu ws-menu-sidebar"
+          role="dialog"
+          aria-label="Workspaces"
+        >
           <label className="ws-menu-search">
             <input
               type="search"
@@ -1058,13 +1087,22 @@ function HelpRow({ rail, isAdmin }: { rail: boolean; isAdmin: boolean }) {
             <DropdownMenuItem asChild>
               <a href={DOCS_URL} target="_blank" rel="noopener noreferrer">
                 <BookOpen aria-hidden="true" /> Documentation
-                <ExternalLink aria-hidden="true" className="ml-auto !size-3.5 opacity-60" />
-                <span className="sr-only"> (opens the website in a new tab)</span>
+                <ExternalLink
+                  aria-hidden="true"
+                  className="ml-auto !size-3.5 opacity-60"
+                />
+                <span className="sr-only">
+                  {" "}
+                  (opens the website in a new tab)
+                </span>
               </a>
             </DropdownMenuItem>
             {isAdmin ? (
               <DropdownMenuItem asChild>
-                <Link to="/welcome" title="The first-run checklist, even after you skipped it">
+                <Link
+                  to="/welcome"
+                  title="The first-run checklist, even after you skipped it"
+                >
                   <Rocket aria-hidden="true" /> Get started
                 </Link>
               </DropdownMenuItem>
@@ -1090,7 +1128,10 @@ function HelpRow({ rail, isAdmin }: { rail: boolean; isAdmin: boolean }) {
               ) : null}
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
-              <Link to="/status" title="Platform status — public, no sign-in needed">
+              <Link
+                to="/status"
+                title="Platform status — public, no sign-in needed"
+              >
                 <Activity aria-hidden="true" /> Platform status
               </Link>
             </DropdownMenuItem>
@@ -1221,7 +1262,10 @@ function NavSheet({
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="left" className="sidebar-sheet w-[284px] bg-sidebar shadow-[0_20px_60px_rgba(0,0,0,0.25)] sm:max-w-[284px]">
+      <SheetContent
+        side="left"
+        className="sidebar-sheet w-[284px] bg-sidebar shadow-[0_20px_60px_rgba(0,0,0,0.25)] sm:max-w-[284px]"
+      >
         <SheetTitle className="sr-only">Navigation</SheetTitle>
         <nav className="sidebar sidebar-sheet-body" aria-label="Sections">
           <div className="brand">

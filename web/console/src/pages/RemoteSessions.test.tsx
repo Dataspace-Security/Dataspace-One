@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/remote", async () => {
@@ -21,7 +29,8 @@ vi.mock("../lib/itOps", async () => {
 });
 
 vi.mock("../lib/api", async () => {
-  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
   return {
     ...actual,
     api: {
@@ -35,7 +44,11 @@ vi.mock("../lib/api", async () => {
 import { ApiError, api } from "../lib/api";
 import { remoteApi, type RemoteSession } from "../lib/remote";
 import { itOpsApi } from "../lib/itOps";
-import { RemoteSessions, consentChipLabel, filterSessions } from "./RemoteSessions";
+import {
+  RemoteSessions,
+  consentChipLabel,
+  filterSessions,
+} from "./RemoteSessions";
 
 // Radix measures an open tooltip; jsdom has no ResizeObserver.
 globalThis.ResizeObserver ??= class {
@@ -88,7 +101,9 @@ describe("Remote sessions with the capability off", () => {
       name: "Settings › Security controls",
     });
     expect(link.getAttribute("href")).toBe("/settings/security");
-    expect(screen.getByText(/you switch on the Remote connect capability/)).toBeTruthy();
+    expect(
+      screen.getByText(/you switch on the Remote connect capability/),
+    ).toBeTruthy();
     // The refusal is the empty state, not an error box.
     expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByText(/No remote sessions yet/)).toBeNull();
@@ -137,7 +152,11 @@ describe("Remote sessions with the capability off", () => {
     ).toBeTruthy();
     // The history was read, so its figures are known: 0, not a dash.
     const band = screen.getByRole("group", { name: "Page summary" });
-    await waitFor(() => expect(within(band).getByText("sessions this week").parentElement!.textContent).toMatch(/0/));
+    await waitFor(() =>
+      expect(
+        within(band).getByText("sessions this week").parentElement!.textContent,
+      ).toMatch(/0/),
+    );
   });
 
   it("lists sessions as before when both switches are on", async () => {
@@ -249,13 +268,19 @@ describe("Remote sessions Export with nothing listed", () => {
     })) as HTMLButtonElement;
     expect(exportButton.disabled).toBe(true);
     // The focusable wrapper carries the reason the disabled button can't.
-    const wrapper = exportButton.closest('[data-slot="export-disabled"]') as HTMLElement;
+    const wrapper = exportButton.closest(
+      '[data-slot="export-disabled"]',
+    ) as HTMLElement;
     expect(wrapper.tabIndex).toBe(0);
     await act(async () => {
       fireEvent.focus(wrapper);
     });
     expect(
-      (await screen.findAllByText("Nothing to export: no sessions are listed below.")).length,
+      (
+        await screen.findAllByText(
+          "Nothing to export: no sessions are listed below.",
+        )
+      ).length,
     ).toBeGreaterThan(0);
   });
 });
@@ -263,10 +288,38 @@ describe("Remote sessions Export with nothing listed", () => {
 describe("Remote sessions filters (client-side, over the loaded list)", () => {
   const now = Date.parse("2026-11-28T12:00:00Z");
   const rows: RemoteSession[] = [
-    { ...remoteRow(0), id: "a", state: "active", ended_at: undefined, requested_at: "2026-11-28T11:00:00Z", technician_email: "sam@x.in" },
-    { ...remoteRow(1), id: "b", state: "denied", consent: "denied", ended_at: "2026-11-25T10:00:00Z", requested_at: "2026-11-25T10:00:00Z" },
-    { ...remoteRow(2), id: "c", state: "timed_out", consent: "timed_out", ended_at: "2026-11-01T10:00:00Z", requested_at: "2026-11-01T10:00:00Z" },
-    { ...remoteRow(3), id: "d", state: "ended", ended_at: "2026-09-01T10:00:00Z", requested_at: "2026-09-01T10:00:00Z", reason: "VPN broken" },
+    {
+      ...remoteRow(0),
+      id: "a",
+      state: "active",
+      ended_at: undefined,
+      requested_at: "2026-11-28T11:00:00Z",
+      technician_email: "sam@x.in",
+    },
+    {
+      ...remoteRow(1),
+      id: "b",
+      state: "denied",
+      consent: "denied",
+      ended_at: "2026-11-25T10:00:00Z",
+      requested_at: "2026-11-25T10:00:00Z",
+    },
+    {
+      ...remoteRow(2),
+      id: "c",
+      state: "timed_out",
+      consent: "timed_out",
+      ended_at: "2026-11-01T10:00:00Z",
+      requested_at: "2026-11-01T10:00:00Z",
+    },
+    {
+      ...remoteRow(3),
+      id: "d",
+      state: "ended",
+      ended_at: "2026-09-01T10:00:00Z",
+      requested_at: "2026-09-01T10:00:00Z",
+      reason: "VPN broken",
+    },
   ];
   const none = { q: "", hours: 0, status: [], consent: [], starter: [] };
   const ids = (r: RemoteSession[]) => r.map((x) => x.id);
@@ -275,18 +328,35 @@ describe("Remote sessions filters (client-side, over the loaded list)", () => {
     expect(ids(filterSessions(rows, none, now))).toEqual(["a", "b", "c", "d"]);
   });
   it("filters by status, telling declined and timed out apart", () => {
-    expect(ids(filterSessions(rows, { ...none, status: ["declined"] }, now))).toEqual(["b"]);
-    expect(ids(filterSessions(rows, { ...none, status: ["timed_out"] }, now))).toEqual(["c"]);
-    expect(ids(filterSessions(rows, { ...none, status: ["live", "ended"] }, now))).toEqual(["a", "d"]);
+    expect(
+      ids(filterSessions(rows, { ...none, status: ["declined"] }, now)),
+    ).toEqual(["b"]);
+    expect(
+      ids(filterSessions(rows, { ...none, status: ["timed_out"] }, now)),
+    ).toEqual(["c"]);
+    expect(
+      ids(filterSessions(rows, { ...none, status: ["live", "ended"] }, now)),
+    ).toEqual(["a", "d"]);
   });
   it("filters by consent and by who started it", () => {
-    expect(ids(filterSessions(rows, { ...none, consent: ["accepted"] }, now))).toEqual(["a", "d"]);
-    expect(ids(filterSessions(rows, { ...none, starter: ["sam@x.in"] }, now))).toEqual(["a"]);
+    expect(
+      ids(filterSessions(rows, { ...none, consent: ["accepted"] }, now)),
+    ).toEqual(["a", "d"]);
+    expect(
+      ids(filterSessions(rows, { ...none, starter: ["sam@x.in"] }, now)),
+    ).toEqual(["a"]);
   });
   it("narrows to the range and the search", () => {
-    expect(ids(filterSessions(rows, { ...none, hours: 24 * 7 }, now))).toEqual(["a", "b"]);
-    expect(ids(filterSessions(rows, { ...none, hours: 24 * 30 }, now))).toEqual(["a", "b", "c"]);
-    expect(ids(filterSessions(rows, { ...none, q: "vpn" }, now))).toEqual(["d"]);
+    expect(ids(filterSessions(rows, { ...none, hours: 24 * 7 }, now))).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(ids(filterSessions(rows, { ...none, hours: 24 * 30 }, now))).toEqual(
+      ["a", "b", "c"],
+    );
+    expect(ids(filterSessions(rows, { ...none, q: "vpn" }, now))).toEqual([
+      "d",
+    ]);
   });
   it("puts the decision time on a live session's consent chip only", () => {
     const live = { ...rows[0]!, decided_at: "2026-11-28T05:12:00Z" };
@@ -313,7 +383,12 @@ describe("Remote sessions rows", () => {
   it("shows Declined for a refused request, a dash for its recording, and the filters", async () => {
     wide();
     vi.mocked(remoteApi.list).mockResolvedValue([
-      { ...remoteRow(0), state: "denied", consent: "denied", ended_at: new Date().toISOString() },
+      {
+        ...remoteRow(0),
+        state: "denied",
+        consent: "denied",
+        ended_at: new Date().toISOString(),
+      },
     ]);
     vi.mocked(remoteApi.settings).mockRejectedValue(new Error("x"));
     vi.mocked(itOpsApi.capabilities).mockRejectedValue(new Error("x"));
@@ -324,7 +399,9 @@ describe("Remote sessions rows", () => {
     for (const f of ["status", "consent", "starter"])
       expect(document.querySelector(`[data-facet="${f}"]`)).toBeTruthy();
     expect(screen.getByRole("combobox", { name: "When" })).toBeTruthy();
-    expect(screen.getByRole("link", { name: /host-0/ }).getAttribute("href")).toBe("/devices/d1");
+    expect(
+      screen.getByRole("link", { name: /host-0/ }).getAttribute("href"),
+    ).toBe("/devices/d1");
     vi.unstubAllGlobals();
   });
 
@@ -335,8 +412,24 @@ describe("Remote sessions rows", () => {
     vi.mocked(itOpsApi.capabilities).mockRejectedValue(new Error("x"));
     vi.mocked(api.auditLog).mockResolvedValue({
       entries: [
-        { seq: 7, occurred_at: "2026-11-28T10:41:08Z", actor: "tech@example.com", action: "remote.session.request", target_type: "remote_session", target_id: "rs-0", row_hash: "h" },
-        { seq: 8, occurred_at: "2026-11-28T10:42:15Z", action: "remote.session.consent", target_type: "remote_session", target_id: "rs-0", detail: { outcome: "accepted", local_user: "asha" }, row_hash: "h" },
+        {
+          seq: 7,
+          occurred_at: "2026-11-28T10:41:08Z",
+          actor: "tech@example.com",
+          action: "remote.session.request",
+          target_type: "remote_session",
+          target_id: "rs-0",
+          row_hash: "h",
+        },
+        {
+          seq: 8,
+          occurred_at: "2026-11-28T10:42:15Z",
+          action: "remote.session.consent",
+          target_type: "remote_session",
+          target_id: "rs-0",
+          detail: { outcome: "accepted", local_user: "asha" },
+          row_hash: "h",
+        },
       ],
       nextBefore: undefined,
     });
@@ -346,9 +439,15 @@ describe("Remote sessions rows", () => {
     expect(await screen.findByText("Session log")).toBeTruthy();
     expect(await screen.findByText(/Request sent by/)).toBeTruthy();
     expect(screen.getByText(/accepted/)).toBeTruthy();
-    expect(api.auditLog).toHaveBeenCalledWith({ target_type: "remote_session", target_id: "rs-0", limit: 100 });
+    expect(api.auditLog).toHaveBeenCalledWith({
+      target_type: "remote_session",
+      target_id: "rs-0",
+      limit: 100,
+    });
     expect(
-      screen.getByRole("link", { name: /Open these entries in the Audit log/ }).getAttribute("href"),
+      screen
+        .getByRole("link", { name: /Open these entries in the Audit log/ })
+        .getAttribute("href"),
     ).toBe("/audit?target_type=remote_session&target_id=rs-0");
     vi.unstubAllGlobals();
   });

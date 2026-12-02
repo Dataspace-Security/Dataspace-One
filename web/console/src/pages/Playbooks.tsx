@@ -98,7 +98,9 @@ export function Playbooks({
   const dests = useAsync(() => api.ticketing(), [], { onUnauthenticated });
   const members = useAsync(() => api.members(), [], { onUnauthenticated });
   // Device groups, for the "on Finance laptops" condition (GC8).
-  const groups = useAsync(() => api.deviceGroups().catch(() => []), [], { onUnauthenticated });
+  const groups = useAsync(() => api.deviceGroups().catch(() => []), [], {
+    onUnauthenticated,
+  });
   const groupNames: Record<string, string> = Object.fromEntries(
     (groups.data ?? []).map((g) => [g.ID, g.Name]),
   );
@@ -209,10 +211,11 @@ export function Playbooks({
 
   const list = playbooks.data ?? [];
   const shown = filter.trim()
-    ? list.filter((p) => p.name.toLowerCase().includes(filter.trim().toLowerCase()))
+    ? list.filter((p) =>
+        p.name.toLowerCase().includes(filter.trim().toLowerCase()),
+      )
     : list;
   const history = runs.data ?? [];
-
 
   return (
     <>
@@ -255,7 +258,9 @@ export function Playbooks({
                 size="sm"
                 onClick={() => {
                   setResult(undefined);
-                  setEditing({ input: { ...EMPTY, steps: [blankStep("tag")] } });
+                  setEditing({
+                    input: { ...EMPTY, steps: [blankStep("tag")] },
+                  });
                 }}
               >
                 <Plus aria-hidden="true" />
@@ -277,7 +282,6 @@ export function Playbooks({
         </div>
       ) : null}
 
-
       {editing ? (
         <div className="mt-4">
           <PlaybookForm
@@ -293,7 +297,10 @@ export function Playbooks({
               members: (members.data ?? []).filter(
                 (m) => !m.disabled && m.role !== "auditor",
               ),
-              groups: (groups.data ?? []).map((g) => ({ id: g.ID, name: g.Name })),
+              groups: (groups.data ?? []).map((g) => ({
+                id: g.ID,
+                name: g.Name,
+              })),
             }}
           />
         </div>
@@ -309,7 +316,12 @@ export function Playbooks({
             title="Couldn't load playbooks."
             hint={playbooks.error}
             action={
-              <Button type="button" intent="refresh" size="sm" onClick={playbooks.reload}>
+              <Button
+                type="button"
+                intent="refresh"
+                size="sm"
+                onClick={playbooks.reload}
+              >
                 Retry
               </Button>
             }
@@ -398,7 +410,11 @@ export function Playbooks({
             <BlockSkeleton rows={3} />
           </div>
         ) : runs.error && !runs.data ? (
-          <ErrorState what="playbook runs" hint={runs.error} onRetry={runs.reload} />
+          <ErrorState
+            what="playbook runs"
+            hint={runs.error}
+            onRetry={runs.reload}
+          />
         ) : history.length === 0 ? (
           <EmptyState
             title="No playbook has run yet."
@@ -418,7 +434,10 @@ export function Playbooks({
               <tbody className="divide-y divide-border">
                 {history.map((r) => (
                   <tr key={r.id}>
-                    <td className="px-4 py-3 text-[13px] text-foreground-secondary tabular-nums" title={fullTime(r.started_at)}>
+                    <td
+                      className="px-4 py-3 text-[13px] text-foreground-secondary tabular-nums"
+                      title={fullTime(r.started_at)}
+                    >
                       {relativeTime(r.started_at)}
                     </td>
                     <td className="px-4 py-3">
@@ -463,10 +482,13 @@ export function Playbooks({
                               key={i}
                               className={cn(
                                 "text-[12px]",
-                                s.ok ? "text-muted-foreground" : "text-tone-danger-fg",
+                                s.ok
+                                  ? "text-muted-foreground"
+                                  : "text-tone-danger-fg",
                               )}
                             >
-                              {STEP_LABELS[s.type as StepType] ?? s.type}: {s.detail}
+                              {STEP_LABELS[s.type as StepType] ?? s.type}:{" "}
+                              {s.detail}
                             </li>
                           ))}
                         </ul>
@@ -533,14 +555,19 @@ function PlaybookRow({
   onDelete: () => void;
 }) {
   const problem = p.steps.map(stepProblem).find(Boolean);
-  const stepChips = p.steps.map((s) => STEP_LABELS[s.type as StepType] ?? s.type);
+  const stepChips = p.steps.map(
+    (s) => STEP_LABELS[s.type as StepType] ?? s.type,
+  );
   return (
     <div
       className={cn(
         "grid grid-cols-[40px_minmax(0,1fr)] items-center gap-x-4 gap-y-2.5 px-5 py-4 lg:grid-cols-[40px_minmax(0,1fr)_220px_auto] lg:gap-4",
       )}
     >
-      <ToneTile tone={p.enabled ? "amber" : "neutral"} className="self-start lg:self-center">
+      <ToneTile
+        tone={p.enabled ? "amber" : "neutral"}
+        className="self-start lg:self-center"
+      >
         <Zap />
       </ToneTile>
       <div className="min-w-0">
@@ -554,7 +581,8 @@ function PlaybookRow({
             // A comma right after a key chip sits against it, not a chip's
             // padding away (MOCK-AUDIT-E NEW 6).
             const commaNext = all[i + 1]?.text.startsWith(",") ?? false;
-            const commaHere = !part.key && part.text.startsWith(",") && !!all[i - 1]?.key;
+            const commaHere =
+              !part.key && part.text.startsWith(",") && !!all[i - 1]?.key;
             return part.key ? (
               <span
                 key={i}
@@ -571,14 +599,19 @@ function PlaybookRow({
               </span>
             );
           })}
-          <span aria-hidden="true" className="mx-1.5 font-normal text-muted-foreground">
+          <span
+            aria-hidden="true"
+            className="mx-1.5 font-normal text-muted-foreground"
+          >
             →
           </span>
           <span className="sr-only"> then </span>
           {p.steps.map((s) => describeStep(s, names)).join(", ")}
         </div>
         <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-[12.5px] text-muted-foreground">{p.name}</span>
+          <span className="mr-1 text-[12.5px] text-muted-foreground">
+            {p.name}
+          </span>
           {stepChips.map((c, i) => (
             <StatusChip key={`${c}-${i}`} tone="neutral" variant="tint">
               {c}
@@ -639,7 +672,11 @@ function PlaybookRow({
             </InfoTooltip>
           </>
         ) : (
-          <Switch checked={p.enabled} disabled aria-label={`${p.name} on or off`} />
+          <Switch
+            checked={p.enabled}
+            disabled
+            aria-label={`${p.name} on or off`}
+          />
         )}
       </div>
       {held ? (
@@ -675,11 +712,14 @@ function PlaybookForm({
   busy: boolean;
   options: Options;
 }) {
-  const set = (patch: Partial<PlaybookInput>) => onChange({ ...value, ...patch });
+  const set = (patch: Partial<PlaybookInput>) =>
+    onChange({ ...value, ...patch });
   const toggleTrigger = (t: PlaybookTrigger) => {
     const has = value.triggers.includes(t);
     set({
-      triggers: has ? value.triggers.filter((x) => x !== t) : [...value.triggers, t],
+      triggers: has
+        ? value.triggers.filter((x) => x !== t)
+        : [...value.triggers, t],
     });
   };
   const toggleChannel = (c: string) => {
@@ -756,7 +796,8 @@ function PlaybookForm({
             value={value.min_risk ?? ""}
             onChange={(e) =>
               set({
-                min_risk: e.target.value === "" ? undefined : Number(e.target.value),
+                min_risk:
+                  e.target.value === "" ? undefined : Number(e.target.value),
               })
             }
           />
@@ -795,7 +836,11 @@ function PlaybookForm({
                 )}
                 onClick={() => {
                   const cur = value.device_group_ids ?? [];
-                  set({ device_group_ids: on ? cur.filter((x) => x !== g.id) : [...cur, g.id] });
+                  set({
+                    device_group_ids: on
+                      ? cur.filter((x) => x !== g.id)
+                      : [...cur, g.id],
+                  });
                 }}
               >
                 {g.name}
@@ -827,7 +872,9 @@ function PlaybookForm({
         ))}
       </div>
 
-      <h3 className="mt-4 text-[13px] font-semibold text-foreground-secondary">Steps</h3>
+      <h3 className="mt-4 text-[13px] font-semibold text-foreground-secondary">
+        Steps
+      </h3>
       <ol className="mt-2 flex flex-col gap-2">
         {value.steps.map((s, i) => (
           <li key={i} className="rounded-md border border-border p-2.5">
@@ -836,7 +883,9 @@ function PlaybookForm({
                 className="h-8 rounded-md border border-input bg-card px-2 text-[13px]"
                 aria-label={`Step ${i + 1} type`}
                 value={s.type}
-                onChange={(e) => setStep(i, blankStep(e.target.value as StepType))}
+                onChange={(e) =>
+                  setStep(i, blankStep(e.target.value as StepType))
+                }
               >
                 {(Object.keys(STEP_LABELS) as StepType[]).map((t) => (
                   <option key={t} value={t}>
@@ -844,14 +893,20 @@ function PlaybookForm({
                   </option>
                 ))}
               </select>
-              <StepTarget step={s} options={options} onChange={(next) => setStep(i, next)} />
+              <StepTarget
+                step={s}
+                options={options}
+                onChange={(next) => setStep(i, next)}
+              />
               <Button
                 type="button"
                 variant="ghost"
                 size="sm"
                 intent="danger"
                 disabled={value.steps.length <= 1}
-                onClick={() => set({ steps: value.steps.filter((_, j) => j !== i) })}
+                onClick={() =>
+                  set({ steps: value.steps.filter((_, j) => j !== i) })
+                }
               >
                 Remove
               </Button>

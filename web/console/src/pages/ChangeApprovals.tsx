@@ -18,7 +18,13 @@ import {
   type ChangeAction,
   type SessionInfo,
 } from "../lib/api";
-import { absoluteTime, dayLabel, humanize, relativeTime, shortText } from "../lib/format";
+import {
+  absoluteTime,
+  dayLabel,
+  humanize,
+  relativeTime,
+  shortText,
+} from "../lib/format";
 import {
   ACTION_LABEL,
   CHANGE_ACTIONS,
@@ -111,9 +117,13 @@ export function ChangeApprovals({
     onUnauthenticated,
   });
   // gaps-p8 (GC6): the workspace's approval rules.
-  const policy = useAsync(() => changePolicyApi.get().catch(() => undefined), [], {
-    onUnauthenticated,
-  });
+  const policy = useAsync(
+    () => changePolicyApi.get().catch(() => undefined),
+    [],
+    {
+      onUnauthenticated,
+    },
+  );
   const expiry = expiryLabel(policy.data?.policy.expiry_hours ?? 24);
 
   const pendingRows = (all.data ?? []).filter((a) => a.status === "pending");
@@ -127,9 +137,14 @@ export function ChangeApprovals({
   // may_approve says so per row).
   const canDecide = session.role !== "auditor";
 
-  const mineCount = pendingRows.filter((a) => a.requested_by === session.user_id).length;
+  const mineCount = pendingRows.filter(
+    (a) => a.requested_by === session.user_id,
+  ).length;
   const oldestWaiting = pendingRows.length
-    ? pendingRows.reduce((m, a) => (a.requested_at < m ? a.requested_at : m), pendingRows[0]!.requested_at)
+    ? pendingRows.reduce(
+        (m, a) => (a.requested_at < m ? a.requested_at : m),
+        pendingRows[0]!.requested_at,
+      )
     : undefined;
   const now = new Date();
   const monthAgo = new Date(now.getTime() - 30 * 24 * 3600_000);
@@ -138,7 +153,9 @@ export function ChangeApprovals({
     return at !== undefined && new Date(at) >= monthAgo;
   });
   const approved30 = in30d.filter((a) => a.status === "approved").length;
-  const applyFailed30 = in30d.filter((a) => a.status === "approved_apply_failed").length;
+  const applyFailed30 = in30d.filter(
+    (a) => a.status === "approved_apply_failed",
+  ).length;
   const rejectedExpired30 = in30d.filter(
     (a) => a.status === "denied" || a.status === "expired",
   ).length;
@@ -215,7 +232,9 @@ export function ChangeApprovals({
     setDone(undefined);
     try {
       await api.changeCancel(a.id);
-      setDone(`Request cancelled: ${paramsLine(a) || (ACTION_LABEL[a.action] ?? a.action)}. Nothing changed.`);
+      setDone(
+        `Request cancelled: ${paramsLine(a) || (ACTION_LABEL[a.action] ?? a.action)}. Nothing changed.`,
+      );
       all.reload();
     } catch (err) {
       setError(
@@ -256,7 +275,10 @@ export function ChangeApprovals({
       enableSorting: false,
       cell: ({ row }) => (
         <div className="min-w-0 py-2">
-          <span className="text-[13.5px] font-medium" title={paramsLine(row.original)}>
+          <span
+            className="text-[13.5px] font-medium"
+            title={paramsLine(row.original)}
+          >
             {shortText(paramsLine(row.original), 60) ||
               (ACTION_LABEL[row.original.action] ?? row.original.action)}
           </span>
@@ -320,7 +342,10 @@ export function ChangeApprovals({
       {embedded ? (
         <div className="flex flex-wrap items-center justify-end gap-2">
           <InfoTooltip text="Opens the Audit log, where every decision and its note are recorded alongside the change they made.">
-            <Link to="/audit" className={buttonVariants({ intent: "export", size: "sm" })}>
+            <Link
+              to="/audit"
+              className={buttonVariants({ intent: "export", size: "sm" })}
+            >
               <History aria-hidden="true" />
               Audit log
             </Link>
@@ -332,7 +357,10 @@ export function ChangeApprovals({
           description="A second person checks risky changes before they take effect. Nobody can approve their own change."
           actions={
             <InfoTooltip text="Opens the Audit log, where every decision and its note are recorded alongside the change they made.">
-              <Link to="/audit" className={buttonVariants({ intent: "export", size: "sm" })}>
+              <Link
+                to="/audit"
+                className={buttonVariants({ intent: "export", size: "sm" })}
+              >
                 <History aria-hidden="true" />
                 Audit log
               </Link>
@@ -366,14 +394,19 @@ export function ChangeApprovals({
             <AlertDialogHeader>
               <AlertDialogTitle>Cancel this request?</AlertDialogTitle>
               <AlertDialogDescription>
-                {lowerFirstCap(paramsLine(cancelTarget) || (ACTION_LABEL[cancelTarget.action] ?? cancelTarget.action))}{" "}
-                will not apply, and nobody can approve it any more. A cancelled request can&apos;t
-                be reopened: propose the change again if you still want it. The cancellation is
-                recorded in the Audit log.
+                {lowerFirstCap(
+                  paramsLine(cancelTarget) ||
+                    (ACTION_LABEL[cancelTarget.action] ?? cancelTarget.action),
+                )}{" "}
+                will not apply, and nobody can approve it any more. A cancelled
+                request can&apos;t be reopened: propose the change again if you
+                still want it. The cancellation is recorded in the Audit log.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel disabled={cancelling}>Keep the request</AlertDialogCancel>
+              <AlertDialogCancel disabled={cancelling}>
+                Keep the request
+              </AlertDialogCancel>
               <AlertDialogAction
                 variant="destructive"
                 disabled={cancelling}
@@ -393,77 +426,83 @@ export function ChangeApprovals({
       <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 flex flex-col gap-6">
           <section aria-label="Waiting for approval">
-              <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2.5">
-                <h2 className="text-[13px] font-semibold text-foreground-secondary">
-                  Waiting for approval
-                </h2>
-                <span className="text-[12px] text-muted-foreground">
-                  Requests expire after {expiry}
-                </span>
+            <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2.5">
+              <h2 className="text-[13px] font-semibold text-foreground-secondary">
+                Waiting for approval
+              </h2>
+              <span className="text-[12px] text-muted-foreground">
+                Requests expire after {expiry}
+              </span>
+            </div>
+            {all.loading && !all.data ? (
+              <div className="flex flex-col gap-3">
+                {[0, 1, 2].map((i) => (
+                  <div
+                    key={i}
+                    className="h-16 animate-pulse rounded-lg border border-border bg-card"
+                    aria-hidden="true"
+                  />
+                ))}
               </div>
-              {all.loading && !all.data ? (
-                <div className="flex flex-col gap-3">
-                  {[0, 1, 2].map((i) => (
-                    <div
-                      key={i}
-                      className="h-16 animate-pulse rounded-lg border border-border bg-card"
-                      aria-hidden="true"
+            ) : all.error ? (
+              <div className="rounded-lg border border-border bg-card shadow-sm">
+                <ErrorState
+                  what="change approvals"
+                  hint={all.error}
+                  onRetry={all.reload}
+                />
+              </div>
+            ) : pendingRows.length === 0 ? (
+              <div className="rounded-lg border border-border bg-card shadow-sm">
+                <EmptyState
+                  title="Nothing is waiting on a second person."
+                  hint="Changes that need a second person show up here."
+                />
+              </div>
+            ) : (
+              <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+                <div className="flex flex-col divide-y divide-border">
+                  {pendingRows.map((a) => (
+                    <PendingCard
+                      key={a.id}
+                      a={a}
+                      session={session}
+                      canDecide={canDecide}
+                      open={openId === a.id}
+                      onToggle={() =>
+                        setOpenId(openId === a.id ? undefined : a.id)
+                      }
+                      note={noteDrafts[a.id] ?? ""}
+                      onNoteChange={(note) =>
+                        setNoteDrafts((prev) => ({ ...prev, [a.id]: note }))
+                      }
+                      onDecide={decide}
+                      cancelling={cancelling && cancelTarget?.id === a.id}
+                      onCancel={() => {
+                        if (!cancelInFlight.current) setCancelTarget(a);
+                      }}
                     />
                   ))}
                 </div>
-              ) : all.error ? (
-                <div className="rounded-lg border border-border bg-card shadow-sm">
-                  <ErrorState what="change approvals" hint={all.error} onRetry={all.reload} />
-                </div>
-              ) : pendingRows.length === 0 ? (
-                <div className="rounded-lg border border-border bg-card shadow-sm">
-                  <EmptyState
-                    title="Nothing is waiting on a second person."
-                    hint="Changes that need a second person show up here."
-                  />
-                </div>
-              ) : (
-                <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-                  <div className="flex flex-col divide-y divide-border">
-                    {pendingRows.map((a) => (
-                      <PendingCard
-                        key={a.id}
-                        a={a}
-                        session={session}
-                        canDecide={canDecide}
-                        open={openId === a.id}
-                        onToggle={() => setOpenId(openId === a.id ? undefined : a.id)}
-                        note={noteDrafts[a.id] ?? ""}
-                        onNoteChange={(note) =>
-                          setNoteDrafts((prev) => ({ ...prev, [a.id]: note }))
-                        }
-                        onDecide={decide}
-                        cancelling={cancelling && cancelTarget?.id === a.id}
-                        onCancel={() => {
-                          if (!cancelInFlight.current) setCancelTarget(a);
-                        }}
-                      />
-                    ))}
-                  </div>
-                </div>
-              )}
+              </div>
+            )}
           </section>
           <section aria-label="History">
-              <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2.5">
-                <h2 className="text-[13px] font-semibold text-foreground-secondary">
-                  History
-                </h2>
-                <span className="text-[12px] text-muted-foreground">
-                  Every decision, newest first
-                </span>
-              </div>
-              {/* One fetch feeds both lists; when it fails, the queue above
+            <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2.5">
+              <h2 className="text-[13px] font-semibold text-foreground-secondary">
+                History
+              </h2>
+              <span className="text-[12px] text-muted-foreground">
+                Every decision, newest first
+              </span>
+            </div>
+            {/* One fetch feeds both lists; when it fails, the queue above
                   already shows the error and its retry. */}
-              {all.error && !all.data ? (
-                <p className="rounded-lg border border-border bg-card px-4 py-6 text-center text-[13px] text-foreground-secondary shadow-sm">
-                  The history loads with the queue above.
-                </p>
-              ) : (
+            {all.error && !all.data ? (
+              <p className="rounded-lg border border-border bg-card px-4 py-6 text-center text-[13px] text-foreground-secondary shadow-sm">
+                The history loads with the queue above.
+              </p>
+            ) : (
               <DataTable
                 columns={decidedColumns}
                 data={decidedRows}
@@ -476,13 +515,15 @@ export function ChangeApprovals({
                 // The mockup pages History; "All" brings back the every-row
                 // list the page showed before it was paged.
                 allPageSize
-                footerText={({ shown, total }) => `Showing ${shown} of ${total}`}
+                footerText={({ shown, total }) =>
+                  `Showing ${shown} of ${total}`
+                }
                 renderRowCard={(r) => <HistoryCard a={r} />}
                 emptyTitle="Nothing has been decided yet."
                 emptyHint="Approved and rejected changes land here once someone weighs in."
                 ariaLive="decided change approvals"
               />
-              )}
+            )}
           </section>
         </div>
 
@@ -534,8 +575,7 @@ function PendingCard({
   const actionable = (canDecide || a.action === "role.grant_admin") && !mine;
   // The server says whether this caller may approve (N6); a row from an
   // older server falls back to the role rule.
-  const mayApprove =
-    a.may_approve ?? mayApproveAction(session.role, a.action);
+  const mayApprove = a.may_approve ?? mayApproveAction(session.role, a.action);
   // "Waiting on you" only when this caller may approve it (D2): not a grant
   // that would elevate them, nor one filed with a token they minted.
   const waitingOnYou = actionable && mayApprove;
@@ -572,7 +612,9 @@ function PendingCard({
     <article
       className={cn(
         "border-l-[3px]",
-        open ? "border-l-ring bg-[color-mix(in_srgb,var(--primary)_9%,var(--card))]" : "border-l-transparent",
+        open
+          ? "border-l-ring bg-[color-mix(in_srgb,var(--primary)_9%,var(--card))]"
+          : "border-l-transparent",
       )}
       aria-label={`${ACTION_LABEL[a.action] ?? a.action} requested by ${a.requested_by_email}`}
     >
@@ -592,9 +634,14 @@ function PendingCard({
             {autoElevationLine(a, mine) ? (
               <>{autoElevationLine(a, mine)}</>
             ) : paramsLine(a) ? (
-              <>{mine ? "want" : "wants"} to {lowerFirst(paramsLine(a))}</>
+              <>
+                {mine ? "want" : "wants"} to {lowerFirst(paramsLine(a))}
+              </>
             ) : (
-              <>{mine ? "asked for" : "asks for"}: {ACTION_LABEL[a.action] ?? a.action.toLowerCase()}</>
+              <>
+                {mine ? "asked for" : "asks for"}:{" "}
+                {ACTION_LABEL[a.action] ?? a.action.toLowerCase()}
+              </>
             )}
           </div>
           <div className="mt-[3px] flex flex-wrap items-center gap-1.5 text-[12.5px] text-muted-foreground">
@@ -616,7 +663,10 @@ function PendingCard({
           {/* Closed, the reason stays readable at a glance (it was in the
               row at 934ea2b); open, it moves to the quote beside the diff. */}
           {a.reason && !open ? (
-            <p className="mt-1 truncate text-[12.5px] text-foreground-secondary" title={a.reason}>
+            <p
+              className="mt-1 truncate text-[12.5px] text-foreground-secondary"
+              title={a.reason}
+            >
               <span className="font-medium">Why:</span> {a.reason}
             </p>
           ) : null}
@@ -689,31 +739,41 @@ function PendingCard({
               </div>
             ) : null}
             {a.action === "bundle.publish" ? (
-              <ImpactCard read={impact.data} loading={impact.loading && !impact.data} />
+              <ImpactCard
+                read={impact.data}
+                loading={impact.loading && !impact.data}
+              />
             ) : null}
           </div>
           <div className="border-t border-dashed border-input pt-3.5 lg:col-span-2">
             {mine ? (
               <p className="text-[12.5px] text-muted-foreground">
-                Your own request: a second, different person must decide it. You can
-                cancel it above.
+                Your own request: a second, different person must decide it. You
+                can cancel it above.
               </p>
             ) : !actionable ? (
               <p className="text-[12.5px] text-muted-foreground">
                 Only a decider who is not the requester can act.
               </p>
             ) : null}
-            {mine || !actionable ? null : a.action === "role.grant_admin" && decidable ? (
+            {mine || !actionable ? null : a.action === "role.grant_admin" &&
+              decidable ? (
               <p className="mb-2 text-[12.5px] text-muted-foreground">
-                Any member of this workspace other than the person who asked and the person it
-                promotes can approve this.
+                Any member of this workspace other than the person who asked and
+                the person it promotes can approve this.
               </p>
             ) : null}
             {mine || !actionable ? null : decidable ? (
               <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`note-${a.id}`} className="text-[13px] font-medium">
-                    Your note <span className="font-normal text-muted-foreground">(optional)</span>
+                  <Label
+                    htmlFor={`note-${a.id}`}
+                    className="text-[13px] font-medium"
+                  >
+                    Your note{" "}
+                    <span className="font-normal text-muted-foreground">
+                      (optional)
+                    </span>
                   </Label>
                   <Textarea
                     id={`note-${a.id}`}
@@ -745,7 +805,10 @@ function PendingCard({
                   >
                     {/* A disabled button takes no hover, so the wrapper
                         carries the reason. */}
-                    <span className="inline-flex" tabIndex={!mayApprove ? 0 : undefined}>
+                    <span
+                      className="inline-flex"
+                      tabIndex={!mayApprove ? 0 : undefined}
+                    >
                       <Button
                         type="button"
                         size="sm"
@@ -759,15 +822,18 @@ function PendingCard({
                   </InfoTooltip>
                 </div>
                 {!mayApprove && a.why_not_approve ? (
-                  <p className="text-[12.5px] text-muted-foreground sm:col-span-2" role="note">
+                  <p
+                    className="text-[12.5px] text-muted-foreground sm:col-span-2"
+                    role="note"
+                  >
                     {whyNot}
                   </p>
                 ) : null}
               </div>
             ) : (
               <p className="text-[13px] text-foreground-secondary">
-                This request expired; ask {a.requested_by_email || "the requester"} to propose it
-                again.
+                This request expired; ask{" "}
+                {a.requested_by_email || "the requester"} to propose it again.
               </p>
             )}
           </div>
@@ -805,13 +871,22 @@ function diffValue(v: unknown): string {
 
 /** A replayed change's facts, as the server wrote them; anything that is
  *  not a label and a value is dropped. */
-export function replayFacts(p: Record<string, unknown>): Array<{ label: string; value: string }> {
+export function replayFacts(
+  p: Record<string, unknown>,
+): Array<{ label: string; value: string }> {
   const raw = p.facts;
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((f) =>
-    f && typeof f === "object" && typeof (f as { label?: unknown }).label === "string" &&
+    f &&
+    typeof f === "object" &&
+    typeof (f as { label?: unknown }).label === "string" &&
     typeof (f as { value?: unknown }).value === "string"
-      ? [{ label: (f as { label: string }).label, value: (f as { value: string }).value }]
+      ? [
+          {
+            label: (f as { label: string }).label,
+            value: (f as { value: string }).value,
+          },
+        ]
       : [],
   );
 }
@@ -826,12 +901,18 @@ function DiffBox({ a }: { a: ChangeApproval }) {
     const speed = String(p.speed ?? "standard");
     const n = Number(p.policies ?? 0);
     const scope = p.device_group_id ? "one device group" : "all devices";
-    lines.push({ field: "Publish", value: `${speed} rollout of ${n} policies to ${scope}` });
-    if (typeof p.source_version === "number") lines.push({ field: "From", value: `v${p.source_version}` });
-    if (typeof p.target_version === "number") lines.push({ field: "To", value: `v${p.target_version}` });
+    lines.push({
+      field: "Publish",
+      value: `${speed} rollout of ${n} policies to ${scope}`,
+    });
+    if (typeof p.source_version === "number")
+      lines.push({ field: "From", value: `v${p.source_version}` });
+    if (typeof p.target_version === "number")
+      lines.push({ field: "To", value: `v${p.target_version}` });
     // The request carries the scope, speed, note and policy count -- no
     // action -- so nothing else is claimed here.
-    if (typeof p.note === "string" && p.note.trim()) lines.push({ field: "Note", value: p.note });
+    if (typeof p.note === "string" && p.note.trim())
+      lines.push({ field: "Note", value: p.note });
   } else if (replay) {
     // A replayed change (role grant, integration): its server-written
     // summary is the change, and its facts say what it does -- the
@@ -840,7 +921,8 @@ function DiffBox({ a }: { a: ChangeApproval }) {
     // applies, so it is never shown, and the route and path values are
     // internal.
     lines.push({ field: "Change", value: String(p.summary) });
-    for (const f of replayFacts(p)) lines.push({ field: f.label, value: f.value });
+    for (const f of replayFacts(p))
+      lines.push({ field: f.label, value: f.value });
     if (typeof p.sealed === "string" && p.sealed)
       lines.push({
         field: "Secrets",
@@ -860,9 +942,10 @@ function DiffBox({ a }: { a: ChangeApproval }) {
         value: "It runs as the approver, with every check repeated.",
       });
   } else {
-    for (const [k, v] of Object.entries(p)) if (v !== undefined && v !== null) {
-      lines.push({ field: humanize(k), value: diffValue(v) });
-    }
+    for (const [k, v] of Object.entries(p))
+      if (v !== undefined && v !== null) {
+        lines.push({ field: humanize(k), value: diffValue(v) });
+      }
   }
 
   return (
@@ -881,7 +964,9 @@ function DiffBox({ a }: { a: ChangeApproval }) {
         )}
       </div>
       {lines.length === 0 ? (
-        <p className="px-3 py-2 font-sans text-[13px] text-muted-foreground">No detail.</p>
+        <p className="px-3 py-2 font-sans text-[13px] text-muted-foreground">
+          No detail.
+        </p>
       ) : (
         <ul>
           {lines.map((l, i) => (
@@ -892,7 +977,12 @@ function DiffBox({ a }: { a: ChangeApproval }) {
                 l.sign === "+" && "bg-tone-success-bg text-tone-success-fg",
               )}
             >
-              <span aria-hidden="true" className="text-center text-muted-foreground">{l.sign ?? ""}</span>
+              <span
+                aria-hidden="true"
+                className="text-center text-muted-foreground"
+              >
+                {l.sign ?? ""}
+              </span>
               <span className="text-muted-foreground">{l.field}</span>
               <span className="min-w-0 break-words">{l.value}</span>
             </li>
@@ -905,12 +995,20 @@ function DiffBox({ a }: { a: ChangeApproval }) {
 
 /** The last-week simulation for a publish: its result, or why there is none
  *  (the mockup's separate "Last 7 days" card). */
-function ImpactCard({ read, loading }: { read?: ImpactRead; loading: boolean }) {
+function ImpactCard({
+  read,
+  loading,
+}: {
+  read?: ImpactRead;
+  loading: boolean;
+}) {
   const impact = read?.result;
   return (
     <div className="rounded-[10px] border border-border bg-card px-3 py-2.5 text-[13px]">
       {loading ? (
-        <span className="text-muted-foreground">Simulating the last week on the current settings…</span>
+        <span className="text-muted-foreground">
+          Simulating the last week on the current settings…
+        </span>
       ) : impact ? (
         <>
           <b className="font-semibold">Last 7 days:</b> {impact.matched} match
@@ -946,9 +1044,15 @@ function RulesCard({
   onChanged: () => void;
 }) {
   const canConfigure = session.role === "owner" || session.role === "admin";
-  const [message, setMessage] = useState<{ tone: "success" | "error"; text: string }>();
+  const [message, setMessage] = useState<{
+    tone: "success" | "error";
+    text: string;
+  }>();
   const [busy, setBusy] = useState(false);
-  const save = async (change: Parameters<typeof changePolicyApi.set>[0], done: string) => {
+  const save = async (
+    change: Parameters<typeof changePolicyApi.set>[0],
+    done: string,
+  ) => {
     setBusy(true);
     setMessage(undefined);
     try {
@@ -956,7 +1060,10 @@ function RulesCard({
       onChanged();
       setMessage({ tone: "success", text: done });
     } catch (err) {
-      setMessage({ tone: "error", text: err instanceof Error ? err.message : "Could not save the rule" });
+      setMessage({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Could not save the rule",
+      });
     } finally {
       setBusy(false);
     }
@@ -967,30 +1074,55 @@ function RulesCard({
       className="rounded-lg border border-border bg-card p-5 shadow-sm"
       aria-label="Rules"
     >
-      <h3 className="text-[15px] leading-[1.5] font-semibold text-foreground">Rules</h3>
+      <h3 className="text-[15px] leading-[1.5] font-semibold text-foreground">
+        Rules
+      </h3>
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
       <dl className="mt-0.5 flex flex-col divide-y divide-border border-t border-border text-[13px] [&>div:last-child]:pb-0">
         <div className="flex flex-wrap items-start gap-3 py-3">
           <div className="min-w-0 flex-1">
-            <dt className="text-[13.5px] leading-[1.5] font-semibold">Expire unanswered requests after</dt>
+            <dt className="text-[13.5px] leading-[1.5] font-semibold">
+              Expire unanswered requests after
+            </dt>
             <dd className="ms-0 text-[12px] leading-[1.5] text-muted-foreground">
-              A request nobody decides in that time lapses and the requester can propose it
-              again. A change applies to requests made after it.
+              A request nobody decides in that time lapses and the requester can
+              propose it again. A change applies to requests made after it.
             </dd>
           </div>
           <dd className="ms-0 shrink-0">
             {read ? (
-              <span className={cn(!canConfigure || busy ? "pointer-events-none opacity-60" : undefined)}>
+              <span
+                className={cn(
+                  !canConfigure || busy
+                    ? "pointer-events-none opacity-60"
+                    : undefined,
+                )}
+              >
                 <Segmented<"24" | "72" | "168">
                   label="Expire unanswered requests after"
                   value={String(hours) as "24" | "72" | "168"}
                   onChange={(v) =>
-                    void save({ expiry_hours: Number(v) as 24 | 72 | 168 }, `Requests now expire after ${expiryLabel(Number(v))}.`)
+                    void save(
+                      { expiry_hours: Number(v) as 24 | 72 | 168 },
+                      `Requests now expire after ${expiryLabel(Number(v))}.`,
+                    )
                   }
                   options={[
-                    { value: "24", label: "24 h", hint: "A pending request lapses a day after it was made." },
-                    { value: "72", label: "72 h", hint: "A pending request lapses three days after it was made." },
-                    { value: "168", label: "7 d", hint: "A pending request lapses a week after it was made." },
+                    {
+                      value: "24",
+                      label: "24 h",
+                      hint: "A pending request lapses a day after it was made.",
+                    },
+                    {
+                      value: "72",
+                      label: "72 h",
+                      hint: "A pending request lapses three days after it was made.",
+                    },
+                    {
+                      value: "168",
+                      label: "7 d",
+                      hint: "A pending request lapses a week after it was made.",
+                    },
                   ]}
                 />
               </span>
@@ -1001,11 +1133,19 @@ function RulesCard({
         </div>
         <div className="flex flex-wrap items-start gap-3 py-3">
           <div className="min-w-0 flex-1">
-            <dt className="text-[13.5px] leading-[1.5] font-semibold">Tell approvers by</dt>
+            <dt className="text-[13.5px] leading-[1.5] font-semibold">
+              Tell approvers by
+            </dt>
             <dd className="ms-0 text-[12px] leading-[1.5] text-muted-foreground">
-              {read ? approverChannels(read) : "Each approver's own notification settings."}
-              {read && read.approvers === 0 ? " Nobody else holds that role yet." : ""}
-              {" An Owner or Admin grant also tells every other member when no one in that role could approve it."}
+              {read
+                ? approverChannels(read)
+                : "Each approver's own notification settings."}
+              {read && read.approvers === 0
+                ? " Nobody else holds that role yet."
+                : ""}
+              {
+                " An Owner or Admin grant also tells every other member when no one in that role could approve it."
+              }
             </dd>
             {read && canConfigure ? (
               <dd className="ms-0 mt-1.5">
@@ -1018,7 +1158,10 @@ function RulesCard({
                     disabled={busy}
                     onChange={(e) =>
                       void save(
-                        { notify_roles: e.target.value as "owners_admins" | "owners" },
+                        {
+                          notify_roles: e.target.value as
+                            "owners_admins" | "owners",
+                        },
                         e.target.value === "owners"
                           ? "Only Owners are told a change is waiting."
                           : "Owners and Admins are told a change is waiting.",
@@ -1045,11 +1188,13 @@ function RulesCard({
         </div>
         <div className="flex items-start gap-3 py-3">
           <div className="min-w-0 flex-1">
-            <dt className="text-[13.5px] leading-[1.5] font-semibold">Emergency access</dt>
+            <dt className="text-[13.5px] leading-[1.5] font-semibold">
+              Emergency access
+            </dt>
             <dd className="ms-0 text-[12px] leading-[1.5] text-muted-foreground">
-              An analyst&apos;s break-glass elevation can wait for a second person when the
-              owner turns the two-person rule on; every change made with it is still
-              recorded.
+              An analyst&apos;s break-glass elevation can wait for a second
+              person when the owner turns the two-person rule on; every change
+              made with it is still recorded.
             </dd>
           </div>
           <dd className="ms-0 shrink-0 pt-0.5">
@@ -1076,7 +1221,10 @@ function OutcomeBadge({ a }: { a: ChangeApproval }) {
 
 /** "26 h" / "40 min" / "3 d": how long the oldest request has waited. */
 function waitedFor(iso: string, now = Date.now()): string {
-  const minutes = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000));
+  const minutes = Math.max(
+    0,
+    Math.round((now - new Date(iso).getTime()) / 60_000),
+  );
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.round(minutes / 60);
   return hours < 48 ? `${hours} h` : `${Math.round(hours / 24)} d`;
@@ -1099,16 +1247,24 @@ function HistoryCard({ a }: { a: ChangeApproval }) {
         <span title={at ? absoluteTime(at) : ""}>{dayLabel(at)}</span>
       </div>
       <div className="text-[12.5px] text-foreground-secondary">
-        Asked by {a.requested_by_email || "—"} · decided by {a.decided_by_email || "—"}
+        Asked by {a.requested_by_email || "—"} · decided by{" "}
+        {a.decided_by_email || "—"}
       </div>
       {a.reason ? (
-        <div className="text-[12.5px] text-foreground-secondary" title={a.reason}>
+        <div
+          className="text-[12.5px] text-foreground-secondary"
+          title={a.reason}
+        >
           <span className="font-medium">Why:</span> {shortText(a.reason, 120)}
         </div>
       ) : null}
       {a.decision_note ? (
-        <div className="text-[12.5px] text-foreground-secondary" title={a.decision_note}>
-          <span className="font-medium">Note:</span> {shortText(a.decision_note, 120)}
+        <div
+          className="text-[12.5px] text-foreground-secondary"
+          title={a.decision_note}
+        >
+          <span className="font-medium">Note:</span>{" "}
+          {shortText(a.decision_note, 120)}
         </div>
       ) : null}
     </div>
@@ -1139,7 +1295,8 @@ const SETTING_TITLE: Partial<Record<ChangeAction, string>> = {
 const SETTING_SUB: Partial<Record<ChangeAction, string>> = {
   "role.grant_admin":
     "On by default. Waits for another member of this workspace (any role, never the person asking or the person promoted); other role changes apply straight away.",
-  "integration.change": "SIEM, ticketing and playbooks wait for a second person.",
+  "integration.change":
+    "SIEM, ticketing and playbooks wait for a second person.",
 };
 const SETTING_SUB_DIRECT: Partial<Record<ChangeAction, string>> = {
   "role.grant_admin":
@@ -1149,20 +1306,29 @@ const SETTING_SUB_DIRECT: Partial<Record<ChangeAction, string>> = {
 
 /** H4 / CA-2: what switching each gate off exposes, for the confirm. */
 const LOWER_EXPOSES: Record<ChangeAction, string> = {
-  "enforcement.disable": "One person alone can turn enforcement off across every device.",
-  "retention.change": "One person alone can shorten retention, and the next sweep deletes the older data for good.",
+  "enforcement.disable":
+    "One person alone can turn enforcement off across every device.",
+  "retention.change":
+    "One person alone can shorten retention, and the next sweep deletes the older data for good.",
   "billing.change": "One person alone can change the billing plan.",
   "bundle.publish": "One person alone can publish policies to every device.",
   "agent.secrets.rotate": "One person alone can rotate every agent secret.",
-  "patch.expedite": "One person alone can push a known-exploited patch past the rollout rings.",
+  "patch.expedite":
+    "One person alone can push a known-exploited patch past the rollout rings.",
   "breakglass.activate": "One person alone can take break-glass access.",
   "role.grant_admin":
     "One person alone can make anyone an Owner or Admin: on Members, by invitation, through SSO, SAML or SCIM mappings, and with Admin-level API keys and service accounts.",
-  "integration.change": "One person alone can change where incidents and evidence are sent (SIEM, ticketing and playbooks).",
+  "integration.change":
+    "One person alone can change where incidents and evidence are sent (SIEM, ticketing and playbooks).",
 };
 
 /** A lowering waiting for its confirm. */
-type Lowering = { title: string; exposes: string; confirmLabel: string; run: () => Promise<void> };
+type Lowering = {
+  title: string;
+  exposes: string;
+  confirmLabel: string;
+  run: () => Promise<void>;
+};
 
 /**
  * Lowering a gate is at least as hard as using it (H4): a confirm saying
@@ -1188,9 +1354,10 @@ function LowerConfirm({
         <AlertDialogHeader>
           <AlertDialogTitle>{lowering.title}</AlertDialogTitle>
           <AlertDialogDescription>
-            {lowering.exposes} Requests already waiting stay in the queue until someone decides
-            them. Next you confirm it&apos;s you with your authenticator app or passkey and say
-            why; the reason goes in the Audit log. You can turn it back on at any time.
+            {lowering.exposes} Requests already waiting stay in the queue until
+            someone decides them. Next you confirm it&apos;s you with your
+            authenticator app or passkey and say why; the reason goes in the
+            Audit log. You can turn it back on at any time.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
@@ -1245,7 +1412,10 @@ function SettingsCard({
   const [lowering, setLowering] = useState<Lowering>();
   const locked = policy?.policy.security_locked ?? false;
   const scope = policy?.policy.publish_scope ?? "all_rings";
-  const setPolicy = async (change: Parameters<typeof changePolicyApi.set>[0], done: string) => {
+  const setPolicy = async (
+    change: Parameters<typeof changePolicyApi.set>[0],
+    done: string,
+  ) => {
     setMessage(undefined);
     try {
       await changePolicyApi.set(change);
@@ -1253,7 +1423,10 @@ function SettingsCard({
       settings.reload();
       setMessage({ tone: "success", text: done });
     } catch (err) {
-      setMessage({ tone: "error", text: err instanceof Error ? err.message : "Could not change the rule" });
+      setMessage({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Could not change the rule",
+      });
     }
   };
 
@@ -1279,7 +1452,10 @@ function SettingsCard({
 
   if (settings.loading && !settings.data)
     return (
-      <section className="rounded-lg border border-border bg-card p-5 shadow-sm" aria-label="What needs approval">
+      <section
+        className="rounded-lg border border-border bg-card p-5 shadow-sm"
+        aria-label="What needs approval"
+      >
         <h3 className="text-[15px] font-semibold">What needs approval</h3>
         <div className="mt-3 flex flex-col gap-2.5" aria-hidden="true">
           {CHANGE_ACTIONS.map((a) => (
@@ -1290,10 +1466,19 @@ function SettingsCard({
     );
   if (settings.error && !settings.data)
     return (
-      <section className="rounded-lg border border-border bg-card shadow-sm" aria-label="What needs approval">
-        <h3 className="px-5 pt-5 text-[15px] font-semibold">What needs approval</h3>
+      <section
+        className="rounded-lg border border-border bg-card shadow-sm"
+        aria-label="What needs approval"
+      >
+        <h3 className="px-5 pt-5 text-[15px] font-semibold">
+          What needs approval
+        </h3>
         <div className="p-2">
-          <ErrorState what="approval settings" hint={settings.error} onRetry={settings.reload} />
+          <ErrorState
+            what="approval settings"
+            hint={settings.error}
+            onRetry={settings.reload}
+          />
         </div>
       </section>
     );
@@ -1306,79 +1491,108 @@ function SettingsCard({
       aria-label="What needs approval"
     >
       <div className="px-5 pt-[18px] pb-1.5">
-      <h3 className="text-[15px] leading-[1.5] font-semibold">What needs approval</h3>
-      <p className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">
-        Owners and admins can turn a two-person approval on. Only an owner can switch one
-        off, after a confirm, a fresh second factor and a reason for the Audit log.
-      </p>
-      {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
-      {lowering ? <LowerConfirm lowering={lowering} onClose={() => setLowering(undefined)} /> : null}
-      {s?.warnings["enforcement.disable"] ? (
-        <div className="mt-2.5 rounded-md border border-tone-warning-dot/40 bg-tone-warning-bg px-3 py-2 text-[12.5px] text-tone-warning-fg">
-          {s.warnings["enforcement.disable"]}
-        </div>
-      ) : null}
+        <h3 className="text-[15px] leading-[1.5] font-semibold">
+          What needs approval
+        </h3>
+        <p className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">
+          Owners and admins can turn a two-person approval on. Only an owner can
+          switch one off, after a confirm, a fresh second factor and a reason
+          for the Audit log.
+        </p>
+        {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
+        {lowering ? (
+          <LowerConfirm
+            lowering={lowering}
+            onClose={() => setLowering(undefined)}
+          />
+        ) : null}
+        {s?.warnings["enforcement.disable"] ? (
+          <div className="mt-2.5 rounded-md border border-tone-warning-dot/40 bg-tone-warning-bg px-3 py-2 text-[12.5px] text-tone-warning-fg">
+            {s.warnings["enforcement.disable"]}
+          </div>
+        ) : null}
       </div>
       <div className="flex flex-col divide-y divide-border border-t border-border">
         {SETTINGS_ORDER.map((action) => {
           if (action === "lock")
             return policy ? (
               <Fragment key="lock">
-
-          <div className="flex items-center gap-3 px-5 py-3">
-            <div className="min-w-0 flex-1">
-              <div className="text-[13.5px] leading-[1.5] font-semibold">Security controls</div>
-              <div className="text-[12px] leading-[1.5] text-muted-foreground">
-                {locked ? (
-                  <span className="inline-flex items-start gap-1">
-                    <Lock aria-hidden="true" className="mt-[3px] size-3.5 shrink-0" />
-                    Always on: rotating agent secrets and turning enforcement off always need a second approver
-                  </span>
-                ) : (
-                  "Lock rotating agent secrets and turning enforcement off behind a second approver"
-                )}
-              </div>
-            </div>
-            <InfoTooltip
-              text={
-                locked
-                  ? "Locked on: those two switches below can't be turned off. Only an owner can unlock it."
-                  : "When on, rotating agent secrets and turning enforcement off always need a second approver and can't be switched off one by one."
-              }
-            >
-              <span className="inline-flex" tabIndex={0}>
-                <Switch
-                  checked={locked}
-                  onCheckedChange={(v) =>
-                    v
-                      ? void setPolicy({ security_locked: true }, "Security approvals are locked on.")
-                      : setLowering({
-                          title: "Unlock the security approvals?",
-                          exposes:
-                            "Rotating agent secrets and turning enforcement off can then be switched to apply directly, one by one.",
-                          confirmLabel: "Unlock",
-                          run: () =>
-                            setPolicy({ security_locked: false }, "Security approvals can be switched one by one again."),
-                        })
-                  }
-                  aria-label="Security controls: always need a second approver"
-                  disabled={!canConfigure || (locked && !isOwner)}
-                />
-              </span>
-            </InfoTooltip>
-          </div>
-                      </Fragment>
+                <div className="flex items-center gap-3 px-5 py-3">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[13.5px] leading-[1.5] font-semibold">
+                      Security controls
+                    </div>
+                    <div className="text-[12px] leading-[1.5] text-muted-foreground">
+                      {locked ? (
+                        <span className="inline-flex items-start gap-1">
+                          <Lock
+                            aria-hidden="true"
+                            className="mt-[3px] size-3.5 shrink-0"
+                          />
+                          Always on: rotating agent secrets and turning
+                          enforcement off always need a second approver
+                        </span>
+                      ) : (
+                        "Lock rotating agent secrets and turning enforcement off behind a second approver"
+                      )}
+                    </div>
+                  </div>
+                  <InfoTooltip
+                    text={
+                      locked
+                        ? "Locked on: those two switches below can't be turned off. Only an owner can unlock it."
+                        : "When on, rotating agent secrets and turning enforcement off always need a second approver and can't be switched off one by one."
+                    }
+                  >
+                    <span className="inline-flex" tabIndex={0}>
+                      <Switch
+                        checked={locked}
+                        onCheckedChange={(v) =>
+                          v
+                            ? void setPolicy(
+                                { security_locked: true },
+                                "Security approvals are locked on.",
+                              )
+                            : setLowering({
+                                title: "Unlock the security approvals?",
+                                exposes:
+                                  "Rotating agent secrets and turning enforcement off can then be switched to apply directly, one by one.",
+                                confirmLabel: "Unlock",
+                                run: () =>
+                                  setPolicy(
+                                    { security_locked: false },
+                                    "Security approvals can be switched one by one again.",
+                                  ),
+                              })
+                        }
+                        aria-label="Security controls: always need a second approver"
+                        disabled={!canConfigure || (locked && !isOwner)}
+                      />
+                    </span>
+                  </InfoTooltip>
+                </div>
+              </Fragment>
             ) : null;
           const mode = s?.settings[action] ?? "direct";
           const warning = s?.warnings[action];
           const lockedRow =
-            locked && (action === "agent.secrets.rotate" || action === "enforcement.disable");
-          const pilotOnly = action === "bundle.publish" && mode === "two_person" && scope === "beyond_pilot";
+            locked &&
+            (action === "agent.secrets.rotate" ||
+              action === "enforcement.disable");
+          const pilotOnly =
+            action === "bundle.publish" &&
+            mode === "two_person" &&
+            scope === "beyond_pilot";
           return (
-            <div key={action} className="flex flex-wrap items-center gap-3 px-5 py-3">
+            <div
+              key={action}
+              className="flex flex-wrap items-center gap-3 px-5 py-3"
+            >
               <div className="min-w-0 flex-1">
                 <div className="text-[13.5px] leading-[1.5] font-semibold">
-                  {pilotOnly ? "Policies on broad or general rings" : (SETTING_TITLE[action] ?? ACTION_LABEL[action])}
+                  {pilotOnly
+                    ? "Policies on broad or general rings"
+                    : (SETTING_TITLE[action] ?? ACTION_LABEL[action])}
                 </div>
                 <div className="text-[12px] leading-[1.5] text-muted-foreground">
                   {lockedRow ? (
@@ -1388,16 +1602,22 @@ function SettingsCard({
                     </span>
                   ) : pilotOnly ? (
                     "Pilot ring changes apply straight away; widening past the pilot ring waits for a second person."
-                  ) : mode === "two_person"
-                    ? (warning ??
-                      (action === "bundle.publish"
-                        ? "Every publish and restore waits for a second person. Rolling back a rollout never does."
-                        : (SETTING_SUB[action] ?? "Waits for a second person to decide it.")))
-                    : action === "bundle.publish"
-                      ? "Applies directly, except an emergency publish, which always waits for a second person."
-                      : (SETTING_SUB_DIRECT[action] ?? "Applies directly; no approval.")}
+                  ) : mode === "two_person" ? (
+                    (warning ??
+                    (action === "bundle.publish"
+                      ? "Every publish and restore waits for a second person. Rolling back a rollout never does."
+                      : (SETTING_SUB[action] ??
+                        "Waits for a second person to decide it.")))
+                  ) : action === "bundle.publish" ? (
+                    "Applies directly, except an emergency publish, which always waits for a second person."
+                  ) : (
+                    (SETTING_SUB_DIRECT[action] ??
+                    "Applies directly; no approval.")
+                  )}
                 </div>
-                {action === "role.grant_admin" && mode === "two_person" && policy?.grant_admin_approvers !== undefined ? (
+                {action === "role.grant_admin" &&
+                mode === "two_person" &&
+                policy?.grant_admin_approvers !== undefined ? (
                   <div className="mt-1 text-[12px] leading-[1.5] text-muted-foreground">
                     <InfoTooltip text="Every other active member who signs in to the console, of any role. Service accounts and API keys never count.">
                       <span tabIndex={0}>
@@ -1408,15 +1628,25 @@ function SettingsCard({
                     </InfoTooltip>
                   </div>
                 ) : null}
-                {action === "bundle.publish" && mode === "two_person" && policy ? (
-                  <div className={cn("mt-1.5", !canConfigure ? "pointer-events-none opacity-60" : undefined)}>
+                {action === "bundle.publish" &&
+                mode === "two_person" &&
+                policy ? (
+                  <div
+                    className={cn(
+                      "mt-1.5",
+                      !canConfigure
+                        ? "pointer-events-none opacity-60"
+                        : undefined,
+                    )}
+                  >
                     <Segmented<"all_rings" | "beyond_pilot">
                       label="Which publishes need a second person"
                       value={scope}
                       onChange={(v) =>
                         v === "beyond_pilot"
                           ? setLowering({
-                              title: "Let publishes reach the pilot ring without a second person?",
+                              title:
+                                "Let publishes reach the pilot ring without a second person?",
                               exposes:
                                 "One person alone can then publish policies to the pilot ring's devices; only widening past it waits.",
                               confirmLabel: "Narrow the approval",
@@ -1426,11 +1656,22 @@ function SettingsCard({
                                   "Publishes start on the pilot ring at once; widening past it waits for a second person.",
                                 ),
                             })
-                          : void setPolicy({ publish_scope: v }, "Every publish waits for a second person before it starts.")
+                          : void setPolicy(
+                              { publish_scope: v },
+                              "Every publish waits for a second person before it starts.",
+                            )
                       }
                       options={[
-                        { value: "all_rings", label: "Every ring", hint: "A publish waits for a second person before it reaches any device." },
-                        { value: "beyond_pilot", label: "Broad and general only", hint: "A publish starts on the pilot ring at once and stops there; widening it waits for a second person. Only an owner can choose this." },
+                        {
+                          value: "all_rings",
+                          label: "Every ring",
+                          hint: "A publish waits for a second person before it reaches any device.",
+                        },
+                        {
+                          value: "beyond_pilot",
+                          label: "Broad and general only",
+                          hint: "A publish starts on the pilot ring at once and stops there; widening it waits for a second person. Only an owner can choose this.",
+                        },
                       ]}
                     />
                   </div>
@@ -1441,11 +1682,16 @@ function SettingsCard({
                   return (
                     <InfoTooltip text="Can't be turned off while security approvals are locked on; an owner can unlock them above.">
                       <span className="inline-flex" tabIndex={0}>
-                        <Switch checked aria-label={`${ACTION_LABEL[action]}: two-person approval`} disabled />
+                        <Switch
+                          checked
+                          aria-label={`${ACTION_LABEL[action]}: two-person approval`}
+                          disabled
+                        />
                       </span>
                     </InfoTooltip>
                   );
-                const ownerOnly = canConfigure && mode === "two_person" && !isOwner;
+                const ownerOnly =
+                  canConfigure && mode === "two_person" && !isOwner;
                 // round 4: say how many others could approve an Owner/Admin grant.
                 const sw = (
                   <Switch
@@ -1461,7 +1707,9 @@ function SettingsCard({
                           })
                     }
                     aria-label={`${ACTION_LABEL[action]}: two-person approval`}
-                    disabled={!canConfigure || (mode === "two_person" && !isOwner)}
+                    disabled={
+                      !canConfigure || (mode === "two_person" && !isOwner)
+                    }
                   />
                 );
                 // A disabled switch takes no hover, so the wrapper carries
@@ -1485,7 +1733,8 @@ function SettingsCard({
         })}
       </div>
       <p className="border-t border-border px-5 py-3 text-[12px] text-muted-foreground">
-        Always need a second person: high-tier scripts, unattended remote sessions
+        Always need a second person: high-tier scripts, unattended remote
+        sessions
         {", and break-glass when the owner requires it."}
       </p>
       {!canConfigure ? (

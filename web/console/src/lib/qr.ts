@@ -27,8 +27,8 @@ const ECC_PER_BLOCK_M = [
   28, 28, 28,
 ];
 const BLOCKS_M = [
-  -1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17,
-  17, 18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49,
+  -1, 1, 1, 1, 2, 2, 4, 4, 4, 5, 5, 5, 8, 9, 9, 10, 10, 11, 13, 14, 16, 17, 17,
+  18, 20, 21, 23, 25, 26, 28, 29, 31, 33, 35, 37, 38, 40, 43, 45, 47, 49,
 ];
 // The two format bits that name level M.
 const FORMAT_BITS_M = 0;
@@ -128,7 +128,10 @@ function addEccAndInterleave(data: number[], ver: number): number[] {
   const divisor = rsDivisor(eccLen);
   const all: number[][] = [];
   for (let i = 0, k = 0; i < blocks; i++) {
-    const dat = data.slice(k, k + shortLen - eccLen + (i < shortBlocks ? 0 : 1));
+    const dat = data.slice(
+      k,
+      k + shortLen - eccLen + (i < shortBlocks ? 0 : 1),
+    );
     k += dat.length;
     const ecc = rsRemainder(dat, divisor);
     if (i < shortBlocks) dat.push(0);
@@ -187,8 +190,7 @@ function penalty(m: boolean[][]): number {
       // N3: a 1:1:3:1:1 finder-like run with four light modules on a side.
       for (let x = 0; x + 6 < size; x++) {
         if (!FINDER_LIKE.every((c, i) => at(x + i, y) === c)) continue;
-        const lightBefore =
-          x >= 4 && [1, 2, 3, 4].every((i) => !at(x - i, y));
+        const lightBefore = x >= 4 && [1, 2, 3, 4].every((i) => !at(x - i, y));
         const lightAfter =
           x + 10 < size && [7, 8, 9, 10].every((i) => !at(x + i, y));
         if (lightBefore || lightAfter) score += 40;

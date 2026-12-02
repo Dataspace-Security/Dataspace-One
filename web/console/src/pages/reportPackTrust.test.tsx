@@ -1,7 +1,17 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { AttestSheet, PackSigningKeyBlock, ProfilesList } from "./reportPackTrust";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import {
+  AttestSheet,
+  PackSigningKeyBlock,
+  ProfilesList,
+} from "./reportPackTrust";
 import type { ReportPack } from "../lib/api";
 import {
   reportPackTrustApi,
@@ -80,7 +90,10 @@ describe("PackSigningKeyBlock", () => {
   it("says a deployment without a key is unsigned, never a failure", () => {
     render(
       <PackSigningKeyBlock
-        signingKey={fakeState({ signed: false, note: "no key loaded" } satisfies ReportPackSigningKey)}
+        signingKey={fakeState({
+          signed: false,
+          note: "no key loaded",
+        } satisfies ReportPackSigningKey)}
       />,
     );
     expect(screen.getByText(/unsigned/i)).toBeTruthy();

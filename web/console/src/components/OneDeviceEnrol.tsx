@@ -123,20 +123,25 @@ export function OneDeviceEnrol({
   const [groupId, setGroupId] = useState("");
   const [expiryDays, setExpiryDays] = useState<number>(EXPIRY_CHOICES[0].days);
   const [token, setToken] = useState<CreatedToken | undefined>();
-  const [minted, setMinted] = useState<{ at: number; groupId: string } | undefined>();
+  const [minted, setMinted] = useState<
+    { at: number; groupId: string } | undefined
+  >();
   const [joined, setJoined] = useState<Device | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [copied, setCopied] = useState(false);
   const [qrOpen, setQrOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const pending = useRef<Promise<CreatedToken> | undefined>(undefined);
-  const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
   useEffect(() => () => clearTimeout(copiedTimer.current), []);
 
   const groupName = (id: string) =>
     id ? (groups.find((g) => g.ID === id)?.Name ?? "a group") : "Tenant-wide";
   const expiryLabel =
-    EXPIRY_CHOICES.find((e) => e.days === expiryDays)?.label ?? `${expiryDays} days`;
+    EXPIRY_CHOICES.find((e) => e.days === expiryDays)?.label ??
+    `${expiryDays} days`;
 
   // A new group or lifetime is a new code: the next press mints it.
   const reset = () => {
@@ -214,7 +219,9 @@ export function OneDeviceEnrol({
       }
       downloadInstaller(file);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the code");
+      setError(
+        err instanceof Error ? err.message : "Could not create the code",
+      );
     }
   };
 
@@ -284,8 +291,7 @@ export function OneDeviceEnrol({
   const placeholderNote = !token ? (
     <p className="m-0 mt-1.5 text-xs text-muted-foreground">
       <span className="font-mono">{CODE_PLACEHOLDER}</span> is the single-use
-      code. It is made when you copy, download or send the command, not
-      before.
+      code. It is made when you copy, download or send the command, not before.
     </p>
   ) : null;
 
@@ -293,7 +299,10 @@ export function OneDeviceEnrol({
 
   const waitingTooLong = !!minted && now - minted.at >= JOIN_PATIENCE_MS;
   const joinedAgo = joined
-    ? Math.max(0, Math.round((now - new Date(joined.EnrolledAt).getTime()) / 1000))
+    ? Math.max(
+        0,
+        Math.round((now - new Date(joined.EnrolledAt).getTime()) / 1000),
+      )
     : 0;
 
   const adminOnly = (node: ReactElement) =>
@@ -330,7 +339,9 @@ export function OneDeviceEnrol({
                 aria-checked={selected}
                 disabled={!ok}
                 data-os={c.id}
-                title={trust ? `${c.name}: ${trust.label}. ${trust.hint}` : undefined}
+                title={
+                  trust ? `${c.name}: ${trust.label}. ${trust.hint}` : undefined
+                }
                 onClick={() => setPicked(c.id)}
                 className={cn(
                   "flex min-w-0 items-center gap-3.5 rounded-[10px] border border-border bg-card px-4 py-3.5 text-left outline-none transition-[border-color,box-shadow,background-color]",
@@ -363,10 +374,12 @@ export function OneDeviceEnrol({
                   <OsMark os={c.id} />
                 </IconTile>
                 <span className="flex min-w-0 flex-col">
-                  <span className="text-sm leading-[21px] font-semibold">{c.name}</span>
+                  <span className="text-sm leading-[21px] font-semibold">
+                    {c.name}
+                  </span>
                   <span className="text-xs leading-[18px] text-muted-foreground">
                     {ok
-                      ? c.versions ?? osCaption(c, [])
+                      ? (c.versions ?? osCaption(c, []))
                       : "Not available on this server"}
                   </span>
                   {ok && arches.length > 0 ? (
@@ -383,7 +396,11 @@ export function OneDeviceEnrol({
                   ) : null}
                 </span>
                 {trust ? (
-                  <TrustBadge trust={trust} plain className="ml-auto self-start" />
+                  <TrustBadge
+                    trust={trust}
+                    plain
+                    className="ml-auto self-start"
+                  />
                 ) : null}
               </button>
             );
@@ -457,8 +474,8 @@ export function OneDeviceEnrol({
                   <TrustBadge trust={SCRIPT_TRUST[os]} />
                 </div>
                 <div className="text-xs leading-[18px] text-muted-foreground">
-                  {choice.name} installer · your single-use code is built in,
-                  so the person just runs it
+                  {choice.name} installer · your single-use code is built in, so
+                  the person just runs it
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -560,15 +577,15 @@ export function OneDeviceEnrol({
             meta={
               joined
                 ? `${osDisplay(joined.OS, joined.OSVersion).name} · ${groupName(minted?.groupId ?? "")} · ${
-                    joinedAgo < 120 ? `${joinedAgo} s ago` : `${Math.round(joinedAgo / 60)} min ago`
+                    joinedAgo < 120
+                      ? `${joinedAgo} s ago`
+                      : `${Math.round(joinedAgo / 60)} min ago`
                   }`
                 : undefined
             }
             chip={
               joined ? (
-                <StatusChip tone="success">
-                  {modeLabel(joined.Mode)}
-                </StatusChip>
+                <StatusChip tone="success">{modeLabel(joined.Mode)}</StatusChip>
               ) : undefined
             }
             action={
@@ -602,8 +619,8 @@ export function OneDeviceEnrol({
           <DialogHeader>
             <DialogTitle>Send to device</DialogTitle>
             <DialogDescription>
-              Scan it with a phone to carry the command to the machine, then
-              run it there {choice.hint}. It holds the single-use code: whoever
+              Scan it with a phone to carry the command to the machine, then run
+              it there {choice.hint}. It holds the single-use code: whoever
               scans it can enroll one device.
             </DialogDescription>
           </DialogHeader>
@@ -662,12 +679,20 @@ function ChangePopover({
     <Popover>
       <Hint text="Choose the device group this code enrolls into and how long it stays valid.">
         <PopoverTrigger asChild>
-          <Button type="button" variant="link" size="sm" className="h-auto px-0 text-xs">
+          <Button
+            type="button"
+            variant="link"
+            size="sm"
+            className="h-auto px-0 text-xs"
+          >
             Change
           </Button>
         </PopoverTrigger>
       </Hint>
-      <PopoverContent align="start" className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3">
+      <PopoverContent
+        align="start"
+        className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3"
+      >
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="one-device-group">Device group</Label>
           <GroupPicker

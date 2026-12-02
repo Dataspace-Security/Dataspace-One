@@ -160,7 +160,9 @@ describe("Billing & plan", () => {
     expect(await screen.findByText("INV-2026-0013")).toBeTruthy();
     expect(screen.getByText("INV-2026-0000")).toBeTruthy();
     expect(screen.queryByText(/Rows per page/)).toBeNull();
-    expect(screen.getByText(/The ledger is not readable on this deployment/)).toBeTruthy();
+    expect(
+      screen.getByText(/The ledger is not readable on this deployment/),
+    ).toBeTruthy();
     expect(screen.getByText("not readable")).toBeTruthy();
     // No forecast in the summary: the slot says why there is no figure,
     // and no tax column is drawn (the ledger records no tax).
@@ -179,7 +181,9 @@ describe("Billing & plan", () => {
 
   it("is titled Billing & usage, as the mockup, and sets the PO placeholder in the sans face", async () => {
     page();
-    expect(await screen.findByRole("heading", { level: 1, name: "Billing & usage" })).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Billing & usage" }),
+    ).toBeTruthy();
     const po = await screen.findByLabelText("PO number (optional)");
     expect(po.className).toContain("placeholder:font-sans");
   });
@@ -212,9 +216,13 @@ describe("Billing & plan", () => {
       screen.getByRole("link", { name: /Contact us$/ }).getAttribute("href"),
     ).toMatch(/^mailto:/);
 
-    fireEvent.click(screen.getByRole("button", { name: "Cancel subscription…" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Cancel subscription…" }),
+    );
     expect(screen.getByText("Cancel at period end?")).toBeTruthy();
-    const confirm = screen.getByRole("button", { name: "Cancel at period end" });
+    const confirm = screen.getByRole("button", {
+      name: "Cancel at period end",
+    });
     expect((confirm as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText("Reason"), {
       target: { value: "moving on" },
@@ -233,7 +241,9 @@ describe("Billing & plan", () => {
   it("an owner keeps a subscription that is cancelling", async () => {
     m.billing!.mockResolvedValue(summary({ cancel_at_period_end: true }));
     page("owner");
-    fireEvent.click(await screen.findByRole("button", { name: /Keep subscription/ }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Keep subscription/ }),
+    );
     await waitFor(() => expect(m.keepSubscription).toHaveBeenCalled());
     expect(
       await screen.findByText("Kept. The subscription renews as before."),
@@ -244,8 +254,12 @@ describe("Billing & plan", () => {
     page("admin");
     await screen.findByText("INV-2026-0000");
     expect(screen.queryByRole("button", { name: "Plans" })).toBeNull();
-    expect(screen.queryByRole("button", { name: "Cancel subscription…" })).toBeNull();
-    expect(screen.getByRole("link", { name: /Contact us about seats/ })).toBeTruthy();
+    expect(
+      screen.queryByRole("button", { name: "Cancel subscription…" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("link", { name: /Contact us about seats/ }),
+    ).toBeTruthy();
 
     // Update card is not pre-disabled: the server's answer is the point.
     const update = screen.getByRole("button", { name: "Update card" });
@@ -275,11 +289,17 @@ describe("Billing & plan", () => {
 
   it("a trial shows its end date and days left, or says it has no end date", async () => {
     const ends = new Date(Date.now() + 5 * 86_400_000 - 60_000).toISOString();
-    m.billing!.mockResolvedValue(summary({ plan: "trial", period_ends_at: null, trial_ends_at: ends }));
+    m.billing!.mockResolvedValue(
+      summary({ plan: "trial", period_ends_at: null, trial_ends_at: ends }),
+    );
     page("admin");
-    expect(await screen.findByText(/trial · ends .* · 5 days left/)).toBeTruthy();
+    expect(
+      await screen.findByText(/trial · ends .* · 5 days left/),
+    ).toBeTruthy();
     cleanup();
-    m.billing!.mockResolvedValue(summary({ plan: "trial", period_ends_at: null, trial_ends_at: null }));
+    m.billing!.mockResolvedValue(
+      summary({ plan: "trial", period_ends_at: null, trial_ends_at: null }),
+    );
     page("admin");
     expect(await screen.findByText("trial · no end date")).toBeTruthy();
   });
@@ -334,16 +354,29 @@ describe("Billing & plan", () => {
 describe("deletionCapLabel", () => {
   it("says only a capped plan deletes, and reads a plan's retention promise as a minimum", () => {
     expect(
-      deletionCapLabel({ retention_cap_days: 30, features: ["30-day retention"] }),
+      deletionCapLabel({
+        retention_cap_days: 30,
+        features: ["30-day retention"],
+      }),
     ).toBe("30 days");
     expect(
-      deletionCapLabel({ retention_cap_days: 0, features: ["Warn and block", "1-year retention"] }),
+      deletionCapLabel({
+        retention_cap_days: 0,
+        features: ["Warn and block", "1-year retention"],
+      }),
     ).toBe("None — keeps at least 1 year");
     expect(
-      deletionCapLabel({ retention_cap_days: 0, features: ["Audit export, 7-year retention"] }),
+      deletionCapLabel({
+        retention_cap_days: 0,
+        features: ["Audit export, 7-year retention"],
+      }),
     ).toBe("None — keeps at least 7 years");
-    expect(deletionCapLabel({ retention_cap_days: 0, features: ["Everything"] })).toBe("None");
-    expect(deletionCapLabel({ retention_cap_days: 730, features: [] })).toBe("2 years");
+    expect(
+      deletionCapLabel({ retention_cap_days: 0, features: ["Everything"] }),
+    ).toBe("None");
+    expect(deletionCapLabel({ retention_cap_days: 730, features: [] })).toBe(
+      "2 years",
+    );
   });
 });
 
@@ -352,9 +385,14 @@ describe("Billing extras (GC11)", () => {
     m.billing!.mockResolvedValue(
       summary({
         next_invoice: {
-          at: "2027-04-01T00:00:00Z", plan: "team", cycle: "monthly", seats: 25,
-          period_start: "2027-04-01T00:00:00Z", period_end: "2027-05-01T00:00:00Z",
-          amount_paise: 2300000, currency: "INR",
+          at: "2027-04-01T00:00:00Z",
+          plan: "team",
+          cycle: "monthly",
+          seats: 25,
+          period_start: "2027-04-01T00:00:00Z",
+          period_end: "2027-05-01T00:00:00Z",
+          amount_paise: 2300000,
+          currency: "INR",
         },
       } as never),
     );
@@ -365,6 +403,8 @@ describe("Billing extras (GC11)", () => {
     expect(await screen.findByText(/next invoice · /)).toBeTruthy();
     expect(screen.getByText(/Upcoming · /)).toBeTruthy();
     expect(screen.getByText("Not issued")).toBeTruthy();
-    expect(screen.getByRole("link", { name: /PDF/ }).getAttribute("href")).toBe("/api/v1/billing/invoices/x/pdf");
+    expect(screen.getByRole("link", { name: /PDF/ }).getAttribute("href")).toBe(
+      "/api/v1/billing/invoices/x/pdf",
+    );
   });
 });

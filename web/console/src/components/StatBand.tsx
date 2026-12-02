@@ -153,45 +153,65 @@ function StatCellView({
       className={cn(
         "flex items-center gap-[14px] bg-card px-[22px] py-4",
         !linked && span,
-        snap && "w-[70%] min-w-[240px] shrink-0 snap-start rounded-lg border border-border shadow-sm",
+        snap &&
+          "w-[70%] min-w-[240px] shrink-0 snap-start rounded-lg border border-border shadow-sm",
         !loading && cell.to && "transition-colors hover:bg-muted/40",
       )}
     >
       {cell.custom !== undefined && !loading ? (
         cell.custom
       ) : (
-      <>
-      <IconTile tone={cell.tileTone ?? "indigo"}>
-        {loading ? <span className="block size-4 animate-pulse rounded bg-muted" /> : cell.icon}
-      </IconTile>
-      <div className="flex min-w-0 flex-col gap-1">
-        <div
-          className="text-[22px] font-[650] leading-none tracking-[-0.025em] text-foreground tabular-nums"
-          aria-label={cell.label}
-        >
-          {loading ? (
-            <span className="inline-block h-5 w-10 animate-pulse rounded bg-muted align-middle" />
-          ) : cell.valueLabel !== undefined ? (
-            cell.valueLabel
-          ) : (
-            <>{shown}{cell.unit ? <span className="text-base text-foreground-secondary"> {cell.unit}</span> : null}</>
-          )}
-        </div>
-        <div className="truncate text-[12.5px] leading-[1.2] text-foreground-secondary">
-          {cell.label}
-        </div>
-        {cell.note != null && !loading ? (
-          <div data-slot="stat-note" className="text-xs leading-[1.2] text-muted-foreground">
-            {cell.note}
+        <>
+          <IconTile tone={cell.tileTone ?? "indigo"}>
+            {loading ? (
+              <span className="block size-4 animate-pulse rounded bg-muted" />
+            ) : (
+              cell.icon
+            )}
+          </IconTile>
+          <div className="flex min-w-0 flex-col gap-1">
+            <div
+              className="text-[22px] font-[650] leading-none tracking-[-0.025em] text-foreground tabular-nums"
+              aria-label={cell.label}
+            >
+              {loading ? (
+                <span className="inline-block h-5 w-10 animate-pulse rounded bg-muted align-middle" />
+              ) : cell.valueLabel !== undefined ? (
+                cell.valueLabel
+              ) : (
+                <>
+                  {shown}
+                  {cell.unit ? (
+                    <span className="text-base text-foreground-secondary">
+                      {" "}
+                      {cell.unit}
+                    </span>
+                  ) : null}
+                </>
+              )}
+            </div>
+            <div className="truncate text-[12.5px] leading-[1.2] text-foreground-secondary">
+              {cell.label}
+            </div>
+            {cell.note != null && !loading ? (
+              <div
+                data-slot="stat-note"
+                className="text-xs leading-[1.2] text-muted-foreground"
+              >
+                {cell.note}
+              </div>
+            ) : null}
           </div>
-        ) : null}
-      </div>
-      </>
+        </>
       )}
     </div>
   );
   const inner =
-    cell.hint && !loading ? <InfoTooltip text={cell.hint}>{body}</InfoTooltip> : body;
+    cell.hint && !loading ? (
+      <InfoTooltip text={cell.hint}>{body}</InfoTooltip>
+    ) : (
+      body
+    );
   if (linked && cell.to) {
     return (
       <Link

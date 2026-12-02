@@ -4,7 +4,13 @@
 // (mayAskControl), the ticket stays in the header, and the recording tooltip
 // does not promise a fixed retention.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
@@ -16,7 +22,11 @@ const viewerSpy = vi.hoisted(() => ({
 }));
 vi.mock("../lib/remoteViewer", () => ({
   RemoteViewer: class {
-    constructor(_id: string, _token: string, on: Record<string, (...a: never[]) => void>) {
+    constructor(
+      _id: string,
+      _token: string,
+      on: Record<string, (...a: never[]) => void>,
+    ) {
       viewerSpy.on = on;
     }
     start() {
@@ -46,26 +56,42 @@ vi.mock("../lib/remote", async () => {
 });
 
 vi.mock("../lib/api-p8", async () => {
-  const actual = await vi.importActual<typeof import("../lib/api-p8")>("../lib/api-p8");
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p8")>("../lib/api-p8");
   return {
     ...actual,
     remoteNotesApi: {
       list: vi.fn().mockResolvedValue([
-        { id: "n1", session_id: "rs-1", author_email: "tech@example.com", body: "Reinstalled the add-in.", created_at: "2026-11-28T10:50:00Z" },
+        {
+          id: "n1",
+          session_id: "rs-1",
+          author_email: "tech@example.com",
+          body: "Reinstalled the add-in.",
+          created_at: "2026-11-28T10:50:00Z",
+        },
       ]),
-      add: vi.fn().mockResolvedValue({ id: "n2", session_id: "rs-1", author_email: "me@example.com", body: "x", created_at: "2026-11-28T10:55:00Z" }),
+      add: vi.fn().mockResolvedValue({
+        id: "n2",
+        session_id: "rs-1",
+        author_email: "me@example.com",
+        body: "x",
+        created_at: "2026-11-28T10:55:00Z",
+      }),
     },
   };
 });
 
 vi.mock("../lib/api", async () => {
-  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
   return {
     ...actual,
     api: {
       ...actual.api,
       getDevice: vi.fn().mockRejectedValue(new Error("no")),
-      auditLog: vi.fn().mockResolvedValue({ entries: [], nextBefore: undefined }),
+      auditLog: vi
+        .fn()
+        .mockResolvedValue({ entries: [], nextBefore: undefined }),
     },
   };
 });
@@ -171,27 +197,61 @@ describe("Remote session: Activity, Session card and toolbar", () => {
     vi.mocked(remoteApi.get).mockResolvedValue(sess());
     vi.mocked(api.auditLog).mockResolvedValue({
       entries: [
-        { seq: 3, occurred_at: "2026-11-28T10:42:15Z", action: "remote.session.consent", detail: { outcome: "accepted", local_user: "asha" }, target_type: "remote_session", target_id: "rs-1", row_hash: "h" },
-        { seq: 2, occurred_at: "2026-11-28T10:41:08Z", actor: "tech@example.com", action: "remote.session.request", target_type: "remote_session", target_id: "rs-1", row_hash: "h" },
+        {
+          seq: 3,
+          occurred_at: "2026-11-28T10:42:15Z",
+          action: "remote.session.consent",
+          detail: { outcome: "accepted", local_user: "asha" },
+          target_type: "remote_session",
+          target_id: "rs-1",
+          row_hash: "h",
+        },
+        {
+          seq: 2,
+          occurred_at: "2026-11-28T10:41:08Z",
+          actor: "tech@example.com",
+          action: "remote.session.request",
+          target_type: "remote_session",
+          target_id: "rs-1",
+          row_hash: "h",
+        },
       ],
       nextBefore: undefined,
     });
     page();
     const card = await screen.findByRole("region", { name: "Activity" });
-    expect(api.auditLog).toHaveBeenCalledWith({ target_type: "remote_session", target_id: "rs-1", limit: 100 });
-    await vi.waitFor(() => expect(card.textContent).toMatch(/Request sent by tech@example\.com/), { timeout: 4000 });
-    await vi.waitFor(() => expect(card.textContent).toMatch(/accepted/), { timeout: 4000 });
+    expect(api.auditLog).toHaveBeenCalledWith({
+      target_type: "remote_session",
+      target_id: "rs-1",
+      limit: 100,
+    });
+    await vi.waitFor(
+      () =>
+        expect(card.textContent).toMatch(/Request sent by tech@example\.com/),
+      { timeout: 4000 },
+    );
+    await vi.waitFor(() => expect(card.textContent).toMatch(/accepted/), {
+      timeout: 4000,
+    });
     // Oldest first.
-    expect(card.textContent!.indexOf("Request sent")).toBeLessThan(card.textContent!.indexOf("accepted"));
+    expect(card.textContent!.indexOf("Request sent")).toBeLessThan(
+      card.textContent!.indexOf("accepted"),
+    );
     expect(card.textContent).toMatch(/Also in the audit log/);
   });
 
   it("falls back to the session's times when the log has nothing", async () => {
     vi.mocked(remoteApi.get).mockResolvedValue(sess());
-    vi.mocked(api.auditLog).mockResolvedValue({ entries: [], nextBefore: undefined });
+    vi.mocked(api.auditLog).mockResolvedValue({
+      entries: [],
+      nextBefore: undefined,
+    });
     page();
     const card = await screen.findByRole("region", { name: "Activity" });
-    await vi.waitFor(() => expect(card.textContent).toMatch(/From the session.s own times/), { timeout: 4000 });
+    await vi.waitFor(
+      () => expect(card.textContent).toMatch(/From the session.s own times/),
+      { timeout: 4000 },
+    );
     expect(card.textContent).toMatch(/Connected/);
   });
 
@@ -199,8 +259,12 @@ describe("Remote session: Activity, Session card and toolbar", () => {
     vi.mocked(remoteApi.get).mockResolvedValue(sess());
     page();
     await screen.findByRole("toolbar", { name: "Session controls" });
-    expect(screen.getByRole("link", { name: "laptop-one" }).getAttribute("href")).toBe("/devices/d1");
-    const files = screen.getByRole("button", { name: /File transfer/ }) as HTMLButtonElement;
+    expect(
+      screen.getByRole("link", { name: "laptop-one" }).getAttribute("href"),
+    ).toBe("/devices/d1");
+    const files = screen.getByRole("button", {
+      name: /File transfer/,
+    }) as HTMLButtonElement;
     expect(files.disabled).toBe(true);
     expect(screen.getByText("Encrypted")).toBeTruthy();
   });
@@ -208,15 +272,24 @@ describe("Remote session: Activity, Session card and toolbar", () => {
 
 describe("Remote session: Ctrl+Alt+Del, clipboard and notes (GB8)", () => {
   it("offers Ctrl+Alt+Del and Clipboard only when the device can, and only under control", async () => {
-    vi.mocked(remoteApi.get).mockResolvedValue(sess({ capabilities_requested: ["view", "control"] }));
+    vi.mocked(remoteApi.get).mockResolvedValue(
+      sess({ capabilities_requested: ["view", "control"] }),
+    );
     page();
     await screen.findByRole("toolbar", { name: "Session controls" });
     expect(screen.queryByRole("button", { name: /Ctrl\+Alt\+Del/ })).toBeNull();
     await act(async () => {
-      (viewerSpy.on!.features as unknown as (f: string[]) => void)(["paste", "sas"]);
+      (viewerSpy.on!.features as unknown as (f: string[]) => void)([
+        "paste",
+        "sas",
+      ]);
     });
-    const sas = screen.getByRole("button", { name: /Ctrl\+Alt\+Del/ }) as HTMLButtonElement;
-    const clip = screen.getByRole("button", { name: /Clipboard/ }) as HTMLButtonElement;
+    const sas = screen.getByRole("button", {
+      name: /Ctrl\+Alt\+Del/,
+    }) as HTMLButtonElement;
+    const clip = screen.getByRole("button", {
+      name: /Clipboard/,
+    }) as HTMLButtonElement;
     expect(sas.disabled).toBe(true);
     expect(clip.disabled).toBe(true);
     await act(async () => {
@@ -230,17 +303,28 @@ describe("Remote session: Ctrl+Alt+Del, clipboard and notes (GB8)", () => {
       value: { readText: async () => "hello world", writeText: async () => {} },
     });
     fireEvent.click(clip);
-    await vi.waitFor(() => expect(viewerSpy.paste).toHaveBeenCalledWith("hello world"));
+    await vi.waitFor(() =>
+      expect(viewerSpy.paste).toHaveBeenCalledWith("hello world"),
+    );
   });
 
   it("lists saved notes and saves a new one", async () => {
     vi.mocked(remoteApi.get).mockResolvedValue(sess());
     page();
     const card = await screen.findByRole("region", { name: "Notes" });
-    await vi.waitFor(() => expect(card.textContent).toMatch(/Reinstalled the add-in\./));
-    fireEvent.change(screen.getByRole("textbox", { name: "Note" }), { target: { value: "Save works now." } });
+    await vi.waitFor(() =>
+      expect(card.textContent).toMatch(/Reinstalled the add-in\./),
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Note" }), {
+      target: { value: "Save works now." },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Save note" }));
-    await vi.waitFor(() => expect(vi.mocked(remoteNotesApi.add)).toHaveBeenCalledWith("rs-1", "Save works now."));
+    await vi.waitFor(() =>
+      expect(vi.mocked(remoteNotesApi.add)).toHaveBeenCalledWith(
+        "rs-1",
+        "Save works now.",
+      ),
+    );
   });
 });
 
@@ -252,7 +336,9 @@ describe("Remote session: unknown or unreachable", () => {
       await screen.findByText("This session doesn't exist or was removed."),
     ).toBeTruthy();
     expect(
-      screen.getByRole("link", { name: /Back to Remote sessions/ }).getAttribute("href"),
+      screen
+        .getByRole("link", { name: /Back to Remote sessions/ })
+        .getAttribute("href"),
     ).toBe("/remote");
     expect(screen.queryByText("not found")).toBeNull();
     expect(screen.queryByRole("button", { name: /Try again/ })).toBeNull();
@@ -264,7 +350,9 @@ describe("Remote session: unknown or unreachable", () => {
   it("keeps retrying a server error, backing off", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      vi.mocked(remoteApi.get).mockRejectedValue(new ApiError(503, "unavailable"));
+      vi.mocked(remoteApi.get).mockRejectedValue(
+        new ApiError(503, "unavailable"),
+      );
       page();
       await vi.waitFor(() => expect(remoteApi.get).toHaveBeenCalledTimes(1));
       // The first retry waits 2 s, not the old 1 s.
@@ -287,7 +375,9 @@ describe("Remote session: unknown or unreachable", () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
       try {
         vi.mocked(remoteApi.get).mockReset();
-        vi.mocked(remoteApi.get).mockRejectedValue(new ApiError(status, "not now"));
+        vi.mocked(remoteApi.get).mockRejectedValue(
+          new ApiError(status, "not now"),
+        );
         page();
         await vi.waitFor(() => expect(remoteApi.get).toHaveBeenCalledTimes(1));
         await vi.advanceTimersByTimeAsync(2200);

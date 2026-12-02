@@ -137,11 +137,17 @@ export function Fim({
         role="note"
         className="m-0 rounded-[10px] border border-border bg-muted px-4 py-2.5 text-[13px] text-foreground"
       >
-        {policyEvents.data >= POLICY_EVENT_LIMIT ? `${POLICY_EVENT_LIMIT} or more` : policyEvents.data}{" "}
-        file integrity event{policyEvents.data === 1 ? "" : "s"} from policies in the last {days} days{" "}
-        {policyEvents.data === 1 ? "is" : "are"} not counted here: they come from a policy rule on the file
-        integrity channel, and show on each device&apos;s timeline. This page counts changes to watched paths.{" "}
-        <Link to={`/events?channel=fim&range=${days}d`}>Open them in Events</Link>
+        {policyEvents.data >= POLICY_EVENT_LIMIT
+          ? `${POLICY_EVENT_LIMIT} or more`
+          : policyEvents.data}{" "}
+        file integrity event{policyEvents.data === 1 ? "" : "s"} from policies
+        in the last {days} days {policyEvents.data === 1 ? "is" : "are"} not
+        counted here: they come from a policy rule on the file integrity
+        channel, and show on each device&apos;s timeline. This page counts
+        changes to watched paths.{" "}
+        <Link to={`/events?channel=fim&range=${days}d`}>
+          Open them in Events
+        </Link>
       </p>
     ) : null;
   const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
@@ -155,23 +161,36 @@ export function Fim({
     [changes],
   );
   const reviewCount = changes.filter(needsReview).length;
-  const sensitiveCount = changes.filter((c) => (c.matches ?? []).length > 0).length;
-  const watchData = watches.data && !("forbidden" in watches.data) ? watches.data : undefined;
+  const sensitiveCount = changes.filter(
+    (c) => (c.matches ?? []).length > 0,
+  ).length;
+  const watchData =
+    watches.data && !("forbidden" in watches.data) ? watches.data : undefined;
   const canReview = session.role === "owner" || session.role === "admin";
   const review = async (c: FimChange) => {
     try {
       await fleetApi.reviewFimChange(c);
-      setNote({ text: `${c.path} on ${c.hostname || "the device"} marked reviewed.`, ok: true });
+      setNote({
+        text: `${c.path} on ${c.hostname || "the device"} marked reviewed.`,
+        ok: true,
+      });
       detail.reload();
     } catch (err) {
-      setNote({ text: err instanceof Error ? err.message : "Could not mark it reviewed", ok: false });
+      setNote({
+        text: err instanceof Error ? err.message : "Could not mark it reviewed",
+        ok: false,
+      });
     }
   };
 
   const stagger = useStaggerContainer();
   // The Recent changes toolbar (fim.html): search, Change type, Device, and
   // whether update-only changes are shown.
-  const [filter, setFilter] = useState<FimFilter>({ q: "", kinds: [], devices: [] });
+  const [filter, setFilter] = useState<FimFilter>({
+    q: "",
+    kinds: [],
+    devices: [],
+  });
   const [withUpdates, setWithUpdates] = useState(false);
   const exportCsv = () => {
     const d = res.data;
@@ -188,11 +207,13 @@ export function Fim({
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 0);
   };
-  const canExport = !!res.data && !res.data.forbidden && res.data.days.length > 0;
+  const canExport =
+    !!res.data && !res.data.forbidden && res.data.days.length > 0;
 
   // The off state still lets the owner add a path (the server keeps it), so
   // the button is live there too and its dialog says when watching starts.
-  const fimOff = !!res.data && !res.data.forbidden && !res.data.capability_enabled;
+  const fimOff =
+    !!res.data && !res.data.forbidden && !res.data.capability_enabled;
   const addDialog = adding ? (
     <AddWatchDialog
       groups={groups.data ?? []}
@@ -210,7 +231,9 @@ export function Fim({
       role="status"
       className={cn(
         "m-0 rounded-[10px] px-4 py-2.5 text-[13px]",
-        note.ok ? "bg-tone-success-bg text-tone-success-fg" : "bg-tone-danger-bg text-tone-danger-fg",
+        note.ok
+          ? "bg-tone-success-bg text-tone-success-fg"
+          : "bg-tone-danger-bg text-tone-danger-fg",
       )}
     >
       {note.text}
@@ -260,7 +283,10 @@ export function Fim({
               <span className="inline-flex" tabIndex={0}>
                 <span
                   aria-disabled="true"
-                  className={buttonVariants({ variant: "default", className: "pointer-events-none opacity-50" })}
+                  className={buttonVariants({
+                    variant: "default",
+                    className: "pointer-events-none opacity-50",
+                  })}
                 >
                   <FolderPlus aria-hidden="true" />
                   Add watched path
@@ -289,16 +315,25 @@ export function Fim({
         fileSet.add(`${g.device_id}\u0000${g.path}`);
         if (g.count > g.suppressed_count) deviceSet.add(g.device_id);
       }
-    return { changes, suppressed, files: fileSet.size, devices: deviceSet.size };
+    return {
+      changes,
+      suppressed,
+      files: fileSet.size,
+      devices: deviceSet.size,
+    };
   }, [res.data]);
 
   const extraPathCount = fimOptions(
     caps.data?.capabilities.find((c) => c.name === "fim")?.options ?? {},
   ).extra_paths.length;
   const watchCount = (watchData?.watches.length ?? 0) + extraPathCount;
-  const groupCount = new Set(
-    (watchData?.watches ?? []).map((w) => w.device_group_id ?? ""),
-  ).size + (extraPathCount > 0 && !(watchData?.watches ?? []).some((w) => !w.device_group_id) ? 1 : 0);
+  const groupCount =
+    new Set((watchData?.watches ?? []).map((w) => w.device_group_id ?? ""))
+      .size +
+    (extraPathCount > 0 &&
+    !(watchData?.watches ?? []).some((w) => !w.device_group_id)
+      ? 1
+      : 0);
   const cells = useMemo<StatCell[]>(() => {
     const t = totals;
     return [
@@ -403,8 +438,8 @@ export function Fim({
               session.role === "owner" ? (
                 <>
                   Switch it on under{" "}
-                  <Link to="/settings/security">Security controls</Link> and
-                  the devices start watching after their next check-in.
+                  <Link to="/settings/security">Security controls</Link> and the
+                  devices start watching after their next check-in.
                 </>
               ) : (
                 "The owner can switch it on under Settings, Security controls."
@@ -493,7 +528,11 @@ export function Fim({
             detail={detailByKey}
             view={view}
             onView={setView}
-            counts={{ all: totals?.changes ?? 0, review: reviewCount, sensitive: sensitiveCount }}
+            counts={{
+              all: totals?.changes ?? 0,
+              review: reviewCount,
+              sensitive: sensitiveCount,
+            }}
             onReview={canReview ? (c) => void review(c) : undefined}
           />
         ) : null}
@@ -505,7 +544,13 @@ export function Fim({
 
 /** A failed load with nothing to show: the page's card stands in for it,
  *  with the server's own message as the hint. */
-function ErrorBlock({ message, onRetry }: { message: string; onRetry: () => void }) {
+function ErrorBlock({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry: () => void;
+}) {
   return (
     <div className="rounded-lg border border-border bg-card shadow-sm">
       <ErrorState what="file integrity" onRetry={onRetry} hint={message} />
@@ -546,14 +591,17 @@ function ChangeTable({
   onReview?: (c: FimChange) => void;
 }) {
   const phone = useMediaQuery("(max-width: 767.98px)");
-  const detailOf = (day: string, g: FimGroup) => detail.get(changeKey({ ...g, day }));
+  const detailOf = (day: string, g: FimGroup) =>
+    detail.get(changeKey({ ...g, day }));
   // The review and sensitive views keep only the changes their detail marks.
   const days = view
     ? allDays.map((day) => ({
         ...day,
         groups: day.groups.filter((g) => {
           const c = detailOf(day.day, g);
-          return view === "review" ? !!c && needsReview(c) : (c?.matches ?? []).length > 0;
+          return view === "review"
+            ? !!c && needsReview(c)
+            : (c?.matches ?? []).length > 0;
         }),
       }))
     : allDays;
@@ -570,16 +618,21 @@ function ChangeTable({
   const kindNames = Object.fromEntries(
     Object.keys(kindCounts).map((k) => [k, changeBadge(k).label]),
   );
-  const any = !!filter.q || filter.kinds.length > 0 || filter.devices.length > 0;
+  const any =
+    !!filter.q || filter.kinds.length > 0 || filter.devices.length > 0;
   const shownDays = days
     .map((day) => ({ day, rows: dayRows(day, filter, withUpdates) }))
     .filter((x) => x.rows.length > 0 || !any);
   const toggle = (list: string[], v: string) =>
     list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
-  const th = "h-[42px] border-b border-border bg-head px-3 text-left text-xs font-medium whitespace-nowrap text-muted-foreground";
-  const td = "h-[52px] border-b border-border/60 px-3 py-2 align-middle text-[13px]";
+  const th =
+    "h-[42px] border-b border-border bg-head px-3 text-left text-xs font-medium whitespace-nowrap text-muted-foreground";
+  const td =
+    "h-[52px] border-b border-border/60 px-3 py-2 align-middle text-[13px]";
   const reviewEdge = (c?: FimChange) =>
-    c && needsReview(c) ? "shadow-[inset_3px_0_0_var(--tone-warning-dot,#f59e0b)]" : undefined;
+    c && needsReview(c)
+      ? "shadow-[inset_3px_0_0_var(--tone-warning-dot,#f59e0b)]"
+      : undefined;
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -590,7 +643,10 @@ function ChangeTable({
             options={[
               { value: "", label: `All ${counts.all}` },
               { value: "review", label: `Need review ${counts.review}` },
-              { value: "sensitive", label: `Sensitive data ${counts.sensitive}` },
+              {
+                value: "sensitive",
+                label: `Sensitive data ${counts.sensitive}`,
+              },
             ]}
             label="Show changes"
           />
@@ -615,7 +671,9 @@ function ChangeTable({
           counts={kindCounts}
           labels={kindNames}
           applied={filter.kinds}
-          onToggle={(v) => onFilter({ ...filter, kinds: toggle(filter.kinds, v) })}
+          onToggle={(v) =>
+            onFilter({ ...filter, kinds: toggle(filter.kinds, v) })
+          }
           onClear={() => onFilter({ ...filter, kinds: [] })}
         />
         <FimFacet
@@ -624,7 +682,9 @@ function ChangeTable({
           counts={deviceCounts}
           labels={deviceNames}
           applied={filter.devices}
-          onToggle={(v) => onFilter({ ...filter, devices: toggle(filter.devices, v) })}
+          onToggle={(v) =>
+            onFilter({ ...filter, devices: toggle(filter.devices, v) })
+          }
           onClear={() => onFilter({ ...filter, devices: [] })}
         />
         {any ? (
@@ -660,9 +720,20 @@ function ChangeTable({
             {shownDays.map(({ day, rows }) => (
               <Fragment key={day.day}>
                 <li className="flex flex-wrap items-center gap-2 border-b border-border bg-head px-4 py-2 text-[12.5px]">
-                  <CalendarDays size={14} aria-hidden="true" className="text-link" />
-                  <span className="font-semibold text-foreground" title={day.day}>{dayWords(day.day)}</span>
-                  <span className="text-foreground-secondary">{fimDaySentence(day)}</span>
+                  <CalendarDays
+                    size={14}
+                    aria-hidden="true"
+                    className="text-link"
+                  />
+                  <span
+                    className="font-semibold text-foreground"
+                    title={day.day}
+                  >
+                    {dayWords(day.day)}
+                  </span>
+                  <span className="text-foreground-secondary">
+                    {fimDaySentence(day)}
+                  </span>
                 </li>
                 {rows.map((g) => (
                   <li
@@ -670,7 +741,10 @@ function ChangeTable({
                     className="flex flex-col gap-1 border-b border-border/60 px-4 py-2.5 last:border-b-0"
                   >
                     <div className="flex items-center gap-2">
-                      <span className="mono min-w-0 flex-1 truncate text-[13px]" title={g.path}>
+                      <span
+                        className="mono min-w-0 flex-1 truncate text-[13px]"
+                        title={g.path}
+                      >
                         {g.path}
                       </span>
                       <ChangeChip kind={g.kind} />
@@ -681,7 +755,9 @@ function ChangeTable({
                         ? ` (${g.suppressed_count} by ${suppressedLabel(g.suppressed)})`
                         : ""}
                       {g.category ? ` · ${g.category}` : ""}
-                      {detailOf(day.day, g)?.owner ? ` · ${detailOf(day.day, g)!.owner}` : ""}
+                      {detailOf(day.day, g)?.owner
+                        ? ` · ${detailOf(day.day, g)!.owner}`
+                        : ""}
                     </div>
                     <ReviewLine c={detailOf(day.day, g)} onReview={onReview} />
                   </li>
@@ -694,82 +770,134 @@ function ChangeTable({
             <table className="w-full border-collapse">
               <thead>
                 <tr>
-                  <th scope="col" className={th}>When</th>
-                  <th scope="col" className={th}>Device</th>
-                  <th scope="col" className={th}>Path</th>
-                  <th scope="col" className={th}>Change</th>
+                  <th scope="col" className={th}>
+                    When
+                  </th>
+                  <th scope="col" className={th}>
+                    Device
+                  </th>
+                  <th scope="col" className={th}>
+                    Path
+                  </th>
+                  <th scope="col" className={th}>
+                    Change
+                  </th>
                   <th scope="col" className={th}>
                     <InfoTooltip text="The account that owns the file now, as the device's agent reported it. A polling monitor cannot tell which process made a change.">
                       <span tabIndex={0}>Owner</span>
                     </InfoTooltip>
                   </th>
-                  <th scope="col" className={cn(th, "max-[1439.98px]:hidden")}>SHA-256 before → after</th>
-                  <th scope="col" className={th}>Found</th>
-                  <th scope="col" className={cn(th, "text-right")}>Count</th>
+                  <th scope="col" className={cn(th, "max-[1439.98px]:hidden")}>
+                    SHA-256 before → after
+                  </th>
+                  <th scope="col" className={th}>
+                    Found
+                  </th>
+                  <th scope="col" className={cn(th, "text-right")}>
+                    Count
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {shownDays.map(({ day, rows }) => (
                   <Fragment key={day.day}>
                     <tr aria-label={`Changes on ${day.day}`}>
-                      <td colSpan={8} className="border-b border-border bg-head/60 px-3 py-2 text-[12.5px]">
+                      <td
+                        colSpan={8}
+                        className="border-b border-border bg-head/60 px-3 py-2 text-[12.5px]"
+                      >
                         <span className="inline-flex items-center gap-2">
-                          <CalendarDays size={14} aria-hidden="true" className="text-link" />
-                          <span className="font-semibold text-foreground" title={day.day}>{dayWords(day.day)}</span>
-                          <span className="text-foreground-secondary">{fimDaySentence(day)}</span>
+                          <CalendarDays
+                            size={14}
+                            aria-hidden="true"
+                            className="text-link"
+                          />
+                          <span
+                            className="font-semibold text-foreground"
+                            title={day.day}
+                          >
+                            {dayWords(day.day)}
+                          </span>
+                          <span className="text-foreground-secondary">
+                            {fimDaySentence(day)}
+                          </span>
                         </span>
                       </td>
                     </tr>
                     {rows.map((g) => {
                       const c = detailOf(day.day, g);
                       return (
-                      <tr key={`${g.device_id}|${g.path}|${g.kind}`} className="hover:bg-muted/50">
-                        <td
-                          className={cn(td, "whitespace-nowrap text-foreground-secondary tabular-nums", reviewEdge(c))}
-                          title={absoluteTime(g.last_at)}
+                        <tr
+                          key={`${g.device_id}|${g.path}|${g.kind}`}
+                          className="hover:bg-muted/50"
                         >
-                          {whenWords(g.last_at)}
-                        </td>
-                        <td className={cn(td, "whitespace-nowrap")}>
-                          <DeviceLink g={g} />
-                        </td>
-                        <td className={cn(td, "max-w-[460px]")}>
-                          <div className="flex items-baseline gap-2">
-                            <span className="mono min-w-0 truncate text-foreground" title={g.path}>
-                              {g.path}
-                            </span>
-                            <span className="shrink-0 text-[12.5px] text-foreground-secondary">
-                              {g.category}
-                            </span>
-                          </div>
-                          <ReviewLine c={c} onReview={onReview} />
-                        </td>
-                        <td className={td}>
-                          <ChangeChip kind={g.kind} />
-                        </td>
-                        <td className={cn(td, "whitespace-nowrap")}>
-                          <OwnerCell c={c} />
-                        </td>
-                        <td className={cn(td, "font-mono text-[12px] whitespace-nowrap text-foreground-secondary max-[1439.98px]:hidden")}>
-                          {hashWords(c) ?? "—"}
-                        </td>
-                        <td className={td}>
-                          <FoundCell c={c} />
-                        </td>
-                        <td className={cn(td, "text-right whitespace-nowrap text-foreground-secondary tabular-nums")}>
-                          ×{g.count}
-                          {g.suppressed_count > 0 ? (
-                            <div className="text-[12px]">
-                              {g.suppressed_count} by {suppressedLabel(g.suppressed)}
+                          <td
+                            className={cn(
+                              td,
+                              "whitespace-nowrap text-foreground-secondary tabular-nums",
+                              reviewEdge(c),
+                            )}
+                            title={absoluteTime(g.last_at)}
+                          >
+                            {whenWords(g.last_at)}
+                          </td>
+                          <td className={cn(td, "whitespace-nowrap")}>
+                            <DeviceLink g={g} />
+                          </td>
+                          <td className={cn(td, "max-w-[460px]")}>
+                            <div className="flex items-baseline gap-2">
+                              <span
+                                className="mono min-w-0 truncate text-foreground"
+                                title={g.path}
+                              >
+                                {g.path}
+                              </span>
+                              <span className="shrink-0 text-[12.5px] text-foreground-secondary">
+                                {g.category}
+                              </span>
                             </div>
-                          ) : null}
-                        </td>
-                      </tr>
+                            <ReviewLine c={c} onReview={onReview} />
+                          </td>
+                          <td className={td}>
+                            <ChangeChip kind={g.kind} />
+                          </td>
+                          <td className={cn(td, "whitespace-nowrap")}>
+                            <OwnerCell c={c} />
+                          </td>
+                          <td
+                            className={cn(
+                              td,
+                              "font-mono text-[12px] whitespace-nowrap text-foreground-secondary max-[1439.98px]:hidden",
+                            )}
+                          >
+                            {hashWords(c) ?? "—"}
+                          </td>
+                          <td className={td}>
+                            <FoundCell c={c} />
+                          </td>
+                          <td
+                            className={cn(
+                              td,
+                              "text-right whitespace-nowrap text-foreground-secondary tabular-nums",
+                            )}
+                          >
+                            ×{g.count}
+                            {g.suppressed_count > 0 ? (
+                              <div className="text-[12px]">
+                                {g.suppressed_count} by{" "}
+                                {suppressedLabel(g.suppressed)}
+                              </div>
+                            ) : null}
+                          </td>
+                        </tr>
                       );
                     })}
                     {rows.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="border-b border-border/60 px-3 py-2.5 text-[13px] text-foreground-secondary">
+                        <td
+                          colSpan={8}
+                          className="border-b border-border/60 px-3 py-2.5 text-[13px] text-foreground-secondary"
+                        >
                           Nothing changed that needs a look.
                         </td>
                       </tr>
@@ -786,7 +914,13 @@ function ChangeTable({
 }
 
 /** "needs review" with Mark reviewed, or who reviewed it. */
-function ReviewLine({ c, onReview }: { c?: FimChange; onReview?: (c: FimChange) => void }) {
+function ReviewLine({
+  c,
+  onReview,
+}: {
+  c?: FimChange;
+  onReview?: (c: FimChange) => void;
+}) {
   if (!c) return null;
   if (c.review_state === "reviewed")
     return (
@@ -800,7 +934,11 @@ function ReviewLine({ c, onReview }: { c?: FimChange; onReview?: (c: FimChange) 
       <span className="font-medium text-tone-warning-fg">needs review</span>
       {onReview ? (
         <InfoTooltip text="Records that you looked at this change; it leaves the Need review list. Recorded in the audit log.">
-          <button type="button" className="linklike" onClick={() => onReview(c)}>
+          <button
+            type="button"
+            className="linklike"
+            onClick={() => onReview(c)}
+          >
             Mark reviewed
           </button>
         </InfoTooltip>
@@ -873,7 +1011,11 @@ function FimFacet({
           </button>
         </DropdownMenuTrigger>
       </InfoTooltip>
-      <DropdownMenuContent align="start" collisionPadding={8} className="min-w-48">
+      <DropdownMenuContent
+        align="start"
+        collisionPadding={8}
+        className="min-w-48"
+      >
         <DropdownMenuLabel>{label}</DropdownMenuLabel>
         {Object.entries(counts).map(([v, n]) => (
           <DropdownMenuCheckboxItem
@@ -883,7 +1025,9 @@ function FimFacet({
             onCheckedChange={() => onToggle(v)}
           >
             <span className="flex-1">{labels[v] ?? v}</span>
-            <span className="ml-3 text-xs text-muted-foreground tabular-nums">{n}</span>
+            <span className="ml-3 text-xs text-muted-foreground tabular-nums">
+              {n}
+            </span>
           </DropdownMenuCheckboxItem>
         ))}
         {on ? (

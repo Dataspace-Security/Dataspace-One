@@ -599,7 +599,10 @@ describe("buildDocument", () => {
 });
 
 describe("directory groups, device groups, exclusions and translations (gaps-p5)", () => {
-  const detail = (match: unknown, action: Record<string, unknown> = { verdict: "warn" }) =>
+  const detail = (
+    match: unknown,
+    action: Record<string, unknown> = { verdict: "warn" },
+  ) =>
     ({
       Name: "p",
       Severity: "high",
@@ -639,7 +642,9 @@ describe("directory groups, device groups, exclusions and translations (gaps-p5)
 
   it("writes no translations or link when there are none", () => {
     const state = stateFromDetail(detail({ channel: ["usb"] }));
-    const out = (buildDocument(state) as unknown as { action: Record<string, unknown> }).action;
+    const out = (
+      buildDocument(state) as unknown as { action: Record<string, unknown> }
+    ).action;
     expect(out.translations).toBeUndefined();
     expect(out.policy_link).toBeUndefined();
   });
@@ -975,7 +980,10 @@ describe("the quarantine verdict label stays honest", () => {
   const quarantine = POLICY_VERDICTS.find((v) => v.value === "quarantine");
 
   it("states it blocks and keeps no copy", () => {
-    expect(quarantine, "the quarantine verdict must still be offered").toBeDefined();
+    expect(
+      quarantine,
+      "the quarantine verdict must still be offered",
+    ).toBeDefined();
     const label = quarantine!.label.toLowerCase();
     expect(label).toContain("block");
     expect(label).toContain("no copy");
@@ -994,7 +1002,14 @@ describe("the quarantine verdict label stays honest", () => {
 // touches the box, and a value they chose survives a verdict change.
 describe("Open an incident follows the verdict until chosen", () => {
   it("defaults by verdict, the same rule as the server", () => {
-    for (const v of ["warn", "justify", "approve", "block", "quarantine", "encrypt"]) {
+    for (const v of [
+      "warn",
+      "justify",
+      "approve",
+      "block",
+      "quarantine",
+      "encrypt",
+    ]) {
       expect(incidentByDefault(v), v).toBe(true);
     }
     for (const v of ["allow", "log", ""]) {
@@ -1015,7 +1030,9 @@ describe("Open an incident follows the verdict until chosen", () => {
     expect(s.createIncident).toBe(false);
     s = withVerdict(s, "block");
     expect(s.createIncident).toBe(true);
-    expect(buildDocument(withVerdict(s, "log")).action.create_incident).toBe(false);
+    expect(buildDocument(withVerdict(s, "log")).action.create_incident).toBe(
+      false,
+    );
   });
 
   it("keeps a value the author chose across a verdict change", () => {
@@ -1056,7 +1073,9 @@ describe("Open an incident follows the verdict until chosen", () => {
   it("gives a stored document without the field its verdict's default", () => {
     const rest: Record<string, unknown> = { ...action, verdict: "log" };
     delete rest.create_incident;
-    const s = stateFromDetail(detail(doc({ channel: ["usb"] }, { action: rest })));
+    const s = stateFromDetail(
+      detail(doc({ channel: ["usb"] }, { action: rest })),
+    );
     expect(s.createIncident).toBe(false);
     expect(s.createIncidentChosen).toBe(false);
   });

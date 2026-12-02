@@ -43,7 +43,8 @@ export function isShortening(
   for (const f of Object.keys(change) as Field[]) {
     const v = change[f];
     const was = stored[f];
-    if (typeof v === "number" && typeof was === "number" && v < was) return true;
+    if (typeof v === "number" && typeof was === "number" && v < was)
+      return true;
   }
   return (
     change.evidence_days === undefined &&
@@ -154,7 +155,9 @@ function ShrinkForm({
       })
       .catch((err: unknown) => {
         if (live)
-          setImpactError(err instanceof Error ? err.message : "the server did not answer");
+          setImpactError(
+            err instanceof Error ? err.message : "the server did not answer",
+          );
       });
     return () => {
       live = false;
@@ -187,9 +190,9 @@ function ShrinkForm({
       <AlertDialogHeader>
         <AlertDialogTitle>Shorten data retention?</AlertDialogTitle>
         <AlertDialogDescription>
-          The next retention sweep permanently deletes everything older than
-          the new window. This can&rsquo;t be undone: deleted data can&rsquo;t
-          be restored.
+          The next retention sweep permanently deletes everything older than the
+          new window. This can&rsquo;t be undone: deleted data can&rsquo;t be
+          restored.
           {gated
             ? " A second person approves it first; nothing is deleted until then."
             : ""}
@@ -199,8 +202,8 @@ function ShrinkForm({
       {impactError ? (
         <Notice tone="warning">
           Couldn&rsquo;t count what would be deleted ({impactError}). You can
-          still go ahead; everything older than the new windows goes at the
-          next sweep.
+          still go ahead; everything older than the new windows goes at the next
+          sweep.
         </Notice>
       ) : !impact ? (
         <p className="text-[13px] text-foreground-secondary" role="status">
@@ -240,8 +243,8 @@ function ShrinkForm({
       )}
       {impact?.legal_hold ? (
         <Notice tone="info">
-          A legal hold is in force: nothing it covers is deleted while it
-          lasts, and the counts above leave it out.
+          A legal hold is in force: nothing it covers is deleted while it lasts,
+          and the counts above leave it out.
         </Notice>
       ) : null}
 
@@ -276,7 +279,11 @@ function ShrinkForm({
           Cancel
         </AlertDialogCancel>
         <Button type="submit" variant="destructive" disabled={!ready}>
-          {busy ? "Saving…" : gated ? "Send for approval" : "Shorten and delete"}
+          {busy
+            ? "Saving…"
+            : gated
+              ? "Send for approval"
+              : "Shorten and delete"}
         </Button>
       </AlertDialogFooter>
     </form>

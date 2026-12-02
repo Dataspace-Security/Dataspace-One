@@ -47,7 +47,10 @@ export function PageHeader({
   const fold = useMediaQuery("(max-width: 639.98px)");
   const foldable = foldActions != null;
   return (
-    <header data-slot="page-header" className={cn("flex flex-col gap-3", className)}>
+    <header
+      data-slot="page-header"
+      className={cn("flex flex-col gap-3", className)}
+    >
       {tabs ? <div className="page-tabs-slot">{tabs}</div> : null}
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between md:gap-4">
         <div className="min-w-0">
@@ -68,19 +71,29 @@ export function PageHeader({
           {foldable && fold ? (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" aria-label={foldActionsLabel}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  aria-label={foldActionsLabel}
+                >
                   <MoreHorizontal aria-hidden="true" />
                   {foldActionsLabel}
                 </Button>
               </DropdownMenuTrigger>
               {/* Kept 8 px off the screen's edge. */}
-              <DropdownMenuContent align="end" collisionPadding={8} className="w-56">
+              <DropdownMenuContent
+                align="end"
+                collisionPadding={8}
+                className="w-56"
+              >
                 <DropdownMenuLabel>{foldActionsLabel}</DropdownMenuLabel>
                 {foldMenuItems ?? foldActions}
               </DropdownMenuContent>
             </DropdownMenu>
           ) : foldable ? (
-            <span className="flex flex-wrap items-center gap-2">{foldActions}</span>
+            <span className="flex flex-wrap items-center gap-2">
+              {foldActions}
+            </span>
           ) : null}
         </div>
       </div>

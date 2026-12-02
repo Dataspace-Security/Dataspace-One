@@ -62,30 +62,48 @@ describe("my activity copy", () => {
 
   it("links an event to the person's own request about the same file", () => {
     expect(requestForEvent(base, [req])?.id).toBe("r");
-    expect(requestForEvent({ ...base, device_id: "other" }, [req])).toBeUndefined();
     expect(
-      requestForEvent({ ...base, object_path: "other.xlsx", destination_detail: "" }, [req]),
+      requestForEvent({ ...base, device_id: "other" }, [req]),
+    ).toBeUndefined();
+    expect(
+      requestForEvent(
+        { ...base, object_path: "other.xlsx", destination_detail: "" },
+        [req],
+      ),
     ).toBeUndefined();
   });
 
   it("names only the decider of the person's own request", () => {
-    expect(badgeFor(base, req)).toEqual({ label: "Approved once", tone: "success" });
-    expect(todoFor(base, req)?.text).toBe('anita.m approved it once: "Partner is under NDA."');
-    expect(badgeFor(base, { ...req, status: "withdrawn" }).label).toBe("You withdrew it");
+    expect(badgeFor(base, req)).toEqual({
+      label: "Approved once",
+      tone: "success",
+    });
+    expect(todoFor(base, req)?.text).toBe(
+      'anita.m approved it once: "Partner is under NDA."',
+    );
+    expect(badgeFor(base, { ...req, status: "withdrawn" }).label).toBe(
+      "You withdrew it",
+    );
   });
 
   it("keeps the monitor-mode honesty", () => {
     const e = { ...base, verdict: "block", enforced: false };
-    expect(badgeFor(e).label).toBe("Blocked (monitor mode -- not actually stopped)");
+    expect(badgeFor(e).label).toBe(
+      "Blocked (monitor mode -- not actually stopped)",
+    );
     expect(todoFor(e)).toBeUndefined();
   });
 
   it("titles a request by its subject, and labels modes as the Policies list", () => {
-    expect(requestTitle(req)).toBe("Emailing q3-renewals.xlsx to acme-partner.co.in");
+    expect(requestTitle(req)).toBe(
+      "Emailing q3-renewals.xlsx to acme-partner.co.in",
+    );
     expect(modeLabel("justify").label).toBe("Warn & ask a reason");
     expect(modeLabel("log").label).toBe("Logs only");
     // M2: never "Blocks" while every device only monitors.
-    expect(modeLabel("block", "monitor").label).toBe("Would block · recorded only");
+    expect(modeLabel("block", "monitor").label).toBe(
+      "Would block · recorded only",
+    );
     expect(modeLabel("block", "monitor").hint).toMatch(/only monitor today/);
     expect(modeLabel("block", "mixed").label).toBe("Blocks where enforced");
     expect(modeLabel("block", "enforce").label).toBe("Blocks");

@@ -132,8 +132,9 @@ function osTile(name: string) {
 
 function commandText(container: HTMLElement): string {
   return (
-    container.querySelector("[data-slot=step-card] ~ [data-slot=step-card] [data-slot=code-block] code")
-      ?.textContent ?? ""
+    container.querySelector(
+      "[data-slot=step-card] ~ [data-slot=step-card] [data-slot=code-block] code",
+    )?.textContent ?? ""
   );
 }
 
@@ -152,7 +153,9 @@ describe("Add devices: one device", () => {
     fireEvent.click(osTile("Windows"));
     expect(osTile("Windows").getAttribute("aria-checked")).toBe("true");
     expect(commandText(container)).toContain("install/windows.ps1");
-    expect(screen.getByText("Or run this as administrator, in PowerShell:")).toBeTruthy();
+    expect(
+      screen.getByText("Or run this as administrator, in PowerShell:"),
+    ).toBeTruthy();
 
     fireEvent.click(osTile("macOS"));
     expect(commandText(container)).toContain("install/unix.sh");
@@ -160,7 +163,9 @@ describe("Add devices: one device", () => {
 
     fireEvent.click(osTile("Linux"));
     expect(commandText(container)).toContain("install/unix.sh");
-    expect(screen.getByText("Or run this in a terminal, with sudo:")).toBeTruthy();
+    expect(
+      screen.getByText("Or run this in a terminal, with sudo:"),
+    ).toBeTruthy();
     // Until it is copied, the code is a placeholder.
     expect(commandText(container)).toContain("dsone1.…");
   });
@@ -188,7 +193,9 @@ describe("Add devices: one device", () => {
     expect(commandText(container)).toContain(code);
     // A second copy, after the first finished, reuses the same code.
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Copy command|Copied/ }));
+      fireEvent.click(
+        screen.getByRole("button", { name: /Copy command|Copied/ }),
+      );
     });
     expect(m.createEnrollmentToken).toHaveBeenCalledTimes(1);
   });
@@ -260,10 +267,14 @@ describe("Add devices: one device", () => {
     expect(card.textContent).toContain("dssone-agent install dsone1.…");
     // No download command anywhere.
     expect(container.textContent).not.toContain("install/unix.sh");
-    expect(screen.queryByRole("button", { name: /Download installer/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Download installer/ }),
+    ).toBeNull();
 
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Copy Enroll command" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Copy Enroll command" }),
+      );
     });
     await waitFor(() =>
       expect(writeText).toHaveBeenCalledWith(`dssone-agent install ${code}`),
@@ -275,16 +286,25 @@ describe("Add devices: one device", () => {
     renderPage("analyst");
     await screen.findByText("Choose the system");
     expect(
-      (screen.getByRole("button", { name: /Copy command/ }) as HTMLButtonElement)
-        .disabled,
+      (
+        screen.getByRole("button", {
+          name: /Copy command/,
+        }) as HTMLButtonElement
+      ).disabled,
     ).toBe(true);
     expect(
-      (screen.getByRole("button", { name: /Download installer/ }) as HTMLButtonElement)
-        .disabled,
+      (
+        screen.getByRole("button", {
+          name: /Download installer/,
+        }) as HTMLButtonElement
+      ).disabled,
     ).toBe(true);
     expect(
-      (screen.getByRole("button", { name: /^Copy .* command$/ }) as HTMLButtonElement)
-        .disabled,
+      (
+        screen.getByRole("button", {
+          name: /^Copy .* command$/,
+        }) as HTMLButtonElement
+      ).disabled,
     ).toBe(true);
     expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
     // The steps are all there.
@@ -292,12 +312,15 @@ describe("Add devices: one device", () => {
     expect(screen.getByText("Device joins")).toBeTruthy();
 
     // The reason is the tooltip on the focusable wrapper.
-    const wrapper = screen.getByRole("button", { name: /Copy command/ })
-      .parentElement!;
+    const wrapper = screen.getByRole("button", {
+      name: /Copy command/,
+    }).parentElement!;
     await act(async () => {
       fireEvent.focus(wrapper);
     });
-    expect((await screen.findAllByText(NON_ADMIN_REASON)).length).toBeGreaterThan(0);
+    expect(
+      (await screen.findAllByText(NON_ADMIN_REASON)).length,
+    ).toBeGreaterThan(0);
     expect(m.createEnrollmentToken).not.toHaveBeenCalled();
   });
 
@@ -313,7 +336,9 @@ describe("Add devices: one device", () => {
     await waitFor(() =>
       expect((osTile("macOS") as HTMLButtonElement).disabled).toBe(true),
     );
-    expect(osTile("macOS").textContent).toContain("Not available on this server");
+    expect(osTile("macOS").textContent).toContain(
+      "Not available on this server",
+    );
     expect(osTile("Linux").textContent).toContain("x64");
     expect(osTile("Linux").textContent).not.toContain("arm64");
   });
@@ -326,7 +351,9 @@ describe("Add devices: many devices and the token list", () => {
       await screen.findByRole("heading", { name: "New fleet token" }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("button", { name: /Many devices/ }).getAttribute("aria-pressed"),
+      screen
+        .getByRole("button", { name: /Many devices/ })
+        .getAttribute("aria-pressed"),
     ).toBe("true");
   });
 
@@ -373,7 +400,9 @@ describe("Add devices: many devices and the token list", () => {
     }
     // Intune's tab: the msiexec line, with the extension note.
     const panel = screen.getByRole("tabpanel");
-    expect(panel.textContent).toContain(`msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code}`);
+    expect(panel.textContent).toContain(
+      `msiexec /i DataspaceOneAgent-x64.msi TOKEN=${code}`,
+    );
     expect(panel.textContent).toContain("EXTENSION_UPDATE_URL also installs");
   });
 
@@ -398,7 +427,9 @@ describe("Add devices: many devices and the token list", () => {
     fireEvent.change(input, { target: { value: "x".repeat(81) } });
     expect(screen.getByText("Too long: 81 of 80 characters")).toBeTruthy();
     expect((input as HTMLInputElement).value).toHaveLength(81);
-    const create = screen.getByRole("button", { name: /Create/ }) as HTMLButtonElement;
+    const create = screen.getByRole("button", {
+      name: /Create/,
+    }) as HTMLButtonElement;
     expect(create.disabled).toBe(true);
     fireEvent.change(input, { target: { value: "Finance laptops" } });
     expect(screen.getByText("15 of 80 characters")).toBeTruthy();
@@ -460,7 +491,12 @@ describe("Add devices: header stat band", () => {
     m.enrollmentTokens!.mockResolvedValue([
       token({ id: "a", label: "A", usable: true }),
       token({ id: "b", label: "B", usable: true, max_uses: 1 }),
-      token({ id: "c", label: "C", usable: false, revoked_at: "2026-01-01T00:00:00Z" }),
+      token({
+        id: "c",
+        label: "C",
+        usable: false,
+        revoked_at: "2026-01-01T00:00:00Z",
+      }),
     ]);
     renderPage();
     const band = await screen.findByTestId("add-devices-stat-band");
@@ -468,7 +504,9 @@ describe("Add devices: header stat band", () => {
       expect(within(band).getByText("active tokens")).toBeTruthy(),
     );
     await waitFor(() =>
-      expect(within(band).getByText("Windows, macOS, Linux ready")).toBeTruthy(),
+      expect(
+        within(band).getByText("Windows, macOS, Linux ready"),
+      ).toBeTruthy(),
     );
     expect(within(band).getByText("3 OS")).toBeTruthy();
     expect(within(band).getByText("On")).toBeTruthy();

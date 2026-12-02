@@ -318,7 +318,11 @@ export function Rollout({
           role="alert"
           className="flex items-start gap-2.5 rounded-[10px] border border-tone-danger-dot/40 bg-tone-danger-bg px-3.5 py-[11px] text-[13px] text-tone-danger-fg"
         >
-          <ShieldAlert size={16} aria-hidden="true" className="mt-0.5 shrink-0" />
+          <ShieldAlert
+            size={16}
+            aria-hidden="true"
+            className="mt-0.5 shrink-0"
+          />
           <span>
             <strong className="font-semibold">Emergency stop engaged.</strong>{" "}
             Nothing is being blocked anywhere, whatever this rollout delivers.{" "}
@@ -341,10 +345,7 @@ export function Rollout({
       ) : null}
 
       {rolling.length === 0 ? (
-        <SectionHead
-          title="Rings"
-          meta="No bundle is rolling out right now."
-        />
+        <SectionHead title="Rings" meta="No bundle is rolling out right now." />
       ) : (
         rolling.map((row) => (
           <SectionHead
@@ -456,7 +457,10 @@ export function Rollout({
         </div>
       </div>
 
-      <AgentVersionCard isAdmin={isAdmin} onUnauthenticated={onUnauthenticated} />
+      <AgentVersionCard
+        isAdmin={isAdmin}
+        onUnauthenticated={onUnauthenticated}
+      />
 
       <HaltDialog
         row={dialog?.kind === "halt" ? dialog.row : undefined}
@@ -467,13 +471,21 @@ export function Rollout({
         }}
       />
       <PauseResumeDialog
-        open={dialog?.kind === "pause" || dialog?.kind === "resume" ? dialog : undefined}
+        open={
+          dialog?.kind === "pause" || dialog?.kind === "resume"
+            ? dialog
+            : undefined
+        }
         busy={busy}
         onClose={() => setDialog(undefined)}
         onConfirm={confirmPauseResume}
       />
       <PromoteDialog
-        open={dialog?.kind === "promote" || dialog?.kind === "promote-all" ? dialog : undefined}
+        open={
+          dialog?.kind === "promote" || dialog?.kind === "promote-all"
+            ? dialog
+            : undefined
+        }
         rings={data.rings}
         busy={busy}
         onClose={() => setDialog(undefined)}
@@ -595,9 +607,7 @@ function SectionHead({
   return (
     <div className="mt-2 flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0">
-        <h2 className="m-0 text-base leading-normal font-semibold">
-          {title}
-        </h2>
+        <h2 className="m-0 text-base leading-normal font-semibold">{title}</h2>
         {meta ? (
           <p className="m-0 mt-0.5 flex flex-wrap items-center text-[12.5px] text-muted-foreground">
             <span>{meta}</span>
@@ -667,73 +677,78 @@ function ScopeActions({
       {/* The promote button and the ⋯ menu stay on one line, so the menu
           never wraps onto a line of its own on a phone. */}
       <span className="inline-flex flex-nowrap items-center gap-2">
-      {paused ? (
-        <InfoTooltip text={RESUME_HINT(row)}>
-          <Button onClick={onResume} disabled={busy !== undefined}>
-            <Play aria-hidden="true" />
-            {busy === "resume" ? "Resuming…" : `Resume from ${row.ring_name}…`}
-          </Button>
-        </InfoTooltip>
-      ) : (
-        <InfoTooltip text={PAUSE_HINT(row)}>
-          <Button
-            variant="secondary"
-            intent="neutral"
-            onClick={onPause}
-            disabled={busy !== undefined}
+        {paused ? (
+          <InfoTooltip text={RESUME_HINT(row)}>
+            <Button onClick={onResume} disabled={busy !== undefined}>
+              <Play aria-hidden="true" />
+              {busy === "resume"
+                ? "Resuming…"
+                : `Resume from ${row.ring_name}…`}
+            </Button>
+          </InfoTooltip>
+        ) : (
+          <InfoTooltip text={PAUSE_HINT(row)}>
+            <Button
+              variant="secondary"
+              intent="neutral"
+              onClick={onPause}
+              disabled={busy !== undefined}
+            >
+              <Pause aria-hidden="true" />
+              {busy === "pause" ? "Pausing…" : "Pause…"}
+            </Button>
+          </InfoTooltip>
+        )}
+        {showPromote ? (
+          <InfoTooltip
+            text={`Moves bundle v${row.bundle_version} from the ${row.ring_name} ring to the ${nextRing ? `${nextRing} ring` : "next ring"} now.`}
           >
-            <Pause aria-hidden="true" />
-            {busy === "pause" ? "Pausing…" : "Pause…"}
-          </Button>
-        </InfoTooltip>
-      )}
-      {showPromote ? (
-        <InfoTooltip
-          text={`Moves bundle v${row.bundle_version} from the ${row.ring_name} ring to the ${nextRing ? `${nextRing} ring` : "next ring"} now.`}
-        >
-          <Button
-            onClick={onPromote}
-            disabled={busy !== undefined || needsForce}
-          >
-            <ChevronsRight aria-hidden="true" />
-            {busy === "promote"
-              ? "Promoting…"
-              : nextRing
-                ? `Promote to ${nextRing}`
-                : "Promote to the next ring"}
-          </Button>
-        </InfoTooltip>
-      ) : null}
-      <DropdownMenu modal={false}>
-        <DropdownMenuTrigger asChild>
-          <Button
-            variant="ghost"
-            size="icon"
-            aria-label="More rollout actions"
-            disabled={busy !== undefined}
-          >
-            <MoreHorizontal aria-hidden="true" />
-          </Button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent align="end" className="w-60">
-          <DropdownMenuItem onSelect={onHalt} title={HALT_HINT}>
-            <Hand aria-hidden="true" className="text-intent-undo-foreground" />
-            <span className="flex flex-col">
-              <span>Halt this rollout…</span>
-              <span className="text-[11.5px] text-muted-foreground">
-                One-way; Pause stops it for a while
+            <Button
+              onClick={onPromote}
+              disabled={busy !== undefined || needsForce}
+            >
+              <ChevronsRight aria-hidden="true" />
+              {busy === "promote"
+                ? "Promoting…"
+                : nextRing
+                  ? `Promote to ${nextRing}`
+                  : "Promote to the next ring"}
+            </Button>
+          </InfoTooltip>
+        ) : null}
+        <DropdownMenu modal={false}>
+          <DropdownMenuTrigger asChild>
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label="More rollout actions"
+              disabled={busy !== undefined}
+            >
+              <MoreHorizontal aria-hidden="true" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-60">
+            <DropdownMenuItem onSelect={onHalt} title={HALT_HINT}>
+              <Hand
+                aria-hidden="true"
+                className="text-intent-undo-foreground"
+              />
+              <span className="flex flex-col">
+                <span>Halt this rollout…</span>
+                <span className="text-[11.5px] text-muted-foreground">
+                  One-way; Pause stops it for a while
+                </span>
               </span>
-            </span>
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={onWindow}>
-            <Settings
-              aria-hidden="true"
-              className="text-intent-configure-foreground"
-            />
-            Promotion window…
-          </DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={onWindow}>
+              <Settings
+                aria-hidden="true"
+                className="text-intent-configure-foreground"
+              />
+              Promotion window…
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </span>
     </>
   );
@@ -803,11 +818,12 @@ function statCells(data: RolloutStatus, rolling: RollingRollout[]): StatCell[] {
 
   // Ring counts are fleet-wide, so the figure is only this rollout's own
   // for a tenant-wide bundle; a scoped one shows the fleet total instead.
-  const notYet = single && !single.device_group_id
-    ? data.rings
-        .filter((r) => r.ring > single.ring)
-        .reduce((sum, r) => sum + r.devices, 0)
-    : undefined;
+  const notYet =
+    single && !single.device_group_id
+      ? data.rings
+          .filter((r) => r.ring > single.ring)
+          .reduce((sum, r) => sum + r.devices, 0)
+      : undefined;
   const waiting: StatCell =
     notYet !== undefined
       ? {
@@ -869,7 +885,11 @@ function PromotionWindow({
     <section id="promotion-window" className={cn(CARD, "p-5")}>
       <div className="flex items-center justify-between gap-3">
         <h3 className="m-0 flex items-center gap-2 text-[15px] font-semibold">
-          <Clock size={16} aria-hidden="true" className="text-intent-configure-foreground" />
+          <Clock
+            size={16}
+            aria-hidden="true"
+            className="text-intent-configure-foreground"
+          />
           Promotion window
         </h3>
         <StatusChip
@@ -1106,7 +1126,11 @@ function StopState({ state }: { state: RolloutStatus["enforcement"] }) {
     >
       <div className="flex items-center justify-between gap-3">
         <h3 className="m-0 flex items-center gap-2 text-[15px] font-semibold">
-          <OctagonX size={16} aria-hidden="true" className="text-intent-danger-foreground" />
+          <OctagonX
+            size={16}
+            aria-hidden="true"
+            className="text-intent-danger-foreground"
+          />
           Emergency stop
         </h3>
         <StatusChip tone={statusToneOf(badge.tone)} title={badge.title}>
@@ -1117,7 +1141,10 @@ function StopState({ state }: { state: RolloutStatus["enforcement"] }) {
         {state.disabled
           ? `Nothing is being blocked anywhere, whatever this rollout delivers${state.reason ? `. Reason given: ${state.reason}` : ""}.`
           : "When engaged, it stops all blocking across the fleet within one heartbeat. Use it when enforcement itself is the incident; to undo one bundle, roll it back instead."}{" "}
-        <Link to="/#emergency" className="font-medium text-link hover:underline">
+        <Link
+          to="/#emergency"
+          className="font-medium text-link hover:underline"
+        >
           {state.disabled
             ? "Release it on the Overview"
             : "It is on the Overview"}
@@ -1166,7 +1193,9 @@ export function PromoteDialog({
   return (
     <Dialog open={!!open} onOpenChange={(o) => (o ? null : onClose())}>
       <DialogContent showCloseButton={false} className="p-0 sm:max-w-lg">
-        <DialogTitle className="sr-only">{impact?.title ?? "Promote"}</DialogTitle>
+        <DialogTitle className="sr-only">
+          {impact?.title ?? "Promote"}
+        </DialogTitle>
         {open && impact ? (
           <ConfirmReason
             title={impact.title}
@@ -1293,9 +1322,9 @@ function HaltDialog({
             {row ? `Halt bundle v${row.bundle_version}?` : "Halt"}
           </DialogTitle>
           <DialogDescription>
-            Halting is a one-way emergency stop: the bundle spreads no
-            further, rings that already received it keep it, and a halt
-            cannot be resumed.{" "}
+            Halting is a one-way emergency stop: the bundle spreads no further,
+            rings that already received it keep it, and a halt cannot be
+            resumed.{" "}
             {row?.rollback_to !== undefined
               ? `To move on, roll back to v${row.rollback_to} or publish again, and either starts again at the pilot ring.`
               : "To move on, publish again, which starts again at the pilot ring."}{" "}
@@ -1342,7 +1371,11 @@ function HaltDialog({
             >
               Cancel
             </Button>
-            <Button type="submit" variant="destructive" disabled={!reason.trim()}>
+            <Button
+              type="submit"
+              variant="destructive"
+              disabled={!reason.trim()}
+            >
               Halt
             </Button>
           </DialogFooter>
@@ -1445,10 +1478,7 @@ export function RingLadder({
     .join(" ");
 
   return (
-    <section
-      aria-label="Rings"
-      className={cn(CARD, "overflow-hidden")}
-    >
+    <section aria-label="Rings" className={cn(CARD, "overflow-hidden")}>
       <div
         className="grid grid-cols-1 gap-px bg-border sm:grid-cols-2 xl:grid-cols-(--pipe-cols)"
         style={{ "--pipe-cols": cols } as CSSProperties}
@@ -1530,19 +1560,22 @@ export function RingLadder({
                   }}
                 />
               </span>
-              {detail ? (
-                (() => {
-                  const devs = detail.devices.filter((d) => d.ring === ring.ring);
-                  if (devs.length === 0) return null;
-                  const on = devs.filter((d) => d.on_version).length;
-                  return isCurrent ? (
-                    <RingDevices devices={devs} version={detail.bundle_version} />
-                  ) : (
-                    <p className="m-0 text-[12.5px] text-foreground-secondary">
-                      {on} of {devs.length} on v{detail.bundle_version} ·{" "}
-                      {devs
-                        .slice(0, 3)
-                        .map((d, i) => (
+              {detail
+                ? (() => {
+                    const devs = detail.devices.filter(
+                      (d) => d.ring === ring.ring,
+                    );
+                    if (devs.length === 0) return null;
+                    const on = devs.filter((d) => d.on_version).length;
+                    return isCurrent ? (
+                      <RingDevices
+                        devices={devs}
+                        version={detail.bundle_version}
+                      />
+                    ) : (
+                      <p className="m-0 text-[12.5px] text-foreground-secondary">
+                        {on} of {devs.length} on v{detail.bundle_version} ·{" "}
+                        {devs.slice(0, 3).map((d, i) => (
                           <Fragment key={d.id}>
                             {i > 0 ? ", " : ""}
                             <Link
@@ -1553,11 +1586,11 @@ export function RingLadder({
                             </Link>
                           </Fragment>
                         ))}
-                      {devs.length > 3 ? ` and ${devs.length - 3} more` : ""}
-                    </p>
-                  );
-                })()
-              ) : null}
+                        {devs.length > 3 ? ` and ${devs.length - 3} more` : ""}
+                      </p>
+                    );
+                  })()
+                : null}
               {isCurrent && detail ? (
                 <RingLoadLines detail={detail} ring={ring.ring} />
               ) : null}
@@ -1588,7 +1621,10 @@ function HealthChecklist({ health }: { health: RingHealth }) {
     note: string;
   }[] = [
     {
-      icon: health.on_version === health.devices && health.devices > 0 ? CircleCheck : CircleAlert,
+      icon:
+        health.on_version === health.devices && health.devices > 0
+          ? CircleCheck
+          : CircleAlert,
       tone:
         health.on_version === health.devices && health.devices > 0
           ? "success"
@@ -1763,13 +1799,15 @@ function GateCard({
       <p className="m-0 mt-2.5 text-[13px] leading-relaxed text-foreground-secondary">
         {stuck && assessment
           ? `${eff.automatic ? "Promoting by itself" : "Promoting"} needs ${assessment.reporting_needed} ${row.ring_name} devices to report for ${duration(soak)} with no errors, and this ring has ${
-              assessment.health.devices === 0 ? "none" : `only ${assessment.health.devices}`
+              assessment.health.devices === 0
+                ? "none"
+                : `only ${assessment.health.devices}`
             }.`
           : speed !== "emergency" && assessment
-          ? `${eff.automatic ? "Promotes by itself" : "An owner or admin promotes"} when ${
-              assessment.reporting_needed
-            } ${row.ring_name} ${assessment.reporting_needed === 1 ? "device has" : "devices have"} reported for ${duration(soak)} with no errors.`
-          : SPEED_INFO[speed].description}
+            ? `${eff.automatic ? "Promotes by itself" : "An owner or admin promotes"} when ${
+                assessment.reporting_needed
+              } ${row.ring_name} ${assessment.reporting_needed === 1 ? "device has" : "devices have"} reported for ${duration(soak)} with no errors.`
+            : SPEED_INFO[speed].description}
         {eff.fromGate ? " Set by this ring's gate." : ""}
       </p>
       {speed !== "emergency" && !stuck ? (
@@ -1782,20 +1820,23 @@ function GateCard({
             <span
               className={cn(
                 "block h-full rounded-full",
-                assessment?.soaked ? "bg-tone-success-dot" : "bg-tone-warning-dot",
+                assessment?.soaked
+                  ? "bg-tone-success-dot"
+                  : "bg-tone-warning-dot",
               )}
               style={{ width: `${soakPct}%` }}
             />
           </span>
           <p className="m-0 mt-1.5 text-[12.5px] text-muted-foreground">
-            {duration(soak)} soak in {eff.fromGate ? `the ${row.ring_name} ring` : "each ring"}
+            {duration(soak)} soak in{" "}
+            {eff.fromGate ? `the ${row.ring_name} ring` : "each ring"}
             {assessment?.soaked
               ? " · this ring's soak is over"
               : paused
                 ? ` · stopped while paused${soakLeftWords(row) ? `, ${soakLeftWords(row)} left` : ""}`
-              : assessment?.soak_ends_at
-                ? ` · ends ${relativeTime(assessment.soak_ends_at)}`
-                : ""}
+                : assessment?.soak_ends_at
+                  ? ` · ends ${relativeTime(assessment.soak_ends_at)}`
+                  : ""}
           </p>
         </div>
       ) : null}
@@ -1849,16 +1890,16 @@ function GateCard({
       <div className="mt-3 border-t border-border pt-3 text-[12.5px] leading-relaxed text-muted-foreground">
         {isAdmin ? (
           <>
-            Pause stops the bundle widening for a while and Resume continues
-            it from the same ring. Halt is a one-way emergency stop: rings
-            that already received the bundle keep it, and a halt cannot be
-            resumed. Rolling back also stops it, and publishes the version
-            before it again as a new version.
+            Pause stops the bundle widening for a while and Resume continues it
+            from the same ring. Halt is a one-way emergency stop: rings that
+            already received the bundle keep it, and a halt cannot be resumed.
+            Rolling back also stops it, and publishes the version before it
+            again as a new version.
             {row.rollback_to === undefined ? (
               <span className="mt-1.5 block">
                 v{row.bundle_version} is the first bundle published for this
-                scope, so there is no earlier version to roll back to. Halt
-                it, or disable the policy and publish.
+                scope, so there is no earlier version to roll back to. Halt it,
+                or disable the policy and publish.
               </span>
             ) : null}
           </>
@@ -1979,17 +2020,18 @@ function statusWords(row: RolloutRow): string {
     : row.status === "stopped"
       ? "stopped widening"
       : row.status === "rolled_back"
-      ? "rolled back"
-      : row.status;
+        ? "rolled back"
+        : row.status;
 }
-
 
 function statusTone(row: RolloutRow): StatusTone {
   return row.status === "complete"
     ? "success"
     : row.status === "paused"
       ? "warning"
-      : row.status === "rolling" || row.status === "superseded" || row.status === "stopped"
+      : row.status === "rolling" ||
+          row.status === "superseded" ||
+          row.status === "stopped"
         ? "neutral"
         : "danger";
 }

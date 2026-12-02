@@ -12,7 +12,13 @@ describe("IconTile", () => {
       const tile = container.firstElementChild as HTMLElement;
       expect(tile.getAttribute("aria-hidden")).toBe("true");
       const key =
-        tone === "teal" ? "c1" : tone === "amber" ? "warn" : tone === "neutral" ? "slate" : tone;
+        tone === "teal"
+          ? "c1"
+          : tone === "amber"
+            ? "warn"
+            : tone === "neutral"
+              ? "slate"
+              : tone;
       expect(tile.className).toContain(`--tile-${key}-bg`);
       expect(tile.className).toContain(`--tile-${key}-fg`);
       cleanup();

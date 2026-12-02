@@ -53,6 +53,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/status"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tamper"
+	"github.com/dataspace-security/dssone/internal/server/telemetry"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
 	"github.com/go-webauthn/webauthn/webauthn"
@@ -480,8 +481,8 @@ func New(db *store.DB, opt Options) *Server {
 		patch:           opt.Patch,
 		trustedProxies:  opt.TrustedProxies,
 		log:             log, mux: http.NewServeMux(),
-		version:          opt.Version,
-		commit:           opt.Commit,
+		version:            opt.Version,
+		commit:             opt.Commit,
 		objectStoreBackend: opt.ObjectStoreBackend,
 		objectStoreBucket:  opt.ObjectStoreBucket,
 	}
@@ -579,6 +580,8 @@ func (s *Server) routes() {
 	// Unauthenticated: liveness, readiness, and signing in.
 	s.mux.HandleFunc("GET /healthz", s.handleHealthz)
 	s.mux.HandleFunc("GET /readyz", s.handleReadyz)
+	s.mux.HandleFunc("GET /api/v1/telemetry.js", telemetry.HandleScript)
+	s.mux.HandleFunc("POST /api/v1/telemetry/sentry", telemetry.HandleTunnel)
 	s.mux.HandleFunc("POST /api/v1/session", s.handleCreateSession)
 	s.mux.HandleFunc("GET /api/v1/auth/methods", s.handleAuthMethods)
 	// The Outlook add-in: its own token, never a session (mail_addin.go).

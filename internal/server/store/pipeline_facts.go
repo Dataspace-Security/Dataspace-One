@@ -19,9 +19,9 @@ type PipelineFacts struct {
 	// VerdictOverloads is the fleet's saturated-engine counter (0370):
 	// operations the device let through because its decision queue was full.
 	VerdictOverloads int64
-	SpoolDepth        int64
-	SpoolingDevices   int
-	IngestSaturated   bool
+	SpoolDepth       int64
+	SpoolingDevices  int
+	IngestSaturated  bool
 }
 
 // PipelineFacts gathers those rows for one tenant. now selects the ingest

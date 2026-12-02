@@ -45,7 +45,10 @@ export function TrustBadge({
     <StatusChip
       tone={trust.tone}
       variant="tint"
-      className={cn("h-[18px] gap-1 px-1.5 text-[11px] [&_svg]:size-3", plain && className)}
+      className={cn(
+        "h-[18px] gap-1 px-1.5 text-[11px] [&_svg]:size-3",
+        plain && className,
+      )}
       data-testid="trust-chip"
     >
       {trust.tone === "success" ? (
@@ -59,7 +62,13 @@ export function TrustBadge({
   if (plain) return chip;
   return (
     <Hint text={trust.hint}>
-      <span tabIndex={0} className={cn("inline-flex shrink-0 rounded-[6px] outline-none focus-visible:ring-2 focus-visible:ring-ring", className)}>
+      <span
+        tabIndex={0}
+        className={cn(
+          "inline-flex shrink-0 rounded-[6px] outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          className,
+        )}
+      >
         {chip}
       </span>
     </Hint>
@@ -67,7 +76,13 @@ export function TrustBadge({
 }
 
 /** Copies an installer's full SHA-256; shows the first 12 digits. */
-export function CopySha({ installer, compact }: { installer: AgentInstaller; compact?: boolean }) {
+export function CopySha({
+  installer,
+  compact,
+}: {
+  installer: AgentInstaller;
+  compact?: boolean;
+}) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
@@ -88,7 +103,11 @@ export function CopySha({ installer, compact }: { installer: AgentInstaller; com
         className="inline-flex items-center gap-1 rounded-[6px] px-1 font-mono text-[11.5px] text-foreground-secondary outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
       >
         {compact ? null : <span>SHA-256 {shortSha(installer.sha256)}…</span>}
-        {copied ? <Check className="size-3.5" aria-hidden="true" /> : <Copy className="size-3.5" aria-hidden="true" />}
+        {copied ? (
+          <Check className="size-3.5" aria-hidden="true" />
+        ) : (
+          <Copy className="size-3.5" aria-hidden="true" />
+        )}
       </button>
     </Hint>
   );
@@ -120,7 +139,9 @@ export function PackageLine({
       </IconTile>
       <div className="min-w-0 flex-1 basis-56">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm font-semibold [overflow-wrap:anywhere]">{installer.file}</span>
+          <span className="text-sm font-semibold [overflow-wrap:anywhere]">
+            {installer.file}
+          </span>
           <TrustBadge trust={fileTrust(installer)} />
         </div>
         <div className="text-xs text-muted-foreground">
@@ -176,7 +197,8 @@ export function PackageCards({
         {OS_ORDER.map((os) => {
           const list = installersFor(manifest, os);
           const primary =
-            list.find((i) => i.arch === "amd64" || i.arch === "universal") ?? list[0];
+            list.find((i) => i.arch === "amd64" || i.arch === "universal") ??
+            list[0];
           const title =
             os === "linux"
               ? list.length > 0
@@ -185,7 +207,8 @@ export function PackageCards({
                     .map((k) => `.${k}`)
                     .join(" / ")
                 : ".deb / .rpm"
-              : (primary?.file ?? (os === "windows" ? "Windows MSI" : "macOS .pkg"));
+              : (primary?.file ??
+                (os === "windows" ? "Windows MSI" : "macOS .pkg"));
           return (
             <div
               key={os}
@@ -197,11 +220,16 @@ export function PackageCards({
               </IconTile>
               <div className="min-w-0 flex-1">
                 <Hint text={CARD[os].hint}>
-                  <span tabIndex={0} className="block truncate text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                  <span
+                    tabIndex={0}
+                    className="block truncate text-sm font-semibold outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
                     {title}
                   </span>
                 </Hint>
-                <div className="text-xs text-muted-foreground">{CARD[os].tools}</div>
+                <div className="text-xs text-muted-foreground">
+                  {CARD[os].tools}
+                </div>
                 {primary ? (
                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-foreground-secondary">
                     <span>
@@ -211,14 +239,23 @@ export function PackageCards({
                   </div>
                 ) : (
                   <div className="mt-1 text-xs text-foreground-secondary">
-                    Not published on this server. The {os === "macos" ? ".pkg needs a Mac to build; the release workflow attaches it" : "release build makes it"}; use the commands below meanwhile.
+                    Not published on this server. The{" "}
+                    {os === "macos"
+                      ? ".pkg needs a Mac to build; the release workflow attaches it"
+                      : "release build makes it"}
+                    ; use the commands below meanwhile.
                   </div>
                 )}
               </div>
               {primary ? (
-                <Hint text={`Download ${primary.file} (${formatBytes(primary.size)}).`}>
+                <Hint
+                  text={`Download ${primary.file} (${formatBytes(primary.size)}).`}
+                >
                   <a
-                    className={buttonVariants({ intent: "export", size: "icon-sm" })}
+                    className={buttonVariants({
+                      intent: "export",
+                      size: "icon-sm",
+                    })}
                     href={installerUrl(primary.file)}
                     download={primary.file}
                     aria-label={`Download ${primary.file}`}
@@ -253,10 +290,16 @@ export function PackageCards({
             <tbody>
               {manifest.installers.map((i) => (
                 <tr key={i.file}>
-                  <td data-label="File" data-wide className="font-medium [overflow-wrap:anywhere]">
+                  <td
+                    data-label="File"
+                    data-wide
+                    className="font-medium [overflow-wrap:anywhere]"
+                  >
                     {i.file}
                   </td>
-                  <td data-label="Size" className="whitespace-nowrap">{formatBytes(i.size)}</td>
+                  <td data-label="Size" className="whitespace-nowrap">
+                    {formatBytes(i.size)}
+                  </td>
                   <td data-label="Version">v{i.version}</td>
                   <td data-label="Signature">
                     <TrustBadge trust={fileTrust(i)} />
@@ -292,8 +335,12 @@ export function PackageCards({
             {repos.map((r) => (
               <div key={r.kind} className="flex min-w-0 flex-col gap-1">
                 <span className="text-xs text-muted-foreground">
-                  {r.kind === "apt" ? "apt sources line" : "dnf / yum repository"}
-                  {r.signed ? "" : " (metadata unsigned: trust is turned off, so don't keep this in production)"}
+                  {r.kind === "apt"
+                    ? "apt sources line"
+                    : "dnf / yum repository"}
+                  {r.signed
+                    ? ""
+                    : " (metadata unsigned: trust is turned off, so don't keep this in production)"}
                 </span>
                 <CodeBlock code={r.line} label={`${r.kind} repository line`} />
               </div>

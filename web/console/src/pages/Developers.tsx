@@ -84,14 +84,21 @@ export function Developers({
   const { hash } = useLocation();
   useEffect(() => {
     if (hash === "#service-accounts")
-      document.getElementById("service-accounts")?.scrollIntoView?.({ block: "start" });
+      document
+        .getElementById("service-accounts")
+        ?.scrollIntoView?.({ block: "start" });
   }, [hash]);
 
   // Listing and creating keys are an owner's or admin's (the server's
   // requireAdmin); anyone else who opens the page by URL -- an auditor, say
   // -- gets a read-only page, not a Create key form that can only fail.
   const keys = useAsync(
-    () => (isAdmin ? api.apiKeys() : Promise.resolve({ keys: [] } as unknown as Awaited<ReturnType<typeof api.apiKeys>>)),
+    () =>
+      isAdmin
+        ? api.apiKeys()
+        : Promise.resolve({ keys: [] } as unknown as Awaited<
+            ReturnType<typeof api.apiKeys>
+          >),
     [isAdmin],
     { onUnauthenticated },
   );
@@ -100,7 +107,10 @@ export function Developers({
   // 7-day read also feeds the stat; the card can switch to 24 hours.
   const [usageRange, setUsageRange] = useState<"24h" | "7d">("7d");
   const usage7 = useAsync(
-    () => (isAdmin ? p9Api.apiUsage("7d").catch(() => undefined) : Promise.resolve(undefined)),
+    () =>
+      isAdmin
+        ? p9Api.apiUsage("7d").catch(() => undefined)
+        : Promise.resolve(undefined),
     [isAdmin],
     { onUnauthenticated },
   );
@@ -128,9 +138,7 @@ export function Developers({
     if (!k.expires_at) return false;
     const at = new Date(k.expires_at).getTime();
     return (
-      !Number.isNaN(at) &&
-      at > now &&
-      at - now < EXPIRY_WARN_DAYS * DAY_MS
+      !Number.isNaN(at) && at > now && at - now < EXPIRY_WARN_DAYS * DAY_MS
     );
   });
   const req = limits.data?.requests;
@@ -197,7 +205,10 @@ export function Developers({
 
   return (
     <motion.div {...stagger} className="flex flex-col gap-5">
-      <motion.div variants={StaggerChildVariants} className="flex flex-col gap-5">
+      <motion.div
+        variants={StaggerChildVariants}
+        className="flex flex-col gap-5"
+      >
         <PageHeader
           title="API & developers"
           description="Keys, service accounts and webhooks for your own tools. A key acts for the whole workspace, so give each one only the scopes it needs."
@@ -268,11 +279,17 @@ export function Developers({
             clients={usage7.data}
           />
         ) : (
-          <section className="rounded-lg border border-border bg-card px-5 py-4 shadow-sm" aria-label="API keys">
-            <h3 className="text-[15px] font-semibold tracking-tight text-foreground">API keys</h3>
+          <section
+            className="rounded-lg border border-border bg-card px-5 py-4 shadow-sm"
+            aria-label="API keys"
+          >
+            <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
+              API keys
+            </h3>
             <p className="mt-1 text-[13px] text-foreground-secondary">
-              Read-only for your role: API keys are listed, created and revoked by owners and
-              admins. Every key&apos;s creation and use is recorded in the Audit log.
+              Read-only for your role: API keys are listed, created and revoked
+              by owners and admins. Every key&apos;s creation and use is
+              recorded in the Audit log.
             </p>
           </section>
         )}
@@ -285,7 +302,10 @@ export function Developers({
         id="service-accounts"
         className="min-w-0 scroll-mt-20 [&>.card]:!mt-0"
       >
-        <ServiceAccountsCard isAdmin={isAdmin} onUnauthenticated={onUnauthenticated} />
+        <ServiceAccountsCard
+          isAdmin={isAdmin}
+          onUnauthenticated={onUnauthenticated}
+        />
       </motion.div>
 
       <motion.div
@@ -621,8 +641,18 @@ export function ScopeTag({ scope }: { scope: string }) {
 }
 
 const MONTHS = [
-  "Jan", "Feb", "Mar", "Apr", "May", "Jun",
-  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
 ];
 
 /** "27 Feb 2027", the board's date form. */
@@ -735,8 +765,8 @@ function APIKeysTable({
           API keys
         </h3>
         <span className="text-xs text-muted-foreground">
-          Scopes limit what a key can read or change.{" "}
-          <ScopeTag scope="read" /> scopes can't change anything.
+          Scopes limit what a key can read or change. <ScopeTag scope="read" />{" "}
+          scopes can't change anything.
         </span>
       </div>
 
@@ -810,7 +840,10 @@ function APIKeysTable({
                             isRevoked && "text-foreground-secondary",
                           )}
                         >
-                          <td data-wide className="h-[54px] px-3 py-2 align-middle">
+                          <td
+                            data-wide
+                            className="h-[54px] px-3 py-2 align-middle"
+                          >
                             <span
                               className={cn(
                                 "block font-semibold",
@@ -828,7 +861,11 @@ function APIKeysTable({
                               {keyPrefixDisplay(k.prefix)}
                             </span>
                           </td>
-                          <td data-label="Scopes" data-wide className="px-3 py-2 align-middle">
+                          <td
+                            data-label="Scopes"
+                            data-wide
+                            className="px-3 py-2 align-middle"
+                          >
                             <div className="flex flex-wrap gap-1">
                               {k.scopes.length === 0 ? (
                                 <ScopeTag
@@ -850,7 +887,10 @@ function APIKeysTable({
                               {shortDate(k.created_at)}
                             </div>
                           </td>
-                          <td data-label="Last used" className="px-3 py-2 align-middle whitespace-nowrap">
+                          <td
+                            data-label="Last used"
+                            className="px-3 py-2 align-middle whitespace-nowrap"
+                          >
                             {isNew && !k.last_used_at ? (
                               <StatusChip tone="info">Just created</StatusChip>
                             ) : (
@@ -869,10 +909,16 @@ function APIKeysTable({
                               </>
                             )}
                           </td>
-                          <td data-label="Expires" className="px-3 py-2 align-middle min-[900px]:whitespace-nowrap">
+                          <td
+                            data-label="Expires"
+                            className="px-3 py-2 align-middle min-[900px]:whitespace-nowrap"
+                          >
                             <ExpiresCell k={k} />
                           </td>
-                          <td data-wide className="px-3 py-2 text-right align-middle whitespace-nowrap">
+                          <td
+                            data-wide
+                            className="px-3 py-2 text-right align-middle whitespace-nowrap"
+                          >
                             {confirm === k.id ? (
                               <span className="inline-flex items-center gap-2">
                                 <span className="text-[13px] text-foreground-secondary">
@@ -1018,19 +1064,29 @@ function ApiUsageCard({
   const req = limits.data?.requests;
   let points: { label: string; value: number; tip: string }[] = [];
   if (usage && range === "7d") {
-    points = bucketByLocalDay(usage.hours, 7, (h) => h.calls).map((b, i, all) => ({
-      label: i === all.length - 1 ? "Today" : b.date.toLocaleDateString([], { day: "numeric", month: "short" }),
-      value: b.value,
-      tip: `${b.date.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}: ${b.value.toLocaleString()} calls`,
-    }));
+    points = bucketByLocalDay(usage.hours, 7, (h) => h.calls).map(
+      (b, i, all) => ({
+        label:
+          i === all.length - 1
+            ? "Today"
+            : b.date.toLocaleDateString([], { day: "numeric", month: "short" }),
+        value: b.value,
+        tip: `${b.date.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}: ${b.value.toLocaleString()} calls`,
+      }),
+    );
   } else if (usage) {
-    const byHour = new Map(usage.hours.map((h) => [new Date(h.hour).getTime(), h.calls]));
+    const byHour = new Map(
+      usage.hours.map((h) => [new Date(h.hour).getTime(), h.calls]),
+    );
     const start = new Date(usage.since).getTime();
     points = Array.from({ length: 24 }, (_, i) => {
       const at = start + i * 3_600_000;
       const d = new Date(at);
       return {
-        label: i === 23 ? "Now" : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        label:
+          i === 23
+            ? "Now"
+            : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
         value: byHour.get(at) ?? 0,
         tip: `${d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}: ${(byHour.get(at) ?? 0).toLocaleString()} calls`,
       };
@@ -1039,21 +1095,39 @@ function ApiUsageCard({
   const max = Math.max(1, ...points.map((p) => p.value));
   const W = 300;
   const H = 84;
-  const x = (i: number) => (points.length <= 1 ? 0 : (i / (points.length - 1)) * W);
+  const x = (i: number) =>
+    points.length <= 1 ? 0 : (i / (points.length - 1)) * W;
   const y = (v: number) => H - 6 - (v / max) * (H - 14);
-  const line = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ");
+  const line = points
+    .map(
+      (p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`,
+    )
+    .join(" ");
   const area = points.length ? `${line} L${W},${H} L0,${H} Z` : "";
   const busiest = usage?.keys[0];
   // The server's window is the last 7 x 24 (or 24) hours, so the figure
   // says so rather than naming a calendar day it may not start on.
-  const sinceLabel = usage ? (range === "7d" ? "last 7 days" : "last 24 hours") : "";
+  const sinceLabel = usage
+    ? range === "7d"
+      ? "last 7 days"
+      : "last 24 hours"
+    : "";
   const ticks = range === "7d" ? [0, 3, 6] : [0, 12, 23];
 
   return (
-    <section className="rounded-lg border border-border bg-card p-5 shadow-sm" aria-label="API usage">
+    <section
+      className="rounded-lg border border-border bg-card p-5 shadow-sm"
+      aria-label="API usage"
+    >
       <div className="flex items-center justify-between gap-3">
-        <h3 className="text-[15px] font-semibold tracking-tight text-foreground">API usage</h3>
-        <div className="seg flex rounded-[9px] bg-muted p-0.5 text-[12.5px]" role="radiogroup" aria-label="Period">
+        <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
+          API usage
+        </h3>
+        <div
+          className="seg flex rounded-[9px] bg-muted p-0.5 text-[12.5px]"
+          role="radiogroup"
+          aria-label="Period"
+        >
           {(["24h", "7d"] as const).map((r) => (
             <button
               key={r}
@@ -1081,7 +1155,9 @@ function ApiUsageCard({
             <span className="text-[28px] leading-[1.1] font-[650] tracking-[-0.03em] text-foreground tabular-nums">
               {usage.total.toLocaleString()}
             </span>{" "}
-            <span className="text-xs text-muted-foreground">calls · {sinceLabel}</span>
+            <span className="text-xs text-muted-foreground">
+              calls · {sinceLabel}
+            </span>
           </div>
           <svg
             viewBox={`0 0 ${W} ${H}`}
@@ -1092,16 +1168,52 @@ function ApiUsageCard({
           >
             <defs>
               <linearGradient id="p9-usage-fill" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.28" />
-                <stop offset="100%" stopColor="var(--primary)" stopOpacity="0" />
+                <stop
+                  offset="0%"
+                  stopColor="var(--primary)"
+                  stopOpacity="0.28"
+                />
+                <stop
+                  offset="100%"
+                  stopColor="var(--primary)"
+                  stopOpacity="0"
+                />
               </linearGradient>
             </defs>
-            <line x1="0" x2={W} y1={H / 3} y2={H / 3} stroke="var(--border)" strokeDasharray="3 4" />
-            <line x1="0" x2={W} y1={(2 * H) / 3} y2={(2 * H) / 3} stroke="var(--border)" strokeDasharray="3 4" />
+            <line
+              x1="0"
+              x2={W}
+              y1={H / 3}
+              y2={H / 3}
+              stroke="var(--border)"
+              strokeDasharray="3 4"
+            />
+            <line
+              x1="0"
+              x2={W}
+              y1={(2 * H) / 3}
+              y2={(2 * H) / 3}
+              stroke="var(--border)"
+              strokeDasharray="3 4"
+            />
             {area ? <path d={area} fill="url(#p9-usage-fill)" /> : null}
-            {line ? <path d={line} fill="none" stroke="var(--primary)" strokeWidth="2" vectorEffect="non-scaling-stroke" /> : null}
+            {line ? (
+              <path
+                d={line}
+                fill="none"
+                stroke="var(--primary)"
+                strokeWidth="2"
+                vectorEffect="non-scaling-stroke"
+              />
+            ) : null}
             {points.map((p, i) => (
-              <circle key={i} cx={x(i)} cy={y(p.value)} r="6" fill="transparent">
+              <circle
+                key={i}
+                cx={x(i)}
+                cy={y(p.value)}
+                r="6"
+                fill="transparent"
+              >
                 <title>{p.tip}</title>
               </circle>
             ))}
@@ -1113,15 +1225,27 @@ function ApiUsageCard({
           </div>
           <div className="mt-3 text-[13px]">
             <UsageRow label="Successful" value={usage.ok.toLocaleString()} />
-            <UsageRow label="Rate-limited (429)" value={usage.rate_limited.toLocaleString()} />
-            <UsageRow label="Server errors (5xx)" value={usage.server_errors.toLocaleString()} />
-            <UsageRow label="Refused (other 4xx)" value={usage.client_errors.toLocaleString()} />
+            <UsageRow
+              label="Rate-limited (429)"
+              value={usage.rate_limited.toLocaleString()}
+            />
+            <UsageRow
+              label="Server errors (5xx)"
+              value={usage.server_errors.toLocaleString()}
+            />
+            <UsageRow
+              label="Refused (other 4xx)"
+              value={usage.client_errors.toLocaleString()}
+            />
             <UsageRow
               label="Busiest key"
               value={busiest ? `${busiest.name} · ${busiest.share}%` : "—"}
             />
             {req ? (
-              <UsageRow label="Limit" value={`${req.limit} requests per ${req.window_seconds}s, per key`} />
+              <UsageRow
+                label="Limit"
+                value={`${req.limit} requests per ${req.window_seconds}s, per key`}
+              />
             ) : null}
           </div>
           {usage.total === 0 ? (
@@ -1144,7 +1268,10 @@ function UsageRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex justify-between gap-3 border-t border-border py-[7px]">
       <span className="text-foreground-secondary">{label}</span>
-      <b className="min-w-0 truncate text-right font-semibold tabular-nums" title={value}>
+      <b
+        className="min-w-0 truncate text-right font-semibold tabular-nums"
+        title={value}
+      >
         {value}
       </b>
     </div>

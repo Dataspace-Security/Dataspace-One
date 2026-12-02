@@ -1,4 +1,3 @@
-
 package main
 
 import (
@@ -11,8 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/dataspace-security/dssone/internal/patch/trust"
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
+	"github.com/dataspace-security/dssone/internal/patch/trust"
 )
 
 func runAcquireTrust(args []string) error {
