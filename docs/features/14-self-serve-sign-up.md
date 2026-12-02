@@ -37,8 +37,8 @@ edition cannot grow a second tenant through it). `GET /api/v1/auth/methods` gain
   the email-code sign-in applies.
 - `POST /api/v1/signup/verify` — `{signup_id, code}`. `store.CompleteSignup` checks the code
   and, in one `InSystem` transaction, inserts the tenant (`region`, `plan = 'trial'`,
-  `pending_plan` = the plan chosen on the form, `billing_cycle`, `trial_ends_at` = now + 14
-  days, `seat_limit` = 25), the owner (`role: owner`,
+  `pending_plan` = the plan chosen on the form, `billing_cycle`, `trial_ends_at` = now + 15
+  days (`store.TrialLength`), `seat_limit` = 25), the owner (`role: owner`,
   `display_name` from the form, evidence access granted), marks the sign-up consumed and
   issues a session; the cookie is set exactly as `handleVerifyOTP` sets it. The new tenant's
   audit log opens with `tenant.create` and `user.create`, both attributed to the owner. Five
@@ -58,17 +58,22 @@ feature's migration.
 
 Rate limits are the email-code sign-in's pattern with their own keys: five sign-ups per source
 per five minutes, ten verify attempts per fifteen, and a looser 120 per five minutes on the
-availability check since the page asks on every pause in typing.
+availability check. From release 2026.12.1 the page calls that check once, when the person
+presses **Email me a code**, rather than on every pause in typing.
 
-The console page follows `design/console/boards/Signup.dc.html`: the brand half with the
-four-step list and the data-residency card, and the form half walking account → workspace
-→ plan → team. One deliberate change from the board: there is no password. The product
-signs in with emailed codes and SSO, so the account step takes a name and a work email, and
-the mailbox is proved by the code entered after the plan is chosen -- which is also the
-moment the workspace exists, so the team step comes after it and has no way back. Step 4
-calls `api.createInvitations` once per role; where that endpoint is not yet deployed the
-page says so and continues to the console. `lib/signup.ts` holds the rules (personal-domain
-check, slugify, step gating, plan pricing, invite grouping, trial-end wording) with tests.
+The console page (`Signup.tsx`) is three steps: your name and work email, the emailed code,
+then an optional invite. The board it started from (`design/console/boards/Signup.dc.html`)
+walked account → workspace → plan → team and asked for the organisation, the address, the
+region and the plan up front. Those four are still required by `POST /api/v1/signup`; the
+page fills them in and says so. The organisation and the address come from the email's
+domain (`defaultWorkspace` in `lib/signup.ts`); a taken address is replaced with the
+availability endpoint's suggestion. The region is India (`ap-south-1`) and the plan is Team,
+sent as the trial's `pending_plan`, for `store.TrialLength` (15 days). After the code signs
+the owner in, they rename the workspace, change the plan under Billing, or create another
+workspace in a different region. There is still no password. The invite step calls
+`api.createInvitations` once per role; where that endpoint is not deployed the page says so
+and continues to `/welcome`. The person-facing write-up is
+[docs/help/signing-in-and-workspaces.md](../help/signing-in-and-workspaces.md).
 
 ## Partial
 

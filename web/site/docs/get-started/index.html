@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Get started | Dataspace One Docs</title>
+<meta name="description" content="The welcome checklist: enrol a device, publish a monitor bundle, watch events, invite the team.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/get-started/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>Get started</h1>
+<p class="lede">The first time an owner or admin signs in to a workspace that has nothing in it yet, the console opens Get started. Every tick is read from what the workspace has actually done, not from a box someone clicked.</p>
+<h2>Install the agent on your own laptop</h2>
+<p>Mint an enrolment token: a label, a maximum number of uses, and a lifetime. Copy the install command shown for Windows, macOS, or Linux. The page checks every five seconds and ticks when the first device heartbeats.</p>
+<p>Every mass-deployment route ends in the same command. The settings have the same names everywhere: an enrolment code (<code>TOKEN</code>), and optionally a control plane address, a proxy, and the browser extension's update URL. The per-platform guides are on <a href="/docs/deploy/">Mass deployment</a>.</p>
+<h2>Publish a starter bundle in monitor mode</h2>
+<p>Three starter policies are offered for an Indian deployment: Aadhaar or PAN uploaded to the web, labelled files to removable media, and Indian identifiers in AI prompts. They warn or log. None of them blocks. Create the ones you want, then publish bundle v1. They appear on the Policies page like any other rule.</p>
+<p>Monitor is the right place to stay until you have read what a policy would have stopped. The checklist also shows whether any device is already in enforce mode.</p>
+<h2>Watch the first signals</h2>
+<p>The event count updates live, with links to Events and Incidents. Nothing is blocked until you decide it should be. Next, enrol the rest of the fleet, then turn enforcement on ring by ring.</p>
+<h2>Invite your team</h2>
+<p>The step links to sign-in settings and ticks once a second console user exists. You can also invite from Members after the code that created the workspace. Accounts can come from your identity provider once that is configured. Until then, people with an account sign in with the emailed code.</p>
+<h2>Skip for now</h2>
+<p>Skip records that you said not now. The next administrator who signs in still sees the checklist until the workspace has finished it. The checklist stays in the sidebar under Organization.</p>
+<p>Two facts sit under the steps without being steps of their own: whether any device is in enforce mode, and whether a SIEM or ticketing destination is configured.</p>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

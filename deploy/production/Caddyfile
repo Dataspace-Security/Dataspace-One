@@ -23,7 +23,7 @@
 # so they cannot shadow the console's /assets/. A console route added later
 # must not reuse one of the site paths below.
 {$DOMAIN:localhost} {
-	@site_pages path /dlp /dlp/* /patch-management /patch-management/* /platform /platform/* /pricing /pricing/* /security /security/* /about /about/* /contact /contact/* /site-assets/* /robots.txt /sitemap.xml /llms.txt
+	@site_pages path /dlp /dlp/* /patch-management /patch-management/* /platform /platform/* /pricing /pricing/* /security /security/* /about /about/* /contact /contact/* /docs /docs/* /site-assets/* /robots.txt /sitemap.xml /llms.txt
 	handle @site_pages {
 		root * /site
 		file_server

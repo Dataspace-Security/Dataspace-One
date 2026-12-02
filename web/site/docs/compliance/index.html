@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compliance and audit | Dataspace One Docs</title>
+<meta name="description" content="Frameworks, evidence, retention, data-subject requests, and the audit chain.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/compliance/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>Compliance and audit</h1>
+<p class="lede">Controls are backed by a live probe against the running deployment. A control a probe cannot evidence is left unmapped rather than stretched to look covered.</p>
+<h2>Frameworks</h2>
+<p><span class="tag ok">Shipped</span> ISO 27001, RBI, India's DPDP, PCI-DSS, GDPR, CCPA, and LGPD. Export the evidence as PDF or CSV from the Compliance page. A daily archive answers "how compliant were we on that date" after the underlying evidence has aged out of retention. Open an archived day to see that day's control-by-control breakdown, frozen as it was.</p>
+<h2>The audit log</h2>
+<p>Every administrative action, policy change, and credential operation is hash-chained. The Audit page can check the chain, and a standing compliance probe checks it too. The chain can be verified. It is not something you take on trust.</p>
+<h2>Retention and data-subject requests</h2>
+<p>Each workspace has its own retention window. Who last changed it, and when, is audited. Search everything the product holds about a named person by email: events, incidents, notes, approval requests, and the audit log. Export it, or erase the identifying link. The underlying investigation record stays. Erase is the only action that asks you to type the name before the button is clickable. While a legal hold is on, an erasure request erases nothing: the data is kept, the request is recorded with what was kept, and a new request after the hold is released does the erasure.</p>
+<h2>Breach notification drafts</h2>
+<p>One click on a severe incident assembles a starting report from the incident, the events behind it, and its audit timeline. Facts the product cannot know (which regulation applies, the deadline, how many people were affected) stay as <code>[TO COMPLETE]</code>. The draft does not guess.</p>
+<h2>Backup verification</h2>
+<p>A restore test that only proves the rows came back is not enough. The product's own verify step also proves every encrypted value in the restored database can be opened with your key. See <a href="/docs/support/backup/">Backup and restore</a>.</p>
+<h2>Partial and not built</h2>
+<p><span class="tag part">Partial</span> A vulnerability-disclosure process with a private reporting channel and stated response times exists. An independent third-party security audit does not. <span class="tag no">Not built</span> An AI-specific governance framework (which data went to which vendor, under what contract).</p>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

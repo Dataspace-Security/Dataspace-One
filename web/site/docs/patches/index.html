@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Patch management | Dataspace One Docs</title>
+<meta name="description" content="What the patcher does on this platform, and what has not been proven on real infrastructure.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/patches/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>Patch management</h1>
+<p class="lede">Patch deployment lives in the same server, the same agent, and the same database as data-loss prevention. It is off until the operator sets a patch repository directory and a sealer. Vulnerability visibility, a CVE feed matched against inventory, is not built.</p>
+<h2>What is in the product</h2>
+<p><span class="tag part">Partial</span> The control plane covers intake, approval, staged rollout, and verification, under the same row-level security as the rest of the workspace. Bundles are signed offline and carried across, including into an air-gapped install. Each device's signed bundle says which features that device is entitled to.</p>
+<p>Treat this as implemented in the product and not yet proven on real infrastructure. The packages, the approval flow, and an end-to-end send against a running server have not been exercised as a customer rollout. Do not plan a fleet cutover on this page alone.</p>
+<h2>What is not a vulnerability scanner</h2>
+<p>Software inventory is real. Matching that inventory to CVEs, and a compliance view of missing patches as vulnerabilities, is not. The product does not replace a vulnerability scanner.</p>
+<h2>How it relates to DLP rollouts</h2>
+<p>Policy bundles and patch bundles are different objects. A policy that is not reaching devices is <a href="/docs/support/rollout/">A rollout is not moving</a>. That article is about the policy promoter, not the patch catalogue.</p>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

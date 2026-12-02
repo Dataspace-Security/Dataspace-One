@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What is not built | Dataspace One Docs</title>
+<meta name="description" content="The capabilities that are named and are not in the product.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/not-built/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>What is not built</h1>
+<p class="lede">Each product page already says what is missing in that area. This is the short list of the largest absences, so a plan does not assume them.</p>
+<h2>Out of scope</h2>
+<table>
+<thead><tr><th>Area</th><th>What you do not get</th></tr></thead>
+<tbody>
+<tr><td>Network DLP</td><td>No inline or proxy inspection of general network traffic.</td></tr>
+<tr><td>Email gateway</td><td>No mail-transport inspection. The agent is an endpoint client.</td></tr>
+<tr><td>Cloud and SaaS scanning</td><td>No Drive, SharePoint, Salesforce, Slack, or Confluence connectors.</td></tr>
+<tr><td>Mobile</td><td>No native mobile agent.</td></tr>
+<tr><td>MDM</td><td>Not an MDM. Enrol through the Jamf, Intune, or similar tool you already run.</td></tr>
+</tbody>
+</table>
+<h2>Named and not built</h2>
+<table>
+<thead><tr><th>Area</th><th>What is missing</th></tr></thead>
+<tbody>
+<tr><td>AI egress proxy</td><td>A script calling an AI vendor's API, bypassing the browser, is not seen.</td></tr>
+<tr><td>File encryption</td><td>The encrypt verdict is recognised and does nothing.</td></tr>
+<tr><td>Behaviour analytics</td><td>No baseline of a person or a role.</td></tr>
+<tr><td>Vulnerability management</td><td>Inventory exists. A CVE feed matched against it does not.</td></tr>
+<tr><td>Independent audit</td><td>The disclosure process exists. A third-party pentest has not happened.</td></tr>
+<tr><td>Key managers</td><td>Local key and Vault exist. AWS KMS, Azure Key Vault, and PKCS#11 do not.</td></tr>
+<tr><td>Helm</td><td>Docker Compose is the supported install path.</td></tr>
+</tbody>
+</table>
+<p>Kernel enforcement that blocks a copy has been built and reviewed and has not been run on real Windows hardware. Until that run, operate in monitor mode.</p>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

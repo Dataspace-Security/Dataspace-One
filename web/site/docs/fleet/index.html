@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fleet | Dataspace One Docs</title>
+<meta name="description" content="Inventory, file integrity, and the live query you can ask a device.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/fleet/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>Fleet</h1>
+<p class="lede">Devices report on a schedule. A silent device is a visibility problem first: the agent keeps enforcing the last bundle and keeps events on an encrypted spool until it can report again.</p>
+<h2>Software inventory</h2>
+<p><span class="tag ok">Shipped</span> Every device reports what is installed and the version, searchable in the console. That inventory is the input a future vulnerability view would use. The CVE feed itself is not built. See <a href="/docs/patches/">Patch management</a>.</p>
+<h2>File integrity</h2>
+<p><span class="tag ok">Shipped</span> Name a set of security-critical paths. The agent reports once when one changes or is deleted, not once per poll. A path that is deleted and replaced with different content is still caught. It is not silently re-baselined.</p>
+<h2>Live query</h2>
+<p><span class="tag ok">Shipped</span> From a device's own page, ask a question now. The set is fixed and safe: hostname, operating system, agent version, mode, uptime. It is not a remote shell. A device answering an operator is exactly the capability you do not want a spoofed control plane to abuse.</p>
+<h2>Not built</h2>
+<p>Continuous malware scanning with YARA or indicators of compromise, and discovering devices on the network that have never enrolled. If a device stops reporting, use <a href="/docs/support/agent/">A device stopped reporting</a>.</p>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

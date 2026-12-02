@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Backup and restore | Dataspace One Docs</title>
+<meta name="description" content="What a complete backup contains, and what a restore must prove before you trust it.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/support/backup/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>Backup and restore</h1>
+<p class="lede">The logical backup and restore path has been exercised on a local Postgres 16 with seeded data. The physical point-in-time path, and anything specific to the hosted cluster, has not been run from this repository. Where a fact about the hosted cluster is not recorded here, this page does not guess.</p>
+<h2>What a backup has to include</h2>
+<p>The server process holds no state. A backup is complete only when it covers every row that applies.</p>
+<table>
+<thead><tr><th>What</th><th>Without it</th></tr></thead>
+<tbody>
+<tr><td>The PostgreSQL database</td><td>Nothing comes back: workspaces, devices, events, policy, audit.</td></tr>
+<tr><td>The key-encryption key, stored apart from the database</td><td>Every sealed value is permanently unreadable: workspace certificate authorities, bundle signing keys, webhook and SIEM secrets.</td></tr>
+<tr><td>Role passwords and platform tokens</td><td>Recoverable by resetting them. The server does not start until you do.</td></tr>
+<tr><td>The object store, if one is configured</td><td>Evidence files, reports, and the log lake.</td></tr>
+<tr><td>The patch repository, if one is configured</td><td>Published patch packages. They can be republished from intake.</td></tr>
+<tr><td>The agent listener certificate</td><td>Re-issuable. Devices pin the certificate authority, not this leaf.</td></tr>
+</tbody>
+</table>
+<p>Store the key-encryption key apart from the database backups, with a different access list. Someone with both has every sealed secret. Someone with only the database has rows nobody can open.</p>
+<h2>Which database you are backing up</h2>
+<table>
+<thead><tr><th>Shape</th><th>Who runs backups</th></tr></thead>
+<tbody>
+<tr><td>Hosted service</td><td>The platform operator. This repository does not record whether the hosted cluster has WAL archiving or base backups, where they go, or how long they are kept. Confirm that before you promise a restore time.</td></tr>
+<tr><td>Your own Postgres</td><td>You. Managed Postgres or a self-managed cluster. The production notes in the repository are the guidance.</td></tr>
+<tr><td>Air-gapped bundle</td><td>You. One Postgres 16 container and a volume. There is no standby, so backups are the only protection.</td></tr>
+</tbody>
+</table>
+<h2>Logical backup</h2>
+<p>Take a consistent <code>pg_dump</code> of the one database at least daily, and before every release that ships a migration. Restore it onto the same major version or newer. The role that owns the schema cannot dump tenant tables: row-level security is forced, so that dump stops or, if row security is enabled for the dump, writes empty tables. Use a role that can read every table. The commands, the role grants, and the exact flags are in the operator runbook in the repository, <code>docs/runbooks/backup-restore.md</code>.</p>
+<h2>What restore must prove</h2>
+<ol>
+<li>Migrations have been applied to the restored database before the server starts.</li>
+<li>Row counts for workspaces, devices, and recent events match what you recorded at backup time.</li>
+<li>The audit chain verifies. A restore that breaks the chain is not a successful restore.</li>
+<li>The product's verify step opens every encrypted value with the key. A service that merely starts has not proved the key matches the rows.</li>
+</ol>
+<p>There is no stated recovery-time or recovery-point target. The drill that has been run was a small database, not production-scale data. Do not quote a number this page does not have.</p>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

@@ -8,10 +8,11 @@
 - [DLP](https://one.dataspacesecurity.com/dlp/): Find and control Aadhaar, PAN, card and customer data on every laptop: files, USB, clipboard, print, browser uploads and AI prompts.
 - [Patch Management](https://one.dataspacesecurity.com/patch-management/): Signed patch bundles, two-person approval and ring-by-ring rollout, including air-gapped networks. Proof of every install.
 - [Platform](https://one.dataspacesecurity.com/platform/): How Dataspace One shares one agent, one control plane and one console across data protection and patching.
-- [Pricing](https://one.dataspacesecurity.com/pricing/): Starter, Team and Enterprise plans priced per device per month. 14-day free trial, no card.
+- [Pricing](https://one.dataspacesecurity.com/pricing/): Starter, Team and Enterprise plans priced per device per month. 15-day free trial, no card.
 - [Security](https://one.dataspacesecurity.com/security/): How the product limits what a compromise can do: on-device decisions, signed bundles, hash-chained audit log.
 - [About](https://one.dataspacesecurity.com/about/): The cybersecurity and compliance firm behind Dataspace One and GovernanceOps AI.
 - [Contact](https://one.dataspacesecurity.com/contact/): Book a demo of Dataspace One or ask about the private edition.
+- [Documentation](https://one.dataspacesecurity.com/docs/): Product documentation and support. Start at the overview, then detection, policies, incidents, deployment, and the support articles.
 
 ## Contact
 

@@ -177,6 +177,7 @@ describe("SAML and passkey sign-in", () => {
       </MemoryRouter>,
     );
     await screen.findByRole("button", { name: /Continue with/ });
+    fireEvent.click(screen.getByRole("button", { name: "More options" }));
     // jsdom has no WebAuthn.
     expect(screen.queryByRole("button", { name: /passkey/ })).toBeNull();
     unmount();
@@ -191,8 +192,9 @@ describe("SAML and passkey sign-in", () => {
         <Login onSignedIn={() => {}} />
       </MemoryRouter>,
     );
+    fireEvent.click(await screen.findByRole("button", { name: "More options" }));
     expect(
-      await screen.findByRole("button", { name: /Sign in with a passkey/ }),
+      screen.getByRole("button", { name: /Sign in with a passkey/ }),
     ).toBeTruthy();
   });
 });
@@ -213,7 +215,7 @@ describe("the sign-in page's brand panel and tabs", () => {
         <Login onSignedIn={() => {}} />
       </MemoryRouter>,
     );
-    const link = await screen.findByRole("button", { name: "Trouble signing in?" });
+    const link = await screen.findByRole("button", { name: "More options" });
     expect(link.getAttribute("aria-expanded")).toBe("false");
     fireEvent.click(link);
     expect(link.getAttribute("aria-expanded")).toBe("true");
@@ -229,11 +231,11 @@ describe("the sign-in page's brand panel and tabs", () => {
         <Login onSignedIn={() => {}} />
       </MemoryRouter>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Use an access token" }));
-    fireEvent.click(screen.getByRole("button", { name: "Trouble signing in?" }));
+    fireEvent.click(await screen.findByRole("button", { name: "More options" }));
+    fireEvent.click(screen.getByRole("button", { name: "Use an access token" }));
     const recovery = screen
       .getAllByRole("button", { name: "Owner recovery" })
-      .find((b) => b.closest("#login-trouble"))!;
+      .find((b) => b.closest("#login-more"))!;
     fireEvent.click(recovery);
     expect(await screen.findByLabelText("Recovery code")).toBeTruthy();
   });
@@ -273,8 +275,10 @@ describe("the sign-in page's brand panel and tabs", () => {
       </MemoryRouter>,
     );
     expect(await screen.findByLabelText("Work email")).toBeTruthy();
-    // No workspace known yet, so no provider button.
+    // No workspace known yet, so no provider button. The token stays tucked away.
     expect(screen.queryByTestId("idp-button")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Use an access token" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "More options" }));
     fireEvent.click(screen.getByRole("button", { name: "Use an access token" }));
     expect(await screen.findByRole("button", { name: "Use your work email instead" })).toBeTruthy();
   });

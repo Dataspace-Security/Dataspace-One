@@ -124,6 +124,40 @@ export function slugValid(slug: string): boolean {
   return /^[a-z0-9][a-z0-9-]{0,38}[a-z0-9]$/.test(slug);
 }
 
+/**
+ * The workspace implied by a work email, so the create form can stay at a
+ * name and an address. "samiran@acme.in" becomes Acme at acme. A one-letter
+ * domain is lengthened, because the server refuses an address shorter than
+ * two characters. The caller still asks whether the address is free.
+ */
+export function defaultWorkspace(email: string): { org: string; slug: string } {
+  const label = (emailDomain(email) ?? "").split(".")[0] ?? "";
+  const words = label.split(/[^a-zA-Z0-9]+/).filter(Boolean);
+  const org = words.length
+    ? words
+        .map((w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase())
+        .join(" ")
+    : "Workspace";
+  let slug = slugify(org);
+  if (slug.length < 2) slug = slug ? `${slug}-workspace` : "workspace";
+  if (slug.length > 40) slug = slug.slice(0, 40).replace(/-+$/, "");
+  if (!slugValid(slug)) slug = "workspace";
+  return { org, slug };
+}
+
+/** The address to request: the one asked about when it is free, otherwise
+ *  the server's suggestion when that suggestion is itself a valid address. */
+export function freeSlug(
+  slug: string,
+  availability: { available: boolean; suggestion?: string },
+): string {
+  if (availability.available) return slug;
+  if (availability.suggestion && slugValid(availability.suggestion)) {
+    return availability.suggestion;
+  }
+  return slug;
+}
+
 export const REGIONS = [
   { code: "ap-south-1", name: "India", note: "Mumbai · DPDP-ready" },
   { code: "eu-central-1", name: "European Union", note: "Frankfurt · GDPR" },
@@ -132,11 +166,19 @@ export const REGIONS = [
 
 export type Region = (typeof REGIONS)[number]["code"];
 
+/** Where the first workspace keeps its data. The create form does not ask:
+ *  the plan is changed under Billing, and a workspace in another region is
+ *  created from Workspaces, both after sign-in. */
+export const SIGNUP_DEFAULT_REGION: Region = "ap-south-1";
+
 export function regionName(code: string): string {
   return REGIONS.find((r) => r.code === code)?.name ?? code;
 }
 
 export type Plan = "starter" | "team" | "enterprise";
+
+/** The trial a new workspace starts on. The owner changes it under Billing. */
+export const SIGNUP_DEFAULT_PLAN: Plan = "team";
 export type BillingCycle = "monthly" | "yearly";
 
 export const PLANS: readonly {
@@ -177,9 +219,8 @@ export function planName(plan: string): string {
 export const PLAN_PRICE_NOTE = "Custom pricing · contact us";
 
 export const STEP_LABELS = [
-  "Create your account",
-  "Name your workspace and pick a region",
-  "Choose a plan, start the trial",
+  "Your workspace",
+  "Confirm your email",
   "Invite your team",
 ] as const;
 
@@ -251,9 +292,9 @@ export function inviteSendLabel(count: number): string {
   return `Send ${count} invite${count === 1 ? "" : "s"} and continue`;
 }
 
-export const TRIAL_DAYS = 14;
+export const TRIAL_DAYS = 15;
 
-/** When a trial started today ends, as the board prints it: "15 Oct 2026". */
+/** When a trial started today ends, as the board prints it: "16 Oct 2026". */
 export function trialEndLabel(from: Date): string {
   const end = new Date(from.getTime() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
   return end.toLocaleDateString("en-GB", {

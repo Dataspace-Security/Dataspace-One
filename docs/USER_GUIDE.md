@@ -19,6 +19,7 @@ verified, and this guide follows the same rule.
 
 - [What it is](#what-it-is)
 - [Signing in and who can do what](#signing-in-and-who-can-do-what)
+- [Creating a workspace](#creating-a-workspace)
 - [First run — the welcome checklist](#first-run--the-welcome-checklist)
 - [Finding sensitive data — detection & classification](#finding-sensitive-data--detection--classification)
 - [Where data can leave — the channels it watches](#where-data-can-leave--the-channels-it-watches)
@@ -49,25 +50,32 @@ your network for the product to make a decision about them.
 
 ## Signing in and who can do what
 
-### Three ways to sign in
+### Ways to sign in
 
-- **Single sign-on.** Each customer ("tenant") configures its own identity provider — your
-  own Google Workspace, Microsoft Entra ID, or Okta, not a Dataspace-wide login. The
-  sign-in page shows a branded "Continue with Google" or "Continue with Microsoft" button
-  automatically once you point it at your provider's issuer URL. Roles (who's an admin, an
-  analyst, an auditor) always come from this product's own records, never from anything
-  your identity provider asserts — an unrecognised person is refused unless you've
-  explicitly turned on auto-provisioning for your tenant.
-- **Email one-time code.** A 6-digit code emailed on request, good for ten minutes,
-  single-use — for someone who already has an account here but whose organisation hasn't
-  set up SSO yet. It never creates a new account on its own; the email has to already
-  belong to an existing, enabled user. Off until an administrator configures an SMTP relay.
-- **Service accounts.** For scripts and integrations rather than a person — a bearer token
-  an admin mints from Settings, shown once, that can be rotated (mint the replacement, then
-  revoke the old one) or disabled outright to kill every token it ever issued in one action.
-  Every token has a mandatory expiry (up to ~400 days) and records when it was last used, so
-  you can tell which integration is still actually using a credential before switching it
-  off.
+The card is the work email and **Continue**. Every other door is drawn only when this
+deployment can complete it, most of them under **More options**. The full list, including
+what support checks when a code never arrives, is
+[docs/help/signing-in-and-workspaces.md](help/signing-in-and-workspaces.md). As of release
+2026.12.1 the doors are:
+
+- **Work email and a 6-digit code.** The usual way in. Good for ten minutes, single-use.
+  It signs in an account that already exists; it does not create one. Off until the
+  server has an SMTP relay.
+- **The workspace's own single sign-on.** Your own Google Workspace, Microsoft Entra ID,
+  Okta, or a SAML provider, configured per workspace under Settings → Sign-in. The branded
+  button appears after the work email matches a workspace that has that provider. Roles
+  always come from this product's own records — an unrecognised person is refused unless
+  the workspace has turned on auto-provisioning.
+- **Continue with Google.** A deployment-wide button, separate from a workspace's own
+  provider. It is absent until the operator sets a Google client id and secret, and a
+  workspace still has to allow it. It never creates an account.
+- **Email and password.** **More options**, and only on a private single-workspace
+  install. The hosted service does not offer it.
+- **Passkey** and **owner recovery.** **More options**, when that deployment has them.
+  Recovery is how an owner gets in while the identity provider is down.
+- **Service accounts.** For scripts, not for a person at this card — a bearer token an
+  admin mints, shown once, that can be rotated or disabled. Every token has a mandatory
+  expiry (up to ~400 days) and records when it was last used.
 
 ### Your own account
 
@@ -107,6 +115,16 @@ a removed assignment or deleted role takes effect on the person's next request, 
 change is audited. Identity-provider groups can carry a built-in role or a custom role too
 (SCIM Groups; see `docs/features/10-identity-access-administration.md`). This is
 UNVERIFIED: it was written without a Go toolchain and has not been built or tested.
+
+## Creating a workspace
+
+On a server started with sign-up enabled, **Create a workspace** under the sign-in card
+asks for two things: your name and a work email. Personal mailboxes are refused. The
+organisation name is taken from the email's domain, the first workspace keeps its data in
+India, and the plan starts as a 15-day Team trial. You rename the workspace, change the
+plan under Billing, or create another workspace in a different region after the code has
+signed you in. The step-by-step, and the support checks for a code that never arrives, are
+in [docs/help/signing-in-and-workspaces.md](help/signing-in-and-workspaces.md).
 
 ## First run — the welcome checklist
 

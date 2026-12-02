@@ -13,52 +13,42 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
   PERSONAL_MAILBOX_MESSAGE,
-  PLANS,
-  REGIONS,
+  SIGNUP_DEFAULT_PLAN,
+  SIGNUP_DEFAULT_REGION,
   STEP_LABELS,
   accountStepBlocked,
+  defaultWorkspace,
   emailDomain,
+  freeSlug,
   groupInvitesByRole,
   inviteSendLabel,
   isPersonalMailbox,
   isWorkEmail,
   planName,
-  PLAN_PRICE_NOTE,
   regionName,
-  slugValid,
-  slugify,
   trialEndLabel,
   validInvites,
-  workspaceStepBlocked,
   type InviteRow,
-  type Plan,
-  type Region,
-  type SlugAvailability,
   type Step,
 } from "../lib/signup";
 
 /**
  * Create a workspace.
  *
- * The board's four steps -- account, workspace, plan, team -- with one
- * change the product forces: there is no password anywhere in it. The
- * console signs in with emailed codes and SSO, so the account step takes a
- * name and a work email, and the proof that the mailbox is the person's is
- * a 6-digit code typed back after the plan is chosen. That is the moment
- * the workspace actually exists: the server makes the tenant, its owner
- * and this browser's session in one transaction when the code verifies,
- * which is why the invitation step comes after it (there is now a
- * workspace to invite people into) and why there is no way back from it.
+ * The form asks for a name and a work email. The organisation, its address,
+ * the region and the plan are filled in for them: the company name comes
+ * from the email's domain, the region is India, and the plan is the Team
+ * trial. After they are signed in they rename the workspace, change the
+ * plan under Billing, or create another workspace in a different region.
+ * The workspace does not exist until the emailed code is verified.
  */
 
-type Phase = "account" | "workspace" | "plan" | "code" | "invite";
+type Phase = "account" | "code" | "invite";
 
 const PHASE_STEP: Record<Phase, Step> = {
   account: 1,
-  workspace: 2,
-  plan: 3,
-  code: 3,
-  invite: 4,
+  code: 2,
+  invite: 3,
 };
 
 export function Signup({
@@ -82,28 +72,22 @@ export function Signup({
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
-  const [org, setOrg] = useState("");
-  // The address follows the organisation's name until the person edits it.
-  const [slugEdited, setSlugEdited] = useState<string | undefined>();
-  const [region, setRegion] = useState<Region>("ap-south-1");
-  const [plan, setPlan] = useState<Plan>("team");
+  // Chosen when the code is requested, from the email's domain, so the
+  // later steps can name the workspace they just created.
+  const [workspace, setWorkspace] = useState<
+    { org: string; slug: string } | undefined
+  >();
   const [invites, setInvites] = useState<InviteRow[]>([
     { email: "", role: "analyst" },
     { email: "", role: "admin" },
   ]);
 
-  const [availability, setAvailability] = useState<{
-    status: SlugAvailability;
-    suggestion?: string;
-  }>({ status: "unknown" });
   const [started, setStarted] = useState<SignupStarted | undefined>();
   const [code, setCode] = useState("");
   const [session, setSession] = useState<SessionInfo | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [inviteNote, setInviteNote] = useState<string | undefined>();
-
-  const slug = slugEdited ?? slugify(org);
 
   useEffect(() => {
     let cancelled = false;
@@ -120,49 +104,26 @@ export function Signup({
     };
   }, []);
 
-  // Ask whether the address is free a moment after typing stops, never on
-  // every keystroke -- the server budgets this lookup like any other
-  // unauthenticated endpoint.
-  useEffect(() => {
-    if (phase !== "workspace") return;
-    if (!slugValid(slug)) {
-      setAvailability({ status: "unknown" });
-      return;
-    }
-    let cancelled = false;
-    setAvailability({ status: "checking" });
-    const timer = setTimeout(() => {
-      api
-        .signupAvailability(slug)
-        .then((a) => {
-          if (cancelled) return;
-          setAvailability(
-            a.available
-              ? { status: "available" }
-              : { status: "taken", suggestion: a.suggestion },
-          );
-        })
-        .catch(() => {
-          if (!cancelled) setAvailability({ status: "unknown" });
-        });
-    }, 300);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [slug, phase]);
-
   const startSignup = async () => {
     setBusy(true);
     setError(undefined);
     try {
+      const chosen = defaultWorkspace(email);
+      try {
+        const availability = await api.signupAvailability(chosen.slug);
+        chosen.slug = freeSlug(chosen.slug, availability);
+      } catch {
+        // The create call checks the address again. A failed lookup should
+        // not stop the person from asking for a code.
+      }
+      setWorkspace(chosen);
       const result = await api.startSignup({
         name: name.trim(),
         email: email.trim(),
-        org_name: org.trim(),
-        slug,
-        region,
-        plan,
+        org_name: chosen.org,
+        slug: chosen.slug,
+        region: SIGNUP_DEFAULT_REGION,
+        plan: SIGNUP_DEFAULT_PLAN,
         billing_cycle: "monthly",
       });
       setStarted(result);
@@ -230,6 +191,7 @@ export function Signup({
   const step = PHASE_STEP[phase];
   const domain = isWorkEmail(email) ? emailDomain(email) : "company.com";
   const inviteCount = validInvites(invites).length;
+  const detailsBlocked = accountStepBlocked({ name, email, offered });
 
   return (
     <div className="signup" data-embedded={embedded || undefined}>
@@ -247,14 +209,13 @@ export function Signup({
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (!accountStepBlocked({ name, email, offered }))
-                  setPhase("workspace");
+                if (!detailsBlocked) void startSignup();
               }}
             >
               <StepHead
                 n={1}
-                title="Create your account"
-                sub="Use your work email. Anyone else from that domain will be able to ask to join."
+                title="Create your workspace"
+                sub="Your name and work email. We email a code, then you choose the rest."
               />
               <div className="field">
                 <label htmlFor="su-name">Your name</label>
@@ -286,17 +247,18 @@ export function Signup({
                   </span>
                 ) : null}
               </div>
-              <p className="tile-note">
-                No password. A code is emailed to this address when the
-                workspace is ready to be created, and that is how you sign in
-                from then on, alongside single sign-on once it is set up.
+              <p className="signup-field-hint">
+                Starts as a 15-day Team trial in India. After you sign in,
+                rename the workspace, change the plan, or add a workspace in
+                another region.
               </p>
+              {error ? <Notice>{error}</Notice> : null}
               <button
                 className={cn(buttonVariants({ variant: "default" }), "signup-primary")}
                 type="submit"
-                disabled={accountStepBlocked({ name, email, offered })}
+                disabled={busy || detailsBlocked}
               >
-                Continue
+                {busy ? "Sending your code…" : "Email me a code"}
               </button>
               <p className="signup-foot">
                 {embedded ? (
@@ -310,199 +272,12 @@ export function Signup({
             </form>
           ) : null}
 
-          {phase === "workspace" ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (
-                  !workspaceStepBlocked({
-                    org,
-                    slug,
-                    availability: availability.status,
-                  })
-                )
-                  setPhase("plan");
-              }}
-            >
-              <StepHead
-                n={2}
-                title="Name your workspace"
-                sub="The region decides where every event, audit row and evidence hash is stored. It cannot be changed later without a migration."
-              />
-              <div className="field">
-                <label htmlFor="su-org">Organization</label>
-                <Input
-                  id="su-org"
-                  className="input signup-input"
-                  autoFocus
-                  autoComplete="organization"
-                  value={org}
-                  onChange={(e) => {
-                    setOrg(e.target.value);
-                    setSlugEdited(undefined);
-                  }}
-                  placeholder="Acme India"
-                />
-              </div>
-              <div className="field">
-                <label htmlFor="su-slug">Workspace URL</label>
-                <div className="signup-slug" data-state={availability.status}>
-                  <Input
-                    id="su-slug"
-                    className="mono"
-                    value={slug}
-                    onChange={(e) => setSlugEdited(slugify(e.target.value))}
-                    placeholder="acme-india"
-                    aria-invalid={availability.status === "taken"}
-                  />
-                  <span className="mono signup-slug-suffix">
-                    .dataspace.app
-                  </span>
-                </div>
-                {availability.status === "taken" ? (
-                  <span className="signup-field-error">
-                    Taken.{" "}
-                    {availability.suggestion ? (
-                      <>
-                        Try{" "}
-                        <button
-                          type="button"
-                          className="signup-link"
-                          onClick={() =>
-                            setSlugEdited(availability.suggestion ?? "")
-                          }
-                        >
-                          {availability.suggestion}
-                        </button>
-                        .
-                      </>
-                    ) : null}
-                  </span>
-                ) : availability.status === "checking" ? (
-                  <span className="signup-field-hint">Checking…</span>
-                ) : availability.status === "available" ? (
-                  <span className="signup-field-ok">
-                    <Check size={12} strokeWidth={2.5} /> Available
-                  </span>
-                ) : slug && !slugValid(slug) ? (
-                  <span className="signup-field-hint">
-                    2 to 40 letters, digits and hyphens.
-                  </span>
-                ) : null}
-              </div>
-              <fieldset className="signup-fieldset">
-                <legend className="eyebrow">Data region</legend>
-                <div role="radiogroup" aria-label="Data region">
-                  {REGIONS.map((r) => (
-                    <button
-                      key={r.code}
-                      type="button"
-                      role="radio"
-                      className="signup-radio"
-                      aria-checked={region === r.code}
-                      onClick={() => setRegion(r.code)}
-                    >
-                      <span className="signup-radio-dot" aria-hidden="true" />
-                      <span className="signup-radio-body">
-                        <strong>{r.name}</strong>
-                        <span className="muted">{r.note}</span>
-                      </span>
-                      <span className="mono muted signup-radio-code">
-                        {r.code}
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </fieldset>
-              <div className="signup-actions">
-                <button
-                  type="button"
-                  className={cn(buttonVariants({ variant: "outline" }), "signup-primary")}
-                  onClick={() => setPhase("account")}
-                >
-                  Back
-                </button>
-                <button
-                  className={cn(buttonVariants({ variant: "default" }), "signup-primary")}
-                  type="submit"
-                  disabled={workspaceStepBlocked({
-                    org,
-                    slug,
-                    availability: availability.status,
-                  })}
-                >
-                  Continue
-                </button>
-              </div>
-            </form>
-          ) : null}
-
-          {phase === "plan" ? (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                void startSignup();
-              }}
-            >
-              <StepHead
-                n={3}
-                title="Pick a plan"
-                sub="Every plan starts with a 14-day trial on up to 25 devices. Pricing is agreed with our team once you decide to continue."
-              />
-              <div role="radiogroup" aria-label="Plan" className="signup-plans">
-                {PLANS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    role="radio"
-                    className="signup-plan"
-                    aria-checked={plan === p.id}
-                    onClick={() => setPlan(p.id)}
-                  >
-                    <span className="signup-plan-name">
-                      {p.name}
-                      {p.popular ? (
-                        <span className="signup-pill">Most teams</span>
-                      ) : null}
-                    </span>
-                    <span className="signup-plan-price">{PLAN_PRICE_NOTE}</span>
-                    <span className="muted signup-plan-includes">
-                      {p.includes}
-                    </span>
-                  </button>
-                ))}
-              </div>
-              {error ? <Notice>{error}</Notice> : null}
-              <div className="signup-actions">
-                <button
-                  type="button"
-                  className={cn(buttonVariants({ variant: "outline" }), "signup-primary")}
-                  onClick={() => setPhase("workspace")}
-                  disabled={busy}
-                >
-                  Back
-                </button>
-                <button
-                  className={cn(buttonVariants({ variant: "default" }), "signup-primary")}
-                  type="submit"
-                  disabled={busy || offered === false}
-                >
-                  {busy
-                    ? "Sending your code…"
-                    : plan === "enterprise"
-                      ? "Talk to us"
-                      : `Start ${planName(plan)} trial`}
-                </button>
-              </div>
-            </form>
-          ) : null}
-
           {phase === "code" && started ? (
             <form onSubmit={verify}>
               <StepHead
-                n={3}
+                n={2}
                 title="Check your email"
-                sub={`We sent a 6-digit code to ${email.trim()}. Enter it to create ${org.trim()}. It expires in 15 minutes.`}
+                sub={`We sent a 6-digit code to ${email.trim()}. Enter it to create ${workspace?.org ?? "your workspace"}. It expires in 15 minutes.`}
               />
               <div className="field">
                 <label htmlFor="su-code">6-digit code</label>
@@ -536,7 +311,7 @@ export function Signup({
                   className={cn(buttonVariants({ variant: "outline", size: "sm" }), "login-link-button")}
                   onClick={() => {
                     setError(undefined);
-                    setPhase("plan");
+                    setPhase("account");
                   }}
                   disabled={busy}
                 >
@@ -562,9 +337,9 @@ export function Signup({
               }}
             >
               <StepHead
-                n={4}
+                n={3}
                 title="Invite your team"
-                sub="Analysts triage incidents. Admins change policy. Auditors read everything and change nothing. You can refine roles later under Organization › Members."
+                sub="Optional. You can add people later under Organization › Members."
               />
               <div className="signup-invites">
                 {invites.map((row, i) => (
@@ -628,8 +403,9 @@ export function Signup({
               <div className="signup-ready">
                 <strong>Workspace ready</strong>
                 <span className="muted">
-                  {org.trim()} · {started?.slug ?? slug}.dataspace.app ·{" "}
-                  {regionName(region)} · {planName(plan)} trial until{" "}
+                  {workspace?.org} · {started?.slug ?? workspace?.slug}
+                  .dataspace.app · {regionName(SIGNUP_DEFAULT_REGION)} ·{" "}
+                  {planName(SIGNUP_DEFAULT_PLAN)} trial until{" "}
                   {trialEndLabel(new Date())}
                 </span>
               </div>
@@ -656,7 +432,7 @@ export function Signup({
 function StepHead({ n, title, sub }: { n: Step; title: string; sub: string }) {
   return (
     <div className="signup-head">
-      <span className="eyebrow">Step {n} of 4</span>
+      <span className="eyebrow">Step {n} of 3</span>
       <h2>{title}</h2>
       <p className="sub">{sub}</p>
     </div>
@@ -664,9 +440,7 @@ function StepHead({ n, title, sub }: { n: Step; title: string; sub: string }) {
 }
 
 /**
- * The brand half: the promise, the four steps with the current one lit and
- * the finished ones ticked, and the residency card -- the one fact a buyer
- * choosing a region in step 2 most wants stated plainly.
+ * The brand half: the promise and the three steps, with the current one lit.
  */
 function SignupHero({ step, embedded }: { step: Step; embedded: boolean }) {
   return (
@@ -684,8 +458,7 @@ function SignupHero({ step, embedded }: { step: Step; embedded: boolean }) {
       </div>
       <div className="signup-hero-body">
         <h1>
-          A workspace in four steps. An agent on your first laptop in ten
-          minutes.
+          Create a workspace, then confirm it with the code we email you.
         </h1>
         <ol className="signup-steps">
           {STEP_LABELS.map((label, i) => {
@@ -709,9 +482,10 @@ function SignupHero({ step, embedded }: { step: Step; embedded: boolean }) {
         <div className="signup-residency">
           <span className="eyebrow">Your data stays where you put it</span>
           <span>
-            Events, evidence hashes and audit rows live in the region you choose
-            in step 2 and never leave it. Match contents never leave the
-            endpoint at all.
+            This workspace starts in India. Events, evidence hashes and audit
+            rows stay there. After you sign in, change the plan under Billing
+            or create another workspace in a different region. Match contents
+            never leave the endpoint.
           </span>
         </div>
       </div>

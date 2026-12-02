@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Overview | Dataspace One Docs</title>
+<meta name="description" content="What Dataspace One is, what it does today, and how to read these docs.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>Dataspace One documentation</h1>
+<p class="lede">Endpoint data-loss prevention and patch management on one agent and one console. These pages describe what you can do today, what is partial, and what is not built. Support articles are at the bottom of the sidebar.</p>
+<p>Release <strong>2026.12.1</strong> (2 December 2026). A status mark on a section means:</p>
+<ul>
+<li><span class="tag ok">Shipped</span> You can use it end to end in the console.</li>
+<li><span class="tag part">Partial</span> Part of it works. The page says which part does not.</li>
+<li><span class="tag no">Not built</span> Named so nobody treats it as available. The list is on <a href="/docs/not-built/">What is not built</a>.</li>
+</ul>
+<h2>How the product is shaped</h2>
+<p>Detection, classification, and the policy decision happen on the endpoint, against a policy bundle cached on the device. The control plane hands out policy and collects what happened. It is not in the path of allowing or denying a copy. File contents do not have to leave the network for a decision. If the agent loses contact, it keeps enforcing the bundle it already has.</p>
+<p>Two ways to run it: the multi-tenant hosted service, or a private edition inside your own network, including with no internet. The same containers are both.</p>
+<p>Enforcement that actually blocks a copy needs a kernel component that has been built and reviewed and has not yet been run on real Windows hardware. Until that, the honest operating mode is monitor: the product records what a rule would have stopped.</p>
+<h2>Where to start</h2>
+<ol>
+<li><a href="/docs/sign-in/">Sign in or create a workspace</a>. The create form asks for your name and a work email. The first workspace is a 15-day Team trial with its data in India.</li>
+<li><a href="/docs/get-started/">Get started</a>. Enrol one laptop, publish a starter bundle in monitor mode, watch the first events, invite the team.</li>
+<li>Read the product page for the area you are turning on: detection, channels, policies, incidents, fleet, compliance, integrations, or patches.</li>
+<li>If something is down, open the matching article under Support. Those articles are written from the code. They have not all been exercised in a live incident, and each one says so.</li>
+</ol>
+<h2>Who these pages are for</h2>
+<p>An owner or admin setting the workspace up, an analyst working incidents, an auditor reading what happened, and the person supporting them. Engineering file paths stay in the repository. These pages name the console screens and the behaviour.</p>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

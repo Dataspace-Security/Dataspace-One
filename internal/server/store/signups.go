@@ -29,8 +29,9 @@ const SignupLifetime = 15 * time.Minute
 const MaxSignupAttempts = 5
 
 // TrialLength is how long a self-served workspace runs before a plan has to
-// be chosen for real; the board promises 14 days.
-const TrialLength = 14 * 24 * time.Hour
+// be chosen for real. It is attached to the workspace, starts when the
+// workspace is created, and is the same for every member. 15 days.
+const TrialLength = 15 * 24 * time.Hour
 
 // TrialSeatLimit is how many devices a trial may enrol; the board promises
 // "no card until you enrol the 26th".

@@ -16,6 +16,7 @@ requests: fonts, icons and illustrations are in this folder.
 | `/security/` | `security/index.html` |
 | `/about/` | `about/index.html` |
 | `/contact/` | `contact/index.html` |
+| `/docs/` | `docs/index.html` and the articles under `docs/` (product, deployment, support). Shared chrome is `site-assets/docs.css` and `site-assets/docs.js`. |
 | not found | `404.html` |
 
 `site-assets/home.css` styles the home page, `site-assets/pages.css` the inner pages. Both carry the
@@ -32,7 +33,7 @@ trial" link to the console's own `/login` and `/signup`.
 
 Site files live under `/site-assets/` so they never collide with the console's
 `/assets/`. A new console route must not reuse a site path (`/dlp`, `/patch-management`,
-`/platform`, `/pricing`, `/security`, `/about`, `/contact`).
+`/platform`, `/pricing`, `/security`, `/about`, `/contact`, `/docs`).
 
 ## Preview
 

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Platform and licensing | Dataspace One Docs</title>
+<meta name="description" content="Hosted and private edition, isolation, keys, and what a lapsed licence does.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/platform/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>Platform and licensing</h1>
+<p class="lede">The hosted service and a customer-hosted private edition are the same containers. Licensing limits enrolment. It does not stop protection of data that is already flowing.</p>
+<h2>Two ways to run it</h2>
+<p><span class="tag ok">Shipped</span> Multi-tenant hosted, or private edition inside your network, including an air-gapped install: pinned image digests, secrets as files rather than environment variables, and migrations as their own step before the server starts. Docker Compose is the supported path. Helm charts are not built.</p>
+<h2>Isolation and keys</h2>
+<p>Every tenant-scoped table has row-level security forced on, and the build fails if a new table is added without it. Each workspace's certificate authority, signing keys, and dataset salts are sealed with a key-encryption key you hold: a local key, or HashiCorp Vault. AWS KMS, Azure Key Vault, and PKCS#11 are not built. The control plane refuses to start under a mismatched key. Rotating the key re-seals in place. Devices do not re-enrol and bundles are not re-signed for a key rotation.</p>
+<p>Releases are reproducible: the same commit produces byte-identical binaries, and tagged releases carry a signed build-provenance attestation. Every replica runs the same binary. There is no leader and no coordinator.</p>
+<h2>Licensing and the trial</h2>
+<p>Only the private edition is licensed. The hosted service uses billing. A lapsed or exhausted licence refuses new device enrolment past the term or the seat count. It does not stop the product protecting data that is already flowing.</p>
+<p>A new hosted workspace starts as a 15-day Team trial. The clock is on the workspace, set when it is created, and an invitation or a workspace switch does not move it. When it ends, the workspace becomes read-only. Data is not deleted. Changing the plan is under Billing, after you are signed in.</p>
+<h2>Metrics</h2>
+<p>Prometheus metrics exist, with a rule that no tenant, device id, or email is allowed into a metric label. The check is in the code.</p>
+<h2>Disaster recovery</h2>
+<p><span class="tag part">Partial</span> There is a written restore path and a restore-and-verify test that has been exercised on a small database. There is no stated recovery-time or recovery-point target, because that drill was not production-scale. The operator steps are on <a href="/docs/support/backup/">Backup and restore</a>.</p>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Incidents and risk | Dataspace One Docs</title>
+<meta name="description" content="How incidents are scored, assigned, and searched, and what is not a behaviour engine.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/incidents/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>Incidents and risk</h1>
+<p class="lede">An incident is the unit an analyst works. The score is a sum of named reasons, not a number nobody can explain.</p>
+<h2>The score</h2>
+<p><span class="tag ok">Shipped</span> Every point traces to a reason you can read: the label the content carried, where it was headed, whether it was outside business hours, whether a privileged account did it, and how severe the matched verdict was.</p>
+<h2>Case management</h2>
+<p>Assigning an incident marks it as being investigated. The SLA clock starts when it opens: four hours for high, a day for medium, five days for low. If nobody has acted by the deadline, the assignee is emailed. A resolved incident that is reopened gets a fresh clock.</p>
+<h2>Search and data flow</h2>
+<p>Events can be filtered by channel, verdict, and more, and the list is built to stay fast as it grows. Data flow is the same events rolled up by label, channel, and destination over a time window. It separates what was actually stopped from what merely matched while enforcement was off.</p>
+<h2>Automatic tickets</h2>
+<p><span class="tag part">Partial</span> You can file a ticket when an incident breaches its SLA or crosses a risk threshold you set. Those are two fixed triggers for one fixed action. There is no general rules engine: no auto-quarantine, no notify-anyone-but-the-assignee, no composing your own trigger and action pairs. The ticket carries severity, status, score, channel, and a summary. It does not carry the match evidence.</p>
+<h2>Not built</h2>
+<p>User and entity behaviour analytics. There is no baseline of what is normal for a person or a role, and no alert that is only "this looks unlike them". Rules fire on content and context, not on deviation.</p>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A rollout is not moving | Dataspace One Docs</title>
+<meta name="description" content="Why a published bundle stays on the old ring, and how to pause, halt, or roll back.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/support/rollout/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+
+<h1>A rollout is not moving</h1>
+<p class="lede">Written from the code on 24 November 2026. Not yet exercised in a live incident. If the bundle is blocking the wrong thing or crashing agents, go to Stop the damage and do not wait for the diagnosis.</p>
+<h2>How a rollout moves</h2>
+<p>Rings are pilot (hand-picked), canary (1%), early (10%), broad (50%), and general (100%). A device's ring comes from a hash of its id unless you pin it. A device is offered the newest bundle whose rollout has reached its ring. A device with no policy at all gets the newest bundle of any ring.</p>
+<p>The promoter runs every minute, only on a process that serves the console. For each ring:</p>
+<ul>
+<li>Soak is 30 minutes for standard and cautious, and none for emergency. An empty ring is skipped. Fewer than three devices on the version promotes on soak time alone.</li>
+<li>The health gate halts the rollout if more than 5% of devices on the bundle crashed, verdict timeouts are over two per device, fewer than 80% of enforce-mode devices have a shim attached, an agent is over 250 MB, or average CPU is over 5%.</li>
+<li>The impact gate holds for a person if blocks, warnings, overrides, or new incidents are over three times the ring's earlier rate, above a floor. Emergency skips this gate.</li>
+<li>Cautious never widens on its own. Emergency always needs a second person.</li>
+<li>A promotion window and a freeze, when enabled, hold automatic promotion. A manual promote is allowed outside the window. During a freeze it needs force.</li>
+</ul>
+<h2>First five minutes</h2>
+<ol>
+<li>Open Rollout. Read the ring, the assessment reason, the health tiles, the window, and Emergency stop.</li>
+<li>Open change approvals. An emergency publish, or any publish the workspace put behind two people, creates no rollout until a different person approves. Requests expire after 24 hours.</li>
+<li>On the public status page, Bundle signing saying there is no signing key means every publish answers that policy distribution is not configured.</li>
+<li>On Devices, with all columns, read the bundle each device reports.</li>
+<li>In the console log, look for rollout promoted, rollout halted, promotion failed, and could not read rollouts.</li>
+</ol>
+<h2>What the reason means</h2>
+<table>
+<thead><tr><th>Reason</th><th>What to do</th></tr></thead>
+<tbody>
+<tr><td>Soaking for another N</td><td>Wait, or promote to the next ring by hand. A manual promote overrides an unelapsed soak and is audited.</td></tr>
+<tr><td>Waiting for someone to widen it</td><td>The speed is cautious. Promote each ring by hand.</td></tr>
+<tr><td>Held for review</td><td>The impact gate. If the change is intended, promote anyway. If it is not, halt or roll back.</td></tr>
+<tr><td>Ready to widen, but the window is closed or promotion is frozen</td><td>Wait for the window. A manual promote works outside the window. A freeze needs force.</td></tr>
+<tr><td>Halted</td><td>Final. Promote answers that no rollout is in progress. Fix the cause, then roll back or publish a new bundle.</td></tr>
+<tr><td>No new version at all</td><td>Waiting for the second approver, or refused: no signing key, bundle too large, or the plan does not include it.</td></tr>
+<tr><td>It would promote, and the rings never move</td><td>The promoter is not running. Restore the console process.</td></tr>
+<tr><td>Complete, and some devices stay on the old version</td><td>Those devices are not checking in. See <a href="/docs/support/agent/">A device stopped reporting</a>.</td></tr>
+<tr><td>Devices check in and the version stays</td><td>The agent refused the bundle: bad signature, an older version, or a failed self-test. The server is not told. Read the agent log.</td></tr>
+<tr><td>A device group never gets the workspace-wide bundle</td><td>A group with bundles of its own is served only its own. Publish for that group too.</td></tr>
+</tbody>
+</table>
+<h2>Stop the damage</h2>
+<p>Pause stops the rollout widening and stops the soak clock. Rings it already reached keep that bundle. Resume continues from the same ring with the soak time left. Halt is one-way. Roll back publishes the previous bundle as a new rollout. Do not edit the old bundle in place.</p>
+
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

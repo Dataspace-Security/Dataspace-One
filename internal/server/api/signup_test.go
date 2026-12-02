@@ -229,8 +229,8 @@ func TestSignupVerifyCreatesTheWorkspaceAndSignsTheOwnerIn(t *testing.T) {
 	if pendingPlan == nil || *pendingPlan != "team" {
 		t.Errorf("pending_plan = %v, want team (the plan this trial is of)", pendingPlan)
 	}
-	if until := time.Until(trialEnds); until < 13*24*time.Hour || until > 15*24*time.Hour {
-		t.Errorf("trial ends in %v, want about 14 days", until)
+	if until := time.Until(trialEnds); until < 14*24*time.Hour || until > 16*24*time.Hour {
+		t.Errorf("trial ends in %v, want about 15 days", until)
 	}
 
 	var displayName string
