@@ -60,7 +60,6 @@ describe("the six jobs", () => {
       "/data-types",
       "/device-control",
       "/destinations",
-      "/policy-templates",
       "/devices",
       "/patches/needed",
       "/software",
@@ -269,8 +268,8 @@ describe("pageTitle", () => {
 describe("Risk scoring (SEG-1)", () => {
   it("is a Settings page every role reads, under its own heading, with its own title", () => {
     expect(groupOf("/settings/risk-scoring")).toBe("settings");
-    expect(item("/settings/risk-scoring").group).toBe("Risk scoring");
-    expect(SETTINGS_GROUPS).toContain("Risk scoring");
+    expect(item("/settings/risk-scoring").group).toBe("Security controls");
+    expect(SETTINGS_GROUPS).not.toContain("Risk scoring");
     expect(pageTitle("/settings/risk-scoring")).toBe("Risk scoring · DSS ONE");
     for (const role of ["owner", "admin", "analyst", "auditor"])
       expect(
@@ -286,7 +285,7 @@ describe("Security controls", () => {
     expect(groupOf("/settings/security")).toBe("settings");
     expect(item("/settings/security").group).toBe("Security controls");
     const i = SETTINGS_GROUPS.indexOf("Security controls");
-    expect(SETTINGS_GROUPS[i - 1]).toBe("Change approvals & break-glass");
+    expect(SETTINGS_GROUPS[i - 1]).toBe("Break-glass");
     expect(SECTIONS).toHaveLength(6);
   });
 

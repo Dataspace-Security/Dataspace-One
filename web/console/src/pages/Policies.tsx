@@ -138,6 +138,7 @@ import {
   stateFromDetail,
   type EditorState,
 } from "./PolicyEditor";
+import { PolicyTemplates } from "./PolicyTemplates";
 import { uiStepOf, type UiStep } from "../lib/editorSteps";
 import {
   ImpactPreview,
@@ -1754,6 +1755,9 @@ export function Policies({
   );
   const impact = useImpactPreview();
   const [editing, setEditing] = useState<Editing>({ mode: "closed" });
+  // A new policy starts on the template gallery. Blank or a card fills this
+  // and opens the editor; leaving the address clears it.
+  const [draft, setDraft] = useState<EditorState | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [historyFor, setHistoryFor] = useState<string | undefined>();
   const toggleHistory = (id: string) =>
@@ -1797,8 +1801,10 @@ export function Policies({
   useEffect(() => {
     if (editorTarget === undefined) {
       if (editing.mode !== "closed") setEditing({ mode: "closed" });
+      setDraft(undefined);
       return;
     }
+    if (editorTarget !== "new") setDraft(undefined);
     if (!isAdmin) {
       setError("Editing policies needs an owner or admin role.");
       navigate("/policies", { replace: true });
@@ -2638,9 +2644,15 @@ export function Policies({
         {error ? <Notice>{error}</Notice> : null}
         {!ready ? (
           <BlockSkeleton rows={6} label="Loading the policy" />
+        ) : editing.mode === "new" && !draft ? (
+          <PolicyTemplates
+            session={session}
+            onUnauthenticated={onUnauthenticated}
+            onChoose={setDraft}
+          />
         ) : editing.mode === "new" ? (
           <PolicyEditor
-            initial={emptyEditorState()}
+            initial={draft ?? emptyEditorState()}
             onSaved={onSaved}
             onCancel={closeEditor}
             back={back}

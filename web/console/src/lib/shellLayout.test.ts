@@ -63,7 +63,6 @@ describe("the crumb strip", () => {
     expect(crumbsFor("/policy-templates", "Acme")).toEqual([
       "Acme",
       "Policies",
-      "Templates",
     ]);
     expect(crumbsFor("/data-flow", "Acme")).toEqual([
       "Acme",
@@ -118,8 +117,7 @@ describe("crumbTrailFor: ancestor crumbs open their pages", () => {
     ]);
     expect(crumbTrailFor("/policy-templates", "Acme")).toEqual([
       { label: "Acme", to: "/workspaces" },
-      { label: "Policies", to: "/policies" },
-      { label: "Templates" },
+      { label: "Policies" },
     ]);
   });
   it("names the record last, unlinked, under a linked list page", () => {

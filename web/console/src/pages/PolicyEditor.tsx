@@ -94,7 +94,9 @@ import {
   STEP_LABELS,
   SUGGESTED_REASONS,
   buildDocument,
+  buildMatch,
   canonical,
+  conditionCanReachChannel,
   emptyDetectorRow,
   modifierAllowed,
   parseList,
@@ -2417,6 +2419,16 @@ function ThenStep({
                 have” until you move the rule up to it.
               </p>
             </div>
+          ) : null}
+          {conditionCanReachChannel(buildMatch(state), "ai_response") &&
+          (mode.verdict === "block" ||
+            mode.verdict === "quarantine" ||
+            mode.verdict === "justify") ? (
+            <p className={ATTENTION} data-slot="ai-response-note">
+              An AI response is recorded after the person has already seen it.
+              Block, quarantine, and justify do not stop that reply. They still
+              apply to a prompt, an upload, or a file on the same policy.
+            </p>
           ) : null}
           {(mode.verdict === "warn" || mode.verdict === "justify") &&
           !promptAllowed ? (

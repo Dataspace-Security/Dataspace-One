@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { agentSecurityDetailApi } from "../lib/api-p8";
+import { UpdateModeControl } from "../pages/securityExtras";
 import {
   AGENT_SPEED_INFO,
   AGENT_SPEEDS,
@@ -80,6 +82,9 @@ export function AgentVersionCard({
     refreshMs: 30_000,
     onUnauthenticated,
   });
+  const detail = useAsync(() => agentSecurityDetailApi.get(), [], {
+    onUnauthenticated,
+  });
   const [busy, setBusy] = useState<string>();
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
@@ -127,7 +132,22 @@ export function AgentVersionCard({
 
   return (
     <Card className="card" style={{ marginTop: 16 }}>
-      <h2 className="card-title">Agent version</h2>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h2 className="card-title">Agent version</h2>
+        <UpdateModeControl
+          detail={detail.data}
+          canChange={isAdmin}
+          onChanged={(text) => {
+            setNotice(text);
+            setError(undefined);
+            detail.reload();
+          }}
+          onError={(text) => {
+            setError(text);
+            setNotice(undefined);
+          }}
+        />
+      </div>
       <p
         className="text-xs text-muted-foreground mt-1.5"
         style={{ marginTop: -6 }}

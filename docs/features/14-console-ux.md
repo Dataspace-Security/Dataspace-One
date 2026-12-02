@@ -12,9 +12,35 @@ the pillar that owns the page.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 1 |
+| Shipped | 2 |
 
 ## Shipped
+
+### The pages say what the product does
+
+The shell is still six sections. These pages were telling a wider story than
+the code, and the copy now matches the behaviour.
+
+- **New policy** opens the template gallery (`PolicyTemplates` inside
+  `Policies.tsx`). Blank policy starts the editor. `/policy-templates`
+  redirects to `/policies/new`. Cancel still returns to the policy list.
+- **AI response.** When the rule can reach `ai_response` and the verdict is
+  block, quarantine or justify, the editor says that verdict does not stop a
+  reply already shown (`PolicyEditor.tsx`).
+- **Software** says the Windows uninstall list. macOS and Linux report nothing
+  (`Software.tsx`).
+- **Patches** has one tab strip. The fifth tab is Trend. The route stays
+  `/patches/reports` (`Patches.tsx`, `nav.ts`).
+- **Agent updates.** Automatic and Hold at pilot are on Publish & rollout
+  (`AgentVersionCard.tsx`). Security controls keeps a status line.
+- **Settings** groups Members, Sign-in and Directory under People & sign-in.
+  Break-glass is its own heading. Risk scoring is a tile under Security
+  controls. Notification preferences stay a settings tile; the bell stays the
+  inbox (`nav.ts`, `SettingsHome.tsx`).
+- **Home.** “People with the most risk” links to the Adaptive watchlist
+  (`Dashboard.tsx`).
+
+Queue item 1 in [ENTERPRISE_PLATFORM.md](../ENTERPRISE_PLATFORM.md).
 
 ### Small screens
 `src/lib/responsive.ts`, `src/lib/useMediaQuery.ts`, `src/components/Sidebar.tsx`,

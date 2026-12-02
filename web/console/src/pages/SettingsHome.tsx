@@ -191,6 +191,7 @@ const TILE_OVERLAYS: Record<string, TileOverlay> = {
     icon: Zap,
   },
   "/notifications": {
+    title: "Notification settings",
     description: "Email, Slack, Teams and PagerDuty",
     tone: "rose",
     icon: BellRing,
@@ -236,7 +237,7 @@ const EXTRA_TILES: readonly ExtraTile[] = [
   {
     // The workspace's own card: no nav item stands for it (the mockup's
     // "Organisation" slot), so it is drawn here, once.
-    heading: "Members & roles",
+    heading: "People & sign-in",
     make: () => ({
       key: "workspaces",
       title: "Workspaces",
@@ -247,7 +248,7 @@ const EXTRA_TILES: readonly ExtraTile[] = [
     }),
   },
   {
-    heading: "Sign-in & SSO",
+    heading: "People & sign-in",
     make: () => ({
       key: "domains-sheet",
       title: "Email domains",
@@ -258,7 +259,7 @@ const EXTRA_TILES: readonly ExtraTile[] = [
     }),
   },
   {
-    heading: "Sign-in & SSO",
+    heading: "People & sign-in",
     make: (f, items) =>
       items.some((it) => it.to === "/settings/sign-in")
         ? {

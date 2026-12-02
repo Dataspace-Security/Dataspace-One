@@ -21,7 +21,6 @@ import {
   Inbox,
   KeyRound,
   Laptop,
-  LayoutTemplate,
   Library,
   Network,
   Package,
@@ -177,12 +176,7 @@ export const SECTIONS: readonly NavSection[] = [
         to: "/policies",
         label: "Policies",
         icon: FileCog,
-        also: ["/bundles"],
-      },
-      {
-        to: "/policy-templates",
-        label: "Templates",
-        icon: LayoutTemplate,
+        also: ["/bundles", "/policy-templates"],
       },
       { to: "/rollout", label: "Publish & rollout", icon: Rocket },
       {
@@ -243,37 +237,23 @@ export const SECTIONS: readonly NavSection[] = [
         also: ["/enrollment"],
       },
       {
-        // The Patcher pillar, one page: compliance, then tabs (Needed,
-        // Deployments, Approvals, Automation, Catalogue), each its own
-        // /patches/ address. Gated on the whole product: a tenant without
+        // The Patcher pillar, one page. Needed, Deployments, Catalogue,
+        // Automation, and Trend are tabs inside the page, not a second
+        // row under Devices. Gated on the whole product: a tenant without
         // Patcher sees it greyed, never opens it. The old sub-pages
         // (/patches/catalog, approve, deploy) redirect to their tab (App.tsx).
         to: "/patches/needed",
         label: "Patches",
         icon: Wrench,
-        also: ["/patches"],
+        also: [
+          "/patches",
+          "/patches/deployments",
+          "/patches/catalogue",
+          "/patches/automation",
+          "/patches/reports",
+        ],
         requires: { product: "patcher" },
         locked: "Available with Patcher",
-        children: [
-          {
-            to: "/patches/needed",
-            label: "Needed",
-            title: "Patches",
-            icon: Wrench,
-          },
-          { to: "/patches/deployments", label: "Deployments", icon: Rocket },
-          {
-            to: "/patches/catalogue",
-            label: "Catalogue & intake",
-            icon: Package,
-          },
-          {
-            to: "/patches/automation",
-            label: "Automation & rules",
-            icon: SlidersHorizontal,
-          },
-          { to: "/patches/reports", label: "Reports", icon: FileBarChart },
-        ],
       },
       { to: "/software", label: "Software", icon: Package },
       {
@@ -325,7 +305,7 @@ export const SECTIONS: readonly NavSection[] = [
         label: "Members",
         icon: Users,
         roles: ADMINS,
-        group: "Members & roles",
+        group: "People & sign-in",
         hint: "Who can sign in, and what each person may do.",
       },
       {
@@ -335,7 +315,7 @@ export const SECTIONS: readonly NavSection[] = [
         label: "Roles",
         icon: UsersRound,
         roles: ADMINS,
-        group: "Members & roles",
+        group: "People & sign-in",
         hint: "Built-in and custom roles, and who holds them.",
       },
       {
@@ -343,7 +323,7 @@ export const SECTIONS: readonly NavSection[] = [
         label: "Sign-in & SSO",
         icon: KeyRound,
         roles: ADMINS,
-        group: "Sign-in & SSO",
+        group: "People & sign-in",
         hint: "Identity provider, allowed domains, two-step codes.",
       },
       {
@@ -351,7 +331,7 @@ export const SECTIONS: readonly NavSection[] = [
         label: "Directory (SCIM)",
         icon: Network,
         roles: ADMINS,
-        group: "Directory",
+        group: "People & sign-in",
         hint: "Users and groups pushed from your directory.",
       },
       {
@@ -390,7 +370,7 @@ export const SECTIONS: readonly NavSection[] = [
         label: "Notifications",
         icon: Bell,
         group: "Integrations",
-        hint: "What changed across your workspace, and what needs you.",
+        hint: "Email, Slack, Teams and PagerDuty. The inbox itself is the bell.",
       },
       {
         // Every role: without breakglass.view a caller reads their own
@@ -399,8 +379,8 @@ export const SECTIONS: readonly NavSection[] = [
         to: "/break-glass",
         label: "Break-glass",
         icon: Siren,
-        group: "Change approvals & break-glass",
-        hint: "Emergency access, time-boxed and audited.",
+        group: "Break-glass",
+        hint: "Emergency access, time-boxed and audited. Two-person approvals wait on Requests.",
       },
       {
         // Read by administrators and auditors, like the audit log; the
@@ -419,9 +399,10 @@ export const SECTIONS: readonly NavSection[] = [
         to: "/settings/risk-scoring",
         label: "Risk scoring",
         icon: SlidersHorizontal,
-        // Its own heading: under Security controls it drew a tab strip on
-        // this page only (Security controls has none, by design).
-        group: "Risk scoring",
+        // Same heading as tamper and uninstall codes. Security controls
+        // itself draws no tab strip (NO_STRIP_PATHS); this page is the
+        // section of that job an owner opens from the grid.
+        group: "Security controls",
         hint: "Working hours and privileged users, which the risk score weighs.",
       },
       {
@@ -475,14 +456,11 @@ export const SECTIONS: readonly NavSection[] = [
 
 /** The order Settings headings appear in. */
 export const SETTINGS_GROUPS: readonly string[] = [
-  "Members & roles",
-  "Sign-in & SSO",
-  "Directory",
+  "People & sign-in",
   "Integrations",
-  "Change approvals & break-glass",
+  "Break-glass",
   "Security controls",
   "Data & privacy",
-  "Risk scoring",
   "API & developers",
   "Billing & usage",
 ];

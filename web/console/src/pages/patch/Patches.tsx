@@ -157,14 +157,15 @@ const TABS: readonly {
   },
   {
     value: "reports",
-    label: "Reports",
-    hint: "Export compliance CSV/PDF reports and review the daily fleet compliance trend.",
+    label: "Trend",
+    hint: "Daily fleet compliance trend, plus CSV and PDF exports. Compliance and Report packs own the word Reports.",
   },
 ];
 
 /**
  * Patches: one page, five tabs (Needed + Risk view, Deployments, Catalogue &
- * intake, Automation & rules, and Reports), each its own /patches/ address.
+ * intake, Automation & rules, and Trend), each its own /patches/ address.
+ * The section row does not repeat these five; this strip is the only one.
  * Package and deployment sign-off lives on the shared Requests page
  * (/requests?tab=patches); legacy /patches/* addresses redirect cleanly.
  */
