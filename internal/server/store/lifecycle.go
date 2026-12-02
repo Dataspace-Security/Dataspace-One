@@ -192,7 +192,8 @@ func (db *DB) DeviceByID(ctx context.Context, tenantID, deviceID uuid.UUID) (Dev
 			       coalesce(os_version, ''), coalesce(agent_version, ''), mode,
 			       bundle_version, enrolled_at, last_seen_at, rollout_ring, ring_pinned,
 			       health_extension_ok, health_content_version, health_content_rejected,
-			       retired_at, retirement_reason, retired_by, coalesce(rb.email, '')
+			       retired_at, retirement_reason, retired_by, coalesce(rb.email, ''),
+			       uninstalled_at
 			from devices
 			left join users rb on rb.id = retired_by
 			where devices.id = $1`, deviceID,
@@ -200,7 +201,7 @@ func (db *DB) DeviceByID(ctx context.Context, tenantID, deviceID uuid.UUID) (Dev
 			&d.OS, &d.OSVersion, &d.AgentVersion, &d.Mode, &d.BundleVersion,
 			&d.EnrolledAt, &d.LastSeenAt, &d.RolloutRing, &d.RingPinned,
 			&d.ExtensionOK, &d.ContentVersion, &d.ContentRejected,
-			&d.RetiredAt, &reason, &d.RetiredBy, &d.RetiredByEmail)
+			&d.RetiredAt, &reason, &d.RetiredBy, &d.RetiredByEmail, &d.UninstalledAt)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrDeviceNotFound
 		}

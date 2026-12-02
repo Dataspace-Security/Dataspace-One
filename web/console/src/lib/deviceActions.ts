@@ -11,7 +11,14 @@ import { RING_INTERNAL } from "./api";
  * people that the menu lies.
  */
 export type DeviceActionId =
-  "details" | "copy-id" | "pilot" | "query" | "revoke" | "retire" | "reinstate";
+  | "details"
+  | "copy-id"
+  | "pilot"
+  | "query"
+  | "revoke"
+  | "remove-agent"
+  | "retire"
+  | "reinstate";
 
 export interface DeviceActionItem {
   id: DeviceActionId;
@@ -25,6 +32,7 @@ export interface DeviceActionItem {
 
 export interface DeviceActionState {
   RetiredAt?: string | null;
+  UninstalledAt?: string | null;
   RolloutRing: number;
 }
 
@@ -93,6 +101,18 @@ export function deviceActions(
     title:
       "Revoke this device's certificates without retiring it. The agent re-enrols with the same machine id and keeps its history.",
   });
+  // Retire cuts the credential off and leaves the software installed.
+  // Uninstall asks the agent to remove itself. A device that already
+  // reported the removal has nothing left to ask.
+  if (!isUninstalled(device)) {
+    items.push({
+      id: "remove-agent",
+      label: "Uninstall agent…",
+      danger: true,
+      title:
+        "Asks this agent to remove itself the next time it checks in. The machine stays able to enrol again. Use Retire for a lost machine.",
+    });
+  }
   items.push({
     id: "retire",
     label: "Retire…",

@@ -138,6 +138,31 @@ const ENROLLED_COL = "@max-[71.5rem]:hidden";
 // Ring 0 is "pilot", as the pin dialog, Rollout and the server (rollout.RingName) call it.
 const RING_NAMES = ["pilot", "canary", "early", "broad", "general"];
 
+function pendingTitle(
+  kind: "retire" | "revoke" | "remove-agent",
+  hostname: string,
+): string {
+  switch (kind) {
+    case "retire":
+      return `Retire ${hostname}?`;
+    case "remove-agent":
+      return `Uninstall the agent on ${hostname}?`;
+    default:
+      return `Revoke ${hostname}'s certificates?`;
+  }
+}
+
+function pendingConfirm(kind: "retire" | "revoke" | "remove-agent"): string {
+  switch (kind) {
+    case "retire":
+      return "Retire";
+    case "remove-agent":
+      return "Uninstall agent";
+    default:
+      return "Revoke";
+  }
+}
+
 export function Devices({
   session,
   onUnauthenticated,
@@ -219,7 +244,7 @@ export function Devices({
   // typed against the wrong machine.
   const [pending, setPending] = useState<
     | {
-        kind: "retire" | "revoke";
+        kind: "retire" | "revoke" | "remove-agent";
         deviceID: string;
         hostname: string;
         body: string;
@@ -335,6 +360,42 @@ export function Devices({
       quarantined.reload();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not retire it");
+    } finally {
+      setBusy(undefined);
+    }
+  };
+
+  const removeAgent = (deviceID: string, hostname: string) => {
+    setPending({
+      kind: "remove-agent",
+      deviceID,
+      hostname,
+      body:
+        "The agent removes its service the next time it checks in, including " +
+        "a machine that is off right now. Certificates stay valid, so the " +
+        "machine can be enrolled again. A lost machine should be retired instead.",
+    });
+  };
+
+  const confirmRemoveAgent = async (
+    deviceID: string,
+    hostname: string,
+    reason: string,
+  ) => {
+    setBusy(deviceID);
+    setError(undefined);
+    setNote(undefined);
+    try {
+      await api.removeAgent(deviceID, reason);
+      setNote(
+        `${hostname}: uninstall queued. The agent removes itself the next time it checks in.`,
+      );
+      setNoteTone("info");
+      setPending(undefined);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Could not ask the agent to uninstall",
+      );
     } finally {
       setBusy(undefined);
     }
@@ -819,6 +880,9 @@ export function Devices({
         break;
       case "retire":
         void retire(device.ID, device.Hostname);
+        break;
+      case "remove-agent":
+        removeAgent(device.ID, device.Hostname);
         break;
       case "reinstate":
         void reinstate(device.ID, device.Hostname);
@@ -1605,15 +1669,9 @@ export function Devices({
                       <tr>
                         <td colSpan={16}>
                           <ConfirmReason
-                            title={
-                              pending.kind === "retire"
-                                ? `Retire ${pending.hostname}?`
-                                : `Revoke ${pending.hostname}'s certificates?`
-                            }
+                            title={pendingTitle(pending.kind, pending.hostname)}
                             body={pending.body}
-                            confirmLabel={
-                              pending.kind === "retire" ? "Retire" : "Revoke"
-                            }
+                            confirmLabel={pendingConfirm(pending.kind)}
                             busy={busy === device.ID}
                             onCancel={() => setPending(undefined)}
                             onConfirm={(reason) =>
@@ -1623,11 +1681,17 @@ export function Devices({
                                     device.Hostname,
                                     reason,
                                   )
-                                : confirmRevoke(
-                                    device.ID,
-                                    device.Hostname,
-                                    reason,
-                                  )
+                                : pending.kind === "remove-agent"
+                                  ? confirmRemoveAgent(
+                                      device.ID,
+                                      device.Hostname,
+                                      reason,
+                                    )
+                                  : confirmRevoke(
+                                      device.ID,
+                                      device.Hostname,
+                                      reason,
+                                    )
                             }
                           />
                         </td>

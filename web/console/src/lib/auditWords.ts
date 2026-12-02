@@ -347,6 +347,7 @@ const SENTENCES: Record<string, (d: Detail, e: AuditEntry) => Part[]> = {
     return email ? ["Invited ", { b: email }] : ["Sent an invitation"];
   },
   "device.retire": () => ["Retired a device"],
+  "device.remove_agent": () => ["Asked an agent to uninstall itself"],
   "device.enroll": () => ["Enrolled a device"],
   "incident.assign": () => ["Assigned an incident"],
   "incident.status": () => ["Changed an incident's status"],
