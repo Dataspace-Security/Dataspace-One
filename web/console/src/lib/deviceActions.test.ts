@@ -22,6 +22,7 @@ describe("deviceActions", () => {
       "query",
       "pilot",
       "revoke",
+      "remove-agent",
       "retire",
     ]);
     expect(ids(deviceActions(active, "owner"))).toEqual(
@@ -34,8 +35,24 @@ describe("deviceActions", () => {
     const retire = items.find((i) => i.id === "retire");
     const revoke = items.find((i) => i.id === "revoke");
     expect(retire?.danger).toBe(true);
+    expect(items.find((i) => i.id === "remove-agent")?.danger).toBe(true);
     expect(revoke?.dividerBefore).toBe(true);
     expect(items.find((i) => i.id === "query")?.danger).toBeUndefined();
+  });
+
+  it("does not offer uninstall once the agent has reported it left", () => {
+    expect(
+      ids(
+        deviceActions(
+          {
+            RetiredAt: null,
+            UninstalledAt: "2026-12-02T00:00:00Z",
+            RolloutRing: 3,
+          },
+          "admin",
+        ),
+      ),
+    ).not.toContain("remove-agent");
   });
 
   it("offers only reinstate on a retired machine", () => {

@@ -18,6 +18,7 @@ import {
   ShieldCheck,
   ShieldOff,
   SquareTerminal,
+  Trash2,
   Unplug,
   Users,
 } from "lucide-react";
@@ -317,7 +318,8 @@ export function DeviceDetail({
   // The destructive action waiting on a reason; one at a time, as on the
   // Devices page.
   const [pending, setPending] = useState<
-    { kind: "retire" | "revoke"; body: string } | undefined
+    | { kind: "retire" | "revoke" | "remove-agent"; body: string }
+    | undefined
   >();
 
   const device = detail.data?.device;
@@ -489,6 +491,28 @@ export function DeviceDetail({
     });
   };
 
+  const confirmRemoveAgent = async (reason: string) => {
+    setBusy(true);
+    setError(undefined);
+    setNote(undefined);
+    try {
+      await api.removeAgent(device.ID, reason);
+      setNote(
+        `${device.Hostname}: uninstall queued. The agent removes itself the next time it checks in.`,
+      );
+      setNoteTone("info");
+      setPending(undefined);
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not ask the agent to uninstall",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const confirmRevoke = async (reason: string) => {
     setBusy(true);
     setError(undefined);
@@ -606,6 +630,15 @@ export function DeviceDetail({
         break;
       case "retire":
         void retire();
+        break;
+      case "remove-agent":
+        setPending({
+          kind: "remove-agent",
+          body:
+            "The agent removes its service the next time it checks in, including " +
+            "a machine that is off right now. Certificates stay valid, so the " +
+            "machine can be enrolled again. A lost machine should be retired instead.",
+        });
         break;
       case "reinstate":
         void reinstate();
@@ -746,16 +779,26 @@ export function DeviceDetail({
           title={
             pending.kind === "retire"
               ? `Retire ${device.Hostname}?`
-              : `Revoke ${device.Hostname}'s certificates?`
+              : pending.kind === "remove-agent"
+                ? `Uninstall the agent on ${device.Hostname}?`
+                : `Revoke ${device.Hostname}'s certificates?`
           }
           body={pending.body}
-          confirmLabel={pending.kind === "retire" ? "Retire" : "Revoke"}
+          confirmLabel={
+            pending.kind === "retire"
+              ? "Retire"
+              : pending.kind === "remove-agent"
+                ? "Uninstall agent"
+                : "Revoke"
+          }
           busy={busy}
           onCancel={() => setPending(undefined)}
           onConfirm={(reason) =>
             pending.kind === "retire"
               ? confirmRetire(reason)
-              : confirmRevoke(reason)
+              : pending.kind === "remove-agent"
+                ? confirmRemoveAgent(reason)
+                : confirmRevoke(reason)
           }
         />
       ) : null}
@@ -1285,6 +1328,7 @@ const ACTION_ICON: Record<DeviceActionId, ReactNode> = {
   query: <Info aria-hidden="true" />,
   pilot: <Pin aria-hidden="true" />,
   revoke: <ShieldOff aria-hidden="true" />,
+  "remove-agent": <Trash2 aria-hidden="true" />,
   retire: <Archive aria-hidden="true" />,
   reinstate: <RotateCcw aria-hidden="true" />,
 };
@@ -1298,14 +1342,22 @@ const ACTION_INTENT: Record<
   query: "help",
   pilot: "configure",
   revoke: "danger",
+  "remove-agent": "danger",
   retire: "danger",
   reinstate: "approve",
 };
 
 /** device.html's order and wording for the Agent tab's action buttons. */
-const CARD_ORDER: DeviceActionId[] = ["query", "revoke", "retire", "reinstate"];
+const CARD_ORDER: DeviceActionId[] = [
+  "query",
+  "revoke",
+  "remove-agent",
+  "retire",
+  "reinstate",
+];
 const CARD_LABEL: Partial<Record<DeviceActionId, string>> = {
   query: "Query device info now",
+  "remove-agent": "Uninstall agent…",
   retire: "Retire device…",
 };
 

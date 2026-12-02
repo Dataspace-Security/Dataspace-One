@@ -3028,6 +3028,16 @@ export const api = {
     ),
 
   /**
+   * Asks the agent to remove itself from the machine. The command waits
+   * until the device checks in. This does not revoke certificates.
+   */
+  removeAgent: (deviceID: string, reason: string) =>
+    request<{ command_id: string; status: string }>(
+      `/api/v1/devices/${deviceID}/remove-agent`,
+      { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+
+  /**
    * Lets a retired machine enroll again. Does not un-revoke anything — the
    * device gets a new certificate by enrolling, and the note says so.
    */

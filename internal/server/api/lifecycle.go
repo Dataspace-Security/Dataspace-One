@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
@@ -201,5 +202,66 @@ func (s *Server) handleGetDevice(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"device":            device,
 		"live_certificates": live,
+	})
+}
+
+// handleRemoveAgent queues a command that asks the agent to remove itself
+// from the machine. Retire revokes certificates and leaves the software
+// installed; this is the other verb. The agent reports the removal when it
+// has taken the service out. An agent that is off does it at its next check-in.
+func (s *Server) handleRemoveAgent(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	deviceID, ok := s.deviceIDOr400(w, r)
+	if !ok {
+		return
+	}
+	reason, ok := s.reasonOr400(w, r)
+	if !ok {
+		return
+	}
+	if s.commands == nil {
+		writeError(w, r, http.StatusServiceUnavailable, "agent commands are not configured")
+		return
+	}
+
+	device, err := s.db.DeviceByID(r.Context(), p.TenantID, deviceID)
+	if errors.Is(err, store.ErrDeviceNotFound) {
+		writeError(w, r, http.StatusNotFound, "no such device")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if device.RetiredAt != nil {
+		writeError(w, r, http.StatusConflict, "this device is retired; the agent is no longer allowed to check in")
+		return
+	}
+	if device.UninstalledAt != nil {
+		writeError(w, r, http.StatusConflict, "this agent has already reported that it was removed")
+		return
+	}
+
+	payload, err := json.Marshal(protocol.RemoveAgentPayload{Reason: reason})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	cmd, err := s.db.CreateCommand(r.Context(), p.TenantID, deviceID, protocol.CommandKindRemoveAgent, payload, &p.UserID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.commands.Pending().Notify(p.TenantID, deviceID)
+	s.auditOn(r, p, "device.remove_agent", "device", deviceID.String(), map[string]any{
+		"reason":     reason,
+		"command_id": cmd.ID,
+	})
+	writeJSON(w, r, http.StatusAccepted, map[string]any{
+		"command_id": cmd.ID,
+		"status":     "pending",
 	})
 }

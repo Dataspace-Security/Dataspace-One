@@ -455,7 +455,7 @@ var auditSensitivePrefixes = []string{
 	"user.role", "scim.user.role", "rbac.",
 	"api_key.create", "service_account.",
 	// enrollment
-	"enrollment_token.", "device.retire", "device.revoke_certificates",
+	"enrollment_token.", "device.retire", "device.remove_agent", "device.revoke_certificates",
 	// remote access
 	"remote.",
 	// the agent's own protection

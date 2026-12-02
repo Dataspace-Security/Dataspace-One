@@ -293,6 +293,7 @@ describe("Device 360", () => {
       "Query device info now",
       "Change device group…",
       "Revoke certificates…",
+      "Uninstall agent…",
       "Retire device…",
     ]);
     // Copy and the pilot pin sit on the Agent card beside it.

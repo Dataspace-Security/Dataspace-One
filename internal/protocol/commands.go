@@ -50,7 +50,21 @@ const (
 	// already downloaded, verified and staged (a user click, a deadline or an
 	// admin trigger). Consumed by the staged-install flow.
 	CommandKindInstallStaged = "install_staged"
+	// CommandKindRemoveAgent asks the agent to remove itself from the
+	// machine: the service, a per-user install, and any isolation rules it
+	// wrote. It is not CommandKindUninstall, which removes a patch package.
+	// The command arrives on the agent's own authenticated channel, which is
+	// the authorisation; a person at the keyboard still uses the uninstall
+	// code.
+	CommandKindRemoveAgent = "remove_agent"
 )
+
+// RemoveAgentPayload is a Command's payload when Kind is
+// CommandKindRemoveAgent. Reason is the note the administrator wrote, stored
+// with the command. The agent does not interpret it.
+type RemoveAgentPayload struct {
+	Reason string `json:"reason"`
+}
 
 // InstallStagedPayload is a Command's payload when Kind is
 // CommandKindInstallStaged. It names the staged assignment; the agent still
