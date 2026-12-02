@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Running the server | Dataspace One Docs</title>
+<meta name="description" content="Installing, backing up, monitoring and finding your way around the DSS Patcher server.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/dss-patcher/operations/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Running the server</h1>
+<p class="lede">Installing, backing up, monitoring and finding your way around the DSS Patcher server.</p>
+<h2 id="install-x">Install <span class="tag ok">Shipped</span></h2>
+<ul><li><code>install-ubuntu.sh</code> sets up a single server or the two-machine layout. It also upgrades, and has <code>--status</code>, <code>--uninstall</code> and <code>--purge</code>.</li><li>On a single server, an egress lock lets only the downloader&#x27;s account reach the internet.</li><li>The console&#x27;s name is published by mDNS (<code>dsspatcher.local</code>), so admin PCs on the same network need no DNS entry.</li></ul>
+<h2 id="certificates-and-access-x">Certificates and access <span class="tag ok">Shipped</span></h2>
+<ul><li>TLS is required. Plain HTTP is allowed only with a lab flag.</li><li>The server runs its own certificate authority for agents.</li><li>For browsers, the console can also use the bank&#x27;s own certificate, or one from Let&#x27;s Encrypt. Agents keep using the internal certificate authority.</li><li>A console-only listener can sit behind a reverse proxy.</li></ul>
+<h2 id="backup-and-restore-x">Backup and restore <span class="tag ok">Shipped</span></h2>
+<ul><li>Backups are encrypted to the bank&#x27;s own key and signed. <code>pmserver verify-backup</code> and <code>decrypt-backup</code> check and open them.</li><li>The daily job keeps a set number of copies and deletes the oldest when disk space runs low.</li><li>A verified backup is taken before every upgrade.</li></ul>
+<h2 id="monitoring-x">Monitoring <span class="tag ok">Shipped</span></h2>
+<ul><li>The Server page shows the version, uptime, security settings, signing keys, storage, intake, audit and agent settings, and the software upgrade.</li><li>A Prometheus <code>/metrics</code> endpoint, protected by a token.</li><li>About 2,000 check-ins a second have been measured, which is roughly 60,000 endpoints on one server.</li></ul>
+<h2 id="console-x">Console <span class="tag ok">Shipped</span></h2>
+<div class="table-wrap"><table><thead><tr><th>Area</th><th>Tabs</th></tr></thead><tbody><tr><td>Overview</td><td>Summary, Alerts</td></tr><tr><td>Patches</td><td>Needed, Library, Catalog, Imports</td></tr><tr><td>Deployments</td><td>Deployments, Maintenance windows, Exceptions</td></tr><tr><td>Endpoints</td><td>Endpoints, Add endpoints</td></tr><tr><td>Reports</td><td>Patch compliance, Compliance report, Report profile, Audit</td></tr><tr><td>Settings</td><td>Server (with Software upgrade), Notifications, Auto-download, Agent versions, Users</td></tr></tbody></table></div>
+<h2 id="quality-x">Quality <span class="tag ok">Shipped</span></h2>
+<ul><li>Pure Go with no native dependencies, so the same code builds for Linux, Windows and macOS.</li><li>Fuzzing, a software bill of materials, govulncheck and npm audit run before each release.</li><li>Runbooks cover install, the monthly acquisition run, key rotation, a compromised signing key, backup and restore, failed-update recovery, audit evidence, agent upgrades, onboarding and offboarding PCs, alert notifications and Windows validation.</li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

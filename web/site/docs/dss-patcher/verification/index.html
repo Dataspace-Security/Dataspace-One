@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Verification, end to end | Dataspace One Docs</title>
+<meta name="description" content="Every update is checked at each hand-over, by a different program each time. Nothing that fails a check moves on.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/dss-patcher/verification/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Verification, end to end</h1>
+<p class="lede">Every update is checked at each hand-over, by a different program each time. Nothing that fails a check moves on.</p>
+<h2 id="the-chain-x">The chain <span class="tag ok">Shipped</span></h2>
+<div class="table-wrap"><table><thead><tr><th>Step</th><th>Where</th><th>What is checked</th><th>On failure</th></tr></thead><tbody><tr><td>1. Source</td><td>Downloader</td><td>Only allowlisted official hosts, also on every redirect. For winget, the index carries Microsoft&#x27;s signature under Microsoft&#x27;s own root</td><td>Refused. For winget, no fallback after a failed signature</td></tr><tr><td>2. Download</td><td>Downloader</td><td>SHA-256 equals the vendor&#x27;s published hash; Authenticode, Developer ID or MSIX signature; revocation; the pinned signer</td><td>Item refused, retried next run</td></tr><tr><td>3. Bundle</td><td>Downloader</td><td>A manifest lists every file&#x27;s SHA-256, signed with the bank&#x27;s Ed25519 key (file or HSM), with a sequence number and an expiry</td><td>Not built</td></tr><tr><td>4. Transfer</td><td>Boundary</td><td>One way only; signed receipts are reconciled</td><td>Missing bundles are flagged</td></tr><tr><td>5. Intake</td><td>Server</td><td>Signature against trusted keys, sequence increasing, not expired, ID unique, every SHA-256, safe unpacking, optional virus scan</td><td>Rejected, kept as evidence, alert raised</td></tr><tr><td>6. Quarantine</td><td>Server</td><td>Never served to endpoints</td><td>Not applicable</td></tr><tr><td>7. Approval</td><td>Server</td><td>People, with per-severity approvers and optional separation of duties; audited</td><td>Not deployable</td></tr><tr><td>8. Repository</td><td>Server</td><td>Stored read-only under its SHA-256</td><td>Not applicable</td></tr><tr><td>9. Deployment</td><td>Server</td><td>Two-person approval, rings, automatic pause, windows</td><td>Paused</td></tr><tr><td>10. Download to the PC</td><td>Agent</td><td>Only from its own server, over TLS pinned to the server&#x27;s certificate, with the machine&#x27;s client certificate</td><td>Retried</td></tr><tr><td>11. Before install</td><td>Agent</td><td>The manifest signature with the agent&#x27;s own pinned key, every SHA-256, the code signature, no external URLs</td><td>Refused, critical alert</td></tr><tr><td>12. After install</td><td>Agent and server</td><td>Health checks; verified only when the machine&#x27;s inventory shows the update (KB, version or Windows build)</td><td>Flagged, rollout paused</td></tr><tr><td>13. Evidence</td><td>Server</td><td>Every step in the hash-chained audit log; a lifecycle export per patch</td><td>Audit verification fails</td></tr></tbody></table></div>
+<h2 id="two-independent-checks-x">Two independent checks <span class="tag ok">Shipped</span></h2>
+<p>The server checks a bundle when it arrives. The agent checks the same package again, with the signing key it pinned when it was enrolled, before running anything. A server that was tampered with cannot make an agent install something the bank&#x27;s key did not sign.</p>
+<h2 id="verified-means-installed-x">Verified means installed <span class="tag ok">Shipped</span></h2>
+<p>A target counts as verified only when the machine&#x27;s own inventory shows the update: the KB, the installed version, or the Windows build number. An installer&#x27;s &quot;success&quot; exit code is not enough.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

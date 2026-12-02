@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Server and deployments | Dataspace One Docs</title>
+<meta name="description" content="The isolated server, `pmserver`, receives bundles, keeps them in quarantine, lets people approve them, and rolls them out in stages. Endpoints download only...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/dss-patcher/server/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Server and deployments</h1>
+<p class="lede">The isolated server, <code>pmserver</code>, receives bundles, keeps them in quarantine, lets people approve them, and rolls them out in stages. Endpoints download only approved content, over mutual TLS.</p>
+<h2 id="intake-and-quarantine-x">Intake and quarantine <span class="tag ok">Shipped</span></h2>
+<ul><li>The server watches its inbox and keeps an evidence copy of every bundle, including rejected ones.</li><li>It unpacks safely, refusing files that try to escape their folder.</li><li>It checks the bundle format, the Ed25519 signature against trusted keys, every file&#x27;s SHA-256, the sequence number, the expiry and duplicate IDs.</li><li>An optional virus-scan hook (for example ClamAV) and inbox rate limiting.</li><li>Quarantined files are never served to endpoints.</li></ul>
+<h2 id="catalog-and-approval-x">Catalog and approval <span class="tag ok">Shipped</span></h2>
+<ul><li>A package is quarantined, then approved or rejected, and later revoked if needed.</li><li>Each package shows its title, KB or product code, severity, applicability, what it supersedes, its prerequisites, its signer, its size and its SHA-256.</li><li>Every approval needs a reason. Several approvers can be required per severity, and the same person cannot approve twice. Separation of duties is optional.</li><li>Superseded or revoked packages can be deleted to free space. Only one copy of each approved patch is kept.</li></ul>
+<h2 id="staged-rollouts-x">Staged rollouts <span class="tag ok">Shipped</span></h2>
+<ul><li>1 to 10 stages (rings), each targeting endpoint groups. Advance by hand, or automatically when a stage finishes within its failure limit.</li><li>A stage pauses itself when failures pass the limit. Retries go from 0 to 10, and &quot;installer busy&quot; does not use one up.</li><li>Pause, resume, cancel, retry failed machines. Cancelling or pausing also stops a download already in progress.</li><li>Emergency deployments need a justification and go first. <strong>Patch this</strong> deploys to every compatible machine that needs the update.</li><li>Every deployment and rollback waits for approval by someone other than its creator. Agent upgrades are approved by bank admins only.</li></ul>
+<h2 id="scheduling-and-network-limits-x">Scheduling and network limits <span class="tag ok">Shipped</span></h2>
+<ul><li>A deployment window and an optional deadline. Maintenance windows per group, with days, times, time zone and whether a restart is allowed.</li><li>A restart policy (never, in a window, or at the deadline), with a 10-minute warning.</li><li>Limits on how many machines download at once, fleet-wide and per site, and a speed limit per machine or per site.</li></ul>
+<h2 id="install-safety-x">Install safety <span class="tag ok">Shipped</span></h2>
+<ul><li>Before installing, the agent checks free disk space and, on laptops, the battery. A failed check defers the install instead of failing it.</li><li>After installing, health checks confirm a service is running or a port is listening. There are no arbitrary commands.</li><li>A machine that goes silent after installing raises a critical alert and pauses the rollout. An install the inventory has not confirmed after 6 hours is flagged.</li><li>Prerequisites get their own linked deployment first.</li></ul>
+<h2 id="rollback-and-exceptions">Rollback and exceptions <span class="tag part">Partial</span></h2>
+<p>Roll back creates an uninstall deployment with the same stages and approvals. It works for MSU, MSI, DEB, RPM, portable apps and EXE installers that register a silent uninstall. It is not possible for macOS <code>.pkg</code>, MSIX and per-user installers, and the console says so.</p>
+<p>Exceptions are per endpoint, with an owner, a reason, compensating controls and an expiry of at most a year. They are never counted as patched. Group-wide exceptions are not built.</p>
+<h2 id="live-progress-x">Live progress <span class="tag ok">Shipped</span></h2>
+<p>Each machine reports its stage as it happens: downloading, verifying, installing, restart needed, verified. A failure shows the reason and the installer&#x27;s exit code.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

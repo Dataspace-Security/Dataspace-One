@@ -168,6 +168,55 @@
     ]
   },
   {
+    "group": "DSS Patcher (offline)",
+    "items": [
+      [
+        "Overview",
+        "/docs/dss-patcher/"
+      ],
+      [
+        "Getting updates",
+        "/docs/dss-patcher/acquisition/"
+      ],
+      [
+        "Server and deployments",
+        "/docs/dss-patcher/server/"
+      ],
+      [
+        "Endpoints and the agent",
+        "/docs/dss-patcher/endpoints/"
+      ],
+      [
+        "Verification, end to end",
+        "/docs/dss-patcher/verification/"
+      ],
+      [
+        "Upgrading DSS Patcher",
+        "/docs/dss-patcher/upgrades/"
+      ],
+      [
+        "Antivirus and code signing",
+        "/docs/dss-patcher/antivirus/"
+      ],
+      [
+        "Security, audit and compliance",
+        "/docs/dss-patcher/security/"
+      ],
+      [
+        "Running the server",
+        "/docs/dss-patcher/operations/"
+      ],
+      [
+        "Release history",
+        "/docs/dss-patcher/releases/"
+      ],
+      [
+        "What is not built",
+        "/docs/dss-patcher/not-built/"
+      ]
+    ]
+  },
+  {
     "group": "Support",
     "items": [
       [
