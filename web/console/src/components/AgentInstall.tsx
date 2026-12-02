@@ -50,9 +50,9 @@ export function DownloadsOffNotice({ children }: { children?: ReactNode }) {
       icon={<CloudOff />}
       title="Agent downloads are not enabled on this deployment."
     >
-      Ask the operator to start the server with the agent distribution
-      settings — the directory of agent binaries and the console's public
-      origin — so these installers have something to download.
+      Ask the operator to start the server with the agent distribution settings
+      — the directory of agent binaries and the console's public origin — so
+      these installers have something to download.
       {children}
     </NoticeCard>
   );
@@ -92,7 +92,9 @@ export function AgentInstall({
 }) {
   const unavailable = enrolmentUnavailable(token);
   if (unavailable)
-    return <div className="mt-1.5 text-xs text-muted-foreground">{unavailable}</div>;
+    return (
+      <div className="mt-1.5 text-xs text-muted-foreground">{unavailable}</div>
+    );
 
   if (agentDistributionEnabled === false) {
     const manual = manualInstallCommand(token);
@@ -102,10 +104,14 @@ export function AgentInstall({
           {manual ? (
             <>
               <div className="mt-2 text-xs">
-                Until then, put the agent on the device from your release
-                bundle and enroll it — as administrator (or with sudo):
+                Until then, put the agent on the device from your release bundle
+                and enroll it — as administrator (or with sudo):
               </div>
-              <CodeBlock className="mt-1.5" code={manual} label="Enroll command" />
+              <CodeBlock
+                className="mt-1.5"
+                code={manual}
+                label="Enroll command"
+              />
             </>
           ) : null}
         </DownloadsOffNotice>
@@ -147,7 +153,9 @@ export function AgentInstall({
         {groupName ? (
           <>
             {" "}
-            into the <strong className="text-foreground">{groupName}</strong>{" "}
+            into the <strong className="text-foreground">
+              {groupName}
+            </strong>{" "}
             device group
           </>
         ) : null}
@@ -204,9 +212,7 @@ export function AgentInstall({
             Fleet deployment (Intune / Configuration Manager / Group Policy)
           </summary>
           <CodeBlock className="mt-2" code={fleet} label="MSI command" />
-          {fleet.includes("EXTENSION_UPDATE_URL") ? (
-            <ExtensionNote />
-          ) : null}
+          {fleet.includes("EXTENSION_UPDATE_URL") ? <ExtensionNote /> : null}
         </details>
       ) : null}
       {msiHosted === false && fleetScript ? (
@@ -246,9 +252,9 @@ export function AgentInstall({
 function ExtensionNote() {
   return (
     <div className="mt-1.5 text-xs text-muted-foreground">
-      EXTENSION_UPDATE_URL also installs the DSS ONE browser extension in
-      Chrome and Edge. They honour it only on machines joined to a domain or
-      Entra ID, or enrolled in Intune.
+      EXTENSION_UPDATE_URL also installs the DSS ONE browser extension in Chrome
+      and Edge. They honour it only on machines joined to a domain or Entra ID,
+      or enrolled in Intune.
     </div>
   );
 }
@@ -273,7 +279,9 @@ export function FleetInstall({
   msiHosted?: boolean;
 }) {
   const recipes =
-    agentDistributionEnabled === false ? [] : fleetRecipes(token, { msiHosted });
+    agentDistributionEnabled === false
+      ? []
+      : fleetRecipes(token, { msiHosted });
   if (recipes.length === 0) {
     return (
       <AgentInstall
@@ -298,9 +306,16 @@ export function FleetInstall({
         </TabsList>
       </div>
       {recipes.map((r) => (
-        <TabsContent key={r.id} value={r.id} className="flex min-w-0 flex-col gap-2">
+        <TabsContent
+          key={r.id}
+          value={r.id}
+          className="flex min-w-0 flex-col gap-2"
+        >
           {r.note ? (
-            <p role="note" className="m-0 rounded-[10px] border border-tone-warning-dot/40 bg-tone-warning-bg px-3 py-2 text-xs text-tone-warning-fg">
+            <p
+              role="note"
+              className="m-0 rounded-[10px] border border-tone-warning-dot/40 bg-tone-warning-bg px-3 py-2 text-xs text-tone-warning-fg"
+            >
               {r.note}
             </p>
           ) : null}

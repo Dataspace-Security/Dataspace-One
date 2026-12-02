@@ -83,7 +83,10 @@ export function TriagePanel({
   );
   const reopen = () =>
     act(
-      () => api.setIncidentStatus(incident.id, "investigating", { status: incident.status }),
+      () =>
+        api.setIncidentStatus(incident.id, "investigating", {
+          status: incident.status,
+        }),
       "Reopened.",
     );
 
@@ -111,18 +114,12 @@ export function TriagePanel({
         </span>
 
         {canTriage && !mine ? (
-          <Button variant="outline" size="sm"
-            onClick={takeIt}
-            disabled={busy}
-          >
+          <Button variant="outline" size="sm" onClick={takeIt} disabled={busy}>
             {incident.assigned_email ? "Take over" : "Assign to me"}
           </Button>
         ) : null}
         {canTriage && mine ? (
-          <Button variant="outline" size="sm"
-            onClick={release}
-            disabled={busy}
-          >
+          <Button variant="outline" size="sm" onClick={release} disabled={busy}>
             Release
           </Button>
         ) : null}
@@ -147,17 +144,17 @@ export function TriagePanel({
         ) : null}
 
         {canTriage && incident.status === "resolved" ? (
-          <Button variant="outline" size="sm"
-            onClick={reopen}
-            disabled={busy}
-          >
+          <Button variant="outline" size="sm" onClick={reopen} disabled={busy}>
             Reopen
           </Button>
         ) : null}
       </div>
 
       {incident.resolved_email ? (
-        <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: -2 }}>
+        <p
+          className="text-xs text-muted-foreground mt-1.5"
+          style={{ marginTop: -2 }}
+        >
           Closed as {incident.resolution?.replace("_", " ")} by{" "}
           {incident.resolved_email}
           {incident.resolved_at ? (
@@ -172,22 +169,24 @@ export function TriagePanel({
       {/* The written record. Append-only in the database, so the list only ever
           grows and nothing here offers to edit an entry. */}
       {showNotes ? (
-      <div style={{ marginTop: 8 }}>
-        {(notes.data ?? []).map((note) => (
-          <div key={note.id} className="note">
-            <div className="note-meta">
-              <strong>{note.author_email}</strong>
-              <span title={absoluteTime(note.created_at)}>
-                {relativeTime(note.created_at)}
-              </span>
+        <div style={{ marginTop: 8 }}>
+          {(notes.data ?? []).map((note) => (
+            <div key={note.id} className="note">
+              <div className="note-meta">
+                <strong>{note.author_email}</strong>
+                <span title={absoluteTime(note.created_at)}>
+                  {relativeTime(note.created_at)}
+                </span>
+              </div>
+              <div className="note-body">{note.body}</div>
             </div>
-            <div className="note-body">{note.body}</div>
-          </div>
-        ))}
-        {(notes.data ?? []).length === 0 && variant === "panel" ? (
-          <p className="text-xs text-muted-foreground mt-1.5">No notes yet.</p>
-        ) : null}
-      </div>
+          ))}
+          {(notes.data ?? []).length === 0 && variant === "panel" ? (
+            <p className="text-xs text-muted-foreground mt-1.5">
+              No notes yet.
+            </p>
+          ) : null}
+        </div>
       ) : null}
 
       {variant === "detail" ? (
@@ -233,7 +232,9 @@ export function TriagePanel({
               maxLength={8000}
             />
           </div>
-          <Button variant="outline" size="sm"
+          <Button
+            variant="outline"
+            size="sm"
             type="submit"
             disabled={busy || !draft.trim()}
           >
@@ -292,10 +293,17 @@ export function EvidencePanel({
 
   if (items) {
     return (
-      <span className={stacked ? "evidence flex min-w-0 flex-wrap gap-1" : "evidence"}>
+      <span
+        className={
+          stacked ? "evidence flex min-w-0 flex-wrap gap-1" : "evidence"
+        }
+      >
         {items.map((item) => (
           <Badge variant="muted" key={item.detector}>
-            <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+            <span
+              className="size-1.5 shrink-0 rounded-full bg-current"
+              aria-hidden="true"
+            />
             {item.detector} {item.redacted}
             {item.count > 1 ? ` ×${item.count}` : ""}
           </Badge>
@@ -331,7 +339,10 @@ export function EvidencePanel({
       </Button>
       {error ? (
         stacked ? (
-          <span role="status" className="block min-w-0 text-[12.5px] break-words whitespace-normal text-muted-foreground">
+          <span
+            role="status"
+            className="block min-w-0 text-[12.5px] break-words whitespace-normal text-muted-foreground"
+          >
             {sentenceCase(error)}
           </span>
         ) : (

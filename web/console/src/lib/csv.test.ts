@@ -32,8 +32,14 @@ describe("csvCell", () => {
 describe("toCsv", () => {
   it("joins a header and rows, every cell through the guard", () => {
     expect(csvLine(["a", "=b"])).toBe("a,'=b");
-    expect(toCsv(["host", "note"], [["h1", "-rm"], ["h2", "ok, fine"]])).toBe(
-      "host,note\nh1,'-rm\nh2,\"ok, fine\"",
-    );
+    expect(
+      toCsv(
+        ["host", "note"],
+        [
+          ["h1", "-rm"],
+          ["h2", "ok, fine"],
+        ],
+      ),
+    ).toBe('host,note\nh1,\'-rm\nh2,"ok, fine"');
   });
 });

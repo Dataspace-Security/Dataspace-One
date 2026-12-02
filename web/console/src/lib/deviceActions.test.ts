@@ -158,10 +158,17 @@ describe("describeDeviceInfo", () => {
 
 describe("isUninstalled", () => {
   it("is true only for a tombstoned device that is not retired", () => {
-    expect(isUninstalled({ UninstalledAt: "2026-11-26T10:00:00Z", RetiredAt: null })).toBe(true);
+    expect(
+      isUninstalled({ UninstalledAt: "2026-11-26T10:00:00Z", RetiredAt: null }),
+    ).toBe(true);
     expect(isUninstalled({ UninstalledAt: null, RetiredAt: null })).toBe(false);
     expect(isUninstalled({ UninstalledAt: undefined })).toBe(false);
     // A retired machine is shown as retired, whatever else it reported.
-    expect(isUninstalled({ UninstalledAt: "2026-11-26T10:00:00Z", RetiredAt: "2026-11-26T11:00:00Z" })).toBe(false);
+    expect(
+      isUninstalled({
+        UninstalledAt: "2026-11-26T10:00:00Z",
+        RetiredAt: "2026-11-26T11:00:00Z",
+      }),
+    ).toBe(false);
   });
 });

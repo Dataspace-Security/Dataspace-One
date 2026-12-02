@@ -113,17 +113,23 @@ describe("Ticketing", () => {
     expect(screen.getAllByText("Delivering").length).toBe(1);
     expect(screen.getByText(/^last /)).toBeTruthy();
     // A risk-threshold breach has no assignee, and the empty text says so.
-    expect(screen.getByText(/risk-threshold breach, which has no assignee/)).toBeTruthy();
+    expect(
+      screen.getByText(/risk-threshold breach, which has no assignee/),
+    ).toBeTruthy();
   });
 
   it("turns Add contact on only for a full, new email address", async () => {
     m.ticketing.mockResolvedValue({ destinations: [] });
     m.riskTicketThreshold.mockResolvedValue({ threshold: null } as never);
-    m.escalationContacts.mockResolvedValue({ emails: ["soc@acme.in"] } as never);
+    m.escalationContacts.mockResolvedValue({
+      emails: ["soc@acme.in"],
+    } as never);
     m.setEscalationContacts.mockResolvedValue({ emails: [] } as never);
     page("admin");
     const input = await screen.findByLabelText("Escalation contact email");
-    const add = screen.getByRole("button", { name: "Add contact" }) as HTMLButtonElement;
+    const add = screen.getByRole("button", {
+      name: "Add contact",
+    }) as HTMLButtonElement;
     expect(add.disabled).toBe(true);
 
     fireEvent.change(input, { target: { value: "bad" } });
@@ -139,14 +145,19 @@ describe("Ticketing", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     fireEvent.click(add);
     await waitFor(() =>
-      expect(m.setEscalationContacts).toHaveBeenCalledWith(["soc@acme.in", "lead@acme.in"]),
+      expect(m.setEscalationContacts).toHaveBeenCalledWith([
+        "soc@acme.in",
+        "lead@acme.in",
+      ]),
     );
   });
 });
 
 describe("Ticketing risk scale and stat band", () => {
   it("puts each scale label under its own tick and pins the threshold above the knob", async () => {
-    m.ticketing.mockResolvedValue({ destinations: [dest({ auto_file_ticket: true })] });
+    m.ticketing.mockResolvedValue({
+      destinations: [dest({ auto_file_ticket: true })],
+    });
     m.riskTicketThreshold.mockResolvedValue({ threshold: 70 } as never);
     m.escalationContacts.mockResolvedValue({ emails: [] } as never);
     m.incidents.mockResolvedValue([
@@ -155,10 +166,14 @@ describe("Ticketing risk scale and stat band", () => {
     ] as never);
     const { container } = page("auditor");
     await waitFor(() =>
-      expect(container.querySelector('[data-slot="scale-labels"]')).not.toBeNull(),
+      expect(
+        container.querySelector('[data-slot="scale-labels"]'),
+      ).not.toBeNull(),
     );
     const labels = Array.from(
-      container.querySelectorAll<HTMLElement>('[data-slot="scale-labels"] > span'),
+      container.querySelectorAll<HTMLElement>(
+        '[data-slot="scale-labels"] > span',
+      ),
     ).map((s) => [s.textContent, s.style.left]);
     expect(labels).toEqual([
       ["0 · Low", "0%"],
@@ -167,7 +182,9 @@ describe("Ticketing risk scale and stat band", () => {
       ["90 · Critical", "90%"],
       ["100", "100%"],
     ]);
-    const pin = container.querySelector<HTMLElement>('[data-slot="scale-pin"]')!;
+    const pin = container.querySelector<HTMLElement>(
+      '[data-slot="scale-pin"]',
+    )!;
     expect(pin.textContent).toBe("70");
     expect(pin.style.left).toBe("70%");
   });
@@ -190,7 +207,9 @@ describe("Ticketing risk scale and stat band", () => {
     m.riskTicketThreshold.mockResolvedValue({ threshold: 70 } as never);
     m.escalationContacts.mockResolvedValue({ emails: [] } as never);
     const put = vi.fn(async () => ({ approval_id: "ap-1", status: "pending" }));
-    (m as unknown as { putTicketingDestination: typeof put }).putTicketingDestination = put;
+    (
+      m as unknown as { putTicketingDestination: typeof put }
+    ).putTicketingDestination = put;
 
     page("admin");
     const card = await screen.findByRole("article", { name: "Service desk" });
@@ -201,13 +220,18 @@ describe("Ticketing risk scale and stat band", () => {
     expect(put).toHaveBeenCalledWith(
       expect.objectContaining({ name: "Service desk", auto_file_ticket: true }),
     );
-    expect(within(card).getByText(/Your change waits for approval/)).toBeTruthy();
+    expect(
+      within(card).getByText(/Your change waits for approval/),
+    ).toBeTruthy();
     // The reload answers the stored value: still Off.
     await waitFor(() =>
       expect(
-        within(screen.getByRole("article", { name: "Service desk" })).getByRole("switch", {
-          name: "Off",
-        }),
+        within(screen.getByRole("article", { name: "Service desk" })).getByRole(
+          "switch",
+          {
+            name: "Off",
+          },
+        ),
       ).toBeTruthy(),
     );
   });

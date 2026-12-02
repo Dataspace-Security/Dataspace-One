@@ -138,7 +138,8 @@
     if (!translations || typeof translations !== "object") return null;
     const byTag = {};
     for (const [tag, text] of Object.entries(translations)) {
-      if (typeof text === "string" && text.trim()) byTag[tag.toLowerCase()] = text;
+      if (typeof text === "string" && text.trim())
+        byTag[tag.toLowerCase()] = text;
     }
     for (const raw of languages || []) {
       if (typeof raw !== "string" || !raw) continue;
@@ -154,7 +155,8 @@
   function browserLanguages() {
     const nav = globalThis.navigator;
     if (!nav) return [];
-    if (Array.isArray(nav.languages) && nav.languages.length) return nav.languages;
+    if (Array.isArray(nav.languages) && nav.languages.length)
+      return nav.languages;
     return nav.language ? [nav.language] : [];
   }
 

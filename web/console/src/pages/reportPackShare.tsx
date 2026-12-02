@@ -108,7 +108,10 @@ export function SharePackSheet({
           >
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={labelId} className="text-xs">
-                Who it&rsquo;s for <span className="font-normal text-muted-foreground">(optional)</span>
+                Who it&rsquo;s for{" "}
+                <span className="font-normal text-muted-foreground">
+                  (optional)
+                </span>
               </Label>
               <Input
                 id={labelId}
@@ -147,7 +150,12 @@ export function SharePackSheet({
             <div>
               <InfoTooltip text={SHARE_HINT}>
                 <span className="inline-flex">
-                  <Button type="submit" intent="primary" size="sm" disabled={busy}>
+                  <Button
+                    type="submit"
+                    intent="primary"
+                    size="sm"
+                    disabled={busy}
+                  >
                     <Link2 aria-hidden="true" />
                     {busy ? "Making the link…" : "Make link"}
                   </Button>
@@ -162,9 +170,13 @@ export function SharePackSheet({
           </form>
 
           {made ? (
-            <div className="flex flex-col gap-2 rounded-lg border border-border bg-background p-3" role="status">
+            <div
+              className="flex flex-col gap-2 rounded-lg border border-border bg-background p-3"
+              role="status"
+            >
               <span className="text-[13px] font-medium">
-                Link for {made.link.recipient}, working until {fullTime(made.link.expires_at)}
+                Link for {made.link.recipient}, working until{" "}
+                {fullTime(made.link.expires_at)}
               </span>
               <div className="flex items-center gap-2">
                 <Input
@@ -185,7 +197,11 @@ export function SharePackSheet({
                         .then(() => setCopied(true));
                     }}
                   >
-                    {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+                    {copied ? (
+                      <Check aria-hidden="true" />
+                    ) : (
+                      <Copy aria-hidden="true" />
+                    )}
                     {copied ? "Copied" : "Copy link"}
                   </Button>
                 </InfoTooltip>
@@ -212,7 +228,8 @@ export function SharePackSheet({
             )}
             {ended > 0 ? (
               <p className="text-[12.5px] text-muted-foreground">
-                {ended} earlier {ended === 1 ? "link has" : "links have"} expired or been revoked.
+                {ended} earlier {ended === 1 ? "link has" : "links have"}{" "}
+                expired or been revoked.
               </p>
             ) : null}
           </section>
@@ -222,7 +239,13 @@ export function SharePackSheet({
   );
 }
 
-function LiveLinkRow({ link: l, onChanged }: { link: ReportPackLink; onChanged?: () => void }) {
+function LiveLinkRow({
+  link: l,
+  onChanged,
+}: {
+  link: ReportPackLink;
+  onChanged?: () => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const shared = l.kind === "shared";
@@ -250,7 +273,11 @@ function LiveLinkRow({ link: l, onChanged }: { link: ReportPackLink; onChanged?:
                     .revokeLink(l.id)
                     .then(() => onChanged?.())
                     .catch((err: unknown) =>
-                      setError(err instanceof Error ? err.message : "Could not revoke the link"),
+                      setError(
+                        err instanceof Error
+                          ? err.message
+                          : "Could not revoke the link",
+                      ),
                     )
                     .finally(() => setBusy(false));
                 }}

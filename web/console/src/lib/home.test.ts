@@ -92,7 +92,14 @@ describe("checklist", () => {
       "siem_or_ticketing",
       "alerts_routed",
     ]);
-    expect(steps.map((s) => s.done)).toEqual([false, false, true, false, false, false]);
+    expect(steps.map((s) => s.done)).toEqual([
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+    ]);
     expect(steps[2]!.href).toBe("/devices/add");
     expect(steps[3]!.href).toBe("/welcome?step=protect");
     expect(steps[0]!.href).toBe("/welcome?step=domain");
@@ -111,7 +118,9 @@ describe("checklist", () => {
     };
     // The optional SIEM row does not keep the card up.
     expect(showsChecklist(state(required))).toBe(false);
-    expect(showsChecklist(state({ ...required, alerts_routed: false }))).toBe(true);
+    expect(showsChecklist(state({ ...required, alerts_routed: false }))).toBe(
+      true,
+    );
   });
 });
 
@@ -307,7 +316,11 @@ describe("posture", () => {
   it("scales Policies enforcing by the devices checking in set to Enforce", () => {
     // The seed: 4 of 4 in the Enforce stage, all 14 devices in Monitor.
     expect(
-      policiesCard({ enabled: 4, enforcing: 4, devices: { enforcing: 0, live: 14 } }),
+      policiesCard({
+        enabled: 4,
+        enforcing: 4,
+        devices: { enforcing: 0, live: 14 },
+      }),
     ).toMatchObject({
       value: "0%",
       percent: 0,
@@ -317,13 +330,25 @@ describe("posture", () => {
       hint: POLICIES_HINT,
     });
     expect(
-      policiesCard({ enabled: 4, enforcing: 2, devices: { enforcing: 5, live: 10 } }),
+      policiesCard({
+        enabled: 4,
+        enforcing: 2,
+        devices: { enforcing: 5, live: 10 },
+      }),
     ).toMatchObject({ value: "25%", percent: 25, tone: "critical" });
     expect(
-      policiesCard({ enabled: 3, enforcing: 3, devices: { enforcing: 7, live: 7 } }),
+      policiesCard({
+        enabled: 3,
+        enforcing: 3,
+        devices: { enforcing: 7, live: 7 },
+      }),
     ).toMatchObject({ value: "100%", percent: 100, tone: "good" });
     expect(
-      policiesCard({ enabled: 2, enforcing: 2, devices: { enforcing: 0, live: 0 } }).sub,
+      policiesCard({
+        enabled: 2,
+        enforcing: 2,
+        devices: { enforcing: 0, live: 0 },
+      }).sub,
     ).toBe("2 of 2 set to enforce · no device checking in");
     // Through posture(), from GET /home's counts.
     const [card] = posture({
@@ -333,7 +358,11 @@ describe("posture", () => {
       devicesEnforcing: { enforcing: 1, live: 1 },
       now: NOW,
     });
-    expect(card).toMatchObject({ id: "policies", value: "100%", sub: "1 of 1 set to enforce · 1 of 1 device enforcing" });
+    expect(card).toMatchObject({
+      id: "policies",
+      value: "100%",
+      sub: "1 of 1 set to enforce · 1 of 1 device enforcing",
+    });
   });
 
   it("points an empty workspace at its first step", () => {

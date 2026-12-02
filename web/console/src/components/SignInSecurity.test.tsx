@@ -4,9 +4,8 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/identity", async () => {
-  const actual = await vi.importActual<typeof import("../lib/identity")>(
-    "../lib/identity",
-  );
+  const actual =
+    await vi.importActual<typeof import("../lib/identity")>("../lib/identity");
   return {
     ...actual,
     identityApi: {
@@ -83,11 +82,13 @@ describe("Sign-in security", () => {
 
     mocked.putSecurityIdentity.mockClear();
     // Save with the loaded values: the two break-glass fields ride the body.
-    mocked.putSecurityIdentity.mockImplementation(async (input: Record<string, unknown>) => {
-      expect(input.breakglass_two_person).toBe(true);
-      expect(input.breakglass_max_minutes).toBe(45);
-      return settings as never;
-    });
+    mocked.putSecurityIdentity.mockImplementation(
+      async (input: Record<string, unknown>) => {
+        expect(input.breakglass_two_person).toBe(true);
+        expect(input.breakglass_max_minutes).toBe(45);
+        return settings as never;
+      },
+    );
     const save = screen.getByRole("button", { name: /Save sign-in security/i });
     await save.click();
     expect(mocked.putSecurityIdentity).toHaveBeenCalled();

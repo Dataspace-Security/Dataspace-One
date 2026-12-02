@@ -249,9 +249,13 @@ describe("the table's row menu", () => {
     expect(
       await screen.findByRole("menuitem", { name: "Open in editor" }, slow),
     ).toBeTruthy();
-    expect(screen.getByRole("menuitem", { name: "Version history" })).toBeTruthy();
+    expect(
+      screen.getByRole("menuitem", { name: "Version history" }),
+    ).toBeTruthy();
     // No second trigger inside the menu.
-    expect(screen.queryByRole("button", { name: /More actions for/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /More actions for/ }),
+    ).toBeNull();
     fireEvent.click(screen.getByRole("menuitem", { name: "Delete…" }));
     const dialog = await screen.findByRole(
       "alertdialog",
@@ -266,11 +270,16 @@ describe("the table's row menu", () => {
 describe("after a publish", () => {
   it("reads the rollout again, so the card and the stat show the new bundle", async () => {
     // Review & publish now sits in the header for someone who may publish.
-    vi.mocked(api.bundlePending).mockResolvedValue({ ...pending, can_publish: true });
+    vi.mocked(api.bundlePending).mockResolvedValue({
+      ...pending,
+      can_publish: true,
+    });
     page();
     await screen.findByRole("table");
     await waitFor(() => expect(api.rolloutStatus).toHaveBeenCalledTimes(1));
-    fireEvent.click(await screen.findByRole("button", { name: "Review & publish" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Review & publish" }),
+    );
     fireEvent.click(await screen.findByRole("button", { name: "Publish now" }));
     await waitFor(() => expect(api.rolloutStatus).toHaveBeenCalledTimes(2));
   });
@@ -369,7 +378,9 @@ describe("a policy's version history", () => {
     await waitFor(() => expect(item(4)).toBeTruthy());
     // Author, and the console's own time format -- not 11/20/2026, 3:30 PM.
     expect(item(4).textContent).toContain("by anita.m@example.com");
-    expect(item(4).textContent).toMatch(/Saved \w{3} 20 Nov 2026, \d\d:\d\d:\d\d/);
+    expect(item(4).textContent).toMatch(
+      /Saved \w{3} 20 Nov 2026, \d\d:\d\d:\d\d/,
+    );
     expect(item(3).textContent).toContain(
       "by an author no longer in this workspace",
     );
@@ -417,9 +428,9 @@ describe("a policy's version history", () => {
       document.querySelector<HTMLElement>(`[data-version='${n}']`)!;
     await waitFor(() => expect(item(4)).toBeTruthy());
     // Not on the version the policy already says.
-    expect(
-      item(4).querySelector("button")?.textContent ?? "",
-    ).not.toContain("Restore this version");
+    expect(item(4).querySelector("button")?.textContent ?? "").not.toContain(
+      "Restore this version",
+    );
     fireEvent.click(
       within(item(3)).getByRole("button", { name: "Restore this version" }),
     );
@@ -443,7 +454,9 @@ describe("a policy's version history", () => {
       ),
     );
     expect(
-      await screen.findByText(/Restored v3's rule as v5\. v4 stays in this history/),
+      await screen.findByText(
+        /Restored v3's rule as v5\. v4 stays in this history/,
+      ),
     ).toBeTruthy();
   });
 });
@@ -471,8 +484,9 @@ describe("the Mode column", () => {
     page();
     await screen.findByText("anita.m");
     await settle();
-    const row = (await screen.findByText("Print of confidential documents"))
-      .closest("tr") as HTMLElement;
+    const row = (
+      await screen.findByText("Print of confidential documents")
+    ).closest("tr") as HTMLElement;
     await waitFor(() => expect(row.textContent).toMatch(/Simulate/));
     expect(row.textContent).not.toMatch(/Monitor|\bLog\b/);
     const legacy = screen.getByText("Legacy rule").closest("tr") as HTMLElement;
@@ -576,10 +590,14 @@ describe("the stage evidence under the stage control", () => {
       },
     ] as never);
     page();
-    const line = await screen.findByText("Not on devices yet: publish to start.");
+    const line = await screen.findByText(
+      "Not on devices yet: publish to start.",
+    );
     expect(line.getAttribute("data-slot")).toBe("stage-evidence");
     expect(line.className).not.toContain("sr-only");
-    expect(line.getAttribute("title")).toBe("Not on devices yet: publish to start.");
+    expect(line.getAttribute("title")).toBe(
+      "Not on devices yet: publish to start.",
+    );
   });
 });
 
@@ -620,13 +638,17 @@ describe("Policies on a phone with filters in the address", () => {
     ).toBeTruthy();
     expect(screen.getAllByTestId("policy-card")).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
-    await waitFor(() => expect(screen.getAllByTestId("policy-card")).toHaveLength(3));
+    await waitFor(() =>
+      expect(screen.getAllByTestId("policy-card")).toHaveLength(3),
+    );
     expect(screen.queryByText(/filtered by/)).toBeNull();
   });
 
   it("says when nothing matches", async () => {
     phoneAt("/policies?q=nothing-like-this");
-    expect(await screen.findByText("No policies match these filters.")).toBeTruthy();
+    expect(
+      await screen.findByText("No policies match these filters."),
+    ).toBeTruthy();
     expect(screen.queryAllByTestId("policy-card")).toHaveLength(0);
   });
 });

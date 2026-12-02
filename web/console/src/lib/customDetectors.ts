@@ -67,30 +67,48 @@ export function requestFor(form: CustomDetectorForm) {
 /** The engine's test-data words (internal/detection/engine.go
  *  negativeContext), matched on whole words as it does. */
 const TEST_DATA_WORDS = [
-  "sample", "example", "test", "dummy", "fake", "placeholder",
-  "specimen", "lorem ipsum", "do not use", "fixture", "mock",
+  "sample",
+  "example",
+  "test",
+  "dummy",
+  "fake",
+  "placeholder",
+  "specimen",
+  "lorem ipsum",
+  "do not use",
+  "fixture",
+  "mock",
 ];
 
 /** The first test-data word in a sample, if any. */
 export function testDataWord(sample: string): string | undefined {
   const lower = sample.toLowerCase();
   return TEST_DATA_WORDS.find((w) =>
-    new RegExp(`(^|[^a-z0-9])${w.replace(/ /g, "\\s+")}([^a-z0-9]|$)`).test(lower),
+    new RegExp(`(^|[^a-z0-9])${w.replace(/ /g, "\\s+")}([^a-z0-9]|$)`).test(
+      lower,
+    ),
   );
 }
 
 /** Where the detector's own values occur in the sample, by its keywords
  *  (whole words, case-insensitive) or its pattern; [] when the pattern is
  *  not one this browser can read. */
-function valueOffsets(sample: string, req?: { keywords: string[]; pattern: string }): number[] {
+function valueOffsets(
+  sample: string,
+  req?: { keywords: string[]; pattern: string },
+): number[] {
   if (!req) return [];
   const out: number[] = [];
   const lower = sample.toLowerCase();
   for (const k of req.keywords) {
     const w = k.trim().toLowerCase();
     if (!w) continue;
-    const re = new RegExp(`(^|[^a-z0-9])(${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?=[^a-z0-9]|$)`, "g");
-    for (let m = re.exec(lower); m; m = re.exec(lower)) out.push(m.index + (m[1] ?? "").length);
+    const re = new RegExp(
+      `(^|[^a-z0-9])(${w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})(?=[^a-z0-9]|$)`,
+      "g",
+    );
+    for (let m = re.exec(lower); m; m = re.exec(lower))
+      out.push(m.index + (m[1] ?? "").length);
   }
   if (req.pattern) {
     try {
@@ -110,12 +128,18 @@ function valueOffsets(sample: string, req?: { keywords: string[]; pattern: strin
  *  "test" within 50 characters of a value the detector would otherwise have
  *  matched (the engine's negativeContext window). Without such a value the
  *  word explains nothing, and is not blamed (Protect live test N3). */
-export function blamedTestWord(sample: string, req?: { keywords: string[]; pattern: string }): string | undefined {
+export function blamedTestWord(
+  sample: string,
+  req?: { keywords: string[]; pattern: string },
+): string | undefined {
   const lower = sample.toLowerCase();
   const values = valueOffsets(sample, req);
   if (values.length === 0) return undefined;
   for (const w of TEST_DATA_WORDS) {
-    const re = new RegExp(`(^|[^a-z0-9])(${w.replace(/ /g, "\\s+")})(?=[^a-z0-9]|$)`, "g");
+    const re = new RegExp(
+      `(^|[^a-z0-9])(${w.replace(/ /g, "\\s+")})(?=[^a-z0-9]|$)`,
+      "g",
+    );
     for (let m = re.exec(lower); m; m = re.exec(lower)) {
       const at = m.index + (m[1] ?? "").length;
       if (values.some((v) => Math.abs(v - at) <= 50)) return w;

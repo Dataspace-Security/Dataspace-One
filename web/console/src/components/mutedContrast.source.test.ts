@@ -47,7 +47,10 @@ describe("muted text on a muted surface", () => {
       // Every quoted string / template chunk that holds both tokens.
       for (const m of f.text.matchAll(/(["'`])((?:(?!\1)[^\\]|\\.)*)\1/g)) {
         const tokens = (m[2] ?? "").split(/\s+/);
-        if (tokens.includes("bg-muted") && tokens.includes("text-muted-foreground"))
+        if (
+          tokens.includes("bg-muted") &&
+          tokens.includes("text-muted-foreground")
+        )
           offenders.push(f.path);
       }
     }

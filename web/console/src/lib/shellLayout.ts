@@ -175,7 +175,8 @@ export function useDetailName(pathname: string): string | undefined {
       // A page may name its record for the crumb separately from its
       // heading (an incident's crumb is INC-1043, its heading a sentence).
       const text =
-        (h1?.getAttribute("data-crumb") || (h1 ? visibleText(h1) : "")) ||
+        h1?.getAttribute("data-crumb") ||
+        (h1 ? visibleText(h1) : "") ||
         undefined;
       setName((prev) => (prev === text ? prev : text));
     };
@@ -278,7 +279,9 @@ export const STANDALONE_ROWS: readonly string[] = [
  * "Notifications" -- so no sidebar row lights for it.
  */
 export function isBellPage(pathname: string): boolean {
-  return pathname === "/notifications" || pathname.startsWith("/notifications/");
+  return (
+    pathname === "/notifications" || pathname.startsWith("/notifications/")
+  );
 }
 
 /**
@@ -308,7 +311,9 @@ const PAGE_TITLES: Readonly<Record<string, string>> = {
 };
 
 function itemName(item: Item): string {
-  return SIDEBAR_LABELS[item.to] ?? PAGE_TITLES[item.to] ?? item.title ?? item.label;
+  return (
+    SIDEBAR_LABELS[item.to] ?? PAGE_TITLES[item.to] ?? item.title ?? item.label
+  );
 }
 
 /** Whether `pathname` is the item's own page (its address or one of its
@@ -378,7 +383,8 @@ function baseCrumbs(pathname: string, tenantName?: string): Crumb[] {
       CHILD_TITLES[pathname] ??
       (exact !== pageTitleName(item.to) ? exact : undefined);
     if (ownName) out.push(...head, { label: ownName });
-    else if (isDetailPath(pathname)) out.push(...head, { label: detailPlaceholder(pathname, itemName(item)) });
+    else if (isDetailPath(pathname))
+      out.push(...head, { label: detailPlaceholder(pathname, itemName(item)) });
     else out.push(...head);
   }
   return out;

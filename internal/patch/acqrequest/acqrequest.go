@@ -1,4 +1,3 @@
-
 // Package acqrequest is the "acquisition request": a small JSON file an
 // operator exports from the isolated console (Updates page) and carries to
 // the connected acquisition zone on approved media. It lists winget package

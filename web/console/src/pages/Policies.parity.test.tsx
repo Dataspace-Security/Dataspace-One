@@ -240,8 +240,12 @@ describe("Policies table parity", () => {
     await screen.findByText("Aadhaar to removable media");
     // Select the first two rows (by name order the table shows).
     const rowOf = (name: string) => screen.getByText(name).closest("tr")!;
-    fireEvent.click(within(rowOf("Aadhaar to removable media")).getByRole("checkbox"));
-    fireEvent.click(within(rowOf("Print of confidential documents")).getByRole("checkbox"));
+    fireEvent.click(
+      within(rowOf("Aadhaar to removable media")).getByRole("checkbox"),
+    );
+    fireEvent.click(
+      within(rowOf("Print of confidential documents")).getByRole("checkbox"),
+    );
     expect(await screen.findByText("2 of 3 selected")).toBeTruthy();
     // A search hides one of them: it stays selected in the table, but the
     // bulk action and its count cover only the row still shown.
@@ -250,18 +254,26 @@ describe("Policies table parity", () => {
     });
     expect(await screen.findByText("1 of 3 selected")).toBeTruthy();
     fireEvent.click(
-      within(screen.getByRole("region", { name: "Bulk policy actions" })).getByRole("button", {
+      within(
+        screen.getByRole("region", { name: "Bulk policy actions" }),
+      ).getByRole("button", {
         name: /Turn off/,
       }),
     );
     await waitFor(() => expect(toast).toHaveBeenCalled());
-    expect(vi.mocked(policyApi.setEnabled).mock.calls).toEqual([["p-2", false]]);
+    expect(vi.mocked(policyApi.setEnabled).mock.calls).toEqual([
+      ["p-2", false],
+    ]);
     // The selection is cleared afterwards.
     await waitFor(() =>
-      expect(screen.queryByRole("region", { name: "Bulk policy actions" })).toBeNull(),
+      expect(
+        screen.queryByRole("region", { name: "Bulk policy actions" }),
+      ).toBeNull(),
     );
     for (const box of screen.getAllByRole("checkbox"))
-      expect(box.getAttribute("aria-checked") ?? box.getAttribute("data-state")).not.toMatch(/^(true|checked)$/);
+      expect(
+        box.getAttribute("aria-checked") ?? box.getAttribute("data-state"),
+      ).not.toMatch(/^(true|checked)$/);
   });
 
   it("bulk Turn on skips policies already on, and says nothing changed (L3)", async () => {
@@ -271,7 +283,9 @@ describe("Policies table parity", () => {
     fireEvent.click(within(rowOf("Legacy rule")).getByRole("checkbox"));
     expect(await screen.findByText("1 of 3 selected")).toBeTruthy();
     fireEvent.click(
-      within(screen.getByRole("region", { name: "Bulk policy actions" })).getByRole("button", {
+      within(
+        screen.getByRole("region", { name: "Bulk policy actions" }),
+      ).getByRole("button", {
         name: /Turn on/,
       }),
     );
@@ -403,7 +417,9 @@ describe("Policies rollout line", () => {
     expect(items[0]!.textContent).toContain("Passed through");
     expect(items[0]!.textContent).not.toContain("Delivered");
     expect(
-      within(items[0] as HTMLElement).getByRole("img").getAttribute("aria-label"),
+      within(items[0] as HTMLElement)
+        .getByRole("img")
+        .getAttribute("aria-label"),
     ).toBe("pilot: no devices in this ring");
     expect(items[1]!.textContent).toContain("Delivered");
   });
@@ -433,8 +449,12 @@ describe("Policies rollout line", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Pause…" }));
     const dialog = await screen.findByRole("dialog");
     expect(dialog.textContent).toContain("Pause bundle v3?");
-    expect(dialog.textContent).toContain("Resume continues from the pilot ring");
-    const confirm = within(dialog).getByRole("button", { name: "Pause" }) as HTMLButtonElement;
+    expect(dialog.textContent).toContain(
+      "Resume continues from the pilot ring",
+    );
+    const confirm = within(dialog).getByRole("button", {
+      name: "Pause",
+    }) as HTMLButtonElement;
     expect(confirm.disabled).toBe(true);
     fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "pilot laptops slow" },
@@ -466,7 +486,9 @@ describe("Policies rollout line", () => {
     page();
     const line = await screen.findByTestId("rollout-line");
     expect(line.textContent).toMatch(/Paused/);
-    expect(line.textContent).toMatch(/v3 is paused at the pilot ring: pilot laptops slow/);
+    expect(line.textContent).toMatch(
+      /v3 is paused at the pilot ring: pilot laptops slow/,
+    );
     const rings = screen.getByRole("list", { name: "Rollout rings" });
     expect(rings.textContent).toContain("Paused");
     expect(screen.queryByRole("button", { name: /Promote to/ })).toBeNull();
@@ -475,7 +497,9 @@ describe("Policies rollout line", () => {
     fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "vendor fixed it" },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Resume from pilot" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Resume from pilot" }),
+    );
     await waitFor(() =>
       expect(api.resumeRollout).toHaveBeenCalledWith("r1", "vendor fixed it"),
     );

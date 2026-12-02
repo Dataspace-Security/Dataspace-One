@@ -127,9 +127,15 @@ describe("Break-glass", () => {
         "The policy engine is down and needs a restart",
         60,
       ),
-    );    // D11: the console's own time format, not the browser locale's.
-    const until = (await m.breakGlassRequest.mock.results[0]!.value) as { expires_at: string };
-    expect(await screen.findByText(new RegExp(`Elevated until ${fullTime(until.expires_at)}\\.`))).toBeTruthy();
+    ); // D11: the console's own time format, not the browser locale's.
+    const until = (await m.breakGlassRequest.mock.results[0]!.value) as {
+      expires_at: string;
+    };
+    expect(
+      await screen.findByText(
+        new RegExp(`Elevated until ${fullTime(until.expires_at)}\\.`),
+      ),
+    ).toBeTruthy();
   });
 
   it("links the Audit log without filters it would not apply", async () => {
@@ -179,12 +185,19 @@ describe("Break-glass", () => {
       },
     ] as never);
     m.members.mockResolvedValue([
-      { id: "7c9e6679-7425-40de-944b-e07fc1f90ae7", email: "olga@acme.in", role: "owner", disabled: false },
+      {
+        id: "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+        email: "olga@acme.in",
+        role: "owner",
+        disabled: false,
+      },
     ] as never);
     const { container } = page("owner");
     const chip = await screen.findByText("Ended early");
     await waitFor(() =>
-      expect(chip.closest("[title]")?.getAttribute("title")).toBe("ended early, by olga"),
+      expect(chip.closest("[title]")?.getAttribute("title")).toBe(
+        "ended early, by olga",
+      ),
     );
     expect(container.innerHTML).not.toContain("7c9e6679");
   });
@@ -216,8 +229,17 @@ describe("Break-glass History and the live banner", () => {
     const { container } = page("owner");
     await screen.findByText("Active");
     const history = container.querySelector('section[aria-label="History"]')!;
-    const heads = Array.from(history.querySelectorAll("th")).map((th) => th.textContent);
-    expect(heads).toEqual(["Started", "Who", "Reason", "Length", "Status", "Audit log"]);
+    const heads = Array.from(history.querySelectorAll("th")).map(
+      (th) => th.textContent,
+    );
+    expect(heads).toEqual([
+      "Started",
+      "Who",
+      "Reason",
+      "Length",
+      "Status",
+      "Audit log",
+    ]);
     const rows = history.querySelectorAll("tbody tr");
     expect(rows[0]!.textContent).toContain("Active");
     expect(rows[1]!.textContent).toContain("Expired");
@@ -238,7 +260,9 @@ describe("Break-glass History and the live banner", () => {
   it("keeps a focusable wrapper round the disabled request button, so its tooltip still shows", async () => {
     m.breakGlass.mockResolvedValue([] as never);
     page("analyst");
-    const button = await screen.findByRole("button", { name: /emergency access/ });
+    const button = await screen.findByRole("button", {
+      name: /emergency access/,
+    });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     expect(button.parentElement?.getAttribute("tabindex")).toBe("0");
   });
@@ -249,24 +273,35 @@ describe("Break-glass History and the live banner", () => {
   for (const role of ["owner", "admin"]) {
     it(`does not offer Start to an ${role} the server would refuse, and says who can`, async () => {
       m.breakGlass.mockResolvedValue([]);
-      idm.securityIdentity.mockResolvedValue({ breakglass_two_person: false } as never);
+      idm.securityIdentity.mockResolvedValue({
+        breakglass_two_person: false,
+      } as never);
       mayRequest = false;
       page(role);
-      const start = await screen.findByRole("button", { name: /Start emergency access/ });
+      const start = await screen.findByRole("button", {
+        name: /Start emergency access/,
+      });
       expect((start as HTMLButtonElement).disabled).toBe(true);
-      expect((screen.getByLabelText("Reason (required)") as HTMLTextAreaElement).disabled).toBe(true);
+      expect(
+        (screen.getByLabelText("Reason (required)") as HTMLTextAreaElement)
+          .disabled,
+      ).toBe(true);
       const note = screen.getByTestId("bg-not-yours");
       expect(note.textContent).toMatch(/You already hold these permissions/);
       expect(note.textContent).toMatch(/for analysts/);
       expect(note.textContent).toMatch(/Settings › Roles/);
       expect(document.body.textContent).not.toMatch(/403/);
-      expect(document.body.textContent).not.toMatch(/skip|bypass|without approval/i);
+      expect(document.body.textContent).not.toMatch(
+        /skip|bypass|without approval/i,
+      );
     });
   }
 
   it("offers Start to whoever the server says may ask, even without the built-in role", async () => {
     m.breakGlass.mockResolvedValue([]);
-    idm.securityIdentity.mockResolvedValue({ breakglass_two_person: false } as never);
+    idm.securityIdentity.mockResolvedValue({
+      breakglass_two_person: false,
+    } as never);
     mayRequest = true;
     page("admin");
     await screen.findByRole("button", { name: /Start emergency access/ });
@@ -276,9 +311,13 @@ describe("Break-glass History and the live banner", () => {
   it("shows a refusal and a queued request beside the button, in people's words and the right tone", async () => {
     m.breakGlass.mockResolvedValue([]);
     mayRequest = true;
-    m.breakGlassRequest.mockRejectedValueOnce(new Error("Insufficient permissions"));
+    m.breakGlassRequest.mockRejectedValueOnce(
+      new Error("Insufficient permissions"),
+    );
     page("analyst");
-    const button = await screen.findByRole("button", { name: /emergency access/ });
+    const button = await screen.findByRole("button", {
+      name: /emergency access/,
+    });
     fireEvent.change(screen.getByLabelText("Reason (required)"), {
       target: { value: "The policy engine is down and needs a restart" },
     });
@@ -286,14 +325,23 @@ describe("Break-glass History and the live banner", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toMatch(/Your role can.t start emergency access/);
     // In the form, next to the button, not at the top of the page.
-    expect(within(screen.getByRole("region", { name: "Start emergency access" })).getByRole("alert")).toBe(alert);
+    expect(
+      within(
+        screen.getByRole("region", { name: "Start emergency access" }),
+      ).getByRole("alert"),
+    ).toBe(alert);
 
     m.breakGlassRequest.mockResolvedValueOnce({
       queued: true,
-      change_approval: { id: "ap-1", expires_at: new Date(Date.now() + 86_400_000).toISOString() },
+      change_approval: {
+        id: "ap-1",
+        expires_at: new Date(Date.now() + 86_400_000).toISOString(),
+      },
     } as never);
     fireEvent.click(button);
-    const queued = await screen.findByText(/^Queued: your elevation takes effect only/);
+    const queued = await screen.findByText(
+      /^Queued: your elevation takes effect only/,
+    );
     expect(queued.closest("[class*='bg-tone-warning-bg']")).toBeTruthy();
   });
 });

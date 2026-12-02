@@ -42,21 +42,23 @@ export function PackSigningKeyBlock({
   const [copied, setCopied] = useState(false);
   const data = signingKey.data;
   if (signingKey.loading && !data) {
-    return <div className="h-14 rounded-[8px] bg-muted/60" aria-hidden="true" />;
+    return (
+      <div className="h-14 rounded-[8px] bg-muted/60" aria-hidden="true" />
+    );
   }
   if (!data) {
     return (
       <p className="text-[13px] text-muted-foreground">
-        The signing key is not available on this deployment; packs here
-        carry their SHA-256 only.
+        The signing key is not available on this deployment; packs here carry
+        their SHA-256 only.
       </p>
     );
   }
   if (!data.signed) {
     return (
       <p className="text-[13px] text-muted-foreground">
-        Packs from this deployment are unsigned{data.note ? ` — ${data.note}` : ""}{" "}
-        and cannot be verified offline.
+        Packs from this deployment are unsigned
+        {data.note ? ` — ${data.note}` : ""} and cannot be verified offline.
       </p>
     );
   }
@@ -69,7 +71,10 @@ export function PackSigningKeyBlock({
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[8px] border border-border bg-background px-3 py-2">
       <InfoTooltip text="The same Ed25519 key the device fleet pins to verify patch bundles; dssonectl verify-report checks a downloaded pack against it.">
         <span className="inline-flex cursor-help items-center gap-1.5 text-[13px] font-medium">
-          <FileCheck2 aria-hidden="true" className="size-3.5 text-tone-success-dot" />
+          <FileCheck2
+            aria-hidden="true"
+            className="size-3.5 text-tone-success-dot"
+          />
           Signed with the deployment key
         </span>
       </InfoTooltip>
@@ -83,7 +88,10 @@ export function PackSigningKeyBlock({
           className="inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px] font-medium text-link hover:bg-muted"
         >
           {copied ? (
-            <Check aria-hidden="true" className="size-3 text-tone-success-dot" />
+            <Check
+              aria-hidden="true"
+              className="size-3 text-tone-success-dot"
+            />
           ) : (
             <Copy aria-hidden="true" className="size-3" />
           )}
@@ -106,7 +114,10 @@ export function AttestSheet({
   canAttest: boolean;
   onClose: () => void;
 }) {
-  const atts = useAsync(() => reportPackTrustApi.attestations(pack.id), [pack.id]);
+  const atts = useAsync(
+    () => reportPackTrustApi.attestations(pack.id),
+    [pack.id],
+  );
   const [status, setStatus] = useState<"attested" | "not_assessed">("attested");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -124,7 +135,9 @@ export function AttestSheet({
       setDone(true);
       atts.reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not record the attestation");
+      setError(
+        err instanceof Error ? err.message : "Could not record the attestation",
+      );
     } finally {
       setBusy(false);
     }
@@ -137,8 +150,8 @@ export function AttestSheet({
         <SheetHeader>
           <SheetTitle>Assess this pack</SheetTitle>
           <SheetDescription>
-            {name}, {pack.period_from} to {pack.period_to}. Your stance
-            replaces your last one on re-record; it is in the audit log.
+            {name}, {pack.period_from} to {pack.period_to}. Your stance replaces
+            your last one on re-record; it is in the audit log.
           </SheetDescription>
         </SheetHeader>
         <div className="flex flex-col gap-3 px-4 pb-4">
@@ -211,7 +224,12 @@ export function AttestSheet({
                     : "Your role cannot record an attestation on this pack."
                 }
               >
-                <Button size="sm" onClick={save} disabled={busy || !canAttest} className="h-8">
+                <Button
+                  size="sm"
+                  onClick={save}
+                  disabled={busy || !canAttest}
+                  className="h-8"
+                >
                   {busy ? "Recording…" : "Record"}
                 </Button>
               </InfoTooltip>
@@ -251,7 +269,10 @@ function AttestationRow({ a }: { a: ReportPackAttestation }) {
           <span className="text-muted-foreground"> · “{a.note}”</span>
         ) : null}
       </span>
-      <span className="whitespace-nowrap text-muted-foreground" title={fullTime(a.recorded_at)}>
+      <span
+        className="whitespace-nowrap text-muted-foreground"
+        title={fullTime(a.recorded_at)}
+      >
         {relativeTime(a.recorded_at)}
       </span>
     </li>
@@ -265,7 +286,9 @@ export function ProfilesList() {
   const profiles = useAsync(() => reportPackTrustApi.profiles(), []);
   const [open, setOpen] = useState<ReportProfile | undefined>();
   if (profiles.loading && !profiles.data) {
-    return <div className="h-10 rounded-[8px] bg-muted/60" aria-hidden="true" />;
+    return (
+      <div className="h-10 rounded-[8px] bg-muted/60" aria-hidden="true" />
+    );
   }
   if (!profiles.data || profiles.data.length === 0) {
     return (
@@ -281,7 +304,9 @@ export function ProfilesList() {
           <ProfileRow key={p.id} p={p} onOpen={() => setOpen(p)} />
         ))}
       </ul>
-      {open ? <ProfileDetail profile={open} onClose={() => setOpen(undefined)} /> : null}
+      {open ? (
+        <ProfileDetail profile={open} onClose={() => setOpen(undefined)} />
+      ) : null}
     </>
   );
 }
@@ -313,9 +338,10 @@ export function ProfileDetail({
   profile: ReportProfile;
   onClose: () => void;
 }) {
-  const versions = useAsync(() => reportPackTrustApi.profileVersions(profile.id), [
-    profile.id,
-  ]);
+  const versions = useAsync(
+    () => reportPackTrustApi.profileVersions(profile.id),
+    [profile.id],
+  );
   return (
     <Sheet open onOpenChange={(o) => !o && onClose()}>
       <SheetContent className="w-full max-w-[480px]">
@@ -346,7 +372,10 @@ export function ProfileDetail({
                     <span className="text-foreground">
                       Version {v.version}
                       {v.created_by ? (
-                        <span className="text-muted-foreground"> · {v.created_by}</span>
+                        <span className="text-muted-foreground">
+                          {" "}
+                          · {v.created_by}
+                        </span>
                       ) : null}
                     </span>
                     <span className="text-muted-foreground">

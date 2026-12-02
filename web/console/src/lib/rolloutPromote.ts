@@ -53,7 +53,9 @@ export function promoteImpact(
       ? ` The ${row.ring_name} ring has no devices, so there is no evidence from it.`
       : h && reporting !== undefined
         ? ` In the ${row.ring_name} ring, ${reporting} of ${plural(h.devices, "device", "devices")} reported on ${v}${
-            h.crashed_devices > 0 ? `, ${plural(h.crashed_devices, "device", "devices")} crashed` : ", none crashed"
+            h.crashed_devices > 0
+              ? `, ${plural(h.crashed_devices, "device", "devices")} crashed`
+              : ", none crashed"
           }${a.soaked ? "" : ", and its soak is not over"}.`
         : "";
 

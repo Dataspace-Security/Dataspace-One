@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { CalendarClock, RefreshCw, Settings } from "lucide-react";
-import { api, type Device, type RingSummary, type RolloutWindow } from "../../lib/api";
+import {
+  api,
+  type Device,
+  type RingSummary,
+  type RolloutWindow,
+} from "../../lib/api";
 import { fleetApi, type PatchScan } from "../../lib/api-p7";
 import { useAsync } from "../../lib/useAsync";
 import { relativeTime, absoluteTime } from "../../lib/format";
@@ -68,7 +73,10 @@ export function ScanNow({
       );
       scan.reload();
     } catch (err) {
-      onScanned(err instanceof Error ? err.message : "Could not ask for a scan", false);
+      onScanned(
+        err instanceof Error ? err.message : "Could not ask for a scan",
+        false,
+      );
     } finally {
       setBusy(false);
     }
@@ -78,14 +86,23 @@ export function ScanNow({
       {words ? (
         <span
           className="text-xs text-muted-foreground"
-          title={scan.data?.latest.queued_at ? absoluteTime(scan.data.latest.queued_at) : undefined}
+          title={
+            scan.data?.latest.queued_at
+              ? absoluteTime(scan.data.latest.queued_at)
+              : undefined
+          }
         >
           {words}
         </span>
       ) : null}
       {canScan ? (
         <Hint text="Asks every online device to check for missing updates now. Results arrive within a few minutes.">
-          <Button type="button" intent="refresh" disabled={busy} onClick={() => void start()}>
+          <Button
+            type="button"
+            intent="refresh"
+            disabled={busy}
+            onClick={() => void start()}
+          >
             <RefreshCw aria-hidden="true" />
             {busy ? "Asking…" : "Scan now"}
           </Button>
@@ -96,7 +113,10 @@ export function ScanNow({
 }
 
 /** What a ring's row says about when it gets an approved patch. */
-export function ringRule(index: number, previous?: string): { text: string; mode: "auto" | "manual" } {
+export function ringRule(
+  index: number,
+  previous?: string,
+): { text: string; mode: "auto" | "manual" } {
   if (index === 0 || !previous) {
     return { text: "Gets approved updates first", mode: "auto" };
   }
@@ -128,9 +148,18 @@ export function RingsAndWindowsCard({
   onUnauthenticated: () => void;
   className?: string;
 }) {
-  const status = useAsync(() => api.rolloutStatus(), [], { refreshMs: 60_000, onUnauthenticated });
-  const win = useAsync(() => api.rolloutWindow(), [], { refreshMs: 60_000, onUnauthenticated });
-  const devices = useAsync(() => api.devices(), [], { refreshMs: 60_000, onUnauthenticated });
+  const status = useAsync(() => api.rolloutStatus(), [], {
+    refreshMs: 60_000,
+    onUnauthenticated,
+  });
+  const win = useAsync(() => api.rolloutWindow(), [], {
+    refreshMs: 60_000,
+    onUnauthenticated,
+  });
+  const devices = useAsync(() => api.devices(), [], {
+    refreshMs: 60_000,
+    onUnauthenticated,
+  });
   // The ring sizes leave out devices not seen for 60 days (quarantined), so
   // the names under each size do too, and the card says how many it left out.
   const quarantined = useAsync(() => api.quarantinedDevices(), [], {
@@ -153,24 +182,37 @@ export function RingsAndWindowsCard({
   return (
     <section
       aria-label="Rings and windows"
-      className={cn("rounded-lg border border-border bg-card p-5 shadow-sm", className)}
+      className={cn(
+        "rounded-lg border border-border bg-card p-5 shadow-sm",
+        className,
+      )}
     >
       <div className="mb-2 flex items-center justify-between gap-3">
-        <h3 className="m-0 text-[15px] font-semibold tracking-tight">Rings and windows</h3>
+        <h3 className="m-0 text-[15px] font-semibold tracking-tight">
+          Rings and windows
+        </h3>
         {canEdit ? (
           <Hint text="Changes when rings widen on their own. Changes apply to the next promotion, not to installs already under way.">
-            <button type="button" className="linklike text-[13px]" onClick={() => setEditing((v) => !v)}>
+            <button
+              type="button"
+              className="linklike text-[13px]"
+              onClick={() => setEditing((v) => !v)}
+            >
               {editing ? "Close" : "Edit"}
             </button>
           </Hint>
         ) : null}
       </div>
       {status.error && !status.data ? (
-        <p className="m-0 text-[13px] text-muted-foreground">Couldn&apos;t load the rings.</p>
+        <p className="m-0 text-[13px] text-muted-foreground">
+          Couldn&apos;t load the rings.
+        </p>
       ) : !status.data ? (
         <div className="h-24" aria-busy="true" />
       ) : rings.length === 0 ? (
-        <p className="m-0 text-[13px] text-muted-foreground">No device is in a ring yet.</p>
+        <p className="m-0 text-[13px] text-muted-foreground">
+          No device is in a ring yet.
+        </p>
       ) : (
         <ul className="m-0 list-none p-0">
           {rings.map((r, i) => {
@@ -189,15 +231,22 @@ export function RingsAndWindowsCard({
                   <div className="text-sm font-semibold">
                     {r.devices} device{r.devices === 1 ? "" : "s"}
                     {r.pinned > 0 ? (
-                      <span className="font-normal text-muted-foreground"> · {r.pinned} pinned</span>
+                      <span className="font-normal text-muted-foreground">
+                        {" "}
+                        · {r.pinned} pinned
+                      </span>
                     ) : null}
                     {notCountedIn(r.ring) > 0 ? (
                       <Hint
                         text={`Devices that have not checked in for ${NOT_SEEN_DAYS} days are quarantined and left out of the ring until they report again; Devices lists them as Not seen in ${NOT_SEEN_DAYS} d.`}
                       >
-                        <span tabIndex={0} className="cursor-help font-normal text-muted-foreground">
+                        <span
+                          tabIndex={0}
+                          className="cursor-help font-normal text-muted-foreground"
+                        >
                           {" · "}
-                          {notCountedIn(r.ring)} not seen in {NOT_SEEN_DAYS} days not counted
+                          {notCountedIn(r.ring)} not seen in {NOT_SEEN_DAYS}{" "}
+                          days not counted
                         </span>
                       </Hint>
                     ) : null}
@@ -249,7 +298,8 @@ export function RingsAndWindowsCard({
         </div>
       ) : null}
       <p className="mt-2 mb-0 text-xs text-muted-foreground">
-        Ring membership follows the device id; pin a machine to the pilot ring from{" "}
+        Ring membership follows the device id; pin a machine to the pilot ring
+        from{" "}
         <Link to="/devices" className="text-link">
           Devices
         </Link>

@@ -21,8 +21,7 @@ export function BlockSkeleton({
   /** The card footprint: `sm` is a slim strip, `lg` a full block. */
   size?: "sm" | "default" | "lg";
 }) {
-  const pad =
-    size === "sm" ? "p-4" : size === "lg" ? "p-8" : "p-5";
+  const pad = size === "sm" ? "p-4" : size === "lg" ? "p-8" : "p-5";
   const rowH = size === "sm" ? "h-3" : size === "lg" ? "h-5" : "h-4";
   return (
     <div
@@ -37,10 +36,7 @@ export function BlockSkeleton({
     >
       {label ? <span className="sr-only">{label}</span> : null}
       {Array.from({ length: rows }).map((_, i) => (
-        <Skeleton
-          key={i}
-          className={cn(rowH, "w-full rounded bg-muted")}
-        />
+        <Skeleton key={i} className={cn(rowH, "w-full rounded bg-muted")} />
       ))}
     </div>
   );

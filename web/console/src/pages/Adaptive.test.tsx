@@ -2,11 +2,18 @@
 // The watch picker offers only what the server accepts: a watch tightens an
 // enforcing policy, and the server refuses one still in Simulate or Notify.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/api", async () => {
-  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
   return {
     ...actual,
     api: {
@@ -18,7 +25,8 @@ vi.mock("../lib/api", async () => {
   };
 });
 vi.mock("../lib/adaptive", async () => {
-  const actual = await vi.importActual<typeof import("../lib/adaptive")>("../lib/adaptive");
+  const actual =
+    await vi.importActual<typeof import("../lib/adaptive")>("../lib/adaptive");
   return {
     ...actual,
     adaptiveApi: {
@@ -113,20 +121,30 @@ describe("the watch picker", () => {
     )) as HTMLSelectElement;
     await waitFor(() =>
       expect(
-        (screen.getByLabelText("While watched, PAN in prompts") as HTMLSelectElement)
-          .disabled,
+        (
+          screen.getByLabelText(
+            "While watched, PAN in prompts",
+          ) as HTMLSelectElement
+        ).disabled,
       ).toBe(true),
     );
     expect(enforcing.disabled).toBe(false);
     expect(
-      (screen.getByLabelText("While watched, Payroll by email") as HTMLSelectElement)
-        .disabled,
+      (
+        screen.getByLabelText(
+          "While watched, Payroll by email",
+        ) as HTMLSelectElement
+      ).disabled,
     ).toBe(true);
     expect(
-      screen.getByText("Still in Simulate: a watch only tightens enforcing policies."),
+      screen.getByText(
+        "Still in Simulate: a watch only tightens enforcing policies.",
+      ),
     ).toBeTruthy();
     expect(
-      screen.getByText("Still in Notify: a watch only tightens enforcing policies."),
+      screen.getByText(
+        "Still in Notify: a watch only tightens enforcing policies.",
+      ),
     ).toBeTruthy();
   });
 
@@ -140,12 +158,17 @@ describe("the watch picker", () => {
   });
 
   it("sends only the enforcing policy's rule", async () => {
-    vi.mocked(adaptiveApi.createWatch).mockResolvedValue({ refresh: {} } as never);
+    vi.mocked(adaptiveApi.createWatch).mockResolvedValue({
+      refresh: {},
+    } as never);
     page();
     await waitFor(() =>
       expect(
-        (screen.getByLabelText("While watched, PAN in prompts") as HTMLSelectElement)
-          .disabled,
+        (
+          screen.getByLabelText(
+            "While watched, PAN in prompts",
+          ) as HTMLSelectElement
+        ).disabled,
       ).toBe(true),
     );
     fireEvent.change(screen.getByLabelText("Device group"), {
@@ -157,6 +180,8 @@ describe("the watch picker", () => {
     fireEvent.click(screen.getByRole("button", { name: "Start watch" }));
     await waitFor(() => expect(adaptiveApi.createWatch).toHaveBeenCalled());
     const draft = vi.mocked(adaptiveApi.createWatch).mock.calls[0]![0];
-    expect(Object.entries(draft.rules).filter(([, v]) => v)).toEqual([["p1", "block"]]);
+    expect(Object.entries(draft.rules).filter(([, v]) => v)).toEqual([
+      ["p1", "block"],
+    ]);
   });
 });

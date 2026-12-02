@@ -77,7 +77,10 @@ beforeEach(() => {
     },
   );
   vi.mocked(api.authMethods).mockResolvedValue({} as never);
-  vi.mocked(api.tenant).mockResolvedValue({ name: "Acme", slug: "acme" } as never);
+  vi.mocked(api.tenant).mockResolvedValue({
+    name: "Acme",
+    slug: "acme",
+  } as never);
   vi.mocked(api.notice).mockResolvedValue(undefined as never);
   vi.mocked(api.policies).mockResolvedValue([]);
 });
@@ -90,7 +93,9 @@ afterEach(() => {
 
 function renderAt(step?: string) {
   return render(
-    <MemoryRouter initialEntries={[step ? `/welcome?step=${step}` : "/welcome"]}>
+    <MemoryRouter
+      initialEntries={[step ? `/welcome?step=${step}` : "/welcome"]}
+    >
       <Onboarding session={session} onUnauthenticated={() => {}} />
     </MemoryRouter>,
   );
@@ -101,15 +106,15 @@ describe("each step keeps its own heading and explanation", () => {
     vi.mocked(api.onboarding).mockResolvedValue(state({}));
     renderAt("devices");
     expect(
-      await screen.findByRole("heading", { name: "Create an enrollment token" }),
+      await screen.findByRole("heading", {
+        name: "Create an enrollment token",
+      }),
     ).toBeTruthy();
     expect(screen.getByText(/A token is a bearer credential/)).toBeTruthy();
   });
 
   it("protect", async () => {
-    vi.mocked(api.onboarding).mockResolvedValue(
-      state({ install_agent: true }),
-    );
+    vi.mocked(api.onboarding).mockResolvedValue(state({ install_agent: true }));
     renderAt("protect");
     expect(
       await screen.findByRole("heading", {
@@ -137,7 +142,9 @@ describe("each step keeps its own heading and explanation", () => {
       state({ install_agent: true, publish_bundle: true, first_event: true }),
     );
     renderAt("invite");
-    expect(await screen.findByText(/Nobody needs to share a login/)).toBeTruthy();
+    expect(
+      await screen.findByText(/Nobody needs to share a login/),
+    ).toBeTruthy();
     // The row names the step; the open panel's heading is for screen
     // readers only, so the title is seen once.
     const visible = screen
@@ -167,14 +174,20 @@ describe("the invite step's links", () => {
 
 describe("when the progress cannot be read", () => {
   it("says why and still shows the steps, so a token can be minted", async () => {
-    vi.mocked(api.onboarding).mockRejectedValue(new Error("onboarding store unavailable"));
+    vi.mocked(api.onboarding).mockRejectedValue(
+      new Error("onboarding store unavailable"),
+    );
     renderAt("devices");
-    expect(await screen.findByText(/onboarding store unavailable/)).toBeTruthy();
+    expect(
+      await screen.findByText(/onboarding store unavailable/),
+    ).toBeTruthy();
     expect(
       screen.getByRole("heading", { name: "Create an enrollment token" }),
     ).toBeTruthy();
     expect(screen.getByRole("button", { name: "Create token" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Try again|Retry/ })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /Try again|Retry/ }),
+    ).toBeTruthy();
   });
 });
 
@@ -186,15 +199,15 @@ describe("truthful tooltips", () => {
     await act(async () => {
       fireEvent.focus(skip);
     });
-    const tip = (await screen.findAllByText(/Hides the Get started checklist/))[0]!;
+    const tip = (
+      await screen.findAllByText(/Hides the Get started checklist/)
+    )[0]!;
     expect(tip.textContent).toContain("/welcome");
     expect(tip.textContent).not.toContain("reopen it from the checklist");
   });
 
   it("Switch on says Simulate, not Monitor", async () => {
-    vi.mocked(api.onboarding).mockResolvedValue(
-      state({ install_agent: true }),
-    );
+    vi.mocked(api.onboarding).mockResolvedValue(state({ install_agent: true }));
     renderAt("protect");
     const button = await screen.findByRole("button", {
       name: /Switch on \d in Simulate/,
@@ -220,12 +233,22 @@ describe("the header and the device step say only what is true", () => {
         .filter((el) => !el.className.includes("sr-only")),
     ).toHaveLength(1);
     expect(screen.getByText(/^Six steps to protect/)).toBeTruthy();
-    expect(document.querySelector(".ck-progress-n")?.textContent).toMatch(/^1\s*of\s*6 done$/);
-    expect(document.querySelector('[aria-label="Setup progress"]')?.getAttribute("aria-valuemax")).toBe("6");
+    expect(document.querySelector(".ck-progress-n")?.textContent).toMatch(
+      /^1\s*of\s*6 done$/,
+    );
+    expect(
+      document
+        .querySelector('[aria-label="Setup progress"]')
+        ?.getAttribute("aria-valuemax"),
+    ).toBe("6");
     expect(screen.getByText(/About 13 minutes left/)).toBeTruthy();
     expect(screen.getByText("Optional")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Connect" }).getAttribute("href")).toBe("/siem");
-    expect(screen.getByRole("link", { name: "Choose" }).getAttribute("href")).toBe("/notifications/settings");
+    expect(
+      screen.getByRole("link", { name: "Connect" }).getAttribute("href"),
+    ).toBe("/siem");
+    expect(
+      screen.getByRole("link", { name: "Choose" }).getAttribute("href"),
+    ).toBe("/notifications/settings");
   });
 
   it("calls checked-in devices checked in, not reporting", async () => {
@@ -317,15 +340,21 @@ describe("the domain step (I-1)", () => {
       },
     ]);
     renderAt("domain");
-    fireEvent.click(await screen.findByRole("button", { name: "Remove acme.in" }));
-    const dialog = await screen.findByRole("dialog", { name: "Remove acme.in?" });
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove acme.in" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "Remove acme.in?",
+    });
     expect(dialog.textContent).toMatch(/stop counting as corporate/);
     expect(domainsKnown.remove).not.toHaveBeenCalled();
     fireEvent.change(screen.getByLabelText(/Reason/), {
       target: { value: "Divested" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Remove domain" }));
-    await waitFor(() => expect(domainsKnown.remove).toHaveBeenCalledWith("d-1", "Divested"));
+    await waitFor(() =>
+      expect(domainsKnown.remove).toHaveBeenCalledWith("d-1", "Divested"),
+    );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
@@ -334,9 +363,13 @@ describe("the open step does not repeat its row (W3)", () => {
   it("keeps the domain step's heading for screen readers only", async () => {
     vi.mocked(api.onboarding).mockResolvedValue(state({}));
     renderAt("domain");
-    const h = await screen.findByRole("heading", { name: "Verify your email domain" });
+    const h = await screen.findByRole("heading", {
+      name: "Verify your email domain",
+    });
     expect(h.className).toContain("sr-only");
-    expect(screen.getByText(/publish the TXT record shown at your DNS provider/)).toBeTruthy();
+    expect(
+      screen.getByText(/publish the TXT record shown at your DNS provider/),
+    ).toBeTruthy();
   });
 });
 
@@ -349,16 +382,22 @@ describe("after a skip (W4)", () => {
     });
     vi.mocked(api.restoreOnboarding).mockResolvedValue({ dismissed: false });
     renderAt();
-    expect((await screen.findByTestId("onboarding-hidden")).textContent).toMatch(
-      /^Hidden from Overview since /,
-    );
+    expect(
+      (await screen.findByTestId("onboarding-hidden")).textContent,
+    ).toMatch(/^Hidden from Overview since /);
     expect(screen.queryByRole("button", { name: "Skip for now" })).toBeNull();
     expect(document.body.textContent).toMatch(/You skipped the checklist/);
-    expect(document.body.textContent).not.toMatch(/brings you back here until you skip it/);
+    expect(document.body.textContent).not.toMatch(
+      /brings you back here until you skip it/,
+    );
 
     vi.mocked(api.onboarding).mockResolvedValue(state({}));
-    fireEvent.click(screen.getByRole("button", { name: "Show on Overview again" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Show on Overview again" }),
+    );
     await waitFor(() => expect(api.restoreOnboarding).toHaveBeenCalledTimes(1));
-    expect(await screen.findByRole("button", { name: "Skip for now" })).toBeTruthy();
+    expect(
+      await screen.findByRole("button", { name: "Skip for now" }),
+    ).toBeTruthy();
   });
 });

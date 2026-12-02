@@ -51,7 +51,9 @@ export function GoogleWorkspaceChooser({ onBack }: { onBack: () => void }) {
   return (
     <div data-testid="google-chooser">
       {error ? <Notice>{error}</Notice> : null}
-      {!data && !error ? <BlockSkeleton label="Loading your workspaces" rows={2} /> : null}
+      {!data && !error ? (
+        <BlockSkeleton label="Loading your workspaces" rows={2} />
+      ) : null}
       {data ? (
         <>
           <p className="tile-note" style={{ marginBottom: 12 }}>

@@ -92,14 +92,18 @@ describe("the email-code tab", () => {
       screen.getByRole("button", { name: "Use a different email" }),
     );
 
-    await waitFor(() => expect(screen.getByLabelText("Work email")).toBeTruthy());
+    await waitFor(() =>
+      expect(screen.getByLabelText("Work email")).toBeTruthy(),
+    );
     expect(screen.queryByLabelText("6-digit code")).toBeNull();
     expect(mocked.requestOTP).toHaveBeenCalledTimes(1);
     // The test environment batches the re-render until after the click has
     // finished, so the resubmission itself cannot happen here. What made it
     // possible can be seen, though: the address form must be a new element,
     // not the code form with its buttons retyped under the pointer.
-    expect(screen.getByLabelText("Work email").closest("form")).not.toBe(codeForm);
+    expect(screen.getByLabelText("Work email").closest("form")).not.toBe(
+      codeForm,
+    );
     expect(codeForm?.isConnected).toBe(false);
   });
   // The server answers the same whether or not a code went out, so the page
@@ -114,7 +118,10 @@ describe("the email-code tab", () => {
       </MemoryRouter>,
     );
 
-    await unmatchedThenOrg("  QA Operator Demo ", "aadesh@dataspacesecurity.com");
+    await unmatchedThenOrg(
+      "  QA Operator Demo ",
+      "aadesh@dataspacesecurity.com",
+    );
     await screen.findByLabelText("6-digit code");
 
     expect(mocked.requestOTP).toHaveBeenCalledWith(
@@ -192,7 +199,9 @@ describe("SAML and passkey sign-in", () => {
         <Login onSignedIn={() => {}} />
       </MemoryRouter>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "More options" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More options" }),
+    );
     expect(
       screen.getByRole("button", { name: /Sign in with a passkey/ }),
     ).toBeTruthy();
@@ -209,7 +218,11 @@ describe("the sign-in page's brand panel and tabs", () => {
   // led with; they are product facts (fail-open agent, EDM detectors) and
   // stay.
   it("opens Trouble signing in? with true tips, the recovery one only where SSO is offered", async () => {
-    mocked.authMethods.mockResolvedValue({ oidc: true, email_otp: true, dev_token: false });
+    mocked.authMethods.mockResolvedValue({
+      oidc: true,
+      email_otp: true,
+      dev_token: false,
+    });
     render(
       <MemoryRouter>
         <Login onSignedIn={() => {}} />
@@ -225,14 +238,22 @@ describe("the sign-in page's brand panel and tabs", () => {
   });
 
   it("opens Owner recovery from the trouble panel in token mode too", async () => {
-    mocked.authMethods.mockResolvedValue({ oidc: true, email_otp: true, dev_token: true });
+    mocked.authMethods.mockResolvedValue({
+      oidc: true,
+      email_otp: true,
+      dev_token: true,
+    });
     render(
       <MemoryRouter>
         <Login onSignedIn={() => {}} />
       </MemoryRouter>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: "More options" }));
-    fireEvent.click(screen.getByRole("button", { name: "Use an access token" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "More options" }),
+    );
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use an access token" }),
+    );
     const recovery = screen
       .getAllByRole("button", { name: "Owner recovery" })
       .find((b) => b.closest("#login-more"))!;
@@ -277,10 +298,18 @@ describe("the sign-in page's brand panel and tabs", () => {
     expect(await screen.findByLabelText("Work email")).toBeTruthy();
     // No workspace known yet, so no provider button. The token stays tucked away.
     expect(screen.queryByTestId("idp-button")).toBeNull();
-    expect(screen.queryByRole("button", { name: "Use an access token" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Use an access token" }),
+    ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "More options" }));
-    fireEvent.click(screen.getByRole("button", { name: "Use an access token" }));
-    expect(await screen.findByRole("button", { name: "Use your work email instead" })).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Use an access token" }),
+    );
+    expect(
+      await screen.findByRole("button", {
+        name: "Use your work email instead",
+      }),
+    ).toBeTruthy();
   });
 });
 
@@ -291,7 +320,11 @@ describe("email-first discovery", () => {
   });
 
   it("shows the Microsoft button only once the domain is found to use Microsoft, and says so", async () => {
-    mocked.authMethods.mockResolvedValue({ oidc: false, email_otp: true, dev_token: false });
+    mocked.authMethods.mockResolvedValue({
+      oidc: false,
+      email_otp: true,
+      dev_token: false,
+    });
     vi.mocked(discoverMethods).mockResolvedValue({
       oidc: true,
       oidc_provider: "microsoft",
@@ -315,7 +348,9 @@ describe("email-first discovery", () => {
       "acme.in uses Microsoft sign-in. Continue takes you there; email and a code also work while SSO isn't required.",
     );
     expect(vi.mocked(discoverMethods)).toHaveBeenCalledWith("samiran@acme.in");
-    expect(screen.getByTestId("idp-button").textContent).toContain("Continue with Microsoft");
+    expect(screen.getByTestId("idp-button").textContent).toContain(
+      "Continue with Microsoft",
+    );
     expect(screen.queryByText(/Continue with Google/)).toBeNull();
 
     // A different address is asked about afresh: no workspace verified it.
@@ -345,7 +380,9 @@ describe("email-first discovery", () => {
         <Login onSignedIn={() => {}} />
       </MemoryRouter>,
     );
-    expect((await screen.findByTestId("idp-button")).textContent).toContain("Continue with Google");
+    expect((await screen.findByTestId("idp-button")).textContent).toContain(
+      "Continue with Google",
+    );
     unmount();
     mocked.authMethods.mockResolvedValue({
       oidc: true,
@@ -366,19 +403,25 @@ describe("email-first discovery", () => {
   });
 
   it("links Privacy and Terms to the public site and Status to its page", async () => {
-    mocked.authMethods.mockResolvedValue({ oidc: false, email_otp: true, dev_token: false });
+    mocked.authMethods.mockResolvedValue({
+      oidc: false,
+      email_otp: true,
+      dev_token: false,
+    });
     render(
       <MemoryRouter>
         <Login onSignedIn={() => {}} />
       </MemoryRouter>,
     );
     await screen.findByLabelText("Work email");
-    expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe(
-      "https://dataspacesecurity.com/privacy",
-    );
-    expect(screen.getByRole("link", { name: "Terms" }).getAttribute("href")).toBe(
-      "https://dataspacesecurity.com/terms",
-    );
-    expect(screen.getByRole("link", { name: "Status" }).getAttribute("href")).toBe("/status");
+    expect(
+      screen.getByRole("link", { name: "Privacy" }).getAttribute("href"),
+    ).toBe("https://dataspacesecurity.com/privacy");
+    expect(
+      screen.getByRole("link", { name: "Terms" }).getAttribute("href"),
+    ).toBe("https://dataspacesecurity.com/terms");
+    expect(
+      screen.getByRole("link", { name: "Status" }).getAttribute("href"),
+    ).toBe("/status");
   });
 });

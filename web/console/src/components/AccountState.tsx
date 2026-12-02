@@ -237,7 +237,8 @@ export function AccountGate({
   if (!copy) return null;
 
   return (
-    <Card className="card account-gate"
+    <Card
+      className="card account-gate"
       data-tone={copy.tone}
       role="region"
       aria-label={copy.title}

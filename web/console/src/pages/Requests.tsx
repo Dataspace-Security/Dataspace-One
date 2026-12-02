@@ -36,20 +36,29 @@ export function Requests({
 
   // Queue depths for the tab badges: what is waiting on a decision, now.
   const exceptions = useAsync(
-    () => api.approvals().then((rows) => rows.filter((r) => r.status === "pending")),
+    () =>
+      api
+        .approvals()
+        .then((rows) => rows.filter((r) => r.status === "pending")),
     [],
     { onUnauthenticated },
   );
-  const changes = useAsync(
-    () => api.changeApprovals("pending"),
-    [],
-    { onUnauthenticated },
-  );
+  const changes = useAsync(() => api.changeApprovals("pending"), [], {
+    onUnauthenticated,
+  });
   const patches = useAsync(
     async () => {
       const [packages, deployments] = await Promise.all([
-        api.patchPackages().then((r) => (r.packages ?? []).filter((p) => p.state === "quarantined")),
-        api.patchDeployments().then((r) => (r.deployments ?? []).filter((d) => d.state === "pending_approval")),
+        api
+          .patchPackages()
+          .then((r) =>
+            (r.packages ?? []).filter((p) => p.state === "quarantined"),
+          ),
+        api
+          .patchDeployments()
+          .then((r) =>
+            (r.deployments ?? []).filter((d) => d.state === "pending_approval"),
+          ),
       ]);
       return packages.length + deployments.length;
     },
@@ -75,7 +84,11 @@ export function Requests({
         subtitle="Exception requests, two-person change approvals, and patch approvals waiting for a decision."
       />
 
-      <PageTabs value={tab} onValueChange={onTabChange} className="flex min-w-0 flex-col gap-4">
+      <PageTabs
+        value={tab}
+        onValueChange={onTabChange}
+        className="flex min-w-0 flex-col gap-4"
+      >
         <PageTabsList>
           <PageTabsTrigger value="exceptions" count={exceptions.data?.length}>
             Exceptions

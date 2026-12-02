@@ -80,7 +80,10 @@ export const STEPS: readonly StepCopy[] = [
 
 /** About how many minutes the undone rows take, from the fixed estimates. */
 export function minutesLeft(state: OnboardingState | undefined): number {
-  return STEPS.filter((s) => !stepDone(state, s.id)).reduce((n, s) => n + s.minutes, 0);
+  return STEPS.filter((s) => !stepDone(state, s.id)).reduce(
+    (n, s) => n + s.minutes,
+    0,
+  );
 }
 
 /** Where the people and their roles are listed (Settings › Members). */
@@ -167,12 +170,18 @@ export function pollIntervalMs(
   tokenMinted: boolean,
 ): number {
   if (!state || state.complete) return POLL_SLOW_MS;
-  if (current === "install_agent" && stepDone(state, current) && !stepDone(state, "first_event"))
+  if (
+    current === "install_agent" &&
+    stepDone(state, current) &&
+    !stepDone(state, "first_event")
+  )
     return POLL_FAST_MS;
   if (stepDone(state, current)) return POLL_SLOW_MS;
   if (current === "install_agent") {
     // Waiting on the first heartbeat after a token, then on the first event.
-    return tokenMinted || stepDone(state, "install_agent") ? POLL_FAST_MS : POLL_SLOW_MS;
+    return tokenMinted || stepDone(state, "install_agent")
+      ? POLL_FAST_MS
+      : POLL_SLOW_MS;
   }
   return POLL_SLOW_MS;
 }

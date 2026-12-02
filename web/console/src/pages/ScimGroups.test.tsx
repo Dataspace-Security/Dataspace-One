@@ -104,18 +104,16 @@ describe("the SCIM groups page", () => {
     const button = screen.getByRole("button", { name: /New group/ });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     expect(m.scimGroups).not.toHaveBeenCalled();
-    expect(screen.getByRole("link", { name: "Developers" }).getAttribute("href")).toBe(
-      "/developers",
-    );
+    expect(
+      screen.getByRole("link", { name: "Developers" }).getAttribute("href"),
+    ).toBe("/developers");
   });
 
   it("says a refused key is not recognised, without signing out", async () => {
     m.scimGroups.mockRejectedValue(new ApiError(401, "unauthorized"));
     const onUnauthenticated = view();
     paste("dsdlp_sat_bad");
-    expect(
-      await screen.findByText(/did not recognise that key/),
-    ).toBeTruthy();
+    expect(await screen.findByText(/did not recognise that key/)).toBeTruthy();
     expect(onUnauthenticated).not.toHaveBeenCalled();
   });
 
@@ -134,7 +132,9 @@ describe("the SCIM groups page", () => {
       expect(m.scimDeleteGroup).toHaveBeenCalledWith("g1", "dsdlp_sat_good"),
     );
     expect(
-      await screen.findByText("Group Auditors deleted. Its members keep their roles."),
+      await screen.findByText(
+        "Group Auditors deleted. Its members keep their roles.",
+      ),
     ).toBeTruthy();
   });
 
@@ -147,9 +147,12 @@ describe("the SCIM groups page", () => {
     const role = screen.getByLabelText(
       "Maps members to the built-in role",
     ) as HTMLSelectElement;
-    expect(
-      Array.from(role.options).map((o) => o.value),
-    ).toEqual(["", "admin", "analyst", "auditor"]);
+    expect(Array.from(role.options).map((o) => o.value)).toEqual([
+      "",
+      "admin",
+      "analyst",
+      "auditor",
+    ]);
     fireEvent.change(screen.getByLabelText("Display name"), {
       target: { value: "Analysts" },
     });
@@ -179,11 +182,22 @@ describe("the SCIM groups page", () => {
     });
     view();
     paste("dsdlp_sat_good");
-    expect(await screen.findByText("Admin mapping waiting for approval")).toBeTruthy();
+    expect(
+      await screen.findByText("Admin mapping waiting for approval"),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /New group/ }));
-    fireEvent.change(screen.getByLabelText("Display name"), { target: { value: "More Admins" } });
-    fireEvent.change(screen.getByLabelText("Maps members to the built-in role"), { target: { value: "admin" } });
+    fireEvent.change(screen.getByLabelText("Display name"), {
+      target: { value: "More Admins" },
+    });
+    fireEvent.change(
+      screen.getByLabelText("Maps members to the built-in role"),
+      { target: { value: "admin" } },
+    );
     fireEvent.click(screen.getByRole("button", { name: "Create group" }));
-    expect(await screen.findByText(/The Admin mapping waits for another member of this workspace/)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        /The Admin mapping waits for another member of this workspace/,
+      ),
+    ).toBeTruthy();
   });
 });

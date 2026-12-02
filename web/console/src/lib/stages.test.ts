@@ -188,7 +188,14 @@ describe("rollout state", () => {
     // Nothing promotes it, so the gate card offers no promote by hand.
     expect(
       cannotSelfPromote({
-        ...row({ ring: 0, health: { ...health, devices: 0 }, promote: false, soaked: true, reporting_needed: 2, reason: "" }),
+        ...row({
+          ring: 0,
+          health: { ...health, devices: 0 },
+          promote: false,
+          soaked: true,
+          reporting_needed: 2,
+          reason: "",
+        }),
         status: "paused",
       }),
     ).toBe(false);

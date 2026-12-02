@@ -660,16 +660,16 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		// Never true on its own: a decider that stamped it also cleared
 		// Enforced, so the stored pair is exactly what the channel did.
 		AnsweredByTimeout: ev.Verdict.AnsweredByTimeout,
-		Redacted:           ev.Verdict.Redacted,
-		Sanitized:          ev.Verdict.Sanitized,
-		AgentVersion:       truncate(ev.Agent.Version, 64),
-		BundleVersion:      max(0, ev.Agent.BundleVersion),
-		Evidence:           ev.Evidence,
-		Justification:      truncate(strings.TrimSpace(ev.Verdict.Justification), MaxJustificationLen),
-		Declined:           ev.Verdict.Declined,
-		Approved:           ev.Verdict.Approved,
-		Severity:           severityFor(verdict, ev.Classification.Label),
-		CreateIncident:     incidentWorthy(verdict),
+		Redacted:          ev.Verdict.Redacted,
+		Sanitized:         ev.Verdict.Sanitized,
+		AgentVersion:      truncate(ev.Agent.Version, 64),
+		BundleVersion:     max(0, ev.Agent.BundleVersion),
+		Evidence:          ev.Evidence,
+		Justification:     truncate(strings.TrimSpace(ev.Verdict.Justification), MaxJustificationLen),
+		Declined:          ev.Verdict.Declined,
+		Approved:          ev.Verdict.Approved,
+		Severity:          severityFor(verdict, ev.Classification.Label),
+		CreateIncident:    incidentWorthy(verdict),
 	}
 
 	if id, err := uuid.Parse(ev.Verdict.PolicyID); err == nil {

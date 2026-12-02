@@ -74,7 +74,13 @@ beforeEach(() => {
   for (const k of Object.keys(answers)) delete answers[k];
   answers.devices = [
     device({}),
-    device({ ID: "d2", Hostname: "mac-01", OS: "darwin", OSVersion: "23.5.0", ExtensionOK: true }),
+    device({
+      ID: "d2",
+      Hostname: "mac-01",
+      OS: "darwin",
+      OSVersion: "23.5.0",
+      ExtensionOK: true,
+    }),
   ];
   answers.quarantinedDevices = [device({ ID: "d2" })];
   vi.stubGlobal(
@@ -103,7 +109,9 @@ function renderPage(at = "/devices") {
       <Routes>
         <Route
           path="/devices"
-          element={<Devices session={session as never} onUnauthenticated={() => {}} />}
+          element={
+            <Devices session={session as never} onUnauthenticated={() => {}} />
+          }
         />
         <Route path="/devices/:id" element={<Where />} />
       </Routes>
@@ -120,9 +128,9 @@ describe("Devices table (L3)", () => {
     expect(within(row).getByText("Windows 11")).toBeTruthy();
     expect(row.textContent).not.toContain("10.0.22631");
     expect(
-      within(screen.getByRole("link", { name: "mac-01" }).closest("tr")!).getByText(
-        "macOS 14",
-      ),
+      within(
+        screen.getByRole("link", { name: "mac-01" }).closest("tr")!,
+      ).getByText("macOS 14"),
     ).toBeTruthy();
     // In a narrow table Detection and the ring go; Device 360 has both.
     for (const name of ["Detection", "Ring"]) {
@@ -149,8 +157,11 @@ describe("Devices table (L3)", () => {
       fireEvent.focus(chip);
     });
     expect(
-      (await screen.findAllByText(/Uploads and pastes on this device are not inspected/))
-        .length,
+      (
+        await screen.findAllByText(
+          /Uploads and pastes on this device are not inspected/,
+        )
+      ).length,
     ).toBeGreaterThan(0);
   });
 });
@@ -158,12 +169,14 @@ describe("Devices table (L3)", () => {
 describe("Quarantine notice (T-2)", () => {
   it("is a quiet card with an orange tile", async () => {
     renderPage();
-    const title = await screen.findByText("1 device has not checked in for 60 days.");
+    const title = await screen.findByText(
+      "1 device has not checked in for 60 days.",
+    );
     const card = title.closest("[data-slot=notice-card]")!;
     expect(card).toBeTruthy();
-    expect(card.querySelector("[data-slot=icon-tile]")!.getAttribute("data-tone")).toBe(
-      "orange",
-    );
+    expect(
+      card.querySelector("[data-slot=icon-tile]")!.getAttribute("data-tone"),
+    ).toBe("orange");
   });
 });
 
@@ -175,7 +188,9 @@ describe("Row opens Device 360 (devices.html)", () => {
     expect(host.getAttribute("href")).toBe("/devices/d1");
     const row = host.closest("tr")!;
     fireEvent.click(within(row).getByText("Windows 11"));
-    expect((await screen.findByTestId("where")).textContent).toBe("/devices/d1");
+    expect((await screen.findByTestId("where")).textContent).toBe(
+      "/devices/d1",
+    );
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.queryByText("Open device page")).toBeNull();
   });
@@ -191,30 +206,51 @@ describe("Row opens Device 360 (devices.html)", () => {
 
   it("redirects an old ?device=<id> link to the device's page", async () => {
     renderPage("/devices?device=d2");
-    expect((await screen.findByTestId("where")).textContent).toBe("/devices/d2");
+    expect((await screen.findByTestId("where")).textContent).toBe(
+      "/devices/d2",
+    );
   });
 });
 
 describe("Person column (GB4)", () => {
   it("shows the reported user and an honest dash where the agent reports none", async () => {
-    answers.devices = [device({}), device({ ID: "d2", Hostname: "mac-01", OS: "darwin" })];
+    answers.devices = [
+      device({}),
+      device({ ID: "d2", Hostname: "mac-01", OS: "darwin" }),
+    ];
     answers.quarantinedDevices = [];
     const facts = {
       facts: [
-        { device_id: "d1", reported: true, primary_user: "sanjay.b", ip_address: "", disk_encryption: "",
-          disk_encryption_method: "", disk_free_bytes: 0, disk_total_bytes: 0 },
+        {
+          device_id: "d1",
+          reported: true,
+          primary_user: "sanjay.b",
+          ip_address: "",
+          disk_encryption: "",
+          disk_encryption_method: "",
+          disk_free_bytes: 0,
+          disk_total_bytes: 0,
+        },
       ],
     };
     const api = await import("../lib/api");
     vi.spyOn(api, "request").mockImplementation(((path: string) =>
-      path === "/api/v1/devices/facts" ? Promise.resolve(facts) : new Promise(() => {})) as never);
+      path === "/api/v1/devices/facts"
+        ? Promise.resolve(facts)
+        : new Promise(() => {})) as never);
     renderPage();
-    const row = (await screen.findByRole("link", { name: "ACME-BLR-002" })).closest("tr")!;
+    const row = (
+      await screen.findByRole("link", { name: "ACME-BLR-002" })
+    ).closest("tr")!;
     await vi.waitFor(() =>
-      expect(row.querySelector('td[data-label="Person"]')!.textContent).toBe("sanjay.b"),
+      expect(row.querySelector('td[data-label="Person"]')!.textContent).toBe(
+        "sanjay.b",
+      ),
     );
     const other = screen.getByRole("link", { name: "mac-01" }).closest("tr")!;
-    expect(other.querySelector('td[data-label="Person"]')!.textContent).toBe("—");
+    expect(other.querySelector('td[data-label="Person"]')!.textContent).toBe(
+      "—",
+    );
   });
 });
 
@@ -232,7 +268,9 @@ describe("Phone cards (QA5)", () => {
       const row = host.closest("tr")!;
       // The card's meta line (system · person · ring · last seen), not a control.
       fireEvent.click(within(row).getByText(/Windows/));
-      expect((await screen.findByTestId("where")).textContent).toBe("/devices/d1");
+      expect((await screen.findByTestId("where")).textContent).toBe(
+        "/devices/d1",
+      );
     } finally {
       vi.unstubAllGlobals();
     }
@@ -249,7 +287,9 @@ describe("Phone cards (QA5)", () => {
       renderPage();
       const host = await screen.findByRole("link", { name: "ACME-BLR-002" });
       const row = host.closest("tr")!;
-      const menu = within(row).getAllByRole("button").find((b) => b !== host)!;
+      const menu = within(row)
+        .getAllByRole("button")
+        .find((b) => b !== host)!;
       fireEvent.click(menu);
       expect(screen.queryByTestId("where")).toBeNull();
     } finally {
@@ -283,7 +323,9 @@ describe("Uninstalled device rows (CL-1c)", () => {
       );
     }
     // A device still in the fleet keeps its live status.
-    const live = screen.getByRole("link", { name: "ACME-BLR-002" }).closest("tr")!;
+    const live = screen
+      .getByRole("link", { name: "ACME-BLR-002" })
+      .closest("tr")!;
     expect(live.getAttribute("data-uninstalled")).toBe("false");
     expect(within(live).getByText("delivered")).toBeTruthy();
   });
@@ -352,14 +394,18 @@ describe("Round-5 lows: less row noise and a stat band that filters", () => {
   async function withRequests(map: Record<string, unknown>) {
     const api = await import("../lib/api");
     vi.spyOn(api, "request").mockImplementation(((path: string) =>
-      path in map ? Promise.resolve(map[path]) : new Promise(() => {})) as never);
+      path in map
+        ? Promise.resolve(map[path])
+        : new Promise(() => {})) as never);
   }
 
   it("hides the Person column while no device has reported who is signed in", async () => {
     answers.quarantinedDevices = [];
     await withRequests({ "/api/v1/devices/facts": { facts: [] } });
     renderPage();
-    const row = (await screen.findByRole("link", { name: "ACME-BLR-002" })).closest("tr")!;
+    const row = (
+      await screen.findByRole("link", { name: "ACME-BLR-002" })
+    ).closest("tr")!;
     await vi.waitFor(() =>
       expect(screen.queryByRole("columnheader", { name: /Person/ })).toBeNull(),
     );
@@ -379,7 +425,12 @@ describe("Round-5 lows: less row noise and a stat band that filters", () => {
         with_gaps: 2,
         by_kind: { silent: 2, no_extension: 1 },
         devices: [
-          { device_id: "d1", hostname: "ACME-BLR-002", os: "windows", gaps: [{ kind: "silent" }] },
+          {
+            device_id: "d1",
+            hostname: "ACME-BLR-002",
+            os: "windows",
+            gaps: [{ kind: "silent" }],
+          },
           {
             device_id: "d2",
             hostname: "mac-01",
@@ -390,7 +441,9 @@ describe("Round-5 lows: less row noise and a stat band that filters", () => {
       },
     });
     renderPage();
-    const a = (await screen.findByRole("link", { name: "ACME-BLR-002" })).closest("tr")!;
+    const a = (
+      await screen.findByRole("link", { name: "ACME-BLR-002" })
+    ).closest("tr")!;
     await vi.waitFor(() =>
       expect(within(a).getByLabelText("Not checking in")).toBeTruthy(),
     );
@@ -408,18 +461,31 @@ describe("Round-5 lows: less row noise and a stat band that filters", () => {
         live: 2,
         with_gaps: 1,
         by_kind: { no_extension: 1 },
-        devices: [{ device_id: "d1", hostname: "ACME-BLR-002", os: "windows", gaps: [{ kind: "no_extension" }] }],
+        devices: [
+          {
+            device_id: "d1",
+            hostname: "ACME-BLR-002",
+            os: "windows",
+            gaps: [{ kind: "no_extension" }],
+          },
+        ],
       },
     });
     renderPage();
     const band = await screen.findByTestId("devices-stat-band");
     await vi.waitFor(() =>
-      expect(within(band).getByText("coverage gaps").closest("a")!.getAttribute("href")).toBe(
-        "/devices?protection=gap",
-      ),
+      expect(
+        within(band)
+          .getByText("coverage gaps")
+          .closest("a")!
+          .getAttribute("href"),
+      ).toBe("/devices?protection=gap"),
     );
-    expect(within(band).getByText(/not seen in/).closest("a")!.getAttribute("href")).toBe(
-      "/devices?status=not_seen",
-    );
+    expect(
+      within(band)
+        .getByText(/not seen in/)
+        .closest("a")!
+        .getAttribute("href"),
+    ).toBe("/devices?status=not_seen");
   });
 });

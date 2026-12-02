@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  canonical,
-  buildDocument,
-} from "./policyForm";
+import { canonical, buildDocument } from "./policyForm";
 import type { PolicyDetail } from "./policyForm";
 import {
   nextEvalOrder,
@@ -130,10 +127,7 @@ const shapes: readonly {
     name: "a channel and a label",
     document: {
       match: {
-        all: [
-          { channel: ["print"] },
-          { data: { label: "RESTRICTED" } },
-        ],
+        all: [{ channel: ["print"] }, { data: { label: "RESTRICTED" } }],
       },
       action: fullAction("warn", {
         notify_user: true,
@@ -191,9 +185,7 @@ describe("the editor absorbs every catalogue shape", () => {
       expect(state.passthrough.kept, "the form would keep a clause").toEqual(
         [],
       );
-      expect(canonical(buildDocument(state))).toBe(
-        canonical(shape.document),
-      );
+      expect(canonical(buildDocument(state))).toBe(canonical(shape.document));
     });
   }
 });

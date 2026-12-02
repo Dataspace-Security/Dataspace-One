@@ -207,7 +207,12 @@ export function flowLayout(
   };
 
   const links = [
-    ...pair("label", "channel", (e) => e.label, (e) => e.channel),
+    ...pair(
+      "label",
+      "channel",
+      (e) => e.label,
+      (e) => e.channel,
+    ),
     ...pair("channel", "destination", (e) => e.channel, destOf),
   ];
 

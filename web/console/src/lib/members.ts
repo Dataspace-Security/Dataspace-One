@@ -13,7 +13,13 @@ import type { Invitation, Member, PendingRole } from "./api";
 
 /** "employee" (0170) signs in to My activity only: their own events,
  *  requests and the notice. It holds no console permission. */
-export const ROLES = ["owner", "admin", "analyst", "auditor", "employee"] as const;
+export const ROLES = [
+  "owner",
+  "admin",
+  "analyst",
+  "auditor",
+  "employee",
+] as const;
 export type Role = (typeof ROLES)[number];
 
 export type MemberTab = "all" | "admins" | "invited" | "suspended";
@@ -518,7 +524,11 @@ export function memberActions(
   ];
 }
 
-const VIA_LABEL: Record<string, string> = { oidc: "SSO", saml: "SAML", scim: "SCIM" };
+const VIA_LABEL: Record<string, string> = {
+  oidc: "SSO",
+  saml: "SAML",
+  scim: "SCIM",
+};
 const GRANT_LABEL: Record<string, string> = { owner: "Owner", admin: "Admin" };
 
 /** The chip a waiting Owner or Admin grant shows beside the role: short,
@@ -533,10 +543,10 @@ export function pendingRoleChip(p: PendingRole): string {
  */
 export function pendingRoleText(p: PendingRole, currentRole: string): string {
   const grant = GRANT_LABEL[p.role ?? ""];
-  const what = grant ? `Making them ${grant === "Admin" ? "an Admin" : "an Owner"}` : "A role change";
-  const from = p.via
-    ? ` (from ${VIA_LABEL[p.via] ?? p.via})`
-    : "";
+  const what = grant
+    ? `Making them ${grant === "Admin" ? "an Admin" : "an Owner"}`
+    : "A role change";
+  const from = p.via ? ` (from ${VIA_LABEL[p.via] ?? p.via})` : "";
   const now = currentRole
     ? `the ${currentRole.charAt(0).toUpperCase()}${currentRole.slice(1)} role`
     : "their current role";

@@ -243,7 +243,11 @@ export function rolloutState(r: RollingRollout): {
   if (cannotSelfPromote(r))
     return {
       tone: "warning",
-      text: ownerMustPromoteText(r.ring_name, a.health.devices, a.reporting_needed),
+      text: ownerMustPromoteText(
+        r.ring_name,
+        a.health.devices,
+        a.reporting_needed,
+      ),
     };
   if (a.awaiting_devices)
     return {
@@ -298,7 +302,9 @@ export function pausedText(r: RollingRollout): string {
  */
 export function awaitingDevicesText(ringName: string, needed = 2): string {
   const need =
-    needed === 1 ? "needs its 1 device to report" : `needs ${needed}+ reporting devices`;
+    needed === 1
+      ? "needs its 1 device to report"
+      : `needs ${needed}+ reporting devices`;
   return `Waiting at ${ringName}: ${need} to advance, or promote it manually.`;
 }
 
@@ -324,7 +330,10 @@ export function ownerMustPromoteText(
   devices: number,
   needed = 2,
 ): string {
-  const has = devices === 0 ? "no devices" : `only ${devices} device${devices === 1 ? "" : "s"}`;
+  const has =
+    devices === 0
+      ? "no devices"
+      : `only ${devices} device${devices === 1 ? "" : "s"}`;
   return `The ${ringName} ring has ${has} to report (${needed} must), so it cannot promote by itself: an owner or admin must promote it.`;
 }
 

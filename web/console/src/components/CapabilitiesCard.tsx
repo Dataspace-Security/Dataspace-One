@@ -1,5 +1,11 @@
 import { useState, type ReactNode } from "react";
-import { FileDown, FileSearch, MonitorSmartphone, SquareTerminal, Unplug } from "lucide-react";
+import {
+  FileDown,
+  FileSearch,
+  MonitorSmartphone,
+  SquareTerminal,
+  Unplug,
+} from "lucide-react";
 import {
   enableConsequence,
   fimOptions,
@@ -150,88 +156,92 @@ function CapabilityRow({
         {CAP_TILE[cap.name]?.icon ?? <SquareTerminal />}
       </ToneTile>
       <div className="min-w-0 flex-1">
-      <div className="flex flex-wrap items-center gap-2">
-        <h3 className="text-sm leading-[21px] font-semibold text-foreground">{cap.label}</h3>
-        {canChange && hasOptions(cap.name) && !editing ? (
-          <button
-            type="button"
-            className="inline-flex h-[22px] items-center rounded-[6px] border border-border bg-card px-2 text-xs font-medium text-foreground-secondary hover:bg-muted"
-            onClick={() => setEditing(true)}
-          >
-            Settings
-          </button>
-        ) : null}
-      </div>
-      <p className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">
-        {cap.description}
-      </p>
-      <p className="mt-1 text-[12.5px] text-muted-foreground">
-        Needs{" "}
-        {cap.permissions.map((p, i) => (
-          <span key={p}>
-            {i > 0 ? ", " : ""}
-            <code>{p}</code>
-          </span>
-        ))}
-        . {held}
-        {cap.changed_at ? (
-          <>
-            {" "}
-            Last changed{" "}
-            <span title={absoluteTime(cap.changed_at)}>
-              {relativeTime(cap.changed_at)}
-            </span>
-            {cap.changed_by_email ? ` by ${cap.changed_by_email}` : ""}.
-          </>
-        ) : null}
-      </p>
-      {asking !== undefined ? (
-        <div
-          className={`notice ${asking ? "notice-warning" : "notice-info"} confirm-inline`}
-          role="group"
-          aria-label={`Confirm ${cap.label}`}
-        >
-          <strong>
-            {asking ? `Switch ${cap.label} on?` : `Switch ${cap.label} off?`}
-          </strong>
-          <span>
-            {asking
-              ? `${enableConsequence(cap.name)} Every use is recorded in the audit log.`
-              : "Nobody can use it until it is switched on again. What is already under way on a device finishes or lapses on its own."}
-          </span>
-          <div className="confirm-inline-row">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="text-sm leading-[21px] font-semibold text-foreground">
+            {cap.label}
+          </h3>
+          {canChange && hasOptions(cap.name) && !editing ? (
             <button
               type="button"
-              className={
-                asking
-                  ? buttonVariants({ variant: "default", size: "sm" })
-                  : buttonVariants({ variant: "outline", size: "sm" })
-              }
-              disabled={busy}
-              onClick={() => void save(asking)}
+              className="inline-flex h-[22px] items-center rounded-[6px] border border-border bg-card px-2 text-xs font-medium text-foreground-secondary hover:bg-muted"
+              onClick={() => setEditing(true)}
             >
-              {busy ? "Working…" : asking ? "Switch on" : "Switch off"}
+              Settings
             </button>
-            <Button variant="outline" size="sm"
-              type="button"
-              disabled={busy}
-              onClick={() => setAsking(undefined)}
-            >
-              Cancel
-            </Button>
-          </div>
+          ) : null}
         </div>
-      ) : null}
-      {editing ? (
-        <OptionsEditor
-          cap={cap}
-          busy={busy}
-          onCancel={() => setEditing(false)}
-          onSave={(options) => void save(cap.enabled, options)}
-        />
-      ) : hasOptions(cap.name) ? (
-        <OptionsSummary cap={cap} />
-      ) : null}
+        <p className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">
+          {cap.description}
+        </p>
+        <p className="mt-1 text-[12.5px] text-muted-foreground">
+          Needs{" "}
+          {cap.permissions.map((p, i) => (
+            <span key={p}>
+              {i > 0 ? ", " : ""}
+              <code>{p}</code>
+            </span>
+          ))}
+          . {held}
+          {cap.changed_at ? (
+            <>
+              {" "}
+              Last changed{" "}
+              <span title={absoluteTime(cap.changed_at)}>
+                {relativeTime(cap.changed_at)}
+              </span>
+              {cap.changed_by_email ? ` by ${cap.changed_by_email}` : ""}.
+            </>
+          ) : null}
+        </p>
+        {asking !== undefined ? (
+          <div
+            className={`notice ${asking ? "notice-warning" : "notice-info"} confirm-inline`}
+            role="group"
+            aria-label={`Confirm ${cap.label}`}
+          >
+            <strong>
+              {asking ? `Switch ${cap.label} on?` : `Switch ${cap.label} off?`}
+            </strong>
+            <span>
+              {asking
+                ? `${enableConsequence(cap.name)} Every use is recorded in the audit log.`
+                : "Nobody can use it until it is switched on again. What is already under way on a device finishes or lapses on its own."}
+            </span>
+            <div className="confirm-inline-row">
+              <button
+                type="button"
+                className={
+                  asking
+                    ? buttonVariants({ variant: "default", size: "sm" })
+                    : buttonVariants({ variant: "outline", size: "sm" })
+                }
+                disabled={busy}
+                onClick={() => void save(asking)}
+              >
+                {busy ? "Working…" : asking ? "Switch on" : "Switch off"}
+              </button>
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                disabled={busy}
+                onClick={() => setAsking(undefined)}
+              >
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : null}
+        {editing ? (
+          <OptionsEditor
+            cap={cap}
+            busy={busy}
+            onCancel={() => setEditing(false)}
+            onSave={(options) => void save(cap.enabled, options)}
+          />
+        ) : hasOptions(cap.name) ? (
+          <OptionsSummary cap={cap} />
+        ) : null}
       </div>
       <div className="shrink-0 pt-1">
         <Switch
@@ -266,9 +276,7 @@ function OptionsSummary({ cap }: { cap: Capability }) {
       : "Built-in watch set for each operating system.";
   }
   return text ? (
-    <p className="mt-1 text-[12.5px] text-muted-foreground">
-      {text}
-    </p>
+    <p className="mt-1 text-[12.5px] text-muted-foreground">{text}</p>
   ) : null;
 }
 
@@ -371,7 +379,9 @@ function OptionsEditor({
                   })
                 }
               />
-              <Button variant="outline" size="sm"
+              <Button
+                variant="outline"
+                size="sm"
                 type="button"
                 onClick={() =>
                   setIso({
@@ -385,7 +395,9 @@ function OptionsEditor({
             </div>
           ))}
           <div className="approval-actions">
-            <Button variant="outline" size="sm"
+            <Button
+              variant="outline"
+              size="sm"
               type="button"
               disabled={iso.allow.length >= 32}
               onClick={() =>
@@ -462,19 +474,26 @@ function OptionsEditor({
         </label>
       )}
       {problem ? (
-        <p className="text-xs font-semibold text-destructive mt-1.5" style={{ margin: 0 }}>
+        <p
+          className="text-xs font-semibold text-destructive mt-1.5"
+          style={{ margin: 0 }}
+        >
           {problem}
         </p>
       ) : null}
       <div className="confirm-inline-row">
-        <Button variant="default" size="sm"
+        <Button
+          variant="default"
+          size="sm"
           type="button"
           disabled={busy || !!problem}
           onClick={() => onSave(value)}
         >
           {busy ? "Saving…" : "Save settings"}
         </Button>
-        <Button variant="outline" size="sm"
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           disabled={busy}
           onClick={onCancel}

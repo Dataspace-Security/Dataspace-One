@@ -8,23 +8,53 @@ import {
 } from "./patchTable";
 
 const u = (over: Partial<PatchUpdate>) =>
-  ({ title: "t", vendor: "", severity: "", kev: [], release_date: "", ...over }) as PatchUpdate;
+  ({
+    title: "t",
+    vendor: "",
+    severity: "",
+    kev: [],
+    release_date: "",
+    ...over,
+  }) as PatchUpdate;
 
 describe("patch table helpers", () => {
   it("sorts known exploited first, then by severity, and by name or date", () => {
     const rows = [
       u({ title: "b", severity: "low", release_date: "2026-11-01" }),
       u({ title: "a", severity: "critical", release_date: "2026-11-20" }),
-      u({ title: "c", severity: "low", kev: [{ cve: "x" }] as never, release_date: "2026-10-01" }),
+      u({
+        title: "c",
+        severity: "low",
+        kev: [{ cve: "x" }] as never,
+        release_date: "2026-10-01",
+      }),
     ];
-    expect(sortUpdates(rows, "severity", "desc").map((r) => r.title)).toEqual(["c", "a", "b"]);
-    expect(sortUpdates(rows, "package", "asc").map((r) => r.title)).toEqual(["a", "b", "c"]);
-    expect(sortUpdates(rows, "released", "desc").map((r) => r.title)).toEqual(["a", "b", "c"]);
+    expect(sortUpdates(rows, "severity", "desc").map((r) => r.title)).toEqual([
+      "c",
+      "a",
+      "b",
+    ]);
+    expect(sortUpdates(rows, "package", "asc").map((r) => r.title)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
+    expect(sortUpdates(rows, "released", "desc").map((r) => r.title)).toEqual([
+      "a",
+      "b",
+      "c",
+    ]);
     expect(sortUpdates(rows, undefined, "asc")).toBe(rows);
   });
 
   it("counts vendors and names the devices missing each package", () => {
-    expect(vendorCounts([u({ vendor: "Microsoft" }), u({ vendor: "Google" }), u({ vendor: "Microsoft" })])).toEqual({
+    expect(
+      vendorCounts([
+        u({ vendor: "Microsoft" }),
+        u({ vendor: "Google" }),
+        u({ vendor: "Microsoft" }),
+      ]),
+    ).toEqual({
       Google: 1,
       Microsoft: 2,
     });

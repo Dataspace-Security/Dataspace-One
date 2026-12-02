@@ -40,14 +40,18 @@ describe("no hand-rolled button classes", () => {
   it("uses buttonVariants, not the legacy .button classes", () => {
     const offenders = sources
       .filter((f) => !LEGACY_ALLOWED.has(f.path))
-      .filter((f) => /["'`]button (button-|button")|className="button"/.test(f.text))
+      .filter((f) =>
+        /["'`]button (button-|button")|className="button"/.test(f.text),
+      )
       .map((f) => f.path);
     expect(offenders).toEqual([]);
   });
 
   it("uses filterChipClass, not the legacy pill .chip buttons", () => {
     const offenders = sources
-      .filter((f) => /"chip chip-on"|className="chip"\s*\n\s*aria-pressed/.test(f.text))
+      .filter((f) =>
+        /"chip chip-on"|className="chip"\s*\n\s*aria-pressed/.test(f.text),
+      )
       .map((f) => f.path);
     expect(offenders).toEqual([]);
   });

@@ -36,10 +36,24 @@ const now = new Date(2026, 10, 24).getTime();
 
 describe("the incident's Story", () => {
   it("folds repeats into one ×N item and adds opened, note and SLA marks", () => {
-    const events = [ev("e4", 9), ev("e3", 6), ev("e2", 4), ev("e1", 2), ev("x", 3, "C:\\x\\b.docx")];
+    const events = [
+      ev("e4", 9),
+      ev("e3", 6),
+      ev("e2", 4),
+      ev("e1", 2),
+      ev("x", 3, "C:\\x\\b.docx"),
+    ];
     const items = storyItems(incident, events, [note], "story", now);
-    expect(items.map((i) => i.kind)).toEqual(["sla", "note", "events", "events", "opened"]);
-    const run = items.find((i) => i.kind === "events" && i.group.events.length > 1);
+    expect(items.map((i) => i.kind)).toEqual([
+      "sla",
+      "note",
+      "events",
+      "events",
+      "opened",
+    ]);
+    const run = items.find(
+      (i) => i.kind === "events" && i.group.events.length > 1,
+    );
     expect(run && run.kind === "events" && run.group.events.length).toBe(4);
   });
 
@@ -63,9 +77,17 @@ describe("the incident's Story", () => {
 
 describe("eventHeadline", () => {
   it("says what happened in words, never the raw token", () => {
-    expect(eventHeadline({ operation: "file_copy", channel: "usb" })).toBe("Copied to a USB drive");
-    expect(eventHeadline({ operation: "upload", channel: "browser_upload" })).toBe("Uploaded in the browser");
-    expect(eventHeadline({ operation: "prompt", channel: "ai_prompt" })).toBe("Entered in an AI prompt");
-    expect(eventHeadline({ operation: "new_thing", channel: "x" })).toBe("New thing");
+    expect(eventHeadline({ operation: "file_copy", channel: "usb" })).toBe(
+      "Copied to a USB drive",
+    );
+    expect(
+      eventHeadline({ operation: "upload", channel: "browser_upload" }),
+    ).toBe("Uploaded in the browser");
+    expect(eventHeadline({ operation: "prompt", channel: "ai_prompt" })).toBe(
+      "Entered in an AI prompt",
+    );
+    expect(eventHeadline({ operation: "new_thing", channel: "x" })).toBe(
+      "New thing",
+    );
   });
 });

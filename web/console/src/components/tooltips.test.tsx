@@ -34,9 +34,10 @@ vi.mock("../lib/itOps", async () => {
 });
 
 vi.mock("../lib/platformApi", async () => {
-  const actual = await vi.importActual<typeof import("../lib/platformApi")>(
-    "../lib/platformApi",
-  );
+  const actual =
+    await vi.importActual<typeof import("../lib/platformApi")>(
+      "../lib/platformApi",
+    );
   return {
     ...actual,
     platformApi: { tenant: vi.fn(), catalogue: vi.fn() },
@@ -54,11 +55,7 @@ import {
   RELEASE_HINT,
   useEmergencyStop,
 } from "./EmergencyStop";
-import {
-  DOWNLOAD_HINT,
-  FileRetrievals,
-  REQUEST_HINT,
-} from "./FileRetrievals";
+import { DOWNLOAD_HINT, FileRetrievals, REQUEST_HINT } from "./FileRetrievals";
 import { RowMenu } from "./RowMenu";
 import {
   SUSPEND_REASON_HINT,
@@ -139,7 +136,9 @@ describe("emergency stop", () => {
         <StopHero />
       </MemoryRouter>,
     );
-    await screen.findByText("Emergency stop engaged: nothing is being blocked.");
+    await screen.findByText(
+      "Emergency stop engaged: nothing is being blocked.",
+    );
     await openStopMenu();
     await hover(
       await screen.findByRole("menuitem", { name: "Release emergency stop" }),

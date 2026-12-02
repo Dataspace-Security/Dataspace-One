@@ -46,7 +46,10 @@ vi.mock("../lib/coverage", async () => {
     await vi.importActual<typeof import("../lib/coverage")>("../lib/coverage");
   return {
     ...actual,
-    coverageApi: { ...actual.coverageApi, deviceProtection: () => answer("deviceProtection") },
+    coverageApi: {
+      ...actual.coverageApi,
+      deviceProtection: () => answer("deviceProtection"),
+    },
   };
 });
 vi.mock("../lib/itOps", async () => {
@@ -63,7 +66,10 @@ vi.mock("../lib/scripts", async () => {
     await vi.importActual<typeof import("../lib/scripts")>("../lib/scripts");
   return {
     ...actual,
-    scriptsApi: { ...actual.scriptsApi, library: () => answer("scriptLibrary") },
+    scriptsApi: {
+      ...actual.scriptsApi,
+      library: () => answer("scriptLibrary"),
+    },
   };
 });
 
@@ -176,19 +182,62 @@ describe("Device 360", () => {
 
   it("shows the channels on this PC on Overview, from its protection", async () => {
     answers.deviceProtection = {
-      device: { id: "d1", hostname: "ACME-BLR-005", os: "windows", retired: false, quarantined: false },
-      policy: { running: 3, due: 3, latest: 3, scope: "", ring: 3, ring_name: "broad", waiting_on_ring: false },
-      enforcement: { mode: "enforce", hook_attached: false, can_block: false, emergency_stop: false },
-      extension: { reporting: true, browsers: ["chrome"], inventory_reported: true },
+      device: {
+        id: "d1",
+        hostname: "ACME-BLR-005",
+        os: "windows",
+        retired: false,
+        quarantined: false,
+      },
+      policy: {
+        running: 3,
+        due: 3,
+        latest: 3,
+        scope: "",
+        ring: 3,
+        ring_name: "broad",
+        waiting_on_ring: false,
+      },
+      enforcement: {
+        mode: "enforce",
+        hook_attached: false,
+        can_block: false,
+        emergency_stop: false,
+      },
+      extension: {
+        reporting: true,
+        browsers: ["chrome"],
+        inventory_reported: true,
+      },
       content: { running: 0, distributing: 0, rejected: false },
-      health: { reported: true, last_seen_at: null, enrolled_at: "", spool_depth: 0, spool_bytes: 0, events_dropped: 0, crashes: 0, verdict_timeouts: 0, user_mode: false, insecure_transport: false },
+      health: {
+        reported: true,
+        last_seen_at: null,
+        enrolled_at: "",
+        spool_depth: 0,
+        spool_bytes: 0,
+        events_dropped: 0,
+        crashes: 0,
+        verdict_timeouts: 0,
+        user_mode: false,
+        insecure_transport: false,
+      },
       gaps: [],
       silent_hours: 0,
-      applies: { bundle_version: 3, source: "running", contents_recorded: true, policies: [] },
+      applies: {
+        bundle_version: 3,
+        source: "running",
+        contents_recorded: true,
+        policies: [],
+      },
     };
     renderAt("/devices/d1");
-    const list = await screen.findByRole("list", { name: "Channels on this PC" });
-    const rows = within(list).getAllByRole("listitem").map((li) => li.textContent);
+    const list = await screen.findByRole("list", {
+      name: "Channels on this PC",
+    });
+    const rows = within(list)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent);
     expect(rows).toEqual([
       "Browser uploads, pastes, AICan block",
       "Email: webmail and OutlookCan block",
@@ -214,7 +263,10 @@ describe("Device 360", () => {
     await act(async () => {});
     expect((btn as HTMLButtonElement).disabled).toBe(true);
     cleanup();
-    answers.isolation = { ...(answers.isolation as object), capability_enabled: true };
+    answers.isolation = {
+      ...(answers.isolation as object),
+      capability_enabled: true,
+    };
     renderAt("/devices/d1");
     const on = await screen.findByRole("button", { name: /Isolate/ });
     await act(async () => {});
@@ -283,7 +335,10 @@ describe("Device 360", () => {
 
   it("lists a retired device's actions as the menu does: reinstate only", async () => {
     answers.getDevice = {
-      device: device({ RetiredAt: "2026-11-20T00:00:00Z", RetirementReason: "lost" }),
+      device: device({
+        RetiredAt: "2026-11-20T00:00:00Z",
+        RetirementReason: "lost",
+      }),
       live_certificates: 0,
     };
     renderAt("/devices/d1?tab=agent");
@@ -293,7 +348,11 @@ describe("Device 360", () => {
         .getAllByRole("button")
         .map((b) => b.textContent),
     ).toEqual(["Reinstate"]);
-    expect(within(screen.getByRole("region", { name: "Device" })).getByText("Retired")).toBeTruthy();
+    expect(
+      within(screen.getByRole("region", { name: "Device" })).getByText(
+        "Retired",
+      ),
+    ).toBeTruthy();
   });
 
   it("reads this device's events for the Events tab and its KPI", async () => {
@@ -342,9 +401,30 @@ describe("Device 360", () => {
     const t = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
     answers.events = {
       events: [
-        { ...base, id: "e1", event_id: "e1", occurred_at: t(1), received_at: t(1), verdict: "block" },
-        { ...base, id: "e2", event_id: "e2", occurred_at: t(2), received_at: t(2), verdict: "warn" },
-        { ...base, id: "e3", event_id: "e3", occurred_at: t(3), received_at: t(3), verdict: "warn" },
+        {
+          ...base,
+          id: "e1",
+          event_id: "e1",
+          occurred_at: t(1),
+          received_at: t(1),
+          verdict: "block",
+        },
+        {
+          ...base,
+          id: "e2",
+          event_id: "e2",
+          occurred_at: t(2),
+          received_at: t(2),
+          verdict: "warn",
+        },
+        {
+          ...base,
+          id: "e3",
+          event_id: "e3",
+          occurred_at: t(3),
+          received_at: t(3),
+          verdict: "warn",
+        },
       ],
     };
     renderAt("/devices/d1?tab=events");
@@ -370,19 +450,64 @@ describe("Device 360", () => {
 
   it("shows a retired device with one Retired chip, no mode chip and no protection score", async () => {
     answers.getDevice = {
-      device: device({ RetiredAt: new Date().toISOString(), RetirementReason: "stolen" }),
+      device: device({
+        RetiredAt: new Date().toISOString(),
+        RetirementReason: "stolen",
+      }),
       live_certificates: 0,
     };
     answers.deviceProtection = {
-      device: { id: "d1", hostname: "ACME-BLR-005", os: "windows", retired: true, quarantined: false },
-      policy: { running: 3, due: 3, latest: 3, scope: "", ring: 3, ring_name: "broad", waiting_on_ring: false },
-      enforcement: { mode: "monitor", hook_attached: false, can_block: false, emergency_stop: false },
+      device: {
+        id: "d1",
+        hostname: "ACME-BLR-005",
+        os: "windows",
+        retired: true,
+        quarantined: false,
+      },
+      policy: {
+        running: 3,
+        due: 3,
+        latest: 3,
+        scope: "",
+        ring: 3,
+        ring_name: "broad",
+        waiting_on_ring: false,
+      },
+      enforcement: {
+        mode: "monitor",
+        hook_attached: false,
+        can_block: false,
+        emergency_stop: false,
+      },
       extension: { reporting: true, browsers: [], inventory_reported: true },
       content: { running: 0, distributing: 0, rejected: false },
-      health: { reported: true, last_seen_at: null, enrolled_at: "", spool_depth: 0, spool_bytes: 0, events_dropped: 0, crashes: 0, verdict_timeouts: 0, user_mode: false, insecure_transport: false },
-      gaps: [{ kind: "silent", severity: "warning", detail: "", fix: "If it was decommissioned, retire it." }],
+      health: {
+        reported: true,
+        last_seen_at: null,
+        enrolled_at: "",
+        spool_depth: 0,
+        spool_bytes: 0,
+        events_dropped: 0,
+        crashes: 0,
+        verdict_timeouts: 0,
+        user_mode: false,
+        insecure_transport: false,
+      },
+      gaps: [
+        {
+          kind: "silent",
+          severity: "warning",
+          detail: "",
+          fix: "If it was decommissioned, retire it.",
+        },
+      ],
       silent_hours: 24,
-      applies: { bundle_version: 3, source: "running", contents_recorded: true, policies: [] },
+      applies: {
+        bundle_version: 3,
+        source: "running",
+        contents_recorded: true,
+        policies: [],
+      },
     };
     renderAt("/devices/d1");
     const hero = await screen.findByRole("region", { name: "Device" });
@@ -420,7 +545,9 @@ describe("Device 360", () => {
     renderAt("/devices/d1?tab=agent");
     await screen.findByText("Device actions");
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Query device info now" }));
+      fireEvent.click(
+        screen.getByRole("button", { name: "Query device info now" }),
+      );
     });
     const note = await screen.findByText(/stays queued/);
     expect(note.closest("div")!.className).not.toContain("success");

@@ -156,7 +156,9 @@ describe("defaultWorkspace", () => {
     expect(freeSlug("acme", { available: false, suggestion: "acme-hq" })).toBe(
       "acme-hq",
     );
-    expect(freeSlug("acme", { available: false, suggestion: "-" })).toBe("acme");
+    expect(freeSlug("acme", { available: false, suggestion: "-" })).toBe(
+      "acme",
+    );
   });
 });
 

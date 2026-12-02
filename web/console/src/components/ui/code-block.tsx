@@ -123,7 +123,11 @@ export function CodeBlock({
             aria-label={`Copy ${label}`}
             onClick={() => void copy()}
           >
-            {copied ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
+            {copied ? (
+              <Check aria-hidden="true" />
+            ) : (
+              <Copy aria-hidden="true" />
+            )}
           </button>
         </Hint>
       )}

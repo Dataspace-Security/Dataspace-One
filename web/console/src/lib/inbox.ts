@@ -482,7 +482,9 @@ export const inboxApi = {
    *  "open" or "" for all; queue says how many match it in all (so the page
    *  can say "the first N of M") and the open incidents past SLA or with no
    *  owner, across the whole workspace. */
-  incidents: (opts: { status?: string; offset?: number; limit?: number } = {}) => {
+  incidents: (
+    opts: { status?: string; offset?: number; limit?: number } = {},
+  ) => {
     const q = new URLSearchParams({ limit: String(opts.limit ?? QUEUE_PAGE) });
     if (opts.status) q.set("status", opts.status);
     if (opts.offset) q.set("offset", String(opts.offset));

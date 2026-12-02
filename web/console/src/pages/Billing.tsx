@@ -152,7 +152,13 @@ function CardHead({
 }
 
 /** A muted line with a leading icon (mockup `.note`). */
-function CardNote({ icon, children }: { icon: ReactNode; children: ReactNode }) {
+function CardNote({
+  icon,
+  children,
+}: {
+  icon: ReactNode;
+  children: ReactNode;
+}) {
   return (
     <div className="mt-3.5 flex items-start gap-2 text-[12.5px] leading-[1.45] text-foreground-secondary [&>svg]:mt-px [&>svg]:size-[15px] [&>svg]:shrink-0 [&>svg]:text-muted-foreground">
       {icon}
@@ -202,7 +208,10 @@ export function Billing({
   // This month's API key calls (GC9), for the usage meter; owners and admins
   // only, as the usage endpoint is.
   const apiMonth = useAsync(
-    () => (isAdmin ? p9Api.apiUsage("24h").catch(() => undefined) : Promise.resolve(undefined)),
+    () =>
+      isAdmin
+        ? p9Api.apiUsage("24h").catch(() => undefined)
+        : Promise.resolve(undefined),
     [isAdmin],
     { onUnauthenticated },
   );
@@ -278,7 +287,9 @@ export function Billing({
   const planLine =
     b.plan === "trial"
       ? b.trial_ends_at
-        ? `trial · ${renewalLine(b).replace(/\.$/, "").replace(/^Trial /, "")}${
+        ? `trial · ${renewalLine(b)
+            .replace(/\.$/, "")
+            .replace(/^Trial /, "")}${
             trialDaysLeft > 0
               ? ` · ${trialDaysLeft} ${trialDaysLeft === 1 ? "day" : "days"} left`
               : ""
@@ -353,7 +364,10 @@ export function Billing({
 
   return (
     <motion.div {...stagger} className="flex flex-col gap-5">
-      <motion.div variants={StaggerChildVariants} className="flex flex-col gap-5">
+      <motion.div
+        variants={StaggerChildVariants}
+        className="flex flex-col gap-5"
+      >
         <PageHeader
           title={TITLE}
           description={DESCRIPTION}
@@ -482,13 +496,21 @@ export function Billing({
         className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)]"
       >
         <div className="min-w-0">
-          <UsageCard billing={b} retention={retention} apiMonth={apiMonth.data} />
+          <UsageCard
+            billing={b}
+            retention={retention}
+            apiMonth={apiMonth.data}
+          />
         </div>
         <PaymentMethod billing={b} canEdit={isAdmin} busy={busy} run={run} />
       </motion.div>
 
       <motion.div variants={StaggerChildVariants}>
-        <Invoices invoices={invoices} ledger={ledger} next={b.next_invoice ?? undefined} />
+        <Invoices
+          invoices={invoices}
+          ledger={ledger}
+          next={b.next_invoice ?? undefined}
+        />
       </motion.div>
 
       {changing && isOwner ? (
@@ -661,13 +683,16 @@ function UsageCard({
               : !effective
                 ? ""
                 : cap > 0
-                ? `of ${cap} days on this plan`
-                : "no plan cap"
+                  ? `of ${cap} days on this plan`
+                  : "no plan cap"
           }
           pct={retention && cap > 0 ? Math.round((100 * keptDays) / cap) : null}
           capLeft={shown?.note ?? "the retention setting could not be read"}
           capRight={
-            <Link className="text-link hover:underline" to="/settings/retention">
+            <Link
+              className="text-link hover:underline"
+              to="/settings/retention"
+            >
               Data retention
             </Link>
           }
@@ -929,7 +954,14 @@ function DetailsForm({
     placeholder?: string;
     error?: string;
   }[] = [
-    { id: "b-name", label: "Legal name", value: legalName, set: setLegalName, type: "text", max: 200 },
+    {
+      id: "b-name",
+      label: "Legal name",
+      value: legalName,
+      set: setLegalName,
+      type: "text",
+      max: 200,
+    },
     {
       id: "b-gst",
       label: "GSTIN",
@@ -940,7 +972,13 @@ function DetailsForm({
       max: 15,
       error: gstinError,
     },
-    { id: "b-email", label: "Invoices go to", value: email, set: setEmail, type: "email" },
+    {
+      id: "b-email",
+      label: "Invoices go to",
+      value: email,
+      set: setEmail,
+      type: "email",
+    },
     {
       id: "b-po",
       label: "PO number (optional)",
@@ -1042,7 +1080,9 @@ function ProviderLedger({ ledger }: { ledger?: BillingLedgerPage }) {
         title="Provider & dunning"
         sub={
           <>
-            <strong className="font-semibold text-foreground">{prov.name}</strong>
+            <strong className="font-semibold text-foreground">
+              {prov.name}
+            </strong>
             <span className="font-mono"> · {ledger.provider}</span> ·{" "}
             {prov.note}
           </>
@@ -1150,11 +1190,21 @@ function Invoices({
             <table className="w-full min-w-[860px] border-collapse text-sm">
               <thead>
                 <tr>
-                  <th scope="col" className={TH}>Invoice</th>
-                  <th scope="col" className={TH}>Period</th>
-                  <th scope="col" className={TH}>Seats</th>
-                  <th scope="col" className={cn(TH, "text-right")}>Amount</th>
-                  <th scope="col" className={TH}>Status</th>
+                  <th scope="col" className={TH}>
+                    Invoice
+                  </th>
+                  <th scope="col" className={TH}>
+                    Period
+                  </th>
+                  <th scope="col" className={TH}>
+                    Seats
+                  </th>
+                  <th scope="col" className={cn(TH, "text-right")}>
+                    Amount
+                  </th>
+                  <th scope="col" className={TH}>
+                    Status
+                  </th>
                   <th scope="col" className={cn(TH, "w-[1%]")}>
                     <span className="sr-only">PDF</span>
                   </th>
@@ -1163,12 +1213,32 @@ function Invoices({
               <tbody>
                 {next ? (
                   <tr className="hover:bg-muted/60">
-                    <td className={cn(TD, "whitespace-nowrap text-foreground-secondary")}>Next invoice</td>
-                    <td className={cn(TD, "whitespace-nowrap text-foreground-secondary")}>
-                      {periodLabel(next.period_start, next.cycle === "yearly" ? "yearly" : "monthly")}
+                    <td
+                      className={cn(
+                        TD,
+                        "whitespace-nowrap text-foreground-secondary",
+                      )}
+                    >
+                      Next invoice
+                    </td>
+                    <td
+                      className={cn(
+                        TD,
+                        "whitespace-nowrap text-foreground-secondary",
+                      )}
+                    >
+                      {periodLabel(
+                        next.period_start,
+                        next.cycle === "yearly" ? "yearly" : "monthly",
+                      )}
                     </td>
                     <td className={cn(TD, "tabular-nums")}>{next.seats}</td>
-                    <td className={cn(TD, "text-right whitespace-nowrap text-foreground-secondary tabular-nums")}>
+                    <td
+                      className={cn(
+                        TD,
+                        "text-right whitespace-nowrap text-foreground-secondary tabular-nums",
+                      )}
+                    >
                       {formatINR(next.amount_paise, { decimals: true })}
                     </td>
                     <td className={TD}>
@@ -1204,19 +1274,31 @@ function Invoices({
                             </span>
                           ) : null}
                         </td>
-                        <td className={cn(TD, "whitespace-nowrap text-foreground-secondary")}>
+                        <td
+                          className={cn(
+                            TD,
+                            "whitespace-nowrap text-foreground-secondary",
+                          )}
+                        >
                           {periodLabel(
                             inv.period_start,
                             inv.status === "trial"
                               ? "trial"
-                              : periodMonths(inv.period_start, inv.period_end) >=
-                                  12
+                              : periodMonths(
+                                    inv.period_start,
+                                    inv.period_end,
+                                  ) >= 12
                                 ? "yearly"
                                 : "monthly",
                           )}
                         </td>
                         <td className={cn(TD, "tabular-nums")}>{inv.seats}</td>
-                        <td className={cn(TD, "text-right whitespace-nowrap text-foreground-secondary tabular-nums")}>
+                        <td
+                          className={cn(
+                            TD,
+                            "text-right whitespace-nowrap text-foreground-secondary tabular-nums",
+                          )}
+                        >
                           {formatINR(inv.amount_paise, { decimals: true })}
                         </td>
                         <td className={TD}>
@@ -1232,7 +1314,10 @@ function Invoices({
                               href={inv.pdf_url}
                               title="Downloads this invoice as a PDF, drawn from its ledger row and line items."
                             >
-                              <Download className="size-3.5" aria-hidden="true" />
+                              <Download
+                                className="size-3.5"
+                                aria-hidden="true"
+                              />
                               PDF
                             </a>
                           ) : (
@@ -1247,7 +1332,10 @@ function Invoices({
                       </tr>
                       {lines.length > 0 ? (
                         <tr>
-                          <td colSpan={6} className="border-b border-border px-3 py-2.5">
+                          <td
+                            colSpan={6}
+                            className="border-b border-border px-3 py-2.5"
+                          >
                             <details className="rounded-[10px] border border-border bg-head px-3 py-2 text-[13px]">
                               <summary className="cursor-pointer font-medium text-foreground">
                                 {lines.length} line
@@ -1298,7 +1386,13 @@ function Invoices({
 
 /* --- Compare plans -------------------------------------------------------- */
 
-const FEATURE_ORDER: PlanFeature[] = ["ai_prompt", "edm", "siem", "ticketing", "sso"];
+const FEATURE_ORDER: PlanFeature[] = [
+  "ai_prompt",
+  "edm",
+  "siem",
+  "ticketing",
+  "sso",
+];
 
 /**
  * The plans side by side, with no price on them. Pricing is agreed with each
@@ -1412,7 +1506,10 @@ function ChangePlan({
             <tr>
               <td className={cn(cell, first, "align-top")}>Also included</td>
               {b.plans.map((plan) => (
-                <td key={plan.key} className={cn(cell, cur(plan.key), "align-top")}>
+                <td
+                  key={plan.key}
+                  className={cn(cell, cur(plan.key), "align-top")}
+                >
                   <ul className="flex list-disc flex-col gap-1 pl-4">
                     {plan.features.map((feat) => (
                       <li key={feat}>{feat}</li>
@@ -1433,7 +1530,10 @@ function ChangePlan({
                     </Button>
                   ) : (
                     <a
-                      className={buttonVariants({ intent: "share", size: "sm" })}
+                      className={buttonVariants({
+                        intent: "share",
+                        size: "sm",
+                      })}
                       href={CONTACT_HREF}
                     >
                       Contact us
@@ -1466,7 +1566,8 @@ export function deletionCapLabel(plan: {
   }
   for (const f of plan.features) {
     const m = /(\d+)-(day|year) retention/i.exec(f);
-    if (m) return `None \u2014 keeps at least ${span(Number(m[1]), m[2]!.toLowerCase())}`;
+    if (m)
+      return `None \u2014 keeps at least ${span(Number(m[1]), m[2]!.toLowerCase())}`;
   }
   return "None";
 }

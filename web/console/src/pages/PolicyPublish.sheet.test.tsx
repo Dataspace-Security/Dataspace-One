@@ -84,9 +84,13 @@ describe("pilotEmptyWarning", () => {
   it("only warns for an empty pilot ring on a speed that waits", () => {
     const empty = [{ ring: 0, devices: 0 }];
     expect(pilotEmptyWarning(empty, "standard")).toMatch(/0 devices/);
-    expect(pilotEmptyWarning(empty, "cautious")).toMatch(/until someone promotes/);
+    expect(pilotEmptyWarning(empty, "cautious")).toMatch(
+      /until someone promotes/,
+    );
     expect(pilotEmptyWarning(empty, "emergency")).toBeUndefined();
-    expect(pilotEmptyWarning([{ ring: 0, devices: 1 }], "standard")).toBeUndefined();
+    expect(
+      pilotEmptyWarning([{ ring: 0, devices: 1 }], "standard"),
+    ).toBeUndefined();
     expect(pilotEmptyWarning(undefined, "standard")).toBeUndefined();
   });
 });
@@ -133,7 +137,9 @@ const office: DeviceGroup = {
   CreatedAt: "2026-01-01T00:00:00Z",
 };
 
-function pendingWithOwn(own: { device_group_id: string; name: string; version: number }[]) {
+function pendingWithOwn(
+  own: { device_group_id: string; name: string; version: number }[],
+) {
   vi.mocked(api.bundlePending).mockResolvedValue({
     scope,
     scopes: [scope],
@@ -151,14 +157,18 @@ describe("groups with their own bundle", () => {
     expect(ownBundleGroupsWarning([])).toBeUndefined();
     expect(ownBundleGroupsWarning(undefined)).toBeUndefined();
     expect(
-      ownBundleGroupsWarning([{ device_group_id: "a", name: "branch-laptops", version: 7 }]),
+      ownBundleGroupsWarning([
+        { device_group_id: "a", name: "branch-laptops", version: 7 },
+      ]),
     ).toBe("1 group has its own bundle and won't get this: branch-laptops");
     expect(
       ownBundleGroupsWarning([
         { device_group_id: "a", name: "branch-laptops", version: 7 },
         { device_group_id: "b", name: "kiosks", version: 4 },
       ]),
-    ).toBe("2 groups have their own bundle and won't get this: branch-laptops, kiosks");
+    ).toBe(
+      "2 groups have their own bundle and won't get this: branch-laptops, kiosks",
+    );
   });
 
   it("warns on a tenant-wide publish, naming the groups it will not reach", async () => {
@@ -185,7 +195,9 @@ describe("groups with their own bundle", () => {
 
   it("drops the warning and notes the group when publishing to that group", async () => {
     vi.mocked(api.rolloutStatus).mockResolvedValue(ringsWith(4) as never);
-    pendingWithOwn([{ device_group_id: branch.ID, name: branch.Name, version: 7 }]);
+    pendingWithOwn([
+      { device_group_id: branch.ID, name: branch.Name, version: 7 },
+    ]);
     mount([branch, office]);
     await screen.findByText(/won't get this: branch-laptops/);
     fireEvent.change(screen.getByLabelText("Publish to"), {
@@ -206,18 +218,33 @@ describe("groups with their own bundle", () => {
 
   it("notes the group in the group picker, and not a group that runs the tenant-wide bundle", () => {
     const { rerender } = render(
-      <GroupPicker groups={[branch, office]} value={branch.ID} onChange={() => {}} canCreate={false} />,
+      <GroupPicker
+        groups={[branch, office]}
+        value={branch.ID}
+        onChange={() => {}}
+        canCreate={false}
+      />,
     );
     const note = screen.getByText(
       "Has its own bundle v7: tenant-wide publishes don't reach it",
     );
     expect(note.getAttribute("tabindex")).toBe("0");
     rerender(
-      <GroupPicker groups={[branch, office]} value={office.ID} onChange={() => {}} canCreate={false} />,
+      <GroupPicker
+        groups={[branch, office]}
+        value={office.ID}
+        onChange={() => {}}
+        canCreate={false}
+      />,
     );
     expect(screen.queryByText(/Has its own bundle/)).toBeNull();
     rerender(
-      <GroupPicker groups={[branch, office]} value="" onChange={() => {}} canCreate={false} />,
+      <GroupPicker
+        groups={[branch, office]}
+        value=""
+        onChange={() => {}}
+        canCreate={false}
+      />,
     );
     expect(screen.queryByText(/Has its own bundle/)).toBeNull();
   });
@@ -248,10 +275,14 @@ describe("an empty publish", () => {
     await toConfirm();
 
     expect(await screen.findByText(warningText)).toBeTruthy();
-    const publish = screen.getByRole("button", { name: "Publish v1" }) as HTMLButtonElement;
+    const publish = screen.getByRole("button", {
+      name: "Publish v1",
+    }) as HTMLButtonElement;
     expect(publish.disabled).toBe(true);
 
-    const tick = screen.getByRole("checkbox", { name: "I understand" }) as HTMLInputElement;
+    const tick = screen.getByRole("checkbox", {
+      name: "I understand",
+    }) as HTMLInputElement;
     fireEvent.click(tick);
     expect(publish.disabled).toBe(false);
     fireEvent.click(publish);
@@ -269,7 +300,9 @@ describe("an empty publish", () => {
     pendingWith(0);
     mount();
     await toConfirm();
-    fireEvent.click(await screen.findByRole("checkbox", { name: "I understand" }));
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: "I understand" }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     fireEvent.click(screen.getByText("Continue to publish"));
     const tick = (await screen.findByRole("checkbox", {
@@ -277,7 +310,8 @@ describe("an empty publish", () => {
     })) as HTMLInputElement;
     expect(tick.checked).toBe(false);
     expect(
-      (screen.getByRole("button", { name: "Publish v1" }) as HTMLButtonElement).disabled,
+      (screen.getByRole("button", { name: "Publish v1" }) as HTMLButtonElement)
+        .disabled,
     ).toBe(true);
   });
 

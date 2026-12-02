@@ -1,7 +1,4 @@
-import type {
-  ActivityBucket,
-  SeriesKey,
-} from "@/lib/activityChart";
+import type { ActivityBucket, SeriesKey } from "@/lib/activityChart";
 import { SERIES_LABELS } from "@/lib/activityChart";
 
 function value(b: ActivityBucket, key: SeriesKey): number {

@@ -417,7 +417,9 @@ describe("estateSummary", () => {
   // no vendor id are not a manufacturer, and rolling them into the count hides
   // the line most worth opening the panel for.
   it("does not count unidentified media as a vendor", () => {
-    expect(estateSummary(2, true)).toBe("2 vendor IDs · some media without one");
+    expect(estateSummary(2, true)).toBe(
+      "2 vendor IDs · some media without one",
+    );
   });
 
   // An estate where nothing identifies itself at all.
@@ -461,23 +463,34 @@ describe("dayLabel", () => {
   const now = new Date(2026, 10, 28, 15, 0);
   it("writes a day the mockup's way, adding the year only when it differs", async () => {
     const { dayLabel } = await import("./format");
-    expect(dayLabel(new Date(2026, 10, 25, 9, 40).toISOString(), { now })).toBe("Wed 25 Nov");
-    expect(dayLabel(new Date(2025, 9, 2, 9, 40).toISOString(), { now })).toBe("Thu 2 Oct 2025");
+    expect(dayLabel(new Date(2026, 10, 25, 9, 40).toISOString(), { now })).toBe(
+      "Wed 25 Nov",
+    );
+    expect(dayLabel(new Date(2025, 9, 2, 9, 40).toISOString(), { now })).toBe(
+      "Thu 2 Oct 2025",
+    );
     expect(dayLabel(undefined)).toBe("—");
   });
   it("adds the clock time, and says Today for today", async () => {
     const { dayLabel } = await import("./format");
-    expect(dayLabel(new Date(2026, 10, 28, 12, 24).toISOString(), { now, time: true })).toBe("Today 12:24");
-    expect(dayLabel(new Date(2026, 9, 2, 9, 40).toISOString(), { now, time: true })).toBe("Fri 2 Oct 09:40");
+    expect(
+      dayLabel(new Date(2026, 10, 28, 12, 24).toISOString(), {
+        now,
+        time: true,
+      }),
+    ).toBe("Today 12:24");
+    expect(
+      dayLabel(new Date(2026, 9, 2, 9, 40).toISOString(), { now, time: true }),
+    ).toBe("Fri 2 Oct 09:40");
   });
 });
 
 describe("withViewerTimeZone (export file names, Detect live test D6)", () => {
   it("adds the viewer's zone to the query, keeping the filters", async () => {
     const { withViewerTimeZone } = await import("./format");
-    expect(withViewerTimeZone("/api/v1/events/export.csv", "Asia/Kolkata")).toBe(
-      "/api/v1/events/export.csv?tz=Asia%2FKolkata",
-    );
+    expect(
+      withViewerTimeZone("/api/v1/events/export.csv", "Asia/Kolkata"),
+    ).toBe("/api/v1/events/export.csv?tz=Asia%2FKolkata");
     expect(withViewerTimeZone("/x.csv?channel=usb", "Asia/Kolkata")).toBe(
       "/x.csv?channel=usb&tz=Asia%2FKolkata",
     );
@@ -488,26 +501,50 @@ describe("withViewerTimeZone (export file names, Detect live test D6)", () => {
 describe("words for stored codes (I-8 low)", () => {
   it("puts a channel code in a stored risk reason into words", async () => {
     const { riskReasonText } = await import("./format");
-    expect(riskReasonText("moved over browser_upload")).toBe("moved over browser upload");
+    expect(riskReasonText("moved over browser_upload")).toBe(
+      "moved over browser upload",
+    );
     expect(riskReasonText("moved over usb")).toBe("moved over USB");
     expect(riskReasonText("Moved over ai_prompt")).toBe("Moved over AI prompt");
-    expect(riskReasonText("moved over some_new_thing")).toBe("moved over some new thing");
-    expect(riskReasonText("moved over browser upload")).toBe("moved over browser upload");
-    expect(riskReasonText("Data classified RESTRICTED")).toBe("Data classified RESTRICTED");
+    expect(riskReasonText("moved over some_new_thing")).toBe(
+      "moved over some new thing",
+    );
+    expect(riskReasonText("moved over browser upload")).toBe(
+      "moved over browser upload",
+    );
+    expect(riskReasonText("Data classified RESTRICTED")).toBe(
+      "Data classified RESTRICTED",
+    );
   });
 
   it("names operations and outcomes in words", async () => {
     const { operationLabel, verdictOutcome } = await import("./format");
     expect(operationLabel("file_copy")).toBe("Copied");
     expect(operationLabel("brand_new_op")).toBe("Brand new op");
-    expect(verdictOutcome({ verdict: "block", enforced: false })).toBe("Would block");
-    expect(verdictOutcome({ verdict: "block", enforced: true })).toBe("Blocked");
-    expect(verdictOutcome({ verdict: "some_verdict", enforced: true })).toBe("Some verdict");
-    // Fail-open timeout: the operation went through even under a block verdict.
-    expect(verdictOutcome({ verdict: "block", enforced: false, answered_by_timeout: true })).toBe(
-      "Let through (timed out)",
+    expect(verdictOutcome({ verdict: "block", enforced: false })).toBe(
+      "Would block",
     );
+    expect(verdictOutcome({ verdict: "block", enforced: true })).toBe(
+      "Blocked",
+    );
+    expect(verdictOutcome({ verdict: "some_verdict", enforced: true })).toBe(
+      "Some verdict",
+    );
+    // Fail-open timeout: the operation went through even under a block verdict.
+    expect(
+      verdictOutcome({
+        verdict: "block",
+        enforced: false,
+        answered_by_timeout: true,
+      }),
+    ).toBe("Let through (timed out)");
     // An enforced verdict is never timeout-answered.
-    expect(verdictOutcome({ verdict: "block", enforced: true, answered_by_timeout: true })).toBe("Blocked");
+    expect(
+      verdictOutcome({
+        verdict: "block",
+        enforced: true,
+        answered_by_timeout: true,
+      }),
+    ).toBe("Blocked");
   });
 });

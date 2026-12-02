@@ -94,7 +94,9 @@ export function OutlookAddinCard({ canEdit }: { canEdit: boolean }) {
           <p>
             Token issued. It is inside this manifest and is not shown again.
           </p>
-          <Button variant="outline" size="sm"
+          <Button
+            variant="outline"
+            size="sm"
             type="button"
             onClick={() => downloadManifest(issued.manifest)}
           >
@@ -104,7 +106,9 @@ export function OutlookAddinCard({ canEdit }: { canEdit: boolean }) {
       ) : null}
       {canEdit && !noOrigin ? (
         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-          <Button variant="outline" size="sm"
+          <Button
+            variant="outline"
+            size="sm"
             type="button"
             disabled={busy || view.loading}
             onClick={() => void issue()}
@@ -112,7 +116,9 @@ export function OutlookAddinCard({ canEdit }: { canEdit: boolean }) {
             {has ? "Rotate token" : "Issue token"}
           </Button>
           {has ? (
-            <Button variant="destructive" size="sm"
+            <Button
+              variant="destructive"
+              size="sm"
               type="button"
               disabled={busy}
               onClick={() => void revoke()}
@@ -121,7 +127,10 @@ export function OutlookAddinCard({ canEdit }: { canEdit: boolean }) {
             </Button>
           ) : null}
           {message ? (
-            <span className="text-xs text-muted-foreground mt-1.5" role="status">
+            <span
+              className="text-xs text-muted-foreground mt-1.5"
+              role="status"
+            >
               {message}
             </span>
           ) : null}

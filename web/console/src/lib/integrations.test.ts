@@ -96,11 +96,24 @@ describe("clean-up tasks", () => {
 
 describe("describeConditionParts", () => {
   it("marks the deciding values and joins to the same sentence", async () => {
-    const { describeConditionParts, describeConditions } = await import("./integrations");
-    const p = { triggers: ["opened" as const], min_severity: "high", min_risk: 70, channels: ["usb"] };
+    const { describeConditionParts, describeConditions } =
+      await import("./integrations");
+    const p = {
+      triggers: ["opened" as const],
+      min_severity: "high",
+      min_risk: 70,
+      channels: ["usb"],
+    };
     const parts = describeConditionParts(p);
-    expect(parts.filter((x) => x.key).map((x) => x.text)).toEqual(["opens", "high", "70", "usb"]);
+    expect(parts.filter((x) => x.key).map((x) => x.text)).toEqual([
+      "opens",
+      "high",
+      "70",
+      "usb",
+    ]);
     expect(parts.map((x) => x.text).join("")).toBe(describeConditions(p));
-    expect(describeConditions(p)).toBe("When an incident opens, severity high or above, risk 70 or above, on usb");
+    expect(describeConditions(p)).toBe(
+      "When an incident opens, severity high or above, risk 70 or above, on usb",
+    );
   });
 });

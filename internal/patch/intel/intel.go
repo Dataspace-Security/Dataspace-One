@@ -1,4 +1,3 @@
-
 // Package intel is "update intelligence": what the newest Windows cumulative
 // updates and Windows application versions are. The connected acquisition
 // zone builds it (pmctl intel / pmctl auto) from the Microsoft Update Catalog

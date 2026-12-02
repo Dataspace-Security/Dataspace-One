@@ -70,7 +70,10 @@ const session = (role: string) => ({
 function show(role = "owner") {
   return render(
     <MemoryRouter>
-      <Developers session={session(role) as never} onUnauthenticated={() => {}} />
+      <Developers
+        session={session(role) as never}
+        onUnauthenticated={() => {}}
+      />
     </MemoryRouter>,
   );
 }
@@ -88,7 +91,13 @@ beforeEach(() => {
   );
   m.apiKeys.mockResolvedValue({ keys: [key()], scopes: [] } as never);
   m.apiKeyLimits.mockResolvedValue({
-    requests: { limit: 600, window_seconds: 60, scope: "key", observed: null, note: "no running total" },
+    requests: {
+      limit: 600,
+      window_seconds: 60,
+      scope: "key",
+      observed: null,
+      note: "no running total",
+    },
   } as never);
   m.webhooks.mockResolvedValue({ endpoints: [], events: null } as never);
   m.webhookDeliveries.mockResolvedValue([] as never);
@@ -115,7 +124,9 @@ describe("the API & developers page", () => {
     expect(document.getElementById("service-accounts")).toBeTruthy();
     await waitFor(() => expect(m.serviceAccounts).toHaveBeenCalled());
     // The form stacks its fields below sm instead of squeezing four across.
-    const grid = screen.getByLabelText("Identifier").closest('[data-slot="sa-form-grid"]') as HTMLElement;
+    const grid = screen
+      .getByLabelText("Identifier")
+      .closest('[data-slot="sa-form-grid"]') as HTMLElement;
     expect(grid.className).toMatch(/(^| )grid-cols-1( |$)/);
     expect(grid.className).toContain("sm:grid-cols-[2fr_2fr_1fr_auto]");
   });
@@ -142,16 +153,22 @@ describe("the API & developers page", () => {
     expect(await screen.findByText("Key created: splunk-pull")).toBeTruthy();
     // Partly hidden until Reveal (the mockup); Copy copies the whole key.
     expect(screen.queryByText("dsdlp_sat_SECRETVALUE_0123456789")).toBeNull();
-    expect(screen.getByLabelText("New API key, partly hidden").textContent).toMatch(
-      /^dsdlp_sat_SE•+6789$/,
-    );
+    expect(
+      screen.getByLabelText("New API key, partly hidden").textContent,
+    ).toMatch(/^dsdlp_sat_SE•+6789$/);
     expect(screen.getByRole("button", { name: /Copy/ })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Reveal" }));
     expect(screen.getByText("dsdlp_sat_SECRETVALUE_0123456789")).toBeTruthy();
     // Done waits for "I've stored this key somewhere safe".
-    const done = screen.getByRole("button", { name: "Done" }) as HTMLButtonElement;
+    const done = screen.getByRole("button", {
+      name: "Done",
+    }) as HTMLButtonElement;
     expect(done.disabled).toBe(true);
-    fireEvent.click(screen.getByRole("checkbox", { name: "I've stored this key somewhere safe" }));
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "I've stored this key somewhere safe",
+      }),
+    );
     expect(done.disabled).toBe(false);
     fireEvent.click(done);
     expect(screen.queryByText("dsdlp_sat_SECRETVALUE_0123456789")).toBeNull();
@@ -160,7 +177,9 @@ describe("the API & developers page", () => {
   it("gives an auditor a read-only page: no Create key form, no key list request", async () => {
     show("auditor");
     expect(await screen.findByText(/Read-only for your role/)).toBeTruthy();
-    const create = screen.getByRole("button", { name: /Create key/ }) as HTMLButtonElement;
+    const create = screen.getByRole("button", {
+      name: /Create key/,
+    }) as HTMLButtonElement;
     expect(create.disabled).toBe(true);
     fireEvent.click(create);
     expect(screen.queryByLabelText("Name")).toBeNull();
@@ -170,7 +189,11 @@ describe("the API & developers page", () => {
   it("says an Admin-level key waits for a second person, and shows no token", async () => {
     const msg =
       "A key with these scopes acts as an Admin, and creating that Admin-level account needs another member of this workspace to approve it. Nothing was created. Once they approve it in Change approvals, create the key again to get its token.";
-    m.createAPIKey.mockResolvedValue({ approval_id: "a-1", status: "pending", message: msg } as never);
+    m.createAPIKey.mockResolvedValue({
+      approval_id: "a-1",
+      status: "pending",
+      message: msg,
+    } as never);
     show();
     await screen.findByText("siem-export");
     fireEvent.click(screen.getByRole("button", { name: /Create key/ }));
@@ -182,13 +205,22 @@ describe("the API & developers page", () => {
   });
 
   it("names who created a key, and lays keys out as cards on a phone", async () => {
-    m.apiKeys.mockResolvedValue({ keys: [key({ created_by: "u-9" })], scopes: [] } as never);
-    m.members.mockResolvedValue([{ id: "u-9", email: "anita.m@acme.in", role: "admin" }] as never);
+    m.apiKeys.mockResolvedValue({
+      keys: [key({ created_by: "u-9" })],
+      scopes: [],
+    } as never);
+    m.members.mockResolvedValue([
+      { id: "u-9", email: "anita.m@acme.in", role: "admin" },
+    ] as never);
     const { container } = show();
     expect(await screen.findByText("anita.m")).toBeTruthy();
-    const th = Array.from(container.querySelectorAll("th")).map((t) => t.textContent);
+    const th = Array.from(container.querySelectorAll("th")).map(
+      (t) => t.textContent,
+    );
     expect(th).toContain("Created by");
-    expect(container.querySelector("table")!.className).toContain("table-cards");
+    expect(container.querySelector("table")!.className).toContain(
+      "table-cards",
+    );
     expect(container.querySelector('td[data-label="Expires"]')).not.toBeNull();
   });
 
@@ -230,11 +262,16 @@ describe("the API & developers page", () => {
     fireEvent.submit(name.closest("form")!);
     await screen.findByText("Key created: splunk-pull");
     // The token panel is still open: the new row carries the chip.
-    const row = (await screen.findByText("splunk-pull", { selector: "td *" })).closest("tr")!;
+    const row = (
+      await screen.findByText("splunk-pull", { selector: "td *" })
+    ).closest("tr")!;
     expect(within(row).getByText("Just created")).toBeTruthy();
 
     m.apiKeys.mockResolvedValue({
-      keys: [key(), { ...fresh, revoked_at: "2026-11-28T00:00:00Z", usable: false }],
+      keys: [
+        key(),
+        { ...fresh, revoked_at: "2026-11-28T00:00:00Z", usable: false },
+      ],
       scopes: [],
     } as never);
     fireEvent.click(within(row).getByRole("button", { name: /Revoke/ }));
@@ -242,10 +279,13 @@ describe("the API & developers page", () => {
     await waitFor(() => expect(m.revokeAPIKey).toHaveBeenCalledWith("k2"));
     await waitFor(() =>
       expect(
-        screen.getByText("splunk-pull", { selector: "td *" }).closest("tr")!.textContent,
+        screen.getByText("splunk-pull", { selector: "td *" }).closest("tr")!
+          .textContent,
       ).toContain("revoked"),
     );
-    const after = screen.getByText("splunk-pull", { selector: "td *" }).closest("tr")!;
+    const after = screen
+      .getByText("splunk-pull", { selector: "td *" })
+      .closest("tr")!;
     expect(within(after).queryByText("Just created")).toBeNull();
     expect(after.getAttribute("data-new")).toBeNull();
   });
@@ -263,14 +303,23 @@ describe("the API & developers page", () => {
   it("tells an analyst who manages webhooks, without asking the server for them", async () => {
     show("analyst");
     expect(
-      await screen.findByText("Webhook endpoints are managed by owners and admins."),
+      await screen.findByText(
+        "Webhook endpoints are managed by owners and admins.",
+      ),
     ).toBeTruthy();
     expect(m.webhooks).not.toHaveBeenCalled();
   });
 
   it("adds an endpoint, shows its secret once and sends a test", async () => {
     m.createWebhook.mockResolvedValue({
-      endpoint: { id: "w1", url: "https://hooks.acme.in/dss", events: [], enabled: true, failing: false, created_at: "" },
+      endpoint: {
+        id: "w1",
+        url: "https://hooks.acme.in/dss",
+        events: [],
+        enabled: true,
+        failing: false,
+        created_at: "",
+      },
       secret: "whsec_ONCE",
     } as never);
     m.testWebhook.mockResolvedValue({ ok: true, status: 200 } as never);
@@ -280,10 +329,10 @@ describe("the API & developers page", () => {
     fireEvent.change(url, { target: { value: "https://hooks.acme.in/dss" } });
     fireEvent.submit(url.closest("form")!);
     await waitFor(() =>
-      expect(m.createWebhook).toHaveBeenCalledWith("https://hooks.acme.in/dss", [
-        "incident.created",
-        "incident.resolved",
-      ]),
+      expect(m.createWebhook).toHaveBeenCalledWith(
+        "https://hooks.acme.in/dss",
+        ["incident.created", "incident.resolved"],
+      ),
     );
     expect(await screen.findByText("whsec_ONCE")).toBeTruthy();
     expect(
@@ -295,16 +344,40 @@ describe("the API & developers page", () => {
   it("says when a failing delivery is next retried, on the endpoint and in Recent deliveries", async () => {
     const next = new Date(Date.now() + 4 * 60_000).toISOString();
     m.webhooks.mockResolvedValue({
-      endpoints: [{ id: "w1", url: "https://hooks.acme.in/dss", events: ["incident.created"], enabled: true, failing: true, created_at: "" }],
+      endpoints: [
+        {
+          id: "w1",
+          url: "https://hooks.acme.in/dss",
+          events: ["incident.created"],
+          enabled: true,
+          failing: true,
+          created_at: "",
+        },
+      ],
       events: null,
     } as never);
     m.webhookDeliveries.mockResolvedValue([
-      { id: "d1", endpoint_id: "w1", host: "hooks.acme.in", event: "incident.created", state: "retrying", attempt: 3, max_attempts: 5, status: 502, next_attempt_at: next, created_at: new Date().toISOString() },
+      {
+        id: "d1",
+        endpoint_id: "w1",
+        host: "hooks.acme.in",
+        event: "incident.created",
+        state: "retrying",
+        attempt: 3,
+        max_attempts: 5,
+        status: 502,
+        next_attempt_at: next,
+        created_at: new Date().toISOString(),
+      },
     ] as never);
     const { container } = show();
-    expect(await screen.findByText(/Retrying, attempt 3 of 5 · next in 4m/)).toBeTruthy();
+    expect(
+      await screen.findByText(/Retrying, attempt 3 of 5 · next in 4m/),
+    ).toBeTruthy();
     expect(screen.getByText("next try in 4m")).toBeTruthy();
-    const deliveries = container.querySelector('section[aria-labelledby="deliveries-title"] table')!;
+    const deliveries = container.querySelector(
+      'section[aria-labelledby="deliveries-title"] table',
+    )!;
     expect(deliveries.className).toContain("table-cards");
     expect(screen.getByRole("button", { name: "Deliveries" })).toBeTruthy();
   });

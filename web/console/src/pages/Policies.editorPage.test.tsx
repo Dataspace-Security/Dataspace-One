@@ -415,7 +415,11 @@ describe("the rollout card", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Promote to broad" }));
     await waitFor(() =>
-      expect(api.promoteRollout).toHaveBeenCalledWith("r-7", false, "pilot is clean"),
+      expect(api.promoteRollout).toHaveBeenCalledWith(
+        "r-7",
+        false,
+        "pilot is clean",
+      ),
     );
     expect(
       await screen.findByText("Bundle v3 is now at the broad ring."),

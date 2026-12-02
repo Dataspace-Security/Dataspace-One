@@ -181,7 +181,11 @@ function XTick({
           {l1}
         </tspan>
         {l2 !== "" && (
-          <tspan x={x} dy={13} style={{ fill: "var(--color-muted-foreground)", fontSize: 11 }}>
+          <tspan
+            x={x}
+            dy={13}
+            style={{ fill: "var(--color-muted-foreground)", fontSize: 11 }}
+          >
             {l2}
           </tspan>
         )}
@@ -223,7 +227,11 @@ function TotalsLabel(props: unknown) {
 
 /* --- Shared tooltip content ------------------------------------------- */
 
-function rowsFor(datum: ActivityDatum, series: readonly SeriesKey[], split: boolean): TooltipRow[] {
+function rowsFor(
+  datum: ActivityDatum,
+  series: readonly SeriesKey[],
+  split: boolean,
+): TooltipRow[] {
   if (!split) return [];
   return focusRows(datum, series);
 }
@@ -336,7 +344,11 @@ function Plot({
 
   const sharedTooltip = (
     <Tooltip
-      cursor={type === "stacked" || type === "grouped" ? { rx: 6 } : { strokeDasharray: "4 4" }}
+      cursor={
+        type === "stacked" || type === "grouped"
+          ? { rx: 6 }
+          : { strokeDasharray: "4 4" }
+      }
       content={
         <HoverTip split={hasChannelSplit} series={series} range={range} />
       }
@@ -361,7 +373,10 @@ function Plot({
             {...ANIMATION}
           >
             {i === last && showTotals && (
-              <LabelList dataKey="visibleTotal" content={(p: unknown) => TotalsLabel(p)} />
+              <LabelList
+                dataKey="visibleTotal"
+                content={(p: unknown) => TotalsLabel(p)}
+              />
             )}
           </Bar>
         ))}
@@ -412,9 +427,24 @@ function Plot({
       <AreaChart data={plotData} margin={margin}>
         <defs>
           {series.map((key) => (
-            <linearGradient key={key} id={`activity-${id}-${key}`} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor={SERIES_COLORS[key]} stopOpacity={0.9} />
-              <stop offset="100%" stopColor={SERIES_COLORS[key]} stopOpacity={0.6} />
+            <linearGradient
+              key={key}
+              id={`activity-${id}-${key}`}
+              x1="0"
+              y1="0"
+              x2="0"
+              y2="1"
+            >
+              <stop
+                offset="0%"
+                stopColor={SERIES_COLORS[key]}
+                stopOpacity={0.9}
+              />
+              <stop
+                offset="100%"
+                stopColor={SERIES_COLORS[key]}
+                stopOpacity={0.6}
+              />
             </linearGradient>
           ))}
         </defs>
@@ -431,7 +461,10 @@ function Plot({
             {...ANIMATION}
           >
             {i === last && range === "7d" && (
-              <LabelList dataKey="visibleTotal" content={(p: unknown) => TotalsLabel(p)} />
+              <LabelList
+                dataKey="visibleTotal"
+                content={(p: unknown) => TotalsLabel(p)}
+              />
             )}
           </Area>
         ))}
@@ -510,7 +543,10 @@ function FocusLayer({
         }}
         aria-label="Event buckets"
       >
-        <div className="grid h-full w-full" style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}>
+        <div
+          className="grid h-full w-full"
+          style={{ gridTemplateColumns: `repeat(${n}, minmax(0, 1fr))` }}
+        >
           {data.map((d, i) => (
             <button
               key={d.t}
@@ -524,7 +560,8 @@ function FocusLayer({
               className="h-full w-full cursor-default outline-none focus-visible:outline-2 focus-visible:outline-ring"
               onFocus={() => setActive(i)}
               onBlur={(e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setActive(null);
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+                  setActive(null);
               }}
               onKeyDown={(e) => {
                 if (e.key === "ArrowRight") {
@@ -565,10 +602,10 @@ function FocusLayer({
             heading={tooltipHeading(datum.label)}
             total={datum.visibleTotal}
             delta={
-        Number.isFinite(datum.prevTotal)
-          ? datum.visibleTotal - datum.prevTotal
-          : undefined
-      }
+              Number.isFinite(datum.prevTotal)
+                ? datum.visibleTotal - datum.prevTotal
+                : undefined
+            }
             vsLabel={previousLabel(range)}
             rows={rowsFor(datum, series, hasChannelSplit)}
           />
@@ -608,7 +645,10 @@ export function ActivityChart({
     () => chartData(buckets, series),
     [buckets, series],
   );
-  const summary = React.useMemo(() => summarize(buckets, range), [buckets, range]);
+  const summary = React.useMemo(
+    () => summarize(buckets, range),
+    [buckets, range],
+  );
 
   const labeled = labeledIndexes(buckets.length, labelStep(range, below640));
   const domainMax =
@@ -637,7 +677,11 @@ export function ActivityChart({
         onOpenReport={onOpenReport}
         reportHref={reportHref}
       />
-      <div role="img" aria-label={ariaLabel(summary, range)} className="relative w-full">
+      <div
+        role="img"
+        aria-label={ariaLabel(summary, range)}
+        className="relative w-full"
+      >
         <ChartContainer
           id="sensitive-activity"
           config={CHART_CONFIG}
@@ -678,7 +722,11 @@ export function ActivityChart({
           </div>
         )}
       </div>
-      <ActivityChartTable buckets={data} series={series} ariaLabel={ariaLabel(summary, range)} />
+      <ActivityChartTable
+        buckets={data}
+        series={series}
+        ariaLabel={ariaLabel(summary, range)}
+      />
     </div>
   );
 }

@@ -542,9 +542,15 @@ function Quotas({ u }: { u: UsageReport }) {
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="bg-head">
-              <th scope="col" className={TH}>Limit</th>
-              <th scope="col" className={TH}>Plan</th>
-              <th scope="col" className={TH}>Peak</th>
+              <th scope="col" className={TH}>
+                Limit
+              </th>
+              <th scope="col" className={TH}>
+                Plan
+              </th>
+              <th scope="col" className={TH}>
+                Peak
+              </th>
               <th scope="col" className={TH}>
                 <span className="sr-only">State</span>
               </th>
@@ -612,8 +618,12 @@ function Metered({ u }: { u: UsageReport }) {
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="bg-head">
-                <th scope="col" className={TH}>Feature</th>
-                <th scope="col" className={cn(TH, "text-right")}>Endpoints</th>
+                <th scope="col" className={TH}>
+                  Feature
+                </th>
+                <th scope="col" className={cn(TH, "text-right")}>
+                  Endpoints
+                </th>
               </tr>
             </thead>
             <tbody>

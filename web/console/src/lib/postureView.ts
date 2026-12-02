@@ -89,8 +89,10 @@ export function deltaChip(
   opts: { kind: "percent" | "hours"; upIsBad: boolean },
 ): { text: string; tone: "danger" | "ok" | "neutral" } | undefined {
   if (
-    current === null || current === undefined ||
-    previous === null || previous === undefined
+    current === null ||
+    current === undefined ||
+    previous === null ||
+    previous === undefined
   )
     return undefined;
   if (opts.kind === "percent") {
@@ -138,11 +140,17 @@ export function hoursLabel(h: number): { value: string; unit: string } {
 export function destinationLabel(d: TopDestination): string {
   const detail = d.detail.trim();
   const kind = d.kind.replace(/_/g, " ");
-  if (d.channel === "usb" || d.channel === "removable" || d.kind === "removable")
+  if (
+    d.channel === "usb" ||
+    d.channel === "removable" ||
+    d.kind === "removable"
+  )
     return detail ? `USB · ${detail}` : "USB · removable drive";
-  if (!detail) return kind ? `${capitalize(kind)} destination` : "Unknown destination";
+  if (!detail)
+    return kind ? `${capitalize(kind)} destination` : "Unknown destination";
   if (d.kind === "personal") return `${detail} · personal`;
-  if (d.channel === "email" && d.kind === "external") return `${detail} recipients`;
+  if (d.channel === "email" && d.kind === "external")
+    return `${detail} recipients`;
   return detail;
 }
 

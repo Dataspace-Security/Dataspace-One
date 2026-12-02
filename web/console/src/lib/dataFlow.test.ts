@@ -107,7 +107,7 @@ describe("dataFlowCsv", () => {
     const { dataFlowCsv } = await import("./dataFlow");
     const text = dataFlowCsv([
       {
-        label: "=HYPERLINK(\"x\")",
+        label: '=HYPERLINK("x")',
         channel: "email",
         destination_kind: "",
         events: 3,
@@ -120,7 +120,9 @@ describe("dataFlowCsv", () => {
     expect(head).toBe(
       "label,channel,destination_kind,events,reached_destination,blocked,highest_risk,last_seen",
     );
-    expect(row).toBe(`"'=HYPERLINK(""x"")",email,,3,2,1,40,2026-11-25T10:00:00Z`);
+    expect(row).toBe(
+      `"'=HYPERLINK(""x"")",email,,3,2,1,40,2026-11-25T10:00:00Z`,
+    );
     expect(end).toBe("");
   });
 });

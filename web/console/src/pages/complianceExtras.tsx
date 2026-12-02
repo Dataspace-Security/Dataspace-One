@@ -79,7 +79,8 @@ export function useControlExtrasState(
   return useMemo(() => {
     const owners = new Map<string, ControlOwner>();
     const docs = new Map<string, ControlEvidenceDoc[]>();
-    for (const o of extras?.owners ?? []) owners.set(controlKey(o.framework_id, o.control_ref), o);
+    for (const o of extras?.owners ?? [])
+      owners.set(controlKey(o.framework_id, o.control_ref), o);
     for (const d of extras?.evidence ?? []) {
       const k = controlKey(d.framework_id, d.control_ref);
       docs.set(k, [...(docs.get(k) ?? []), d]);
@@ -100,13 +101,23 @@ export function manualWithDocs(
   let n = 0;
   for (const fw of frameworks)
     for (const c of fw.controls)
-      if (c.status === "manual" && (docs.get(controlKey(fw.id, c.ref))?.length ?? 0) > 0) n++;
+      if (
+        c.status === "manual" &&
+        (docs.get(controlKey(fw.id, c.ref))?.length ?? 0) > 0
+      )
+        n++;
   return n;
 }
 
 /** The Owner cell: the owner's address, or "—". Owners and admins click it
  *  to choose someone. */
-export function OwnerCell({ frameworkId, control }: { frameworkId: string; control: ComplianceControl }) {
+export function OwnerCell({
+  frameworkId,
+  control,
+}: {
+  frameworkId: string;
+  control: ComplianceControl;
+}) {
   const { owners, canEdit } = useControlExtras();
   const [open, setOpen] = useState(false);
   const owner = owners.get(controlKey(frameworkId, control.ref));
@@ -127,7 +138,11 @@ export function OwnerCell({ frameworkId, control }: { frameworkId: string; contr
         <button
           type="button"
           className="block max-w-full truncate rounded-sm text-left text-[13px] text-foreground-secondary hover:text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-          aria-label={owner ? `Owner ${owner.owner_email}, change` : `Assign an owner to ${control.title}`}
+          aria-label={
+            owner
+              ? `Owner ${owner.owner_email}, change`
+              : `Assign an owner to ${control.title}`
+          }
           onClick={() => setOpen(true)}
         >
           {text}
@@ -168,7 +183,11 @@ function OwnerDialog({
     setSaving(true);
     setError(undefined);
     try {
-      await complianceExtrasApi.setOwner(frameworkId, control.ref, value === NONE ? null : value);
+      await complianceExtrasApi.setOwner(
+        frameworkId,
+        control.ref,
+        value === NONE ? null : value,
+      );
       reload();
       toast.success(value === NONE ? "Owner cleared" : "Owner assigned");
       onClose();
@@ -245,7 +264,11 @@ export function OutsideDocsLine({
         className="mt-0.5 flex max-w-full items-center gap-1 truncate rounded-sm text-left text-[13px] font-medium text-link hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
       >
         <FileText aria-hidden="true" className="size-3.5 shrink-0" />
-        <span className="truncate">{list.length === 1 ? list[0]!.filename : `${list.length} documents on file`}</span>
+        <span className="truncate">
+          {list.length === 1
+            ? list[0]!.filename
+            : `${list.length} documents on file`}
+        </span>
       </button>
     </InfoTooltip>
   );
@@ -268,7 +291,12 @@ export function UploadButton({
       <InfoTooltip text="Uploads a document for this control, such as the approved policy; PDF, image, Word, Excel or text, up to 10 MB.">
         <button
           type="button"
-          className={buttonVariants({ variant: "outline", intent: "approve", size: "sm", className })}
+          className={buttonVariants({
+            variant: "outline",
+            intent: "approve",
+            size: "sm",
+            className,
+          })}
           onClick={() => setOpen(true)}
         >
           <Upload aria-hidden="true" />
@@ -276,7 +304,11 @@ export function UploadButton({
         </button>
       </InfoTooltip>
       {open ? (
-        <UploadDialog frameworkId={frameworkId} control={control} onClose={() => setOpen(false)} />
+        <UploadDialog
+          frameworkId={frameworkId}
+          control={control}
+          onClose={() => setOpen(false)}
+        />
       ) : null}
     </>
   );
@@ -294,7 +326,16 @@ function UploadDialog({
   const { extras, reload } = useControlExtras();
   const limits = extras?.limits ?? {
     max_bytes: 10 << 20,
-    extensions: [".pdf", ".png", ".jpg", ".jpeg", ".docx", ".xlsx", ".txt", ".csv"],
+    extensions: [
+      ".pdf",
+      ".png",
+      ".jpg",
+      ".jpeg",
+      ".docx",
+      ".xlsx",
+      ".txt",
+      ".csv",
+    ],
   };
   const input = useRef<HTMLInputElement>(null);
   const [file, setFile] = useState<File>();
@@ -311,12 +352,19 @@ function UploadDialog({
     setBusy(true);
     setError(undefined);
     try {
-      const doc = await complianceExtrasApi.upload(frameworkId, control.ref, file!, note);
+      const doc = await complianceExtrasApi.upload(
+        frameworkId,
+        control.ref,
+        file!,
+        note,
+      );
       reload();
       toast.success(`${doc.filename} uploaded`);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not upload the file");
+      setError(
+        err instanceof Error ? err.message : "Could not upload the file",
+      );
     } finally {
       setBusy(false);
     }
@@ -345,7 +393,8 @@ function UploadDialog({
               }}
             />
             <p className="text-[12.5px] text-muted-foreground">
-              PDF, PNG, JPEG, DOCX, XLSX, TXT or CSV, up to {Math.round(limits.max_bytes / 1048576)} MB. Kept in this
+              PDF, PNG, JPEG, DOCX, XLSX, TXT or CSV, up to{" "}
+              {Math.round(limits.max_bytes / 1048576)} MB. Kept in this
               workspace only.
             </p>
           </div>
@@ -360,8 +409,9 @@ function UploadDialog({
             />
           </div>
           <p className="text-[12.5px] text-foreground-secondary">
-            The document is listed with this control and in report packs as outside evidence. The product does not check
-            it, so the control stays “Outside evidence”, not “Evidenced”.
+            The document is listed with this control and in report packs as
+            outside evidence. The product does not check it, so the control
+            stays “Outside evidence”, not “Evidenced”.
           </p>
           {error ? (
             <p role="alert" className="text-[13px] text-destructive-text">
@@ -373,7 +423,12 @@ function UploadDialog({
           <Button variant="outline" intent="neutral" onClick={onClose}>
             Cancel
           </Button>
-          <Button intent="approve" variant="outline" onClick={send} disabled={busy || !file}>
+          <Button
+            intent="approve"
+            variant="outline"
+            onClick={send}
+            disabled={busy || !file}
+          >
             <Upload aria-hidden="true" />
             {busy ? "Uploading…" : "Upload"}
           </Button>
@@ -385,7 +440,13 @@ function UploadDialog({
 
 /** The documents on file, for the control's sheet: download for every
  *  reader, delete for owners and admins. */
-export function OutsideDocsList({ frameworkId, control }: { frameworkId: string; control: ComplianceControl }) {
+export function OutsideDocsList({
+  frameworkId,
+  control,
+}: {
+  frameworkId: string;
+  control: ComplianceControl;
+}) {
   const { docs, canEdit, reload } = useControlExtras();
   const list = docs.get(controlKey(frameworkId, control.ref)) ?? [];
   const [busy, setBusy] = useState<string>();
@@ -398,7 +459,9 @@ export function OutsideDocsList({ frameworkId, control }: { frameworkId: string;
       reload();
       toast.success(`${d.filename} deleted`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not delete the document");
+      toast.error(
+        err instanceof Error ? err.message : "Could not delete the document",
+      );
     } finally {
       setBusy(undefined);
     }
@@ -406,26 +469,47 @@ export function OutsideDocsList({ frameworkId, control }: { frameworkId: string;
 
   return (
     <div className="flex flex-col gap-2">
-      <h4 className="text-[13px] font-semibold text-foreground">Outside evidence on file</h4>
+      <h4 className="text-[13px] font-semibold text-foreground">
+        Outside evidence on file
+      </h4>
       {list.length === 0 ? (
         <p className="text-sm text-foreground-secondary">
-          Nothing uploaded yet.{canEdit ? " Use Upload on the control’s row to add a document." : ""}
+          Nothing uploaded yet.
+          {canEdit ? " Use Upload on the control’s row to add a document." : ""}
         </p>
       ) : (
         <ul className="flex flex-col gap-2">
           {list.map((d) => (
-            <li key={d.id} className="rounded-lg border border-border bg-background p-3">
+            <li
+              key={d.id}
+              className="rounded-lg border border-border bg-background p-3"
+            >
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
-                  <div className="truncate text-sm font-medium text-foreground" title={d.filename}>
+                  <div
+                    className="truncate text-sm font-medium text-foreground"
+                    title={d.filename}
+                  >
                     {d.filename}
                   </div>
                   <div className="text-[12.5px] text-foreground-secondary">
-                    {formatBytes(d.size_bytes)} · {new Date(d.uploaded_at).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                    {formatBytes(d.size_bytes)} ·{" "}
+                    {new Date(d.uploaded_at).toLocaleDateString("en-IN", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    })}
                     {d.uploaded_by_email ? ` · ${d.uploaded_by_email}` : ""}
                   </div>
-                  {d.note ? <div className="mt-1 text-[12.5px] text-foreground-secondary">{d.note}</div> : null}
-                  <div className="mt-1 font-mono text-[11.5px] text-muted-foreground" title={d.sha256}>
+                  {d.note ? (
+                    <div className="mt-1 text-[12.5px] text-foreground-secondary">
+                      {d.note}
+                    </div>
+                  ) : null}
+                  <div
+                    className="mt-1 font-mono text-[11.5px] text-muted-foreground"
+                    title={d.sha256}
+                  >
                     SHA-256 {d.sha256.slice(0, 12)}…{d.sha256.slice(-4)}
                   </div>
                 </div>
@@ -433,7 +517,10 @@ export function OutsideDocsList({ frameworkId, control }: { frameworkId: string;
                   <InfoTooltip text="Downloads the document; the download is recorded in the audit log.">
                     <a
                       href={evidenceDownloadURL(d.id)}
-                      className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+                      className={buttonVariants({
+                        variant: "ghost",
+                        size: "icon-sm",
+                      })}
                       aria-label={`Download ${d.filename}`}
                     >
                       <Download aria-hidden="true" />
@@ -443,7 +530,10 @@ export function OutsideDocsList({ frameworkId, control }: { frameworkId: string;
                     <InfoTooltip text="Deletes the document; refused while a legal hold is in force.">
                       <button
                         type="button"
-                        className={buttonVariants({ variant: "ghost", size: "icon-sm" })}
+                        className={buttonVariants({
+                          variant: "ghost",
+                          size: "icon-sm",
+                        })}
                         aria-label={`Delete ${d.filename}`}
                         disabled={busy === d.id}
                         onClick={() => setDeleting(d)}
@@ -459,16 +549,20 @@ export function OutsideDocsList({ frameworkId, control }: { frameworkId: string;
         </ul>
       )}
       <p className="text-[12.5px] text-muted-foreground">
-        Report packs list these documents with the control. The product does not check them, so the control is not
-        counted as evidenced.
+        Report packs list these documents with the control. The product does not
+        check them, so the control is not counted as evidenced.
       </p>
-      <AlertDialog open={deleting !== undefined} onOpenChange={(o) => o || setDeleting(undefined)}>
+      <AlertDialog
+        open={deleting !== undefined}
+        onOpenChange={(o) => o || setDeleting(undefined)}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete “{deleting?.filename}”?</AlertDialogTitle>
             <AlertDialogDescription>
-              It is removed from this control and from report packs generated from now on. Packs already generated keep
-              listing it. The deletion is recorded in the audit log.
+              It is removed from this control and from report packs generated
+              from now on. Packs already generated keep listing it. The deletion
+              is recorded in the audit log.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

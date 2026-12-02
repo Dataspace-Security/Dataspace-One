@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { addinDeployment, bucketByLocalDay, localDayKey, shortLag, twoStepLabel } from "./api-p9";
+import {
+  addinDeployment,
+  bucketByLocalDay,
+  localDayKey,
+  shortLag,
+  twoStepLabel,
+} from "./api-p9";
 
 describe("bucketByLocalDay", () => {
   it("groups hours into the reader's last N days, oldest first, zero-filled", () => {
@@ -25,8 +31,12 @@ describe("addinDeployment", () => {
   it("reads the token's last mail check, not just whether one was issued", () => {
     expect(addinDeployment(null, now).state).toBe("not_set_up");
     expect(addinDeployment({}, now).state).toBe("not_seen");
-    expect(addinDeployment({ last_used_at: "2026-11-27T11:58:00Z" }, now).state).toBe("deployed");
-    expect(addinDeployment({ last_used_at: "2026-11-01T00:00:00Z" }, now).state).toBe("idle");
+    expect(
+      addinDeployment({ last_used_at: "2026-11-27T11:58:00Z" }, now).state,
+    ).toBe("deployed");
+    expect(
+      addinDeployment({ last_used_at: "2026-11-01T00:00:00Z" }, now).state,
+    ).toBe("idle");
   });
 });
 

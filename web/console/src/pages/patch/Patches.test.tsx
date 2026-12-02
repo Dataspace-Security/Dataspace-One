@@ -41,7 +41,7 @@ vi.mock("../../lib/api", async () => {
     api: new Proxy(actual.api, {
       get: (t, name: string) =>
         name === "patchNeeded" || name === "patchDeployments"
-          ? () => new Promise(() => { })
+          ? () => new Promise(() => {})
           : (t as Record<string, unknown>)[name],
     }),
   };
@@ -142,7 +142,7 @@ function renderAt(path: string, role = "owner") {
             path="/patches/:tab"
             element={
               <>
-                <Patches session={session} onUnauthenticated={() => { }} />
+                <Patches session={session} onUnauthenticated={() => {}} />
                 <Where />
               </>
             }
@@ -164,9 +164,9 @@ beforeEach(() => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      observe() { }
-      unobserve() { }
-      disconnect() { }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
     },
   );
   vi.mocked(patchLiveApi.updates).mockResolvedValue({
@@ -212,7 +212,9 @@ describe("Patches tabs", () => {
     expect(screen.getByText("exceptions panel")).toBeTruthy();
     expect(screen.getByText("controls panel")).toBeTruthy();
     expect(
-      screen.getByRole("tab", { name: "Automation & rules" }).getAttribute("data-state"),
+      screen
+        .getByRole("tab", { name: "Automation & rules" })
+        .getAttribute("data-state"),
     ).toBe("active");
   });
 
@@ -253,7 +255,10 @@ describe("Patches tabs", () => {
     vi.mocked(patchLiveApi.updates).mockResolvedValue({
       compliance,
       updates: [
-        { ...update("p9", "Chrome 131", "approved"), package_state: "approved" as const },
+        {
+          ...update("p9", "Chrome 131", "approved"),
+          package_state: "approved" as const,
+        },
       ],
       groups: [],
       classifications: [],
@@ -322,7 +327,10 @@ describe("Patches tabs", () => {
     vi.mocked(patchLiveApi.updates).mockResolvedValue({
       compliance,
       updates: [
-        { ...update("p1", "Cumulative Update for Windows 11", "needed"), kb: "KB5044284" },
+        {
+          ...update("p1", "Cumulative Update for Windows 11", "needed"),
+          kb: "KB5044284",
+        },
         { ...update("p2", "Chrome 131", "needed"), cves: ["CVE-2026-1234"] },
         update("p3", "7-Zip 24.08", "needed"),
       ],
@@ -331,7 +339,9 @@ describe("Patches tabs", () => {
       kev_import: null,
     });
     renderAt("/patches/needed");
-    const search = await screen.findByRole("textbox", { name: "Search patches" });
+    const search = await screen.findByRole("textbox", {
+      name: "Search patches",
+    });
     expect(await screen.findByText("7-Zip 24.08")).toBeTruthy();
     const calls = vi.mocked(patchLiveApi.updates).mock.calls.length;
     fireEvent.change(search, { target: { value: "kb5044" } });
@@ -344,7 +354,8 @@ describe("Patches tabs", () => {
     expect(vi.mocked(patchLiveApi.updates).mock.calls.length).toBe(calls);
     // The status filter keeps its address and its meaning.
     expect(
-      (screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement).value,
+      (screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement)
+        .value,
     ).toBe("needed");
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     expect((search as HTMLInputElement).value).toBe("");
@@ -359,7 +370,13 @@ describe("Patches tabs", () => {
           ...update("p1", "Cumulative Update for Windows 11", "needed"),
           kb: "KB5044284",
           version: "26100.2314",
-          cves: ["CVE-2026-1", "CVE-2026-2", "CVE-2026-3", "CVE-2026-4", "CVE-2026-5"],
+          cves: [
+            "CVE-2026-1",
+            "CVE-2026-2",
+            "CVE-2026-3",
+            "CVE-2026-4",
+            "CVE-2026-5",
+          ],
         },
       ],
       groups: [],
@@ -367,12 +384,16 @@ describe("Patches tabs", () => {
       kev_import: null,
     });
     renderAt("/patches/needed");
-    const pkg = (await screen.findByText("Cumulative Update for Windows 11")).closest("td")!;
+    const pkg = (
+      await screen.findByText("Cumulative Update for Windows 11")
+    ).closest("td")!;
     expect(pkg.textContent).toContain("KB5044284 · Contoso · ");
     expect(pkg.textContent).toContain("26100.2314");
     // The package cell carries the CVEs below 1440 (no CVEs column there).
     const cves = pkg.querySelector('[data-slot="package-cves"]')!;
-    expect(cves.textContent).toBe("CVE-2026-1, CVE-2026-2, CVE-2026-3, CVE-2026-4 +1");
+    expect(cves.textContent).toBe(
+      "CVE-2026-1, CVE-2026-2, CVE-2026-3, CVE-2026-4 +1",
+    );
     expect(cves.className).toContain("min-[1440px]:hidden");
     // From 1440 the CVEs column shows the first and how many more, with
     // every ID in its tooltip.
@@ -395,7 +416,14 @@ describe("Patches tabs", () => {
   it("shows — for KEV and restart pending while they are unknown, never 0 (FL-3)", async () => {
     // Patches approved, but no KEV list and no device inventory yet.
     vi.mocked(patchLiveApi.updates).mockResolvedValue({
-      compliance: { ...compliance, approved_packages: 3, compliant: 0, missing: 0, unknown: 4, percent: 0 },
+      compliance: {
+        ...compliance,
+        approved_packages: 3,
+        compliant: 0,
+        missing: 0,
+        unknown: 4,
+        percent: 0,
+      },
       updates: [],
       groups: [],
       classifications: [],
@@ -404,8 +432,14 @@ describe("Patches tabs", () => {
     renderAt("/patches/needed");
     await screen.findByText("fully patched");
     const cell = (label: string) =>
-      screen.getByRole("group", { name: "Patch compliance" }).querySelector(`[aria-label="${label}"]`)!;
-    for (const label of ["KEV still missing", "restart pending", "devices need updates"]) {
+      screen
+        .getByRole("group", { name: "Patch compliance" })
+        .querySelector(`[aria-label="${label}"]`)!;
+    for (const label of [
+      "KEV still missing",
+      "restart pending",
+      "devices need updates",
+    ]) {
       expect(cell(label).textContent).toContain("—");
       expect(cell(label).textContent).not.toMatch(/(^|\D)0(\D|$)/);
     }
@@ -413,17 +447,29 @@ describe("Patches tabs", () => {
 
   it("shows the KEV and restart figures once a KEV list and an inventory exist", async () => {
     vi.mocked(patchLiveApi.updates).mockResolvedValue({
-      compliance: { ...compliance, approved_packages: 3, kev_outstanding: 0, reboot_pending: 1 },
+      compliance: {
+        ...compliance,
+        approved_packages: 3,
+        kev_outstanding: 0,
+        reboot_pending: 1,
+      },
       updates: [],
       groups: [],
       classifications: [],
-      kev_import: { catalog_version: "2026.11.28", imported_at: new Date().toISOString() } as never,
+      kev_import: {
+        catalog_version: "2026.11.28",
+        imported_at: new Date().toISOString(),
+      } as never,
     });
     renderAt("/patches/needed");
     await screen.findByText("fully patched");
     const row = screen.getByRole("group", { name: "Patch compliance" });
-    expect(row.querySelector('[aria-label="KEV still missing"]')!.textContent).toContain("0");
-    expect(row.querySelector('[aria-label="restart pending"]')!.textContent).toContain("1");
+    expect(
+      row.querySelector('[aria-label="KEV still missing"]')!.textContent,
+    ).toContain("0");
+    expect(
+      row.querySelector('[aria-label="restart pending"]')!.textContent,
+    ).toContain("1");
   });
 
   it("marks a known-exploited row and colours each row action by its purpose", async () => {
@@ -445,10 +491,15 @@ describe("Patches tabs", () => {
       kev_import: null,
     });
     renderAt("/patches/needed?status=approved");
-    const kevRow = (await screen.findByText("KB5051987 cumulative update")).closest("tr")!;
+    const kevRow = (
+      await screen.findByText("KB5051987 cumulative update")
+    ).closest("tr")!;
     expect(kevRow.getAttribute("data-kev")).toBe("true");
     expect(
-      within(kevRow).getByText("Known exploited").closest('[data-slot="status-chip"]')!.getAttribute("data-variant"),
+      within(kevRow)
+        .getByText("Known exploited")
+        .closest('[data-slot="status-chip"]')!
+        .getAttribute("data-variant"),
     ).toBe("tint");
     expect(within(kevRow).getByText("KEV")).toBeTruthy();
     // Deploy is the main action on a known-exploited row, a quiet one elsewhere.
@@ -456,16 +507,24 @@ describe("Patches tabs", () => {
     expect(deployKev.getAttribute("data-intent")).toBeNull();
     // The rest sit behind the row's ⋯ (patches.html: one button per row).
     fireEvent.pointerDown(
-      within(kevRow).getByRole("button", { name: /More actions for KB5051987/ }),
+      within(kevRow).getByRole("button", {
+        name: /More actions for KB5051987/,
+      }),
       { button: 0, ctrlKey: false },
     );
-    const items = (await screen.findAllByRole("menuitem")).map((m) => m.textContent);
+    const items = (await screen.findAllByRole("menuitem")).map(
+      (m) => m.textContent,
+    );
     expect(items).toEqual(["Defer", "Expedite now", "CVEs", "Request import"]);
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
     const plainRow = screen.getByText("Chrome 131").closest("tr")!;
     expect(plainRow.getAttribute("data-kev")).toBeNull();
     expect(
-      within(plainRow).getByRole("button", { name: "Deploy" }).getAttribute("data-intent"),
+      within(plainRow)
+        .getByRole("button", { name: "Deploy" })
+        .getAttribute("data-intent"),
     ).toBe("neutral");
   });
 });
@@ -475,7 +534,10 @@ describe("Patches: gaps-p7 additions", () => {
     vi.mocked(patchLiveApi.updates).mockResolvedValue({
       compliance,
       updates: [
-        { ...update("p1", "Cumulative Update for Windows 11", "needed"), approvals_required: 2 },
+        {
+          ...update("p1", "Cumulative Update for Windows 11", "needed"),
+          approvals_required: 2,
+        },
         update("p2", "Chrome 131", "needed"),
       ],
       groups: [],
@@ -483,23 +545,34 @@ describe("Patches: gaps-p7 additions", () => {
       kev_import: null,
     });
     renderAt("/patches/needed");
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select every patch shown" }));
+    fireEvent.click(
+      await screen.findByRole("checkbox", { name: "Select every patch shown" }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Approve…" }));
-    expect(await screen.findByText(/needs 2 people at this severity/)).toBeTruthy();
+    expect(
+      await screen.findByText(/needs 2 people at this severity/),
+    ).toBeTruthy();
     expect(screen.getByText(/one approval publishes it/)).toBeTruthy();
     fireEvent.change(screen.getByRole("textbox", { name: "Search patches" }), {
       target: { value: "nothing matches this" },
     });
     // The page is still there (no TypeError), and the confirm is gone.
-    expect(screen.getByRole("textbox", { name: "Search patches" })).toBeTruthy();
-    await waitFor(() => expect(screen.queryByText(/one approval publishes it/)).toBeNull());
+    expect(
+      screen.getByRole("textbox", { name: "Search patches" }),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(screen.queryByText(/one approval publishes it/)).toBeNull(),
+    );
   });
 
   it("filters by the OS each package names", async () => {
     vi.mocked(patchLiveApi.updates).mockResolvedValue({
       compliance,
       updates: [
-        { ...update("p1", "Cumulative Update for Windows 11", "needed"), os: "windows" },
+        {
+          ...update("p1", "Cumulative Update for Windows 11", "needed"),
+          os: "windows",
+        },
         { ...update("p2", "Zoom Workplace", "needed"), os: "linux" },
       ],
       groups: [],
@@ -508,7 +581,9 @@ describe("Patches: gaps-p7 additions", () => {
       kev_import: null,
     });
     renderAt("/patches/needed");
-    const os = (await screen.findByRole("combobox", { name: "OS" })) as HTMLSelectElement;
+    const os = (await screen.findByRole("combobox", {
+      name: "OS",
+    })) as HTMLSelectElement;
     fireEvent.change(os, { target: { value: "linux" } });
     expect(screen.getByText("Zoom Workplace")).toBeTruthy();
     expect(screen.queryByText("Cumulative Update for Windows 11")).toBeNull();
@@ -526,7 +601,11 @@ describe("Patches: gaps-p7 additions", () => {
     const table = (await screen.findByText("Chrome 131")).closest("table")!;
     const running = screen.getByRole("region", { name: "Running now" });
     const rings = screen.getByRole("region", { name: "Rings and windows" });
-    expect(table.compareDocumentPosition(running) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(running.compareDocumentPosition(rings) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(
+      table.compareDocumentPosition(running) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      running.compareDocumentPosition(rings) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });

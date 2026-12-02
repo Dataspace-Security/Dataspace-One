@@ -92,7 +92,9 @@ describe("series", () => {
     expect(peakLabel(series, "24h", NOW)).toBe("peak 10:00 · 212 events");
     // The last bucket is today, as the chart labels it.
     expect(peakLabel([0, 0, 1], "7d", NOW)).toBe("peak today · 1 event");
-    expect(peakLabel([0, 31, 2], "7d", NOW)).toBe("peak Tue 29 Sep · 31 events");
+    expect(peakLabel([0, 31, 2], "7d", NOW)).toBe(
+      "peak Tue 29 Sep · 31 events",
+    );
     expect(peakLabel([0, 0, 0], "24h", NOW)).toBe("no events");
     expect(peakLabel([], "24h", NOW)).toBe("no events");
   });
@@ -294,7 +296,10 @@ describe("needsYou", () => {
   // D2: a request the viewer may not approve (a grant that would elevate
   // them, or one filed with a token they minted) is not "waiting on you".
   it("counts only the change requests the viewer may approve", () => {
-    const change = (id: string, c: Partial<ChangeApproval>): ChangeApproval => ({
+    const change = (
+      id: string,
+      c: Partial<ChangeApproval>,
+    ): ChangeApproval => ({
       id,
       action: "role.grant_admin",
       params: {},
@@ -313,7 +318,10 @@ describe("needsYou", () => {
         change("own", { requested_by: "u-me" }),
         change("elevates-me", { may_approve: false }),
         change("minted", { requested_by: "u-key", may_approve: false }),
-        change("yes", { may_approve: true, requested_by_email: "ravi@acme.in" }),
+        change("yes", {
+          may_approve: true,
+          requested_by_email: "ravi@acme.in",
+        }),
       ],
       now: NOW,
     });
@@ -335,8 +343,15 @@ describe("needsYou", () => {
 });
 
 describe("Needs attention: each device reported once (O3, O6)", () => {
-  const gap = (kind: string, severity: "critical" | "warning" | "info" = "warning") => ({
-    kind, severity, title: kind, detail: "", fix: "",
+  const gap = (
+    kind: string,
+    severity: "critical" | "warning" | "info" = "warning",
+  ) => ({
+    kind,
+    severity,
+    title: kind,
+    detail: "",
+    fix: "",
   });
   // 14 devices: 3 silent (2 of them 60+ days), one of those also with a
   // stale extension gap; 2 checking in with real gaps; 1 with OCR only.
@@ -346,12 +361,32 @@ describe("Needs attention: each device reported once (O3, O6)", () => {
     with_gaps: 5,
     by_kind: { silent: 3, extension_missing: 2, cannot_block: 1 },
     devices: [
-      { device_id: "s1", hostname: "s1", os: "windows", gaps: [gap("silent"), gap("extension_missing")] },
+      {
+        device_id: "s1",
+        hostname: "s1",
+        os: "windows",
+        gaps: [gap("silent"), gap("extension_missing")],
+      },
       { device_id: "s2", hostname: "s2", os: "windows", gaps: [gap("silent")] },
       { device_id: "s3", hostname: "s3", os: "windows", gaps: [gap("silent")] },
-      { device_id: "a", hostname: "a", os: "windows", gaps: [gap("extension_missing")] },
-      { device_id: "b", hostname: "b", os: "linux", gaps: [gap("cannot_block", "critical")] },
-      { device_id: "o", hostname: "o", os: "linux", gaps: [gap("ocr_unavailable", "info")] },
+      {
+        device_id: "a",
+        hostname: "a",
+        os: "windows",
+        gaps: [gap("extension_missing")],
+      },
+      {
+        device_id: "b",
+        hostname: "b",
+        os: "linux",
+        gaps: [gap("cannot_block", "critical")],
+      },
+      {
+        device_id: "o",
+        hostname: "o",
+        os: "linux",
+        gaps: [gap("ocr_unavailable", "info")],
+      },
     ],
   } as never;
 
@@ -373,7 +408,9 @@ describe("Needs attention: each device reported once (O3, O6)", () => {
     });
     expect(byKey.coverage!.sub).not.toContain("not checking in");
     // 3 silent: 1 under 60 days, 2 lost contact -- never the same device twice.
-    expect(byKey.devices).toMatchObject({ title: "1 device has not checked in today" });
+    expect(byKey.devices).toMatchObject({
+      title: "1 device has not checked in today",
+    });
     expect(byKey["lost-contact"]).toMatchObject({
       label: "Lost contact 60+ days",
       title: "2 devices have not checked in for 60 days or more",
@@ -386,9 +423,15 @@ describe("Needs attention: each device reported once (O3, O6)", () => {
     const rows = needsYou({
       summary: { incidents_overdue: 0, devices: 14, devices_seen_today: 0 },
       coverage: {
-        silent_hours: 24, live: 0, with_gaps: 14, by_kind: { silent: 14 },
+        silent_hours: 24,
+        live: 0,
+        with_gaps: 14,
+        by_kind: { silent: 14 },
         devices: Array.from({ length: 14 }, (_, i) => ({
-          device_id: `d${i}`, hostname: `d${i}`, os: "windows", gaps: [gap("silent")],
+          device_id: `d${i}`,
+          hostname: `d${i}`,
+          os: "windows",
+          gaps: [gap("silent")],
         })),
       } as never,
       lostContact: 0,

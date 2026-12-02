@@ -50,7 +50,10 @@ export function matchesFilter(g: FimGroup, f: FimFilter): boolean {
 export function whenWords(iso: string, now = new Date()): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const time = d.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
   const day = new Date(now);
   if (d.toDateString() === day.toDateString()) return `Today, ${time}`;
   day.setDate(day.getDate() - 1);
@@ -59,15 +62,32 @@ export function whenWords(iso: string, now = new Date()): string {
 }
 
 /** The rows a day shows: the visible ones, plus updates-only ones when asked. */
-export function dayRows(day: FimDay, f: FimFilter, withUpdates: boolean): FimGroup[] {
+export function dayRows(
+  day: FimDay,
+  f: FimFilter,
+  withUpdates: boolean,
+): FimGroup[] {
   return day.groups
     .filter((g) => withUpdates || !fullySuppressed(g))
     .filter((g) => matchesFilter(g, f));
 }
 
 /** The CSV of the changes shown: one line per file per day. */
-export function fimCsv(days: FimDay[], f: FimFilter, withUpdates: boolean): string {
-  const head = ["day", "last_change", "device", "path", "change", "category", "count", "by_updates"];
+export function fimCsv(
+  days: FimDay[],
+  f: FimFilter,
+  withUpdates: boolean,
+): string {
+  const head = [
+    "day",
+    "last_change",
+    "device",
+    "path",
+    "change",
+    "category",
+    "count",
+    "by_updates",
+  ];
   const lines: string[] = [head.join(",")];
   for (const day of days)
     for (const g of dayRows(day, f, withUpdates))
@@ -80,7 +100,9 @@ export function fimCsv(days: FimDay[], f: FimFilter, withUpdates: boolean): stri
           changeBadge(g.kind).label,
           g.category,
           g.count,
-          g.suppressed_count > 0 ? `${g.suppressed_count} by ${suppressedLabel(g.suppressed)}` : "",
+          g.suppressed_count > 0
+            ? `${g.suppressed_count} by ${suppressedLabel(g.suppressed)}`
+            : "",
         ]
           // Paths and hostnames come from devices: the shared guard.
           .map(csvCell)

@@ -2,11 +2,18 @@
 // Deleting an auto-approve rule can't be undone, so it takes a confirmation
 // that names the rule before the DELETE is sent.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 
 vi.mock("../../lib/patchLive", async () => {
-  const actual =
-    await vi.importActual<typeof import("../../lib/patchLive")>("../../lib/patchLive");
+  const actual = await vi.importActual<typeof import("../../lib/patchLive")>(
+    "../../lib/patchLive",
+  );
   return {
     ...actual,
     patchLiveApi: {
@@ -65,8 +72,12 @@ describe("Auto-approve rules", () => {
     await screen.findByText("Critical security");
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     expect(patchLiveApi.deleteRule).not.toHaveBeenCalled();
-    const confirm = screen.getByRole("button", { name: "Confirm delete “Critical security”" });
+    const confirm = screen.getByRole("button", {
+      name: "Confirm delete “Critical security”",
+    });
     fireEvent.click(confirm);
-    await waitFor(() => expect(patchLiveApi.deleteRule).toHaveBeenCalledWith("r1"));
+    await waitFor(() =>
+      expect(patchLiveApi.deleteRule).toHaveBeenCalledWith("r1"),
+    );
   });
 });

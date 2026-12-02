@@ -56,15 +56,15 @@ func (s *Server) handleReportPackSigningKey(w http.ResponseWriter, r *http.Reque
 	keyID, publicB64, ok := s.reportPacks.SigningKey()
 	if !ok {
 		writeJSON(w, r, http.StatusOK, map[string]any{
-		"signed": false,
-		"note":   "this deployment has no patch signing key loaded; generated packs are unsigned, their SHA-256 stands alone",
-	})
+			"signed": false,
+			"note":   "this deployment has no patch signing key loaded; generated packs are unsigned, their SHA-256 stands alone",
+		})
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
-		"signed":           true,
-		"key_id":           keyID,
-		"public_key":       publicB64,
+		"signed":            true,
+		"key_id":            keyID,
+		"public_key":        publicB64,
 		"public_key_format": "base64-raw-ed25519",
 	})
 }

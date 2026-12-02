@@ -12,16 +12,16 @@ import (
 
 // NetworkLimit is one fleet or per-site bandwidth limit row.
 type NetworkLimit struct {
-	ID               uuid.UUID `json:"id"`
-	TenantID         uuid.UUID `json:"tenant_id"`
-	Scope            string    `json:"scope"`            // "fleet" | "site"
-	Site             string    `json:"site,omitempty"`   // set when scope = "site"
-	DownloadCapKbps  int       `json:"download_cap_kbps"` // 0 = unlimited
-	SpeedLimitKbps   int       `json:"speed_limit_kbps"`  // 0 = unlimited
-	OverrideParent   bool      `json:"override_parent"`
-	CreatedBy        string    `json:"created_by"`
-	CreatedAt        time.Time `json:"created_at"`
-	UpdatedAt        time.Time `json:"updated_at"`
+	ID              uuid.UUID `json:"id"`
+	TenantID        uuid.UUID `json:"tenant_id"`
+	Scope           string    `json:"scope"`             // "fleet" | "site"
+	Site            string    `json:"site,omitempty"`    // set when scope = "site"
+	DownloadCapKbps int       `json:"download_cap_kbps"` // 0 = unlimited
+	SpeedLimitKbps  int       `json:"speed_limit_kbps"`  // 0 = unlimited
+	OverrideParent  bool      `json:"override_parent"`
+	CreatedBy       string    `json:"created_by"`
+	CreatedAt       time.Time `json:"created_at"`
+	UpdatedAt       time.Time `json:"updated_at"`
 }
 
 // FleetDownloadCap returns the tenant's fleet-wide download cap (0 = none set).

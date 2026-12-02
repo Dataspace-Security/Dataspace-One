@@ -118,12 +118,7 @@ import {
   useEmergencyStop,
   type EmergencyStopControl,
 } from "../components/EmergencyStop";
-import {
-  bandOf,
-  channelLabel,
-  pluralize,
-  relativeTime,
-} from "../lib/format";
+import { bandOf, channelLabel, pluralize, relativeTime } from "../lib/format";
 import { severityLabel } from "../lib/patchNeeded";
 import type { PatchNeededPackage } from "../lib/api";
 import { cn } from "../lib/utils";
@@ -181,7 +176,6 @@ function readChartType(): ActivityChartType {
     return "stacked";
   }
 }
-
 
 /**
  * Overview (/): "how protected are we, what changed this window, and what
@@ -416,7 +410,11 @@ export function Dashboard({
     return (
       <>
         <PageHeader title="Overview" />
-        <ErrorState what="the overview" hint={summary.error} onRetry={refresh} />
+        <ErrorState
+          what="the overview"
+          hint={summary.error}
+          onRetry={refresh}
+        />
       </>
     );
   }
@@ -475,7 +473,10 @@ export function Dashboard({
     // set to Enforce, the server's own figure (GET /home).
     devicesEnforcing:
       home.data && home.data.counts.in_enforce_mode !== undefined
-        ? { enforcing: home.data.counts.in_enforce_mode, live: home.data.counts.live }
+        ? {
+            enforcing: home.data.counts.in_enforce_mode,
+            live: home.data.counts.live,
+          }
         : undefined,
     incidents: incidents.data,
     patches: patches.data,
@@ -489,7 +490,9 @@ export function Dashboard({
       ? {
           buckets: makeBuckets({
             range: range as ActivityRange,
-            channels: s.events_series_by_channel as Partial<Record<ChannelKey, number[]>>,
+            channels: s.events_series_by_channel as Partial<
+              Record<ChannelKey, number[]>
+            >,
             // The previous period as one series: the per-bucket delta reads
             // its total only.
             prevChannels: s.events_series_prev
@@ -514,8 +517,7 @@ export function Dashboard({
       {summary.error ? (
         <div role="status">
           <p className="tile-note" style={{ marginTop: 8 }}>
-            {summary.error} — what is shown is from the last successful
-            load.
+            {summary.error} — what is shown is from the last successful load.
             <Button variant="outline" size="sm" onClick={refresh}>
               Retry
             </Button>
@@ -567,7 +569,9 @@ export function Dashboard({
       <PipelineTiles pipeline={home.data?.pipeline} />
 
       {/* Row 1 (index-home .r1): the activity chart and the open queue. */}
-      <div className={cn(ROW, "xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]")}>
+      <div
+        className={cn(ROW, "xl:grid-cols-[minmax(0,2fr)_minmax(320px,1fr)]")}
+      >
         <SensitiveActivityCard
           range={range}
           onRange={setRange}
@@ -603,7 +607,11 @@ export function Dashboard({
           edges={flows.data}
           top={destinations.data?.destinations}
           range={range}
-          loading={!destinations.data && !flows.data && (destinations.loading || flows.loading)}
+          loading={
+            !destinations.data &&
+            !flows.data &&
+            (destinations.loading || flows.loading)
+          }
           error={destinations.data ? undefined : flows.error}
         />
         {holdsPatcher ? (
@@ -752,7 +760,8 @@ function Hero(props: {
             {greeting(new Date().getHours())}, {who}.
             {known ? (
               <>
-                {" "}Your data is{" "}
+                {" "}
+                Your data is{" "}
                 <em className="grad-text" style={GRADIENT_TEXT}>
                   {phrase}
                 </em>
@@ -770,7 +779,9 @@ function Hero(props: {
           {lede.length > 0 || win ? (
             <p className="ovc-lede !max-w-[640px] !text-[15px] !leading-relaxed">
               {ledeSentence(lede)}
-              {win ? `${lede.length > 0 ? " " : ""}${ledeSentence([win])}` : null}
+              {win
+                ? `${lede.length > 0 ? " " : ""}${ledeSentence([win])}`
+                : null}
             </p>
           ) : null}
           <p className="mt-2 mb-0 text-[12.5px] text-muted-foreground">
@@ -883,10 +894,21 @@ function ScoreGauge({ score, max }: { score: number; max: number }) {
       aria-label={`Security posture ${score} out of ${max}`}
     >
       <svg viewBox="0 0 168 168" aria-hidden="true">
-        <circle cx="84" cy="84" r={R} fill="none" stroke="var(--muted)" strokeWidth="12" />
         <circle
-          cx="84" cy="84" r={R} fill="none"
-          stroke="url(#ovc-score-grad)" strokeWidth="12"
+          cx="84"
+          cy="84"
+          r={R}
+          fill="none"
+          stroke="var(--muted)"
+          strokeWidth="12"
+        />
+        <circle
+          cx="84"
+          cy="84"
+          r={R}
+          fill="none"
+          stroke="url(#ovc-score-grad)"
+          strokeWidth="12"
           strokeLinecap="round"
           strokeDasharray={C}
           strokeDashoffset={C * (1 - pct)}
@@ -900,7 +922,9 @@ function ScoreGauge({ score, max }: { score: number; max: number }) {
         </defs>
       </svg>
       <div className="ovc-gauge-val">
-        <b className="!text-[44px] !tracking-[-0.04em] max-sm:!text-[32px]">{score}</b>
+        <b className="!text-[44px] !tracking-[-0.04em] max-sm:!text-[32px]">
+          {score}
+        </b>
         <span>posture score</span>
       </div>
     </div>
@@ -926,9 +950,7 @@ function PostureGauge({
 }) {
   const R = 72;
   const C = 2 * Math.PI * R;
-  const off = unknown
-    ? C
-    : C * (1 - Math.min(100, Math.max(0, percent)) / 100);
+  const off = unknown ? C : C * (1 - Math.min(100, Math.max(0, percent)) / 100);
   return (
     <div
       className="ovc-gauge"
@@ -943,12 +965,20 @@ function PostureGauge({
     >
       <svg viewBox="0 0 168 168" aria-hidden="true">
         <circle
-          cx="84" cy="84" r={R} fill="none"
-          stroke="var(--muted)" strokeWidth="12"
+          cx="84"
+          cy="84"
+          r={R}
+          fill="none"
+          stroke="var(--muted)"
+          strokeWidth="12"
         />
         <circle
-          cx="84" cy="84" r={R} fill="none"
-          stroke="url(#ovc-gauge-grad)" strokeWidth="12"
+          cx="84"
+          cy="84"
+          r={R}
+          fill="none"
+          stroke="url(#ovc-gauge-grad)"
+          strokeWidth="12"
           strokeLinecap="round"
           strokeDasharray={C}
           strokeDashoffset={off}
@@ -1005,10 +1035,13 @@ function SensitiveActivityCard({
   const below640 = useMediaQuery("(max-width: 639.98px)");
   const below1024 = useMediaQuery("(max-width: 1023.98px)");
   const height = below640 ? 220 : below1024 ? 240 : 280;
-  const current = CHART_TYPES.find((t) => t.value === chartType) ?? CHART_TYPES[0]!;
+  const current =
+    CHART_TYPES.find((t) => t.value === chartType) ?? CHART_TYPES[0]!;
   // Legend toggles: hidden channels, at least one always drawn (the chart
   // module guards that). Kept across polls; not part of the URL.
-  const [hidden, setHidden] = useState<ReadonlySet<ChannelKey>>(() => new Set());
+  const [hidden, setHidden] = useState<ReadonlySet<ChannelKey>>(
+    () => new Set(),
+  );
   const toggleChannel = (key: ChannelKey) =>
     setHidden((h) => {
       const next = new Set(h);
@@ -1020,7 +1053,9 @@ function SensitiveActivityCard({
   // sent (G1); red when more events, green when fewer.
   // A previous period with no events has no base for a percentage, so
   // nothing is said rather than "↑ 100%".
-  const sum = hasChannelSplit ? summarize(buckets, range as ActivityRange) : undefined;
+  const sum = hasChannelSplit
+    ? summarize(buckets, range as ActivityRange)
+    : undefined;
   const delta = sum && sum.prevTotal > 0 ? sum.delta : null;
   return (
     <div className="card ovc-ac flex flex-col !gap-0 overflow-hidden !p-0">
@@ -1087,28 +1122,28 @@ function SensitiveActivityCard({
               </SelectContent>
             </Select>
           ) : (
+            <div role="tablist" aria-label="Chart type" className={SEG}>
+              {CHART_TYPES.map((t) => (
+                <Hint key={t.value} text={t.hint}>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={chartType === t.value}
+                    aria-label={t.label}
+                    onClick={() => onChartType(t.value)}
+                    className={cn(SEG_ITEM, "px-2 [&_svg]:size-[17px]")}
+                  >
+                    {t.icon}
+                  </button>
+                </Hint>
+              ))}
+            </div>
+          )}
           <div
             role="tablist"
-            aria-label="Chart type"
-            className={SEG}
+            aria-label="Time range"
+            className={cn(SEG, "shrink-0")}
           >
-            {CHART_TYPES.map((t) => (
-              <Hint key={t.value} text={t.hint}>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={chartType === t.value}
-                  aria-label={t.label}
-                  onClick={() => onChartType(t.value)}
-                  className={cn(SEG_ITEM, "px-2 [&_svg]:size-[17px]")}
-                >
-                  {t.icon}
-                </button>
-              </Hint>
-            ))}
-          </div>
-          )}
-          <div role="tablist" aria-label="Time range" className={cn(SEG, "shrink-0")}>
             {RANGES.map((r) => (
               <button
                 key={r.value}
@@ -1118,7 +1153,11 @@ function SensitiveActivityCard({
                 onClick={() => onRange(r.value)}
                 className={cn(SEG_ITEM, "px-[11px] max-sm:px-2")}
               >
-                {r.value === "7d" ? "7 days" : r.value === "24h" ? "24 h" : "30 days"}
+                {r.value === "7d"
+                  ? "7 days"
+                  : r.value === "24h"
+                    ? "24 h"
+                    : "30 days"}
               </button>
             ))}
           </div>
@@ -1136,7 +1175,8 @@ function SensitiveActivityCard({
           avgLine={
             range === "7d" && s_len(buckets) > 0
               ? Math.round(
-                  buckets.reduce((a, b) => a + b.total, 0) / Math.max(1, buckets.length),
+                  buckets.reduce((a, b) => a + b.total, 0) /
+                    Math.max(1, buckets.length),
                 )
               : undefined
           }
@@ -1161,7 +1201,6 @@ const SEG_ITEM =
 function s_len<T>(a: T[]): number {
   return a.length;
 }
-
 
 /* --- Open incidents, by risk (index-home §4.4 + the old risk bar) ------- */
 
@@ -1213,11 +1252,21 @@ function OpenIncidentsCard({
         />
       ) : (
         <>
-          <div style={{ display: "flex", alignItems: "baseline", gap: 10, margin: "4px 0 0" }}>
+          <div
+            style={{
+              display: "flex",
+              alignItems: "baseline",
+              gap: 10,
+              margin: "4px 0 0",
+            }}
+          >
             <span
               style={{
-                fontSize: 40, fontWeight: 600, letterSpacing: "-0.03em",
-                fontVariantNumeric: "tabular-nums", lineHeight: 1,
+                fontSize: 40,
+                fontWeight: 600,
+                letterSpacing: "-0.03em",
+                fontVariantNumeric: "tabular-nums",
+                lineHeight: 1,
               }}
             >
               {open}
@@ -1235,7 +1284,10 @@ function OpenIncidentsCard({
           </div>
           {/* O4 (round 4): the "new" count is the untriaged backlog, not
               what arrived in the window; both are said, each by its name. */}
-          <p className="m-0 mt-1.5 text-xs text-muted-foreground" data-slot="untriaged">
+          <p
+            className="m-0 mt-1.5 text-xs text-muted-foreground"
+            data-slot="untriaged"
+          >
             <Hint text="Open incidents still in New: nobody has picked them up yet.">
               <span tabIndex={0} className="cursor-help">
                 <b className="font-semibold text-foreground tabular-nums">
@@ -1251,20 +1303,32 @@ function OpenIncidentsCard({
           </p>
           <div
             role="img"
-            aria-label={BANDS.map(([key, label]) => `${label} ${bands[key] ?? 0}`).join(", ")}
+            aria-label={BANDS.map(
+              ([key, label]) => `${label} ${bands[key] ?? 0}`,
+            ).join(", ")}
             style={{
-              display: "flex", height: 10, borderRadius: 5, overflow: "hidden",
-              margin: "16px 0 8px", background: "var(--muted)", gap: 1,
+              display: "flex",
+              height: 10,
+              borderRadius: 5,
+              overflow: "hidden",
+              margin: "16px 0 8px",
+              background: "var(--muted)",
+              gap: 1,
             }}
           >
-            {BANDS.filter(([key]) => (bands[key] ?? 0) > 0).map(([key, label]) => (
-              <i
-                key={key}
-                data-band={key}
-                title={`${label}: ${bands[key]}`}
-                style={{ width: seg(bands[key] ?? 0), background: BAND_COLORS[key] }}
-              />
-            ))}
+            {BANDS.filter(([key]) => (bands[key] ?? 0) > 0).map(
+              ([key, label]) => (
+                <i
+                  key={key}
+                  data-band={key}
+                  title={`${label}: ${bands[key]}`}
+                  style={{
+                    width: seg(bands[key] ?? 0),
+                    background: BAND_COLORS[key],
+                  }}
+                />
+              ),
+            )}
           </div>
           <div>
             {BANDS.map(([key, label]) => {
@@ -1273,20 +1337,32 @@ function OpenIncidentsCard({
                 <div
                   key={key}
                   style={{
-                    display: "grid", gridTemplateColumns: "12px 1fr auto",
-                    gap: 10, alignItems: "center", padding: "7px 0",
-                    borderTop: "1px solid var(--border)", fontSize: 13.5,
+                    display: "grid",
+                    gridTemplateColumns: "12px 1fr auto",
+                    gap: 10,
+                    alignItems: "center",
+                    padding: "7px 0",
+                    borderTop: "1px solid var(--border)",
+                    fontSize: 13.5,
                   }}
                 >
                   <i
-                    style={{ width: 10, height: 10, borderRadius: 3, background: BAND_COLORS[key], display: "block" }}
+                    style={{
+                      width: 10,
+                      height: 10,
+                      borderRadius: 3,
+                      background: BAND_COLORS[key],
+                      display: "block",
+                    }}
                     aria-hidden="true"
                   />
                   <span>{label}</span>
                   <b
                     style={{
-                      fontWeight: 600, fontVariantNumeric: "tabular-nums",
-                      color: n > 0 ? "var(--foreground)" : "var(--muted-foreground)",
+                      fontWeight: 600,
+                      fontVariantNumeric: "tabular-nums",
+                      color:
+                        n > 0 ? "var(--foreground)" : "var(--muted-foreground)",
                     }}
                   >
                     {n}
@@ -1297,21 +1373,55 @@ function OpenIncidentsCard({
           </div>
           <div
             style={{
-              display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 8,
-              marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--border)",
+              display: "grid",
+              gridTemplateColumns: "repeat(3, 1fr)",
+              gap: 8,
+              marginTop: 16,
+              paddingTop: 14,
+              borderTop: "1px solid var(--border)",
             }}
           >
             <div>
-              <div className="muted" style={{ fontSize: 12 }}>Unassigned</div>
-              <b style={{ fontSize: 18, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{fig(stats?.unassigned)}</b>
+              <div className="muted" style={{ fontSize: 12 }}>
+                Unassigned
+              </div>
+              <b
+                style={{
+                  fontSize: 18,
+                  fontWeight: 600,
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {fig(stats?.unassigned)}
+              </b>
             </div>
             <div>
-              <div className="muted" style={{ fontSize: 12 }}>Assigned to you</div>
-              <b style={{ fontSize: 18, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{fig(stats?.assignedToYou)}</b>
+              <div className="muted" style={{ fontSize: 12 }}>
+                Assigned to you
+              </div>
+              <b
+                style={{
+                  fontSize: 18,
+                  fontWeight: 600,
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {fig(stats?.assignedToYou)}
+              </b>
             </div>
             <div>
-              <div className="muted" style={{ fontSize: 12 }}>Oldest open</div>
-              <b style={{ fontSize: 18, fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{fig(stats?.oldest)}</b>
+              <div className="muted" style={{ fontSize: 12 }}>
+                Oldest open
+              </div>
+              <b
+                style={{
+                  fontSize: 18,
+                  fontWeight: 600,
+                  fontVariantNumeric: "tabular-nums",
+                }}
+              >
+                {fig(stats?.oldest)}
+              </b>
             </div>
           </div>
           {stats && stats.newest.length > 0 ? (
@@ -1356,7 +1466,8 @@ function OpenIncidentsCard({
                         ? "Overdue"
                         : i.status === "waiting"
                           ? "Waiting"
-                          : i.status.charAt(0).toUpperCase() + i.status.slice(1)}
+                          : i.status.charAt(0).toUpperCase() +
+                            i.status.slice(1)}
                     </StatusChip>
                   </Link>
                 );
@@ -1371,11 +1482,7 @@ function OpenIncidentsCard({
 
 /* --- Needs your attention (index-home §4.5: every needsYou row kept) ---- */
 
-function NeedsAttentionCard({
-  needs,
-}: {
-  needs: ReturnType<typeof needsYou>;
-}) {
+function NeedsAttentionCard({ needs }: { needs: ReturnType<typeof needsYou> }) {
   return (
     <div className="card" id="needs-you">
       <div className={SEC_H}>
@@ -1510,7 +1617,9 @@ function PatchPosture({
     <div className="card">
       <div className={SEC_H}>
         <h2 className={CARD_H}>Patch posture</h2>
-        <Link to="/patches" className="ovc-link ml-auto">Patches</Link>
+        <Link to="/patches" className="ovc-link ml-auto">
+          Patches
+        </Link>
       </div>
       {compliance.total === 0 ? (
         <EmptyState title="No patch inventory yet." />
@@ -1530,7 +1639,9 @@ function PatchPosture({
               }}
             >
               <span className="grid size-[50px] place-items-center rounded-full bg-card text-[15px] font-semibold tabular-nums">
-                {noCatalogue ? complianceKpi(compliance).value : `${percent ?? 0}%`}
+                {noCatalogue
+                  ? complianceKpi(compliance).value
+                  : `${percent ?? 0}%`}
               </span>
             </span>
             <div>
@@ -1544,7 +1655,9 @@ function PatchPosture({
                   complianceDetail(compliance)
                 ) : (
                   <>
-                    {compliance.missing > 0 ? `${compliance.missing} missing` : "none missing"}
+                    {compliance.missing > 0
+                      ? `${compliance.missing} missing`
+                      : "none missing"}
                     {compliance.kev_outstanding > 0
                       ? `, ${compliance.kev_outstanding} known to be exploited`
                       : ""}
@@ -1569,7 +1682,11 @@ function PatchPosture({
                 </StatusChip>
                 <span className="min-w-0 truncate">
                   <b className="font-medium">{p.title}</b>{" "}
-                  {p.kb ? <span className="mono text-xs text-muted-foreground">{p.kb}</span> : null}
+                  {p.kb ? (
+                    <span className="mono text-xs text-muted-foreground">
+                      {p.kb}
+                    </span>
+                  ) : null}
                 </span>
                 {on !== undefined && on > 0 ? (
                   <span className="text-xs whitespace-nowrap text-muted-foreground">
@@ -1654,32 +1771,58 @@ function WhatFleetCanBlock({
           {/* The mockup's per-OS rows (.os-row), as one fleet row until the
               server splits the counts by operating system. */}
           <div className="grid grid-cols-[18px_minmax(0,auto)_minmax(0,1fr)] items-center gap-3 py-2 text-sm">
-            <Laptop size={18} aria-hidden="true" className="text-muted-foreground" />
+            <Laptop
+              size={18}
+              aria-hidden="true"
+              className="text-muted-foreground"
+            />
             <span className="whitespace-nowrap">
               Set to Enforce{" "}
-              <span className="text-xs text-muted-foreground tabular-nums">{enforce}</span>
+              <span className="text-xs text-muted-foreground tabular-nums">
+                {enforce}
+              </span>
             </span>
             <div
               role="img"
               aria-label={`${blocking} of ${enforce} devices set to Enforce can block; ${silent} only record${unknown > 0 ? `; ${unknown} not reported yet` : ""}`}
               className="flex h-1.5 overflow-hidden rounded-[3px] bg-muted"
             >
-              <i className="block h-full" style={{ width: `${pct(blocking)}%`, background: "var(--tone-success-dot)" }} />
-              <i className="block h-full" style={{ width: `${pct(silent)}%`, background: "var(--input)" }} />
+              <i
+                className="block h-full"
+                style={{
+                  width: `${pct(blocking)}%`,
+                  background: "var(--tone-success-dot)",
+                }}
+              />
+              <i
+                className="block h-full"
+                style={{ width: `${pct(silent)}%`, background: "var(--input)" }}
+              />
             </div>
           </div>
           <div className="mt-2.5 flex flex-wrap gap-3.5 text-xs text-foreground-secondary">
             <span className="flex items-center gap-1.5">
-              <i className="inline-block size-2.5 rounded-[3px]" style={{ background: "var(--tone-success-dot)" }} aria-hidden="true" />
+              <i
+                className="inline-block size-2.5 rounded-[3px]"
+                style={{ background: "var(--tone-success-dot)" }}
+                aria-hidden="true"
+              />
               Can block
             </span>
             <span className="flex items-center gap-1.5">
-              <i className="inline-block size-2.5 rounded-[3px]" style={{ background: "var(--input)" }} aria-hidden="true" />
+              <i
+                className="inline-block size-2.5 rounded-[3px]"
+                style={{ background: "var(--input)" }}
+                aria-hidden="true"
+              />
               Records only · needs signed driver
             </span>
             {unknown > 0 ? (
               <span className="flex items-center gap-1.5">
-                <i className="inline-block size-2.5 rounded-[3px] bg-muted" aria-hidden="true" />
+                <i
+                  className="inline-block size-2.5 rounded-[3px] bg-muted"
+                  aria-hidden="true"
+                />
                 Not reported yet
               </span>
             ) : null}
@@ -1694,7 +1837,6 @@ function WhatFleetCanBlock({
     </div>
   );
 }
-
 
 /* --- People with the most risk (index-home §4.6, G4) -------------------- */
 
@@ -1753,13 +1895,20 @@ function PeopleWithMostRisk({
     return (
       <div className="card">
         {head()}
-        <ErrorState what="people with the most risk" hint={error} onRetry={onRetry} />
+        <ErrorState
+          what="people with the most risk"
+          hint={error}
+          onRetry={onRetry}
+        />
       </div>
     );
   const max = Math.max(1, ...data.people.map((p) => p.score));
   return (
     <div className="card">
-      {head(data.pseudonymous ? "pseudonyms on" : "pseudonyms off", data.formula)}
+      {head(
+        data.pseudonymous ? "pseudonyms on" : "pseudonyms off",
+        data.formula,
+      )}
       {data.people.length === 0 ? (
         <EmptyState
           title="No one has an incident in this period."
@@ -1787,23 +1936,33 @@ function PeopleWithMostRisk({
                     {personInitials(who.text)}
                   </span>
                   <span className="min-w-0">
-                    <b className="ppl-name block truncate font-semibold text-foreground">{who.text}</b>
+                    <b className="ppl-name block truncate font-semibold text-foreground">
+                      {who.text}
+                    </b>
                     <span className="block truncate text-xs text-muted-foreground">
                       {p.dept ? `${p.dept} · ` : ""}
-                      {p.incidents} {pluralize(p.incidents, "incident")} · {p.events}{" "}
-                      {pluralize(p.events, "event")}
+                      {p.incidents} {pluralize(p.incidents, "incident")} ·{" "}
+                      {p.events} {pluralize(p.events, "event")}
                     </span>
                   </span>
-                  <span className="block h-2 overflow-hidden rounded bg-muted" aria-hidden="true">
+                  <span
+                    className="block h-2 overflow-hidden rounded bg-muted"
+                    aria-hidden="true"
+                  >
                     <i
                       className="block h-full rounded"
                       style={{
                         width: `${Math.round(share * 100)}%`,
-                        background: share > 0.5 ? "var(--band-high)" : "var(--band-medium)",
+                        background:
+                          share > 0.5
+                            ? "var(--band-high)"
+                            : "var(--band-medium)",
                       }}
                     />
                   </span>
-                  <span className="text-right font-semibold tabular-nums">{p.score}</span>
+                  <span className="text-right font-semibold tabular-nums">
+                    {p.score}
+                  </span>
                 </Link>
               </li>
             );
@@ -1823,7 +1982,9 @@ function OsBrand({ os }: { os: string }) {
   if (k === "darwin" || k === "macos") return <OsApple size={18} />;
   if (k === "linux")
     return <OsLinux size={18} style={{ color: "var(--tile-linux-bg)" }} />;
-  return <Laptop size={18} aria-hidden="true" className="text-muted-foreground" />;
+  return (
+    <Laptop size={18} aria-hidden="true" className="text-muted-foreground" />
+  );
 }
 
 /**
@@ -1857,15 +2018,29 @@ function WhatEachOSCanBlock({ rows }: { rows: OsCapability[] }) {
                 <OsBrand os={r.os} />
                 <span className="whitespace-nowrap">
                   {osName(r.os)}{" "}
-                  <span className="text-xs text-muted-foreground tabular-nums">{r.devices}</span>
+                  <span className="text-xs text-muted-foreground tabular-nums">
+                    {r.devices}
+                  </span>
                 </span>
                 <div
                   role="img"
                   aria-label={label}
                   className="flex h-2 overflow-hidden rounded bg-muted"
                 >
-                  <i className="block h-full" style={{ width: `${pct}%`, background: "var(--tone-success-dot)" }} />
-                  <i className="block h-full" style={{ width: `${100 - pct}%`, background: "var(--input)" }} />
+                  <i
+                    className="block h-full"
+                    style={{
+                      width: `${pct}%`,
+                      background: "var(--tone-success-dot)",
+                    }}
+                  />
+                  <i
+                    className="block h-full"
+                    style={{
+                      width: `${100 - pct}%`,
+                      background: "var(--input)",
+                    }}
+                  />
                 </div>
               </div>
             );
@@ -1879,11 +2054,19 @@ function WhatEachOSCanBlock({ rows }: { rows: OsCapability[] }) {
           })}
           <div className="mt-2.5 flex flex-wrap gap-3.5 text-xs text-foreground-secondary">
             <span className="flex items-center gap-1.5">
-              <i className="inline-block size-2.5 rounded-[3px]" style={{ background: "var(--tone-success-dot)" }} aria-hidden="true" />
+              <i
+                className="inline-block size-2.5 rounded-[3px]"
+                style={{ background: "var(--tone-success-dot)" }}
+                aria-hidden="true"
+              />
               Can block
             </span>
             <span className="flex items-center gap-1.5">
-              <i className="inline-block size-2.5 rounded-[3px]" style={{ background: "var(--input)" }} aria-hidden="true" />
+              <i
+                className="inline-block size-2.5 rounded-[3px]"
+                style={{ background: "var(--input)" }}
+                aria-hidden="true"
+              />
               Records only · needs signed driver
             </span>
           </div>
@@ -2038,7 +2221,9 @@ function ScoreBreakdown({
                   {POSTURE_ICON[r.key]}
                   <span className="group-hover:text-link">{r.label}</span>
                   <span className="ml-auto tabular-nums text-foreground-secondary">
-                    {r.points !== undefined ? `${r.points} / ${r.max}` : r.value}
+                    {r.points !== undefined
+                      ? `${r.points} / ${r.max}`
+                      : r.value}
                   </span>
                 </span>
                 {r.percent !== undefined ? (
@@ -2099,11 +2284,7 @@ interface StripCell {
  * honest "—"), and pending exception requests with the decisions of the
  * last 7 days.
  */
-function PipelineTiles({
-  pipeline,
-}: {
-  pipeline: Home["pipeline"];
-}) {
+function PipelineTiles({ pipeline }: { pipeline: Home["pipeline"] }) {
   if (!pipeline) return null;
   const cells = [
     {
@@ -2152,7 +2333,10 @@ function PipelineTiles({
     },
   ];
   return (
-    <section aria-label="Pipeline health" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <section
+      aria-label="Pipeline health"
+      className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4"
+    >
       {cells.map((c) => (
         <Link
           key={c.label}
@@ -2168,15 +2352,24 @@ function PipelineTiles({
   );
 }
 
-function AuditChainTile({ onUnauthenticated }: { onUnauthenticated: () => void }) {
+function AuditChainTile({
+  onUnauthenticated,
+}: {
+  onUnauthenticated: () => void;
+}) {
   const stats = useAsync(() => auditP8Api.stats(), [], { onUnauthenticated });
   const chain = stats.data?.last_verification;
   let line = "No chain check has been recorded yet.";
   if (stats.error) line = "The chain status could not be loaded.";
-  else if (chain && !chain.verified) line = "The hash chain did not verify on the last check.";
-  else if (chain?.verified) line = `Hash chain verified at ${new Date(chain.verified_at).toLocaleString()}.`;
+  else if (chain && !chain.verified)
+    line = "The hash chain did not verify on the last check.";
+  else if (chain?.verified)
+    line = `Hash chain verified at ${new Date(chain.verified_at).toLocaleString()}.`;
   return (
-    <section aria-label="Audit chain" className="rounded-xl border border-border bg-card px-4 py-3 text-sm">
+    <section
+      aria-label="Audit chain"
+      className="rounded-xl border border-border bg-card px-4 py-3 text-sm"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <div className="font-medium text-foreground">Audit chain</div>
@@ -2229,7 +2422,9 @@ export function kpiStripCells(f: {
   const protectedPts = sparkPoints(
     f.posture?.history.map((d) => d.devices_protected),
   );
-  const protectedSpark = protectedPts?.some((v) => v > 0) ? protectedPts : undefined;
+  const protectedSpark = protectedPts?.some((v) => v > 0)
+    ? protectedPts
+    : undefined;
   const pendingSpark = sparkPoints(f.posture?.requests_pending_series);
   const silent = Math.max(0, f.enrolled - f.reporting);
   // Decisions (approved or denied) per day over the last 7 days, oldest
@@ -2349,7 +2544,10 @@ function KpiStrip({ cells }: { cells: StripCell[] }) {
     >
       {cells.map((c) => {
         const foot = (
-          <span className="min-w-0 line-clamp-2 leading-[1.3]" tabIndex={c.hint ? 0 : undefined}>
+          <span
+            className="min-w-0 line-clamp-2 leading-[1.3]"
+            tabIndex={c.hint ? 0 : undefined}
+          >
             {c.foot}
           </span>
         );
@@ -2386,7 +2584,13 @@ function KpiStrip({ cells }: { cells: StripCell[] }) {
 /** The mockup's tinted value chip for a change ("+12%", "−6 h"): danger
  *  when the change is worse, ok when better; the sign always shows, so
  *  colour is never the only signal. */
-function DeltaChip({ text, tone }: { text: string; tone: "danger" | "ok" | "neutral" }) {
+function DeltaChip({
+  text,
+  tone,
+}: {
+  text: string;
+  tone: "danger" | "ok" | "neutral";
+}) {
   return (
     <span
       className={cn(
@@ -2412,7 +2616,13 @@ function Spark({ values }: { values: number[] }) {
   );
   const line = `M${pts.join(" L")}`;
   return (
-    <svg viewBox="0 0 96 28" width="96" height="28" aria-hidden="true" className="flex-none">
+    <svg
+      viewBox="0 0 96 28"
+      width="96"
+      height="28"
+      aria-hidden="true"
+      className="flex-none"
+    >
       <path d={`${line} L96,28 L0,28 Z`} fill="var(--primary)" opacity={0.12} />
       <path
         d={line}
@@ -2502,11 +2712,18 @@ function WhereDataWent({
                     className="grid grid-cols-[minmax(0,1fr)_40px] items-center gap-2.5 py-[7px] text-[13.5px] text-inherit no-underline hover:no-underline [&:hover_.dest-name]:text-primary"
                   >
                     <span className="min-w-0">
-                      <span className="dest-name block truncate text-foreground">{label}</span>
-                      <span className="mt-[5px] block h-2 overflow-hidden rounded bg-muted" aria-hidden="true">
+                      <span className="dest-name block truncate text-foreground">
+                        {label}
+                      </span>
+                      <span
+                        className="mt-[5px] block h-2 overflow-hidden rounded bg-muted"
+                        aria-hidden="true"
+                      >
                         <i
                           className="block h-full rounded bg-(--chart-1)"
-                          style={{ width: `${Math.round((d.count / max) * 100)}%` }}
+                          style={{
+                            width: `${Math.round((d.count / max) * 100)}%`,
+                          }}
                         />
                       </span>
                     </span>
@@ -2535,12 +2752,20 @@ function WhereDataWent({
       ) : (
         <ul className="m-0 grid list-none gap-3 p-0">
           {top.map((d) => (
-            <li key={d.name} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5">
-              <span className="truncate text-[13px] font-medium text-foreground">{d.name}</span>
+            <li
+              key={d.name}
+              className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5"
+            >
+              <span className="truncate text-[13px] font-medium text-foreground">
+                {d.name}
+              </span>
               <span className="row-span-2 self-center text-[13px] text-foreground-secondary tabular-nums">
                 {d.events.toLocaleString()}
               </span>
-              <span className="block h-1.5 overflow-hidden rounded-[3px] bg-muted" aria-hidden="true">
+              <span
+                className="block h-1.5 overflow-hidden rounded-[3px] bg-muted"
+                aria-hidden="true"
+              >
                 <i
                   className="block h-full rounded-[3px] bg-(--ch-browser-upload)"
                   style={{ width: `${Math.round((d.events / max) * 100)}%` }}
@@ -2575,7 +2800,8 @@ function GetStarted({
           Get started
         </h2>
         <span className="muted" style={{ fontSize: 12.5 }}>
-          {done} of {steps.length} done · about {minutesLeft(state)} minutes left
+          {done} of {steps.length} done · about {minutesLeft(state)} minutes
+          left
         </span>
         <Link
           to="/welcome"
@@ -2596,27 +2822,42 @@ function GetStarted({
       </div>
       <ol
         style={{
-          margin: "10px 0 0", padding: 0, listStyle: "none",
-          display: "grid", gap: 6,
+          margin: "10px 0 0",
+          padding: 0,
+          listStyle: "none",
+          display: "grid",
+          gap: 6,
         }}
       >
         {steps.map((x, i) => (
           <li
             key={x.id}
-            style={{ display: "flex", gap: 10, alignItems: "center", fontSize: 13.5 }}
+            style={{
+              display: "flex",
+              gap: 10,
+              alignItems: "center",
+              fontSize: 13.5,
+            }}
           >
             <span
               aria-hidden="true"
               style={{
-                width: 18, textAlign: "center",
-                color: x.done ? "var(--tone-success-dot)" : "var(--muted-foreground)",
+                width: 18,
+                textAlign: "center",
+                color: x.done
+                  ? "var(--tone-success-dot)"
+                  : "var(--muted-foreground)",
               }}
             >
               {x.done ? "✓" : i + 1}
             </span>
             <span style={{ flex: 1, minWidth: 0 }}>
-              <strong style={{ fontWeight: x.done ? 400 : 500 }}>{x.title}</strong>{" "}
-              <span className="muted">{x.done ? x.detail || "Done" : x.sub}</span>
+              <strong style={{ fontWeight: x.done ? 400 : 500 }}>
+                {x.title}
+              </strong>{" "}
+              <span className="muted">
+                {x.done ? x.detail || "Done" : x.sub}
+              </span>
             </span>
             {x.done ? (
               <span className="sr-only">Done</span>

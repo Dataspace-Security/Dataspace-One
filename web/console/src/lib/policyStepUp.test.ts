@@ -18,7 +18,8 @@ const json = (status: number, body: unknown) =>
 
 const refusal = (action: string) =>
   json(403, {
-    error: "Confirm it's you with your authenticator app or passkey, and say why.",
+    error:
+      "Confirm it's you with your authenticator app or passkey, and say why.",
     code: "step_up_required",
     factor_fresh: false,
     enrolled: true,

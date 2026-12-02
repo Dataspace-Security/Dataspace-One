@@ -58,13 +58,20 @@ const OP_WORDS: Record<FimOp, string> = {
 };
 
 /** The key a summary group and a detailed change share. */
-export function changeKey(c: { device_id: string; day: string; path: string; kind: string }): string {
+export function changeKey(c: {
+  device_id: string;
+  day: string;
+  path: string;
+  kind: string;
+}): string {
   return `${c.device_id}|${c.day}|${c.path}|${c.kind}`;
 }
 
 /** "PAN ×41" chips for a change's sensitive-data counts. */
 export function foundWords(c?: FimChange): string[] {
-  return (c?.matches ?? []).map((m) => `${detectorLabel(m.detector)} ×${m.count}`);
+  return (c?.matches ?? []).map(
+    (m) => `${detectorLabel(m.detector)} ×${m.count}`,
+  );
 }
 
 /** "3f9a…0c21 → 8b07…e14d", or "mode 0440 → mode 0644" for permissions. */
@@ -77,7 +84,11 @@ export function hashWords(c?: FimChange): string | undefined {
 }
 
 function groupIcon(name: string | undefined) {
-  return name ? <Building2 aria-hidden="true" className="size-4" /> : <HardDrive aria-hidden="true" className="size-4" />;
+  return name ? (
+    <Building2 aria-hidden="true" className="size-4" />
+  ) : (
+    <HardDrive aria-hidden="true" className="size-4" />
+  );
 }
 
 /**
@@ -110,17 +121,34 @@ export function WatchedPathsCard({
   const canEdit = !!data?.can_edit;
   const watches = data?.watches ?? [];
   const byGroup = useMemo(() => {
-    const out = new Map<string, { name: string; groupId: string | null; rows: FimWatch[] }>();
+    const out = new Map<
+      string,
+      { name: string; groupId: string | null; rows: FimWatch[] }
+    >();
     for (const w of watches) {
       const k = w.device_group_id ?? "";
-      if (!out.has(k)) out.set(k, { name: w.group_name || "All devices", groupId: w.device_group_id, rows: [] });
+      if (!out.has(k))
+        out.set(k, {
+          name: w.group_name || "All devices",
+          groupId: w.device_group_id,
+          rows: [],
+        });
       out.get(k)!.rows.push(w);
     }
-    return [...out.values()].sort((a, b) => (a.groupId ? 1 : 0) - (b.groupId ? 1 : 0) || a.name.localeCompare(b.name));
+    return [...out.values()].sort(
+      (a, b) =>
+        (a.groupId ? 1 : 0) - (b.groupId ? 1 : 0) ||
+        a.name.localeCompare(b.name),
+    );
   }, [watches]);
   const membersOf = (groupId: string | null) =>
-    devices.filter((d) => !d.RetiredAt && (groupId === null || d.DeviceGroupID === groupId));
-  const update = async (w: FimWatch, u: { ops?: FimOp[]; scan_sensitive?: boolean; enabled?: boolean }) => {
+    devices.filter(
+      (d) => !d.RetiredAt && (groupId === null || d.DeviceGroupID === groupId),
+    );
+  const update = async (
+    w: FimWatch,
+    u: { ops?: FimOp[]; scan_sensitive?: boolean; enabled?: boolean },
+  ) => {
     try {
       await fleetApi.updateFimWatch(w.id, u);
       onNote(
@@ -156,12 +184,22 @@ export function WatchedPathsCard({
       className="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3.5 border-t border-border px-5 py-[11px] min-[768px]:grid-cols-[minmax(0,1fr)_290px_80px_48px_36px] min-[1440px]:grid-cols-[minmax(0,1fr)_290px_160px_80px_48px_36px]"
     >
       <span className="flex min-w-0 items-center gap-2">
-        <Folder aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />
-        <span className="truncate font-mono text-[12.5px] font-medium max-md:break-all max-md:whitespace-normal" title={w.path}>
+        <Folder
+          aria-hidden="true"
+          className="size-3.5 shrink-0 text-muted-foreground"
+        />
+        <span
+          className="truncate font-mono text-[12.5px] font-medium max-md:break-all max-md:whitespace-normal"
+          title={w.path}
+        >
           {w.path}
         </span>
       </span>
-      <span className="flex flex-wrap gap-1 max-md:hidden" role="group" aria-label={`Change types for ${w.path}`}>
+      <span
+        className="flex flex-wrap gap-1 max-md:hidden"
+        role="group"
+        aria-label={`Change types for ${w.path}`}
+      >
         {FIM_OPS.map((op) => {
           const on = w.ops.includes(op);
           return (
@@ -170,9 +208,15 @@ export function WatchedPathsCard({
               type="button"
               aria-pressed={on}
               disabled={!canEdit || (on && w.ops.length === 1)}
-              title={canEdit ? `${on ? "Stop reporting" : "Report"} ${OP_WORDS[op].toLowerCase()} changes here` : undefined}
+              title={
+                canEdit
+                  ? `${on ? "Stop reporting" : "Report"} ${OP_WORDS[op].toLowerCase()} changes here`
+                  : undefined
+              }
               onClick={() =>
-                void update(w, { ops: on ? w.ops.filter((x) => x !== op) : [...w.ops, op] })
+                void update(w, {
+                  ops: on ? w.ops.filter((x) => x !== op) : [...w.ops, op],
+                })
               }
               className={cn(
                 "inline-flex h-5 items-center rounded-[5px] border px-1.5 text-[11.5px]",
@@ -198,8 +242,13 @@ export function WatchedPathsCard({
           <button
             type="button"
             disabled={!canEdit}
-            className={cn("text-left", canEdit && "cursor-pointer hover:underline")}
-            onClick={() => void update(w, { scan_sensitive: !w.scan_sensitive })}
+            className={cn(
+              "text-left",
+              canEdit && "cursor-pointer hover:underline",
+            )}
+            onClick={() =>
+              void update(w, { scan_sensitive: !w.scan_sensitive })
+            }
           >
             {w.scan_sensitive ? "Scans for sensitive data" : "Hash only"}
           </button>
@@ -234,7 +283,10 @@ export function WatchedPathsCard({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" collisionPadding={8}>
-            <DropdownMenuItem variant="destructive" onSelect={() => setRemoving(w)}>
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={() => setRemoving(w)}
+            >
               <Trash2 aria-hidden="true" />
               Remove
             </DropdownMenuItem>
@@ -247,7 +299,12 @@ export function WatchedPathsCard({
   );
 
   const legacy = data?.from_security_controls ?? [];
-  const groupBlock = (key: string, name: string, groupId: string | null, rows: FimWatch[]) => {
+  const groupBlock = (
+    key: string,
+    name: string,
+    groupId: string | null,
+    rows: FimWatch[],
+  ) => {
     const members = membersOf(groupId);
     return (
       <div key={key}>
@@ -274,18 +331,22 @@ export function WatchedPathsCard({
     >
       <div className="flex flex-wrap items-start justify-between gap-3 px-5 py-4">
         <div>
-          <h2 className="m-0 text-[15px] font-semibold text-foreground">Watched paths</h2>
+          <h2 className="m-0 text-[15px] font-semibold text-foreground">
+            Watched paths
+          </h2>
           <p className="mt-1 mb-0 text-[12.5px] text-foreground-secondary">
             {capabilityOff ? (
               <>
-                By device group. File integrity is off, so nothing is watched now, not even the
-                built-in system files (hosts, sudoers, cron, services). These paths are watched once
-                it is switched on in Security controls.
+                By device group. File integrity is off, so nothing is watched
+                now, not even the built-in system files (hosts, sudoers, cron,
+                services). These paths are watched once it is switched on in
+                Security controls.
               </>
             ) : (
               <>
-                By device group. Turning a path off stops new change events; past events are kept.
-                The built-in system files (hosts, sudoers, cron, services) are always watched.
+                By device group. Turning a path off stops new change events;
+                past events are kept. The built-in system files (hosts, sudoers,
+                cron, services) are always watched.
               </>
             )}
           </p>
@@ -306,18 +367,23 @@ export function WatchedPathsCard({
         </p>
       ) : watches.length === 0 && legacy.length === 0 ? (
         <p className="m-0 border-t border-border px-5 py-3 text-[13px] text-foreground-secondary">
-          Nothing is watched yet beyond the built-in files. Add a folder such as C:\Finance or /etc.
+          Nothing is watched yet beyond the built-in files. Add a folder such as
+          C:\Finance or /etc.
         </p>
       ) : view === "group" ? (
         <>
-          {byGroup.map((g) => groupBlock(g.groupId ?? "all", g.name, g.groupId, g.rows))}
+          {byGroup.map((g) =>
+            groupBlock(g.groupId ?? "all", g.name, g.groupId, g.rows),
+          )}
           {legacy.length > 0 ? (
             <div>
               <div className="flex items-center gap-2 border-t border-border bg-head px-5 py-2.5 text-[12.5px] text-foreground-secondary">
                 <span className="inline-flex size-[26px] items-center justify-center rounded-[8px] bg-primary/10 text-link">
                   <HardDrive aria-hidden="true" className="size-4" />
                 </span>
-                <span className="font-semibold text-foreground">All devices</span>
+                <span className="font-semibold text-foreground">
+                  All devices
+                </span>
                 <span>
                   from{" "}
                   <Link to="/settings/security" className="text-link">
@@ -328,9 +394,18 @@ export function WatchedPathsCard({
               </div>
               <ul className="m-0 list-none p-0">
                 {legacy.map((p) => (
-                  <li key={p} className="flex items-center gap-2 border-t border-border px-5 py-[11px]">
-                    <FileSearch aria-hidden="true" className="size-3.5 text-muted-foreground" />
-                    <span className="truncate font-mono text-[12.5px]" title={p}>
+                  <li
+                    key={p}
+                    className="flex items-center gap-2 border-t border-border px-5 py-[11px]"
+                  >
+                    <FileSearch
+                      aria-hidden="true"
+                      className="size-3.5 text-muted-foreground"
+                    />
+                    <span
+                      className="truncate font-mono text-[12.5px]"
+                      title={p}
+                    >
                       {p}
                     </span>
                   </li>
@@ -345,7 +420,10 @@ export function WatchedPathsCard({
             .filter((d) => !d.RetiredAt)
             .map((d) => {
               const paths = watches.filter(
-                (w) => w.enabled && (w.device_group_id === null || w.device_group_id === d.DeviceGroupID),
+                (w) =>
+                  w.enabled &&
+                  (w.device_group_id === null ||
+                    w.device_group_id === d.DeviceGroupID),
               );
               const group = groups.find((g) => g.ID === d.DeviceGroupID)?.Name;
               return (
@@ -357,11 +435,15 @@ export function WatchedPathsCard({
                     >
                       {d.Hostname}
                     </Link>
-                    <span className="text-[12.5px] text-muted-foreground">{group ?? "No group"}</span>
+                    <span className="text-[12.5px] text-muted-foreground">
+                      {group ?? "No group"}
+                    </span>
                   </div>
                   <div className="mt-0.5 font-mono text-[12px] text-foreground-secondary">
                     {[...paths.map((w) => w.path), ...legacy].join(" · ") ||
-                      (capabilityOff ? "Built-in files, once switched on" : "Built-in files only")}
+                      (capabilityOff
+                        ? "Built-in files, once switched on"
+                        : "Built-in files only")}
                   </div>
                 </li>
               );
@@ -373,19 +455,23 @@ export function WatchedPathsCard({
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>
-                {capabilityOff ? `Remove ${removing.path}?` : `Stop watching ${removing.path}?`}
+                {capabilityOff
+                  ? `Remove ${removing.path}?`
+                  : `Stop watching ${removing.path}?`}
               </AlertDialogTitle>
               <AlertDialogDescription>
                 {capabilityOff ? (
                   <>
-                    File integrity is off, so nothing is being watched now. Devices in{" "}
-                    {removing.group_name || "every group"} will not watch {removing.path} when it is
-                    switched on. Past changes are kept.
+                    File integrity is off, so nothing is being watched now.
+                    Devices in {removing.group_name || "every group"} will not
+                    watch {removing.path} when it is switched on. Past changes
+                    are kept.
                   </>
                 ) : (
                   <>
-                    Devices in {removing.group_name || "every group"} stop watching {removing.path} at
-                    their next check-in. Past changes are kept.
+                    Devices in {removing.group_name || "every group"} stop
+                    watching {removing.path} at their next check-in. Past
+                    changes are kept.
                   </>
                 )}
               </AlertDialogDescription>
@@ -428,7 +514,12 @@ export function AddWatchDialog({
     setBusy(true);
     setError(undefined);
     try {
-      const w = await fleetApi.addFimWatch({ path: path.trim(), device_group_id: group || null, ops, scan_sensitive: scan });
+      const w = await fleetApi.addFimWatch({
+        path: path.trim(),
+        device_group_id: group || null,
+        ops,
+        scan_sensitive: scan,
+      });
       onDone(
         capabilityOff
           ? `${w.path} added for ${w.group_name || "every device"}. Nothing is watched until File integrity is switched on in Security controls.`
@@ -449,12 +540,18 @@ export function AddWatchDialog({
             {capabilityOff
               ? "File integrity is off in Security controls, so the path is kept but nothing is watched until it is switched on; then devices in the group watch it after their next check-in."
               : "Devices in the group watch this folder or file after their next check-in."}{" "}
-            Only the path, hashes and counts are sent; file contents stay on the device.
+            Only the path, hashes and counts are sent; file contents stay on the
+            device.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <label className="flex flex-col gap-1.5 text-[13px] font-medium">
           Path
-          <Input value={path} onChange={(e) => setPath(e.target.value)} placeholder="C:\Finance\Payroll or /etc" aria-label="Path" />
+          <Input
+            value={path}
+            onChange={(e) => setPath(e.target.value)}
+            placeholder="C:\Finance\Payroll or /etc"
+            aria-label="Path"
+          />
         </label>
         <label className="flex flex-col gap-1.5 text-[13px] font-medium">
           Device group
@@ -480,20 +577,35 @@ export function AddWatchDialog({
                 type="checkbox"
                 className="size-4 accent-primary"
                 checked={ops.includes(op)}
-                onChange={() => setOps(ops.includes(op) ? ops.filter((x) => x !== op) : [...ops, op])}
+                onChange={() =>
+                  setOps(
+                    ops.includes(op)
+                      ? ops.filter((x) => x !== op)
+                      : [...ops, op],
+                  )
+                }
               />
               {OP_WORDS[op]}
             </label>
           ))}
         </fieldset>
         <label className="inline-flex items-center gap-2 text-[13px]">
-          <Switch checked={scan} onCheckedChange={setScan} aria-label="Scan changed files for sensitive data" />
+          <Switch
+            checked={scan}
+            onCheckedChange={setScan}
+            aria-label="Scan changed files for sensitive data"
+          />
           Scan changed files for sensitive data (counts only)
         </label>
-        {error ? <p className="m-0 text-[13px] text-destructive">{error}</p> : null}
+        {error ? (
+          <p className="m-0 text-[13px] text-destructive">{error}</p>
+        ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-          <Button disabled={busy || !path.trim() || ops.length === 0} onClick={() => void save()}>
+          <Button
+            disabled={busy || !path.trim() || ops.length === 0}
+            onClick={() => void save()}
+          >
             <FolderPlus aria-hidden="true" />
             {busy ? "Adding…" : "Add path"}
           </Button>
@@ -519,7 +631,8 @@ export function OwnerCell({ c }: { c?: FimChange }) {
 /** The Found cell: sensitive-data counts, for a path scanned on the device. */
 export function FoundCell({ c }: { c?: FimChange }) {
   const words = foundWords(c);
-  if (words.length === 0) return <span className="text-muted-foreground">—</span>;
+  if (words.length === 0)
+    return <span className="text-muted-foreground">—</span>;
   return (
     <span className="flex flex-wrap gap-1">
       {words.map((w) => (

@@ -104,13 +104,41 @@ describe("deep links into the one Patches page", () => {
       [
         row({ package_id: "low", severity: "low", missing: 3, cvss: 4.1 }),
         row({ package_id: "none", severity: "critical", missing: 9 }),
-        row({ package_id: "high", severity: "moderate", missing: 1, cvss: 9.8 }),
-        row({ package_id: "kev", severity: "low", missing: 1, cvss: 5, kev: [{ cve: "CVE-2026-1", vendor_project: "", product: "", vulnerability_name: "" }] }),
-        row({ package_id: "installed", severity: "critical", missing: 0, cvss: 10 }),
+        row({
+          package_id: "high",
+          severity: "moderate",
+          missing: 1,
+          cvss: 9.8,
+        }),
+        row({
+          package_id: "kev",
+          severity: "low",
+          missing: 1,
+          cvss: 5,
+          kev: [
+            {
+              cve: "CVE-2026-1",
+              vendor_project: "",
+              product: "",
+              vulnerability_name: "",
+            },
+          ],
+        }),
+        row({
+          package_id: "installed",
+          severity: "critical",
+          missing: 0,
+          cvss: 10,
+        }),
       ],
       now,
     );
-    expect(ranked.map((r) => r.package_id)).toEqual(["kev", "high", "low", "none"]);
+    expect(ranked.map((r) => r.package_id)).toEqual([
+      "kev",
+      "high",
+      "low",
+      "none",
+    ]);
   });
 
   it("reads and writes the filter in the query string", () => {

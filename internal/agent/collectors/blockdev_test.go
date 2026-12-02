@@ -3,8 +3,17 @@ package collectors
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
+
+// sysRel keeps a sysfs-shaped relative path as a directory name on Windows.
+// The real kernel uses colons (pci0000:00, 2-1:1.0); a colon is illegal in a
+// Windows directory name, and the walk under test climbs to idVendor rather
+// than parsing those segments.
+func sysRel(rel string) string {
+	return strings.ReplaceAll(rel, ":", "_")
+}
 
 // fakeSys lays out a sysfs tree the way the kernel does -- real directories
 // under /sys/devices, symlinks from /sys/class/block and from slaves/ -- and a
@@ -67,13 +76,13 @@ func (f *fakeSys) dev(name string) string {
 
 // usbStick lays out a SanDisk stick at sdb with one partition sdb1.
 func (f *fakeSys) usbStick(serial string) {
-	usb := "sys/devices/pci0000:00/0000:00:14.0/usb2/2-1"
+	usb := sysRel("sys/devices/pci0000:00/0000:00:14.0/usb2/2-1")
 	f.write(usb+"/idVendor", "0781")
 	f.write(usb+"/idProduct", "5583")
 	if serial != "" {
 		f.write(usb+"/serial", serial)
 	}
-	disk := usb + "/2-1:1.0/host3/target3:0:0/3:0:0:0/block/sdb"
+	disk := sysRel(usb + "/2-1:1.0/host3/target3:0:0/3:0:0:0/block/sdb")
 	f.write(disk+"/removable", "1")
 	f.mkdir(disk + "/sdb1")
 	f.link(filepath.Join(f.root, disk+"/sdb1"), "sys/class/block/sdb1")
@@ -148,7 +157,7 @@ func TestAPlainDeviceMapperLayerIsNotEncryption(t *testing.T) {
 
 func TestAnInternalDiskIsNotRemovableAndHasNoUSBIdentity(t *testing.T) {
 	f := newFakeSys(t)
-	disk := "sys/devices/pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0/block/sda"
+	disk := sysRel("sys/devices/pci0000:00/0000:00:17.0/ata1/host0/target0:0:0/0:0:0:0/block/sda")
 	f.write(disk+"/removable", "0")
 	f.mkdir(disk + "/sda2")
 	f.link(filepath.Join(f.root, disk+"/sda2"), "sys/class/block/sda2")

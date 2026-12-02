@@ -371,8 +371,11 @@ describe("Destinations", () => {
       screen.getByText(/Add destination turns on once a list exists/),
     ).toBeTruthy();
     expect(
-      (screen.getByRole("button", { name: /Add destination/ }) as HTMLButtonElement)
-        .disabled,
+      (
+        screen.getByRole("button", {
+          name: /Add destination/,
+        }) as HTMLButtonElement
+      ).disabled,
     ).toBe(true);
   });
 

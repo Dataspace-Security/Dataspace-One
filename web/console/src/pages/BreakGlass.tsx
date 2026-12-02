@@ -122,11 +122,9 @@ export function BreakGlass({
     activity.data?.activity.find((a) => a.grant_id === id);
   const [reviewing, setReviewing] = useState<BreakGlassGrant | undefined>();
   const [reviewNote, setReviewNote] = useState("");
-  const owners = useAsync(
-    () => api.members().catch(() => []),
-    [],
-    { onUnauthenticated },
-  );
+  const owners = useAsync(() => api.members().catch(() => []), [], {
+    onUnauthenticated,
+  });
   // Who the server alerts (store PrivilegedUserIDs): every active owner and
   // admin, suspended and removed accounts left out.
   const notified = (owners.data ?? []).filter(
@@ -175,10 +173,13 @@ export function BreakGlass({
       // 409: already holds a live grant, and it cannot be extended -- the
       // second window needs a second request. 403: the role does not hold
       // the permission (an auditor never will), said in plain words.
-      const raw = err instanceof Error ? err.message : "Could not request elevation";
+      const raw =
+        err instanceof Error ? err.message : "Could not request elevation";
       setRequestMsg({
         tone: "error",
-        text: /insufficient permissions/i.test(raw) ? NOT_YOURS_TO_REQUEST : raw,
+        text: /insufficient permissions/i.test(raw)
+          ? NOT_YOURS_TO_REQUEST
+          : raw,
       });
     } finally {
       setBusy(false);
@@ -224,7 +225,8 @@ export function BreakGlass({
     } catch (err) {
       setMessage({
         tone: "error",
-        text: err instanceof Error ? err.message : "Could not record the review",
+        text:
+          err instanceof Error ? err.message : "Could not record the review",
       });
     } finally {
       setBusy(false);
@@ -251,7 +253,10 @@ export function BreakGlass({
     maxMinutes != null
       ? DURATION_CHOICES.filter((c) => c.minutes <= maxMinutes)
       : DURATION_CHOICES;
-  const chosenMinutes = Math.min(minutes, durationChoices[durationChoices.length - 1]?.minutes ?? minutes);
+  const chosenMinutes = Math.min(
+    minutes,
+    durationChoices[durationChoices.length - 1]?.minutes ?? minutes,
+  );
 
   const yearStart = new Date(new Date().getFullYear(), 0, 1).toISOString();
   const sessionsThisYear = (grants.data ?? []).filter(
@@ -296,7 +301,11 @@ export function BreakGlass({
     cells.push({
       key: "reviewed",
       icon: <UserCheck aria-hidden="true" />,
-      tileTone: activity.data.ended > 0 && activity.data.reviewed === activity.data.ended ? "ok" : "neutral",
+      tileTone:
+        activity.data.ended > 0 &&
+        activity.data.reviewed === activity.data.ended
+          ? "ok"
+          : "neutral",
       valueLabel: `${activity.data.reviewed} of ${activity.data.ended}`,
       label: "sessions reviewed",
       hint: "An owner or admin who did not hold the grant marks each ended session as reviewed, with a note in the Audit log.",
@@ -311,8 +320,7 @@ export function BreakGlass({
       key: "longest",
       icon: <Timer aria-hidden="true" />,
       tileTone: "c1",
-      valueLabel:
-        longest % 60 === 0 ? `${longest / 60} h` : `${longest} min`,
+      valueLabel: longest % 60 === 0 ? `${longest / 60} h` : `${longest} min`,
       label: "longest session",
       hint: "A session ends on its own after at most this long and can't be extended; the workspace can set a shorter limit.",
       countUp: false,
@@ -403,7 +411,12 @@ export function BreakGlass({
       header: "Status",
       meta: { label: "Status" },
       enableSorting: false,
-      cell: ({ row }) => <GrantChip g={row.original} ender={enderName(row.original.revoked_by)} />,
+      cell: ({ row }) => (
+        <GrantChip
+          g={row.original}
+          ender={enderName(row.original.revoked_by)}
+        />
+      ),
     },
     ...(activity.data
       ? ([
@@ -435,7 +448,10 @@ export function BreakGlass({
         <InfoTooltip text="Opens the Audit log, where this session's start, end and changes are recorded.">
           <Link
             to="/audit"
-            className={cn(buttonVariants({ variant: "ghost", size: "icon-sm" }), "text-foreground-secondary")}
+            className={cn(
+              buttonVariants({ variant: "ghost", size: "icon-sm" }),
+              "text-foreground-secondary",
+            )}
             aria-label="Open in Audit log"
           >
             <ExternalLink aria-hidden="true" />
@@ -452,7 +468,10 @@ export function BreakGlass({
         description="Time-boxed emergency access when a change can't wait. Everything done with it is recorded in the Audit log, and every owner is told."
         actions={
           <InfoTooltip text="Opens the Audit log, where each start, end and queued decision of emergency access is written.">
-            <Link to="/audit" className={buttonVariants({ intent: "export", size: "sm" })}>
+            <Link
+              to="/audit"
+              className={buttonVariants({ intent: "export", size: "sm" })}
+            >
               <History aria-hidden="true" />
               Audit log
             </Link>
@@ -491,7 +510,11 @@ export function BreakGlass({
         </div>
       ))}
 
-      {message ? <div className="mt-4"><Notice tone={message.tone}>{message.text}</Notice></div> : null}
+      {message ? (
+        <div className="mt-4">
+          <Notice tone={message.tone}>{message.text}</Notice>
+        </div>
+      ) : null}
 
       {reviewing ? (
         <ConfirmReview
@@ -525,10 +548,12 @@ export function BreakGlass({
 
           {isAuditor ? (
             <div className="mt-4 rounded-lg border border-border bg-muted/40 p-3.5">
-              <div className="text-[13px] font-medium">Auditors can see every grant but can't request one.</div>
+              <div className="text-[13px] font-medium">
+                Auditors can see every grant but can't request one.
+              </div>
               <div className="mt-0.5 text-[13px] text-foreground-secondary">
-                This form is closed to you; the server refuses an auditor's elevation
-                outright.
+                This form is closed to you; the server refuses an auditor's
+                elevation outright.
               </div>
             </div>
           ) : (
@@ -538,7 +563,10 @@ export function BreakGlass({
                   className="flex items-start gap-2.5 rounded-lg bg-[color-mix(in_srgb,var(--primary)_9%,transparent)] px-3.5 py-3 text-[13px] text-link"
                   data-testid="bg-not-yours"
                 >
-                  <Info aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-link" />
+                  <Info
+                    aria-hidden="true"
+                    className="mt-0.5 size-4 shrink-0 text-link"
+                  />
                   <span>
                     {isOwner || session.role === "admin"
                       ? "You already hold these permissions as an " +
@@ -552,7 +580,10 @@ export function BreakGlass({
 
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="bg-reason">
-                  Reason <span className="font-normal text-tone-danger-fg">(required)</span>
+                  Reason{" "}
+                  <span className="font-normal text-tone-danger-fg">
+                    (required)
+                  </span>
                 </Label>
                 <Textarea
                   id="bg-reason"
@@ -565,11 +596,13 @@ export function BreakGlass({
                   aria-invalid={reasonTouched && problem !== undefined}
                 />
                 <span className="text-[12px] text-muted-foreground">
-                  Shown to everyone who is notified, and stored with the session in the
-                  Audit log.
+                  Shown to everyone who is notified, and stored with the session
+                  in the Audit log.
                 </span>
                 {reasonTouched && problem ? (
-                  <span className="text-[12.5px] font-medium text-tone-danger-fg">{problem}</span>
+                  <span className="text-[12.5px] font-medium text-tone-danger-fg">
+                    {problem}
+                  </span>
                 ) : null}
               </div>
 
@@ -601,27 +634,38 @@ export function BreakGlass({
                   ))}
                 </div>
                 <span className="text-[12px] text-muted-foreground">
-                  Access ends on its own when time runs out; you can end it sooner.
+                  Access ends on its own when time runs out; you can end it
+                  sooner.
                 </span>
               </div>
 
               <div className="flex flex-col gap-1">
-                <span className="text-[13px] font-medium">Notified straight away</span>
+                <span className="text-[13px] font-medium">
+                  Notified straight away
+                </span>
                 {notified.length > 0 ? (
                   <ul className="m-0 flex list-none flex-col gap-2 p-0">
                     {notified.map((o) => (
-                      <li key={o.id} className="flex min-w-0 items-center gap-2.5 text-[13px]">
+                      <li
+                        key={o.id}
+                        className="flex min-w-0 items-center gap-2.5 text-[13px]"
+                      >
                         <span
                           aria-hidden="true"
                           className="grid size-7 shrink-0 place-items-center rounded-full bg-(--tile-indigo-bg) text-[11px] font-semibold text-(--tile-indigo-fg)"
                         >
-                          {(o.email.split("@")[0] ?? o.email).slice(0, 2).toUpperCase()}
+                          {(o.email.split("@")[0] ?? o.email)
+                            .slice(0, 2)
+                            .toUpperCase()}
                         </span>
                         <span className="min-w-0">
-                          {o.display_name || (o.email.split("@")[0] ?? o.email)} ·{" "}
-                          {o.role === "owner" ? "Owner" : "Admin"}
+                          {o.display_name || (o.email.split("@")[0] ?? o.email)}{" "}
+                          · {o.role === "owner" ? "Owner" : "Admin"}
                         </span>
-                        <span className="ml-auto min-w-0 truncate text-[12px] text-muted-foreground" title={o.email}>
+                        <span
+                          className="ml-auto min-w-0 truncate text-[12px] text-muted-foreground"
+                          title={o.email}
+                        >
                           {o.email}
                         </span>
                       </li>
@@ -654,13 +698,17 @@ export function BreakGlass({
                     <span
                       className="inline-flex"
                       tabIndex={
-                        busy || !!problem || !!myLive || mayRequest !== true ? 0 : undefined
+                        busy || !!problem || !!myLive || mayRequest !== true
+                          ? 0
+                          : undefined
                       }
                     >
                       <Button
                         type="button"
                         intent="primary"
-                        disabled={busy || !!problem || !!myLive || mayRequest !== true}
+                        disabled={
+                          busy || !!problem || !!myLive || mayRequest !== true
+                        }
                         onClick={() => void request()}
                       >
                         <LifeBuoy aria-hidden="true" />
@@ -677,12 +725,16 @@ export function BreakGlass({
                   {myLive ? (
                     <span className="text-[12.5px] font-medium text-tone-danger-fg">
                       One session at a time: you already hold a live grant until{" "}
-                      {fullTime(myLive.expires_at)}; end it before starting another.
+                      {fullTime(myLive.expires_at)}; end it before starting
+                      another.
                     </span>
                   ) : null}
                 </div>
                 {requestMsg ? (
-                  <div className="mt-3" role={requestMsg.tone === "error" ? "alert" : "status"}>
+                  <div
+                    className="mt-3"
+                    role={requestMsg.tone === "error" ? "alert" : "status"}
+                  >
                     <Notice tone={requestMsg.tone}>{requestMsg.text}</Notice>
                   </div>
                 ) : null}
@@ -695,7 +747,9 @@ export function BreakGlass({
           className="h-fit rounded-lg border border-border bg-card p-5 shadow-sm"
           aria-label="What happens in a session"
         >
-          <h2 className="text-[15px] font-semibold">What happens in a session</h2>
+          <h2 className="text-[15px] font-semibold">
+            What happens in a session
+          </h2>
           <p className="mt-0.5 text-[13px] text-foreground-secondary">
             The same rules every time.
           </p>
@@ -755,46 +809,52 @@ export function BreakGlass({
               : "overflow-hidden rounded-lg border border-border bg-card shadow-sm"
           }
         >
-        {grants.loading && !grants.data ? (
-          <div className="p-5">
-            <BlockSkeleton rows={3} />
-          </div>
-        ) : grants.error ? (
-          <div className="p-5">
-            <ErrorState what="break-glass" hint={grants.error} onRetry={grants.reload} />
-          </div>
-        ) : history.length === 0 ? (
-          <EmptyState
-            title="No emergency access has been used."
-            hint="That's good. A session shows up here the moment one is requested."
-          />
-        ) : (
-          <DataTable
-            columns={endedColumns}
-            data={[...live, ...ended.slice(0, 10)]}
-            getRowId={(r) => r.id}
-            paginate={false}
-            viewMenu={false}
-            renderRowCard={(row) => (
-              <EndedCardRow
-                g={row}
-                ender={enderName(row.revoked_by)}
-                act={activityOf(row.id)}
-                canReview={mayReview(row)}
-                onReview={() => {
-                  setReviewing(row);
-                  setReviewNote("");
-                }}
+          {grants.loading && !grants.data ? (
+            <div className="p-5">
+              <BlockSkeleton rows={3} />
+            </div>
+          ) : grants.error ? (
+            <div className="p-5">
+              <ErrorState
+                what="break-glass"
+                hint={grants.error}
+                onRetry={grants.reload}
               />
-            )}
-          />
-        )}
+            </div>
+          ) : history.length === 0 ? (
+            <EmptyState
+              title="No emergency access has been used."
+              hint="That's good. A session shows up here the moment one is requested."
+            />
+          ) : (
+            <DataTable
+              columns={endedColumns}
+              data={[...live, ...ended.slice(0, 10)]}
+              getRowId={(r) => r.id}
+              paginate={false}
+              viewMenu={false}
+              renderRowCard={(row) => (
+                <EndedCardRow
+                  g={row}
+                  ender={enderName(row.revoked_by)}
+                  act={activityOf(row.id)}
+                  canReview={mayReview(row)}
+                  onReview={() => {
+                    setReviewing(row);
+                    setReviewNote("");
+                  }}
+                />
+              )}
+            />
+          )}
         </div>
         <p className="px-1 pt-3 text-[13px] text-muted-foreground">
           {history.length} session{history.length === 1 ? "" : "s"}
-          {ended.length > 10 ? " · the newest 10 ended shown" : ""} · every one is in
-          the Audit log.
-          {grants.data && live.length === 0 ? " No one is elevated right now." : ""}
+          {ended.length > 10 ? " · the newest 10 ended shown" : ""} · every one
+          is in the Audit log.
+          {grants.data && live.length === 0
+            ? " No one is elevated right now."
+            : ""}
         </p>
       </section>
     </>
@@ -824,14 +884,19 @@ function LiveBanner({
     return () => clearInterval(t);
   }, []);
 
-  const total = new Date(grant.expires_at).getTime() - new Date(grant.requested_at).getTime();
+  const total =
+    new Date(grant.expires_at).getTime() -
+    new Date(grant.requested_at).getTime();
   const remaining = Math.max(0, new Date(grant.expires_at).getTime() - now);
   const share = total > 0 ? remaining / total : 0;
   const mm = Math.floor(remaining / 60_000);
   const hh = Math.floor(mm / 60);
   const countdown = `${hh}:${String(mm % 60).padStart(2, "0")}:${String(Math.floor((remaining % 60_000) / 1000)).padStart(2, "0")}`;
 
-  const endsAt = new Date(grant.expires_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const endsAt = new Date(grant.expires_at).toLocaleTimeString([], {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 
   return (
     <div
@@ -839,7 +904,10 @@ function LiveBanner({
       aria-live="polite"
       className="mt-4 grid grid-cols-[44px_minmax(0,1fr)] items-start gap-4 rounded-[14px] border border-tone-danger-dot/35 bg-tone-danger-bg px-4 py-3.5 text-tone-danger-fg md:px-5 md:py-4 lg:grid-cols-[44px_minmax(0,1fr)_auto] lg:items-center"
     >
-      <IconTile tone="danger" className="size-11 rounded-[12px] [&_svg]:size-[22px]">
+      <IconTile
+        tone="danger"
+        className="size-11 rounded-[12px] [&_svg]:size-[22px]"
+      >
         <LifeBuoy aria-hidden="true" />
       </IconTile>
       <div className="min-w-0">
@@ -848,11 +916,15 @@ function LiveBanner({
             aria-hidden="true"
             className="size-2 rounded-full bg-tone-danger-dot motion-safe:animate-pulse"
           />
-          <span className="text-[15px] font-semibold">Emergency access is on</span>
+          <span className="text-[15px] font-semibold">
+            Emergency access is on
+          </span>
         </div>
         <p className="mt-0.5 text-[13px] text-foreground-secondary">
-          <strong className="font-semibold text-foreground">{grant.user_email}</strong> has admin
-          permissions until {endsAt}
+          <strong className="font-semibold text-foreground">
+            {grant.user_email}
+          </strong>{" "}
+          has admin permissions until {endsAt}
           {" · started "}
           {relativeTime(grant.requested_at)}
           {grant.client_ip ? ` · from ${grant.client_ip}` : ""}
@@ -877,7 +949,9 @@ function LiveBanner({
           <div className="font-mono text-[26px] font-medium tracking-[-0.02em] tabular-nums leading-none text-foreground">
             {countdown}
           </div>
-          <div className="mt-1 text-[12px] text-muted-foreground">left · ends {endsAt}</div>
+          <div className="mt-1 text-[12px] text-muted-foreground">
+            left · ends {endsAt}
+          </div>
           <div
             className="mt-2 h-1 w-[140px] overflow-hidden rounded-full bg-tone-danger-dot/15"
             role="progressbar"
@@ -894,13 +968,21 @@ function LiveBanner({
         </div>
         <div className="flex w-full gap-2 sm:w-auto [&>*]:flex-1 sm:[&>*]:flex-none">
           <InfoTooltip text="Opens the Audit log, where the changes made with this grant are recorded.">
-            <Link to="/audit" className={buttonVariants({ size: "sm", intent: "neutral" })}>
+            <Link
+              to="/audit"
+              className={buttonVariants({ size: "sm", intent: "neutral" })}
+            >
               View changes
             </Link>
           </InfoTooltip>
           {!isAuditor && canEnd ? (
             <InfoTooltip text={END_GRANT_HINT}>
-              <Button type="button" size="sm" variant="destructive-outline" onClick={onEnd}>
+              <Button
+                type="button"
+                size="sm"
+                variant="destructive-outline"
+                onClick={onEnd}
+              >
                 End now
               </Button>
             </InfoTooltip>
@@ -922,7 +1004,11 @@ function GrantChip({ g, ender }: { g: BreakGlassGrant; ender: string }) {
   const st = grantState(g);
   if (st.live)
     return (
-      <StatusChip tone="danger" dot title="Running now; it ends on its own when the time runs out.">
+      <StatusChip
+        tone="danger"
+        dot
+        title="Running now; it ends on its own when the time runs out."
+      >
         Active
       </StatusChip>
     );
@@ -946,14 +1032,18 @@ function GrantChip({ g, ender }: { g: BreakGlassGrant; ender: string }) {
 
 function lengthLine(g: BreakGlassGrant): string {
   const started = new Date(g.requested_at).getTime();
-  const end = g.revoked_at ? new Date(g.revoked_at).getTime() : new Date(g.expires_at).getTime();
+  const end = g.revoked_at
+    ? new Date(g.revoked_at).getTime()
+    : new Date(g.expires_at).getTime();
   const ms = Math.max(0, Math.min(end, Date.now()) - started);
   const minutes = Math.round(ms / 60_000);
   const text =
     minutes < 60
       ? `${minutes} min`
       : `${Math.floor(minutes / 60)} h ${minutes % 60 ? `${minutes % 60} min` : ""}`.trim();
-  const full = Math.round((new Date(g.expires_at).getTime() - started) / 60_000);
+  const full = Math.round(
+    (new Date(g.expires_at).getTime() - started) / 60_000,
+  );
   if (grantState(g).live) return `${shortDuration(full)} · running`;
   return g.revoked_at
     ? `${text} of ${full >= 60 ? `${Math.floor(full / 60)} h` : `${full} min`}`
@@ -1006,12 +1096,7 @@ function ConfirmEnd({
           aria-label="Reason"
           className="max-w-md"
         />
-        <Button
-          type="submit"
-          intent="danger"
-          size="sm"
-          disabled={busy}
-        >
+        <Button type="submit" intent="danger" size="sm" disabled={busy}>
           {busy ? "Working…" : "End grant"}
         </Button>
         <Button
@@ -1046,7 +1131,9 @@ function SessionRow({
       </ToneTile>
       <div className="min-w-0">
         <div className="text-[13.5px] leading-[1.5] font-semibold">{title}</div>
-        <div className="text-[13px] leading-[1.5] text-foreground-secondary">{text}</div>
+        <div className="text-[13px] leading-[1.5] text-foreground-secondary">
+          {text}
+        </div>
       </div>
     </li>
   );
@@ -1056,7 +1143,8 @@ function SessionRow({
 /** A member's name for a sentence: display name, else the email's local
  *  part, else "someone" (an id that is no longer, or never was, listed). */
 function memberName(
-  members: readonly { id: string; email: string; display_name?: string }[] | undefined,
+  members:
+    readonly { id: string; email: string; display_name?: string }[] | undefined,
   id: string | undefined,
 ): string {
   const m = id ? members?.find((x) => x.id === id) : undefined;
@@ -1081,7 +1169,9 @@ function EndedCardRow({
   return (
     <div className="flex flex-col gap-1">
       <div className="flex items-baseline gap-2">
-        <span className="min-w-0 truncate text-[13px] font-medium">{g.user_email}</span>
+        <span className="min-w-0 truncate text-[13px] font-medium">
+          {g.user_email}
+        </span>
         <GrantChip g={g} ender={ender} />
         <span className="ml-auto shrink-0 text-[12px] text-muted-foreground tabular-nums">
           {dayLabel(g.requested_at, { time: true })}
@@ -1099,7 +1189,12 @@ function EndedCardRow({
       </div>
       <div className="flex items-center justify-between gap-2">
         {act ? (
-          <ReviewCell g={g} act={act} canReview={!!canReview} onReview={onReview ?? (() => {})} />
+          <ReviewCell
+            g={g}
+            act={act}
+            canReview={!!canReview}
+            onReview={onReview ?? (() => {})}
+          />
         ) : (
           <span />
         )}
@@ -1115,11 +1210,7 @@ function EndedCardRow({
 }
 
 // A tiny Label helper: the S2 label primitive with the S2 text sizes.
-function Label({
-  htmlFor,
-  children,
-  ...rest
-}: React.ComponentProps<"label">) {
+function Label({ htmlFor, children, ...rest }: React.ComponentProps<"label">) {
   return (
     <label
       htmlFor={htmlFor}
@@ -1153,7 +1244,8 @@ function ReviewCell({
       </span>
     );
   }
-  if (grantState(g).live) return <span className="text-[13px] text-muted-foreground">—</span>;
+  if (grantState(g).live)
+    return <span className="text-[13px] text-muted-foreground">—</span>;
   if (canReview) {
     return (
       <InfoTooltip text="Records that you checked what was done in this session, with a note; it goes in the Audit log and cannot be undone.">
@@ -1164,7 +1256,9 @@ function ReviewCell({
       </InfoTooltip>
     );
   }
-  return <span className="text-[13px] text-muted-foreground">Not reviewed</span>;
+  return (
+    <span className="text-[13px] text-muted-foreground">Not reviewed</span>
+  );
 }
 
 /** The review sign-off: a required note, then one audited write. */
@@ -1199,10 +1293,16 @@ function ConfirmReview({
         if (!busy && note.trim()) onSave();
       }}
     >
-      <strong className="text-sm">Review the session of {grant.user_email}</strong>
+      <strong className="text-sm">
+        Review the session of {grant.user_email}
+      </strong>
       <p className="mt-0.5 text-[13px] text-foreground-secondary">
-        {changes} change{changes === 1 ? " was" : "s were"} recorded under it. Check them in the{" "}
-        <Link to="/audit" className="text-link underline-offset-2 hover:underline">
+        {changes} change{changes === 1 ? " was" : "s were"} recorded under it.
+        Check them in the{" "}
+        <Link
+          to="/audit"
+          className="text-link underline-offset-2 hover:underline"
+        >
           Audit log
         </Link>
         , then say what you checked.
@@ -1217,10 +1317,21 @@ function ConfirmReview({
         maxLength={2000}
       />
       <div className="mt-3 flex flex-wrap gap-2">
-        <Button type="submit" size="sm" intent="approve" disabled={busy || !note.trim()}>
+        <Button
+          type="submit"
+          size="sm"
+          intent="approve"
+          disabled={busy || !note.trim()}
+        >
           {busy ? "Saving…" : "Mark as reviewed"}
         </Button>
-        <Button type="button" variant="outline" size="sm" onClick={onCancel} disabled={busy}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onCancel}
+          disabled={busy}
+        >
           Cancel
         </Button>
       </div>

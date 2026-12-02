@@ -7,7 +7,8 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 const answers: Record<string, unknown> = {};
 const calls: { name: string; args: unknown[] }[] = [];
 vi.mock("../lib/api", async () => {
-  const actual = await vi.importActual<typeof import("../lib/api")>("../lib/api");
+  const actual =
+    await vi.importActual<typeof import("../lib/api")>("../lib/api");
   const api = new Proxy(
     {},
     {
@@ -15,7 +16,9 @@ vi.mock("../lib/api", async () => {
         (_t, name: string) =>
         (...args: unknown[]) => {
           calls.push({ name, args });
-          return name in answers ? Promise.resolve(answers[name]) : new Promise(() => {});
+          return name in answers
+            ? Promise.resolve(answers[name])
+            : new Promise(() => {});
         },
     },
   );
@@ -28,8 +31,20 @@ beforeEach(() => {
   for (const k of Object.keys(answers)) delete answers[k];
   calls.length = 0;
   answers.inventory = [
-    { label: "RESTRICTED", files: 12, total_bytes: 2048, devices: 3, exact_matches: 0 },
-    { label: "CONFIDENTIAL", files: 40, total_bytes: 4096, devices: 5, exact_matches: 2 },
+    {
+      label: "RESTRICTED",
+      files: 12,
+      total_bytes: 2048,
+      devices: 3,
+      exact_matches: 0,
+    },
+    {
+      label: "CONFIDENTIAL",
+      files: 40,
+      total_bytes: 4096,
+      devices: 5,
+      exact_matches: 2,
+    },
   ];
   answers.findings = [];
   answers.labels = [{ id: "l1", name: "SECRET", rank: 4 }];
@@ -60,13 +75,17 @@ function renderPage(role = "admin") {
 describe("Data at rest (round-5 layout)", () => {
   it("is laid out like the other Fleet pages: a header, a stat band and a classification switch", async () => {
     renderPage();
-    expect(screen.getByRole("heading", { level: 1, name: "Data at rest" })).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Data at rest" }),
+    ).toBeTruthy();
     expect(await screen.findByText("Restricted files")).toBeTruthy();
     expect(screen.getByText("Confidential files")).toBeTruthy();
     const tabs = screen.getByRole("tablist", { name: "Classification" });
     fireEvent.click(screen.getByRole("tab", { name: /Confidential/ }));
     expect(tabs).toBeTruthy();
-    expect(calls.filter((c) => c.name === "findings").at(-1)!.args[0]).toMatchObject({
+    expect(
+      calls.filter((c) => c.name === "findings").at(-1)!.args[0],
+    ).toMatchObject({
       label: "CONFIDENTIAL",
     });
   });
@@ -83,6 +102,8 @@ describe("Data at rest (round-5 layout)", () => {
   it("offers the label hierarchy to admins only", async () => {
     renderPage("analyst");
     await screen.findByText("Restricted files");
-    expect(screen.queryByRole("button", { name: /Label hierarchy/ })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: /Label hierarchy/ }),
+    ).toBeNull();
   });
 });

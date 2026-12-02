@@ -62,15 +62,30 @@ export interface AuditFilterP8 {
 /** The filters as a query string; several actions repeat `action=`. */
 export function auditQuery(
   f: AuditFilterP8,
-  page: { before?: number; after?: number; order?: "asc" | "desc"; limit?: number; count?: boolean } = {},
+  page: {
+    before?: number;
+    after?: number;
+    order?: "asc" | "desc";
+    limit?: number;
+    count?: boolean;
+  } = {},
 ): string {
   const q = new URLSearchParams();
   for (const a of f.actions ?? []) if (a) q.append("action", a);
-  for (const k of ["actor", "target_type", "target_id", "since", "until", "result", "q"] as const) {
+  for (const k of [
+    "actor",
+    "target_type",
+    "target_id",
+    "since",
+    "until",
+    "result",
+    "q",
+  ] as const) {
     const v = f[k];
     if (v) q.set(k, v);
   }
-  if (f.q && f.q_actions && f.q_actions.length > 0) q.set("q_actions", f.q_actions.join(","));
+  if (f.q && f.q_actions && f.q_actions.length > 0)
+    q.set("q_actions", f.q_actions.join(","));
   if (page.before !== undefined) q.set("before", String(page.before));
   if (page.after !== undefined) q.set("after", String(page.after));
   if (page.order) q.set("order", page.order);
@@ -111,7 +126,13 @@ export const auditP8Api = {
    *  count asks for how many entries the filters match in all (total). */
   list: (
     f: AuditFilterP8,
-    page: { before?: number; after?: number; order?: "asc"; limit?: number; count?: boolean } = {},
+    page: {
+      before?: number;
+      after?: number;
+      order?: "asc";
+      limit?: number;
+      count?: boolean;
+    } = {},
   ): Promise<AuditPage> => {
     const qs = auditQuery(f, page);
     return request<{
@@ -132,7 +153,9 @@ export const auditP8Api = {
   },
   /** Everyone the log names as an actor, for the Actor filter. */
   actors: () =>
-    request<{ actors: string[] | null }>("/api/v1/audit/actors").then((r) => r.actors ?? []),
+    request<{ actors: string[] | null }>("/api/v1/audit/actors").then(
+      (r) => r.actors ?? [],
+    ),
   /** The CSV download for these filters, in the view's order; the browser
    *  fetches it, and saves it under auditExportName. */
   exportURL: (f: AuditFilterP8, order?: "asc" | "desc") => {
@@ -172,7 +195,6 @@ export const remoteNotesApi = {
 // gaps-p8: compliance control owners and outside evidence (GB9), and the
 // report-pack extras (GC3): CSV/ZIP format, preview, contents, link delivery
 // and file retention. Merged into api-p8.ts with the rest of the package.
-
 
 /** The member who answers for one control. */
 export interface ControlOwner {
@@ -215,20 +237,34 @@ export const complianceExtrasApi = {
 
   /** Assigns (ownerId) or clears (null) a control's owner. */
   setOwner: (frameworkId: string, ref: string, ownerId: string | null) =>
-    request<{ owner: ControlOwner | null }>("/api/v1/compliance/control-owner", {
-      method: "PUT",
-      body: JSON.stringify({ framework_id: frameworkId, ref, owner_id: ownerId }),
-    }),
+    request<{ owner: ControlOwner | null }>(
+      "/api/v1/compliance/control-owner",
+      {
+        method: "PUT",
+        body: JSON.stringify({
+          framework_id: frameworkId,
+          ref,
+          owner_id: ownerId,
+        }),
+      },
+    ),
 
   /** Uploads one document; the body is the file itself. */
   upload: (frameworkId: string, ref: string, file: File, note = "") => {
-    const q = new URLSearchParams({ framework: frameworkId, ref, filename: file.name });
-    if (note.trim()) q.set("note", note.trim());
-    return request<ControlEvidenceDoc>(`/api/v1/compliance/evidence?${q.toString()}`, {
-      method: "POST",
-      body: file,
-      headers: { "Content-Type": file.type || "application/octet-stream" },
+    const q = new URLSearchParams({
+      framework: frameworkId,
+      ref,
+      filename: file.name,
     });
+    if (note.trim()) q.set("note", note.trim());
+    return request<ControlEvidenceDoc>(
+      `/api/v1/compliance/evidence?${q.toString()}`,
+      {
+        method: "POST",
+        body: file,
+        headers: { "Content-Type": file.type || "application/octet-stream" },
+      },
+    );
   },
 
   remove: (id: string) =>
@@ -279,7 +315,13 @@ export interface PackPreview {
   from: string;
   to: string;
   recorded_days: number;
-  summary: { total: number; satisfied: number; gaps: number; manual: number; unknown: number };
+  summary: {
+    total: number;
+    satisfied: number;
+    gaps: number;
+    manual: number;
+    unknown: number;
+  };
   pages: { title: string; lines: string[] }[];
   contents: PackContentItem[];
   csv_files: string[];
@@ -372,12 +414,19 @@ export interface ReportProfileVersion {
 
 export const reportPackTrustApi = {
   /** GET /report-packs/signing-key: what offline verification needs. */
-  signingKey: () => request<ReportPackSigningKey>("/api/v1/report-packs/signing-key"),
-  attest: (packId: string, body: { status: "attested" | "not_assessed"; note?: string }) =>
-    request<ReportPackAttestation>(`/api/v1/report-packs/${encodeURIComponent(packId)}/attest`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
+  signingKey: () =>
+    request<ReportPackSigningKey>("/api/v1/report-packs/signing-key"),
+  attest: (
+    packId: string,
+    body: { status: "attested" | "not_assessed"; note?: string },
+  ) =>
+    request<ReportPackAttestation>(
+      `/api/v1/report-packs/${encodeURIComponent(packId)}/attest`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    ),
   attestations: (packId: string) =>
     request<{ attestations: ReportPackAttestation[] }>(
       `/api/v1/report-packs/${encodeURIComponent(packId)}/attestations`,
@@ -397,12 +446,17 @@ export const reportPackTrustApi = {
     id: string,
     body: { name?: string; config?: Record<string, unknown> },
   ) =>
-    request<ReportProfile>(`/api/v1/report-profiles/${encodeURIComponent(id)}`, {
-      method: "PUT",
-      body: JSON.stringify(body),
-    }),
+    request<ReportProfile>(
+      `/api/v1/report-profiles/${encodeURIComponent(id)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(body),
+      },
+    ),
   deleteProfile: (id: string) =>
-    request<void>(`/api/v1/report-profiles/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    request<void>(`/api/v1/report-profiles/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
   profileVersions: (id: string) =>
     request<{ versions: ReportProfileVersion[] }>(
       `/api/v1/report-profiles/${encodeURIComponent(id)}/versions`,
@@ -423,19 +477,27 @@ export const reportPackExtrasApi = {
       body: JSON.stringify(s),
     }),
   links: () =>
-    request<{ links: ReportPackLink[] }>("/api/v1/report-packs/links").then((r) => r.links ?? []),
+    request<{ links: ReportPackLink[] }>("/api/v1/report-packs/links").then(
+      (r) => r.links ?? [],
+    ),
   /** Makes an expiring link to one pack, to copy and pass on (owner or
    *  admin; audited). No email is sent. */
   shareLink: (packId: string, body: { days: number; label?: string }) =>
-    request<SharedPackLink>(`/api/v1/report-packs/${encodeURIComponent(packId)}/links`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
+    request<SharedPackLink>(
+      `/api/v1/report-packs/${encodeURIComponent(packId)}/links`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    ),
   /** Stops one link working at once (owner or admin; audited). */
   revokeLink: (id: string) =>
-    request<ReportPackLink>(`/api/v1/report-packs/links/${encodeURIComponent(id)}/revoke`, {
-      method: "POST",
-    }),
+    request<ReportPackLink>(
+      `/api/v1/report-packs/links/${encodeURIComponent(id)}/revoke`,
+      {
+        method: "POST",
+      },
+    ),
 };
 
 /** The keep-for choices the server accepts, in days. */
@@ -448,14 +510,15 @@ export const PACK_KEEP_CHOICES: { days: number; label: string }[] = [
 
 /** "Files are kept for 3 years" from the setting. */
 export function keepLabel(days: number): string {
-  return PACK_KEEP_CHOICES.find((c) => c.days === days)?.label ?? `${days} days`;
+  return (
+    PACK_KEEP_CHOICES.find((c) => c.days === days)?.label ?? `${days} days`
+  );
 }
 
 /** Where any pack file downloads from, whatever its format. */
 export function packFileURL(id: string): string {
   return `/api/v1/report-packs/${encodeURIComponent(id)}/file`;
 }
-
 
 /* === GC10: retention ======================================================== */
 
@@ -483,7 +546,11 @@ export interface RetentionExtras {
     retention_days: number;
   };
   data_requests_90d: number;
-  notice: { version: number; published_at: string; published_by_email: string } | null;
+  notice: {
+    version: number;
+    published_at: string;
+    published_by_email: string;
+  } | null;
 }
 
 export interface RetentionRun {
@@ -541,12 +608,16 @@ export const retentionExtrasApi = {
   dsarRequests: (days = 90) =>
     request<{ requests: DsarRequest[] | null; total: number; days: number }>(
       `/api/v1/dsar/requests?days=${days}`,
-    ).then((r) => ({ requests: r.requests ?? [], total: r.total, days: r.days })),
+    ).then((r) => ({
+      requests: r.requests ?? [],
+      total: r.total,
+      days: r.days,
+    })),
 
   noticeVersions: () =>
-    request<{ versions: NoticeVersion[] | null }>("/api/v1/notice/versions").then(
-      (r) => r.versions ?? [],
-    ),
+    request<{ versions: NoticeVersion[] | null }>(
+      "/api/v1/notice/versions",
+    ).then((r) => r.versions ?? []),
 
   /** Places (or re-words) the hold with a scope. Owner only, stepped up. */
   setLegalHold: (reason: string, scope: LegalHoldScopeInput) =>
@@ -566,7 +637,10 @@ export const retentionExtrasApi = {
       res = await fetch("/api/v1/dsar/export.zip", {
         method: "POST",
         credentials: "same-origin",
-        headers: { "Content-Type": "application/json", Accept: "application/zip" },
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/zip",
+        },
         body: JSON.stringify({ identifier }),
       });
     } catch {
@@ -584,8 +658,9 @@ export const retentionExtrasApi = {
     }
     const blob = await res.blob();
     const name =
-      /filename="([^"]+)"/.exec(res.headers.get("Content-Disposition") ?? "")?.[1] ??
-      "dsar.zip";
+      /filename="([^"]+)"/.exec(
+        res.headers.get("Content-Disposition") ?? "",
+      )?.[1] ?? "dsar.zip";
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -594,7 +669,6 @@ export const retentionExtrasApi = {
     URL.revokeObjectURL(url);
   },
 };
-
 
 /* === GC5 + GC6: agent security and approvals ================================ */
 
@@ -726,16 +800,22 @@ export interface ChangePolicyRead {
 }
 
 export type ChangePolicyChange = Partial<
-  Pick<ChangeApprovalPolicy, "expiry_hours" | "publish_scope" | "security_locked" | "notify_roles">
+  Pick<
+    ChangeApprovalPolicy,
+    "expiry_hours" | "publish_scope" | "security_locked" | "notify_roles"
+  >
 >;
 
 export const changePolicyApi = {
   get: () => request<ChangePolicyRead>("/api/v1/change-approvals/policy"),
   set: (change: ChangePolicyChange) =>
-    request<{ policy: ChangeApprovalPolicy }>("/api/v1/change-approvals/policy", {
-      method: "PUT",
-      body: JSON.stringify(change),
-    }),
+    request<{ policy: ChangeApprovalPolicy }>(
+      "/api/v1/change-approvals/policy",
+      {
+        method: "PUT",
+        body: JSON.stringify(change),
+      },
+    ),
 };
 
 /* --- Wording -------------------------------------------------------------- */
@@ -746,7 +826,10 @@ export function expiryLabel(hours: number): string {
 }
 
 /** Whole days from now until iso, never negative; undefined without one. */
-export function daysUntil(iso: string | undefined, now = Date.now()): number | undefined {
+export function daysUntil(
+  iso: string | undefined,
+  now = Date.now(),
+): number | undefined {
   if (!iso) return undefined;
   return Math.max(0, Math.ceil((new Date(iso).getTime() - now) / 86_400_000));
 }
@@ -765,9 +848,14 @@ const ROUTE_WORD: Record<string, string> = {
  * kind.
  */
 export function approverChannels(read: ChangePolicyRead): string {
-  const who = read.policy.notify_roles === "owners" ? "Owners" : "Owners and Admins";
+  const who =
+    read.policy.notify_roles === "owners" ? "Owners" : "Owners and Admins";
   const kinds = Array.from(
-    new Set(read.routes.filter((r) => r.enabled).map((r) => ROUTE_WORD[r.kind] ?? r.kind)),
+    new Set(
+      read.routes
+        .filter((r) => r.enabled)
+        .map((r) => ROUTE_WORD[r.kind] ?? r.kind),
+    ),
   );
   const base = `${who}: their own bell and email`;
   return kinds.length === 0 ? base : `${base}, plus ${kinds.join(" and ")}`;
@@ -779,9 +867,14 @@ export function certStatHint(d: AgentSecurityDetail): string {
   const parts = [
     `Each device renews its own ${d.device_cert_validity_days}-day certificate half-way through, the next time it reports.`,
   ];
-  if (c.next_renewal) parts.push(`The next renewal is due ${new Date(c.next_renewal).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.`);
+  if (c.next_renewal)
+    parts.push(
+      `The next renewal is due ${new Date(c.next_renewal).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}.`,
+    );
   if (c.expired > 0)
-    parts.push(`${c.expired} device${c.expired === 1 ? " has" : "s have"} an expired certificate and must re-enrol.`);
+    parts.push(
+      `${c.expired} device${c.expired === 1 ? " has" : "s have"} an expired certificate and must re-enrol.`,
+    );
   return parts.join(" ");
 }
 
@@ -838,7 +931,8 @@ export function heldPartMessage(result: unknown): string | undefined {
  * happens next (for a key: ask again once approved, to get the token).
  */
 export function heldAccountMessage(result: unknown): string | undefined {
-  if (!result || typeof result !== "object" || !("approval_id" in result)) return undefined;
+  if (!result || typeof result !== "object" || !("approval_id" in result))
+    return undefined;
   const m = (result as { message?: unknown }).message;
   return typeof m === "string" && m
     ? m

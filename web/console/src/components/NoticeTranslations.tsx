@@ -20,7 +20,10 @@ export function NoticeTranslations({ canEdit }: { canEdit: boolean }) {
   const [lang, setLang] = useState("hi");
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<{ tone: "success" | "error"; text: string }>();
+  const [note, setNote] = useState<{
+    tone: "success" | "error";
+    text: string;
+  }>();
 
   const data: Data | undefined = state.data;
   if (!data) {
@@ -48,11 +51,16 @@ export function NoticeTranslations({ canEdit }: { canEdit: boolean }) {
       });
       setNote({
         tone: "success",
-        text: body.trim() ? `Saved the ${label} text.` : `Removed the ${label} text.`,
+        text: body.trim()
+          ? `Saved the ${label} text.`
+          : `Removed the ${label} text.`,
       });
       state.reload();
     } catch (err) {
-      setNote({ tone: "error", text: err instanceof Error ? err.message : "Could not save" });
+      setNote({
+        tone: "error",
+        text: err instanceof Error ? err.message : "Could not save",
+      });
     } finally {
       setBusy(false);
     }
@@ -72,11 +80,14 @@ export function NoticeTranslations({ canEdit }: { canEdit: boolean }) {
       <p className="m-0 text-[13px] text-foreground-secondary">
         Write the notice in another language for employees who read it better
         than English. It appears as a tab beside English on their My activity
-        page once the notice is published. Nothing is machine-translated:
-        what you write is what they read.
+        page once the notice is published. Nothing is machine-translated: what
+        you write is what they read.
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <label htmlFor="notice-lang" className="text-[12.5px] text-foreground-secondary">
+        <label
+          htmlFor="notice-lang"
+          className="text-[12.5px] text-foreground-secondary"
+        >
           Language
         </label>
         <select
@@ -120,7 +131,9 @@ export function NoticeTranslations({ canEdit }: { canEdit: boolean }) {
         {canEdit ? (
           <>
             {saved ? (
-              <InfoTooltip text={`Removes the ${label} text; employees then see the notice in English only.`}>
+              <InfoTooltip
+                text={`Removes the ${label} text; employees then see the notice in English only.`}
+              >
                 <Button
                   size="sm"
                   variant="ghost"
@@ -131,8 +144,14 @@ export function NoticeTranslations({ canEdit }: { canEdit: boolean }) {
                 </Button>
               </InfoTooltip>
             ) : null}
-            <InfoTooltip text={`Saves the ${label} text employees will see on My activity.`}>
-              <Button size="sm" disabled={busy || !dirty || !text.trim()} onClick={() => void save(text)}>
+            <InfoTooltip
+              text={`Saves the ${label} text employees will see on My activity.`}
+            >
+              <Button
+                size="sm"
+                disabled={busy || !dirty || !text.trim()}
+                onClick={() => void save(text)}
+              >
                 {busy ? "Saving…" : "Save"}
               </Button>
             </InfoTooltip>

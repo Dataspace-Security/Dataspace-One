@@ -85,12 +85,21 @@ function credentialField(
   switch (kind) {
     case "servicenow":
       return snAuth === "oauth"
-        ? { label: "OAuth client secret", hint: "from the application registry" }
+        ? {
+            label: "OAuth client secret",
+            hint: "from the application registry",
+          }
         : { label: "Password", hint: "the integration user's password" };
     case "jira_cloud":
-      return { label: "API token", hint: "id.atlassian.net › Security › API tokens" };
+      return {
+        label: "API token",
+        hint: "id.atlassian.net › Security › API tokens",
+      };
     case "jira_dc":
-      return { label: "Personal access token", hint: "Profile › Personal access tokens" };
+      return {
+        label: "Personal access token",
+        hint: "Profile › Personal access tokens",
+      };
     default:
       return { label: "Signing secret", hint: "used to HMAC each delivery" };
   }
@@ -115,12 +124,16 @@ export function Ticketing({
   const [kind, setKind] = useState<TicketingKind>("servicenow");
   const [snAuth, setSnAuth] = useState<"basic" | "oauth">("basic");
   const [autoCreate, setAutoCreate] = useState(true);
-  const [onResolve, setOnResolve] = useState<"annotate" | "resolve">("annotate");
+  const [onResolve, setOnResolve] = useState<"annotate" | "resolve">(
+    "annotate",
+  );
   const native = kind !== "webhook";
   const [flippingID, setFlippingID] = useState<string | undefined>();
   // Destinations whose "File on escalation" change waits for a second
   // person (INT-1), so the card can say so beside the switch.
-  const [heldAutoFile, setHeldAutoFile] = useState<ReadonlySet<string>>(new Set());
+  const [heldAutoFile, setHeldAutoFile] = useState<ReadonlySet<string>>(
+    new Set(),
+  );
 
   const threshold = useAsync(() => api.riskTicketThreshold(), [], {
     onUnauthenticated,
@@ -131,7 +144,9 @@ export function Ticketing({
   // Open incidents, for the risk scale's live dots and the "N of M would
   // get a ticket" figure beside the threshold. "Open" is every status but
   // resolved: a case someone picked up and left is still open.
-  const allIncidents = useAsync(() => api.incidents(), [], { onUnauthenticated });
+  const allIncidents = useAsync(() => api.incidents(), [], {
+    onUnauthenticated,
+  });
 
   const isAdmin = session.role === "owner" || session.role === "admin";
   const destinations = feed.data?.destinations ?? [];
@@ -145,7 +160,6 @@ export function Ticketing({
   const incidentsFailed = !allIncidents.data && !!allIncidents.error;
   // Only a destination with auto-file on files a ticket at the threshold.
   const autoFileOn = destinations.some((d) => d.enabled && d.auto_file_ticket);
-
 
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -205,7 +219,10 @@ export function Ticketing({
     try {
       const r = await api.testTicketingDestination(name);
       if (r.ok) setResult(`${name}: ${r.detail ?? "Connected."}`);
-      else setError(`${name}: ${r.error ? networkProblem(r.error) : "The test failed."}`);
+      else
+        setError(
+          `${name}: ${r.error ? networkProblem(r.error) : "The test failed."}`,
+        );
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not test");
     } finally {
@@ -216,7 +233,9 @@ export function Ticketing({
   const remove = async (name: string) => {
     setError(undefined);
     try {
-      const waiting = waitingForApproval(await api.deleteTicketingDestination(name));
+      const waiting = waitingForApproval(
+        await api.deleteTicketingDestination(name),
+      );
       if (waiting) setResult(waiting);
       feed.reload();
     } catch (err) {
@@ -261,13 +280,18 @@ export function Ticketing({
 
   // The per-destination switches (GC8): close the ticket there on resolve,
   // and real names on its tickets (turning that on is the owner's alone).
-  const setOptions = async (d: TicketingDestination, opts: TicketingOptions) => {
+  const setOptions = async (
+    d: TicketingDestination,
+    opts: TicketingOptions,
+  ) => {
     setError(undefined);
     setFlippingID(d.id);
     try {
       // An integration change: with two-person approval on, it waits
       // (gaps security L3); taking real names off never does.
-      const waiting = waitingForApproval(await p9Api.putTicketingOptions(d.name, opts));
+      const waiting = waitingForApproval(
+        await p9Api.putTicketingOptions(d.name, opts),
+      );
       if (waiting) setResult(waiting);
       feed.reload();
     } catch (err) {
@@ -332,7 +356,12 @@ export function Ticketing({
             title="Couldn't load ticketing destinations."
             hint={feed.error}
             action={
-              <Button type="button" intent="refresh" size="sm" onClick={feed.reload}>
+              <Button
+                type="button"
+                intent="refresh"
+                size="sm"
+                onClick={feed.reload}
+              >
                 Retry
               </Button>
             }
@@ -344,7 +373,9 @@ export function Ticketing({
         // kind says so and offers the form.
         <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
           {TICKET_PROVIDERS.flatMap((p) => {
-            const mine = destinations.filter((d) => p.kinds.includes(d.kind ?? "webhook"));
+            const mine = destinations.filter((d) =>
+              p.kinds.includes(d.kind ?? "webhook"),
+            );
             if (mine.length === 0)
               return [
                 <TicketProviderCard
@@ -400,197 +431,253 @@ export function Ticketing({
           />
           {isAdmin ? (
             <form onSubmit={save} className="flex flex-col gap-4">
-            <div className="grid gap-3 sm:grid-cols-3">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="ticketing-name">Name</Label>
-                <Input
-                  id="ticketing-name"
-                  name="name"
-                  placeholder="jira"
-                  pattern="[a-z0-9][a-z0-9_\-]{1,62}"
-                  title="Lowercase letters, digits, hyphen or underscore"
-                  required
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="ticketing-kind">Kind</Label>
-                <select
-                  id="ticketing-kind"
-                  className="h-9 rounded-md border border-input bg-card px-2.5 text-sm"
-                  value={kind}
-                  onChange={(e) => setKind(e.target.value as TicketingKind)}
-                >
-                  {KINDS.map((k) => (
-                    <option key={k.value} value={k.value}>
-                      {k.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="ticketing-url">
-                  {kind === "servicenow" ? "Instance URL" : native ? "Site URL" : "Webhook URL"}
-                </Label>
-                <Input
-                  id="ticketing-url"
-                  name="url"
-                  placeholder={
-                    kind === "servicenow"
-                      ? "https://acme.service-now.com"
-                      : kind === "jira_cloud"
-                        ? "https://acme.atlassian.net"
-                        : kind === "jira_dc"
-                          ? "https://jira.bank.example"
-                          : "https://automation.example.com/hooks/dlp-tickets"
-                  }
-                  required
-                />
-              </div>
-            </div>
-
-            {kind === "servicenow" ? (
-              <div className="grid gap-3 sm:grid-cols-4">
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="sn-auth">Sign-in</Label>
-                  <select
-                    id="sn-auth"
-                    className="h-9 rounded-md border border-input bg-card px-2.5 text-sm"
-                    value={snAuth}
-                    onChange={(e) => setSnAuth(e.target.value as "basic" | "oauth")}
-                  >
-                    <option value="basic">User and password</option>
-                    <option value="oauth">OAuth client credentials</option>
-                  </select>
-                </div>
-                {snAuth === "basic" ? (
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="sn-user">Integration user</Label>
-                    <Input id="sn-user" name="username" placeholder="svc.dssone" required />
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="sn-client">Client ID</Label>
-                    <Input id="sn-client" name="client_id" className="font-mono text-[13px]" required />
-                  </div>
-                )}
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="sn-group">Assignment group sys_id</Label>
-                  <Input id="sn-group" name="assignment_group" className="font-mono text-[13px]" placeholder="optional — 32 hex digits" />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="sn-category">Category</Label>
-                  <Input id="sn-category" name="category" placeholder="optional" />
-                </div>
-              </div>
-            ) : null}
-
-            {kind === "jira_cloud" || kind === "jira_dc" ? (
               <div className="grid gap-3 sm:grid-cols-3">
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="jira-project">Project key</Label>
-                  <Input id="jira-project" name="project_key" className="font-mono text-[13px]" placeholder="SEC" required />
+                  <Label htmlFor="ticketing-name">Name</Label>
+                  <Input
+                    id="ticketing-name"
+                    name="name"
+                    placeholder="jira"
+                    pattern="[a-z0-9][a-z0-9_\-]{1,62}"
+                    title="Lowercase letters, digits, hyphen or underscore"
+                    required
+                  />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="jira-type">Issue type</Label>
-                  <Input id="jira-type" name="issue_type" placeholder="Task" />
+                  <Label htmlFor="ticketing-kind">Kind</Label>
+                  <select
+                    id="ticketing-kind"
+                    className="h-9 rounded-md border border-input bg-card px-2.5 text-sm"
+                    value={kind}
+                    onChange={(e) => setKind(e.target.value as TicketingKind)}
+                  >
+                    {KINDS.map((k) => (
+                      <option key={k.value} value={k.value}>
+                        {k.label}
+                      </option>
+                    ))}
+                  </select>
                 </div>
-                {kind === "jira_cloud" ? (
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="ticketing-url">
+                    {kind === "servicenow"
+                      ? "Instance URL"
+                      : native
+                        ? "Site URL"
+                        : "Webhook URL"}
+                  </Label>
+                  <Input
+                    id="ticketing-url"
+                    name="url"
+                    placeholder={
+                      kind === "servicenow"
+                        ? "https://acme.service-now.com"
+                        : kind === "jira_cloud"
+                          ? "https://acme.atlassian.net"
+                          : kind === "jira_dc"
+                            ? "https://jira.bank.example"
+                            : "https://automation.example.com/hooks/dlp-tickets"
+                    }
+                    required
+                  />
+                </div>
+              </div>
+
+              {kind === "servicenow" ? (
+                <div className="grid gap-3 sm:grid-cols-4">
                   <div className="flex flex-col gap-1.5">
-                    <Label htmlFor="jira-email">Account email</Label>
-                    <Input id="jira-email" name="email" type="email" placeholder="the address the API token belongs to" required />
-                  </div>
-                ) : null}
-              </div>
-            ) : null}
-
-            <div className="flex items-end gap-3">
-              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <Label htmlFor="ticketing-secret">{credentialField(kind, snAuth).label}</Label>
-                <Input
-                  id="ticketing-secret"
-                  name="secret"
-                  type="password"
-                  autoComplete="new-password"
-                  placeholder={credentialField(kind, snAuth).hint}
-                />
-              </div>
-              <Button type="submit" disabled={busy}>
-                {busy ? "Saving…" : "Save destination"}
-              </Button>
-            </div>
-
-            {native ? (
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-3">
-                <Switch
-                  checked={autoCreate}
-                  onChange={setAutoCreate}
-                  label="Open a record when an incident opens, at or above"
-                />
-                <div className="flex items-center gap-1.5">
-                  <Label htmlFor="ticketing-sev">Severity</Label>
-                  <select
-                    id="ticketing-sev"
-                    name="min_severity"
-                    defaultValue="high"
-                    className="h-8 rounded-md border border-input bg-card px-2 text-[13px]"
-                  >
-                    <option value="low">Low</option>
-                    <option value="medium">Medium</option>
-                    <option value="high">High</option>
-                    <option value="critical">Critical</option>
-                  </select>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <Label htmlFor="ticketing-risk">Risk</Label>
-                  <Input id="ticketing-risk" name="min_risk" type="number" min={0} max={100} defaultValue={0} className="h-8 w-20" />
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <Label htmlFor="ticketing-onresolve">When resolved there</Label>
-                  <select
-                    id="ticketing-onresolve"
-                    className="h-8 rounded-md border border-input bg-card px-2 text-[13px]"
-                    value={onResolve}
-                    onChange={(e) => setOnResolve(e.target.value as "annotate" | "resolve")}
-                  >
-                    <option value="annotate">Add a note here</option>
-                    <option value="resolve">Resolve the incident here</option>
-                  </select>
-                </div>
-                {onResolve === "resolve" ? (
-                  <div className="flex items-center gap-1.5">
-                    <Label htmlFor="ticketing-resolve-as">As</Label>
+                    <Label htmlFor="sn-auth">Sign-in</Label>
                     <select
-                      id="ticketing-resolve-as"
-                      name="resolve_as"
-                      defaultValue="true_positive"
-                      className="h-8 rounded-md border border-input bg-card px-2 text-[13px]"
+                      id="sn-auth"
+                      className="h-9 rounded-md border border-input bg-card px-2.5 text-sm"
+                      value={snAuth}
+                      onChange={(e) =>
+                        setSnAuth(e.target.value as "basic" | "oauth")
+                      }
                     >
-                      <option value="true_positive">True positive</option>
-                      <option value="accepted_risk">Accepted risk</option>
-                      <option value="false_positive">False positive</option>
+                      <option value="basic">User and password</option>
+                      <option value="oauth">OAuth client credentials</option>
                     </select>
                   </div>
-                ) : null}
+                  {snAuth === "basic" ? (
+                    <div className="flex flex-col gap-1.5">
+                      <Label htmlFor="sn-user">Integration user</Label>
+                      <Input
+                        id="sn-user"
+                        name="username"
+                        placeholder="svc.dssone"
+                        required
+                      />
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-1.5">
+                      <Label htmlFor="sn-client">Client ID</Label>
+                      <Input
+                        id="sn-client"
+                        name="client_id"
+                        className="font-mono text-[13px]"
+                        required
+                      />
+                    </div>
+                  )}
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="sn-group">Assignment group sys_id</Label>
+                    <Input
+                      id="sn-group"
+                      name="assignment_group"
+                      className="font-mono text-[13px]"
+                      placeholder="optional — 32 hex digits"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="sn-category">Category</Label>
+                    <Input
+                      id="sn-category"
+                      name="category"
+                      placeholder="optional"
+                    />
+                  </div>
+                </div>
+              ) : null}
+
+              {kind === "jira_cloud" || kind === "jira_dc" ? (
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="jira-project">Project key</Label>
+                    <Input
+                      id="jira-project"
+                      name="project_key"
+                      className="font-mono text-[13px]"
+                      placeholder="SEC"
+                      required
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="jira-type">Issue type</Label>
+                    <Input
+                      id="jira-type"
+                      name="issue_type"
+                      placeholder="Task"
+                    />
+                  </div>
+                  {kind === "jira_cloud" ? (
+                    <div className="flex flex-col gap-1.5">
+                      <Label htmlFor="jira-email">Account email</Label>
+                      <Input
+                        id="jira-email"
+                        name="email"
+                        type="email"
+                        placeholder="the address the API token belongs to"
+                        required
+                      />
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              <div className="flex items-end gap-3">
+                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                  <Label htmlFor="ticketing-secret">
+                    {credentialField(kind, snAuth).label}
+                  </Label>
+                  <Input
+                    id="ticketing-secret"
+                    name="secret"
+                    type="password"
+                    autoComplete="new-password"
+                    placeholder={credentialField(kind, snAuth).hint}
+                  />
+                </div>
+                <Button type="submit" disabled={busy}>
+                  {busy ? "Saving…" : "Save destination"}
+                </Button>
               </div>
-            ) : null}
 
-            <div className="border-t border-border pt-3">
-              <Switch
-                checked={autoFile}
-                onChange={setAutoFile}
-                label="Also file here the moment an incident escalates (SLA breach or the risk threshold)"
-              />
-            </div>
+              {native ? (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-border pt-3">
+                  <Switch
+                    checked={autoCreate}
+                    onChange={setAutoCreate}
+                    label="Open a record when an incident opens, at or above"
+                  />
+                  <div className="flex items-center gap-1.5">
+                    <Label htmlFor="ticketing-sev">Severity</Label>
+                    <select
+                      id="ticketing-sev"
+                      name="min_severity"
+                      defaultValue="high"
+                      className="h-8 rounded-md border border-input bg-card px-2 text-[13px]"
+                    >
+                      <option value="low">Low</option>
+                      <option value="medium">Medium</option>
+                      <option value="high">High</option>
+                      <option value="critical">Critical</option>
+                    </select>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Label htmlFor="ticketing-risk">Risk</Label>
+                    <Input
+                      id="ticketing-risk"
+                      name="min_risk"
+                      type="number"
+                      min={0}
+                      max={100}
+                      defaultValue={0}
+                      className="h-8 w-20"
+                    />
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Label htmlFor="ticketing-onresolve">
+                      When resolved there
+                    </Label>
+                    <select
+                      id="ticketing-onresolve"
+                      className="h-8 rounded-md border border-input bg-card px-2 text-[13px]"
+                      value={onResolve}
+                      onChange={(e) =>
+                        setOnResolve(e.target.value as "annotate" | "resolve")
+                      }
+                    >
+                      <option value="annotate">Add a note here</option>
+                      <option value="resolve">Resolve the incident here</option>
+                    </select>
+                  </div>
+                  {onResolve === "resolve" ? (
+                    <div className="flex items-center gap-1.5">
+                      <Label htmlFor="ticketing-resolve-as">As</Label>
+                      <select
+                        id="ticketing-resolve-as"
+                        name="resolve_as"
+                        defaultValue="true_positive"
+                        className="h-8 rounded-md border border-input bg-card px-2 text-[13px]"
+                      >
+                        <option value="true_positive">True positive</option>
+                        <option value="accepted_risk">Accepted risk</option>
+                        <option value="false_positive">False positive</option>
+                      </select>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
 
-            <p className="text-[12.5px] text-muted-foreground">
-              https:// only. The {native ? "credential" : "secret"} is stored sealed and
-              cannot be read back — re-enter it to rotate, or leave it blank to keep the
-              current one. A record carries the incident's summary and detector counts —
-              never file contents, file names or matched values — and names the user as
-              your pseudonym setting shows them, unless an owner turns on the destination's
-              real-name switch.
-            </p>
-          </form>
+              <div className="border-t border-border pt-3">
+                <Switch
+                  checked={autoFile}
+                  onChange={setAutoFile}
+                  label="Also file here the moment an incident escalates (SLA breach or the risk threshold)"
+                />
+              </div>
+
+              <p className="text-[12.5px] text-muted-foreground">
+                https:// only. The {native ? "credential" : "secret"} is stored
+                sealed and cannot be read back — re-enter it to rotate, or leave
+                it blank to keep the current one. A record carries the
+                incident's summary and detector counts — never file contents,
+                file names or matched values — and names the user as your
+                pseudonym setting shows them, unless an owner turns on the
+                destination's real-name switch.
+              </p>
+            </form>
           ) : (
             <p className="text-[13px] font-medium text-tone-danger-fg">
               Changing where tickets are sent requires an admin role.
@@ -603,18 +690,19 @@ export function Ticketing({
             <CardHead title="How this works" />
             <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
               <SentLine icon={<Check />}>
-                <strong className="text-foreground">ServiceNow and Jira</strong> are
-                spoken to directly: DSS ONE creates the incident or issue, links it on the
-                incident, and every few minutes reads its state back — a record resolved there
-                adds a note here, or resolves the incident if you choose. Anything else takes
-                a <strong className="text-foreground">signed webhook</strong> (Jira
-                automation, a ServiceNow Flow Designer inbound webhook, or middleware such as
-                Tines or n8n).
+                <strong className="text-foreground">ServiceNow and Jira</strong>{" "}
+                are spoken to directly: DSS ONE creates the incident or issue,
+                links it on the incident, and every few minutes reads its state
+                back — a record resolved there adds a note here, or resolves the
+                incident if you choose. Anything else takes a{" "}
+                <strong className="text-foreground">signed webhook</strong>{" "}
+                (Jira automation, a ServiceNow Flow Designer inbound webhook, or
+                middleware such as Tines or n8n).
               </SentLine>
               <SentLine icon={<X />} muted>
-                An analyst files a ticket from an incident's own page. What is sent: the
-                incident's severity, status, risk score, channel, a one-line summary, and who
-                requested it — never match evidence.
+                An analyst files a ticket from an incident's own page. What is
+                sent: the incident's severity, status, risk score, channel, a
+                one-line summary, and who requested it — never match evidence.
               </SentLine>
             </ul>
           </IntCard>
@@ -640,9 +728,21 @@ const TICKET_PROVIDERS: {
   title: string;
   sub: string;
 }[] = [
-  { kinds: ["servicenow"], title: "ServiceNow", sub: "Security incident or IT task" },
-  { kinds: ["jira_cloud", "jira_dc"], title: "Jira", sub: "Jira Cloud or Data Center issue" },
-  { kinds: ["webhook"], title: "Webhook", sub: "Any tool that accepts a signed HTTPS POST" },
+  {
+    kinds: ["servicenow"],
+    title: "ServiceNow",
+    sub: "Security incident or IT task",
+  },
+  {
+    kinds: ["jira_cloud", "jira_dc"],
+    title: "Jira",
+    sub: "Jira Cloud or Data Center issue",
+  },
+  {
+    kinds: ["webhook"],
+    title: "Webhook",
+    sub: "Any tool that accepts a signed HTTPS POST",
+  },
 ];
 
 /** A ticketing system with no destination yet, and the way to add one. */
@@ -663,8 +763,12 @@ function TicketProviderCard({
     >
       <ToneTile tone={look.tone}>{look.icon}</ToneTile>
       <div className="min-w-0">
-        <strong className="block text-[15px] leading-[1.5] font-semibold">{provider.title}</strong>
-        <span className="block text-[13px] text-foreground-secondary">{provider.sub}</span>
+        <strong className="block text-[15px] leading-[1.5] font-semibold">
+          {provider.title}
+        </strong>
+        <span className="block text-[13px] text-foreground-secondary">
+          {provider.sub}
+        </span>
       </div>
       <div className="mt-auto flex flex-wrap items-center gap-2">
         <StatusChip tone="neutral" dot>
@@ -672,8 +776,15 @@ function TicketProviderCard({
         </StatusChip>
         {isAdmin ? (
           <span className="ml-auto">
-            <InfoTooltip text={`Opens the destination form below with ${provider.title} chosen; no ticket is opened until you save it.`}>
-              <Button type="button" size="sm" intent="neutral" onClick={onSetUp}>
+            <InfoTooltip
+              text={`Opens the destination form below with ${provider.title} chosen; no ticket is opened until you save it.`}
+            >
+              <Button
+                type="button"
+                size="sm"
+                intent="neutral"
+                onClick={onSetUp}
+              >
                 Set up
               </Button>
             </InfoTooltip>
@@ -684,7 +795,10 @@ function TicketProviderCard({
   );
 }
 
-function kindLook(kind?: TicketingKind): { tone: IntegrationTone; icon: React.ReactNode } {
+function kindLook(kind?: TicketingKind): {
+  tone: IntegrationTone;
+  icon: React.ReactNode;
+} {
   switch (kind) {
     case "servicenow":
       return { tone: "emerald", icon: <TicketIcon /> };
@@ -751,12 +865,18 @@ function TicketDestinationCard({
           </span>
         </div>
       </div>
-      <div className="truncate font-mono text-[12.5px] text-foreground-secondary" title={d.url}>
+      <div
+        className="truncate font-mono text-[12.5px] text-foreground-secondary"
+        title={d.url}
+      >
         {d.url}
       </div>
       <KeyValues
         items={[
-          { label: "Tickets created", value: d.tickets_created.toLocaleString() },
+          {
+            label: "Tickets created",
+            value: d.tickets_created.toLocaleString(),
+          },
           {
             label: "Opens a record",
             text: true,
@@ -794,7 +914,9 @@ function TicketDestinationCard({
             label={d.auto_file_ticket ? "On" : "Off"}
           />
         ) : (
-          <span className="font-medium">{d.auto_file_ticket ? "On" : "Off"}</span>
+          <span className="font-medium">
+            {d.auto_file_ticket ? "On" : "Off"}
+          </span>
         )}
       </div>
       {autoFileHeld ? (
@@ -806,7 +928,9 @@ function TicketDestinationCard({
       {nativeKind && d.close_on_resolve !== undefined ? (
         <div className="flex items-center justify-between gap-3 text-[13px]">
           <InfoTooltip text="When on, resolving an incident here closes its ticket there and copies the resolution as a comment; when off, the ticket stays open.">
-            <span className="text-foreground-secondary">Close the ticket when resolved here</span>
+            <span className="text-foreground-secondary">
+              Close the ticket when resolved here
+            </span>
           </InfoTooltip>
           {isAdmin && onOptions ? (
             <Switch
@@ -816,25 +940,35 @@ function TicketDestinationCard({
               label={d.close_on_resolve ? "On" : "Off"}
             />
           ) : (
-            <span className="font-medium">{d.close_on_resolve ? "On" : "Off"}</span>
+            <span className="font-medium">
+              {d.close_on_resolve ? "On" : "Off"}
+            </span>
           )}
         </div>
       ) : null}
       {d.include_real_name !== undefined ? (
         <div className="flex items-center justify-between gap-3 text-[13px]">
           <InfoTooltip text="Off: tickets name the person as your Employee privacy setting does. On: tickets carry the real name, where people outside the security team may see it. Only an owner can turn it on.">
-            <span className="text-foreground-secondary">Include the person's real name</span>
+            <span className="text-foreground-secondary">
+              Include the person's real name
+            </span>
           </InfoTooltip>
           {isAdmin && onOptions ? (
             <Switch
               checked={!!d.include_real_name}
               disabled={flipping || (!d.include_real_name && !isOwner)}
-              title={!d.include_real_name && !isOwner ? "Only an owner can put real names on tickets." : undefined}
+              title={
+                !d.include_real_name && !isOwner
+                  ? "Only an owner can put real names on tickets."
+                  : undefined
+              }
               onChange={(next) => onOptions({ include_real_name: next })}
               label={d.include_real_name ? "On" : "Off"}
             />
           ) : (
-            <span className="font-medium">{d.include_real_name ? "On" : "Off"}</span>
+            <span className="font-medium">
+              {d.include_real_name ? "On" : "Off"}
+            </span>
           )}
         </div>
       ) : null}
@@ -898,7 +1032,9 @@ function RiskThresholdCard({
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState<string | undefined>();
   const aboveThreshold =
-    value !== null ? openIncidents.filter((i) => i.risk_score >= value).length : 0;
+    value !== null
+      ? openIncidents.filter((i) => i.risk_score >= value).length
+      : 0;
 
   const startEditing = () => {
     setDraft(value === null ? "" : String(value));
@@ -910,7 +1046,10 @@ function RiskThresholdCard({
   // an admin sees them (the server refuses anyone else's save anyway).
   const step = (delta: number) => {
     const base = editing && draft.trim() !== "" ? Number(draft) : (value ?? 0);
-    const next = Math.max(0, Math.min(100, (Number.isFinite(base) ? base : 0) + delta));
+    const next = Math.max(
+      0,
+      Math.min(100, (Number.isFinite(base) ? base : 0) + delta),
+    );
     setDraft(String(next));
     setSaveError(undefined);
     setEditing(true);
@@ -921,7 +1060,9 @@ function RiskThresholdCard({
     const trimmed = draft.trim();
     const next = trimmed === "" ? null : Number(trimmed);
     if (next !== null && (!Number.isInteger(next) || next < 0 || next > 100)) {
-      setSaveError("Enter a whole number from 0 to 100, or leave it blank to turn this off.");
+      setSaveError(
+        "Enter a whole number from 0 to 100, or leave it blank to turn this off.",
+      );
       return;
     }
     setBusy(true);
@@ -1035,7 +1176,9 @@ function RiskThresholdCard({
                     </button>
                   </InfoTooltip>
                 ) : null}
-                <span className="px-3 font-semibold tabular-nums text-foreground">{value}</span>
+                <span className="px-3 font-semibold tabular-nums text-foreground">
+                  {value}
+                </span>
                 {isAdmin ? (
                   <InfoTooltip text="Opens the threshold for editing 5 higher; nothing changes until you save.">
                     <button
@@ -1058,7 +1201,8 @@ function RiskThresholdCard({
               >
                 <span>
                   <StatusChip tone="info" variant="tint">
-                    {aboveThreshold} of {openIncidents.length} open incidents would get one
+                    {aboveThreshold} of {openIncidents.length} open incidents
+                    would get one
                   </StatusChip>
                 </span>
               </InfoTooltip>
@@ -1073,7 +1217,12 @@ function RiskThresholdCard({
             )
           ) : null}
           {isAdmin ? (
-            <Button variant="outline" size="sm" onClick={startEditing} className="ml-auto">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={startEditing}
+              className="ml-auto"
+            >
               {value === null ? "Turn on" : "Change"}
             </Button>
           ) : null}
@@ -1118,7 +1267,10 @@ function RiskThresholdCard({
           </div>
           {/* Each label sits under its own tick: 0, 40, 70, 90 and 100 on
               the 0-100 scale. The band names drop on phones. */}
-          <div className="relative mt-2 h-4 text-[11.5px] text-muted-foreground" data-slot="scale-labels">
+          <div
+            className="relative mt-2 h-4 text-[11.5px] text-muted-foreground"
+            data-slot="scale-labels"
+          >
             {SCALE_TICKS.map((t, i) => (
               <span
                 key={t.at}
@@ -1133,7 +1285,9 @@ function RiskThresholdCard({
                 style={{ left: `${t.at}%` }}
               >
                 {t.at}
-                {t.band ? <span className="max-md:hidden"> · {t.band}</span> : null}
+                {t.band ? (
+                  <span className="max-md:hidden"> · {t.band}</span>
+                ) : null}
               </span>
             ))}
           </div>
@@ -1157,7 +1311,9 @@ function Health({ destination }: { destination: TicketingDestination }) {
           className="rounded-md bg-tone-danger-bg px-2.5 py-1.5 text-[12.5px] text-tone-danger-fg"
           title={`${destination.last_error_at ? `${fullTime(destination.last_error_at)} · ` : ""}${destination.last_error}`}
         >
-          {destination.last_error_at ? relativeTime(destination.last_error_at) + " — " : ""}
+          {destination.last_error_at
+            ? relativeTime(destination.last_error_at) + " — "
+            : ""}
           {networkProblem(destination.last_error)}
         </p>
       ) : destination.last_ok_at ? (
@@ -1168,7 +1324,9 @@ function Health({ destination }: { destination: TicketingDestination }) {
           last {relativeTime(destination.last_ok_at)}
         </span>
       ) : (
-        <span className="text-[12.5px] text-muted-foreground">no ticket filed yet</span>
+        <span className="text-[12.5px] text-muted-foreground">
+          no ticket filed yet
+        </span>
       )}
       {destination.last_sync_error ? (
         <span className="text-[12.5px] font-medium text-tone-warning-fg">
@@ -1202,7 +1360,11 @@ function DeliveryChip({ destination }: { destination: TicketingDestination }) {
   // INT-4: "Waiting" read like an approval state; this one only means no
   // ticket has been filed through the destination yet.
   return (
-    <StatusChip tone="neutral" dot title="Nothing has been filed through this destination yet.">
+    <StatusChip
+      tone="neutral"
+      dot
+      title="Nothing has been filed through this destination yet."
+    >
       No tickets yet
     </StatusChip>
   );
@@ -1257,7 +1419,9 @@ function EscalationContactsCard({
       setNewEmail("");
       onSaved();
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "Could not add the contact");
+      setSaveError(
+        err instanceof Error ? err.message : "Could not add the contact",
+      );
     } finally {
       setBusy(false);
     }
@@ -1270,7 +1434,9 @@ function EscalationContactsCard({
       await api.setEscalationContacts(value.emails.filter((e) => e !== email));
       onSaved();
     } catch (err) {
-      setSaveError(err instanceof Error ? err.message : "Could not remove the contact");
+      setSaveError(
+        err instanceof Error ? err.message : "Could not remove the contact",
+      );
     } finally {
       setBusy(false);
     }
@@ -1303,8 +1469,9 @@ function EscalationContactsCard({
           <div className="flex flex-col gap-2">
             {value.emails.length === 0 ? (
               <span className="text-[13px] text-muted-foreground">
-                No contacts yet. An SLA breach emails only the incident's assignee,
-                and a risk-threshold breach, which has no assignee, emails no one.
+                No contacts yet. An SLA breach emails only the incident's
+                assignee, and a risk-threshold breach, which has no assignee,
+                emails no one.
               </span>
             ) : (
               value.emails.map((email) => (
@@ -1339,14 +1506,18 @@ function EscalationContactsCard({
                 disabled={busy}
                 aria-label="Escalation contact email"
                 aria-invalid={emailProblem ? true : undefined}
-                aria-describedby={emailProblem ? "escalation-email-problem" : undefined}
+                aria-describedby={
+                  emailProblem ? "escalation-email-problem" : undefined
+                }
                 className="max-w-64"
               />
               <Button
                 type="button"
                 size="sm"
                 intent="approve"
-                disabled={busy || newEmail.trim() === "" || emailProblem !== undefined}
+                disabled={
+                  busy || newEmail.trim() === "" || emailProblem !== undefined
+                }
                 onClick={() => void addContact()}
               >
                 Add contact

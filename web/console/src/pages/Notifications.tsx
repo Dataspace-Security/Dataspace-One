@@ -210,8 +210,7 @@ function actionLabel(kind: string): string {
   if (kind === "approval.requested" || kind === "breakglass.requested")
     return "Decide";
   if (kind === "device.coverage_gap") return "Fix";
-  if (kind === "device.isolated" || kind === "rollout.halted")
-    return "Open";
+  if (kind === "device.isolated" || kind === "rollout.halted") return "Open";
   if (kind === "fim.changes") return "Review";
   if (kind === "remote.unattended") return "Open session";
   if (kind === "agent.tamper") return "Open device";
@@ -434,8 +433,7 @@ export function Notifications({
   // redesign), narrowed only by the tab's kinds and the Unread/All choice.
   const fetched = feed.data?.notifications ?? [];
   const atLimit = fetched.length >= FEED_LIMIT;
-  const inTab = (kind: string) =>
-    tab === "all" || categoryOf(kind) === tab;
+  const inTab = (kind: string) => tab === "all" || categoryOf(kind) === tab;
   const visible = fetched.filter(
     (n) => inTab(n.kind) && (show === "all" || !n.read_at),
   );
@@ -457,11 +455,7 @@ export function Notifications({
     total: channelTotal,
     emailOn,
     emailAvailable,
-  } = deliveryChannels(
-    prefs.data,
-    routes.data?.routes,
-    isAdmin,
-  );
+  } = deliveryChannels(prefs.data, routes.data?.routes, isAdmin);
 
   const bandCells = [
     {
@@ -475,19 +469,21 @@ export function Notifications({
       to: show === "unread" ? undefined : "/notifications?show=unread",
     },
     ...(canDecide
-      ? [{
-          key: "pending",
-          icon: <Hourglass size={16} />,
-          tileTone: "warn" as const,
-          value: pending.data ? pending.data.length : 0,
-          valueLabel: pending.data ? undefined : "—",
-          label:
-            pending.data?.length === 1
-              ? "request waiting on you"
-              : "requests waiting on you",
-          hint: "Exception requests open on the Requests page.",
-          to: "/requests",
-        }]
+      ? [
+          {
+            key: "pending",
+            icon: <Hourglass size={16} />,
+            tileTone: "warn" as const,
+            value: pending.data ? pending.data.length : 0,
+            valueLabel: pending.data ? undefined : "—",
+            label:
+              pending.data?.length === 1
+                ? "request waiting on you"
+                : "requests waiting on you",
+            hint: "Exception requests open on the Requests page.",
+            to: "/requests",
+          },
+        ]
       : []),
     {
       key: "sla",
@@ -589,7 +585,11 @@ export function Notifications({
           </>
         }
         tabs={
-          <div className="notif-tabs" role="tablist" aria-label="Notification categories">
+          <div
+            className="notif-tabs"
+            role="tablist"
+            aria-label="Notification categories"
+          >
             {TABS.map((t) => {
               const here = tab === t.id;
               const count = unreadInTab(t.id);
@@ -695,7 +695,9 @@ export function Notifications({
                       {g.rows.map((n) => {
                         const tone = rowTone(n.kind);
                         const all = [n, ...n.repeats];
-                        const unreadIds = all.filter((x) => !x.read_at).map((x) => x.id);
+                        const unreadIds = all
+                          .filter((x) => !x.read_at)
+                          .map((x) => x.id);
                         const unread = unreadIds.length > 0;
                         const cat = categoryOf(n.kind);
                         const oldest = n.repeats[n.repeats.length - 1];
@@ -780,11 +782,21 @@ export function Notifications({
                             )}
                             {/* The dot is the read switch (N4): unread marks
                                 read, read marks unread again. */}
-                            <Hint text={unread ? "Mark as read." : "Mark as unread, so it shows in Unread and the bell again."}>
+                            <Hint
+                              text={
+                                unread
+                                  ? "Mark as read."
+                                  : "Mark as unread, so it shows in Unread and the bell again."
+                              }
+                            >
                               <button
                                 type="button"
                                 className="group grid size-6 place-items-center justify-self-center rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring max-sm:col-start-3 max-sm:row-start-1"
-                                aria-label={unread ? "Unread. Mark as read" : "Read. Mark as unread"}
+                                aria-label={
+                                  unread
+                                    ? "Unread. Mark as read"
+                                    : "Read. Mark as unread"
+                                }
                                 disabled={busy}
                                 onClick={() =>
                                   unread
@@ -820,7 +832,9 @@ export function Notifications({
                   </span>
                   <span>
                     Showing the last {INBOX_DAYS} days
-                    {atLimit && matching > fetched.length ? ` · newest ${fetched.length}` : ""}
+                    {atLimit && matching > fetched.length
+                      ? ` · newest ${fetched.length}`
+                      : ""}
                   </span>
                 </div>
               </>
@@ -829,11 +843,7 @@ export function Notifications({
         </div>
 
         <div className="min-w-0">
-          <DeliveryCard
-            prefs={prefs}
-            routesState={routes}
-            isAdmin={isAdmin}
-          />
+          <DeliveryCard prefs={prefs} routesState={routes} isAdmin={isAdmin} />
         </div>
       </div>
     </>
@@ -861,11 +871,7 @@ const DELIVERY_MARK: Record<string, React.ReactNode> = {
 };
 
 /** What a delivery switch does, for its tooltip (N2). */
-function switchHint(
-  kind: string,
-  on: boolean,
-  destination?: string,
-): string {
+function switchHint(kind: string, on: boolean, destination?: string): string {
   if (kind === "email")
     return on
       ? "Turning this off stops notification emails to you; this page still shows everything."
@@ -976,7 +982,9 @@ function DeliveryCard({
   isAdmin,
 }: {
   prefs: ReturnType<typeof useAsync<NotificationPreferences>>;
-  routesState: ReturnType<typeof useAsync<{ routes: NotificationRoute[] } | undefined>>;
+  routesState: ReturnType<
+    typeof useAsync<{ routes: NotificationRoute[] } | undefined>
+  >;
   isAdmin: boolean;
 }) {
   const [msg, setMsg] = useState<Message | undefined>();
@@ -1009,9 +1017,7 @@ function DeliveryCard({
       // you, break-glass access, an unattended remote session) keep their
       // own.
       await api.setNotificationPreferences(
-        prefs.data.preferences.map((p) =>
-          p.locked ? p : { ...p, email: on },
-        ),
+        prefs.data.preferences.map((p) => (p.locked ? p : { ...p, email: on })),
       );
       prefs.reload();
     } catch (err) {
@@ -1036,9 +1042,7 @@ function DeliveryCard({
           setMsg({
             tone: "error",
             text:
-              err instanceof Error
-                ? err.message
-                : "Could not update the route",
+              err instanceof Error ? err.message : "Could not update the route",
           });
         } finally {
           setBusy(undefined);
@@ -1063,7 +1067,11 @@ function DeliveryCard({
         </span>
       </div>
 
-      {msg ? <div className="pb-2"><Notice tone={msg.tone}>{msg.text}</Notice></div> : null}
+      {msg ? (
+        <div className="pb-2">
+          <Notice tone={msg.tone}>{msg.text}</Notice>
+        </div>
+      ) : null}
 
       {/* The personal email row: available from the server's own flag. */}
       <div className={cn(DELIVERY_ROW, "!border-t-0")}>
@@ -1071,7 +1079,9 @@ function DeliveryCard({
           <Mail size={15} />
         </span>
         <span className="notif-delivery-body min-w-0">
-          <span className="notif-delivery-name block text-sm font-semibold">Email</span>
+          <span className="notif-delivery-name block text-sm font-semibold">
+            Email
+          </span>
           <span className="muted notif-small block truncate text-xs text-muted-foreground">
             {prefs.error && !prefs.data ? (
               <span className="text-tone-danger-fg">
@@ -1085,9 +1095,10 @@ function DeliveryCard({
                 </button>
               </span>
             ) : prefs.data && !emailAvailable ? (
-              prefs.data.channels.email.detail ?? "Not available on this deployment"
+              (prefs.data.channels.email.detail ??
+              "Not available on this deployment")
             ) : (
-              prefs.data?.email ?? "…"
+              (prefs.data?.email ?? "…")
             )}
           </span>
         </span>
@@ -1132,57 +1143,55 @@ function DeliveryCard({
           </Button>
         </div>
       ) : isAdmin ? (
-        DELIVERY_ROUTE_KINDS.map(
-          (kind) => {
-            const r = routes.find((x) => x.kind === kind);
-            const connected = Boolean(r);
-            // "High+ incidents only": the route listens only to the two
-            // high-and-critical kinds.
-            const highPlus =
-              r &&
-              r.events.length > 0 &&
-              r.events.every((e) =>
-                ["incident.high", "incident.critical"].includes(e),
-              );
-            return (
-              <div key={kind} className={DELIVERY_ROW}>
-                <span className={DELIVERY_ICON} aria-hidden="true">
-                  {DELIVERY_MARK[kind] ?? ROUTE_ICONS[kind]}
-                </span>
-                <span className="notif-delivery-body min-w-0">
-                  <span className="notif-delivery-name block text-sm font-semibold">
-                    {DELIVERY_LABEL[kind] ?? ROUTE_KIND_LABELS[kind]}
-                  </span>
-                  <span className="muted notif-small block truncate text-xs text-muted-foreground">
-                    {r ? r.destination : "Not connected"}
-                    {highPlus ? " · High+ incidents only" : ""}
-                    {r?.failing ? " · failing, not delivering" : ""}
-                  </span>
-                </span>
-                <Hint
-                  text={
-                    r
-                      ? switchHint(kind, r.enabled, r.destination)
-                      : `Connect ${DELIVERY_LABEL[kind] ?? ROUTE_KIND_LABELS[kind]} in Notification settings before it can be turned on.`
-                  }
-                >
-                  <span className="inline-flex">
-                    <RouteSwitch
-                      checked={r?.enabled ?? false}
-                      disabled={!connected || busy === r?.id}
-                      onCheckedChange={(on) =>
-                        r && toggleRoute(r, on as boolean)
-                      }
-                      aria-label={
-                        connected ? `${ROUTE_KIND_LABELS[kind]} delivery` : "Not connected"
-                      }
-                    />
-                  </span>
-                </Hint>
-              </div>
+        DELIVERY_ROUTE_KINDS.map((kind) => {
+          const r = routes.find((x) => x.kind === kind);
+          const connected = Boolean(r);
+          // "High+ incidents only": the route listens only to the two
+          // high-and-critical kinds.
+          const highPlus =
+            r &&
+            r.events.length > 0 &&
+            r.events.every((e) =>
+              ["incident.high", "incident.critical"].includes(e),
             );
-          },
-        )
+          return (
+            <div key={kind} className={DELIVERY_ROW}>
+              <span className={DELIVERY_ICON} aria-hidden="true">
+                {DELIVERY_MARK[kind] ?? ROUTE_ICONS[kind]}
+              </span>
+              <span className="notif-delivery-body min-w-0">
+                <span className="notif-delivery-name block text-sm font-semibold">
+                  {DELIVERY_LABEL[kind] ?? ROUTE_KIND_LABELS[kind]}
+                </span>
+                <span className="muted notif-small block truncate text-xs text-muted-foreground">
+                  {r ? r.destination : "Not connected"}
+                  {highPlus ? " · High+ incidents only" : ""}
+                  {r?.failing ? " · failing, not delivering" : ""}
+                </span>
+              </span>
+              <Hint
+                text={
+                  r
+                    ? switchHint(kind, r.enabled, r.destination)
+                    : `Connect ${DELIVERY_LABEL[kind] ?? ROUTE_KIND_LABELS[kind]} in Notification settings before it can be turned on.`
+                }
+              >
+                <span className="inline-flex">
+                  <RouteSwitch
+                    checked={r?.enabled ?? false}
+                    disabled={!connected || busy === r?.id}
+                    onCheckedChange={(on) => r && toggleRoute(r, on as boolean)}
+                    aria-label={
+                      connected
+                        ? `${ROUTE_KIND_LABELS[kind]} delivery`
+                        : "Not connected"
+                    }
+                  />
+                </span>
+              </Hint>
+            </div>
+          );
+        })
       ) : null}
 
       <div className="notif-delivery-foot !-mx-5 !mt-1 !mb-0 flex items-center justify-between border-t border-border !px-5 !py-3">
@@ -1195,16 +1204,20 @@ function DeliveryCard({
       </div>
 
       {emailConfirm !== undefined ? (
-        <AlertDialog open onOpenChange={(open) => !open && setEmailConfirm(undefined)}>
+        <AlertDialog
+          open
+          onOpenChange={(open) => !open && setEmailConfirm(undefined)}
+        >
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>
                 Turn email {emailConfirm ? "on" : "off"} for every kind?
               </AlertDialogTitle>
               <AlertDialogDescription>
-                You chose email kind by kind under Your preferences ({emailKindsOn} of{" "}
-                {unlocked.length} on). This sets every one of them to{" "}
-                {emailConfirm ? "on" : "off"} and replaces those choices.
+                You chose email kind by kind under Your preferences (
+                {emailKindsOn} of {unlocked.length} on). This sets every one of
+                them to {emailConfirm ? "on" : "off"} and replaces those
+                choices.
                 {locked.length > 0
                   ? ` ${joinWords(locked.map((p) => p.label))} keep${locked.length === 1 ? "s" : ""} ${locked.length === 1 ? "its" : "their"} own setting.`
                   : ""}
@@ -1227,15 +1240,18 @@ function DeliveryCard({
       ) : null}
 
       {confirm ? (
-        <AlertDialog open onOpenChange={(open) => !open && setConfirm(undefined)}>
+        <AlertDialog
+          open
+          onOpenChange={(open) => !open && setConfirm(undefined)}
+        >
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>
                 Pause {ROUTE_KIND_LABELS[confirm.kind]} for everyone?
               </AlertDialogTitle>
               <AlertDialogDescription>
-                This route reaches a channel the whole team reads, not just
-                you. It stops delivering while paused; resume any time.
+                This route reaches a channel the whole team reads, not just you.
+                It stops delivering while paused; resume any time.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
@@ -1504,8 +1520,12 @@ function PreferencesCard({
   return (
     <div className="card card-flush notif-prefs overflow-hidden !p-0">
       <div className="notif-card-head !m-0 flex items-center justify-between gap-3 !px-5 !pt-5 !pb-3">
-        <h2 className="card-title !m-0 text-[15px] font-semibold">Your preferences</h2>
-        <span className="muted notif-small text-xs text-muted-foreground">{data.email}</span>
+        <h2 className="card-title !m-0 text-[15px] font-semibold">
+          Your preferences
+        </h2>
+        <span className="muted notif-small text-xs text-muted-foreground">
+          {data.email}
+        </span>
       </div>
       <div className="table-wrap notif-table-wrap !m-0 !rounded-none !border-x-0 !border-b-0">
         <table className="[&_td]:py-2.5 [&_td:first-child]:pl-5 [&_th]:h-10 [&_th]:bg-head [&_th]:font-sans [&_th]:text-[12.5px] [&_th]:font-medium [&_th]:text-foreground-secondary [&_th:first-child]:pl-5 [&_td:last-child]:pr-5 [&_th:last-child]:pr-5">
@@ -1538,7 +1558,9 @@ function PreferencesCard({
                   <div className="notif-event">
                     <strong>{row.label}</strong>
                     <span className="muted notif-small">
-                      {row.locked ? lockedRowNote(row.note, available) : row.note}
+                      {row.locked
+                        ? lockedRowNote(row.note, available)
+                        : row.note}
                     </span>
                   </div>
                 </td>
@@ -1566,8 +1588,8 @@ function PreferencesCard({
                             onChange={() => toggle(row, channel)}
                             label={
                               <span className="sr-only">
-                                {CHANNEL_LABELS[channel]} for {row.label}: not set up.{" "}
-                                {unavailableReason(channel)}
+                                {CHANNEL_LABELS[channel]} for {row.label}: not
+                                set up. {unavailableReason(channel)}
                               </span>
                             }
                           />
@@ -1652,7 +1674,9 @@ function QuietHoursCard({
   return (
     <div className="card notif-quiet !px-5 !py-5">
       <div className="notif-card-head notif-card-head-plain !m-0 !mb-3 flex items-center justify-between gap-3 !p-0">
-        <h2 className="card-title !m-0 text-[15px] font-semibold">Quiet hours</h2>
+        <h2 className="card-title !m-0 text-[15px] font-semibold">
+          Quiet hours
+        </h2>
         <Switch
           checked={draft.enabled}
           disabled={busy}
@@ -1742,7 +1766,9 @@ function QuietHoursCard({
 function ReachCard({ data }: { data: NotificationPreferences }) {
   return (
     <div className="card notif-reach !px-5 !py-5">
-      <h2 className="card-title !m-0 text-[15px] font-semibold !mb-3">Where to reach you</h2>
+      <h2 className="card-title !m-0 text-[15px] font-semibold !mb-3">
+        Where to reach you
+      </h2>
       <dl className="notif-kv">
         <dt>Email</dt>
         <dd>{data.channels.email.detail ?? data.email}</dd>
@@ -1827,7 +1853,9 @@ function RoutesCard({
   return (
     <div className="card card-flush notif-routes overflow-hidden !p-0">
       <div className="notif-card-head !m-0 flex items-center justify-between gap-3 !px-5 !pt-5 !pb-3 border-b border-border">
-        <h2 className="card-title !m-0 text-[15px] font-semibold">Workspace routing</h2>
+        <h2 className="card-title !m-0 text-[15px] font-semibold">
+          Workspace routing
+        </h2>
         <Badge className="badge" data-tone="neutral">
           owners and admins
         </Badge>
@@ -1890,7 +1918,10 @@ function RoutesCard({
                 <div className="notif-actions">
                   <button
                     type="button"
-                    className={buttonVariants({ variant: "outline", size: "sm" })}
+                    className={buttonVariants({
+                      variant: "outline",
+                      size: "sm",
+                    })}
                     disabled={busyID === r.id}
                     onClick={() =>
                       void act(
@@ -1904,7 +1935,10 @@ function RoutesCard({
                   </button>
                   <button
                     type="button"
-                    className={buttonVariants({ variant: "outline", size: "sm" })}
+                    className={buttonVariants({
+                      variant: "outline",
+                      size: "sm",
+                    })}
                     disabled={busyID === r.id}
                     onClick={() =>
                       void act(r.id, () =>
@@ -1918,7 +1952,10 @@ function RoutesCard({
                   </button>
                   <button
                     type="button"
-                    className={buttonVariants({ variant: "outline", size: "sm" })}
+                    className={buttonVariants({
+                      variant: "outline",
+                      size: "sm",
+                    })}
                     disabled={busyID === r.id}
                     onClick={() => setRemoving(r.id)}
                   >
@@ -1987,18 +2024,29 @@ function RoutesCard({
               </thead>
               <tbody>
                 {(deliveries.data ?? []).map((d) => (
-                  <tr key={d.id} className="border-b border-border/50 last:border-0">
+                  <tr
+                    key={d.id}
+                    className="border-b border-border/50 last:border-0"
+                  >
                     <td className="py-1.5 pr-3 font-mono">{d.channel}</td>
                     <td className="py-1.5 pr-3">
-                      <Badge className="badge" data-tone={d.status === "sent" ? "good" : "danger"}>
+                      <Badge
+                        className="badge"
+                        data-tone={d.status === "sent" ? "good" : "danger"}
+                      >
                         {d.status}
                       </Badge>
                     </td>
                     <td className="py-1.5 pr-3 tabular-nums">{d.attempts}</td>
-                    <td className="py-1.5 pr-3 text-muted-foreground" title={absoluteTime(d.sent_at)}>
+                    <td
+                      className="py-1.5 pr-3 text-muted-foreground"
+                      title={absoluteTime(d.sent_at)}
+                    >
                       {relativeTime(d.sent_at)}
                     </td>
-                    <td className="py-1.5 text-destructive">{d.error || "—"}</td>
+                    <td className="py-1.5 text-destructive">
+                      {d.error || "—"}
+                    </td>
                   </tr>
                 ))}
               </tbody>

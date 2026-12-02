@@ -284,7 +284,10 @@ export const patchLiveApi = {
   /** The CISA file is JSON, so it is sent as the body as it is. */
   importCVEScores: (file: Blob) =>
     file.text().then((text) =>
-      request<ScoreImport>("/api/v1/patch/cve-scores", { method: "POST", body: text }),
+      request<ScoreImport>("/api/v1/patch/cve-scores", {
+        method: "POST",
+        body: text,
+      }),
     ),
   importKEV: (file: Blob) =>
     file
@@ -336,12 +339,17 @@ export const patchLiveApi = {
   device: (id: string) =>
     request<DevicePatchStatus>(`/api/v1/patch/devices/${enc(id)}`),
   deviceHistory: (id: string) =>
-    request<{ history: PatchEndpointHistoryEntry[] }>(`/api/v1/patch/devices/${enc(id)}/history`).then((r) => r.history ?? []),
+    request<{ history: PatchEndpointHistoryEntry[] }>(
+      `/api/v1/patch/devices/${enc(id)}/history`,
+    ).then((r) => r.history ?? []),
   requestDeviceRestart: (id: string, reason: string) =>
-    request<{ requested_at: string }>(`/api/v1/patch/devices/${enc(id)}/restart`, {
-      method: "POST",
-      body: JSON.stringify({ reason }),
-    }),
+    request<{ requested_at: string }>(
+      `/api/v1/patch/devices/${enc(id)}/restart`,
+      {
+        method: "POST",
+        body: JSON.stringify({ reason }),
+      },
+    ),
   approvalSettings: () =>
     request<ApprovalPolicySettings>("/api/v1/patch/settings/approval"),
   setApprovalSettings: (s: ApprovalPolicySettings) =>
@@ -351,43 +359,68 @@ export const patchLiveApi = {
     }),
   patchSettings: () =>
     request<PatchGeneralSettings>("/api/v1/patch/settings/general"),
-  setPatchSettings: (s: { unverified_after_hours: number; auto_repair?: boolean }) =>
+  setPatchSettings: (s: {
+    unverified_after_hours: number;
+    auto_repair?: boolean;
+  }) =>
     request<PatchGeneralSettings>("/api/v1/patch/settings/general", {
       method: "PUT",
       body: JSON.stringify(s),
     }),
   maintenanceWindows: () =>
-    request<{ windows: MaintenanceWindow[] }>("/api/v1/patch/maintenance-windows").then((r) => r.windows ?? []),
-  createMaintenanceWindow: (w: Omit<MaintenanceWindow, "id" | "tenant_id" | "created_at" | "updated_at">) =>
+    request<{ windows: MaintenanceWindow[] }>(
+      "/api/v1/patch/maintenance-windows",
+    ).then((r) => r.windows ?? []),
+  createMaintenanceWindow: (
+    w: Omit<
+      MaintenanceWindow,
+      "id" | "tenant_id" | "created_at" | "updated_at"
+    >,
+  ) =>
     request<MaintenanceWindow>("/api/v1/patch/maintenance-windows", {
       method: "POST",
       body: JSON.stringify(w),
     }),
   deleteMaintenanceWindow: (id: string) =>
-    request<void>(`/api/v1/patch/maintenance-windows/${enc(id)}`, { method: "DELETE" }),
+    request<void>(`/api/v1/patch/maintenance-windows/${enc(id)}`, {
+      method: "DELETE",
+    }),
   networkLimits: () =>
     request<NetworkLimitsResponse>("/api/v1/patch/network-limits"),
   distributionPoints: () =>
-    request<Array<{ site: string; base_url: string; updated_at: string }>>("/api/v1/patch/distribution-points"),
+    request<Array<{ site: string; base_url: string; updated_at: string }>>(
+      "/api/v1/patch/distribution-points",
+    ),
   setDistributionPoint: (site: string, baseURL: string) =>
     request<{ site: string; base_url: string }>(
       `/api/v1/patch/distribution-points/${enc(site)}`,
       { method: "PUT", body: JSON.stringify({ base_url: baseURL }) },
     ),
   deleteDistributionPoint: (site: string) =>
-    request<void>(`/api/v1/patch/distribution-points/${enc(site)}`, { method: "DELETE" }),
+    request<void>(`/api/v1/patch/distribution-points/${enc(site)}`, {
+      method: "DELETE",
+    }),
   setFleetDownloadCap: (download_cap_kbps: number) =>
     request<unknown>("/api/v1/patch/network-limits/fleet", {
       method: "PUT",
       body: JSON.stringify({ download_cap_kbps }),
     }),
-  setSiteNetworkLimit: (site: string, body: { download_cap_kbps: number; speed_limit_kbps: number; override_parent: boolean }) =>
+  setSiteNetworkLimit: (
+    site: string,
+    body: {
+      download_cap_kbps: number;
+      speed_limit_kbps: number;
+      override_parent: boolean;
+    },
+  ) =>
     request<unknown>(`/api/v1/patch/network-limits/sites/${enc(site)}`, {
       method: "PUT",
       body: JSON.stringify(body),
     }),
   exceptions: () =>
-    request<{ exceptions: PatchException[] }>("/api/v1/patch/exceptions").then((r) => r.exceptions ?? []),
+    request<{ exceptions: PatchException[] }>("/api/v1/patch/exceptions").then(
+      (r) => r.exceptions ?? [],
+    ),
   createException: (body: CreatePatchExceptionInput) =>
     request<PatchException>("/api/v1/patch/exceptions", {
       method: "POST",
@@ -396,28 +429,55 @@ export const patchLiveApi = {
   deleteException: (id: string) =>
     request<void>(`/api/v1/patch/exceptions/${enc(id)}`, { method: "DELETE" }),
   fleetTrend: (from: string, to: string) =>
-    request<{ trend: FleetDailyRow[] }>(`/api/v1/patch/reports/fleet-trend?from=${enc(from)}&to=${enc(to)}`).then((r) => r.trend ?? []),
+    request<{ trend: FleetDailyRow[] }>(
+      `/api/v1/patch/reports/fleet-trend?from=${enc(from)}&to=${enc(to)}`,
+    ).then((r) => r.trend ?? []),
   library: (q = "") =>
-    request<{ entries: LibraryEntry[] }>(`/api/v1/admin/patch/library${q ? `?q=${enc(q)}` : ""}`).then((r) => r.entries ?? []),
+    request<{ entries: LibraryEntry[] }>(
+      `/api/v1/admin/patch/library${q ? `?q=${enc(q)}` : ""}`,
+    ).then((r) => r.entries ?? []),
   imports: () =>
-    request<{ bundles: AdminBundle[] }>("/api/v1/admin/patch/imports").then((r) => r.bundles ?? []),
+    request<{ bundles: AdminBundle[] }>("/api/v1/admin/patch/imports").then(
+      (r) => r.bundles ?? [],
+    ),
   receipts: () =>
-    request<{ receipts: TransferReceipt[] }>("/api/v1/admin/patch/imports/receipts").then((r) => r.receipts ?? []),
+    request<{ receipts: TransferReceipt[] }>(
+      "/api/v1/admin/patch/imports/receipts",
+    ).then((r) => r.receipts ?? []),
   reconcileTransfers: () =>
-    request<{ total_receipts: number; matched: number; unmatched: number }>("/api/v1/admin/patch/imports/reconcile", { method: "POST" }),
+    request<{ total_receipts: number; matched: number; unmatched: number }>(
+      "/api/v1/admin/patch/imports/reconcile",
+      { method: "POST" },
+    ),
   evidence: () =>
-    request<{ evidence: EvidenceRecord[] }>("/api/v1/admin/patch/evidence").then((r) => r.evidence ?? []),
+    request<{ evidence: EvidenceRecord[] }>(
+      "/api/v1/admin/patch/evidence",
+    ).then((r) => r.evidence ?? []),
   acqRequests: () =>
-    request<{ requests: AcquisitionRequest[] }>("/api/v1/admin/patch/requests").then((r) => r.requests ?? []),
+    request<{ requests: AcquisitionRequest[] }>(
+      "/api/v1/admin/patch/requests",
+    ).then((r) => r.requests ?? []),
   keys: () =>
-    request<{ keys: Array<{ key_id: string; public_key: string; sources: string[]; status: string }> }>("/api/v1/patch/keys").then((r) => r.keys ?? []),
+    request<{
+      keys: Array<{
+        key_id: string;
+        public_key: string;
+        sources: string[];
+        status: string;
+      }>;
+    }>("/api/v1/patch/keys").then((r) => r.keys ?? []),
   registerKey: (body: { public_key: string; sources: string[] }) =>
     request<{ key_id: string }>("/api/v1/patch/keys", {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  acqPolicy: () => request<AcqPolicyState>("/api/v1/admin/patch/acquisition-policy"),
-  setAcqPolicy: (body: { policy: AcqPolicy; reason?: string; require_two_person?: boolean }) =>
+  acqPolicy: () =>
+    request<AcqPolicyState>("/api/v1/admin/patch/acquisition-policy"),
+  setAcqPolicy: (body: {
+    policy: AcqPolicy;
+    reason?: string;
+    require_two_person?: boolean;
+  }) =>
     request<AcqPolicyState>("/api/v1/admin/patch/acquisition-policy", {
       method: "PUT",
       body: JSON.stringify(body),
@@ -428,27 +488,38 @@ export const patchLiveApi = {
       body: JSON.stringify({ pending_id: pendingId }),
     }),
   rejectAcqPolicy: (pendingId: string, reason: string) =>
-    request<{ status: string }>("/api/v1/admin/patch/acquisition-policy/reject", {
-      method: "POST",
-      body: JSON.stringify({ pending_id: pendingId, reason }),
-    }),
+    request<{ status: string }>(
+      "/api/v1/admin/patch/acquisition-policy/reject",
+      {
+        method: "POST",
+        body: JSON.stringify({ pending_id: pendingId, reason }),
+      },
+    ),
   runNowAcqPolicy: () =>
     request<AcqPolicyState>("/api/v1/admin/patch/acquisition-policy/run-now", {
       method: "POST",
       body: "{}",
     }),
   acqReports: () =>
-    request<{ reports: AcqStatusReport[]; stale: boolean }>("/api/v1/admin/patch/acquisition-reports"),
-  createAcqRequest: (body: { apps?: Array<{ winget_id: string; version?: string; arch?: string }>; kbs?: Array<{ kb: string; product?: string; arch?: string }> }) =>
+    request<{ reports: AcqStatusReport[]; stale: boolean }>(
+      "/api/v1/admin/patch/acquisition-reports",
+    ),
+  createAcqRequest: (body: {
+    apps?: Array<{ winget_id: string; version?: string; arch?: string }>;
+    kbs?: Array<{ kb: string; product?: string; arch?: string }>;
+  }) =>
     request<AcquisitionRequest>("/api/v1/admin/patch/requests", {
       method: "POST",
       body: JSON.stringify(body),
     }),
   approveAcqRequest: (id: string) =>
-    request<AcquisitionRequest>(`/api/v1/admin/patch/requests/${enc(id)}/approve`, {
-      method: "POST",
-      body: "{}",
-    }),
+    request<AcquisitionRequest>(
+      `/api/v1/admin/patch/requests/${enc(id)}/approve`,
+      {
+        method: "POST",
+        body: "{}",
+      },
+    ),
 };
 
 export interface AcqPolicyWindows {
@@ -710,7 +781,10 @@ function daysPast(deadline: string | undefined, now: Date): number {
 /** Packages at least one device still misses, known-exploited first, then
  *  the highest imported CVSS, then severity, then days past the install
  *  deadline. A row with no CVSS sorts after one that has a score. */
-export function exposureRows(rows: readonly PatchUpdate[], now: Date): PatchUpdate[] {
+export function exposureRows(
+  rows: readonly PatchUpdate[],
+  now: Date,
+): PatchUpdate[] {
   return rows
     .filter((r) => r.missing > 0)
     .slice()
@@ -719,13 +793,17 @@ export function exposureRows(rows: readonly PatchUpdate[], now: Date): PatchUpda
       if (kev) return kev;
       const cvss = (b.cvss ?? -1) - (a.cvss ?? -1);
       if (cvss) return cvss;
-      const sev = (SEVERITY_RANK[a.severity] ?? 4) - (SEVERITY_RANK[b.severity] ?? 4);
+      const sev =
+        (SEVERITY_RANK[a.severity] ?? 4) - (SEVERITY_RANK[b.severity] ?? 4);
       if (sev) return sev;
       return daysPast(b.deadline, now) - daysPast(a.deadline, now);
     });
 }
 
-export function daysPastDeadline(deadline: string | undefined, now: Date): number {
+export function daysPastDeadline(
+  deadline: string | undefined,
+  now: Date,
+): number {
   return daysPast(deadline, now);
 }
 

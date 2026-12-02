@@ -74,11 +74,7 @@ import {
 import { osDisplay } from "../lib/agentInstall";
 import { runBlocked, scriptsApi } from "../lib/scripts";
 import { severityLabel, severityTone } from "../lib/patchNeeded";
-import {
-  ConfirmReason,
-  Notice,
-  RiskBadge,
-} from "../components/ui";
+import { ConfirmReason, Notice, RiskBadge } from "../components/ui";
 import { DeviceProtection } from "../components/DeviceProtection";
 import { ChannelChip, ChannelIcon } from "../components/ChannelIcon";
 import { DeviceAgentSecurity } from "../components/DeviceAgentSecurity";
@@ -143,7 +139,8 @@ const INCIDENT_LIMIT = 100;
 const SOFTWARE_LIMIT = 1000;
 
 const CARD = "rounded-lg border border-border bg-card p-5 shadow-sm";
-const CARD_FLUSH = "overflow-hidden rounded-lg border border-border bg-card shadow-sm";
+const CARD_FLUSH =
+  "overflow-hidden rounded-lg border border-border bg-card shadow-sm";
 const TH =
   "h-[42px] border-b border-border bg-head px-3 text-left text-xs font-semibold whitespace-nowrap text-foreground-secondary";
 const TD = "h-[52px] border-b border-border px-3 py-2 align-middle text-sm";
@@ -198,7 +195,10 @@ export function DeviceDetail({
   const detail = useAsync(
     () =>
       api.getDevice(id).catch((err) => {
-        if (err instanceof ApiError && (err.status === 404 || err.status === 400))
+        if (
+          err instanceof ApiError &&
+          (err.status === 404 || err.status === 400)
+        )
           return null;
         throw err;
       }),
@@ -214,7 +214,8 @@ export function DeviceDetail({
   // unknown id costs one 404, not one for every section.
   const found = !!detail.data?.device;
   const protection = useAsync(
-    () => (found ? coverageApi.deviceProtection(id) : Promise.resolve(undefined)),
+    () =>
+      found ? coverageApi.deviceProtection(id) : Promise.resolve(undefined),
     [id, found],
     { refreshMs: 30_000, onUnauthenticated },
   );
@@ -503,7 +504,9 @@ export function DeviceDetail({
       reloadAll();
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not revoke its certificates",
+        err instanceof Error
+          ? err.message
+          : "Could not revoke its certificates",
       );
     } finally {
       setBusy(false);
@@ -619,7 +622,9 @@ export function DeviceDetail({
   // The same gates RemoteConnectAction applies before it offers its button.
   const canRemote = !!s && s.enabled && !retired && s.can.includes("view");
   const isolateGate = isolateGateOf(isolation.data, !!isolation.error);
-  const scriptRunBlocked = scriptLib.data ? runBlocked(scriptLib.data) : undefined;
+  const scriptRunBlocked = scriptLib.data
+    ? runBlocked(scriptLib.data)
+    : undefined;
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -698,22 +703,25 @@ export function DeviceDetail({
             {!retired ? (
               <InfoTooltip text={isolateGate.hint}>
                 <span className="inline-flex">
-                <Button
-                  type="button"
-                  intent="danger"
-                  disabled={isolateGate.disabled}
-                  onClick={() => {
-                    setTab("agent");
-                    requestAnimationFrame(() =>
-                      document
-                        .querySelector('section[aria-label="Isolation"]')
-                        ?.scrollIntoView({ behavior: "smooth", block: "center" }),
-                    );
-                  }}
-                >
-                  <Unplug aria-hidden="true" />
-                  Isolate…
-                </Button>
+                  <Button
+                    type="button"
+                    intent="danger"
+                    disabled={isolateGate.disabled}
+                    onClick={() => {
+                      setTab("agent");
+                      requestAnimationFrame(() =>
+                        document
+                          .querySelector('section[aria-label="Isolation"]')
+                          ?.scrollIntoView({
+                            behavior: "smooth",
+                            block: "center",
+                          }),
+                      );
+                    }}
+                  >
+                    <Unplug aria-hidden="true" />
+                    Isolate…
+                  </Button>
                 </span>
               </InfoTooltip>
             ) : null}
@@ -722,7 +730,9 @@ export function DeviceDetail({
               busy={busy}
               hostname={device.Hostname}
               onAction={act}
-              onChangeGroup={canAdmin && !retired ? () => setGroupOpen(true) : undefined}
+              onChangeGroup={
+                canAdmin && !retired ? () => setGroupOpen(true) : undefined
+              }
             />
           </>
         }
@@ -792,7 +802,9 @@ export function DeviceDetail({
                 facts={facts.data}
                 error={facts.error}
                 onRetry={facts.reload}
-                patchLevel={patchLevelOf(holdsPatcher && !retired ? patches.data : undefined)}
+                patchLevel={patchLevelOf(
+                  holdsPatcher && !retired ? patches.data : undefined,
+                )}
               />
             </div>
           </div>
@@ -842,26 +854,29 @@ export function DeviceDetail({
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-2">
-              {!retired ? (
-                <InfoTooltip text="Opens the Scripts page's run sheet with this device chosen; you pick the script there.">
+                {!retired ? (
+                  <InfoTooltip text="Opens the Scripts page's run sheet with this device chosen; you pick the script there.">
+                    <Link
+                      to={`/scripts?device=${encodeURIComponent(device.ID)}`}
+                      className={buttonVariants({ size: "sm" })}
+                    >
+                      <SquareTerminal aria-hidden="true" />
+                      Run a script…
+                    </Link>
+                  </InfoTooltip>
+                ) : null}
+                <InfoTooltip text="Opens the Scripts page: the library and every run.">
                   <Link
-                    to={`/scripts?device=${encodeURIComponent(device.ID)}`}
-                    className={buttonVariants({ size: "sm" })}
+                    to="/scripts"
+                    className={buttonVariants({
+                      intent: "neutral",
+                      size: "sm",
+                    })}
                   >
-                    <SquareTerminal aria-hidden="true" />
-                    Run a script…
+                    Open Scripts
+                    <ArrowRight aria-hidden="true" />
                   </Link>
                 </InfoTooltip>
-              ) : null}
-              <InfoTooltip text="Opens the Scripts page: the library and every run.">
-                <Link
-                  to="/scripts"
-                  className={buttonVariants({ intent: "neutral", size: "sm" })}
-                >
-                  Open Scripts
-                  <ArrowRight aria-hidden="true" />
-                </Link>
-              </InfoTooltip>
               </div>
             </div>
             <div className="[&>section]:!mt-3 [&_.card-title]:sr-only">
@@ -871,7 +886,10 @@ export function DeviceDetail({
         </PageTabsContent>
 
         <PageTabsContent value="files" className="mt-5 min-w-0">
-          <FilesTab deviceId={device.ID} onUnauthenticated={onUnauthenticated} />
+          <FilesTab
+            deviceId={device.ID}
+            onUnauthenticated={onUnauthenticated}
+          />
         </PageTabsContent>
 
         <PageTabsContent value="remote" className="mt-5 min-w-0">
@@ -899,7 +917,9 @@ export function DeviceDetail({
                 <DeviceAgentSecurity
                   deviceId={device.ID}
                   os={device.OS}
-                  canReveal={session.role === "owner" || session.role === "admin"}
+                  canReveal={
+                    session.role === "owner" || session.role === "admin"
+                  }
                   canReadTamper={["owner", "admin", "auditor"].includes(
                     session.role,
                   )}
@@ -914,7 +934,9 @@ export function DeviceDetail({
                 items={actions}
                 busy={busy}
                 onAction={act}
-                onChangeGroup={canAdmin && !retired ? () => setGroupOpen(true) : undefined}
+                onChangeGroup={
+                  canAdmin && !retired ? () => setGroupOpen(true) : undefined
+                }
               />
               {retired ? null : (
                 <div
@@ -991,7 +1013,8 @@ function patchLevelOf(
   const v = p.value;
   if (v.missing_patches.length > 0)
     return { label: `${v.missing_patches.length} missing`, tone: "warning" };
-  if (v.state === "compliant") return { label: "Fully patched", tone: "success" };
+  if (v.state === "compliant")
+    return { label: "Fully patched", tone: "success" };
   return { label: "Not confirmed", tone: "neutral" };
 }
 
@@ -1057,7 +1080,11 @@ function DeviceHero({
           tone={os.tone ?? "indigo"}
           className="size-14 rounded-[14px] [&_svg:not([class*='size-'])]:size-[30px]"
         >
-          {os.tone ? <OsMark os={os.tone} /> : <ShieldCheck aria-hidden="true" />}
+          {os.tone ? (
+            <OsMark os={os.tone} />
+          ) : (
+            <ShieldCheck aria-hidden="true" />
+          )}
         </IconTile>
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
@@ -1084,7 +1111,10 @@ function DeviceHero({
                 Retired
               </StatusChip>
             ) : isUninstalled(device) ? (
-              <StatusChip tone="neutral" title={absoluteTime(device.UninstalledAt)}>
+              <StatusChip
+                tone="neutral"
+                title={absoluteTime(device.UninstalledAt)}
+              >
                 Uninstalled · {relativeTime(device.UninstalledAt)}
               </StatusChip>
             ) : quarantined ? (
@@ -1114,7 +1144,9 @@ function DeviceHero({
               {relativeTime(device.LastSeenAt)}
             </span>
             {" · "}
-            <span className="font-mono text-[13px]">{device.ID.slice(0, 12)}</span>
+            <span className="font-mono text-[13px]">
+              {device.ID.slice(0, 12)}
+            </span>
             {" · enrolled "}
             <span title={absoluteTime(device.EnrolledAt)}>
               {relativeTime(device.EnrolledAt)}
@@ -1136,7 +1168,8 @@ function DeviceHero({
  *  offline, with how long ago. */
 function LastSeenChip({ device }: { device: Device }) {
   const seen = device.LastSeenAt ? Date.parse(device.LastSeenAt) : NaN;
-  const online = Number.isFinite(seen) && Date.now() - seen < 24 * 60 * 60 * 1000;
+  const online =
+    Number.isFinite(seen) && Date.now() - seen < 24 * 60 * 60 * 1000;
   return (
     <InfoTooltip
       text={
@@ -1298,7 +1331,9 @@ function DeviceActionsCard({
   );
   return (
     <div className={CARD}>
-      <h3 className="text-[15px] font-semibold tracking-tight">Device actions</h3>
+      <h3 className="text-[15px] font-semibold tracking-tight">
+        Device actions
+      </h3>
       <p className="mt-0.5 mb-3 text-[13px] text-foreground-secondary">
         Each one is recorded in the audit log.
       </p>
@@ -1491,10 +1526,15 @@ function KpiCards({
   const p = patches && !patches.forbidden ? patches.value : undefined;
   const kev = p?.missing_patches.filter((x) => x.kev.length > 0).length ?? 0;
   // "0 missing" without an inventory would claim what nobody has checked.
-  const unconfirmed = !!p && p.state === "unknown" && p.missing_patches.length === 0;
+  const unconfirmed =
+    !!p && p.state === "unknown" && p.missing_patches.length === 0;
 
   return (
-    <div className="grid grid-cols-2 gap-4 lg:grid-cols-4" aria-label="Key numbers" role="group">
+    <div
+      className="grid grid-cols-2 gap-4 lg:grid-cols-4"
+      aria-label="Key numbers"
+      role="group"
+    >
       <Kpi
         icon={<ShieldCheck aria-hidden="true" />}
         tone="indigo"
@@ -1546,7 +1586,11 @@ function KpiCards({
             worst ? (
               <>
                 <RiskBadge score={worst.risk_score} />
-                {overdue > 0 ? <span>{overdue} overdue</span> : <span>highest risk</span>}
+                {overdue > 0 ? (
+                  <span>{overdue} overdue</span>
+                ) : (
+                  <span>highest risk</span>
+                )}
               </>
             ) : (
               "None open"
@@ -1601,9 +1645,7 @@ function fileName(path: string | undefined): string {
 }
 
 /** "Aadhaar number ×31, PAN ×3": the detectors by their names. */
-function matchWords(
-  matches: Parameters<typeof describeMatches>[0],
-): string {
+function matchWords(matches: Parameters<typeof describeMatches>[0]): string {
   if (!matches) return "";
   return Object.entries(matches)
     .sort(([, a], [, b]) => b.count - a.count)
@@ -1623,10 +1665,14 @@ function RecentActivity({
   onAll: () => void;
 }) {
   const rows = events && !events.forbidden ? events.value.events : undefined;
-  const groups = rows ? groupRepeats(rows, { splitOutcome: true }).slice(0, 5) : [];
+  const groups = rows
+    ? groupRepeats(rows, { splitOutcome: true }).slice(0, 5)
+    : [];
   return (
     <div className={CARD}>
-      <h3 className="text-[15px] font-semibold tracking-tight">Recent activity</h3>
+      <h3 className="text-[15px] font-semibold tracking-tight">
+        Recent activity
+      </h3>
       <p className="mt-0.5 mb-3 text-[13px] text-foreground-secondary">
         Repeats grouped
         {rows ? (
@@ -1634,7 +1680,8 @@ function RecentActivity({
             {" · "}
             <button type="button" className="linklike" onClick={onAll}>
               all {rows.length}
-              {rows.length >= EVENT_LIMIT ? "+" : ""} events in {EVENT_DAYS} days
+              {rows.length >= EVENT_LIMIT ? "+" : ""} events in {EVENT_DAYS}{" "}
+              days
             </button>
           </>
         ) : null}
@@ -1686,7 +1733,8 @@ function RecentActivity({
                         {dest.detail || dest.device}
                         {dest.detail && dest.device ? (
                           <span className="text-muted-foreground">
-                            {" "}({dest.device})
+                            {" "}
+                            ({dest.device})
                           </span>
                         ) : null}
                       </>
@@ -1741,7 +1789,11 @@ function ChannelsCard({
         What DSS ONE can do here today
       </p>
       {error && !rows ? (
-        <ErrorState what="this device's channels" hint={error} onRetry={onRetry} />
+        <ErrorState
+          what="this device's channels"
+          hint={error}
+          onRetry={onRetry}
+        />
       ) : !rows ? (
         <BlockSkeleton className="h-40" />
       ) : (
@@ -1759,7 +1811,11 @@ function ChannelsCard({
               <InfoTooltip text={r.hint}>
                 <StatusChip
                   tone={LEVEL_TONE[r.level]}
-                  variant={r.level === "blocks" || r.level === "unwatched" ? "outline" : "tint"}
+                  variant={
+                    r.level === "blocks" || r.level === "unwatched"
+                      ? "outline"
+                      : "tint"
+                  }
                   tabIndex={0}
                 >
                   {r.chip}
@@ -1806,7 +1862,12 @@ function AgentCard({
   const isolated =
     !!current && (current.status === "active" || current.status === "pending");
   const path = current ? controlPathScopeWords(current) : undefined;
-  const rows: { label: string; value: ReactNode; mono?: boolean; title?: string }[] = [
+  const rows: {
+    label: string;
+    value: ReactNode;
+    mono?: boolean;
+    title?: string;
+  }[] = [
     { label: "Version", mono: true, value: device.AgentVersion || "—" },
     {
       label: "Update ring",
@@ -2015,12 +2076,24 @@ function EventsTab({
             <table className="w-full min-w-[760px] border-collapse">
               <thead>
                 <tr>
-                  <th scope="col" className={TH}>When</th>
-                  <th scope="col" className={TH}>Channel</th>
-                  <th scope="col" className={TH}>What</th>
-                  <th scope="col" className={TH}>Where to</th>
-                  <th scope="col" className={TH}>Outcome</th>
-                  <th scope="col" className={TH}>Risk</th>
+                  <th scope="col" className={TH}>
+                    When
+                  </th>
+                  <th scope="col" className={TH}>
+                    Channel
+                  </th>
+                  <th scope="col" className={TH}>
+                    What
+                  </th>
+                  <th scope="col" className={TH}>
+                    Where to
+                  </th>
+                  <th scope="col" className={TH}>
+                    Outcome
+                  </th>
+                  <th scope="col" className={TH}>
+                    Risk
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -2030,7 +2103,13 @@ function EventsTab({
                   const dest = describeDestination(e);
                   return (
                     <tr key={e.id} className="hover:bg-muted/50">
-                      <td className={cn(TD, "whitespace-nowrap text-xs text-muted-foreground")} title={absoluteTime(e.occurred_at)}>
+                      <td
+                        className={cn(
+                          TD,
+                          "whitespace-nowrap text-xs text-muted-foreground",
+                        )}
+                        title={absoluteTime(e.occurred_at)}
+                      >
                         {relativeTime(e.occurred_at)}
                       </td>
                       <td className={TD}>
@@ -2042,18 +2121,27 @@ function EventsTab({
                             {fileName(e.object_path) || e.operation}
                           </span>
                           {g.events.length > 1 ? (
-                            <StatusChip tone="info" variant="tint" className="h-[18px]">
+                            <StatusChip
+                              tone="info"
+                              variant="tint"
+                              className="h-[18px]"
+                            >
                               ×{g.events.length}
                             </StatusChip>
                           ) : null}
                         </div>
-                        <div className="truncate text-xs text-muted-foreground" title={e.object_path}>
+                        <div
+                          className="truncate text-xs text-muted-foreground"
+                          title={e.object_path}
+                        >
                           {folderOf(e.object_path) || matchWords(e.matches)}
                         </div>
                       </td>
                       <td className={cn(TD, "text-foreground-secondary")}>
                         {dest.device || dest.detail
-                          ? [dest.detail, dest.device].filter(Boolean).join(" · ")
+                          ? [dest.detail, dest.device]
+                              .filter(Boolean)
+                              .join(" · ")
                           : "—"}
                       </td>
                       <td className={TD}>
@@ -2062,7 +2150,11 @@ function EventsTab({
                         </StatusChip>
                       </td>
                       <td className={TD}>
-                        {e.risk_score > 0 ? <RiskBadge score={e.risk_score} /> : "—"}
+                        {e.risk_score > 0 ? (
+                          <RiskBadge score={e.risk_score} />
+                        ) : (
+                          "—"
+                        )}
                       </td>
                     </tr>
                   );
@@ -2143,7 +2235,8 @@ function IncidentsTab({
                   {incidentSentence(i)}
                 </Link>
                 <div className="text-xs text-muted-foreground">
-                  {INBOX_TABS.find((t) => t.value === i.status)?.label ?? i.status}
+                  {INBOX_TABS.find((t) => t.value === i.status)?.label ??
+                    i.status}
                   {i.assigned_email ? ` · ${i.assigned_email}` : ""} · opened{" "}
                   <span title={absoluteTime(i.first_seen)}>
                     {relativeTime(i.first_seen)}
@@ -2159,7 +2252,11 @@ function IncidentsTab({
           ))}
         </ul>
       )}
-      {rows && rows.length > 0 && incidents && !incidents.forbidden && incidents.value.capped ? (
+      {rows &&
+      rows.length > 0 &&
+      incidents &&
+      !incidents.forbidden &&
+      incidents.value.capped ? (
         <p className="mt-2 text-xs text-muted-foreground">
           Read from the workspace's {INCIDENT_LIMIT} highest-risk incidents;
           open Incidents for the rest.
@@ -2188,7 +2285,12 @@ function PatchesTab({
   const p = patches && !patches.forbidden ? patches.value : undefined;
   return (
     <div className="flex flex-col gap-4">
-      <div className={cn(CARD, "empty:hidden [&>section]:!mt-0 [&_.card-title]:text-[15px]")}>
+      <div
+        className={cn(
+          CARD,
+          "empty:hidden [&>section]:!mt-0 [&_.card-title]:text-[15px]",
+        )}
+      >
         <DevicePatches deviceId={deviceId} />
       </div>
       <div className={CARD_FLUSH}>
@@ -2200,7 +2302,10 @@ function PatchesTab({
           <BlockSkeleton className="h-32" />
         ) : p.missing_patches.length + p.excepted_patches.length === 0 ? (
           p.state === "compliant" ? (
-            <EmptyState title="Fully patched." hint="No approved patch is missing on this device." />
+            <EmptyState
+              title="Fully patched."
+              hint="No approved patch is missing on this device."
+            />
           ) : (
             // No list of missing patches is not proof of none: without a
             // fresh inventory the server cannot confirm either way.
@@ -2211,10 +2316,18 @@ function PatchesTab({
             <table className="w-full min-w-[640px] border-collapse">
               <thead>
                 <tr>
-                  <th scope="col" className={TH}>Patch</th>
-                  <th scope="col" className={TH}>Severity</th>
-                  <th scope="col" className={TH}>Status</th>
-                  <th scope="col" className={TH}>Released</th>
+                  <th scope="col" className={TH}>
+                    Patch
+                  </th>
+                  <th scope="col" className={TH}>
+                    Severity
+                  </th>
+                  <th scope="col" className={TH}>
+                    Status
+                  </th>
+                  <th scope="col" className={TH}>
+                    Released
+                  </th>
                   {onInstall ? (
                     <th scope="col" className={TH}>
                       <span className="sr-only">Action</span>
@@ -2241,18 +2354,29 @@ function PatchesTab({
                       </div>
                     </td>
                     <td className={TD}>
-                      <StatusChip tone={statusToneOf(severityTone(x.severity))} variant="tint">
+                      <StatusChip
+                        tone={statusToneOf(severityTone(x.severity))}
+                        variant="tint"
+                      >
                         {severityLabel(x.severity || "unrated")}
                       </StatusChip>
                     </td>
                     <td className={TD}>
                       {excepted ? (
-                        <StatusChip tone="info">Compensating control</StatusChip>
+                        <StatusChip tone="info">
+                          Compensating control
+                        </StatusChip>
                       ) : (
                         <StatusChip tone="warning">Missing</StatusChip>
                       )}
                     </td>
-                    <td className={cn(TD, "text-xs whitespace-nowrap text-muted-foreground")} title={absoluteTime(x.release_date)}>
+                    <td
+                      className={cn(
+                        TD,
+                        "text-xs whitespace-nowrap text-muted-foreground",
+                      )}
+                      title={absoluteTime(x.release_date)}
+                    >
                       {x.release_date ? relativeTime(x.release_date) : "—"}
                     </td>
                     {onInstall ? (
@@ -2264,7 +2388,11 @@ function PatchesTab({
                               size="sm"
                               intent={x.kev.length > 0 ? undefined : "neutral"}
                               onClick={() =>
-                                onInstall({ package_id: x.package_id, title: x.title, kev: x.kev.length > 0 })
+                                onInstall({
+                                  package_id: x.package_id,
+                                  title: x.title,
+                                  kev: x.kev.length > 0,
+                                })
                               }
                             >
                               {x.kev.length > 0 ? "Install now" : "Install"}
@@ -2310,13 +2438,9 @@ function SoftwareTab({
     () =>
       [
         ...new Set(
-          (rows ?? [])
-            .map((r) => r.publisher)
-            .filter((p): p is string => !!p),
+          (rows ?? []).map((r) => r.publisher).filter((p): p is string => !!p),
         ),
-      ].sort(
-        (a, b) => a.localeCompare(b),
-      ),
+      ].sort((a, b) => a.localeCompare(b)),
     [rows],
   );
   const shown = rows
@@ -2388,7 +2512,10 @@ function SoftwareTab({
         ) : !rows ? (
           <BlockSkeleton className="h-40" />
         ) : rows.length === 0 ? (
-          <EmptyState title="No software reported yet." hint="The agent sends its list of installed applications on its own schedule." />
+          <EmptyState
+            title="No software reported yet."
+            hint="The agent sends its list of installed applications on its own schedule."
+          />
         ) : shown.length === 0 ? (
           <EmptyState title="No application matches." />
         ) : (
@@ -2396,19 +2523,37 @@ function SoftwareTab({
             <table className="w-full min-w-[560px] border-collapse">
               <thead>
                 <tr>
-                  <th scope="col" className={TH}>Application</th>
-                  <th scope="col" className={TH}>Version</th>
-                  <th scope="col" className={TH}>Publisher</th>
-                  <th scope="col" className={TH}>First seen</th>
+                  <th scope="col" className={TH}>
+                    Application
+                  </th>
+                  <th scope="col" className={TH}>
+                    Version
+                  </th>
+                  <th scope="col" className={TH}>
+                    Publisher
+                  </th>
+                  <th scope="col" className={TH}>
+                    First seen
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {shown.map((r) => (
                   <tr key={r.id} className="hover:bg-muted/50">
                     <td className={cn(TD, "font-medium")}>{r.name}</td>
-                    <td className={cn(TD, "font-mono text-[13px]")}>{r.version || "—"}</td>
-                    <td className={cn(TD, "text-foreground-secondary")}>{r.publisher || "—"}</td>
-                    <td className={cn(TD, "text-xs whitespace-nowrap text-muted-foreground")} title={absoluteTime(r.first_seen)}>
+                    <td className={cn(TD, "font-mono text-[13px]")}>
+                      {r.version || "—"}
+                    </td>
+                    <td className={cn(TD, "text-foreground-secondary")}>
+                      {r.publisher || "—"}
+                    </td>
+                    <td
+                      className={cn(
+                        TD,
+                        "text-xs whitespace-nowrap text-muted-foreground",
+                      )}
+                      title={absoluteTime(r.first_seen)}
+                    >
                       {relativeTime(r.first_seen)}
                     </td>
                   </tr>
@@ -2456,7 +2601,11 @@ function FilesTab({
         {findings.data?.forbidden ? (
           <EmptyState title="Your role can't see findings." />
         ) : findings.error && !rows ? (
-          <ErrorState what="findings" hint={findings.error} onRetry={findings.reload} />
+          <ErrorState
+            what="findings"
+            hint={findings.error}
+            onRetry={findings.reload}
+          />
         ) : !rows ? (
           <BlockSkeleton className="h-24" />
         ) : rows.length === 0 ? (
@@ -2468,7 +2617,10 @@ function FilesTab({
                 key={r.id}
                 className="flex items-center gap-3 border-t border-border py-2.5 first:border-t-0"
               >
-                <FileText aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+                <FileText
+                  aria-hidden="true"
+                  className="size-4 shrink-0 text-muted-foreground"
+                />
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-sm font-medium" title={r.path}>
                     {fileName(r.path)}
@@ -2491,10 +2643,16 @@ function FilesTab({
         )}
       </div>
       <div className={CARD}>
-        <h3 className="text-[15px] font-semibold tracking-tight">File integrity</h3>
+        <h3 className="text-[15px] font-semibold tracking-tight">
+          File integrity
+        </h3>
         {!f ? (
           fim.error ? (
-            <ErrorState what="file integrity" hint={fim.error} onRetry={fim.reload} />
+            <ErrorState
+              what="file integrity"
+              hint={fim.error}
+              onRetry={fim.reload}
+            />
           ) : (
             <BlockSkeleton className="mt-3 h-16" />
           )
@@ -2508,7 +2666,8 @@ function FilesTab({
         ) : (
           <>
             <p className="mt-0.5 mb-3 text-[13px] text-foreground-secondary">
-              Watched system files · {changes} change{changes === 1 ? "" : "s"} in 7 d
+              Watched system files · {changes} change{changes === 1 ? "" : "s"}{" "}
+              in 7 d
             </p>
             <div className="flex items-center gap-3">
               <IconTile tone="emerald">
@@ -2569,9 +2728,12 @@ function RemoteTab({
     <div className={CARD}>
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1">
-          <h3 className="text-[15px] font-semibold tracking-tight">Remote sessions</h3>
+          <h3 className="text-[15px] font-semibold tracking-tight">
+            Remote sessions
+          </h3>
           <p className="mt-0.5 text-[13px] text-foreground-secondary">
-            The person at the device sees who is asking and why, and must accept.
+            The person at the device sees who is asking and why, and must
+            accept.
           </p>
         </div>
         {s ? (
@@ -2607,7 +2769,11 @@ function RemoteTab({
         {sessions.data?.forbidden ? (
           <EmptyState title="Your role can't see remote sessions." />
         ) : sessions.error && !rows ? (
-          <ErrorState what="remote sessions" hint={sessions.error} onRetry={sessions.reload} />
+          <ErrorState
+            what="remote sessions"
+            hint={sessions.error}
+            onRetry={sessions.reload}
+          />
         ) : !rows ? (
           <BlockSkeleton className="h-20" />
         ) : rows.length === 0 ? (
@@ -2637,7 +2803,8 @@ function RemoteRow({ r }: { r: RemoteSession }) {
             : "neutral";
   // The person's answer, in the Remote sessions page's words, while the
   // session is decided; a live one shows where it is.
-  const live = r.state === "active" || r.state === "requested" || r.state === "prompted";
+  const live =
+    r.state === "active" || r.state === "requested" || r.state === "prompted";
   return (
     <li className="flex flex-wrap items-center gap-3 border-t border-border py-2.5 first:border-t-0">
       <StatusChip
@@ -2648,7 +2815,7 @@ function RemoteRow({ r }: { r: RemoteSession }) {
           ? r.state === "active"
             ? "Live"
             : "Waiting"
-          : CONSENT_LABEL[r.consent] ?? r.consent}
+          : (CONSENT_LABEL[r.consent] ?? r.consent)}
       </StatusChip>
       <div className="min-w-0 flex-1">
         <div className="text-sm font-medium">{remoteSessionTitle(r)}</div>

@@ -37,7 +37,9 @@ describe("buttonVariants (P-7)", () => {
       expect(drawn.className).toBe(raw);
       expect(raw.match(/(^|\s)rounded-md(\s|$)/g)).toHaveLength(1);
       // A size's own gap replaces the base gap-2 rather than sitting beside it.
-      expect(raw.match(/(^|\s)gap-[\d.]+(\s|$)/g)?.length ?? 0).toBeLessThanOrEqual(1);
+      expect(
+        raw.match(/(^|\s)gap-[\d.]+(\s|$)/g)?.length ?? 0,
+      ).toBeLessThanOrEqual(1);
     }
   });
 });

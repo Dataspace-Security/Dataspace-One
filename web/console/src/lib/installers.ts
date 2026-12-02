@@ -54,7 +54,10 @@ const SIGNED_WITH: Record<string, string> = {
 };
 
 /** "Signed with X; the build verified it with Y.", from the manifest. */
-export function signedBy(sig: { scheme?: string; verified_by?: string }): string {
+export function signedBy(sig: {
+  scheme?: string;
+  verified_by?: string;
+}): string {
   const by = SIGNED_WITH[sig.scheme ?? ""] ?? "a signing key";
   return sig.verified_by
     ? `Signed with ${by}; the build verified the signature with ${sig.verified_by} before publishing it.`
@@ -242,7 +245,12 @@ const ARCH_NAME: Record<string, string> = {
 
 /** "Windows installer package · x64 · 10.5 MB · v0.1.7" */
 export function installerMeta(i: AgentInstaller): string {
-  return [KIND_NAME[i.kind], ARCH_NAME[i.arch] ?? i.arch, formatBytes(i.size), `v${i.version}`].join(" · ");
+  return [
+    KIND_NAME[i.kind],
+    ARCH_NAME[i.arch] ?? i.arch,
+    formatBytes(i.size),
+    `v${i.version}`,
+  ].join(" · ");
 }
 
 /**
@@ -255,8 +263,9 @@ export function primaryInstaller(
 ): AgentInstaller | undefined {
   const list = installersFor(m, os);
   const pick = (kind: AgentInstaller["kind"]) =>
-    list.find((i) => i.kind === kind && (i.arch === "amd64" || i.arch === "universal")) ??
-    list.find((i) => i.kind === kind);
+    list.find(
+      (i) => i.kind === kind && (i.arch === "amd64" || i.arch === "universal"),
+    ) ?? list.find((i) => i.kind === kind);
   if (os === "windows") return pick("msi");
   if (os === "macos") return pick("pkg");
   return pick("deb") ?? pick("rpm");
@@ -278,16 +287,18 @@ export function repoLines(
       ? {
           kind: "apt",
           signed: r.signature.signed,
-          line: r.signature.signed && r.key
-            ? `deb [signed-by=/usr/share/keyrings/${r.key}] ${base} ./`
-            : `deb [trusted=yes] ${base} ./`,
+          line:
+            r.signature.signed && r.key
+              ? `deb [signed-by=/usr/share/keyrings/${r.key}] ${base} ./`
+              : `deb [trusted=yes] ${base} ./`,
         }
       : {
           kind: "yum",
           signed: r.signature.signed,
-          line: r.signature.signed && r.key
-            ? `baseurl=${base}/  gpgcheck=1  repo_gpgcheck=1  gpgkey=${base}/${r.key}`
-            : `baseurl=${base}/  gpgcheck=0`,
+          line:
+            r.signature.signed && r.key
+              ? `baseurl=${base}/  gpgcheck=1  repo_gpgcheck=1  gpgkey=${base}/${r.key}`
+              : `baseurl=${base}/  gpgcheck=0`,
         },
   );
 }

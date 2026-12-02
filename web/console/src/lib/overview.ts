@@ -52,9 +52,10 @@ export function openIncidentStats(
     // The bar splits by the recorded severity; a score outside the known
     // severities falls into the band its score earns (bandOf), so the bar
     // still sums to the open count.
-    const sev = (i.severity.toLowerCase() as RiskBand) in severity
-      ? (i.severity.toLowerCase() as RiskBand)
-      : bandOf(i.risk_score);
+    const sev =
+      (i.severity.toLowerCase() as RiskBand) in severity
+        ? (i.severity.toLowerCase() as RiskBand)
+        : bandOf(i.risk_score);
     severity[sev] = (severity[sev] ?? 0) + 1;
     if (isOverdue(i, now)) overdue += 1;
     if (!i.assigned_to) unassigned += 1;
@@ -112,10 +113,7 @@ export function greeting(hour: number): string {
  * Members is admin-only, so analysts read the name from their own email
  * (the server's session line), which always exists.
  */
-export function firstName(
-  display: string | undefined,
-  email: string,
-): string {
+export function firstName(display: string | undefined, email: string): string {
   const d = display?.trim();
   if (d) return d.split(/\s+/)[0] ?? d;
   const local = (email.split("@")[0] ?? email).trim();

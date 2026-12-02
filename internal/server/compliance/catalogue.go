@@ -819,7 +819,7 @@ var soc2 = Framework{
 			Title:       "Backup and recovery",
 			Requirement: "Test the effectiveness of recovery procedures and maintain data integrity and availability.",
 			Severity:    SeverityMedium,
-			Note:        "The organisation's backup and recovery programme. This product's own integrity evidence is the hash-chained " +
+			Note: "The organisation's backup and recovery programme. This product's own integrity evidence is the hash-chained " +
 				"audit log and its sealed configuration, not a recovery test of anything else.",
 		},
 	},
@@ -842,7 +842,7 @@ var pfrda = Framework{
 			Title:       "Data protection officer",
 			Requirement: "Appoint a Data Protection Officer where significant processing is conducted, and record the appointment.",
 			Severity:    SeverityHigh,
-			Note:        "An organisational appointment the product cannot see. The console names who owns patch and evidence " +
+			Note: "An organisational appointment the product cannot see. The console names who owns patch and evidence " +
 				"for this tenant (Settings › Roles), which the register can point at.",
 		},
 		{
@@ -851,7 +851,7 @@ var pfrda = Framework{
 			Requirement: "Notify the Authority and affected data principals of a significant personal data breach without undue delay.",
 			Probes:      []string{"incident_response_active"},
 			Severity:    SeverityCritical,
-			Note:        "Evidences that incidents are detected and worked; the console drafts the notice, and whether it was sent " +
+			Note: "Evidences that incidents are detected and worked; the console drafts the notice, and whether it was sent " +
 				"in time is outside this product.",
 		},
 		{
@@ -860,7 +860,7 @@ var pfrda = Framework{
 			Requirement: "Process personal data only for specified, explicit and legitimate purposes, and retain the minimum needed.",
 			Probes:      []string{"retention_bounded"},
 			Severity:    SeverityHigh,
-			Note:        "Retention on this product is bounded and enforced (Compliance › Retention); the wider minimisation " +
+			Note: "Retention on this product is bounded and enforced (Compliance › Retention); the wider minimisation " +
 				"question is the organisation's own.",
 		},
 		{
@@ -875,7 +875,7 @@ var pfrda = Framework{
 			Title:       "Children's data",
 			Requirement: "Obtain verifiable parental consent before processing the personal data of children.",
 			Severity:    SeverityMedium,
-			Note:        "The product sees no data-principal identity, so it cannot evidence consent. The data inventory here " +
+			Note: "The product sees no data-principal identity, so it cannot evidence consent. The data inventory here " +
 				"at least shows whether children's data has been discovered on endpoints.",
 		},
 	},
@@ -899,7 +899,7 @@ var patchControls = Framework{
 			Requirement: "The share of endpoints at the current approved patch level meets the target.",
 			Probes:      []string{"fleet_reporting"},
 			Severity:    SeverityCritical,
-			Note:        "Read from the patch control plane's daily compliance snapshot (Patches › Overview), the same " +
+			Note: "Read from the patch control plane's daily compliance snapshot (Patches › Overview), the same " +
 				"figure the device page shows, carried here as a summary on the reporting probe.",
 		},
 		{
@@ -929,7 +929,7 @@ var patchControls = Framework{
 			Title:       "Two-person approval",
 			Requirement: "Critical updates cannot be published by the same person who created them.",
 			Severity:    SeverityMedium,
-			Note:        "The patch plane enforces this at deploy time; the enforcement happens on the deployment record, " +
+			Note: "The patch plane enforces this at deploy time; the enforcement happens on the deployment record, " +
 				"which the audit chain (PATCH-04) carries. No separate probe can see the pairing.",
 		},
 	},

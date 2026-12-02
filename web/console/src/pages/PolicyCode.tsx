@@ -161,7 +161,10 @@ export function ImportPoliciesSheet({
           ) : null}
 
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="policy-code-file" className="text-[13px] font-medium">
+            <label
+              htmlFor="policy-code-file"
+              className="text-[13px] font-medium"
+            >
               Policies file (.json)
             </label>
             <Input
@@ -179,7 +182,10 @@ export function ImportPoliciesSheet({
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <label htmlFor="policy-code-text" className="text-[13px] font-medium">
+            <label
+              htmlFor="policy-code-text"
+              className="text-[13px] font-medium"
+            >
               …or paste it
             </label>
             <Textarea

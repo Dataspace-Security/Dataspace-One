@@ -77,9 +77,9 @@ describe("DataTable", () => {
     const { container } = table();
     const tableEl = container.querySelector("table")!;
     expect(tableEl).not.toBeNull();
-    const headers = Array.from(
-      tableEl.querySelectorAll("th"),
-    ).map((h) => h.textContent);
+    const headers = Array.from(tableEl.querySelectorAll("th")).map(
+      (h) => h.textContent,
+    );
     expect(headers).toContain("What happened");
     expect(riskHeader(container)?.getAttribute("scope")).toBe("col");
     // A sortable header states its order; unsorted is "none".
@@ -96,9 +96,7 @@ describe("DataTable", () => {
   it("sorts on a header click and announces the direction", () => {
     const { container } = table();
     fireEvent.click(within(riskHeader(container)!).getByRole("button"));
-    expect(riskHeader(container)?.getAttribute("aria-sort")).toBe(
-      "descending",
-    );
+    expect(riskHeader(container)?.getAttribute("aria-sort")).toBe("descending");
   });
 
   it("selects a row and announces 'N of M selected'", () => {
@@ -109,7 +107,9 @@ describe("DataTable", () => {
 
   it("select-all in the header selects the page", () => {
     table({ selectable: true });
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select all rows on this page" }));
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: "Select all rows on this page" }),
+    );
     expect(screen.getByText(/3 of 3 row\(s\) selected/i)).not.toBeNull();
   });
 
@@ -185,7 +185,9 @@ describe("DataTable", () => {
   it("puts the toolbar above the table's card and the footer below it, as the mockup does", () => {
     table({ defaultPageSize: 2 });
     const root = document.querySelector('[data-slot="data-table"]')!;
-    const parts = Array.from(root.children).map((c) => c.getAttribute("data-slot"));
+    const parts = Array.from(root.children).map((c) =>
+      c.getAttribute("data-slot"),
+    );
     expect(parts).toEqual(["dt-bar", "dt-wrap", "dt-foot"]);
     expect(root.querySelector('[data-slot="dt-wrap"] table')).not.toBeNull();
   });
@@ -213,11 +215,20 @@ describe("DataTable footer text", () => {
     viewport([]);
     table({ defaultPageSize: 2 });
     let select = screen.getByLabelText("Rows per page") as HTMLSelectElement;
-    expect(Array.from(select.options).map((o) => o.text)).toEqual(["10", "25", "50"]);
+    expect(Array.from(select.options).map((o) => o.text)).toEqual([
+      "10",
+      "25",
+      "50",
+    ]);
     cleanup();
     const { container } = table({ defaultPageSize: 2, allPageSize: true });
     select = screen.getByLabelText("Rows per page") as HTMLSelectElement;
-    expect(Array.from(select.options).map((o) => o.text)).toEqual(["10", "25", "50", "All"]);
+    expect(Array.from(select.options).map((o) => o.text)).toEqual([
+      "10",
+      "25",
+      "50",
+      "All",
+    ]);
     expect(container.querySelectorAll("tbody tr").length).toBe(2);
     fireEvent.change(select, { target: { value: select.options[3]!.value } });
     expect(container.querySelectorAll("tbody tr").length).toBe(3);
@@ -242,7 +253,9 @@ describe("DataTable footer text", () => {
 describe("onSortedData", () => {
   it("tells the caller the rows in the order the table shows them", async () => {
     const seen: string[][] = [];
-    const { container } = table({ onSortedData: (rows) => seen.push(rows.map((r) => r.id)) });
+    const { container } = table({
+      onSortedData: (rows) => seen.push(rows.map((r) => r.id)),
+    });
     expect(seen.at(-1)).toEqual(["r1", "r2", "r3"]);
     // Risk, descending (the first click): 78, 41, 12, then reversed.
     fireEvent.click(within(riskHeader(container)!).getByRole("button"));
@@ -295,9 +308,15 @@ describe("DataTable facets", () => {
     expect(onClear).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("menu")).toBeNull();
     await waitFor(() =>
-      expect(document.querySelector('[data-facet="channel"]')?.getAttribute("data-applied")).toBeNull(),
+      expect(
+        document
+          .querySelector('[data-facet="channel"]')
+          ?.getAttribute("data-applied"),
+      ).toBeNull(),
     );
-    expect(screen.queryByRole("button", { name: "Clear Channel filter" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Clear Channel filter" }),
+    ).toBeNull();
     // Focus lands on the facet's own button, not the page.
     expect(document.activeElement?.textContent).toContain("Channel");
     expect(document.activeElement?.tagName).toBe("BUTTON");
@@ -308,9 +327,13 @@ describe("DataTable facets", () => {
     const trigger = document.querySelector('[data-facet="channel"] button')!;
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
     const menu = await screen.findByRole("menu");
-    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Email/ }));
+    fireEvent.click(
+      within(menu).getByRole("menuitemcheckbox", { name: /Email/ }),
+    );
     expect(screen.getByRole("menu")).toBe(menu);
-    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /Print/ }));
+    fireEvent.click(
+      within(menu).getByRole("menuitemcheckbox", { name: /Print/ }),
+    );
     expect(screen.getByRole("menu")).toBe(menu);
     const chip = document.querySelector('[data-facet="channel"]')!;
     expect(chip.textContent).toContain("Email");
@@ -320,13 +343,22 @@ describe("DataTable facets", () => {
 
 describe("DataTable paging when the page count shrinks", () => {
   const many = (n: number): Row[] =>
-    Array.from({ length: n }, (_, i) => ({ id: `r${i}`, name: `Row ${i}`, risk: i }));
+    Array.from({ length: n }, (_, i) => ({
+      id: `r${i}`,
+      name: `Row ${i}`,
+      risk: i,
+    }));
 
   it("a new page size starts again at the first page", () => {
     viewport([]);
     render(
       <MemoryRouter>
-        <DataTable columns={cols} data={many(31)} getRowId={(r) => r.id} defaultPageSize={10} />
+        <DataTable
+          columns={cols}
+          data={many(31)}
+          getRowId={(r) => r.id}
+          defaultPageSize={10}
+        />
       </MemoryRouter>,
     );
     fireEvent.click(screen.getByRole("button", { name: "Last page" }));
@@ -342,11 +374,18 @@ describe("DataTable paging when the page count shrinks", () => {
     viewport([]);
     const view = (n: number) => (
       <MemoryRouter>
-        <DataTable columns={cols} data={many(n)} getRowId={(r) => r.id} defaultPageSize={10} />
+        <DataTable
+          columns={cols}
+          data={many(n)}
+          getRowId={(r) => r.id}
+          defaultPageSize={10}
+        />
       </MemoryRouter>
     );
     const shown = () => {
-      const [, at, of] = /Page (\d+) of (\d+)/.exec(document.body.textContent ?? "")!;
+      const [, at, of] = /Page (\d+) of (\d+)/.exec(
+        document.body.textContent ?? "",
+      )!;
       return { at: Number(at), of: Number(of) };
     };
     const { rerender } = render(view(31));

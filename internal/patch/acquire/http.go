@@ -1,4 +1,3 @@
-
 // Package acquire automates patch acquisition in the CONNECTED acquisition
 // zone: it searches the Microsoft Update Catalog, reads the MSRC security
 // update feed, downloads vendor files with resume and hash verification, and

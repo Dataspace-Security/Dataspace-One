@@ -40,7 +40,9 @@ export const HALT_HINT =
   "Asks what you saw, then stops this update widening to any further ring; devices that already took it keep it until you roll back.";
 // Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
 // status badge keeps its meaning on the new primitives.
-function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
+function badgeVariant(
+  tone: string,
+): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
   switch (tone) {
     case "good":
     case "success":
@@ -105,7 +107,9 @@ export function AgentVersionCard({
     return status.error ? (
       <Card className="card" style={{ marginTop: 16 }}>
         <h2 className="card-title">Agent version</h2>
-        <p className="text-xs font-semibold text-destructive mt-1.5">{status.error}</p>
+        <p className="text-xs font-semibold text-destructive mt-1.5">
+          {status.error}
+        </p>
       </Card>
     ) : null;
   }
@@ -124,7 +128,10 @@ export function AgentVersionCard({
   return (
     <Card className="card" style={{ marginTop: 16 }}>
       <h2 className="card-title">Agent version</h2>
-      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: -6 }}>
+      <p
+        className="text-xs text-muted-foreground mt-1.5"
+        style={{ marginTop: -6 }}
+      >
         {s.general_version
           ? `The general ring is on ${s.general_version}. `
           : "No device has reported an agent version yet. "}
@@ -158,7 +165,10 @@ export function AgentVersionCard({
       ) : null}
 
       {active && confirm ? (
-        <Dialog open onOpenChange={(o) => (o || busy ? null : setConfirm(undefined))}>
+        <Dialog
+          open
+          onOpenChange={(o) => (o || busy ? null : setConfirm(undefined))}
+        >
           <DialogContent showCloseButton={false} className="p-0 sm:max-w-lg">
             {(() => {
               const impact = agentPromoteImpact(s.rings, active, {
@@ -181,9 +191,16 @@ export function AgentVersionCard({
                           if (c.kind === "promote-all")
                             return walkNotice(
                               `Agent ${active.version}`,
-                              await agentUpdateApi.promoteAll(active.id, reason),
+                              await agentUpdateApi.promoteAll(
+                                active.id,
+                                reason,
+                              ),
                             );
-                          const r = await agentUpdateApi.promote(active.id, c.force, reason);
+                          const r = await agentUpdateApi.promote(
+                            active.id,
+                            c.force,
+                            reason,
+                          );
                           return `Agent ${active.version} is now offered to the ${r.ring_name} ring.`;
                         } finally {
                           setConfirm(undefined);
@@ -200,7 +217,10 @@ export function AgentVersionCard({
 
       {rollbackable ? (
         <div style={{ marginTop: 12 }}>
-          <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
+          <p
+            className="text-xs text-muted-foreground mt-1.5"
+            style={{ margin: 0 }}
+          >
             Agent {rollbackable.version}{" "}
             {rollbackable.status === "halted"
               ? `was halted at the ${rollbackable.ring_name} ring${rollbackable.halt_reason ? `: ${rollbackable.halt_reason}` : ""}.`
@@ -261,7 +281,10 @@ export function AgentVersionCard({
                   </>
                 ) : (
                   <Badge variant="muted">
-                    <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+                    <span
+                      className="size-1.5 shrink-0 rounded-full bg-current"
+                      aria-hidden="true"
+                    />
                     no update offered
                   </Badge>
                 )}
@@ -277,7 +300,10 @@ export function AgentVersionCard({
       ) : null}
 
       {!s.configured ? (
-        <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 12 }}>
+        <p
+          className="text-xs text-muted-foreground mt-1.5"
+          style={{ marginTop: 12 }}
+        >
           This server has no agent releases to offer. Put the release binaries
           and their SHA256SUMS in the server's agent distribution directory to
           start an update from here.
@@ -294,7 +320,10 @@ export function AgentVersionCard({
           }
         />
       ) : !isAdmin ? (
-        <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 12 }}>
+        <p
+          className="text-xs text-muted-foreground mt-1.5"
+          style={{ marginTop: 12 }}
+        >
           Starting, promoting, halting or rolling back an agent update requires
           an admin role.
         </p>
@@ -340,16 +369,25 @@ function ActiveUpdate({
       <h3 className="card-title">
         Agent {row.version} · {row.ring_name}
         {row.speed !== "standard" ? (
-          <Badge variant={badgeVariant(row.speed === "emergency" ? "critical" : "info")}
+          <Badge
+            variant={badgeVariant(
+              row.speed === "emergency" ? "critical" : "info",
+            )}
             title={AGENT_SPEED_INFO[row.speed].description}
             style={{ marginLeft: 8 }}
           >
-            <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+            <span
+              className="size-1.5 shrink-0 rounded-full bg-current"
+              aria-hidden="true"
+            />
             {AGENT_SPEED_INFO[row.speed].label}
           </Badge>
         ) : null}
       </h3>
-      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: -6 }}>
+      <p
+        className="text-xs text-muted-foreground mt-1.5"
+        style={{ marginTop: -6 }}
+      >
         In this ring since{" "}
         <span title={absoluteTime(row.ring_entered_at)}>
           {relativeTime(row.ring_entered_at)}
@@ -403,11 +441,14 @@ function ActiveUpdate({
                 className="inline-flex"
                 tabIndex={busy !== undefined || needsForce ? 0 : undefined}
               >
-                <Button variant="default"
+                <Button
+                  variant="default"
                   onClick={() => onPromote(false)}
                   disabled={busy !== undefined || needsForce}
                 >
-                  {busy === "promote" ? "Promoting…" : "Promote to the next ring"}
+                  {busy === "promote"
+                    ? "Promoting…"
+                    : "Promote to the next ring"}
                 </Button>
               </span>
             </Hint>
@@ -420,7 +461,8 @@ function ActiveUpdate({
               />
             ) : null}
             <Hint text={HALT_HINT}>
-              <Button variant="outline"
+              <Button
+                variant="outline"
                 onClick={() => setHalting((open) => !open)}
                 disabled={busy !== undefined}
               >
@@ -429,12 +471,17 @@ function ActiveUpdate({
             </Hint>
           </div>
           {needsForce ? (
-            <p className="text-xs font-semibold text-destructive mt-1.5" style={{ marginTop: 8 }}>
+            <p
+              className="text-xs font-semibold text-destructive mt-1.5"
+              style={{ marginTop: 8 }}
+            >
               {a?.frozen
                 ? "Promotion is frozen. Promoting anyway is recorded as an override in the audit log."
                 : "This ring failed its health check. Promoting anyway is recorded as an override in the audit log."}{" "}
               <Hint text={PROMOTE_ANYWAY_HINT}>
-                <Button variant="destructive" size="sm"
+                <Button
+                  variant="destructive"
+                  size="sm"
                   onClick={() => onPromote(true)}
                   disabled={busy !== undefined}
                 >
@@ -498,11 +545,16 @@ function RollBack({
   const [asking, setAsking] = useState(false);
   if (!asking)
     return (
-      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 12 }}>
+      <p
+        className="text-xs text-muted-foreground mt-1.5"
+        style={{ marginTop: 12 }}
+      >
         <Hint
           text={`Asks once, then offers every ring ${to} again as a signed rollback, which agents accept although it is older, and closes this update.`}
         >
-          <Button variant="destructive-outline" size="sm"
+          <Button
+            variant="destructive-outline"
+            size="sm"
             onClick={() => setAsking(true)}
             disabled={busy !== undefined}
           >
@@ -521,7 +573,9 @@ function RollBack({
         Every ring is offered {to} again and {version} is withdrawn. Devices
         that kept {to} on disk restore it; the rest download it.
       </span>{" "}
-      <Button variant="destructive" size="sm"
+      <Button
+        variant="destructive"
+        size="sm"
         onClick={() => {
           setAsking(false);
           onConfirm();
@@ -553,7 +607,10 @@ function StartUpdate({
 
   if (versions.length === 0)
     return (
-      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 12 }}>
+      <p
+        className="text-xs text-muted-foreground mt-1.5"
+        style={{ marginTop: 12 }}
+      >
         Every agent release on this server is already offered to the whole
         fleet.
       </p>
@@ -592,14 +649,19 @@ function StartUpdate({
             </option>
           ))}
         </select>
-        <Button variant="outline" size="sm"
+        <Button
+          variant="outline"
+          size="sm"
           onClick={() => setAsking(true)}
           disabled={busy !== undefined || !chosen}
         >
           Start update
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 6 }}>
+      <p
+        className="text-xs text-muted-foreground mt-1.5"
+        style={{ marginTop: 6 }}
+      >
         {AGENT_SPEED_INFO[speed].description}
       </p>
       {asking ? (
@@ -613,7 +675,9 @@ function StartUpdate({
             devices download it, check it, swap it in and restart; deb and rpm
             installs leave it to their package manager.
           </span>{" "}
-          <Button variant="default" size="sm"
+          <Button
+            variant="default"
+            size="sm"
             onClick={() => {
               setAsking(false);
               onStart(chosen, speed);
@@ -622,9 +686,7 @@ function StartUpdate({
           >
             {busy === "start" ? "Starting…" : `Start ${chosen}`}
           </Button>{" "}
-          <Button variant="outline" size="sm"
-            onClick={() => setAsking(false)}
-          >
+          <Button variant="outline" size="sm" onClick={() => setAsking(false)}>
             Cancel
           </Button>
         </div>

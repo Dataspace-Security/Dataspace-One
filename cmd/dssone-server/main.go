@@ -83,6 +83,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/status"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tamper"
+	"github.com/dataspace-security/dssone/internal/server/telemetry"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -553,6 +554,12 @@ func main() {
 func run(cfg config, log *slog.Logger) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+
+	stopTelemetry, err := telemetry.Start(ctx, log)
+	if err != nil {
+		return err
+	}
+	defer stopTelemetry(context.WithoutCancel(ctx))
 
 	if cfg.healthCheck != "" {
 		return runHealthCheck(ctx, cfg.healthCheck)
@@ -1521,6 +1528,7 @@ func run(cfg config, log *slog.Logger) error {
 		log.Info("ingest role: serving health probe on primary listener", "addr", cfg.addr)
 	}
 
+	handler = telemetry.HTTP(handler)
 	servers := []*http.Server{{
 		Addr:              cfg.addr,
 		Handler:           handler,
@@ -1558,6 +1566,7 @@ func run(cfg config, log *slog.Logger) error {
 			h.SetRemote(remoteSvc)
 		}
 		if agentSrv != nil {
+			agentSrv.Handler = telemetry.HTTP(agentSrv.Handler)
 			servers = append(servers, agentSrv)
 		}
 	}

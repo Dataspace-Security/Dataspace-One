@@ -1,9 +1,5 @@
 import { cn } from "@/lib/utils";
-import type {
-  ActivityBucket,
-  Range,
-  SeriesKey,
-} from "@/lib/activityChart";
+import type { ActivityBucket, Range, SeriesKey } from "@/lib/activityChart";
 import { SERIES_LABELS } from "@/lib/activityChart";
 
 /** One series row of the tooltip card, in the order to draw. */
@@ -113,7 +109,9 @@ export function tooltipHeading(label: [string, string]): string {
 /** The --chart-N token a series key maps to (DESIGN-SYSTEM §2 order); the
  *  fallback total re-uses the teal --chart-1. */
 export function seriesColor(key: SeriesKey): string {
-  return key === "total" ? "var(--chart-1)" : `var(--chart-${1 + channelIndex(key)})`;
+  return key === "total"
+    ? "var(--chart-1)"
+    : `var(--chart-${1 + channelIndex(key)})`;
 }
 
 function channelIndex(key: SeriesKey): number {

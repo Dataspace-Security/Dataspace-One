@@ -866,7 +866,11 @@ function absorb(
       // An exclusion of people or directory groups (gaps-p5 GA23).
       if (key === "not" && isObject(v) && setKeys(v).join() === "subject") {
         const sub = v.subject;
-        if (!isObject(sub) || !keysWithin(sub, ["users", "groups"]) || used.has("exclude"))
+        if (
+          !isObject(sub) ||
+          !keysWithin(sub, ["users", "groups"]) ||
+          used.has("exclude")
+        )
           return undefined;
         const users = isSet(sub.users) ? strings(sub.users) : [];
         const groups = isSet(sub.groups) ? strings(sub.groups) : [];
@@ -894,7 +898,11 @@ function absorb(
       return "destination";
     }
     case "subject": {
-      if (!isObject(v) || !keysWithin(v, ["users", "groups"]) || used.has("subject"))
+      if (
+        !isObject(v) ||
+        !keysWithin(v, ["users", "groups"]) ||
+        used.has("subject")
+      )
         return undefined;
       const users = isSet(v.users) ? strings(v.users) : [];
       const groups = isSet(v.groups) ? strings(v.groups) : [];

@@ -8,7 +8,13 @@ import {
 } from "../../lib/patch";
 import { useAsync } from "../../lib/useAsync";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   ConfirmReason,
   EmptyState,
@@ -22,7 +28,14 @@ import {
   type PatchPageProps,
 } from "./shared";
 
-const STATES = ["", "quarantined", "approved", "rejected", "revoked", "superseded"] as const;
+const STATES = [
+  "",
+  "quarantined",
+  "approved",
+  "rejected",
+  "revoked",
+  "superseded",
+] as const;
 
 const STATE_WORD: Record<string, string> = {
   "": "All states",
@@ -61,8 +74,12 @@ export function CatalogPanel({ onUnauthenticated }: PatchPageProps) {
     }
   }
 
-  const blocked = useAsync(() => api.patchBlocklist(), [], { onUnauthenticated });
-  const blockedIds = new Set((blocked.data?.blocked ?? []).map((b) => b.package_id));
+  const blocked = useAsync(() => api.patchBlocklist(), [], {
+    onUnauthenticated,
+  });
+  const blockedIds = new Set(
+    (blocked.data?.blocked ?? []).map((b) => b.package_id),
+  );
   const [pendingPurge, setPendingPurge] = useState<PatchPackage | undefined>();
   const [pendingBlock, setPendingBlock] = useState<PatchPackage | undefined>();
   const [removeToo, setRemoveToo] = useState(false);
@@ -93,13 +110,22 @@ export function CatalogPanel({ onUnauthenticated }: PatchPageProps) {
     setError(undefined);
     setNotice(undefined);
     try {
-      const out = await api.blockPatchPackage(pendingBlock.package_id, reason, removeToo);
-      setNotice(out.note || `${pendingBlock.title} is blocked. It will not be installed.`);
+      const out = await api.blockPatchPackage(
+        pendingBlock.package_id,
+        reason,
+        removeToo,
+      );
+      setNotice(
+        out.note ||
+          `${pendingBlock.title} is blocked. It will not be installed.`,
+      );
       setPendingBlock(undefined);
       setRemoveToo(false);
       blocked.reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not block the package");
+      setError(
+        err instanceof Error ? err.message : "Could not block the package",
+      );
     } finally {
       setBusy(false);
     }
@@ -119,7 +145,10 @@ export function CatalogPanel({ onUnauthenticated }: PatchPageProps) {
         title="Catalogue"
         description="Every package intake accepted, rejected and revoked ones included, with the vendor signature intake verified."
         actions={
-          <Select value={state || "all"} onValueChange={(v) => setState(v === "all" ? "" : v)}>
+          <Select
+            value={state || "all"}
+            onValueChange={(v) => setState(v === "all" ? "" : v)}
+          >
             <SelectTrigger aria-label="Package state" className="h-9 bg-card">
               <SelectValue />
             </SelectTrigger>
@@ -241,7 +270,8 @@ export function CatalogPanel({ onUnauthenticated }: PatchPageProps) {
                   </td>
                   <td data-label="Actions" data-card="full" data-wide>
                     <div className="flex flex-wrap justify-start gap-1.5 min-[900px]:justify-end">
-                      {p.state === "approved" && !blockedIds.has(p.package_id) ? (
+                      {p.state === "approved" &&
+                      !blockedIds.has(p.package_id) ? (
                         <Button
                           type="button"
                           size="sm"
@@ -261,12 +291,19 @@ export function CatalogPanel({ onUnauthenticated }: PatchPageProps) {
                           size="sm"
                           title="Allow this package to be deployed again. Assignments cancelled by the block stay cancelled."
                           onClick={() => {
-                            void api.unblockPatchPackage(p.package_id).then(() => {
-                              setNotice(`${p.title} can be deployed again.`);
-                              blocked.reload();
-                            }).catch((err: unknown) => {
-                              setError(err instanceof Error ? err.message : "Could not unblock");
-                            });
+                            void api
+                              .unblockPatchPackage(p.package_id)
+                              .then(() => {
+                                setNotice(`${p.title} can be deployed again.`);
+                                blocked.reload();
+                              })
+                              .catch((err: unknown) => {
+                                setError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : "Could not unblock",
+                                );
+                              });
                           }}
                         >
                           Unblock

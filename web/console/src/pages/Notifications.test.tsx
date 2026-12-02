@@ -1,6 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
 vi.mock("../lib/api", async () => {
@@ -34,7 +41,9 @@ vi.mock("../lib/api-p3", async () => {
   return {
     ...actual,
     inboxApi3: {
-      feed: vi.fn((opts: unknown) => (api.notifications as (o: unknown) => Promise<unknown>)(opts)),
+      feed: vi.fn((opts: unknown) =>
+        (api.notifications as (o: unknown) => Promise<unknown>)(opts),
+      ),
     },
   };
 });
@@ -120,10 +129,14 @@ describe("Notifications inbox", () => {
     const time = within(item).getByText("3d ago");
     expect(time.tagName).toBe("TIME");
     expect(time.getAttribute("title")).toBe(absoluteTime(recent));
-    const asked = vi.mocked(inboxApi3.feed).mock.calls[0]![0] as { since: string };
+    const asked = vi.mocked(inboxApi3.feed).mock.calls[0]![0] as {
+      since: string;
+    };
     const days = (Date.now() - new Date(asked.since).getTime()) / 86_400_000;
     expect(Math.round(days)).toBe(7);
-    expect(document.querySelector(".notif-foot")!.textContent).toContain("Showing the last 7 days");
+    expect(document.querySelector(".notif-foot")!.textContent).toContain(
+      "Showing the last 7 days",
+    );
   });
 
   it("passes the server's message on when the feed fails", async () => {
@@ -145,17 +158,29 @@ describe("Notifications inbox", () => {
 });
 
 describe("deliveryChannels", () => {
-  const prefs = (available: boolean) => ({
-    email: "o@example.com",
-    channels: {
-      email: { available, detail: available ? undefined : "No mail relay on this deployment" },
-      push: { available: false },
-      slack_dm: { available: false },
-    },
-    preferences: [
-      { kind: "incident.new", label: "New incident", note: "", email: true, push: false, slack_dm: false, timing: "instant" },
-    ],
-  }) as unknown as Parameters<typeof deliveryChannels>[0];
+  const prefs = (available: boolean) =>
+    ({
+      email: "o@example.com",
+      channels: {
+        email: {
+          available,
+          detail: available ? undefined : "No mail relay on this deployment",
+        },
+        push: { available: false },
+        slack_dm: { available: false },
+      },
+      preferences: [
+        {
+          kind: "incident.new",
+          label: "New incident",
+          note: "",
+          email: true,
+          push: false,
+          slack_dm: false,
+          timing: "instant",
+        },
+      ],
+    }) as unknown as Parameters<typeof deliveryChannels>[0];
 
   it("never switches on an email channel the deployment does not offer, and counts its row as off", () => {
     expect(deliveryChannels(prefs(false), [])).toEqual({
@@ -167,19 +192,37 @@ describe("deliveryChannels", () => {
   });
 
   it("counts email when it is offered", () => {
-    expect(deliveryChannels(prefs(true), [])).toMatchObject({ on: 1, total: 1, emailOn: true });
+    expect(deliveryChannels(prefs(true), [])).toMatchObject({
+      on: 1,
+      total: 1,
+      emailOn: true,
+    });
   });
 
   it("counts over the four rows an admin sees, connected or not", () => {
     const route = (kind: string, over: object = {}) =>
-      ({ id: kind, kind, destination: "#sec", enabled: true, events: [], ...over }) as never;
+      ({
+        id: kind,
+        kind,
+        destination: "#sec",
+        enabled: true,
+        events: [],
+        ...over,
+      }) as never;
     // Nothing connected and no email relay: 0 of the 4 rows shown.
-    expect(deliveryChannels(prefs(false), [], true)).toMatchObject({ on: 0, total: 4 });
+    expect(deliveryChannels(prefs(false), [], true)).toMatchObject({
+      on: 0,
+      total: 4,
+    });
     // Slack on, Teams paused, PagerDuty failing: only Slack delivers.
     expect(
       deliveryChannels(
         prefs(true),
-        [route("slack"), route("teams", { enabled: false }), route("pagerduty", { failing: true })],
+        [
+          route("slack"),
+          route("teams", { enabled: false }),
+          route("pagerduty", { failing: true }),
+        ],
         true,
       ),
     ).toMatchObject({ on: 2, total: 4 });
@@ -191,7 +234,10 @@ describe("the inbox's counts and words", () => {
     render(
       <TooltipProvider>
         <MemoryRouter initialEntries={[path]}>
-          <Notifications session={{ ...session, role }} onUnauthenticated={() => {}} />
+          <Notifications
+            session={{ ...session, role }}
+            onUnauthenticated={() => {}}
+          />
         </MemoryRouter>
       </TooltipProvider>,
     );
@@ -216,7 +262,10 @@ describe("the inbox's counts and words", () => {
   });
 
   it("pluralises the requests waiting on you", async () => {
-    vi.mocked(api.notifications).mockResolvedValue({ notifications: [], unread: 0 });
+    vi.mocked(api.notifications).mockResolvedValue({
+      notifications: [],
+      unread: 0,
+    });
     vi.mocked(api.approvals).mockResolvedValueOnce([]);
     renderAt("/notifications");
     expect(await screen.findByText("requests waiting on you")).toBeTruthy();
@@ -227,7 +276,10 @@ describe("the inbox's counts and words", () => {
   });
 
   it("names a tab's empty state in good English", async () => {
-    vi.mocked(api.notifications).mockResolvedValue({ notifications: [], unread: 0 });
+    vi.mocked(api.notifications).mockResolvedValue({
+      notifications: [],
+      unread: 0,
+    });
     renderAt("/notifications?tab=requests");
     expect(
       await screen.findByText("No request notifications in the last 7 days."),
@@ -244,16 +296,46 @@ describe("the Delivery card's Email switch", () => {
       slack_dm: { available: false },
     },
     preferences: [
-      { kind: "incident.new", label: "New incident", note: "", email: true, push: false, slack_dm: false, timing: "instant" },
-      { kind: "approval.new", label: "New request", note: "", email: false, push: false, slack_dm: false, timing: "instant" },
-      { kind: "incident.assigned", label: "Assigned to you", note: "", email: true, push: false, slack_dm: false, timing: "instant", locked: true },
+      {
+        kind: "incident.new",
+        label: "New incident",
+        note: "",
+        email: true,
+        push: false,
+        slack_dm: false,
+        timing: "instant",
+      },
+      {
+        kind: "approval.new",
+        label: "New request",
+        note: "",
+        email: false,
+        push: false,
+        slack_dm: false,
+        timing: "instant",
+      },
+      {
+        kind: "incident.assigned",
+        label: "Assigned to you",
+        note: "",
+        email: true,
+        push: false,
+        slack_dm: false,
+        timing: "instant",
+        locked: true,
+      },
     ],
   };
 
   it("asks before it replaces email choices made kind by kind, and keeps them on Cancel", async () => {
-    vi.mocked(api.notifications).mockResolvedValue({ notifications: [], unread: 0 });
+    vi.mocked(api.notifications).mockResolvedValue({
+      notifications: [],
+      unread: 0,
+    });
     vi.mocked(api.notificationPreferences).mockResolvedValue(mixed as never);
-    vi.mocked(api.setNotificationPreferences).mockResolvedValue(undefined as never);
+    vi.mocked(api.setNotificationPreferences).mockResolvedValue(
+      undefined as never,
+    );
     render(
       <TooltipProvider>
         <MemoryRouter>
@@ -261,22 +343,33 @@ describe("the Delivery card's Email switch", () => {
         </MemoryRouter>
       </TooltipProvider>,
     );
-    const toggle = await screen.findByRole("switch", { name: "Email delivery" });
-    await waitFor(() => expect((toggle as HTMLButtonElement).disabled).toBe(false));
+    const toggle = await screen.findByRole("switch", {
+      name: "Email delivery",
+    });
+    await waitFor(() =>
+      expect((toggle as HTMLButtonElement).disabled).toBe(false),
+    );
     fireEvent.click(toggle);
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog.textContent).toContain("(1 of 2 on)");
     // It names exactly the rows the switch leaves alone: the locked ones.
-    expect(dialog.textContent).toContain("Assigned to you keeps its own setting.");
+    expect(dialog.textContent).toContain(
+      "Assigned to you keeps its own setting.",
+    );
     expect(api.setNotificationPreferences).not.toHaveBeenCalled();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(api.setNotificationPreferences).not.toHaveBeenCalled();
     fireEvent.click(toggle);
     fireEvent.click(
-      within(await screen.findByRole("alertdialog")).getByRole("button", { name: /Turn email off/ }),
+      within(await screen.findByRole("alertdialog")).getByRole("button", {
+        name: /Turn email off/,
+      }),
     );
-    await waitFor(() => expect(api.setNotificationPreferences).toHaveBeenCalled());
-    const sent = vi.mocked(api.setNotificationPreferences).mock.calls[0]![0] as { kind: string; email: boolean }[];
+    await waitFor(() =>
+      expect(api.setNotificationPreferences).toHaveBeenCalled(),
+    );
+    const sent = vi.mocked(api.setNotificationPreferences).mock
+      .calls[0]![0] as { kind: string; email: boolean }[];
     expect(sent.find((p) => p.kind === "incident.new")!.email).toBe(false);
     expect(sent.find((p) => p.kind === "approval.new")!.email).toBe(false);
     // The locked row keeps its own setting.
@@ -286,7 +379,10 @@ describe("the Delivery card's Email switch", () => {
 
 describe("the Email switch's confirm with several locked kinds", () => {
   it("lists every kind the switch keeps, from the locked rows", async () => {
-    vi.mocked(api.notifications).mockResolvedValue({ notifications: [], unread: 0 });
+    vi.mocked(api.notifications).mockResolvedValue({
+      notifications: [],
+      unread: 0,
+    });
     vi.mocked(api.notificationPreferences).mockResolvedValue({
       email: "o@example.com",
       channels: {
@@ -295,11 +391,54 @@ describe("the Email switch's confirm with several locked kinds", () => {
         slack_dm: { available: false },
       },
       preferences: [
-        { kind: "incident.high", label: "High incident opened", note: "", email: true, push: false, slack_dm: false, timing: "instant" },
-        { kind: "weekly.summary", label: "Weekly summary", note: "", email: false, push: false, slack_dm: false, timing: "instant" },
-        { kind: "incident.assigned", label: "Incident assigned to me", note: "", email: true, push: false, slack_dm: false, timing: "instant", locked: true },
-        { kind: "breakglass.requested", label: "Break-glass access requested", note: "", email: true, push: false, slack_dm: false, timing: "instant", locked: true },
-        { kind: "remote.unattended", label: "Unattended remote session started", note: "", email: true, push: false, slack_dm: false, timing: "instant", locked: true },
+        {
+          kind: "incident.high",
+          label: "High incident opened",
+          note: "",
+          email: true,
+          push: false,
+          slack_dm: false,
+          timing: "instant",
+        },
+        {
+          kind: "weekly.summary",
+          label: "Weekly summary",
+          note: "",
+          email: false,
+          push: false,
+          slack_dm: false,
+          timing: "instant",
+        },
+        {
+          kind: "incident.assigned",
+          label: "Incident assigned to me",
+          note: "",
+          email: true,
+          push: false,
+          slack_dm: false,
+          timing: "instant",
+          locked: true,
+        },
+        {
+          kind: "breakglass.requested",
+          label: "Break-glass access requested",
+          note: "",
+          email: true,
+          push: false,
+          slack_dm: false,
+          timing: "instant",
+          locked: true,
+        },
+        {
+          kind: "remote.unattended",
+          label: "Unattended remote session started",
+          note: "",
+          email: true,
+          push: false,
+          slack_dm: false,
+          timing: "instant",
+          locked: true,
+        },
       ],
     } as never);
     render(
@@ -309,8 +448,12 @@ describe("the Email switch's confirm with several locked kinds", () => {
         </MemoryRouter>
       </TooltipProvider>,
     );
-    const toggle = await screen.findByRole("switch", { name: "Email delivery" });
-    await waitFor(() => expect((toggle as HTMLButtonElement).disabled).toBe(false));
+    const toggle = await screen.findByRole("switch", {
+      name: "Email delivery",
+    });
+    await waitFor(() =>
+      expect((toggle as HTMLButtonElement).disabled).toBe(false),
+    );
     fireEvent.click(toggle);
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog.textContent).toContain(
@@ -321,8 +464,13 @@ describe("the Email switch's confirm with several locked kinds", () => {
 
 describe("the Delivery card when a read fails (N1)", () => {
   it("says so with Retry, and the band does not count the channels as off", async () => {
-    vi.mocked(api.notifications).mockResolvedValue({ notifications: [], unread: 0 });
-    vi.mocked(api.notificationPreferences).mockRejectedValue(new Error("offline"));
+    vi.mocked(api.notifications).mockResolvedValue({
+      notifications: [],
+      unread: 0,
+    });
+    vi.mocked(api.notificationPreferences).mockRejectedValue(
+      new Error("offline"),
+    );
     vi.mocked(api.notificationRoutes).mockRejectedValue(new Error("offline"));
     render(
       <TooltipProvider>
@@ -334,7 +482,9 @@ describe("the Delivery card when a read fails (N1)", () => {
     expect(
       await screen.findByText(/Couldn.t load the workspace channels/),
     ).toBeTruthy();
-    expect(await screen.findByText(/Couldn.t load your email setting/)).toBeTruthy();
+    expect(
+      await screen.findByText(/Couldn.t load your email setting/),
+    ).toBeTruthy();
     expect(screen.queryByText("Not connected")).toBeNull();
     const band = screen.getByRole("group", { name: "Page summary" });
     expect(within(band).queryByText(/of 4|\/4/)).toBeNull();
@@ -342,20 +492,39 @@ describe("the Delivery card when a read fails (N1)", () => {
     const calls = vi.mocked(api.notificationRoutes).mock.calls.length;
     fireEvent.click(screen.getAllByRole("button", { name: "Retry" }).at(-1)!);
     await waitFor(() =>
-      expect(vi.mocked(api.notificationRoutes).mock.calls.length).toBeGreaterThan(calls),
+      expect(
+        vi.mocked(api.notificationRoutes).mock.calls.length,
+      ).toBeGreaterThan(calls),
     );
   });
 
   it("names the delivery channels as the mockup does, and counts them as n/4", async () => {
-    vi.mocked(api.notifications).mockResolvedValue({ notifications: [], unread: 0 });
+    vi.mocked(api.notifications).mockResolvedValue({
+      notifications: [],
+      unread: 0,
+    });
     vi.mocked(api.notificationPreferences).mockResolvedValue({
       email: "o@example.com",
-      channels: { email: { available: true }, push: { available: false }, slack_dm: { available: false } },
+      channels: {
+        email: { available: true },
+        push: { available: false },
+        slack_dm: { available: false },
+      },
       preferences: [
-        { kind: "incident.new", label: "New incident", note: "", email: true, push: false, slack_dm: false, timing: "instant" },
+        {
+          kind: "incident.new",
+          label: "New incident",
+          note: "",
+          email: true,
+          push: false,
+          slack_dm: false,
+          timing: "instant",
+        },
       ],
     } as never);
-    vi.mocked(api.notificationRoutes).mockResolvedValue({ routes: [] } as never);
+    vi.mocked(api.notificationRoutes).mockResolvedValue({
+      routes: [],
+    } as never);
     render(
       <TooltipProvider>
         <MemoryRouter>
@@ -372,7 +541,10 @@ describe("the Delivery card when a read fails (N1)", () => {
 describe("Today's date", () => {
   it("dates the Today group too", () => {
     const now = new Date(2026, 10, 26, 12, 0);
-    const [today] = dayGroups([row("a", new Date(2026, 10, 26, 9).toISOString())], now);
+    const [today] = dayGroups(
+      [row("a", new Date(2026, 10, 26, 9).toISOString())],
+      now,
+    );
     expect(today!.label).toBe("Today");
     expect(today!.date).toBeTruthy();
   });
@@ -399,7 +571,8 @@ function renderInbox() {
 
 describe("round 5: repeats, undo, mark unread, channel words (N1, N4, I-8)", () => {
   it("folds the same notice sent on several days into one row that says so", async () => {
-    const day = (d: number) => new Date(Date.now() - d * 86_400_000).toISOString();
+    const day = (d: number) =>
+      new Date(Date.now() - d * 86_400_000).toISOString();
     const gap = (id: string, at: string): NotificationRow => ({
       id,
       kind: "device.coverage_gap",
@@ -413,10 +586,16 @@ describe("round 5: repeats, undo, mark unread, channel words (N1, N4, I-8)", () 
     });
     vi.mocked(api.markNotificationsRead).mockResolvedValue({ marked: 2 });
     renderInbox();
-    expect(await screen.findAllByText("rr-linux-02: coverage gap")).toHaveLength(1);
-    expect(screen.getByTestId("notif-repeats").textContent).toMatch(/sent 2 times since /);
+    expect(
+      await screen.findAllByText("rr-linux-02: coverage gap"),
+    ).toHaveLength(1);
+    expect(screen.getByTestId("notif-repeats").textContent).toMatch(
+      /sent 2 times since /,
+    );
     // Its dot marks both read.
-    fireEvent.click(screen.getByRole("button", { name: "Unread. Mark as read" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Unread. Mark as read" }),
+    );
     await waitFor(() =>
       expect(api.markNotificationsRead).toHaveBeenCalledWith(["g2", "g1"]),
     );
@@ -427,26 +606,46 @@ describe("round 5: repeats, undo, mark unread, channel words (N1, N4, I-8)", () 
       notifications: [row("a", new Date().toISOString())],
       unread: 1,
     });
-    vi.mocked(api.markNotificationsRead).mockResolvedValue({ marked: 1, ids: ["a"] });
-    vi.mocked(api.markNotificationsUnread).mockResolvedValue({ marked_unread: 1 });
+    vi.mocked(api.markNotificationsRead).mockResolvedValue({
+      marked: 1,
+      ids: ["a"],
+    });
+    vi.mocked(api.markNotificationsUnread).mockResolvedValue({
+      marked_unread: 1,
+    });
     renderInbox();
     await screen.findByText("Notice a");
     fireEvent.click(screen.getByRole("button", { name: /Mark all read/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
-    await waitFor(() => expect(api.markNotificationsUnread).toHaveBeenCalledWith(["a"]));
-    expect(await screen.findByText("Put 1 notification back to unread.")).toBeTruthy();
+    await waitFor(() =>
+      expect(api.markNotificationsUnread).toHaveBeenCalledWith(["a"]),
+    );
+    expect(
+      await screen.findByText("Put 1 notification back to unread."),
+    ).toBeTruthy();
   });
 
   it("marks a read notice unread from its dot", async () => {
     vi.mocked(api.notifications).mockResolvedValue({
-      notifications: [{ ...row("r", new Date().toISOString()), read_at: new Date().toISOString() }],
+      notifications: [
+        {
+          ...row("r", new Date().toISOString()),
+          read_at: new Date().toISOString(),
+        },
+      ],
       unread: 0,
     });
-    vi.mocked(api.markNotificationsUnread).mockResolvedValue({ marked_unread: 1 });
+    vi.mocked(api.markNotificationsUnread).mockResolvedValue({
+      marked_unread: 1,
+    });
     renderInbox();
     await screen.findByText("Notice r");
-    fireEvent.click(screen.getByRole("button", { name: "Read. Mark as unread" }));
-    await waitFor(() => expect(api.markNotificationsUnread).toHaveBeenCalledWith(["r"]));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Read. Mark as unread" }),
+    );
+    await waitFor(() =>
+      expect(api.markNotificationsUnread).toHaveBeenCalledWith(["r"]),
+    );
   });
 
   it("writes a stored channel code in words", async () => {
@@ -472,21 +671,38 @@ describe("round 5: settings explain what is greyed out (N2)", () => {
   const noChannels = {
     email: "o@example.com",
     channels: {
-      email: { available: false, detail: "o@example.com · email is not configured on this deployment" },
+      email: {
+        available: false,
+        detail: "o@example.com · email is not configured on this deployment",
+      },
       push: { available: false, detail: "Not available yet" },
       slack_dm: { available: false, detail: "Not available yet" },
     },
     preferences: [
-      { kind: "incident.assigned", label: "Incident assigned to me", note: "Always on. You can only change where.", email: true, push: false, slack_dm: false, timing: "instant", locked: true },
+      {
+        kind: "incident.assigned",
+        label: "Incident assigned to me",
+        note: "Always on. You can only change where.",
+        email: true,
+        push: false,
+        slack_dm: false,
+        timing: "instant",
+        locked: true,
+      },
     ],
   };
 
   it("names each channel that is not set up, says where an always-on notice goes, and disables Send me a test", async () => {
-    vi.mocked(api.notificationPreferences).mockResolvedValue(noChannels as never);
+    vi.mocked(api.notificationPreferences).mockResolvedValue(
+      noChannels as never,
+    );
     render(
       <TooltipProvider>
         <MemoryRouter>
-          <NotificationSettings session={session} onUnauthenticated={() => {}} />
+          <NotificationSettings
+            session={session}
+            onUnauthenticated={() => {}}
+          />
         </MemoryRouter>
       </TooltipProvider>,
     );
@@ -494,9 +710,13 @@ describe("round 5: settings explain what is greyed out (N2)", () => {
     expect(screen.getByTestId("channel-off-push")).toBeTruthy();
     expect(screen.getByTestId("channel-off-slack_dm")).toBeTruthy();
     expect(document.body.textContent).toMatch(/reaches you here in the inbox/);
-    const email = screen.getByRole("switch", { name: /Email for Incident assigned to me: not set up/ });
+    const email = screen.getByRole("switch", {
+      name: /Email for Incident assigned to me: not set up/,
+    });
     expect((email as HTMLInputElement).disabled).toBe(true);
-    const test = screen.getByRole("button", { name: /Send me a test/ }) as HTMLButtonElement;
+    const test = screen.getByRole("button", {
+      name: /Send me a test/,
+    }) as HTMLButtonElement;
     expect(test.disabled).toBe(true);
   });
 });

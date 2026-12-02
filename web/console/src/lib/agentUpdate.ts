@@ -118,7 +118,9 @@ export interface AgentUpdateStatus {
 
 /** "2 devices not seen for 60 days are not counted in the rings; …", or
  *  undefined when none are left out. */
-export function notSeenRingNote(s: Pick<AgentUpdateStatus, "not_seen_devices">): string | undefined {
+export function notSeenRingNote(
+  s: Pick<AgentUpdateStatus, "not_seen_devices">,
+): string | undefined {
   const n = s.not_seen_devices ?? 0;
   if (n <= 0) return undefined;
   return `${n} device${n === 1 ? "" : "s"} not seen for 60 days ${n === 1 ? "is" : "are"} not counted in the rings; ${n === 1 ? "it rejoins, and is" : "they rejoin, and are"} offered the update, when ${n === 1 ? "it checks" : "they check"} in again.`;
@@ -393,7 +395,8 @@ export function agentPromoteImpact(
   const ahead = sorted.filter((r) => r.ring > row.ring);
   const targets = opts.all ? ahead : ahead.slice(0, 1);
   const devices = targets.reduce((n, r) => n + r.devices, 0);
-  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+  const plural = (n: number, one: string, many: string) =>
+    `${n} ${n === 1 ? one : many}`;
   const where = opts.all
     ? targets.length > 0
       ? `through the ${targets.map((r) => r.name).join(", ")} ring${targets.length === 1 ? "" : "s"}`
@@ -413,7 +416,9 @@ export function agentPromoteImpact(
     : h.devices === 0
       ? ` The ${row.ring_name} ring has no devices, so there is no evidence from it.`
       : ` In the ${row.ring_name} ring, ${h.on_version} of ${plural(h.devices, "device", "devices")} run ${row.version}, ${h.failed + h.silent} failed or never came back${
-          h.crashed_devices > 0 ? `, ${plural(h.crashed_devices, "agent", "agents")} crashed` : ", none crashed"
+          h.crashed_devices > 0
+            ? `, ${plural(h.crashed_devices, "agent", "agents")} crashed`
+            : ", none crashed"
         }${a?.soaked ? "" : ", and its soak is not over"}.`;
   const stops = opts.all
     ? " It stops at the first ring a freeze, a closed promotion window or a failed health check holds."

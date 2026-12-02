@@ -18,7 +18,9 @@ describe("heroLede", () => {
       blocked: 0,
       range: "24h",
     });
-    expect(lede).toEqual(["all 14 devices are set to Monitor mode; none has reported today"]);
+    expect(lede).toEqual([
+      "all 14 devices are set to Monitor mode; none has reported today",
+    ]);
     expect(ledeSentence(lede)).toBe(
       "All 14 devices are set to Monitor mode; none has reported today.",
     );

@@ -604,8 +604,8 @@ function FlowCard({
       <div ref={box} className="overflow-x-auto px-5 pb-3">
         {phone ? (
           <p className="m-0 mb-2 text-xs text-muted-foreground">
-            The diagram is wider than a phone; scroll sideways to see all of
-            it, or use the table below.
+            The diagram is wider than a phone; scroll sideways to see all of it,
+            or use the table below.
           </p>
         ) : null}
         <svg

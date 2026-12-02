@@ -85,5 +85,7 @@ export function googleSettingNote(s: GoogleSignInSetting): string | undefined {
 /** The message for a chooser call that failed. */
 export function googleChoiceError(err: unknown): string {
   if (err instanceof ApiError) return err.message;
-  return err instanceof Error ? err.message : "Sign-in with Google could not be completed.";
+  return err instanceof Error
+    ? err.message
+    : "Sign-in with Google could not be completed.";
 }

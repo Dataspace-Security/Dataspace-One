@@ -56,9 +56,21 @@ export const SUPPORT_DURATIONS: readonly {
   label: string;
   hint: string;
 }[] = [
-  { value: "1h", label: "1 hour", hint: "Support can enter for the next hour." },
-  { value: "1d", label: "1 day", hint: "Support can enter for the next 24 hours." },
-  { value: "3d", label: "3 days", hint: "Support can enter for the next 72 hours, the longest grant." },
+  {
+    value: "1h",
+    label: "1 hour",
+    hint: "Support can enter for the next hour.",
+  },
+  {
+    value: "1d",
+    label: "1 day",
+    hint: "Support can enter for the next 24 hours.",
+  },
+  {
+    value: "3d",
+    label: "3 days",
+    hint: "Support can enter for the next 72 hours, the longest grant.",
+  },
 ];
 
 export const SUPPORT_REASON_MIN = 10;

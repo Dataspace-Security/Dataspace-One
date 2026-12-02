@@ -150,107 +150,120 @@ function StepUpDialog({
         data-slot="step-up-prompt"
         className="triage-aside identity-dialog w-full gap-0 overflow-y-auto bg-card p-4 text-card-foreground sm:w-[460px] sm:max-w-[460px]"
       >
-      <div className="triage-aside-head">
-        <div className="triage-aside-topline">
-          <span>
-            <ShieldAlert size={14} strokeWidth={2} aria-hidden="true" />{" "}
-            High-risk action{label ? ` · ${label}` : ""}
-          </span>
-          <Button variant="outline" size="icon-sm"
-            type="button"
-            onClick={cancel}
-            aria-label="Cancel"
-          >
-            <X size={14} strokeWidth={2.25} aria-hidden="true" />
-          </Button>
-        </div>
-        <SheetTitle className="platform-sheet-title" style={{ margin: 0 }}>
-          Confirm it&rsquo;s you
-        </SheetTitle>
-      </div>
-
-      {!fresh && !challenge.enrolled ? (
-        <div className="triage-aside-body">
-          <Notice tone="warning">
-            This action needs a second factor, and your account has none. Add an
-            authenticator app or a passkey under{" "}
-            <Link to="/settings/sign-in#two-step" onClick={() => onFinish(null)}>
-              Settings → Sign-in &amp; SSO
-            </Link>
-            , then try again.
-          </Notice>
-          <div className="identity-actions">
+        <div className="triage-aside-head">
+          <div className="triage-aside-topline">
+            <span>
+              <ShieldAlert size={14} strokeWidth={2} aria-hidden="true" />{" "}
+              High-risk action{label ? ` · ${label}` : ""}
+            </span>
             <Button
-              variant="default"
+              variant="outline"
+              size="icon-sm"
               type="button"
-              title="Opens your two-step verification settings; this action is not carried out."
-              onClick={() => {
-                onFinish(null);
-                navigate("/settings/sign-in#two-step");
-              }}
-            >
-              Set up now
-            </Button>
-            <Button variant="outline" type="button" onClick={cancel}>
-              Close
-            </Button>
-          </div>
-        </div>
-      ) : (
-        <form className="triage-aside-body" onSubmit={submit}>
-          <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
-            {fresh
-              ? "Say why, for the audit log."
-              : "Say why, for the audit log, and confirm with your second factor."}
-          </p>
-          <div className="field" style={{ margin: 0 }}>
-            <label htmlFor="step-up-reason">Reason</label>
-            <Textarea
-              id="step-up-reason"
-              rows={3}
-              autoFocus
-              maxLength={REASON_MAX}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="e.g. Rotating after an administrator left the company"
-            />
-            {problem && reason ? (
-              <span className="text-xs text-muted-foreground mt-1.5">{problem}</span>
-            ) : null}
-          </div>
-          {!fresh && offerCode ? (
-            <CodeInput id="step-up-code" value={code} onChange={setCode} />
-          ) : null}
-          {error ? <Notice>{error}</Notice> : null}
-          <div className="identity-actions">
-            {fresh || offerCode ? (
-              <Button variant="default"
-                type="submit"
-                disabled={busy || !!problem || (!fresh && code.length !== 6)}
-              >
-                {busy ? "Checking…" : "Confirm"}
-              </Button>
-            ) : null}
-            {!fresh && offerPasskey ? (
-              <Button variant="outline"
-                type="button"
-                disabled={busy || !!problem}
-                onClick={() => void withPasskey()}
-              >
-                <Fingerprint size={15} strokeWidth={2} />
-                Use a passkey
-              </Button>
-            ) : null}
-            <Button variant="outline"
-              type="button"
-              disabled={busy}
               onClick={cancel}
+              aria-label="Cancel"
             >
-              Cancel
+              <X size={14} strokeWidth={2.25} aria-hidden="true" />
             </Button>
           </div>
-        </form>
-      )}
+          <SheetTitle className="platform-sheet-title" style={{ margin: 0 }}>
+            Confirm it&rsquo;s you
+          </SheetTitle>
+        </div>
+
+        {!fresh && !challenge.enrolled ? (
+          <div className="triage-aside-body">
+            <Notice tone="warning">
+              This action needs a second factor, and your account has none. Add
+              an authenticator app or a passkey under{" "}
+              <Link
+                to="/settings/sign-in#two-step"
+                onClick={() => onFinish(null)}
+              >
+                Settings → Sign-in &amp; SSO
+              </Link>
+              , then try again.
+            </Notice>
+            <div className="identity-actions">
+              <Button
+                variant="default"
+                type="button"
+                title="Opens your two-step verification settings; this action is not carried out."
+                onClick={() => {
+                  onFinish(null);
+                  navigate("/settings/sign-in#two-step");
+                }}
+              >
+                Set up now
+              </Button>
+              <Button variant="outline" type="button" onClick={cancel}>
+                Close
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <form className="triage-aside-body" onSubmit={submit}>
+            <p
+              className="text-xs text-muted-foreground mt-1.5"
+              style={{ margin: 0 }}
+            >
+              {fresh
+                ? "Say why, for the audit log."
+                : "Say why, for the audit log, and confirm with your second factor."}
+            </p>
+            <div className="field" style={{ margin: 0 }}>
+              <label htmlFor="step-up-reason">Reason</label>
+              <Textarea
+                id="step-up-reason"
+                rows={3}
+                autoFocus
+                maxLength={REASON_MAX}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="e.g. Rotating after an administrator left the company"
+              />
+              {problem && reason ? (
+                <span className="text-xs text-muted-foreground mt-1.5">
+                  {problem}
+                </span>
+              ) : null}
+            </div>
+            {!fresh && offerCode ? (
+              <CodeInput id="step-up-code" value={code} onChange={setCode} />
+            ) : null}
+            {error ? <Notice>{error}</Notice> : null}
+            <div className="identity-actions">
+              {fresh || offerCode ? (
+                <Button
+                  variant="default"
+                  type="submit"
+                  disabled={busy || !!problem || (!fresh && code.length !== 6)}
+                >
+                  {busy ? "Checking…" : "Confirm"}
+                </Button>
+              ) : null}
+              {!fresh && offerPasskey ? (
+                <Button
+                  variant="outline"
+                  type="button"
+                  disabled={busy || !!problem}
+                  onClick={() => void withPasskey()}
+                >
+                  <Fingerprint size={15} strokeWidth={2} />
+                  Use a passkey
+                </Button>
+              ) : null}
+              <Button
+                variant="outline"
+                type="button"
+                disabled={busy}
+                onClick={cancel}
+              >
+                Cancel
+              </Button>
+            </div>
+          </form>
+        )}
       </SheetContent>
     </Sheet>
   );

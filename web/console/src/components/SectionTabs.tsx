@@ -52,7 +52,10 @@ export const SETTINGS_TAB_SETS: readonly (readonly SettingsTab[])[] = [
 const pathOf = (to: string) => to.split("?")[0]!;
 
 /** Settings pages whose design has no strip or back link above the header. */
-const NO_STRIP_PATHS: ReadonlySet<string> = new Set(["/settings/retention", "/settings/security"]);
+const NO_STRIP_PATHS: ReadonlySet<string> = new Set([
+  "/settings/retention",
+  "/settings/security",
+]);
 
 /**
  * The tab counts, from the lists the tabs open: accounts and open
@@ -60,7 +63,10 @@ const NO_STRIP_PATHS: ReadonlySet<string> = new Set(["/settings/retention", "/se
  * per page in the set; a list that cannot be read (a role without the
  * read) leaves its tab without a count rather than a guess.
  */
-async function settingsCounts(set: number, role: string): Promise<Record<string, number>> {
+async function settingsCounts(
+  set: number,
+  role: string,
+): Promise<Record<string, number>> {
   const out: Record<string, number> = {};
   if (set === 0) {
     // Invitations are an owner's or admin's read; asking for another role
@@ -68,7 +74,9 @@ async function settingsCounts(set: number, role: string): Promise<Record<string,
     const mayReadInvitations = role === "owner" || role === "admin";
     const [members, invitations] = await Promise.allSettled([
       api.members(),
-      mayReadInvitations ? api.invitations() : Promise.reject(new Error("not asked")),
+      mayReadInvitations
+        ? api.invitations()
+        : Promise.reject(new Error("not asked")),
     ]);
     if (members.status === "fulfilled") out["/members"] = members.value.length;
     if (invitations.status === "fulfilled")
@@ -117,8 +125,7 @@ export function SectionTabs({
   const [changed, setChanged] = useState(0);
   useEffect(() => onSettingsCountsChanged(() => setChanged((n) => n + 1)), []);
   const counts = useAsync(
-    () =>
-      tabSet < 0 ? Promise.resolve({}) : settingsCounts(tabSet, role),
+    () => (tabSet < 0 ? Promise.resolve({}) : settingsCounts(tabSet, role)),
     [tabSet, path, changed, role],
   );
   // The Detect strip counts the requests waiting on a decision on its
@@ -169,7 +176,8 @@ export function SectionTabs({
       // The design's tabs for this page, each standing in for its nav entry
       // (role, plan), with the current one picked by path and query.
       const current =
-        path === "/members" && new URLSearchParams(search).get("tab") === "invited"
+        path === "/members" &&
+        new URLSearchParams(search).get("tab") === "invited"
           ? "/members?tab=invited"
           : path;
       const tabs: NavItem[] = [];
@@ -297,53 +305,55 @@ function TabRow({
   // with a border instead.
   return (
     <LayoutGroup id={sub ? "section-tabs-sub" : "section-tabs"}>
-    <ul
-      className={
-        sub ? "section-tab-row section-tab-row-sub" : "section-tab-row"
-      }
-      aria-label={label}
-    >
-      {items.map((it) => {
-        const state = itemState(it, nav);
-        if (state === "locked") {
+      <ul
+        className={
+          sub ? "section-tab-row section-tab-row-sub" : "section-tab-row"
+        }
+        aria-label={label}
+      >
+        {items.map((it) => {
+          const state = itemState(it, nav);
+          if (state === "locked") {
+            return (
+              <li key={it.to}>
+                <span
+                  className="section-tab section-tab-locked"
+                  aria-disabled="true"
+                  title={`${it.label}: ${it.locked}`}
+                >
+                  <Lock size={12} strokeWidth={2.25} aria-hidden="true" />
+                  {it.label}
+                  <span className="section-tab-plan">{it.locked}</span>
+                </span>
+                {isOwner ? (
+                  <Link className="section-tab-upgrade" to="/billing">
+                    See plans
+                  </Link>
+                ) : null}
+              </li>
+            );
+          }
+          const here = active?.to === it.to;
           return (
             <li key={it.to}>
-              <span
-                className="section-tab section-tab-locked"
-                aria-disabled="true"
-                title={`${it.label}: ${it.locked}`}
+              <Link
+                className={here ? "section-tab active" : "section-tab"}
+                to={it.to}
+                aria-current={here ? "page" : undefined}
+                ref={here ? revealActive : undefined}
               >
-                <Lock size={12} strokeWidth={2.25} aria-hidden="true" />
                 {it.label}
-                <span className="section-tab-plan">{it.locked}</span>
-              </span>
-              {isOwner ? (
-                <Link className="section-tab-upgrade" to="/billing">
-                  See plans
-                </Link>
-              ) : null}
+                {counts?.[it.to] !== undefined ? (
+                  <span className="section-tab-count">{counts[it.to]}</span>
+                ) : null}
+                {here && !sub ? (
+                  <TabInk className="bottom-0 rounded-[2px]" />
+                ) : null}
+              </Link>
             </li>
           );
-        }
-        const here = active?.to === it.to;
-        return (
-          <li key={it.to}>
-            <Link
-              className={here ? "section-tab active" : "section-tab"}
-              to={it.to}
-              aria-current={here ? "page" : undefined}
-              ref={here ? revealActive : undefined}
-            >
-              {it.label}
-              {counts?.[it.to] !== undefined ? (
-                <span className="section-tab-count">{counts[it.to]}</span>
-              ) : null}
-              {here && !sub ? <TabInk className="bottom-0 rounded-[2px]" /> : null}
-            </Link>
-          </li>
-        );
-      })}
-    </ul>
+        })}
+      </ul>
     </LayoutGroup>
   );
 }

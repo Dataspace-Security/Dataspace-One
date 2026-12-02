@@ -24,13 +24,23 @@ describe("a ring's gate as it will behave (gaps-p5 GA29)", () => {
   });
 
   it("only ever adds care: by hand, and a longer soak", () => {
-    expect(effectiveGate(row(), gate({ mode: "manual" }), 1800).automatic).toBe(false);
-    expect(effectiveGate(row(), gate({ soak_seconds: 86400 }), 1800).soak).toBe(86400);
+    expect(effectiveGate(row(), gate({ mode: "manual" }), 1800).automatic).toBe(
+      false,
+    );
+    expect(effectiveGate(row(), gate({ soak_seconds: 86400 }), 1800).soak).toBe(
+      86400,
+    );
     // A shorter soak never shortens the rollout's own.
-    expect(effectiveGate(row(), gate({ soak_seconds: 60 }), 1800).soak).toBe(1800);
+    expect(effectiveGate(row(), gate({ soak_seconds: 60 }), 1800).soak).toBe(
+      1800,
+    );
     // "Automatic" never makes a Cautious rollout move on its own.
     expect(
-      effectiveGate(row({ speed: "cautious", auto_promote: false }), gate(), 1800).automatic,
+      effectiveGate(
+        row({ speed: "cautious", auto_promote: false }),
+        gate(),
+        1800,
+      ).automatic,
     ).toBe(false);
   });
 

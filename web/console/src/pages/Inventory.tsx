@@ -93,8 +93,13 @@ export function Inventory({
   const [floorBusy, setFloorBusy] = useState<string | undefined>();
   const [floorNote, setFloorNoteText] = useState<string | undefined>();
   // A command still queued for an offline device is information, not success.
-  const [floorNoteTone, setFloorNoteTone] = useState<"success" | "info">("success");
-  const setFloorNote = (text: string | undefined, tone: "success" | "info" = "success") => {
+  const [floorNoteTone, setFloorNoteTone] = useState<"success" | "info">(
+    "success",
+  );
+  const setFloorNote = (
+    text: string | undefined,
+    tone: "success" | "info" = "success",
+  ) => {
     setFloorNoteText(text);
     setFloorNoteTone(tone);
   };
@@ -260,26 +265,24 @@ export function Inventory({
           />
         ) : (
           <StatBand
-            cells={rollup.map(
-              (row): StatCell => ({
-                key: row.label,
-                icon:
-                  row.label === "RESTRICTED" ? (
-                    <FileLock2 aria-hidden="true" />
-                  ) : (
-                    <FileWarning aria-hidden="true" />
-                  ),
-                tileTone: row.label === "RESTRICTED" ? "warn" : "c2",
-                value: row.files,
-                label: `${labelWord(row.label)} files`,
-                note:
-                  `${size(row.total_bytes)} across ${row.devices} ${row.devices === 1 ? "device" : "devices"}` +
-                  (row.exact_matches > 0
-                    ? ` · ${row.exact_matches.toLocaleString()} hold your own records`
-                    : ""),
-                hint: `Files the last scans classified ${labelWord(row.label).toLowerCase()}, with their total size and how many devices hold them.`,
-              }),
-            )}
+            cells={rollup.map((row): StatCell => ({
+              key: row.label,
+              icon:
+                row.label === "RESTRICTED" ? (
+                  <FileLock2 aria-hidden="true" />
+                ) : (
+                  <FileWarning aria-hidden="true" />
+                ),
+              tileTone: row.label === "RESTRICTED" ? "warn" : "c2",
+              value: row.files,
+              label: `${labelWord(row.label)} files`,
+              note:
+                `${size(row.total_bytes)} across ${row.devices} ${row.devices === 1 ? "device" : "devices"}` +
+                (row.exact_matches > 0
+                  ? ` · ${row.exact_matches.toLocaleString()} hold your own records`
+                  : ""),
+              hint: `Files the last scans classified ${labelWord(row.label).toLowerCase()}, with their total size and how many devices hold them.`,
+            }))}
           />
         )}
       </div>
@@ -294,8 +297,8 @@ export function Inventory({
                 CONFIDENTIAL and RESTRICTED. Rank decides where a custom label
                 sits: a label floor only ever raises a file&apos;s
                 classification, never lowers it, so a label ranked above
-                RESTRICTED (rank 3) outranks everything detection can produce
-                on its own.
+                RESTRICTED (rank 3) outranks everything detection can produce on
+                its own.
               </SheetDescription>
             </SheetHeader>
             <div className="flex flex-col gap-3 px-5 py-4">
@@ -316,7 +319,10 @@ export function Inventory({
                         <td className="num">{l.rank}</td>
                         <td>
                           <ConfirmButton
-                            className={buttonVariants({ variant: "outline", size: "sm" })}
+                            className={buttonVariants({
+                              variant: "outline",
+                              size: "sm",
+                            })}
                             danger
                             label="Remove"
                             armedLabel="Confirm remove"

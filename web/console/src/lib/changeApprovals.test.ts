@@ -53,7 +53,11 @@ describe("paramsLine", () => {
       paramsLine(
         approval({
           action: "bundle.publish",
-          params: { resume_rollout_id: "r-1", bundle_version: 5, reason: "fixed" },
+          params: {
+            resume_rollout_id: "r-1",
+            bundle_version: 5,
+            reason: "fixed",
+          },
         }),
       ),
     ).toBe("resume policy bundle v5's paused rollout at the pilot ring");
@@ -133,7 +137,10 @@ describe("paramsLine", () => {
       paramsLine(
         approval({
           action: "breakglass.activate",
-          params: { reason: "production incident INC-4821 needs the patch pushed", minutes: 0 },
+          params: {
+            reason: "production incident INC-4821 needs the patch pushed",
+            minutes: 0,
+          },
         }),
       ),
     ).toBe(
@@ -235,19 +242,32 @@ describe("decisionLabel and endedAt", () => {
     expect(decisionLabel("approved")).toBe("Approved");
     expect(decisionLabel("denied")).toBe("Rejected");
     expect(decisionLabel("expired")).toBe("Expired");
-    expect(decisionLabel("approved_apply_failed")).toBe("Approved, apply failed");
+    expect(decisionLabel("approved_apply_failed")).toBe(
+      "Approved, apply failed",
+    );
   });
 
   it("dates an expired request by its deadline when it has no decision", async () => {
     const { endedAt } = await import("./changeApprovals");
     const base = {
-      id: "a", action: "retention.change", params: {}, reason: "", requested_by: "u",
-      requested_by_email: "u@x", requested_at: "2026-01-01T00:00:00Z",
+      id: "a",
+      action: "retention.change",
+      params: {},
+      reason: "",
+      requested_by: "u",
+      requested_by_email: "u@x",
+      requested_at: "2026-01-01T00:00:00Z",
       expires_at: "2026-01-02T00:00:00Z",
     } as const;
-    expect(endedAt({ ...base, status: "expired" } as never)).toBe("2026-01-02T00:00:00Z");
+    expect(endedAt({ ...base, status: "expired" } as never)).toBe(
+      "2026-01-02T00:00:00Z",
+    );
     expect(
-      endedAt({ ...base, status: "approved", decided_at: "2026-01-01T05:00:00Z" } as never),
+      endedAt({
+        ...base,
+        status: "approved",
+        decided_at: "2026-01-01T05:00:00Z",
+      } as never),
     ).toBe("2026-01-01T05:00:00Z");
   });
 });

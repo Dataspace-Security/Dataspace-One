@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { ApiError, type BundleChange, type BundleScope, type BundleSummary } from "./api";
+import {
+  ApiError,
+  type BundleChange,
+  type BundleScope,
+  type BundleSummary,
+} from "./api";
 import {
   canPublish,
   changeBreakdown,
@@ -217,7 +222,13 @@ describe("writeErrorText", () => {
   it("turns the rate limit into a sentence with the wait, and keeps other messages", () => {
     expect(
       writeErrorText(
-        new ApiError(429, "too many requests; try again later", undefined, undefined, 12),
+        new ApiError(
+          429,
+          "too many requests; try again later",
+          undefined,
+          undefined,
+          12,
+        ),
         "Could not save",
       ),
     ).toBe(
@@ -250,7 +261,9 @@ describe("deleteConsequence", () => {
   });
 
   it("stays general when the state is unknown or groups have their own bundle", () => {
-    expect(deleteConsequence(undefined)).toMatch(/running a bundle that carries/);
+    expect(deleteConsequence(undefined)).toMatch(
+      /running a bundle that carries/,
+    );
     expect(deleteConsequence({ state: "unpublished" }, 2)).toMatch(
       /running a bundle that carries/,
     );

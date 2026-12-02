@@ -111,7 +111,9 @@ describe("the emergency stop in the Overview hero", () => {
     );
     const status = line.closest("[role=status]") as HTMLElement;
     expect(status.textContent).toContain("bad bundle");
-    expect(status.textContent).toContain("An owner or admin can release it here.");
+    expect(status.textContent).toContain(
+      "An owner or admin can release it here.",
+    );
   });
 
   it("confirms on Enter in the reason", async () => {
@@ -197,9 +199,7 @@ describe("the hero's ⋯ menu", () => {
     await act(async () => {
       fireEvent.focus(inMenu);
     });
-    expect((await screen.findAllByText(ENGAGE_HINT)).length).toBeGreaterThan(
-      0,
-    );
+    expect((await screen.findAllByText(ENGAGE_HINT)).length).toBeGreaterThan(0);
     await act(async () => {
       fireEvent.click(inMenu);
     });
@@ -210,4 +210,3 @@ describe("the hero's ⋯ menu", () => {
     expect(api.enforcement).toHaveBeenCalledTimes(1);
   });
 });
-

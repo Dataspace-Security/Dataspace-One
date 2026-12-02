@@ -69,7 +69,12 @@ afterEach(() => {
 
 describe("employee notice", () => {
   it("links to the public notice and says who changed it last", async () => {
-    render(<EmployeeNotice session={session("owner")} onUnauthenticated={() => {}} />);
+    render(
+      <EmployeeNotice
+        session={session("owner")}
+        onUnauthenticated={() => {}}
+      />,
+    );
     const open = await screen.findByRole("link", { name: "Open the notice" });
     expect(open.getAttribute("href")).toBe(notice.url);
     expect(open.getAttribute("target")).toBe("_blank");
@@ -81,12 +86,21 @@ describe("employee notice", () => {
 
   it("saves the three fields, trimming the contact", async () => {
     m.setNotice.mockResolvedValue({ ...notice, published: true });
-    render(<EmployeeNotice session={session("admin")} onUnauthenticated={() => {}} />);
-    const save = (await screen.findByRole("button", { name: "Save" })) as HTMLButtonElement;
+    render(
+      <EmployeeNotice
+        session={session("admin")}
+        onUnauthenticated={() => {}}
+      />,
+    );
+    const save = (await screen.findByRole("button", {
+      name: "Save",
+    })) as HTMLButtonElement;
     expect(save.disabled).toBe(true);
 
     fireEvent.click(screen.getByRole("switch"));
-    const contact = screen.getByLabelText("Contact email for questions about your data");
+    const contact = screen.getByLabelText(
+      "Contact email for questions about your data",
+    );
     fireEvent.change(contact, { target: { value: "privacy" } });
     expect(screen.getByText("That is not an email address.")).toBeTruthy();
     expect(save.disabled).toBe(true);
@@ -99,9 +113,12 @@ describe("employee notice", () => {
 
     fireEvent.change(contact, { target: { value: " privacy@alpha.example " } });
     expect(contact.getAttribute("aria-invalid")).toBeNull();
-    fireEvent.change(screen.getByLabelText("A short paragraph of your own (optional)"), {
-      target: { value: "Ask the DPO." },
-    });
+    fireEvent.change(
+      screen.getByLabelText("A short paragraph of your own (optional)"),
+      {
+        target: { value: "Ask the DPO." },
+      },
+    );
     expect(screen.getByText(/12 of 1000 characters/)).toBeTruthy();
     expect(save.disabled).toBe(false);
     await act(async () => {
@@ -120,19 +137,32 @@ describe("employee notice", () => {
   });
 
   it("is read-only for an analyst", async () => {
-    render(<EmployeeNotice session={session("analyst")} onUnauthenticated={() => {}} />);
+    render(
+      <EmployeeNotice
+        session={session("analyst")}
+        onUnauthenticated={() => {}}
+      />,
+    );
     const sw = (await screen.findByRole("switch")) as HTMLInputElement;
     expect(sw.disabled).toBe(true);
     expect(
-      (screen.getByLabelText("Contact email for questions about your data") as HTMLInputElement)
-        .disabled,
+      (
+        screen.getByLabelText(
+          "Contact email for questions about your data",
+        ) as HTMLInputElement
+      ).disabled,
     ).toBe(true);
     expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   });
 
   it("shows the server's error with a retry", async () => {
     m.notice.mockRejectedValueOnce(new Error("notice store down"));
-    render(<EmployeeNotice session={session("owner")} onUnauthenticated={() => {}} />);
+    render(
+      <EmployeeNotice
+        session={session("owner")}
+        onUnauthenticated={() => {}}
+      />,
+    );
     expect(await screen.findByText("notice store down")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Retry" })).toBeTruthy();
   });

@@ -184,10 +184,17 @@ const PAGE_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
   "/": ["Home"],
   "/incidents": ["Cases"],
   "/events": ["All events"],
-  "/requests": ["Exception requests", "Exceptions", "Change approvals", "Patch approvals"],
+  "/requests": [
+    "Exception requests",
+    "Exceptions",
+    "Change approvals",
+    "Patch approvals",
+  ],
 };
 
-export function pageNames(p: Pick<NavItem, "to" | "label" | "title">): string[] {
+export function pageNames(
+  p: Pick<NavItem, "to" | "label" | "title">,
+): string[] {
   const names = [
     SIDEBAR_LABELS[p.to],
     p.title,

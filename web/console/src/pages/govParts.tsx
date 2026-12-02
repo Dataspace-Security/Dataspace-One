@@ -27,16 +27,23 @@ export function WindowChip({
   onChange: (hours: number) => void;
   hint: string;
 }) {
-  const shown = options.find((o) => o.hours === hours)?.label ?? options[0]!.label;
+  const shown =
+    options.find((o) => o.hours === hours)?.label ?? options[0]!.label;
   return (
     <InfoTooltip text={hint}>
       <label
         data-slot="window-chip"
         className="relative inline-flex h-[30px] items-center gap-1.5 rounded-[7px] border border-border bg-card px-2.5 text-xs font-medium text-foreground-secondary focus-within:ring-2 focus-within:ring-ring"
       >
-        <Calendar aria-hidden="true" className="size-3.5 text-muted-foreground" />
+        <Calendar
+          aria-hidden="true"
+          className="size-3.5 text-muted-foreground"
+        />
         <span>{shown}</span>
-        <ChevronDown aria-hidden="true" className="size-3.5 text-muted-foreground" />
+        <ChevronDown
+          aria-hidden="true"
+          className="size-3.5 text-muted-foreground"
+        />
         <select
           aria-label={label}
           value={hours}
@@ -55,7 +62,11 @@ export function WindowChip({
 }
 
 /** Whether an ISO time falls inside the last `hours` (0: always). */
-export function withinHours(iso: string | undefined, hours: number, now = Date.now()): boolean {
+export function withinHours(
+  iso: string | undefined,
+  hours: number,
+  now = Date.now(),
+): boolean {
   if (hours <= 0) return true;
   if (!iso) return false;
   const t = Date.parse(iso);

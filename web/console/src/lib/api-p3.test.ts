@@ -25,32 +25,44 @@ const base = {
 
 describe("expiryInfo", () => {
   it("reads time left, the share of the window gone and the tone", () => {
-    const r = { requested_at: "2026-11-26T20:00:00Z", expires_at: "2026-11-28T20:00:00Z" };
+    const r = {
+      requested_at: "2026-11-26T20:00:00Z",
+      expires_at: "2026-11-28T20:00:00Z",
+    };
     const e = expiryInfo(r, new Date("2026-11-28T02:00:00Z"))!;
     expect(e.left).toBe("18 h left");
     expect(e.tone).toBe("warning");
     expect(e.pct).toBe(63);
-    expect(expiryInfo(r, new Date("2026-11-28T15:00:00Z"))!.tone).toBe("danger");
-    expect(expiryInfo(r, new Date("2026-11-28T19:30:00Z"))!.left).toBe("30 min left");
-    expect(expiryInfo(r, new Date("2026-11-29T00:00:00Z"))!.left).toBe("expiring");
+    expect(expiryInfo(r, new Date("2026-11-28T15:00:00Z"))!.tone).toBe(
+      "danger",
+    );
+    expect(expiryInfo(r, new Date("2026-11-28T19:30:00Z"))!.left).toBe(
+      "30 min left",
+    );
+    expect(expiryInfo(r, new Date("2026-11-29T00:00:00Z"))!.left).toBe(
+      "expiring",
+    );
   });
 
   it("says nothing when the server sent no expiry", () => {
-    expect(expiryInfo({ requested_at: "2026-11-26T20:00:00Z" })).toBeUndefined();
+    expect(
+      expiryInfo({ requested_at: "2026-11-26T20:00:00Z" }),
+    ).toBeUndefined();
   });
 });
 
 describe("request context words", () => {
   it("draws found chips largest first, with short names", () => {
-    expect(foundChips({ aadhaar: 12, pan: 88, zero: 0 }).map((c) => c.text)).toEqual([
-      "PAN ×88",
-      "Aadhaar ×12",
-    ]);
+    expect(
+      foundChips({ aadhaar: 12, pan: 88, zero: 0 }).map((c) => c.text),
+    ).toEqual(["PAN ×88", "Aadhaar ×12"]);
     expect(foundChips(undefined)).toEqual([]);
   });
 
   it("names the file and its size", () => {
-    expect(fileName("C:\\Users\\v\\customer-master.csv")).toBe("customer-master.csv");
+    expect(fileName("C:\\Users\\v\\customer-master.csv")).toBe(
+      "customer-master.csv",
+    );
     expect(fileName("/home/v/a.txt")).toBe("a.txt");
     // The same words formatBytes gives everywhere else (decimal units).
     expect(sizeWords(421888)).toBe("422 KB");
@@ -59,10 +71,20 @@ describe("request context words", () => {
   });
 
   it("reads the outcome as the decided table's badge", () => {
-    expect(outcomeOf({ ...base, granted_once: true }).text).toBe("Approved once");
-    expect(outcomeOf({ ...base, granted_duration: "1w" }).text).toBe("Approved 1 week");
-    expect(outcomeOf({ ...base, status: "denied" })).toEqual({ text: "Denied", tone: "danger" });
-    expect(outcomeOf({ ...base, status: "expired" })).toEqual({ text: "Expired", tone: "neutral" });
+    expect(outcomeOf({ ...base, granted_once: true }).text).toBe(
+      "Approved once",
+    );
+    expect(outcomeOf({ ...base, granted_duration: "1w" }).text).toBe(
+      "Approved 1 week",
+    );
+    expect(outcomeOf({ ...base, status: "denied" })).toEqual({
+      text: "Denied",
+      tone: "danger",
+    });
+    expect(outcomeOf({ ...base, status: "expired" })).toEqual({
+      text: "Expired",
+      tone: "neutral",
+    });
   });
 
   it("words a single-use window and an expiry setting", () => {

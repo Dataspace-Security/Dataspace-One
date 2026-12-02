@@ -47,7 +47,11 @@ export function topMatch(
   let best: { detector: string; count: number } | undefined;
   for (const [detector, m] of Object.entries(matches)) {
     if (!m || !(m.count > 0)) continue;
-    if (!best || m.count > best.count || (m.count === best.count && detector < best.detector))
+    if (
+      !best ||
+      m.count > best.count ||
+      (m.count === best.count && detector < best.detector)
+    )
       best = { detector, count: m.count };
   }
   return best;
@@ -150,9 +154,13 @@ export function incidentSentence(
       break;
     case "file": {
       const verb =
-        { create: "Saved", modify: "Changed", file_copy: "Copied", rename: "Renamed", delete: "Deleted" }[
-          s.operation
-        ] ?? "Wrote";
+        {
+          create: "Saved",
+          modify: "Changed",
+          file_copy: "Copied",
+          rename: "Renamed",
+          delete: "Deleted",
+        }[s.operation] ?? "Wrote";
       sentence = `${verb} ${object}`;
       break;
     }

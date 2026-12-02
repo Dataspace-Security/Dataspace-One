@@ -67,7 +67,10 @@ export function OfflineExceptionCode({ deviceId }: { deviceId: string }) {
 
   if (!open) {
     return (
-      <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: "8px 0 0" }}>
+      <p
+        className="text-xs text-muted-foreground mt-1.5"
+        style={{ margin: "8px 0 0" }}
+      >
         <Hint text={OFFLINE_CODE_HINT}>
           <button type="button" className="linklike" onClick={start}>
             Generate offline code
@@ -81,7 +84,10 @@ export function OfflineExceptionCode({ deviceId }: { deviceId: string }) {
   if (code) {
     return (
       <section aria-label="Offline exception code" style={{ marginTop: 8 }}>
-        <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
+        <p
+          className="text-xs text-muted-foreground mt-1.5"
+          style={{ margin: 0 }}
+        >
           Read this to the person. It works once, on this device only, for “
           {code.policy_name}” until {absoluteTime(code.expires_at)}. It is not
           shown again.
@@ -93,7 +99,9 @@ export function OfflineExceptionCode({ deviceId }: { deviceId: string }) {
         >
           {code.code}
         </p>
-        <Button variant="outline" size="sm"
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           onClick={() => {
             setCode(undefined);
@@ -143,14 +151,18 @@ export function OfflineExceptionCode({ deviceId }: { deviceId: string }) {
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
-        <Button variant="outline" size="sm"
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           disabled={busy || !policyId || !reason.trim()}
           onClick={generate}
         >
           Generate
         </Button>
-        <Button variant="outline" size="sm"
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           onClick={() => setOpen(false)}
         >
@@ -158,7 +170,10 @@ export function OfflineExceptionCode({ deviceId }: { deviceId: string }) {
         </Button>
       </div>
       {error ? (
-        <p className="text-xs font-semibold text-destructive mt-1.5" style={{ margin: "6px 0 0" }}>
+        <p
+          className="text-xs font-semibold text-destructive mt-1.5"
+          style={{ margin: "6px 0 0" }}
+        >
           {error}
         </p>
       ) : null}

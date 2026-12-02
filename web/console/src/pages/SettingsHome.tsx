@@ -93,7 +93,6 @@ interface TileDef {
   chipLoading?: boolean;
 }
 
-
 /**
  * The tile's page-local extras, keyed by the nav item's `to`: the heading
  * and description are the nav's own (a new settings page shows up on the
@@ -107,7 +106,9 @@ interface TileOverlay {
   tone?: IconTileTone;
   icon?: TileDef["icon"];
   href?: string;
-  chip?: { tone: StatusTone; text: string } | ((f: Facts) => { tone: StatusTone; text: string } | undefined);
+  chip?:
+    | { tone: StatusTone; text: string }
+    | ((f: Facts) => { tone: StatusTone; text: string } | undefined);
   chipLoading?: boolean | ((f: Facts) => boolean);
   sheet?: "domains" | "outlook";
 }
@@ -267,11 +268,12 @@ const EXTRA_TILES: readonly ExtraTile[] = [
             to: "/settings/sign-in",
             icon: Headset,
             tone: "sky" as const,
-            chip: f.support === undefined
-              ? undefined
-              : f.support.active
-                ? { tone: "success", text: supportStatus(f.support) }
-                : { tone: "neutral", text: "Off" },
+            chip:
+              f.support === undefined
+                ? undefined
+                : f.support.active
+                  ? { tone: "success", text: supportStatus(f.support) }
+                  : { tone: "neutral", text: "Off" },
             chipLoading: f.support === undefined && f.supportLoading,
           }
         : null,
@@ -362,10 +364,11 @@ export function SettingsHome({
       const ov = TILE_OVERLAYS[it.to];
       if (!ov) return null;
       const st = itemState(it, nav);
-      const chip =
-        typeof ov.chip === "function" ? ov.chip(facts) : ov.chip;
+      const chip = typeof ov.chip === "function" ? ov.chip(facts) : ov.chip;
       const chipLoading =
-        typeof ov.chipLoading === "function" ? ov.chipLoading(facts) : ov.chipLoading;
+        typeof ov.chipLoading === "function"
+          ? ov.chipLoading(facts)
+          : ov.chipLoading;
       return {
         key: ov.href ?? it.to,
         title: ov.title ?? it.label,
@@ -426,7 +429,10 @@ export function SettingsHome({
   // is opened by state, not by a Radix trigger, so Radix can't do it itself.
   const opener = useRef<HTMLElement | null>(null);
   const openSheet = (k: "domains" | "outlook") => {
-    opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    opener.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
     setSheet(k);
   };
 
@@ -436,7 +442,12 @@ export function SettingsHome({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "/") return;
       const t = e.target as HTMLElement | null;
-      if (t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable))
+      if (
+        t &&
+        (t.tagName === "INPUT" ||
+          t.tagName === "TEXTAREA" ||
+          t.isContentEditable)
+      )
         return;
       e.preventDefault();
       document.querySelector<HTMLInputElement>("#settings-search")?.focus();
@@ -448,7 +459,10 @@ export function SettingsHome({
   // Hyphens and spaces read alike and a lone "2" reads "two", so "2-step"
   // finds the tile that says "two-step".
   const norm = (s: string) =>
-    s.toLowerCase().replace(/[-\s]+/g, " ").replace(/\b2\b/g, "two");
+    s
+      .toLowerCase()
+      .replace(/[-\s]+/g, " ")
+      .replace(/\b2\b/g, "two");
   const q = norm(query.trim());
   // What people type for the second factor: each also finds "two-step"
   // (Govern/Admin live test).
@@ -507,7 +521,9 @@ export function SettingsHome({
     tileTone: deployment ? deployment.tone : "warn",
     valueLabel: addin.data ? "Outlook" : "—",
     label: deployment ? deployment.label : "outlook add-in",
-    hint: deployment ? deployment.hint : "Couldn't load the Outlook add-in state.",
+    hint: deployment
+      ? deployment.hint
+      : "Couldn't load the Outlook add-in state.",
     countUp: false,
   });
   // The read resolves to null when there is no hold and to undefined when it
@@ -518,11 +534,12 @@ export function SettingsHome({
     icon: <Gavel size={20} />,
     tileTone: hold.data ? "warn" : "neutral",
     valueLabel: holdUnknown || hold.loading ? "—" : "Legal hold",
-    label: holdUnknown || hold.loading
-      ? "legal hold"
-      : hold.data
-        ? `on since ${new Date(hold.data.held_at).toLocaleDateString()}`
-        : "off",
+    label:
+      holdUnknown || hold.loading
+        ? "legal hold"
+        : hold.data
+          ? `on since ${new Date(hold.data.held_at).toLocaleDateString()}`
+          : "off",
     hint: holdUnknown
       ? "Couldn't load the legal hold state; Data retention shows it."
       : hold.data
@@ -637,18 +654,50 @@ export function SettingsHome({
 /** The mockup's Tabler glyphs lucide has no match for, drawn the same way
  *  (24 px box, 2 px stroke): a mask (a square with a circle cut in it) and
  *  a donut chart. */
-function MaskIcon({ size = 24, strokeWidth = 2 }: { size?: number; strokeWidth?: number }) {
+function MaskIcon({
+  size = 24,
+  strokeWidth = 2,
+}: {
+  size?: number;
+  strokeWidth?: number;
+}) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
       <path d="M4 6a2 2 0 0 1 2 -2h12a2 2 0 0 1 2 2v12a2 2 0 0 1 -2 2h-12a2 2 0 0 1 -2 -2z" />
       <path d="M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0" />
     </svg>
   );
 }
 
-function DonutIcon({ size = 24, strokeWidth = 2 }: { size?: number; strokeWidth?: number }) {
+function DonutIcon({
+  size = 24,
+  strokeWidth = 2,
+}: {
+  size?: number;
+  strokeWidth?: number;
+}) {
   return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
       <path d="M10 3.2a9 9 0 1 0 10.8 10.8a1 1 0 0 0 -1 -1h-3.8a4.1 4.1 0 1 1 -5 -5v-4a.9 .9 0 0 0 -1 -.8" />
       <path d="M15 3.5a9 9 0 0 1 5.5 5.5h-4.5a9 9 0 0 0 -1 -1v-4.5" />
     </svg>

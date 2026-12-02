@@ -99,7 +99,10 @@ function secretField(kind: SIEMKind): { label: string; hint: string } {
       hint: "the token from Splunk's HTTP Event Collector",
     };
   if (kind === "sentinel")
-    return { label: "Client secret", hint: "the Entra ID application's client secret value" };
+    return {
+      label: "Client secret",
+      hint: "the Entra ID application's client secret value",
+    };
   return { label: "Signing secret", hint: "used to HMAC each delivery" };
 }
 
@@ -136,7 +139,6 @@ export function Siem({
   const destinations = feed.data?.destinations ?? [];
   const lagSeconds = feed.data?.lagSeconds ?? 30;
 
-
   const save = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = event.currentTarget;
@@ -157,7 +159,9 @@ export function Siem({
         min_risk: Number(data.get("min_risk") ?? 40),
         // Editing keeps the destination's on/off state; the server would
         // otherwise switch a saved destination on.
-        ...(editing && editing.name === field("name") ? { enabled: editing.enabled } : {}),
+        ...(editing && editing.name === field("name")
+          ? { enabled: editing.enabled }
+          : {}),
         config:
           kind === "sentinel"
             ? {
@@ -197,7 +201,9 @@ export function Siem({
             `connectivity test and carries no data.`,
         );
       } else {
-        setError(`${name} refused the test event: ${networkProblem(outcome.error)}`);
+        setError(
+          `${name} refused the test event: ${networkProblem(outcome.error)}`,
+        );
       }
       feed.reload();
     } catch (err) {
@@ -262,7 +268,10 @@ export function Siem({
       const { results } = await p9Api.siemTestAll();
       for (const r of results) {
         if (r.ok) ok.push(r.name);
-        else refused.push(`${r.name} (${r.error ? networkProblem(r.error) : "could not send"})`);
+        else
+          refused.push(
+            `${r.name} (${r.error ? networkProblem(r.error) : "could not send"})`,
+          );
       }
     } catch (err) {
       refused.push(err instanceof Error ? err.message : "could not send");
@@ -271,7 +280,8 @@ export function Siem({
       setResult(
         `A test event was delivered to ${ok.join(", ")}. It is marked as a connectivity test and carries no data.`,
       );
-    if (refused.length) setError(`The test event was refused by ${refused.join(", ")}.`);
+    if (refused.length)
+      setError(`The test event was refused by ${refused.join(", ")}.`);
     setTestingAll(false);
     feed.reload();
   };
@@ -346,7 +356,12 @@ export function Siem({
             title="Couldn't load SIEM destinations."
             hint={feed.error}
             action={
-              <Button type="button" intent="refresh" size="sm" onClick={feed.reload}>
+              <Button
+                type="button"
+                intent="refresh"
+                size="sm"
+                onClick={feed.reload}
+              >
                 Retry
               </Button>
             }
@@ -408,7 +423,9 @@ export function Siem({
       ) : null}
 
       <div className="mt-4 grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-        <IntCard aria-label={editing ? `Edit ${editing.name}` : "Add a destination"}>
+        <IntCard
+          aria-label={editing ? `Edit ${editing.name}` : "Add a destination"}
+        >
           <CardHead
             title={editing ? `Edit ${editing.name}` : "Add a destination"}
             sub={
@@ -478,11 +495,49 @@ export function Siem({
 
               {kind === "sentinel" ? (
                 <div className="grid gap-3 sm:grid-cols-3">
-                  <Field id="siem-tenant" name="tenant_id" defaultValue={editing?.config?.tenant_id} label="Directory (tenant) ID" mono placeholder="00000000-…" required />
-                  <Field id="siem-client" name="client_id" defaultValue={editing?.config?.client_id} label="Application (client) ID" mono placeholder="00000000-…" required />
-                  <Field id="siem-dcr" name="dcr_immutable_id" defaultValue={editing?.config?.dcr_immutable_id} label="DCR immutable ID" mono placeholder="dcr-…" required />
-                  <Field id="siem-events-stream" name="events_stream" defaultValue={editing?.config?.events_stream} label="Events stream" mono placeholder="Custom-DSSOneEvents_CL" />
-                  <Field id="siem-incidents-stream" name="incidents_stream" defaultValue={editing?.config?.incidents_stream} label="Incidents stream" mono placeholder="Custom-DSSOneIncidents_CL" />
+                  <Field
+                    id="siem-tenant"
+                    name="tenant_id"
+                    defaultValue={editing?.config?.tenant_id}
+                    label="Directory (tenant) ID"
+                    mono
+                    placeholder="00000000-…"
+                    required
+                  />
+                  <Field
+                    id="siem-client"
+                    name="client_id"
+                    defaultValue={editing?.config?.client_id}
+                    label="Application (client) ID"
+                    mono
+                    placeholder="00000000-…"
+                    required
+                  />
+                  <Field
+                    id="siem-dcr"
+                    name="dcr_immutable_id"
+                    defaultValue={editing?.config?.dcr_immutable_id}
+                    label="DCR immutable ID"
+                    mono
+                    placeholder="dcr-…"
+                    required
+                  />
+                  <Field
+                    id="siem-events-stream"
+                    name="events_stream"
+                    defaultValue={editing?.config?.events_stream}
+                    label="Events stream"
+                    mono
+                    placeholder="Custom-DSSOneEvents_CL"
+                  />
+                  <Field
+                    id="siem-incidents-stream"
+                    name="incidents_stream"
+                    defaultValue={editing?.config?.incidents_stream}
+                    label="Incidents stream"
+                    mono
+                    placeholder="Custom-DSSOneIncidents_CL"
+                  />
                 </div>
               ) : null}
 
@@ -501,7 +556,9 @@ export function Siem({
                 </div>
                 {URL_KINDS.includes(kind) ? (
                   <div className="flex min-w-48 flex-1 flex-col gap-1.5">
-                    <Label htmlFor="siem-secret">{secretField(kind).label}</Label>
+                    <Label htmlFor="siem-secret">
+                      {secretField(kind).label}
+                    </Label>
                     <Input
                       id="siem-secret"
                       name="secret"
@@ -513,18 +570,29 @@ export function Siem({
                 ) : null}
                 <span className="ml-auto flex items-center gap-2">
                   {editing ? (
-                    <Button type="button" variant="outline" onClick={cancelEdit} disabled={busy}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={cancelEdit}
+                      disabled={busy}
+                    >
                       Cancel
                     </Button>
                   ) : null}
                   <Button type="submit" disabled={busy}>
-                    {busy ? "Saving…" : editing ? "Save changes" : "Save destination"}
+                    {busy
+                      ? "Saving…"
+                      : editing
+                        ? "Save changes"
+                        : "Save destination"}
                   </Button>
                 </span>
               </div>
 
               {saveError ? <Notice>{saveError}</Notice> : null}
-              {saveResult ? <Notice tone={resultTone(saveResult)}>{saveResult}</Notice> : null}
+              {saveResult ? (
+                <Notice tone={resultTone(saveResult)}>{saveResult}</Notice>
+              ) : null}
 
               <p className="text-[12.5px] text-muted-foreground">
                 {KINDS.find((k) => k.value === kind)?.hint}.{" "}
@@ -547,18 +615,21 @@ export function Siem({
           />
           <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
             <SentLine icon={<Check />}>
-              What the event list shows: the detectors that fired and how many of each, the
-              file or destination, the user, the verdict, and the risk score.
+              What the event list shows: the detectors that fired and how many
+              of each, the file or destination, the user, the verdict, and the
+              risk score.
             </SentLine>
             <SentLine icon={<X />} muted>
-              <strong className="text-foreground">Match evidence is never forwarded</strong> —
-              reading it requires a per-user grant and is audited every time, and a syslog
-              collector would route around both.
+              <strong className="text-foreground">
+                Match evidence is never forwarded
+              </strong>{" "}
+              — reading it requires a per-user grant and is audited every time,
+              and a syslog collector would route around both.
             </SentLine>
             <SentLine icon={<Clock4 />}>
-              Delivery is at-least-once and runs about {lagSeconds} seconds behind live. If
-              your collector is unreachable, nothing is dropped: the cursor holds and the
-              backlog is sent when it recovers.
+              Delivery is at-least-once and runs about {lagSeconds} seconds
+              behind live. If your collector is unreachable, nothing is dropped:
+              the cursor holds and the backlog is sent when it recovers.
             </SentLine>
           </ul>
         </IntCard>
@@ -614,14 +685,22 @@ function ProviderCard({
       <div className="flex items-start gap-3">
         <ToneTile tone={look.tone}>{look.icon}</ToneTile>
         <div className="min-w-0">
-          <strong className="block text-[15px] leading-[1.5] font-semibold">{provider.title}</strong>
-          <span className="block text-[12px] text-muted-foreground">{provider.sub}</span>
+          <strong className="block text-[15px] leading-[1.5] font-semibold">
+            {provider.title}
+          </strong>
+          <span className="block text-[12px] text-muted-foreground">
+            {provider.sub}
+          </span>
         </div>
       </div>
-      <p className="text-[13px] leading-[1.5] text-foreground-secondary">{provider.text}</p>
+      <p className="text-[13px] leading-[1.5] text-foreground-secondary">
+        {provider.text}
+      </p>
       <div className="mt-auto flex flex-wrap items-center gap-2">
         {isAdmin ? (
-          <InfoTooltip text={`Opens the destination form below with ${provider.title} chosen; nothing is forwarded until you save it.`}>
+          <InfoTooltip
+            text={`Opens the destination form below with ${provider.title} chosen; nothing is forwarded until you save it.`}
+          >
             <Button type="button" size="sm" intent="neutral" onClick={onSetUp}>
               Set up
             </Button>
@@ -657,7 +736,10 @@ function AzureMark() {
 }
 
 /** The tone tile and icon for a destination kind. */
-function kindLook(kind: SIEMKind): { tone: IntegrationTone; icon: React.ReactNode } {
+function kindLook(kind: SIEMKind): {
+  tone: IntegrationTone;
+  icon: React.ReactNode;
+} {
   switch (kind) {
     case "splunk_hec":
       return { tone: "primary", icon: <DatabaseZap /> };
@@ -715,13 +797,19 @@ function DestinationCard({
         <ToneTile tone={look.tone}>{look.icon}</ToneTile>
         <div className="min-w-0">
           <strong className="block text-[15px] font-semibold">{d.name}</strong>
-          <span className="block truncate text-[13px] text-muted-foreground" title={d.url}>
+          <span
+            className="block truncate text-[13px] text-muted-foreground"
+            title={d.url}
+          >
             {KINDS.find((k) => k.value === d.kind)?.label ?? d.kind}
             {d.enabled ? "" : " · disabled"}
           </span>
         </div>
       </div>
-      <div className="truncate font-mono text-[12.5px] text-foreground-secondary" title={d.url}>
+      <div
+        className="truncate font-mono text-[12.5px] text-foreground-secondary"
+        title={d.url}
+      >
         {d.url}
       </div>
       {delivery ? (
@@ -731,7 +819,8 @@ function DestinationCard({
               {
                 label: "Lag",
                 value: lagToday != null ? shortLag(lagToday) : "—",
-                title: "Average time today from the server receiving an event to this destination accepting it.",
+                title:
+                  "Average time today from the server receiving an event to this destination accepting it.",
               },
               {
                 label: "Sent today",
@@ -780,7 +869,13 @@ function DestinationCard({
               {testing ? "Sending…" : "Send test"}
             </Button>
             <InfoTooltip text="Opens the form below filled with this destination's settings; nothing changes until you save.">
-              <Button type="button" variant="outline" intent="neutral" size="sm" onClick={onEdit}>
+              <Button
+                type="button"
+                variant="outline"
+                intent="neutral"
+                size="sm"
+                onClick={onEdit}
+              >
                 <Pencil aria-hidden="true" />
                 Edit
               </Button>
@@ -863,14 +958,18 @@ function HealthDetail({ destination }: { destination: SIEMDestination }) {
         className="rounded-md bg-tone-danger-bg px-2.5 py-1.5 text-[12.5px] text-tone-danger-fg"
         title={`${destination.last_error_at ? `${fullTime(destination.last_error_at)} · ` : ""}${destination.last_error}`}
       >
-        {destination.last_error_at ? relativeTime(destination.last_error_at) + " — " : ""}
+        {destination.last_error_at
+          ? relativeTime(destination.last_error_at) + " — "
+          : ""}
         {networkProblem(destination.last_error)}
       </p>
     );
   }
   // A delivery's time is in the numbers above ("Last delivered").
   if (destination.last_ok_at) return null;
-  return <p className="text-[12.5px] text-muted-foreground">nothing sent yet</p>;
+  return (
+    <p className="text-[12.5px] text-muted-foreground">nothing sent yet</p>
+  );
 }
 
 /**
@@ -887,11 +986,18 @@ function DeliveryHealth({
   destinations: SIEMDestination[];
 }) {
   const [chosen, setChosen] = useState<string>("all");
-  const rows = delivery.hours.filter((h) => chosen === "all" || h.destination_id === chosen);
-  const days = bucketByLocalDay(rows, 7, (h) => h.sent, (h) => ({
-    delayed: h.delayed,
-    lagSum: h.lag_sum_seconds,
-  }));
+  const rows = delivery.hours.filter(
+    (h) => chosen === "all" || h.destination_id === chosen,
+  );
+  const days = bucketByLocalDay(
+    rows,
+    7,
+    (h) => h.sent,
+    (h) => ({
+      delayed: h.delayed,
+      lagSum: h.lag_sum_seconds,
+    }),
+  );
   const sent = days.reduce((n, d) => n + d.value, 0);
   const delayed = days.reduce((n, d) => n + d.delayed, 0);
   const lagSum = days.reduce((n, d) => n + d.lagSum, 0);
@@ -917,10 +1023,18 @@ function DeliveryHealth({
         aside={
           <div className="flex flex-wrap items-center gap-3 text-[12px] text-foreground-secondary">
             <span className="inline-flex items-center gap-1.5">
-              <span aria-hidden="true" className="size-2.5 rounded-[3px] bg-primary/75" /> On time
+              <span
+                aria-hidden="true"
+                className="size-2.5 rounded-[3px] bg-primary/75"
+              />{" "}
+              On time
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span aria-hidden="true" className="size-2.5 rounded-[3px] bg-tone-warning-dot" /> Delayed
+              <span
+                aria-hidden="true"
+                className="size-2.5 rounded-[3px] bg-tone-warning-dot"
+              />{" "}
+              Delayed
             </span>
             {destinations.length > 1 ? (
               <select
@@ -940,7 +1054,11 @@ function DeliveryHealth({
           </div>
         }
       />
-      <div className="grid h-[150px] grid-cols-7 items-end gap-3" role="list" aria-label="Events delivered per day">
+      <div
+        className="grid h-[150px] grid-cols-7 items-end gap-3"
+        role="list"
+        aria-label="Events delivered per day"
+      >
         {days.map((d) => {
           const h = (d.value / max) * 118;
           const late = d.value ? (d.delayed / d.value) * h : 0;
@@ -948,13 +1066,26 @@ function DeliveryHealth({
             d.delayed ? `, ${d.delayed} delayed` : ""
           }`;
           return (
-            <div key={d.key} role="listitem" className="flex h-full flex-col items-center justify-end" title={tip} aria-label={tip}>
-              <span className="mb-1 text-[11.5px] font-semibold tabular-nums">{d.value}</span>
+            <div
+              key={d.key}
+              role="listitem"
+              className="flex h-full flex-col items-center justify-end"
+              title={tip}
+              aria-label={tip}
+            >
+              <span className="mb-1 text-[11.5px] font-semibold tabular-nums">
+                {d.value}
+              </span>
               <div
                 className="flex w-full max-w-[40px] flex-col overflow-hidden rounded-[6px_6px_2px_2px] bg-primary/75"
                 style={{ height: `${Math.max(d.value ? 3 : 0, h)}px` }}
               >
-                {late > 0 ? <div className="w-full bg-tone-warning-dot" style={{ height: `${late}px` }} /> : null}
+                {late > 0 ? (
+                  <div
+                    className="w-full bg-tone-warning-dot"
+                    style={{ height: `${late}px` }}
+                  />
+                ) : null}
               </div>
             </div>
           );
@@ -969,7 +1100,10 @@ function DeliveryHealth({
               <>
                 {d.date.toLocaleDateString([], { weekday: "short" })}
                 <br />
-                {d.date.toLocaleDateString([], { day: "numeric", month: "short" })}
+                {d.date.toLocaleDateString([], {
+                  day: "numeric",
+                  month: "short",
+                })}
               </>
             )}
           </span>

@@ -6,9 +6,9 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/notify"
-	"github.com/google/uuid"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
+	"github.com/google/uuid"
 )
 
 // noteEnforcementFailOpen tells the workspace once a day that a shim

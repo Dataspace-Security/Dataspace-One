@@ -229,8 +229,7 @@ function sameOperations(a: readonly string[], b: readonly string[]): boolean {
 
 /* --- Shared look (DESIGN-SYSTEM §3: cards 12 px, inner pieces 10 px) ------ */
 
-const CARD =
-  "min-w-0 rounded-lg border border-border bg-card p-5 shadow-sm";
+const CARD = "min-w-0 rounded-lg border border-border bg-card p-5 shadow-sm";
 const LABEL = "text-[13px] font-medium text-foreground";
 const NOTE = "m-0 text-[12.5px] leading-normal text-foreground-secondary";
 const ATTENTION =
@@ -267,9 +266,7 @@ function MoreDetails({
         className,
       )}
       open={open}
-      onToggle={
-        onToggle ? (e) => onToggle(e.currentTarget.open) : undefined
-      }
+      onToggle={onToggle ? (e) => onToggle(e.currentTarget.open) : undefined}
     >
       <summary className="flex cursor-pointer list-none items-center gap-2 rounded-[10px] px-3.5 py-2.5 text-[13px] font-semibold text-foreground hover:bg-muted/40 [&::-webkit-details-marker]:hidden">
         <ChevronRight
@@ -508,7 +505,8 @@ function whoSummary(state: EditorState, names?: Map<string, string>): string {
     (id) => names?.get(id) ?? "a group",
   );
   if (named.length) parts.push(named.join(", "));
-  if (state.users.length) parts.push(plural(state.users.length, "user", "users"));
+  if (state.users.length)
+    parts.push(plural(state.users.length, "user", "users"));
   if (state.deviceIds.length)
     parts.push(plural(state.deviceIds.length, "device", "devices"));
   if (state.deviceOS.length) parts.push(state.deviceOS.join(", "));
@@ -812,8 +810,12 @@ export function PolicyEditor({
     who: whoSummary(
       state,
       new Map<string, string>([
-        ...(dirGroups.data ?? []).map((g) => [g.id, g.name] as [string, string]),
-        ...(devGroups.data ?? []).map((g) => [g.ID, g.Name] as [string, string]),
+        ...(dirGroups.data ?? []).map(
+          (g) => [g.id, g.name] as [string, string],
+        ),
+        ...(devGroups.data ?? []).map(
+          (g) => [g.ID, g.Name] as [string, string],
+        ),
       ]),
     ),
     review: state.enabled
@@ -830,42 +832,38 @@ export function PolicyEditor({
         customs={customs.data ?? []}
       />
     ) : step === "where" ? (
-      <WhereStep
-        state={state}
-        set={set}
-        lists={destinationLists.data ?? []}
-      />
+      <WhereStep state={state} set={set} lists={destinationLists.data ?? []} />
     ) : step === "then" ? (
       <>
-      <ThenStep
-        state={state}
-        set={set}
-        mode={mode}
-        startMode={startMode}
-        existing={Boolean(policyId)}
-        problemsFree={problems.length === 0}
-        setVerdict={(v) => edit((s) => withVerdict(s, v))}
-        onMode={(m) => {
-          edit((s) => ({
-            ...withVerdict(s, m.verdict),
-            // Picking Justify for the first time offers the usual
-            // reasons; the author unticks what does not apply.
-            reasons:
-              m.verdict === "justify" &&
-              s.verdict !== "justify" &&
-              s.reasons.length === 0
-                ? [...SUGGESTED_REASONS]
-                : s.reasons,
-          }));
-          setStage(m.stage);
-        }}
-        document={document}
-      />
-      {/* What the people it applies to read on My activity (GA18); a saved
+        <ThenStep
+          state={state}
+          set={set}
+          mode={mode}
+          startMode={startMode}
+          existing={Boolean(policyId)}
+          problemsFree={problems.length === 0}
+          setVerdict={(v) => edit((s) => withVerdict(s, v))}
+          onMode={(m) => {
+            edit((s) => ({
+              ...withVerdict(s, m.verdict),
+              // Picking Justify for the first time offers the usual
+              // reasons; the author unticks what does not apply.
+              reasons:
+                m.verdict === "justify" &&
+                s.verdict !== "justify" &&
+                s.reasons.length === 0
+                  ? [...SUGGESTED_REASONS]
+                  : s.reasons,
+            }));
+            setStage(m.stage);
+          }}
+          document={document}
+        />
+        {/* What the people it applies to read on My activity (GA18); a saved
           policy only, since it is stored beside the policy. */}
-      {policyId ? (
-        <EmployeeExplanationCard policyId={policyId} className={CARD} />
-      ) : null}
+        {policyId ? (
+          <EmployeeExplanationCard policyId={policyId} className={CARD} />
+        ) : null}
       </>
     ) : step === "who" ? (
       <WhoStep
@@ -907,14 +905,14 @@ export function PolicyEditor({
           id={headingId}
           data-crumb-child={
             back
-              ? state.name.trim() || (policyId ? "Untitled policy" : "New policy")
+              ? state.name.trim() ||
+                (policyId ? "Untitled policy" : "New policy")
               : undefined
           }
           className="m-0 flex min-w-0 flex-wrap items-center gap-2.5 text-[24px] leading-normal font-semibold tracking-[-0.02em] text-foreground"
         >
           <span className="min-w-0 break-words">
-            {state.name.trim() ||
-              (policyId ? "Untitled policy" : "New policy")}
+            {state.name.trim() || (policyId ? "Untitled policy" : "New policy")}
           </span>
           {isDraft ? (
             <StatusChip
@@ -1209,28 +1207,22 @@ export function PolicyEditor({
             <div className="mt-3 flex flex-col gap-3">
               {!simulation ? (
                 <p className={NOTE}>
-                  Runs this draft against the detections devices reported in
-                  the last 7 days. Files aren&apos;t scanned again, and nothing
+                  Runs this draft against the detections devices reported in the
+                  last 7 days. Files aren&apos;t scanned again, and nothing
                   changes on any endpoint.
                 </p>
               ) : null}
               {simulation && simStale ? (
                 <Notice tone="warning">
-                  The rule changed since the last run. Re-run to see the
-                  effect.
+                  The rule changed since the last run. Re-run to see the effect.
                 </Notice>
               ) : null}
-              {simulation ? (
-                <SimulationBreakdown result={simulation} />
-              ) : null}
+              {simulation ? <SimulationBreakdown result={simulation} /> : null}
               {simulation ? <SimulationReport result={simulation} /> : null}
             </div>
           </section>
 
-          <details
-            className={cn(CARD, "group p-0")}
-            open
-          >
+          <details className={cn(CARD, "group p-0")} open>
             <summary className="flex cursor-pointer list-none items-center gap-2 rounded-lg px-5 py-4 text-[15px] font-semibold hover:bg-muted/30 [&::-webkit-details-marker]:hidden">
               <FileCode2 aria-hidden="true" className="size-4 text-primary" />
               <span className="flex-1">Generated rule (advanced)</span>
@@ -1916,7 +1908,11 @@ function GroupChecks({
       {groups.length === 0 && missing.length === 0 ? (
         <p className={NOTE}>{empty}</p>
       ) : (
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label={legend}>
+        <div
+          className="flex flex-wrap gap-1.5"
+          role="group"
+          aria-label={legend}
+        >
           {groups.map((g) => {
             const on = selected.includes(g.id);
             return (
@@ -1926,14 +1922,20 @@ function GroupChecks({
                 aria-pressed={on}
                 title={g.detail}
                 onClick={() =>
-                  onChange(on ? selected.filter((x) => x !== g.id) : [...selected, g.id])
+                  onChange(
+                    on
+                      ? selected.filter((x) => x !== g.id)
+                      : [...selected, g.id],
+                  )
                 }
                 className={filterChipClass}
               >
                 {on ? <Check aria-hidden="true" className="size-3.5" /> : null}
                 {g.name}
                 {g.detail ? (
-                  <span className="text-[11px] text-muted-foreground">{g.detail}</span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {g.detail}
+                  </span>
                 ) : null}
               </button>
             );
@@ -1998,7 +2000,11 @@ function WhoStep({
       >
         <GroupChecks
           legend="Directory groups"
-          groups={directory.map((g) => ({ id: g.id, name: g.name, detail: groupDetail(g) }))}
+          groups={directory.map((g) => ({
+            id: g.id,
+            name: g.name,
+            detail: groupDetail(g),
+          }))}
           selected={state.directoryGroups}
           onChange={(v) => set("directoryGroups", v)}
           empty="No directory groups yet. They come from your identity provider over SCIM (Settings › Identity)."
@@ -2060,7 +2066,11 @@ function WhoStep({
       >
         <GroupChecks
           legend="Excluded directory groups"
-          groups={directory.map((g) => ({ id: g.id, name: g.name, detail: groupDetail(g) }))}
+          groups={directory.map((g) => ({
+            id: g.id,
+            name: g.name,
+            detail: groupDetail(g),
+          }))}
           selected={state.excludedGroups}
           onChange={(v) => set("excludedGroups", v)}
           empty="No directory groups to exclude."
@@ -2227,7 +2237,7 @@ function MessageLanguages({
             const label =
               tag === "en"
                 ? "English"
-                : MESSAGE_LANGUAGES.find((l) => l.tag === tag)?.native ?? tag;
+                : (MESSAGE_LANGUAGES.find((l) => l.tag === tag)?.native ?? tag);
             return (
               <button
                 key={tag}
@@ -2418,8 +2428,8 @@ function ThenStep({
               {mode.verdict === "warn"
                 ? "Browser upload, AI prompt, AI response and Email"
                 : "Browser upload, AI prompt and Email"}{" "}
-              channels; the server refuses it for any other channel, such as
-              USB or print. Scope the channels to those, or pick{" "}
+              channels; the server refuses it for any other channel, such as USB
+              or print. Scope the channels to those, or pick{" "}
               {rung === "simulate" ? "Block as the trial" : "another mode"}.
             </p>
           ) : null}
@@ -2626,7 +2636,7 @@ function ThenStep({
                 >
                   {(msgLang === "en"
                     ? state.message
-                    : state.translations[msgLang] ?? ""
+                    : (state.translations[msgLang] ?? "")
                   ).trim() || (
                     <span className="font-normal italic text-foreground-secondary">
                       {msgLang === "en"
@@ -2926,7 +2936,10 @@ function EnforcementNotes({
         <tbody>
           {notes.map((n) => (
             <tr key={n.channel} className="border-t border-border align-top">
-              <th scope="row" className="px-3 py-2 text-left font-sans text-[13px] font-medium text-foreground">
+              <th
+                scope="row"
+                className="px-3 py-2 text-left font-sans text-[13px] font-medium text-foreground"
+              >
                 {n.label}
               </th>
               {OSES.map((os) => (
@@ -3056,13 +3069,19 @@ function SimulationBreakdown({ result }: { result: SimulationResult }) {
         </div>
       ) : null}
       {(result.enforce_matched ?? 0) + (result.monitor_matched ?? 0) > 0 ? (
-        <p className={NOTE} title="By each device's mode now: Enforce-mode devices carry out a Block; Monitor-mode devices only log it.">
+        <p
+          className={NOTE}
+          title="By each device's mode now: Enforce-mode devices carry out a Block; Monitor-mode devices only log it."
+        >
           {result.enforce_matched ?? 0} on Enforce-mode devices ·{" "}
           {result.monitor_matched ?? 0} on Monitor-mode devices
         </p>
       ) : null}
       {devices.length > 0 ? (
-        <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Devices with the most matches">
+        <ul
+          className="m-0 flex list-none flex-col gap-2 p-0"
+          aria-label="Devices with the most matches"
+        >
           {devices.map((d) => (
             <li
               key={d.device_id}
@@ -3091,7 +3110,9 @@ function SimulationBreakdown({ result }: { result: SimulationResult }) {
                   style={{ width: `${Math.max(6, (d.matched / top) * 100)}%` }}
                 />
               </span>
-              <b className="text-right font-semibold tabular-nums">{d.matched}</b>
+              <b className="text-right font-semibold tabular-nums">
+                {d.matched}
+              </b>
             </li>
           ))}
         </ul>

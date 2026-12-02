@@ -20,7 +20,9 @@ import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 // Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
 // status badge keeps its meaning on the new primitives.
-function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
+function badgeVariant(
+  tone: string,
+): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
   switch (tone) {
     case "good":
     case "success":
@@ -89,12 +91,20 @@ export function DeviceAgentSecurity({
     <section aria-label="Agent and tamper protection" style={{ marginTop: 12 }}>
       <h3 className="card-title">Agent</h3>
       {upd.data ? (
-        <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
+        <p
+          className="text-xs text-muted-foreground mt-1.5"
+          style={{ margin: 0 }}
+        >
           {upd.data.state ? (
-            <Badge variant={badgeVariant(updateStateTone(upd.data.state))} className="rounded-full border-0"
+            <Badge
+              variant={badgeVariant(updateStateTone(upd.data.state))}
+              className="rounded-full border-0"
               style={{ marginRight: 6 }}
             >
-              <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+              <span
+                className="size-1.5 shrink-0 rounded-full bg-current"
+                aria-hidden="true"
+              />
               {updateStateLabel(upd.data.state)}
             </Badge>
           ) : null}
@@ -104,7 +114,10 @@ export function DeviceAgentSecurity({
             : ""}
         </p>
       ) : upd.error ? (
-        <p className="text-xs font-semibold text-destructive mt-1.5" style={{ margin: 0 }}>
+        <p
+          className="text-xs font-semibold text-destructive mt-1.5"
+          style={{ margin: 0 }}
+        >
           Could not read this device's agent update: {upd.error}
         </p>
       ) : null}
@@ -114,22 +127,33 @@ export function DeviceAgentSecurity({
           <h3 className="card-title" style={{ marginTop: 12 }}>
             Tamper protection
             {headline ? (
-              <Badge variant={badgeVariant(headline.tone)} className="rounded-full border-0"
+              <Badge
+                variant={badgeVariant(headline.tone)}
+                className="rounded-full border-0"
                 style={{ marginLeft: 8 }}
               >
-                <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+                <span
+                  className="size-1.5 shrink-0 rounded-full bg-current"
+                  aria-hidden="true"
+                />
                 {headline.label}
               </Badge>
             ) : null}
           </h3>
           {tam.error && !t ? (
-            <p className="text-xs font-semibold text-destructive mt-1.5" style={{ margin: 0 }}>
+            <p
+              className="text-xs font-semibold text-destructive mt-1.5"
+              style={{ margin: 0 }}
+            >
               Could not read this device's tamper state: {tam.error}
             </p>
           ) : null}
           {t && headline ? (
             <>
-              <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
+              <p
+                className="text-xs text-muted-foreground mt-1.5"
+                style={{ margin: 0 }}
+              >
                 {headline.note}
               </p>
               {open.length > 0 ? (
@@ -139,9 +163,14 @@ export function DeviceAgentSecurity({
                 >
                   {open.slice(0, 3).map((r) => (
                     <li key={r.id}>
-                      <Badge variant={badgeVariant(tamperKindTone(r.kind))} className="rounded-full border-0"
+                      <Badge
+                        variant={badgeVariant(tamperKindTone(r.kind))}
+                        className="rounded-full border-0"
                       >
-                        <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+                        <span
+                          className="size-1.5 shrink-0 rounded-full bg-current"
+                          aria-hidden="true"
+                        />
                         {tamperKindLabel(r.kind)}
                       </Badge>{" "}
                       {relativeTime(r.occurred_at)}
@@ -174,7 +203,10 @@ function Acknowledge({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   return (
-    <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: "6px 0 0" }}>
+    <p
+      className="text-xs text-muted-foreground mt-1.5"
+      style={{ margin: "6px 0 0" }}
+    >
       <button
         type="button"
         className="linklike"
@@ -231,7 +263,10 @@ export function UninstallCode({ deviceId }: { deviceId: string }) {
 
   if (!open) {
     return (
-      <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: "8px 0 0" }}>
+      <p
+        className="text-xs text-muted-foreground mt-1.5"
+        style={{ margin: "8px 0 0" }}
+      >
         <button
           type="button"
           className="linklike"
@@ -247,7 +282,10 @@ export function UninstallCode({ deviceId }: { deviceId: string }) {
   if (code) {
     return (
       <section aria-label="Uninstall code" style={{ marginTop: 8 }}>
-        <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
+        <p
+          className="text-xs text-muted-foreground mt-1.5"
+          style={{ margin: 0 }}
+        >
           This code removes the agent from this device only. It is not shown
           again; rotating agent secrets in Security controls replaces it.
         </p>
@@ -259,11 +297,16 @@ export function UninstallCode({ deviceId }: { deviceId: string }) {
           {code.code}
         </p>
         {code.note ? (
-          <p className="text-xs font-semibold text-destructive mt-1.5" style={{ margin: "0 0 6px" }}>
+          <p
+            className="text-xs font-semibold text-destructive mt-1.5"
+            style={{ margin: "0 0 6px" }}
+          >
             {code.note}
           </p>
         ) : null}
-        <Button variant="outline" size="sm"
+        <Button
+          variant="outline"
+          size="sm"
           type="button"
           onClick={async () => {
             try {
@@ -308,7 +351,9 @@ export function UninstallCode({ deviceId }: { deviceId: string }) {
           value={reason}
           onChange={(e) => setReason(e.target.value)}
         />
-        <Button variant="destructive" size="sm"
+        <Button
+          variant="destructive"
+          size="sm"
           type="submit"
           disabled={busy || !reason.trim()}
         >

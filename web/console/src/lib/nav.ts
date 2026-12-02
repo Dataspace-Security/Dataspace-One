@@ -255,10 +255,23 @@ export const SECTIONS: readonly NavSection[] = [
         requires: { product: "patcher" },
         locked: "Available with Patcher",
         children: [
-          { to: "/patches/needed", label: "Needed", title: "Patches", icon: Wrench },
+          {
+            to: "/patches/needed",
+            label: "Needed",
+            title: "Patches",
+            icon: Wrench,
+          },
           { to: "/patches/deployments", label: "Deployments", icon: Rocket },
-          { to: "/patches/catalogue", label: "Catalogue & intake", icon: Package },
-          { to: "/patches/automation", label: "Automation & rules", icon: SlidersHorizontal },
+          {
+            to: "/patches/catalogue",
+            label: "Catalogue & intake",
+            icon: Package,
+          },
+          {
+            to: "/patches/automation",
+            label: "Automation & rules",
+            icon: SlidersHorizontal,
+          },
           { to: "/patches/reports", label: "Reports", icon: FileBarChart },
         ],
       },

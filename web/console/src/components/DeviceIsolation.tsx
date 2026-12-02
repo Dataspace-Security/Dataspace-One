@@ -20,7 +20,9 @@ import { Badge } from "@/components/ui/badge";
 import { Hint } from "@/components/ui/hint";
 // Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
 // status badge keeps its meaning on the new primitives.
-function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
+function badgeVariant(
+  tone: string,
+): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
   switch (tone) {
     case "good":
     case "success":
@@ -63,7 +65,10 @@ export function DeviceIsolation({ deviceId }: { deviceId: string }) {
     return st.error ? (
       <section aria-label="Isolation" style={{ marginTop: 12 }}>
         <h3 className="card-title">Isolation</h3>
-        <p className="text-xs font-semibold text-destructive mt-1.5" style={{ margin: 0 }}>
+        <p
+          className="text-xs font-semibold text-destructive mt-1.5"
+          style={{ margin: 0 }}
+        >
           Could not read this device&apos;s isolation: {st.error}
         </p>
       </section>
@@ -78,7 +83,10 @@ export function DeviceIsolation({ deviceId }: { deviceId: string }) {
     return (
       <section aria-label="Isolation" style={{ marginTop: 12 }}>
         <h3 className="card-title">Isolation</h3>
-        <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
+        <p
+          className="text-xs text-muted-foreground mt-1.5"
+          style={{ margin: 0 }}
+        >
           Device isolation is off for this workspace. The owner can switch it on
           under Settings, Security controls.
         </p>
@@ -111,11 +119,19 @@ export function DeviceIsolation({ deviceId }: { deviceId: string }) {
       <h3 className="card-title">Isolation</h3>
       {open && current ? (
         <>
-          <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
-            <Badge variant={badgeVariant(isolationTone(current.status))} className="rounded-full border-0"
+          <p
+            className="text-xs text-muted-foreground mt-1.5"
+            style={{ margin: 0 }}
+          >
+            <Badge
+              variant={badgeVariant(isolationTone(current.status))}
+              className="rounded-full border-0"
               style={{ marginRight: 6 }}
             >
-              <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+              <span
+                className="size-1.5 shrink-0 rounded-full bg-current"
+                aria-hidden="true"
+              />
               {current.status === "active"
                 ? `isolated until ${absoluteTime(current.expires_at)}`
                 : "isolation pending"}
@@ -128,13 +144,19 @@ export function DeviceIsolation({ deviceId }: { deviceId: string }) {
           <ControlPath i={current} />
         </>
       ) : (
-        <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
+        <p
+          className="text-xs text-muted-foreground mt-1.5"
+          style={{ margin: 0 }}
+        >
           Not isolated.
         </p>
       )}
 
       {!s.capability_enabled ? (
-        <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: "4px 0 0" }}>
+        <p
+          className="text-xs text-muted-foreground mt-1.5"
+          style={{ margin: "4px 0 0" }}
+        >
           Device isolation is off for this workspace. The owner can switch it on
           under Settings, Security controls.
         </p>
@@ -185,7 +207,9 @@ export function DeviceIsolation({ deviceId }: { deviceId: string }) {
           >
             {busy ? "Working…" : mode === "isolate" ? "Isolate" : "Release"}
           </button>
-          <Button variant="outline" size="sm"
+          <Button
+            variant="outline"
+            size="sm"
             type="button"
             disabled={busy}
             onClick={() => {
@@ -197,7 +221,10 @@ export function DeviceIsolation({ deviceId }: { deviceId: string }) {
             Cancel
           </Button>
           {mode === "isolate" ? (
-            <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0, width: "100%" }}>
+            <p
+              className="text-xs text-muted-foreground mt-1.5"
+              style={{ margin: 0, width: "100%" }}
+            >
               Only this console and the workspace&apos;s exceptions stay
               reachable. The device lifts it itself after {hoursWords(chosen)},
               on its own clock.
@@ -215,7 +242,9 @@ export function DeviceIsolation({ deviceId }: { deviceId: string }) {
       ) : (
         <div className="approval-actions" style={{ marginTop: 8 }}>
           {!open && s.can_isolate ? (
-            <Button variant="destructive" size="sm"
+            <Button
+              variant="destructive"
+              size="sm"
               type="button"
               onClick={() => setMode("isolate")}
             >
@@ -224,13 +253,17 @@ export function DeviceIsolation({ deviceId }: { deviceId: string }) {
           ) : null}
           {open && s.can_release ? (
             <>
-              <Button variant="outline" size="sm"
+              <Button
+                variant="outline"
+                size="sm"
                 type="button"
                 onClick={() => setMode("release")}
               >
                 Release…
               </Button>
-              <Button variant="outline" size="sm"
+              <Button
+                variant="outline"
+                size="sm"
                 type="button"
                 disabled={busy}
                 onClick={() =>
@@ -260,7 +293,10 @@ export function DeviceIsolation({ deviceId }: { deviceId: string }) {
 
       {code ? (
         <div style={{ marginTop: 8 }}>
-          <p className="text-xs text-muted-foreground mt-1.5" style={{ margin: 0 }}>
+          <p
+            className="text-xs text-muted-foreground mt-1.5"
+            style={{ margin: 0 }}
+          >
             Read this to the person. They type it into the code box on a blocked
             page, or an administrator runs{" "}
             <code>dssone-agent isolation release -code …</code>. It releases
@@ -274,7 +310,9 @@ export function DeviceIsolation({ deviceId }: { deviceId: string }) {
           >
             {code.code}
           </p>
-          <Button variant="outline" size="sm"
+          <Button
+            variant="outline"
+            size="sm"
             type="button"
             onClick={() => setCode(undefined)}
           >
@@ -284,14 +322,19 @@ export function DeviceIsolation({ deviceId }: { deviceId: string }) {
       ) : null}
 
       {error ? (
-        <p className="text-xs font-semibold text-destructive mt-1.5" style={{ margin: "6px 0 0" }}>
+        <p
+          className="text-xs font-semibold text-destructive mt-1.5"
+          style={{ margin: "6px 0 0" }}
+        >
           {error}
         </p>
       ) : null}
 
       {s.history.length > 0 ? (
         <details style={{ marginTop: 8 }}>
-          <summary className="text-xs text-muted-foreground mt-1.5">History ({s.history.length})</summary>
+          <summary className="text-xs text-muted-foreground mt-1.5">
+            History ({s.history.length})
+          </summary>
           <ul style={{ listStyle: "none", padding: 0, margin: "4px 0 0" }}>
             {s.history.map((h) => (
               <HistoryRow key={h.id} h={h} />
@@ -332,9 +375,18 @@ function ControlPath({ i }: { i: Isolation }) {
 
 function HistoryRow({ h }: { h: Isolation }) {
   return (
-    <li className="text-xs text-muted-foreground mt-1.5" style={{ margin: "4px 0" }}>
-      <Badge variant={badgeVariant(isolationTone(h.status))} className="rounded-full border-0">
-        <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+    <li
+      className="text-xs text-muted-foreground mt-1.5"
+      style={{ margin: "4px 0" }}
+    >
+      <Badge
+        variant={badgeVariant(isolationTone(h.status))}
+        className="rounded-full border-0"
+      >
+        <span
+          className="size-1.5 shrink-0 rounded-full bg-current"
+          aria-hidden="true"
+        />
         {isolationStatusLabel(h.status)}
       </Badge>{" "}
       <span title={absoluteTime(h.requested_at)}>

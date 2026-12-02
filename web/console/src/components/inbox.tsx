@@ -47,7 +47,14 @@ import {
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { IconTile } from "@/components/ui/icon-tile";
-import { CircleCheck, Hourglass, Mail, Tag, UserRoundPlus, X } from "lucide-react";
+import {
+  CircleCheck,
+  Hourglass,
+  Mail,
+  Tag,
+  UserRoundPlus,
+  X,
+} from "lucide-react";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -59,7 +66,11 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -110,9 +121,14 @@ export function NeedsDecisionStrip({ session }: { session: SessionInfo }) {
         <ul className="m-0 list-none p-0 text-[13px] text-foreground-secondary">
           {shown.map((r) => (
             <li key={r.id} className="truncate">
-              <Link to="/requests" className="text-foreground-secondary hover:text-foreground hover:underline">
-                <strong className="font-medium text-foreground">{kindLabel(r)}</strong> ·{" "}
-                {r.policy_name ? `${r.policy_name} · ` : ""}
+              <Link
+                to="/requests"
+                className="text-foreground-secondary hover:text-foreground hover:underline"
+              >
+                <strong className="font-medium text-foreground">
+                  {kindLabel(r)}
+                </strong>{" "}
+                · {r.policy_name ? `${r.policy_name} · ` : ""}
                 {channelLabel(r.channel)}
                 {r.duration ? ` · for ${durationWords(r.duration)}` : ""}
               </Link>
@@ -206,7 +222,7 @@ export function ResolveButtons({
           <label>
             <span className="muted">Detector</span>
             <select
-            className="select"
+              className="select"
               value={chosen}
               onChange={(e) => setDetector(e.target.value)}
             >
@@ -293,7 +309,9 @@ export function TagEditor({
             maxLength={40}
             onChange={(e) => setDraft(e.target.value)}
           />
-          <Button variant="outline" size="sm"
+          <Button
+            variant="outline"
+            size="sm"
             type="submit"
             disabled={busy || !draft.trim()}
           >
@@ -301,7 +319,11 @@ export function TagEditor({
           </Button>
         </form>
       ) : null}
-      {error ? <span className="text-xs font-semibold text-destructive mt-1.5">{error}</span> : null}
+      {error ? (
+        <span className="text-xs font-semibold text-destructive mt-1.5">
+          {error}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -373,14 +395,18 @@ export function EscalateControl({
               placeholder="What do you need from them?"
             />
           </div>
-          <Button variant="default" size="sm"
+          <Button
+            variant="default"
+            size="sm"
             type="button"
             disabled={busy}
             onClick={send}
           >
             {busy ? "Sending…" : "Send"}
           </Button>
-          <Button variant="outline" size="sm"
+          <Button
+            variant="outline"
+            size="sm"
             type="button"
             onClick={() => setOpen(false)}
           >
@@ -398,7 +424,8 @@ export function EscalateControl({
                   "w-full justify-start",
                   // Off, the row stays legible and says why on the right
                   // (the mockup's "email not set up"), rather than fading.
-                  s && !s.available &&
+                  s &&
+                    !s.available &&
                     "disabled:border-border disabled:bg-muted disabled:text-foreground-secondary disabled:opacity-100",
                 )
               : undefined
@@ -423,9 +450,14 @@ export function EscalateControl({
           ) : null}
         </Button>
       )}
-      {s && !s.available && !stacked ? <span className="text-xs text-muted-foreground mt-1.5">{s.reason}</span> : null}
+      {s && !s.available && !stacked ? (
+        <span className="text-xs text-muted-foreground mt-1.5">{s.reason}</span>
+      ) : null}
       {escalated ? (
-        <span className="text-xs text-muted-foreground mt-1.5" title={absoluteTime(escalated)}>
+        <span
+          className="text-xs text-muted-foreground mt-1.5"
+          title={absoluteTime(escalated)}
+        >
           Manager emailed {relativeTime(escalated)}
         </span>
       ) : null}
@@ -490,7 +522,12 @@ export function BulkBar({
     const v = pending.resolution;
     const ok = await run(
       v === "false_positive"
-        ? { action: "resolve", resolution: v, fp_cause: pending.fpCause ?? "detector", note: note.trim() }
+        ? {
+            action: "resolve",
+            resolution: v,
+            fp_cause: pending.fpCause ?? "detector",
+            note: note.trim(),
+          }
         : { action: "resolve", resolution: v, note: note.trim() },
       "Resolved",
     );
@@ -521,7 +558,11 @@ export function BulkBar({
             size="sm"
             intent="share"
             disabled={busy || n === 0}
-            title={n === 0 ? "Select incidents first; then assign them together." : `Give the ${n} selected to someone; they are notified.`}
+            title={
+              n === 0
+                ? "Select incidents first; then assign them together."
+                : `Give the ${n} selected to someone; they are notified.`
+            }
           >
             <UserRoundPlus aria-hidden="true" />
             {n > 0 ? `Assign ${n} selected…` : "Assign selected…"}
@@ -530,7 +571,10 @@ export function BulkBar({
         <DropdownMenuContent align="end" aria-label="Assign selected to">
           <DropdownMenuItem
             onSelect={() =>
-              void run({ action: "assign", assigned_to: session.user_id }, "Assigned")
+              void run(
+                { action: "assign", assigned_to: session.user_id },
+                "Assigned",
+              )
             }
           >
             Assign to me
@@ -555,7 +599,11 @@ export function BulkBar({
             size="sm"
             intent="approve"
             disabled={busy || n === 0}
-            title={n === 0 ? "Select incidents first; then resolve them together." : `Close the ${n} selected with one resolution; they leave the open queue.`}
+            title={
+              n === 0
+                ? "Select incidents first; then resolve them together."
+                : `Close the ${n} selected with one resolution; they leave the open queue.`
+            }
           >
             <CircleCheck aria-hidden="true" />
             {n > 0 ? `Resolve ${n} selected…` : "Resolve selected…"}
@@ -581,7 +629,10 @@ export function BulkBar({
                 </DropdownMenuSubContent>
               </DropdownMenuSub>
             ) : (
-              <DropdownMenuItem key={r.value} onSelect={() => resolveAs(r.value)}>
+              <DropdownMenuItem
+                key={r.value}
+                onSelect={() => resolveAs(r.value)}
+              >
                 {r.label}
               </DropdownMenuItem>
             ),
@@ -590,7 +641,12 @@ export function BulkBar({
       </DropdownMenu>
       <Popover>
         <PopoverTrigger asChild>
-          <Button variant="outline" size="sm" intent="configure" disabled={busy || n === 0}>
+          <Button
+            variant="outline"
+            size="sm"
+            intent="configure"
+            disabled={busy || n === 0}
+          >
             <Tag aria-hidden="true" />
             Tag…
           </Button>
@@ -632,7 +688,10 @@ export function BulkBar({
               <p className="mt-0 mb-2 text-xs text-muted-foreground">
                 Remove a tag from the selection
               </p>
-              <div className="flex flex-wrap gap-1.5" aria-label="Remove a tag from selected">
+              <div
+                className="flex flex-wrap gap-1.5"
+                aria-label="Remove a tag from selected"
+              >
                 {tagsInSelection.map((t) => (
                   <Button
                     key={t}
@@ -641,7 +700,9 @@ export function BulkBar({
                     size="xs"
                     disabled={busy}
                     aria-label={`Remove tag ${t}`}
-                    onClick={() => void run({ action: "untag", tags: [t] }, "Untagged")}
+                    onClick={() =>
+                      void run({ action: "untag", tags: [t] }, "Untagged")
+                    }
                   >
                     {t}
                     <X aria-hidden="true" />
@@ -657,16 +718,20 @@ export function BulkBar({
           Clear
         </Button>
       ) : null}
-      <Dialog open={!!pending} onOpenChange={(o) => (o || busy ? undefined : setPending(undefined))}>
+      <Dialog
+        open={!!pending}
+        onOpenChange={(o) => (o || busy ? undefined : setPending(undefined))}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
               Resolve {n} incident{n === 1 ? "" : "s"} as {pendingLabel}?
             </DialogTitle>
             <DialogDescription>
-              All {n} leave the open queue and their SLA clocks stop. Each one records this
-              resolution, your note and your name in its history and the audit log. You can
-              reopen any of them later, one at a time.
+              All {n} leave the open queue and their SLA clocks stop. Each one
+              records this resolution, your note and your name in its history
+              and the audit log. You can reopen any of them later, one at a
+              time.
             </DialogDescription>
           </DialogHeader>
           <form
@@ -676,7 +741,10 @@ export function BulkBar({
               void confirmResolve();
             }}
           >
-            <label htmlFor="bulk-resolve-note" className="text-[13px] font-medium">
+            <label
+              htmlFor="bulk-resolve-note"
+              className="text-[13px] font-medium"
+            >
               Why (required, added to each incident as a note)
             </label>
             <Textarea
@@ -688,7 +756,9 @@ export function BulkBar({
               onChange={(e) => setNote(e.target.value)}
             />
             {error ? (
-              <span className="text-xs font-semibold text-destructive">{error}</span>
+              <span className="text-xs font-semibold text-destructive">
+                {error}
+              </span>
             ) : null}
             <DialogFooter className="mt-2">
               <Button
@@ -764,7 +834,7 @@ export function TuningView({
       <div className="filters">
         <span className="muted">From cases closed in the last</span>
         <select
-            className="select"
+          className="select"
           aria-label="Window"
           value={days}
           onChange={(e) => setDays(Number(e.target.value))}
@@ -811,12 +881,12 @@ export function TuningView({
                 </div>
                 <div className="triage-actions">
                   <Button asChild variant="outline" size="sm">
-                    <Link to={policyEditorLink(s.policy_id)}>
-                      Open policy
-                    </Link>
+                    <Link to={policyEditorLink(s.policy_id)}>Open policy</Link>
                   </Button>
                   {s.kind === "trust_destination" && isAdmin ? (
-                    <Button variant="outline" size="sm"
+                    <Button
+                      variant="outline"
+                      size="sm"
                       type="button"
                       onClick={() => void trust(s)}
                     >
@@ -896,7 +966,10 @@ export function TuningView({
 
       <Card className="card" style={{ marginTop: 14 }}>
         <h3 className="card-title">Warning responses</h3>
-        <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: -6 }}>
+        <p
+          className="text-xs text-muted-foreground mt-1.5"
+          style={{ marginTop: -6 }}
+        >
           For warn and justify policies: how often people went ahead or stopped,
           and the reasons they gave. Counted from events already recorded; no
           names.
@@ -1020,7 +1093,10 @@ export function TrustedActivityView({
 
   return (
     <div className="inbox-trusted">
-      <p className="text-xs text-muted-foreground mt-1.5" style={{ marginTop: 0 }}>
+      <p
+        className="text-xs text-muted-foreground mt-1.5"
+        style={{ marginTop: 0 }}
+      >
         Events to a trusted destination are still recorded in full (All events
         shows them) but open no incident, so they never reach the queue. A host
         pattern like <span className="mono">*.example.com</span> covers the
@@ -1097,7 +1173,9 @@ export function TrustedActivityView({
               placeholder="Contracted vendor, sanctioned drive…"
             />
           </div>
-          <Button variant="default" size="sm"
+          <Button
+            variant="default"
+            size="sm"
             type="submit"
             disabled={busy || (mode === "host" ? !destination.trim() : !group)}
           >
@@ -1139,7 +1217,11 @@ export function TrustedActivityView({
                 <tr key={t.id} className={t.removed_at ? "muted" : undefined}>
                   <td data-label="Trusted">
                     <strong>{trustedScope(t)}</strong>
-                    {t.note ? <div className="text-xs text-muted-foreground mt-1.5">{t.note}</div> : null}
+                    {t.note ? (
+                      <div className="text-xs text-muted-foreground mt-1.5">
+                        {t.note}
+                      </div>
+                    ) : null}
                     {t.removed_at ? (
                       <div className="text-xs text-muted-foreground mt-1.5">
                         Removed {relativeTime(t.removed_at)}
@@ -1167,7 +1249,9 @@ export function TrustedActivityView({
                   <td data-wide>
                     {isAdmin ? (
                       t.removed_at ? (
-                        <Button variant="outline" size="sm"
+                        <Button
+                          variant="outline"
+                          size="sm"
                           type="button"
                           onClick={() =>
                             void act(() => inboxApi.restoreTrust(t.id))
@@ -1178,7 +1262,9 @@ export function TrustedActivityView({
                       ) : (
                         // Not a confirm-twice button: removing is undone
                         // with Restore, from this same list.
-                        <Button variant="outline" size="sm"
+                        <Button
+                          variant="outline"
+                          size="sm"
                           type="button"
                           title="Its events open cases again from now on. Restore undoes it."
                           onClick={() => void act(() => inboxApi.untrust(t.id))}

@@ -121,7 +121,12 @@ function bucketLabel(range: SummaryRange, at: Date): string {
 
 /** The peak's name: the hour over a day; over a week or a month the day
  *  as the chart shows it ("Wed 25 Nov"), or "today" for the last bucket. */
-function peakWhen(range: SummaryRange, count: number, index: number, now: Date): string {
+function peakWhen(
+  range: SummaryRange,
+  count: number,
+  index: number,
+  now: Date,
+): string {
   const at = bucketAt(range, count, index, now);
   if (range === "24h") return bucketLabel(range, at);
   if (index === count - 1) return "today";

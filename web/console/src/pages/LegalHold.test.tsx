@@ -53,7 +53,10 @@ vi.mock("../lib/api", async () => {
 });
 
 import { api } from "../lib/api";
-import { LEGAL_HOLD_BANNER, LEGAL_HOLD_OWNER_ONLY_HINT } from "../lib/legalHold";
+import {
+  LEGAL_HOLD_BANNER,
+  LEGAL_HOLD_OWNER_ONLY_HINT,
+} from "../lib/legalHold";
 import { RetentionSettings } from "./RetentionSettings";
 import { Incidents } from "./Incidents";
 
@@ -94,7 +97,9 @@ async function card() {
 
 describe("the legal hold card", () => {
   it("lets the owner place a hold, with a reason required", async () => {
-    vi.mocked(api.legalHold).mockResolvedValueOnce(null).mockResolvedValue(held);
+    vi.mocked(api.legalHold)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValue(held);
     vi.mocked(api.setLegalHold).mockResolvedValue(held);
     renderRetention("owner");
 
@@ -137,7 +142,9 @@ describe("the legal hold card", () => {
   });
 
   it("lets the owner release the hold only through the confirm dialog", async () => {
-    vi.mocked(api.legalHold).mockResolvedValueOnce(held).mockResolvedValue(null);
+    vi.mocked(api.legalHold)
+      .mockResolvedValueOnce(held)
+      .mockResolvedValue(null);
     vi.mocked(api.releaseLegalHold).mockResolvedValue({ released: true });
     renderRetention("owner");
 

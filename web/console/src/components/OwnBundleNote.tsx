@@ -10,7 +10,11 @@ export function OwnBundleNote({ version }: { version?: number }) {
   if (version === undefined) return null;
   return (
     <Hint text={OWN_BUNDLE_HINT}>
-      <span className="tile-note cursor-help" tabIndex={0} style={{ margin: 0 }}>
+      <span
+        className="tile-note cursor-help"
+        tabIndex={0}
+        style={{ margin: 0 }}
+      >
         {ownBundleNote(version)}
       </span>
     </Hint>

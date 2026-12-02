@@ -216,15 +216,18 @@ export function describeStep(
 }
 
 /** A playbook's conditions as one line. */
-export function describeConditions(p: {
-  triggers: PlaybookTrigger[];
-  min_severity?: string;
-  min_risk?: number;
-  channels?: string[];
-  policy_ids?: string[];
-  device_group_ids?: string[];
-  sla_breached?: boolean;
-}, groupNames?: Record<string, string>): string {
+export function describeConditions(
+  p: {
+    triggers: PlaybookTrigger[];
+    min_severity?: string;
+    min_risk?: number;
+    channels?: string[];
+    policy_ids?: string[];
+    device_group_ids?: string[];
+    sla_breached?: boolean;
+  },
+  groupNames?: Record<string, string>,
+): string {
   return describeConditionParts(p, groupNames)
     .map((x) => x.text)
     .join("");
@@ -235,15 +238,18 @@ export function describeConditions(p: {
  * trigger, severity, risk, channels, policy count) marked `key`, so the
  * row can highlight them as the mockup does.
  */
-export function describeConditionParts(p: {
-  triggers: PlaybookTrigger[];
-  min_severity?: string;
-  min_risk?: number;
-  channels?: string[];
-  policy_ids?: string[];
-  device_group_ids?: string[];
-  sla_breached?: boolean;
-}, groupNames?: Record<string, string>): { text: string; key?: boolean }[] {
+export function describeConditionParts(
+  p: {
+    triggers: PlaybookTrigger[];
+    min_severity?: string;
+    min_risk?: number;
+    channels?: string[];
+    policy_ids?: string[];
+    device_group_ids?: string[];
+    sla_breached?: boolean;
+  },
+  groupNames?: Record<string, string>,
+): { text: string; key?: boolean }[] {
   const when = p.triggers
     .map((t) => (t === "opened" ? "opens" : "escalates"))
     .join(" or ");
@@ -252,9 +258,17 @@ export function describeConditionParts(p: {
     { text: when || "opens", key: true },
   ];
   if (p.min_severity)
-    out.push({ text: ", severity " }, { text: p.min_severity, key: true }, { text: " or above" });
+    out.push(
+      { text: ", severity " },
+      { text: p.min_severity, key: true },
+      { text: " or above" },
+    );
   if (p.min_risk !== undefined && p.min_risk !== null && p.min_risk > 0)
-    out.push({ text: ", risk " }, { text: String(p.min_risk), key: true }, { text: " or above" });
+    out.push(
+      { text: ", risk " },
+      { text: String(p.min_risk), key: true },
+      { text: " or above" },
+    );
   if (p.channels && p.channels.length > 0)
     out.push({ text: ", on " }, { text: p.channels.join(", "), key: true });
   if (p.policy_ids && p.policy_ids.length > 0)
@@ -266,7 +280,9 @@ export function describeConditionParts(p: {
       },
     );
   if (p.device_group_ids && p.device_group_ids.length > 0) {
-    const named = p.device_group_ids.map((id) => groupNames?.[id]).filter(Boolean) as string[];
+    const named = p.device_group_ids
+      .map((id) => groupNames?.[id])
+      .filter(Boolean) as string[];
     out.push(
       { text: ", on " },
       {
@@ -278,7 +294,8 @@ export function describeConditionParts(p: {
       },
     );
   }
-  if (p.sla_breached) out.push({ text: ", once it " }, { text: "passes its SLA", key: true });
+  if (p.sla_breached)
+    out.push({ text: ", once it " }, { text: "passes its SLA", key: true });
   return out;
 }
 

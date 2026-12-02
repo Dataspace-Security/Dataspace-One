@@ -38,10 +38,16 @@ describe("Requests unified queue", () => {
       </MemoryRouter>,
     );
     expect(screen.getByRole("heading", { name: "Requests" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Exceptions" }).getAttribute("data-state")).toBe("active");
+    expect(
+      screen
+        .getByRole("tab", { name: "Exceptions" })
+        .getAttribute("data-state"),
+    ).toBe("active");
     expect(screen.getByRole("tab", { name: "Change approvals" })).toBeTruthy();
     expect(screen.getByRole("tab", { name: "Patch approvals" })).toBeTruthy();
-    expect(screen.getByTestId("approvals-panel").textContent).toBe("exceptions:true");
+    expect(screen.getByTestId("approvals-panel").textContent).toBe(
+      "exceptions:true",
+    );
   });
 
   it("opens Change approvals and Patch approvals from query tab", () => {
@@ -50,8 +56,14 @@ describe("Requests unified queue", () => {
         <Requests session={ownerSession} onUnauthenticated={() => {}} />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("tab", { name: "Change approvals" }).getAttribute("data-state")).toBe("active");
-    expect(screen.getByTestId("change-approvals-panel").textContent).toBe("changes:true");
+    expect(
+      screen
+        .getByRole("tab", { name: "Change approvals" })
+        .getAttribute("data-state"),
+    ).toBe("active");
+    expect(screen.getByTestId("change-approvals-panel").textContent).toBe(
+      "changes:true",
+    );
 
     cleanup();
     render(
@@ -59,7 +71,13 @@ describe("Requests unified queue", () => {
         <Requests session={ownerSession} onUnauthenticated={() => {}} />
       </MemoryRouter>,
     );
-    expect(screen.getByRole("tab", { name: "Patch approvals" }).getAttribute("data-state")).toBe("active");
-    expect(screen.getByTestId("patch-approvals-panel").textContent).toBe("patches");
+    expect(
+      screen
+        .getByRole("tab", { name: "Patch approvals" })
+        .getAttribute("data-state"),
+    ).toBe("active");
+    expect(screen.getByTestId("patch-approvals-panel").textContent).toBe(
+      "patches",
+    );
   });
 });

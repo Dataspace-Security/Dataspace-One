@@ -339,7 +339,9 @@ describe("the rules list", () => {
   });
 
   it("does not claim devices enforce a rule the live bundle never carried (L2)", async () => {
-    (api.bundlePending as unknown as ReturnType<typeof vi.fn>).mockResolvedValue({
+    (
+      api.bundlePending as unknown as ReturnType<typeof vi.fn>
+    ).mockResolvedValue({
       policies: { "block-1": { state: "unpublished" } },
       own_bundle_groups: [],
     });
@@ -371,7 +373,9 @@ describe("the rules list", () => {
     fireEvent.click(screen.getByRole("button", { name: /New rule/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Add rule" }));
     expect(await screen.findByText("Give the rule a name.")).toBeTruthy();
-    expect(screen.getByText(/needs? fixing before the rule can be saved/)).toBeTruthy();
+    expect(
+      screen.getByText(/needs? fixing before the rule can be saved/),
+    ).toBeTruthy();
     expect(window.document.activeElement?.id).toBe("dc-name");
     expect(m.create).not.toHaveBeenCalled();
   });

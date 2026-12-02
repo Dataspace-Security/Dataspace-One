@@ -176,7 +176,10 @@ export function CleanupTasks({
                       {t.status === "open" ? (
                         <>
                           <button
-                            className={buttonVariants({ variant: "outline", size: "sm" })}
+                            className={buttonVariants({
+                              variant: "outline",
+                              size: "sm",
+                            })}
                             disabled={busy === t.id}
                             onClick={() =>
                               void act(
@@ -193,7 +196,10 @@ export function CleanupTasks({
                             Done
                           </button>{" "}
                           <button
-                            className={buttonVariants({ variant: "outline", size: "sm" })}
+                            className={buttonVariants({
+                              variant: "outline",
+                              size: "sm",
+                            })}
                             disabled={busy === t.id}
                             onClick={() =>
                               void act(
@@ -211,7 +217,10 @@ export function CleanupTasks({
                           </button>{" "}
                           {t.owner_email ? (
                             <button
-                              className={buttonVariants({ variant: "outline", size: "sm" })}
+                              className={buttonVariants({
+                                variant: "outline",
+                                size: "sm",
+                              })}
                               disabled={busy === t.id}
                               onClick={() => void resend(t)}
                             >
@@ -221,7 +230,10 @@ export function CleanupTasks({
                         </>
                       ) : (
                         <button
-                          className={buttonVariants({ variant: "outline", size: "sm" })}
+                          className={buttonVariants({
+                            variant: "outline",
+                            size: "sm",
+                          })}
                           disabled={busy === t.id}
                           onClick={() =>
                             void act(
@@ -311,7 +323,11 @@ export function CleanupToolbar({
       >
         {busy ? "Creating…" : "Create clean-up tasks"}
       </button>
-      <button className={buttonVariants({ variant: "outline" })} onClick={onClear} disabled={busy}>
+      <button
+        className={buttonVariants({ variant: "outline" })}
+        onClick={onClear}
+        disabled={busy}
+      >
         Clear
       </button>
       {error ? <span className="attention">{error}</span> : null}

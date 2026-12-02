@@ -80,11 +80,15 @@ export function expiryInfo(
   const ms = end - now.getTime();
   const pct =
     end > start
-      ? Math.min(100, Math.max(0, ((now.getTime() - start) / (end - start)) * 100))
+      ? Math.min(
+          100,
+          Math.max(0, ((now.getTime() - start) / (end - start)) * 100),
+        )
       : 100;
   let left: string;
   if (ms <= 0) left = "expiring";
-  else if (ms < 3_600_000) left = `${Math.max(1, Math.ceil(ms / 60_000))} min left`;
+  else if (ms < 3_600_000)
+    left = `${Math.max(1, Math.ceil(ms / 60_000))} min left`;
   else if (ms < 48 * 3_600_000) left = `${Math.floor(ms / 3_600_000)} h left`;
   else left = `${Math.floor(ms / 86_400_000)} days left`;
   return {
@@ -99,7 +103,11 @@ export function expiryInfo(
 export function clockWords(iso: string): string {
   const d = new Date(iso);
   const day = d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: false });
+  const time = d.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
   return `${day}, ${time}`;
 }
 
@@ -157,7 +165,10 @@ export function outcomeOf(r: RequestP3): {
   if (r.status === "denied") return { text: "Denied", tone: "danger" };
   if (r.granted_once) return { text: "Approved once", tone: "success" };
   if (r.granted_duration)
-    return { text: `Approved ${durationWords(r.granted_duration)}`, tone: "success" };
+    return {
+      text: `Approved ${durationWords(r.granted_duration)}`,
+      tone: "success",
+    };
   return { text: "Approved", tone: "success" };
 }
 
@@ -169,7 +180,8 @@ export function onceWindowWords(duration: string | undefined): string {
 
 /* --- Notifications ------------------------------------------------------- */
 
-export type InboxCategory = "all" | "incidents" | "requests" | "fleet" | "system";
+export type InboxCategory =
+  "all" | "incidents" | "requests" | "fleet" | "system";
 
 export type NotificationFeedP3 = NotificationFeed & {
   unread_by_category?: Record<InboxCategory, number>;
@@ -184,12 +196,15 @@ export const inboxApi3 = {
     limit?: number;
   }) => {
     const q = new URLSearchParams();
-    if (opts.category && opts.category !== "all") q.set("category", opts.category);
+    if (opts.category && opts.category !== "all")
+      q.set("category", opts.category);
     if (opts.unread) q.set("unread", "1");
     if (opts.since) q.set("since", opts.since);
     if (opts.limit) q.set("limit", String(opts.limit));
     const qs = q.toString();
-    return request<NotificationFeedP3>(`/api/v1/me/notifications${qs ? `?${qs}` : ""}`);
+    return request<NotificationFeedP3>(
+      `/api/v1/me/notifications${qs ? `?${qs}` : ""}`,
+    );
   },
 };
 
@@ -213,7 +228,9 @@ export interface TenantDomain {
 
 export const domainsApi = {
   list: () =>
-    request<{ domains: TenantDomain[] }>("/api/v1/domains").then((r) => r.domains),
+    request<{ domains: TenantDomain[] }>("/api/v1/domains").then(
+      (r) => r.domains,
+    ),
   add: (domain: string) =>
     request<TenantDomain>("/api/v1/domains", {
       method: "POST",
@@ -296,7 +313,9 @@ export function ssoHint(
         : provider === "okta"
           ? "Okta"
           : "";
-  const lead = name ? `${domain} uses ${name} sign-in.` : `${domain} uses single sign-on.`;
+  const lead = name
+    ? `${domain} uses ${name} sign-in.`
+    : `${domain} uses single sign-on.`;
   return emailOTP && !ssoRequired
     ? `${lead} Continue takes you there; email and a code also work while SSO isn't required.`
     : `${lead} Continue takes you there.`;

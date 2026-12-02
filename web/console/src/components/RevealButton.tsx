@@ -37,7 +37,9 @@ export function RevealButton({ incident }: { incident: Incident }) {
   return (
     <>
       {" "}
-      <Button variant="outline" size="sm"
+      <Button
+        variant="outline"
+        size="sm"
         type="button"
         disabled={busy}
         onClick={() => void reveal()}

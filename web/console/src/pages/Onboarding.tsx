@@ -210,9 +210,7 @@ export function Onboarding({
             </InfoTooltip>
           </div>
         ) : (
-          <InfoTooltip
-            text="Hides the Get started checklist from Overview and stops this page opening after you sign in; you can still come back to it at /welcome."
-          >
+          <InfoTooltip text="Hides the Get started checklist from Overview and stops this page opening after you sign in; you can still come back to it at /welcome.">
             <button
               type="button"
               className={buttonVariants({ variant: "ghost" })}
@@ -233,7 +231,11 @@ export function Onboarding({
         {header}
         <div className="wl">
           <div className="card ck">
-            <BlockSkeleton label="Loading your setup progress" rows={5} size="lg" />
+            <BlockSkeleton
+              label="Loading your setup progress"
+              rows={5}
+              size="lg"
+            />
           </div>
           <aside className="wl-r">{staticRightColumn(notice.data)}</aside>
         </div>
@@ -316,7 +318,9 @@ export function Onboarding({
                         "onboarding-step-n ck-disc",
                         // Done wins over current: the check stays legible on
                         // the filled disc; the current open step is a ring.
-                        isDone ? "!text-primary-foreground" : isCurrent && "bg-card",
+                        isDone
+                          ? "!text-primary-foreground"
+                          : isCurrent && "bg-card",
                       )}
                       data-done={isDone}
                       data-current={isCurrent || undefined}
@@ -327,7 +331,11 @@ export function Onboarding({
                       <span className="onboarding-step-title ck-title-2">
                         {s.title}
                         {s.optional ? (
-                          <StatusChip tone="neutral" variant="tint" className="ml-2 align-[1px]">
+                          <StatusChip
+                            tone="neutral"
+                            variant="tint"
+                            className="ml-2 align-[1px]"
+                          >
                             Optional
                           </StatusChip>
                         ) : null}
@@ -357,7 +365,10 @@ export function Onboarding({
                       </InfoTooltip>
                     ) : s.id === "siem_or_ticketing" ? (
                       <InfoTooltip text="Opens SIEM, where you send events and incidents to Splunk, Sentinel or syslog.">
-                        <Link to="/siem" className={buttonVariants({ variant: "secondary" })}>
+                        <Link
+                          to="/siem"
+                          className={buttonVariants({ variant: "secondary" })}
+                        >
                           Connect
                         </Link>
                       </InfoTooltip>
@@ -375,25 +386,27 @@ export function Onboarding({
                   {isCurrent ? (
                     s.id === "verify_domain" ? (
                       <DomainStep isAdmin={isAdmin} reload={state.reload} />
-                    ) : s.id === "siem_or_ticketing" || s.id === "alerts_routed" ? null : s.id === "install_agent" ? (
+                    ) : s.id === "siem_or_ticketing" ||
+                      s.id === "alerts_routed" ? null : s.id ===
+                      "install_agent" ? (
                       <>
-                      <InstallStep
-                        state={state.data}
-                        isAdmin={isAdmin}
-                        agentDistributionEnabled={
-                          methods.data?.agent_distribution_enabled
-                        }
-                        onMinted={() => setTokenMinted(true)}
-                        next={() => setPicked("publish_bundle")}
-                      />
-                      {/* Once a device checked in, the first event is what
-                          this row waits on (first_event, no longer a row). */}
-                      {stepDone(state.data, "install_agent") ? (
-                        <TestStep
+                        <InstallStep
                           state={state.data}
+                          isAdmin={isAdmin}
+                          agentDistributionEnabled={
+                            methods.data?.agent_distribution_enabled
+                          }
+                          onMinted={() => setTokenMinted(true)}
                           next={() => setPicked("publish_bundle")}
                         />
-                      ) : null}
+                        {/* Once a device checked in, the first event is what
+                          this row waits on (first_event, no longer a row). */}
+                        {stepDone(state.data, "install_agent") ? (
+                          <TestStep
+                            state={state.data}
+                            next={() => setPicked("publish_bundle")}
+                          />
+                        ) : null}
                       </>
                     ) : s.id === "publish_bundle" ? (
                       <ProtectStep
@@ -414,30 +427,32 @@ export function Onboarding({
 
           <div className="ck-foot">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="ck-lock">
-              <Lock size={14} aria-hidden="true" />
-              File contents stay on each device. DSS ONE receives only what
-              was found and where it was going.
-            </span>
-            {/* welcome.html's footer link: the product documentation on the
+              <span className="ck-lock">
+                <Lock size={14} aria-hidden="true" />
+                File contents stay on each device. DSS ONE receives only what
+                was found and where it was going.
+              </span>
+              {/* welcome.html's footer link: the product documentation on the
                 website (DOCS_URL, the one constant the sidebar's Help & docs
                 uses too). */}
-            <a
-              className="ck-guide ml-auto inline-flex items-center gap-1 text-[13px] font-medium whitespace-nowrap"
-              href={DOCS_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              title="The set-up guide on the DSS ONE website (opens in a new tab)"
-            >
-              Setup guide <ArrowRight size={14} aria-hidden="true" />
-            </a>
+              <a
+                className="ck-guide ml-auto inline-flex items-center gap-1 text-[13px] font-medium whitespace-nowrap"
+                href={DOCS_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                title="The set-up guide on the DSS ONE website (opens in a new tab)"
+              >
+                Setup guide <ArrowRight size={14} aria-hidden="true" />
+              </a>
             </div>
             <dl className="onboarding-facts ck-facts">
               <div>
                 <dt>Enforcement</dt>
                 <dd>
                   {stepDetail(state.data, "enforcement_mode")}{" "}
-                  <Link to="/rollout" className="whitespace-nowrap">Rollout</Link>
+                  <Link to="/rollout" className="whitespace-nowrap">
+                    Rollout
+                  </Link>
                 </dd>
               </div>
               <div>
@@ -495,23 +510,27 @@ function staticRightColumn(
           <strong>Monitor first, enforce later</strong>
         </span>
         <span className="onb-card-body">
-          Every new device starts in Monitor mode. You see how data really
-          moves before anything changes for your people, and you only block
-          once you trust the results.
+          Every new device starts in Monitor mode. You see how data really moves
+          before anything changes for your people, and you only block once you
+          trust the results.
         </span>
         <span className="eyebrow onb-eyebrow !mt-1 font-mono text-[11.5px] font-bold tracking-[0.08em] !text-link uppercase">
           What happens next
         </span>
         <ol className="onb-timeline before:absolute before:top-[10px] before:bottom-[30px] before:left-[6px] before:w-0.5 before:rounded-full before:bg-border before:content-[''] [&>li]:z-[1]">
           <li data-dot="now">
-            <span className="onb-tl-when text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">Today</span>
+            <span className="onb-tl-when text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+              Today
+            </span>
             <span>
               <strong>First device reports</strong>
               <em>Matches show up in Events. Nothing is blocked.</em>
             </span>
           </li>
           <li data-dot="one">
-            <span className="onb-tl-when text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">Week 1</span>
+            <span className="onb-tl-when text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+              Week 1
+            </span>
             <span>
               <strong>Review and tune</strong>
               <em>
@@ -520,17 +539,20 @@ function staticRightColumn(
             </span>
           </li>
           <li data-dot="two">
-            <span className="onb-tl-when text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">Week 2</span>
+            <span className="onb-tl-when text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+              Week 2
+            </span>
             <span>
               <strong>Try Warn on a pilot ring</strong>
               <em>
-                People are asked for a reason; you approve or deny in
-                Requests.
+                People are asked for a reason; you approve or deny in Requests.
               </em>
             </span>
           </li>
           <li data-dot="three">
-            <span className="onb-tl-when text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">When you're ready</span>
+            <span className="onb-tl-when text-[11px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+              When you're ready
+            </span>
             <span>
               <strong>
                 <Link to="/rollout">Enforce, ring by ring</Link>
@@ -554,7 +576,9 @@ function staticRightColumn(
         <span className="onb-card-body">
           {notice?.published
             ? `Employee notice published${
-                notice.updated_at ? ` ${absoluteTime(notice.updated_at).split(",")[0]}` : ""
+                notice.updated_at
+                  ? ` ${absoluteTime(notice.updated_at).split(",")[0]}`
+                  : ""
               }. It says what is checked and that file contents stay on their device.`
             : "Publish the employee notice before agents report. It says what is checked and that file contents stay on their device."}
         </span>
@@ -650,7 +674,9 @@ function useMsiHosted(enabled: boolean): boolean {
     if (!enabled || typeof fetch === "undefined") return;
     let cancelled = false;
     fetch("/downloads/agent/SHA256SUMS", { credentials: "omit" })
-      .then((r) => (r.ok ? r.text() : Promise.reject(new Error(String(r.status)))))
+      .then((r) =>
+        r.ok ? r.text() : Promise.reject(new Error(String(r.status))),
+      )
       .then((text) => {
         if (!cancelled) setMsi(sumsListMsi(text));
       })
@@ -727,9 +753,9 @@ function InstallStep({
         <Notice tone="success">
           <div className="onboarding-row">
             <span className="onboarding-grow">
-              <strong>{stepDetail(state, "install_agent")}</strong> That
-              counts every device that has ever checked in; Overview&rsquo;s
-              reporting figure counts the ones seen today.
+              <strong>{stepDetail(state, "install_agent")}</strong> That counts
+              every device that has ever checked in; Overview&rsquo;s reporting
+              figure counts the ones seen today.
             </span>
             <Button type="button" size="sm" intent="approve" onClick={next}>
               <Play aria-hidden="true" />
@@ -743,8 +769,8 @@ function InstallStep({
 
       {!isAdmin ? (
         <Notice tone="warning">
-          Creating enrollment tokens requires an admin role. Minting one
-          grants the ability to add endpoints to this tenant.
+          Creating enrollment tokens requires an admin role. Minting one grants
+          the ability to add endpoints to this tenant.
         </Notice>
       ) : (
         <>
@@ -872,9 +898,7 @@ function ProtectStep({
   const done = stepDone(state, "publish_bundle");
 
   const toggle = (id: PackId) =>
-    setChosen((c) =>
-      c.includes(id) ? c.filter((x) => x !== id) : [...c, id],
-    );
+    setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
 
   // Create each pack's policy switched off, move it to Simulate, then switch
   // it on: a failure part way can leave a policy off, never live in Enforce.
@@ -932,7 +956,11 @@ function ProtectStep({
           const exists = existingNames.has(packPolicyName(p));
           const on = exists || chosen.includes(p.id);
           return (
-            <label key={p.id} className="card protect-choice tpl-card" data-on={on}>
+            <label
+              key={p.id}
+              className="card protect-choice tpl-card"
+              data-on={on}
+            >
               <input
                 type="checkbox"
                 checked={on}
@@ -956,9 +984,7 @@ function ProtectStep({
 
       {isAdmin ? (
         <div className="onboarding-row">
-          <InfoTooltip
-            text="Creates these packs' policies in Simulate and publishes them, unless publishing needs a second approver: devices record what each would have done, and nobody is warned or blocked."
-          >
+          <InfoTooltip text="Creates these packs' policies in Simulate and publishes them, unless publishing needs a second approver: devices record what each would have done, and nobody is warned or blocked.">
             <Button
               type="button"
               intent="approve"
@@ -995,12 +1021,7 @@ function ProtectStep({
                 ? `Switched on and published as v${published.version}. Devices pick it up within a minute.`
                 : stepDetail(state, "publish_bundle")}
             </span>
-            <Button
-              type="button"
-              size="sm"
-              intent="approve"
-              onClick={next}
-            >
+            <Button type="button" size="sm" intent="approve" onClick={next}>
               Next: send a test event
             </Button>
           </div>
@@ -1054,9 +1075,9 @@ function TestStep({
       />
       <ol className="test-steps">
         <li>
-          On the laptop you added, <strong>download this file</strong> (it
-          lands in Downloads), or copy the text and save it in Documents or on
-          the Desktop.
+          On the laptop you added, <strong>download this file</strong> (it lands
+          in Downloads), or copy the text and save it in Documents or on the
+          Desktop.
         </li>
         <li>
           Or paste it into an AI assistant or a web form in a browser with the
@@ -1071,12 +1092,7 @@ function TestStep({
         <Button type="button" intent="export" onClick={download}>
           Download {TEST_FILE_NAME}
         </Button>
-        <Button
-          type="button"
-          variant="outline"
-          intent="neutral"
-          onClick={copy}
-        >
+        <Button type="button" variant="outline" intent="neutral" onClick={copy}>
           {copied ? "Copied" : "Copy the text"}
         </Button>
       </div>
@@ -1161,8 +1177,17 @@ function TeamStep({ state }: { state: OnboardingState | undefined }) {
  * looks the record up in DNS. A verified domain counts as corporate and
  * lets the sign-in page find this workspace from an address there.
  */
-function DomainStep({ isAdmin, reload }: { isAdmin: boolean; reload: () => void }) {
-  const domains = useAsync(() => (isAdmin ? domainsApi.list() : Promise.resolve([])), [isAdmin]);
+function DomainStep({
+  isAdmin,
+  reload,
+}: {
+  isAdmin: boolean;
+  reload: () => void;
+}) {
+  const domains = useAsync(
+    () => (isAdmin ? domainsApi.list() : Promise.resolve([])),
+    [isAdmin],
+  );
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState<string | undefined>();
   const [err, setErr] = useState<string | undefined>();
@@ -1216,7 +1241,9 @@ function DomainStep({ isAdmin, reload }: { isAdmin: boolean; reload: () => void 
   if (!isAdmin) {
     return (
       <div className="ck-body onboarding-card">
-        <p className="onboarding-text">Verifying a domain is done by an owner or admin.</p>
+        <p className="onboarding-text">
+          Verifying a domain is done by an owner or admin.
+        </p>
       </div>
     );
   }
@@ -1228,11 +1255,17 @@ function DomainStep({ isAdmin, reload }: { isAdmin: boolean; reload: () => void 
         sub="Add the domain your people's email addresses use, publish the TXT record shown at your DNS provider, then press Verify. DNS changes can take up to an hour to appear."
       />
       {(domains.data ?? []).map((d) => (
-        <div key={d.id} className="grid gap-2 rounded-lg border border-border p-3" data-testid="domain-row">
+        <div
+          key={d.id}
+          className="grid gap-2 rounded-lg border border-border p-3"
+          data-testid="domain-row"
+        >
           <div className="flex flex-wrap items-center gap-2">
             <strong className="text-foreground">{d.domain}</strong>
             {d.verified_at ? (
-              <StatusChip tone="success">Verified {absoluteTime(d.verified_at)}</StatusChip>
+              <StatusChip tone="success">
+                Verified {absoluteTime(d.verified_at)}
+              </StatusChip>
             ) : (
               <StatusChip tone="warning">Not verified yet</StatusChip>
             )}
@@ -1271,7 +1304,9 @@ function DomainStep({ isAdmin, reload }: { isAdmin: boolean; reload: () => void 
                 <dd className="m-0 mono break-all">{d.record_value}</dd>
               </dl>
               {d.last_error ? (
-                <p className="m-0 text-[12.5px] text-tone-danger-fg">{d.last_error}</p>
+                <p className="m-0 text-[12.5px] text-tone-danger-fg">
+                  {d.last_error}
+                </p>
               ) : null}
               <div className="flex flex-wrap gap-2">
                 <InfoTooltip text="Looks up the TXT records at this domain now; it is verified only if one carries exactly the value above.">
@@ -1288,7 +1323,9 @@ function DomainStep({ isAdmin, reload }: { isAdmin: boolean; reload: () => void 
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => void navigator.clipboard?.writeText(d.record_value)}
+                  onClick={() =>
+                    void navigator.clipboard?.writeText(d.record_value)
+                  }
                 >
                   Copy value
                 </Button>
@@ -1311,7 +1348,11 @@ function DomainStep({ isAdmin, reload }: { isAdmin: boolean; reload: () => void 
           value={input}
           onChange={(e) => setInput(e.target.value)}
         />
-        <Button type="submit" variant="outline" disabled={!input.trim() || busy !== undefined}>
+        <Button
+          type="submit"
+          variant="outline"
+          disabled={!input.trim() || busy !== undefined}
+        >
           {busy === "add" ? "Adding…" : "Add domain"}
         </Button>
       </form>
@@ -1330,7 +1371,10 @@ function DomainStep({ isAdmin, reload }: { isAdmin: boolean; reload: () => void 
               The removal is recorded in the audit log.
             </DialogDescription>
           </DialogHeader>
-          <label htmlFor="domain-remove-reason" className="text-[13px] font-medium">
+          <label
+            htmlFor="domain-remove-reason"
+            className="text-[13px] font-medium"
+          >
             Reason (optional, recorded in the audit log)
           </label>
           <Textarea

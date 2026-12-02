@@ -16,21 +16,21 @@ import (
 
 // DailyRow is one date's fleet compliance snapshot.
 type DailyRow struct {
-	Date               time.Time `json:"date"`
-	Compliant          int       `json:"compliant"`
-	Missing            int       `json:"missing"`
-	UpdatesAvailable   int       `json:"updates_available"`
-	OutOfSupport       int       `json:"out_of_support"`
-	RestartNeeded      int       `json:"restart_needed"`
-	Failed             int       `json:"failed"`
-	NotCompliant       int       `json:"not_compliant"`
-	Offline            int       `json:"offline"`
-	InventoryStale     int       `json:"inventory_stale"`
-	LostAfterInstall   int       `json:"lost_after_install"`
+	Date                time.Time `json:"date"`
+	Compliant           int       `json:"compliant"`
+	Missing             int       `json:"missing"`
+	UpdatesAvailable    int       `json:"updates_available"`
+	OutOfSupport        int       `json:"out_of_support"`
+	RestartNeeded       int       `json:"restart_needed"`
+	Failed              int       `json:"failed"`
+	NotCompliant        int       `json:"not_compliant"`
+	Offline             int       `json:"offline"`
+	InventoryStale      int       `json:"inventory_stale"`
+	LostAfterInstall    int       `json:"lost_after_install"`
 	WaitingFirstCheckin int       `json:"waiting_first_checkin"`
-	Retired            int       `json:"retired"`
-	Total              int       `json:"total"`
-	CompliancePct      *float64  `json:"compliance_pct"`
+	Retired             int       `json:"retired"`
+	Total               int       `json:"total"`
+	CompliancePct       *float64  `json:"compliance_pct"`
 }
 
 // --- Public API -------------------------------------------------------------

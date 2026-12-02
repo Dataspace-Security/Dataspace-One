@@ -305,11 +305,7 @@ export const CONSENT_LABEL: Record<RemoteConsent, string> = {
 };
 
 export type SessionStatusKey =
-  | "live"
-  | "waiting"
-  | "declined"
-  | "timed_out"
-  | "ended";
+  "live" | "waiting" | "declined" | "timed_out" | "ended";
 
 /**
  * Where a session stands, as the list's Status chip says it. A request the
@@ -323,7 +319,8 @@ export function sessionStatus(s: RemoteSession): {
   label: string;
   tone: "danger" | "warning" | "neutral" | "info";
 } {
-  if (s.state === "active") return { key: "live", label: "Live", tone: "danger" };
+  if (s.state === "active")
+    return { key: "live", label: "Live", tone: "danger" };
   if (s.state === "denied")
     return { key: "declined", label: "Declined", tone: "warning" };
   if (s.state === "timed_out")
@@ -384,7 +381,9 @@ export function lengthWords(secs: number): string {
 /** How long a live session has been running ("12 min"), from its start. */
 export function liveLength(s: RemoteSession, now: number = Date.now()): string {
   if (!s.started_at) return "";
-  return lengthWords(Math.max(0, Math.round((now - Date.parse(s.started_at)) / 1000)));
+  return lengthWords(
+    Math.max(0, Math.round((now - Date.parse(s.started_at)) / 1000)),
+  );
 }
 
 /** "Today 10:41", "Yesterday 18:02", "25 Nov 09:12": when a session was
@@ -392,8 +391,12 @@ export function liveLength(s: RemoteSession, now: number = Date.now()): string {
 export function whenWords(iso: string, now: Date = new Date()): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const time = d.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  const day = (x: Date) =>
+    new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = Math.round((day(now) - day(d)) / 86_400_000);
   if (diff === 0) return `Today ${time}`;
   if (diff === 1) return `Yesterday ${time}`;

@@ -20,7 +20,7 @@ import (
 
 // ReportPackRedaction is the tenant's key record.
 type ReportPackRedaction struct {
-	TenantID uuid.UUID    `json:"-"`
+	TenantID uuid.UUID `json:"-"`
 	// KeySealed is the 32-byte key, sealed under the deployment key
 	// (pki.Sealer). Never the plaintext.
 	KeySealed []byte `json:"-"`

@@ -164,13 +164,17 @@ describe("Agent version", () => {
     // Promote asks first: the ring, the evidence, and a reason for the audit row.
     fireEvent.click(screen.getByText("Promote to the next ring"));
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getAllByText(/Promote agent 1\.2\.0 to the/).length).toBeGreaterThan(0);
+    expect(
+      within(dialog).getAllByText(/Promote agent 1\.2\.0 to the/).length,
+    ).toBeGreaterThan(0);
     expect(within(dialog).getByText(/run 1\.2\.0/)).toBeTruthy();
     expect(m.promote).not.toHaveBeenCalled();
     fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "pilot looks fine" },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: /^Promote to/ }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: /^Promote to/ }),
+    );
     await waitFor(() =>
       expect(m.promote).toHaveBeenCalledWith("u-1", false, "pilot looks fine"),
     );
@@ -238,9 +242,15 @@ describe("Agent version", () => {
     fireEvent.change(within(dialog).getByLabelText("Reason"), {
       target: { value: "the failures are a known proxy issue" },
     });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Promote anyway" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Promote anyway" }),
+    );
     await waitFor(() =>
-      expect(m.promote).toHaveBeenCalledWith("u-1", true, "the failures are a known proxy issue"),
+      expect(m.promote).toHaveBeenCalledWith(
+        "u-1",
+        true,
+        "the failures are a known proxy issue",
+      ),
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 

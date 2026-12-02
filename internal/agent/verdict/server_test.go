@@ -20,7 +20,9 @@ import (
 // deciderFunc adapts a function to the Decider interface.
 type deciderFunc func(collector.Observation) (verdict.Result, error)
 
-func (f deciderFunc) Evaluate(_ context.Context, obs collector.Observation) (verdict.Result, error) { return f(obs) }
+func (f deciderFunc) Evaluate(_ context.Context, obs collector.Observation) (verdict.Result, error) {
+	return f(obs)
+}
 
 // blockAll is the decider a policy that stops everything would produce.
 func blockAll() deciderFunc {
@@ -74,7 +76,6 @@ func start(t *testing.T, d verdict.Decider, budget time.Duration) *harness {
 
 	return &harness{server: srv, conn: conn, cancel: cancel}
 }
-
 
 // ask sends one request and waits for its answer.
 func (h *harness) ask(t *testing.T, req verdict.Request) verdict.Response {
@@ -146,7 +147,7 @@ func TestDeciderSeesTheBudget(t *testing.T) {
 		t.Fatalf("decision = %d, want allow", resp.Decision)
 	}
 	if !p.hasDeadline {
-		t.Error("the decider's context does not carry the channel's decision budget; "+
+		t.Error("the decider's context does not carry the channel's decision budget; " +
 			"a recording decider cannot detect a fail-open timeout")
 	}
 	if p.err != nil {

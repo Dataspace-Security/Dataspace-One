@@ -1,4 +1,3 @@
-
 package main
 
 import (
@@ -6,8 +5,8 @@ import (
 	"os"
 
 	"github.com/dataspace-security/dssone/internal/patch/acquire"
-	"github.com/dataspace-security/dssone/internal/patch/trust"
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
+	"github.com/dataspace-security/dssone/internal/patch/trust"
 )
 
 // acquireCommands is the dispatch table for `dssonectl acquire <subcommand>`.

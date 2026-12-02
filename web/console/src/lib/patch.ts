@@ -285,11 +285,7 @@ export function localToRFC3339(value: string): string {
 }
 
 export type RolloutAction =
-  | "pause"
-  | "resume"
-  | "cancel"
-  | "advance"
-  | "advance-all";
+  "pause" | "resume" | "cancel" | "advance" | "advance-all";
 
 /**
  * The rollout controls a deployment offers, in the order they are shown.

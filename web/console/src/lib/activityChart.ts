@@ -72,7 +72,15 @@ export interface ActivitySplit {
   hasChannelSplit: true;
 }
 
-const WEEKDAYS: readonly string[] = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const WEEKDAYS: readonly string[] = [
+  "Sun",
+  "Mon",
+  "Tue",
+  "Wed",
+  "Thu",
+  "Fri",
+  "Sat",
+];
 const WEEKDAYS_FULL = [
   "Sunday",
   "Monday",
@@ -144,7 +152,12 @@ export const SERIES_LABELS: Readonly<Record<SeriesKey, string>> = {
  * current one (this hour, today), the one the chart labels "now" / "Today";
  * the Overview's peak line reads the same helper so the two never disagree.
  */
-export function bucketStart(range: Range, index: number, count: number, now: Date): Date {
+export function bucketStart(
+  range: Range,
+  index: number,
+  count: number,
+  now: Date,
+): Date {
   const d = new Date(now);
   if (range === "24h") {
     // Rolling window of hour buckets ending at the current hour.
@@ -160,7 +173,10 @@ export function bucketStart(range: Range, index: number, count: number, now: Dat
 
 function dayLabel(d: Date, isLast: boolean): BucketLabel {
   if (isLast) return ["Today", ""];
-  return [WEEKDAYS[d.getDay()] ?? "?", `${d.getDate()} ${MONTHS[d.getMonth()] ?? ""}`];
+  return [
+    WEEKDAYS[d.getDay()] ?? "?",
+    `${d.getDate()} ${MONTHS[d.getMonth()] ?? ""}`,
+  ];
 }
 
 function hourLabel(d: Date, isLast: boolean): BucketLabel {
@@ -185,7 +201,11 @@ export function makeBuckets(args: {
   const now = args.now ?? new Date();
   const count = BUCKETS[range];
 
-  const read = (series: Partial<Record<ChannelKey, number[]>> | undefined, c: ChannelKey, i: number): number => {
+  const read = (
+    series: Partial<Record<ChannelKey, number[]>> | undefined,
+    c: ChannelKey,
+    i: number,
+  ): number => {
     const v = series?.[c]?.[i];
     return typeof v === "number" && Number.isFinite(v) ? v : 0;
   };
@@ -194,7 +214,8 @@ export function makeBuckets(args: {
   for (let i = 0; i < count; i++) {
     const d = bucketStart(range, i, count, now);
     const isLast = i === count - 1;
-    const label: BucketLabel = range === "24h" ? hourLabel(d, isLast) : dayLabel(d, isLast);
+    const label: BucketLabel =
+      range === "24h" ? hourLabel(d, isLast) : dayLabel(d, isLast);
 
     const browser = read(channels, "browser", i);
     const email = read(channels, "email", i);
@@ -415,7 +436,10 @@ function deltaArrow(percent: number): string {
  * The card's header figures: total, peak bucket, average/day, and the signed
  * delta against the previous period ("↑ 12% vs previous 7 days").
  */
-export function summarize(buckets: ActivityBucket[], range: Range): ActivitySummary {
+export function summarize(
+  buckets: ActivityBucket[],
+  range: Range,
+): ActivitySummary {
   let total = 0;
   let prevTotal = 0;
   let peak: { value: number; t: string; label: BucketLabel } | null = null;
@@ -435,7 +459,11 @@ export function summarize(buckets: ActivityBucket[], range: Range): ActivitySumm
   // Only against a previous period the data actually has.
   if (Number.isFinite(prevTotal) && (total > 0 || prevTotal > 0)) {
     const percent =
-      prevTotal > 0 ? Math.round(((total - prevTotal) / prevTotal) * 100) : total > 0 ? 100 : 0;
+      prevTotal > 0
+        ? Math.round(((total - prevTotal) / prevTotal) * 100)
+        : total > 0
+          ? 100
+          : 0;
     delta = {
       percent,
       signedText: deltaArrow(percent),
@@ -457,7 +485,8 @@ export function summarize(buckets: ActivityBucket[], range: Range): ActivitySumm
 
 /** "218 events over 7 days, peak Monday 23 November with 47, up 12 percent". */
 export function ariaLabel(summary: ActivitySummary, range: Range): string {
-  const span = range === "24h" ? "24 hours" : range === "7d" ? "7 days" : "30 days";
+  const span =
+    range === "24h" ? "24 hours" : range === "7d" ? "7 days" : "30 days";
   let s = `${summary.total} event${summary.total === 1 ? "" : "s"} over ${span}`;
   if (summary.peak && summary.peak.value > 0) {
     const d = new Date(summary.peak.t);
@@ -470,8 +499,10 @@ export function ariaLabel(summary: ActivitySummary, range: Range): string {
           }`;
     s += `, peak ${peakLabel} with ${summary.peak.value}`;
     if (summary.delta) {
-      if (summary.delta.percent > 0) s += `, up ${Math.abs(summary.delta.percent)} percent`;
-      else if (summary.delta.percent < 0) s += `, down ${Math.abs(summary.delta.percent)} percent`;
+      if (summary.delta.percent > 0)
+        s += `, up ${Math.abs(summary.delta.percent)} percent`;
+      else if (summary.delta.percent < 0)
+        s += `, down ${Math.abs(summary.delta.percent)} percent`;
       else s += ", no change";
     }
   } else {

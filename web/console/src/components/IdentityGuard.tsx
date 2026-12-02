@@ -197,14 +197,11 @@ function IdleWatch({
             unless you stay.
           </p>
           <div className="identity-actions">
-            <Button variant="default"
-              type="button"
-              autoFocus
-              onClick={stay}
-            >
+            <Button variant="default" type="button" autoFocus onClick={stay}>
               Stay signed in
             </Button>
-            <Button variant="outline"
+            <Button
+              variant="outline"
               type="button"
               onClick={() => {
                 out.current = true;

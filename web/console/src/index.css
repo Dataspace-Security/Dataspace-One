@@ -199,16 +199,56 @@
      toward its own border, so a lime button stays lime on hover rather
      than turning to the generic teal accent. Resolves per theme because
      both inputs are set per theme. */
-  --color-intent-neutral-hover: color-mix(in srgb, var(--intent-neutral) 72%, var(--intent-neutral-border));
-  --color-intent-approve-hover: color-mix(in srgb, var(--intent-approve) 72%, var(--intent-approve-border));
-  --color-intent-export-hover: color-mix(in srgb, var(--intent-export) 72%, var(--intent-export-border));
-  --color-intent-refresh-hover: color-mix(in srgb, var(--intent-refresh) 72%, var(--intent-refresh-border));
-  --color-intent-share-hover: color-mix(in srgb, var(--intent-share) 72%, var(--intent-share-border));
-  --color-intent-configure-hover: color-mix(in srgb, var(--intent-configure) 72%, var(--intent-configure-border));
-  --color-intent-help-hover: color-mix(in srgb, var(--intent-help) 72%, var(--intent-help-border));
-  --color-intent-remote-hover: color-mix(in srgb, var(--intent-remote) 72%, var(--intent-remote-border));
-  --color-intent-undo-hover: color-mix(in srgb, var(--intent-undo) 72%, var(--intent-undo-border));
-  --color-intent-danger-hover: color-mix(in srgb, var(--intent-danger) 72%, var(--intent-danger-border));
+  --color-intent-neutral-hover: color-mix(
+    in srgb,
+    var(--intent-neutral) 72%,
+    var(--intent-neutral-border)
+  );
+  --color-intent-approve-hover: color-mix(
+    in srgb,
+    var(--intent-approve) 72%,
+    var(--intent-approve-border)
+  );
+  --color-intent-export-hover: color-mix(
+    in srgb,
+    var(--intent-export) 72%,
+    var(--intent-export-border)
+  );
+  --color-intent-refresh-hover: color-mix(
+    in srgb,
+    var(--intent-refresh) 72%,
+    var(--intent-refresh-border)
+  );
+  --color-intent-share-hover: color-mix(
+    in srgb,
+    var(--intent-share) 72%,
+    var(--intent-share-border)
+  );
+  --color-intent-configure-hover: color-mix(
+    in srgb,
+    var(--intent-configure) 72%,
+    var(--intent-configure-border)
+  );
+  --color-intent-help-hover: color-mix(
+    in srgb,
+    var(--intent-help) 72%,
+    var(--intent-help-border)
+  );
+  --color-intent-remote-hover: color-mix(
+    in srgb,
+    var(--intent-remote) 72%,
+    var(--intent-remote-border)
+  );
+  --color-intent-undo-hover: color-mix(
+    in srgb,
+    var(--intent-undo) 72%,
+    var(--intent-undo-border)
+  );
+  --color-intent-danger-hover: color-mix(
+    in srgb,
+    var(--intent-danger) 72%,
+    var(--intent-danger-border)
+  );
 
   /* Selection, hero glow pair and the page glow (DESIGN-SYSTEM §2, §5, §7). */
   --color-selection: var(--selection);
@@ -259,11 +299,13 @@
   /* The scrim behind dialogs and sheets (the mockups' .scrim, both themes),
      drawn with a 2 px backdrop blur by the overlay components. */
   --overlay: rgba(2, 6, 23, 0.45);
-  --shadow-sm: 0 1px 2px rgba(10, 60, 72, 0.05), 0 2px 10px rgba(10, 60, 72, 0.045);
+  --shadow-sm:
+    0 1px 2px rgba(10, 60, 72, 0.05), 0 2px 10px rgba(10, 60, 72, 0.045);
   /* A dialog's lift (mockup .dlg); a side sheet adds a 1 px teal ring at
      28 % (mockup .sheet). --primary resolves per theme on this element. */
   --shadow-overlay: 0 24px 64px -12px rgba(0, 0, 0, 0.35);
-  --shadow-sheet: 0 0 0 1px color-mix(in srgb, var(--primary) 28%, transparent),
+  --shadow-sheet:
+    0 0 0 1px color-mix(in srgb, var(--primary) 28%, transparent),
     0 24px 64px -12px rgba(0, 0, 0, 0.35);
 
   /* Brand (DESIGN-SYSTEM §2). */
@@ -447,9 +489,15 @@
   --iconbtn-border: #cbe7ed;
   --iconbtn-foreground: #0a6f80;
   --search-bg: var(--card);
-  --brand-gradient: linear-gradient(100deg, #076f80 0%, #3e4ccb 60%, #0b7a5c 100%);
+  --brand-gradient: linear-gradient(
+    100deg,
+    #076f80 0%,
+    #3e4ccb 60%,
+    #0b7a5c 100%
+  );
   /* The page glow, over the panel's --background (DESIGN-SYSTEM §2). */
-  --shell-glow: radial-gradient(
+  --shell-glow:
+    radial-gradient(
       1200px 420px at 72% -140px,
       rgba(34, 195, 220, 0.11),
       transparent 70%
@@ -482,8 +530,8 @@
     --border: rgba(148, 170, 210, 0.18);
     --input: rgba(148, 170, 210, 0.3);
     --overlay: rgba(2, 6, 23, 0.45);
-    --shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.03) inset,
-      0 2px 10px rgba(0, 0, 0, 0.25);
+    --shadow-sm:
+      0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 2px 10px rgba(0, 0, 0, 0.25);
 
     --primary: #22c3dc;
     --primary-hover: #4fd8ec;
@@ -617,13 +665,19 @@
     --sidebar-ring: #5fdcf0;
     --shell-canvas: var(--sidebar);
     --sidebar-active-ring: rgba(95, 220, 240, 0.55);
-  --iconbtn: rgba(34, 195, 220, 0.1);
-  --iconbtn-border: rgba(95, 220, 240, 0.22);
-  --iconbtn-foreground: #bff0f8;
-  --search-bg: #060a14;
-  --brand-gradient: linear-gradient(100deg, #5fdcf0 0%, #a9b4ff 55%, #6be8c8 100%);
+    --iconbtn: rgba(34, 195, 220, 0.1);
+    --iconbtn-border: rgba(95, 220, 240, 0.22);
+    --iconbtn-foreground: #bff0f8;
+    --search-bg: #060a14;
+    --brand-gradient: linear-gradient(
+      100deg,
+      #5fdcf0 0%,
+      #a9b4ff 55%,
+      #6be8c8 100%
+    );
     /* The page glow, quiet in the dark canvas (DESIGN-SYSTEM §2). */
-    --shell-glow: radial-gradient(
+    --shell-glow:
+      radial-gradient(
         1200px 420px at 72% -140px,
         rgba(34, 195, 220, 0.07),
         transparent 70%
@@ -656,8 +710,8 @@
   --border: rgba(148, 170, 210, 0.18);
   --input: rgba(148, 170, 210, 0.3);
   --overlay: rgba(2, 6, 23, 0.45);
-  --shadow-sm: 0 1px 0 rgba(255, 255, 255, 0.03) inset,
-    0 2px 10px rgba(0, 0, 0, 0.25);
+  --shadow-sm:
+    0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 2px 10px rgba(0, 0, 0, 0.25);
 
   --primary: #22c3dc;
   --primary-hover: #4fd8ec;
@@ -795,9 +849,15 @@
   --iconbtn-border: rgba(95, 220, 240, 0.22);
   --iconbtn-foreground: #bff0f8;
   --search-bg: #060a14;
-  --brand-gradient: linear-gradient(100deg, #5fdcf0 0%, #a9b4ff 55%, #6be8c8 100%);
+  --brand-gradient: linear-gradient(
+    100deg,
+    #5fdcf0 0%,
+    #a9b4ff 55%,
+    #6be8c8 100%
+  );
   /* The page glow, quiet in the dark canvas (DESIGN-SYSTEM §2). */
-  --shell-glow: radial-gradient(
+  --shell-glow:
+    radial-gradient(
       1200px 420px at 72% -140px,
       rgba(34, 195, 220, 0.07),
       transparent 70%
@@ -874,23 +934,29 @@ tr:hover .row-menu-trigger {
  */
 @media (prefers-reduced-motion: no-preference) {
   :is(
-      [data-slot="dialog-overlay"],
-      [data-slot="alert-dialog-overlay"],
-      [data-slot="sheet-overlay"]
-    )[data-state="open"] {
+    [data-slot="dialog-overlay"],
+    [data-slot="alert-dialog-overlay"],
+    [data-slot="sheet-overlay"]
+  )[data-state="open"] {
     animation: dss-fade-in 0.18s ease-out;
   }
   :is(
-      [data-slot="dialog-overlay"],
-      [data-slot="alert-dialog-overlay"],
-      [data-slot="sheet-overlay"]
-    )[data-state="closed"] {
+    [data-slot="dialog-overlay"],
+    [data-slot="alert-dialog-overlay"],
+    [data-slot="sheet-overlay"]
+  )[data-state="closed"] {
     animation: dss-fade-out 0.15s ease-in forwards;
   }
-  :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-state="open"] {
+  :is(
+    [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"]
+  )[data-state="open"] {
     animation: dss-dialog-in 0.18s ease-out;
   }
-  :is([data-slot="dialog-content"], [data-slot="alert-dialog-content"])[data-state="closed"] {
+  :is(
+    [data-slot="dialog-content"],
+    [data-slot="alert-dialog-content"]
+  )[data-state="closed"] {
     animation: dss-dialog-out 0.15s ease-in forwards;
   }
   [data-slot="sheet-content"][data-state="open"] {
@@ -970,7 +1036,11 @@ tr:hover .row-menu-trigger {
   --tile-c4-bg: color-mix(in srgb, var(--tile-c4-fg) 12%, transparent);
   --tile-c5-bg: color-mix(in srgb, var(--tile-c5-fg) 12%, transparent);
   --tile-c6-bg: color-mix(in srgb, var(--tile-c6-fg) 12%, transparent);
-  --tile-primary-bg: color-mix(in srgb, var(--tile-primary-fg) 12%, transparent);
+  --tile-primary-bg: color-mix(
+    in srgb,
+    var(--tile-primary-fg) 12%,
+    transparent
+  );
   --tile-ok-bg: color-mix(in srgb, var(--tile-ok-fg) 12%, transparent);
   --tile-warn-bg: color-mix(in srgb, var(--tile-warn-fg) 12%, transparent);
   --tile-danger-bg: color-mix(in srgb, var(--tile-danger-fg) 12%, transparent);

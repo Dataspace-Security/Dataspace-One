@@ -129,7 +129,8 @@ export const LEGAL_HOLD_RELEASE_TITLE = "Release the legal hold?";
 export const LEGAL_HOLD_RELEASE_BODY =
   "Retention deletion resumes on its normal schedule: the next sweep deletes whatever is past its window, including records kept only because of the hold. That cannot be undone.";
 
-export const LEGAL_HOLD_PLACED = "Legal hold placed. Retention deletes nothing it covers until it is released.";
+export const LEGAL_HOLD_PLACED =
+  "Legal hold placed. Retention deletes nothing it covers until it is released.";
 export const LEGAL_HOLD_RELEASED =
   "Legal hold released. Retention deletion resumes on its normal schedule.";
 

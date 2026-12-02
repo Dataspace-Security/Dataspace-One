@@ -248,11 +248,11 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 			// rising counter, so restarts never re-alert.
 			VerdictOverloads: hb.Health.VerdictOverload,
 			ShimHealthy:      hb.Health.ShimHealthy,
-			SpoolBytes:     hb.Health.SpoolBytes,
-			UptimeSeconds:  hb.Health.UptimeSeconds,
-			RSSBytes:       hb.Health.RSSBytes,
-			CPUPercent:     hb.Health.CPUPercent,
-			SpoolDepth:     hb.Health.SpoolDepth,
+			SpoolBytes:       hb.Health.SpoolBytes,
+			UptimeSeconds:    hb.Health.UptimeSeconds,
+			RSSBytes:         hb.Health.RSSBytes,
+			CPUPercent:       hb.Health.CPUPercent,
+			SpoolDepth:       hb.Health.SpoolDepth,
 			// Clamped: this one is added to a stored total rather than
 			// overwriting it, so a negative would let an endpoint erase its own
 			// record of having lost data.

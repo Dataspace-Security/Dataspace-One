@@ -35,10 +35,16 @@ export function Trust() {
         <span className="mono muted status-bar-note">public, no sign-in</span>
         <span className="status-bar-grow" />
         <ThemeToggle />
-        <Link className={buttonVariants({ variant: "outline", size: "sm" })} to="/status">
+        <Link
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+          to="/status"
+        >
           Status
         </Link>
-        <Link className={buttonVariants({ variant: "outline", size: "sm" })} to="/">
+        <Link
+          className={buttonVariants({ variant: "outline", size: "sm" })}
+          to="/"
+        >
           Console
         </Link>
       </header>

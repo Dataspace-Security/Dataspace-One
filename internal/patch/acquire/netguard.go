@@ -1,4 +1,3 @@
-
 package acquire
 
 // Network guard for the acquisition host (findings H-6 / L-20).

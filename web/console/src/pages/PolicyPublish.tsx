@@ -58,7 +58,11 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { Hint } from "@/components/ui/hint";
 import { OwnBundleNote } from "../components/OwnBundleNote";
 
@@ -82,7 +86,8 @@ const CARD = "min-w-0 rounded-lg border border-border bg-card shadow-sm";
 const NOTE = "m-0 text-[12.5px] leading-normal text-foreground-secondary";
 const SELECT =
   "h-9 min-w-0 rounded-md border border-input bg-card px-2.5 text-sm text-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
-const SECTION_TITLE = "m-0 text-xs font-semibold tracking-[0.02em] text-foreground-secondary";
+const SECTION_TITLE =
+  "m-0 text-xs font-semibold tracking-[0.02em] text-foreground-secondary";
 
 /* --- The pending-changes bar --------------------------------------------- */
 
@@ -173,7 +178,9 @@ export function PendingBar({
           <Hint text={PREVIEW_HINT}>
             <span
               className="inline-flex"
-              tabIndex={previewBusy || pending.policy_count === 0 ? 0 : undefined}
+              tabIndex={
+                previewBusy || pending.policy_count === 0 ? 0 : undefined
+              }
             >
               <Button
                 type="button"
@@ -257,13 +264,18 @@ export function ImpactPreview({ preview }: { preview: SimulationResult }) {
         strictest matching policy applied across every enabled policy.
       </p>
       <div className="grid gap-2 sm:grid-cols-3">
-        <MiniStat label="Would act on" value={preview.matched.toLocaleString()} />
+        <MiniStat
+          label="Would act on"
+          value={preview.matched.toLocaleString()}
+        />
         <MiniStat
           label="Newly blocked"
           value={preview.newly_blocked.toLocaleString()}
           attention={preview.newly_blocked > 0}
           note={
-            preview.newly_blocked > 0 ? "permitted today" : "nothing new stopped"
+            preview.newly_blocked > 0
+              ? "permitted today"
+              : "nothing new stopped"
           }
         />
         <MiniStat
@@ -305,7 +317,10 @@ function RuleDiff({ before, after }: { before: unknown; after: unknown }) {
                 : "text-foreground-secondary",
           )}
         >
-          <span className="inline-block w-[1.5ch] select-none" aria-hidden="true">
+          <span
+            className="inline-block w-[1.5ch] select-none"
+            aria-hidden="true"
+          >
             {l.op}
           </span>
           {l.op === "+" ? (
@@ -338,7 +353,9 @@ function ChangeRow({ change }: { change: BundleChange }) {
           className="min-w-0 break-words font-semibold"
           title={change.kind === "detector_off" ? change.name : undefined}
         >
-          {change.kind === "detector_off" ? detectorShort(change.name) : change.name}
+          {change.kind === "detector_off"
+            ? detectorShort(change.name)
+            : change.name}
         </strong>
         {change.summary && change.kind !== "detector_off" ? (
           <span className="text-foreground-secondary">{change.summary}</span>
@@ -514,8 +531,8 @@ export function ReviewPublishSheet({
                 Review &amp; publish
               </SheetTitle>
               <SheetDescription className="sr-only">
-                Everything this publish changes, its effect on recent
-                activity, how it spreads and the change note.
+                Everything this publish changes, its effect on recent activity,
+                how it spreads and the change note.
               </SheetDescription>
             </div>
             <Button
@@ -552,7 +569,9 @@ export function ReviewPublishSheet({
             </select>
             {groupID ? (
               <OwnBundleNote
-                version={groups.find((g) => g.ID === groupID)?.own_bundle_version}
+                version={
+                  groups.find((g) => g.ID === groupID)?.own_bundle_version
+                }
               />
             ) : null}
           </div>

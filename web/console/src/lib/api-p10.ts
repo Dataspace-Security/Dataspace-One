@@ -72,7 +72,9 @@ export async function agentInstallers(
   if (!r.ok) throw new Error(`Couldn't read the installer list (${r.status})`);
   const m = (await r.json()) as InstallersManifest;
   if (!m || m.schema !== 1 || !Array.isArray(m.installers)) {
-    throw new Error("This server's installer list is in a format this console can't read");
+    throw new Error(
+      "This server's installer list is in a format this console can't read",
+    );
   }
   return m;
 }

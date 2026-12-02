@@ -53,7 +53,10 @@ export function EmployeeExplanationCard({
     setError(undefined);
     setDone(false);
     try {
-      const e = await selfServiceApi.setPolicyExplanation(policyId, text.trim());
+      const e = await selfServiceApi.setPolicyExplanation(
+        policyId,
+        text.trim(),
+      );
       setSaved(e.body);
       setText(e.body);
       setMeta({ at: e.updated_at, by: e.updated_by_email });
@@ -70,15 +73,19 @@ export function EmployeeExplanationCard({
   return (
     <section className={className} aria-labelledby="pe-explain">
       <div className="mb-1 flex items-center gap-2">
-        <MessageCircleQuestion size={16} aria-hidden="true" className="text-primary" />
+        <MessageCircleQuestion
+          size={16}
+          aria-hidden="true"
+          className="text-primary"
+        />
         <h3 id="pe-explain" className="m-0 text-[15px] font-semibold">
           Why it exists, for employees
         </h3>
       </div>
       <p className="m-0 mb-3 text-[13px] text-foreground-secondary">
         Shown under this policy&rsquo;s name on the My activity page of the
-        people it applies to. Say why it exists and what is fine instead.
-        Saving it changes no rule and publishes nothing.
+        people it applies to. Say why it exists and what is fine instead. Saving
+        it changes no rule and publishes nothing.
       </p>
       <Textarea
         aria-label="Why it exists, for employees"

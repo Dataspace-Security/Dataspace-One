@@ -168,7 +168,9 @@ describe("Segmented, selected", () => {
     expect(on.className).toContain("from-primary");
     expect(on.className).toContain("text-primary-foreground");
     expect(off.className).not.toContain("from-primary");
-    expect(off.className).toContain("hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]");
+    expect(off.className).toContain(
+      "hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)]",
+    );
   });
 });
 
@@ -184,7 +186,12 @@ describe("Top-bar account menu", () => {
             ? {
                 current: "2026.11.1",
                 releases: [
-                  { version: "2026.11.1", date: "2026-11-27", title: "Rail footer", items: [] },
+                  {
+                    version: "2026.11.1",
+                    date: "2026-11-27",
+                    title: "Rail footer",
+                    items: [],
+                  },
                 ],
               }
             : null;
@@ -197,16 +204,22 @@ describe("Top-bar account menu", () => {
     const trigger = screen.getByRole("button", { name: "Account menu" });
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false });
     const item = await screen.findByRole("menuitem", { name: /What changed/ });
-    await vi.waitFor(() => expect(item.getAttribute("data-disabled")).toBeNull());
+    await vi.waitFor(() =>
+      expect(item.getAttribute("data-disabled")).toBeNull(),
+    );
     fireEvent.click(item);
     // The menu closes; the release-notes panel is open.
-    expect(await screen.findByRole("dialog", { name: /What changed|Release/i })).toBeTruthy();
+    expect(
+      await screen.findByRole("dialog", { name: /What changed|Release/i }),
+    ).toBeTruthy();
     expect(screen.queryByRole("menu")).toBeNull();
   });
 });
 
 describe("the licence pill", () => {
-  function withLicense(license: { licensed: boolean; environment?: string } | null) {
+  function withLicense(
+    license: { licensed: boolean; environment?: string } | null,
+  ) {
     viewport([]);
     render(
       <TooltipProvider>
@@ -255,7 +268,13 @@ describe("the licence pill", () => {
 
   it("shows no environment chip when the server names none, never a guess", () => {
     withLicense({ licensed: false });
-    for (const name of ["Production", "Staging", "Development", "Local", "Test"])
+    for (const name of [
+      "Production",
+      "Staging",
+      "Development",
+      "Local",
+      "Test",
+    ])
       expect(screen.queryByText(name)).toBeNull();
     expect(document.querySelector(".env-pill")).toBeNull();
   });

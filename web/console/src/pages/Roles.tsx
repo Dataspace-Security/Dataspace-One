@@ -1,7 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Check, ChevronDown, Pencil, Plus } from "lucide-react";
 import { Link } from "react-router-dom";
-import { api, type RbacPendingGrant, type RbacRole, type SessionInfo } from "../lib/api";
+import {
+  api,
+  type RbacPendingGrant,
+  type RbacRole,
+  type SessionInfo,
+} from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import {
   BUILTIN_RANK,
@@ -258,12 +263,17 @@ function RolesCard({
   );
   // M-5: held edits stay marked after a reload, as Members' "Admin pending".
   const pending = useAsync(
-    () => (canRead ? api.rbacPending().catch(() => [] as RbacPendingGrant[]) : Promise.resolve([] as RbacPendingGrant[])),
+    () =>
+      canRead
+        ? api.rbacPending().catch(() => [] as RbacPendingGrant[])
+        : Promise.resolve([] as RbacPendingGrant[]),
     [canRead, version],
     { onUnauthenticated },
   );
   const pendingEdit = (name: string) =>
-    (pending.data ?? []).find((g) => g.route === "rbac.role_update" && g.role_name === name);
+    (pending.data ?? []).find(
+      (g) => g.route === "rbac.role_update" && g.role_name === name,
+    );
 
   // Bumping the version re-reads this list and the assignment card's.
   const reload = () => {
@@ -657,7 +667,9 @@ function AssignmentCard({
     { onUnauthenticated },
   );
   const pendingFor = (id: string) =>
-    (pending.data ?? []).filter((g) => g.route === "rbac.user_roles" && g.user_id === id);
+    (pending.data ?? []).filter(
+      (g) => g.route === "rbac.user_roles" && g.user_id === id,
+    );
 
   const user = (users.data ?? []).find((u) => u.id === userId);
 
@@ -743,7 +755,9 @@ function AssignmentCard({
               <option key={u.id} value={u.id}>
                 {u.display_name ? `${u.display_name} · ${u.email}` : u.email} —{" "}
                 {u.role}
-                {pendingFor(u.id).length ? " · custom role pending approval" : ""}
+                {pendingFor(u.id).length
+                  ? " · custom role pending approval"
+                  : ""}
               </option>
             ))}
           </select>
@@ -774,7 +788,11 @@ function AssignmentCard({
               <PendingMarker
                 key={g.approval_id}
                 grant={g}
-                label={g.roles?.length ? `${g.roles.join(", ")} pending approval` : "Custom role pending approval"}
+                label={
+                  g.roles?.length
+                    ? `${g.roles.join(", ")} pending approval`
+                    : "Custom role pending approval"
+                }
                 what={`Giving ${user?.email ?? "this member"} ${g.roles?.length ? `the custom role ${g.roles.join(", ")}` : "an admin-level custom role"} waits for another member of this workspace to approve it in Change approvals; the chips below show what they hold now.`}
               />
             ))}
@@ -858,8 +876,14 @@ function PendingMarker({
   what: string;
 }) {
   return (
-    <InfoTooltip text={`${what} It expires ${relativeTime(grant.expires_at)} if nobody decides it.`}>
-      <Link to="/change-approvals" className="no-underline" aria-label={`${label}: ${what}`}>
+    <InfoTooltip
+      text={`${what} It expires ${relativeTime(grant.expires_at)} if nobody decides it.`}
+    >
+      <Link
+        to="/change-approvals"
+        className="no-underline"
+        aria-label={`${label}: ${what}`}
+      >
         <StatusChip tone="warning" dot>
           {label}
         </StatusChip>

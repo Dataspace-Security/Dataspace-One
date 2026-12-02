@@ -28,7 +28,13 @@ import { FLEET_RINGS, patchLiveApi } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
 import { cn } from "@/lib/utils";
 import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -175,7 +181,11 @@ export function DeploymentsPanel({
                       {deploymentStateLabel(d.state)}
                     </ToneBadge>
                   </td>
-                  <td data-label="Policy" data-card="meta" className="text-foreground-secondary">
+                  <td
+                    data-label="Policy"
+                    data-card="meta"
+                    className="text-foreground-secondary"
+                  >
                     {d.admin_only ? "Admin only" : "Users may defer"}
                     {d.deadline ? ` · ${deadlineText(d.deadline, false)}` : ""}
                   </td>
@@ -183,7 +193,8 @@ export function DeploymentsPanel({
                     {countsSummary(d.counts) || "none yet"}
                   </td>
                   <td
-                    data-label="Created" data-card="meta"
+                    data-label="Created"
+                    data-card="meta"
                     className="text-xs whitespace-nowrap text-muted-foreground"
                     title={absoluteTime(d.created_at)}
                   >
@@ -321,7 +332,9 @@ function DeploymentDetail({
   return (
     <div className={cn(CARD, "flex min-w-0 flex-col gap-3")}>
       <div className="flex flex-wrap items-center gap-2">
-        <h2 className="m-0 text-[15px] font-semibold tracking-tight">{d.name}</h2>
+        <h2 className="m-0 text-[15px] font-semibold tracking-tight">
+          {d.name}
+        </h2>
         <ToneBadge tone={deploymentStateTone(d.state)} title={d.state_reason}>
           {deploymentStateLabel(d.state)}
         </ToneBadge>
@@ -336,14 +349,48 @@ function DeploymentDetail({
         .
       </p>
       <div className="flex flex-wrap gap-2">
-        <ToneBadge tone="info" title="Operation">{d.operation}</ToneBadge>
-        {d.emergency ? <ToneBadge tone="critical" title="Emergency deployment">emergency</ToneBadge> : null}
-        {d.ring_mode === "fleet" ? <ToneBadge tone="info" title="Ring mode">fleet · {d.speed || "standard"}</ToneBadge> : null}
-        {d.max_concurrent > 0 ? <ToneBadge tone="info" title="Concurrency cap">{d.max_concurrent} concurrent</ToneBadge> : <ToneBadge tone="info" title="Concurrency">unlimited</ToneBadge>}
-        {d.keep_apps_open ? <ToneBadge tone="info" title="Keep apps open">apps open</ToneBadge> : null}
-        {d.ignore_windows ? <ToneBadge tone="good" title="Ignores windows">ignore windows</ToneBadge> : null}
-        {d.admin_only ? <ToneBadge tone="good" title="Admin only">admin only</ToneBadge> : null}
-        {d.auto_advance ? <ToneBadge tone="good" title="Auto advance">auto advance</ToneBadge> : null}
+        <ToneBadge tone="info" title="Operation">
+          {d.operation}
+        </ToneBadge>
+        {d.emergency ? (
+          <ToneBadge tone="critical" title="Emergency deployment">
+            emergency
+          </ToneBadge>
+        ) : null}
+        {d.ring_mode === "fleet" ? (
+          <ToneBadge tone="info" title="Ring mode">
+            fleet · {d.speed || "standard"}
+          </ToneBadge>
+        ) : null}
+        {d.max_concurrent > 0 ? (
+          <ToneBadge tone="info" title="Concurrency cap">
+            {d.max_concurrent} concurrent
+          </ToneBadge>
+        ) : (
+          <ToneBadge tone="info" title="Concurrency">
+            unlimited
+          </ToneBadge>
+        )}
+        {d.keep_apps_open ? (
+          <ToneBadge tone="info" title="Keep apps open">
+            apps open
+          </ToneBadge>
+        ) : null}
+        {d.ignore_windows ? (
+          <ToneBadge tone="good" title="Ignores windows">
+            ignore windows
+          </ToneBadge>
+        ) : null}
+        {d.admin_only ? (
+          <ToneBadge tone="good" title="Admin only">
+            admin only
+          </ToneBadge>
+        ) : null}
+        {d.auto_advance ? (
+          <ToneBadge tone="good" title="Auto advance">
+            auto advance
+          </ToneBadge>
+        ) : null}
       </div>
       {d.deadline ? (
         <p className="m-0 text-xs text-muted-foreground">
@@ -357,7 +404,10 @@ function DeploymentDetail({
             {d.approvals.map((a, i) => (
               <li key={i}>
                 <span className="text-foreground">{a.by}</span>
-                {a.reason && a.reason !== "deployment.created" && a.reason !== "deployment.created_emergency" && a.reason !== "deployment.created_rollback" ? (
+                {a.reason &&
+                a.reason !== "deployment.created" &&
+                a.reason !== "deployment.created_emergency" &&
+                a.reason !== "deployment.created_rollback" ? (
                   <span> — {a.reason}</span>
                 ) : null}
               </li>
@@ -380,7 +430,10 @@ function DeploymentDetail({
       (d.state === "active" || d.state === "paused") &&
       d.current_ring > 0 ? (
         <div className="flex flex-wrap items-center gap-2">
-          <label htmlFor="pull-ring" className="text-sm text-foreground-secondary">
+          <label
+            htmlFor="pull-ring"
+            className="text-sm text-foreground-secondary"
+          >
             Pull back to
           </label>
           <Select
@@ -436,25 +489,31 @@ function DeploymentDetail({
           role="group"
           aria-label="Rollout controls"
         >
-          {isAdmin && (d.state === "active" || d.state === "paused") && (d.counts?.failed ?? 0) > 0 ? (
+          {isAdmin &&
+          (d.state === "active" || d.state === "paused") &&
+          (d.counts?.failed ?? 0) > 0 ? (
             <Button
               type="button"
               size="sm"
               intent="approve"
               disabled={working}
               onClick={async () => {
-                setWorking(true)
-                setFailure(undefined)
-                setNotice(undefined)
+                setWorking(true);
+                setFailure(undefined);
+                setNotice(undefined);
                 try {
-                  const res = await api.retryFailedPatch(d.deployment_id)
-                  setNotice(`Retried ${res.retried} failed machine${res.retried === 1 ? "" : "s"}.`)
-                  detail.reload()
-                  onChanged()
+                  const res = await api.retryFailedPatch(d.deployment_id);
+                  setNotice(
+                    `Retried ${res.retried} failed machine${res.retried === 1 ? "" : "s"}.`,
+                  );
+                  detail.reload();
+                  onChanged();
                 } catch (err) {
-                  setFailure(err instanceof Error ? err.message : "Could not retry")
+                  setFailure(
+                    err instanceof Error ? err.message : "Could not retry",
+                  );
                 } finally {
-                  setWorking(false)
+                  setWorking(false);
                 }
               }}
               title="Re-assign failed machines back to assigned with a fresh attempt count"
@@ -545,7 +604,11 @@ function TargetTable({ targets }: { targets: PatchTarget[] }) {
               <tr key={`${t.deployment_id}:${t.endpoint_id}`}>
                 <td data-label="Device" data-card="title">
                   {t.hostname || t.endpoint_id}
-                  {t.detail ? <div className="text-xs text-muted-foreground">{t.detail}</div> : null}
+                  {t.detail ? (
+                    <div className="text-xs text-muted-foreground">
+                      {t.detail}
+                    </div>
+                  ) : null}
                 </td>
                 <td data-label="Ring" data-card="meta" className="num">
                   {t.ring + 1}
@@ -565,8 +628,15 @@ function TargetTable({ targets }: { targets: PatchTarget[] }) {
                   ) : null}
                 </td>
                 <td data-label="Exit code" data-card="meta">
-                  {t.exit_code !== 0 || t.state === "failed" || t.state === "installed" || t.state === "verified" ? (
-                    <span className={t.exit_code === 0 ? "text-foreground" : "text-critical"}>
+                  {t.exit_code !== 0 ||
+                  t.state === "failed" ||
+                  t.state === "installed" ||
+                  t.state === "verified" ? (
+                    <span
+                      className={
+                        t.exit_code === 0 ? "text-foreground" : "text-critical"
+                      }
+                    >
                       {t.exit_code !== 0 ? t.exit_code : "0"}
                     </span>
                   ) : (
@@ -584,13 +654,18 @@ function TargetTable({ targets }: { targets: PatchTarget[] }) {
                     </span>
                   )}
                 </td>
-                <td data-label="Deferred until" data-card="meta" className="text-muted-foreground">
+                <td
+                  data-label="Deferred until"
+                  data-card="meta"
+                  className="text-muted-foreground"
+                >
                   {t.deferred_until
                     ? `${relativeTime(t.deferred_until)}${t.defer_count ? ` (x${t.defer_count})` : ""}`
                     : "-"}
                 </td>
                 <td
-                  data-label="Staged" data-card="meta"
+                  data-label="Staged"
+                  data-card="meta"
                   className="text-muted-foreground"
                   title={absoluteTime(t.staged_at)}
                 >
@@ -686,7 +761,9 @@ function InstallStaged({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="all">Every device that has the patch staged</SelectItem>
+              <SelectItem value="all">
+                Every device that has the patch staged
+              </SelectItem>
               <SelectItem value="ring">One ring</SelectItem>
               <SelectItem value="devices">Devices I name</SelectItem>
             </SelectContent>
@@ -780,7 +857,9 @@ function CreateDeployment({
   const [keepAppsOpen, setKeepAppsOpen] = useState(false);
   const [maxConcurrent, setMaxConcurrent] = useState(0);
   const [prerequisiteId, setPrerequisiteId] = useState("");
-  const [healthChecks, setHealthChecks] = useState<Array<{ type: "service_running" | "tcp_listening"; name: string }>>([]);
+  const [healthChecks, setHealthChecks] = useState<
+    Array<{ type: "service_running" | "tcp_listening"; name: string }>
+  >([]);
   const [justification, setJustification] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -788,7 +867,9 @@ function CreateDeployment({
   // Auto-fill when a package is pre-selected via initialPackageId.
   useEffect(() => {
     if (initialPackageId && approved.data?.packages) {
-      const pkg = approved.data.packages.find((p) => p.package_id === initialPackageId);
+      const pkg = approved.data.packages.find(
+        (p) => p.package_id === initialPackageId,
+      );
       if (pkg && name === "") {
         setName(pkg.title + " — " + new Date().toLocaleString());
         const d = new Date();
@@ -802,7 +883,10 @@ function CreateDeployment({
   const rings = parseRings(ringsText);
   const rollback = operation === "rollback";
   const forcedAdminOnly = rollback || adminOnly;
-  const needsDeadline = (operation === "install" || operation === "repair") && !forcedAdminOnly && !deadline;
+  const needsDeadline =
+    (operation === "install" || operation === "repair") &&
+    !forcedAdminOnly &&
+    !deadline;
   const fleet = ringMode === "fleet";
   const needsJustification = emergency || rollback;
   const ready =
@@ -835,7 +919,9 @@ function CreateDeployment({
       admin_only: forcedAdminOnly,
       bandwidth_kbps: bandwidth,
       defer_step_minutes: deferStep,
-      health_checks: healthChecks.filter((h) => h.name.trim() !== "").map((h) => ({ type: h.type, name: h.name.trim() })),
+      health_checks: healthChecks
+        .filter((h) => h.name.trim() !== "")
+        .map((h) => ({ type: h.type, name: h.name.trim() })),
       prerequisite_deployment_id: prerequisiteId || undefined,
     };
     setBusy(true);
@@ -877,98 +963,92 @@ function CreateDeployment({
         </Select>
       </div>
       <div className="grid items-start gap-x-4 gap-y-3 sm:grid-cols-2">
-      <div className="field">
-        <label htmlFor="dep-name">Name</label>
-        <Input
-          id="dep-name"
-          className="h-9"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-        />
-      </div>
-      <div className="field">
-        <label htmlFor="dep-op">Operation</label>
-        <Select
-          value={operation}
-          onValueChange={(v) => setOperation(v)}
-        >
-          <SelectTrigger id="dep-op" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="install">
-              Install
-            </SelectItem>
-            <SelectItem value="repair">
-              Repair (re-run the installer)
-            </SelectItem>
-            <SelectItem value="rollback">
-              Roll back (admin only)
-            </SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      <div className="field">
-        <label htmlFor="dep-ringmode">Rings</label>
-        <Select
-          value={ringMode}
-          onValueChange={(v) => setRingMode(v as "fleet" | "groups")}
-        >
-          <SelectTrigger id="dep-ringmode" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="fleet">
-              Fleet rings: {FLEET_RINGS.join(", ")}
-            </SelectItem>
-            <SelectItem value="groups">
-              Named rings of device groups
-            </SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-      {fleet ? (
         <div className="field">
-          <label htmlFor="dep-speed">Speed</label>
-          <Select
-            value={speed}
-            onValueChange={(v) => setSpeed(v)}
-          >
-            <SelectTrigger id="dep-speed" className="w-full">
+          <label htmlFor="dep-name">Name</label>
+          <Input
+            id="dep-name"
+            className="h-9"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+        <div className="field">
+          <label htmlFor="dep-op">Operation</label>
+          <Select value={operation} onValueChange={(v) => setOperation(v)}>
+            <SelectTrigger id="dep-op" className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="standard">
-                Standard: a day in each ring, widens when 90% installed
+              <SelectItem value="install">Install</SelectItem>
+              <SelectItem value="repair">
+                Repair (re-run the installer)
               </SelectItem>
-              <SelectItem value="cautious">
-                Cautious: same gates, a person widens every ring
+              <SelectItem value="rollback">Roll back (admin only)</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="field">
+          <label htmlFor="dep-ringmode">Rings</label>
+          <Select
+            value={ringMode}
+            onValueChange={(v) => setRingMode(v as "fleet" | "groups")}
+          >
+            <SelectTrigger id="dep-ringmode" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="fleet">
+                Fleet rings: {FLEET_RINGS.join(", ")}
               </SelectItem>
-              <SelectItem value="emergency">
-                Emergency: no ring waits, still halts on failures
+              <SelectItem value="groups">
+                Named rings of device groups
               </SelectItem>
             </SelectContent>
           </Select>
         </div>
-      ) : (
-        <div className="field">
-          <label htmlFor="dep-rings">
-            Rings: one per line, as name: group, group
-          </label>
-          <Textarea
-            id="dep-rings"
-            rows={3}
-            value={ringsText}
-            onChange={(e) => setRingsText(e.target.value)}
-            placeholder={"Pilot: it-staff\nEveryone: all-devices"}
-          />
-        </div>
-      )}
+        {fleet ? (
+          <div className="field">
+            <label htmlFor="dep-speed">Speed</label>
+            <Select value={speed} onValueChange={(v) => setSpeed(v)}>
+              <SelectTrigger id="dep-speed" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="standard">
+                  Standard: a day in each ring, widens when 90% installed
+                </SelectItem>
+                <SelectItem value="cautious">
+                  Cautious: same gates, a person widens every ring
+                </SelectItem>
+                <SelectItem value="emergency">
+                  Emergency: no ring waits, still halts on failures
+                </SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+        ) : (
+          <div className="field">
+            <label htmlFor="dep-rings">
+              Rings: one per line, as name: group, group
+            </label>
+            <Textarea
+              id="dep-rings"
+              rows={3}
+              value={ringsText}
+              onChange={(e) => setRingsText(e.target.value)}
+              placeholder={"Pilot: it-staff\nEveryone: all-devices"}
+            />
+          </div>
+        )}
       </div>
       <div className="grid items-start gap-x-4 gap-y-3 sm:grid-cols-2">
         <DateTimeField
           id="dep-deadline"
-          label={needsDeadline ? "Install deadline (required if users may defer)" : "Install deadline"}
+          label={
+            needsDeadline
+              ? "Install deadline (required if users may defer)"
+              : "Install deadline"
+          }
           value={deadline}
           onChange={setDeadline}
         />
@@ -980,56 +1060,119 @@ function CreateDeployment({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="never">Never reboot</SelectItem>
-              <SelectItem value="in_window">Reboot inside the window</SelectItem>
-              <SelectItem value="at_deadline">Reboot at the deadline</SelectItem>
+              <SelectItem value="in_window">
+                Reboot inside the window
+              </SelectItem>
+              <SelectItem value="at_deadline">
+                Reboot at the deadline
+              </SelectItem>
             </SelectContent>
           </Select>
         </div>
-        <TimeField id="dep-ws" label="Window start (UTC)" value={windowStart} onChange={setWindowStart} />
-        <TimeField id="dep-we" label="Window end (UTC)" value={windowEnd} onChange={setWindowEnd} />
+        <TimeField
+          id="dep-ws"
+          label="Window start (UTC)"
+          value={windowStart}
+          onChange={setWindowStart}
+        />
+        <TimeField
+          id="dep-we"
+          label="Window end (UTC)"
+          value={windowEnd}
+          onChange={setWindowEnd}
+        />
         <div className="field !mb-0">
           <label htmlFor="dep-bw">Download limit (kbps, 0 = none)</label>
-          <Input id="dep-bw" type="number" className="h-9 max-w-[140px]" min={0} value={bandwidth} onChange={(e) => setBandwidth(Number(e.target.value))} />
+          <Input
+            id="dep-bw"
+            type="number"
+            className="h-9 max-w-[140px]"
+            min={0}
+            value={bandwidth}
+            onChange={(e) => setBandwidth(Number(e.target.value))}
+          />
         </div>
         <div className="field !mb-0">
           <label htmlFor="dep-defer">Longest postponement (minutes)</label>
-          <Input id="dep-defer" type="number" className="h-9 max-w-[140px]" min={5} max={10080} value={deferStep} onChange={(e) => setDeferStep(Number(e.target.value))} />
+          <Input
+            id="dep-defer"
+            type="number"
+            className="h-9 max-w-[140px]"
+            min={5}
+            max={10080}
+            value={deferStep}
+            onChange={(e) => setDeferStep(Number(e.target.value))}
+          />
         </div>
         <div className="field !mb-0">
-          <label htmlFor="dep-max-concurrent" title="Machines updating at the same time. 0 means no limit.">
+          <label
+            htmlFor="dep-max-concurrent"
+            title="Machines updating at the same time. 0 means no limit."
+          >
             Machines at once (0 = no limit)
           </label>
-          <Input id="dep-max-concurrent" type="number" className="h-9 max-w-[140px]" min={0} value={maxConcurrent} onChange={(e) => setMaxConcurrent(Number(e.target.value))} />
+          <Input
+            id="dep-max-concurrent"
+            type="number"
+            className="h-9 max-w-[140px]"
+            min={0}
+            value={maxConcurrent}
+            onChange={(e) => setMaxConcurrent(Number(e.target.value))}
+          />
         </div>
       </div>
       <div className="my-3 grid gap-2 sm:grid-cols-2">
         <label className="flex items-start gap-2 text-sm">
-          <Checkbox checked={forcedAdminOnly} disabled={rollback} onCheckedChange={(v) => setAdminOnly(v === true)} />
+          <Checkbox
+            checked={forcedAdminOnly}
+            disabled={rollback}
+            onCheckedChange={(v) => setAdminOnly(v === true)}
+          />
           End users cannot defer or start the install
         </label>
         <label className="flex items-start gap-2 text-sm">
-          <Checkbox checked={ignoreWindows} onCheckedChange={(v) => setIgnoreWindows(v === true)} />
+          <Checkbox
+            checked={ignoreWindows}
+            onCheckedChange={(v) => setIgnoreWindows(v === true)}
+          />
           Admins may install outside the window
         </label>
         {fleet ? null : (
           <label className="flex items-start gap-2 text-sm">
-            <Checkbox checked={autoAdvance} onCheckedChange={(v) => setAutoAdvance(v === true)} />
+            <Checkbox
+              checked={autoAdvance}
+              onCheckedChange={(v) => setAutoAdvance(v === true)}
+            />
             Advance to the next ring on its own
           </label>
         )}
-        <label className="flex items-start gap-2 text-sm" title="Uses the emergency speed. It still waits for approval.">
-          <Checkbox checked={emergency} onCheckedChange={(v) => setEmergency(v === true)} />
+        <label
+          className="flex items-start gap-2 text-sm"
+          title="Uses the emergency speed. It still waits for approval."
+        >
+          <Checkbox
+            checked={emergency}
+            onCheckedChange={(v) => setEmergency(v === true)}
+          />
           Emergency speed
         </label>
-        <label className="flex items-start gap-2 text-sm" title="Leave applications open while the patch installs.">
-          <Checkbox checked={keepAppsOpen} onCheckedChange={(v) => setKeepAppsOpen(v === true)} />
+        <label
+          className="flex items-start gap-2 text-sm"
+          title="Leave applications open while the patch installs."
+        >
+          <Checkbox
+            checked={keepAppsOpen}
+            onCheckedChange={(v) => setKeepAppsOpen(v === true)}
+          />
           Keep applications open during install
         </label>
       </div>
       {needsJustification ? (
         <div className="field">
           <label htmlFor="dep-just">
-            {rollback ? "Justification (required for a rollback)" : "Emergency justification (required)"}
+            {rollback
+              ? "Justification (required for a rollback)"
+              : "Emergency justification (required)"}
           </label>
           <Input
             id="dep-just"
@@ -1044,7 +1187,10 @@ function CreateDeployment({
         </div>
       ) : null}
       <div className="field">
-        <label htmlFor="dep-prereq" title="Optional deployment that must finish before this deployment can start.">
+        <label
+          htmlFor="dep-prereq"
+          title="Optional deployment that must finish before this deployment can start."
+        >
           Wait for another deployment
         </label>
         <Select
@@ -1055,7 +1201,9 @@ function CreateDeployment({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="none">None. This one can start on its own.</SelectItem>
+            <SelectItem value="none">
+              None. This one can start on its own.
+            </SelectItem>
             {(existingDeps.data?.deployments ?? []).map((dep) => (
               <SelectItem key={dep.deployment_id} value={dep.deployment_id}>
                 {dep.name} ({dep.state})
@@ -1066,14 +1214,22 @@ function CreateDeployment({
       </div>
       <div className="field">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-sm font-medium" title="Fixed post-install checks the agent verifies after installing the update.">
+          <span
+            className="text-sm font-medium"
+            title="Fixed post-install checks the agent verifies after installing the update."
+          >
             Post-install health checks
           </span>
           <Button
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => setHealthChecks([...healthChecks, { type: "service_running", name: "" }])}
+            onClick={() =>
+              setHealthChecks([
+                ...healthChecks,
+                { type: "service_running", name: "" },
+              ])
+            }
             title="Add a service or TCP port check that must succeed after install."
           >
             Add check
@@ -1085,22 +1241,36 @@ function CreateDeployment({
               value={hc.type}
               onValueChange={(v) => {
                 const next = [...healthChecks];
-                next[idx] = { ...hc, type: v as "service_running" | "tcp_listening" };
+                next[idx] = {
+                  ...hc,
+                  type: v as "service_running" | "tcp_listening",
+                };
                 setHealthChecks(next);
               }}
             >
-              <SelectTrigger aria-label={`Health check ${idx + 1} type`} className="w-[220px]">
+              <SelectTrigger
+                aria-label={`Health check ${idx + 1} type`}
+                className="w-[220px]"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="service_running">A Windows service is running</SelectItem>
-                <SelectItem value="tcp_listening">A TCP port is accepting connections</SelectItem>
+                <SelectItem value="service_running">
+                  A Windows service is running
+                </SelectItem>
+                <SelectItem value="tcp_listening">
+                  A TCP port is accepting connections
+                </SelectItem>
               </SelectContent>
             </Select>
             <Input
               aria-label={`Health check ${idx + 1} target`}
               className="max-w-[220px]"
-              placeholder={hc.type === "service_running" ? "Service name (e.g. wuauserv)" : "Port (e.g. 443)"}
+              placeholder={
+                hc.type === "service_running"
+                  ? "Service name (e.g. wuauserv)"
+                  : "Port (e.g. 443)"
+              }
               value={hc.name}
               onChange={(e) => {
                 const next = [...healthChecks];
@@ -1113,7 +1283,9 @@ function CreateDeployment({
               type="button"
               size="sm"
               intent="danger"
-              onClick={() => setHealthChecks(healthChecks.filter((_, j) => j !== idx))}
+              onClick={() =>
+                setHealthChecks(healthChecks.filter((_, j) => j !== idx))
+              }
               title="Remove this post-install health check."
             >
               Remove

@@ -14,13 +14,13 @@ import (
 // all related audit events (paged without truncation), and the audit chain
 // status at the time of export.
 type LifecycleExport struct {
-	GeneratedAt string           `json:"generated_at"`
-	Package     Package          `json:"package"`
-	Deployments []Deployment     `json:"deployments"`
-	Targets     []Target         `json:"targets"`
-	Exceptions  []PatchException `json:"exceptions"`
+	GeneratedAt string             `json:"generated_at"`
+	Package     Package            `json:"package"`
+	Deployments []Deployment       `json:"deployments"`
+	Targets     []Target           `json:"targets"`
+	Exceptions  []PatchException   `json:"exceptions"`
 	AuditEvents []store.AuditEntry `json:"audit_events"`
-	AuditChain  map[string]any   `json:"audit_chain"`
+	AuditChain  map[string]any     `json:"audit_chain"`
 }
 
 // ExportLifecycle builds a full evidence export for one package.

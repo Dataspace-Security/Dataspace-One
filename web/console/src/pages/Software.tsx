@@ -30,10 +30,7 @@ import {
 } from "../lib/api-p7";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import {
-  StaggerChildVariants,
-  useStaggerContainer,
-} from "@/lib/motion";
+import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { PageHeader } from "../components/PageHeader";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { DataTable } from "../components/DataTable";
@@ -112,7 +109,10 @@ function fromSummary(apps: SoftwareApp[]): AppAgg[] {
     key: `${a.name.toLowerCase()}\u0000${a.publisher.toLowerCase()}`,
     name: a.name,
     publisher: a.publisher,
-    versions: a.versions.map((v) => ({ version: v.version || "—", count: v.devices })),
+    versions: a.versions.map((v) => ({
+      version: v.version || "—",
+      count: v.devices,
+    })),
     deviceCount: a.devices,
     newest: a.newest,
     outdated: a.outdated,
@@ -157,10 +157,17 @@ function statusKeyOf(a: AppAgg): StatusKey {
   const k = softwareStatus(a.source).key;
   return k === "unreviewed" ? "current" : k;
 }
-const RISK_WORDS: Record<string, string> = { low: "Low", medium: "Medium", high: "High" };
+const RISK_WORDS: Record<string, string> = {
+  low: "Low",
+  medium: "Medium",
+  high: "High",
+};
 
 /** "Unapproved · High risk": an approved-list entry's setting in words. */
-function policyWords(p: { status: SoftwareStatus; risk: SoftwareRisk | string }): string {
+function policyWords(p: {
+  status: SoftwareStatus;
+  risk: SoftwareRisk | string;
+}): string {
   return [
     p.status === "approved" ? "Approved" : "Unapproved",
     p.risk ? `${RISK_WORDS[p.risk] ?? p.risk} risk` : "no risk rating",
@@ -185,7 +192,14 @@ const RISK_TONE: Record<string, "success" | "warning" | "danger"> = {
 
 /** The CSV the Export action downloads: every app, version and device row. */
 function inventoryCsv(rows: SoftwareRow[]): string {
-  const head = ["app", "version", "publisher", "device", "first_seen", "last_seen"];
+  const head = [
+    "app",
+    "version",
+    "publisher",
+    "device",
+    "first_seen",
+    "last_seen",
+  ];
   const lines = rows.map((r) =>
     [
       r.name,
@@ -194,18 +208,23 @@ function inventoryCsv(rows: SoftwareRow[]): string {
       r.hostname || r.device_id,
       r.first_seen,
       r.last_seen,
-    // App and publisher come from the devices' scans: the shared guard.
+      // App and publisher come from the devices' scans: the shared guard.
     ].map(csvCell),
   );
   return [head.join(","), ...lines.map((l) => l.join(","))].join("\n");
 }
 
 /** Distinct devices whose scan was seen today (local day), of the rows given. */
-export function scannedToday(rows: SoftwareRow[], now = new Date()): Set<string> {
+export function scannedToday(
+  rows: SoftwareRow[],
+  now = new Date(),
+): Set<string> {
   const today = now.toDateString();
   return new Set(
     rows
-      .filter((r) => r.last_seen && new Date(r.last_seen).toDateString() === today)
+      .filter(
+        (r) => r.last_seen && new Date(r.last_seen).toDateString() === today,
+      )
       .map((r) => r.device_id),
   );
 }
@@ -238,8 +257,10 @@ export function Software({
     else p.delete("q");
     setParams(p, { replace: true });
   };
-  const listParam = <T extends string>(key: string, allowed: Record<string, string>) =>
-    (params.get(key) ?? "").split(",").filter((x): x is T => x in allowed);
+  const listParam = <T extends string>(
+    key: string,
+    allowed: Record<string, string>,
+  ) => (params.get(key) ?? "").split(",").filter((x): x is T => x in allowed);
   const setListParam = (key: string, next: string[]) => {
     const p = new URLSearchParams(params);
     if (next.length) p.set(key, next.join(","));
@@ -263,14 +284,21 @@ export function Software({
   const summary = useAsync(() => fleetApi.softwareSummary(sent), [sent], {
     onUnauthenticated,
   });
-  const allApps = useMemo(() => fromSummary(summary.data?.apps ?? []), [summary.data]);
+  const allApps = useMemo(
+    () => fromSummary(summary.data?.apps ?? []),
+    [summary.data],
+  );
   const count = <K extends string>(keyOf: (a: AppAgg) => K[]) => {
     const out: Partial<Record<K, number>> = {};
-    for (const a of allApps) for (const k of keyOf(a)) out[k] = (out[k] ?? 0) + 1;
+    for (const a of allApps)
+      for (const k of keyOf(a)) out[k] = (out[k] ?? 0) + 1;
     return out;
   };
   const osCounts = useMemo(
-    () => count<OsFamily>((a) => a.oses.filter((o): o is OsFamily => o in OS_LABELS)),
+    () =>
+      count<OsFamily>((a) =>
+        a.oses.filter((o): o is OsFamily => o in OS_LABELS),
+      ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [allApps],
   );
@@ -288,12 +316,20 @@ export function Software({
     () =>
       allApps.filter(
         (a) =>
-          (osApplied.length === 0 || a.oses.some((o) => osApplied.includes(o as OsFamily))) &&
-          (statusApplied.length === 0 || statusApplied.includes(statusKeyOf(a))) &&
-          (riskApplied.length === 0 || (!!a.policy?.risk && riskApplied.includes(a.policy.risk))),
+          (osApplied.length === 0 ||
+            a.oses.some((o) => osApplied.includes(o as OsFamily))) &&
+          (statusApplied.length === 0 ||
+            statusApplied.includes(statusKeyOf(a))) &&
+          (riskApplied.length === 0 ||
+            (!!a.policy?.risk && riskApplied.includes(a.policy.risk))),
       ),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allApps, osApplied.join(","), statusApplied.join(","), riskApplied.join(",")],
+    [
+      allApps,
+      osApplied.join(","),
+      statusApplied.join(","),
+      riskApplied.join(","),
+    ],
   );
   const rows = useMemo(() => installRows(apps), [apps]);
   const scan = summary.data?.scan;
@@ -307,7 +343,9 @@ export function Software({
   const versionCount = apps.reduce((n, a) => n + a.versions.length, 0);
   const outdatedInstalls = allApps.reduce((n, a) => n + a.outdated, 0);
   const unapproved = allApps.filter((a) => a.policy?.status === "blocked");
-  const unapprovedDevices = new Set(unapproved.flatMap((a) => a.devices.map((d) => d.device_id))).size;
+  const unapprovedDevices = new Set(
+    unapproved.flatMap((a) => a.devices.map((d) => d.device_id)),
+  ).size;
   const cells = useMemo<StatCell[]>(
     () => [
       {
@@ -315,7 +353,9 @@ export function Software({
         icon: <LayoutGrid aria-hidden="true" />,
         tileTone: "c1",
         value: allApps.length,
-        label: capped ? `apps in the first ${SOFTWARE_LIMIT} installs` : "apps across the fleet",
+        label: capped
+          ? `apps in the first ${SOFTWARE_LIMIT} installs`
+          : "apps across the fleet",
         note: `${versionCount} version${versionCount === 1 ? "" : "s"} installed`,
         hint: "Distinct apps (name and publisher), aggregated from the devices' daily scans of live devices.",
       },
@@ -341,11 +381,22 @@ export function Software({
         tileTone: "ok",
         valueLabel: scan ? `${scan.recent}/${scan.live}` : "—",
         label: "devices scanned today",
-        note: scan ? `${scan.reporting} device${scan.reporting === 1 ? "" : "s"} reporting · ${rows.length} entr${rows.length === 1 ? "y" : "ies"}` : undefined,
+        note: scan
+          ? `${scan.reporting} device${scan.reporting === 1 ? "" : "s"} reporting · ${rows.length} entr${rows.length === 1 ? "y" : "ies"}`
+          : undefined,
         hint: "Live devices whose app list arrived in the last 24 hours, of the live fleet (retired and uninstalled devices left out). Under it: devices that ever sent a list, and the entries shown.",
       },
     ],
-    [allApps.length, versionCount, outdatedInstalls, unapproved.length, scan, rows.length, capped, SOFTWARE_LIMIT],
+    [
+      allApps.length,
+      versionCount,
+      outdatedInstalls,
+      unapproved.length,
+      scan,
+      rows.length,
+      capped,
+      SOFTWARE_LIMIT,
+    ],
   );
 
   const setPolicy = async (a: AppAgg, status: SoftwareStatus) => {
@@ -370,7 +421,10 @@ export function Software({
       });
       summary.reload();
     } catch (err) {
-      setNote({ text: err instanceof Error ? err.message : "Could not change the list", ok: false });
+      setNote({
+        text: err instanceof Error ? err.message : "Could not change the list",
+        ok: false,
+      });
     }
   };
 
@@ -410,7 +464,9 @@ export function Software({
           return (
             <div className="flex items-center gap-3">
               {app.versions.length > 1 ? (
-                <InfoTooltip text={`${app.versions.length} different versions are installed. Mixed versions are harder to patch.`}>
+                <InfoTooltip
+                  text={`${app.versions.length} different versions are installed. Mixed versions are harder to patch.`}
+                >
                   <span
                     tabIndex={0}
                     className="inline-flex h-[22px] shrink-0 items-center rounded-[6px] border border-border bg-muted px-2 text-xs font-medium text-foreground-secondary"
@@ -466,7 +522,13 @@ export function Software({
         enableSorting: true,
         accessorFn: (row) => {
           const k = statusKeyOf(row as unknown as AppAgg);
-          return k === "unapproved" ? 3 : k === "outdated" ? 2 : k === "approved" ? 1 : 0;
+          return k === "unapproved"
+            ? 3
+            : k === "outdated"
+              ? 2
+              : k === "approved"
+                ? 1
+                : 0;
         },
         cell: ({ row }) => {
           const st = softwareStatus((row.original as AppAgg).source);
@@ -476,7 +538,9 @@ export function Software({
                 {st.label}
               </StatusChip>
               {st.reason ? (
-                <span className="text-xs text-muted-foreground">{st.reason}</span>
+                <span className="text-xs text-muted-foreground">
+                  {st.reason}
+                </span>
               ) : null}
             </div>
           );
@@ -527,7 +591,8 @@ export function Software({
     () => columns.filter((c) => !hidden.has(c.id ?? "")),
     [columns, hidden],
   );
-  const anyFacet = osApplied.length + statusApplied.length + riskApplied.length > 0;
+  const anyFacet =
+    osApplied.length + statusApplied.length + riskApplied.length > 0;
 
   const empty =
     apps.length === 0
@@ -600,7 +665,9 @@ export function Software({
           role="status"
           className={cn(
             "m-0 rounded-[10px] px-4 py-2.5 text-[13px]",
-            note.ok ? "bg-tone-success-bg text-tone-success-fg" : "bg-tone-danger-bg text-tone-danger-fg",
+            note.ok
+              ? "bg-tone-success-bg text-tone-success-fg"
+              : "bg-tone-danger-bg text-tone-danger-fg",
           )}
         >
           {note.text}
@@ -611,128 +678,149 @@ export function Software({
         variants={StaggerChildVariants}
         className="grid min-w-0 items-start gap-4 min-[1440px]:grid-cols-[minmax(0,1fr)_320px]"
       >
-      <div className="min-w-0">
-        <div className="mb-3 flex flex-wrap items-center gap-2">
-          <div className="relative w-full sm:w-[300px]">
-            <Search
-              size={14}
-              aria-hidden="true"
-              className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
-            />
-            <Input
-              type="search"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter apps or publishers…"
-              aria-label="Search installed software by name or publisher"
-              className="h-[34px] rounded-[8px] border-input bg-card pl-8 text-[13px] shadow-none md:text-[13px]"
-            />
-          </div>
-          <PickFacet
-            label="Status"
-            hint="Shows only apps in the chosen states: unapproved, behind the fleet's newest version, approved, or up to date."
-            counts={statusCounts}
-            labels={STATUS_WORDS}
-            applied={statusApplied}
-            onToggle={(v) => setListParam("status", statusApplied.includes(v) ? statusApplied.filter((x) => x !== v) : [...statusApplied, v])}
-            onClear={() => setListParam("status", [])}
-          />
-          <PickFacet
-            label="OS"
-            hint="Shows only apps installed on devices running the chosen systems."
-            counts={osCounts}
-            labels={OS_LABELS}
-            applied={osApplied}
-            onToggle={(v) => setListParam("os", osApplied.includes(v) ? osApplied.filter((x) => x !== v) : [...osApplied, v])}
-            onClear={() => setListParam("os", [])}
-          />
-          <PickFacet
-            label="Risk"
-            hint="Shows only apps an administrator rated at the chosen risk on the approved list."
-            counts={riskCounts}
-            labels={RISK_WORDS}
-            applied={riskApplied}
-            onToggle={(v) => setListParam("risk", riskApplied.includes(v) ? riskApplied.filter((x) => x !== v) : [...riskApplied, v])}
-            onClear={() => setListParam("risk", [])}
-          />
-          {query || anyFacet ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                setQueryState("");
-                const p = new URLSearchParams(params);
-                for (const k of ["q", "os", "status", "risk"]) p.delete(k);
-                setParams(p, { replace: true });
-              }}
-              className="h-[30px] bg-primary/10 px-2.5 text-[13px] font-medium text-link"
-            >
-              Reset
-              <X size={13} aria-hidden="true" />
-            </Button>
-          ) : null}
-          <DropdownMenu>
-            <InfoTooltip text="Choose which columns the table shows.">
-              <DropdownMenuTrigger asChild>
-                <Button intent="neutral" size="sm" className="ml-auto">
-                  <SlidersHorizontal aria-hidden="true" />
-                  View
-                </Button>
-              </DropdownMenuTrigger>
-            </InfoTooltip>
-            <DropdownMenuContent align="end" collisionPadding={8}>
-              <DropdownMenuLabel>Columns</DropdownMenuLabel>
-              {HIDEABLE.map(([id, label]) => (
-                <DropdownMenuCheckboxItem
-                  key={id}
-                  checked={!hidden.has(id)}
-                  onSelect={(e) => e.preventDefault()}
-                  onCheckedChange={() =>
-                    setHidden((cur) => {
-                      const next = new Set(cur);
-                      if (next.has(id)) next.delete(id);
-                      else next.add(id);
-                      return next;
-                    })
-                  }
-                >
-                  {label}
-                </DropdownMenuCheckboxItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-        {summary.error ? (
-          <div className="rounded-lg border border-border bg-card shadow-sm">
-            <ErrorState
-              what="software"
-              onRetry={summary.reload}
-              hint={summary.error}
-            />
-          </div>
-        ) : (
-          <DataTable
-            columns={shownColumns}
-            data={apps}
-            getRowId={(r) => r.key}
-            viewMenu={false}
-            pageSizes={[8, 10, 25, 50, 100]}
-            defaultPageSize={10}
-            className="shadow-sm"
-            loading={loading}
-            emptyTitle={empty?.title}
-            emptyHint={empty?.hint}
-            rowActions={(app) => (
-              <AppActions
-                app={app as AppAgg}
-                canEdit={canEdit}
-                onPolicy={(status) => void setPolicy(app as AppAgg, status)}
+        <div className="min-w-0">
+          <div className="mb-3 flex flex-wrap items-center gap-2">
+            <div className="relative w-full sm:w-[300px]">
+              <Search
+                size={14}
+                aria-hidden="true"
+                className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground"
               />
-            )}
-            renderRowCard={(app) => <SoftwareRowCard app={app as AppAgg} />}
-          />
-        )}
-      </div>
+              <Input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Filter apps or publishers…"
+                aria-label="Search installed software by name or publisher"
+                className="h-[34px] rounded-[8px] border-input bg-card pl-8 text-[13px] shadow-none md:text-[13px]"
+              />
+            </div>
+            <PickFacet
+              label="Status"
+              hint="Shows only apps in the chosen states: unapproved, behind the fleet's newest version, approved, or up to date."
+              counts={statusCounts}
+              labels={STATUS_WORDS}
+              applied={statusApplied}
+              onToggle={(v) =>
+                setListParam(
+                  "status",
+                  statusApplied.includes(v)
+                    ? statusApplied.filter((x) => x !== v)
+                    : [...statusApplied, v],
+                )
+              }
+              onClear={() => setListParam("status", [])}
+            />
+            <PickFacet
+              label="OS"
+              hint="Shows only apps installed on devices running the chosen systems."
+              counts={osCounts}
+              labels={OS_LABELS}
+              applied={osApplied}
+              onToggle={(v) =>
+                setListParam(
+                  "os",
+                  osApplied.includes(v)
+                    ? osApplied.filter((x) => x !== v)
+                    : [...osApplied, v],
+                )
+              }
+              onClear={() => setListParam("os", [])}
+            />
+            <PickFacet
+              label="Risk"
+              hint="Shows only apps an administrator rated at the chosen risk on the approved list."
+              counts={riskCounts}
+              labels={RISK_WORDS}
+              applied={riskApplied}
+              onToggle={(v) =>
+                setListParam(
+                  "risk",
+                  riskApplied.includes(v)
+                    ? riskApplied.filter((x) => x !== v)
+                    : [...riskApplied, v],
+                )
+              }
+              onClear={() => setListParam("risk", [])}
+            />
+            {query || anyFacet ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setQueryState("");
+                  const p = new URLSearchParams(params);
+                  for (const k of ["q", "os", "status", "risk"]) p.delete(k);
+                  setParams(p, { replace: true });
+                }}
+                className="h-[30px] bg-primary/10 px-2.5 text-[13px] font-medium text-link"
+              >
+                Reset
+                <X size={13} aria-hidden="true" />
+              </Button>
+            ) : null}
+            <DropdownMenu>
+              <InfoTooltip text="Choose which columns the table shows.">
+                <DropdownMenuTrigger asChild>
+                  <Button intent="neutral" size="sm" className="ml-auto">
+                    <SlidersHorizontal aria-hidden="true" />
+                    View
+                  </Button>
+                </DropdownMenuTrigger>
+              </InfoTooltip>
+              <DropdownMenuContent align="end" collisionPadding={8}>
+                <DropdownMenuLabel>Columns</DropdownMenuLabel>
+                {HIDEABLE.map(([id, label]) => (
+                  <DropdownMenuCheckboxItem
+                    key={id}
+                    checked={!hidden.has(id)}
+                    onSelect={(e) => e.preventDefault()}
+                    onCheckedChange={() =>
+                      setHidden((cur) => {
+                        const next = new Set(cur);
+                        if (next.has(id)) next.delete(id);
+                        else next.add(id);
+                        return next;
+                      })
+                    }
+                  >
+                    {label}
+                  </DropdownMenuCheckboxItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+          {summary.error ? (
+            <div className="rounded-lg border border-border bg-card shadow-sm">
+              <ErrorState
+                what="software"
+                onRetry={summary.reload}
+                hint={summary.error}
+              />
+            </div>
+          ) : (
+            <DataTable
+              columns={shownColumns}
+              data={apps}
+              getRowId={(r) => r.key}
+              viewMenu={false}
+              pageSizes={[8, 10, 25, 50, 100]}
+              defaultPageSize={10}
+              className="shadow-sm"
+              loading={loading}
+              emptyTitle={empty?.title}
+              emptyHint={empty?.hint}
+              rowActions={(app) => (
+                <AppActions
+                  app={app as AppAgg}
+                  canEdit={canEdit}
+                  onPolicy={(status) => void setPolicy(app as AppAgg, status)}
+                />
+              )}
+              renderRowCard={(app) => <SoftwareRowCard app={app as AppAgg} />}
+            />
+          )}
+        </div>
         <UnapprovedCard
           apps={unapproved}
           devices={unapprovedDevices}
@@ -764,27 +852,46 @@ function AppActions({
   onPolicy: (status: SoftwareStatus) => void;
 }) {
   return (
-    <div className="flex max-h-72 flex-col gap-2 overflow-auto p-3" role="region" aria-label={`Devices with ${app.name}`}>
+    <div
+      className="flex max-h-72 flex-col gap-2 overflow-auto p-3"
+      role="region"
+      aria-label={`Devices with ${app.name}`}
+    >
       <AppDevices app={app} />
       <div className="flex flex-wrap gap-2 border-t border-border pt-2">
         {canEdit && app.policy?.status !== "approved" ? (
-          <InfoTooltip text={`Adds ${app.name} to the approved list for every device.`}>
-            <Button size="sm" intent="approve" onClick={() => onPolicy("approved")}>
+          <InfoTooltip
+            text={`Adds ${app.name} to the approved list for every device.`}
+          >
+            <Button
+              size="sm"
+              intent="approve"
+              onClick={() => onPolicy("approved")}
+            >
               <Check aria-hidden="true" />
               Approve
             </Button>
           </InfoTooltip>
         ) : null}
         {canEdit && app.policy?.status !== "blocked" ? (
-          <InfoTooltip text={`Marks ${app.name} unapproved. It is reported on every device that has it; nothing is removed.`}>
-            <Button size="sm" intent="danger" onClick={() => onPolicy("blocked")}>
+          <InfoTooltip
+            text={`Marks ${app.name} unapproved. It is reported on every device that has it; nothing is removed.`}
+          >
+            <Button
+              size="sm"
+              intent="danger"
+              onClick={() => onPolicy("blocked")}
+            >
               <ShieldX aria-hidden="true" />
               Mark unapproved
             </Button>
           </InfoTooltip>
         ) : null}
         {app.outdated > 0 ? (
-          <Link to={`/patches/needed?q=${encodeURIComponent(app.name)}`} className="text-[13px] text-link">
+          <Link
+            to={`/patches/needed?q=${encodeURIComponent(app.name)}`}
+            className="text-[13px] text-link"
+          >
             Open in Patches
           </Link>
         ) : null}
@@ -817,12 +924,17 @@ function UnapprovedCard({
           Unapproved software
         </h3>
         <span className="text-xs text-muted-foreground">
-          {loading ? "—" : `${apps.length} app${apps.length === 1 ? "" : "s"} · ${devices} device${devices === 1 ? "" : "s"}`}
+          {loading
+            ? "—"
+            : `${apps.length} app${apps.length === 1 ? "" : "s"} · ${devices} device${devices === 1 ? "" : "s"}`}
         </span>
       </div>
       {!loading && apps.length === 0 ? (
         <p className="m-0 flex items-center gap-2 text-[13px] text-foreground-secondary">
-          <CircleCheck className="size-4 shrink-0 text-tone-success-fg" aria-hidden="true" />
+          <CircleCheck
+            className="size-4 shrink-0 text-tone-success-fg"
+            aria-hidden="true"
+          />
           No installed app is marked unapproved.
         </p>
       ) : null}
@@ -830,7 +942,10 @@ function UnapprovedCard({
         {apps.map((a) => {
           const first = a.devices[0];
           return (
-            <li key={a.key} className="grid grid-cols-[34px_minmax(0,1fr)] gap-3 border-t border-border py-3 first:border-t-0">
+            <li
+              key={a.key}
+              className="grid grid-cols-[34px_minmax(0,1fr)] gap-3 border-t border-border py-3 first:border-t-0"
+            >
               <span className="inline-flex size-[34px] items-center justify-center rounded-[10px] bg-tone-danger-bg text-tone-danger-fg">
                 <Package aria-hidden="true" className="size-4" />
               </span>
@@ -845,7 +960,10 @@ function UnapprovedCard({
                   {a.devices.slice(0, 2).map((d, i) => (
                     <span key={d.device_id}>
                       {i > 0 ? ", " : ""}
-                      <Link to={`/devices/${encodeURIComponent(d.device_id)}?tab=software`} className="text-link">
+                      <Link
+                        to={`/devices/${encodeURIComponent(d.device_id)}?tab=software`}
+                        className="text-link"
+                      >
                         {d.hostname}
                       </Link>
                     </span>
@@ -853,21 +971,31 @@ function UnapprovedCard({
                   {a.devices.length > 2 ? ` +${a.devices.length - 2}` : ""}
                   {first ? ` · found ${relativeTime(first.first_seen)}` : ""}
                 </div>
-                {a.policy?.note ? <p className="mt-1 mb-0 text-[13px]">{a.policy.note}</p> : null}
+                {a.policy?.note ? (
+                  <p className="mt-1 mb-0 text-[13px]">{a.policy.note}</p>
+                ) : null}
                 <div className="mt-2 flex flex-wrap gap-2">
                   {first ? (
                     <InfoTooltip text="Opens Scripts with this device chosen, to run an uninstall script from the library. Scripts that change a device need a second approver.">
                       <Link
                         to={`/scripts?device=${encodeURIComponent(first.device_id)}`}
-                        className={cn("inline-flex h-8 items-center rounded-[8px] border border-input px-3 text-[13px] font-medium")}
+                        className={cn(
+                          "inline-flex h-8 items-center rounded-[8px] border border-input px-3 text-[13px] font-medium",
+                        )}
                       >
                         Uninstall…
                       </Link>
                     </InfoTooltip>
                   ) : null}
                   {canEdit ? (
-                    <InfoTooltip text={`Adds ${a.name} to the approved list for every device.`}>
-                      <Button size="sm" variant="ghost" onClick={() => onApprove(a)}>
+                    <InfoTooltip
+                      text={`Adds ${a.name} to the approved list for every device.`}
+                    >
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => onApprove(a)}
+                      >
                         <Check aria-hidden="true" />
                         Approve
                       </Button>
@@ -880,7 +1008,8 @@ function UnapprovedCard({
         })}
       </ul>
       <p className="mt-3 mb-0 rounded-[10px] bg-tone-info-bg px-4 py-3 text-[13px] leading-relaxed text-tone-info-fg">
-        Unapproved apps are reported, not removed. Nothing is uninstalled unless you run a script.
+        Unapproved apps are reported, not removed. Nothing is uninstalled unless
+        you run a script.
       </p>
     </section>
   );
@@ -897,7 +1026,14 @@ function ApprovedListSheet({
   onChanged: () => void;
 }) {
   const list = useAsync(() => fleetApi.softwarePolicy(), []);
-  const blank = { name: "", publisher: "", status: "approved" as SoftwareStatus, category: "", risk: "" as SoftwareRisk, note: "" };
+  const blank = {
+    name: "",
+    publisher: "",
+    status: "approved" as SoftwareStatus,
+    category: "",
+    risk: "" as SoftwareRisk,
+    note: "",
+  };
   const [form, setForm] = useState<{
     name: string;
     publisher: string;
@@ -943,13 +1079,21 @@ function ApprovedListSheet({
     }
     setBusy(true);
     try {
-      await fleetApi.putSoftwarePolicy({ ...form, replace: !!editing || replace });
+      await fleetApi.putSoftwarePolicy({
+        ...form,
+        replace: !!editing || replace,
+      });
       resetForm();
       list.reload();
       onChanged();
     } catch (err) {
-      if (err instanceof ApiError && err.status === 409 && err.code === "software_policy_exists") {
-        const existing = (err.body as { existing?: SoftwarePolicy } | undefined)?.existing;
+      if (
+        err instanceof ApiError &&
+        err.status === 409 &&
+        err.code === "software_policy_exists"
+      ) {
+        const existing = (err.body as { existing?: SoftwarePolicy } | undefined)
+          ?.existing;
         if (existing) {
           setConflict(existing);
           list.reload();
@@ -977,31 +1121,55 @@ function ApprovedListSheet({
         <SheetHeader className="border-b border-border px-5 py-4">
           <SheetTitle>Approved list</SheetTitle>
           <SheetDescription>
-            Apps you approved or marked unapproved, by name and publisher. Marking an app unapproved
-            reports it; nothing is removed from any device.
+            Apps you approved or marked unapproved, by name and publisher.
+            Marking an app unapproved reports it; nothing is removed from any
+            device.
           </SheetDescription>
         </SheetHeader>
         <div className="flex flex-col gap-4 px-5 py-4">
-          {list.error ? <p className="m-0 text-[13px] text-destructive">{list.error}</p> : null}
+          {list.error ? (
+            <p className="m-0 text-[13px] text-destructive">{list.error}</p>
+          ) : null}
           {list.data && list.data.length === 0 ? (
-            <p className="m-0 text-[13px] text-muted-foreground">Nothing is on the list yet.</p>
+            <p className="m-0 text-[13px] text-muted-foreground">
+              Nothing is on the list yet.
+            </p>
           ) : null}
           <ul className="m-0 list-none p-0">
             {(list.data ?? []).map((p) => (
-              <li key={p.id} className="flex items-start gap-3 border-t border-border py-2.5 first:border-t-0">
+              <li
+                key={p.id}
+                className="flex items-start gap-3 border-t border-border py-2.5 first:border-t-0"
+              >
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-semibold">{p.name}</div>
                   <div className="text-xs text-muted-foreground">
-                    {[p.publisher, p.category, p.risk ? `${RISK_WORDS[p.risk]} risk` : ""].filter(Boolean).join(" · ")}
+                    {[
+                      p.publisher,
+                      p.category,
+                      p.risk ? `${RISK_WORDS[p.risk]} risk` : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
                     {` · by ${p.updated_by_email || "—"} ${relativeTime(p.updated_at)}`}
                   </div>
                 </div>
-                <StatusChip tone={p.status === "approved" ? "success" : "danger"} variant="tint">
+                <StatusChip
+                  tone={p.status === "approved" ? "success" : "danger"}
+                  variant="tint"
+                >
                   {p.status === "approved" ? "Approved" : "Unapproved"}
                 </StatusChip>
                 {canEdit ? (
-                  <InfoTooltip text={`Loads ${p.name} into the form below to change its status, risk, category or note.`}>
-                    <Button size="sm" variant="ghost" onClick={() => startEdit(p)} aria-label={`Edit ${p.name}`}>
+                  <InfoTooltip
+                    text={`Loads ${p.name} into the form below to change its status, risk, category or note.`}
+                  >
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => startEdit(p)}
+                      aria-label={`Edit ${p.name}`}
+                    >
                       <Pencil aria-hidden="true" />
                       Edit
                     </Button>
@@ -1035,22 +1203,67 @@ function ApprovedListSheet({
               <h4 className="m-0 text-[13px] font-semibold">
                 {editing ? `Edit ${editing.name}` : "Add an app"}
               </h4>
-              <Input aria-label="App name" placeholder="App name, as devices report it" value={form.name} readOnly={!!editing} onChange={(e) => { setConflict(undefined); setForm({ ...form, name: e.target.value }); }} />
-              <Input aria-label="Publisher" placeholder="Publisher (optional)" value={form.publisher} readOnly={!!editing} onChange={(e) => { setConflict(undefined); setForm({ ...form, publisher: e.target.value }); }} />
+              <Input
+                aria-label="App name"
+                placeholder="App name, as devices report it"
+                value={form.name}
+                readOnly={!!editing}
+                onChange={(e) => {
+                  setConflict(undefined);
+                  setForm({ ...form, name: e.target.value });
+                }}
+              />
+              <Input
+                aria-label="Publisher"
+                placeholder="Publisher (optional)"
+                value={form.publisher}
+                readOnly={!!editing}
+                onChange={(e) => {
+                  setConflict(undefined);
+                  setForm({ ...form, publisher: e.target.value });
+                }}
+              />
               <div className="flex flex-wrap gap-2">
-                <select aria-label="Status" className={field} value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value as SoftwareStatus })}>
+                <select
+                  aria-label="Status"
+                  className={field}
+                  value={form.status}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      status: e.target.value as SoftwareStatus,
+                    })
+                  }
+                >
                   <option value="approved">Approved</option>
                   <option value="blocked">Unapproved</option>
                 </select>
-                <select aria-label="Risk" className={field} value={form.risk} onChange={(e) => setForm({ ...form, risk: e.target.value as SoftwareRisk })}>
+                <select
+                  aria-label="Risk"
+                  className={field}
+                  value={form.risk}
+                  onChange={(e) =>
+                    setForm({ ...form, risk: e.target.value as SoftwareRisk })
+                  }
+                >
                   <option value="">No risk rating</option>
                   <option value="low">Low risk</option>
                   <option value="medium">Medium risk</option>
                   <option value="high">High risk</option>
                 </select>
               </div>
-              <Input aria-label="Category" placeholder="Category, e.g. Remote access" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} />
-              <Input aria-label="Note" placeholder="Why (shown on the Unapproved card)" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+              <Input
+                aria-label="Category"
+                placeholder="Category, e.g. Remote access"
+                value={form.category}
+                onChange={(e) => setForm({ ...form, category: e.target.value })}
+              />
+              <Input
+                aria-label="Note"
+                placeholder="Why (shown on the Unapproved card)"
+                value={form.note}
+                onChange={(e) => setForm({ ...form, note: e.target.value })}
+              />
               {conflict ? (
                 <div
                   role="alert"
@@ -1060,31 +1273,61 @@ function ApprovedListSheet({
                   <p className="m-0">
                     {conflict.name} is already on the list as{" "}
                     <strong>{policyWords(conflict)}</strong>
-                    {conflict.updated_by_email ? ` (by ${conflict.updated_by_email} ${relativeTime(conflict.updated_at)})` : ""}.
-                    {" "}Replace it with {policyWords(form)}?
+                    {conflict.updated_by_email
+                      ? ` (by ${conflict.updated_by_email} ${relativeTime(conflict.updated_at)})`
+                      : ""}
+                    . Replace it with {policyWords(form)}?
                   </p>
                   <div className="flex flex-wrap gap-2">
-                    <InfoTooltip text={`Changes ${conflict.name} from ${policyWords(conflict)} to ${policyWords(form)} on every device; the audit log keeps the old setting.`}>
-                      <Button type="button" size="sm" intent="danger" disabled={busy} onClick={() => void save(true)}>
+                    <InfoTooltip
+                      text={`Changes ${conflict.name} from ${policyWords(conflict)} to ${policyWords(form)} on every device; the audit log keeps the old setting.`}
+                    >
+                      <Button
+                        type="button"
+                        size="sm"
+                        intent="danger"
+                        disabled={busy}
+                        onClick={() => void save(true)}
+                      >
                         Replace
                       </Button>
                     </InfoTooltip>
                     <InfoTooltip text="Loads the existing entry into the form, so you change only what you mean to.">
-                      <Button type="button" size="sm" intent="neutral" onClick={() => startEdit(conflict)}>
+                      <Button
+                        type="button"
+                        size="sm"
+                        intent="neutral"
+                        onClick={() => startEdit(conflict)}
+                      >
                         Edit it instead
                       </Button>
                     </InfoTooltip>
-                    <Button type="button" size="sm" variant="ghost" onClick={() => setConflict(undefined)}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setConflict(undefined)}
+                    >
                       Cancel
                     </Button>
                   </div>
                 </div>
               ) : null}
-              {error ? <p className="m-0 text-[13px] text-destructive">{error}</p> : null}
+              {error ? (
+                <p className="m-0 text-[13px] text-destructive">{error}</p>
+              ) : null}
               <div className="flex flex-wrap gap-2">
-                <Button type="submit" intent="approve" disabled={busy || !form.name.trim() || !!conflict}>
+                <Button
+                  type="submit"
+                  intent="approve"
+                  disabled={busy || !form.name.trim() || !!conflict}
+                >
                   <ListChecks aria-hidden="true" />
-                  {busy ? "Saving…" : editing ? "Save changes" : "Add to the list"}
+                  {busy
+                    ? "Saving…"
+                    : editing
+                      ? "Save changes"
+                      : "Add to the list"}
                 </Button>
                 {editing ? (
                   <Button type="button" variant="ghost" onClick={resetForm}>
@@ -1094,7 +1337,9 @@ function ApprovedListSheet({
               </div>
             </form>
           ) : (
-            <p className="m-0 text-[13px] text-muted-foreground">Owners and admins change this list.</p>
+            <p className="m-0 text-[13px] text-muted-foreground">
+              Owners and admins change this list.
+            </p>
           )}
         </div>
       </SheetContent>
@@ -1122,7 +1367,10 @@ function SoftwareRowCard({ app }: { app: AppAgg }) {
       </div>
       {app.policy?.risk ? (
         <div>
-          <StatusChip tone={RISK_TONE[app.policy.risk] ?? "neutral"} variant="tint">
+          <StatusChip
+            tone={RISK_TONE[app.policy.risk] ?? "neutral"}
+            variant="tint"
+          >
             {RISK_WORDS[app.policy.risk]} risk
           </StatusChip>
         </div>
@@ -1149,7 +1397,13 @@ function SoftwareRowCard({ app }: { app: AppAgg }) {
  * the rest open in place (software.html's expanding row), so a row stays
  * one line tall until asked.
  */
-function AppDevices({ app, collapsible = false }: { app: AppAgg; collapsible?: boolean }) {
+function AppDevices({
+  app,
+  collapsible = false,
+}: {
+  app: AppAgg;
+  collapsible?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const fold = collapsible && app.devices.length > 2;
   const list = fold && !open ? app.devices.slice(0, 2) : app.devices;
@@ -1195,7 +1449,10 @@ function AppDevices({ app, collapsible = false }: { app: AppAgg; collapsible?: b
           >
             <ChevronDown
               aria-hidden="true"
-              className={cn("size-3.5 transition-transform", open && "rotate-180")}
+              className={cn(
+                "size-3.5 transition-transform",
+                open && "rotate-180",
+              )}
             />
             {open ? "Show fewer" : `Show all ${app.devices.length} devices`}
           </button>
@@ -1255,7 +1512,11 @@ function PickFacet<V extends string>({
           </button>
         </DropdownMenuTrigger>
       </InfoTooltip>
-      <DropdownMenuContent align="start" collisionPadding={8} className="min-w-48">
+      <DropdownMenuContent
+        align="start"
+        collisionPadding={8}
+        className="min-w-48"
+      >
         <DropdownMenuLabel>{label}</DropdownMenuLabel>
         {values.length === 0 ? (
           <DropdownMenuItem disabled>Nothing to choose yet</DropdownMenuItem>

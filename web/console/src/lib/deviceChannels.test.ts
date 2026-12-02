@@ -10,14 +10,24 @@ function prot(over: {
   reporting?: boolean;
 }): DeviceProtection {
   return {
-    device: { id: "d", hostname: "h", os: over.os ?? "windows", retired: false, quarantined: false },
+    device: {
+      id: "d",
+      hostname: "h",
+      os: over.os ?? "windows",
+      retired: false,
+      quarantined: false,
+    },
     enforcement: {
       mode: over.mode ?? "enforce",
       hook_attached: !!over.can_block,
       can_block: over.can_block ?? true,
       emergency_stop: !!over.emergency_stop,
     },
-    extension: { reporting: over.reporting ?? true, browsers: [], inventory_reported: true },
+    extension: {
+      reporting: over.reporting ?? true,
+      browsers: [],
+      inventory_reported: true,
+    },
   } as unknown as DeviceProtection;
 }
 
@@ -44,12 +54,17 @@ describe("channels on this PC", () => {
 
   it("lets Linux block USB only with the hook attached", () => {
     expect(chips(prot({ os: "linux" })).usb).toBe("Can block");
-    expect(chips(prot({ os: "linux", can_block: false })).usb).toBe("Records only");
+    expect(chips(prot({ os: "linux", can_block: false })).usb).toBe(
+      "Records only",
+    );
     expect(chips(prot({ os: "linux" })).print).toBe("Not available");
   });
 
   it("blocks nothing in monitor mode or under the emergency stop", () => {
-    for (const p of [prot({ mode: "monitor" }), prot({ emergency_stop: true })]) {
+    for (const p of [
+      prot({ mode: "monitor" }),
+      prot({ emergency_stop: true }),
+    ]) {
       expect(Object.values(chips(p))).not.toContain("Can block");
     }
   });
@@ -62,6 +77,7 @@ describe("channels on this PC", () => {
   });
 
   it("gives every row a tooltip", () => {
-    for (const r of deviceChannels(prot({ os: "macos" }))) expect(r.hint).not.toBe("");
+    for (const r of deviceChannels(prot({ os: "macos" })))
+      expect(r.hint).not.toBe("");
   });
 });

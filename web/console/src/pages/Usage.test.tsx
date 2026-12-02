@@ -124,7 +124,9 @@ describe("Usage & quotas", () => {
     expect(
       screen.getByText(/Hitting a quota never drops an event on the server/),
     ).toBeTruthy();
-    expect(screen.getByText(/No metered features on this workspace/)).toBeTruthy();
+    expect(
+      screen.getByText(/No metered features on this workspace/),
+    ).toBeTruthy();
   });
 
   it("the report link downloads the chosen range and a range change clears its message", async () => {

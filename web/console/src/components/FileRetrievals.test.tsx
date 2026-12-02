@@ -41,7 +41,11 @@ describe("FileRetrievals card framing", () => {
       capability_enabled: false,
     });
     const { container } = render(
-      <FileRetrievals incidentId="i-1" resolved={false} className="test-card" />,
+      <FileRetrievals
+        incidentId="i-1"
+        resolved={false}
+        className="test-card"
+      />,
     );
     await vi.waitFor(() =>
       expect(itOpsApi.retrievals).toHaveBeenCalledWith("i-1"),
@@ -58,7 +62,11 @@ describe("FileRetrievals card framing", () => {
       can_retrieve: false,
     });
     const { container } = render(
-      <FileRetrievals incidentId="i-1" resolved={false} className="test-card" />,
+      <FileRetrievals
+        incidentId="i-1"
+        resolved={false}
+        className="test-card"
+      />,
     );
     await vi.waitFor(() =>
       expect(itOpsApi.retrievals).toHaveBeenCalledWith("i-1"),
@@ -71,7 +79,11 @@ describe("FileRetrievals card framing", () => {
   it("puts the card on the panel itself when there is something to show", async () => {
     vi.mocked(itOpsApi.retrievals).mockResolvedValue(base);
     render(
-      <FileRetrievals incidentId="i-1" resolved={false} className="test-card" />,
+      <FileRetrievals
+        incidentId="i-1"
+        resolved={false}
+        className="test-card"
+      />,
     );
     const panel = await screen.findByRole("region", { name: "Original files" });
     expect(panel.classList.contains("test-card")).toBe(true);

@@ -7,7 +7,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 // Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
 // status badge keeps its meaning on the new primitives.
-function badgeVariant(tone: string): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
+function badgeVariant(
+  tone: string,
+): "success" | "warning" | "destructive" | "muted" | "secondary" | "info" {
   switch (tone) {
     case "good":
     case "success":
@@ -51,9 +53,13 @@ export function DevicePatches({ deviceId }: { deviceId: string }) {
   const st = useAsync(() => patchLiveApi.device(deviceId), [deviceId], {
     refreshMs: 60_000,
   });
-  const hist = useAsync(() => patchLiveApi.deviceHistory(deviceId), [deviceId], {
-    refreshMs: 60_000,
-  });
+  const hist = useAsync(
+    () => patchLiveApi.deviceHistory(deviceId),
+    [deviceId],
+    {
+      refreshMs: 60_000,
+    },
+  );
   const [restartMsg, setRestartMsg] = useState<string | undefined>();
   const [restarting, setRestarting] = useState(false);
   const d = st.data;
@@ -70,10 +76,17 @@ export function DevicePatches({ deviceId }: { deviceId: string }) {
     setRestarting(true);
     setRestartMsg(undefined);
     try {
-      await patchLiveApi.requestDeviceRestart(deviceId, "Requested from device details");
-      setRestartMsg("Restart requested; the agent will restart on its next check-in.");
+      await patchLiveApi.requestDeviceRestart(
+        deviceId,
+        "Requested from device details",
+      );
+      setRestartMsg(
+        "Restart requested; the agent will restart on its next check-in.",
+      );
     } catch (err) {
-      setRestartMsg(err instanceof Error ? err.message : "Could not request restart");
+      setRestartMsg(
+        err instanceof Error ? err.message : "Could not request restart",
+      );
     } finally {
       setRestarting(false);
     }
@@ -103,13 +116,22 @@ export function DevicePatches({ deviceId }: { deviceId: string }) {
           </Button>
         </div>
       </div>
-      {restartMsg ? <p className="mt-1 text-xs text-muted-foreground">{restartMsg}</p> : null}
+      {restartMsg ? (
+        <p className="mt-1 text-xs text-muted-foreground">{restartMsg}</p>
+      ) : null}
       <dl className="device-fields">
         <div>
           <dt>Patch state</dt>
           <dd>
-            <Badge variant={badgeVariant(tone)} className="rounded-full border-0" title={d.reason}>
-              <span className="size-1.5 shrink-0 rounded-full bg-current" aria-hidden="true" />
+            <Badge
+              variant={badgeVariant(tone)}
+              className="rounded-full border-0"
+              title={d.reason}
+            >
+              <span
+                className="size-1.5 shrink-0 rounded-full bg-current"
+                aria-hidden="true"
+              />
               {word}
             </Badge>
           </dd>
@@ -155,13 +177,20 @@ export function DevicePatches({ deviceId }: { deviceId: string }) {
           </h4>
           <ul className="mt-1 space-y-1 text-xs">
             {historyRows.map((h) => (
-              <li key={h.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 py-1 last:border-b-0">
+              <li
+                key={h.id}
+                className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 py-1 last:border-b-0"
+              >
                 <span>
-                  <strong>{h.package_id || h.deployment_id || "update"}</strong> · {h.state}
+                  <strong>{h.package_id || h.deployment_id || "update"}</strong>{" "}
+                  · {h.state}
                   {h.exit_code ? ` (exit ${h.exit_code})` : ""}
                   {h.detail ? ` — ${h.detail}` : ""}
                 </span>
-                <span className="text-muted-foreground" title={absoluteTime(h.reported_at)}>
+                <span
+                  className="text-muted-foreground"
+                  title={absoluteTime(h.reported_at)}
+                >
                   {relativeTime(h.reported_at)}
                 </span>
               </li>

@@ -101,8 +101,7 @@ export function WebhooksSection({
     const list = feed.data.endpoints ?? [];
     onSummary({
       endpoints: list.length,
-      failing: list.filter((e) => endpointStatus(e).label === "Failing")
-        .length,
+      failing: list.filter((e) => endpointStatus(e).label === "Failing").length,
     });
     // onSummary is a state setter in the page; the data is the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -435,7 +434,9 @@ export function WebhooksSection({
             <EndpointRow
               key={e.id}
               endpoint={e}
-              retry={rows.find((d) => d.endpoint_id === e.id && d.state === "retrying")}
+              retry={rows.find(
+                (d) => d.endpoint_id === e.id && d.state === "retrying",
+              )}
               busy={busy}
               confirming={removing === e.id}
               onTest={() => void test(e)}
@@ -486,10 +487,18 @@ export function WebhooksSection({
             <table className="table-cards w-full border-collapse text-sm min-[900px]:min-w-[640px]">
               <thead>
                 <tr className="bg-head">
-                  <th scope="col" className={TH}>Event</th>
-                  <th scope="col" className={TH}>Endpoint</th>
-                  <th scope="col" className={TH}>Response</th>
-                  <th scope="col" className={TH}>When</th>
+                  <th scope="col" className={TH}>
+                    Event
+                  </th>
+                  <th scope="col" className={TH}>
+                    Endpoint
+                  </th>
+                  <th scope="col" className={TH}>
+                    Response
+                  </th>
+                  <th scope="col" className={TH}>
+                    When
+                  </th>
                   <th scope="col" className={cn(TH, "w-28")}>
                     <span className="sr-only">Actions</span>
                   </th>
@@ -498,10 +507,16 @@ export function WebhooksSection({
               <tbody>
                 {rows.map((d) => (
                   <tr key={d.id} className="border-t border-border">
-                    <td data-wide className="h-[52px] px-3 align-middle font-mono text-[12.5px]">
+                    <td
+                      data-wide
+                      className="h-[52px] px-3 align-middle font-mono text-[12.5px]"
+                    >
                       {d.event}
                     </td>
-                    <td data-label="Endpoint" className="px-3 align-middle font-mono text-[12.5px] text-foreground-secondary">
+                    <td
+                      data-label="Endpoint"
+                      className="px-3 align-middle font-mono text-[12.5px] text-foreground-secondary"
+                    >
                       {d.host}
                     </td>
                     <td data-label="Response" className="px-3 align-middle">
@@ -638,7 +653,9 @@ function EndpointRow({
         {retry ? (
           <div className="mt-0.5 text-xs text-muted-foreground">
             Retrying, attempt {retry.attempt} of {retry.max_attempts}
-            {retry.next_attempt_at ? ` · next ${relativeTime(retry.next_attempt_at)}` : ""}
+            {retry.next_attempt_at
+              ? ` · next ${relativeTime(retry.next_attempt_at)}`
+              : ""}
           </div>
         ) : null}
       </div>
@@ -711,7 +728,11 @@ function EndpointRow({
                 ) : (
                   <Play aria-hidden="true" />
                 )}
-                {working("toggle") ? "Working…" : e.enabled ? "Pause" : "Resume"}
+                {working("toggle")
+                  ? "Working…"
+                  : e.enabled
+                    ? "Pause"
+                    : "Resume"}
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" onSelect={onAskRemove}>

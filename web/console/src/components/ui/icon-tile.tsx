@@ -74,7 +74,8 @@ export const ICON_TILE_TONES: readonly IconTileTone[] = [
 ];
 
 // The stat tiles' 18 % inset ring.
-const RING = "shadow-[inset_0_0_0_1px_color-mix(in_srgb,currentColor_18%,transparent)]";
+const RING =
+  "shadow-[inset_0_0_0_1px_color-mix(in_srgb,currentColor_18%,transparent)]";
 
 // Literal class names so Tailwind's scanner sees each one.
 const TONE_CLASS: Record<IconTileTone, string> = {

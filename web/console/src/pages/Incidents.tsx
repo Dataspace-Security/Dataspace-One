@@ -82,7 +82,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Input } from "@/components/ui/input";
 import { InfoTooltip } from "../components/InfoTooltip";
 import {
@@ -157,8 +161,14 @@ export function Incidents({
     else next.set("view", v);
     setParams(next, { replace: true });
   };
-  return <IncidentsPage session={session} onUnauthenticated={onUnauthenticated}
-    view={view} setView={setView} />;
+  return (
+    <IncidentsPage
+      session={session}
+      onUnauthenticated={onUnauthenticated}
+      view={view}
+      setView={setView}
+    />
+  );
 }
 
 function IncidentsPage({
@@ -239,7 +249,11 @@ async function loadQueuePages(tab: QueueTab, pages: number) {
   const status = serverStatus(tab);
   const first = await inboxApi.incidents({ status });
   const incidents = [...first.incidents];
-  for (let p = 1; p < pages && incidents.length < (first.queue?.matching ?? 0); p++) {
+  for (
+    let p = 1;
+    p < pages && incidents.length < (first.queue?.matching ?? 0);
+    p++
+  ) {
     const next = await inboxApi.incidents({ status, offset: incidents.length });
     if (next.incidents.length === 0) break;
     incidents.push(...next.incidents);
@@ -260,7 +274,11 @@ const QUEUE_SEGMENTS: readonly { value: QueueTab; label: string }[] = [
 
 /** The Risk select's floors, the mockup's Any / Critical / High / Medium /
  *  Low as "at least" steps (lib/incidentQueue RISK_MIN). */
-const RISK_CHOICES: readonly { value: QueueRisk; label: string; short: string }[] = [
+const RISK_CHOICES: readonly {
+  value: QueueRisk;
+  label: string;
+  short: string;
+}[] = [
   { value: "critical", label: "Critical (80+)", short: "Critical" },
   { value: "high", label: "High and above (60+)", short: "≥ High" },
   { value: "medium", label: "Medium and above (40+)", short: "≥ Medium" },
@@ -292,12 +310,21 @@ function Queue({
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const filters = readQueueUrl(params);
-  const { status: tab, overdue: overdueOnly, tag, assignee, channel, sort } = filters;
+  const {
+    status: tab,
+    overdue: overdueOnly,
+    tag,
+    assignee,
+    channel,
+    sort,
+  } = filters;
   const floor = riskFloor(filters.risk);
   const user = filters.user ?? "";
   const search = filters.q ?? "";
   const setFilters = (patch: Partial<QueueUrlState>) =>
-    setParams(writeQueueUrl(params, { ...filters, ...patch }), { replace: true });
+    setParams(writeQueueUrl(params, { ...filters, ...patch }), {
+      replace: true,
+    });
 
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | undefined>();
@@ -354,7 +381,9 @@ function Queue({
   }, [all, session.user_id]);
   const channels = useMemo(
     () =>
-      [...new Set(all.map((i) => i.channel).filter((c): c is string => !!c))].sort(),
+      [
+        ...new Set(all.map((i) => i.channel).filter((c): c is string => !!c)),
+      ].sort(),
     [all],
   );
   const rows = queueSort(
@@ -432,7 +461,13 @@ function Queue({
   // J / K move the highlight, X ticks it, Enter or O opens it, A assigns it
   // to you, R opens it at the resolve dialog, ? lists the keys. Never while
   // typing or while a dialog or menu is open.
-  const keyState = useRef({ rows, cursor, canTriage: false, selection, assignToMe });
+  const keyState = useRef({
+    rows,
+    cursor,
+    canTriage: false,
+    selection,
+    assignToMe,
+  });
   keyState.current = { rows, cursor, canTriage, selection, assignToMe };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -492,8 +527,7 @@ function Queue({
   // A failed load has no figures: the band and the tabs show "—", never a
   // reassuring 0 (I-5).
   const failed = !!incidents.error && !incidents.data;
-  const figure = (n: number) =>
-    failed ? { valueLabel: "—" } : { value: n };
+  const figure = (n: number) => (failed ? { valueLabel: "—" } : { value: n });
   const activeRow = rows[cursor];
   // The footer counts what is on screen: a filtered, empty view must not
   // read "4 open · 4 overdue" (I-6 low); the band keeps the workspace's.
@@ -646,7 +680,8 @@ function Queue({
               : assignee === "none"
                 ? "Unassigned"
                 : assignee
-                  ? (assignees.find(([id]) => id === assignee)?.[1] ?? "Someone")
+                  ? (assignees.find(([id]) => id === assignee)?.[1] ??
+                    "Someone")
                   : "Anyone"}
           </b>
           <ChevronDown size={14} aria-hidden="true" />
@@ -809,7 +844,10 @@ function Queue({
         >
           <span>
             Showing the first {all.length.toLocaleString()} of{" "}
-            {matching!.toLocaleString()} {tab === "all" ? "" : `${QUEUE_SEGMENTS.find((s) => s.value === tab)?.label.toLowerCase()} `}
+            {matching!.toLocaleString()}{" "}
+            {tab === "all"
+              ? ""
+              : `${QUEUE_SEGMENTS.find((s) => s.value === tab)?.label.toLowerCase()} `}
             incidents, highest risk first. Search, filters, sorting and export
             cover only these; narrow the status tab or load more.
           </span>
@@ -822,7 +860,8 @@ function Queue({
             disabled={incidents.loading}
             onClick={() => setPages((n) => n + 1)}
           >
-            Load {Math.min(QUEUE_PAGE, matching! - all.length).toLocaleString()} more
+            Load {Math.min(QUEUE_PAGE, matching! - all.length).toLocaleString()}{" "}
+            more
           </Button>
         </div>
       ) : null}
@@ -893,7 +932,13 @@ function Queue({
                   <Th>Person · device</Th>
                   <Th>Owner</Th>
                   <Th>Status</Th>
-                  <Th>{sortHeader("SLA", "sla", "Most overdue first, then the nearest deadline.")}</Th>
+                  <Th>
+                    {sortHeader(
+                      "SLA",
+                      "sla",
+                      "Most overdue first, then the nearest deadline.",
+                    )}
+                  </Th>
                   <Th>
                     <span className="sr-only">Open</span>
                   </Th>
@@ -920,7 +965,9 @@ function Queue({
                       }
                     }}
                     onRemember={() =>
-                      rememberQueue(params.toString() ? `?${params.toString()}` : "")
+                      rememberQueue(
+                        params.toString() ? `?${params.toString()}` : "",
+                      )
                     }
                     autoTicket={autoTicket}
                   />
@@ -963,7 +1010,10 @@ function Queue({
         </div>
       )}
 
-      <Dialog open={!!takeOver} onOpenChange={(o) => (o ? undefined : setTakeOver(undefined))}>
+      <Dialog
+        open={!!takeOver}
+        onOpenChange={(o) => (o ? undefined : setTakeOver(undefined))}
+      >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>
@@ -971,13 +1021,17 @@ function Queue({
               {takeOver?.assigned_email?.split("@")[0] ?? "its owner"}?
             </DialogTitle>
             <DialogDescription>
-              {takeOver?.assigned_email ?? "Someone else"} owns this incident now. Taking
-              it over makes you the owner; they stop seeing it under "Assigned to me".
-              You or they can reassign it afterwards.
+              {takeOver?.assigned_email ?? "Someone else"} owns this incident
+              now. Taking it over makes you the owner; they stop seeing it under
+              "Assigned to me". You or they can reassign it afterwards.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => setTakeOver(undefined)}>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setTakeOver(undefined)}
+            >
               Cancel
             </Button>
             <Button
@@ -1038,8 +1092,12 @@ const CARD_EDGE: Record<string, string> = {
  *  the mockup draw them, else the first two letters. */
 function initials(text: string): string {
   const local = text.split("@")[0] ?? text;
-  const parts = local.split(/[\s._-]+/).map((p) => p.replace(/[^A-Za-z0-9]/g, "")).filter(Boolean);
-  if (parts.length >= 2) return (parts[0]!.charAt(0) + parts[1]!.charAt(0)).toUpperCase();
+  const parts = local
+    .split(/[\s._-]+/)
+    .map((p) => p.replace(/[^A-Za-z0-9]/g, ""))
+    .filter(Boolean);
+  if (parts.length >= 2)
+    return (parts[0]!.charAt(0) + parts[1]!.charAt(0)).toUpperCase();
   const letters = local.replace(/[^A-Za-z0-9]/g, "");
   return (letters.slice(0, 2) || "?").toUpperCase();
 }
@@ -1073,7 +1131,9 @@ function IncidentRow({
 }) {
   const shown = displayUser(incident.user_ref, userContext(incident));
   const td = "border-b border-border/60 px-3 py-3.5 align-middle";
-  const host = incident.hostname || (incident.device_id ? `ID ${shortPath(incident.device_id, 20)}` : "—");
+  const host =
+    incident.hostname ||
+    (incident.device_id ? `ID ${shortPath(incident.device_id, 20)}` : "—");
   const band = bandOf(incident.risk_score);
   const what = incidentSentence(incident);
   const ref = incidentRef(incident);
@@ -1249,7 +1309,9 @@ function OwnerCell({ incident }: { incident: Incident }) {
 /** How far the SLA deadline is from now, as the mockup's short span ("4 h",
  *  "2 d"), from the same rule the SLA cell uses. */
 function slaSpan(incident: Incident): string {
-  return slaCell(incident).label.replace(/^Overdue /, "").replace(/ left$/, "");
+  return slaCell(incident)
+    .label.replace(/^Overdue /, "")
+    .replace(/ left$/, "");
 }
 
 /**
@@ -1293,7 +1355,9 @@ function SlaCell({ incident }: { incident: Incident }) {
           <span
             className={cn(
               "block h-full rounded-full",
-              cell.tone === "warning" ? "bg-tone-warning-dot" : "bg-tone-success-dot",
+              cell.tone === "warning"
+                ? "bg-tone-warning-dot"
+                : "bg-tone-success-dot",
             )}
             style={{ width: `${cell.fill ?? 0}%` }}
           />
@@ -1321,7 +1385,10 @@ function ShortcutsDialog({
     ...(canTriage
       ? ([
           ["X", "Select or unselect the highlighted incident"],
-          ["A", "Assign the highlighted incident to you (asks first if someone else owns it)"],
+          [
+            "A",
+            "Assign the highlighted incident to you (asks first if someone else owns it)",
+          ],
           ["R", "Open it with the resolve dialog"],
         ] as [string, string][])
       : []),
@@ -1429,7 +1496,12 @@ function SavedViews({ session }: { session: SessionInfo }) {
             maxLength={60}
             onChange={(e) => setName(e.target.value)}
           />
-          <Button type="submit" variant="outline" className="h-9" disabled={!name.trim()}>
+          <Button
+            type="submit"
+            variant="outline"
+            className="h-9"
+            disabled={!name.trim()}
+          >
             Save
           </Button>
         </form>

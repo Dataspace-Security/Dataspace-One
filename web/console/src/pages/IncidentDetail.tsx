@@ -206,7 +206,11 @@ export function IncidentDetail({
     return (
       <div className="flex flex-col gap-4">
         <div className="rounded-lg border border-border bg-card shadow-sm">
-          <ErrorState what="this incident" hint={detail.error} onRetry={detail.reload} />
+          <ErrorState
+            what="this incident"
+            hint={detail.error}
+            onRetry={detail.reload}
+          />
         </div>
       </div>
     );
@@ -219,7 +223,9 @@ export function IncidentDetail({
       stale={detail.error}
       changedElsewhere={changedElsewhere}
       onDismissChanged={() => setChangedElsewhere(false)}
-      ticketChoices={ticketDestinationChoices(ticketing.data?.destinations ?? [])}
+      ticketChoices={ticketDestinationChoices(
+        ticketing.data?.destinations ?? [],
+      )}
       onChanged={detail.reload}
     />
   );
@@ -275,7 +281,8 @@ function Detail({
   const setError = (msg?: string) =>
     setRawError(msg?.startsWith(INCIDENT_CHANGED) ? undefined : msg);
   const [resolveOpen, setResolveOpen] = useState<false | "any" | "fp">(() =>
-    canTriage && incident.status !== "resolved" &&
+    canTriage &&
+    incident.status !== "resolved" &&
     (location.state as { resolve?: boolean } | null)?.resolve
       ? "any"
       : false,
@@ -297,7 +304,10 @@ function Detail({
   const runEvents = useMemo(
     () =>
       timeline
-        .filter((t): t is TimelineItem & { event: EventRow } => t.kind === "events" && !!t.event)
+        .filter(
+          (t): t is TimelineItem & { event: EventRow } =>
+            t.kind === "events" && !!t.event,
+        )
         .map((t) => t.event),
     [timeline],
   );
@@ -312,7 +322,10 @@ function Detail({
   const device = useAsync(
     () =>
       incident.device_id
-        ? api.getDevice(incident.device_id).then((r) => r.device).catch(() => null)
+        ? api
+            .getDevice(incident.device_id)
+            .then((r) => r.device)
+            .catch(() => null)
         : Promise.resolve(null),
     [incident.device_id],
   );
@@ -324,7 +337,10 @@ function Detail({
       incident.policy_id && isAdmin
         ? api
             .policyEvidence()
-            .then((list) => list.find((p) => p.policy_id === incident.policy_id) ?? null)
+            .then(
+              (list) =>
+                list.find((p) => p.policy_id === incident.policy_id) ?? null,
+            )
             .catch(() => null)
         : Promise.resolve(null),
     [incident.policy_id, isAdmin],
@@ -343,7 +359,12 @@ function Detail({
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (t && (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) || t.isContentEditable)) return;
+      if (
+        t &&
+        (["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName) ||
+          t.isContentEditable)
+      )
+        return;
       if (document.querySelector("[role=dialog],[role=menu]")) return;
       const k = e.key.toLowerCase();
       if (e.key === "Escape") navigate(queueBack());
@@ -354,7 +375,9 @@ function Detail({
         e.preventDefault();
         setResolveOpen("any");
       } else if (k === "n") {
-        const box = document.querySelector<HTMLInputElement>("#incident-ownership input, #incident-ownership textarea");
+        const box = document.querySelector<HTMLInputElement>(
+          "#incident-ownership input, #incident-ownership textarea",
+        );
         if (box) {
           e.preventDefault();
           box.focus();
@@ -379,10 +402,14 @@ function Detail({
   ) => {
     setError(undefined);
     try {
-      await inboxApi.resolve(incident.id, resolution, fp, { status: incident.status });
+      await inboxApi.resolve(incident.id, resolution, fp, {
+        status: incident.status,
+      });
       if (note?.trim()) await api.addIncidentNote(incident.id, note.trim());
       setResolveOpen(false);
-      changed(`${ref} resolved as ${RESOLUTIONS.find((r) => r.value === resolution)?.label.toLowerCase()}.`);
+      changed(
+        `${ref} resolved as ${RESOLUTIONS.find((r) => r.value === resolution)?.label.toLowerCase()}.`,
+      );
     } catch (err) {
       if (isIncidentChanged(err)) setResolveOpen(false);
       setError(err instanceof Error ? err.message : "Could not resolve");
@@ -392,7 +419,10 @@ function Detail({
   const summary = incident.summary;
   const enforcing = summary?.enforced;
   const policyLink = incident.policy_id ? (
-    <Link to={policyEditorLink(incident.policy_id)} className="text-link hover:underline">
+    <Link
+      to={policyEditorLink(incident.policy_id)}
+      className="text-link hover:underline"
+    >
       {incident.policy_name || "a deleted policy"}
       {incident.policy_version ? ` · v${incident.policy_version}` : ""}
     </Link>
@@ -408,8 +438,13 @@ function Detail({
           className="flex flex-wrap items-center gap-2 rounded-md border border-tone-warning-dot/40 bg-tone-warning-bg px-3 py-2 text-sm text-tone-warning-fg"
           role="alert"
         >
-          {INCIDENT_CHANGED}. Nothing was changed; the page now shows its latest state, so check it before acting again.
-          <button type="button" className="ml-auto text-xs underline" onClick={onDismissChanged}>
+          {INCIDENT_CHANGED}. Nothing was changed; the page now shows its latest
+          state, so check it before acting again.
+          <button
+            type="button"
+            className="ml-auto text-xs underline"
+            onClick={onDismissChanged}
+          >
             dismiss
           </button>
         </div>
@@ -421,7 +456,11 @@ function Detail({
           role="status"
         >
           {toast}
-          <button type="button" className="ml-auto text-xs underline" onClick={() => setToast(undefined)}>
+          <button
+            type="button"
+            className="ml-auto text-xs underline"
+            onClick={() => setToast(undefined)}
+          >
             dismiss
           </button>
         </div>
@@ -450,7 +489,9 @@ function Detail({
         </div>
         <div className="min-w-0 grow">
           <div className="flex flex-wrap items-center gap-1.5">
-            <span className={cn(CHIP_TINT, SEVERITY_CLASS[band])}>{bandLabel(band)} risk</span>
+            <span className={cn(CHIP_TINT, SEVERITY_CLASS[band])}>
+              {bandLabel(band)} risk
+            </span>
             <StatusChip
               tone={
                 incident.status === "resolved"
@@ -467,24 +508,35 @@ function Detail({
                 : `${statusWord(incident.status)}${assignee ? ` · ${assignee}` : ""}`}
             </StatusChip>
             {overdue ? (
-              <StatusChip tone="danger" title={`Past its SLA: it was due ${absoluteTime(incident.sla_due_at)}`}>
+              <StatusChip
+                tone="danger"
+                title={`Past its SLA: it was due ${absoluteTime(incident.sla_due_at)}`}
+              >
                 SLA {slaCell(incident).label.toLowerCase()}
               </StatusChip>
             ) : incident.status !== "resolved" && incident.sla_due_at ? (
               <StatusChip
-                tone={slaCell(incident).tone === "warning" ? "warning" : "success"}
+                tone={
+                  slaCell(incident).tone === "warning" ? "warning" : "success"
+                }
                 title={`SLA due ${absoluteTime(incident.sla_due_at)}`}
               >
                 {slaCell(incident).label}
               </StatusChip>
             ) : null}
             <span
-              className={cn(CHIP_TINT, "bg-tone-neutral-bg text-tone-neutral-fg")}
+              className={cn(
+                CHIP_TINT,
+                "bg-tone-neutral-bg text-tone-neutral-fg",
+              )}
               title={absoluteTime(incident.first_seen)}
             >
               Opened {relativeTime(incident.first_seen)}
             </span>
-            <span className="mono text-xs text-muted-foreground" title={incident.id}>
+            <span
+              className="mono text-xs text-muted-foreground"
+              title={incident.id}
+            >
               {ref}
             </span>
           </div>
@@ -496,19 +548,21 @@ function Detail({
           </h1>
           <p className="mt-1 mb-0 text-sm text-foreground-secondary">
             {summary ? (
-              summary.verdict === "block" || summary.verdict === "quarantine" ? (
+              summary.verdict === "block" ||
+              summary.verdict === "quarantine" ? (
                 enforcing ? (
                   <>The policy {policyLink} blocked it.</>
                 ) : (
                   <>
                     The policy {policyLink} would have blocked it. The device
-                    only monitors, so {incident.event_count === 1 ? "it" : "they"} went
-                    through.
+                    only monitors, so{" "}
+                    {incident.event_count === 1 ? "it" : "they"} went through.
                   </>
                 )
               ) : (
                 <>
-                  The policy {policyLink} {outcomePhrase(summary.verdict, summary.enforced)}
+                  The policy {policyLink}{" "}
+                  {outcomePhrase(summary.verdict, summary.enforced)}
                   {summary.enforced ? "" : " (the device only monitors)"}.
                 </>
               )
@@ -521,7 +575,11 @@ function Detail({
           <div className="flex shrink-0 flex-row gap-2 sm:flex-col sm:items-stretch max-sm:fixed max-sm:inset-x-0 max-sm:bottom-[calc(57px+env(safe-area-inset-bottom))] max-sm:z-20 max-sm:border-t max-sm:border-border max-sm:bg-card max-sm:p-3 max-sm:shadow-[0_-4px_12px_rgb(0_0_0/0.06)]">
             {incident.status !== "resolved" ? (
               <InfoTooltip text="Close this incident with a resolution; it leaves the open queue.">
-                <Button type="button" className="max-sm:flex-1" onClick={() => setResolveOpen("any")}>
+                <Button
+                  type="button"
+                  className="max-sm:flex-1"
+                  onClick={() => setResolveOpen("any")}
+                >
                   <CircleCheck aria-hidden="true" />
                   Resolve…
                 </Button>
@@ -540,7 +598,12 @@ function Detail({
                   Reassign
                 </Button>
               </InfoTooltip>
-              <StatusMenu incident={incident} session={session} onChanged={changed} onError={setError} />
+              <StatusMenu
+                incident={incident}
+                session={session}
+                onChanged={changed}
+                onError={setError}
+              />
             </div>
           </div>
         ) : null}
@@ -553,21 +616,32 @@ function Detail({
         <FactCard icon={<FileText size={18} />} tone="sky" label="What">
           <WhatFact incident={incident} />
         </FactCard>
-        <FactCard icon={<CloudUpload size={18} />} tone="orange" label="Where to">
+        <FactCard
+          icon={<CloudUpload size={18} />}
+          tone="orange"
+          label="Where to"
+        >
           <WhereFact incident={incident} />
         </FactCard>
       </div>
 
       {/* The body: the story left, the side cards right. */}
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
-        <section className={cn(CARD, "min-w-0 p-5")} aria-labelledby="incident-what">
+        <section
+          className={cn(CARD, "min-w-0 p-5")}
+          aria-labelledby="incident-what"
+        >
           <div className="mb-3 flex flex-wrap items-center gap-x-3 gap-y-1">
-            <h2 id="incident-what" className="m-0 grow text-[15px] font-semibold text-foreground">
+            <h2
+              id="incident-what"
+              className="m-0 grow text-[15px] font-semibold text-foreground"
+            >
               What happened
             </h2>
             <span className="inline-flex items-center gap-1.5 text-[13px] text-foreground-secondary">
               <span className="max-sm:hidden tabular-nums">
-                {data.events_total} policy {data.events_total === 1 ? "event" : "events"}
+                {data.events_total} policy{" "}
+                {data.events_total === 1 ? "event" : "events"}
               </span>
               <InfoTooltip text="Only the events this incident's policy matched. Nothing else the person did is recorded here.">
                 <button
@@ -589,7 +663,11 @@ function Detail({
                   label: "Story",
                   hint: "Repeats of the same file to the same place, each within an hour of the last, are folded; with the incident's assignments, notes and SLA marks.",
                 },
-                { value: "raw", label: "Raw events", hint: "Every policy event as it came, unfolded." },
+                {
+                  value: "raw",
+                  label: "Raw events",
+                  hint: "Every policy event as it came, unfolded.",
+                },
               ]}
             />
             {/* The note box sits under the timeline (the mockup's note
@@ -604,7 +682,10 @@ function Detail({
                   size="sm"
                   onClick={() => {
                     const box = document.getElementById(`note-${incident.id}`);
-                    box?.scrollIntoView?.({ block: "center", behavior: "smooth" });
+                    box?.scrollIntoView?.({
+                      block: "center",
+                      behavior: "smooth",
+                    });
                     box?.focus({ preventScroll: true });
                   }}
                 >
@@ -616,12 +697,17 @@ function Detail({
           </div>
           {mode === "story" ? (
             <>
-              <IncidentStory incident={incident} items={timeline} session={session} />
+              <IncidentStory
+                incident={incident}
+                items={timeline}
+                session={session}
+              />
               {/* The server sends the newest runs (by last event, newest
                   first), so the cap drops the oldest ones. */}
               {data.event_groups > runEvents.length ? (
                 <p className="mt-3 mb-0 text-[12.5px] text-foreground-secondary">
-                  The newest {runEvents.length} of {data.event_groups} runs are shown; Raw events lists every event.
+                  The newest {runEvents.length} of {data.event_groups} runs are
+                  shown; Raw events lists every event.
                 </p>
               ) : null}
             </>
@@ -683,7 +769,10 @@ function Detail({
             className={cn(CARD, "p-5 outline-none")}
             aria-labelledby="incident-next-title"
           >
-            <h2 id="incident-next-title" className="m-0 text-[15px] font-semibold text-foreground">
+            <h2
+              id="incident-next-title"
+              className="m-0 text-[15px] font-semibold text-foreground"
+            >
               Next steps
             </h2>
             <p className="mt-1 mb-4 text-[13px] text-foreground-secondary">
@@ -692,19 +781,35 @@ function Detail({
                 : "Your role reads incidents and changes nothing on them."}
             </p>
             <div className="mb-2 flex flex-col gap-2 empty:hidden">
-              {isAdmin && incident.policy_id && policy.data && policy.data.stage !== "enforce" ? (
+              {isAdmin &&
+              incident.policy_id &&
+              policy.data &&
+              policy.data.stage !== "enforce" ? (
                 <TurnToBlock
                   policyId={incident.policy_id}
                   policyName={incident.policy_name}
-                  onDone={() => changed("The policy is now in Enforce; devices block it after the next publish.")}
+                  onDone={() =>
+                    changed(
+                      "The policy is now in Enforce; devices block it after the next publish.",
+                    )
+                  }
                   onError={setError}
                 />
               ) : null}
               {incident.device_id && remote.data ? (
                 remote.data.enabled && remote.data.can.includes("view") ? (
-                  <InfoTooltip text={`Opens ${incident.hostname || "the device"}'s Remote tab, where you request a consented session; nothing starts until you do.`}>
-                    <Button asChild variant="outline" intent="remote" className="w-full justify-start">
-                      <Link to={`/devices/${encodeURIComponent(incident.device_id)}?tab=remote`}>
+                  <InfoTooltip
+                    text={`Opens ${incident.hostname || "the device"}'s Remote tab, where you request a consented session; nothing starts until you do.`}
+                  >
+                    <Button
+                      asChild
+                      variant="outline"
+                      intent="remote"
+                      className="w-full justify-start"
+                    >
+                      <Link
+                        to={`/devices/${encodeURIComponent(incident.device_id)}?tab=remote`}
+                      >
                         <ScreenShare aria-hidden="true" />
                         Remote control the device
                       </Link>
@@ -728,7 +833,9 @@ function Detail({
                         <ScreenShare aria-hidden="true" />
                         Remote control the device
                         <span className="ml-auto text-xs font-normal text-muted-foreground">
-                          {!remote.data.enabled ? "switched off" : "not your role"}
+                          {!remote.data.enabled
+                            ? "switched off"
+                            : "not your role"}
                         </span>
                       </Button>
                     </span>
@@ -744,7 +851,11 @@ function Detail({
               events={eventsState}
               onResolve={(_id, resolution, fp) => void resolve(resolution, fp)}
               onChanged={() => changed()}
-              onTrusted={() => changed("Trusted: events to that destination under this policy no longer open incidents.")}
+              onTrusted={() =>
+                changed(
+                  "Trusted: events to that destination under this policy no longer open incidents.",
+                )
+              }
               stacked
             />
             {canTriage && incident.status !== "resolved" ? (
@@ -764,10 +875,17 @@ function Detail({
           </section>
           <RelatedCard incident={incident} related={data.related} />
           <section className={cn(CARD, "p-5")} aria-labelledby="incident-tags">
-            <h2 id="incident-tags" className="m-0 mb-3 text-[15px] font-semibold text-foreground">
+            <h2
+              id="incident-tags"
+              className="m-0 mb-3 text-[15px] font-semibold text-foreground"
+            >
               Tags
             </h2>
-            <TagEditor incident={incident} canTriage={canTriage} onChanged={() => changed()} />
+            <TagEditor
+              incident={incident}
+              canTriage={canTriage}
+              onChanged={() => changed()}
+            />
           </section>
           <FileRetrievals
             className={cn(CARD, "p-5")}
@@ -802,7 +920,9 @@ function Detail({
 }
 
 function statusWord(status: Incident["status"]): string {
-  return status === "waiting" ? "Waiting on someone" : status.charAt(0).toUpperCase() + status.slice(1);
+  return status === "waiting"
+    ? "Waiting on someone"
+    : status.charAt(0).toUpperCase() + status.slice(1);
 }
 
 /** The "⋯" beside Reassign: waiting on someone, back to investigating. */
@@ -817,13 +937,20 @@ function StatusMenu({
   onChanged: (msg?: string) => void;
   onError: (msg?: string) => void;
 }) {
-  const set = async (status: "new" | "investigating" | "waiting", msg: string) => {
+  const set = async (
+    status: "new" | "investigating" | "waiting",
+    msg: string,
+  ) => {
     onError(undefined);
     try {
-      await api.setIncidentStatus(incident.id, status, { status: incident.status });
+      await api.setIncidentStatus(incident.id, status, {
+        status: incident.status,
+      });
       onChanged(msg);
     } catch (err) {
-      onError(err instanceof Error ? err.message : "Could not change the status");
+      onError(
+        err instanceof Error ? err.message : "Could not change the status",
+      );
     }
   };
   const take = async () => {
@@ -840,7 +967,12 @@ function StatusMenu({
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button type="button" variant="outline" size="icon" aria-label="More status actions">
+        <Button
+          type="button"
+          variant="outline"
+          size="icon"
+          aria-label="More status actions"
+        >
           <Ellipsis aria-hidden="true" />
         </Button>
       </DropdownMenuTrigger>
@@ -850,18 +982,31 @@ function StatusMenu({
             {incident.assigned_to ? "Take over" : "Assign to me"}
           </DropdownMenuItem>
         ) : null}
-        {incident.status !== "investigating" && incident.status !== "resolved" ? (
-          <DropdownMenuItem onSelect={() => void set("investigating", "Moved to investigating.")}>
-            {incident.status === "waiting" ? "Back to investigating" : "Start investigating"}
+        {incident.status !== "investigating" &&
+        incident.status !== "resolved" ? (
+          <DropdownMenuItem
+            onSelect={() =>
+              void set("investigating", "Moved to investigating.")
+            }
+          >
+            {incident.status === "waiting"
+              ? "Back to investigating"
+              : "Start investigating"}
           </DropdownMenuItem>
         ) : null}
         {incident.status !== "waiting" && incident.status !== "resolved" ? (
-          <DropdownMenuItem onSelect={() => void set("waiting", "Marked as waiting on someone.")}>
+          <DropdownMenuItem
+            onSelect={() =>
+              void set("waiting", "Marked as waiting on someone.")
+            }
+          >
             Waiting on someone
           </DropdownMenuItem>
         ) : null}
         {incident.status === "resolved" ? (
-          <DropdownMenuItem onSelect={() => void set("investigating", "Reopened.")}>
+          <DropdownMenuItem
+            onSelect={() => void set("investigating", "Reopened.")}
+          >
             Reopen
           </DropdownMenuItem>
         ) : null}
@@ -895,7 +1040,9 @@ function ResolveDialog({
 }) {
   // No default verdict: the analyst picks one (I-7 low). "Mark false
   // positive…" presets it.
-  const [resolution, setResolution] = useState<ResolutionValue | undefined>(preset);
+  const [resolution, setResolution] = useState<ResolutionValue | undefined>(
+    preset,
+  );
   const [cause, setCause] = useState<FPCause>("detector");
   const [detector, setDetector] = useState(defaultDetector);
   const [note, setNote] = useState("");
@@ -913,11 +1060,14 @@ function ResolveDialog({
         <DialogHeader>
           <DialogTitle>Resolve {reference}</DialogTitle>
           <DialogDescription>
-            The incident leaves the open queue. A later matching event reopens it.
+            The incident leaves the open queue. A later matching event reopens
+            it.
           </DialogDescription>
         </DialogHeader>
         <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-          <legend className="mb-1 text-[13px] font-medium text-foreground">Resolution</legend>
+          <legend className="mb-1 text-[13px] font-medium text-foreground">
+            Resolution
+          </legend>
           {RESOLUTIONS.map((r) => (
             <label key={r.value} className="flex items-center gap-2 text-sm">
               <input
@@ -1023,7 +1173,10 @@ function ReassignDialog({
   onDone: (msg: string) => void;
   onError: (msg?: string) => void;
 }) {
-  const members = useAsync(() => (open ? api.users() : Promise.resolve([])), [open]);
+  const members = useAsync(
+    () => (open ? api.users() : Promise.resolve([])),
+    [open],
+  );
   const [to, setTo] = useState("");
   const choices = assignableMembers(members.data ?? [], "");
   const assign = async (userId: string | null, label: string) => {
@@ -1061,14 +1214,20 @@ function ReassignDialog({
               .filter((u) => u.id !== incident.assigned_to)
               .map((u) => (
                 <option key={u.id} value={u.id}>
-                  {u.id === session.user_id ? `${memberLabel(u)} (you)` : memberLabel(u)}
+                  {u.id === session.user_id
+                    ? `${memberLabel(u)} (you)`
+                    : memberLabel(u)}
                 </option>
               ))}
           </select>
         </label>
         <DialogFooter className="gap-2">
           {incident.assigned_to ? (
-            <Button type="button" variant="ghost" onClick={() => void assign(null, "")}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => void assign(null, "")}
+            >
               Unassign
             </Button>
           ) : null}
@@ -1119,19 +1278,27 @@ function TurnToBlock({
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Turn “{policyName || "this policy"}” to Block?</DialogTitle>
+            <DialogTitle>
+              Turn “{policyName || "this policy"}” to Block?
+            </DialogTitle>
             <DialogDescription>
               The policy moves to Enforce. After the next publish, devices that
-              enforce stop these transfers instead of only recording them. You can
-              set it back in the policy editor.
+              enforce stop these transfers instead of only recording them. You
+              can set it back in the policy editor.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setOpen(false)}
+            >
               Cancel
             </Button>
             <Button asChild variant="outline">
-              <Link to={policyEditorLink(policyId)}>Open the editor instead</Link>
+              <Link to={policyEditorLink(policyId)}>
+                Open the editor instead
+              </Link>
             </Button>
             <Button
               type="button"
@@ -1144,7 +1311,11 @@ function TurnToBlock({
                   setOpen(false);
                   onDone();
                 } catch (err) {
-                  onError(err instanceof Error ? err.message : "Could not change the policy");
+                  onError(
+                    err instanceof Error
+                      ? err.message
+                      : "Could not change the policy",
+                  );
                   setOpen(false);
                 } finally {
                   setBusy(false);
@@ -1169,9 +1340,16 @@ function RawEvents({ incidentId }: { incidentId: string }) {
   // the timestamp alone returns the same rows again and the button sticks.
   const [after, setAfter] = useState<string | null | undefined>(undefined);
   const [busy, setBusy] = useState(false);
-  const first = useAsync(() => api.events({ incident_id: incidentId, limit: 50 }), [incidentId]);
+  const first = useAsync(
+    () => api.events({ incident_id: incidentId, limit: 50 }),
+    [incidentId],
+  );
   if (first.loading && !first.data)
-    return <p className="py-4 text-center text-[13px] text-foreground-secondary">Loading events…</p>;
+    return (
+      <p className="py-4 text-center text-[13px] text-foreground-secondary">
+        Loading events…
+      </p>
+    );
   if (first.error) return <Notice>{first.error}</Notice>;
   const rows = [...(first.data?.events ?? []), ...extra];
   if (rows.length === 0)
@@ -1180,9 +1358,11 @@ function RawEvents({ incidentId }: { incidentId: string }) {
         No events are attached to this incident yet.
       </p>
     );
-  const cursor = after === undefined ? first.data?.nextBefore : after ?? undefined;
+  const cursor =
+    after === undefined ? first.data?.nextBefore : (after ?? undefined);
   const more = Boolean(cursor);
-  const th = "h-9 border-b border-border px-2 text-left text-xs font-semibold text-foreground-secondary";
+  const th =
+    "h-9 border-b border-border px-2 text-left text-xs font-semibold text-foreground-secondary";
   const td = "border-b border-border/60 px-2 py-2 align-top";
   return (
     <div className="overflow-x-auto">
@@ -1200,21 +1380,36 @@ function RawEvents({ incidentId }: { incidentId: string }) {
         <tbody>
           {rows.map((e) => (
             <tr key={e.id}>
-              <td className={cn(td, "whitespace-nowrap text-muted-foreground")} title={absoluteTime(e.occurred_at)}>
+              <td
+                className={cn(td, "whitespace-nowrap text-muted-foreground")}
+                title={absoluteTime(e.occurred_at)}
+              >
                 {/* The console's own day and clock ("Wed 25 Nov 16:02"), as
                     the Story uses, not the browser locale's. */}
                 {dayLabel(e.occurred_at, { time: true })}
               </td>
-              <td className={td} title={e.operation}>{operationLabel(e.operation)}</td>
-              <td className={cn(td, "max-w-[260px] [overflow-wrap:anywhere]")} title={e.object_path}>
+              <td className={td} title={e.operation}>
+                {operationLabel(e.operation)}
+              </td>
+              <td
+                className={cn(td, "max-w-[260px] [overflow-wrap:anywhere]")}
+                title={e.object_path}
+              >
                 {e.object_path ? shortPath(e.object_path, 60) : "—"}
-                {e.object_size ? <span className="text-muted-foreground"> · {formatBytes(e.object_size)}</span> : null}
+                {e.object_size ? (
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · {formatBytes(e.object_size)}
+                  </span>
+                ) : null}
               </td>
               <td className={td}>{describeMatches(e.matches) || "—"}</td>
               <td className={td}>
                 <span title={e.verdict}>{verdictOutcome(e)}</span>
               </td>
-              <td className={td}>{e.risk_score > 0 ? <RiskBadge score={e.risk_score} /> : "—"}</td>
+              <td className={td}>
+                {e.risk_score > 0 ? <RiskBadge score={e.risk_score} /> : "—"}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -1229,7 +1424,11 @@ function RawEvents({ incidentId }: { incidentId: string }) {
           onClick={async () => {
             setBusy(true);
             try {
-              const next = await api.events({ incident_id: incidentId, limit: 50, before: cursor });
+              const next = await api.events({
+                incident_id: incidentId,
+                limit: 50,
+                before: cursor,
+              });
               setExtra((x) => [...x, ...next.events]);
               setAfter(next.nextBefore ?? null);
             } finally {
@@ -1245,9 +1444,10 @@ function RawEvents({ incidentId }: { incidentId: string }) {
 }
 
 function WhoFact({ incident, others }: { incident: Incident; others: number }) {
-  const to = incident.user_ref && !incident.user_pseudonymous
-    ? `/events?user=${encodeURIComponent(incident.user_ref)}`
-    : undefined;
+  const to =
+    incident.user_ref && !incident.user_pseudonymous
+      ? `/events?user=${encodeURIComponent(incident.user_ref)}`
+      : undefined;
   const body = (
     <>
       <IconTile tone="indigo">
@@ -1256,10 +1456,16 @@ function WhoFact({ incident, others }: { incident: Incident; others: number }) {
       <div className="min-w-0 grow text-sm">
         <div className="text-xs text-muted-foreground">Who</div>
         <div className="flex min-w-0 flex-wrap items-center gap-1 font-semibold text-foreground">
-          <UserName user={incident.user_ref} pseudonymous={incident.user_pseudonymous} max={32} />
+          <UserName
+            user={incident.user_ref}
+            pseudonymous={incident.user_pseudonymous}
+            max={32}
+          />
           <RevealButton incident={incident} />
         </div>
-        <AttributedUnverifiedMailbox attributed={incident.attributed_unverified_mailbox} />
+        <AttributedUnverifiedMailbox
+          attributed={incident.attributed_unverified_mailbox}
+        />
         <FactMeta>
           {others > 0
             ? `${others} other ${others === 1 ? "incident" : "incidents"}`
@@ -1275,7 +1481,10 @@ function WhoFact({ incident, others }: { incident: Incident; others: number }) {
   return to ? (
     <Link
       to={to}
-      className={cn(frame, "text-inherit transition-colors hover:bg-muted/40 hover:no-underline")}
+      className={cn(
+        frame,
+        "text-inherit transition-colors hover:bg-muted/40 hover:no-underline",
+      )}
       title="See this person's events"
     >
       {body}
@@ -1290,13 +1499,21 @@ function WhoFact({ incident, others }: { incident: Incident; others: number }) {
  * as the tile, and when it last checked in ("online now" within five
  * minutes, the fleet's own rule).
  */
-function DeviceFact({ incident, device }: { incident: Incident; device: Device | null }) {
+function DeviceFact({
+  incident,
+  device,
+}: {
+  incident: Incident;
+  device: Device | null;
+}) {
   const name =
     device?.Hostname ||
     incident.hostname ||
     (incident.device_id ? `ID ${shortPath(incident.device_id, 20)}` : "—");
   const os = device ? osDisplay(device.OS, device.OSVersion) : undefined;
-  const seen = device?.LastSeenAt ? Date.now() - new Date(device.LastSeenAt).getTime() : undefined;
+  const seen = device?.LastSeenAt
+    ? Date.now() - new Date(device.LastSeenAt).getTime()
+    : undefined;
   const meta = device
     ? [
         os?.name,
@@ -1343,7 +1560,10 @@ function DeviceFact({ incident, device }: { incident: Incident; device: Device |
   return incident.device_id ? (
     <Link
       to={`/devices/${encodeURIComponent(incident.device_id)}`}
-      className={cn(frame, "text-inherit transition-[box-shadow,color] hover:shadow-md hover:no-underline")}
+      className={cn(
+        frame,
+        "text-inherit transition-[box-shadow,color] hover:shadow-md hover:no-underline",
+      )}
       aria-label={`Device ${name}: open its page`}
     >
       {body}
@@ -1357,7 +1577,8 @@ function DeviceFact({ incident, device }: { incident: Incident; device: Device |
 function WhatFact({ incident }: { incident: Incident }) {
   const s = incident.summary;
   if (!s) return <div className="font-semibold text-foreground">—</div>;
-  const name = s.object_path?.split(/[\\/]/).pop() || "No file (inline content)";
+  const name =
+    s.object_path?.split(/[\\/]/).pop() || "No file (inline content)";
   const meta = [
     s.label,
     describeMatches(s.matches ?? undefined).replace(/, /g, " · "),
@@ -1367,7 +1588,10 @@ function WhatFact({ incident }: { incident: Incident }) {
     .join(" · ");
   return (
     <>
-      <div className="truncate font-semibold text-foreground" title={s.object_path}>
+      <div
+        className="truncate font-semibold text-foreground"
+        title={s.object_path}
+      >
         {name}
       </div>
       <FactMeta>{meta || "Nothing specific found"}</FactMeta>
@@ -1395,11 +1619,16 @@ function WhereFact({ incident }: { incident: Incident }) {
         : "";
   return (
     <>
-      <div className="min-w-0 truncate font-semibold text-foreground" title={s.destination_detail || undefined}>
+      <div
+        className="min-w-0 truncate font-semibold text-foreground"
+        title={s.destination_detail || undefined}
+      >
         {name}
       </div>
       <FactMeta>
-        {[account, channelLabel(incident.channel).toLowerCase()].filter(Boolean).join(" · ")}
+        {[account, channelLabel(incident.channel).toLowerCase()]
+          .filter(Boolean)
+          .join(" · ")}
       </FactMeta>
     </>
   );
@@ -1428,22 +1657,38 @@ function FactCard({
 }
 
 function FactMeta({ children }: { children: React.ReactNode }) {
-  return <div className="mt-0.5 truncate text-xs text-foreground-secondary">{children}</div>;
+  return (
+    <div className="mt-0.5 truncate text-xs text-foreground-secondary">
+      {children}
+    </div>
+  );
 }
 
 /** "Why N": the factors of the event that set the incident's score. */
-function WhyCard({ incident, why }: { incident: Incident; why?: { name: string; points: number; reason: string }[] }) {
+function WhyCard({
+  incident,
+  why,
+}: {
+  incident: Incident;
+  why?: { name: string; points: number; reason: string }[];
+}) {
   const factors = why ?? [];
   const sum = factors.reduce((t, f) => t + f.points, 0);
   return (
     <section className={cn(CARD, "p-5")} aria-labelledby="incident-why">
-      <h2 id="incident-why" className="m-0 text-[15px] font-semibold text-foreground">
+      <h2
+        id="incident-why"
+        className="m-0 text-[15px] font-semibold text-foreground"
+      >
         Why {incident.risk_score}
       </h2>
-      <p className="mt-1 mb-3 text-[13px] text-foreground-secondary">How the risk score was built</p>
+      <p className="mt-1 mb-3 text-[13px] text-foreground-secondary">
+        How the risk score was built
+      </p>
       {factors.length === 0 ? (
         <p className="m-0 text-[13px] text-foreground-secondary">
-          This score has no breakdown (event recorded before factors were stored).
+          This score has no breakdown (event recorded before factors were
+          stored).
         </p>
       ) : (
         <ul className="m-0 list-none p-0">
@@ -1452,14 +1697,23 @@ function WhyCard({ incident, why }: { incident: Incident; why?: { name: string; 
               key={f.name + f.reason}
               className="flex items-center gap-3 border-t border-border py-2.5 text-sm first:border-t-0"
             >
-              <span className="grow text-foreground">{sentence(riskReasonText(f.reason)).replace(/\.$/, "")}</span>
-              <span className={cn(CHIP_TINT, "border border-border bg-tone-neutral-bg text-tone-neutral-fg tabular-nums")}>
+              <span className="grow text-foreground">
+                {sentence(riskReasonText(f.reason)).replace(/\.$/, "")}
+              </span>
+              <span
+                className={cn(
+                  CHIP_TINT,
+                  "border border-border bg-tone-neutral-bg text-tone-neutral-fg tabular-nums",
+                )}
+              >
                 +{f.points}
               </span>
             </li>
           ))}
           {sum > 100 ? (
-            <li className="border-t border-border py-2.5 text-[13px] text-foreground-secondary">= {sum}, capped at 100</li>
+            <li className="border-t border-border py-2.5 text-[13px] text-foreground-secondary">
+              = {sum}, capped at 100
+            </li>
           ) : null}
         </ul>
       )}
@@ -1469,16 +1723,28 @@ function WhyCard({ incident, why }: { incident: Incident; why?: { name: string; 
 
 /** Other incidents of the same person or on the same device (the server
  *  finds them across every incident, newest first, at most three). */
-function RelatedCard({ incident, related }: { incident: Incident; related: Incident[] }) {
+function RelatedCard({
+  incident,
+  related,
+}: {
+  incident: Incident;
+  related: Incident[];
+}) {
   if (related.length === 0) return null;
   return (
     <section className={cn(CARD, "p-5")} aria-labelledby="incident-related">
-      <h2 id="incident-related" className="m-0 mb-2 text-[15px] font-semibold text-foreground">
+      <h2
+        id="incident-related"
+        className="m-0 mb-2 text-[15px] font-semibold text-foreground"
+      >
         Related
       </h2>
       <ul className="m-0 list-none p-0">
         {related.map((r) => (
-          <li key={r.id} className="flex items-center gap-3 border-t border-border py-2.5 first:border-t-0">
+          <li
+            key={r.id}
+            className="flex items-center gap-3 border-t border-border py-2.5 first:border-t-0"
+          >
             <RiskBadge score={r.risk_score} />
             <Link
               to={`/incidents/${encodeURIComponent(r.id)}`}
@@ -1486,9 +1752,14 @@ function RelatedCard({ incident, related }: { incident: Incident; related: Incid
               title={`${incidentRef(r)}: ${incidentSentence(r)}`}
             >
               {incidentSentence(r)} ·{" "}
-              {incident.user_ref && r.user_ref === incident.user_ref ? "same person" : "same device"}
+              {incident.user_ref && r.user_ref === incident.user_ref
+                ? "same person"
+                : "same device"}
             </Link>
-            <span className="shrink-0 text-xs text-muted-foreground" title={absoluteTime(r.last_seen)}>
+            <span
+              className="shrink-0 text-xs text-muted-foreground"
+              title={absoluteTime(r.last_seen)}
+            >
               {relativeTime(r.last_seen)}
             </span>
           </li>
@@ -1497,4 +1768,3 @@ function RelatedCard({ incident, related }: { incident: Incident; related: Incid
     </section>
   );
 }
-

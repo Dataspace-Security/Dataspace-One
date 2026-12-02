@@ -1,4 +1,3 @@
-
 // Package acqstatus is the signed status report that `pmctl auto` sends
 // INTO the isolated zone after every run, through the same one-way transfer
 // as bundles. It lets operators see acquisition health in the console

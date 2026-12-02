@@ -13,7 +13,9 @@ beforeAll(async () => {
 describe("copy that matches the product", () => {
   it("U7: a template opens switched off in Simulate, not in Monitor", () => {
     const src = read("./pages/Policies.tsx");
-    expect(src).not.toContain("it begins in Monitor and blocks nothing until you publish it");
+    expect(src).not.toContain(
+      "it begins in Monitor and blocks nothing until you publish it",
+    );
     expect(src).toContain("it opens switched off in Simulate");
   });
 
@@ -33,7 +35,9 @@ describe("copy that matches the product", () => {
   it("U11/U18: unattended sessions do not ask, and each consent says what happened", () => {
     const src = read("./pages/RemoteSessions.tsx");
     expect(src).toContain("unless the device is tagged server or kiosk");
-    expect(src).not.toContain("unattended devices, recording and who may connect");
+    expect(src).not.toContain(
+      "unattended devices, recording and who may connect",
+    );
     // One sentence per consent (the CONSENT_HINT map).
     expect(src).toMatch(/\n  pending: \(\) =>/);
     expect(src).toMatch(/\n  unavailable: \(\) =>/);
@@ -65,7 +69,9 @@ describe("copy that matches the product", () => {
 
   it("U16: Software says when it shows only the first installs read", () => {
     const src = read("./pages/Software.tsx");
-    expect(src).not.toContain('"Downloads every app, version and device as CSV."');
+    expect(src).not.toContain(
+      '"Downloads every app, version and device as CSV."',
+    );
     expect(src).toContain("apps in the first ${SOFTWARE_LIMIT} installs");
     // The limit is the server's own (GET /software/summary max_rows), read
     // from its answer, never a number the page assumes.
@@ -77,19 +83,28 @@ describe("copy that matches the product", () => {
     expect(src).toContain("Auto-file is off on every destination");
     // A failed incidents read reaches the threshold card as "unknown", and
     // the shared Integrations band shows a dash for a failed read.
-    expect(src).toContain("openIncidents={incidentsFailed ? undefined : openIncidents}");
+    expect(src).toContain(
+      "openIncidents={incidentsFailed ? undefined : openIncidents}",
+    );
     expect(read("./pages/integrationsUi.tsx")).toContain('"—"');
   });
 });
 
 describe("U15: a script run's target", () => {
   it("counts devices only when the run names some (the column is never null)", () => {
-    expect(runTargetLabel({ target_device_ids: [], target_group_ids: ["g1"] })).toBe("1 group");
-    expect(runTargetLabel({ target_device_ids: [], target_group_ids: [] })).toBe("All devices");
+    expect(
+      runTargetLabel({ target_device_ids: [], target_group_ids: ["g1"] }),
+    ).toBe("1 group");
+    expect(
+      runTargetLabel({ target_device_ids: [], target_group_ids: [] }),
+    ).toBe("All devices");
     expect(runTargetLabel({ target_device_ids: ["d1"] })).toBe("1 device");
-    expect(runTargetLabel({ target_device_ids: ["d1", "d2"], target_group_ids: ["g"] })).toBe(
-      "2 devices",
-    );
+    expect(
+      runTargetLabel({
+        target_device_ids: ["d1", "d2"],
+        target_group_ids: ["g"],
+      }),
+    ).toBe("2 devices");
   });
 
   it("knows the server returns the newest 50 runs", () => {
@@ -114,12 +129,16 @@ describe("review nits", () => {
     const src = read("./pages/Audit.tsx");
     expect(src).not.toContain('"Shows every entry about this target."');
     expect(src).toContain("within the time window and filters already set");
-    expect(src).toContain("Clears the search, actor, action type, result and target filters");
+    expect(src).toContain(
+      "Clears the search, actor, action type, result and target filters",
+    );
   });
 
   it("N12: a switched-off SIEM destination is not counted as connected", () => {
     // The count moved to the Integrations band every tab shares.
-    expect(read("./pages/integrationsUi.tsx")).toMatch(/d\.enabled && d\.last_ok_at && !d\.last_error/);
+    expect(read("./pages/integrationsUi.tsx")).toMatch(
+      /d\.enabled && d\.last_ok_at && !d\.last_error/,
+    );
   });
 
   it("N13: the Templates tooltip does not name only three of the templates", () => {
@@ -129,6 +148,8 @@ describe("review nits", () => {
   });
 
   it("N15: a failed snapshot read is not 'no snapshot'", () => {
-    expect(read("./pages/Compliance.tsx")).toContain("Couldn't read the daily snapshots");
+    expect(read("./pages/Compliance.tsx")).toContain(
+      "Couldn't read the daily snapshots",
+    );
   });
 });

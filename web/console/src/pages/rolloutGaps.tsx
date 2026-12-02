@@ -53,7 +53,10 @@ function osId(os: string): OsId {
 }
 
 /** "18 h", "2 d", "35 min": how long a device has run its bundle. */
-export function onFor(since: string | undefined, now = Date.now()): string | undefined {
+export function onFor(
+  since: string | undefined,
+  now = Date.now(),
+): string | undefined {
   if (!since) return undefined;
   const s = Math.max(0, (now - new Date(since).getTime()) / 1000);
   if (s < 3600) return `${Math.max(1, Math.round(s / 60))} min`;
@@ -80,11 +83,17 @@ export function RingDevices({
   if (devices.length === 0) return null;
   const shown = devices.slice(0, max);
   return (
-    <ul className="m-0 flex list-none flex-col gap-1.5 p-0" aria-label="Devices in this ring">
+    <ul
+      className="m-0 flex list-none flex-col gap-1.5 p-0"
+      aria-label="Devices in this ring"
+    >
       {shown.map((d) => {
         const on = onFor(d.since);
         return (
-          <li key={d.id} className="flex min-w-0 items-center gap-2 text-[13px]">
+          <li
+            key={d.id}
+            className="flex min-w-0 items-center gap-2 text-[13px]"
+          >
             <span className="inline-flex size-4 shrink-0 text-muted-foreground [&_svg]:size-4">
               <OsMark os={osId(d.os)} />
             </span>
@@ -171,9 +180,13 @@ export function RingLoadLines({
             />
             <span className="min-w-0 flex-1">
               <span className="text-foreground">{it.label}</span>
-              <span className="block text-[12px] text-muted-foreground">{it.note}</span>
+              <span className="block text-[12px] text-muted-foreground">
+                {it.note}
+              </span>
             </span>
-            <span className="font-medium tabular-nums text-foreground">{it.value}</span>
+            <span className="font-medium tabular-nums text-foreground">
+              {it.value}
+            </span>
           </li>
         );
       })}
@@ -208,27 +221,34 @@ function whatHappened(m: RolloutMove): string {
   }
 }
 
-function resultOf(m: RolloutMove): { label: string; tone: StatusTone; title?: string } {
+function resultOf(m: RolloutMove): {
+  label: string;
+  tone: StatusTone;
+  title?: string;
+} {
   if (m.rollout_status === "rolled_back")
     return { label: "Rolled back", tone: "danger" };
   if (m.rollout_status === "superseded")
     return {
       label: "Replaced",
       tone: "neutral",
-      title: "A newer bundle reached the rings this one had; it carries every rule this one did.",
+      title:
+        "A newer bundle reached the rings this one had; it carries every rule this one did.",
     };
   if (m.rollout_status === "stopped")
     return {
       label: "Stopped",
       tone: "neutral",
-      title: "A newer bundle was published before this one finished, so it stopped widening; the rings it reached keep it until a newer bundle reaches them.",
+      title:
+        "A newer bundle was published before this one finished, so it stopped widening; the rings it reached keep it until a newer bundle reaches them.",
     };
   if (m.rollout_status === "halted") return { label: "Halted", tone: "danger" };
   if (m.rollout_status === "paused" && m.latest)
     return {
       label: "Paused",
       tone: "warning",
-      title: "It does not widen, and its soak clock is stopped, until someone resumes it; Resume continues from this ring.",
+      title:
+        "It does not widen, and its soak clock is stopped, until someone resumes it; Resume continues from this ring.",
     };
   if (m.rollout_status === "rolling" && m.latest)
     return m.kind === "hold"
@@ -256,7 +276,9 @@ function By({ m }: { m: RolloutMove }) {
     );
   }
   return (
-    <span title={m.actor_email}>{m.actor_email ? m.actor_email.split("@")[0] : "—"}</span>
+    <span title={m.actor_email}>
+      {m.actor_email ? m.actor_email.split("@")[0] : "—"}
+    </span>
   );
 }
 
@@ -299,33 +321,49 @@ export function MoveHistory({
           Promote and rollback history
         </h2>
         <p className="m-0 mt-0.5 text-[12.5px] text-muted-foreground">
-          Every bundle move, newest first. Rollbacks keep the newer bundle so
-          it can be promoted again.
+          Every bundle move, newest first. Rollbacks keep the newer bundle so it
+          can be promoted again.
         </p>
       </div>
       <div className={cn(CARD, "overflow-hidden")}>
         {!data ? (
-          <div className="h-[200px] animate-pulse bg-muted/40" aria-label="Loading the history" role="status" />
+          <div
+            className="h-[200px] animate-pulse bg-muted/40"
+            aria-label="Loading the history"
+            role="status"
+          />
         ) : narrow ? (
-          <ul className="m-0 list-none divide-y divide-border p-0" aria-label="Rollout moves">
+          <ul
+            className="m-0 list-none divide-y divide-border p-0"
+            aria-label="Rollout moves"
+          >
             {moves.map((m) => {
               const r = resultOf(m);
               return (
-                <li key={m.id} className="flex flex-col gap-1 px-4 py-3 text-[13px]">
+                <li
+                  key={m.id}
+                  className="flex flex-col gap-1 px-4 py-3 text-[13px]"
+                >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-medium">{whatHappened(m)}</span>
-                    <StatusChip tone={r.tone} title={r.title}>{r.label}</StatusChip>
+                    <StatusChip tone={r.tone} title={r.title}>
+                      {r.label}
+                    </StatusChip>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 text-foreground-secondary">
                     <span title={absoluteTime(m.at)}>{absoluteTime(m.at)}</span>
-                    <StatusChip variant="tint" tone="info">{m.to_ring_name}</StatusChip>
+                    <StatusChip variant="tint" tone="info">
+                      {m.to_ring_name}
+                    </StatusChip>
                     <By m={m} />
                   </div>
                   <div className="text-foreground-secondary tabular-nums">
                     {m.devices} {m.devices === 1 ? "device" : "devices"}
                   </div>
                   {m.note ? (
-                    <div className="text-[12.5px] text-muted-foreground [overflow-wrap:anywhere]">{m.note}</div>
+                    <div className="text-[12.5px] text-muted-foreground [overflow-wrap:anywhere]">
+                      {m.note}
+                    </div>
                   ) : null}
                 </li>
               );
@@ -336,19 +374,34 @@ export function MoveHistory({
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="bg-head">
-                  <th scope="col" className={th}>When</th>
-                  <th scope="col" className={th}>What happened</th>
-                  <th scope="col" className={th}>Ring</th>
-                  <th scope="col" className={th}>By</th>
-                  <th scope="col" className={cn(th, "text-right")}>Devices</th>
-                  <th scope="col" className={th}>Result</th>
+                  <th scope="col" className={th}>
+                    When
+                  </th>
+                  <th scope="col" className={th}>
+                    What happened
+                  </th>
+                  <th scope="col" className={th}>
+                    Ring
+                  </th>
+                  <th scope="col" className={th}>
+                    By
+                  </th>
+                  <th scope="col" className={cn(th, "text-right")}>
+                    Devices
+                  </th>
+                  <th scope="col" className={th}>
+                    Result
+                  </th>
                 </tr>
               </thead>
               <tbody>
                 {moves.map((m) => {
                   const r = resultOf(m);
                   return (
-                    <tr key={m.id} className="h-[54px] border-b border-border last:border-0 hover:bg-muted">
+                    <tr
+                      key={m.id}
+                      className="h-[54px] border-b border-border last:border-0 hover:bg-muted"
+                    >
                       <td
                         className="px-3 py-0 align-middle whitespace-nowrap text-foreground-secondary"
                         title={absoluteTime(m.at)}
@@ -369,12 +422,20 @@ export function MoveHistory({
                         ) : null}
                       </td>
                       <td className="px-3 py-0 align-middle">
-                        <StatusChip variant="tint" tone="info">{m.to_ring_name}</StatusChip>
+                        <StatusChip variant="tint" tone="info">
+                          {m.to_ring_name}
+                        </StatusChip>
                       </td>
-                      <td className="px-3 py-0 align-middle"><By m={m} /></td>
-                      <td className="px-3 py-0 text-right align-middle tabular-nums">{m.devices}</td>
                       <td className="px-3 py-0 align-middle">
-                        <StatusChip tone={r.tone} title={r.title}>{r.label}</StatusChip>
+                        <By m={m} />
+                      </td>
+                      <td className="px-3 py-0 text-right align-middle tabular-nums">
+                        {m.devices}
+                      </td>
+                      <td className="px-3 py-0 align-middle">
+                        <StatusChip tone={r.tone} title={r.title}>
+                          {r.label}
+                        </StatusChip>
                       </td>
                     </tr>
                   );
@@ -386,10 +447,13 @@ export function MoveHistory({
         {data ? (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-4 py-2.5 text-[13px] text-foreground-secondary">
             <span className="tabular-nums">
-              {moves.length} of {data.total} {data.total === 1 ? "move" : "moves"}
+              {moves.length} of {data.total}{" "}
+              {data.total === 1 ? "move" : "moves"}
             </span>
             <span className="flex items-center gap-2">
-              <span className="tabular-nums">Page {page + 1} of {pages}</span>
+              <span className="tabular-nums">
+                Page {page + 1} of {pages}
+              </span>
               <Button
                 variant="outline"
                 size="icon-sm"
@@ -472,25 +536,37 @@ export function RingGatesCard({
   return (
     <section className={cn(CARD, "p-5")} aria-labelledby="ring-gates-title">
       <div className="flex items-center gap-2">
-        <h3 id="ring-gates-title" className="m-0 flex-1 text-[15px] font-semibold">
+        <h3
+          id="ring-gates-title"
+          className="m-0 flex-1 text-[15px] font-semibold"
+        >
           Ring gates
         </h3>
         <InfoTooltip text="What a bundle must pass to leave each ring. A gate can make a ring wait for a person or soak longer; the health, impact and reporting checks always run, and an Emergency publish is not slowed.">
-          <span tabIndex={0} className="cursor-help text-[12.5px] text-muted-foreground">
+          <span
+            tabIndex={0}
+            className="cursor-help text-[12.5px] text-muted-foreground"
+          >
             What is this?
           </span>
         </InfoTooltip>
       </div>
       <ol className="m-0 mt-3 flex list-none flex-col gap-2.5 p-0">
         {gates.gates.map((g, i) => {
-          const soak = Math.max(g.soak_seconds ?? gates.default_soak_seconds, gates.default_soak_seconds);
+          const soak = Math.max(
+            g.soak_seconds ?? gates.default_soak_seconds,
+            gates.default_soak_seconds,
+          );
           const empty = (ringDevices.get(g.ring + 1) ?? 1) === 0;
           // A ring after the pilot with no devices has nothing to soak: the
           // promoter passes it through at once (or, set by hand, it waits
           // for a person), whatever the soak says.
           const ownEmpty = g.ring > 0 && (ringDevices.get(g.ring) ?? 1) === 0;
           return (
-            <li key={g.ring} className="flex items-start gap-3 rounded-[10px] border border-dashed border-border bg-muted/35 px-3 py-2.5">
+            <li
+              key={g.ring}
+              className="flex items-start gap-3 rounded-[10px] border border-dashed border-border bg-muted/35 px-3 py-2.5"
+            >
               <div className="min-w-0 flex-1">
                 <div className="text-[11.5px] font-semibold tracking-[0.06em] text-foreground-secondary uppercase">
                   Gate {i + 1} · {g.mode === "manual" ? "By hand" : "Automatic"}
@@ -500,13 +576,15 @@ export function RingGatesCard({
                   {g.ring === 0 && (ringDevices.get(0) ?? 2) < 2
                     ? `the pilot ring has ${(ringDevices.get(0) ?? 0) === 0 ? "no devices" : "only 1 device"} to report (2 must), so it cannot promote by itself: an owner or admin must promote it.`
                     : ownEmpty
-                    ? g.mode === "manual"
-                      ? `${g.name} has no devices to soak, so it waits for an owner or admin to promote it.`
-                      : `${g.name} has no devices, so it is passed through without a soak.`
-                    : g.mode === "manual"
-                      ? `an owner or admin promotes, after ${soakText(soak)} in ${g.name} with no errors.`
-                      : `moves on by itself after ${soakText(soak)} in ${g.name} with no errors, at a Standard speed.`}
-                  {empty && !ownEmpty ? ` ${g.next_name.charAt(0).toUpperCase() + g.next_name.slice(1)} has no devices, so it is passed through.` : ""}
+                      ? g.mode === "manual"
+                        ? `${g.name} has no devices to soak, so it waits for an owner or admin to promote it.`
+                        : `${g.name} has no devices, so it is passed through without a soak.`
+                      : g.mode === "manual"
+                        ? `an owner or admin promotes, after ${soakText(soak)} in ${g.name} with no errors.`
+                        : `moves on by itself after ${soakText(soak)} in ${g.name} with no errors, at a Standard speed.`}
+                  {empty && !ownEmpty
+                    ? ` ${g.next_name.charAt(0).toUpperCase() + g.next_name.slice(1)} has no devices, so it is passed through.`
+                    : ""}
                 </p>
               </div>
               {gates.can_edit ? (
@@ -561,14 +639,19 @@ function GateDialog({
   if (gate && forRing !== gate.ring) {
     setForRing(gate.ring);
     setMode(gate.mode);
-    setHours(gate.soak_seconds ? String(Math.round((gate.soak_seconds / 3600) * 10) / 10) : "");
+    setHours(
+      gate.soak_seconds
+        ? String(Math.round((gate.soak_seconds / 3600) * 10) / 10)
+        : "",
+    );
     setError(undefined);
   }
   if (!gate && forRing !== undefined) setForRing(undefined);
   const minHours = defaultSoak / 3600;
   const parsed = hours.trim() === "" ? undefined : Number(hours);
   const invalid =
-    parsed !== undefined && (!Number.isFinite(parsed) || parsed < minHours || parsed > 336);
+    parsed !== undefined &&
+    (!Number.isFinite(parsed) || parsed < minHours || parsed > 336);
   const save = async () => {
     if (!gate || invalid) return;
     setBusy(true);
@@ -598,7 +681,9 @@ function GateDialog({
           </DialogDescription>
         </DialogHeader>
         <fieldset className="m-0 flex flex-col gap-2 border-0 p-0">
-          <legend className="mb-1 text-[13px] font-medium">How it moves on</legend>
+          <legend className="mb-1 text-[13px] font-medium">
+            How it moves on
+          </legend>
           <label className="flex items-start gap-2 text-sm">
             <input
               type="radio"
@@ -626,8 +711,8 @@ function GateDialog({
             <span>
               By hand
               <span className="block text-[12.5px] text-foreground-secondary">
-                The ring waits for an owner or admin to promote it, whatever
-                the publish speed.
+                The ring waits for an owner or admin to promote it, whatever the
+                publish speed.
               </span>
             </span>
           </label>
@@ -664,6 +749,8 @@ function GateDialog({
   );
 }
 
-export function ringDeviceMap(rings: { ring: number; devices: number }[]): Map<number, number> {
+export function ringDeviceMap(
+  rings: { ring: number; devices: number }[],
+): Map<number, number> {
   return new Map(rings.map((r) => [r.ring, r.devices]));
 }

@@ -47,7 +47,10 @@ const SORT_KEYS: readonly SortKey[] = [
 export const PAGE_SIZES: readonly number[] = [10, 25, 50, 100];
 export const DEFAULT_PAGE_SIZE = 10;
 
-function list<T extends string>(raw: string | null, allowed?: readonly T[]): T[] {
+function list<T extends string>(
+  raw: string | null,
+  allowed?: readonly T[],
+): T[] {
   if (!raw) return [];
   const out: T[] = [];
   for (const part of raw.split(",")) {

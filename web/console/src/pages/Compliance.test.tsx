@@ -126,7 +126,9 @@ describe("Compliance", () => {
     // One Tab stop: the selected card.
     expect(nis2.tabIndex).toBe(0);
     expect(isoCard.tabIndex).toBe(-1);
-    expect(screen.getByRole("radio", { name: "Gaps" }).getAttribute("aria-checked")).toBe("true");
+    expect(
+      screen.getByRole("radio", { name: "Gaps" }).getAttribute("aria-checked"),
+    ).toBe("true");
     fireEvent.keyDown(nis2, { key: "ArrowLeft" });
     expect(isoCard.getAttribute("aria-checked")).toBe("true");
     expect(document.activeElement).toBe(isoCard);
@@ -145,12 +147,18 @@ describe("Compliance", () => {
     expect(screen.getByLabelText("could not check").textContent).toBe("1");
 
     // The gap control's note and every one of its checks.
-    expect(screen.getAllByText("Measured over the last 7 days.").length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText("Measured over the last 7 days.").length,
+    ).toBeGreaterThan(0);
     fireEvent.click(screen.getAllByText("2 checks")[0]!);
     // COMP-4: the check's name in words, its id in the tooltip.
     expect(screen.getAllByText("Agent heartbeat").length).toBeGreaterThan(0);
-    expect(screen.getAllByTitle("Check policy_enforcing").length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/3 devices have not reported in a day\./).length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByTitle("Check policy_enforcing").length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText(/3 devices have not reported in a day\./).length,
+    ).toBeGreaterThan(0);
     expect(screen.getAllByText(/measured .* ago/).length).toBeGreaterThan(0);
   });
 
@@ -233,8 +241,18 @@ describe("Compliance", () => {
       totals: { total: 2, satisfied: 0, gaps: 1, manual: 0, unknown: 1 },
     } as never);
     m.retention.mockResolvedValue({
-      retention: { event_days: 400, evidence_days: 90, incident_days: 730, is_default: false },
-      limits: { min_event_days: 30, min_evidence_days: 7, min_incident_days: 90, max_days: 3650 },
+      retention: {
+        event_days: 400,
+        evidence_days: 90,
+        incident_days: 730,
+        is_default: false,
+      },
+      limits: {
+        min_event_days: 30,
+        min_evidence_days: 7,
+        min_incident_days: 90,
+        max_days: 3650,
+      },
       not_swept: [],
     } as never);
     m.workingHours.mockResolvedValue({
@@ -243,30 +261,47 @@ describe("Compliance", () => {
       days: 31,
       timezone: "Asia/Kolkata",
     } as never);
-    m.privilegedUsers.mockResolvedValue({ identifiers: ["ceo@bank.example", "root"] } as never);
+    m.privilegedUsers.mockResolvedValue({
+      identifiers: ["ceo@bank.example", "root"],
+    } as never);
     render(
       <MemoryRouter>
-        <Compliance session={{ ...session, role: "owner" }} onUnauthenticated={() => {}} />
+        <Compliance
+          session={{ ...session, role: "owner" }}
+          onUnauthenticated={() => {}}
+        />
       </MemoryRouter>,
     );
     const card = within(
-      (await screen.findByRole("heading", { name: "Related settings" })).closest("section")!,
+      (
+        await screen.findByRole("heading", { name: "Related settings" })
+      ).closest("section")!,
     );
     expect(
-      await card.findByText(/Raw events 400 days · match evidence 90 days · incidents 730 days \(2 years\)/),
+      await card.findByText(
+        /Raw events 400 days · match evidence 90 days · incidents 730 days \(2 years\)/,
+      ),
     ).toBeTruthy();
-    expect(card.getByRole("link", { name: "Settings › Data retention" }).getAttribute("href")).toBe(
-      "/settings/retention",
-    );
-    expect(card.getByRole("link", { name: "Open the request tool" }).getAttribute("href")).toBe(
-      "/settings/retention#data-requests",
-    );
     expect(
-      await card.findByText(/09:00–19:00, Mon\/Tue\/Wed\/Thu\/Fri, Asia\/Kolkata · 2 privileged users/),
+      card
+        .getByRole("link", { name: "Settings › Data retention" })
+        .getAttribute("href"),
+    ).toBe("/settings/retention");
+    expect(
+      card
+        .getByRole("link", { name: "Open the request tool" })
+        .getAttribute("href"),
+    ).toBe("/settings/retention#data-requests");
+    expect(
+      await card.findByText(
+        /09:00–19:00, Mon\/Tue\/Wed\/Thu\/Fri, Asia\/Kolkata · 2 privileged users/,
+      ),
     ).toBeTruthy();
-    expect(card.getByRole("link", { name: "Settings › Risk scoring" }).getAttribute("href")).toBe(
-      "/settings/risk-scoring",
-    );
+    expect(
+      card
+        .getByRole("link", { name: "Settings › Risk scoring" })
+        .getAttribute("href"),
+    ).toBe("/settings/risk-scoring");
     expect(screen.queryByLabelText("Raw events retention in days")).toBeNull();
     expect(screen.queryByLabelText("Email address to search for")).toBeNull();
     expect(screen.queryByLabelText("Start")).toBeNull();
@@ -278,7 +313,9 @@ describe("Compliance", () => {
     const box = await screen.findByLabelText("Email address to search for");
     fireEvent.change(box, { target: { value: "not-an-email" } });
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    expect(screen.getByRole("alert").textContent).toMatch(/Enter an email address/);
+    expect(screen.getByRole("alert").textContent).toMatch(
+      /Enter an email address/,
+    );
     expect(box.getAttribute("aria-invalid")).toBe("true");
     expect(m.dsarExport).not.toHaveBeenCalled();
 
@@ -304,21 +341,33 @@ describe("Compliance", () => {
       summary: {
         text: "",
         categories: [
-          { key: "incident_notes", label: "Investigation notes you wrote", count: 2, truncated: false },
+          {
+            key: "incident_notes",
+            label: "Investigation notes you wrote",
+            count: 2,
+            truncated: false,
+          },
           { key: "events", label: "Policy events", count: 5, truncated: false },
         ],
       },
     } as never);
     render(<DataSubjectRequests />);
-    fireEvent.change(await screen.findByLabelText("Email address to search for"), {
-      target: { value: "anita@bank.example" },
-    });
+    fireEvent.change(
+      await screen.findByLabelText("Email address to search for"),
+      {
+        target: { value: "anita@bank.example" },
+      },
+    );
     fireEvent.click(screen.getByRole("button", { name: "Search" }));
-    expect(await screen.findByText("Investigation notes this person wrote")).toBeTruthy();
+    expect(
+      await screen.findByText("Investigation notes this person wrote"),
+    ).toBeTruthy();
     expect(screen.queryByText("Investigation notes you wrote")).toBeNull();
     expect(screen.getByText("Policy events")).toBeTruthy();
     expect(
-      screen.getByText("This search does not include discovery findings (files at rest)."),
+      screen.getByText(
+        "This search does not include discovery findings (files at rest).",
+      ),
     ).toBeTruthy();
   });
 });
@@ -329,7 +378,9 @@ describe("Compliance recorded history", () => {
       frameworks: [iso],
       totals: iso.summary,
     } as never);
-    m.complianceHistory.mockRejectedValueOnce(new Error("snapshot store offline"));
+    m.complianceHistory.mockRejectedValueOnce(
+      new Error("snapshot store offline"),
+    );
     page();
     const alert = await screen.findByRole("alert", {
       name: "Couldn't load the recorded history",
@@ -340,7 +391,9 @@ describe("Compliance recorded history", () => {
     fireEvent.click(within(alert).getByRole("button", { name: /Retry/ }));
     expect(await screen.findByText("Nothing recorded yet.")).toBeTruthy();
     expect(
-      screen.queryByRole("alert", { name: "Couldn't load the recorded history" }),
+      screen.queryByRole("alert", {
+        name: "Couldn't load the recorded history",
+      }),
     ).toBeNull();
   });
 
@@ -371,7 +424,12 @@ describe("Compliance recorded history", () => {
             severity: "low",
             status: "satisfied",
             findings: [
-              { probe_id: "rbac", status: "satisfied", summary: "Roles exist", measured_at: measured },
+              {
+                probe_id: "rbac",
+                status: "satisfied",
+                summary: "Roles exist",
+                measured_at: measured,
+              },
             ],
           },
           {
@@ -384,7 +442,10 @@ describe("Compliance recorded history", () => {
           },
         ],
       };
-      m.compliance.mockResolvedValue({ frameworks: [fw], totals: fw.summary } as never);
+      m.compliance.mockResolvedValue({
+        frameworks: [fw],
+        totals: fw.summary,
+      } as never);
       page();
       expect(await screen.findByText("Roles")).toBeTruthy();
       expect(screen.getAllByText("Gap").length).toBeGreaterThan(0);
@@ -395,7 +456,9 @@ describe("Compliance recorded history", () => {
       const cardViews = (ref: string) =>
         screen
           .getAllByRole("button", { name: "View" })
-          .filter((b) => b.closest("div.py-1.flex-col")?.textContent?.includes(ref));
+          .filter((b) =>
+            b.closest("div.py-1.flex-col")?.textContent?.includes(ref),
+          );
       expect(cardViews("A.5.2")).toHaveLength(1);
       expect(cardViews("A.5.3")).toHaveLength(1);
     } finally {

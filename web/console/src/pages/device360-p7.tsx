@@ -54,14 +54,20 @@ function HealthRow({
     <div className="border-t border-border py-2.5 first:border-t-0">
       <div className="flex min-h-[24px] items-center gap-3">
         <InfoTooltip text={hint}>
-          <span tabIndex={0} className="min-w-0 flex-1 text-sm text-foreground-secondary">
+          <span
+            tabIndex={0}
+            className="min-w-0 flex-1 text-sm text-foreground-secondary"
+          >
             {label}
           </span>
         </InfoTooltip>
         <span className="text-right text-sm text-foreground">{value}</span>
       </div>
       {bar !== undefined ? (
-        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+        <div
+          className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"
+          aria-hidden="true"
+        >
           <div
             className={cn(
               "h-full rounded-full",
@@ -77,7 +83,9 @@ function HealthRow({
   );
 }
 
-const muted = (text: string) => <span className="text-[13px] text-muted-foreground">{text}</span>;
+const muted = (text: string) => (
+  <span className="text-[13px] text-muted-foreground">{text}</span>
+);
 
 /**
  * The Overview's "Health" card (device.html): disk encryption, patch level,
@@ -108,7 +116,11 @@ export function HealthCard({
           : "What the agent reports about this machine"}
       </p>
       {error && !facts ? (
-        <ErrorState what="this device's health" hint={error} onRetry={onRetry} />
+        <ErrorState
+          what="this device's health"
+          hint={error}
+          onRetry={onRetry}
+        />
       ) : !facts ? (
         <BlockSkeleton className="h-32" />
       ) : (
@@ -144,7 +156,9 @@ export function HealthCard({
           <HealthRow
             label="Agent CPU · last check-in"
             hint="The share of one CPU core the DSS ONE agent itself used between its last two check-ins, as it measured it."
-            value={cpu !== undefined ? `${cpu.toFixed(1)} %` : muted(NOT_REPORTED)}
+            value={
+              cpu !== undefined ? `${cpu.toFixed(1)} %` : muted(NOT_REPORTED)
+            }
             bar={cpu !== undefined ? cpu : undefined}
             tone={cpu !== undefined && cpu > 5 ? "warn" : "ok"}
           />
@@ -186,9 +200,15 @@ export function TamperChip({ facts }: { facts?: DeviceFacts }) {
 }
 
 /** The header meta line's facts: the person and the address, when reported. */
-export function headerFacts(facts?: DeviceFacts): { person?: string; ip?: string } {
+export function headerFacts(facts?: DeviceFacts): {
+  person?: string;
+  ip?: string;
+} {
   if (!facts?.reported) return {};
-  return { person: facts.primary_user || undefined, ip: facts.ip_address || undefined };
+  return {
+    person: facts.primary_user || undefined,
+    ip: facts.ip_address || undefined,
+  };
 }
 
 /* --- Change device group ------------------------------------------------- */
@@ -217,7 +237,11 @@ export function ChangeGroupDialog({
     setBusy(true);
     setError(undefined);
     try {
-      const out = await fleetApi.setDeviceGroup(deviceId, group || null, reason.trim());
+      const out = await fleetApi.setDeviceGroup(
+        deviceId,
+        group || null,
+        reason.trim(),
+      );
       onDone(
         out.unchanged
           ? `${hostname} is already in that group.`
@@ -226,7 +250,9 @@ export function ChangeGroupDialog({
             : `${hostname} is no longer in a device group. It runs the workspace bundle from its next policy check.`,
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not change the group");
+      setError(
+        err instanceof Error ? err.message : "Could not change the group",
+      );
     } finally {
       setBusy(false);
     }
@@ -235,12 +261,14 @@ export function ChangeGroupDialog({
     <AlertDialog open onOpenChange={(open) => !open && !busy && onClose()}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Change device group for {hostname}</AlertDialogTitle>
+          <AlertDialogTitle>
+            Change device group for {hostname}
+          </AlertDialogTitle>
           <AlertDialogDescription>
-            A group decides which policy bundle the device runs when the group has its own, and
-            which group-scoped settings apply. A move can relax how the device is protected, so
-            you confirm it's you with your second factor first. The change is recorded in the
-            audit log.
+            A group decides which policy bundle the device runs when the group
+            has its own, and which group-scoped settings apply. A move can relax
+            how the device is protected, so you confirm it's you with your
+            second factor first. The change is recorded in the audit log.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <label className="flex flex-col gap-1.5 text-[13px] font-medium">
@@ -268,7 +296,9 @@ export function ChangeGroupDialog({
             aria-label="Reason"
           />
         </label>
-        {error ? <p className="m-0 text-[13px] text-destructive">{error}</p> : null}
+        {error ? (
+          <p className="m-0 text-[13px] text-destructive">{error}</p>
+        ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
           <Button
@@ -288,7 +318,10 @@ export function ChangeGroupDialog({
 
 /* --- Install a patch on this device -------------------------------------- */
 
-export function installResultWords(r: InstallOnDeviceResult, hostname: string): string {
+export function installResultWords(
+  r: InstallOnDeviceResult,
+  hostname: string,
+): string {
   if (r.mode === "triggered") {
     return `${hostname} was asked to install it now; it already holds the package for an approved deployment.`;
   }
@@ -318,7 +351,11 @@ export function InstallPatchDialog({
     setBusy(true);
     setError(undefined);
     try {
-      const r = await fleetApi.installPatchOnDevice(deviceId, patch.package_id, reason.trim());
+      const r = await fleetApi.installPatchOnDevice(
+        deviceId,
+        patch.package_id,
+        reason.trim(),
+      );
       onDone(installResultWords(r, hostname));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not install it");
@@ -334,9 +371,10 @@ export function InstallPatchDialog({
             Install {patch.title} on {hostname}?
           </AlertDialogTitle>
           <AlertDialogDescription>
-            If {hostname} already holds it for an approved deployment, it installs now, outside the
-            maintenance window. Otherwise a deployment for this one device is created and waits for
-            the workspace&apos;s approvals, like any deployment. Some updates restart the device.
+            If {hostname} already holds it for an approved deployment, it
+            installs now, outside the maintenance window. Otherwise a deployment
+            for this one device is created and waits for the workspace&apos;s
+            approvals, like any deployment. Some updates restart the device.
           </AlertDialogDescription>
         </AlertDialogHeader>
         <label className="flex flex-col gap-1.5 text-[13px] font-medium">
@@ -344,14 +382,24 @@ export function InstallPatchDialog({
           <Input
             value={reason}
             onChange={(e) => setReason(e.target.value)}
-            placeholder={patch.kev ? "Known exploited, closing it on this laptop first" : "Needed before the audit"}
+            placeholder={
+              patch.kev
+                ? "Known exploited, closing it on this laptop first"
+                : "Needed before the audit"
+            }
             aria-label="Reason"
           />
         </label>
-        {error ? <p className="m-0 text-[13px] text-destructive">{error}</p> : null}
+        {error ? (
+          <p className="m-0 text-[13px] text-destructive">{error}</p>
+        ) : null}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
-          <Button type="button" disabled={busy || reason.trim().length < 4} onClick={() => void submit()}>
+          <Button
+            type="button"
+            disabled={busy || reason.trim().length < 4}
+            onClick={() => void submit()}
+          >
             <Rocket aria-hidden="true" />
             {busy ? "Sending…" : "Install"}
           </Button>

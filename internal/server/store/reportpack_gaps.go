@@ -26,8 +26,8 @@ type ReportPackAttestation struct {
 	Reviewer      uuid.UUID `json:"reviewer"`
 	ReviewerEmail string    `json:"reviewer_email,omitempty"`
 	// Status is "attested" or "not_assessed" (0353 constraint).
-	Status     string `json:"status"`
-	Note       string `json:"note,omitempty"`
+	Status string `json:"status"`
+	Note   string `json:"note,omitempty"`
 	// RecordedAt is when this stance was last recorded; a re-attestation
 	// replaces the row and moves the timestamp.
 	RecordedAt interface{} `json:"recorded_at"`
@@ -151,9 +151,9 @@ func (db *DB) ListReportPackAttestations(ctx context.Context, tenantID, packID u
 
 // ReportProfile is a saved report configuration and its current version.
 type ReportProfile struct {
-	ID        uuid.UUID `json:"id"`
-	TenantID  uuid.UUID `json:"-"`
-	Name      string    `json:"name"`
+	ID       uuid.UUID `json:"id"`
+	TenantID uuid.UUID `json:"-"`
+	Name     string    `json:"name"`
 	// Config is the configuration the profile names: frameworks, period,
 	// format, redaction. Free-form JSON by design (0354); a generated pack
 	// records the version of the profile it came from, so the shape may
@@ -170,10 +170,10 @@ type ReportProfile struct {
 
 // ReportProfileVersion is one superseded configuration of a profile.
 type ReportProfileVersion struct {
-	Version   int           `json:"version"`
+	Version   int             `json:"version"`
 	Config    json.RawMessage `json:"config"`
-	CreatedBy string        `json:"created_by,omitempty"`
-	CreatedAt interface{}   `json:"created_at"`
+	CreatedBy string          `json:"created_by,omitempty"`
+	CreatedAt interface{}     `json:"created_at"`
 }
 
 // ErrReportProfileNotFound is a profile id this tenant does not hold.

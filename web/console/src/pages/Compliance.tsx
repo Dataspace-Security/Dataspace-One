@@ -164,7 +164,9 @@ export function Compliance({
   // gaps-p8 (GB9): control owners and outside evidence, and the members an
   // owner can be chosen from (owners and admins only: the list is theirs).
   const mayAssign = session.role === "owner" || session.role === "admin";
-  const extras = useAsync(() => complianceExtrasApi.get(), [], { onUnauthenticated });
+  const extras = useAsync(() => complianceExtrasApi.get(), [], {
+    onUnauthenticated,
+  });
   const members = useAsync(
     () => (mayAssign ? api.users() : Promise.resolve([] as User[])),
     [mayAssign],
@@ -193,7 +195,9 @@ export function Compliance({
   const [note, setNote] = useState<string | undefined>();
   // A snapshot already taken today is not a success, and a failure is not
   // either: the notice's tone follows what happened.
-  const [noteTone, setNoteTone] = useState<"success" | "info" | "error">("success");
+  const [noteTone, setNoteTone] = useState<"success" | "info" | "error">(
+    "success",
+  );
   const stagger = useStaggerContainer();
 
   const reevaluate = () => {
@@ -298,8 +302,7 @@ export function Compliance({
   const oldestInWindow = (history.data ?? [])
     .filter(
       (r) =>
-        r.taken_on.slice(0, 10) >= day30 &&
-        r.taken_on.slice(0, 10) <= todayStr,
+        r.taken_on.slice(0, 10) >= day30 && r.taken_on.slice(0, 10) <= todayStr,
     )
     .reduce<ComplianceSnapshotRow | undefined>(
       (min, r) => (!min || r.taken_on < min.taken_on ? r : min),
@@ -372,7 +375,11 @@ export function Compliance({
           icon: <TrendingUp />,
           tileTone: "ok",
           valueLabel:
-            delta30 === 0 ? "0" : delta30 > 0 ? `+${delta30}` : `−${Math.abs(delta30)}`,
+            delta30 === 0
+              ? "0"
+              : delta30 > 0
+                ? `+${delta30}`
+                : `−${Math.abs(delta30)}`,
           label: "evidenced in 30 days",
           hint: "Today's count of evidenced controls minus the oldest daily snapshot in the last 30 days.",
         },
@@ -475,7 +482,14 @@ export function Compliance({
             // COMP-3: one Tab stop; the arrow keys, Home and End move the
             // selection, as a radio group does.
             onKeyDown={(e) => {
-              const keys = ["ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp", "Home", "End"];
+              const keys = [
+                "ArrowRight",
+                "ArrowDown",
+                "ArrowLeft",
+                "ArrowUp",
+                "Home",
+                "End",
+              ];
               if (!keys.includes(e.key) || !current) return;
               e.preventDefault();
               const at = frameworks.findIndex((fw) => fw.id === current.id);
@@ -489,7 +503,9 @@ export function Compliance({
                       ? (at + 1) % n
                       : (at - 1 + n) % n;
               setFwId(frameworks[to]!.id);
-              e.currentTarget.querySelectorAll<HTMLElement>('[role="radio"]')[to]?.focus();
+              e.currentTarget
+                .querySelectorAll<HTMLElement>('[role="radio"]')
+                [to]?.focus();
             }}
             className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4"
           >
@@ -537,7 +553,6 @@ export function Compliance({
           privilegedUsers={privilegedUsers.data}
         />
       </motion.div>
-
     </motion.div>
   );
 }
@@ -654,11 +669,21 @@ const CONTROLS_TABLE =
 const EMPTY_MEMBERS: User[] = [];
 
 /** The owner on a phone card, where the Owner column is folded away. */
-function ControlOwnerLine({ frameworkId, control }: { frameworkId: string; control: ComplianceControl }) {
+function ControlOwnerLine({
+  frameworkId,
+  control,
+}: {
+  frameworkId: string;
+  control: ComplianceControl;
+}) {
   const { owners } = useControlExtras();
   const owner = owners.get(controlKey(frameworkId, control.ref));
   if (!owner) return null;
-  return <div className="text-[12.5px] text-foreground-secondary">Owner · {owner.owner_email}</div>;
+  return (
+    <div className="text-[12.5px] text-foreground-secondary">
+      Owner · {owner.owner_email}
+    </div>
+  );
 }
 
 /** The row's action button: the mockup's small 30 px button. */
@@ -769,7 +794,9 @@ function ControlsCard({
         const c = row.original;
         return (
           <div className="min-w-0">
-            <div className="text-sm leading-[21px] font-medium text-foreground">{c.title}</div>
+            <div className="text-sm leading-[21px] font-medium text-foreground">
+              {c.title}
+            </div>
             <div className="text-xs leading-[18px] text-muted-foreground">
               {c.ref} · {c.requirement}
             </div>
@@ -799,7 +826,11 @@ function ControlsCard({
               onToggle={() => toggle(key)}
               showNote={false}
             />
-            <OutsideDocsLine frameworkId={fw.id} control={row.original} onOpen={setView} />
+            <OutsideDocsLine
+              frameworkId={fw.id}
+              control={row.original}
+              onOpen={setView}
+            />
           </>
         );
       },
@@ -809,13 +840,18 @@ function ControlsCard({
       meta: { label: "Owner" },
       header: () => (
         <InfoTooltip text="The member who answers for this control; owners and admins assign it.">
-          <span tabIndex={0} className="rounded-sm focus-visible:outline-2 focus-visible:outline-ring">
+          <span
+            tabIndex={0}
+            className="rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+          >
             Owner
           </span>
         </InfoTooltip>
       ),
       enableSorting: false,
-      cell: ({ row }) => <OwnerCell frameworkId={fw.id} control={row.original} />,
+      cell: ({ row }) => (
+        <OwnerCell frameworkId={fw.id} control={row.original} />
+      ),
     },
     {
       id: "action",
@@ -950,14 +986,19 @@ function ControlsCard({
                         {humanize(f.probe_id)}
                       </span>
                     </div>
-                    <p className="mt-2 text-sm text-foreground">{sentence(f.summary)}</p>
+                    <p className="mt-2 text-sm text-foreground">
+                      {sentence(f.summary)}
+                    </p>
                     {/* COMP-4: the check's id and recorded figures are for
                         whoever verifies the check, kept out of the sentence. */}
                     {f.detail ? (
                       <details className="mt-2 text-[12.5px] text-foreground-secondary">
-                        <summary className="cursor-pointer select-none">Technical details</summary>
+                        <summary className="cursor-pointer select-none">
+                          Technical details
+                        </summary>
                         <p className="mt-1.5">
-                          Check <span className="font-mono">{f.probe_id}</span>, as recorded:
+                          Check <span className="font-mono">{f.probe_id}</span>,
+                          as recorded:
                         </p>
                         <pre className="mt-1 overflow-x-auto rounded-md bg-muted p-2 font-mono text-[12px]">
                           {JSON.stringify(f.detail, null, 2)}
@@ -1001,12 +1042,18 @@ function ControlsCard({
 /** A live control's status badge, the same in the table's Status column
  *  and on the phone card (COMP-1). */
 function LiveControlStatus({ control: c }: { control: ComplianceControl }) {
-  if (c.status === "satisfied") return <StatusChip tone="success">Evidenced</StatusChip>;
+  if (c.status === "satisfied")
+    return <StatusChip tone="success">Evidenced</StatusChip>;
   if (c.status === "gap") return <StatusChip tone="danger">Gap</StatusChip>;
-  if (c.status === "manual") return <StatusChip tone="neutral">Outside evidence</StatusChip>;
+  if (c.status === "manual")
+    return <StatusChip tone="neutral">Outside evidence</StatusChip>;
   return (
     <InfoTooltip
-      text={c.findings[0]?.summary ?? c.note ?? "The check could not be run this time."}
+      text={
+        c.findings[0]?.summary ??
+        c.note ??
+        "The check could not be run this time."
+      }
     >
       <span
         tabIndex={0}
@@ -1056,7 +1103,9 @@ function ControlAction({
     return (
       <span className="text-[13px] leading-[18px] text-foreground-secondary">
         {/* A gap is a failed in-product check, never outside evidence. */}
-        {!canEdit && target ? `An admin fixes this in ${target.label}` : "No in-console fix"}
+        {!canEdit && target
+          ? `An admin fixes this in ${target.label}`
+          : "No in-console fix"}
       </span>
     );
   }
@@ -1064,7 +1113,11 @@ function ControlAction({
     return (
       <button
         type="button"
-        className={buttonVariants({ variant: "ghost", size: "sm", className: ROW_GHOST })}
+        className={buttonVariants({
+          variant: "ghost",
+          size: "sm",
+          className: ROW_GHOST,
+        })}
         onClick={() => onView(control)}
       >
         View
@@ -1074,7 +1127,13 @@ function ControlAction({
   // else, and a control that already has documents, can open the sheet
   // that lists them.
   if (control.status === "manual" && canEdit)
-    return <UploadButton frameworkId={frameworkId} control={control} className={ROW_BUTTON} />;
+    return (
+      <UploadButton
+        frameworkId={frameworkId}
+        control={control}
+        className={ROW_BUTTON}
+      />
+    );
   if (control.status === "manual")
     return (
       <InfoTooltip text="Lists the outside evidence on file for this control; the product does not check it.">
@@ -1120,14 +1179,21 @@ function ControlRowCard({
       <div>
         <LiveControlStatus control={c} />
       </div>
-      <div className="min-w-0 text-sm font-medium text-foreground">{c.title}</div>
+      <div className="min-w-0 text-sm font-medium text-foreground">
+        {c.title}
+      </div>
       <div className="text-[12.5px] text-foreground-secondary">
         {c.ref} · {c.requirement}
       </div>
       <Evidence control={c} expanded={expanded} onToggle={onToggle} />
       <OutsideDocsLine frameworkId={frameworkId} control={c} onOpen={onView} />
       <ControlOwnerLine frameworkId={frameworkId} control={c} />
-      <ControlAction frameworkId={frameworkId} control={c} canEdit={canEdit} onView={onView} />
+      <ControlAction
+        frameworkId={frameworkId}
+        control={c}
+        canEdit={canEdit}
+        onView={onView}
+      />
     </div>
   );
 }
@@ -1168,7 +1234,10 @@ function Evidence({
       {/* Two lines at most in the row; the whole sentence is the title and
           is listed again, with every other check, under "N checks". */}
       {!expanded ? (
-        <div className="line-clamp-2" title={sentence(control.findings[0]!.summary)}>
+        <div
+          className="line-clamp-2"
+          title={sentence(control.findings[0]!.summary)}
+        >
           {sentence(control.findings[0]!.summary)}
         </div>
       ) : null}
@@ -1183,7 +1252,9 @@ function Evidence({
           {expanded ? "Hide" : `${n} check${n === 1 ? "" : "s"}`}
           <ChevronDown
             aria-hidden="true"
-            className={"size-3.5 transition-transform " + (expanded ? "rotate-180" : "")}
+            className={
+              "size-3.5 transition-transform " + (expanded ? "rotate-180" : "")
+            }
           />
         </button>
       </div>
@@ -1191,7 +1262,10 @@ function Evidence({
         <ul className="flex flex-col gap-1.5">
           {control.findings.map((f) => (
             <li key={f.probe_id} className="border-l-2 border-border pl-2.5">
-              <span className="font-medium text-foreground" title={`Check ${f.probe_id}`}>
+              <span
+                className="font-medium text-foreground"
+                title={`Check ${f.probe_id}`}
+              >
                 {humanize(f.probe_id)}
               </span>{" "}
               — {sentence(f.summary)}
@@ -1212,11 +1286,13 @@ function Evidence({
  *  server's label. */
 const DSAR_ADMIN_LABEL: Record<string, string> = {
   mail_check_events: "Of which: email checks by the Outlook add-in",
-  pseudonym_reveals: "Times an analyst was shown this person's name on a case while names were hidden",
+  pseudonym_reveals:
+    "Times an analyst was shown this person's name on a case while names were hidden",
   incident_notes: "Investigation notes this person wrote",
   approval_requests: "Exception requests this person made",
   exception_grants: "Exceptions granted to this person",
-  false_positive_reports: "False-positive reports this person made, with their comments",
+  false_positive_reports:
+    "False-positive reports this person made, with their comments",
   tamper_reports: "Tamper-protection reports from devices this person used",
   audit_entries: "Actions this person took in the console (audit log)",
 };
@@ -1269,16 +1345,28 @@ function SnapshotFramework({ fw }: { fw: ComplianceFramework }) {
           <table className="w-full border-collapse text-sm">
             <thead>
               <tr className="bg-head">
-                <th scope="col" className="h-[38px] px-3 text-left text-xs font-semibold text-foreground-secondary">
+                <th
+                  scope="col"
+                  className="h-[38px] px-3 text-left text-xs font-semibold text-foreground-secondary"
+                >
                   Reference
                 </th>
-                <th scope="col" className="h-[38px] px-3 text-left text-xs font-semibold text-foreground-secondary">
+                <th
+                  scope="col"
+                  className="h-[38px] px-3 text-left text-xs font-semibold text-foreground-secondary"
+                >
                   Control
                 </th>
-                <th scope="col" className="h-[38px] px-3 text-left text-xs font-semibold text-foreground-secondary">
+                <th
+                  scope="col"
+                  className="h-[38px] px-3 text-left text-xs font-semibold text-foreground-secondary"
+                >
                   Status
                 </th>
-                <th scope="col" className="h-[38px] px-3 text-left text-xs font-semibold text-foreground-secondary">
+                <th
+                  scope="col"
+                  className="h-[38px] px-3 text-left text-xs font-semibold text-foreground-secondary"
+                >
                   Evidence
                 </th>
               </tr>
@@ -1287,10 +1375,17 @@ function SnapshotFramework({ fw }: { fw: ComplianceFramework }) {
               {fw.controls.map((c) => {
                 const key = `${fw.id}:${c.ref}`;
                 return (
-                  <tr key={key} className="border-b border-border/60 align-top last:border-0">
-                    <td className="px-3 py-2.5 font-mono text-[12.5px]">{c.ref}</td>
+                  <tr
+                    key={key}
+                    className="border-b border-border/60 align-top last:border-0"
+                  >
+                    <td className="px-3 py-2.5 font-mono text-[12.5px]">
+                      {c.ref}
+                    </td>
                     <td className="px-3 py-2.5">
-                      <div className="font-medium text-foreground">{c.title}</div>
+                      <div className="font-medium text-foreground">
+                        {c.title}
+                      </div>
                       <div className="text-[12.5px] text-foreground-secondary">
                         {c.requirement}
                       </div>
@@ -1461,9 +1556,9 @@ function History({
           Recorded history
         </h3>
         <p className="text-[13px] text-foreground-secondary">
-          One evaluation stored per day, append-only. This is what answers
-          "how were you doing on the 12th" — a question the live page
-          cannot, because the evidence behind it has its own retention.
+          One evaluation stored per day, append-only. This is what answers "how
+          were you doing on the 12th" — a question the live page cannot, because
+          the evidence behind it has its own retention.
         </p>
       </div>
       {error ? (
@@ -1677,7 +1772,14 @@ function RelatedSettings({
         `incidents ${daysLabel(r.incident_days)}`,
       ].join(" · ")
     : undefined;
-  const rows: { key: string; title: string; text: string; to: string; link: string; tip: string }[] = [
+  const rows: {
+    key: string;
+    title: string;
+    text: string;
+    to: string;
+    link: string;
+    tip: string;
+  }[] = [
     {
       key: "retention",
       title: "Retention",
@@ -1732,8 +1834,12 @@ function RelatedSettings({
             className="flex flex-col gap-1 border-b border-border/60 px-5 py-3 last:border-0 md:flex-row md:items-center md:gap-4"
           >
             <div className="min-w-0 flex-1">
-              <div className="text-[13.5px] font-medium text-foreground">{row.title}</div>
-              <p className="text-[13px] text-foreground-secondary">{row.text}</p>
+              <div className="text-[13.5px] font-medium text-foreground">
+                {row.title}
+              </div>
+              <p className="text-[13px] text-foreground-secondary">
+                {row.text}
+              </p>
             </div>
             <InfoTooltip text={row.tip}>
               <Link
@@ -1859,11 +1965,11 @@ export function DataSubjectRequests({
     ? result.summary
       ? result.summary.categories.map(
           (c) =>
-            [DSAR_ADMIN_LABEL[c.key] ?? c.label.trim(), c.count, c.truncated] as [
-              string,
-              number,
-              boolean,
-            ],
+            [
+              DSAR_ADMIN_LABEL[c.key] ?? c.label.trim(),
+              c.count,
+              c.truncated,
+            ] as [string, number, boolean],
         )
       : [
           ["Events", result.events.length, false],
@@ -1938,7 +2044,11 @@ export function DataSubjectRequests({
           </Button>
         </div>
         {invalid ? (
-          <p id="dsar-email-problem" role="alert" className="-mt-2 text-[13px] text-destructive-text">
+          <p
+            id="dsar-email-problem"
+            role="alert"
+            className="-mt-2 text-[13px] text-destructive-text"
+          >
             Enter an email address, such as name@company.com.
           </p>
         ) : null}
@@ -1953,7 +2063,8 @@ export function DataSubjectRequests({
           </Notice>
         ) : erasure ? (
           <Notice tone="success">
-            Erased {erasure.identifier}: {countOf(erasure.erased.events, "event")},{" "}
+            Erased {erasure.identifier}:{" "}
+            {countOf(erasure.erased.events, "event")},{" "}
             {countOf(erasure.erased.incidents, "incident")},{" "}
             {countOf(erasure.erased.incident_notes, "note")},{" "}
             {countOf(erasure.erased.approval_requests, "approval request")}
@@ -1969,8 +2080,8 @@ export function DataSubjectRequests({
             {erasure.erased.tamper_reports !== undefined
               ? `, ${countOf(erasure.erased.tamper_reports, "tamper report")}`
               : ""}
-            . The audit log is not rewritten: the erasure is recorded beside
-            it, so its hash chain still verifies.
+            . The audit log is not rewritten: the erasure is recorded beside it,
+            so its hash chain still verifies.
           </Notice>
         ) : null}
 
@@ -1981,8 +2092,8 @@ export function DataSubjectRequests({
             </p>
             {result.truncated && result.truncated.length > 0 ? (
               <Notice>
-                This export may be incomplete: {result.truncated.join(", ")}{" "}
-                hit the page cap and were cut off.
+                This export may be incomplete: {result.truncated.join(", ")} hit
+                the page cap and were cut off.
               </Notice>
             ) : null}
 
@@ -2069,10 +2180,10 @@ export function DataSubjectRequests({
                 <Notice tone="error">
                   This redacts <strong>{result.identifier}</strong> out of{" "}
                   {result.events.length} event(s), {result.incidents.length}{" "}
-                  incident(s), {result.incident_notes.length} incident
-                  note(s), and {result.approval_requests.length} approval
-                  request(s) in this tenant. It cannot be undone. The audit
-                  log itself is never touched — see the coverage note above.{" "}
+                  incident(s), {result.incident_notes.length} incident note(s),
+                  and {result.approval_requests.length} approval request(s) in
+                  this tenant. It cannot be undone. The audit log itself is
+                  never touched — see the coverage note above.{" "}
                   {LEGAL_HOLD_ERASURE}
                 </Notice>
                 <div className="mt-2">

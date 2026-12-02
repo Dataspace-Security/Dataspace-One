@@ -157,7 +157,11 @@ describe("DataFlow", () => {
     m.dataFlow.mockResolvedValue(edges);
     p6.dataFlowByGroup.mockResolvedValue({
       ...byTeam,
-      flows: byTeam.flows.map((f) => ({ ...f, group_id: "", group_name: "Other" })),
+      flows: byTeam.flows.map((f) => ({
+        ...f,
+        group_id: "",
+        group_name: "Other",
+      })),
     });
     page();
     expect(
@@ -165,12 +169,14 @@ describe("DataFlow", () => {
         "Every event is under Other because no device is in a device group yet.",
       ),
     ).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Devices" }).getAttribute("href")).toBe(
-      "/devices",
-    );
+    expect(
+      screen.getByRole("link", { name: "Devices" }).getAttribute("href"),
+    ).toBe("/devices");
     // The paths table says in words how its split differs from the chart's.
     expect(
-      screen.getByText(/Reached counts every event that was not actually stopped/),
+      screen.getByText(
+        /Reached counts every event that was not actually stopped/,
+      ),
     ).toBeTruthy();
   });
 

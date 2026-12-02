@@ -197,14 +197,18 @@ describe("the three-step editor", () => {
     render(
       <PolicyEditor initial={state} onSaved={onSaved} onCancel={() => {}} />,
     );
-    const create = screen.getByRole("button", { name: "Create policy in Simulate" });
+    const create = screen.getByRole("button", {
+      name: "Create policy in Simulate",
+    });
     fireEvent.click(create);
     expect(await screen.findByText("step_up_required")).toBeTruthy();
     expect(onSaved).not.toHaveBeenCalled();
     // Created switched off, and never switched on at Enforce.
     expect(vi.mocked(policyApi.create).mock.calls[0]![0].enabled).toBe(false);
     expect(policyApi.setEnabled).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Create policy in Simulate" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Create policy in Simulate" }),
+    );
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     // No second policy: the same one is finished.
     expect(policyApi.create).toHaveBeenCalledTimes(1);
@@ -218,9 +222,15 @@ describe("the three-step editor", () => {
     Element.prototype.scrollIntoView = vi.fn(function (this: Element) {
       scrolled.push(this);
     });
-    vi.mocked(policyApi.create).mockRejectedValueOnce(new Error("name already in use"));
+    vi.mocked(policyApi.create).mockRejectedValueOnce(
+      new Error("name already in use"),
+    );
     render(
-      <PolicyEditor initial={templateState()} onSaved={() => {}} onCancel={() => {}} />,
+      <PolicyEditor
+        initial={templateState()}
+        onSaved={() => {}}
+        onCancel={() => {}}
+      />,
     );
     fireEvent.click(
       screen.getByRole("button", { name: "Create policy in Simulate" }),
@@ -328,23 +338,37 @@ describe("Warn and Justify outside the browser and email channels", () => {
 
   it("says before Create that a Simulate trial of Warn on USB is refused, and goes when the trial is Block", () => {
     render(
-      <PolicyEditor initial={templateState()} onSaved={() => {}} onCancel={() => {}} />,
+      <PolicyEditor
+        initial={templateState()}
+        onSaved={() => {}}
+        onCancel={() => {}}
+      />,
     );
     goTo(/What happens/);
     expect(rung("Simulate").getAttribute("aria-pressed")).toBe("true");
     // The template's Block trial: nothing to say.
     expect(note()).toBeNull();
     fireEvent.click(
-      within(screen.getByRole("group", { name: "Trial of" })).getByRole("button", {
-        name: "Warn",
-      }),
+      within(screen.getByRole("group", { name: "Trial of" })).getByRole(
+        "button",
+        {
+          name: "Warn",
+        },
+      ),
     );
-    expect(note()?.textContent).toMatch(/Warn shows the employee a notice, even as a trial,/);
-    expect(note()?.textContent).toMatch(/refuses it for any other channel, such as USB/);
+    expect(note()?.textContent).toMatch(
+      /Warn shows the employee a notice, even as a trial,/,
+    );
+    expect(note()?.textContent).toMatch(
+      /refuses it for any other channel, such as USB/,
+    );
     fireEvent.click(
-      within(screen.getByRole("group", { name: "Trial of" })).getByRole("button", {
-        name: "Block",
-      }),
+      within(screen.getByRole("group", { name: "Trial of" })).getByRole(
+        "button",
+        {
+          name: "Block",
+        },
+      ),
     );
     expect(note()).toBeNull();
   });
@@ -352,15 +376,23 @@ describe("Warn and Justify outside the browser and email channels", () => {
   it("says it for the Justify rung on USB, and not for Warn on Browser upload", () => {
     render(
       <MemoryRouter>
-        <PolicyEditor initial={templateState()} onSaved={() => {}} onCancel={() => {}} />
+        <PolicyEditor
+          initial={templateState()}
+          onSaved={() => {}}
+          onCancel={() => {}}
+        />
       </MemoryRouter>,
     );
     goTo(/What happens/);
     fireEvent.click(rung("Justify"));
-    expect(note()?.textContent).toMatch(/^Justify asks the employee why only on the Browser upload, AI prompt and Email channels/);
+    expect(note()?.textContent).toMatch(
+      /^Justify asks the employee why only on the Browser upload, AI prompt and Email channels/,
+    );
     goTo(/Where/);
     fireEvent.click(screen.getByRole("button", { name: "USB", pressed: true }));
-    fireEvent.click(screen.getByRole("button", { name: "Browser upload", pressed: false }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Browser upload", pressed: false }),
+    );
     goTo(/What happens/);
     fireEvent.click(rung("Warn"));
     expect(note()).toBeNull();
@@ -399,10 +431,18 @@ describe("the editor as a page of its own", () => {
     );
     expect(screen.queryByRole("tab", { name: /, done$/ })).toBeNull();
     goTo(/What happens/);
-    expect(screen.getByRole("tab", { name: "1. What data, done" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "2. Where it goes, done" })).toBeTruthy();
+    expect(
+      screen.getByRole("tab", { name: "1. What data, done" }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("tab", { name: "2. Where it goes, done" }),
+    ).toBeTruthy();
     // The current step and those after it keep their numbers.
-    expect(screen.getByRole("tab", { name: /^3\. What happens$/ })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: /^4\. Who it applies to$/ })).toBeTruthy();
+    expect(
+      screen.getByRole("tab", { name: /^3\. What happens$/ }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("tab", { name: /^4\. Who it applies to$/ }),
+    ).toBeTruthy();
   });
 });

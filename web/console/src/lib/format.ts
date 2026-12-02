@@ -92,8 +92,12 @@ export function dayLabel(
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
   const now = opts.now ?? new Date();
-  const clock = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
-  if (opts.time && d.toDateString() === now.toDateString()) return `Today ${clock}`;
+  const clock = d.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+  if (opts.time && d.toDateString() === now.toDateString())
+    return `Today ${clock}`;
   const day = d
     .toLocaleDateString("en-GB", {
       weekday: "short",
@@ -111,7 +115,12 @@ export function clockTime(iso: string | null | undefined): string {
   if (!iso) return "";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  return d.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
 }
 
 /** A full timestamp in the console's own day format, to the second:
@@ -122,9 +131,19 @@ export function fullTime(iso: string | null | undefined): string {
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "";
   const day = d
-    .toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" })
+    .toLocaleDateString("en-GB", {
+      weekday: "short",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    })
     .replace(",", "");
-  const clock = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+  const clock = d.toLocaleTimeString("en-GB", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hour12: false,
+  });
   return `${day}, ${clock}`;
 }
 
@@ -319,7 +338,8 @@ export function estateSummary(
   // "Vendor ID", not "vendor": the count is of USB vendor IDs, while an
   // event names a stick by what it calls itself ("SanDisk Ultra 64GB").
   // "0 vendors" beside rows naming SanDisk read as a contradiction (E3).
-  if (vendorCount === 0 && hasUnidentified) return "no media reported a vendor ID";
+  if (vendorCount === 0 && hasUnidentified)
+    return "no media reported a vendor ID";
   const parts = [`${vendorCount} ${pluralize(vendorCount, "vendor ID")}`];
   if (hasUnidentified) parts.push("some media without one");
   return parts.join(" · ");
@@ -627,14 +647,22 @@ export function humanize(id: string): string {
  * before that kept "moved over browser_upload" (I-8 low).
  */
 export function riskReasonText(reason: string): string {
-  return reason.replace(/\b([Mm]oved over) ([a-z]+(?:_[a-z]+)*)\b/g, (whole, lead: string, code: string) => {
-    const name = CHANNEL_NAMES[code];
-    if (!name) return code.includes("_") ? `${lead} ${code.replace(/_/g, " ")}` : whole;
-    // "Browser upload" reads "browser upload" mid-sentence; "USB" and "AI
-    // prompt" keep their capitals.
-    const mid = /^[A-Z][a-z]/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name;
-    return `${lead} ${mid}`;
-  });
+  return reason.replace(
+    /\b([Mm]oved over) ([a-z]+(?:_[a-z]+)*)\b/g,
+    (whole, lead: string, code: string) => {
+      const name = CHANNEL_NAMES[code];
+      if (!name)
+        return code.includes("_")
+          ? `${lead} ${code.replace(/_/g, " ")}`
+          : whole;
+      // "Browser upload" reads "browser upload" mid-sentence; "USB" and "AI
+      // prompt" keep their capitals.
+      const mid = /^[A-Z][a-z]/.test(name)
+        ? name.charAt(0).toLowerCase() + name.slice(1)
+        : name;
+      return `${lead} ${mid}`;
+    },
+  );
 }
 
 /** A channel id as a label: "browser_upload" is "Browser upload". */
@@ -652,7 +680,9 @@ export function channelLabel(channel: string | null | undefined): string {
 export function sentence(text: string | null | undefined): string {
   const t = (text ?? "").trim();
   if (!t) return "";
-  const cased = leadsWithIdentifier(t) ? t : t.charAt(0).toUpperCase() + t.slice(1);
+  const cased = leadsWithIdentifier(t)
+    ? t
+    : t.charAt(0).toUpperCase() + t.slice(1);
   return /[.!?…]$/.test(cased) ? cased : `${cased}.`;
 }
 
@@ -662,9 +692,13 @@ export function sentence(text: string | null | undefined): string {
  * "export_csv" (D9): "Localhost" and "Qa.localhost" misname them.
  */
 export function leadsWithIdentifier(text: string): boolean {
-  const word = (text.trim().split(/\s/, 1)[0] ?? "").replace(/[,;:.!?)"']+$/, "");
+  const word = (text.trim().split(/\s/, 1)[0] ?? "").replace(
+    /[,;:.!?)"']+$/,
+    "",
+  );
   if (!word) return false;
-  if (word.toLowerCase() === "localhost" || /[.:/_@[\]0-9]/.test(word)) return true;
+  if (word.toLowerCase() === "localhost" || /[.:/_@[\]0-9]/.test(word))
+    return true;
   // camelCase: an upper-case letter after the first.
   return /[A-Z]/.test(word.slice(1));
 }
@@ -774,9 +808,11 @@ const VERDICT_OUTCOMES: Record<string, [string, string]> = {
  * from a monitor that never blocks by design. An unknown verdict is
  * humanized rather than printed raw.
  */
-export function verdictOutcome(
-  e: { verdict: string; enforced?: boolean; answered_by_timeout?: boolean },
-): string {
+export function verdictOutcome(e: {
+  verdict: string;
+  enforced?: boolean;
+  answered_by_timeout?: boolean;
+}): string {
   const hit = VERDICT_OUTCOMES[e.verdict];
   if (!hit) return humanize(e.verdict || "—");
   if (e.answered_by_timeout && !e.enforced) return "Let through (timed out)";

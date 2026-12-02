@@ -77,7 +77,9 @@ export function EmployeeShell({
         </span>
         <span className="text-[15px] font-semibold max-sm:hidden">DSS ONE</span>
         <span aria-hidden="true" className="h-5 w-px bg-border max-sm:hidden" />
-        <span className="font-medium text-foreground-secondary">My activity</span>
+        <span className="font-medium text-foreground-secondary">
+          My activity
+        </span>
         <span className="ml-auto truncate text-[13px] text-muted-foreground max-sm:hidden">
           {organisation ?? ""}
         </span>

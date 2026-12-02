@@ -19,7 +19,13 @@ import {
   Users,
   X,
 } from "lucide-react";
-import { ApiError, api, type Invitation, type PendingInvitation, type SessionInfo } from "../lib/api";
+import {
+  ApiError,
+  api,
+  type Invitation,
+  type PendingInvitation,
+  type SessionInfo,
+} from "../lib/api";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { identityApi, type MfaCoverageRow } from "../lib/identity";
@@ -114,7 +120,7 @@ const INVITED_STATUS: MemberStatus[] = ["invited", "expired"];
 /** Table headers in sentence case and the text face (the legacy sheet sets
  *  every <th> in uppercase mono; this page follows the mockup). */
 const SENTENCE_TH =
- " [&_th]:font-sans [&_th]:text-xs [&_th]:font-medium [&_th]:text-muted-foreground [&_th_button]:font-medium [&_th_button]:text-muted-foreground [&_th]:whitespace-nowrap";
+  " [&_th]:font-sans [&_th]:text-xs [&_th]:font-medium [&_th]:text-muted-foreground [&_th_button]:font-medium [&_th_button]:text-muted-foreground [&_th]:whitespace-nowrap";
 
 /**
  * Members and roles: who can open this workspace and what each may change.
@@ -145,7 +151,10 @@ export function Members({
     () =>
       isAdmin
         ? api.invitationsAndPending()
-        : Promise.resolve({ invitations: [], pending: [] as PendingInvitation[] }),
+        : Promise.resolve({
+            invitations: [],
+            pending: [] as PendingInvitation[],
+          }),
     [isAdmin],
     { onUnauthenticated },
   );
@@ -165,7 +174,9 @@ export function Members({
   // a failed read leaves the cell and the sheet note unsaid, never guessed.
   const identity = useAsync(
     () =>
-      isAdmin ? identityApi.securityIdentity().catch(() => undefined) : Promise.resolve(undefined),
+      isAdmin
+        ? identityApi.securityIdentity().catch(() => undefined)
+        : Promise.resolve(undefined),
     [isAdmin],
     { onUnauthenticated },
   );
@@ -174,7 +185,10 @@ export function Members({
   // person (role.grant_admin; on unless the owner switched it off). A failed
   // read is "unknown", and the confirm then says it may wait.
   const gate = useAsync(
-    () => (isAdmin ? api.changeSettings().catch(() => undefined) : Promise.resolve(undefined)),
+    () =>
+      isAdmin
+        ? api.changeSettings().catch(() => undefined)
+        : Promise.resolve(undefined),
     [isAdmin],
     { onUnauthenticated },
   );
@@ -191,7 +205,10 @@ export function Members({
   // Who has a second factor (GC4): the coverage read owners and admins
   // already have; a failed read leaves the column as it was.
   const coverage = useAsync(
-    () => (isAdmin ? identityApi.mfaCoverage().catch(() => undefined) : Promise.resolve(undefined)),
+    () =>
+      isAdmin
+        ? identityApi.mfaCoverage().catch(() => undefined)
+        : Promise.resolve(undefined),
     [isAdmin],
     { onUnauthenticated },
   );
@@ -202,7 +219,8 @@ export function Members({
   // The filter, the facets and the sort are kept in the URL (q, role, auth,
   // status, sort), so a reload or a shared link shows the same list.
   const [params, setParams] = useSearchParams();
-  const listParam = (k: string) => (params.get(k) ?? "").split(",").filter(Boolean);
+  const listParam = (k: string) =>
+    (params.get(k) ?? "").split(",").filter(Boolean);
   const [query, setQuery] = useState(() => params.get("q") ?? "");
   // The table's own order (its sort), so the export matches the screen.
   const [sortedRows, setSortedRows] = useState<MemberRow[] | undefined>();
@@ -235,18 +253,24 @@ export function Members({
     put("role", roleF.join(","));
     put("auth", authF.join(","));
     const sameAsTab =
-      statusF.length === tabStatus.length && statusF.every((v) => (tabStatus as readonly string[]).includes(v));
+      statusF.length === tabStatus.length &&
+      statusF.every((v) => (tabStatus as readonly string[]).includes(v));
     if (sameAsTab) next.delete("status");
     else next.set("status", statusF.join(","));
     put("sort", sortParam);
-    if (next.toString() !== latestParams.current.toString()) setParams(next, { replace: true });
+    if (next.toString() !== latestParams.current.toString())
+      setParams(next, { replace: true });
     // tabStatus follows the tab, which is itself in the URL.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, roleF, authF, statusF, sortParam]);
   const [inviting, setInviting] = useState(false);
   const [message, setMessage] = useState<Message | undefined>();
   const [pending, setPending] = useState<
-    { kind: "remove" | "suspend" | "evidence" | "reset2fa" | "revoke"; row: MemberRow } | undefined
+    | {
+        kind: "remove" | "suspend" | "evidence" | "reset2fa" | "revoke";
+        row: MemberRow;
+      }
+    | undefined
   >();
   const [busy, setBusy] = useState<string | undefined>();
   // Bulk actions on the selected members: change role (not to Owner or
@@ -254,12 +278,17 @@ export function Members({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectionReset, setSelectionReset] = useState(0);
   const [bulk, setBulk] = useState<
-    { kind: "role"; role: string } | { kind: "sessions" } | { kind: "suspend" } | undefined
+    | { kind: "role"; role: string }
+    | { kind: "sessions" }
+    | { kind: "suspend" }
+    | undefined
   >();
   const [bulkBusy, setBulkBusy] = useState(false);
   // A demotion waits for a confirm; a role change's outcome is also a toast,
   // because the notice sits above the table, often scrolled out of view.
-  const [roleConfirm, setRoleConfirm] = useState<{ row: MemberRow; role: string } | undefined>();
+  const [roleConfirm, setRoleConfirm] = useState<
+    { row: MemberRow; role: string } | undefined
+  >();
   const roleToast = useRef(false);
   useEffect(() => {
     if (!roleToast.current || !message) return;
@@ -479,7 +508,9 @@ export function Members({
   const bulkTargets = (b: NonNullable<typeof bulk>): MemberRow[] =>
     selectedMembers.filter((r) =>
       b.kind === "role"
-        ? canEditRole(actor, r).ok && r.role !== b.role && assignableRoles(actor.role).includes(b.role as never)
+        ? canEditRole(actor, r).ok &&
+          r.role !== b.role &&
+          assignableRoles(actor.role).includes(b.role as never)
         : b.kind === "sessions"
           ? allowedBy(r, "sessions")
           : !r.disabled && allowedBy(r, "suspend"),
@@ -502,7 +533,9 @@ export function Members({
           onUnauthenticated();
           return;
         }
-        failed.push(`${row.email} (${err instanceof Error ? err.message : "failed"})`);
+        failed.push(
+          `${row.email} (${err instanceof Error ? err.message : "failed"})`,
+        );
       }
     }
     const done = targets.length - failed.length;
@@ -513,7 +546,8 @@ export function Members({
           ? `Ended every session for ${done} ${done === 1 ? "person" : "people"}`
           : `Suspended ${done} ${done === 1 ? "person" : "people"}`;
     const parts = [`${what}. Written to the audit log.`];
-    if (held > 0) parts.push(`${held} of them wait for another member's approval.`);
+    if (held > 0)
+      parts.push(`${held} of them wait for another member's approval.`);
     if (failed.length > 0) parts.push(`Not done: ${failed.join(", ")}.`);
     setMessage({
       tone: failed.length > 0 || held > 0 ? "warning" : "success",
@@ -525,8 +559,12 @@ export function Members({
     setSelectionReset((n) => n + 1);
     reload();
   };
-  const bulkSkipped = bulk ? selectedMembers.length - bulkTargets(bulk).length : 0;
-  const BULK_ROLES = assignableRoles(actor.role).filter((r) => r !== "owner" && r !== "admin");
+  const bulkSkipped = bulk
+    ? selectedMembers.length - bulkTargets(bulk).length
+    : 0;
+  const BULK_ROLES = assignableRoles(actor.role).filter(
+    (r) => r !== "owner" && r !== "admin",
+  );
 
   const activeMembers = rows.filter(
     (r) => r.kind === "member" && !r.disabled,
@@ -592,7 +630,10 @@ export function Members({
               : "No identity provider is set up, so every member signs in with an emailed code. Set one up under Sign-in & SSO first.",
           // M-2: Require SSO lives on Security controls; with no identity
           // provider the first step is setting one up on Sign-in & SSO.
-          to: ssoOn || ssoRequired ? "/settings/security#sign-in-security" : "/settings/sign-in",
+          to:
+            ssoOn || ssoRequired
+              ? "/settings/security#sign-in-security"
+              : "/settings/sign-in",
         }
       : {
           key: "sso",
@@ -670,7 +711,9 @@ export function Members({
   ];
 
   function twoStepOf(row: MemberRow) {
-    return row.kind === "member" && coverage.data ? twoStepLabel(twoStep.get(row.id)) : undefined;
+    return row.kind === "member" && coverage.data
+      ? twoStepLabel(twoStep.get(row.id))
+      : undefined;
   }
   // "Reset 2-step…" (GC4): never on yourself (your own factors are under
   // Sign-in & SSO), an owner's only by an owner, and only when there is a
@@ -686,7 +729,15 @@ export function Members({
           : !has || (!has.totp && has.passkeys === 0)
             ? "No second factor is enrolled."
             : undefined;
-    return [{ id: "reset2fa", label: "Reset 2-step…", danger: true, disabled: !!why, title: why }];
+    return [
+      {
+        id: "reset2fa",
+        label: "Reset 2-step…",
+        danger: true,
+        disabled: !!why,
+        title: why,
+      },
+    ];
   };
   const menuFor = (row: MemberRow) => (
     <MemberMenu
@@ -718,33 +769,38 @@ export function Members({
         description="Who can sign in to this workspace's console and what each person may do."
         actions={
           <>
-          <InfoTooltip text="Downloads the people listed below as CSV: name, email, role, sign-in method, 2-step, last activity and status.">
-            <Button
-              type="button"
-              intent="export"
-              disabled={visible.length === 0}
-              onClick={() => downloadMembersCsv(sortedRows ?? visible, coverage.data ? twoStep : undefined)}
-            >
-              <Download aria-hidden="true" />
-              Export
-            </Button>
-          </InfoTooltip>
-          {isAdmin ? (
-            <InfoTooltip text="Opens the invite form; each invitation is emailed and expires after 7 days.">
+            <InfoTooltip text="Downloads the people listed below as CSV: name, email, role, sign-in method, 2-step, last activity and status.">
               <Button
                 type="button"
-                aria-haspopup="dialog"
-                aria-expanded={inviting}
-                onClick={() => {
-                  setInviting((v) => !v);
-                  setMessage(undefined);
-                }}
+                intent="export"
+                disabled={visible.length === 0}
+                onClick={() =>
+                  downloadMembersCsv(
+                    sortedRows ?? visible,
+                    coverage.data ? twoStep : undefined,
+                  )
+                }
               >
-                <UserPlus aria-hidden="true" />
-                Invite people
+                <Download aria-hidden="true" />
+                Export
               </Button>
             </InfoTooltip>
-          ) : null}
+            {isAdmin ? (
+              <InfoTooltip text="Opens the invite form; each invitation is emailed and expires after 7 days.">
+                <Button
+                  type="button"
+                  aria-haspopup="dialog"
+                  aria-expanded={inviting}
+                  onClick={() => {
+                    setInviting((v) => !v);
+                    setMessage(undefined);
+                  }}
+                >
+                  <UserPlus aria-hidden="true" />
+                  Invite people
+                </Button>
+              </InfoTooltip>
+            ) : null}
           </>
         }
       />
@@ -770,15 +826,24 @@ export function Members({
           <ul className="mt-1 flex list-disc flex-col gap-0.5 pl-5">
             {heldInvites.map((h) => (
               <li key={h.approval_id}>
-                {h.emails.length > 0 ? h.emails.join(", ") : "Addresses not recorded"}
-                {h.role ? ` as ${ROLE_LABEL[h.role] ?? h.role}` : ""}. Nothing is sent until another
-                member of this workspace approves it in{" "}
+                {h.emails.length > 0
+                  ? h.emails.join(", ")
+                  : "Addresses not recorded"}
+                {h.role ? ` as ${ROLE_LABEL[h.role] ?? h.role}` : ""}. Nothing
+                is sent until another member of this workspace approves it in{" "}
                 <InfoTooltip text="Opens the queue where another member approves or refuses it; the requester can cancel it there.">
-                  <Link to="/change-approvals" className="font-medium text-link hover:underline">
+                  <Link
+                    to="/change-approvals"
+                    className="font-medium text-link hover:underline"
+                  >
                     Change approvals
                   </Link>
                 </InfoTooltip>
-                ; the request ends <span title={absoluteTime(h.expires_at)}>{relativeTime(h.expires_at)}</span>.
+                ; the request ends{" "}
+                <span title={absoluteTime(h.expires_at)}>
+                  {relativeTime(h.expires_at)}
+                </span>
+                .
               </li>
             ))}
           </ul>
@@ -808,7 +873,10 @@ export function Members({
               aria-label="Bulk member actions"
               className="mb-3 flex flex-wrap items-center gap-2"
             >
-              <span aria-live="polite" className="text-[13px] tabular-nums text-foreground-secondary">
+              <span
+                aria-live="polite"
+                className="text-[13px] tabular-nums text-foreground-secondary"
+              >
                 {selectedMembers.length} selected
               </span>
               <InfoTooltip text="Changes every selected member to this role, after a confirm; Owner and Admin are granted one at a time from the row.">
@@ -818,7 +886,10 @@ export function Members({
                     className="h-8 appearance-none rounded-md border border-input bg-card py-0 pr-7 pl-2.5 text-[13px] font-medium text-foreground hover:bg-muted disabled:opacity-60"
                     value=""
                     disabled={bulkBusy}
-                    onChange={(e) => e.target.value && setBulk({ kind: "role", role: e.target.value })}
+                    onChange={(e) =>
+                      e.target.value &&
+                      setBulk({ kind: "role", role: e.target.value })
+                    }
                   >
                     <option value="">Change role to…</option>
                     {BULK_ROLES.map((r) => (
@@ -856,7 +927,10 @@ export function Members({
           ) : null}
 
           {bulk && bulk.kind === "suspend" ? (
-            <section className="mb-3 rounded-lg border border-border bg-card p-4 shadow-sm" aria-label="Confirm the bulk action">
+            <section
+              className="mb-3 rounded-lg border border-border bg-card p-4 shadow-sm"
+              aria-label="Confirm the bulk action"
+            >
               <ConfirmReason
                 title={`Suspend ${bulkTargets(bulk).length} ${bulkTargets(bulk).length === 1 ? "person" : "people"}?`}
                 body={`Their sessions end now and they cannot sign in until reinstated. Roles and grants are kept. The reason goes in the audit log for each.${bulkSkipped > 0 ? ` ${bulkSkipped} selected can't be suspended by you (yourself, an owner, or already suspended) and are left as they are.` : ""}`}
@@ -898,7 +972,12 @@ export function Members({
                       ? `Change to ${ROLE_LABEL[bulk.role] ?? bulk.role}`
                       : "End sessions"}
                 </Button>
-                <Button type="button" size="sm" variant="outline" onClick={() => setBulk(undefined)}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => setBulk(undefined)}
+                >
                   Cancel
                 </Button>
               </div>
@@ -953,7 +1032,8 @@ export function Members({
           <AlertDialogContent>
             <AlertDialogHeader>
               <AlertDialogTitle>
-                Change {roleConfirm.row.email} to {ROLE_LABEL[roleConfirm.role] ?? roleConfirm.role}?
+                Change {roleConfirm.row.email} to{" "}
+                {ROLE_LABEL[roleConfirm.role] ?? roleConfirm.role}?
               </AlertDialogTitle>
               <AlertDialogDescription>
                 {isAdminGrant(roleConfirm.row.role, roleConfirm.role) ? (
@@ -967,14 +1047,17 @@ export function Members({
                   </>
                 ) : (
                   <>
-                    {demotionText(roleConfirm.row.role, roleConfirm.role)} It takes effect at their
-                    next request and is written to the audit log; you can change it back here.
+                    {demotionText(roleConfirm.row.role, roleConfirm.role)} It
+                    takes effect at their next request and is written to the
+                    audit log; you can change it back here.
                   </>
                 )}
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Keep {ROLE_LABEL[roleConfirm.row.role] ?? roleConfirm.row.role}</AlertDialogCancel>
+              <AlertDialogCancel>
+                Keep {ROLE_LABEL[roleConfirm.row.role] ?? roleConfirm.row.role}
+              </AlertDialogCancel>
               <AlertDialogAction
                 onClick={() => {
                   const { row, role } = roleConfirm;
@@ -983,7 +1066,8 @@ export function Members({
                   void changeRole(row, role);
                 }}
               >
-                {isAdminGrant(roleConfirm.row.role, roleConfirm.role) && grantGate === "two_person"
+                {isAdminGrant(roleConfirm.row.role, roleConfirm.role) &&
+                grantGate === "two_person"
                   ? "Ask for approval"
                   : `Change to ${ROLE_LABEL[roleConfirm.role] ?? roleConfirm.role}`}
               </AlertDialogAction>
@@ -997,10 +1081,12 @@ export function Members({
           className="rounded-lg border border-border bg-card p-4 shadow-sm"
           aria-label="Confirm revoking the invitation"
         >
-          <strong className="text-sm">Revoke the invitation for {pending.row.email}?</strong>
+          <strong className="text-sm">
+            Revoke the invitation for {pending.row.email}?
+          </strong>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Its link stops working at once. To let them in later, invite them again. The revoke is
-            written to the audit log.
+            Its link stops working at once. To let them in later, invite them
+            again. The revoke is written to the audit log.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button
@@ -1016,7 +1102,12 @@ export function Members({
             >
               {busy === pending.row.id ? "Working…" : "Revoke invitation"}
             </Button>
-            <Button type="button" size="sm" variant="outline" onClick={() => setPending(undefined)}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setPending(undefined)}
+            >
               Keep it
             </Button>
           </div>
@@ -1026,11 +1117,14 @@ export function Members({
           className="rounded-lg border border-destructive/40 bg-destructive/10 p-4 shadow-sm"
           aria-label="Confirm resetting 2-step"
         >
-          <strong className="text-sm">Reset {pending.row.email}'s 2-step?</strong>
+          <strong className="text-sm">
+            Reset {pending.row.email}'s 2-step?
+          </strong>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            Removes their authenticator app and passkeys and ends their sessions now; their next
-            sign-in asks them to set up a second factor again. You'll confirm it's you and say why
-            first, and it goes in the audit log.
+            Removes their authenticator app and passkeys and ends their sessions
+            now; their next sign-in asks them to set up a second factor again.
+            You'll confirm it's you and say why first, and it goes in the audit
+            log.
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             <Button
@@ -1046,7 +1140,12 @@ export function Members({
             >
               {busy === pending.row.id ? "Working…" : "Reset 2-step"}
             </Button>
-            <Button type="button" size="sm" variant="outline" onClick={() => setPending(undefined)}>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setPending(undefined)}
+            >
               Cancel
             </Button>
           </div>
@@ -1327,7 +1426,10 @@ function isDemotion(from: string, to: string): boolean {
 
 /** M-4: a move up to Owner or Admin. */
 function isAdminGrant(from: string, to: string): boolean {
-  return (to === "owner" || to === "admin") && ROLE_RANK.indexOf(to) < ROLE_RANK.indexOf(from);
+  return (
+    (to === "owner" || to === "admin") &&
+    ROLE_RANK.indexOf(to) < ROLE_RANK.indexOf(from)
+  );
 }
 
 /** What an Owner or Admin grant hands over, in a sentence. */
@@ -1359,7 +1461,11 @@ function RoleCell(props: {
     <span className="inline-flex items-center gap-1.5">
       <RoleControl {...props} />
       <InfoTooltip text={pendingRoleText(pending, props.row.role)}>
-        <Link to="/change-approvals" className="no-underline" aria-label={pendingRoleText(pending, props.row.role)}>
+        <Link
+          to="/change-approvals"
+          className="no-underline"
+          aria-label={pendingRoleText(pending, props.row.role)}
+        >
           <StatusChip tone="warning">{pendingRoleChip(pending)}</StatusChip>
         </Link>
       </InfoTooltip>
@@ -1458,7 +1564,11 @@ function AuthCell({
       {twoStep ? (
         <span
           title={twoStep.detail}
-          className={cn(twoStep.enrolled ? "text-foreground-secondary" : "text-muted-foreground")}
+          className={cn(
+            twoStep.enrolled
+              ? "text-foreground-secondary"
+              : "text-muted-foreground",
+          )}
         >
           · {twoStep.label}
         </span>
@@ -1641,7 +1751,15 @@ function StatusPill({ status }: { status: MemberStatus }) {
 /** The mockup's Tabler mail-forward glyph, drawn like a lucide icon. */
 function MailForward() {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={2}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
       <path d="M12 18h-7a2 2 0 0 1 -2 -2v-10a2 2 0 0 1 2 -2h14a2 2 0 0 1 2 2v7.5" />
       <path d="M3 6l9 6l9 -6" />
       <path d="M15 18h6" />
@@ -1653,7 +1771,10 @@ function MailForward() {
 /** How an invited person can sign in, as far as this deployment can tell:
  *  an emailed code only where it can send email, the identity provider
  *  where one is set up. */
-export function inviteSignInWords(emailOTP: boolean | undefined, ssoSetUp: boolean): string {
+export function inviteSignInWords(
+  emailOTP: boolean | undefined,
+  ssoSetUp: boolean,
+): string {
   if (emailOTP === true)
     return `They can sign in with a code emailed to them${ssoSetUp ? ", or through your identity provider" : ""}.`;
   if (ssoSetUp) return "They can sign in through your identity provider.";
@@ -1683,7 +1804,10 @@ function InviteSheet({
   // Whether this deployment can email a sign-in code at all: the invite
   // must not promise one it cannot send (Govern/Admin live test).
   const mail = useAsync(
-    () => (open ? api.authMethods().catch(() => undefined) : Promise.resolve(undefined)),
+    () =>
+      open
+        ? api.authMethods().catch(() => undefined)
+        : Promise.resolve(undefined),
     [open],
     { onUnauthenticated },
   );
@@ -1800,7 +1924,8 @@ function InviteSheet({
           className="flex flex-1 flex-col gap-5 overflow-auto px-[22px] py-5"
           onSubmit={(e) => {
             e.preventDefault();
-            if (emails.length && !invalid.length && allowed.ok && !sending) void send();
+            if (emails.length && !invalid.length && allowed.ok && !sending)
+              void send();
           }}
         >
           <div>
@@ -1819,7 +1944,9 @@ function InviteSheet({
               value={text}
               onChange={(e) => setText(e.target.value)}
               aria-invalid={invalid.length ? true : undefined}
-              aria-describedby={invalid.length ? "invite-emails-invalid" : undefined}
+              aria-describedby={
+                invalid.length ? "invite-emails-invalid" : undefined
+              }
               placeholder={`name@${homeDomain || "example.com"}, name@${homeDomain || "example.com"}`}
             />
             {invalid.length ? (
@@ -1828,7 +1955,9 @@ function InviteSheet({
                 role="alert"
                 className="mt-1.5 block text-xs font-medium text-tone-danger-fg"
               >
-                {invalid.length === 1 ? "Not an email address: " : "Not email addresses: "}
+                {invalid.length === 1
+                  ? "Not an email address: "
+                  : "Not email addresses: "}
                 {invalid.join(", ")}. Fix or remove{" "}
                 {invalid.length === 1 ? "it" : "them"} to send.
               </span>
@@ -1941,12 +2070,24 @@ function InviteSheet({
           >
             <span className="min-w-0 flex-1">
               Discard these invites? The {emails.length || "typed"}{" "}
-              {emails.length === 1 ? "address" : "addresses"} you typed will be cleared; nothing was sent.
+              {emails.length === 1 ? "address" : "addresses"} you typed will be
+              cleared; nothing was sent.
             </span>
-            <Button type="button" size="sm" intent="neutral" autoFocus onClick={() => setAskDiscard(false)}>
+            <Button
+              type="button"
+              size="sm"
+              intent="neutral"
+              autoFocus
+              onClick={() => setAskDiscard(false)}
+            >
               Keep editing
             </Button>
-            <Button type="button" size="sm" variant="destructive" onClick={discard}>
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              onClick={discard}
+            >
               Discard
             </Button>
           </div>
@@ -1960,7 +2101,12 @@ function InviteSheet({
             <Button
               type="submit"
               form="invite-form"
-              disabled={emails.length === 0 || invalid.length > 0 || !allowed.ok || sending}
+              disabled={
+                emails.length === 0 ||
+                invalid.length > 0 ||
+                !allowed.ok ||
+                sending
+              }
               title={allowed.reason}
             >
               <Send aria-hidden="true" />
@@ -1979,15 +2125,32 @@ export function membersCsv(
   rows: readonly MemberRow[],
   twoStep?: ReadonlyMap<string, { totp: boolean; passkeys: number }>,
 ): string {
-  const head = ["Name", "Email", "Role", "Sign-in method", ...(twoStep ? ["2-step"] : []), "Last active", "Status"];
+  const head = [
+    "Name",
+    "Email",
+    "Role",
+    "Sign-in method",
+    ...(twoStep ? ["2-step"] : []),
+    "Last active",
+    "Status",
+  ];
   const lines = rows.map((r) =>
     [
       r.display_name ?? "",
       r.email,
       r.role,
-      r.kind === "invited" ? "Not signed in yet" : r.auth === "sso" ? "SSO" : "Email code",
+      r.kind === "invited"
+        ? "Not signed in yet"
+        : r.auth === "sso"
+          ? "SSO"
+          : "Email code",
       ...(twoStep
-        ? [r.kind === "invited" ? "" : (twoStepLabel(twoStep.get(r.id))?.detail ?? "Unknown (suspended)")]
+        ? [
+            r.kind === "invited"
+              ? ""
+              : (twoStepLabel(twoStep.get(r.id))?.detail ??
+                "Unknown (suspended)"),
+          ]
         : []),
       r.last_seen_at ?? "",
       r.kind === "invited"
@@ -2008,7 +2171,9 @@ function downloadMembersCsv(
   rows: readonly MemberRow[],
   twoStep?: ReadonlyMap<string, { totp: boolean; passkeys: number }>,
 ) {
-  const blob = new Blob([membersCsv(rows, twoStep)], { type: "text/csv;charset=utf-8" });
+  const blob = new Blob([membersCsv(rows, twoStep)], {
+    type: "text/csv;charset=utf-8",
+  });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

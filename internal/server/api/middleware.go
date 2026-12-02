@@ -11,6 +11,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/telemetry"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
@@ -45,6 +46,7 @@ func recoverer(log *slog.Logger, next http.Handler) http.Handler {
 					"method", r.Method,
 					"path", r.URL.Path,
 					"request_id", RequestIDFrom(r.Context()))
+				telemetry.CapturePanic(v, r.Pattern, RequestIDFrom(r.Context()))
 				writeError(w, r, http.StatusInternalServerError, "internal error")
 			}
 		}()

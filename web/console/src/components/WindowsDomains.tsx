@@ -16,7 +16,10 @@ import { sentence } from "../lib/format";
  * Admin-only, step-up, audited; devices pick it up with the next publish.
  */
 export function WindowsDomainsCard({ canEdit }: { canEdit: boolean }) {
-  const domains = useAsync(() => (canEdit ? domainsApi.list() : Promise.resolve([])), [canEdit]);
+  const domains = useAsync(
+    () => (canEdit ? domainsApi.list() : Promise.resolve([])),
+    [canEdit],
+  );
   const verified = (domains.data ?? []).filter((d) => d.verified_at);
 
   return (
@@ -35,7 +38,8 @@ export function WindowsDomainsCard({ canEdit }: { canEdit: boolean }) {
         </p>
       ) : domains.loading && !domains.data ? null : verified.length === 0 ? (
         <p className="text-xs text-muted-foreground mt-1.5">
-          No verified domains yet. Verify one first (Get started, Verify your domain).
+          No verified domains yet. Verify one first (Get started, Verify your
+          domain).
         </p>
       ) : (
         <ul className="m-0 mt-2 grid list-none gap-2 p-0">
@@ -48,7 +52,13 @@ export function WindowsDomainsCard({ canEdit }: { canEdit: boolean }) {
   );
 }
 
-function WindowsDomainRow({ domain, onSaved }: { domain: TenantDomain; onSaved: () => void }) {
+function WindowsDomainRow({
+  domain,
+  onSaved,
+}: {
+  domain: TenantDomain;
+  onSaved: () => void;
+}) {
   const current = domain.netbios_name ?? "";
   const [draft, setDraft] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -65,11 +75,17 @@ function WindowsDomainRow({ domain, onSaved }: { domain: TenantDomain; onSaved: 
       await domainsApi.setNetBIOS(domain.id, next);
       setDraft(undefined);
       onSaved();
-      setMessage(next ? `Saved. ${next}\\name now matches name@${domain.domain} from the next publish.` : "Unmapped from the next publish.");
+      setMessage(
+        next
+          ? `Saved. ${next}\\name now matches name@${domain.domain} from the next publish.`
+          : "Unmapped from the next publish.",
+      );
     } catch (err) {
       // The server's text is Go error style ("verify the domain before
       // mapping a Windows domain to it"); shown as a sentence.
-      setMessage(err instanceof Error ? sentence(err.message) : "Could not save.");
+      setMessage(
+        err instanceof Error ? sentence(err.message) : "Could not save.",
+      );
     } finally {
       setBusy(false);
     }
@@ -78,7 +94,10 @@ function WindowsDomainRow({ domain, onSaved }: { domain: TenantDomain; onSaved: 
   const id = `netbios-${domain.id}`;
   return (
     <li className="flex flex-wrap items-center gap-2">
-      <label htmlFor={id} className="min-w-[10rem] text-sm font-medium break-all">
+      <label
+        htmlFor={id}
+        className="min-w-[10rem] text-sm font-medium break-all"
+      >
         {domain.domain}
       </label>
       <Input
@@ -105,11 +124,15 @@ function WindowsDomainRow({ domain, onSaved }: { domain: TenantDomain; onSaved: 
       ) : null}
       {invalid ? (
         <span className="basis-full text-xs text-muted-foreground" role="alert">
-          A Windows domain is 1 to 15 characters, with no spaces or \ / : * ? &quot; &lt; &gt; |
+          A Windows domain is 1 to 15 characters, with no spaces or \ / : * ?
+          &quot; &lt; &gt; |
         </span>
       ) : null}
       {message ? (
-        <span className="basis-full text-xs text-muted-foreground" role="status">
+        <span
+          className="basis-full text-xs text-muted-foreground"
+          role="status"
+        >
           {message}
         </span>
       ) : null}

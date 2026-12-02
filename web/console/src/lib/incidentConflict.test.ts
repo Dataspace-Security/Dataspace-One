@@ -34,7 +34,9 @@ describe("incident writes carry what the page last saw (H3)", () => {
       assigned_to: "u-2",
       expected_assigned_to: "",
     });
-    await inboxApi.resolve("i-1", "true_positive", undefined, { status: "new" });
+    await inboxApi.resolve("i-1", "true_positive", undefined, {
+      status: "new",
+    });
     expect(sent(fetch, 2)).toEqual({
       resolution: "true_positive",
       expected_status: "new",
@@ -48,7 +50,8 @@ describe("incident writes carry what the page last saw (H3)", () => {
     vi.stubGlobal(
       "fetch",
       respond(409, {
-        error: "This incident changed in another tab or by someone else (it is now resolved).",
+        error:
+          "This incident changed in another tab or by someone else (it is now resolved).",
         code: "incident_changed",
         current_status: "resolved",
       }),
@@ -61,14 +64,18 @@ describe("incident writes carry what the page last saw (H3)", () => {
     window.removeEventListener(INCIDENT_CHANGED_EVENT, heard);
     expect(isIncidentChanged(err)).toBe(true);
     expect(heard).toHaveBeenCalledTimes(1);
-    expect((heard.mock.calls[0]![0] as CustomEvent).detail).toEqual({ id: "i-9" });
+    expect((heard.mock.calls[0]![0] as CustomEvent).detail).toEqual({
+      id: "i-9",
+    });
   });
 
   it("does not announce any other refusal", async () => {
     vi.stubGlobal("fetch", respond(404, { error: "not found" }));
     const heard = vi.fn();
     window.addEventListener(INCIDENT_CHANGED_EVENT, heard);
-    const err = await api.setIncidentStatus("i-9", "waiting", { status: "new" }).catch((e) => e);
+    const err = await api
+      .setIncidentStatus("i-9", "waiting", { status: "new" })
+      .catch((e) => e);
     window.removeEventListener(INCIDENT_CHANGED_EVENT, heard);
     expect(isIncidentChanged(err)).toBe(false);
     expect(heard).not.toHaveBeenCalled();

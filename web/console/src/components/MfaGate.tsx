@@ -85,7 +85,10 @@ export function MfaGate({
           ) : (
             <EnrolFactor passkey={webauthn && passkeysHere} onEnrolled={done} />
           )}
-          <Button variant="outline" size="sm" className="login-link-button"
+          <Button
+            variant="outline"
+            size="sm"
+            className="login-link-button"
             type="button"
             onClick={onSignOut}
           >
@@ -151,7 +154,8 @@ function VerifyFactor({
       {totp ? (
         <form onSubmit={verifyCode}>
           <CodeInput id="gate-code" value={code} onChange={setCode} autoFocus />
-          <Button variant="default"
+          <Button
+            variant="default"
             type="submit"
             disabled={busy || code.length !== 6}
           >
@@ -206,17 +210,15 @@ function EnrolFactor({
     );
   return (
     <div className="identity-steps">
-      <Button variant="default"
+      <Button
+        variant="default"
         type="button"
         onClick={() => setChoice("passkey")}
       >
         <Fingerprint size={15} strokeWidth={2} />
         Use a passkey on this device
       </Button>
-      <Button variant="outline"
-        type="button"
-        onClick={() => setChoice("totp")}
-      >
+      <Button variant="outline" type="button" onClick={() => setChoice("totp")}>
         <Smartphone size={15} strokeWidth={2} />
         Use an authenticator app
       </Button>

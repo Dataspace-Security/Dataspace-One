@@ -41,7 +41,10 @@ export function ActivityLegend({
 
   const reportSlot =
     onOpenReport || reportHref ? (
-      <Hint text="Every event behind this chart, with filters and export" side="top">
+      <Hint
+        text="Every event behind this chart, with filters and export"
+        side="top"
+      >
         {reportHref ? (
           <a
             href={reportHref}

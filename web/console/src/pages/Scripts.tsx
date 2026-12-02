@@ -48,11 +48,7 @@ import {
 } from "../lib/scripts";
 import { useAsync } from "../lib/useAsync";
 import { ApiError } from "../lib/api";
-import {
-  EmptyState,
-  Notice,
-  Switch,
-} from "../components/ui";
+import { EmptyState, Notice, Switch } from "../components/ui";
 import { PageHeader } from "../components/PageHeader";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { DataTable } from "../components/DataTable";
@@ -240,7 +236,9 @@ export function Scripts({
     [],
     { onUnauthenticated, refreshMs: 30_000 },
   );
-  const waiting = approvals.data ? pendingScriptRuns(approvals.data) : undefined;
+  const waiting = approvals.data
+    ? pendingScriptRuns(approvals.data)
+    : undefined;
   // ?run=<script id>&device=<device id>: Device 360's "Run script" and
   // others land on the run sheet, prefilled.
   const [params, setParams] = useSearchParams();
@@ -343,7 +341,11 @@ export function Scripts({
   const libraryRows = useMemo<LibraryRow[]>(() => {
     if (!data) return [];
     const q = libQuery.trim().toLowerCase();
-    return filterScripts(data.scripts, { os: osF, language: langF, approval: apprF })
+    return filterScripts(data.scripts, {
+      os: osF,
+      language: langF,
+      approval: apprF,
+    })
       .filter(
         (script) =>
           !q ||
@@ -449,7 +451,9 @@ export function Scripts({
                 <span
                   className={cn(
                     "block h-full rounded-full",
-                    success.pct === 100 ? "bg-tone-success-dot" : "bg-tone-warning-dot",
+                    success.pct === 100
+                      ? "bg-tone-success-dot"
+                      : "bg-tone-warning-dot",
                   )}
                   style={{ width: `${success.pct}%` }}
                 />
@@ -478,9 +482,7 @@ export function Scripts({
             return (
               <span className="flex flex-wrap items-center gap-1.5">
                 <TierBadge tier={tier} />
-                <InfoTooltip
-                  text="Each run that is not a dry run asks you for a fresh second factor and waits for another person to approve it."
-                >
+                <InfoTooltip text="Each run that is not a dry run asks you for a fresh second factor and waits for another person to approve it.">
                   <span>
                     <StatusChip tone="warning" variant="tint">
                       Second approver
@@ -511,7 +513,9 @@ export function Scripts({
           const mode = modesFor(script.kind)[0];
           if (!canRun || !mode) return null;
           return (
-            <InfoTooltip text={blocked ?? `Opens the run sheet for ${script.name}.`}>
+            <InfoTooltip
+              text={blocked ?? `Opens the run sheet for ${script.name}.`}
+            >
               <span className="inline-flex">
                 <Button
                   intent="neutral"
@@ -565,7 +569,10 @@ export function Scripts({
     setError(undefined);
     try {
       await scriptsApi.restore(s.id);
-      setNotice({ tone: "success", text: `${s.name} restored to the library at v${s.current_version}.` });
+      setNotice({
+        tone: "success",
+        text: `${s.name} restored to the library at v${s.current_version}.`,
+      });
       lib.reload();
       setArchivedKey((k) => k + 1);
     } catch (err) {
@@ -634,48 +641,46 @@ export function Scripts({
           description="Approved scripts you can run on devices. Every run is logged with who ran it, where and what came back."
           actions={
             <>
-            {data && canWrite && !editing ? (
-              <Button intent="approve" onClick={() => openEditor("single")}>
-                <Plus aria-hidden="true" />
-                New script
-              </Button>
-            ) : null}
-            <InfoTooltip
-              text="Opens the run form for a script; a high-tier script waits for a second approver before it starts."
-            >
-              <Button
-                onClick={() => {
-                  // The same gate as the row buttons (runBlocked), and a
-                  // lower-tier script first: the header never opens a
-                  // high-tier run by default when another is there.
-                  const first =
-                    libraryRows.find((r) => r.script.current.tier !== "high") ??
-                    libraryRows[0];
-                  if (!first || blocked) return;
-                  const mode = modesFor(first.script.kind)[0];
-                  if (mode) openRun(first.script, mode);
-                }}
-                disabled={libraryRows.length === 0 || !canRun || Boolean(blocked)}
-                title={
-                  !canRun
-                    ? "Your role can view scripts but not run them."
-                    : blocked
-                }
-              >
-                <Play aria-hidden="true" />
-                Run script
-              </Button>
-            </InfoTooltip>
+              {data && canWrite && !editing ? (
+                <Button intent="approve" onClick={() => openEditor("single")}>
+                  <Plus aria-hidden="true" />
+                  New script
+                </Button>
+              ) : null}
+              <InfoTooltip text="Opens the run form for a script; a high-tier script waits for a second approver before it starts.">
+                <Button
+                  onClick={() => {
+                    // The same gate as the row buttons (runBlocked), and a
+                    // lower-tier script first: the header never opens a
+                    // high-tier run by default when another is there.
+                    const first =
+                      libraryRows.find(
+                        (r) => r.script.current.tier !== "high",
+                      ) ?? libraryRows[0];
+                    if (!first || blocked) return;
+                    const mode = modesFor(first.script.kind)[0];
+                    if (mode) openRun(first.script, mode);
+                  }}
+                  disabled={
+                    libraryRows.length === 0 || !canRun || Boolean(blocked)
+                  }
+                  title={
+                    !canRun
+                      ? "Your role can view scripts but not run them."
+                      : blocked
+                  }
+                >
+                  <Play aria-hidden="true" />
+                  Run script
+                </Button>
+              </InfoTooltip>
             </>
           }
         />
       </motion.div>
 
       <motion.div variants={StaggerChildVariants}>
-        <StatBand
-          cells={cells}
-          loading={lib.loading && !data}
-        />
+        <StatBand cells={cells} loading={lib.loading && !data} />
       </motion.div>
 
       {error ? (
@@ -730,9 +735,10 @@ export function Scripts({
           {blocked ? (
             <motion.div variants={StaggerChildVariants}>
               <Notice tone="warning">
-                {handoffBlocked ? `The run form did not open: ${blocked}` : blocked}{" "}
-                {!data.capability.enabled &&
-                session.role === "owner" ? (
+                {handoffBlocked
+                  ? `The run form did not open: ${blocked}`
+                  : blocked}{" "}
+                {!data.capability.enabled && session.role === "owner" ? (
                   <Link to="/settings/security">Security controls</Link>
                 ) : null}
               </Notice>
@@ -818,11 +824,12 @@ export function Scripts({
                   id: "os",
                   label: "OS",
                   hint: "Shows scripts for the chosen systems: PowerShell runs on Windows, bash and zsh on Linux and macOS.",
-                  counts: countBy(data.scripts, (x) => shellOses(x.current.shell)),
+                  counts: countBy(data.scripts, (x) =>
+                    shellOses(x.current.shell),
+                  ),
                   valueLabels: SCRIPT_OS_LABEL,
                   appliedValues: osF,
-                  onToggle: (v) =>
-                    setOsF((l) => toggleValue(l, v as ScriptOs)),
+                  onToggle: (v) => setOsF((l) => toggleValue(l, v as ScriptOs)),
                   onClear: () => setOsF([]),
                 },
                 {
@@ -874,11 +881,24 @@ export function Scripts({
                       {SHELL_LABEL[script.current.shell]} · v
                       {script.current_version} · {KIND_LABEL[script.kind]} ·
                       last run{" "}
-                      {script.last_run_at ? relativeTime(script.last_run_at) : "never"}
+                      {script.last_run_at
+                        ? relativeTime(script.last_run_at)
+                        : "never"}
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <StatusChip variant="tint" tone={success ? (success.pct === 100 ? "success" : "warning") : "neutral"}>
-                        {success ? `${success.pct}% · ${success.ok} of ${success.total}` : "No runs yet"}
+                      <StatusChip
+                        variant="tint"
+                        tone={
+                          success
+                            ? success.pct === 100
+                              ? "success"
+                              : "warning"
+                            : "neutral"
+                        }
+                      >
+                        {success
+                          ? `${success.pct}% · ${success.ok} of ${success.total}`
+                          : "No runs yet"}
                       </StatusChip>
                       {script.current.tier === "high" ? (
                         <StatusChip tone="warning" variant="tint">
@@ -933,26 +953,30 @@ export function Scripts({
                       Version history
                     </DropdownMenuItem>
                     {canWrite && (
-                      <ConfirmArchive
-                        onConfirm={() => void archive(script)}
-                      />
+                      <ConfirmArchive onConfirm={() => void archive(script)} />
                     )}
                   </>
                 );
               }}
               // A filter that matches nothing is not an empty library.
               emptyTitle={
-                (libQuery.trim() || osF.length || langF.length || apprF.length) &&
+                (libQuery.trim() ||
+                  osF.length ||
+                  langF.length ||
+                  apprF.length) &&
                 (data?.scripts.length ?? 0) > 0
                   ? libQuery.trim()
                     ? `No scripts match “${libQuery.trim()}”.`
                     : "No scripts match these filters."
                   : libQuery.trim() && (data?.scripts.length ?? 0) > 0
-                  ? `No scripts match “${libQuery.trim()}”.`
-                  : "No scripts yet."
+                    ? `No scripts match “${libQuery.trim()}”.`
+                    : "No scripts yet."
               }
               emptyHint={
-                (libQuery.trim() || osF.length || langF.length || apprF.length) &&
+                (libQuery.trim() ||
+                  osF.length ||
+                  langF.length ||
+                  apprF.length) &&
                 (data?.scripts.length ?? 0) > 0
                   ? "Reset clears the filter and shows every script."
                   : templates.data && templates.data.length > 0
@@ -1005,7 +1029,6 @@ export function Scripts({
               />
             </motion.div>
           ) : null}
-
         </>
       ) : null}
 
@@ -1111,7 +1134,9 @@ function SectionHead({
           {title}
         </h2>
         {sub ? (
-          <p className="text-[13px] leading-[19.5px] text-foreground-secondary">{sub}</p>
+          <p className="text-[13px] leading-[19.5px] text-foreground-secondary">
+            {sub}
+          </p>
         ) : null}
       </div>
       {actions}
@@ -1134,9 +1159,14 @@ function HistoryTable({
   const phone = useMediaQuery("(max-width: 767.98px)");
   const pages = Math.max(1, Math.ceil(allRuns.length / HISTORY_PAGE));
   const pageNow = Math.min(page, pages - 1);
-  const runs = allRuns.slice(pageNow * HISTORY_PAGE, pageNow * HISTORY_PAGE + HISTORY_PAGE);
+  const runs = allRuns.slice(
+    pageNow * HISTORY_PAGE,
+    pageNow * HISTORY_PAGE + HISTORY_PAGE,
+  );
   const weekAgo = Date.now() - 7 * 86_400_000;
-  const inWeek = allRuns.filter((s) => Date.parse(s.run.created_at) >= weekAgo).length;
+  const inWeek = allRuns.filter(
+    (s) => Date.parse(s.run.created_at) >= weekAgo,
+  ).length;
   const from = allRuns.length ? pageNow * HISTORY_PAGE + 1 : 0;
   const to = pageNow * HISTORY_PAGE + runs.length;
   const footer = (
@@ -1181,7 +1211,9 @@ function HistoryTable({
         <div className="truncate font-medium">{paramsLine(a)}</div>
         <div className="truncate text-[12.5px] text-foreground-secondary">
           {a.requested_by_email} ·{" "}
-          <span title={absoluteTime(a.requested_at)}>{relativeTime(a.requested_at)}</span>
+          <span title={absoluteTime(a.requested_at)}>
+            {relativeTime(a.requested_at)}
+          </span>
           {a.reason ? ` · ${a.reason}` : ""}
         </div>
       </div>
@@ -1194,12 +1226,17 @@ function HistoryTable({
     // RESPONSIVE §4: a card per run below 768; tapping opens its devices.
     return (
       <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-        {waitingRows.length ? <ul className="m-0 list-none p-0">{waitingRows}</ul> : null}
+        {waitingRows.length ? (
+          <ul className="m-0 list-none p-0">{waitingRows}</ul>
+        ) : null}
         <ul className="m-0 list-none p-0" aria-label="Runs">
           {runs.map((s) => {
             const isOpen = open === s.run.id;
             return (
-              <li key={s.run.id} className="border-b border-border/60 px-3 py-2.5 last:border-b-0">
+              <li
+                key={s.run.id}
+                className="border-b border-border/60 px-3 py-2.5 last:border-b-0"
+              >
                 <button
                   type="button"
                   aria-expanded={isOpen}
@@ -1209,12 +1246,15 @@ function HistoryTable({
                   <span className="flex w-full items-center gap-2">
                     <span className="min-w-0 flex-1 truncate text-sm font-semibold">
                       {s.run.script_name}{" "}
-                      <span className="font-normal text-foreground-secondary">v{s.run.version}</span>
+                      <span className="font-normal text-foreground-secondary">
+                        v{s.run.version}
+                      </span>
                     </span>
                     <RunStatus s={s} />
                   </span>
                   <span className="text-[12.5px] text-foreground-secondary">
-                    {relativeTime(s.run.created_at)} · {s.run.requested_by_email || s.run.source} ·{" "}
+                    {relativeTime(s.run.created_at)} ·{" "}
+                    {s.run.requested_by_email || s.run.source} ·{" "}
                     {runTargetLabel(s.run)}
                   </span>
                   <span className="text-[12.5px] text-foreground-secondary">
@@ -1224,7 +1264,9 @@ function HistoryTable({
                 {s.run.reason ? (
                   <div className="mt-0.5 text-[12.5px] break-words text-foreground-secondary">
                     {s.run.reason}
-                    {s.run.approved_by_email ? ` · approved by ${s.run.approved_by_email}` : ""}
+                    {s.run.approved_by_email
+                      ? ` · approved by ${s.run.approved_by_email}`
+                      : ""}
                   </div>
                 ) : null}
                 {isOpen ? (
@@ -1242,28 +1284,52 @@ function HistoryTable({
   }
   return (
     <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
-      {waitingRows.length ? <ul className="m-0 list-none p-0">{waitingRows}</ul> : null}
+      {waitingRows.length ? (
+        <ul className="m-0 list-none p-0">{waitingRows}</ul>
+      ) : null}
       <div className="overflow-x-auto">
         <table className="w-full border-collapse text-sm">
           <thead>
             <tr className="bg-head">
-              <th scope="col" className="h-[42px] w-11 px-3" aria-label="Expand" />
-              <th scope="col" className="h-[42px] px-3 text-left text-xs font-medium text-muted-foreground">
+              <th
+                scope="col"
+                className="h-[42px] w-11 px-3"
+                aria-label="Expand"
+              />
+              <th
+                scope="col"
+                className="h-[42px] px-3 text-left text-xs font-medium text-muted-foreground"
+              >
                 When
               </th>
-              <th scope="col" className="h-[42px] px-3 text-left text-xs font-medium text-muted-foreground">
+              <th
+                scope="col"
+                className="h-[42px] px-3 text-left text-xs font-medium text-muted-foreground"
+              >
                 Script
               </th>
-              <th scope="col" className="h-[42px] px-3 text-left text-xs font-medium text-muted-foreground">
+              <th
+                scope="col"
+                className="h-[42px] px-3 text-left text-xs font-medium text-muted-foreground"
+              >
                 Who and why
               </th>
-              <th scope="col" className="h-[42px] px-3 text-left text-xs font-medium text-muted-foreground">
+              <th
+                scope="col"
+                className="h-[42px] px-3 text-left text-xs font-medium text-muted-foreground"
+              >
                 Target
               </th>
-              <th scope="col" className="h-[42px] px-3 text-left text-xs font-medium text-muted-foreground">
+              <th
+                scope="col"
+                className="h-[42px] px-3 text-left text-xs font-medium text-muted-foreground"
+              >
                 Results
               </th>
-              <th scope="col" className="h-[42px] px-3 text-left text-xs font-medium text-muted-foreground">
+              <th
+                scope="col"
+                className="h-[42px] px-3 text-left text-xs font-medium text-muted-foreground"
+              >
                 Status
               </th>
             </tr>
@@ -1476,7 +1542,10 @@ function LintFindings({
   const items = [...lint.prohibited, ...lint.raised];
   if (items.length === 0)
     return (
-      <p className="tile-note mt-1.5 text-[13px] text-foreground-secondary mt-1.5" style={{ margin: "6px 0 0" }}>
+      <p
+        className="tile-note mt-1.5 text-[13px] text-foreground-secondary mt-1.5"
+        style={{ margin: "6px 0 0" }}
+      >
         Nothing here raises the tier above read-only.
       </p>
     );
@@ -1485,14 +1554,17 @@ function LintFindings({
       <p
         className={cn(
           "text-[13px]",
-          tier && belowFloor(lint, tier) ? "text-destructive" : "text-foreground-secondary",
+          tier && belowFloor(lint, tier)
+            ? "text-destructive"
+            : "text-foreground-secondary",
         )}
         role={tier && belowFloor(lint, tier) ? "alert" : undefined}
       >
         {tier && belowFloor(lint, tier) ? (
           <>
             It cannot be saved as {TIER_LABEL[tier]}: the lowest tier for it is{" "}
-            <strong>{TIER_LABEL[lint.floor]}</strong>, because of the lines below.
+            <strong>{TIER_LABEL[lint.floor]}</strong>, because of the lines
+            below.
           </>
         ) : (
           <>
@@ -1501,7 +1573,10 @@ function LintFindings({
           </>
         )}
       </p>
-      <ul className="text-[13px]" style={{ margin: "4px 0 0", paddingLeft: 18 }}>
+      <ul
+        className="text-[13px]"
+        style={{ margin: "4px 0 0", paddingLeft: 18 }}
+      >
         {lint.prohibited.map((f, i) => (
           <li key={`p${i}`} className="attention">
             Not allowed: {findingLine(f, kind)}
@@ -1624,15 +1699,9 @@ function ScriptEditor({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="powershell">
-                PowerShell (Windows)
-              </SelectItem>
-              <SelectItem value="bash">
-                bash (macOS, Linux)
-              </SelectItem>
-              <SelectItem value="zsh">
-                zsh (macOS)
-              </SelectItem>
+              <SelectItem value="powershell">PowerShell (Windows)</SelectItem>
+              <SelectItem value="bash">bash (macOS, Linux)</SelectItem>
+              <SelectItem value="zsh">zsh (macOS)</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -1742,10 +1811,7 @@ function ScriptEditor({
       ) : null}
       <LintFindings lint={lint} kind={draft.kind} tier={draft.tier} />
       {error ? (
-        <p
-          className="attention mt-2 text-sm text-destructive"
-          role="alert"
-        >
+        <p className="attention mt-2 text-sm text-destructive" role="alert">
           {error}
         </p>
       ) : null}
@@ -1756,11 +1822,7 @@ function ScriptEditor({
         <Button type="button" variant="outline" onClick={() => void check()}>
           Check
         </Button>
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => void onCancel()}
-        >
+        <Button type="button" variant="outline" onClick={() => void onCancel()}>
           Cancel
         </Button>
       </div>
@@ -1791,7 +1853,9 @@ function RunForm({
   // fix pair's Dry run is a switch rather than a separate menu item.
   const [script, setScript] = useState(initialScript);
   const [mode, setMode] = useState<RunMode>(initialMode);
-  const [target, setTarget] = useState<"devices" | "groups" | "rings">("devices");
+  const [target, setTarget] = useState<"devices" | "groups" | "rings">(
+    "devices",
+  );
   const [deviceIds, setDeviceIds] = useState<string[]>(initialDevices);
   const [groupIds, setGroupIds] = useState<string[]>([]);
   // GB6: rings resolve to their live devices on the server when the run
@@ -1800,7 +1864,8 @@ function RunForm({
   const ringSizes = useMemo(() => {
     const out = new Map<number, number>();
     for (const d of devices.data ?? [])
-      if (!d.RetiredAt) out.set(d.RolloutRing, (out.get(d.RolloutRing) ?? 0) + 1);
+      if (!d.RetiredAt)
+        out.set(d.RolloutRing, (out.get(d.RolloutRing) ?? 0) + 1);
     return out;
   }, [devices.data]);
   const [filter, setFilter] = useState("");
@@ -1825,7 +1890,9 @@ function RunForm({
   // them (a signed job stays runnable 24 h, scripts.DefaultLifetime).
   const offline = deviceIds.filter((id) => {
     const d = byId.get(id);
-    return d && (!d.LastSeenAt || Date.now() - Date.parse(d.LastSeenAt) > 86_400_000);
+    return (
+      d && (!d.LastSeenAt || Date.now() - Date.parse(d.LastSeenAt) > 86_400_000)
+    );
   }).length;
 
   const toggle = (list: string[], id: string) =>
@@ -1899,311 +1966,330 @@ function RunForm({
             if (!busy) void submit();
           }}
         >
-        <div className="flex-1 space-y-4 overflow-y-auto p-4">
-          <div>
-            <label htmlFor="run-script" className={label}>
-              Script
-            </label>
-            <select
-              id="run-script"
-              className="h-9 w-full rounded-[8px] border border-input bg-card px-2.5 text-sm"
-              value={script.id}
-              onChange={(e) => {
-                const next = scripts.find((x) => x.id === e.target.value);
-                if (!next) return;
-                setScript(next);
-                setMode(modesFor(next.kind)[0] ?? "run");
-              }}
-            >
-              {scripts.map((x) => (
-                <option key={x.id} value={x.id}>
-                  {x.name} · v{x.current_version} · {TIER_LABEL[x.current.tier]}
-                </option>
-              ))}
-            </select>
-            <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-foreground-secondary">
-              {MODE_LABEL[mode]} · {SHELL_LABEL[script.current.shell]} ·{" "}
-              {osWords(script.current.shell)} <TierBadge tier={tier} />
-            </div>
-          </div>
-
-          <div>
-            <span className={label}>Run on</span>
-            <div
-              role="radiogroup"
-              aria-label="Run on"
-              className="inline-flex rounded-[8px] bg-muted p-0.5"
-            >
-              {(["devices", "groups", "rings"] as const).map((t) => (
-                <button
-                  key={t}
-                  type="button"
-                  role="radio"
-                  aria-checked={target === t}
-                  onClick={() => setTarget(t)}
-                  className={cn(
-                    "h-8 rounded-[6px] px-3 text-[13px] font-medium",
-                    target === t
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "text-foreground-secondary hover:bg-primary/10",
-                  )}
-                >
-                  {t === "devices" ? "Devices" : t === "groups" ? "Group" : "Ring"}
-                  {t === "devices" && deviceIds.length
-                    ? ` · ${deviceIds.length}`
-                    : t === "groups" && groupIds.length
-                      ? ` · ${groupIds.length}`
-                      : t === "rings" && rings.length
-                        ? ` · ${rings.length}`
-                        : ""}
-                </button>
-              ))}
-            </div>
-            {deviceIds.length + groupIds.length + rings.length > 0 ? (
-              <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Chosen targets">
-                {deviceIds.map((id) => (
-                  <span
-                    key={id}
-                    className="inline-flex h-6 items-center gap-1 rounded-[6px] bg-selection px-2 text-xs text-selection-foreground"
-                  >
-                    {byId.get(id)?.Hostname ?? id}
-                    <button
-                      type="button"
-                      aria-label={`Remove ${byId.get(id)?.Hostname ?? id}`}
-                      onClick={() => setDeviceIds(toggle(deviceIds, id))}
-                      className="inline-flex cursor-pointer"
-                    >
-                      <X className="size-3" aria-hidden="true" />
-                    </button>
-                  </span>
+          <div className="flex-1 space-y-4 overflow-y-auto p-4">
+            <div>
+              <label htmlFor="run-script" className={label}>
+                Script
+              </label>
+              <select
+                id="run-script"
+                className="h-9 w-full rounded-[8px] border border-input bg-card px-2.5 text-sm"
+                value={script.id}
+                onChange={(e) => {
+                  const next = scripts.find((x) => x.id === e.target.value);
+                  if (!next) return;
+                  setScript(next);
+                  setMode(modesFor(next.kind)[0] ?? "run");
+                }}
+              >
+                {scripts.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.name} · v{x.current_version} ·{" "}
+                    {TIER_LABEL[x.current.tier]}
+                  </option>
                 ))}
-                {rings.map((r) => (
-                  <span
-                    key={`ring-${r}`}
-                    className="inline-flex h-6 items-center gap-1 rounded-[6px] bg-selection px-2 text-xs text-selection-foreground"
-                  >
-                    {capitalise(RING_WORDS[r] ?? `ring ${r}`)} ring · {ringSizes.get(r) ?? 0}
-                    <button
-                      type="button"
-                      aria-label={`Remove the ${RING_WORDS[r] ?? r} ring`}
-                      onClick={() => setRings(rings.filter((x) => x !== r))}
-                      className="inline-flex cursor-pointer"
-                    >
-                      <X className="size-3" aria-hidden="true" />
-                    </button>
-                  </span>
-                ))}
-                {groupIds.map((id) => (
-                  <span
-                    key={id}
-                    className="inline-flex h-6 items-center gap-1 rounded-[6px] bg-selection px-2 text-xs text-selection-foreground"
-                  >
-                    {(groups.data ?? []).find((g) => g.ID === id)?.Name ?? id}
-                    <button
-                      type="button"
-                      aria-label="Remove group"
-                      onClick={() => setGroupIds(toggle(groupIds, id))}
-                      className="inline-flex cursor-pointer"
-                    >
-                      <X className="size-3" aria-hidden="true" />
-                    </button>
-                  </span>
-                ))}
+              </select>
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-foreground-secondary">
+                {MODE_LABEL[mode]} · {SHELL_LABEL[script.current.shell]} ·{" "}
+                {osWords(script.current.shell)} <TierBadge tier={tier} />
               </div>
-            ) : null}
-          </div>
+            </div>
 
-          {target === "devices" ? (
-            <>
-              <div>
-                <label htmlFor="run-filter" className={label}>
-                  Devices
-                </label>
-                <Input
-                  id="run-filter"
-                  placeholder="Filter by name"
-                  value={filter}
-                  onChange={(e) => setFilter(e.target.value)}
-                />
-              </div>
+            <div>
+              <span className={label}>Run on</span>
               <div
-                style={{ maxHeight: 180, overflowY: "auto" }}
+                role="radiogroup"
+                aria-label="Run on"
+                className="inline-flex rounded-[8px] bg-muted p-0.5"
+              >
+                {(["devices", "groups", "rings"] as const).map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    role="radio"
+                    aria-checked={target === t}
+                    onClick={() => setTarget(t)}
+                    className={cn(
+                      "h-8 rounded-[6px] px-3 text-[13px] font-medium",
+                      target === t
+                        ? "bg-primary text-primary-foreground shadow-sm"
+                        : "text-foreground-secondary hover:bg-primary/10",
+                    )}
+                  >
+                    {t === "devices"
+                      ? "Devices"
+                      : t === "groups"
+                        ? "Group"
+                        : "Ring"}
+                    {t === "devices" && deviceIds.length
+                      ? ` · ${deviceIds.length}`
+                      : t === "groups" && groupIds.length
+                        ? ` · ${groupIds.length}`
+                        : t === "rings" && rings.length
+                          ? ` · ${rings.length}`
+                          : ""}
+                  </button>
+                ))}
+              </div>
+              {deviceIds.length + groupIds.length + rings.length > 0 ? (
+                <div
+                  className="mt-2 flex flex-wrap gap-1.5"
+                  aria-label="Chosen targets"
+                >
+                  {deviceIds.map((id) => (
+                    <span
+                      key={id}
+                      className="inline-flex h-6 items-center gap-1 rounded-[6px] bg-selection px-2 text-xs text-selection-foreground"
+                    >
+                      {byId.get(id)?.Hostname ?? id}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${byId.get(id)?.Hostname ?? id}`}
+                        onClick={() => setDeviceIds(toggle(deviceIds, id))}
+                        className="inline-flex cursor-pointer"
+                      >
+                        <X className="size-3" aria-hidden="true" />
+                      </button>
+                    </span>
+                  ))}
+                  {rings.map((r) => (
+                    <span
+                      key={`ring-${r}`}
+                      className="inline-flex h-6 items-center gap-1 rounded-[6px] bg-selection px-2 text-xs text-selection-foreground"
+                    >
+                      {capitalise(RING_WORDS[r] ?? `ring ${r}`)} ring ·{" "}
+                      {ringSizes.get(r) ?? 0}
+                      <button
+                        type="button"
+                        aria-label={`Remove the ${RING_WORDS[r] ?? r} ring`}
+                        onClick={() => setRings(rings.filter((x) => x !== r))}
+                        className="inline-flex cursor-pointer"
+                      >
+                        <X className="size-3" aria-hidden="true" />
+                      </button>
+                    </span>
+                  ))}
+                  {groupIds.map((id) => (
+                    <span
+                      key={id}
+                      className="inline-flex h-6 items-center gap-1 rounded-[6px] bg-selection px-2 text-xs text-selection-foreground"
+                    >
+                      {(groups.data ?? []).find((g) => g.ID === id)?.Name ?? id}
+                      <button
+                        type="button"
+                        aria-label="Remove group"
+                        onClick={() => setGroupIds(toggle(groupIds, id))}
+                        className="inline-flex cursor-pointer"
+                      >
+                        <X className="size-3" aria-hidden="true" />
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+            </div>
+
+            {target === "devices" ? (
+              <>
+                <div>
+                  <label htmlFor="run-filter" className={label}>
+                    Devices
+                  </label>
+                  <Input
+                    id="run-filter"
+                    placeholder="Filter by name"
+                    value={filter}
+                    onChange={(e) => setFilter(e.target.value)}
+                  />
+                </div>
+                <div
+                  style={{ maxHeight: 180, overflowY: "auto" }}
+                  role="group"
+                  aria-label="Devices"
+                  className="rounded-lg border border-border bg-card p-2"
+                >
+                  {devices.loading && !devices.data ? (
+                    <div className="px-1 py-0.5 text-[13px] text-foreground-secondary">
+                      Loading devices…
+                    </div>
+                  ) : null}
+                  {devices.data && visible.length === 0 && filter.trim() ? (
+                    <div
+                      role="status"
+                      className="px-1 py-0.5 text-[13px] text-foreground-secondary"
+                    >
+                      No devices match “{filter.trim()}”.
+                    </div>
+                  ) : null}
+                  {visible.map((d) => (
+                    <label
+                      key={d.ID}
+                      className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 text-sm hover:bg-muted"
+                    >
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-primary"
+                        checked={deviceIds.includes(d.ID)}
+                        onChange={() => setDeviceIds(toggle(deviceIds, d.ID))}
+                      />{" "}
+                      {d.Hostname}{" "}
+                      <span className="text-foreground-secondary">{d.OS}</span>
+                    </label>
+                  ))}
+                </div>
+              </>
+            ) : target === "rings" ? (
+              <div
                 role="group"
-                aria-label="Devices"
+                aria-label="Rollout rings"
                 className="rounded-lg border border-border bg-card p-2"
               >
-                {devices.loading && !devices.data ? (
-                  <div className="px-1 py-0.5 text-[13px] text-foreground-secondary">
-                    Loading devices…
-                  </div>
-                ) : null}
-                {devices.data && visible.length === 0 && filter.trim() ? (
-                  <div
-                    role="status"
-                    className="px-1 py-0.5 text-[13px] text-foreground-secondary"
-                  >
-                    No devices match “{filter.trim()}”.
-                  </div>
-                ) : null}
-                {visible.map((d) => (
+                <p className="m-0 mb-1 px-1 text-[12.5px] text-foreground-secondary">
+                  The run goes to the devices in the ring when it starts,
+                  retired and uninstalled ones left out.
+                </p>
+                {RING_WORDS.map((name, r) =>
+                  (ringSizes.get(r) ?? 0) > 0 ? (
+                    <label
+                      key={r}
+                      className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 text-sm hover:bg-muted"
+                    >
+                      <input
+                        type="checkbox"
+                        className="size-4 accent-primary"
+                        checked={rings.includes(r)}
+                        onChange={() =>
+                          setRings(
+                            rings.includes(r)
+                              ? rings.filter((x) => x !== r)
+                              : [...rings, r],
+                          )
+                        }
+                      />{" "}
+                      {capitalise(name)} ring{" "}
+                      <span className="text-foreground-secondary">
+                        · {ringSizes.get(r)} devices
+                      </span>
+                    </label>
+                  ) : null,
+                )}
+              </div>
+            ) : (groups.data ?? []).length > 0 ? (
+              <div
+                role="group"
+                aria-label="Device groups"
+                className="rounded-lg border border-border bg-card p-2"
+              >
+                {(groups.data ?? []).map((g) => (
                   <label
-                    key={d.ID}
+                    key={g.ID}
                     className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 text-sm hover:bg-muted"
                   >
                     <input
                       type="checkbox"
                       className="size-4 accent-primary"
-                      checked={deviceIds.includes(d.ID)}
-                      onChange={() => setDeviceIds(toggle(deviceIds, d.ID))}
+                      checked={groupIds.includes(g.ID)}
+                      onChange={() => setGroupIds(toggle(groupIds, g.ID))}
                     />{" "}
-                    {d.Hostname}{" "}
-                    <span className="text-foreground-secondary">{d.OS}</span>
+                    {g.Name}
                   </label>
                 ))}
               </div>
-            </>
-          ) : target === "rings" ? (
-            <div
-              role="group"
-              aria-label="Rollout rings"
-              className="rounded-lg border border-border bg-card p-2"
-            >
-              <p className="m-0 mb-1 px-1 text-[12.5px] text-foreground-secondary">
-                The run goes to the devices in the ring when it starts, retired and uninstalled ones left out.
+            ) : (
+              <p className="m-0 text-[13px] text-foreground-secondary">
+                No device groups yet: groups are made on Add devices, with an
+                enrolment token.
               </p>
-              {RING_WORDS.map((name, r) =>
-                (ringSizes.get(r) ?? 0) > 0 ? (
-                  <label
-                    key={r}
-                    className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 text-sm hover:bg-muted"
-                  >
-                    <input
-                      type="checkbox"
-                      className="size-4 accent-primary"
-                      checked={rings.includes(r)}
-                      onChange={() =>
-                        setRings(rings.includes(r) ? rings.filter((x) => x !== r) : [...rings, r])
-                      }
-                    />{" "}
-                    {capitalise(name)} ring{" "}
-                    <span className="text-foreground-secondary">· {ringSizes.get(r)} devices</span>
-                  </label>
-                ) : null,
-              )}
-            </div>
-          ) : (groups.data ?? []).length > 0 ? (
-            <div
-              role="group"
-              aria-label="Device groups"
-              className="rounded-lg border border-border bg-card p-2"
-            >
-              {(groups.data ?? []).map((g) => (
-                <label
-                  key={g.ID}
-                  className="flex cursor-pointer items-center gap-2 rounded-md px-1 py-0.5 text-sm hover:bg-muted"
-                >
-                  <input
-                    type="checkbox"
-                    className="size-4 accent-primary"
-                    checked={groupIds.includes(g.ID)}
-                    onChange={() => setGroupIds(toggle(groupIds, g.ID))}
-                  />{" "}
-                  {g.Name}
-                </label>
-              ))}
-            </div>
-          ) : (
-            <p className="m-0 text-[13px] text-foreground-secondary">
-              No device groups yet: groups are made on Add devices, with an
-              enrolment token.
-            </p>
-          )}
-          {offline > 0 ? (
-            <p className="m-0 flex items-start gap-2 text-[12.5px] text-foreground-secondary">
-              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              {offline === 1 ? "1 chosen device is" : `${offline} chosen devices are`}{" "}
-              offline; the run waits up to 24 h for {offline === 1 ? "it" : "them"} to check in.
-            </p>
-          ) : null}
+            )}
+            {offline > 0 ? (
+              <p className="m-0 flex items-start gap-2 text-[12.5px] text-foreground-secondary">
+                <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                {offline === 1
+                  ? "1 chosen device is"
+                  : `${offline} chosen devices are`}{" "}
+                offline; the run waits up to 24 h for{" "}
+                {offline === 1 ? "it" : "them"} to check in.
+              </p>
+            ) : null}
 
-          <div>
-            <span className={label}>What it runs</span>
-            <pre
-              className="m-0 max-h-48 overflow-auto rounded-[10px] bg-[#0f172a] px-3.5 py-3 font-mono text-[12px] leading-[1.5] whitespace-pre-wrap text-[#e2e8f0]"
-              aria-label={`${script.name} v${script.current_version}, read only`}
-            >
-              {script.kind === "detect_fix"
-                ? `# Detect\n${script.current.body}${mode === "dry_run" ? "" : `\n\n# Fix (only where detect exits 1)\n${script.current.fix_body ?? ""}`}`
-                : script.current.body}
-            </pre>
-          </div>
+            <div>
+              <span className={label}>What it runs</span>
+              <pre
+                className="m-0 max-h-48 overflow-auto rounded-[10px] bg-[#0f172a] px-3.5 py-3 font-mono text-[12px] leading-[1.5] whitespace-pre-wrap text-[#e2e8f0]"
+                aria-label={`${script.name} v${script.current_version}, read only`}
+              >
+                {script.kind === "detect_fix"
+                  ? `# Detect\n${script.current.body}${mode === "dry_run" ? "" : `\n\n# Fix (only where detect exits 1)\n${script.current.fix_body ?? ""}`}`
+                  : script.current.body}
+              </pre>
+            </div>
 
-          {canDryRun ? (
-            <div className="rounded-[10px] border border-border bg-card p-3">
-              <Switch
-                checked={mode === "dry_run"}
-                onChange={(on) => setMode(on ? "dry_run" : "detect_fix")}
-                label={
-                  <span className="text-sm">
-                    <span className="font-medium">Dry run</span>
-                    <span className="block text-[12.5px] text-foreground-secondary">
-                      Sends detect alone and changes nothing: you will see how
-                      many devices would be fixed.
+            {canDryRun ? (
+              <div className="rounded-[10px] border border-border bg-card p-3">
+                <Switch
+                  checked={mode === "dry_run"}
+                  onChange={(on) => setMode(on ? "dry_run" : "detect_fix")}
+                  label={
+                    <span className="text-sm">
+                      <span className="font-medium">Dry run</span>
+                      <span className="block text-[12.5px] text-foreground-secondary">
+                        Sends detect alone and changes nothing: you will see how
+                        many devices would be fixed.
+                      </span>
                     </span>
-                  </span>
-                }
+                  }
+                />
+              </div>
+            ) : null}
+
+            <div>
+              <label htmlFor="run-reason" className={label}>
+                Reason (recorded in the audit log)
+              </label>
+              <Input
+                id="run-reason"
+                maxLength={500}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
               />
             </div>
-          ) : null}
-
-          <div>
-            <label htmlFor="run-reason" className={label}>
-              Reason (recorded in the audit log)
-            </label>
-            <Input
-              id="run-reason"
-              maxLength={500}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-            />
-          </div>
-          <p
-            className={cn(
-              "m-0 rounded-[10px] px-3 py-2.5 text-[13px]",
-              tier === "high"
-                ? "bg-tone-warning-bg text-tone-warning-fg"
-                : "bg-tone-info-bg text-tone-info-fg",
-            )}
-          >
-            {mode === "detect_fix"
-              ? "Runs detect on each device, and fix only where detect says it needs fixing. "
-              : ""}
-            {runRequirement(tier)}
-          </p>
-          {error ? (
-            <p className="attention text-sm text-destructive" role="alert">
-              {error}
+            <p
+              className={cn(
+                "m-0 rounded-[10px] px-3 py-2.5 text-[13px]",
+                tier === "high"
+                  ? "bg-tone-warning-bg text-tone-warning-fg"
+                  : "bg-tone-info-bg text-tone-info-fg",
+              )}
+            >
+              {mode === "detect_fix"
+                ? "Runs detect on each device, and fix only where detect says it needs fixing. "
+                : ""}
+              {runRequirement(tier)}
             </p>
-          ) : null}
-        </div>
-        <SheetFooter className="flex-row justify-end gap-2 border-t border-border">
-          <Button
-            type="button"
-            intent="neutral"
-            onClick={() => void onCancel()}
-          >
-            Cancel
-          </Button>
-          <Button type="submit" disabled={busy}>
-            {busy
-              ? "Sending…"
-              : tier === "high"
-                ? "Ask for approval"
-                : mode === "dry_run"
-                  ? "Start dry run"
-                  : "Run"}
-          </Button>
-        </SheetFooter>
+            {error ? (
+              <p className="attention text-sm text-destructive" role="alert">
+                {error}
+              </p>
+            ) : null}
+          </div>
+          <SheetFooter className="flex-row justify-end gap-2 border-t border-border">
+            <Button
+              type="button"
+              intent="neutral"
+              onClick={() => void onCancel()}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" disabled={busy}>
+              {busy
+                ? "Sending…"
+                : tier === "high"
+                  ? "Ask for approval"
+                  : mode === "dry_run"
+                    ? "Start dry run"
+                    : "Run"}
+            </Button>
+          </SheetFooter>
         </form>
       </SheetContent>
     </Sheet>
@@ -2219,7 +2305,10 @@ function Templates({
 }) {
   return (
     <Accordion type="single" collapsible className="w-full">
-      <AccordionItem value="starters" className="border border-border rounded-lg bg-card">
+      <AccordionItem
+        value="starters"
+        className="border border-border rounded-lg bg-card"
+      >
         <AccordionTrigger className="px-4 py-3 text-sm">
           <span className="flex min-w-0 flex-1 flex-col items-start text-left">
             <span className="font-medium">Starters</span>
@@ -2231,7 +2320,10 @@ function Templates({
         <AccordionContent className="px-4 pb-3">
           <ul className="space-y-3">
             {templates.map((t) => (
-              <li key={t.key} className="rounded-lg border border-border bg-card p-3">
+              <li
+                key={t.key}
+                className="rounded-lg border border-border bg-card p-3"
+              >
                 <div className="flex items-center gap-2">
                   <strong className="text-sm">{t.name}</strong>{" "}
                   <TierBadge tier={t.tier} />{" "}
@@ -2288,9 +2380,7 @@ function ScriptSettingsCard({
       className="card rounded-lg border border-border bg-card p-4 shadow-sm"
       aria-label="Script settings"
     >
-      <h3 className="text-[15px] font-semibold text-foreground">
-        Settings
-      </h3>
+      <h3 className="text-[15px] font-semibold text-foreground">Settings</h3>
       <div className="mt-3">
         <Switch
           checked={settings.allow_user_installs}
