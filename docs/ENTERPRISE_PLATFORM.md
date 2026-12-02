@@ -6,9 +6,16 @@ updated in the same commit as the code.
 
 ## Three modules, one platform
 
-The modules stay distinct. They share the agent, device inventory, identity,
-policy distribution, automation, audit and reporting. The console stays six
-sections. A module is a group of those sections, not a new sidebar entry.
+There is one agent, `dssone-agent`. It is the only program installed on a
+managed machine. Endpoint, DLP, Patch, vulnerability assessment and recovery
+are loops inside that process, not extra agents. A defect in one loop must
+not stop the others. DLP still fails open. Patch, vulnerability action and
+firmware recovery still fail safe: doubt means do nothing and report.
+
+The modules stay distinct in the console. They share that one agent, device
+inventory, identity, policy distribution, automation, audit and reporting.
+The console stays six sections. A module is a group of those sections, not a
+new sidebar entry.
 
 | Module | What it owns | Console today | Licence key today |
 | --- | --- | --- | --- |
@@ -95,8 +102,12 @@ These stay in force for every feature below. They are the non-negotiables.
    justify, redact or block, and names the operating systems where that
    action is real.
 8. A configuration change is not stored as an installed software patch.
-9. Rollback is per package. If the package has no recovery method, approval
-   says so.
+9. Every approved change has a recovery artifact we hold before it runs: the
+   previous package, a restore point, or a read-back of the current firmware.
+   If the vendor has no uninstall or no firmware downgrade, we use that copy.
+   If the hardware cannot give the copy back, or cannot write it, the change
+   is refused. A vendor undo button is not required. A change with no artifact
+   is not approved.
 10. A device that stops checking in stays visible. Silence is not health.
 
 ## Out of this queue
@@ -108,11 +119,12 @@ product.
 - Scanning databases or object storage from the server (DSPM).
 - A phone agent, lock, or wipe.
 - An MDM of our own. Intune and Jamf stay integrations.
-- A vulnerability scanner. CVE scores stay an imported file until a feed is
-  chosen. Do not call the NVD from the agent.
+- A second agent, or a separate vulnerability appliance. Assessment runs in
+  `dssone-agent` on that machine only.
 - Finding machines that have no agent.
 - A malware engine (YARA or otherwise).
-- Universal rollback, and firmware rollback where the vendor has none.
+- Calling NVD, FIRST or any other feed from the agent. The server distributes
+  a signed catalogue. The agent matches it locally, including while offline.
 - Merging to `main`, freezing the separate Offline Patcher repo, and the
   Windows lab (real MSI, Windows 10/11 VMs, Postgres HA). Those need machines
   or an explicit deploy decision this tree does not have.
@@ -274,12 +286,16 @@ and a concurrency of one unless the operator raises it. No cluster drain, no
 database backup check, no load-balancer integration in this item. Those stay
 manual steps recorded on the change.
 
-### 20. Imported vulnerability file, shown as imported
+### 20. The agent assesses vulnerabilities on its own machine
 
-The product already treats CVE scores as a file, not a live NVD or FIRST
-call. Make that visible on the vulnerability page (source, imported at,
-record count) and map a score onto a device only through installed software
-the inventory actually reported. Do not add a scanner.
+`dssone-agent` reads the OS, packages and installed applications on that
+endpoint and matches them to a signed vulnerability catalogue the server
+distributed. The page shows the catalogue source, when it was imported, and
+the record count. A finding exists only when the agent read that version on
+that machine. The agent does not scan the network, other hosts or open ports,
+and it does not call NVD. Offline, it uses the last signed catalogue. This
+replaces the open “integrate instead of build” question in
+[features/08-vulnerability-patch-management.md](features/08-vulnerability-patch-management.md).
 
 ### 21. Intune or Jamf posture, read-only
 
@@ -293,6 +309,17 @@ Splunk HEC exists. Add one more destination only if it is a documented
 webhook or HEC-shaped post the server can already sign and retry. Do not
 build a ServiceNow or Jira client that invents ticket fields the product
 does not store.
+
+### 23. Recovery we hold, including firmware the vendor cannot undo
+
+Before a package or a firmware write is approved, the agent stores a recovery
+artifact: the previous package, a restore point, or a read-back of the
+firmware now on the device. Where the vendor has an uninstall, the agent may
+use it, then read the version back. Where the vendor has no uninstall and no
+firmware downgrade, the agent puts our copy back. Where the hardware will not
+return the current image, or will not accept the older image, the agent
+refuses the write and reports that. Nothing is labelled rolled back until the
+version or the firmware identity read after recovery matches the artifact.
 
 ## Later, still in scope, not in this queue yet
 

@@ -14,7 +14,12 @@ claim Jamf and Intune.
 ## Decision
 
 - The platform has three modules: **Endpoint**, **DLP** and **Patch**.
-- They share one agent, one inventory, one identity system, one policy
+- One binary, `dssone-agent`, runs all of them on the machine, plus
+  vulnerability assessment and recovery. There is no second agent.
+- [ADR-0011](0011-one-agent-two-capabilities.md) still sets the failure
+  directions. DLP fails open. Patch fails safe. Vulnerability assessment
+  only reports. Recovery does nothing when the artifact is missing.
+- They share that agent, one inventory, one identity system, one policy
   distribution path, one audit trail and one console.
 - Endpoint does not enrol a machine the way an MDM does, and it does not lock
   or wipe. Those stay integrations.
@@ -33,7 +38,10 @@ claim Jamf and Intune.
 
 - Docs that say "two products" as the current shape are updated. ADR-0013 is
   not rewritten.
-- A catalogue row is still not an installer. Patch does not gain firmware,
-  BIOS or Kubernetes deployment by being named a module.
+- A catalogue row is still not an installer. Firmware, BIOS and Kubernetes
+  are deployed only when this agent, or a named integration, has a method.
+  Queue item 23 in [ENTERPRISE_PLATFORM.md](../ENTERPRISE_PLATFORM.md) is the
+  recovery rule: we keep the previous image ourselves when the vendor has no
+  downgrade.
 - A later licence key for Endpoint would be a new decision, not a consequence
   of this one.
