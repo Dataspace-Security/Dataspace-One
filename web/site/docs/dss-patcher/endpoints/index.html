@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Endpoints and the agent | Dataspace One Docs</title>
+<meta name="description" content="The agent, `pmagent`, runs as a service on each endpoint. It reports inventory, downloads approved updates from its own server only, checks them again with i...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/dss-patcher/endpoints/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Endpoints and the agent</h1>
+<p class="lede">The agent, <code>pmagent</code>, runs as a service on each endpoint. It reports inventory, downloads approved updates from its own server only, checks them again with its own pinned key, installs them with the operating system&#x27;s tools, and reports every stage.</p>
+<h2 id="enrolling-windows-pcs">Enrolling Windows PCs <span class="tag part">Partial</span></h2>
+<p>Every way starts with an enrolment token from Endpoints → Add endpoints: single use, or up to 10,000 PCs, limited by groups, site and expiry.</p>
+<ol><li><strong>Double-click setup, no command line.</strong> Download <code>DSS-Patcher-Agent-Setup.exe</code> and the setup-code file into the same folder on the PC. Double-click the setup and approve the administrator prompt. The window shows the server the code points to; confirm it and click <strong>Install</strong>. The setup trusts the server only through the certificate fingerprint in the code, downloads and verifies the agent, enrols the PC, and installs and starts the service. It is built and tested, and has not yet run on a real Windows PC.</li><li><strong>One-line command.</strong> Paste one line into Command Prompt or PowerShell as administrator. It pins the server&#x27;s certificate, downloads and checks the agent, enrols and starts the service.</li><li><strong>Manual steps</strong> on the same page, for locked-down machines.</li></ol>
+<p>Running the enrolment again repairs the agent and keeps its identity. A PC enrolled with another server, or one that trusts a certificate authority the server has replaced, enrols again by itself and keeps the old identity aside in case that fails.</p>
+<h2 id="linux-and-macos-x">Linux and macOS <span class="tag ok">Shipped</span></h2>
+<p><code>.deb</code> and <code>.rpm</code> packages, or <code>install-ubuntu.sh --role agent</code> on Linux; a launchd service on macOS. Endpoints connect by IP address, so no DNS or hosts-file entry is needed.</p>
+<h2 id="machine-identity-x">Machine identity <span class="tag ok">Shipped</span></h2>
+<p>The server&#x27;s internal certificate authority gives each machine its own client certificate, which renews itself in its last 30 days. Retiring a machine stops its certificate at once and keeps its history.</p>
+<h2 id="inventory-and-status-x">Inventory and status <span class="tag ok">Shipped</span></h2>
+<ul><li>Windows KBs, MSI and Apps &amp; features entries (64-bit and 32-bit), per-user, Store and MSIX apps; Linux packages; macOS receipts and apps; hardware, OS build, and whether a restart is pending.</li><li>One status per machine: compliant, updates available, Windows no longer updated, restart needed, failed, not compliant, offline, inventory stale, lost after install, waiting for first check-in, or retired. A machine that stops reporting is never shown as compliant.</li><li>What is missing: each machine is matched against the newest winget apps and Windows cumulative updates, including ones not yet imported (Patches → Needed).</li></ul>
+<h2 id="how-the-agent-protects-itself-and-the-pc-x">How the agent protects itself and the PC <span class="tag ok">Shipped</span></h2>
+<ul><li>It never contacts the internet: only its own server, over TLS pinned to that server&#x27;s certificate.</li><li>It has no remote command execution.</li><li>On Windows, its program and state folders belong to SYSTEM and Administrators only. Junctions, links and folders someone else created are refused or moved aside.</li><li>The Windows service is repaired in place and never deleted. Re-running the enrolment undoes a &quot;Disabled&quot; start type.</li><li><code>pmagent.exe</code> carries the publisher&#x27;s details: Company &quot;Dataspace Security&quot;, Product &quot;DSS Patcher&quot;, the version and the DSS Patcher icon, visible in Explorer and in antivirus consoles.</li></ul>
+<h2 id="installing-x">Installing <span class="tag ok">Shipped</span></h2>
+<ul><li><strong>Windows</strong>: <code>wusa</code> for MSU (DISM as a fallback), <code>msiexec</code> with a verbose log, silent EXE installers, MSIX for all users, per-user installers in each signed-in session, portable apps with an Apps &amp; features entry.</li><li><strong>Linux and macOS</strong>: <code>dpkg</code>, <code>rpm</code>, <code>installer</code>.</li><li>Running apps and their services are closed first and started again afterwards.</li><li>Failures are explained: installer exit codes are mapped, and the reason is read from the Windows CBS or MSI log.</li><li>A fresh inventory is sent about 20 seconds after an install, so the machine shows as verified quickly.</li></ul>
+<h2 id="agent-upgrades-x">Agent upgrades <span class="tag ok">Shipped</span></h2>
+<p>A new agent arrives as a signed agent package, approved by bank admins and deployed in rings like any patch. The agent swaps its own program and the service manager restarts it. The old program is put back if the new one does not start. Re-running the enrolment on a PC also installs the server&#x27;s current agent.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

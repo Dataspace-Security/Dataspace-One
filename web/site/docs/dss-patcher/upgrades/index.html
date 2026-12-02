@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upgrading DSS Patcher | Dataspace One Docs</title>
+<meta name="description" content="The server can be upgraded from its own console, with checks before and after, or from the command line. Agents upgrade through signed packages or by re-runn...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/dss-patcher/upgrades/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Upgrading DSS Patcher</h1>
+<p class="lede">The server can be upgraded from its own console, with checks before and after, or from the command line. Agents upgrade through signed packages or by re-running the enrolment.</p>
+<h2 id="from-the-console">From the console <span class="tag part">Partial</span></h2>
+<p>Settings → Server → <strong>Software upgrade</strong> (super admin): Check for updates, then Upgrade. Built and tested; not yet run on a real bank server.</p>
+<ol><li><strong>The request.</strong> The server has no root rights and no internet, so it only writes a request: check, or apply version X. A helper run by root picks it up. The request folder sits inside a folder owned by root, so the server&#x27;s own account cannot redirect what root reads.</li><li><strong>The release.</strong> The helper downloads the release and installs it only if its signature verifies with the release key built into DSS Patcher and the tarball matches the signed checksums. A downgrade is refused, and so is a release that contains links or files outside its own folder.</li><li><strong>Checks before installing.</strong> The new release&#x27;s own server program, running as the server&#x27;s account, checks a copy of the database: every migration applies, the SQLite integrity and foreign-key checks pass, the audit chain is intact, and every main console screen still reads its data. Settings, certificates and disk space are checked too. Any failure changes nothing.</li><li><strong>The install.</strong> The usual installer runs with the options already remembered. It takes a verified backup first, keeps data, keys and settings, and puts the previous version back if it fails.</li><li><strong>Checks after installing.</strong> The installed version, every service running again, and the same database checks on the migrated live data. If something fails after the install, the status says so and points to the recovery runbook.</li><li><strong>The record.</strong> Every request and outcome is in the audit log, also when nobody is watching. A request that did not come from the console is flagged.</li></ol>
+<p>A proxy, if the server needs one to reach GitHub, goes in <code>/etc/offpatch/upgrade.env</code>. The first release that can do this, 0.10.25, is installed the usual way once.</p>
+<h2 id="from-the-command-line-x">From the command line <span class="tag ok">Shipped</span></h2>
+<p><code>git pull --ff-only &amp;&amp; sudo ./install-ubuntu.sh --backup-keep 3</code>, or from the release tarball after checking it with <code>sha256sum -c</code>. The role and every option are remembered.</p>
+<h2 id="clocks-and-certificates-that-fix-themselves-x">Clocks and certificates that fix themselves <span class="tag ok">Shipped</span></h2>
+<p>An isolated server often has no internet time, and a wrong clock breaks sign-in codes and certificates.</p>
+<ul><li>The console says when sign-in codes fail because of the server&#x27;s clock or time zone.</li><li>The installer sets the time zone and clock. When the clock is not synchronised and no time server is given, it tries the network&#x27;s own DNS servers and gateway, usually the domain controllers.</li><li>A server certificate dated in the future is reissued automatically, with a critical alert.</li><li>A certificate authority dated in the future is replaced only when the clock is synchronised and no endpoint uses it. PCs on a new certificate authority enrol again by themselves.</li><li>Endpoint certificates up to 48 hours early are accepted, and the agent describes clock differences in plain words.</li></ul>
+<h2 id="release-signing-x">Release signing <span class="tag ok">Shipped</span></h2>
+<p>Every release from 0.10.25 on carries a signature over its checksums, made with Dataspace Security&#x27;s release key. The console upgrade refuses a release without it, so a server only installs releases built by the vendor.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Antivirus and code signing | Dataspace One Docs</title>
+<meta name="description" content="Antivirus software can block the DSS Patcher agent. This is a false positive. This page explains why it happens, how to get a PC working again, and how to st...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/dss-patcher/antivirus/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Antivirus and code signing</h1>
+<p class="lede">Antivirus software can block the DSS Patcher agent. This is a false positive. This page explains why it happens, how to get a PC working again, and how to stop it happening.</p>
+<h2 id="why-antivirus-flags-the-agent">Why antivirus flags the agent</h2>
+<p>Machine-learning and reputation engines, such as Trend Micro Apex One or Antivirus+, treat a program as suspicious when it:</p>
+<ul><li>is unsigned, or signed by a publisher the PC does not trust;</li><li>is new, with no reputation, and was downloaded from a browser;</li><li>runs as SYSTEM, downloads programs, starts installers and replaces its own file.</li></ul>
+<p>A patch agent does all of these by design. What the person sees:</p>
+<ul><li>&quot;Suspicious File Blocked&quot;;</li><li>&quot;Windows cannot access the specified device, path, or file&quot; (the file was already quarantined);</li><li>an agent service that stops or shows &quot;Disabled&quot; right after it starts.</li></ul>
+<h2 id="get-a-pc-working-again-x">Get a PC working again <span class="tag ok">Shipped</span></h2>
+<ol><li>Confirm the file is the real agent. Compare the SHA-256 of the quarantined file with the copy on the server (Endpoints → Add endpoints) or the one in the release notes.</li><li>Restore it and add exceptions:<ul><li>the program <code>C:\Program Files\offpatch\pmagent.exe</code>;</li><li>the folders <code>C:\Program Files\offpatch\</code> and <code>C:\ProgramData\offpatch\</code>;</li><li>the service <code>offpatch-agent</code>;</li><li>for machine-learning detections, the file&#x27;s SHA-256, or better, the signing certificate.</li></ul></li><li>Run the enrolment again on the PC. It repairs the service in place.</li><li>Send the detection name and scan type to support, so the vendor can report the false positive.</li></ol>
+<p>The install command and the setup check the service 15 seconds after it starts. If it was stopped or disabled, they show what Windows recorded and the exceptions to ask for.</p>
+<h2 id="signing-the-agent">Signing the agent <span class="tag part">Partial</span></h2>
+<p>A signed agent can be trusted by its publisher, which also covers every later version. All three ways keep the bank offline.</p>
+<div class="table-wrap"><table><thead><tr><th>Way</th><th>Who signs</th><th>What the PCs need</th><th>Each release</th></tr></thead><tbody><tr><td>The server signs (<code>--sign-agent</code>)</td><td>The DSS Patcher server itself, with a code-signing-only certificate it creates; the key is readable by root only</td><td>The bank&#x27;s IT deploys the certificate once by Group Policy, to Trusted Root and Trusted Publishers, and trusts that publisher in the antivirus</td><td>Automatic, also on console upgrades</td></tr><tr><td>The bank signs (<code>--agent-exe</code>)</td><td>The bank, with its own internal certificate authority</td><td>Usually already trusted on domain PCs</td><td>Sign each new agent version</td></tr><tr><td>The vendor signs</td><td>Dataspace Security, with a publicly trusted certificate</td><td>Nothing</td><td>Automatic</td></tr></tbody></table></div>
+<p>Server signing and bank signing are available today. Vendor signing is supported by the release build but needs the certificate, so releases are not yet signed this way.</p>
+<h2 id="turning-on-server-signing">Turning on server signing <span class="tag part">Partial</span></h2>
+<ol><li>On the server, once: <code>sudo ./install-ubuntu.sh --backup-keep 3 --sign-agent</code>. Later runs and console upgrades keep signing.</li><li>Endpoints → Add endpoints shows &quot;pmagent.exe is signed by this server&quot; with the certificate&#x27;s thumbprint. Download the certificate there.</li><li>The bank&#x27;s IT imports it by Group Policy into <strong>Trusted Root Certification Authorities</strong> and <strong>Trusted Publishers</strong>, and trusts that publisher in the antivirus console.</li><li>Re-run the enrolment, or the setup, once on PCs installed before.</li><li>On a PC, <code>Get-AuthenticodeSignature &quot;C:\Program Files\offpatch\pmagent.exe&quot;</code> must show <strong>Valid</strong>.</li></ol>
+<p>The signature has no timestamp, because there is no time-stamping service offline. It is valid while the certificate is, which is 10 years.</p>
+<h2 id="reporting-a-false-positive">Reporting a false positive</h2>
+<p>Dataspace Security reports each flagged release to Trend Micro (Detection Re-evaluation) and to Microsoft (file submission). A bank that is a Trend Micro customer can also open a case with Trend Micro support, which is often faster.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

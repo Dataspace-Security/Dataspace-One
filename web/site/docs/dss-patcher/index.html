@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DSS Patcher | Dataspace One Docs</title>
+<meta name="description" content="DSS Patcher keeps endpoints patched in networks with no internet access: banks, critical infrastructure, defence. Updates are downloaded on a connected machi...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/dss-patcher/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>DSS Patcher</h1>
+<p class="lede">DSS Patcher keeps endpoints patched in networks with no internet access: banks, critical infrastructure, defence. Updates are downloaded on a connected machine, signed, carried one way into the isolated network, checked again, approved by people, and installed by an agent on each endpoint. Every step is recorded in a tamper-evident audit log.</p>
+<p>Release <strong>0.10.27</strong> (agent 0.10.7), 2 December 2026. It is a separate product from the Dataspace One patch management on the <a href="/docs/patches/">Patch management</a> page: DSS Patcher runs entirely on the bank&#x27;s own servers and never needs the internet inside the bank.</p>
+<h2 id="the-three-programs-x">The three programs <span class="tag ok">Shipped</span></h2>
+<div class="table-wrap"><table><thead><tr><th>Program</th><th>Where it runs</th><th>Job</th></tr></thead><tbody><tr><td><code>pmctl</code></td><td>Connected (acquisition) zone</td><td>Finds, downloads, checks and signs updates, then sends them across the boundary</td></tr><tr><td><code>pmserver</code></td><td>Isolated management zone</td><td>Intake, quarantine, approval, repository, deployments, reports, audit, web console, upgrades</td></tr><tr><td><code>pmagent</code></td><td>Each endpoint: Windows, Linux, macOS</td><td>Inventory; downloads from the server only; re-verifies; installs; reports</td></tr></tbody></table></div>
+<h2 id="two-layouts-x">Two layouts <span class="tag ok">Shipped</span></h2>
+<ul><li><strong>Single server</strong> (<code>--role all</code>). Server, console, downloader and backups on one Ubuntu machine. An egress lock lets only the downloader&#x27;s account reach the internet.</li><li><strong>Two machines.</strong> An internet-facing downloader (<code>--role acquisition</code>) and an isolated server (<code>--role server</code>), with a one-way transfer between them: a data diode or a drop folder.</li></ul>
+<h2 id="what-never-changes-x">What never changes <span class="tag ok">Shipped</span></h2>
+<ul><li>Quarantined content is never served to endpoints.</li><li>Every update is verified twice: by the server, and again by the agent with its own pinned key.</li><li>Agents never reach the internet, and there is no Windows Update fallback.</li><li>The agent has no remote command execution. The only instruction it accepts is &quot;install package X from deployment Y&quot;.</li><li>Bundles cannot be replayed: sequence numbers only go up, and every bundle expires within 90 days.</li><li>People approve updates, with several approvers where the bank requires it.</li><li>The audit log is hash-chained, so editing the database is detectable.</li></ul>
+<h2 id="where-to-start">Where to start</h2>
+<ol><li>Install the server: <code>sudo ./install-ubuntu.sh</code> on Ubuntu 22.04, 24.04 or 26.04 (runbook 01 in the product repository).</li><li>Read <a href="/docs/dss-patcher/acquisition/">Getting updates</a> to set what the downloader fetches.</li><li>Enrol the first PCs from <a href="/docs/dss-patcher/endpoints/">Endpoints and the agent</a>. Before rolling out widely, agree the antivirus exceptions in <a href="/docs/dss-patcher/antivirus/">Antivirus and code signing</a> with the bank&#x27;s security team.</li><li>Approve and deploy from <a href="/docs/dss-patcher/server/">Server and deployments</a>.</li></ol>
+<p>How every update is checked on its way is on <a href="/docs/dss-patcher/verification/">Verification, end to end</a>. What is not built yet is on <a href="/docs/dss-patcher/not-built/">What is not built</a>.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

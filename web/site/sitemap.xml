@@ -46,6 +46,17 @@
   <url><loc>https://one.dataspacesecurity.com/docs/deploy/sentinel/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/deploy/signing/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/not-built/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/dss-patcher/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/dss-patcher/acquisition/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/dss-patcher/server/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/dss-patcher/endpoints/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/dss-patcher/verification/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/dss-patcher/upgrades/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/dss-patcher/antivirus/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/dss-patcher/security/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/dss-patcher/operations/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/dss-patcher/releases/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/dss-patcher/not-built/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/support/sign-in/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/support/agent/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/support/rollout/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
