@@ -275,6 +275,105 @@ func IFSCValid(s string) bool {
 	return true
 }
 
+// NHSValid is the NHS number check: ten digits, weights 10..2 on the first
+// nine, check digit 11 minus the remainder. A remainder of 1 would need a
+// check digit of 10, which is not a digit, so that number is not an NHS number.
+func NHSValid(digits string) bool {
+	if len(digits) != 10 || allSameDigit(digits) {
+		return false
+	}
+	sum := 0
+	for i := 0; i < 9; i++ {
+		d := int(digits[i] - '0')
+		if d < 0 || d > 9 {
+			return false
+		}
+		sum += d * (10 - i)
+	}
+	check := int(digits[9] - '0')
+	if check < 0 || check > 9 {
+		return false
+	}
+	rem := sum % 11
+	want := 11 - rem
+	if want == 11 {
+		want = 0
+	}
+	return want != 10 && want == check
+}
+
+// nhsCheckDigit returns the check digit for a nine-digit payload. ok is false
+// when that payload cannot be an NHS number (the check would be 10).
+func nhsCheckDigit(payload string) (byte, bool) {
+	if len(payload) != 9 {
+		return 0, false
+	}
+	for d := byte('0'); d <= '9'; d++ {
+		if NHSValid(payload + string(d)) {
+			return d, true
+		}
+	}
+	return 0, false
+}
+
+// nifLetters is the Spanish DNI/NIE check-letter table.
+const nifLetters = "TRWAGMYFPDXBNJZSQVHLCKE"
+
+// SpanishNIFValid checks a DNI (eight digits and a letter) or an NIE
+// (X, Y or Z, seven digits and a letter). The letter is the number mod 23
+// into nifLetters. An NIE is numbered as if X, Y and Z were 0, 1 and 2.
+func SpanishNIFValid(raw string) bool {
+	s := strings.ToUpper(strings.ReplaceAll(strings.ReplaceAll(raw, " ", ""), "-", ""))
+	if len(s) != 9 {
+		return false
+	}
+	var num string
+	switch s[0] {
+	case 'X':
+		num = "0" + s[1:8]
+	case 'Y':
+		num = "1" + s[1:8]
+	case 'Z':
+		num = "2" + s[1:8]
+	default:
+		num = s[:8]
+	}
+	n := 0
+	for _, c := range num {
+		if c < '0' || c > '9' {
+			return false
+		}
+		n = n*10 + int(c-'0')
+	}
+	letter := s[8]
+	if letter < 'A' || letter > 'Z' {
+		return false
+	}
+	return letter == nifLetters[n%23]
+}
+
+// BSNValid is the Dutch burgerservicenummer elfproef: nine digits, and
+// 9*d1+8*d2+...+2*d8-d9 is divisible by 11 and not zero.
+func BSNValid(digits string) bool {
+	if len(digits) != 9 || digits[0] == '0' || allSameDigit(digits) {
+		return false
+	}
+	sum := 0
+	for i := 0; i < 8; i++ {
+		d := int(digits[i] - '0')
+		if d < 0 || d > 9 {
+			return false
+		}
+		sum += d * (9 - i)
+	}
+	last := int(digits[8] - '0')
+	if last < 0 || last > 9 {
+		return false
+	}
+	sum -= last
+	return sum > 0 && sum%11 == 0
+}
+
 func allSameDigit(s string) bool {
 	for i := 1; i < len(s); i++ {
 		if s[i] != s[0] {

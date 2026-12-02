@@ -207,12 +207,13 @@ a custom detector that names it can set it. Automatic classification still
 returns RESTRICTED for the built-in detectors. Recorded in
 [features/01-detection-classification.md](features/01-detection-classification.md).
 
-### 8. More built-in detectors
+### 8. More built-in detectors — done
 
-Add checksum-validated detectors the engine does not have yet and that the
-corpus can test: NHS number, and a small set of EU national identifiers that
-have a public check digit. Each one ships with a false-positive case. No
-machine-learning model in this feature.
+`nhs_number`, `es_nif` (Spanish DNI and NIE) and `nl_bsn` are checksum
+detectors. Each needs the words that name it, and a changed check digit does
+not match. They classify as Restricted. Automatic classification still does
+not emit Highly Restricted. Recorded in
+[features/01-detection-classification.md](features/01-detection-classification.md).
 
 ### 9. Patch failure reason on the deployment
 

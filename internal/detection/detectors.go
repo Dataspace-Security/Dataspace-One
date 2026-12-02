@@ -482,6 +482,37 @@ func builtinsWith(t tables) []Detector {
 			redact:          maskAllButLast(3),
 		},
 
+		// --- NHS and EU national identifiers --------------------------------
+		&pattern{
+			id:        "nhs_number",
+			candidate: regexp.MustCompile(`\b\d{3}[ -]?\d{3}[ -]?\d{4}\b`),
+			validate:  func(raw string) bool { return NHSValid(digitsOnly(raw)) },
+			base:      ConfChecksum,
+			context:   []string{"nhs", "nhs number", "national health"},
+			// Ten digits with a modulus-11 check still collide with order
+			// numbers. The words beside it are what make it an NHS number.
+			requireEvidence: true,
+			redact:          maskAllButLast(4),
+		},
+		&pattern{
+			id:              "es_nif",
+			candidate:       regexp.MustCompile(`\b(?:[XYZ]\d{7}|\d{8})[ -]?[A-Z]\b`),
+			validate:        SpanishNIFValid,
+			base:            ConfChecksum,
+			context:         []string{"dni", "nif", "nie", "documento nacional"},
+			requireEvidence: true,
+			redact:          maskAllButLast(3),
+		},
+		&pattern{
+			id:              "nl_bsn",
+			candidate:       regexp.MustCompile(`\b\d{9}\b`),
+			validate:        func(raw string) bool { return BSNValid(digitsOnly(raw)) },
+			base:            ConfChecksum,
+			context:         []string{"bsn", "burgerservicenummer", "sofinummer"},
+			requireEvidence: true,
+			redact:          maskAllButLast(3),
+		},
+
 		// --- Active content -------------------------------------------------
 		macroDetector{},
 		encryptedDetector{},

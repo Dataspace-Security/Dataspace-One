@@ -1,6 +1,9 @@
 package detection
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 // Test identifiers are generated from the check-digit helpers rather than taken
 // from real documents. No real Aadhaar, PAN, or GSTIN value belongs in this
@@ -159,5 +162,60 @@ func TestIFSC(t *testing.T) {
 		if IFSCValid(bad) {
 			t.Errorf("IFSCValid(%q) = true, want false", bad)
 		}
+	}
+}
+
+func synthNHS(t *testing.T) string {
+	t.Helper()
+	for i := 0; i < 100000; i++ {
+		payload := fmt.Sprintf("%09d", 200000000+i)
+		d, ok := nhsCheckDigit(payload)
+		if ok {
+			return payload + string(d)
+		}
+	}
+	t.Fatal("no NHS payload produced a check digit")
+	return ""
+}
+
+func TestNHSCheckRejectsABrokenDigit(t *testing.T) {
+	good := synthNHS(t)
+	if !NHSValid(good) {
+		t.Fatalf("NHSValid(%q) = false", good)
+	}
+	bad := good[:9] + string(byte('0'+(good[9]-'0'+1)%10))
+	if NHSValid(bad) {
+		t.Fatalf("NHSValid(%q) = true for a changed check digit", bad)
+	}
+}
+
+func TestSpanishNIFAndDutchBSNRejectAWrongCheck(t *testing.T) {
+	n := 12345678
+	letter := nifLetters[n%23]
+	good := fmt.Sprintf("%08d%c", n, letter)
+	if !SpanishNIFValid(good) {
+		t.Fatalf("SpanishNIFValid(%q) = false", good)
+	}
+	badLetter := letter + 1
+	if badLetter > 'Z' {
+		badLetter = 'A'
+	}
+	if SpanishNIFValid(fmt.Sprintf("%08d%c", n, badLetter)) {
+		t.Fatal("a wrong NIF letter was accepted")
+	}
+	var bsn string
+	for i := 100000000; i < 100010000; i++ {
+		s := fmt.Sprintf("%d", i)
+		if BSNValid(s) {
+			bsn = s
+			break
+		}
+	}
+	if bsn == "" {
+		t.Fatal("no BSN in the search window")
+	}
+	broken := bsn[:8] + string(byte('0'+(bsn[8]-'0'+1)%10))
+	if BSNValid(broken) {
+		t.Fatalf("BSNValid(%q) = true after changing the check digit", broken)
 	}
 }
