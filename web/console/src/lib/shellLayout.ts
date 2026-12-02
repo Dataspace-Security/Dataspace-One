@@ -300,6 +300,10 @@ export function isUnderSettings(pathname: string): boolean {
 /** Pages under a listed page that the nav model does not name itself. */
 const CHILD_TITLES: Readonly<Record<string, string>> = {
   "/notifications/settings": "Notification settings",
+  "/patches/deployments": "Deployments",
+  "/patches/catalogue": "Catalogue & intake",
+  "/patches/automation": "Automation & rules",
+  "/patches/reports": "Trend",
 };
 
 type Item = NonNullable<ReturnType<typeof itemFor>>;
@@ -372,7 +376,9 @@ function baseCrumbs(pathname: string, tenantName?: string): Crumb[] {
     // A tab page (Data types' "Your documents"): its page, then the tab.
     out.push(...head, { label: child.label });
   } else if (ownsPath(item, pathname)) {
-    out.push(...head);
+    const named = CHILD_TITLES[pathname];
+    if (named && named !== itemName(item)) out.push(...head, { label: named });
+    else out.push(...head);
   } else {
     // Deeper under the item: the page's own name when one is known. A
     // record page keeps a slot that crumbsFor fills with the record's name

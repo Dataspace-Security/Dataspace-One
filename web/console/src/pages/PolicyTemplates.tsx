@@ -331,9 +331,13 @@ const toggleIn = (list: string[], v: string) =>
 export function PolicyTemplates({
   session,
   onUnauthenticated,
+  onChoose,
 }: {
   session: SessionInfo;
   onUnauthenticated: () => void;
+  /** When set, a card or Blank policy hands the editor state to the caller
+   *  (New policy) instead of opening an editor on this page. */
+  onChoose?: (state: EditorState) => void;
 }) {
   const [country, setCountry] = useState("");
   const templates = useAsync(
@@ -428,8 +432,15 @@ export function PolicyTemplates({
       ?.scrollIntoView?.({ block: "start" });
   }, [editorOpen]);
 
+  const choose = (state: EditorState) => {
+    if (onChoose) {
+      onChoose(state);
+      return;
+    }
+    openEditor(state);
+  };
   const open = (tpl: PolicyTemplate) => {
-    openEditor(
+    choose(
       templateEditorState(
         tpl,
         // The gallery's order sits behind the tenant's own policies, so a
@@ -558,7 +569,7 @@ export function PolicyTemplates({
                   type="button"
                   intent="neutral"
                   onClick={() =>
-                    openEditor({
+                    choose({
                       ...emptyEditorState(),
                       evalOrder: nextEvalOrder(policies.data ?? []),
                     })

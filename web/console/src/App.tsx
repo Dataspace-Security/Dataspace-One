@@ -40,7 +40,6 @@ import { EmployeeShell } from "./components/EmployeeShell";
 import { Requests } from "./pages/Requests";
 import { Login } from "./pages/Login";
 import { Policies } from "./pages/Policies";
-import { PolicyTemplates } from "./pages/PolicyTemplates";
 import { Datasets } from "./pages/Datasets";
 import { Fingerprints } from "./pages/Fingerprints";
 import { Classifiers } from "./pages/Classifiers";
@@ -562,16 +561,10 @@ function Shell({
                   path="/bundles"
                   element={<Navigate to="/policies#versions" replace />}
                 />
-                {/* The template gallery: a pre-fill page under Protect,
-                    next to the Policies it opens. */}
+                {/* Templates open as the first screen of a new policy. */}
                 <Route
                   path="/policy-templates"
-                  element={
-                    <PolicyTemplates
-                      session={session}
-                      onUnauthenticated={onSignedOut}
-                    />
-                  }
+                  element={<Navigate to="/policies/new" replace />}
                 />
                 <Route
                   path="/rollout"

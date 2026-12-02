@@ -195,7 +195,7 @@ describe("Patches tabs", () => {
       "Deployments",
       "Catalogue & intake",
       "Automation & rules",
-      "Reports",
+      "Trend",
     ]);
     expect(
       screen.getByRole("tab", { name: /^Needed/ }).getAttribute("data-state"),

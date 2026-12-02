@@ -152,7 +152,7 @@ describe("Settings home", () => {
     expect(tile.getAttribute("href")).toBe("/notifications/settings");
   });
 
-  it("shows the Workspaces tile once, under Members & roles, and keeps My activity and Sign out", async () => {
+  it("shows the Workspaces tile once, under People & sign-in, and keeps My activity and Sign out", async () => {
     m.legalHold.mockResolvedValue(null);
     page();
     await screen.findByText("off");

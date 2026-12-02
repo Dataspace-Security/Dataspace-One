@@ -7,7 +7,6 @@ import {
   History,
   ChevronRight,
   KeyRound,
-  Pause,
   RefreshCw,
   ShieldAlert,
   ShieldCheck,
@@ -34,7 +33,7 @@ import {
   type RevealedCode,
   type TamperSummary,
 } from "../lib/agentSecurity";
-import { agentUpdateApi, notSeenRingNote } from "../lib/agentUpdate";
+import { agentUpdateApi } from "../lib/agentUpdate";
 import { gatedReasonProblem, isPendingChange } from "../lib/changeApprovals";
 import { itOpsApi } from "../lib/itOps";
 import { humanize, absoluteTime, relativeTime } from "../lib/format";
@@ -60,7 +59,6 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import { cn } from "@/lib/utils";
 import { ToneTile } from "../components/SettingsTile";
 import {
   agentSecurityDetailApi,
@@ -72,7 +70,6 @@ import {
 import {
   CertificatesGroup,
   ScopedRotate,
-  UpdateModeControl,
 } from "./securityExtras";
 
 /**
@@ -357,22 +354,7 @@ export function SecurityControls({
               together. */}
           <RemoteConnectSettings session={session} capsVersion={capsVersion} />
 
-          <AgentUpdates
-            updates={updates}
-            canHold={canChange}
-            mode={
-              <UpdateModeControl
-                detail={d}
-                canChange={canChange}
-                onChanged={(text) => {
-                  detail.reload();
-                  updates.reload();
-                  say("success", text);
-                }}
-                onError={(text) => say("error", text)}
-              />
-            }
-          />
+          <AgentUpdates updates={updates} />
 
           <CertificatesGroup
             detail={d}
@@ -1088,20 +1070,11 @@ function RotateCard({
 
 function AgentUpdates({
   updates,
-  canHold,
-  mode,
 }: {
   updates: AsyncState<
     Awaited<ReturnType<typeof agentUpdateApi.status>> | undefined
   >;
-  canHold: boolean;
-  /** gaps-p8 (GC5): the Automatic | Hold at pilot control. */
-  mode?: ReactNode;
 }) {
-  const [holding, setHolding] = useState(false);
-  const [haltReason, setHaltReason] = useState("");
-  const [haltError, setHaltError] = useState<string>();
-  const [haltedNotice, setHaltedNotice] = useState<string>();
   const s = updates.data;
   const active = s?.active;
 
@@ -1124,26 +1097,7 @@ function AgentUpdates({
 
   const rolling = active && active.status === "rolling";
   const halted = active && active.status === "halted";
-
-  const hold = async () => {
-    setHolding(true);
-    setHaltError(undefined);
-    setHaltedNotice(undefined);
-    try {
-      await agentUpdateApi.halt(active!.id, haltReason.trim());
-      setHaltedNotice(
-        `Update ${active!.version} is halted. Rings it already reached keep it; manage the stop on Publish & rollout.`,
-      );
-      setHaltReason("");
-      updates.reload();
-    } catch (err) {
-      setHaltError(
-        err instanceof Error ? err.message : "Could not hold the update",
-      );
-    } finally {
-      setHolding(false);
-    }
-  };
+  const pilot = s.rings.find((r) => r.ring === 0);
 
   return (
     <Group
@@ -1162,136 +1116,19 @@ function AgentUpdates({
           <RefreshCw aria-hidden="true" />
         </ToneTile>
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div className="min-w-0 flex-1">
-              <h3 className="text-sm leading-[21px] font-semibold">
-                Self-update by ring
-              </h3>
-              <p className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">
-                New agent versions reach the pilot ring first, then each ring in
-                turn, the same way a policy rollout walks the rings.
-              </p>
-            </div>
-            {mode}
-          </div>
-
-          {active?.status === "superseded" ||
-          (!active && !rolling && !halted) ? (
-            !active || active.status === "superseded" ? (
-              <p className="mt-3 text-[13px] text-muted-foreground">
-                No agent update is running. New versions are started on Publish
-                &amp; rollout
-                {mode
-                  ? "; the Automatic or Hold at pilot choice is standing and applies to the next one."
-                  : "."}
-              </p>
-            ) : null
-          ) : null}
-
-          <div className="mt-3 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-            {s.rings.map((r) => {
-              const isAt =
-                active && active.ring === r.ring && (rolling || halted);
-              const onTarget =
-                r.versions.find((v) => v.version === r.target)?.devices ?? 0;
-              return (
-                <div
-                  key={r.ring}
-                  className={cn(
-                    "rounded-[10px] border p-3",
-                    isAt
-                      ? "border-ring bg-primary/5 ring-1 ring-ring"
-                      : "border-border bg-card",
-                  )}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={cn(
-                        "text-[13px] font-semibold",
-                        isAt ? "text-link" : "text-foreground",
-                      )}
-                    >
-                      {r.name}
-                    </span>
-                    {r.target ? (
-                      <StatusChip
-                        tone={isAt ? "success" : "neutral"}
-                        dot={false}
-                        variant="outline"
-                      >
-                        {r.target}
-                      </StatusChip>
-                    ) : null}
-                  </div>
-                  <div className="mt-1 text-[12.5px] text-foreground-secondary tabular-nums">
-                    {r.devices} device{r.devices === 1 ? "" : "s"}
-                    {r.target
-                      ? ` · ${onTarget} on ${r.target}`
-                      : " · no update offered"}
-                  </div>
-                  {isAt && halted ? (
-                    <div className="mt-1 text-[12px] text-tone-danger-fg">
-                      Halted
-                      {active!.halt_reason ? `: ${active!.halt_reason}` : ""}
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
-
-          {notSeenRingNote(s) ? (
-            <p className="mt-2 text-[12.5px] text-muted-foreground">
-              {notSeenRingNote(s)}
-            </p>
-          ) : null}
-
-          {rolling ? (
-            canHold ? (
-              <div className="mt-3.5 flex flex-wrap items-end gap-2">
-                <div className="flex min-w-40 flex-1 flex-col gap-1.5">
-                  <Label
-                    htmlFor="halt-reason"
-                    className="text-[12px] text-muted-foreground"
-                  >
-                    Reason for holding (optional)
-                  </Label>
-                  <Input
-                    id="halt-reason"
-                    value={haltReason}
-                    maxLength={200}
-                    onChange={(e) => setHaltReason(e.target.value)}
-                    placeholder="Why the rollout should stop here"
-                  />
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  intent="undo"
-                  disabled={holding}
-                  onClick={() => void hold()}
-                >
-                  <Pause aria-hidden="true" />
-                  {holding ? "Holding…" : "Hold this update"}
-                </Button>
-              </div>
-            ) : (
-              <p className="mt-3 text-[13px] text-muted-foreground">
-                Only an owner or admin can hold the update; the owner can also
-                do it on Publish &amp; rollout.
-              </p>
-            )
-          ) : null}
-          {haltError ? (
-            <p className="mt-2 text-[13px] font-medium text-tone-danger-fg">
-              {haltError}
-            </p>
-          ) : null}
-          {haltedNotice ? (
-            <p className="mt-2 text-[13px] text-foreground-secondary">
-              {haltedNotice}
-            </p>
-          ) : null}
+          <h3 className="text-sm leading-[21px] font-semibold">
+            Self-update by ring
+          </h3>
+          <p className="mt-0.5 text-[13px] leading-[1.5] text-foreground-secondary">
+            The pilot ring is offered {pilot?.target || "nothing yet"}.
+            {rolling
+              ? ` ${active!.version} is widening.`
+              : halted
+                ? ` ${active!.version} is halted${active!.halt_reason ? `: ${active!.halt_reason}` : ""}.`
+                : " No agent update is running."}{" "}
+            Holding a version, and choosing Automatic or Hold at pilot, is on
+            Publish &amp; rollout.
+          </p>
         </div>
       </div>
     </Group>

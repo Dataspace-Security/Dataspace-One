@@ -630,7 +630,7 @@ export function Software({
       <motion.div variants={StaggerChildVariants}>
         <PageHeader
           title="Software inventory"
-          description="Every app installed across the fleet, from the agent's daily scan. Versions only; no usage is recorded."
+          description="Apps the Windows agent reads from the uninstall list, once a day. Versions only; no usage is recorded. macOS and Linux agents report no installed software."
           actions={
             <>
               <InfoTooltip

@@ -1863,7 +1863,15 @@ function PeopleWithMostRisk({
 }) {
   const head = (hint?: string, formula?: string) => (
     <div className={cn(SEC_H, "justify-between")}>
-      <h2 className={CARD_H}>People with the most risk</h2>
+      <div className="flex min-w-0 items-baseline gap-2">
+        <h2 className={CARD_H}>People with the most risk</h2>
+        <Link
+          to="/adaptive"
+          className="shrink-0 text-xs font-normal text-link hover:underline"
+        >
+          Adaptive watchlist
+        </Link>
+      </div>
       {hint ? (
         formula ? (
           <Hint text={formula}>
