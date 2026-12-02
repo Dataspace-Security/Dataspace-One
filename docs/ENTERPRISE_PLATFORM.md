@@ -1,10 +1,43 @@
 # Enterprise platform plan
 
-The target is one product: data loss prevention, the full patch lifecycle this
-agent can actually run, endpoint control, and operations a tenant can audit.
-This file is the delivery queue. It does not mark anything shipped. A line
-becomes `[x]` only in the pillar file that owns it, in the same commit that
-lands the code.
+Dataspace One is one console and one agent, with three modules. This file is
+the delivery queue. A line is shipped only when the pillar file it names is
+updated in the same commit as the code.
+
+## Three modules, one platform
+
+The modules stay distinct. They share the agent, device inventory, identity,
+policy distribution, automation, audit and reporting. The console stays six
+sections. A module is a group of those sections, not a new sidebar entry.
+
+| Module | What it owns | Console today | Licence key today |
+| --- | --- | --- | --- |
+| Endpoint | Devices, the agent, hardware and software inventory, grouping, device and USB identity, posture, remote diagnostics | Devices, plus Remote sessions | Not a separate grant. It rides on the agent the workspace already installs. |
+| DLP | Discovery, classification, channel controls, policy, incidents | Protect, Incidents, and the DLP tabs under Devices (Data at rest, File integrity) | `dlp` |
+| Patch | Updates, vulnerability mapping, rings, approval, recovery | Patches, inside Devices | `patcher`, off until `-patch-repo-dir` is set |
+
+Shared services, not a fourth module: identity, policies, agent management,
+inventory, workflow, automation, risk, audit, reporting, integrations,
+monitoring. Home, Reports and Settings are those services.
+
+How a single machine uses all three:
+
+| What happened | Endpoint | DLP | Patch |
+| --- | --- | --- | --- |
+| Someone connects a USB device | Names the device | Decides whether the files may move | — |
+| Someone uploads a confidential file | Names the device and the application | Detects the content and applies the verdict the channel can actually perform | — |
+| A laptop has vulnerable software | Reports the installed version | — | Matches an update and deploys it only with a verification method |
+| The agent is old | Owns install, heartbeat and removal | Keeps enforcing the last valid policy | Ships the new agent through the rollout rings |
+| A device looks high-risk | Reports posture and last check-in | Scores data exposure | Raises that device in the patch queue |
+
+Endpoint management here is not Jamf or Intune. Enrolment profiles, lock, wipe
+and a store of our own stay out. Intune and Jamf remain integrations. USB
+identification is Endpoint. USB file transfer is DLP.
+
+[ADR-0013](adr/0013-dssone-naming.md) still records the naming decision (one
+server, one agent, one CLI). [ADR-0018](adr/0018-three-modules.md) is the
+product-count decision. The licence file still grants `dlp` and `patcher`
+only.
 
 Companion pages: [FEATURES.md](FEATURES.md), [features/patch-parity.md](features/patch-parity.md),
 [PATCH_MANAGEMENT_SPEC.md](PATCH_MANAGEMENT_SPEC.md). The October readiness
@@ -94,9 +127,10 @@ on the agent, the server and the console we have. Items 15–22 are the extra
 capabilities that also fit, after the first fourteen, still without crossing
 the boundary list above.
 
-### 1. Console says what the product does
+### 1. Console says what the product does — done
 
-Already written, not yet committed.
+Recorded in [features/14-console-ux.md](features/14-console-ux.md). The six
+sections are unchanged.
 
 - New policy opens on the template gallery. Blank policy starts the editor.
   `/policy-templates` redirects there. Cancel still returns to the list.

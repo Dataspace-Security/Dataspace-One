@@ -26,7 +26,7 @@ a hard failure, so an unverified tenant boundary can never pass as a green build
 ### SaaS and customer-hosted private edition, one image
 `deploy/`, `deploy/airgap`. The private edition runs the identical containers with
 `-tenancy single` (a `dssone-server` flag) — not a fork. The single image and the single
-agent also carry the Patcher product: one install, two products, with the patch repo
+agent also carry Endpoint, DLP and the Patcher: one install, three modules, with the patch repo
 directory (`-patch-repo-dir` / `DLP_PATCH_REPO_DIR`) as the enable switch and patch off
 when it is empty ([ADR-0010](../adr/0010-patch-domain-on-postgres-rls.md),
 [ADR-0013](../adr/0013-dssone-naming.md)). The merged deploy manifests and the MSI are

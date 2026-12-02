@@ -1,18 +1,23 @@
 # Dataspace One
 
-One platform, two products: endpoint data-loss-prevention (DLP) and the Patcher. One
-endpoint agent, one control plane, one CLI, two deployment models (multi-tenant SaaS and
-customer-hosted private).
+One platform, three modules: Endpoint, data-loss-prevention (DLP), and the Patcher.
+One endpoint agent, one control plane, one CLI, two deployment models (multi-tenant SaaS
+and customer-hosted private). The licence file still grants two keys, `dlp` and
+`patcher`. Endpoint rides on the same agent. See
+[docs/adr/0018-three-modules.md](docs/adr/0018-three-modules.md).
 
 **Status:** unified DLP + Patcher platform (post-Phase-Z). The control plane (`dssone-server` on PostgreSQL with forced RLS), endpoint agent (`dssone-agent`), CLI (`dssonectl`), browser host, and console (`web/console`) build and pass all unit/console test suites. Live hardware/VM lab validation (Windows kernel minifilter & native collectors, Linux `fanotify`, macOS `.dmg`, and Postgres HA rehearsal) is tracked in [docs/verification-backlog.md](docs/verification-backlog.md) and [docs/features/patch-parity.md](docs/features/patch-parity.md).
 
-## One platform, two products
+## One platform, three modules
 
 Dataspace One is sold a-la-carte, per endpoint: a tenant is entitled to features of the DLP
 product and of the Patcher product, and each endpoint is assigned the features it should
-run. The effective feature set for a device is resolved on the server and carried in the
-signed policy bundle, so the agent cannot grant itself a feature. See
-[ADR-0012](docs/adr/0012-per-endpoint-feature-entitlement.md).
+run. Endpoint management (inventory, the agent, device identity, grouping, posture) is the
+third module and uses that same assignment. It is not a third licence key. The effective
+feature set for a device is resolved on the server and carried in the signed policy bundle,
+so the agent cannot grant itself a feature. See
+[ADR-0012](docs/adr/0012-per-endpoint-feature-entitlement.md) and
+[ADR-0018](docs/adr/0018-three-modules.md).
 
 - **Superadmin / platform plane.** `/api/v1/platform/*`, behind `platformAuthorized`,
   manages the product and feature catalogue and per-tenant entitlements. It is audited
@@ -39,7 +44,8 @@ Decision records for the merge:
 | [0010](docs/adr/0010-patch-domain-on-postgres-rls.md) | Patch domain on PostgreSQL + forced RLS, folded into `dssone-server` |
 | [0011](docs/adr/0011-one-agent-two-capabilities.md) | One agent, two capabilities: DLP fails open, patch fails safe |
 | [0012](docs/adr/0012-per-endpoint-feature-entitlement.md) | Per-endpoint feature entitlement (a-la-carte commercial model) |
-| [0013](docs/adr/0013-dssone-naming.md) | dssone naming: one platform, two products, one server/agent/CLI |
+| [0013](docs/adr/0013-dssone-naming.md) | dssone naming: one server, one agent, one CLI |
+| [0018](docs/adr/0018-three-modules.md) | Three modules (Endpoint, DLP, Patch) on that one agent |
 
 ## Start here
 

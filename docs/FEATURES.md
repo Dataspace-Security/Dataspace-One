@@ -7,9 +7,11 @@ file in [`docs/features/`](features/): what's shipped and where it lives, what's
 and exactly what's missing, what's not started and what it would take. This file is the
 table of contents.
 
-Thirteen pillars today, across the two products of Dataspace One (endpoint DLP and the
-Patcher; pillar 8 is the Patcher's home). The count is not fixed — a pillar gets added the same way an item
-does: when it names a real, distinct piece of the product, it gets its own file.
+Thirteen pillars today, across three modules on one platform: Endpoint (the agent,
+inventory and device control), DLP, and the Patcher (pillar 8). The count is not
+fixed — a pillar gets added the same way an item does: when it names a real,
+distinct piece of the product, it gets its own file. The module split and the
+delivery queue are [ENTERPRISE_PLATFORM.md](ENTERPRISE_PLATFORM.md).
 
 Status per item, used consistently across every file in `docs/features/`:
 
