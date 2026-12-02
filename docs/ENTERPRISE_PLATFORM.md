@@ -1,0 +1,299 @@
+# Enterprise platform plan
+
+The target is one product: data loss prevention, the full patch lifecycle this
+agent can actually run, endpoint control, and operations a tenant can audit.
+This file is the delivery queue. It does not mark anything shipped. A line
+becomes `[x]` only in the pillar file that owns it, in the same commit that
+lands the code.
+
+Companion pages: [FEATURES.md](FEATURES.md), [features/patch-parity.md](features/patch-parity.md),
+[PATCH_MANAGEMENT_SPEC.md](PATCH_MANAGEMENT_SPEC.md). The October readiness
+note in [ENTERPRISE_READINESS.md](ENTERPRISE_READINESS.md) is historical. Read
+the pillar file and the page, not that note, for what a customer can do today.
+
+## How a feature ships
+
+One feature, one commit, then a push of this branch (`docs/dss-patcher`).
+`main` is not updated from this queue. `main` deploys, and merging it needs an
+explicit yes.
+
+A feature is finished only when:
+
+- the behaviour matches the sentence in this file, and no wider sentence
+- the tests that cover it were run, and a skip is not counted as a pass
+- the console still has six sections (Home, Incidents, Protect, Devices,
+  Reports, Settings). A new surface is a tab or a filter
+- the support limit is written on the page that offers the action
+
+## What “complete patch intelligence” means here
+
+A catalogue row is not an installer. Every supported product names three
+things before anyone can approve it:
+
+1. How it is discovered (inventory, winget, apt/dnf, Apple softwareupdate, a
+   vendor API, or an imported file).
+2. How it is deployed (agent package, MDM, hardware manager, or a recorded
+   manual step).
+3. How installation is verified (the version or package state read back from
+   the machine). A command exit code is not verification.
+
+Firmware, BIOS, microcode, hypervisors, network devices, containers and
+Kubernetes are first-class rows only when those three methods exist for that
+product. Until then they stay catalogue gaps, not fake deployments.
+
+## Rules that already bind the code
+
+These stay in force for every feature below. They are the non-negotiables.
+
+1. Confirm the installed version or package state after a patch. Do not mark
+   compliant from the installer exit code.
+2. High-risk rollouts go through a pilot ring, a health gate, a concurrency
+   limit and a halt. No fleet-wide jump.
+3. The last valid signed policy stays on the device when the server is
+   unreachable, and events stay in the local spool until they are
+   acknowledged.
+4. A patch category without a deployment method and a verification method is
+   not offered as an install.
+5. A feature is not production-ready on the success path alone. The same
+   change names what happens on crash, disconnect, a bad package and a
+   retried job.
+6. One tenant cannot read another tenant’s rows. RLS is the boundary.
+7. A registered agent is not “protected”. The page says monitor, warn,
+   justify, redact or block, and names the operating systems where that
+   action is real.
+8. A configuration change is not stored as an installed software patch.
+9. Rollback is per package. If the package has no recovery method, approval
+   says so.
+10. A device that stops checking in stays visible. Silence is not health.
+
+## Out of this queue
+
+These are not gaps to file as features. Building them would be a different
+product.
+
+- Inline network proxy, CASB, or a mail gateway (MTA).
+- Scanning databases or object storage from the server (DSPM).
+- A phone agent, lock, or wipe.
+- An MDM of our own. Intune and Jamf stay integrations.
+- A vulnerability scanner. CVE scores stay an imported file until a feed is
+  chosen. Do not call the NVD from the agent.
+- Finding machines that have no agent.
+- A malware engine (YARA or otherwise).
+- Universal rollback, and firmware rollback where the vendor has none.
+- Merging to `main`, freezing the separate Offline Patcher repo, and the
+  Windows lab (real MSI, Windows 10/11 VMs, Postgres HA). Those need machines
+  or an explicit deploy decision this tree does not have.
+- The Windows minifilter and the macOS Endpoint Security extension. Scaffolding
+  exists. Signing and the entitlement block them.
+- User behaviour analytics that needs a long baseline before it can be honest.
+
+## Delivery queue
+
+Each numbered item is one push. Items 1–14 can be built in this repository
+on the agent, the server and the console we have. Items 15–22 are the extra
+capabilities that also fit, after the first fourteen, still without crossing
+the boundary list above.
+
+### 1. Console says what the product does
+
+Already written, not yet committed.
+
+- New policy opens on the template gallery. Blank policy starts the editor.
+  `/policy-templates` redirects there. Cancel still returns to the list.
+- An AI-response rule that says block, quarantine or justify tells the
+  operator the reply was already shown. The server still refuses justify on
+  channels that cannot ask.
+- Software says the Windows uninstall list. macOS and Linux report nothing.
+- Patches has one tab strip. The fifth tab is Trend. Compliance keeps the
+  word Reports.
+- Agent update mode (Automatic or Hold at pilot) sits on Publish & rollout.
+  Security controls keeps a status line.
+- Settings groups: People & sign-in, Break-glass, Security controls (risk
+  scoring is a tile in that group, not a section of the security page).
+  Notification preferences stay a settings tile. The bell stays the inbox.
+- Home’s “People with the most risk” links to the Adaptive watchlist.
+
+### 2. `dssone-agent doctor`
+
+The doctor package already checks the service, the clock and the device
+certificate, and can re-enable the service or time sync. It is not a command.
+Wire `dssone-agent doctor [-data-dir] [-fix]` so an operator on the machine
+can run it. Do not set the clock by hand. Do not issue certificates. Do not
+add it to the server.
+
+### 3. Devices that have gone quiet
+
+The server already stores one last-seen time per device. Add a Devices filter
+and a Home count for machines past the check-in grace, with the reason the
+row is not “healthy” (no heartbeat, uninstalled, retired). Do not invent a
+heartbeat history table in this feature. Do not treat a registered agent as
+protected.
+
+### 4. Catalogue method and verification
+
+On each catalogue and deployment row, show the discovery method, the deploy
+method and the verification method, and the recovery method or “none”.
+Approval of a high-impact package cannot proceed while the verification
+method is empty. A configuration remediation, if one is uploaded, is labelled
+configuration, not an installed patch.
+
+### 5. Custom label as a policy condition
+
+Operators can already define a label rank. A policy still cannot match a
+custom label by name, and automatic classification still emits only Public,
+Internal, Confidential and Restricted. Let a policy match a label the tenant
+defined. Keep the four built-in ranks as the automatic output until a later
+feature adds a fifth on purpose.
+
+### 6. Channel support matrix
+
+One Protect page, fed by a table in code, listing each channel (file, USB,
+clipboard, print, browser, AI prompt, AI response, webmail, cloud sync, git,
+file integrity) and, per OS, whether the action is block, warn, justify,
+redact or record-only. The policy editor reads the same table, so a verdict
+the OS cannot perform is explained before save. This is the explicit support
+matrix. It does not add enforcement.
+
+### 7. Fifth classification level, only as an operator label
+
+Add Highly Restricted as a built-in rank above Restricted for labels a person
+or a policy sets. Automatic content classification does not start emitting it
+until a detector is explicitly mapped to it. Do not rename the four existing
+ranks.
+
+### 8. More built-in detectors
+
+Add checksum-validated detectors the engine does not have yet and that the
+corpus can test: NHS number, and a small set of EU national identifiers that
+have a public check digit. Each one ships with a false-positive case. No
+machine-learning model in this feature.
+
+### 9. Patch failure reason on the deployment
+
+Where a device ends failed, the deployment row shows the classified reason
+(not applicable, signature, hash, disk, timeout, reboot pending, verification
+mismatch, retry exhausted) and the recovery path the package declared. Empty
+reason is a bug, not a blank cell.
+
+### 10. Offline policy and spool, stated on the device
+
+The agent already caches the signed bundle and spools events. The device page
+should show the policy version in force, whether it is the last acknowledged
+bundle, and the spool depth. A spool that cannot accept another event is an
+attention state. Do not drop events to make the number zero.
+
+### 11. Agent update failure leaves the previous agent running
+
+Confirm in the update path, and in a test, that a failed agent upgrade does
+not leave the service stopped with no binary. The doctor repair from item 2
+is the operator escape hatch, not the only recovery. Document the OS where
+previous-version recovery is real, and where it is not.
+
+### 12. Emergency halt is one control
+
+Rollout already has halt, pause and a kill switch in places. Make one
+operator action that stops new patch installs for the tenant, leaves
+in-flight installs to finish or time out, and records who halted and when.
+Per-device halt stays the existing control. Do not add a second hidden switch.
+
+### 13. Maintenance window on the calendar the device is in
+
+Windows and schedules already exist. Show the next window in the device’s
+zone, and refuse to start a non-emergency install outside it. An emergency
+approval bypasses the window and is audited as such.
+
+### 14. Idempotent patch job
+
+A retried command for the same deployment and device must not start a second
+install. The test is a duplicate delivery, not a happy-path install. The
+resulting state is still read back from the machine.
+
+### 15. Print watermark, where the print channel can see the job
+
+Add a dynamic user and classification watermark on the print path that
+already monitors jobs. If an OS can only record the job, the policy says so
+and does not claim the page was stamped.
+
+### 16. OCR for a bounded image
+
+Extract text from a scanned page or image up to a size cap, on the same
+detection path as PDF text. Over the cap, the event says the file was not
+read. No unbounded scan of a disk of images.
+
+### 17. Check-in history
+
+Store a bounded heartbeat log per device (time, agent version, policy
+version) so the device page can draw a history. Retention follows the
+tenant’s event window. This is the feature item 3 deliberately did not
+include.
+
+### 18. Driver and runtime rows in the catalogue
+
+Add catalogue entries for drivers and runtimes the agent can already see in
+software inventory or a package manager, with the same three methods as
+item 4. No BIOS, no motherboard firmware, no GPU firmware in this item.
+
+### 19. Server ring
+
+A deployment ring whose members are tagged servers, with a maintenance window
+and a concurrency of one unless the operator raises it. No cluster drain, no
+database backup check, no load-balancer integration in this item. Those stay
+manual steps recorded on the change.
+
+### 20. Imported vulnerability file, shown as imported
+
+The product already treats CVE scores as a file, not a live NVD or FIRST
+call. Make that visible on the vulnerability page (source, imported at,
+record count) and map a score onto a device only through installed software
+the inventory actually reported. Do not add a scanner.
+
+### 21. Intune or Jamf posture, read-only
+
+One integration that reads enrolled-device posture the customer’s MDM already
+has. DSS ONE does not enrol, lock or wipe. The device page shows MDM state
+as reported, and says when the integration has not been connected.
+
+### 22. SIEM and ticket destinations that are still webhooks
+
+Splunk HEC exists. Add one more destination only if it is a documented
+webhook or HEC-shaped post the server can already sign and retry. Do not
+build a ServiceNow or Jira client that invents ticket fields the product
+does not store.
+
+## Later, still in scope, not in this queue yet
+
+These can be added later because they sit on the agent or the server. They
+are too large to pretend they are the next commit.
+
+- Disk discovery beyond the current data-at-rest scan: incremental scan,
+  exclusions, throttle, resume, and a map of where sensitive files sit.
+  Still endpoint files the agent can read. Not NAS, not mail stores, not
+  databases.
+- Exact data matching is already a product surface. Indexed document matching
+  beyond the current fingerprint is a follow-on, with a size cap.
+- Container image and Kubernetes work only through a registry or cluster API
+  the tenant connects. The agent does not SSH into nodes.
+- Cloud VM patching is the same agent on the VM. Managed databases and managed
+  Kubernetes are visibility through the cloud API, not package installs.
+- Air-gapped import of a package the operator already has, with signature and
+  hash checked before it enters the catalogue.
+- Regional package distribution and peer cache. Not until one site’s
+  distribution is measured.
+- Scripted automation beyond the signed commands the agent already runs.
+  Scripts are approved, signed, timed out and logged. No unsigned script from
+  the console.
+
+## Acceptance, applied to each item
+
+DLP work is done when the channel’s real action is tested on each OS it claims,
+offline behaviour is tested where the agent enforces, and a cross-tenant read
+is refused.
+
+Patch work is done when applicability, signature, hash, approval, read-back of
+the endpoint, reboot state, a duplicate delivery and a halt are tested, and
+the recovery limit is visible.
+
+Platform work is done when the failure path in the feature’s own tests has
+run. A 100,000-device load test, a restore drill and a control-plane failover
+are not claimed by any item in this queue. Pillar 13 still owns those, and
+they are not done.
