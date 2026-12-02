@@ -33,6 +33,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/isolation"
 	"github.com/dataspace-security/dssone/internal/agent/selfupdate"
 	"github.com/dataspace-security/dssone/internal/agent/service"
+	"github.com/dataspace-security/dssone/internal/doctor"
 	"github.com/dataspace-security/dssone/internal/enrolcode"
 )
 
@@ -59,6 +60,13 @@ func main() {
 		err = runAgent(os.Args[2:], log)
 	case "status":
 		err = runStatus(os.Args[2:])
+	case "doctor":
+		code, doctorErr := runDoctor(os.Args[2:])
+		if doctorErr != nil {
+			log.Error("fatal", "err", doctorErr)
+			os.Exit(1)
+		}
+		os.Exit(code)
 	case "isolation":
 		err = runIsolation(os.Args[2:], log)
 	case "install":
@@ -103,6 +111,7 @@ Usage:
   dssone-agent enroll -server <url> -token <enrollment-token> [-data-dir <path>]
   dssone-agent run [-data-dir <path>] [-config <path>]
   dssone-agent status [-data-dir <path>]
+  dssone-agent doctor [-data-dir <path>] [-fix]
   dssone-agent isolation status [-data-dir <path>]
   dssone-agent isolation release -code XXXX-XXXX-XXXX [-data-dir <path>]
   dssone-agent version
@@ -432,6 +441,42 @@ func runAgent(args []string, log *slog.Logger) error {
 // swaps the new binary in at this one path, so an updated agent still
 // matches a permit written before the update.
 func selfExecutable() string { return isolation.AgentImage() }
+
+// runDoctor prints one line per check. -fix re-enables a stopped agent
+// service and turns automatic time on. It does not set the clock and it
+// does not issue a certificate. A remaining attention or failed line exits 1.
+func runDoctor(args []string) (int, error) {
+	fs := flag.NewFlagSet("doctor", flag.ExitOnError)
+	dataDir := fs.String("data-dir", defaultDataDir(), "agent state directory")
+	fix := fs.Bool("fix", false, "re-enable the agent service, or turn on automatic time")
+	if err := fs.Parse(args); err != nil {
+		return 2, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	report, err := doctor.Examine(ctx, doctor.Options{DataDir: *dataDir, Fix: *fix})
+	if err != nil {
+		return 1, err
+	}
+	for _, f := range report.Findings {
+		fmt.Printf("%s\t%s\t%s\n", f.Name, f.State, f.Detail)
+	}
+	if len(report.Repaired) > 0 {
+		fmt.Printf("repaired\t%s\n", strings.Join(report.Repaired, ","))
+	}
+	return doctorExit(report.Findings), nil
+}
+
+// doctorExit is 0 when every line is ok or fixed. Attention and failed stay
+// visible to a script.
+func doctorExit(findings []doctor.Finding) int {
+	for _, f := range findings {
+		if f.State == doctor.StateAttention || f.State == doctor.StateFailed {
+			return 1
+		}
+	}
+	return 0
+}
 
 func runStatus(args []string) error {
 	fs := flag.NewFlagSet("status", flag.ExitOnError)

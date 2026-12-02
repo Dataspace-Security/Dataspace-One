@@ -159,13 +159,13 @@ sections are unchanged.
   Notification preferences stay a settings tile. The bell stays the inbox.
 - Home’s “People with the most risk” links to the Adaptive watchlist.
 
-### 2. `dssone-agent doctor`
+### 2. `dssone-agent doctor` — done
 
-The doctor package already checks the service, the clock and the device
-certificate, and can re-enable the service or time sync. It is not a command.
-Wire `dssone-agent doctor [-data-dir] [-fix]` so an operator on the machine
-can run it. Do not set the clock by hand. Do not issue certificates. Do not
-add it to the server.
+`dssone-agent doctor [-data-dir] [-fix]` runs the checks in
+`internal/doctor` on the machine. `-fix` re-enables a stopped agent service
+and turns automatic time on. It does not set the clock and it does not issue
+a certificate. A remaining attention or failed line exits 1. Recorded in
+[features/13-production-readiness-operations.md](features/13-production-readiness-operations.md).
 
 ### 3. Devices that have gone quiet
 

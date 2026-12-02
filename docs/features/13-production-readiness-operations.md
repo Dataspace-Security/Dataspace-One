@@ -9,11 +9,22 @@ the claim was checked.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 1 |
+| Shipped | 2 |
 | Partial | 5 |
 | Not started | 2 |
 
 ## Shipped
+
+### Agent doctor
+
+`dssone-agent doctor [-data-dir] [-fix]` (`cmd/dssone-agent/main.go`,
+`internal/doctor`). An operator on the machine checks the agent service, the
+clock against a reference, and the device certificate. `-fix` re-enables a
+disabled or stopped service and turns automatic time on when no time service
+is running. It does not set the clock by hand and it does not issue a
+certificate. Lines that stay `attention` or `failed` exit 1. Download-site
+probes stay off for this command. Queue item 2 in
+[ENTERPRISE_PLATFORM.md](../ENTERPRISE_PLATFORM.md).
 
 ### Usage and quotas
 What a workspace consumes against what the server allows, on one page, with every limit
