@@ -3,11 +3,13 @@
 Everything needed is in this bundle. Nothing here reaches the internet, and the
 stack is configured so that an attempt to would be an error rather than a hang.
 
-One install, two products. This bundle delivers both the endpoint **DLP** and
-the **Patcher** (OS/application patch control plane) from a single
-`dssone-server` image and a single `dssone-agent` — there is no separate
-server, agent or CLI for the Patcher. See *The patch (Patcher) control plane*
-below for how it is wired and how to ship DLP-only if that is all you want.
+One install, three modules. This bundle delivers **Endpoint** (the agent,
+inventory and device identity), endpoint **DLP**, and the **Patcher**
+(OS/application patch control plane) from a single `dssone-server` image and a
+single `dssone-agent`. There is no separate server, agent or CLI per module.
+Patch stays off until its repo directory is set. See *The patch (Patcher)
+control plane* below for how it is wired and how to ship DLP-only if that is
+all you want.
 
 ## Before you start
 

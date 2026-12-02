@@ -2,9 +2,10 @@
 
 ## 1. Scope
 
-Dataspace One is one platform with two products: endpoint DLP, which protects data at the
-endpoint, and the Patcher (see [ADR-0013](adr/0013-dssone-naming.md)). In scope for the DLP
-product as designed:
+Dataspace One is one platform with three modules: Endpoint, endpoint DLP, and the
+Patcher (see [ADR-0013](adr/0013-dssone-naming.md) and
+[ADR-0018](adr/0018-three-modules.md)). Endpoint is the agent, inventory, grouping,
+device identity and posture. It is not an MDM. In scope for the DLP module:
 
 - Discovering and classifying sensitive data at rest on managed endpoints and file shares
 - Observing and (later) controlling data movement over USB, file copy, clipboard, print,
@@ -19,12 +20,11 @@ product as designed:
 - Email gateway integration (MTA-level). We inspect at the endpoint mail client, not in
   transit.
 - Mobile endpoints.
-- Device management (MDM/UEM): enrollment profiles, OS configuration, conditional access,
-  lock/wipe, app deployment. A different product with a different buyer, built on the same
-  per-tenant PKI this control plane already has — reachable by extending it, not by this
-  control plane growing into Jamf or Intune. The right relationship is integration: deploy
-  the agent through a customer's existing MDM, and read device compliance posture from it
-  as a risk-scoring input, never duplicate what it already does well.
+- Building an MDM/UEM: enrollment profiles, lock/wipe, and an app store of our own.
+  Endpoint management on this platform is the agent we already ship (inventory, grouping,
+  device and USB identity, posture, remote diagnostics). Jamf and Intune stay the systems
+  that enrol and lock a machine. Deploy the agent through the customer's MDM, and read
+  posture from it. Do not duplicate what those products already do well.
 - Ad-hoc fleet visibility and query (the osquery/Fleet shape): searchable live inventory,
   file-integrity monitoring, YARA/IoC malware scanning, CVE-feed vulnerability visibility,
   asset discovery for unmanaged devices. (Patch *deployment* is no longer in this list: the
@@ -37,8 +37,9 @@ product as designed:
 
 ## 2. Deployment models
 
-One codebase, one agent, two products (endpoint DLP and the Patcher), two topologies. The
-only thing that varies is where the control plane runs and who operates it.
+One codebase, one agent, three modules (Endpoint, DLP and the Patcher), two topologies. The
+only thing that varies is where the control plane runs and who operates it. The licence
+file still grants `dlp` and `patcher`.
 
 ```text
         SaaS EDITION                          PRIVATE EDITION

@@ -1,7 +1,11 @@
 # Dataspace One — Enterprise SaaS & On-Prem: Detailed Start-to-End Build Plan
 
+> Living product shape: three modules (Endpoint, DLP, Patch) in
+> [ENTERPRISE_PLATFORM.md](ENTERPRISE_PLATFORM.md). The paragraphs below are the
+> original two-product build plan and are kept as history.
+>
 > The complete plan to take Dataspace One from "merged but unverified" to a production
-> enterprise product and beyond — two products (DLP + Patch Management), two editions
+> enterprise product and beyond — originally two products (DLP + Patch Management), two editions
 > (SaaS cloud + on-prem), the full logs/events pipeline end to end, patch
 > download-and-install, and a detailed multi-horizon future roadmap.
 >
