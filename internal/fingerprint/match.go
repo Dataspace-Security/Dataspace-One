@@ -80,7 +80,10 @@ func (ix *Index) Scan(text string, opt Options) Result {
 
 	res.Matched = len(seen)
 	res.Similarity = float64(res.Matched) / float64(res.Total)
-	res.IsMatch = res.Similarity >= minSim
+	// A copied passage is a match even when it is a small fraction of a
+	// long reference. The similarity fraction is unchanged, so a policy
+	// that demands most of the document still demands that.
+	res.IsMatch = res.Similarity >= minSim || ix.passagesMatch(text)
 	return res
 }
 

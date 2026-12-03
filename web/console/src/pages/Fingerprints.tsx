@@ -246,7 +246,11 @@ export function Fingerprints({
               A file matches when enough of the reference document's own
               shingles are found in it — reformatting, added headers, and
               surrounding text do not defeat the match, and neither does only
-              part of the document being present.
+              part of the document being present. A long document also keeps
+              hashes of its passages, at most 2,048 of them, spread through
+              the file. Two of those passages copied into something else
+              match, even when that is far less than half the document. One
+              passage does not. Nothing past the 8 MB cap is indexed or read.
             </p>
           </div>
 

@@ -357,8 +357,11 @@ are too large to pretend they are the next commit.
   name or a path is skipped; a pattern that would skip a whole disk is
   refused. The list rides the next published policy bundle. Still endpoint
   files the agent can read. Not NAS, not mail stores, not databases.
-- Exact data matching is already a product surface. Indexed document matching
-  beyond the current fingerprint is a follow-on, with a size cap.
+- Exact data matching is already a product surface. A long fingerprint now
+  also indexes verbatim passages, capped at 2,048, spread across the
+  document. Two passages copied elsewhere match; one does not. The 8 MB
+  cap is unchanged, and a policy similarity floor still means that fraction
+  of the whole document. Not a fuzzy hash, and not a match past the cap.
 - Container image and Kubernetes work only through a registry or cluster API
   the tenant connects. The agent does not SSH into nodes.
 - Cloud VM patching is the same agent on the VM. Managed databases and managed

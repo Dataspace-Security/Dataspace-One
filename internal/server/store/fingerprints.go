@@ -26,6 +26,8 @@ type Fingerprint struct {
 	// response -- the same reasoning Dataset's own fields give.
 	Bits       []byte `json:"-"`
 	SaltSealed []byte `json:"-"`
+	// Passages are the exact passage hashes. Omitted from JSON, same as Bits.
+	Passages []byte `json:"-"`
 
 	CreatedAt time.Time  `json:"created_at"`
 	CreatedBy *uuid.UUID `json:"created_by,omitempty"`
@@ -33,7 +35,7 @@ type Fingerprint struct {
 }
 
 // SizeBytes is what the index costs in a bundle, for the console.
-func (f Fingerprint) SizeBytes() int { return len(f.Bits) }
+func (f Fingerprint) SizeBytes() int { return len(f.Bits) + len(f.Passages) }
 
 // PutFingerprint stores or replaces a tenant's fingerprint.
 //
@@ -42,20 +44,25 @@ func (f Fingerprint) SizeBytes() int { return len(f.Bits) }
 // keeping fingerprints of every past version, which the tenant has no way to
 // ask us to forget individually.
 func (db *DB) PutFingerprint(ctx context.Context, f Fingerprint) (Fingerprint, error) {
+	passages := f.Passages
+	if passages == nil {
+		passages = []byte{}
+	}
 	err := db.InTenant(ctx, f.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			insert into fingerprints (id, tenant_id, name, shingles, bits, hashes,
-			                          salt_sealed, created_by)
-			values ($1, $2, $3, $4, $5, $6, $7, $8)
+			                          salt_sealed, passages, created_by)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 			on conflict (tenant_id, name) do update
 			set shingles    = excluded.shingles,
 			    bits        = excluded.bits,
 			    hashes      = excluded.hashes,
 			    salt_sealed = excluded.salt_sealed,
+			    passages    = excluded.passages,
 			    updated_at  = now()
 			returning id, created_at, updated_at`,
 			NewID(), f.TenantID, f.Name, f.Shingles, f.Bits, f.Hashes,
-			f.SaltSealed, f.CreatedBy,
+			f.SaltSealed, passages, f.CreatedBy,
 		).Scan(&f.ID, &f.CreatedAt, &f.UpdatedAt)
 	})
 	if err != nil {
@@ -74,7 +81,8 @@ func (db *DB) ListFingerprints(ctx context.Context, tenantID uuid.UUID) ([]Finge
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			select id, tenant_id, name, shingles, hashes,
-			       octet_length(bits), created_at, created_by, updated_at
+			       octet_length(bits) + octet_length(passages),
+			       created_at, created_by, updated_at
 			from fingerprints
 			order by name`)
 		if err != nil {
@@ -114,7 +122,7 @@ func (db *DB) LoadFingerprints(ctx context.Context, tenantID uuid.UUID) ([]Finge
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			select id, tenant_id, name, shingles, bits, hashes, salt_sealed,
-			       created_at, created_by, updated_at
+			       passages, created_at, created_by, updated_at
 			from fingerprints
 			order by name`)
 		if err != nil {
@@ -125,8 +133,8 @@ func (db *DB) LoadFingerprints(ctx context.Context, tenantID uuid.UUID) ([]Finge
 		for rows.Next() {
 			var f Fingerprint
 			if err := rows.Scan(&f.ID, &f.TenantID, &f.Name, &f.Shingles,
-				&f.Bits, &f.Hashes, &f.SaltSealed, &f.CreatedAt, &f.CreatedBy,
-				&f.UpdatedAt); err != nil {
+				&f.Bits, &f.Hashes, &f.SaltSealed, &f.Passages, &f.CreatedAt,
+				&f.CreatedBy, &f.UpdatedAt); err != nil {
 				return err
 			}
 			out = append(out, f)

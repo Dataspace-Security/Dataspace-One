@@ -147,7 +147,8 @@ func (s *Service) Build(ctx context.Context, tenantID uuid.UUID, name string,
 
 	if _, err := s.db.PutFingerprint(ctx, store.Fingerprint{
 		TenantID: tenantID, Name: name, Shingles: index.Shingles,
-		Bits: index.Bits, Hashes: index.Hashes, SaltSealed: sealed, CreatedBy: by,
+		Bits: index.Bits, Hashes: index.Hashes, SaltSealed: sealed,
+		Passages: index.Passages, CreatedBy: by,
 	}); err != nil {
 		return Summary{}, err
 	}
@@ -177,6 +178,7 @@ func (s *Service) Indexes(ctx context.Context, tenantID uuid.UUID) ([]dlpfingerp
 		out = append(out, dlpfingerprint.Index{
 			Name: f.Name, Shingles: f.Shingles,
 			Bits: f.Bits, Hashes: f.Hashes, Salt: salt,
+			Passages: f.Passages,
 		})
 	}
 	return out, nil
