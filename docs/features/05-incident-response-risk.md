@@ -264,7 +264,9 @@ secret-shaped detector is marked once (`secret_ticket_at`, migration
 `0393_secret_ticket.sql`) and a webhook ticket is filed to destinations
 that opted into `auto_file_ticket`. The matched text is not sent. The
 workspace's escalation contacts get a notice that names the incident and
-says liveness is unknown. It does not run the escalated playbooks.
+says liveness is unknown. The incident row in the console says
+"secret-shaped match recorded" and does not show the matched text. It does
+not run the escalated playbooks.
 Reopening the incident clears the mark. There is still no general rules
 engine and no automatic quarantine.
 
