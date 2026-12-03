@@ -491,7 +491,7 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 			}
 		}
 
-		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged, leaving, aiPromptsIncludingThis(ctx, s, device.TenantID, incoming), destinationsInWindow(ctx, s, device.TenantID, incoming), consumerAI(ctx, s, device.TenantID, incoming), mcpname.Listed(mcpname.Base(incoming.ActorProcess), mcpNames)))
+		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged, leaving, aiPromptsIncludingThis(ctx, s, device.TenantID, incoming), destinationsInWindow(ctx, s, device.TenantID, incoming), firstDestination(ctx, s, device.TenantID, incoming), consumerAI(ctx, s, device.TenantID, incoming), mcpname.Listed(mcpname.Base(incoming.ActorProcess), mcpNames)))
 		if err != nil {
 			// A storage failure is ours, not the agent's. Do not acknowledge
 			// it: the agent keeps the event spooled and tries again.
@@ -780,7 +780,24 @@ func destinationsInWindow(ctx context.Context, s *Service, tenantID uuid.UUID, e
 	return n
 }
 
-func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, privileged, leaving PrivilegedUsers, aiPrompts, destinations int, consumer, mcp bool) store.ScoreFunc {
+// firstDestination is true only when the lookup ran and found no earlier event.
+// A lookup that fails is false, which adds no points.
+func firstDestination(ctx context.Context, s *Service, tenantID uuid.UUID, ev store.IncomingEvent) bool {
+	switch strings.ToLower(ev.Channel) {
+	case "browser_upload", "ai_prompt", "ai_response":
+	default:
+		return false
+	}
+	actor := strings.TrimSpace(ev.ActorUser)
+	dest := strings.TrimSpace(ev.DestinationDetail)
+	if actor == "" || dest == "" {
+		return false
+	}
+	n, err := s.db.PriorDestinationEvents(ctx, tenantID, actor, dest, ev.OccurredAt)
+	return err == nil && n == 0
+}
+
+func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, privileged, leaving PrivilegedUsers, aiPrompts, destinations int, first, consumer, mcp bool) store.ScoreFunc {
 	return func(eventCount int) (int, json.RawMessage) {
 		result := risk.Score(risk.Input{
 			Label:                ev.Label,
@@ -795,6 +812,7 @@ func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, p
 			Leaving:              leaving.Matches(ev.ActorUser),
 			AIPromptsInHour:      aiPrompts,
 			DestinationsInWindow: destinations,
+			FirstDestination:     first,
 			ConsumerAI:           consumer,
 			MCPProcess:           mcp,
 		})

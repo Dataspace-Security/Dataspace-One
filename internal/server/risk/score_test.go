@@ -386,6 +386,19 @@ func TestAListedMCPProcessScoresHigher(t *testing.T) {
 	}
 }
 
+func TestAFirstDestinationAddsTenPoints(t *testing.T) {
+	base := risk.Input{Channel: "ai_prompt"}
+	plain := risk.Score(base)
+	if factorNamed(plain, "first_destination") {
+		t.Fatal("an unknown destination history was scored as a first time")
+	}
+	base.FirstDestination = true
+	marked := risk.Score(base)
+	if marked.Score != plain.Score+10 || !factorNamed(marked, "first_destination") {
+		t.Fatalf("first = %+v", marked)
+	}
+}
+
 func TestEightDestinationsInTenMinutesAddTenPoints(t *testing.T) {
 	base := risk.Input{Channel: "browser_upload"}
 	base.DestinationsInWindow = 7
