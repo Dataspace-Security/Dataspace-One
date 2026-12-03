@@ -3861,6 +3861,17 @@ export const api = {
       body: JSON.stringify({ identifiers }),
     }),
 
+  incidentSLA: () =>
+    request<{ high_hours: number; medium_hours: number; low_hours: number; custom: boolean }>(
+      "/api/v1/incident-sla",
+    ),
+
+  setIncidentSLA: (body: { high_hours: number; medium_hours: number; low_hours: number }) =>
+    request<{ high_hours: number; medium_hours: number; low_hours: number; custom: boolean }>(
+      "/api/v1/incident-sla",
+      { method: "PUT", body: JSON.stringify(body) },
+    ),
+
   /**
    * The risk-score-crossing-a-threshold trigger's own setting -- the SOAR
    * playbooks gap's second trigger, next to SLA breach, for the one action

@@ -190,6 +190,8 @@ var tenantScopedTables = []string{
 	"vector_source", "vector_names",
 	// Cloud location names (0390). Not the files.
 	"saas_source", "saas_names",
+	// Hours before an incident is overdue (0392). No row means the defaults.
+	"incident_sla",
 	// One claimed trial or dunning email (0383).
 	"account_notices",
 	// Directories the data-at-rest scan does not enter (0377).
