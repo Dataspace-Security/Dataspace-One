@@ -8,9 +8,9 @@ of it is invisible to a product built only around files and USB drives.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 13 |
+| Shipped | 14 |
 | Partial | 1 |
-| Not started | 3 |
+| Not started | 2 |
 
 ## Shipped
 
@@ -150,6 +150,14 @@ The only read is `GET /v1/ai-host-tiers?limit=40`, which returns
 list is refused, so a failed shape cannot clear them. The token is not
 saved. This is not a vendor's admin API.
 
+### Many destinations in a few minutes
+Eight or more distinct destinations from one person in 10 minutes add 10
+points, on browser upload, AI prompt, and AI response. The destination on
+the event being scored is included. Fewer than eight adds nothing. A count
+that could not be read adds nothing. This is not a determination that an
+autonomous agent is driving the browser, and it does not see clicks or pages
+the agent did not already record.
+
 ## Partial
 
 ### Desktop AI clients
@@ -219,13 +227,6 @@ network-DLP product. Needs: an explicit-proxy or transparent-proxy component the
 or the endpoint is configured to route through, TLS interception scoped narrowly to a
 named set of AI-vendor destinations (not a general MITM capability), and the same
 detection/policy pipeline every other channel already shares.
-
-### Autonomous AI browser agents / computer-use tools
-An agent that drives a browser itself across many pages and clicks, rather than one prompt
-in one tab. Neither a single paste event nor a single prompt event describes this shape,
-and today's interception is built entirely around those two discrete moments. Needs
-detection of the driving pattern itself (rapid, scripted multi-page navigation and
-interaction) rather than a single interceptable action.
 
 ### DSPM against RAG/training data
 Vector stores, fine-tuning sets. Tied to the cloud/database DSPM gap in
