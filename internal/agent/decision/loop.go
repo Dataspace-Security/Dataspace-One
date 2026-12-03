@@ -679,8 +679,9 @@ func (l *Loop) input(bundle *policy.Bundle, obs collector.Observation, found det
 		// `device.os` compared against an empty string, so "apply this rule only
 		// on Windows" -- the ordinary way to scope a rule in a mixed fleet --
 		// matched nothing at all.
-		OS:      runtime.GOOS,
-		Process: obs.Actor.Process,
+		OS:           runtime.GOOS,
+		Process:      obs.Actor.Process,
+		MCPProcesses: bundle.MCPProcesses,
 		Destination: policy.Destination{
 			Kind:   obs.Destination.Kind,
 			Domain: obs.Destination.Domain,

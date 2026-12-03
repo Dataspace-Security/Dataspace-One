@@ -311,6 +311,8 @@ export interface EditorState {
   excludedUsers: string[];
   excludedGroups: string[];
   processes: string[];
+  /** application.agent: the process is on the workspace MCP list. */
+  agentProcess: boolean;
 
   verdict: string;
   notifyUser: boolean;
@@ -434,6 +436,7 @@ export function emptyEditorState(): EditorState {
     excludedUsers: [],
     excludedGroups: [],
     processes: [],
+    agentProcess: false,
     verdict: "warn",
     notifyUser: true,
     createIncident: incidentByDefault("warn"),
@@ -620,8 +623,11 @@ function formClauses(state: EditorState): Array<[string, Raw]> {
     if (state.deviceGroups.length) device.groups = state.deviceGroups;
     out.push(["device", { device }]);
   }
-  if (state.processes.length) {
-    out.push(["application", { application: { processes: state.processes } }]);
+  if (state.processes.length || state.agentProcess) {
+    const application: Raw = {};
+    if (state.processes.length) application.processes = state.processes;
+    if (state.agentProcess) application.agent = true;
+    out.push(["application", { application }]);
   }
 
   return out;
@@ -963,15 +969,17 @@ function absorb(
       return "device";
     }
     case "application": {
-      const processes =
-        isObject(v) && keysWithin(v, ["processes"])
-          ? strings(v.processes)
-          : undefined;
-      if (!processes || processes.length === 0 || used.has("application")) {
+      if (!isObject(v) || !keysWithin(v, ["processes", "agent"]) || used.has("application")) {
+        return undefined;
+      }
+      const processes = strings(v.processes) ?? [];
+      const agent = v.agent === true;
+      if (processes.length === 0 && !agent) {
         return undefined;
       }
       used.add("application");
       state.processes = processes;
+      state.agentProcess = agent;
       return "application";
     }
     default:

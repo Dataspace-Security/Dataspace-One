@@ -2059,6 +2059,14 @@ function WhoStep({
             placeholder="winword.exe, chrome.exe"
             hint="Executable names. Publisher and signature checks are not built; the server refuses them."
           />
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={state.agentProcess}
+              onChange={(e) => set("agentProcess", e.target.checked)}
+            />
+            Only a process on the MCP list. The tool-call arguments are not read.
+          </label>
         </div>
         <p className={NOTE}>
           Departments are not offered: the directory gives no department per

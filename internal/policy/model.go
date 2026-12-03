@@ -418,6 +418,10 @@ type ApplicationSel struct {
 	Processes  []string `json:"processes,omitempty"`
 	Publishers []string `json:"publishers,omitempty"`
 	Signed     *bool    `json:"signed,omitempty"`
+	// Agent, when true, matches only a process the bundle lists as an MCP
+	// server. When false, it matches only a process that is not on that list.
+	// The tool-call arguments are not read.
+	Agent *bool `json:"agent,omitempty"`
 }
 
 // Bundle is the compiled, signed policy set distributed to a device group.
@@ -435,6 +439,10 @@ type Bundle struct {
 	// AITranscript allows the agent to attach the prompt or response text
 	// it inspected. Off unless the workspace has asked for it.
 	AITranscript bool `json:"ai_transcript,omitempty"`
+	// MCPProcesses are process file names the workspace listed. The agent
+	// uses them for an application.agent condition. Tool-call arguments
+	// are not in the bundle.
+	MCPProcesses []string `json:"mcp_processes,omitempty"`
 
 	// Datasets are the exact-match indexes the policies reference. Carried in
 	// the bundle rather than fetched separately so that a device holding a

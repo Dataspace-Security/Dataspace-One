@@ -8,9 +8,9 @@ of it is invisible to a product built only around files and USB drives.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 11 |
+| Shipped | 12 |
 | Partial | 1 |
-| Not started | 5 |
+| Not started | 4 |
 
 ## Shipped
 
@@ -136,6 +136,13 @@ the setting is still on. Reading it requires the evidence grant, and the
 read is audited. Text the agent did not see is not kept. Turning the
 setting off takes effect on the next policy publish.
 
+### An agent as the actor
+A policy condition `application.agent` matches when the process file name
+is on the workspace MCP list carried in the policy bundle. The editor has
+the checkbox beside Applications. A path is reduced to its file name. An
+empty list matches nothing. The tool-call arguments are not read, and a
+prompt injected into a tool is not detected.
+
 ## Partial
 
 ### Desktop AI clients
@@ -212,16 +219,6 @@ in one tab. Neither a single paste event nor a single prompt event describes thi
 and today's interception is built entirely around those two discrete moments. Needs
 detection of the driving pattern itself (rapid, scripted multi-page navigation and
 interaction) rather than a single interceptable action.
-
-### An agent-as-actor policy model
-Every policy here evaluates a human's operation. An AI agent reading files and calling
-tools with nobody typing anything in the moment has no actor identity or trigger to
-evaluate against today — `policy.Subject` is built for a human user, not a service
-principal. Includes defending against prompt-injection-driven exfiltration through an
-agent's own legitimate tool access, which content matching alone does not catch, because
-nothing "sensitive-looking" was typed by a person. This is the largest, least-scoped item
-in this pillar and the one most deserving its own design pass before implementation
-starts.
 
 ### A live AI-vendor risk feed
 Rather than a static host list. `assistant_hosts` says where to look, not whether that
