@@ -388,6 +388,14 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "Read secret names. Does not read values or rotate them.",
       },
       {
+        to: "/settings/indexed",
+        label: "Indexed repositories",
+        icon: Library,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "Read repository names a coding assistant indexed. Does not read file bytes.",
+      },
+      {
         to: "/ticketing",
         label: "Ticketing",
         icon: Ticket,

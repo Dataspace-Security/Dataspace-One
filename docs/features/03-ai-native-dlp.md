@@ -8,9 +8,9 @@ of it is invisible to a product built only around files and USB drives.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 5 |
+| Shipped | 6 |
 | Partial | 1 |
-| Not started | 11 |
+| Not started | 10 |
 
 ## Shipped
 
@@ -95,6 +95,13 @@ including the prompt being scored. Fewer than 50 adds nothing. A count that
 could not be read adds nothing: that is unknown, not a quiet hour. The factor
 does not say the prompts were different files. General behaviour analytics
 remains unbuilt.
+
+### Indexed repositories
+`internal/server/indexed`, migration `0385_indexed_repos.sql`, Settings → Indexed repositories.
+The workspace names a host. The only read is `GET /v1/indexed-repos?limit=100`,
+which returns `{"names":[...]}`. Up to 100 repository names are kept. File
+bytes and embeddings are not fields of that response, so they are not stored.
+A failed read keeps the previous names. This is not a Copilot or Cursor client.
 
 ## Partial
 
@@ -222,12 +229,6 @@ Distinct from `redact_content`, which changes what is sent — this is an audit-
 separately retained and access-controlled record of prompts and responses, for the
 AI-governance framework in [09-compliance-governance.md](09-compliance-governance.md), the
 way `capture_evidence` already is for ordinary incidents.
-
-### Coding-assistant index/embedding visibility
-Copilot- and Cursor-class tools index an entire codebase into their own cloud
-continuously, which is a different leak shape from a live prompt and is not covered by
-intercepting chat traffic at all. Needs visibility into what has been indexed, likely via
-the vendor's own admin/audit API rather than local interception.
 
 ## Suggested build order within this pillar
 
