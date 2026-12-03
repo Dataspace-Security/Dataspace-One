@@ -415,6 +415,25 @@ func TestSomeoneLeavingOutsideWorkingHoursAddsTenPoints(t *testing.T) {
 	}
 }
 
+func TestAFirstChannelAddsTenPointsAndAFileChannelDoesNotQualify(t *testing.T) {
+	if risk.CountsAsFirstChannel("file") || risk.CountsAsFirstChannel("fim") {
+		t.Fatal("file activity was treated as a first-channel signal")
+	}
+	if !risk.CountsAsFirstChannel("usb") {
+		t.Fatal("usb was not a first-channel signal")
+	}
+	base := risk.Input{Channel: "usb"}
+	plain := risk.Score(base)
+	if factorNamed(plain, "first_channel") {
+		t.Fatal("an unknown channel history was scored as a first time")
+	}
+	base.FirstChannel = true
+	marked := risk.Score(base)
+	if marked.Score != plain.Score+10 || !factorNamed(marked, "first_channel") {
+		t.Fatalf("first channel = %+v", marked)
+	}
+}
+
 func TestAFirstDestinationAddsTenPoints(t *testing.T) {
 	base := risk.Input{Channel: "ai_prompt"}
 	plain := risk.Score(base)

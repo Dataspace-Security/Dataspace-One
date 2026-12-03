@@ -8,7 +8,7 @@ surface, not the detection surface.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 9 |
+| Shipped | 10 |
 | Partial | 1 |
 | Not started | 1 |
 
@@ -127,6 +127,16 @@ high nor low uses the medium number. A workspace that has not set them gets
 already open keeps the time it was given. Each number is from 1 to 720.
 This is not a support contract.
 
+### First time on a channel
+Ten points when this person has no earlier event on this channel. The
+channels are the ones that move data off the machine: removable media,
+cloud sync, browser upload, email, an AI prompt or response, a code push,
+print, clipboard, a network share, a screenshot, and an archive. File
+activity and a file-integrity change are not in that set. The event being
+scored is not in the table yet, so a count of zero is a first time. A
+lookup that fails adds nothing. This is not a baseline of what this
+person, or their role, usually does.
+
 ## Partial
 
 ### SOAR-style automated playbooks
@@ -237,9 +247,9 @@ collection has been running since M1, so the data this would train against alrea
 the feature itself does not. Baselines normal behaviour per user or role and flags
 deviation as a layer on top of the content-based rules that exist today, which alone
 miss insider risk that never trips a keyword. A first time to one destination, a
-file-event count for someone already on the leaving list, and that same list
-combined with the workspace's working hours are the separate factors above. They
-are not this baseline.
+first time on one of the channels above, a file-event count for someone already
+on the leaving list, and that same list combined with the workspace's working
+hours are the separate factors above. They are not this baseline.
 
 ## Related pillars
 

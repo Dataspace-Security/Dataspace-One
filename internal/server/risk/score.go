@@ -69,6 +69,10 @@ type Input struct {
 	// event to this destination. False means they have one, or the lookup
 	// failed. A failed lookup is not a first time.
 	FirstDestination bool
+	// FirstChannel is set when this person has no earlier event on this
+	// channel. False means they have one, the channel is not one this
+	// factor watches, or the lookup failed.
+	FirstChannel bool
 	// FileEventsInHour counts this person's file events in the last hour,
 	// including the one being scored. Zero means the count was not loaded.
 	// It does not mean the person touched no files.
@@ -251,6 +255,10 @@ func Score(in Input) Result {
 		factors = append(factors, Factor{"first_destination", 10,
 			"first time this person used this destination"})
 	}
+	if in.FirstChannel {
+		factors = append(factors, Factor{"first_channel", 10,
+			"first time this person used this channel"})
+	}
 	if p, reason := leavingFilePoints(in.Leaving, in.FileEventsInHour); p > 0 {
 		factors = append(factors, Factor{"leaving_file_hour", p, reason})
 	}
@@ -305,6 +313,19 @@ func aiPromptPoints(count int) (int, string) {
 		return 0, ""
 	}
 	return 10, "50 or more AI prompts from this person in the last hour"
+}
+
+// CountsAsFirstChannel is the set of channels where a first use is worth
+// a point. Ordinary file activity and a file-integrity change are not in it.
+func CountsAsFirstChannel(channel string) bool {
+	switch strings.ToLower(channel) {
+	case "usb", "removable", "cloud_sync", "browser_upload", "email",
+		"ai_prompt", "ai_response", "code_push", "print", "clipboard",
+		"network_share", "screenshot", "archive":
+		return true
+	default:
+		return false
+	}
 }
 
 func destinationBurstPoints(count int) (int, string) {

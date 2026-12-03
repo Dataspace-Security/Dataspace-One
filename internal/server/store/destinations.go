@@ -41,3 +41,16 @@ func (db *DB) PriorDestinationEvents(ctx context.Context, tenantID uuid.UUID, ac
 	})
 	return n, err
 }
+
+// PriorChannelEvents counts earlier events from this person on this channel.
+// The event being scored is not in the table yet.
+func (db *DB) PriorChannelEvents(ctx context.Context, tenantID uuid.UUID, actor, channel string, at time.Time) (int, error) {
+	var n int
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select count(*) from events
+			where actor_user = $1 and channel = $2 and occurred_at <= $3`,
+			actor, channel, at).Scan(&n)
+	})
+	return n, err
+}
