@@ -21,7 +21,10 @@ before it, which a DNS-rebinding attack would bypass), refuses redirects, unwrap
 IPv4-mapped addresses, and refuses CGNAT/reserved ranges. A drain uses a leased cursor with
 a TTL so two replicas draining the same destination never double-deliver, consistent with
 the stateless-replica discipline in
-[11-platform-deployment.md](11-platform-deployment.md).
+[11-platform-deployment.md](11-platform-deployment.md). A failed send does not move
+the cursor, so the next pass retries the batch. LogScale HEC is the same event
+post as Splunk HEC, at `/api/v1/ingest/hec`, with the ingest token as a bearer
+token.
 
 ## Partial
 

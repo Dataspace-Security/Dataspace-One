@@ -91,10 +91,13 @@ func (s *Server) handlePutSIEMDestination(w http.ResponseWriter, r *http.Request
 	dest.TenantID = p.TenantID
 	// A HEC destination is useless without its token. A re-save may leave it
 	// out (the stored one is kept, as a webhook secret is), but one must exist.
-	if (dest.Kind == siem.KindSplunkHEC || dest.Kind == siem.KindSentinel) && req.Secret == "" {
+	if (dest.Kind == siem.KindSplunkHEC || dest.Kind == siem.KindLogScaleHEC || dest.Kind == siem.KindSentinel) && req.Secret == "" {
 		stored, err := s.siemByName(r, p.TenantID, dest.Name)
 		if err != nil || len(stored.SecretSealed) == 0 || stored.Kind != dest.Kind {
 			msg := "a Splunk HEC destination needs its token (the HEC token from Splunk)"
+			if dest.Kind == siem.KindLogScaleHEC {
+				msg = "a LogScale HEC destination needs its ingest token"
+			}
 			if dest.Kind == siem.KindSentinel {
 				msg = "a Sentinel destination needs its application's client secret (from Entra ID)"
 			}
@@ -292,7 +295,7 @@ func (s *Server) validateSIEM(req siemRequest) (store.SIEMDestination, error) {
 			return store.SIEMDestination{}, errors.New(strings.TrimPrefix(err.Error(), "siem: "))
 		}
 		d.Config, _ = json.Marshal(cfg)
-	case siem.KindWebhook, siem.KindSplunkHEC:
+	case siem.KindWebhook, siem.KindSplunkHEC, siem.KindLogScaleHEC:
 		u, err := url.Parse(d.URL)
 		if err != nil || u.Host == "" {
 			return store.SIEMDestination{}, fmt.Errorf("%s url is not a URL", req.Kind)
@@ -304,7 +307,7 @@ func (s *Server) validateSIEM(req siemRequest) (store.SIEMDestination, error) {
 			return store.SIEMDestination{}, err
 		}
 	default:
-		return store.SIEMDestination{}, fmt.Errorf("kind must be one of syslog_tcp, syslog_tls, webhook, splunk_hec, sentinel")
+		return store.SIEMDestination{}, fmt.Errorf("kind must be one of syslog_tcp, syslog_tls, webhook, splunk_hec, logscale_hec, sentinel")
 
 	}
 	return d, nil

@@ -82,6 +82,11 @@ const KINDS: { value: SIEMKind; label: string; hint: string }[] = [
     hint: "your HEC URL, e.g. https://splunk.example.com:8088 — one event per object, sourcetype dataspace:dlp:event",
   },
   {
+    value: "logscale_hec",
+    label: "LogScale (HTTP Event Collector)",
+    hint: "your LogScale URL, e.g. https://cloud.humio.com — the same event post as Splunk HEC, with a bearer ingest token",
+  },
+  {
     value: "sentinel",
     label: "Microsoft Sentinel",
     hint: "your data collection endpoint's logs ingestion URL — events and incidents into DSSOneEvents_CL and DSSOneIncidents_CL through the Logs Ingestion API. Setup: docs/deploy/sentinel.md",
@@ -89,7 +94,7 @@ const KINDS: { value: SIEMKind; label: string; hint: string }[] = [
 ];
 
 /** Kinds addressed by URL (the rest by host:port). */
-const URL_KINDS: SIEMKind[] = ["webhook", "splunk_hec", "sentinel"];
+const URL_KINDS: SIEMKind[] = ["webhook", "splunk_hec", "logscale_hec", "sentinel"];
 
 /** The secret field's label and hint, per kind. */
 function secretField(kind: SIEMKind): { label: string; hint: string } {
@@ -97,6 +102,11 @@ function secretField(kind: SIEMKind): { label: string; hint: string } {
     return {
       label: "HEC token",
       hint: "the token from Splunk's HTTP Event Collector",
+    };
+  if (kind === "logscale_hec")
+    return {
+      label: "Ingest token",
+      hint: "the LogScale ingest token sent as a bearer token",
     };
   if (kind === "sentinel")
     return {
@@ -481,6 +491,8 @@ export function Siem({
                     placeholder={
                       kind === "splunk_hec"
                         ? "https://splunk.example.com:8088"
+                        : kind === "logscale_hec"
+                          ? "https://cloud.humio.com"
                         : kind === "webhook"
                           ? "https://siem.example.com/hooks/dlp"
                           : kind === "sentinel"
@@ -653,6 +665,12 @@ const PROVIDERS: {
     text: "Sends each event as JSON to your HEC endpoint, sourcetype dataspace:dlp:event.",
   },
   {
+    kinds: ["logscale_hec"],
+    title: "LogScale HEC",
+    sub: "HTTP Event Collector",
+    text: "The same event post as Splunk HEC, to LogScale's ingest path, with the ingest token as a bearer token.",
+  },
+  {
     kinds: ["sentinel"],
     title: "Microsoft Sentinel",
     sub: "Log Analytics",
@@ -742,6 +760,7 @@ function kindLook(kind: SIEMKind): {
 } {
   switch (kind) {
     case "splunk_hec":
+    case "logscale_hec":
       return { tone: "primary", icon: <DatabaseZap /> };
     case "sentinel":
       return { tone: "indigo", icon: <AzureMark /> };

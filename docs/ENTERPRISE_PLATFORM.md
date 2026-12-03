@@ -330,12 +330,14 @@ connected, when no read has run, or when this device was not in the last
 read. The client refuses every address except those two reads. It does not
 enrol, lock, or wipe.
 
-### 22. SIEM and ticket destinations that are still webhooks
+### 22. SIEM and ticket destinations that are still webhooks — done
 
-Splunk HEC exists. Add one more destination only if it is a documented
-webhook or HEC-shaped post the server can already sign and retry. Do not
-build a ServiceNow or Jira client that invents ticket fields the product
-does not store.
+Splunk HEC was already a destination. LogScale HEC is the same event post,
+signed only by the ingest token, on `/api/v1/ingest/hec`, with
+`Authorization: Bearer`. It uses the webhook client, so the https rule, the
+reach check, and the refusal of redirects are unchanged. A failed send does
+not move the cursor, which is the retry the forwarder already does. No new
+ServiceNow or Jira client was added.
 
 ### 23. Recovery we hold, including firmware the vendor cannot undo
 

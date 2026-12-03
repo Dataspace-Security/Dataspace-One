@@ -1496,7 +1496,7 @@ export interface TenantLabel {
 
 /** What an upload produced. Counts, never content. */
 export type SIEMKind =
-  "syslog_tcp" | "syslog_tls" | "webhook" | "splunk_hec" | "sentinel";
+  "syslog_tcp" | "syslog_tls" | "webhook" | "splunk_hec" | "logscale_hec" | "sentinel";
 
 /**
  * A SIEM forwarding destination.

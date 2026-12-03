@@ -79,6 +79,8 @@ func NewSink(d Destination) (Sink, error) {
 		return newWebhookSink(d)
 	case KindSplunkHEC:
 		return newSplunkSink(d)
+	case KindLogScaleHEC:
+		return newLogScaleSink(d)
 	case KindSentinel:
 		return newSentinelSink(d)
 
