@@ -214,6 +214,11 @@ export function DeviceDetail({
   // The per-device reads wait until the device is known to exist, so an
   // unknown id costs one 404, not one for every section.
   const found = !!detail.data?.device;
+  const checkins = useAsync(
+    () => (found ? api.deviceCheckins(id) : Promise.resolve([])),
+    [id, found],
+    { refreshMs: 30_000, onUnauthenticated },
+  );
   const protection = useAsync(
     () =>
       found ? coverageApi.deviceProtection(id) : Promise.resolve(undefined),
@@ -1195,6 +1200,21 @@ function DeviceHero({
               {relativeTime(device.EnrolledAt)}
             </span>
           </p>
+          {(checkins.data?.length ?? 0) > 0 ? (
+            <ul className="mt-2 flex flex-col gap-0.5 text-xs text-foreground-secondary">
+              {checkins.data!.map((c) => (
+                <li key={c.seen_at}>
+                  <time dateTime={c.seen_at} title={absoluteTime(c.seen_at)}>
+                    {relativeTime(c.seen_at)}
+                  </time>
+                  {" · agent "}
+                  {c.agent_version || "unknown"}
+                  {" · policy "}
+                  {c.bundle_version}
+                </li>
+              ))}
+            </ul>
+          ) : null}
           {device.Mode === "enforce" && !device.ShimHealthy ? (
             <p className="mt-1 text-xs text-foreground-secondary">
               set to enforce, no kernel shim

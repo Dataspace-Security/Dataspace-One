@@ -286,12 +286,12 @@ up to the inspection cap and the OCR cap (20 MB, ten images in one PDF).
 Over either cap the event says "the file was not read" and the image bytes
 are not scanned. A disk walk does not OCR images.
 
-### 17. Check-in history
+### 17. Check-in history — done
 
-Store a bounded heartbeat log per device (time, agent version, policy
-version) so the device page can draw a history. Retention follows the
-tenant’s event window. This is the feature item 3 deliberately did not
-include.
+A heartbeat that changes the agent version or the policy version, or that is
+the first in an hour, is stored: time, agent version, policy version. The
+device page lists the newest 48. The retention sweep deletes rows older than
+the tenant's event window, the same cutoff it uses for events.
 
 ### 18. Driver and runtime rows in the catalogue
 

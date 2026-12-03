@@ -163,6 +163,8 @@ var tenantScopedTables = []string{
 	"patch_distribution_points",
 	// The one workspace halt for new patch installs (0372).
 	"patch_install_halt",
+	// Check-in history (0373). Kept for the tenant's event window.
+	"device_checkins",
 	// The package kill switch (0363).
 	"patch_blocklist",
 	// Imported CVSS and EPSS figures (0365). No row means no score was imported.

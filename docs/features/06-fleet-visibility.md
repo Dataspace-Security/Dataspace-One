@@ -11,7 +11,7 @@ rather than a new one.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 3 |
+| Shipped | 4 |
 | Not started | 2 |
 
 ## Shipped
@@ -199,9 +199,16 @@ An **All columns** chip restores the Agent and Bundle columns, hidden by default
 **View details** opens a drawer beside the table — the same sticky, scrolling panel the
 incident list uses — with every field the row has plus the full device and machine ids
 (with a copy control), the spool in bytes, who retired the machine and why, and the live
-certificate count read fresh from `GET /api/v1/devices/{id}`. No check-in history: the
-server keeps one last-seen timestamp per device, not a log of heartbeats, so there is
-nothing to draw until it does.
+certificate count read fresh from `GET /api/v1/devices/{id}`. The device page
+lists check-ins (`GET /api/v1/devices/{id}/checkins`): time, agent version
+and policy version, one row an hour unless a version changes, kept for the
+tenant's event window. The list drawer still shows the latest time only.
+
+### Check-in history
+`device_checkins` (0373), recorded from the agent heartbeat. The device page
+lists the time, the agent version and the policy bundle version. A beat that
+repeats those versions inside an hour is not stored. The retention sweep
+deletes rows older than the tenant's event window, the same cutoff events use.
 
 ## Not started
 
