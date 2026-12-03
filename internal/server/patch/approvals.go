@@ -218,8 +218,12 @@ func (s *Service) activateDeployment(ctx context.Context, tx pgx.Tx, tenantID uu
 	if err != nil {
 		return err
 	}
+	activated := map[string]any{"approved_by": names, "created_by": d.CreatedBy, "operation": d.Operation, "approved_endpoints": scope, "alert_resolved": "deployment_awaiting_approval"}
+	if d.Emergency {
+		activated["bypasses_maintenance_window"] = true
+	}
 	if err := s.audit(ctx, tx, tenantID, ev{Actor: "system:scheduler", Action: "deployment.activated", ObjectType: "deployment", ObjectID: d.DeploymentID, PackageID: d.PackageID,
-		Details: map[string]any{"approved_by": names, "created_by": d.CreatedBy, "operation": d.Operation, "approved_endpoints": scope, "alert_resolved": "deployment_awaiting_approval"}}); err != nil {
+		Details: activated}); err != nil {
 		return err
 	}
 	d.State = "active"

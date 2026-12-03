@@ -47,10 +47,13 @@ func (m MaintenanceWindow) Validate() error {
 		}
 	}
 	if !hhmm.MatchString(m.WindowStart) || !hhmm.MatchString(m.WindowEnd) {
-		return errf(ErrInvalid, "window times must be HH:MM (UTC)")
+		return errf(ErrInvalid, "window times must be HH:MM")
 	}
 	if m.Timezone == "" {
 		m.Timezone = "UTC"
+	}
+	if _, err := time.LoadLocation(m.Timezone); err != nil {
+		return errf(ErrInvalid, "unknown timezone %q", m.Timezone)
 	}
 	return nil
 }
@@ -200,9 +203,11 @@ func (m MaintenanceWindow) InWindow(now time.Time) bool {
 	if len(m.Days) == 0 {
 		return false
 	}
-	loc, err := time.LoadLocation(m.Timezone)
+	loc, err := time.LoadLocation(zoneOrUTC(m.Timezone))
 	if err != nil {
-		loc = time.UTC
+		// An unknown zone must not be read as UTC: that would start an
+		// install on the wrong calendar.
+		return false
 	}
 	local := now.In(loc)
 	day := strings.ToLower(local.Weekday().String()[:3])
@@ -224,12 +229,117 @@ dayMatch:
 	return nowMin >= start || nowMin < end
 }
 
+func zoneOrUTC(tz string) string {
+	if strings.TrimSpace(tz) == "" {
+		return "UTC"
+	}
+	return tz
+}
+
+func dayListed(days []string, day string) bool {
+	for _, d := range days {
+		if strings.EqualFold(strings.TrimSpace(d), day) {
+			return true
+		}
+	}
+	return false
+}
+
+// NextOpen is the next time this window changes, on its own calendar.
+// When now is inside the window, open is true and at is when it closes.
+// Otherwise at is the next start. ok is false when the timezone cannot be
+// loaded or the window has no days.
+func (m MaintenanceWindow) NextOpen(now time.Time) (at time.Time, open, ok bool) {
+	loc, err := time.LoadLocation(zoneOrUTC(m.Timezone))
+	if err != nil || len(m.Days) == 0 {
+		return time.Time{}, false, false
+	}
+	local := now.In(loc)
+	startMin := parseHHMM(m.WindowStart)
+	endMin := parseHHMM(m.WindowEnd)
+	if m.InWindow(now) {
+		end := time.Date(local.Year(), local.Month(), local.Day(), endMin/60, endMin%60, 0, 0, loc)
+		if !end.After(local) {
+			end = end.Add(24 * time.Hour)
+		}
+		return end, true, true
+	}
+	for i := 0; i < 8; i++ {
+		day := local.AddDate(0, 0, i)
+		name := strings.ToLower(day.Weekday().String()[:3])
+		if !dayListed(m.Days, name) {
+			continue
+		}
+		start := time.Date(day.Year(), day.Month(), day.Day(), startMin/60, startMin%60, 0, 0, loc)
+		if start.After(local) {
+			return start, false, true
+		}
+	}
+	return time.Time{}, false, false
+}
+
+// holdOutsideWindow is true when a non-emergency install must wait.
+// An emergency deployment is the audited bypass; no window means nothing to wait for.
+func holdOutsideWindow(mw MaintenanceWindow, now time.Time, emergency bool) bool {
+	if emergency || mw.ID == uuid.Nil {
+		return false
+	}
+	return !mw.InWindow(now)
+}
+
 func parseHHMM(s string) int {
 	var h, m int
 	if _, err := fmt.Sscanf(s, "%d:%d", &h, &m); err != nil {
 		return 0
 	}
 	return h*60 + m
+}
+
+// nextWindowFor is the sentence the device page shows: the next open or the
+// close, in the window's timezone. Nil when this device has no window.
+func (s *Service) nextWindowFor(ctx context.Context, tenantID uuid.UUID, endpointID string) (*NextWindow, error) {
+	mw, err := s.windowForEndpoint(ctx, tenantID, endpointID)
+	if err != nil || mw.ID == uuid.Nil {
+		return nil, err
+	}
+	at, open, ok := mw.NextOpen(s.now())
+	if !ok {
+		return nil, nil
+	}
+	zone := zoneOrUTC(mw.Timezone)
+	clock := at.Format("Mon 15:04")
+	label := clock + " " + zone
+	if open {
+		label = "Open until " + at.Format("15:04") + " " + zone
+	}
+	return &NextWindow{
+		Name: mw.Name, Timezone: zone, Open: open,
+		At: at.Format(time.RFC3339), Label: label,
+	}, nil
+}
+
+// windowForEndpoint is the window that governs one device: its group's window,
+// or the fleet window when the device is in no group.
+func (s *Service) windowForEndpoint(ctx context.Context, tenantID uuid.UUID, endpointID string) (MaintenanceWindow, error) {
+	var groupID uuid.UUID
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var raw string
+		err := tx.QueryRow(ctx, `
+			select coalesce(device_group_id::text, '00000000-0000-0000-0000-000000000000')
+			from devices where id::text = $1`, endpointID).Scan(&raw)
+		if noRows(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		groupID, err = uuid.Parse(raw)
+		return err
+	})
+	if err != nil {
+		return MaintenanceWindow{}, err
+	}
+	return s.GetEffectiveMaintenanceWindow(ctx, tenantID, groupID)
 }
 
 // GetEffectiveMaintenanceWindow returns the group-specific window if one is

@@ -2352,7 +2352,17 @@ function PatchesTab({
           <ErrorState what="patches" hint={error} onRetry={onRetry} />
         ) : !p ? (
           <BlockSkeleton className="h-32" />
-        ) : p.missing_patches.length + p.excepted_patches.length === 0 ? (
+        ) : (
+          <>
+            {p.next_window ? (
+              <p className="border-b border-border px-4 py-2 text-sm text-muted-foreground">
+                {p.next_window.open ? "Maintenance window " : "Next maintenance window "}
+                <time dateTime={p.next_window.at}>{p.next_window.label}</time>.
+                A non-emergency install waits for it. An emergency approval
+                can start one outside it, and that approval is recorded.
+              </p>
+            ) : null}
+            {p.missing_patches.length + p.excepted_patches.length === 0 ? (
           p.state === "compliant" ? (
             <EmptyState
               title="Fully patched."
@@ -2458,6 +2468,8 @@ function PatchesTab({
               </tbody>
             </table>
           </div>
+            )}
+          </>
         )}
         {p ? (
           <div className="flex justify-end px-3 py-2.5 text-[13px]">

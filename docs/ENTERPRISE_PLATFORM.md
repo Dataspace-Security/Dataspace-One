@@ -254,11 +254,14 @@ halt it, and when, stay on the row until it is cleared; both changes are
 audited (`patch.install_halt`, `patch.install_resume`). Pausing one
 deployment is unchanged. The button is on the Patches page.
 
-### 13. Maintenance window on the calendar the device is in
+### 13. Maintenance window on the calendar the device is in — done
 
-Windows and schedules already exist. Show the next window in the device’s
-zone, and refuse to start a non-emergency install outside it. An emergency
-approval bypasses the window and is audited as such.
+The device page shows the next open or the close, in the window's timezone
+(`NextOpen`). A non-emergency install outside that window is refused. An
+emergency deployment is the bypass: dispatch does not hold it, and both the
+activation and an install started outside the window are audited with
+`bypasses_maintenance_window`. An unknown timezone does not count as inside
+the window.
 
 ### 14. Idempotent patch job
 

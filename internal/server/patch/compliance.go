@@ -914,12 +914,23 @@ func (s *Service) Compliance(ctx context.Context, tenantID uuid.UUID, group stri
 	return st.Compliance, err
 }
 
+// NextWindow is the maintenance window that governs a device, written on
+// that window's calendar.
+type NextWindow struct {
+	Name     string `json:"name,omitempty"`
+	Timezone string `json:"timezone"`
+	Open     bool   `json:"open"`
+	At       string `json:"at"`
+	Label    string `json:"label"`
+}
+
 // DevicePatchStatus is one device's patch state for the device page, with
 // the patches it misses spelled out.
 type DevicePatchStatus struct {
 	DeviceState
 	MissingPatches  []UpdateRow `json:"missing_patches"`
 	ExceptedPatches []UpdateRow `json:"excepted_patches"`
+	NextWindow      *NextWindow `json:"next_window,omitempty"`
 }
 
 // DeviceStatus returns one device's patch state; ErrNotFound when the device
@@ -941,6 +952,9 @@ func (s *Service) DeviceStatus(ctx context.Context, tenantID uuid.UUID, endpoint
 			if contains(d.Excepted, r.PackageID) {
 				out.ExceptedPatches = append(out.ExceptedPatches, r)
 			}
+		}
+		if nw, nwErr := s.nextWindowFor(ctx, tenantID, endpointID); nwErr == nil && nw != nil {
+			out.NextWindow = nw
 		}
 		return out, nil
 	}
