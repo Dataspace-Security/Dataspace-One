@@ -272,11 +272,12 @@ target still starts over when the server assigns it again. The duplicate
 reports the state read from the machine's inventory (`read back from the
 machine`), or the recorded state when the machine does not show it yet.
 
-### 15. Print watermark, where the print channel can see the job
+### 15. Print watermark, where the print channel can see the job — done
 
-Add a dynamic user and classification watermark on the print path that
-already monitors jobs. If an OS can only record the job, the policy says so
-and does not claim the page was stamped.
+The print collector sees the job, not the page, so no page is stamped. Windows
+records who printed and the classification when one matched. The policy note
+and the event both say the page was not stamped. macOS and Linux do not see
+the job. A failed stamp is not reported as a watermark.
 
 ### 16. OCR for a bounded image
 

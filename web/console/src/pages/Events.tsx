@@ -56,6 +56,7 @@ import {
 } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { policyEditorLink } from "../lib/inbox";
+import { printMark } from "../lib/enforcement";
 import { UserName } from "../components/UserName";
 import { EmployeeReportNote } from "../components/EmployeeReport";
 import { useLayout } from "../lib/useMediaQuery";
@@ -1469,6 +1470,15 @@ function EventDetail({
                   </span>
                 )}
               </dd>
+              {event.channel === "print" ? (
+                <>
+                  <dt className={DETAIL_LABEL}>Page</dt>
+                  <dd className="m-0 min-w-0">
+                    {printMark(event.actor_user ?? "", event.label ?? "").line}
+                    {". The page was not stamped."}
+                  </dd>
+                </>
+              ) : null}
               <dt className={DETAIL_LABEL}>Person</dt>
               <dd className="m-0 min-w-0">
                 {event.actor_user ? (

@@ -7,6 +7,7 @@ import {
   deviceLevel,
   enforcementFor,
   enforcementNotes,
+  printMark,
   enforcementSummary,
   outcome,
   outcomeLabel,
@@ -67,6 +68,19 @@ describe("the enforcement table", () => {
         "enforced",
       );
     }
+  });
+
+  it("records a print job and does not claim the page was stamped", () => {
+    const print = enforcementFor("print")!;
+    expect(outcome(print.windows, "block")).toBe("recorded");
+    expect(outcome(print.macos, "log")).toBe("none");
+    expect(outcome(print.linux, "log")).toBe("none");
+    expect(print.note).toMatch(/not stamped/i);
+    expect(print.note).not.toMatch(/page is stamped|page was stamped/i);
+    const mark = printMark("ada@acme", "RESTRICTED");
+    expect(mark.stamped).toBe(false);
+    expect(mark.line).toBe("ada@acme · RESTRICTED");
+    expect(printMark("", "").line).toBe("unidentified");
   });
 
   it("says nothing reports archives or screenshots yet", () => {
