@@ -376,9 +376,10 @@ are too large to pretend they are the next commit.
 - A site origin counts each time a device is sent there. Peer cache stays
   off until that count is at least one, and this build still does not
   serve package bytes from a peer after the site has been measured.
-- Scripted automation beyond the signed commands the agent already runs.
-  Scripts are approved, signed, timed out and logged. No unsigned script from
-  the console.
+- A script from the console is already approved, signed with the tenant
+  key, bounded by a timeout, and logged. An unsigned job is refused before
+  it runs. There is no path that queues a script body the agent has not
+  verified.
 
 ## Acceptance, applied to each item
 
