@@ -87,6 +87,16 @@ when the devices that took it crash, fail to update or go silent more than
 the thresholds in `internal/server/agentupdate`. A halted update can be rolled
 back; each agent keeps its previous binary on disk for that.
 
+Linux and macOS copy the running binary aside and then replace it with one
+rename, so a failed install leaves the service path occupied by the binary
+that was already running. Windows has to move the running binary aside first,
+because a running program cannot be replaced in place, and moves it back if
+the new binary cannot take the path. The one case that leaves the service
+path empty is that move back also failing; the previous bytes are then the
+file `dssone-agent.exe.prev` beside it, and `dssone-agent doctor` does not
+copy that file back. A version that starts and then dies is put back by the
+next start, on every OS, after it has failed to stay up.
+
 To make a version available, put the release binaries and their `SHA256SUMS`
 (and a `VERSION` file, or the `BUILD-INFO` that `scripts/build-release.sh`
 writes) in the server's `-agent-dist-dir`, then start the update from
