@@ -373,8 +373,9 @@ are too large to pretend they are the next commit.
   SHA-256 matches and a detached signature under a trusted key verifies.
   A miss is refused before any catalogue row is written. The row is
   quarantined, not approved. The upload is capped at 32 MB.
-- Regional package distribution and peer cache. Not until one site’s
-  distribution is measured.
+- A site origin counts each time a device is sent there. Peer cache stays
+  off until that count is at least one, and this build still does not
+  serve package bytes from a peer after the site has been measured.
 - Scripted automation beyond the signed commands the agent already runs.
   Scripts are approved, signed, timed out and logged. No unsigned script from
   the console.

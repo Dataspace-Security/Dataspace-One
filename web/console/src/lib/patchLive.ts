@@ -403,7 +403,9 @@ export const patchLiveApi = {
   networkLimits: () =>
     request<NetworkLimitsResponse>("/api/v1/patch/network-limits"),
   distributionPoints: () =>
-    request<Array<{ site: string; base_url: string; updated_at: string }>>(
+    request<
+      Array<{ site: string; base_url: string; updated_at: string; fetches?: number }>
+    >(
       "/api/v1/patch/distribution-points",
     ),
   setDistributionPoint: (site: string, baseURL: string) =>

@@ -53,12 +53,57 @@ func (s *Service) siteMirror(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID,
 	return u
 }
 
+// noteSiteFetch counts one use of the site origin. The grant already decided
+// the device belongs to a site that has one.
+func (s *Service) noteSiteFetch(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID) error {
+	tag, err := tx.Exec(ctx, `
+		update patch_distribution_points d
+		set fetches = fetches + 1
+		from patch_endpoints e
+		where e.endpoint_id = $1
+		  and d.tenant_id = e.tenant_id
+		  and d.site = e.site`, deviceID.String())
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errf(ErrInvalid, "distribution point")
+	}
+	return nil
+}
+
+// PeerCache is the answer for a site. Measured is true once devices have
+// fetched from that origin at least once. Enabled stays false: this build
+// does not serve package bytes from a peer.
+func PeerCache(fetches int64) (measured, enabled bool, reason string) {
+	if fetches < 1 {
+		return false, false, "this site has not been fetched from yet"
+	}
+	return true, false, "the site has been measured; package bytes are not served from a peer"
+}
+
+// DistributionFetches is how many times devices were sent to this site's origin.
+func (s *Service) DistributionFetches(ctx context.Context, tenantID uuid.UUID, site string) (int64, error) {
+	var n int64
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `
+			select fetches from patch_distribution_points where site = $1`, site).Scan(&n)
+		if err != nil {
+			return errf(ErrNotFound, "distribution point")
+		}
+		return nil
+	})
+	return n, err
+}
+
 // DistributionPoint is one site's content source. Devices whose endpoint
 // site matches fetch from BaseURL before the central store.
 type DistributionPoint struct {
 	Site      string    `json:"site"`
 	BaseURL   string    `json:"base_url"`
 	UpdatedAt time.Time `json:"updated_at"`
+	// Fetches is how many times a device at this site was given this origin.
+	Fetches int64 `json:"fetches"`
 }
 
 // ListDistributionPoints returns every site origin, in site order.
@@ -66,7 +111,7 @@ func (s *Service) ListDistributionPoints(ctx context.Context, tenantID uuid.UUID
 	var out []DistributionPoint
 	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select site, base_url, updated_at from patch_distribution_points
+			select site, base_url, updated_at, fetches from patch_distribution_points
 			order by site`)
 		if err != nil {
 			return err
@@ -74,7 +119,7 @@ func (s *Service) ListDistributionPoints(ctx context.Context, tenantID uuid.UUID
 		defer rows.Close()
 		for rows.Next() {
 			var dp DistributionPoint
-			if err := rows.Scan(&dp.Site, &dp.BaseURL, &dp.UpdatedAt); err != nil {
+			if err := rows.Scan(&dp.Site, &dp.BaseURL, &dp.UpdatedAt, &dp.Fetches); err != nil {
 				return err
 			}
 			out = append(out, dp)
