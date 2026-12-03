@@ -415,6 +415,19 @@ func TestSomeoneLeavingOutsideWorkingHoursAddsTenPoints(t *testing.T) {
 	}
 }
 
+func TestASecretShapedMatchAddsTenPoints(t *testing.T) {
+	base := risk.Input{Channel: "file"}
+	plain := risk.Score(base)
+	if factorNamed(plain, "secret_match") {
+		t.Fatal("an event with no secret detector was scored as a secret")
+	}
+	base.SecretMatch = true
+	marked := risk.Score(base)
+	if marked.Score != plain.Score+10 || !factorNamed(marked, "secret_match") {
+		t.Fatalf("secret = %+v", marked)
+	}
+}
+
 func TestAFirstChannelAddsTenPointsAndAFileChannelDoesNotQualify(t *testing.T) {
 	if risk.CountsAsFirstChannel("file") || risk.CountsAsFirstChannel("fim") {
 		t.Fatal("file activity was treated as a first-channel signal")

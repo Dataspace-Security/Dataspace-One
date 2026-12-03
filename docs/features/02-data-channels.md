@@ -247,9 +247,9 @@ exist.
 
 ### Machine-identity / secrets lifecycle, beyond detection
 The name read and the finding count do not rotate a secret and do not say
-whether a key found in a file is still live. Liveness on the finding count
-is unknown. That still needs a secrets manager that can rotate, which this
-product does not call.
+whether a key found in a file is still live. A match adds ten points on the
+event's score. Liveness stays unknown. That still needs a secrets manager
+that can rotate, which this product does not call.
 
 ## Related pillars
 

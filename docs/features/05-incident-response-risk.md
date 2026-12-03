@@ -8,7 +8,7 @@ surface, not the detection surface.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 10 |
+| Shipped | 11 |
 | Partial | 1 |
 | Not started | 1 |
 
@@ -136,6 +136,14 @@ activity and a file-integrity change are not in that set. The event being
 scored is not in the table yet, so a count of zero is a first time. A
 lookup that fails adds nothing. This is not a baseline of what this
 person, or their role, usually does.
+
+### Secret-shaped match
+Ten points when the event names a secret-shaped detector at least once:
+an AWS key, a private key, a JWT, a GitHub token, a Google API key, a
+Slack token, a Stripe live key, an Azure storage key, or a database
+connection string that carries a password. The matched text is not a
+score input. A card number or an identity number does not add this
+factor. The points do not say the key is still live, and nothing is rotated.
 
 ## Partial
 

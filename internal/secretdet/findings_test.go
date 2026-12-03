@@ -18,4 +18,7 @@ func TestASecretFindingDropsAnythingThatIsNotASecretDetector(t *testing.T) {
 	if secretdet.LivenessUnknown != "unknown" {
 		t.Fatal("liveness was stated as something other than unknown")
 	}
+	if !secretdet.Present("aws_access_key", 1) || secretdet.Present("aadhaar", 4) || secretdet.Present("aws_access_key", 0) {
+		t.Fatal("presence did not follow the secret list and a positive count")
+	}
 }
