@@ -9,7 +9,7 @@ verdict is delivered back.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 13 |
+| Shipped | 14 |
 | Partial | 0 |
 | Not started | 6 |
 
@@ -201,6 +201,15 @@ field of that response, so it is not stored. A failed read keeps the previous
 names. This is not Drive, SharePoint, Salesforce, or Slack, and it does not
 read the files in a location.
 
+### Secret-shaped findings
+`GET /api/v1/secret-findings`. Counts events whose detector list names
+`aws_access_key`, `private_key`, `jwt`, `github_token`, `google_api_key`,
+`slack_token`, `stripe_live_key`, `azure_storage_key`, or
+`db_connection_string`. The matched text is not selected. The response
+says liveness is unknown. Nothing is rotated. An event that matched a
+card number or an identity number is not in this count. Settings → Secret
+names shows the counts.
+
 ## Not started
 
 ### Network / inline proxy DLP
@@ -231,9 +240,10 @@ not see print jobs. Stamping the page would need a print-path integration
 that does not exist.
 
 ### Machine-identity / secrets lifecycle, beyond detection
-The name read above does not rotate a secret and does not say whether a key
-found in a file is still live. That still needs a secrets manager that can
-rotate, which this product does not call.
+The name read and the finding count do not rotate a secret and do not say
+whether a key found in a file is still live. Liveness on the finding count
+is unknown. That still needs a secrets manager that can rotate, which this
+product does not call.
 
 ## Related pillars
 

@@ -13,6 +13,7 @@ export function SecretsSettings({
   onUnauthenticated: () => void;
 }) {
   const current = useAsync(() => api.secretSource(), [], { onUnauthenticated });
+  const findings = useAsync(() => api.secretFindings(), [], { onUnauthenticated });
   const [baseURL, setBaseURL] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -123,6 +124,24 @@ export function SecretsSettings({
           ))}
         </ul>
       ) : null}
+      <section className="space-y-2">
+        <h2 className="text-sm font-medium">Secret-shaped findings</h2>
+        <p className="text-sm text-muted-foreground">
+          Events whose detector list names a secret-shaped pattern. The matched text is not shown.
+          Whether a key is still live is {findings.data?.liveness ?? "unknown"}. Nothing here is rotated.
+        </p>
+        {(findings.data?.findings ?? []).length === 0 ? (
+          <p className="text-sm text-muted-foreground">No secret-shaped detector has been recorded on an event.</p>
+        ) : (
+          <ul className="text-sm">
+            {findings.data?.findings.map((row) => (
+              <li key={row.detector}>
+                {row.detector} · {row.events}
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

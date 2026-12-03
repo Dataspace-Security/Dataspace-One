@@ -2787,6 +2787,11 @@ export const api = {
 
   readSecrets: () => request<{ read: number }>("/api/v1/secrets/read", { method: "POST" }),
 
+  secretFindings: () =>
+    request<{ liveness: string; findings: { detector: string; events: number }[] }>(
+      "/api/v1/secret-findings",
+    ),
+
   indexedSource: () =>
     request<{
       connected: boolean;
