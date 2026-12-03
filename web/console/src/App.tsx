@@ -53,6 +53,7 @@ import { Billing } from "./pages/Billing";
 import { Members } from "./pages/Members";
 import { Usage } from "./pages/Usage";
 import { Siem } from "./pages/Siem";
+import { MdmSettings } from "./pages/MdmSettings";
 import { Ticketing } from "./pages/Ticketing";
 import { Playbooks } from "./pages/Playbooks";
 import { CleanupConfirm } from "./pages/CleanupConfirm";
@@ -765,6 +766,17 @@ function Shell({
                   path="/audit"
                   element={
                     <Audit session={session} onUnauthenticated={onSignedOut} />
+                  }
+                />
+                <Route
+                  path="/settings/mdm"
+                  element={
+                    <MdmSettings
+                      canEdit={
+                        session.role === "owner" || session.role === "admin"
+                      }
+                      onUnauthenticated={onSignedOut}
+                    />
                   }
                 />
                 <Route

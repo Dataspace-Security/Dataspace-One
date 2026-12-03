@@ -219,6 +219,14 @@ export function DeviceDetail({
     [id, found],
     { refreshMs: 30_000, onUnauthenticated },
   );
+  const mdm = useAsync(
+    () =>
+      found
+        ? api.deviceMdm(id)
+        : Promise.resolve({ connected: false, line: "" }),
+    [id, found],
+    { onUnauthenticated },
+  );
   const protection = useAsync(
     () =>
       found ? coverageApi.deviceProtection(id) : Promise.resolve(undefined),
@@ -681,6 +689,7 @@ export function DeviceDetail({
         protection={protection.data}
         facts={facts.data}
         checkins={checkins.data ?? []}
+        mdmLine={mdm.data?.line ?? ""}
         actions={
           <>
             {canRemote ? (
@@ -1075,6 +1084,7 @@ function DeviceHero({
   protection,
   facts,
   checkins,
+  mdmLine,
   actions,
 }: {
   device: Device;
@@ -1082,6 +1092,7 @@ function DeviceHero({
   protection?: Awaited<ReturnType<typeof coverageApi.deviceProtection>>;
   facts?: Awaited<ReturnType<typeof fleetApi.deviceFacts>>;
   checkins: { seen_at: string; agent_version: string; bundle_version: number }[];
+  mdmLine: string;
   actions: ReactNode;
 }) {
   const os = osDisplay(device.OS, device.OSVersion);
@@ -1217,6 +1228,9 @@ function DeviceHero({
                 </li>
               ))}
             </ul>
+          ) : null}
+          {mdmLine ? (
+            <p className="mt-2 text-xs text-foreground-secondary">{mdmLine}</p>
           ) : null}
           {device.Mode === "enforce" && !device.ShimHealthy ? (
             <p className="mt-1 text-xs text-foreground-secondary">

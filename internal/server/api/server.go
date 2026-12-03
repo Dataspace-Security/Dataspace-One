@@ -682,6 +682,11 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/devices/coverage", s.authenticated(s.handleCoverageGaps))
 	s.mux.Handle("GET /api/v1/devices/{id}/protection", s.authenticated(s.handleDeviceProtection))
 	s.mux.Handle("GET /api/v1/devices/{id}/checkins", s.authenticated(s.handleDeviceCheckins))
+	s.mux.Handle("GET /api/v1/devices/{id}/mdm", s.authenticated(s.handleDeviceMDM))
+	s.mux.Handle("GET /api/v1/mdm", s.authenticated(s.handleGetMDM))
+	s.mux.Handle("PUT /api/v1/mdm", s.authenticated(s.handlePutMDM))
+	s.mux.Handle("DELETE /api/v1/mdm", s.authenticated(s.handleDeleteMDM))
+	s.mux.Handle("POST /api/v1/mdm/read", s.authenticated(s.handleReadMDM))
 	s.mux.Handle("GET /api/v1/coverage/settings", s.authenticated(s.handleGetCoverageSettings))
 	s.mux.Handle("PUT /api/v1/coverage/settings", s.authenticated(s.handleSetCoverageSettings))
 	// The tenant's corporate email domains, for destination.account

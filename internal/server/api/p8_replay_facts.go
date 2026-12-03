@@ -53,6 +53,18 @@ func (s *Server) replayFacts(ctx context.Context, tenantID uuid.UUID, route stri
 		return off
 	}
 	switch route {
+	case "mdm.put":
+		var b struct {
+			Kind    string `json:"kind"`
+			BaseURL string `json:"base_url"`
+		}
+		if json.Unmarshal(body, &b) != nil {
+			return nil
+		}
+		add("Kind", b.Kind)
+		if b.Kind == "jamf" {
+			add("Jamf server", urlHost(b.BaseURL))
+		}
 	case "siem.put":
 		var b struct {
 			Name    string `json:"name"`

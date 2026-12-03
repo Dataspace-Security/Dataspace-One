@@ -168,6 +168,8 @@ var tenantScopedTables = []string{
 	// The imported vulnerability catalogue and the findings an agent reported
 	// after matching versions it had read (0374).
 	"vuln_catalogue", "vuln_findings",
+	// Read-only Intune or Jamf posture (0375).
+	"mdm_connection", "mdm_posture",
 	// The package kill switch (0363).
 	"patch_blocklist",
 	// Imported CVSS and EPSS figures (0365). No row means no score was imported.

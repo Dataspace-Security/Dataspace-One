@@ -223,6 +223,15 @@ var sealedColumns = []struct {
 			where $1::uuid is null or tenant_id = $1`,
 		reseal: `update report_pack_redaction set key_sealed = $2 where tenant_id = $1`,
 	},
+	{
+		kind: "MDM read token",
+		// The bearer used only for the Intune or Jamf posture read (0375).
+		list: `
+			select tenant_id, kind, token_sealed, false, tenant_id
+			from mdm_connection
+			where $1::uuid is null or tenant_id = $1`,
+		reseal: `update mdm_connection set token_sealed = $2 where tenant_id = $1`,
+	},
 }
 
 func (db *DB) sealedValues(ctx context.Context, only uuid.UUID) ([]SealedValue, error) {
