@@ -89,6 +89,7 @@ func (s *Server) patchLiveRoutes() {
 	s.mux.Handle("PUT /api/v1/patch/network-limits/fleet", s.authenticated(s.handleSetFleetNetworkLimit))
 	s.mux.Handle("PUT /api/v1/patch/network-limits/sites/{site}", s.authenticated(s.handleSetSiteNetworkLimit))
 	s.mux.Handle("GET /api/v1/patch/distribution-points", s.authenticated(s.handleListDistributionPoints))
+	s.mux.Handle("GET /api/v1/patch/peer-cache/{site}", s.authenticated(s.handlePeerCache))
 	s.mux.Handle("PUT /api/v1/patch/distribution-points/{site}", s.authenticated(s.handleSetDistributionPoint))
 	s.mux.Handle("DELETE /api/v1/patch/distribution-points/{site}", s.authenticated(s.handleDeleteDistributionPoint))
 	s.mux.Handle("GET /api/v1/patch/blocklist", s.authenticated(s.handleListPatchBlocks))
@@ -890,6 +891,22 @@ func (s *Server) handleListDistributionPoints(w http.ResponseWriter, r *http.Req
 		out = []patchsvc.DistributionPoint{}
 	}
 	writeJSON(w, r, http.StatusOK, out)
+}
+
+func (s *Server) handlePeerCache(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := s.patchReader(w, r)
+	if !ok {
+		return
+	}
+	n, err := s.patch.DistributionFetches(r.Context(), tenantID, r.PathValue("site"))
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	measured, enabled, reason := patchsvc.PeerCache(n)
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"fetches": n, "measured": measured, "enabled": enabled, "reason": reason,
+	})
 }
 
 func (s *Server) handleDeleteDistributionPoint(w http.ResponseWriter, r *http.Request) {

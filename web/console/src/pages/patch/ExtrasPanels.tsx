@@ -656,7 +656,7 @@ export function WindowsPanel({ session, onUnauthenticated }: PatchPageProps) {
           <div className={CARD}>
             <CardHead
               title="Site download origin"
-              description="Devices at this site try this https address before the central store. The file name is the package hash. A transport error or the wrong file falls back to the central store in the same attempt."
+              description="Devices at this site try this https address before the central store. The file name is the package hash. Each time a device is sent here, the fetch count goes up. Peer cache stays off: package bytes are not served from another machine."
             />
             <div className="flex flex-col gap-2">
               <div className="field">
@@ -724,6 +724,7 @@ export function WindowsPanel({ session, onUnauthenticated }: PatchPageProps) {
                 <th>Site</th>
                 <th>Origin</th>
                 <th>Updated</th>
+                <th>Fetches</th>
                 <th />
               </tr>
             </thead>
@@ -738,6 +739,9 @@ export function WindowsPanel({ session, onUnauthenticated }: PatchPageProps) {
                   </td>
                   <td data-label="Updated" data-card="meta">
                     {relativeTime(o.updated_at)}
+                  </td>
+                  <td data-label="Fetches" data-card="meta">
+                    {o.fetches ?? 0}
                   </td>
                   <td data-label="Actions" data-card="full">
                     {isAdmin ? (

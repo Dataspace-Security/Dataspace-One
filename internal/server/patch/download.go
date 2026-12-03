@@ -193,6 +193,11 @@ func (s *Service) AuthorizeDownload(ctx context.Context, tenantID, deviceID uuid
 		// is a copy of the server's object, so it belongs only to a fleet grant.
 		if grant.Mode != GrantAgent {
 			grant.MirrorURL = s.siteMirror(ctx, tx, deviceID, p.SHA256)
+			if grant.MirrorURL != "" {
+				if err := s.noteSiteFetch(ctx, tx, deviceID); err != nil {
+					return err
+				}
+			}
 		}
 
 		// A presigned URL is a bearer capability, so the number of them one
