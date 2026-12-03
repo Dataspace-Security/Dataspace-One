@@ -8,9 +8,9 @@ of it is invisible to a product built only around files and USB drives.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 14 |
+| Shipped | 15 |
 | Partial | 1 |
-| Not started | 2 |
+| Not started | 1 |
 
 ## Shipped
 
@@ -158,6 +158,14 @@ that could not be read adds nothing. This is not a determination that an
 autonomous agent is driving the browser, and it does not see clicks or pages
 the agent did not already record.
 
+### Vector index names
+`internal/server/vectors`, migration `0389_vector_names.sql`, Settings → Vector indexes.
+The workspace names a host. The only read is `GET /v1/vector-indexes?limit=100`,
+which returns `{"names":[...]}`. Up to 100 names are kept. A vector is not a
+field of that response, so it is not stored. The embedded text is not stored.
+A failed read keeps the previous names. Scanning what is inside an index is
+still not built.
+
 ## Partial
 
 ### Desktop AI clients
@@ -227,11 +235,6 @@ network-DLP product. Needs: an explicit-proxy or transparent-proxy component the
 or the endpoint is configured to route through, TLS interception scoped narrowly to a
 named set of AI-vendor destinations (not a general MITM capability), and the same
 detection/policy pipeline every other channel already shares.
-
-### DSPM against RAG/training data
-Vector stores, fine-tuning sets. Tied to the cloud/database DSPM gap in
-[02-data-channels.md](02-data-channels.md) — the same missing subsystem, a different
-target, not a separate one to build from scratch.
 
 ## Suggested build order within this pillar
 

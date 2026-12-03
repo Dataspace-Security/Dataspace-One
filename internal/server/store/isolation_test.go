@@ -186,6 +186,8 @@ var tenantScopedTables = []string{
 	"mcp_processes",
 	// Kept AI prompt and response text (0388). Not on the event row.
 	"ai_transcripts",
+	// Vector index names (0389). Not the vectors.
+	"vector_source", "vector_names",
 	// One claimed trial or dunning email (0383).
 	"account_notices",
 	// Directories the data-at-rest scan does not enter (0377).

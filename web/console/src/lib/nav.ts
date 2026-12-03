@@ -420,6 +420,14 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "Run detectors on a text sample. The sample is not stored.",
       },
       {
+        to: "/settings/vectors",
+        label: "Vector indexes",
+        icon: Database,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "Read vector index names. Does not read vectors or embedded text.",
+      },
+      {
         to: "/ticketing",
         label: "Ticketing",
         icon: Ticket,
