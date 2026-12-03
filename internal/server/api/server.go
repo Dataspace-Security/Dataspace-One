@@ -703,6 +703,10 @@ func (s *Server) routes() {
 	s.mux.Handle("PUT /api/v1/secrets", s.authenticated(s.handlePutSecrets))
 	s.mux.Handle("DELETE /api/v1/secrets", s.authenticated(s.handleDeleteSecrets))
 	s.mux.Handle("POST /api/v1/secrets/read", s.authenticated(s.handleReadSecrets))
+	s.mux.Handle("GET /api/v1/indexed", s.authenticated(s.handleGetIndexed))
+	s.mux.Handle("PUT /api/v1/indexed", s.authenticated(s.handlePutIndexed))
+	s.mux.Handle("DELETE /api/v1/indexed", s.authenticated(s.handleDeleteIndexed))
+	s.mux.Handle("POST /api/v1/indexed/read", s.authenticated(s.handleReadIndexed))
 	s.mux.Handle("GET /api/v1/coverage/settings", s.authenticated(s.handleGetCoverageSettings))
 	s.mux.Handle("PUT /api/v1/coverage/settings", s.authenticated(s.handleSetCoverageSettings))
 	// The tenant's corporate email domains, for destination.account

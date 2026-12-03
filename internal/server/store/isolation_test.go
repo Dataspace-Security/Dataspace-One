@@ -178,6 +178,8 @@ var tenantScopedTables = []string{
 	"hr_source", "hr_emails",
 	// Names of secrets (0384). Not the values, and not a rotation.
 	"secret_source", "secret_names",
+	// Repository names a coding assistant reports as indexed (0385). Not file bytes.
+	"indexed_source", "indexed_names",
 	// One claimed trial or dunning email (0383).
 	"account_notices",
 	// Directories the data-at-rest scan does not enter (0377).
