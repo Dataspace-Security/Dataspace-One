@@ -8,7 +8,7 @@ surface, not the detection surface.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 12 |
+| Shipped | 13 |
 | Partial | 2 |
 | Not started | 0 |
 
@@ -152,6 +152,12 @@ its own factor and does not add this one. It uses the hours and the list
 the workspace already set. It does not learn the hours this person usually
 works.
 
+### Privileged, and a secret-shaped match
+Ten points when the actor is on the privileged list and a secret-shaped
+detector matched on this event. Either condition on its own keeps its own
+factor and does not add this one. The matched text is not a score input.
+The points do not say the key is still live.
+
 ## Partial
 
 ### SOAR-style automated playbooks
@@ -262,8 +268,9 @@ deviation as a layer on top of the content-based rules that exist today, which a
 miss insider risk that never trips a keyword. A first time to one destination, a
 first time on one of the channels above, a file-event count for someone already
 on the leaving list, and that same list combined with the workspace's working
-hours, and a privileged person outside those hours, are the separate factors
-above. They are not this baseline.
+hours, and a privileged person outside those hours, and a privileged person
+with a secret-shaped match, are the separate factors above. They are not
+this baseline.
 
 ## Related pillars
 
