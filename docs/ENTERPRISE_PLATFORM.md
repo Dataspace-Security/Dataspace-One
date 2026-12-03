@@ -321,11 +321,14 @@ was imported, and the record count. A finding exists only when that version
 was read on that machine. The agent does not scan the network and does not
 call NVD. Offline, it uses the last catalogue whose signature still verifies.
 
-### 21. Intune or Jamf posture, read-only
+### 21. Intune or Jamf posture, read-only — done
 
-One integration that reads enrolled-device posture the customer’s MDM already
-has. DSS ONE does not enrol, lock or wipe. The device page shows MDM state
-as reported, and says when the integration has not been connected.
+A workspace connects either Intune or Jamf. A read fetches the managed-device
+list or the computer inventory and matches hostnames to devices here. The
+device page quotes the state the MDM sent, and says when MDM is not
+connected, when no read has run, or when this device was not in the last
+read. The client refuses every address except those two reads. It does not
+enrol, lock, or wipe.
 
 ### 22. SIEM and ticket destinations that are still webhooks
 

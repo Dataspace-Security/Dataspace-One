@@ -2659,6 +2659,39 @@ export const api = {
       `/api/v1/devices/${deviceID}/checkins`,
     ).then((r) => r.checkins ?? []),
 
+  deviceMdm: (deviceID: string) =>
+    request<{ connected: boolean; line: string; kind?: string; state?: string }>(
+      `/api/v1/devices/${deviceID}/mdm`,
+    ),
+
+  mdmConnection: () =>
+    request<{
+      connected: boolean;
+      line?: string;
+      connection?: {
+        kind: string;
+        base_url: string;
+        connected_at: string;
+        last_read_at?: string;
+        last_error?: string;
+        read_count: number;
+      };
+    }>("/api/v1/mdm"),
+
+  saveMdm: (body: { kind: string; base_url: string; token: string }) =>
+    request<{ connected: boolean }>("/api/v1/mdm", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+
+  disconnectMdm: () =>
+    request<{ connected: boolean }>("/api/v1/mdm", { method: "DELETE" }),
+
+  readMdm: () =>
+    request<{ read: number; matched: number }>("/api/v1/mdm/read", {
+      method: "POST",
+    }),
+
   vulnCatalogue: () =>
     request<{ source: string; imported_at: string; record_count: number }>(
       "/api/v1/vulnerabilities",

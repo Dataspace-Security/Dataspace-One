@@ -345,6 +345,14 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "Send events to Splunk, Sentinel or syslog.",
       },
       {
+        to: "/settings/mdm",
+        label: "MDM",
+        icon: Laptop,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "Read Intune or Jamf posture. Does not enrol, lock, or wipe.",
+      },
+      {
         to: "/ticketing",
         label: "Ticketing",
         icon: Ticket,

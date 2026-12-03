@@ -240,6 +240,8 @@ var replayRoutes = map[string]replayRoute{
 	"invitation.create": {http.MethodPost, "/api/v1/invitations", func(s *Server) http.HandlerFunc { return s.handleCreateInvitations }},
 	"siem.put":          {http.MethodPut, "/api/v1/siem", func(s *Server) http.HandlerFunc { return s.handlePutSIEMDestination }},
 	"siem.delete":       {http.MethodDelete, "/api/v1/siem/{name}", func(s *Server) http.HandlerFunc { return s.handleDeleteSIEMDestination }},
+	"mdm.put":           {http.MethodPut, "/api/v1/mdm", func(s *Server) http.HandlerFunc { return s.handlePutMDM }},
+	"mdm.delete":        {http.MethodDelete, "/api/v1/mdm", func(s *Server) http.HandlerFunc { return s.handleDeleteMDM }},
 	"ticketing.put":     {http.MethodPut, "/api/v1/ticketing", func(s *Server) http.HandlerFunc { return s.handlePutTicketingDestination }},
 	"ticketing.delete":  {http.MethodDelete, "/api/v1/ticketing/{name}", func(s *Server) http.HandlerFunc { return s.handleDeleteTicketingDestination }},
 	"ticketing.options": {http.MethodPut, "/api/v1/ticketing/{name}/options", func(s *Server) http.HandlerFunc { return s.handlePutTicketingOptions }},
