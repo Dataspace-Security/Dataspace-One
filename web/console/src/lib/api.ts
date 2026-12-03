@@ -2653,6 +2653,12 @@ export const api = {
       `/api/v1/devices/${deviceID}`,
     ),
 
+  /** Check-in history: time, agent version, policy version. Newest first. */
+  deviceCheckins: (deviceID: string) =>
+    request<{ checkins: { seen_at: string; agent_version: string; bundle_version: number }[] | null }>(
+      `/api/v1/devices/${deviceID}/checkins`,
+    ).then((r) => r.checkins ?? []),
+
   quarantinedDevices: () =>
     request<{ devices: Device[] | null }>("/api/v1/devices/quarantined").then(
       (r) => r.devices ?? [],

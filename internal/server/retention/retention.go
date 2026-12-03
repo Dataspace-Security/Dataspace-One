@@ -199,7 +199,9 @@ func NewSweeper(db *store.DB, now func() time.Time, log *slog.Logger, reg *metri
 type Report struct {
 	TenantID uuid.UUID `json:"-"`
 
-	Events    int64 `json:"events"`
+	Events int64 `json:"events"`
+	// Checkins is device check-in rows past the same window as events.
+	Checkins  int64 `json:"checkins,omitempty"`
 	Evidence  int64 `json:"evidence"`
 	Incidents int64 `json:"incidents"`
 	// ArchivedEvents is rows of events_archive this pass took out after their
@@ -223,7 +225,7 @@ type Report struct {
 
 // Deleted reports whether the pass removed anything at all.
 func (r Report) Deleted() bool {
-	return r.Events+r.Evidence+r.Incidents+r.ArchivedEvents > 0
+	return r.Events+r.Evidence+r.Incidents+r.ArchivedEvents+r.Checkins > 0
 }
 
 // SettingsFor returns a tenant's retention, falling back to Defaults.
@@ -594,6 +596,14 @@ func (s *Sweeper) Tenant(ctx context.Context, tenantID uuid.UUID, settings store
 	if capped {
 		report.Capped = append(report.Capped, "events")
 	}
+	if err != nil {
+		return report, err
+	}
+
+	n, _, err = s.drain(ctx, "checkins", func(limit int) (int64, error) {
+		return s.db.PurgeCheckinsBefore(ctx, tenantID, days(now, settings.EventDays), limit)
+	})
+	report.Checkins = n
 	if err != nil {
 		return report, err
 	}

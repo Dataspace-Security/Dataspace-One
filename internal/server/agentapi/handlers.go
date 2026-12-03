@@ -268,6 +268,9 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	if err := s.db.RecordCheckin(r.Context(), device.TenantID, device.DeviceID, now, hb.AgentVersion, hb.BundleVersion); err != nil {
+		s.log.Warn("could not record the check-in", "err", err, "device_id", device.DeviceID)
+	}
 
 	// Machine facts (gaps-p7): absent from older agents, which leaves what
 	// is stored as it was. Not fatal: the heartbeat's own job is done.

@@ -205,6 +205,29 @@ func (s *Server) handleGetDevice(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleDeviceCheckins is the device's check-in history: time, agent version,
+// policy version. Empty when none has been recorded yet.
+func (s *Server) handleDeviceCheckins(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	deviceID, ok := s.deviceIDOr400(w, r)
+	if !ok {
+		return
+	}
+	rows, err := s.db.Checkins(r.Context(), tenantID, deviceID, 48)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if rows == nil {
+		rows = []store.Checkin{}
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"checkins": rows})
+}
+
 // handleRemoveAgent queues a command that asks the agent to remove itself
 // from the machine. Retire revokes certificates and leaves the software
 // installed; this is the other verb. The agent reports the removal when it
