@@ -244,12 +244,15 @@ and doctor does not copy them. A version that starts and then dies is restored
 on the next start, on every OS. Written in
 [deploy/README.md](deploy/README.md).
 
-### 12. Emergency halt is one control
+### 12. Emergency halt is one control — done
 
-Rollout already has halt, pause and a kill switch in places. Make one
-operator action that stops new patch installs for the tenant, leaves
-in-flight installs to finish or time out, and records who halted and when.
-Per-device halt stays the existing control. Do not add a second hidden switch.
+One workspace row, `patch_install_halt` (migration 0372), stops new patch
+installs: the dispatcher leaves pending targets pending, a staged install is
+not triggered, a failed machine is not retried, and a new deployment is
+refused. An install already running is not cancelled. The first person to
+halt it, and when, stay on the row until it is cleared; both changes are
+audited (`patch.install_halt`, `patch.install_resume`). Pausing one
+deployment is unchanged. The button is on the Patches page.
 
 ### 13. Maintenance window on the calendar the device is in
 

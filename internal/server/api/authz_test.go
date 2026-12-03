@@ -95,6 +95,7 @@ func authzRoutes() []authzRoute {
 		{"deployment reject", "POST", "/api/v1/patch/deployments/d1/reject", append([]string{"approver"}, adminUp...)},
 		{"install now", "POST", "/api/v1/patch/deployments/d1/install", adminUp},
 		{"retry failed machines", "POST", "/api/v1/patch/deployments/d1/retry-failed", append([]string{"deployer"}, adminUp...)},
+		{"halt new patch installs", "POST", "/api/v1/patch/install-halt", append([]string{"deployer"}, adminUp...)},
 		{"bundle intake", "POST", "/api/v1/patch/bundles", adminUp},
 		{"trusted key", "POST", "/api/v1/patch/keys", adminUp},
 		{"policy create", "POST", "/api/v1/policies", adminUp},

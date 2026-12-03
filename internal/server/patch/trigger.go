@@ -54,6 +54,9 @@ func (s *Service) TriggerInstall(ctx context.Context, tenantID uuid.UUID, actor,
 	var woken []uuid.UUID
 	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		res.Requested, res.Endpoints, woken = 0, []string{}, nil
+		if err := refuseIfInstallHalted(ctx, tx); err != nil {
+			return err
+		}
 		// Row lock, like the other deployment actions: a replica cannot pause or
 		// cancel the deployment between this check and the commands.
 		if _, err := tx.Exec(ctx, `select 1 from patch_deployments where deployment_id = $1 for update`, deploymentID); err != nil {

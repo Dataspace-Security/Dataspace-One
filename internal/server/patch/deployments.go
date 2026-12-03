@@ -436,6 +436,9 @@ func (s *Service) CreateDeployment(ctx context.Context, tenantID uuid.UUID, acto
 func (s *Service) createDeploymentTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, actor string, n NewDeployment) (Deployment, error) {
 	var out Deployment
 	err := func() error {
+		if err := refuseIfInstallHalted(ctx, tx); err != nil {
+			return err
+		}
 		p, err := s.loadPackage(ctx, tx, n.PackageID)
 		if err != nil {
 			return err

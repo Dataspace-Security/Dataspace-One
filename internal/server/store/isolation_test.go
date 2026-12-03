@@ -161,6 +161,8 @@ var tenantScopedTables = []string{
 	// A site's content origin (0362). Devices there try it before the
 	// central object store.
 	"patch_distribution_points",
+	// The one workspace halt for new patch installs (0372).
+	"patch_install_halt",
 	// The package kill switch (0363).
 	"patch_blocklist",
 	// Imported CVSS and EPSS figures (0365). No row means no score was imported.

@@ -2171,6 +2171,14 @@ export interface PatchNewDeployment {
   prerequisite_deployment_id?: string;
 }
 
+/** The one workspace halt for new patch installs. halted is false when there is no row. */
+export interface PatchInstallHalt {
+  halted: boolean;
+  halted_at?: string;
+  halted_by?: string;
+  reason?: string;
+}
+
 export interface PatchDeployment extends PatchNewDeployment {
   id: string;
   deployment_id: string;
@@ -2946,6 +2954,15 @@ export const api = {
     request<{ blocked: Array<{ package_id: string; reason: string }> }>(
       "/api/v1/patch/blocklist",
     ),
+
+  patchInstallHalt: () =>
+    request<PatchInstallHalt>("/api/v1/patch/install-halt"),
+
+  setPatchInstallHalt: (halt: boolean, reason: string) =>
+    request<PatchInstallHalt>("/api/v1/patch/install-halt", {
+      method: "POST",
+      body: JSON.stringify({ halt, reason }),
+    }),
 
   patchDeployments: () =>
     request<{ deployments: PatchDeployment[] }>("/api/v1/patch/deployments"),

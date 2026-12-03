@@ -254,6 +254,51 @@ func (s *Server) handleGetPatchDeployment(w http.ResponseWriter, r *http.Request
 	writeJSON(w, r, http.StatusOK, map[string]any{"deployment": d, "targets": ts})
 }
 
+type patchInstallHaltRequest struct {
+	Halt   bool   `json:"halt"`
+	Reason string `json:"reason"`
+}
+
+// handleGetPatchInstallHalt reports the one workspace halt for new patch installs.
+func (s *Server) handleGetPatchInstallHalt(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := s.readerTenant(w, r)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	h, err := s.patch.InstallHalt(r.Context(), tenantID)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, h)
+}
+
+// handleSetPatchInstallHalt engages or clears that halt. A deployment's own
+// pause is a different control and is left alone.
+func (s *Server) handleSetPatchInstallHalt(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	if !s.patchConfigured(w, r) {
+		return
+	}
+	var req patchInstallHaltRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	h, err := s.patch.SetInstallHalt(r.Context(), p.TenantID, patchActor(p.Email), req.Halt, req.Reason)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, h)
+}
+
 // handlePatchDeploymentAction pauses, resumes, cancels or advances.
 func (s *Server) handlePatchDeploymentAction(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.require(w, r, rbac.PatchDeploy)

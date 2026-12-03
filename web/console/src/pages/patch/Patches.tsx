@@ -1,4 +1,5 @@
 import { ExposurePanel } from "./Exposure";
+import { InstallHaltBar } from "./InstallHalt";
 import { RingsAndWindowsCard, RingsButton, ScanNow, osWord } from "./fleet-p7";
 import { useMemo, useState } from "react";
 import {
@@ -581,6 +582,7 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
       {data.error ? (
         <LoadError message={data.error} onRetry={data.reload} stale />
       ) : null}
+      <InstallHaltBar isAdmin={isAdmin} onUnauthenticated={onUnauthenticated} />
       <PageHeader
         title="Patches"
         description={description}
