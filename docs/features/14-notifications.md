@@ -12,7 +12,7 @@ console.
 | --- | --- |
 | Shipped | Event fan-out (`internal/server/notify`), per-person feed and bell, email with instant/hourly/daily timing, quiet hours, workspace routes (email, Slack, Teams, webhook, PagerDuty), weekly summary |
 | Partial | Channels: only email exists; push and Slack DM are modelled and reported `available: false` |
-| Not started | Push delivery, Slack DM delivery, per-route event editing after creation |
+| Not started | Push delivery, Slack DM delivery |
 
 ## Shipped
 
@@ -137,6 +137,14 @@ health — live in `src/lib/notifications.ts` with tests.
 `notification_quiet_hours`, `notifications`, `notification_routes`, all
 tenant-scoped with RLS and composite foreign keys to `users`.
 
+### Editing a route's events
+
+A route's events can be changed after it is added. `PUT /api/v1/notification-routes/{id}`
+replaces the event list and leaves the destination, the secret and the pause
+state alone. An empty list or an unknown event is refused. The Notifications
+page's Edit events control saves that list. The change is audited as
+`notification_route.events`.
+
 ## Partial
 
 ### Channels
@@ -145,13 +153,6 @@ Only email exists (`api.Options.Mailer`). `push` and `slack_dm` are columns on
 the preference row and are reported `available: false`, so the console shows
 the grid it will have rather than hiding a plan. The server refuses to switch
 either on.
-
-### Editing a route's events
-
-A route's events are chosen when it is added. Changing them means removing
-the route and adding it again; the board's *Edit events* button pointed at a
-Developers page this console does not have, so it is left out rather than
-faked.
 
 ## Related pillars
 

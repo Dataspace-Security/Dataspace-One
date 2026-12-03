@@ -4125,6 +4125,12 @@ export const api = {
     request<{ routes: NotificationRoute[] }>("/api/v1/notification-routes"),
 
   // POST /api/v1/notification-routes (admin)
+  updateNotificationRouteEvents: (id: string, events: string[]) =>
+    request<NotificationRoute>(`/api/v1/notification-routes/${encodeURIComponent(id)}`, {
+      method: "PUT",
+      body: JSON.stringify({ events }),
+    }),
+
   createNotificationRoute: (input: NotificationRouteInput) =>
     request<NotificationRoute>("/api/v1/notification-routes", {
       method: "POST",
