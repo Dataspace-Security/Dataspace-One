@@ -1116,6 +1116,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /public/status", s.handleStatusPage)
 	s.mux.HandleFunc("POST /api/v1/status/incidents", s.handleCreateStatusIncident)
 	s.mux.HandleFunc("POST /api/v1/status/incidents/{id}/updates", s.handleAddStatusUpdate)
+	s.mux.HandleFunc("POST /api/v1/status/incidents/{id}/postmortem", s.handleStatusPostmortem)
 	// The public trust page: static, operator-maintained data, no tenant
 	// data, no database. Each advisory has a permanent address. See trust.go.
 	s.mux.HandleFunc("GET /api/v1/trust", s.handleTrust)

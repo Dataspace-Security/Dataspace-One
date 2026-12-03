@@ -44,13 +44,14 @@ type statusUpdateRow struct {
 }
 
 type statusIncidentRow struct {
-	ID        uuid.UUID         `json:"id"`
-	Title     string            `json:"title"`
-	Region    string            `json:"region"`
-	State     string            `json:"state"`
-	CreatedAt time.Time         `json:"created_at"`
-	UpdatedAt time.Time         `json:"updated_at"`
-	Updates   []statusUpdateRow `json:"updates"`
+	ID         uuid.UUID         `json:"id"`
+	Title      string            `json:"title"`
+	Region     string            `json:"region"`
+	State      string            `json:"state"`
+	CreatedAt  time.Time         `json:"created_at"`
+	UpdatedAt  time.Time         `json:"updated_at"`
+	Postmortem string            `json:"postmortem,omitempty"`
+	Updates    []statusUpdateRow `json:"updates"`
 }
 
 type statusResponse struct {
@@ -64,7 +65,7 @@ type statusResponse struct {
 func statusIncidentJSON(inc store.StatusIncident) statusIncidentRow {
 	row := statusIncidentRow{
 		ID: inc.ID, Title: inc.Title, Region: inc.Region, State: inc.State,
-		CreatedAt: inc.CreatedAt, UpdatedAt: inc.UpdatedAt,
+		CreatedAt: inc.CreatedAt, UpdatedAt: inc.UpdatedAt, Postmortem: inc.Postmortem,
 		Updates: []statusUpdateRow{},
 	}
 	for _, u := range inc.Updates {
@@ -245,4 +246,46 @@ func (s *Server) handleAddStatusUpdate(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("status incident updated", "incident", id, "state", u.State,
 		"request_id", RequestIDFrom(r.Context()))
 	writeJSON(w, r, http.StatusCreated, statusUpdateRow{State: u.State, Text: u.Body, CreatedAt: u.CreatedAt})
+}
+
+type statusPostmortemRequest struct {
+	Text string `json:"text"`
+}
+
+// handleStatusPostmortem writes the account after an incident is resolved.
+func (s *Server) handleStatusPostmortem(w http.ResponseWriter, r *http.Request) {
+	if !s.statusAdminOr401(w, r) {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusNotFound, "not found")
+		return
+	}
+	var req statusPostmortemRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed body")
+		return
+	}
+	text, err := status.CleanPostmortem(req.Text)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "a postmortem needs text, at most 4000 characters")
+		return
+	}
+	err = s.db.SetStatusPostmortem(r.Context(), id, text, time.Now())
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, r, http.StatusNotFound, "not found")
+		return
+	}
+	if errors.Is(err, store.ErrStatusUnresolved) {
+		writeError(w, r, http.StatusConflict, "a postmortem is written after the incident is resolved")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.status.Invalidate()
+	s.log.Info("status postmortem written", "incident", id, "request_id", RequestIDFrom(r.Context()))
+	writeJSON(w, r, http.StatusOK, map[string]any{"written": true})
 }
