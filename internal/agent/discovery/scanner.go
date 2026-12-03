@@ -133,6 +133,11 @@ type Options struct {
 	// a load average in a tight loop would itself be load.
 	IdlePoll time.Duration
 
+	// Exclude are directory names or path prefixes this scanner never
+	// enters, in addition to the names the agent always skips. A bundle's
+	// discovery exclusions are read as well.
+	Exclude []string
+
 	Now func() time.Time
 }
 
@@ -160,6 +165,7 @@ type Scanner struct {
 	findings atomic.Int64
 	errors   atomic.Int64
 	running  atomic.Bool
+	rules    []string
 }
 
 func New(opt Options) *Scanner {
@@ -281,6 +287,7 @@ func (s *Scanner) ScanOnce(ctx context.Context) error {
 func (s *Scanner) scan(ctx context.Context, cp *checkpoint) error {
 	s.running.Store(true)
 	defer s.running.Store(false)
+	s.rules = s.exclusionRules()
 
 	roots := s.opt.Roots
 	if len(roots) == 0 {
@@ -347,9 +354,12 @@ func (s *Scanner) walk(ctx context.Context, root string, cp *checkpoint, batch *
 		}
 
 		if d.IsDir() {
-			if skipDirs[strings.ToLower(d.Name())] {
+			if skipDirs[strings.ToLower(d.Name())] || protocol.DiscoveryExcluded(path, d.Name(), s.rules) {
 				return fs.SkipDir
 			}
+			return nil
+		}
+		if protocol.DiscoveryExcluded(path, d.Name(), s.rules) {
 			return nil
 		}
 
@@ -383,6 +393,16 @@ func (s *Scanner) walk(ctx context.Context, root string, cp *checkpoint, batch *
 		}
 		return nil
 	})
+}
+
+func (s *Scanner) exclusionRules() []string {
+	rules := append([]string{}, s.opt.Exclude...)
+	if s.opt.Bundles != nil {
+		if b := s.opt.Bundles.Bundle(); b != nil {
+			rules = append(rules, b.DiscoveryExclusions...)
+		}
+	}
+	return rules
 }
 
 // pauseWhileBusy blocks while the machine is in use.

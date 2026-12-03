@@ -48,6 +48,7 @@ beforeEach(() => {
   ];
   answers.findings = [];
   answers.labels = [{ id: "l1", name: "SECRET", rank: 4 }];
+  answers.discoveryExclusions = [];
   vi.stubGlobal(
     "ResizeObserver",
     class {

@@ -352,10 +352,11 @@ that was held. A mismatch is reported as not rolled back.
 These can be added later because they sit on the agent or the server. They
 are too large to pretend they are the next commit.
 
-- Disk discovery beyond the current data-at-rest scan: incremental scan,
-  exclusions, throttle, resume, and a map of where sensitive files sit.
-  Still endpoint files the agent can read. Not NAS, not mail stores, not
-  databases.
+- Disk discovery exclusions are named on Data at rest. The scan already
+  resumes, throttles, and lists where sensitive files sit. A directory
+  name or a path is skipped; a pattern that would skip a whole disk is
+  refused. The list rides the next published policy bundle. Still endpoint
+  files the agent can read. Not NAS, not mail stores, not databases.
 - Exact data matching is already a product surface. Indexed document matching
   beyond the current fingerprint is a follow-on, with a size cap.
 - Container image and Kubernetes work only through a registry or cluster API

@@ -507,6 +507,11 @@ type Bundle struct {
 	// built-in label. See docs/features/01-detection-classification.md.
 	Labels []detection.Label `json:"labels,omitempty"`
 
+	// DiscoveryExclusions are directory names and path prefixes the data-at-rest
+	// scan does not enter. Empty means only the agent's built-in skips apply.
+	// A pattern that would skip a whole disk is refused before it is stored.
+	DiscoveryExclusions []string `json:"discovery_exclusions,omitempty"`
+
 	// DestinationGroups are the tenant's named destination groups referenced
 	// from its policies, keyed by slug, and the compiled form of each: the
 	// host patterns and kinds the group carries today. They travel in the

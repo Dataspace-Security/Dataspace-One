@@ -854,6 +854,8 @@ func (s *Server) routes() {
 	// is admin-only and the body is streamed rather than buffered.
 	s.mux.Handle("GET /api/v1/inventory", s.authenticated(s.handleInventory))
 	s.mux.Handle("GET /api/v1/findings", s.authenticated(s.handleListFindings))
+	s.mux.Handle("GET /api/v1/discovery/exclusions", s.authenticated(s.handleDiscoveryExclusions))
+	s.mux.Handle("PUT /api/v1/discovery/exclusions", s.authenticated(s.handlePutDiscoveryExclusions))
 	s.mux.Handle("GET /api/v1/software", s.authenticated(s.handleListSoftware))
 	s.mux.Handle("GET /api/v1/vulnerabilities", s.authenticated(s.handleVulnCatalogue))
 	s.mux.Handle("POST /api/v1/vulnerabilities", s.authenticated(s.handleImportVulnCatalogue))

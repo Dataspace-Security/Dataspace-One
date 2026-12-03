@@ -364,19 +364,24 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 	if err != nil {
 		return store.Bundle{}, fmt.Errorf("bundle: disabled detectors: %w", err)
 	}
+	exclusions, err := s.db.DiscoveryExclusions(ctx, tenantID)
+	if err != nil {
+		return store.Bundle{}, fmt.Errorf("bundle: discovery exclusions: %w", err)
+	}
 
 	return s.signAndRoll(ctx, tenantID, groupID, author, policy.Bundle{
 		Policies:       compiled,
 		DefaultVerdict: policy.Log,
 		// Fail open unless the tenant has explicitly chosen otherwise;
 		// see docs/adr/0004-agent-safety.md.
-		FailOpen:          true,
-		Datasets:          indexes,
-		Fingerprints:      fingerprints,
-		Labels:            labels,
-		CustomDetectors:   specs,
-		DestinationGroups: groups,
-		DisabledDetectors: off,
+		FailOpen:            true,
+		Datasets:            indexes,
+		Fingerprints:        fingerprints,
+		Labels:              labels,
+		CustomDetectors:     specs,
+		DestinationGroups:   groups,
+		DisabledDetectors:   off,
+		DiscoveryExclusions: exclusions,
 	}, store.BundleMeta{Note: note, HonoursCreateIncident: true}, roll)
 }
 
@@ -413,15 +418,16 @@ func (s *Service) Restore(ctx context.Context, tenantID uuid.UUID, version int64
 
 	from := source.Version
 	restored, err = s.signAndRoll(ctx, tenantID, source.DeviceGroupID, author, policy.Bundle{
-		Policies:          old.Policies,
-		DefaultVerdict:    old.DefaultVerdict,
-		FailOpen:          old.FailOpen,
-		Datasets:          old.Datasets,
-		Fingerprints:      old.Fingerprints,
-		Labels:            old.Labels,
-		CustomDetectors:   old.CustomDetectors,
-		DestinationGroups: old.DestinationGroups,
-		DisabledDetectors: old.DisabledDetectors,
+		Policies:            old.Policies,
+		DefaultVerdict:      old.DefaultVerdict,
+		FailOpen:            old.FailOpen,
+		Datasets:            old.Datasets,
+		Fingerprints:        old.Fingerprints,
+		Labels:              old.Labels,
+		CustomDetectors:     old.CustomDetectors,
+		DestinationGroups:   old.DestinationGroups,
+		DisabledDetectors:   old.DisabledDetectors,
+		DiscoveryExclusions: old.DiscoveryExclusions,
 	}, store.BundleMeta{Note: note, RestoredFrom: &from,
 		// The policies are the source's, compiled from whatever their
 		// create_incident said then; restoring a bundle published before
