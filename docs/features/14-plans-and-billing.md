@@ -14,9 +14,9 @@ interface; the ledger does not change shape for it.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 6 |
-| Partial | 1 |
-| Not started | 3 |
+| Shipped | 7 |
+| Partial | 0 |
+| Not started | 4 |
 
 ## Shipped
 
@@ -102,11 +102,8 @@ paid period, and, on a move down, what stops and what is deleted.
 
 SCIM and audit export (listed on Enterprise) do not exist yet, so there is nothing to gate.
 
-## Partial
-
 ### Invoice documents
-`invoices.pdf_url` exists and is always null: nothing renders an invoice. The table's PDF
-button is disabled and says "PDF not generated yet" rather than linking to nothing.
+`GET /api/v1/billing/invoices/{id}/pdf` draws one ledger row, and its metered lines, as a PDF. Owners, admins and auditors can read it. Another workspace's id is not found. An analyst is refused. The list puts that path in `pdf_url` when the column is empty, and the Billing table links it. The PDF names the invoice number, the seats, the amount and the legal name. It does not add a tax line, because the ledger records none. Nothing is stored as a file; the document is drawn when it is requested.
 
 ## Not started
 
