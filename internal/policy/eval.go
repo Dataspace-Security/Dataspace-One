@@ -48,6 +48,9 @@ type Input struct {
 	// reading it means Authenticode, which is not built -- and the API refuses
 	// the selector.
 	Publisher string
+	// MCPProcesses are the process file names in the bundle. Empty means
+	// an agent condition matches nothing.
+	MCPProcesses []string
 	// Signed is whether the process image carries a valid signature, and nil
 	// means nobody checked.
 	//
@@ -587,14 +590,28 @@ func (d DestinationSel) matches(in Input) bool {
 // the rest of the evaluator leans (a dataset the bundle does not carry does not
 // match) and the safe one for a selector that mostly appears in blocking rules:
 // an unverifiable claim stops the rule, it does not widen it.
+func processFile(name string) string {
+	name = strings.TrimSpace(name)
+	if i := strings.LastIndexAny(name, `/\`); i >= 0 {
+		name = name[i+1:]
+	}
+	return name
+}
+
 func (a ApplicationSel) matches(in Input) bool {
 	if a.Signed != nil {
 		if in.Signed == nil || *a.Signed != *in.Signed {
 			return false
 		}
 	}
+	if a.Agent != nil {
+		listed := containsFold(in.MCPProcesses, processFile(in.Process))
+		if *a.Agent != listed {
+			return false
+		}
+	}
 	if len(a.Processes) == 0 && len(a.Publishers) == 0 {
-		return a.Signed != nil
+		return a.Signed != nil || a.Agent != nil
 	}
 	return containsFold(a.Processes, in.Process) || containsFold(a.Publishers, in.Publisher)
 }

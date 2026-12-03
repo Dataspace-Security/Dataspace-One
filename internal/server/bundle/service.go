@@ -372,6 +372,10 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 	if err != nil {
 		return store.Bundle{}, fmt.Errorf("bundle: ai transcript: %w", err)
 	}
+	mcpNames, err := s.db.MCPProcesses(ctx, tenantID)
+	if err != nil {
+		return store.Bundle{}, fmt.Errorf("bundle: mcp processes: %w", err)
+	}
 
 	return s.signAndRoll(ctx, tenantID, groupID, author, policy.Bundle{
 		Policies:       compiled,
@@ -387,6 +391,7 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 		DisabledDetectors:   off,
 		DiscoveryExclusions: exclusions,
 		AITranscript:        transcripts,
+		MCPProcesses:        mcpNames,
 	}, store.BundleMeta{Note: note, HonoursCreateIncident: true}, roll)
 }
 
@@ -426,6 +431,10 @@ func (s *Service) Restore(ctx context.Context, tenantID uuid.UUID, version int64
 	if err != nil {
 		return store.Bundle{}, source, fmt.Errorf("bundle: ai transcript: %w", err)
 	}
+	mcpNames, err := s.db.MCPProcesses(ctx, tenantID)
+	if err != nil {
+		return store.Bundle{}, source, fmt.Errorf("bundle: mcp processes: %w", err)
+	}
 	restored, err = s.signAndRoll(ctx, tenantID, source.DeviceGroupID, author, policy.Bundle{
 		Policies:            old.Policies,
 		DefaultVerdict:      old.DefaultVerdict,
@@ -438,6 +447,7 @@ func (s *Service) Restore(ctx context.Context, tenantID uuid.UUID, version int64
 		DisabledDetectors:   old.DisabledDetectors,
 		DiscoveryExclusions: old.DiscoveryExclusions,
 		AITranscript:        transcripts,
+		MCPProcesses:        mcpNames,
 	}, store.BundleMeta{Note: note, RestoredFrom: &from,
 		// The policies are the source's, compiled from whatever their
 		// create_incident said then; restoring a bundle published before
