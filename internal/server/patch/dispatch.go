@@ -180,7 +180,7 @@ func (s *Service) dispatchTenant(ctx context.Context, tenantID uuid.UUID) (int, 
 			if mwErr != nil {
 				return mwErr
 			}
-			if mw.ID != uuid.Nil && !mw.InWindow(s.now()) {
+			if holdOutsideWindow(mw, s.now(), d.Emergency) {
 				continue
 			}
 			// Fail-safe: a package that is no longer approved, or a missing

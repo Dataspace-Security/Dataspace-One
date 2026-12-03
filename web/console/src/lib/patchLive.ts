@@ -234,6 +234,14 @@ export interface DevicePatchStatus {
   reboot_pending_since?: string;
   reboot_deferrals: number;
   reboot_forced_at?: string;
+  /** The next maintenance window on this device's calendar, when one is set. */
+  next_window?: {
+    name?: string;
+    timezone: string;
+    open: boolean;
+    at: string;
+    label: string;
+  };
   missing_patches: PatchUpdate[];
   excepted_patches: PatchUpdate[];
 }

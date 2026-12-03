@@ -104,10 +104,21 @@ func (s *Service) TriggerInstall(ctx context.Context, tenantID uuid.UUID, actor,
 		}
 
 		now := s.nowStr()
+		held := 0
 		for _, r := range sel {
 			deviceID, err := uuid.Parse(r.ep)
 			if err != nil {
 				continue // not a device-backed endpoint: nothing to command
+			}
+			if !d.Emergency && !res.IgnoreWindow {
+				mw, mwErr := s.windowForEndpoint(ctx, tenantID, r.ep)
+				if mwErr != nil {
+					return mwErr
+				}
+				if holdOutsideWindow(mw, s.now(), false) {
+					held++
+					continue
+				}
 			}
 			payload, err := json.Marshal(protocol.InstallStagedPayload{
 				DeploymentID: deploymentID, PackageID: r.pkg, TriggerID: res.TriggerID,
@@ -125,16 +136,29 @@ func (s *Service) TriggerInstall(ctx context.Context, tenantID uuid.UUID, actor,
 				where deployment_id = $1 and endpoint_id = $2`, deploymentID, r.ep, actor, now); err != nil {
 				return err
 			}
+			details := map[string]any{"deployment": deploymentID, "device": r.ep, "trigger_id": res.TriggerID,
+				"command_id": cmdID.String(), "ignore_window": res.IgnoreWindow, "reason": reason}
+			if d.Emergency {
+				mw, mwErr := s.windowForEndpoint(ctx, tenantID, r.ep)
+				if mwErr != nil {
+					return mwErr
+				}
+				if mw.ID != uuid.Nil && !mw.InWindow(s.now()) {
+					details["bypasses_maintenance_window"] = true
+				}
+			}
 			if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: "target.install_requested", ObjectType: "target",
 				ObjectID: deploymentID + "/" + r.ep, PackageID: r.pkg,
-				Details: map[string]any{"deployment": deploymentID, "device": r.ep, "trigger_id": res.TriggerID,
-					"command_id": cmdID.String(), "ignore_window": res.IgnoreWindow, "reason": reason}}); err != nil {
+				Details: details}); err != nil {
 				return err
 			}
 			res.Endpoints = append(res.Endpoints, r.ep)
 			woken = append(woken, deviceID)
 		}
 		res.Requested = len(res.Endpoints)
+		if res.Requested == 0 && held > 0 {
+			return errf(ErrConflict, "outside the maintenance window; an emergency approval can start it anyway")
+		}
 
 		return s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: "deployment.install_triggered", ObjectType: "deployment",
 			ObjectID: deploymentID, PackageID: d.PackageID,

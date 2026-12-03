@@ -200,6 +200,10 @@ const SENTENCES: Record<string, (d: Detail, e: AuditEntry) => Part[]> = {
   "device.unpin_ring": () => ["Returned a device to its group's ring"],
   "device.query": () => ["Asked a device for its live status"],
   "device_control.reorder": () => ["Reordered the device control rules"],
+  "deployment.activated": (d) =>
+    d?.bypasses_maintenance_window === true
+      ? ["Approved an emergency patch deployment that bypasses the maintenance window"]
+      : ["Approved a patch deployment"],
   "patch.install_halt": () => [
     "Stopped new patch installs for the workspace",
   ],
