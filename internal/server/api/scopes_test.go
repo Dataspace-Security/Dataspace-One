@@ -45,6 +45,7 @@ func TestRequiredScope(t *testing.T) {
 
 		// Patch bundle intake: upload only, nothing else under /patch.
 		{http.MethodPost, "/api/v1/patch/bundles", "patch:intake", true},
+		{http.MethodPost, "/api/v1/patch/held", "patch:intake", true},
 		{http.MethodGet, "/api/v1/patch/bundles", "patch:intake", false},
 		{http.MethodPost, "/api/v1/patch/packages/x/approve", "", false},
 
