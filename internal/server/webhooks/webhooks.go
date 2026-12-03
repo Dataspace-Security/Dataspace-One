@@ -29,6 +29,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -584,6 +585,33 @@ func Sign(secret []byte, ts string, body []byte) string {
 	mac.Write([]byte{'.'})
 	mac.Write(body)
 	return "sha256=" + hex.EncodeToString(mac.Sum(nil))
+}
+
+// MaxSignatureAge is how far a delivery timestamp may be from the receiver's
+// clock. Older than this, or further in the future, is refused.
+const MaxSignatureAge = 5 * time.Minute
+
+// ErrSignature is every reason a delivery does not verify. A bad timestamp
+// and a bad signature are the same answer.
+var ErrSignature = errors.New("webhooks: signature does not verify")
+
+// Verify checks one secret against the signature header. During a rotation
+// the receiver calls it again with the previous secret. The body must be the
+// raw bytes that arrived, not a re-encoded JSON value.
+func Verify(secret []byte, ts string, body []byte, signature string, now time.Time) error {
+	sent, err := strconv.ParseInt(ts, 10, 64)
+	if err != nil {
+		return ErrSignature
+	}
+	when := time.Unix(sent, 0)
+	if when.After(now.Add(MaxSignatureAge)) || now.Sub(when) > MaxSignatureAge {
+		return ErrSignature
+	}
+	want := Sign(secret, ts, body)
+	if subtle.ConstantTimeCompare([]byte(signature), []byte(want)) != 1 {
+		return ErrSignature
+	}
+	return nil
 }
 
 // clipError keeps a dial error readable: the url.Error wrapper repeats the

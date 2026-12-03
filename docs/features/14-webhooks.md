@@ -10,9 +10,9 @@ collector every event".
 
 | Status | Items |
 | --- | --- |
-| Shipped | 1 |
+| Shipped | 2 |
 | Partial | 0 |
-| Not started | 1 |
+| Not started | 0 |
 
 ## Shipped
 
@@ -90,12 +90,13 @@ Remove, the one-time secret panel after a create or rotate, and a Recent deliver
 with a `200 · 180 ms` / `503 · retry 3 of 5` / `503 · parked` / `skipped · paused` pill
 and Retry now on failed rows. Pure helpers in `web/console/src/lib/webhooks.ts`.
 
-## Not started
-
-### Receiver-side verification library
-A small package or snippet per language that verifies the signature and the timestamp
-window. The scheme is one line of HMAC and is documented above; what is missing is the
-copy-paste a bank's script author expects on the page.
+### Receiver check
+`webhooks.Verify` (`internal/server/webhooks`) checks one secret: the timestamp
+is a unix second within five minutes of the receiver's clock, and
+`X-Dataspace-Signature` matches HMAC-SHA256 over the timestamp, a dot, and the
+raw body. A bad clock and a bad signature are the same error. During the 24
+hours after a rotation the receiver calls it again with the previous secret
+and `X-Dataspace-Signature-Previous`. The body is the bytes that arrived.
 
 ## Related pillars
 
