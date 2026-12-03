@@ -805,6 +805,8 @@ func (s *Server) routes() {
 	s.mux.Handle("DELETE /api/v1/patch/packages/{id}", s.authenticated(s.handlePurgePatchPackage))
 	s.mux.Handle("POST /api/v1/patch/packages/{id}/{action}", s.authenticated(s.handlePatchPackageAction))
 	s.mux.Handle("GET /api/v1/patch/deployments", s.authenticated(s.handleListPatchDeployments))
+	s.mux.Handle("GET /api/v1/patch/install-halt", s.authenticated(s.handleGetPatchInstallHalt))
+	s.mux.Handle("POST /api/v1/patch/install-halt", s.authenticated(s.handleSetPatchInstallHalt))
 	s.mux.Handle("POST /api/v1/patch/deployments", s.authenticated(s.handleCreatePatchDeployment))
 	s.mux.Handle("GET /api/v1/patch/deployments/{id}", s.authenticated(s.handleGetPatchDeployment))
 	s.mux.Handle("POST /api/v1/patch/deployments/{id}/{action}", s.authenticated(s.handlePatchDeploymentAction))

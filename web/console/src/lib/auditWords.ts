@@ -200,6 +200,10 @@ const SENTENCES: Record<string, (d: Detail, e: AuditEntry) => Part[]> = {
   "device.unpin_ring": () => ["Returned a device to its group's ring"],
   "device.query": () => ["Asked a device for its live status"],
   "device_control.reorder": () => ["Reordered the device control rules"],
+  "patch.install_halt": () => [
+    "Stopped new patch installs for the workspace",
+  ],
+  "patch.install_resume": () => ["Allowed patch installs to start again"],
   "patch.rule_created": (d) =>
     named("Created patch rule", "Created a patch rule", d),
   "patch.rule_updated": (d) =>

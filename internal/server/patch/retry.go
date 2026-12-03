@@ -13,6 +13,9 @@ import (
 func (s *Service) RetryFailed(ctx context.Context, tenantID uuid.UUID, actor, id string) (int, error) {
 	var retried int
 	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := refuseIfInstallHalted(ctx, tx); err != nil {
+			return err
+		}
 		// Lock the deployment row.
 		scanErr := tx.QueryRow(ctx, `select 1 from patch_deployments where deployment_id = $1 for update`, id).Scan(new(int))
 		if scanErr != nil {

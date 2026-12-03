@@ -99,6 +99,15 @@ func (s *Service) dispatchTenant(ctx context.Context, tenantID uuid.UUID) (int, 
 	var woken []uuid.UUID
 	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		woken = nil
+		halted, err := installHalted(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if halted {
+			// Pending targets stay pending. Assigned and installing targets
+			// are not in this query, so an install already running continues.
+			return nil
+		}
 		rows, err := tx.Query(ctx, `
 			select t.deployment_id, t.endpoint_id, t.package_id, d.max_concurrent,
 			       coalesce(dv.device_group_id, '00000000-0000-0000-0000-000000000000'), coalesce(e.site, '')
