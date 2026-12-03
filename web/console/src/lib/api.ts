@@ -2760,7 +2760,9 @@ export const api = {
         cve: string;
         title: string;
         reported_at: string;
+        known_exploited?: boolean;
       }[];
+      kev_imported: boolean;
     }>("/api/v1/vulnerabilities/findings"),
 
   importVulnCatalogue: (body: {

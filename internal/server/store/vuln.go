@@ -26,6 +26,11 @@ type VulnFinding struct {
 	CVE        string    `json:"cve"`
 	Title      string    `json:"title"`
 	ReportedAt time.Time `json:"reported_at"`
+	// KnownExploited is true when this CVE is in the KEV list the workspace
+	// imported. It is false both when the CVE is absent from that list and
+	// when no list has been imported; the caller must not treat the second
+	// case as "not exploited".
+	KnownExploited bool `json:"known_exploited"`
 }
 
 // ErrNoVulnCatalogue means this workspace has not imported one.
@@ -103,10 +108,13 @@ func (db *DB) VulnFindings(ctx context.Context, tenantID uuid.UUID, limit int) (
 	var out []VulnFinding
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select d.hostname, f.device_id, f.product, f.version, f.cve, f.title, f.reported_at
+			select d.hostname, f.device_id, f.product, f.version, f.cve, f.title, f.reported_at,
+			       k.cve_id is not null
 			from vuln_findings f
 			  join devices d on d.id = f.device_id
-			order by f.reported_at desc, f.cve
+			  left join patch_kev k
+			    on k.tenant_id = f.tenant_id and k.cve_id = upper(f.cve)
+			order by (k.cve_id is not null) desc, f.reported_at desc, f.cve
 			limit $1`, limit)
 		if err != nil {
 			return err
@@ -114,7 +122,7 @@ func (db *DB) VulnFindings(ctx context.Context, tenantID uuid.UUID, limit int) (
 		defer rows.Close()
 		for rows.Next() {
 			var f VulnFinding
-			if err := rows.Scan(&f.Hostname, &f.DeviceID, &f.Product, &f.Version, &f.CVE, &f.Title, &f.ReportedAt); err != nil {
+			if err := rows.Scan(&f.Hostname, &f.DeviceID, &f.Product, &f.Version, &f.CVE, &f.Title, &f.ReportedAt, &f.KnownExploited); err != nil {
 				return err
 			}
 			out = append(out, f)
@@ -122,4 +130,15 @@ func (db *DB) VulnFindings(ctx context.Context, tenantID uuid.UUID, limit int) (
 		return rows.Err()
 	})
 	return out, err
+}
+
+// KEVImported reports whether this workspace has imported a CISA KEV list.
+// A finding that is not flagged is not the same thing as a finding that was
+// checked and was not on the list.
+func (db *DB) KEVImported(ctx context.Context, tenantID uuid.UUID) (bool, error) {
+	var imported bool
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select exists (select 1 from patch_kev_imports)`).Scan(&imported)
+	})
+	return imported, err
 }
