@@ -165,6 +165,9 @@ var tenantScopedTables = []string{
 	"patch_install_halt",
 	// Check-in history (0373). Kept for the tenant's event window.
 	"device_checkins",
+	// The imported vulnerability catalogue and the findings an agent reported
+	// after matching versions it had read (0374).
+	"vuln_catalogue", "vuln_findings",
 	// The package kill switch (0363).
 	"patch_blocklist",
 	// Imported CVSS and EPSS figures (0365). No row means no score was imported.

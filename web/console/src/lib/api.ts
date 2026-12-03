@@ -2659,6 +2659,33 @@ export const api = {
       `/api/v1/devices/${deviceID}/checkins`,
     ).then((r) => r.checkins ?? []),
 
+  vulnCatalogue: () =>
+    request<{ source: string; imported_at: string; record_count: number }>(
+      "/api/v1/vulnerabilities",
+    ),
+
+  vulnFindings: () =>
+    request<{
+      findings: {
+        hostname: string;
+        device_id: string;
+        product: string;
+        version: string;
+        cve: string;
+        title: string;
+        reported_at: string;
+      }[];
+    }>("/api/v1/vulnerabilities/findings"),
+
+  importVulnCatalogue: (body: {
+    source: string;
+    records: { product: string; version: string; cve: string; title: string }[];
+  }) =>
+    request<{ source: string; imported_at: string; record_count: number }>(
+      "/api/v1/vulnerabilities",
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
   quarantinedDevices: () =>
     request<{ devices: Device[] | null }>("/api/v1/devices/quarantined").then(
       (r) => r.devices ?? [],

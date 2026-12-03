@@ -27,16 +27,18 @@ import (
 )
 
 const (
-	enrollPath    = "/api/agent/v1/enroll"
-	renewPath     = "/api/agent/v1/certificate/renew"
-	recoverPath   = "/api/agent/v1/certificate/recover"
-	heartbeatPath = "/api/agent/v1/heartbeat"
-	policyPath    = "/api/agent/v1/policy"
-	eventsPath    = "/api/agent/v1/events"
-	findingsPath  = "/api/agent/v1/findings"
-	softwarePath  = "/api/agent/v1/software"
-	commandsPath  = "/api/agent/v1/commands"
-	approvalsPath = "/api/agent/v1/approvals"
+	enrollPath        = "/api/agent/v1/enroll"
+	renewPath         = "/api/agent/v1/certificate/renew"
+	recoverPath       = "/api/agent/v1/certificate/recover"
+	heartbeatPath     = "/api/agent/v1/heartbeat"
+	policyPath        = "/api/agent/v1/policy"
+	eventsPath        = "/api/agent/v1/events"
+	findingsPath      = "/api/agent/v1/findings"
+	softwarePath      = "/api/agent/v1/software"
+	vulnCataloguePath = "/api/agent/v1/vuln-catalogue"
+	vulnFindingsPath  = "/api/agent/v1/vuln-findings"
+	commandsPath      = "/api/agent/v1/commands"
+	approvalsPath     = "/api/agent/v1/approvals"
 
 	// policyTimeout must exceed the server's long-poll hold, or every poll
 	// looks like a failure to the agent and like a client disconnect to the
@@ -730,4 +732,44 @@ func (c *Client) PublishFindings(ctx context.Context, batch protocol.FindingBatc
 func (c *Client) PublishSoftware(ctx context.Context, report protocol.SoftwareReport) error {
 	var ack protocol.SoftwareReportAck
 	return c.postJSON(ctx, softwarePath, report, &ack, shortTimeout)
+}
+
+// VulnCatalogue downloads the signed catalogue. A 204 means the workspace has
+// not imported one; the agent keeps the last catalogue that verified.
+func (c *Client) VulnCatalogue(ctx context.Context) ([]byte, error) {
+	target := *c.base
+	target.Path = vulnCataloguePath
+	ctx, cancel := context.WithTimeout(ctx, shortTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("client: vulnerability catalogue: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusNoContent {
+		return nil, nil
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("client: vulnerability catalogue: %s", statusDetail(resp))
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 2<<20))
+	if err != nil {
+		return nil, err
+	}
+	return body, nil
+}
+
+// PublishVulnFindings replaces this device's findings. An empty list clears them.
+func (c *Client) PublishVulnFindings(ctx context.Context, findings []protocol.VulnFinding) error {
+	if findings == nil {
+		findings = []protocol.VulnFinding{}
+	}
+	var ack struct {
+		Accepted int `json:"accepted"`
+	}
+	return c.postJSON(ctx, vulnFindingsPath, protocol.VulnFindingReport{Findings: findings}, &ack, shortTimeout)
 }

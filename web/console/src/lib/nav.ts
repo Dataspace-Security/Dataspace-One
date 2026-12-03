@@ -256,6 +256,7 @@ export const SECTIONS: readonly NavSection[] = [
         locked: "Available with Patcher",
       },
       { to: "/software", label: "Software", icon: Package },
+      { to: "/vulnerabilities", label: "Vulnerabilities", icon: Shield },
       {
         // The script library and run history (pages/Scripts.tsx). Readers
         // as the server allows: those who may run scripts, and the auditor.

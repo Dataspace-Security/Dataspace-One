@@ -312,16 +312,14 @@ carries a maintenance window, and an install outside it waits. Cluster
 drain, a database backup and load-balancer changes are not done; the change
 record says they stay manual.
 
-### 20. The agent assesses vulnerabilities on its own machine
+### 20. The agent assesses vulnerabilities on its own machine — done
 
-`dssone-agent` reads the OS, packages and installed applications on that
-endpoint and matches them to a signed vulnerability catalogue the server
-distributed. The page shows the catalogue source, when it was imported, and
-the record count. A finding exists only when the agent read that version on
-that machine. The agent does not scan the network, other hosts or open ports,
-and it does not call NVD. Offline, it uses the last signed catalogue. This
-replaces the open “integrate instead of build” question in
-[features/08-vulnerability-patch-management.md](features/08-vulnerability-patch-management.md).
+The agent matches the OS version it can read, and the packages and
+applications it listed, to a catalogue the workspace imported. The catalogue
+is signed with the policy signing key. The page shows the source, when it
+was imported, and the record count. A finding exists only when that version
+was read on that machine. The agent does not scan the network and does not
+call NVD. Offline, it uses the last catalogue whose signature still verifies.
 
 ### 21. Intune or Jamf posture, read-only
 

@@ -48,6 +48,10 @@ type Options struct {
 	Log       *slog.Logger
 	Now       func() time.Time
 
+	// Assess matches the listed software to the signed vulnerability catalogue.
+	// A failure here does not stop the software report.
+	Assess func(ctx context.Context, items []Item)
+
 	// Interval is how often the inventory is collected and reported. Zero
 	// means DefaultInterval.
 	Interval time.Duration
@@ -89,6 +93,15 @@ func New(opt Options) *Reporter {
 		opt.Interval = DefaultInterval
 	}
 	return &Reporter{opt: opt, kick: make(chan struct{}, 1)}
+}
+
+// SetAssess attaches the vulnerability match. It may be set after New, before
+// Run, once the platform that can read the OS version exists.
+func (r *Reporter) SetAssess(fn func(context.Context, []Item)) {
+	if r == nil {
+		return
+	}
+	r.opt.Assess = fn
 }
 
 // RunNow asks a running reporter to collect and report now (the console's
@@ -164,6 +177,10 @@ func (r *Reporter) runOnce(ctx context.Context) {
 		report.Items = append(report.Items, protocol.SoftwareItem{
 			Name: it.Name, Version: it.Version, Publisher: it.Publisher,
 		})
+	}
+
+	if r.opt.Assess != nil {
+		r.opt.Assess(ctx, items)
 	}
 
 	if err := r.opt.Publisher.PublishSoftware(ctx, report); err != nil {

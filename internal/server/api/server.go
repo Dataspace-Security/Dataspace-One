@@ -850,6 +850,9 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/inventory", s.authenticated(s.handleInventory))
 	s.mux.Handle("GET /api/v1/findings", s.authenticated(s.handleListFindings))
 	s.mux.Handle("GET /api/v1/software", s.authenticated(s.handleListSoftware))
+	s.mux.Handle("GET /api/v1/vulnerabilities", s.authenticated(s.handleVulnCatalogue))
+	s.mux.Handle("POST /api/v1/vulnerabilities", s.authenticated(s.handleImportVulnCatalogue))
+	s.mux.Handle("GET /api/v1/vulnerabilities/findings", s.authenticated(s.handleVulnFindings))
 
 	s.mux.Handle("GET /api/v1/datasets", s.authenticated(s.handleListDatasets))
 	s.mux.Handle("POST /api/v1/datasets", s.authenticated(s.handleUploadDataset))
