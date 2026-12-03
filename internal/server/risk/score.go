@@ -65,6 +65,10 @@ type Input struct {
 	// DestinationsInWindow counts distinct destinations for this person in
 	// 10 minutes, including this event. Zero means the count was not loaded.
 	DestinationsInWindow int
+	// FirstDestination is set when this person has no earlier browser or AI
+	// event to this destination. False means they have one, or the lookup
+	// failed. A failed lookup is not a first time.
+	FirstDestination bool
 	// OffHours is set when the event occurred outside the tenant's working
 	// hours. Weak on its own, useful in combination.
 	OffHours bool
@@ -238,6 +242,10 @@ func Score(in Input) Result {
 	}
 	if p, reason := destinationBurstPoints(in.DestinationsInWindow); p > 0 {
 		factors = append(factors, Factor{"destination_burst", p, reason})
+	}
+	if in.FirstDestination {
+		factors = append(factors, Factor{"first_destination", 10,
+			"first time this person used this destination"})
 	}
 	if in.OffHours {
 		factors = append(factors, Factor{"off_hours", 5, "outside working hours"})

@@ -26,3 +26,18 @@ func (db *DB) DistinctDestinations(ctx context.Context, tenantID uuid.UUID, acto
 	})
 	return n, err
 }
+
+// PriorDestinationEvents counts earlier browser and AI events from this person
+// to this exact destination. The event being scored is not in the table yet.
+func (db *DB) PriorDestinationEvents(ctx context.Context, tenantID uuid.UUID, actor, destination string, at time.Time) (int, error) {
+	var n int
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select count(*) from events
+			where actor_user = $1 and destination_detail = $2
+			  and occurred_at <= $3
+			  and channel in ('browser_upload', 'ai_prompt', 'ai_response')`,
+			actor, destination, at).Scan(&n)
+	})
+	return n, err
+}

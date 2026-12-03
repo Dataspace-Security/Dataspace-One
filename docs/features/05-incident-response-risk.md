@@ -8,7 +8,7 @@ surface, not the detection surface.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 5 |
+| Shipped | 6 |
 | Partial | 1 |
 | Not started | 1 |
 
@@ -96,6 +96,13 @@ computed difference the reader can trust rather than a re-derived guess. No addi
 visible to the same authenticated tenant that can already page through the event list this
 aggregates. No new index -- see the `ListAuditEntries` precedent this codebase already
 follows for a rollup over data nobody has measured the query pattern for yet.
+
+### First time to a destination
+Ten points when this person has no earlier browser-upload, AI-prompt, or
+AI-response event to this exact destination. The event being scored is not
+in the table yet, so a count of zero is a first time. A lookup that fails
+adds nothing: unknown is not a first time. An empty destination adds
+nothing. This is one comparison, not a baseline of normal behaviour.
 
 ## Partial
 
@@ -205,9 +212,10 @@ and actions rather than two hard-wired pairs are still unbuilt.
 Needs a year of event history to be credible, per [docs/ROADMAP.md](../ROADMAP.md) — data
 collection has been running since M1, so the data this would train against already exists;
 the feature itself does not. Baselines normal behaviour per user or role and flags
-deviation (a download spike before resignation, an unusual access hour, a first-time
-destination) as a layer on top of the content-based rules that exist today, which alone
-miss insider risk that never trips a keyword.
+deviation (a download spike before resignation, an unusual access hour) as a layer on
+top of the content-based rules that exist today, which alone miss insider risk that
+never trips a keyword. A first time to one destination is the separate factor above.
+It is not this baseline.
 
 ## Related pillars
 
