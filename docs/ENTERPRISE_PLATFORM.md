@@ -369,8 +369,10 @@ are too large to pretend they are the next commit.
 - A virtual machine is patched by the agent on that machine. Managed
   databases and managed Kubernetes are names read from the cloud API the
   workspace connects. The path is fixed. Nothing is installed.
-- Air-gapped import of a package the operator already has, with signature and
-  hash checked before it enters the catalogue.
+- A package the operator already has enters the catalogue only after its
+  SHA-256 matches and a detached signature under a trusted key verifies.
+  A miss is refused before any catalogue row is written. The row is
+  quarantined, not approved. The upload is capped at 32 MB.
 - Regional package distribution and peer cache. Not until one site’s
   distribution is measured.
 - Scripted automation beyond the signed commands the agent already runs.

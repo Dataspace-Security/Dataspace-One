@@ -98,7 +98,7 @@ func requiredScope(method, path string) (string, bool) {
 		return "devices:read", read
 	case under("/scim/v2"):
 		return "scim", true
-	case path == "/api/v1/patch/bundles", path == "/api/v1/patch/kev":
+	case path == "/api/v1/patch/bundles", path == "/api/v1/patch/kev", path == "/api/v1/patch/held":
 		// Signed bundles and the CISA KEV feed arrive the same way.
 		return "patch:intake", method == http.MethodPost
 	case under("/api/v1/policies"), under("/api/v1/bundles"), under("/api/v1/device-control"):

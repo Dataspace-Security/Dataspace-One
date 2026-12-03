@@ -832,6 +832,7 @@ func (s *Server) routes() {
 	// Bundle intake (owner/admin; an admin API key with patch:intake) and the
 	// tenant's trusted bundle-signing keys it verifies against.
 	s.mux.Handle("POST /api/v1/patch/bundles", s.authenticated(s.handleUploadPatchBundle))
+	s.mux.Handle("POST /api/v1/patch/held", s.authenticated(s.handleImportHeldPackage))
 	s.mux.Handle("GET /api/v1/patch/keys", s.authenticated(s.handleListPatchKeys))
 	s.mux.Handle("POST /api/v1/patch/keys", s.authenticated(s.handleRegisterPatchKey))
 	s.mux.Handle("POST /api/v1/patch/keys/{key_id}/retire", s.authenticated(s.handleRetirePatchKey))
