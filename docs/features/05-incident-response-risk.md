@@ -262,10 +262,11 @@ and actions rather than two hard-wired pairs are still unbuilt. A third
 pair is now wired beside those two: an open incident whose event names a
 secret-shaped detector is marked once (`secret_ticket_at`, migration
 `0393_secret_ticket.sql`) and a webhook ticket is filed to destinations
-that opted into `auto_file_ticket`. The matched text is not sent. It does
-not email anyone and it does not run the escalated playbooks. Reopening
-the incident clears the mark. There is still no general rules engine and
-no automatic quarantine.
+that opted into `auto_file_ticket`. The matched text is not sent. The
+workspace's escalation contacts get a notice that names the incident and
+says liveness is unknown. It does not run the escalated playbooks.
+Reopening the incident clears the mark. There is still no general rules
+engine and no automatic quarantine.
 
 ### User/entity behaviour analytics (UEBA)
 Needs a year of event history to be credible, per [docs/ROADMAP.md](../ROADMAP.md) — data

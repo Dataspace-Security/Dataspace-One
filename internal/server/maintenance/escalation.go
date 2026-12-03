@@ -105,7 +105,7 @@ func escalationSweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, re
 	}
 
 	riskBreached(ctx, db, log, reg, filedThisPass, mail, baseURL, sealer, reach)
-	secretTicket(ctx, db, log, reg, filedThisPass, sealer, reach)
+	secretTicket(ctx, db, log, reg, filedThisPass, mail, baseURL, sealer, reach)
 }
 
 // riskBreached is the SOAR-playbooks gap's second trigger, next to SLA
@@ -147,10 +147,10 @@ func riskBreached(ctx context.Context, db *store.DB, log *slog.Logger, reg *metr
 }
 
 // secretTicket files one webhook ticket when an open incident has a
-// secret-shaped detector match. It does not send an escalation email and it
-// does not run the escalated playbooks. A later pass does not file again
-// until the incident is reopened.
-func secretTicket(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, filedThisPass map[uuid.UUID]bool, sealer pki.Sealer, reach siem.Reach) {
+// secret-shaped detector match, and tells the tenant's escalation contacts.
+// It does not run the escalated playbooks. A later pass does not file or
+// mail again until the incident is reopened.
+func secretTicket(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, filedThisPass map[uuid.UUID]bool, mail mailer.Sender, baseURL string, sealer pki.Sealer, reach siem.Reach) {
 	marked, err := db.MarkSecretTickets(ctx)
 	reg.WorkerPass("secret_ticket", err)
 	if err != nil {
@@ -165,8 +165,42 @@ func secretTicket(ctx context.Context, db *store.DB, log *slog.Logger, reg *metr
 			continue
 		}
 		filedThisPass[b.ID] = true
+		if mail != nil {
+			if full, err := db.GetIncident(ctx, b.TenantID, b.ID); err != nil {
+				log.Warn("secret ticket email: load incident failed", "incident", b.ID, "err", err)
+			} else {
+				full.UserRef = shownUser(ctx, db, sealer, b.TenantID, b.ID, full.UserRef)
+				subject, body := secretTicketEmail(full, baseURL)
+				notifyEscalationContacts(ctx, db, mail, log, b.TenantID, b.ID, subject, body)
+			}
+		}
 		autoFileTickets(ctx, db, log, b.TenantID, b.ID, sealer, reach)
 	}
+}
+
+func secretTicketEmail(full store.Incident, baseURL string) (subject, body string) {
+	subject = fmt.Sprintf("Secret-shaped match: %s incident", full.Severity)
+	who := full.UserRef
+	if who == "" {
+		who = "an unnamed user"
+	}
+	channel := full.Channel
+	if channel == "" {
+		channel = "an unspecified channel"
+	}
+	body = fmt.Sprintf(
+		"An open incident has a secret-shaped detector match. The matched text is not in this notice. Whether the key is still live is unknown.\n\n"+
+			"Severity: %s\n"+
+			"Risk score: %d\n"+
+			"Channel: %s\n"+
+			"User: %s\n"+
+			"Incident ID: %s\n",
+		full.Severity, full.RiskScore, channel, who, full.ID)
+	if baseURL != "" {
+		body += fmt.Sprintf("\nReview it: %s/incidents\n", baseURL)
+	}
+	body += "\nThis is an automated notice from DSS ONE. It is not a missed-deadline notice."
+	return subject, body
 }
 
 // notifyEscalationContacts emails every address a tenant has configured for
