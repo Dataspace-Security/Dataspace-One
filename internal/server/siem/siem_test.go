@@ -1,6 +1,7 @@
 package siem_test
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -757,5 +758,47 @@ func TestSplunkHECNeedsATokenAndReportsRefusals(t *testing.T) {
 	err = sink.Send(context.Background(), "h", []store.Event{event(`C:\a.csv`)})
 	if err == nil || !strings.Contains(err.Error(), "Invalid token") {
 		t.Errorf("err = %v, want Splunk's own reason", err)
+	}
+}
+
+func TestLogScaleHECUsesBearerAndTheIngestPath(t *testing.T) {
+	got := make(chan struct {
+		path, auth string
+		body       []byte
+	}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		got <- struct {
+			path, auth string
+			body       []byte
+		}{r.URL.Path, r.Header.Get("Authorization"), body}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	if _, err := siem.NewSink(siem.Destination{Kind: siem.KindLogScaleHEC, URL: "https://cloud.humio.com", Reach: siem.ReachPublic}); err == nil {
+		t.Fatal("a LogScale destination without a token was accepted")
+	}
+	sink, err := siem.NewSink(siem.Destination{
+		Kind: siem.KindLogScaleHEC, URL: srv.URL, Secret: []byte("ingest-token"), Reach: siem.ReachPrivate,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := sink.Send(context.Background(), "edge-01", []store.Event{event(`C:\a.csv`)}); err != nil {
+		t.Fatal(err)
+	}
+	r := <-got
+	if r.path != "/api/v1/ingest/hec" {
+		t.Fatalf("path = %q", r.path)
+	}
+	if r.auth != "Bearer ingest-token" {
+		t.Fatalf("Authorization = %q", r.auth)
+	}
+	var first map[string]any
+	if err := json.Unmarshal(bytes.Split(bytes.TrimSpace(r.body), []byte("\n"))[0], &first); err != nil {
+		t.Fatal(err)
+	}
+	if first["sourcetype"] != "dataspace:dlp:event" || first["host"] != "edge-01" {
+		t.Fatalf("envelope = %v", first)
 	}
 }

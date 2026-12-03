@@ -64,11 +64,9 @@ type splunkEvent struct {
 	Event      store.Event `json:"event"`
 }
 
-func (s *splunkSink) Send(ctx context.Context, host string, events []store.Event) error {
-	if len(events) == 0 {
-		return nil
-	}
-	// One object per event, newline-separated: HEC's batch format.
+// hecBatch is one JSON object per event, newline-separated, which is the
+// HTTP Event Collector batch. LogScale's HEC ingest takes the same body.
+func hecBatch(host string, events []store.Event) ([]byte, error) {
 	var body bytes.Buffer
 	enc := json.NewEncoder(&body)
 	for _, e := range events {
@@ -80,11 +78,33 @@ func (s *splunkSink) Send(ctx context.Context, host string, events []store.Event
 			Sourcetype: splunkSourcetype,
 			Event:      e,
 		}); err != nil {
-			return err
+			return nil, err
 		}
 	}
+	return body.Bytes(), nil
+}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, &body)
+func hecRefusal(name, status string, reply []byte) error {
+	var r struct {
+		Text string `json:"text"`
+		Code int    `json:"code"`
+	}
+	if json.Unmarshal(reply, &r) == nil && r.Text != "" {
+		return fmt.Errorf("siem: %s refused the batch: %s (code %d, %s)", name, r.Text, r.Code, status)
+	}
+	return fmt.Errorf("siem: %s returned %s: %s", name, status, strings.TrimSpace(string(reply)))
+}
+
+func (s *splunkSink) Send(ctx context.Context, host string, events []store.Event) error {
+	if len(events) == 0 {
+		return nil
+	}
+	body, err := hecBatch(host, events)
+	if err != nil {
+		return err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.url, bytes.NewReader(body))
 	if err != nil {
 		return err
 	}
@@ -99,16 +119,7 @@ func (s *splunkSink) Send(ctx context.Context, host string, events []store.Event
 	defer resp.Body.Close()
 	reply, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 	if resp.StatusCode >= 300 {
-		// HEC says why ("Invalid token", "Incorrect index"); that is what the
-		// console should show on the destination.
-		var r struct {
-			Text string `json:"text"`
-			Code int    `json:"code"`
-		}
-		if json.Unmarshal(reply, &r) == nil && r.Text != "" {
-			return fmt.Errorf("siem: Splunk HEC refused the batch: %s (code %d, %s)", r.Text, r.Code, resp.Status)
-		}
-		return fmt.Errorf("siem: Splunk HEC returned %s: %s", resp.Status, strings.TrimSpace(string(reply)))
+		return hecRefusal("Splunk HEC", resp.Status, reply)
 	}
 	return nil
 }
