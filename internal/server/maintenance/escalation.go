@@ -147,9 +147,11 @@ func riskBreached(ctx context.Context, db *store.DB, log *slog.Logger, reg *metr
 }
 
 // secretTicket files one webhook ticket when an open incident has a
-// secret-shaped detector match, and tells the tenant's escalation contacts.
-// It does not run the escalated playbooks. A later pass does not file or
-// mail again until the incident is reopened.
+// secret-shaped detector match, and tells the tenant's escalation contacts
+// and the notification inbox. The ticket is skipped when this same pass
+// already filed one. The notice is not skipped. It does not run the
+// escalated playbooks. A later pass does not repeat any of this until the
+// incident is reopened.
 func secretTicket(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, filedThisPass map[uuid.UUID]bool, mail mailer.Sender, baseURL string, sealer pki.Sealer, reach siem.Reach, notifier *notify.Service) {
 	marked, err := db.MarkSecretTickets(ctx)
 	reg.WorkerPass("secret_ticket", err)
@@ -161,10 +163,6 @@ func secretTicket(ctx context.Context, db *store.DB, log *slog.Logger, reg *metr
 		log.Info("incidents with a secret-shaped match", "count", len(marked))
 	}
 	for _, b := range marked {
-		if filedThisPass[b.ID] {
-			continue
-		}
-		filedThisPass[b.ID] = true
 		notifier.Emit(ctx, b.TenantID, notify.IncidentSecretMatch, notify.Payload{
 			Title: "Secret-shaped match",
 			Body:  "An open incident has a secret-shaped detector match. The matched text is not in this notice. Whether the key is still live is unknown.",
@@ -179,6 +177,10 @@ func secretTicket(ctx context.Context, db *store.DB, log *slog.Logger, reg *metr
 				notifyEscalationContacts(ctx, db, mail, log, b.TenantID, b.ID, subject, body)
 			}
 		}
+		if filedThisPass[b.ID] {
+			continue
+		}
+		filedThisPass[b.ID] = true
 		autoFileTickets(ctx, db, log, b.TenantID, b.ID, sealer, reach)
 	}
 }
