@@ -2826,6 +2826,9 @@ export const api = {
   seenAIHosts: () =>
     request<{ hosts: { host: string; prompts: number }[] }>("/api/v1/ai-hosts-seen"),
 
+  aiGovernance: () =>
+    request<{ hosts: { host: string; prompts: number; tier?: string }[] }>("/api/v1/ai-governance"),
+
   aiTranscript: () => request<{ enabled: boolean }>("/api/v1/ai-transcript"),
 
   saveAITranscript: (enabled: boolean) =>

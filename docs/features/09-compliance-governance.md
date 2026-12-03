@@ -8,9 +8,9 @@ satisfied by more than a probe can actually support.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 9 |
+| Shipped | 10 |
 | Partial | 1 |
-| Not started | 1 |
+| Not started | 0 |
 
 ## Shipped
 
@@ -229,6 +229,13 @@ cookie jar the way a real click would), confirmed the PDF header, trailer, and x
 all well-formed, and confirmed the extracted page text carries the tenant's name, the real
 control text, and real evidence strings -- not a placeholder.
 
+### AI destinations
+`GET /api/v1/ai-governance` lists hosts already named on an AI prompt or
+response, with the enterprise or consumer label when the workspace set one.
+A host with no label says the tier is unknown. It does not record a vendor
+contract, and it does not record which data was sent. A host the agent never
+saw is absent.
+
 ## Partial
 
 ### Independent security audit and a disclosed vulnerability-reporting process
@@ -239,14 +246,6 @@ where the operational half of this gap lives. `[~]`, not `[x]`, here too: the au
 an independent, third-party pentest or security audit — is still not done, and is the kind
 of evidence a bank's own procurement security review asks for before this pillar's own
 compliance-probe mechanism becomes relevant to them at all.
-
-## Not started
-
-### AI-governance framework
-EU AI Act-shaped: which data went into which AI vendor, under what contract terms. Needs
-the egress proxy and vendor-risk feed in [03-ai-native-dlp.md](03-ai-native-dlp.md) to have
-data to evidence — this pillar's job would be a new framework mapping against that data,
-using the same probe mechanism already proven above, not a new evidencing subsystem.
 
 ## Related pillars
 
