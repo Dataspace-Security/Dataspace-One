@@ -9,9 +9,9 @@ verdict is delivered back.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 12 |
+| Shipped | 13 |
 | Partial | 0 |
-| Not started | 7 |
+| Not started | 6 |
 
 ## Shipped
 
@@ -193,6 +193,14 @@ which returns `{"names":[...]}`. Up to 100 names are kept. A value is not a
 field of that response, so it is not stored. A failed read keeps the previous
 names. The token is sealed and is not returned. Nothing is rotated.
 
+### Cloud location names
+`internal/server/saasloc`, migration `0390_saas_locations.sql`, Settings → Cloud locations.
+The workspace names a host. The only read is `GET /v1/saas-locations?limit=100`,
+which returns `{"names":[...]}`. Up to 100 names are kept. A file is not a
+field of that response, so it is not stored. A failed read keeps the previous
+names. This is not Drive, SharePoint, Salesforce, or Slack, and it does not
+read the files in a location.
+
 ## Not started
 
 ### Network / inline proxy DLP
@@ -205,13 +213,6 @@ proxy for AI traffic first, rather than general network DLP, is the deliberate s
 Explicitly out of scope. This product inspects at the endpoint mail client (the Outlook
 add-in and webmail in the browser, above), not in transit — a different integration
 point (Exchange/Gmail transport rules) with a different buyer.
-
-### Cloud/SaaS API scanning
-Drive, SharePoint, Salesforce, Slack, Confluence. No code. Needs: one connector per vendor
-against that vendor's own security/DLP API (Google Workspace Alert Center, Microsoft Graph
-security API, Salesforce Event Monitoring), reusing the shared detection engine on
-whatever content each API returns — the same engine, a new content source, not a new
-detection subsystem.
 
 ### Database / object-storage DSPM
 S3, RDS, warehouses (Snowflake, BigQuery). Explicitly out of scope; ADR-0007 keeps

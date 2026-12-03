@@ -2858,6 +2858,27 @@ export const api = {
 
   readVectors: () => request<{ read: number }>("/api/v1/vectors/read", { method: "POST" }),
 
+  saasSource: () =>
+    request<{
+      connected: boolean;
+      names: string[];
+      connection?: {
+        base_url: string;
+        connected_at: string;
+        last_read_at?: string;
+        last_error?: string;
+        read_count: number;
+      };
+    }>("/api/v1/saas"),
+
+  saveSaaSSource: (body: { base_url: string; token: string }) =>
+    request<{ connected: boolean }>("/api/v1/saas", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+
+  readSaaS: () => request<{ read: number }>("/api/v1/saas/read", { method: "POST" }),
+
   screenSample: (text: string) =>
     request<{ label: string; counts: Record<string, number>; match_count: number; truncated: boolean }>(
       "/api/v1/screen",

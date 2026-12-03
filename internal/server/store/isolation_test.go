@@ -188,6 +188,8 @@ var tenantScopedTables = []string{
 	"ai_transcripts",
 	// Vector index names (0389). Not the vectors.
 	"vector_source", "vector_names",
+	// Cloud location names (0390). Not the files.
+	"saas_source", "saas_names",
 	// One claimed trial or dunning email (0383).
 	"account_notices",
 	// Directories the data-at-rest scan does not enter (0377).

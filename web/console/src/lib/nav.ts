@@ -428,6 +428,14 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "Read vector index names. Does not read vectors or embedded text.",
       },
       {
+        to: "/settings/saas",
+        label: "Cloud locations",
+        icon: Cloud,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "Read drive and site names. Does not read the files in them.",
+      },
+      {
         to: "/ticketing",
         label: "Ticketing",
         icon: Ticket,
