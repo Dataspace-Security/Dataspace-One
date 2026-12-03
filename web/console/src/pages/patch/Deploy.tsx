@@ -18,6 +18,7 @@ import {
   localToRFC3339,
   overdueCount,
   parseRings,
+  targetFailureLine,
   targetStateLabel,
   targetStateTone,
   triggerLabel,
@@ -576,13 +577,22 @@ function DeploymentDetail({
       {targets.length === 0 ? (
         <EmptyState>No devices are targeted yet.</EmptyState>
       ) : (
-        <TargetTable targets={targets} />
+        <TargetTable
+          targets={targets}
+          rollbackUnsupported={d.rollback_unsupported}
+        />
       )}
     </div>
   );
 }
 
-function TargetTable({ targets }: { targets: PatchTarget[] }) {
+function TargetTable({
+  targets,
+  rollbackUnsupported,
+}: {
+  targets: PatchTarget[];
+  rollbackUnsupported: string;
+}) {
   return (
     <div className={TABLE_CARD}>
       <table className="table-cards" data-cards="lines">
@@ -600,14 +610,19 @@ function TargetTable({ targets }: { targets: PatchTarget[] }) {
         <tbody>
           {targets.map((t) => {
             const pct = downloadPercent(t.bytes_done, t.bytes_total);
+            const failure = targetFailureLine(
+              t.state,
+              t.detail,
+              rollbackUnsupported,
+            );
             return (
               <tr key={`${t.deployment_id}:${t.endpoint_id}`}>
                 <td data-label="Device" data-card="title">
                   {t.hostname || t.endpoint_id}
-                  {t.detail ? (
-                    <div className="text-xs text-muted-foreground">
-                      {t.detail}
-                    </div>
+                  {failure ? (
+                    <div className="text-xs text-muted-foreground">{failure}</div>
+                  ) : t.detail ? (
+                    <div className="text-xs text-muted-foreground">{t.detail}</div>
                   ) : null}
                 </td>
                 <td data-label="Ring" data-card="meta" className="num">

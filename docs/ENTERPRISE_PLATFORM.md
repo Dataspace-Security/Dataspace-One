@@ -215,12 +215,13 @@ not match. They classify as Restricted. Automatic classification still does
 not emit Highly Restricted. Recorded in
 [features/01-detection-classification.md](features/01-detection-classification.md).
 
-### 9. Patch failure reason on the deployment
+### 9. Patch failure reason on the deployment — done
 
-Where a device ends failed, the deployment row shows the classified reason
-(not applicable, signature, hash, disk, timeout, reboot pending, verification
-mismatch, retry exhausted) and the recovery path the package declared. Empty
-reason is a bug, not a blank cell.
+A device that failed, is not applicable, or is waiting for reboot shows a
+class (not applicable, signature, hash, disk, timeout, reboot pending,
+verification mismatch, retry exhausted, or no reason reported) plus the
+agent's text and the package's recovery limit. An empty detail is still a
+sentence. `targetFailureLine` in `web/console/src/lib/patch.ts`.
 
 ### 10. Offline policy and spool, stated on the device
 
