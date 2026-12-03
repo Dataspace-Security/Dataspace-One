@@ -34,8 +34,9 @@ import (
 
 // Ring modes a deployment can have.
 const (
-	RingModeGroups = "groups"
-	RingModeFleet  = "fleet"
+	RingModeGroups  = "groups"
+	RingModeFleet   = "fleet"
+	RingModeServers = "servers"
 )
 
 // Promotion defaults.
@@ -57,6 +58,13 @@ const (
 // store.Ring* index.
 var fleetRingNames = [...]string{"pilot", "canary", "early", "broad", "general"}
 
+// ServerRingGroup is the group token of a machine tagged server.
+const ServerRingGroup = "tag:server"
+
+// serverManualSteps is what this deployment does not do. The change record
+// carries it so the operator writes those steps down themselves.
+const serverManualSteps = "Cluster drain, a database backup and load-balancer changes stay manual. Record them on this change; the deployment does not do them."
+
 // FleetRingGroup is the group token of a fleet ring ("ring:pilot").
 func FleetRingGroup(ring int) string {
 	if ring < 0 || ring >= len(fleetRingNames) {
@@ -77,13 +85,15 @@ func FleetRings() []Ring {
 
 // ringGroups is the endpoint's groups plus its fleet ring token.
 func (e Endpoint) ringGroups() []string {
-	g := FleetRingGroup(e.FleetRing)
-	if g == "" {
-		return e.Groups
-	}
-	out := make([]string, 0, len(e.Groups)+1)
+	out := make([]string, 0, len(e.Groups)+2)
 	out = append(out, e.Groups...)
-	return append(out, g)
+	if g := FleetRingGroup(e.FleetRing); g != "" {
+		out = append(out, g)
+	}
+	if e.Server {
+		out = append(out, ServerRingGroup)
+	}
+	return out
 }
 
 // gated reports whether promotion is decided by the soak/success gate rather
@@ -113,8 +123,16 @@ func (n *NewDeployment) applyPromotion() []string {
 		if n.Speed == "" {
 			n.Speed = rollout.SpeedStandard
 		}
+	case RingModeServers:
+		n.Rings = []Ring{{Name: "Servers", Groups: []string{ServerRingGroup}}}
+		if n.MaxConcurrent <= 0 {
+			n.MaxConcurrent = 1
+		}
+		if n.WindowStart == "" || n.WindowEnd == "" {
+			errs = append(errs, "a server ring needs a maintenance window")
+		}
 	default:
-		errs = append(errs, "ring_mode must be groups or fleet")
+		errs = append(errs, "ring_mode must be groups, fleet or servers")
 	}
 	if !rollout.ValidSpeed(n.Speed) {
 		errs = append(errs, "speed must be standard, cautious or emergency")

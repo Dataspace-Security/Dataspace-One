@@ -304,12 +304,13 @@ name) has the same three lines, and the check is the version read back.
 BIOS, motherboard firmware and GPU firmware are not rows, and approving one
 is refused.
 
-### 19. Server ring
+### 19. Server ring — done
 
-A deployment ring whose members are tagged servers, with a maintenance window
-and a concurrency of one unless the operator raises it. No cluster drain, no
-database backup check, no load-balancer integration in this item. Those stay
-manual steps recorded on the change.
+A deployment with ring mode `servers` includes only devices tagged server.
+Concurrency is one unless the operator sets a higher number. The deployment
+carries a maintenance window, and an install outside it waits. Cluster
+drain, a database backup and load-balancer changes are not done; the change
+record says they stay manual.
 
 ### 20. The agent assesses vulnerabilities on its own machine
 

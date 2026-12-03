@@ -855,7 +855,9 @@ function CreateDeployment({
   const existingDeps = useAsync(() => api.patchDeployments(), []);
   const [packageId, setPackageId] = useState(initialPackageId ?? "");
   const [name, setName] = useState("");
-  const [ringMode, setRingMode] = useState<"fleet" | "groups">("fleet");
+  const [ringMode, setRingMode] = useState<"fleet" | "groups" | "servers">(
+    "fleet",
+  );
   const [speed, setSpeed] = useState("standard");
   const [operation, setOperation] = useState("install");
   const [ringsText, setRingsText] = useState("");
@@ -903,11 +905,13 @@ function CreateDeployment({
     !forcedAdminOnly &&
     !deadline;
   const fleet = ringMode === "fleet";
+  const servers = ringMode === "servers";
   const needsJustification = emergency || rollback;
   const ready =
     packageId !== "" &&
     name.trim() !== "" &&
-    (fleet || rings.length > 0) &&
+    (fleet || servers || rings.length > 0) &&
+    (!servers || (windowStart !== "" && windowEnd !== "")) &&
     !needsDeadline &&
     (!needsJustification || justification.trim() !== "");
 
@@ -915,7 +919,7 @@ function CreateDeployment({
     const body: PatchNewDeployment = {
       package_id: packageId,
       name: name.trim(),
-      rings: fleet ? [] : rings,
+      rings: fleet || servers ? [] : rings,
       ring_mode: ringMode,
       speed: fleet ? speed : "",
       max_failure_pct: 20,
@@ -1006,7 +1010,9 @@ function CreateDeployment({
           <label htmlFor="dep-ringmode">Rings</label>
           <Select
             value={ringMode}
-            onValueChange={(v) => setRingMode(v as "fleet" | "groups")}
+            onValueChange={(v) =>
+              setRingMode(v as "fleet" | "groups" | "servers")
+            }
           >
             <SelectTrigger id="dep-ringmode" className="w-full">
               <SelectValue />
@@ -1018,9 +1024,20 @@ function CreateDeployment({
               <SelectItem value="groups">
                 Named rings of device groups
               </SelectItem>
+              <SelectItem value="servers">
+                Servers: machines tagged server, one at a time
+              </SelectItem>
             </SelectContent>
           </Select>
         </div>
+        {servers ? (
+          <p className="text-xs text-muted-foreground sm:col-span-2">
+            Only machines tagged server. One install at a time unless
+            concurrency is raised. A maintenance window is required. Cluster
+            drain, a database backup and load-balancer changes stay manual
+            and are recorded on the change.
+          </p>
+        ) : null}
         {fleet ? (
           <div className="field">
             <label htmlFor="dep-speed">Speed</label>

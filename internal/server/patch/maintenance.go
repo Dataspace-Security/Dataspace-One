@@ -280,6 +280,24 @@ func (m MaintenanceWindow) NextOpen(now time.Time) (at time.Time, open, ok bool)
 
 // holdOutsideWindow is true when a non-emergency install must wait.
 // An emergency deployment is the audited bypass; no window means nothing to wait for.
+func (d Deployment) windowHold(now time.Time) bool {
+	if d.Emergency || d.WindowStart == "" || d.WindowEnd == "" {
+		return false
+	}
+	days := d.WindowDays
+	if len(days) == 0 {
+		days = []string{"mon", "tue", "wed", "thu", "fri", "sat", "sun"}
+	}
+	mw := MaintenanceWindow{
+		ID:          uuid.MustParse("ffffffff-ffff-ffff-ffff-ffffffffffff"),
+		WindowStart: d.WindowStart, WindowEnd: d.WindowEnd,
+		Days: days, Timezone: d.WindowTZ,
+	}
+	return holdOutsideWindow(mw, now, false)
+}
+
+// holdOutsideWindow is true when a non-emergency install must wait.
+// An emergency deployment is the audited bypass; no window means nothing to wait for.
 func holdOutsideWindow(mw MaintenanceWindow, now time.Time, emergency bool) bool {
 	if emergency || mw.ID == uuid.Nil {
 		return false
