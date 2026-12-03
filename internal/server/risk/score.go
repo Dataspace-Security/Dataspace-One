@@ -52,6 +52,10 @@ type Input struct {
 	// imported leaving list. A missing list is false, which is unknown, not
 	// "still employed".
 	Leaving bool
+	// AIPromptsInHour counts this person's AI prompts in the last hour,
+	// including the one being scored. Zero means the count was not loaded.
+	// It does not mean the person sent none.
+	AIPromptsInHour int
 	// OffHours is set when the event occurred outside the tenant's working
 	// hours. Weak on its own, useful in combination.
 	OffHours bool
@@ -212,6 +216,9 @@ func Score(in Input) Result {
 	if p, reason := volumePoints(in.EventCount); p > 0 {
 		factors = append(factors, Factor{"volume", p, reason})
 	}
+	if p, reason := aiPromptPoints(in.AIPromptsInHour); p > 0 {
+		factors = append(factors, Factor{"ai_prompt_hour", p, reason})
+	}
 	if in.OffHours {
 		factors = append(factors, Factor{"off_hours", 5, "outside working hours"})
 	}
@@ -252,6 +259,13 @@ func volumePoints(count int) (int, string) {
 	default:
 		return 0, ""
 	}
+}
+
+func aiPromptPoints(count int) (int, string) {
+	if count < 50 {
+		return 0, ""
+	}
+	return 10, "50 or more AI prompts from this person in the last hour"
 }
 
 // exactMatchPoints scores confirmed hits against the tenant's own records.
