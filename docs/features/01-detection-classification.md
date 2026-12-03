@@ -184,6 +184,15 @@ real agent over mTLS — both upload → bundle-compile → label-raise paths we
 to end against a real server and a real Postgres instance instead, including reading the
 compiled bundle's own signed payload back to confirm the filter is actually embedded in it.
 
+A long reference also keeps exact hashes of its passages (`internal/fingerprint/passages.go`,
+migration `0378_fingerprint_passages.sql`). At most 2,048 passages, each 48 words, spread
+across the document so the cap is not only the opening pages. Two of those passages found
+in a file raise it to Restricted even when they are far less than half the document. One
+passage does not. The similarity fraction is unchanged, so a policy that asks for most of
+the document still asks for that. A fingerprint uploaded before this column has no passages
+and matches by shingles only. The 8 MB upload and inspection cap is unchanged: text past
+it is neither indexed nor read.
+
 ## Partial
 
 ### OCR / ML classification

@@ -79,6 +79,10 @@ type Index struct {
 	Bits   []byte `json:"bits"`
 	Hashes int    `json:"hashes"`
 	Salt   []byte `json:"salt"`
+	// Passages are exact hashes of verbatim sections, spread across the
+	// document and capped. Empty on an index built before that existed.
+	// The words are not recoverable from them. See passages.go.
+	Passages []byte `json:"passages,omitempty"`
 }
 
 // edmIndex reconstructs the internal/edm.Index this Index wraps, for the one
@@ -92,6 +96,10 @@ type Builder struct {
 	name     string
 	inner    *edm.Builder
 	shingles int
+	salt     []byte
+	// raw holds one hash per distinct passage, in order. Hashes only.
+	raw  [][]byte
+	seen map[string]struct{}
 }
 
 // NewBuilder sizes a filter for the expected number of shingles.
@@ -104,7 +112,7 @@ func NewBuilder(name string, expectedShingles int, salt []byte) (*Builder, error
 	if err != nil {
 		return nil, err
 	}
-	return &Builder{name: name, inner: inner}, nil
+	return &Builder{name: name, inner: inner, salt: append([]byte(nil), salt...)}, nil
 }
 
 // AddText shingles the given text and indexes every distinct shingle.
@@ -125,6 +133,7 @@ func (b *Builder) AddText(text string) {
 			b.shingles++
 		}
 	}
+	b.addPassages(ws)
 }
 
 // Shingles is how many distinct shingles have been indexed so far. Used by
@@ -140,6 +149,7 @@ func (b *Builder) Build() Index {
 	return Index{
 		Name: b.name, Shingles: b.shingles,
 		Bits: idx.Bits, Hashes: idx.Hashes, Salt: idx.Salt,
+		Passages: samplePassages(b.raw),
 	}
 }
 

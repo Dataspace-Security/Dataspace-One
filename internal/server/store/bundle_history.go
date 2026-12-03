@@ -226,7 +226,7 @@ func (db *DB) FingerprintDigests(ctx context.Context, tenantID uuid.UUID) ([]Fin
 	var out []FingerprintDigest
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select name, shingles, hashes, sha256(bits)
+			select name, shingles, hashes, sha256(bits || passages)
 			from fingerprints
 			order by name`)
 		if err != nil {
