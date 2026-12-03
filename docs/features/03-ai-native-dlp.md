@@ -8,9 +8,9 @@ of it is invisible to a product built only around files and USB drives.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 3 |
+| Shipped | 4 |
 | Partial | 1 |
-| Not started | 13 |
+| Not started | 12 |
 
 ## Shipped
 
@@ -82,6 +82,13 @@ Detective, not preventive, and deliberately so rather than by oversight:
   a reply to a prompt typed before the extension loaded — may not be watched for and so may
   be missed.
 
+### Local model programs
+`IsLocalModelProcess` names Ollama, LM Studio and `llama-server` by the whole
+process name. On Windows, a clipboard change while one of those is the
+foreground process is reported as an AI prompt, the same way a ChatGPT desktop
+copy is. It is recorded, not blocked. The collector does not open the model
+file or the documents that program has open. `python.exe` is not on the list.
+
 ## Partial
 
 ### Desktop AI clients
@@ -151,13 +158,6 @@ network-DLP product. Needs: an explicit-proxy or transparent-proxy component the
 or the endpoint is configured to route through, TLS interception scoped narrowly to a
 named set of AI-vendor destinations (not a general MITM capability), and the same
 detection/policy pipeline every other channel already shares.
-
-### Local and self-hosted model runtimes
-Ollama, LM Studio, an on-prem inference server. A different shape of risk from a cloud
-vendor: the exposure is a local model file or a local port, not a destination domain, so
-the assistant-host list and the planned egress proxy both miss it entirely. Needs a
-collector that recognises a local inference server process and the files it reads (a
-model checkpoint, an internal document mounted as a RAG source for it).
 
 ### Autonomous AI browser agents / computer-use tools
 An agent that drives a browser itself across many pages and clicks, rather than one prompt

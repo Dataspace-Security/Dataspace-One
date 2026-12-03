@@ -138,7 +138,7 @@ func (c *ClipboardCollector) Run(ctx context.Context, out chan<- collector.Obser
 // listener, not a polled sequence number), a larger change than this slice
 // attempts -- named here so it is a known gap, not a discovered one.
 func (c *ClipboardCollector) classifyChannel() string {
-	if IsAIDesktopProcess(c.foregroundProcess(), DefaultAIDesktopProcesses) {
+	if IsAIDesktopProcess(c.foregroundProcess(), DefaultAIDesktopProcesses) || IsLocalModelProcess(c.foregroundProcess()) {
 		return collector.ChannelAIPrompt
 	}
 	return collector.ChannelClipboard
