@@ -428,6 +428,12 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 	if identifiers, err := s.db.PrivilegedUsers(ctx, device.TenantID); err == nil {
 		privileged = NewPrivilegedUsers(identifiers)
 	}
+	// Same match rule as a privileged identifier: the whole actor string,
+	// lower-cased. A failed read scores as if nobody is leaving.
+	leaving := PrivilegedUsers{}
+	if emails, err := s.db.HREmails(ctx, device.TenantID); err == nil {
+		leaving = NewPrivilegedUsers(emails)
+	}
 
 	// Tiered mode only: events destined for the lake and nowhere else.
 	var lakeOnly []lake.Record
@@ -480,7 +486,7 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 			}
 		}
 
-		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged))
+		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged, leaving))
 		if err != nil {
 			// A storage failure is ours, not the agent's. Do not acknowledge
 			// it: the agent keeps the event spooled and tries again.
@@ -716,7 +722,7 @@ func dedupeKey(ev store.IncomingEvent) string {
 
 // scorerFor returns the risk function for an event. It runs inside the ingest
 // transaction with the incident's running count, so volume is reflected.
-func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, privileged PrivilegedUsers) store.ScoreFunc {
+func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, privileged, leaving PrivilegedUsers) store.ScoreFunc {
 	return func(eventCount int) (int, json.RawMessage) {
 		result := risk.Score(risk.Input{
 			Label:       ev.Label,
@@ -733,6 +739,7 @@ func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, p
 			ExactRecords:   datasetRecords(raw.Datasets),
 			OffHours:       hours.IsOutside(ev.OccurredAt),
 			PrivilegedUser: privileged.Matches(ev.ActorUser),
+			Leaving:        leaving.Matches(ev.ActorUser),
 		})
 
 		// Marshalling cannot fail for this shape, and a scoring error must not

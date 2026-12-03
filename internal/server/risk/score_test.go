@@ -329,3 +329,22 @@ func TestChannelFactorUsesTheChannelsName(t *testing.T) {
 	}
 	t.Fatal("no channel factor")
 }
+
+func TestAPersonOnTheLeavingListScoresHigher(t *testing.T) {
+	base := risk.Input{Label: "INTERNAL", Channel: "clipboard"}
+	plain := risk.Score(base)
+	base.Leaving = true
+	marked := risk.Score(base)
+	if marked.Score != plain.Score+15 {
+		t.Fatalf("score %d, want %d", marked.Score, plain.Score+15)
+	}
+	found := false
+	for _, f := range marked.Factors {
+		if f.Name == "leaving" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("no leaving factor")
+	}
+}

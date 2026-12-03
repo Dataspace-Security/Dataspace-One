@@ -10,7 +10,7 @@ is a connector rather than a new subsystem.
 | --- | --- |
 | Shipped | 3 |
 | Partial | 1 |
-| Not started | 2 |
+| Not started | 1 |
 
 ## Shipped
 
@@ -106,12 +106,6 @@ count alone. A webhook destination is refused there, since its only test would b
 
 ## Not started
 
-### HR/IAM feed
-Okta, Entra, Workday. Covered in
-[10-identity-access-administration.md](10-identity-access-administration.md), where it
-belongs as an identity-context integration; listed here too since it is, structurally, the
-same kind of external connector as everything else in this pillar.
-
 ### Label interop with Purview/Workspace
 Covered in [01-detection-classification.md](01-detection-classification.md). Reading and
 writing a customer's existing sensitivity labels rather than this product inventing a
@@ -122,6 +116,6 @@ parallel taxonomy.
 - [05-incident-response-risk.md](05-incident-response-risk.md) — SOAR playbooks, the
   primary consumer of a ticketing integration
 - [10-identity-access-administration.md](10-identity-access-administration.md) — the
-  HR/IAM feed's actual home
+  leaving-list read lives there and is counted there, not again here
 - [01-detection-classification.md](01-detection-classification.md) — label interop's
   actual home

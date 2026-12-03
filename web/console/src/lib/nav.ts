@@ -23,6 +23,7 @@ import {
   Laptop,
   Box,
   Cloud,
+  UserMinus,
   Library,
   Network,
   Package,
@@ -369,6 +370,14 @@ export const SECTIONS: readonly NavSection[] = [
         roles: ADMINS,
         group: "Integrations",
         hint: "Read managed database and Kubernetes names. Does not install packages.",
+      },
+      {
+        to: "/settings/leavers",
+        label: "People leaving",
+        icon: UserMinus,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "Read email addresses of people who are leaving. Does not write to a directory.",
       },
       {
         to: "/ticketing",
