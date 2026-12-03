@@ -22,6 +22,7 @@ import {
   KeyRound,
   Laptop,
   Box,
+  Cloud,
   Library,
   Network,
   Package,
@@ -360,6 +361,14 @@ export const SECTIONS: readonly NavSection[] = [
         roles: ADMINS,
         group: "Integrations",
         hint: "Read a registry catalogue or a Kubernetes pod list. Does not SSH.",
+      },
+      {
+        to: "/settings/cloud",
+        label: "Cloud",
+        icon: Cloud,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "Read managed database and Kubernetes names. Does not install packages.",
       },
       {
         to: "/ticketing",

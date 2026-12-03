@@ -691,6 +691,10 @@ func (s *Server) routes() {
 	s.mux.Handle("PUT /api/v1/images", s.authenticated(s.handlePutImages))
 	s.mux.Handle("DELETE /api/v1/images", s.authenticated(s.handleDeleteImages))
 	s.mux.Handle("POST /api/v1/images/read", s.authenticated(s.handleReadImages))
+	s.mux.Handle("GET /api/v1/cloud", s.authenticated(s.handleGetCloud))
+	s.mux.Handle("PUT /api/v1/cloud", s.authenticated(s.handlePutCloud))
+	s.mux.Handle("DELETE /api/v1/cloud", s.authenticated(s.handleDeleteCloud))
+	s.mux.Handle("POST /api/v1/cloud/read", s.authenticated(s.handleReadCloud))
 	s.mux.Handle("GET /api/v1/coverage/settings", s.authenticated(s.handleGetCoverageSettings))
 	s.mux.Handle("PUT /api/v1/coverage/settings", s.authenticated(s.handleSetCoverageSettings))
 	// The tenant's corporate email domains, for destination.account

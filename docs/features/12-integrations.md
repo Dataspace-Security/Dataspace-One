@@ -8,7 +8,7 @@ is a connector rather than a new subsystem.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 2 |
+| Shipped | 3 |
 | Partial | 1 |
 | Not started | 2 |
 
@@ -34,6 +34,12 @@ types is the host. The path is fixed, so the saved connection cannot be aimed
 at pod exec, attach, or an SSH URL. The token is sealed and is not returned
 to the page. A failed read leaves the previous names in place. The agent
 does not SSH into nodes, and this is not a package install.
+
+### Managed databases and managed Kubernetes
+Settings → Cloud stores one connection. A read uses `/v1/managed-databases`
+or `/v1/managed-clusters` and keeps names, at most 100. The path is fixed.
+A virtual machine is patched by the same agent that runs on that machine.
+This read does not install a package, and it does not open a shell.
 
 ## Partial
 

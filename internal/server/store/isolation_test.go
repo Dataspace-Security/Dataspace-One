@@ -172,6 +172,8 @@ var tenantScopedTables = []string{
 	"mdm_connection", "mdm_posture",
 	// A registry catalogue or a Kubernetes pod list (0379). Names only.
 	"image_source", "image_names",
+	// Managed database and managed Kubernetes names (0380). Not a package install.
+	"cloud_source", "cloud_names",
 	// Directories the data-at-rest scan does not enter (0377).
 	"discovery_exclusions",
 	// The package kill switch (0363).
