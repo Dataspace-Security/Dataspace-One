@@ -257,6 +257,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 			// overwriting it, so a negative would let an endpoint erase its own
 			// record of having lost data.
 			EventsDropped:     max(0, hb.Health.EventsDropped),
+			SpoolBlocked:      hb.Health.SpoolBlocked,
 			InsecureTransport: hb.Health.InsecureTransport,
 			UserMode:          hb.Health.UserMode,
 			Mode:              hb.Mode,

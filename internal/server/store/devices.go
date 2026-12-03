@@ -229,6 +229,10 @@ type DeviceHealth struct {
 	// answers "is this device losing data now" rather than "has it ever".
 	EventsDropped int
 
+	// SpoolBlocked is true when the agent refused its last event because the
+	// spool was full of events that must not be dropped. See 0371.
+	SpoolBlocked bool
+
 	// InsecureTransport is set when the endpoint is not verifying our
 	// certificate. A development shortcut that persists through every restart
 	// and is mentioned by nothing else; see 0027_insecure_transport.sql.
@@ -373,6 +377,7 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			    -- Accumulated, not assigned: the agent sends a delta since its
 			    -- last acknowledged beat and its own counter resets on restart.
 			    health_events_dropped = health_events_dropped + $15,
+			    health_spool_blocked = $24,
 			    health_insecure_transport = $16,
 			    health_user_mode = $17,
 			    mode = case when $18::text in ('monitor', 'enforce') then $18::text else mode end,
@@ -400,7 +405,7 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			health.EventsDropped, health.InsecureTransport, health.UserMode, health.Mode,
 			health.BrowserInstall.json(), health.OCR, UninstallTombstoneGrace,
 			customRejectedJSON(health.CustomRejected),
-			health.VerdictOverloads)
+			health.VerdictOverloads, health.SpoolBlocked)
 		if err != nil {
 			return err
 		}

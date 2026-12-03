@@ -57,6 +57,7 @@ type DeviceCoverage struct {
 	SpoolDepth        int
 	SpoolBytes        int64
 	EventsDropped     int64
+	SpoolBlocked      bool
 	Crashes           int64
 	VerdictTimeouts   int64
 	// VerdictOverloads is how many times the device's decision engine was
@@ -104,6 +105,7 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 			       d.health_content_version, d.health_content_rejected,
 			       d.health_insecure_transport, d.health_user_mode, d.health_browser_install,
 			       coalesce(d.health_ocr, ''), d.health_spool_depth, d.health_spool_bytes, d.health_events_dropped,
+			       d.health_spool_blocked,
 			       d.health_crashes, d.health_verdict_timeouts, d.health_verdict_overloads,
 			       d.last_software_report_at,
 			       array(select distinct s.name from device_software s
@@ -127,7 +129,7 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 				&c.RingPinned, &c.EnrolledAt, &c.LastSeenAt, &c.HealthReportedAt,
 				&c.ExtensionOK, &c.ShimHealthy, &c.ContentVersion, &c.ContentRejected,
 				&c.InsecureTransport, &c.UserMode, &browserInstall, &c.OCR, &c.SpoolDepth, &c.SpoolBytes,
-				&c.EventsDropped, &c.Crashes, &c.VerdictTimeouts, &c.VerdictOverloads, &c.SoftwareReportedAt,
+				&c.EventsDropped, &c.SpoolBlocked, &c.Crashes, &c.VerdictTimeouts, &c.VerdictOverloads, &c.SoftwareReportedAt,
 				&c.Browsers, &c.Quarantined, &c.Retired, &c.Uninstalled); err != nil {
 				return err
 			}

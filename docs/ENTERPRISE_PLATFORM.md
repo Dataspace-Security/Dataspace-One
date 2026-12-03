@@ -223,12 +223,14 @@ verification mismatch, retry exhausted, or no reason reported) plus the
 agent's text and the package's recovery limit. An empty detail is still a
 sentence. `targetFailureLine` in `web/console/src/lib/patch.ts`.
 
-### 10. Offline policy and spool, stated on the device
+### 10. Offline policy and spool, stated on the device — done
 
-The agent already caches the signed bundle and spools events. The device page
-should show the policy version in force, whether it is the last acknowledged
-bundle, and the spool depth. A spool that cannot accept another event is an
-attention state. Do not drop events to make the number zero.
+The device page's protection list shows the bundle the agent last reported,
+and says when that is the last bundle offered to it. Event delivery shows the
+spool depth. When the agent refused the last event because the spool was full
+of events that must be kept, the line says it cannot accept another. Those
+events stay on disk. `health_spool_blocked` (migration 0371) and
+`deliveryItem` in `web/console/src/lib/coverage.ts`.
 
 ### 11. Agent update failure leaves the previous agent running
 

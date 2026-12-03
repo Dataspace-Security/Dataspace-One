@@ -103,6 +103,8 @@ export interface DeviceProtection {
     spool_depth: number;
     spool_bytes: number;
     events_dropped: number;
+    /** The agent refused the last event. Queued events are still on disk. */
+    spool_blocked?: boolean;
     crashes: number;
     verdict_timeouts: number;
     user_mode: boolean;
@@ -267,7 +269,7 @@ function policyItem(p: DeviceProtection): ProtectionItem {
       label,
       value: `v${running}, the latest`,
       tone: "good",
-      note: `From ${scopeWords}.`,
+      note: `From ${scopeWords}. This is the last bundle offered to it.`,
     };
   if (waiting_on_ring && running >= due)
     return {
@@ -465,6 +467,15 @@ function deliveryItem(p: DeviceProtection): ProtectionItem {
       tone: "critical",
       note: "Discarded when its spool filled. Block and quarantine records are never discarded, so what is missing is telemetry.",
       fix: "Check the machine can reach this server; the spool fills when it cannot. The count stops growing once it drains.",
+    };
+  if (h.spool_blocked)
+    return {
+      key: "delivery",
+      label,
+      value: `${h.spool_depth.toLocaleString()} queued, cannot accept another`,
+      tone: "warning",
+      note: "The spool is full of events that must be kept. The last event was refused. Nothing was deleted to make the number smaller.",
+      fix: "Check the machine can reach this server so the queued events can leave.",
     };
   if (h.spool_depth > 0)
     return {

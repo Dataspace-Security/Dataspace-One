@@ -129,6 +129,10 @@ type Spool struct {
 	bytes    int64
 	closed   bool
 	overflow int // events discarded since the last report
+	// blocked is set when the last append was refused because the spool was
+	// full of events that must not be dropped. A later append that fits
+	// clears it. Events are never deleted to clear this flag.
+	blocked bool
 }
 
 // Open prepares a spool directory, recovering whatever is already there.
@@ -225,8 +229,12 @@ func (s *Spool) Append(ev protocol.Event) error {
 
 	priority := PriorityOf(ev)
 	if err := s.makeRoom(int64(len(sealed)), priority); err != nil {
+		if errors.Is(err, ErrFull) {
+			s.blocked = true
+		}
 		return err
 	}
+	s.blocked = false
 
 	// The sequence is the event id, which is a UUIDv7: time-ordered, so
 	// lexical filename order is arrival order.
@@ -434,6 +442,14 @@ func (s *Spool) Stats() (count int, bytes int64) {
 		return 0, s.bytes
 	}
 	return len(candidates), s.bytes
+}
+
+// Blocked reports whether the spool refused its last event because nothing
+// queued could be dropped. A later event that fits clears it.
+func (s *Spool) Blocked() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.blocked
 }
 
 // OverflowCount is how many events this spool has discarded since the last
