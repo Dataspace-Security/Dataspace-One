@@ -156,8 +156,8 @@ type UpdateRow struct {
 	// manifest's applicability: windows, macos or linux; empty when the
 	// manifest names none (gaps-p7).
 	OS string `json:"os,omitempty"`
-	// Methods is how this row is found, installed and checked. Set for a
-	// driver or a runtime the inventory can already read. Absent otherwise.
+	// Methods is how this row is found, installed, checked and recovered.
+	// Verify is empty when this agent cannot read the result back.
 	Methods *CatalogueMethods `json:"methods,omitempty"`
 	// Device counts: the patch applies to Applicable devices; Missing of them
 	// have an inventory without it, Unconfirmed have no inventory yet,

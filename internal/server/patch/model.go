@@ -242,6 +242,9 @@ type Deployment struct {
 	// Promotion is the promoter's reading of the current ring; filled on
 	// reads of an active deployment with a soak or success gate.
 	Promotion *Promotion `json:"promotion,omitempty"`
+	// Methods is how the package on this deployment is found, installed,
+	// checked and recovered. Filled on read from the catalogue row.
+	Methods *CatalogueMethods `json:"methods,omitempty"`
 }
 
 // Target is one endpoint's state within a deployment.

@@ -12,11 +12,12 @@ import (
 
 // Classifications a package can have, as the console filters them.
 const (
-	ClassSecurity   = "security"
-	ClassCritical   = "critical"
-	ClassFeature    = "feature"
-	ClassDriver     = "driver"
-	ClassThirdParty = "third_party"
+	ClassSecurity      = "security"
+	ClassCritical      = "critical"
+	ClassFeature       = "feature"
+	ClassDriver        = "driver"
+	ClassThirdParty    = "third_party"
+	ClassConfiguration = "configuration"
 )
 
 // ValidClassification reports whether c is a classification an operator may
@@ -43,6 +44,8 @@ func deriveClassification(p Package) string {
 		return ClassDriver
 	case "feature":
 		return ClassFeature
+	case "configuration":
+		return ClassConfiguration
 	}
 	switch {
 	case p.KB != "":

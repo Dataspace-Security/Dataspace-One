@@ -2,28 +2,43 @@ package patch
 
 import "testing"
 
-func TestDriverAndRuntimeRowsNameTheirMethods(t *testing.T) {
-	driver, ok := catalogueMethods(Package{Kind: "driver", Title: "Wi-Fi driver", Driver: nil})
-	if !ok || driver.Verify == "" || driver.Recovery != "none" || driver.Deploy == "" || driver.Discovery == "" {
+func TestEveryCatalogueRowNamesItsMethods(t *testing.T) {
+	driver, ok := catalogueMethods(Package{Kind: "driver", Title: "Wi-Fi driver"})
+	if !ok || driver.Verify == "" || driver.Recovery != "none" || driver.Deploy == "" {
 		t.Fatalf("driver methods = %+v ok=%v", driver, ok)
 	}
-	runtime, ok := catalogueMethods(Package{Kind: "msi", Title: "Microsoft .NET Runtime 8.0", PackageName: "dotnet-runtime-8"})
-	if !ok || runtime.Verify == "" || runtime.Recovery != "none" {
-		t.Fatalf("runtime methods = %+v ok=%v", runtime, ok)
+	app, ok := catalogueMethods(Package{Kind: "msi", Title: "Weekly report tool", Severity: "low"})
+	if !ok || app.Verify == "" || app.Recovery == "none" {
+		t.Fatalf("an ordinary installer needs a check and a vendor uninstall: %+v", app)
 	}
-	if _, ok := catalogueMethods(Package{Kind: "msi", Title: "JavaScript helper"}); ok {
-		t.Fatal("a name that merely contains java was treated as a Java runtime")
+	js, ok := catalogueMethods(Package{Kind: "msi", Title: "JavaScript helper"})
+	if !ok || js.Discovery == "" || js.Verify == "" {
+		t.Fatal("a name that merely contains java was left without a check")
 	}
-	if _, ok := catalogueMethods(Package{Kind: "msi", Title: "Weekly report tool"}); ok {
-		t.Fatal("an ordinary application was given a driver or runtime row")
+	cfg, ok := catalogueMethods(Package{Kind: "configuration", Title: "Disable SMBv1", Severity: "low"})
+	if !ok || cfg.Verify != "" || cfg.Recovery != "none" || cfg.Deploy == "" {
+		t.Fatalf("configuration = %+v", cfg)
 	}
-	if _, ok := catalogueMethods(Package{Kind: "firmware", Title: "System BIOS 1.4"}); ok {
-		t.Fatal("a BIOS package was given a catalogue row")
+	if got := deriveClassification(Package{Kind: "configuration", Title: "Disable SMBv1"}); got != ClassConfiguration {
+		t.Fatalf("classification = %q", got)
 	}
-	if err := refuseCatalogue(Package{Kind: "firmware", Title: "GPU firmware"}); err == nil {
+	bios, ok := catalogueMethods(Package{Kind: "firmware", Title: "System BIOS 1.4"})
+	if !ok || bios.Verify != "" {
+		t.Fatal("BIOS was given a check")
+	}
+	if err := refuseCatalogue(Package{Kind: "firmware", Title: "GPU firmware", Severity: "low"}); err == nil {
 		t.Fatal("GPU firmware was allowed through approval")
 	}
-	if err := refuseCatalogue(Package{Kind: "driver", Title: "Wi-Fi driver"}); err != nil {
+	if err := refuseCatalogue(Package{Kind: "configuration", Title: "Disable SMBv1", Severity: "critical"}); err == nil {
+		t.Fatal("a critical configuration change was approved with no check")
+	}
+	if err := refuseCatalogue(Package{Kind: "configuration", Title: "Disable SMBv1", Severity: "low"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := refuseCatalogue(Package{Kind: "msi", Title: "Weekly report tool", Severity: "critical"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := refuseCatalogue(Package{Kind: "driver", Title: "Wi-Fi driver", Severity: "low"}); err != nil {
 		t.Fatal(err)
 	}
 }

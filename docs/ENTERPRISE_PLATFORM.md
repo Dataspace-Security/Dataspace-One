@@ -175,13 +175,13 @@ filtered to that reason. The Devices status says the same words. A machine
 that is still checking in is not in the count. No heartbeat history was
 added here.
 
-### 4. Catalogue method and verification
+### 4. Catalogue method and verification — done
 
-On each catalogue and deployment row, show the discovery method, the deploy
-method and the verification method, and the recovery method or “none”.
-Approval of a high-impact package cannot proceed while the verification
-method is empty. A configuration remediation, if one is uploaded, is labelled
-configuration, not an installed patch.
+Every catalogue row and every deployment row shows how the package is
+found, installed and checked, and the recovery or "none". Approval of a
+high-impact package stops while the check is empty. A configuration
+remediation is labelled configuration, not an installed patch. BIOS,
+motherboard firmware and GPU firmware stay refused.
 
 ### 5. Custom label as a policy condition
 

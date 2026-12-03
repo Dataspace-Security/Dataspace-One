@@ -124,6 +124,51 @@ func (s *Service) fillCounts(ctx context.Context, tx pgx.Tx, d *Deployment) erro
 	return s.fillPromotion(ctx, tx, d)
 }
 
+// fillDeploymentMethods copies each deployment's catalogue methods from its
+// package. A deployment whose package is gone keeps Methods empty.
+func (s *Service) fillDeploymentMethods(ctx context.Context, tx pgx.Tx, ds []Deployment) error {
+	if len(ds) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(ds))
+	seen := map[string]bool{}
+	for _, d := range ds {
+		if d.PackageID != "" && !seen[d.PackageID] {
+			seen[d.PackageID] = true
+			ids = append(ids, d.PackageID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	rows, err := tx.Query(ctx, `select `+packageCols+` from patch_packages where package_id = any($1)`, ids)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	byID := map[string]Package{}
+	for rows.Next() {
+		p, err := scanPackage(rows)
+		if err != nil {
+			return err
+		}
+		byID[p.PackageID] = p
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range ds {
+		p, ok := byID[ds[i].PackageID]
+		if !ok {
+			continue
+		}
+		if m, ok := catalogueMethods(p); ok {
+			ds[i].Methods = &m
+		}
+	}
+	return nil
+}
+
 // ListDeployments returns deployments newest first.
 func (s *Service) ListDeployments(ctx context.Context, tenantID uuid.UUID) ([]Deployment, error) {
 	out := []Deployment{}
@@ -150,6 +195,9 @@ func (s *Service) ListDeployments(ctx context.Context, tenantID uuid.UUID) ([]De
 				return err
 			}
 		}
+		if err := s.fillDeploymentMethods(ctx, tx, ds); err != nil {
+			return err
+		}
 		out = ds
 		return nil
 	})
@@ -166,6 +214,11 @@ func (s *Service) GetDeployment(ctx context.Context, tenantID uuid.UUID, id stri
 		if err != nil {
 			return err
 		}
+		one := []Deployment{d}
+		if err := s.fillDeploymentMethods(ctx, tx, one); err != nil {
+			return err
+		}
+		d = one[0]
 		ts, err = queryTargets(ctx, tx, s.now(), `t.deployment_id = $1`, id)
 		return err
 	})
