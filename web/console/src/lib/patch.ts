@@ -339,3 +339,80 @@ export function rolloutActions(d: {
   }
   return out;
 }
+
+/** Classes a failed or unfinished install is allowed to wear. */
+export type FailureClass =
+  | "not_applicable"
+  | "signature"
+  | "hash"
+  | "disk"
+  | "timeout"
+  | "reboot_pending"
+  | "verification_mismatch"
+  | "retry_exhausted"
+  | "reported"
+  | "missing";
+
+const FAILURE_CLASS_LABEL: Record<FailureClass, string> = {
+  not_applicable: "Not applicable",
+  signature: "Signature",
+  hash: "Hash",
+  disk: "Disk",
+  timeout: "Timeout",
+  reboot_pending: "Reboot pending",
+  verification_mismatch: "Verification mismatch",
+  retry_exhausted: "Retry exhausted",
+  reported: "Reported",
+  missing: "No reason reported",
+};
+
+/**
+ * The sentence under a device that did not finish cleanly. An empty detail
+ * is still a sentence: a blank cell would look like nothing went wrong.
+ * rollbackUnsupported is the package field (empty means rollback is possible).
+ */
+export function targetFailureLine(
+  state: string,
+  detail: string,
+  rollbackUnsupported: string,
+): string | undefined {
+  const canon = canonicalTargetState(state);
+  if (
+    canon !== "failed" &&
+    canon !== "not_applicable" &&
+    canon !== "pending_reboot"
+  ) {
+    return undefined;
+  }
+  const text = detail.trim();
+  const low = text.toLowerCase();
+  let kind: FailureClass = "reported";
+  if (canon === "not_applicable" || low.includes("not applicable")) {
+    kind = "not_applicable";
+  } else if (canon === "pending_reboot") {
+    kind = "reboot_pending";
+  } else if (low.includes("signature") || low.includes("authenticode")) {
+    kind = "signature";
+  } else if (
+    low.includes("hash") ||
+    low.includes("checksum") ||
+    low.includes("sha256")
+  ) {
+    kind = "hash";
+  } else if (low.includes("disk") || low.includes("space")) {
+    kind = "disk";
+  } else if (low.includes("timeout") || low.includes("timed out")) {
+    kind = "timeout";
+  } else if (low.includes("verif") || low.includes("inventory")) {
+    kind = "verification_mismatch";
+  } else if (low.includes("retry") || low.includes("attempt")) {
+    kind = "retry_exhausted";
+  } else if (!text) {
+    kind = "missing";
+  }
+  const reason = text || "The agent did not report a reason.";
+  const recovery = rollbackUnsupported
+    ? `Recovery: ${rollbackUnsupported}`
+    : "Recovery: this package can be rolled back.";
+  return `${FAILURE_CLASS_LABEL[kind]}. ${reason} ${recovery}`;
+}

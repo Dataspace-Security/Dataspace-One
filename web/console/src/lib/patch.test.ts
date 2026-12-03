@@ -10,6 +10,7 @@ import {
   overdueCount,
   parseRings,
   rolloutActions,
+  targetFailureLine,
   targetStateLabel,
   targetStateTone,
   vendorSignatureLabel,
@@ -17,6 +18,24 @@ import {
 } from "./patch";
 
 const now = new Date("2026-10-01T09:00:00Z");
+
+describe("targetFailureLine", () => {
+  it("names the class, the agent text, and the recovery limit", () => {
+    expect(
+      targetFailureLine("failed", "package hash mismatch", "no uninstall command"),
+    ).toBe(
+      "Hash. package hash mismatch Recovery: no uninstall command",
+    );
+  });
+  it("does not leave a failed row blank", () => {
+    expect(targetFailureLine("failed", "", "")).toBe(
+      "No reason reported. The agent did not report a reason. Recovery: this package can be rolled back.",
+    );
+  });
+  it("says nothing for a device that is still installing", () => {
+    expect(targetFailureLine("installing", "", "")).toBeUndefined();
+  });
+});
 
 describe("targetStateLabel and targetStateTone", () => {
   it("words the two-phase states", () => {
