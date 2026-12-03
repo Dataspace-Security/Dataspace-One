@@ -6,6 +6,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/server/aitier"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
 func (s *Server) handleGetAIHostTiers(w http.ResponseWriter, r *http.Request) {
@@ -68,5 +69,22 @@ func (s *Server) handlePutAIHostTiers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditOn(r, p, "aitier.put", "aitier", p.TenantID.String(), map[string]any{"count": len(rows)})
+	writeJSON(w, r, http.StatusOK, map[string]any{"hosts": rows})
+}
+
+func (s *Server) handleSeenAIHosts(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	rows, err := s.db.SeenAIHosts(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if rows == nil {
+		rows = []store.SeenAIHost{}
+	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"hosts": rows})
 }

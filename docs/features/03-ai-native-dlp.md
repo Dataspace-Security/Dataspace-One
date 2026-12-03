@@ -8,9 +8,9 @@ of it is invisible to a product built only around files and USB drives.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 8 |
+| Shipped | 9 |
 | Partial | 1 |
-| Not started | 8 |
+| Not started | 7 |
 
 ## Shipped
 
@@ -115,6 +115,12 @@ An event whose process file name matches, ignoring case, adds 10 points.
 A full path on the event is reduced to its file name before the match. The
 tool-call arguments are not read. A process that is not listed adds nothing.
 
+### Hosts already seen
+`GET /api/v1/ai-hosts-seen` lists destination hosts already named on an AI
+prompt or an AI response, at most 100, busiest first. The same page shows the
+list under the tier labels. A host the agent never saw is absent. This is not
+a scan of traffic that bypassed the agent.
+
 ## Partial
 
 ### Desktop AI clients
@@ -201,11 +207,6 @@ agent's own legitimate tool access, which content matching alone does not catch,
 nothing "sensitive-looking" was typed by a person. This is the largest, least-scoped item
 in this pillar and the one most deserving its own design pass before implementation
 starts.
-
-### Shadow-AI discovery
-Which AI vendors are actually in use, before they can be governed. Needs the egress proxy
-above — today's assistant-host list only sees what it is told to watch, so an
-undocumented vendor is invisible by construction rather than merely unsanctioned.
 
 ### A live AI-vendor risk feed
 Rather than a static host list. `assistant_hosts` says where to look, not whether that

@@ -15,6 +15,7 @@ export function AIHostTiers({
   onUnauthenticated: () => void;
 }) {
   const current = useAsync(() => api.aiHostTiers(), [], { onUnauthenticated });
+  const seen = useAsync(() => api.seenAIHosts(), [], { onUnauthenticated });
   const [rows, setRows] = useState<Row[] | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -88,6 +89,23 @@ export function AIHostTiers({
       ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
       {note ? <Notice tone="info">{note}</Notice> : null}
+      <div className="space-y-2">
+        <h2 className="text-sm font-medium">Hosts already seen</h2>
+        <p className="text-sm text-muted-foreground">
+          Destinations named on an AI prompt or response this workspace already recorded. A host the agent never saw is not listed.
+        </p>
+        {(seen.data?.hosts ?? []).length === 0 ? (
+          <p className="text-sm text-muted-foreground">No AI host has been recorded yet.</p>
+        ) : (
+          <ul className="text-sm">
+            {(seen.data?.hosts ?? []).map((row) => (
+              <li key={row.host}>
+                {row.host} · {row.prompts}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }
