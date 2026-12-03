@@ -119,6 +119,8 @@ export function RiskScoring({
             onSaved={privilegedUsers.reload}
           />,
         )}
+      </motion.div>
+      <motion.div variants={StaggerChildVariants}>
         {card(
           incidentSLA,
           "response hours",
@@ -506,6 +508,14 @@ export function PrivilegedUsersCard({
   );
 }
 
+/** Whole hours in 1..720, matching slahours.Clean on the server. */
+function parseResponseHours(raw: string): number | undefined {
+  if (!/^\d+$/.test(raw.trim())) return undefined;
+  const n = Number(raw);
+  if (!Number.isInteger(n) || n < 1 || n > 720) return undefined;
+  return n;
+}
+
 function IncidentSLACard({
   data,
   canEdit,
@@ -530,16 +540,31 @@ function IncidentSLACard({
 
   if (!data) return null;
 
+  const highN = parseResponseHours(high);
+  const mediumN = parseResponseHours(medium);
+  const lowN = parseResponseHours(low);
+  const valid = highN !== undefined && mediumN !== undefined && lowN !== undefined;
+  const changed =
+    highN !== data.high_hours ||
+    mediumN !== data.medium_hours ||
+    lowN !== data.low_hours;
+
   const save = async () => {
+    if (highN === undefined || mediumN === undefined || lowN === undefined) {
+      setNote("Each window is a whole number of hours between 1 and 720.");
+      return;
+    }
     setSaving(true);
     setNote(undefined);
     try {
       await api.setIncidentSLA({
-        high_hours: Number(high),
-        medium_hours: Number(medium),
-        low_hours: Number(low),
+        high_hours: highN,
+        medium_hours: mediumN,
+        low_hours: lowN,
       });
-      setNote("Saved. An incident opened from now on uses these hours. One already open keeps its time.");
+      setNote(
+        "Saved. An incident opened from now on uses these hours. One already open keeps its time.",
+      );
       onSaved();
     } catch (err) {
       setNote(err instanceof Error ? err.message : "The hours were not saved.");
@@ -549,37 +574,100 @@ function IncidentSLACard({
   };
 
   return (
-    <section className="flex flex-col gap-3">
-      <h2 className="text-sm font-medium">Response hours</h2>
-      <p className="text-[13px] text-foreground-secondary">
-        How long an open incident has before it is overdue. High, medium, and low are separate.
-        A severity that is neither high nor low uses the medium hours. This is not a support contract.
-        {data.custom ? "" : " These are the defaults, because this workspace has not set its own."}
-      </p>
-      {canEdit ? (
-        <>
-          <label className="block text-sm">
-            High
-            <Input className="mt-1" inputMode="numeric" value={high} onChange={(e) => setHigh(e.target.value)} />
-          </label>
-          <label className="block text-sm">
-            Medium
-            <Input className="mt-1" inputMode="numeric" value={medium} onChange={(e) => setMedium(e.target.value)} />
-          </label>
-          <label className="block text-sm">
-            Low
-            <Input className="mt-1" inputMode="numeric" value={low} onChange={(e) => setLow(e.target.value)} />
-          </label>
-          <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => void save()}>
-            {saving ? "Saving…" : "Save"}
-          </Button>
-          {note ? <Notice>{note}</Notice> : null}
-        </>
-      ) : (
+    <section className="overflow-hidden rounded-lg border border-border bg-card shadow-sm">
+      <div className="border-b border-border px-5 py-3.5">
+        <h3 className="text-[15px] font-semibold tracking-tight text-foreground">
+          Response hours
+        </h3>
         <p className="text-[13px] text-foreground-secondary">
-          {data.high_hours} / {data.medium_hours} / {data.low_hours} hours. Changing this requires an admin role.
+          How long an open incident has before it is overdue. High, medium, and
+          low are separate. A severity that is neither high nor low uses the
+          medium hours. This is not a support contract.
+          {data.custom
+            ? ""
+            : " These are the defaults, because this workspace has not set its own."}
         </p>
-      )}
+      </div>
+      <div className="flex flex-col gap-4 p-5">
+        {canEdit ? (
+          <>
+            <div className="flex flex-wrap items-end gap-4">
+              <div>
+                <label
+                  htmlFor="sla-high"
+                  className="mb-1.5 block text-[13px] font-medium text-foreground"
+                >
+                  High
+                </label>
+                <Input
+                  id="sla-high"
+                  inputMode="numeric"
+                  value={high}
+                  onChange={(e) => setHigh(e.target.value)}
+                  className="w-28"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="sla-medium"
+                  className="mb-1.5 block text-[13px] font-medium text-foreground"
+                >
+                  Medium
+                </label>
+                <Input
+                  id="sla-medium"
+                  inputMode="numeric"
+                  value={medium}
+                  onChange={(e) => setMedium(e.target.value)}
+                  className="w-28"
+                />
+              </div>
+              <div>
+                <label
+                  htmlFor="sla-low"
+                  className="mb-1.5 block text-[13px] font-medium text-foreground"
+                >
+                  Low
+                </label>
+                <Input
+                  id="sla-low"
+                  inputMode="numeric"
+                  value={low}
+                  onChange={(e) => setLow(e.target.value)}
+                  className="w-28"
+                />
+              </div>
+            </div>
+            <div>
+              <Button
+                type="button"
+                variant="outline"
+                intent="neutral"
+                size="sm"
+                disabled={saving || !valid || !changed}
+                title={
+                  !valid
+                    ? "Each window is a whole number of hours between 1 and 720"
+                    : undefined
+                }
+                onClick={() => void save()}
+              >
+                {saving ? "Saving…" : "Save"}
+              </Button>
+            </div>
+          </>
+        ) : (
+          <p className="text-[13px] text-foreground-secondary">
+            {data.high_hours} / {data.medium_hours} / {data.low_hours} hours.
+            Changing this requires an admin role.
+          </p>
+        )}
+        {note ? (
+          <Notice tone={/^Saved/.test(note) ? "success" : undefined}>
+            {note}
+          </Notice>
+        ) : null}
+      </div>
     </section>
   );
 }
