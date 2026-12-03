@@ -2817,6 +2817,9 @@ export const api = {
       body: JSON.stringify({ hosts }),
     }),
 
+  seenAIHosts: () =>
+    request<{ hosts: { host: string; prompts: number }[] }>("/api/v1/ai-hosts-seen"),
+
   mcpProcesses: () => request<{ names: string[] }>("/api/v1/mcp-processes"),
 
   saveMCPProcesses: (names: string[]) =>
