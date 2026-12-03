@@ -348,3 +348,29 @@ func TestAPersonOnTheLeavingListScoresHigher(t *testing.T) {
 		t.Fatal("no leaving factor")
 	}
 }
+
+func TestFiftyAIPromptsInAnHourAddTenPoints(t *testing.T) {
+	base := risk.Input{Channel: "ai_prompt"}
+	if got := risk.Score(base); factorNamed(got, "ai_prompt_hour") {
+		t.Fatal("an unloaded count was scored")
+	}
+	base.AIPromptsInHour = 49
+	if got := risk.Score(base); factorNamed(got, "ai_prompt_hour") {
+		t.Fatal("49 prompts were scored as a burst")
+	}
+	plain := risk.Score(base)
+	base.AIPromptsInHour = 50
+	marked := risk.Score(base)
+	if marked.Score != plain.Score+10 || !factorNamed(marked, "ai_prompt_hour") {
+		t.Fatalf("50 prompts = %+v", marked)
+	}
+}
+
+func factorNamed(res risk.Result, name string) bool {
+	for _, f := range res.Factors {
+		if f.Name == name {
+			return true
+		}
+	}
+	return false
+}

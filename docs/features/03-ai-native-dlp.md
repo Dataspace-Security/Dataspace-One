@@ -8,9 +8,9 @@ of it is invisible to a product built only around files and USB drives.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 4 |
+| Shipped | 5 |
 | Partial | 1 |
-| Not started | 12 |
+| Not started | 11 |
 
 ## Shipped
 
@@ -88,6 +88,13 @@ process name. On Windows, a clipboard change while one of those is the
 foreground process is reported as an AI prompt, the same way a ChatGPT desktop
 copy is. It is recorded, not blocked. The collector does not open the model
 file or the documents that program has open. `python.exe` is not on the list.
+
+### AI prompt volume
+Fifty or more AI prompts from the same person in an hour add 10 points,
+including the prompt being scored. Fewer than 50 adds nothing. A count that
+could not be read adds nothing: that is unknown, not a quiet hour. The factor
+does not say the prompts were different files. General behaviour analytics
+remains unbuilt.
 
 ## Partial
 
@@ -215,12 +222,6 @@ Distinct from `redact_content`, which changes what is sent — this is an audit-
 separately retained and access-controlled record of prompts and responses, for the
 AI-governance framework in [09-compliance-governance.md](09-compliance-governance.md), the
 way `capture_evidence` already is for ordinary incidents.
-
-### AI-usage volume and pattern anomaly detection
-Fifty prompts summarising fifty different customer files in an hour is a real signal even
-when every individual prompt passes content inspection clean — an AI-specific instance of
-the general UEBA gap in [05-incident-response-risk.md](05-incident-response-risk.md),
-narrow enough to be tractable well before general UEBA is.
 
 ### Coding-assistant index/embedding visibility
 Copilot- and Cursor-class tools index an entire codebase into their own cloud

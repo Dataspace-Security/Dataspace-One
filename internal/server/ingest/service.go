@@ -486,7 +486,7 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 			}
 		}
 
-		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged, leaving))
+		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged, leaving, aiPromptsIncludingThis(ctx, s, device.TenantID, incoming)))
 		if err != nil {
 			// A storage failure is ours, not the agent's. Do not acknowledge
 			// it: the agent keeps the event spooled and tries again.
@@ -720,26 +720,36 @@ func dedupeKey(ev store.IncomingEvent) string {
 	return fmt.Sprintf("v1:%s:%d", hex.EncodeToString(h.Sum(nil))[:32], bucket)
 }
 
+// aiPromptsIncludingThis is previous AI prompts in the hour plus this one.
+// A count that cannot be read stays zero, which the score treats as unknown.
+func aiPromptsIncludingThis(ctx context.Context, s *Service, tenantID uuid.UUID, ev store.IncomingEvent) int {
+	if !strings.EqualFold(ev.Channel, "ai_prompt") || strings.TrimSpace(ev.ActorUser) == "" {
+		return 0
+	}
+	since := ev.OccurredAt.Add(-time.Hour)
+	n, err := s.db.AIPromptsSince(ctx, tenantID, ev.ActorUser, since)
+	if err != nil {
+		return 0
+	}
+	return n + 1
+}
+
 // scorerFor returns the risk function for an event. It runs inside the ingest
 // transaction with the incident's running count, so volume is reflected.
-func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, privileged, leaving PrivilegedUsers) store.ScoreFunc {
+func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, privileged, leaving PrivilegedUsers, aiPrompts int) store.ScoreFunc {
 	return func(eventCount int) (int, json.RawMessage) {
 		result := risk.Score(risk.Input{
-			Label:       ev.Label,
-			Channel:     ev.Channel,
-			Destination: ev.DestinationKind,
-			Verdict:     ev.Verdict,
-			Monitored:   !ev.Enforced,
-			EventCount:  eventCount,
-			// Three inputs that the scorer has declared since it was written
-			// and that nothing ever set, so three of its factors could not
-			// fire at all. Weights that cannot contribute are worse than
-			// absent ones: reading the model suggests they are being
-			// considered.
-			ExactRecords:   datasetRecords(raw.Datasets),
-			OffHours:       hours.IsOutside(ev.OccurredAt),
-			PrivilegedUser: privileged.Matches(ev.ActorUser),
-			Leaving:        leaving.Matches(ev.ActorUser),
+			Label:           ev.Label,
+			Channel:         ev.Channel,
+			Destination:     ev.DestinationKind,
+			Verdict:         ev.Verdict,
+			Monitored:       !ev.Enforced,
+			EventCount:      eventCount,
+			ExactRecords:    datasetRecords(raw.Datasets),
+			OffHours:        hours.IsOutside(ev.OccurredAt),
+			PrivilegedUser:  privileged.Matches(ev.ActorUser),
+			Leaving:         leaving.Matches(ev.ActorUser),
+			AIPromptsInHour: aiPrompts,
 		})
 
 		// Marshalling cannot fail for this shape, and a scoring error must not
