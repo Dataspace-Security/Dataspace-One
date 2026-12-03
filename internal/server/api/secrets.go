@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/secretdet"
 	"github.com/dataspace-security/dssone/internal/server/secrets"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
@@ -150,4 +151,25 @@ func (s *Server) handleReadSecrets(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditOn(r, p, "secrets.read", "secrets", p.TenantID.String(), map[string]any{"count": len(names)})
 	writeJSON(w, r, http.StatusOK, map[string]any{"read": len(names)})
+}
+
+func (s *Server) handleSecretFindings(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	rows, err := s.db.SecretFindings(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	found := secretdet.Keep(rows)
+	if found == nil {
+		found = []secretdet.Finding{}
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"liveness": secretdet.LivenessUnknown,
+		"findings": found,
+	})
 }
