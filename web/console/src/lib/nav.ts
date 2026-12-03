@@ -412,6 +412,14 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "Name MCP server processes. Does not read tool-call arguments.",
       },
       {
+        to: "/settings/screen",
+        label: "Screen a sample",
+        icon: ScanText,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "Run detectors on a text sample. The sample is not stored.",
+      },
+      {
         to: "/ticketing",
         label: "Ticketing",
         icon: Ticket,

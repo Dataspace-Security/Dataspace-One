@@ -8,9 +8,9 @@ of it is invisible to a product built only around files and USB drives.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 9 |
+| Shipped | 10 |
 | Partial | 1 |
-| Not started | 7 |
+| Not started | 6 |
 
 ## Shipped
 
@@ -121,6 +121,12 @@ prompt or an AI response, at most 100, busiest first. The same page shows the
 list under the tier labels. A host the agent never saw is absent. This is not
 a scan of traffic that bypassed the agent.
 
+### Screen a sample
+`POST /api/v1/screen`, Settings → Screen a sample. An owner or admin pastes
+text, at most 256 KB. The same detectors used on the agent return a label
+and counts. The sample is not written to the database and is not sent to a
+training job. A dataset that is not pasted here is not screened.
+
 ## Partial
 
 ### Desktop AI clients
@@ -218,11 +224,6 @@ contracted status rather than trusting a configuration assumption.
 Vector stores, fine-tuning sets. Tied to the cloud/database DSPM gap in
 [02-data-channels.md](02-data-channels.md) — the same missing subsystem, a different
 target, not a separate one to build from scratch.
-
-### Pre-screening of training and fine-tuning datasets
-Before they are used, not only discovering after the fact that sensitive data reached a
-vector store or a training job. Preventive rather than the DSPM item above, which is
-detection after the data already landed.
 
 ### Full transcript capture for AI-governance evidence
 Distinct from `redact_content`, which changes what is sent — this is an audit-grade,
