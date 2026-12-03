@@ -15,7 +15,7 @@ export function AIHostTiers({
   onUnauthenticated: () => void;
 }) {
   const current = useAsync(() => api.aiHostTiers(), [], { onUnauthenticated });
-  const seen = useAsync(() => api.seenAIHosts(), [], { onUnauthenticated });
+  const seen = useAsync(() => api.aiGovernance(), [], { onUnauthenticated });
   const keep = useAsync(() => api.aiTranscript(), [], { onUnauthenticated });
   const [rows, setRows] = useState<Row[] | undefined>();
   const [busy, setBusy] = useState(false);
@@ -178,6 +178,7 @@ export function AIHostTiers({
             {(seen.data?.hosts ?? []).map((row) => (
               <li key={row.host}>
                 {row.host} · {row.prompts}
+                {row.tier ? ` · ${row.tier}` : " · tier unknown"}
               </li>
             ))}
           </ul>

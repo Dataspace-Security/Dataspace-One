@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/dataspace-security/dssone/internal/server/aigov"
 	"github.com/dataspace-security/dssone/internal/server/aitier"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
@@ -122,6 +123,29 @@ func (s *Server) handleSeenAIHosts(w http.ResponseWriter, r *http.Request) {
 	}
 	if rows == nil {
 		rows = []store.SeenAIHost{}
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"hosts": rows})
+}
+
+func (s *Server) handleAIGovernance(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	seen, err := s.db.SeenAIHosts(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	tiers, err := s.db.AIHostTiers(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	rows := aigov.Join(seen, tiers)
+	if rows == nil {
+		rows = []aigov.Row{}
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"hosts": rows})
 }
