@@ -20,10 +20,10 @@ func (db *DB) MarkSecretTickets(ctx context.Context) ([]RiskThresholdBreach, err
 				  and i.status <> 'resolved'
 				  and exists (
 				    select 1 from events e
-				    cross join lateral jsonb_object_keys(e.matches) as key
 				    where e.tenant_id = i.tenant_id
 				      and e.incident_id = i.id
-				      and key = any($1::text[])
+				      and jsonb_typeof(e.matches) = 'object'
+				      and e.matches ?| $1::text[]
 				  )
 				returning i.id, i.tenant_id
 			)

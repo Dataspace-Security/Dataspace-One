@@ -43,9 +43,9 @@ Status per item, used consistently across every file in `docs/features/`:
 
 Pillars are ordered the way [docs/ROADMAP.md](ROADMAP.md)'s own build order reasons about
 risk and sellability — the earliest pillars are the ones a customer already runs in
-production today. A partial heading is one that cannot be finished in this product.
-The heading text says what is missing. The numbered pillars have nothing left under
-not started.
+production today. A heading under partial is unfinished. Some of those cannot be
+finished in this product, and the heading says what is missing. The numbered
+pillars have nothing left under not started.
 
 ## Stage 5 additions (UNVERIFIED)
 
