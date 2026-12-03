@@ -376,6 +376,16 @@ func TestAConsumerAIHostScoresHigherAndAnEnterpriseHostDoesNot(t *testing.T) {
 	}
 }
 
+func TestAListedMCPProcessScoresHigher(t *testing.T) {
+	base := risk.Input{Channel: "file"}
+	plain := risk.Score(base)
+	base.MCPProcess = true
+	marked := risk.Score(base)
+	if marked.Score != plain.Score+10 || !factorNamed(marked, "mcp_process") {
+		t.Fatalf("mcp = %+v", marked)
+	}
+}
+
 func factorNamed(res risk.Result, name string) bool {
 	for _, f := range res.Factors {
 		if f.Name == name {

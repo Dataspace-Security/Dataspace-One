@@ -21,6 +21,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/policy"
 	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/lake"
+	"github.com/dataspace-security/dssone/internal/server/mcpname"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/risk"
@@ -434,6 +435,10 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 	if emails, err := s.db.HREmails(ctx, device.TenantID); err == nil {
 		leaving = NewPrivilegedUsers(emails)
 	}
+	mcpNames, err := s.db.MCPProcesses(ctx, device.TenantID)
+	if err != nil {
+		mcpNames = nil
+	}
 
 	// Tiered mode only: events destined for the lake and nowhere else.
 	var lakeOnly []lake.Record
@@ -486,7 +491,7 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 			}
 		}
 
-		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged, leaving, aiPromptsIncludingThis(ctx, s, device.TenantID, incoming), consumerAI(ctx, s, device.TenantID, incoming)))
+		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged, leaving, aiPromptsIncludingThis(ctx, s, device.TenantID, incoming), consumerAI(ctx, s, device.TenantID, incoming), mcpname.Listed(mcpname.Base(incoming.ActorProcess), mcpNames)))
 		if err != nil {
 			// A storage failure is ours, not the agent's. Do not acknowledge
 			// it: the agent keeps the event spooled and tries again.
@@ -748,7 +753,7 @@ func consumerAI(ctx context.Context, s *Service, tenantID uuid.UUID, ev store.In
 
 // scorerFor returns the risk function for an event. It runs inside the ingest
 // transaction with the incident's running count, so volume is reflected.
-func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, privileged, leaving PrivilegedUsers, aiPrompts int, consumer bool) store.ScoreFunc {
+func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, privileged, leaving PrivilegedUsers, aiPrompts int, consumer, mcp bool) store.ScoreFunc {
 	return func(eventCount int) (int, json.RawMessage) {
 		result := risk.Score(risk.Input{
 			Label:           ev.Label,
@@ -763,6 +768,7 @@ func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, p
 			Leaving:         leaving.Matches(ev.ActorUser),
 			AIPromptsInHour: aiPrompts,
 			ConsumerAI:      consumer,
+			MCPProcess:      mcp,
 		})
 
 		// Marshalling cannot fail for this shape, and a scoring error must not
