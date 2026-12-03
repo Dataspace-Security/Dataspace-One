@@ -8,7 +8,7 @@ surface, not the detection surface.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 11 |
+| Shipped | 12 |
 | Partial | 2 |
 | Not started | 0 |
 
@@ -145,6 +145,13 @@ connection string that carries a password. The matched text is not a
 score input. A card number or an identity number does not add this
 factor. The points do not say the key is still live, and nothing is rotated.
 
+### Privileged, outside working hours
+Ten points when the actor is on the privileged list and this event is
+outside the workspace's working hours. Either condition on its own keeps
+its own factor and does not add this one. It uses the hours and the list
+the workspace already set. It does not learn the hours this person usually
+works.
+
 ## Partial
 
 ### SOAR-style automated playbooks
@@ -255,7 +262,8 @@ deviation as a layer on top of the content-based rules that exist today, which a
 miss insider risk that never trips a keyword. A first time to one destination, a
 first time on one of the channels above, a file-event count for someone already
 on the leaving list, and that same list combined with the workspace's working
-hours are the separate factors above. They are not this baseline.
+hours, and a privileged person outside those hours, are the separate factors
+above. They are not this baseline.
 
 ## Related pillars
 

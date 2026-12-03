@@ -277,6 +277,10 @@ func Score(in Input) Result {
 		factors = append(factors, Factor{"leaving_off_hours", 10,
 			"person on the leaving list, outside working hours"})
 	}
+	if in.PrivilegedUser && in.OffHours {
+		factors = append(factors, Factor{"privileged_off_hours", 10,
+			"privileged person, outside working hours"})
+	}
 	// A blocked operation scores higher than an allowed one: the policy author
 	// already judged this case worth stopping.
 	if strings.EqualFold(in.Verdict, "block") || strings.EqualFold(in.Verdict, "quarantine") {
