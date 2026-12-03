@@ -362,8 +362,10 @@ are too large to pretend they are the next commit.
   document. Two passages copied elsewhere match; one does not. The 8 MB
   cap is unchanged, and a policy similarity floor still means that fraction
   of the whole document. Not a fuzzy hash, and not a match past the cap.
-- Container image and Kubernetes work only through a registry or cluster API
-  the tenant connects. The agent does not SSH into nodes.
+- Container images are read from a registry catalogue or a Kubernetes pod
+  list the workspace connects. The host is the operator's; the path is
+  fixed. Image names are kept, at most 100. The agent does not SSH into
+  nodes, and nothing is executed in the cluster.
 - Cloud VM patching is the same agent on the VM. Managed databases and managed
   Kubernetes are visibility through the cloud API, not package installs.
 - Air-gapped import of a package the operator already has, with signature and
