@@ -403,6 +403,18 @@ func TestTwentyFileEventsFromSomeoneLeavingAddTenPoints(t *testing.T) {
 	}
 }
 
+func TestSomeoneLeavingOutsideWorkingHoursAddsTenPoints(t *testing.T) {
+	leaving := risk.Score(risk.Input{Channel: "file", Leaving: true})
+	off := risk.Score(risk.Input{Channel: "file", OffHours: true})
+	if factorNamed(leaving, "leaving_off_hours") || factorNamed(off, "leaving_off_hours") {
+		t.Fatal("one condition was scored as both")
+	}
+	both := risk.Score(risk.Input{Channel: "file", Leaving: true, OffHours: true})
+	if both.Score != leaving.Score+5+10 || !factorNamed(both, "leaving_off_hours") || !factorNamed(both, "off_hours") {
+		t.Fatalf("both = %+v", both)
+	}
+}
+
 func TestAFirstDestinationAddsTenPoints(t *testing.T) {
 	base := risk.Input{Channel: "ai_prompt"}
 	plain := risk.Score(base)

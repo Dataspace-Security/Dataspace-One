@@ -8,7 +8,7 @@ surface, not the detection surface.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 7 |
+| Shipped | 8 |
 | Partial | 1 |
 | Not started | 1 |
 
@@ -111,6 +111,12 @@ included. Fewer than twenty adds nothing. Someone who is not on the list
 adds nothing, however many file events they have. A count that cannot be
 read adds nothing. The count does not say the files were different, and it
 does not say the person is about to resign.
+
+### Leaving, outside working hours
+Ten points when the actor is on the leaving list and this event is outside
+the workspace's working hours. Either condition on its own keeps its own
+factor and does not add this one. It uses the hours the workspace already
+set. It does not learn the hours this person usually works.
 
 ## Partial
 
@@ -220,10 +226,11 @@ and actions rather than two hard-wired pairs are still unbuilt.
 Needs a year of event history to be credible, per [docs/ROADMAP.md](../ROADMAP.md) — data
 collection has been running since M1, so the data this would train against already exists;
 the feature itself does not. Baselines normal behaviour per user or role and flags
-deviation (an unusual access hour) as a layer on top of the content-based rules that
-exist today, which alone miss insider risk that never trips a keyword. A first time
-to one destination, and a file-event count for someone already on the leaving list,
-are the separate factors above. They are not this baseline.
+deviation as a layer on top of the content-based rules that exist today, which alone
+miss insider risk that never trips a keyword. A first time to one destination, a
+file-event count for someone already on the leaving list, and that same list
+combined with the workspace's working hours are the separate factors above. They
+are not this baseline.
 
 ## Related pillars
 
