@@ -69,6 +69,10 @@ type Input struct {
 	// event to this destination. False means they have one, or the lookup
 	// failed. A failed lookup is not a first time.
 	FirstDestination bool
+	// FileEventsInHour counts this person's file events in the last hour,
+	// including the one being scored. Zero means the count was not loaded.
+	// It does not mean the person touched no files.
+	FileEventsInHour int
 	// OffHours is set when the event occurred outside the tenant's working
 	// hours. Weak on its own, useful in combination.
 	OffHours bool
@@ -247,6 +251,9 @@ func Score(in Input) Result {
 		factors = append(factors, Factor{"first_destination", 10,
 			"first time this person used this destination"})
 	}
+	if p, reason := leavingFilePoints(in.Leaving, in.FileEventsInHour); p > 0 {
+		factors = append(factors, Factor{"leaving_file_hour", p, reason})
+	}
 	if in.OffHours {
 		factors = append(factors, Factor{"off_hours", 5, "outside working hours"})
 	}
@@ -301,6 +308,13 @@ func destinationBurstPoints(count int) (int, string) {
 		return 0, ""
 	}
 	return 10, "8 or more destinations in 10 minutes"
+}
+
+func leavingFilePoints(leaving bool, count int) (int, string) {
+	if !leaving || count < 20 {
+		return 0, ""
+	}
+	return 10, "20 or more file events from a person on the leaving list in the last hour"
 }
 
 // exactMatchPoints scores confirmed hits against the tenant's own records.

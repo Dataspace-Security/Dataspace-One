@@ -491,7 +491,7 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 			}
 		}
 
-		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged, leaving, aiPromptsIncludingThis(ctx, s, device.TenantID, incoming), destinationsInWindow(ctx, s, device.TenantID, incoming), firstDestination(ctx, s, device.TenantID, incoming), consumerAI(ctx, s, device.TenantID, incoming), mcpname.Listed(mcpname.Base(incoming.ActorProcess), mcpNames)))
+		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged, leaving, aiPromptsIncludingThis(ctx, s, device.TenantID, incoming), destinationsInWindow(ctx, s, device.TenantID, incoming), firstDestination(ctx, s, device.TenantID, incoming), leavingFileEvents(ctx, s, device.TenantID, incoming, leaving), consumerAI(ctx, s, device.TenantID, incoming), mcpname.Listed(mcpname.Base(incoming.ActorProcess), mcpNames)))
 		if err != nil {
 			// A storage failure is ours, not the agent's. Do not acknowledge
 			// it: the agent keeps the event spooled and tries again.
@@ -797,7 +797,21 @@ func firstDestination(ctx context.Context, s *Service, tenantID uuid.UUID, ev st
 	return err == nil && n == 0
 }
 
-func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, privileged, leaving PrivilegedUsers, aiPrompts, destinations int, first, consumer, mcp bool) store.ScoreFunc {
+// leavingFileEvents is previous file events in the hour plus this one, and
+// only for a person on the leaving list. A count that cannot be read stays
+// zero, which the score treats as unknown.
+func leavingFileEvents(ctx context.Context, s *Service, tenantID uuid.UUID, ev store.IncomingEvent, leaving PrivilegedUsers) int {
+	if !strings.EqualFold(ev.Channel, "file") || strings.TrimSpace(ev.ActorUser) == "" || !leaving.Matches(ev.ActorUser) {
+		return 0
+	}
+	n, err := s.db.FileEventsSince(ctx, tenantID, ev.ActorUser, ev.OccurredAt.Add(-time.Hour))
+	if err != nil {
+		return 0
+	}
+	return n + 1
+}
+
+func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, privileged, leaving PrivilegedUsers, aiPrompts, destinations int, first bool, fileEvents int, consumer, mcp bool) store.ScoreFunc {
 	return func(eventCount int) (int, json.RawMessage) {
 		result := risk.Score(risk.Input{
 			Label:                ev.Label,
@@ -813,6 +827,7 @@ func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, p
 			AIPromptsInHour:      aiPrompts,
 			DestinationsInWindow: destinations,
 			FirstDestination:     first,
+			FileEventsInHour:     fileEvents,
 			ConsumerAI:           consumer,
 			MCPProcess:           mcp,
 		})
