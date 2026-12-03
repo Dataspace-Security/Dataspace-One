@@ -194,6 +194,15 @@ func TestPutRestartsATerminalTargetAndKeepsAnActiveOne(t *testing.T) {
 	if _, err := os.Stat(restarted.PayloadPath()); !os.IsNotExist(err) {
 		t.Error("the old payload survived a restart of the assignment")
 	}
+
+	done := tpStaged(t, s, priv, tpTicketFor(pub, "d-2", payload), payload, StageState{State: TargetInstalled}, tkNow)
+	kept, err := s.Put(signTicket(t, priv, tpTicketFor(pub, "d-2", payload)), tpTicketFor(pub, "d-2", payload), tkNow.Add(3*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kept.State.State != TargetInstalled || kept.Name() != done.Name() {
+		t.Errorf("an installed target was started again: %+v", kept.State)
+	}
 }
 
 func TestStageCleanup(t *testing.T) {

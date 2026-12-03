@@ -244,8 +244,10 @@ func stageDirName(tk protocol.PatchTicket) (string, error) {
 }
 
 // Put records a VERIFIED ticket as a new assignment (state "assigned") or, when
-// the assignment already exists, refreshes its ticket. A target that already
-// ended (failed, installed) and is assigned again by the server starts over.
+// the assignment already exists, refreshes its ticket. A failed target that
+// the server assigns again starts over. An install that is running, finished,
+// or waiting for a restart does not: a duplicate delivery must not start a
+// second install.
 func (s *StageStore) Put(sig protocol.SignedPatchTicket, tk protocol.PatchTicket, now time.Time) (*Staged, error) {
 	name, err := stageDirName(tk)
 	if err != nil {
@@ -255,7 +257,7 @@ func (s *StageStore) Put(sig protocol.SignedPatchTicket, tk protocol.PatchTicket
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	if cur, err := loadStaged(dir); err == nil && !cur.State.terminal() {
+	if cur, err := loadStaged(dir); err == nil && cur.State.State != TargetFailed {
 		if err := cur.ReplaceTicket(sig); err != nil {
 			return nil, err
 		}
