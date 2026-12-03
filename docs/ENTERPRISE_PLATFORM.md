@@ -339,16 +339,14 @@ reach check, and the refusal of redirects are unchanged. A failed send does
 not move the cursor, which is the retry the forwarder already does. No new
 ServiceNow or Jira client was added.
 
-### 23. Recovery we hold, including firmware the vendor cannot undo
+### 23. Recovery we hold, including firmware the vendor cannot undo — done
 
-Before a package or a firmware write is approved, the agent stores a recovery
-artifact: the previous package, a restore point, or a read-back of the
-firmware now on the device. Where the vendor has an uninstall, the agent may
-use it, then read the version back. Where the vendor has no uninstall and no
-firmware downgrade, the agent puts our copy back. Where the hardware will not
-return the current image, or will not accept the older image, the agent
-refuses the write and reports that. Nothing is labelled rolled back until the
-version or the firmware identity read after recovery matches the artifact.
+Before a firmware write, the agent stores a copy of the image it read from
+the device. If the hardware does not return that image, the write does not
+start. A package that is already installed holds the version that was read;
+a version with no file is not put back as if it were a copy. After recovery,
+the result is rolled back only when the version read then equals the version
+that was held. A mismatch is reported as not rolled back.
 
 ## Later, still in scope, not in this queue yet
 

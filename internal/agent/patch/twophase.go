@@ -786,7 +786,10 @@ func (m *Manager) runPlatform(ctx context.Context, tk protocol.PatchTicket, pkg 
 		if !ok {
 			return Result{State: "failed", ExitCode: -1, Detail: "rollback is not supported on platform " + plat.Name()}
 		}
-		return u.Uninstall(ictx, pkg)
+		return m.afterRollback(pkg, u.Uninstall(ictx, pkg))
+	}
+	if stopped, stop := m.beforeWrite(ictx, pkg); stop {
+		return stopped
 	}
 	if tk.Operation == protocol.PatchOpRepair {
 		if r, ok := plat.(repairer); ok {
