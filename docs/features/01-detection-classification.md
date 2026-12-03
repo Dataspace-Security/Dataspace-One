@@ -196,7 +196,9 @@ as PGM/PPM). The text goes to the same detection engine, exact data matching and
 fingerprints as any other. Bounded: one tesseract at a time, 2 s for a browser upload and
 20 s for a file on disk, images up to 20 MB and ten per PDF, output capped, a minimal
 environment and a private temporary file; tesseract needs no network for any of it.
-Images are no longer skipped by name when OCR is available. A redaction policy never
+An image over that cap, or cut by the inspection budget, is not read: the event
+says "the file was not read" and the image bytes are not scanned in its place.
+A disk walk does not OCR images; they stay skipped there. Images are no longer skipped by name when OCR is available. A redaction policy never
 rewrites an image as text.
 
 Where tesseract is absent nothing changes, and the agent reports `ocr: unavailable` on

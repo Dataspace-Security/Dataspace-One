@@ -430,7 +430,9 @@ func (s *Scanner) inspect(ctx context.Context, path string, d fs.DirEntry) (prot
 	s.bytes.Add(int64(len(content)))
 
 	// A document or an archive is read for its text, as the decision loop
-	// does; the macro check still reads the file itself.
+	// does; the macro check still reads the file itself. Images are not:
+	// this walk is a disk of files, and OCR stays on the one file an
+	// observation already named.
 	container := ""
 	if x, ok := extract.Text([]byte(content), int(s.opt.MaxFileBytes)); ok {
 		container, content = content, x.Text

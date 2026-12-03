@@ -552,6 +552,8 @@ export interface EventRow {
    *  budget timeout: Enforced is false and the verdict is what policy would
    *  have done. Absent when the decision was answered in time. */
   answered_by_timeout?: boolean;
+  /** Set when an image was over the read cap: "the file was not read". */
+  detected_type?: string;
   /** A redact_content or sanitize_attachment action actually rewrote the
    *  content that left the endpoint -- not merely that the policy asked for
    *  it. A policy can pair either with block and still have nothing to

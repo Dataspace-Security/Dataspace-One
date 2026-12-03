@@ -1479,6 +1479,12 @@ function EventDetail({
                   </dd>
                 </>
               ) : null}
+              {event.detected_type === "the file was not read" ? (
+                <>
+                  <dt className={DETAIL_LABEL}>File</dt>
+                  <dd className="m-0 min-w-0">The file was not read.</dd>
+                </>
+              ) : null}
               <dt className={DETAIL_LABEL}>Person</dt>
               <dd className="m-0 min-w-0">
                 {event.actor_user ? (

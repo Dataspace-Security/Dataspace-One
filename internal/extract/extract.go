@@ -57,6 +57,9 @@ type Result struct {
 	// Encrypted means something inside could not be read because it is
 	// encrypted.
 	Encrypted bool
+	// NotRead means the file was an image over the OCR cap. Text is empty
+	// and the caller must not scan the image bytes instead.
+	NotRead bool
 }
 
 var (

@@ -405,6 +405,9 @@ type Event struct {
 	// fail-open decision-budget timeout, so Enforced is false and the
 	// verdict is what policy would have done. 0369.
 	AnsweredByTimeout bool `json:"answered_by_timeout,omitempty"`
+	// DetectedType is set when the file was not read. The only value the
+	// agent writes is extract.ImageNotRead. Empty for a file that was read.
+	DetectedType string `json:"detected_type,omitempty"`
 	// Redacted and Sanitized say whether a redact_content or
 	// sanitize_attachment action actually rewrote the content that left the
 	// endpoint, not merely that the policy asked for it -- see
@@ -540,7 +543,7 @@ const eventColumns = `id, event_id, device_id, incident_id, occurred_at, receive
 	       (select d.device_group_id from devices d where d.id = events.device_id),
 	       coalesce(unverified_mailbox, ''), coalesce(destination_account, ''),
 	       coalesce(object_size, 0), policy_version,
-	       answered_by_timeout`
+	       answered_by_timeout, coalesce(detected_type, '')`
 
 func scanEvent(rows pgx.Row) (Event, error) {
 	var e Event
@@ -552,7 +555,7 @@ func scanEvent(rows pgx.Row) (Event, error) {
 		&e.DestinationVID, &e.DestinationPID, &e.Approved, &e.UserApplied,
 		&e.Fingerprints, &e.Redacted, &e.Sanitized, &e.PolicyID,
 		&e.DeviceGroupID, &e.UnverifiedMailbox, &e.DestinationAccount, &e.ObjectSize, &e.PolicyVersion,
-		&e.AnsweredByTimeout)
+		&e.AnsweredByTimeout, &e.DetectedType)
 	return e, err
 }
 
