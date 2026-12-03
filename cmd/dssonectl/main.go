@@ -111,11 +111,11 @@ func usage() {
 	fmt.Fprint(os.Stderr, `dssonectl - Dataspace One command line
 
 Usage:
-  dssonectl scan [-min-confidence f] [-json] <file>...
+  dssonectl scan [-min-confidence f] [-json] [-labels file] <file>...
   dssonectl accuracy [-min-confidence f] [-v]
   dssonectl license keygen | issue | show
   dssonectl content sign | show
-  dssonectl label set | show | clear
+  dssonectl label [-labels file] set | show | clear
   dssonectl sanitize -out <file> <file>
   dssonectl patch keygen | build | inspect | lifecycle | send
   dssonectl verify-report -file <pack> -key <public key file> [-sig <base64 sig>] [-key-id <id>]
@@ -130,7 +130,12 @@ func runScan(args []string) error {
 	minConf := fs.Float64("min-confidence", 0.4, "drop matches below this confidence")
 	asJSON := fs.Bool("json", false, "emit JSON")
 	packPath := fs.String("content", "", "apply a signed detector content pack")
+	labelsPath := fs.String("labels", "", "workspace label hierarchy, one name and rank per line")
 	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	custom, err := loadLabelFile(*labelsPath)
+	if err != nil {
 		return err
 	}
 	if fs.NArg() == 0 {
@@ -167,12 +172,11 @@ func runScan(args []string) error {
 		// were not there, which is the one place `dssonectl scan`'s own output
 		// diverged from what actually happens on the endpoint.
 		//
-		// detection.LabelFloor, not LabelFloorIn: dssonectl runs standalone,
-		// with no network connection and no signed bundle to read a
-		// tenant's custom labels from, so a sidecar naming one is reported
-		// the same quiet way a typo is -- not recognised, not an error.
+		// Without -labels, LabelFloorIn sees no custom set, so a sidecar
+		// naming a workspace label is not recognised, the same quiet way a
+		// typo is. With -labels, that name is a floor.
 		var userApplied bool
-		if floor, ok := detection.LabelFloor(path); ok && res.Label.Rank < floor.Rank {
+		if floor, ok := detection.LabelFloorIn(custom, path); ok && res.Label.Rank < floor.Rank {
 			res.Label = floor
 			userApplied = true
 		}

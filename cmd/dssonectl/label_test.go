@@ -15,7 +15,7 @@ func TestLabelSetWritesASidecarLabelFloorReads(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := runLabelSet([]string{target, "restricted"}); err != nil {
+	if err := runLabelSet(nil, []string{target, "restricted"}); err != nil {
 		t.Fatalf("set: %v", err)
 	}
 
@@ -32,7 +32,7 @@ func TestLabelSetRejectsAnUnrecognisedLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := runLabelSet([]string{target, "TOP-SECRET"}); err == nil {
+	if err := runLabelSet(nil, []string{target, "TOP-SECRET"}); err == nil {
 		t.Fatal("set: expected an error for an unrecognised label, got nil")
 	}
 	if _, err := os.Stat(target + detection.LabelFloorExt); !os.IsNotExist(err) {
@@ -44,7 +44,7 @@ func TestLabelSetRefusesAMissingTargetFile(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "does-not-exist.txt")
 
-	if err := runLabelSet([]string{target, "internal"}); err == nil {
+	if err := runLabelSet(nil, []string{target, "internal"}); err == nil {
 		t.Fatal("set: expected an error for a missing target file, got nil")
 	}
 	if _, err := os.Stat(target + detection.LabelFloorExt); !os.IsNotExist(err) {
@@ -58,7 +58,7 @@ func TestLabelClearRemovesTheSidecar(t *testing.T) {
 	if err := os.WriteFile(target, []byte("hello"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := runLabelSet([]string{target, "confidential"}); err != nil {
+	if err := runLabelSet(nil, []string{target, "confidential"}); err != nil {
 		t.Fatalf("set: %v", err)
 	}
 
@@ -83,7 +83,7 @@ func TestLabelShowOnAFileWithNoSidecarIsNotAnError(t *testing.T) {
 	dir := t.TempDir()
 	target := filepath.Join(dir, "memo.txt")
 
-	if err := runLabelShow([]string{target}); err != nil {
+	if err := runLabelShow(nil, []string{target}); err != nil {
 		t.Fatalf("show: expected no error for a file with no floor, got %v", err)
 	}
 }
@@ -95,7 +95,7 @@ func TestLabelSetIsCaseInsensitiveAndNormalises(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := runLabelSet([]string{target, "PuBlIc"}); err != nil {
+	if err := runLabelSet(nil, []string{target, "PuBlIc"}); err != nil {
 		t.Fatalf("set: %v", err)
 	}
 
