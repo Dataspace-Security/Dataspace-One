@@ -213,6 +213,8 @@ func (s *Server) routes() []route {
 		{Pattern: "POST " + eventsPath, Handler: s.handleEvents},
 		{Pattern: "POST " + findingsPath, Handler: s.handleFindings},
 		{Pattern: "POST " + softwarePath, Handler: s.handleSoftware},
+		{Pattern: "GET " + vulnCataloguePath, Handler: s.handleVulnCatalogue},
+		{Pattern: "POST " + vulnFindingsPath, Handler: s.handleVulnFindings},
 		{Pattern: "GET " + commandsPath, Handler: s.handleCommands},
 		{Pattern: "POST " + commandResultPath, Handler: s.handleCommandResult},
 		{Pattern: "POST " + patchDownloadPath, Handler: s.handlePatchDownload},
@@ -306,7 +308,7 @@ func limitBody(next http.Handler) http.Handler {
 		// A patch sync carries the software inventory, which is the same size
 		// class.
 		if r.URL.Path == eventsPath || r.URL.Path == findingsPath || r.URL.Path == patchSyncPath ||
-			r.URL.Path == protocol.FIMReportPath {
+			r.URL.Path == protocol.FIMReportPath || r.URL.Path == vulnFindingsPath {
 			limit = maxEventBatchBytes
 		}
 		// A script's answer carries its capped output, which JSON escaping

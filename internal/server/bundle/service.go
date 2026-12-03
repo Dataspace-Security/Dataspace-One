@@ -432,6 +432,20 @@ func (s *Service) Restore(ctx context.Context, tenantID uuid.UUID, version int64
 	return restored, source, err
 }
 
+// SignPayload signs bytes with the tenant's bundle signing key, the key the
+// agent already pins. The caller signs the exact bytes it stores.
+func (s *Service) SignPayload(ctx context.Context, tenantID uuid.UUID, payload []byte) ([]byte, error) {
+	key, err := s.EnsureSigningKey(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	signer, err := pki.LoadSigningKey(ctx, key.PublicKey, key.PrivateKey, s.sealer)
+	if err != nil {
+		return nil, err
+	}
+	return signer.Sign(payload), nil
+}
+
 // DecodePolicies reads the compiled policies out of a stored bundle's
 // payload, for a check that has to look at what a restore would ship.
 func DecodePolicies(b store.Bundle) ([]policy.Policy, error) {

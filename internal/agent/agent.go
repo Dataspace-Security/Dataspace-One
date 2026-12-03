@@ -413,6 +413,9 @@ func New(opt Options) (*Agent, error) {
 		opt.Log.Warn("no patch signing key is pinned on this device; patch installs will be refused until it re-enrolls")
 	}
 	a.patch = patchengine.NewCommandEngine(plat, opt.Log, trust)
+	a.software.SetAssess(func(ctx context.Context, items []software.Item) {
+		a.assessVulnerabilities(ctx, plat, items)
+	})
 
 	// The two-phase manager exists only where patching can happen: a device
 	// with a pinned patch key, or one that still holds staged work from before.

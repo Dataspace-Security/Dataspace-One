@@ -33,13 +33,13 @@ Status per item, used consistently across every file in `docs/features/`:
 | 5 | [Incident response & risk](features/05-incident-response-risk.md) | 5 | 1 | 1 |
 | 6 | [Fleet visibility & endpoint security](features/06-fleet-visibility.md) | 4 | 0 | 2 |
 | 7 | [Device management (MDM/UEM)](features/07-device-management-mdm-uem.md) | 0 | 0 | 3 |
-| 8 | [Vulnerability & patch management](features/08-vulnerability-patch-management.md) | 8 | 1 | 2 |
+| 8 | [Vulnerability & patch management](features/08-vulnerability-patch-management.md) | 9 | 1 | 1 |
 | 9 | [Compliance & governance](features/09-compliance-governance.md) | 9 | 1 | 1 |
 | 10 | [Identity, access & administration](features/10-identity-access-administration.md) | 7 | 1 | 1 |
 | 11 | [Platform & deployment](features/11-platform-deployment.md) | 6 | 2 | 2 |
 | 12 | [Integrations](features/12-integrations.md) | 1 | 0 | 3 |
 | 13 | [Production readiness & operations](features/13-production-readiness-operations.md) | 2 | 5 | 2 |
-| | **Total** | **67** | **16** | **40** |
+| | **Total** | **68** | **16** | **39** |
 
 Pillars are ordered the way [docs/ROADMAP.md](ROADMAP.md)'s own build order reasons about
 risk and sellability — the earliest pillars are the ones a customer already runs in
@@ -78,9 +78,9 @@ These are product-boundary decisions, not gaps waiting to be filled — see
 - Native mobile endpoint agents
 - Building an MDM/UEM rather than integrating with one (pillar 7)
 - A second agent. Vulnerability assessment is a loop in `dssone-agent` on
-  that machine, matched to a signed catalogue. It is not a network scanner
-  and not a live NVD call. Pillar 8 still has the work unbuilt. Patch
-  deployment there is UNVERIFIED on real infrastructure.
+  that machine, matched to a signed catalogue the workspace imported. It is
+  not a network scanner and not a live NVD call. CISA KEV correlation is
+  still unbuilt. Patch deployment there is UNVERIFIED on real infrastructure.
 
 The enterprise target — DLP plus the full patch lifecycle, the reliability rules, and what is already in the product versus still a backlog — is [ENTERPRISE_PLATFORM.md](ENTERPRISE_PLATFORM.md). That file is the requirements catalogue. It does not change the counts above. A line there is shipped only when a pillar file marks it `[x]`.
 

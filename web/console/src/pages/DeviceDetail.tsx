@@ -680,6 +680,7 @@ export function DeviceDetail({
         quarantined={isQuarantined}
         protection={protection.data}
         facts={facts.data}
+        checkins={checkins.data ?? []}
         actions={
           <>
             {canRemote ? (
@@ -1073,12 +1074,14 @@ function DeviceHero({
   quarantined,
   protection,
   facts,
+  checkins,
   actions,
 }: {
   device: Device;
   quarantined: boolean;
   protection?: Awaited<ReturnType<typeof coverageApi.deviceProtection>>;
   facts?: Awaited<ReturnType<typeof fleetApi.deviceFacts>>;
+  checkins: { seen_at: string; agent_version: string; bundle_version: number }[];
   actions: ReactNode;
 }) {
   const os = osDisplay(device.OS, device.OSVersion);
@@ -1200,9 +1203,9 @@ function DeviceHero({
               {relativeTime(device.EnrolledAt)}
             </span>
           </p>
-          {(checkins.data?.length ?? 0) > 0 ? (
+          {(checkins.length ?? 0) > 0 ? (
             <ul className="mt-2 flex flex-col gap-0.5 text-xs text-foreground-secondary">
-              {checkins.data!.map((c) => (
+              {checkins.map((c) => (
                 <li key={c.seen_at}>
                   <time dateTime={c.seen_at} title={absoluteTime(c.seen_at)}>
                     {relativeTime(c.seen_at)}

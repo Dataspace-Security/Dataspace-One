@@ -65,6 +65,7 @@ import { RiskScoring } from "./pages/RiskScoring";
 import { EmployeeNotice } from "./pages/EmployeeNotice";
 import { Rollout } from "./pages/Rollout";
 import { Software } from "./pages/Software";
+import { Vulnerabilities } from "./pages/Vulnerabilities";
 import { Scripts } from "./pages/Scripts";
 import { Settings as SignInSettings } from "./pages/Settings";
 import { SettingsHome } from "./pages/SettingsHome";
@@ -692,6 +693,17 @@ function Shell({
                       canEdit={
                         session.role === "owner" || session.role === "admin"
                       }
+                    />
+                  }
+                />
+                <Route
+                  path="/vulnerabilities"
+                  element={
+                    <Vulnerabilities
+                      canImport={
+                        session.role === "owner" || session.role === "admin"
+                      }
+                      onUnauthenticated={onSignedOut}
                     />
                   }
                 />
