@@ -41,11 +41,12 @@ type statusPageComponent struct {
 }
 
 type statusPageIncident struct {
-	Title   string
-	State   string
-	Region  string
-	Started string
-	Updates []statusPageUpdate
+	Title      string
+	State      string
+	Region     string
+	Started    string
+	Postmortem string
+	Updates    []statusPageUpdate
 }
 
 type statusPageUpdate struct {
@@ -98,7 +99,8 @@ func newStatusPageView(resp statusResponse) statusPageView {
 	for _, inc := range resp.Incidents {
 		pi := statusPageIncident{
 			Title: inc.Title, State: inc.State, Region: inc.Region,
-			Started: inc.CreatedAt.UTC().Format(statusTimeFormat),
+			Started:    inc.CreatedAt.UTC().Format(statusTimeFormat),
+			Postmortem: inc.Postmortem,
 		}
 		for _, u := range inc.Updates {
 			pi.Updates = append(pi.Updates, statusPageUpdate{
@@ -172,6 +174,7 @@ ul{padding-left:1.25rem}
 <ul>
 {{range .Updates}}<li><strong>{{.State}}</strong> · {{.At}}: {{.Text}}</li>
 {{end}}</ul>
+{{if .Postmortem}}<p>After it was resolved: {{.Postmortem}}</p>{{end}}
 </article>
 {{end}}{{end}}
 `))

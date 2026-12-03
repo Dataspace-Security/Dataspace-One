@@ -154,15 +154,20 @@ func (db *DB) StatusHistories(ctx context.Context, now time.Time, days int) (map
 
 // --- Incidents -------------------------------------------------------------
 
+// ErrStatusUnresolved means a postmortem was offered for an incident that is not resolved.
+var ErrStatusUnresolved = errors.New("store: the incident is not resolved")
+
 // StatusIncident is an operator-written incident on the public status page.
 type StatusIncident struct {
-	ID        uuid.UUID
-	Title     string
-	Region    string
-	State     string // investigating | identified | monitoring | resolved
-	CreatedAt time.Time
-	UpdatedAt time.Time
-	Updates   []StatusUpdate // newest first
+	ID     uuid.UUID
+	Title  string
+	Region string
+	State  string // investigating | identified | monitoring | resolved
+	// Postmortem is written after the incident is resolved. Empty until then.
+	Postmortem string
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
+	Updates    []StatusUpdate // newest first
 }
 
 // StatusUpdate is one timestamped line in an incident's timeline.
@@ -246,13 +251,45 @@ func (db *DB) AddStatusUpdate(ctx context.Context, incidentID uuid.UUID, state, 
 	return u, nil
 }
 
+// SetStatusPostmortem writes the account on a resolved incident. An unknown
+// incident is pgx.ErrNoRows. An incident that is not resolved is ErrStatusUnresolved.
+func (db *DB) SetStatusPostmortem(ctx context.Context, incidentID uuid.UUID, text string, now time.Time) error {
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update status_incidents set postmortem = $2, updated_at = $3
+			where id = $1 and state = 'resolved'`, incidentID, text, now)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 1 {
+			return nil
+		}
+		var state string
+		err = tx.QueryRow(ctx, `select state from status_incidents where id = $1`, incidentID).Scan(&state)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return pgx.ErrNoRows
+		}
+		if err != nil {
+			return err
+		}
+		return ErrStatusUnresolved
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, ErrStatusUnresolved) {
+			return err
+		}
+		return fmt.Errorf("store: set status postmortem: %w", err)
+	}
+	return nil
+}
+
 // ListStatusIncidents returns the newest `limit` incidents with their
 // timelines, newest first within each.
 func (db *DB) ListStatusIncidents(ctx context.Context, limit int) ([]StatusIncident, error) {
 	var out []StatusIncident
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select id, title, region, state, created_at, updated_at
+			select id, title, region, state, postmortem, created_at, updated_at
 			from status_incidents
 			order by created_at desc
 			limit $1`, limit)
@@ -262,7 +299,7 @@ func (db *DB) ListStatusIncidents(ctx context.Context, limit int) ([]StatusIncid
 		byID := map[uuid.UUID]int{}
 		for rows.Next() {
 			var inc StatusIncident
-			if err := rows.Scan(&inc.ID, &inc.Title, &inc.Region, &inc.State, &inc.CreatedAt, &inc.UpdatedAt); err != nil {
+			if err := rows.Scan(&inc.ID, &inc.Title, &inc.Region, &inc.State, &inc.Postmortem, &inc.CreatedAt, &inc.UpdatedAt); err != nil {
 				rows.Close()
 				return err
 			}

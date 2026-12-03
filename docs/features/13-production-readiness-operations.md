@@ -9,7 +9,7 @@ the claim was checked.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 2 |
+| Shipped | 3 |
 | Partial | 5 |
 | Not started | 2 |
 
@@ -72,6 +72,13 @@ read from the constant that enforces it rather than restated by hand.
   constants, every role's access, 400 on other ranges, 401 without credentials, and the CSV;
   `internal/server/store/usage_test.go` covers day filling, the per-minute and per-device-
   hour peaks, and tenant isolation.
+
+### Postmortem
+`POST /api/v1/status/incidents/{id}/postmortem`, migration `0391_status_postmortem.sql`.
+After a status incident is resolved, the platform operator writes what
+happened and what changed. The text is at most 4000 characters. An incident
+that is still open is refused. The public status page shows the text under
+that incident. This does not set a response time, and it is not a support tier.
 
 ## Partial
 
@@ -391,11 +398,9 @@ the SaaS edition has no per-region deployment story for a customer whose regulat
 requires data to stay in a specific jurisdiction.
 
 ### SLA, support tiers, and an incident-communication process
-A defined response time by severity and a postmortem practice, for the SaaS edition
-specifically. An operational and commercial commitment, not code, and listed here rather
-than silently assumed so it is a known gap instead of a discovered one. The status page
-that communication would be posted on now exists -- see "Status page" below -- and is the
-one part of this that is code.
+A defined response time by severity, for the SaaS edition specifically. An
+operational and commercial commitment, not code. A postmortem on a resolved
+status incident is the shipped item above. A response time is still not defined.
 
 ## Status page
 
