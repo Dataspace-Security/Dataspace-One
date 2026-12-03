@@ -105,6 +105,7 @@ func escalationSweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, re
 	}
 
 	riskBreached(ctx, db, log, reg, filedThisPass, mail, baseURL, sealer, reach)
+	secretTicket(ctx, db, log, reg, filedThisPass, sealer, reach)
 }
 
 // riskBreached is the SOAR-playbooks gap's second trigger, next to SLA
@@ -142,6 +143,29 @@ func riskBreached(ctx context.Context, db *store.DB, log *slog.Logger, reg *metr
 			}
 		}
 		fileTicketOnce(ctx, db, log, filedThisPass, b.TenantID, b.ID, sealer, reach)
+	}
+}
+
+// secretTicket files one webhook ticket when an open incident has a
+// secret-shaped detector match. It does not send an escalation email and it
+// does not run the escalated playbooks. A later pass does not file again
+// until the incident is reopened.
+func secretTicket(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, filedThisPass map[uuid.UUID]bool, sealer pki.Sealer, reach siem.Reach) {
+	marked, err := db.MarkSecretTickets(ctx)
+	reg.WorkerPass("secret_ticket", err)
+	if err != nil {
+		log.Warn("secret ticket sweep failed", "err", err)
+		return
+	}
+	if len(marked) > 0 {
+		log.Info("incidents with a secret-shaped match", "count", len(marked))
+	}
+	for _, b := range marked {
+		if filedThisPass[b.ID] {
+			continue
+		}
+		filedThisPass[b.ID] = true
+		autoFileTickets(ctx, db, log, b.TenantID, b.ID, sealer, reach)
 	}
 }
 

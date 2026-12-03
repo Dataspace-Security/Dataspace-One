@@ -332,6 +332,7 @@ func correlateIncident(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ev In
 			    sla_due_at   = case when incidents.status = 'resolved' then excluded.sla_due_at else incidents.sla_due_at end,
 			    escalated_at = case when incidents.status = 'resolved' then null else incidents.escalated_at end,
 			    risk_threshold_breached_at = case when incidents.status = 'resolved' then null else incidents.risk_threshold_breached_at end,
+			    secret_ticket_at = case when incidents.status = 'resolved' then null else incidents.secret_ticket_at end,
 			    updated_at   = now()
 			returning id, event_count
 		)
