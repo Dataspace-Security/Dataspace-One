@@ -380,6 +380,14 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "Read email addresses of people who are leaving. Does not write to a directory.",
       },
       {
+        to: "/settings/secrets",
+        label: "Secret names",
+        icon: KeyRound,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "Read secret names. Does not read values or rotate them.",
+      },
+      {
         to: "/ticketing",
         label: "Ticketing",
         icon: Ticket,

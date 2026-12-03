@@ -9,7 +9,8 @@ verdict is delivered back.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 10 |
+| Shipped | 12 |
+| Partial | 0 |
 | Not started | 7 |
 
 ## Shipped
@@ -185,6 +186,13 @@ agent. "Allow this device" on a USB event or incident opens a prefilled Allow ru
 its serial (administrators). Windows records a print job and does not stamp
 the page. macOS and Linux do not see print jobs.
 
+### Secret names
+`internal/server/secrets`, migration `0384_secret_names.sql`, Settings → Secret names.
+The workspace names a host. The only read is `GET /v1/secret-names?limit=100`,
+which returns `{"names":[...]}`. Up to 100 names are kept. A value is not a
+field of that response, so it is not stored. A failed read keeps the previous
+names. The token is sealed and is not returned. Nothing is rotated.
+
 ## Not started
 
 ### Network / inline proxy DLP
@@ -222,11 +230,9 @@ not see print jobs. Stamping the page would need a print-path integration
 that does not exist.
 
 ### Machine-identity / secrets lifecycle, beyond detection
-The detection engine finds an AWS key or a private key *in content*
-([01-detection-classification.md](01-detection-classification.md)); it does not rotate
-one, vault one, or know that a key it just flagged is still live in production. Needs
-integration with a secrets manager (HashiCorp Vault, AWS Secrets Manager) so a detected
-secret ties to a rotation workflow, not only an incident record.
+The name read above does not rotate a secret and does not say whether a key
+found in a file is still live. That still needs a secrets manager that can
+rotate, which this product does not call.
 
 ## Related pillars
 

@@ -57,6 +57,7 @@ import { MdmSettings } from "./pages/MdmSettings";
 import { ImagesSettings } from "./pages/ImagesSettings";
 import { CloudSettings } from "./pages/CloudSettings";
 import { LeaversSettings } from "./pages/LeaversSettings";
+import { SecretsSettings } from "./pages/SecretsSettings";
 import { Ticketing } from "./pages/Ticketing";
 import { Playbooks } from "./pages/Playbooks";
 import { CleanupConfirm } from "./pages/CleanupConfirm";
@@ -769,6 +770,17 @@ function Shell({
                   path="/audit"
                   element={
                     <Audit session={session} onUnauthenticated={onSignedOut} />
+                  }
+                />
+                <Route
+                  path="/settings/secrets"
+                  element={
+                    <SecretsSettings
+                      canEdit={
+                        session.role === "owner" || session.role === "admin"
+                      }
+                      onUnauthenticated={onSignedOut}
+                    />
                   }
                 />
                 <Route
