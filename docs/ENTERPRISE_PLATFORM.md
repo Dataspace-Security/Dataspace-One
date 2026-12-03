@@ -191,14 +191,13 @@ not emit a workspace label, or HIGHLY_RESTRICTED. `dssonectl` without a
 tenant bundle still reads only the built-in names. Recorded in
 [features/01-detection-classification.md](features/01-detection-classification.md).
 
-### 6. Channel support matrix
+### 6. Channel support matrix — done
 
-One Protect page, fed by a table in code, listing each channel (file, USB,
-clipboard, print, browser, AI prompt, AI response, webmail, cloud sync, git,
-file integrity) and, per OS, whether the action is block, warn, justify,
-redact or record-only. The policy editor reads the same table, so a verdict
-the OS cannot perform is explained before save. This is the explicit support
-matrix. It does not add enforcement.
+Policies → Channels lists each channel and, for Windows, macOS and Linux,
+whether the endpoint can block, warn, justify, redact, or only record.
+The policy editor reads the same table and explains a verdict the system
+cannot perform before save. The table does not add enforcement. Recorded
+in [features/04-policy-enforcement.md](features/04-policy-enforcement.md).
 
 ### 7. Fifth classification level, only as an operator label — done
 

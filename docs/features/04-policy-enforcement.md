@@ -445,6 +445,13 @@ event timeline print "content redacted" / "attachment sanitized" next to the ver
 auditor sees not just that `redact_content` or `sanitize_attachment` matched but whether the
 content that actually left the endpoint was rewritten first.
 
+### Channel support
+Policies → Channels lists each channel and, for Windows, macOS and Linux,
+whether the endpoint can block, warn, justify, redact, or only record.
+The policy editor reads the same table before save and says when the
+chosen verdict is record-only or not available. The table does not add
+enforcement.
+
 ## Not started
 
 ### Persistent file encryption / IRM

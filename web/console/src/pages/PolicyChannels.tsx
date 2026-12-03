@@ -11,8 +11,8 @@ import {
 import {
   OSES,
   OS_LABELS,
-  deviceLevel,
   enforcementFor,
+  supportLine,
 } from "../lib/enforcement";
 import { RUNG_INFO, rungOf } from "../lib/modeLadder";
 import { useAsync } from "../lib/useAsync";
@@ -75,8 +75,9 @@ export function PolicyChannels({
     <div className="flex flex-col gap-3">
       <p className="m-0 text-[13px] text-foreground-secondary">
         What the enabled policies do on each channel today, at their stage: a
-        policy still in Simulate counts as Record. The strongest setting on a
-        row is in bold. Pick a number to see the policies behind it.
+        policy still in Simulate counts as Record. The last column is what
+        the endpoint can carry out on each system, from the same table the
+        policy editor reads before save. It does not add enforcement.
       </p>
       {!any ? (
         <div className="rounded-lg border border-border bg-card shadow-sm">
@@ -107,18 +108,13 @@ export function PolicyChannels({
                 </th>
               ))}
               <th scope="col" className="h-10 px-4 font-medium">
-                Can block on
+                Endpoint
               </th>
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => {
               const e = enforcementFor(row.channel);
-              const blocksOn = e
-                ? OSES.filter((os) => deviceLevel(e[os]) === "block").map(
-                    (os) => OS_LABELS[os],
-                  )
-                : [];
               return (
                 <tr
                   key={row.channel}
@@ -178,11 +174,13 @@ export function PolicyChannels({
                     className="px-4 text-foreground-secondary"
                     title={e?.note}
                   >
-                    {blocksOn.length
-                      ? `Blocks on ${blocksOn.join(", ")}`
-                      : e && OSES.some((os) => e[os].sees)
-                        ? "Detection only"
-                        : "Not available"}
+                    {e
+                      ? OSES.map((os) => (
+                          <div key={os}>
+                            {OS_LABELS[os]}: {supportLine(row.channel, e[os])}
+                          </div>
+                        ))
+                      : "Not in the support table"}
                   </td>
                 </tr>
               );

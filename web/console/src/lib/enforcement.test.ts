@@ -11,6 +11,7 @@ import {
   enforcementSummary,
   outcome,
   outcomeLabel,
+  supportLine,
   verdictFamily,
 } from "./enforcement";
 import { POLICY_CHANNELS } from "./policyForm";
@@ -149,6 +150,33 @@ describe("enforcementNotes", () => {
       "Carried out in 1 of 3 channel-system pairs, recorded only in 1, not available in 1.",
     );
     expect(enforcementSummary([])).toBe("");
+  });
+});
+
+describe("support words", () => {
+  it("names block, warn, justify, redact or record-only per system", () => {
+    const usb = enforcementFor("usb")!;
+    expect(supportLine("usb", usb.linux)).toBe(
+      "block; warn and justify are record-only",
+    );
+    expect(supportLine("usb", usb.windows)).toBe("record-only");
+    expect(supportLine("usb", usb.macos)).toBe("not available");
+    const browser = enforcementFor("browser_upload")!;
+    expect(supportLine("browser_upload", browser.windows)).toBe(
+      "block, warn, justify, redact",
+    );
+    expect(
+      supportLine("ai_response", enforcementFor("ai_response")!.windows),
+    ).toBe("warn and justify; a block is record-only");
+    expect(supportLine("print", enforcementFor("print")!.windows)).toBe(
+      "record-only",
+    );
+    expect(supportLine("fim", enforcementFor("fim")!.linux)).toBe(
+      "record-only",
+    );
+    expect(supportLine("code_push", enforcementFor("code_push")!.linux)).toBe(
+      "block, warn, justify",
+    );
   });
 });
 
