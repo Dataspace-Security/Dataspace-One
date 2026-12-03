@@ -141,6 +141,23 @@ func TestASensitiveFileAtRestIsFound(t *testing.T) {
 	}
 }
 
+func TestAnExcludedDirectoryIsNotScanned(t *testing.T) {
+	tr := newTree(t)
+	tr.write(t, "exports/customers.csv", "name,aadhaar\nA Sharma,"+synthAadhaar(t)+"\n")
+	tr.write(t, "Documents/customers.csv", "name,aadhaar\nA Sharma,"+synthAadhaar(t)+"\n")
+	if err := tr.scanner(t, func(o *discovery.Options) { o.Exclude = []string{"exports"} }).ScanOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range tr.rec.paths() {
+		if strings.Contains(p, "exports") {
+			t.Fatalf("excluded path was scanned: %s", p)
+		}
+	}
+	if len(tr.rec.findings()) != 1 {
+		t.Fatalf("findings = %v", tr.rec.paths())
+	}
+}
+
 // TestOrdinaryFilesAreNotInventoried. An inventory of every file on the disk is
 // not an inventory, it is a second filesystem -- and it is the thing that makes
 // a data map unreadable on the first real deployment.

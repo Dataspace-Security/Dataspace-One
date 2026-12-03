@@ -170,6 +170,8 @@ var tenantScopedTables = []string{
 	"vuln_catalogue", "vuln_findings",
 	// Read-only Intune or Jamf posture (0375).
 	"mdm_connection", "mdm_posture",
+	// Directories the data-at-rest scan does not enter (0377).
+	"discovery_exclusions",
 	// The package kill switch (0363).
 	"patch_blocklist",
 	// Imported CVSS and EPSS figures (0365). No row means no score was imported.

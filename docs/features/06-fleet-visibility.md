@@ -11,7 +11,7 @@ rather than a new one.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 5 |
+| Shipped | 6 |
 | Not started | 2 |
 
 ## Shipped
@@ -217,6 +217,15 @@ or retired. Each count opens the Devices list already filtered to that
 reason. An enrolled machine that is still checking in is not in these
 counts. There is no second heartbeat history; the device page's check-in
 list is the record of beats that were kept.
+
+### Discovery exclusions
+Data at rest can name directories the scan does not enter: a directory
+name, skipped wherever it appears, or a path and everything under it. A
+pattern that would skip a whole disk is refused. The list is carried in
+the next published policy bundle. The scan already resumes from a
+checkpoint, limits how fast it reads, and pauses while the machine is in
+use. It still reads only files on the endpoint. Network shares, mail
+stores and databases are not scanned.
 
 ## Not started
 

@@ -3206,6 +3206,17 @@ export const api = {
     ).then((r) => r.findings ?? []);
   },
 
+  discoveryExclusions: () =>
+    request<{ patterns: string[] | null }>("/api/v1/discovery/exclusions").then(
+      (r) => r.patterns ?? [],
+    ),
+
+  saveDiscoveryExclusions: (patterns: string[]) =>
+    request<{ patterns: string[] }>("/api/v1/discovery/exclusions", {
+      method: "PUT",
+      body: JSON.stringify({ patterns }),
+    }),
+
   datasets: () =>
     request<{ datasets: DatasetSummary[] | null }>("/api/v1/datasets").then(
       (r) => r.datasets ?? [],

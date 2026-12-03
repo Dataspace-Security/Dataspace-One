@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type FindingRow, type SessionInfo } from "../lib/api";
 import { absoluteTime, relativeTime, shortPath } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
@@ -246,6 +246,10 @@ export function Inventory({
           ) : undefined
         }
       />
+
+      {isAdmin ? (
+        <ScanExclusions onUnauthenticated={onUnauthenticated} />
+      ) : null}
 
       {inventory.error ? <Notice>{inventory.error}</Notice> : null}
       {floorError ? <Notice>{floorError}</Notice> : null}
@@ -539,5 +543,71 @@ export function Inventory({
         an afternoon is one they will turn off.
       </p>
     </>
+  );
+}
+
+function ScanExclusions({
+  onUnauthenticated,
+}: {
+  onUnauthenticated: () => void;
+}) {
+  const saved = useAsync(() => api.discoveryExclusions(), [], {
+    onUnauthenticated,
+  });
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
+  const [note, setNote] = useState<string | undefined>();
+  useEffect(() => {
+    if (saved.data) setText(saved.data.join("\n"));
+  }, [saved.data]);
+
+  return (
+    <section className="mb-4 rounded-lg border border-border bg-card p-4">
+      <h2 className="m-0 text-sm font-semibold">Do not scan</h2>
+      <p className="m-0 mt-1 text-[13px] text-foreground-secondary">
+        One directory name or path per line. A name is skipped wherever it
+        appears. A path is skipped with everything under it. A pattern that
+        would skip a whole disk is refused. The list reaches agents on the
+        next policy publish. Network shares, mail stores and databases are
+        not scanned.
+      </p>
+      <textarea
+        className="mt-2 min-h-20 w-full rounded-md border border-border bg-background px-3 py-2 font-mono text-sm"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        aria-label="Directories the scan skips"
+        placeholder={"exports\n/home/shared/archive"}
+      />
+      {error ? <Notice>{error}</Notice> : null}
+      {note ? <Notice tone="success">{note}</Notice> : null}
+      <Button
+        className="mt-2"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          setError(undefined);
+          setNote(undefined);
+          const patterns = text
+            .split("\n")
+            .map((s) => s.trim())
+            .filter(Boolean);
+          api
+            .saveDiscoveryExclusions(patterns)
+            .then((r) => {
+              setText(r.patterns.join("\n"));
+              setNote(
+                "Saved. Agents pick this up on the next policy publish.",
+              );
+            })
+            .catch((err: unknown) =>
+              setError(err instanceof Error ? err.message : "Could not save"),
+            )
+            .finally(() => setBusy(false));
+        }}
+      >
+        {busy ? "Saving…" : "Save exclusions"}
+      </Button>
+    </section>
   );
 }
