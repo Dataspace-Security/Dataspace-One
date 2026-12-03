@@ -1,10 +1,14 @@
 package patch
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
+)
 
 // CatalogueMethods is how a catalogue row is found, installed, and checked.
 // Recovery is "none" when this agent does not keep a copy to put back.
-// An empty Verify means the row cannot be approved.
+// An empty Verify means a high-impact row cannot be approved.
 type CatalogueMethods struct {
 	Discovery string `json:"discovery"`
 	Deploy    string `json:"deploy"`
@@ -12,29 +16,101 @@ type CatalogueMethods struct {
 	Recovery  string `json:"recovery"`
 }
 
-// catalogueMethods is set for a driver or a runtime the inventory can
-// already read. BIOS, motherboard firmware and GPU firmware are not rows.
+const (
+	verifyNotExit     = " The installer's exit code is not the check."
+	recoveryNone      = "none"
+	recoveryUninstall = "The vendor uninstall, then the version read back. A version string alone is not a copy."
+	recoveryImage     = "A copy of the image read before the write. The write does not start when the hardware returns none. Rolled back only when the identity read afterwards matches."
+)
+
+// catalogueMethods names how every catalogue row is found, installed and
+// checked. BIOS, motherboard firmware and GPU firmware have an empty check.
 func catalogueMethods(p Package) (CatalogueMethods, bool) {
 	if firmwareExcluded(p) {
-		return CatalogueMethods{}, false
-	}
-	if strings.EqualFold(p.Kind, "driver") {
 		return CatalogueMethods{
-			Discovery: "The agent records the INF name when it installs the driver. It does not list the driver store on its own.",
-			Deploy:    "pnputil /add-driver /install",
-			Verify:    "The inventory item of kind driver has the same INF name. The installer's exit code is not the check.",
-			Recovery:  "none",
+			Discovery: "BIOS, motherboard firmware and GPU firmware are not read back by this agent.",
+			Deploy:    "Not installed from this catalogue.",
+			Verify:    "",
+			Recovery:  recoveryNone,
 		}, true
 	}
-	if runtimeName(p) != "" {
+	if strings.EqualFold(p.Kind, "configuration") {
 		return CatalogueMethods{
-			Discovery: "Windows uninstall registry (DisplayName and DisplayVersion), or the Linux package list (dpkg or rpm name and version).",
-			Deploy:    "The package's own installer: msi, exe, deb, or rpm.",
-			Verify:    "Read the installed version back from that same inventory. The installer's exit code is not the check.",
-			Recovery:  "none",
+			Discovery: "This is a configuration change, not an installed package. Software inventory does not list it.",
+			Deploy:    "Not a software installer.",
+			Verify:    "",
+			Recovery:  recoveryNone,
 		}, true
 	}
-	return CatalogueMethods{}, false
+	m := CatalogueMethods{Recovery: recoveryOf(p)}
+	switch strings.ToLower(p.Kind) {
+	case "driver":
+		m.Discovery = "The agent records the INF name when it installs the driver. It does not list the driver store on its own."
+		m.Deploy = "pnputil /add-driver /install"
+		m.Verify = "The inventory item of kind driver has the same INF name." + verifyNotExit
+	case "firmware":
+		m.Discovery = "The firmware identity the device reports, when it reports one."
+		m.Deploy = "The vendor command. This agent does not flash a UEFI capsule itself."
+		m.Verify = "The firmware identity read afterwards equals the identity in the package." + verifyNotExit
+	case "feature":
+		m.Discovery = "The OS build the device reports."
+		m.Deploy = "The Windows setup payload."
+		m.Verify = "The reported OS build equals the target build." + verifyNotExit
+	case "msu":
+		m.Discovery = "The installed-update list, by KB."
+		m.Deploy = "wusa."
+		m.Verify = "The KB is in the installed-update list." + verifyNotExit
+	case "msi":
+		m.Discovery = "The Windows uninstall inventory, by product code and version."
+		m.Deploy = "msiexec."
+		m.Verify = "The product code and version are read from that inventory." + verifyNotExit
+	case "exe":
+		m.Discovery = "The Windows uninstall inventory, by display name and version."
+		m.Deploy = "The vendor executable."
+		m.Verify = "The display name and version are read from that inventory." + verifyNotExit
+	case "deb", "rpm":
+		m.Discovery = "The Linux package list (dpkg or rpm name and version)."
+		m.Deploy = "The package's own installer."
+		m.Verify = "The package name and version are read from that list." + verifyNotExit
+	case "pkg":
+		m.Discovery = "The macOS package receipt."
+		m.Deploy = "The macOS installer."
+		m.Verify = "The receipt name and version are read back." + verifyNotExit
+	case "portable":
+		m.Discovery = "The version recorded for the folder this agent wrote."
+		m.Deploy = "Copy the payload into place."
+		m.Verify = "The recorded version is read back." + verifyNotExit
+	case "msix", "appx":
+		m.Discovery = "The installed app identity."
+		m.Deploy = "The app package installer."
+		m.Verify = "The app identity is read from the installed app list." + verifyNotExit
+	default:
+		if p.KB != "" {
+			m.Discovery = "The installed-update list, by KB."
+			m.Deploy = "The package installer."
+			m.Verify = "The KB is in the installed-update list." + verifyNotExit
+		}
+	}
+	if runtimeName(p) != "" && m.Verify != "" {
+		m.Discovery = "Windows uninstall registry (DisplayName and DisplayVersion), or the Linux package list (dpkg or rpm name and version)."
+	}
+	return m, true
+}
+
+func recoveryOf(p Package) string {
+	switch strings.ToLower(p.Kind) {
+	case "firmware":
+		return recoveryImage
+	case "configuration":
+		return recoveryNone
+	}
+	mp := manifest.Package{
+		Kind: p.Kind, Exe: p.Exe, Portable: p.Portable, Msix: p.Msix,
+	}
+	if mp.RollbackSupported() {
+		return recoveryUninstall
+	}
+	return recoveryNone
 }
 
 func runtimeName(p Package) string {
@@ -67,12 +143,32 @@ func firmwareExcluded(p Package) bool {
 	return false
 }
 
+// highImpact is a package whose approval must name a check: a critical or
+// important severity, a security or critical classification, or a driver,
+// firmware or feature package.
+func highImpact(p Package) bool {
+	switch strings.ToLower(strings.TrimSpace(p.Severity)) {
+	case "critical", "important":
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(p.Classification)) {
+	case ClassCritical, ClassSecurity:
+		return true
+	}
+	switch strings.ToLower(p.Kind) {
+	case "driver", "firmware", "feature":
+		return true
+	}
+	return false
+}
+
 // refuseCatalogue blocks approval of a row this catalogue does not verify.
 func refuseCatalogue(p Package) error {
 	if firmwareExcluded(p) {
 		return errf(ErrInvalid, "BIOS, motherboard firmware and GPU firmware are not catalogue rows")
 	}
-	if m, ok := catalogueMethods(p); ok && m.Verify == "" {
+	m, _ := catalogueMethods(p)
+	if highImpact(p) && m.Verify == "" {
 		return errf(ErrInvalid, "approval needs a verification method")
 	}
 	return nil

@@ -440,7 +440,7 @@ describe("Needs attention: each device reported once (O3, O6)", () => {
       title: "2 devices are retired",
       href: "/devices?status=retired",
     });
-    expect(byKey.retired.sub).toContain("not protected");
+    expect(byKey.retired?.sub).toContain("not protected");
   });
 
   it("drops the coverage row when every gap is a silent device", () => {

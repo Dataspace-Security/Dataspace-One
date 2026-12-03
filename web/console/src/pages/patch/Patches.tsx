@@ -1121,7 +1121,10 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                                 <div className="mt-0.5 text-xs leading-[18px] text-muted-foreground">
                                   Find: {r.methods.discovery} Deploy:{" "}
                                   {r.methods.deploy} Check: {r.methods.verify}{" "}
-                                  Recovery: {r.methods.recovery}
+                                  Recovery: {r.methods.recovery || "none"}
+                                  {r.methods.verify
+                                    ? ""
+                                    : " Check is empty, so a high-impact package cannot be approved."}
                                 </div>
                               ) : null}
                               {/* Below 1440 there is no CVEs column: the IDs (up

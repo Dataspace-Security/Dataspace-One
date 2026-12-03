@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
@@ -64,6 +65,9 @@ func scanPackage(sc interface{ Scan(...any) error }) (Package, error) {
 	p.ClassificationSet = p.Classification != ""
 	if !p.ClassificationSet {
 		p.Classification = deriveClassification(p)
+	}
+	if strings.EqualFold(p.Kind, "configuration") {
+		p.Classification = ClassConfiguration
 	}
 	if formats != "" {
 		var f packageFormats

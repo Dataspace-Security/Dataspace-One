@@ -173,6 +173,13 @@ export function DeploymentsPanel({
                         ? ` · ${d.source === "rule" ? "auto-approve rule" : "expedited"}`
                         : ""}
                     </div>
+                    {d.methods ? (
+                      <div className="mt-0.5 text-xs text-muted-foreground">
+                        Find: {d.methods.discovery} Deploy: {d.methods.deploy}{" "}
+                        Check: {d.methods.verify || "none"} Recovery:{" "}
+                        {d.methods.recovery}
+                      </div>
+                    ) : null}
                   </td>
                   <td data-label="State" data-card="badge">
                     <ToneBadge

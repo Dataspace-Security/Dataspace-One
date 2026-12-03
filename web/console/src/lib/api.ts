@@ -2197,6 +2197,13 @@ export interface PatchDeployment extends PatchNewDeployment {
   rejected_by: string;
   rejected_at: string;
   activated_at: string;
+  /** How the package on this deployment is found, installed, checked and recovered. */
+  methods?: {
+    discovery: string;
+    deploy: string;
+    verify: string;
+    recovery: string;
+  };
   scope_endpoints: number;
   scope_excluded: number;
   policy_rev: number;

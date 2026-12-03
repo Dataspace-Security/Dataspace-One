@@ -91,7 +91,7 @@ export interface PatchUpdate {
   kb: string;
   severity: string;
   classification: string;
-  /** How a driver or runtime row is found, installed and checked. */
+  /** How this row is found, installed, checked and recovered. */
   methods?: {
     discovery: string;
     deploy: string;
@@ -979,6 +979,7 @@ const CLASS_LABELS: Record<string, string> = {
   feature: "Feature",
   driver: "Driver",
   third_party: "Third-party",
+  configuration: "Configuration",
 };
 
 /** The classifications in the console's order. */
