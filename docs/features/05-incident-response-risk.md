@@ -265,8 +265,10 @@ secret-shaped detector is marked once (`secret_ticket_at`, migration
 that opted into `auto_file_ticket`. The matched text is not sent. The
 workspace's escalation contacts get a notice that names the incident and
 says liveness is unknown. The incident row in the console says
-"secret-shaped match recorded" and does not show the matched text. It does
-not run the escalated playbooks.
+"secret-shaped match recorded" and does not show the matched text. The
+same wording is written to the notification inbox as
+`incident.secret_match`. Email for that inbox row is off until a person
+turns it on. It does not run the escalated playbooks.
 Reopening the incident clears the mark. There is still no general rules
 engine and no automatic quarantine.
 

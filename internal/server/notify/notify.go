@@ -37,11 +37,14 @@ import (
 type Kind string
 
 const (
-	IncidentAssigned    Kind = "incident.assigned"
-	IncidentCritical    Kind = "incident.critical"
-	IncidentHigh        Kind = "incident.high"
-	ApprovalRequested   Kind = "approval.requested"
-	IncidentOverdue     Kind = "incident.overdue"
+	IncidentAssigned  Kind = "incident.assigned"
+	IncidentCritical  Kind = "incident.critical"
+	IncidentHigh      Kind = "incident.high"
+	ApprovalRequested Kind = "approval.requested"
+	IncidentOverdue   Kind = "incident.overdue"
+	// IncidentSecretMatch is an open incident whose event named a
+	// secret-shaped detector. The matched text is never part of the notice.
+	IncidentSecretMatch Kind = "incident.secret_match"
 	RolloutHalted       Kind = "rollout.halted"
 	EnforcementDisabled Kind = "enforcement.disabled"
 	WeeklySummary       Kind = "weekly.summary"
@@ -186,6 +189,9 @@ var Catalog = []Definition{
 		DefaultEmail: true, DefaultTiming: TimingInstant},
 	{Kind: IncidentOverdue, Label: "Incident past SLA", Note: "Open longer than the policy allows",
 		DefaultEmail: true, DefaultTiming: TimingDaily},
+	{Kind: IncidentSecretMatch, Label: "Secret-shaped match",
+		Note:         "An open incident named a secret-shaped detector. The matched text is not included. Whether the key is still live is unknown.",
+		DefaultEmail: false, DefaultTiming: TimingInstant},
 	{Kind: RolloutHalted, Label: "Rollout held or halted", Note: "A ring failed its gate",
 		DefaultEmail: true, DefaultTiming: TimingInstant},
 	{Kind: EnforcementDisabled, Label: "Emergency stop engaged", Note: "Blocking switched off for the whole fleet",

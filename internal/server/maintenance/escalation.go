@@ -105,7 +105,7 @@ func escalationSweepOnce(ctx context.Context, db *store.DB, log *slog.Logger, re
 	}
 
 	riskBreached(ctx, db, log, reg, filedThisPass, mail, baseURL, sealer, reach)
-	secretTicket(ctx, db, log, reg, filedThisPass, mail, baseURL, sealer, reach)
+	secretTicket(ctx, db, log, reg, filedThisPass, mail, baseURL, sealer, reach, notifier)
 }
 
 // riskBreached is the SOAR-playbooks gap's second trigger, next to SLA
@@ -150,7 +150,7 @@ func riskBreached(ctx context.Context, db *store.DB, log *slog.Logger, reg *metr
 // secret-shaped detector match, and tells the tenant's escalation contacts.
 // It does not run the escalated playbooks. A later pass does not file or
 // mail again until the incident is reopened.
-func secretTicket(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, filedThisPass map[uuid.UUID]bool, mail mailer.Sender, baseURL string, sealer pki.Sealer, reach siem.Reach) {
+func secretTicket(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry, filedThisPass map[uuid.UUID]bool, mail mailer.Sender, baseURL string, sealer pki.Sealer, reach siem.Reach, notifier *notify.Service) {
 	marked, err := db.MarkSecretTickets(ctx)
 	reg.WorkerPass("secret_ticket", err)
 	if err != nil {
@@ -165,6 +165,11 @@ func secretTicket(ctx context.Context, db *store.DB, log *slog.Logger, reg *metr
 			continue
 		}
 		filedThisPass[b.ID] = true
+		notifier.Emit(ctx, b.TenantID, notify.IncidentSecretMatch, notify.Payload{
+			Title: "Secret-shaped match",
+			Body:  "An open incident has a secret-shaped detector match. The matched text is not in this notice. Whether the key is still live is unknown.",
+			Link:  notify.IncidentLink(b.ID),
+		})
 		if mail != nil {
 			if full, err := db.GetIncident(ctx, b.TenantID, b.ID); err != nil {
 				log.Warn("secret ticket email: load incident failed", "incident", b.ID, "err", err)

@@ -10,6 +10,13 @@ import (
 // The pure parts: the quiet-hours window and the weekly schedule. The
 // database-backed fan-out is proven in service_test.go.
 
+func TestASecretMatchNoticeIsListedAndDoesNotDefaultToEmail(t *testing.T) {
+	def, ok := Lookup(string(IncidentSecretMatch))
+	if !ok || def.DefaultEmail || def.Label != "Secret-shaped match" {
+		t.Fatalf("definition = %+v ok %v", def, ok)
+	}
+}
+
 func at(tz string, y int, m time.Month, d, hh, mm int) time.Time {
 	loc, err := time.LoadLocation(tz)
 	if err != nil {
