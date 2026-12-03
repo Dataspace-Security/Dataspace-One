@@ -263,11 +263,14 @@ activation and an install started outside the window are audited with
 `bypasses_maintenance_window`. An unknown timezone does not count as inside
 the window.
 
-### 14. Idempotent patch job
+### 14. Idempotent patch job — done
 
-A retried command for the same deployment and device must not start a second
-install. The test is a duplicate delivery, not a happy-path install. The
-resulting state is still read back from the machine.
+A retried command for the same deployment and device does not start a second
+install. A target that is installing, installed, or waiting for a restart
+keeps that state when the same assignment is delivered again. A failed
+target still starts over when the server assigns it again. The duplicate
+reports the state read from the machine's inventory (`read back from the
+machine`), or the recorded state when the machine does not show it yet.
 
 ### 15. Print watermark, where the print channel can see the job
 

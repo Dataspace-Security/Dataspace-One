@@ -44,6 +44,7 @@ type tpPlat struct {
 	uninstalls int
 	reboots    int
 	res        Result
+	items      []patchtypes.InventoryItem
 }
 
 func (p *tpPlat) Name() string { return "fake" }
@@ -51,6 +52,9 @@ func (p *tpPlat) Facts() (Facts, error) {
 	return Facts{Hostname: "h1", OS: "windows", OSVersion: "10.0", Build: 22631, Arch: "x64"}, nil
 }
 func (p *tpPlat) Inventory() ([]patchtypes.InventoryItem, bool, error) {
+	if p.items != nil {
+		return p.items, false, nil
+	}
 	return []patchtypes.InventoryItem{{Kind: "kb", ID: "KB1", Name: "x", Version: "1"}}, false, nil
 }
 func (p *tpPlat) Install(ctx context.Context, pkg manifest.Package, file string) Result {
@@ -585,6 +589,26 @@ func TestAdminInstallRunsTheVerifiedInstall(t *testing.T) {
 	}
 	if i, _, _ := e.plat.counts(); i != 1 {
 		t.Errorf("installs after a repeat = %d, want still 1", i)
+	}
+}
+
+func TestDuplicateDeliveryDoesNotStartASecondInstall(t *testing.T) {
+	e := newTPEnv(t, nil)
+	e.stage(nil)
+	if _, err := e.engine.InstallStaged(context.Background(), "d-1", "pkg-1", "trig-1", false); err != nil {
+		t.Fatal(err)
+	}
+	e.plat.items = []patchtypes.InventoryItem{{Kind: "kb", ID: "KB5031234"}}
+	rep, err := e.engine.Stage(context.Background(), tpAssignment, e.signed(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rep.State != TargetInstalled || rep.Detail != "read back from the machine" {
+		t.Fatalf("duplicate delivery = %+v, want the machine's inventory", rep)
+	}
+	e.m.evaluatePass(context.Background())
+	if i, _, _ := e.plat.counts(); i != 1 {
+		t.Fatalf("installs after the duplicate = %d, want 1", i)
 	}
 }
 

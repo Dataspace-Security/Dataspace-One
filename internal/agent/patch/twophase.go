@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -380,11 +381,54 @@ func (m *Manager) Accept(sig protocol.SignedPatchTicket) (patchtypes.Report, err
 	if perr != nil {
 		return failedReport(tk, perr), perr
 	}
+	if kept := it.State.State; kept == TargetInstalled || kept == TargetPendingReboot || kept == TargetInstalling {
+		state, detail := m.readBack(tk, kept)
+		return patchtypes.Report{
+			DeploymentID: tk.DeploymentID, PackageID: tk.PackageID,
+			State: state, Detail: detail,
+		}, nil
+	}
 	m.Wake()
 	return patchtypes.Report{
 		DeploymentID: tk.DeploymentID, PackageID: tk.PackageID,
 		State: it.State.State, Detail: "accepted; the download runs in the background",
 	}, nil
+}
+
+// readBack is what a duplicate delivery reports. The installer is not run
+// again. The state is what the machine's inventory says when it can be read;
+// otherwise the state already recorded for this deployment is kept.
+func (m *Manager) readBack(tk protocol.PatchTicket, recorded string) (string, string) {
+	if m.opt.Platform == nil {
+		return recorded, "recorded state kept; the machine was not read"
+	}
+	items, _, err := m.opt.Platform.Inventory()
+	if err != nil {
+		return recorded, "could not read the machine: " + err.Error()
+	}
+	if seenOnMachine(tk, items) {
+		if recorded == TargetPendingReboot {
+			return TargetPendingReboot, "read back from the machine"
+		}
+		return TargetInstalled, "read back from the machine"
+	}
+	return recorded, "the machine does not show it yet; no second install was started"
+}
+
+func seenOnMachine(tk protocol.PatchTicket, items []patchtypes.InventoryItem) bool {
+	var pkg manifest.Package
+	if json.Unmarshal(tk.Package, &pkg) != nil {
+		return false
+	}
+	for _, it := range items {
+		if pkg.KB != "" && it.Kind == "kb" && strings.EqualFold(it.ID, pkg.KB) {
+			return true
+		}
+		if pkg.PackageID != "" && strings.EqualFold(it.ID, pkg.PackageID) {
+			return true
+		}
+	}
+	return false
 }
 
 func failedReport(tk protocol.PatchTicket, err error) patchtypes.Report {
