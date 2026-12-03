@@ -91,6 +91,13 @@ export interface PatchUpdate {
   kb: string;
   severity: string;
   classification: string;
+  /** How a driver or runtime row is found, installed and checked. */
+  methods?: {
+    discovery: string;
+    deploy: string;
+    verify: string;
+    recovery: string;
+  };
   /** quarantined | approved */
   package_state: string;
   approvals: number;

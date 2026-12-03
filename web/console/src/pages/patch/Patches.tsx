@@ -1114,9 +1114,16 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                                   classificationLabel(r.classification),
                                   r.version,
                                 ]
-                                  .filter(Boolean)
-                                  .join(" · ")}
+                                .filter(Boolean)
+                                .join(" · ")}
                               </div>
+                              {r.methods ? (
+                                <div className="mt-0.5 text-xs leading-[18px] text-muted-foreground">
+                                  Find: {r.methods.discovery} Deploy:{" "}
+                                  {r.methods.deploy} Check: {r.methods.verify}{" "}
+                                  Recovery: {r.methods.recovery}
+                                </div>
+                              ) : null}
                               {/* Below 1440 there is no CVEs column: the IDs (up
                               to four) sit here instead, phone cards included. */}
                               {r.cves.length > 0 ? (

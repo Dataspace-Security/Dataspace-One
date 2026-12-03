@@ -247,6 +247,9 @@ func (s *Service) SetPackageState(ctx context.Context, tenantID uuid.UUID, actor
 	if action == "approve" && publish != nil {
 		if p, err := s.GetPackage(ctx, tenantID, id); err == nil &&
 			p.State == from && !approvedBy(p, actor) && len(p.Approvals)+1 >= p.ApprovalsRequired {
+			if err := refuseCatalogue(p); err != nil {
+				return Package{}, err
+			}
 			if err := publish(p); err != nil {
 				return Package{}, fmt.Errorf("publish to repository: %w", err)
 			}
@@ -264,6 +267,9 @@ func (s *Service) SetPackageState(ctx context.Context, tenantID uuid.UUID, actor
 			return errf(ErrConflict, "package is %s; %s requires %s", p.State, action, from)
 		}
 		if action == "approve" {
+			if err := refuseCatalogue(p); err != nil {
+				return err
+			}
 			if approvedBy(p, actor) {
 				return errf(ErrConflict, "%s already approved this package; a different approver is required", actor)
 			}

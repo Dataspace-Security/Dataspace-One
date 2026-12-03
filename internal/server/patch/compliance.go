@@ -156,6 +156,9 @@ type UpdateRow struct {
 	// manifest's applicability: windows, macos or linux; empty when the
 	// manifest names none (gaps-p7).
 	OS string `json:"os,omitempty"`
+	// Methods is how this row is found, installed and checked. Set for a
+	// driver or a runtime the inventory can already read. Absent otherwise.
+	Methods *CatalogueMethods `json:"methods,omitempty"`
 	// Device counts: the patch applies to Applicable devices; Missing of them
 	// have an inventory without it, Unconfirmed have no inventory yet,
 	// Installed show it, Excepted miss it under a compensating control.
@@ -281,6 +284,9 @@ func computeState(in stateInput) PatchState {
 			ApprovedBy: approverNames(p.Approvals),
 			CreatedAt:  p.CreatedAt, CVEs: nonNil(cves), KEV: []KEVEntry{}, Groups: []string{},
 			OS: PackageOS(p.Applicability.OS),
+		}
+		if m, ok := catalogueMethods(p); ok {
+			r.Methods = &m
 		}
 		for _, c := range cves {
 			if k, ok := in.kev[c]; ok {

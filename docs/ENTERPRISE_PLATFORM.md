@@ -293,11 +293,16 @@ the first in an hour, is stored: time, agent version, policy version. The
 device page lists the newest 48. The retention sweep deletes rows older than
 the tenant's event window, the same cutoff it uses for events.
 
-### 18. Driver and runtime rows in the catalogue
+### 18. Driver and runtime rows in the catalogue — done
 
-Add catalogue entries for drivers and runtimes the agent can already see in
-software inventory or a package manager, with the same three methods as
-item 4. No BIOS, no motherboard firmware, no GPU firmware in this item.
+A driver row says how it is found (the INF name recorded at install; the
+agent does not list the driver store), how it is installed (`pnputil`), and
+how it is checked (the inventory's driver item matches that INF name).
+Recovery is none. A runtime the inventory already reads (.NET, Java, Visual
+C++, Python, Node.js, from the Windows uninstall registry or a Linux package
+name) has the same three lines, and the check is the version read back.
+BIOS, motherboard firmware and GPU firmware are not rows, and approving one
+is refused.
 
 ### 19. Server ring
 
