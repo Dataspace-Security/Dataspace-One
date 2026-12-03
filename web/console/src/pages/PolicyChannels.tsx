@@ -240,6 +240,32 @@ export function PolicyChannels({
           </ul>
         </div>
       ) : null}
+      <PrintersSeen onUnauthenticated={onUnauthenticated} />
     </div>
+  );
+}
+
+function PrintersSeen({ onUnauthenticated }: { onUnauthenticated: () => void }) {
+  const seen = useAsync(() => api.printersSeen(), [], { onUnauthenticated });
+  const rows = seen.data?.printers ?? [];
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="m-0 text-sm font-medium">Printers already seen</h2>
+      <p className="m-0 text-[13px] text-foreground-secondary">
+        Printers named on a print event. The page was not stamped. A printer the agent never reported is absent.
+        macOS and Linux do not see print jobs.
+      </p>
+      {rows.length === 0 ? (
+        <p className="m-0 text-[13px] text-foreground-secondary">No printer has been recorded.</p>
+      ) : (
+        <ul className="m-0 list-none p-0 text-[13px]">
+          {rows.map((row) => (
+            <li key={row.printer}>
+              {row.printer} · {row.jobs}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
