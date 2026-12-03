@@ -63,6 +63,7 @@ import { AIHostTiers } from "./pages/AIHostTiers";
 import { MCPProcesses } from "./pages/MCPProcesses";
 import { ScreenSample } from "./pages/ScreenSample";
 import { VectorSettings } from "./pages/VectorSettings";
+import { SaaSSettings } from "./pages/SaaSSettings";
 import { Ticketing } from "./pages/Ticketing";
 import { Playbooks } from "./pages/Playbooks";
 import { CleanupConfirm } from "./pages/CleanupConfirm";
@@ -775,6 +776,17 @@ function Shell({
                   path="/audit"
                   element={
                     <Audit session={session} onUnauthenticated={onSignedOut} />
+                  }
+                />
+                <Route
+                  path="/settings/saas"
+                  element={
+                    <SaaSSettings
+                      canEdit={
+                        session.role === "owner" || session.role === "admin"
+                      }
+                      onUnauthenticated={onSignedOut}
+                    />
                   }
                 />
                 <Route
