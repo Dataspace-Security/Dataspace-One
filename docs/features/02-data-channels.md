@@ -182,8 +182,8 @@ systems. Hardware-encrypted sticks read as unencrypted; allow them by vendor and
 Enforced today on Linux only (fanotify, which now also reads the stick's VID/PID/serial
 from sysfs). Windows records until the signed file-system driver ships; macOS has no
 agent. "Allow this device" on a USB event or incident opens a prefilled Allow rule for
-its serial (administrators). Print watermarking is designed but not available: it needs
-the Windows print shim, which does not exist.
+its serial (administrators). Windows records a print job and does not stamp
+the page. macOS and Linux do not see print jobs.
 
 ## Not started
 
@@ -215,11 +215,11 @@ Explicitly out of scope. See [07-device-management-mdm-uem.md](07-device-managem
 for the related, also-deferred MDM question.
 
 ### Print watermarking
-Print jobs are observed (what was printed, by whom, when) but not marked. Needs
-integration at the print spooler or driver level to stamp a traceable watermark on the
-physical output itself. Watermarking with the user and time is designed for Device control,
-and the console lists it as not available: it needs the Windows print shim, which does not
-exist yet, and no page is stamped today.
+Print jobs on Windows are recorded (who printed, and the classification when
+one matched). The page is not stamped, on any system: the collector sees the
+job, not the page. The policy note and the event say so. macOS and Linux do
+not see print jobs. Stamping the page would need a print-path integration
+that does not exist.
 
 ### Machine-identity / secrets lifecycle, beyond detection
 The detection engine finds an AWS key or a private key *in content*

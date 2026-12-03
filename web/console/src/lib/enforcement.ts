@@ -108,7 +108,7 @@ export const ENFORCEMENT: readonly ChannelEnforcement[] = [
     windows: RECORDS,
     macos: NONE,
     linux: NONE,
-    note: "Windows records each print job with the matched data types.",
+    note: "Windows records the job: who printed, and the classification when one matched. The page is not stamped, on any system. A block is recorded and the job still prints. macOS and Linux do not see print jobs.",
   },
   {
     channel: "clipboard",
@@ -182,6 +182,21 @@ export function enforcementFor(
   channel: string,
 ): ChannelEnforcement | undefined {
   return BY_CHANNEL.get(channel);
+}
+
+/**
+ * The line a print job would carry, and that the page was not stamped.
+ * The collector sees the job, not the page, so `stamped` is always false.
+ */
+export function printMark(
+  user: string,
+  classification: string,
+): { line: string; stamped: false } {
+  const who = user.trim();
+  const what = classification.trim();
+  const line =
+    who && what ? `${who} · ${what}` : who || what || "unidentified";
+  return { line, stamped: false };
 }
 
 /* --- A verdict on a system -------------------------------------------------- */

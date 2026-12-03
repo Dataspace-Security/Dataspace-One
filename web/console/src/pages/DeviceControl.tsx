@@ -1520,9 +1520,9 @@ const EXTRA_ROWS: {
     note: "Linux reads LUKS from the kernel; Windows asks BitLocker; macOS reads diskutil once its agent ships. Hardware-encrypted sticks cannot be told apart from plain ones: allow those by vendor and product id.",
   },
   {
-    what: "Print watermark (user and time)",
-    level: { windows: "none", macos: "none", linux: "none" },
-    note: "Designed, not available: stamping a page needs the Windows print shim, which does not exist yet. No page is watermarked today.",
+    what: "Print watermark (user and classification)",
+    level: { windows: "record", macos: "none", linux: "none" },
+    note: "Windows records who printed and the classification. The page is not stamped. macOS and Linux do not see the job.",
   },
 ];
 

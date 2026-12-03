@@ -60,9 +60,8 @@ type jobInfo1 struct {
 //
 // Printing is the analogue hole with a paper trail: the file never leaves the
 // machine over the network, so nothing but an endpoint agent can see it. What
-// is observable is the job's document name and page count -- not its content,
-// which is why print events are metadata-only and scored on the classification
-// of the file that was open rather than on the spooled data.
+// is observable is the job's document name, who printed it and the page count
+// -- not the page. The job is recorded. The page is not stamped.
 type PrintCollector struct {
 	actor func() collector.Actor
 	seen  map[uint32]time.Time
