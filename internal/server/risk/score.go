@@ -62,6 +62,9 @@ type Input struct {
 	// including the one being scored. Zero means the count was not loaded.
 	// It does not mean the person sent none.
 	AIPromptsInHour int
+	// DestinationsInWindow counts distinct destinations for this person in
+	// 10 minutes, including this event. Zero means the count was not loaded.
+	DestinationsInWindow int
 	// OffHours is set when the event occurred outside the tenant's working
 	// hours. Weak on its own, useful in combination.
 	OffHours bool
@@ -233,6 +236,9 @@ func Score(in Input) Result {
 	if p, reason := aiPromptPoints(in.AIPromptsInHour); p > 0 {
 		factors = append(factors, Factor{"ai_prompt_hour", p, reason})
 	}
+	if p, reason := destinationBurstPoints(in.DestinationsInWindow); p > 0 {
+		factors = append(factors, Factor{"destination_burst", p, reason})
+	}
 	if in.OffHours {
 		factors = append(factors, Factor{"off_hours", 5, "outside working hours"})
 	}
@@ -280,6 +286,13 @@ func aiPromptPoints(count int) (int, string) {
 		return 0, ""
 	}
 	return 10, "50 or more AI prompts from this person in the last hour"
+}
+
+func destinationBurstPoints(count int) (int, string) {
+	if count < 8 {
+		return 0, ""
+	}
+	return 10, "8 or more destinations in 10 minutes"
 }
 
 // exactMatchPoints scores confirmed hits against the tenant's own records.

@@ -386,6 +386,20 @@ func TestAListedMCPProcessScoresHigher(t *testing.T) {
 	}
 }
 
+func TestEightDestinationsInTenMinutesAddTenPoints(t *testing.T) {
+	base := risk.Input{Channel: "browser_upload"}
+	base.DestinationsInWindow = 7
+	plain := risk.Score(base)
+	if factorNamed(plain, "destination_burst") {
+		t.Fatal("7 destinations were scored as a burst")
+	}
+	base.DestinationsInWindow = 8
+	marked := risk.Score(base)
+	if marked.Score != plain.Score+10 || !factorNamed(marked, "destination_burst") {
+		t.Fatalf("8 destinations = %+v", marked)
+	}
+}
+
 func factorNamed(res risk.Result, name string) bool {
 	for _, f := range res.Factors {
 		if f.Name == name {

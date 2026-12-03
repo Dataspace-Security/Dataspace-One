@@ -491,7 +491,7 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 			}
 		}
 
-		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged, leaving, aiPromptsIncludingThis(ctx, s, device.TenantID, incoming), consumerAI(ctx, s, device.TenantID, incoming), mcpname.Listed(mcpname.Base(incoming.ActorProcess), mcpNames)))
+		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged, leaving, aiPromptsIncludingThis(ctx, s, device.TenantID, incoming), destinationsInWindow(ctx, s, device.TenantID, incoming), consumerAI(ctx, s, device.TenantID, incoming), mcpname.Listed(mcpname.Base(incoming.ActorProcess), mcpNames)))
 		if err != nil {
 			// A storage failure is ours, not the agent's. Do not acknowledge
 			// it: the agent keeps the event spooled and tries again.
@@ -764,22 +764,39 @@ func consumerAI(ctx context.Context, s *Service, tenantID uuid.UUID, ev store.In
 
 // scorerFor returns the risk function for an event. It runs inside the ingest
 // transaction with the incident's running count, so volume is reflected.
-func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, privileged, leaving PrivilegedUsers, aiPrompts int, consumer, mcp bool) store.ScoreFunc {
+func destinationsInWindow(ctx context.Context, s *Service, tenantID uuid.UUID, ev store.IncomingEvent) int {
+	switch strings.ToLower(ev.Channel) {
+	case "browser_upload", "ai_prompt", "ai_response":
+	default:
+		return 0
+	}
+	if strings.TrimSpace(ev.ActorUser) == "" {
+		return 0
+	}
+	n, err := s.db.DistinctDestinations(ctx, tenantID, ev.ActorUser, strings.TrimSpace(ev.DestinationDetail), ev.OccurredAt.Add(-10*time.Minute))
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, privileged, leaving PrivilegedUsers, aiPrompts, destinations int, consumer, mcp bool) store.ScoreFunc {
 	return func(eventCount int) (int, json.RawMessage) {
 		result := risk.Score(risk.Input{
-			Label:           ev.Label,
-			Channel:         ev.Channel,
-			Destination:     ev.DestinationKind,
-			Verdict:         ev.Verdict,
-			Monitored:       !ev.Enforced,
-			EventCount:      eventCount,
-			ExactRecords:    datasetRecords(raw.Datasets),
-			OffHours:        hours.IsOutside(ev.OccurredAt),
-			PrivilegedUser:  privileged.Matches(ev.ActorUser),
-			Leaving:         leaving.Matches(ev.ActorUser),
-			AIPromptsInHour: aiPrompts,
-			ConsumerAI:      consumer,
-			MCPProcess:      mcp,
+			Label:                ev.Label,
+			Channel:              ev.Channel,
+			Destination:          ev.DestinationKind,
+			Verdict:              ev.Verdict,
+			Monitored:            !ev.Enforced,
+			EventCount:           eventCount,
+			ExactRecords:         datasetRecords(raw.Datasets),
+			OffHours:             hours.IsOutside(ev.OccurredAt),
+			PrivilegedUser:       privileged.Matches(ev.ActorUser),
+			Leaving:              leaving.Matches(ev.ActorUser),
+			AIPromptsInHour:      aiPrompts,
+			DestinationsInWindow: destinations,
+			ConsumerAI:           consumer,
+			MCPProcess:           mcp,
 		})
 
 		// Marshalling cannot fail for this shape, and a scoring error must not
