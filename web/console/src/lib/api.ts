@@ -2820,6 +2820,14 @@ export const api = {
   seenAIHosts: () =>
     request<{ hosts: { host: string; prompts: number }[] }>("/api/v1/ai-hosts-seen"),
 
+  aiTranscript: () => request<{ enabled: boolean }>("/api/v1/ai-transcript"),
+
+  saveAITranscript: (enabled: boolean) =>
+    request<{ enabled: boolean }>("/api/v1/ai-transcript", {
+      method: "PUT",
+      body: JSON.stringify({ enabled }),
+    }),
+
   screenSample: (text: string) =>
     request<{ label: string; counts: Record<string, number>; match_count: number; truncated: boolean }>(
       "/api/v1/screen",

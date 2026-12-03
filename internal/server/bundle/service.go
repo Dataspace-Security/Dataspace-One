@@ -368,6 +368,10 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 	if err != nil {
 		return store.Bundle{}, fmt.Errorf("bundle: discovery exclusions: %w", err)
 	}
+	transcripts, err := s.db.AITranscript(ctx, tenantID)
+	if err != nil {
+		return store.Bundle{}, fmt.Errorf("bundle: ai transcript: %w", err)
+	}
 
 	return s.signAndRoll(ctx, tenantID, groupID, author, policy.Bundle{
 		Policies:       compiled,
@@ -382,6 +386,7 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 		DestinationGroups:   groups,
 		DisabledDetectors:   off,
 		DiscoveryExclusions: exclusions,
+		AITranscript:        transcripts,
 	}, store.BundleMeta{Note: note, HonoursCreateIncident: true}, roll)
 }
 
@@ -417,6 +422,10 @@ func (s *Service) Restore(ctx context.Context, tenantID uuid.UUID, version int64
 	}
 
 	from := source.Version
+	transcripts, err := s.db.AITranscript(ctx, tenantID)
+	if err != nil {
+		return store.Bundle{}, source, fmt.Errorf("bundle: ai transcript: %w", err)
+	}
 	restored, err = s.signAndRoll(ctx, tenantID, source.DeviceGroupID, author, policy.Bundle{
 		Policies:            old.Policies,
 		DefaultVerdict:      old.DefaultVerdict,
@@ -428,6 +437,7 @@ func (s *Service) Restore(ctx context.Context, tenantID uuid.UUID, version int64
 		DestinationGroups:   old.DestinationGroups,
 		DisabledDetectors:   old.DisabledDetectors,
 		DiscoveryExclusions: old.DiscoveryExclusions,
+		AITranscript:        transcripts,
 	}, store.BundleMeta{Note: note, RestoredFrom: &from,
 		// The policies are the source's, compiled from whatever their
 		// create_incident said then; restoring a bundle published before

@@ -779,6 +779,9 @@ func (s *Server) routes() {
 	// The one endpoint gated on a grant beyond tenancy, and audited on every
 	// read including the refusals.
 	s.mux.Handle("GET /api/v1/events/{id}/evidence", s.authenticated(s.handleEventEvidence))
+	s.mux.Handle("GET /api/v1/events/{id}/transcript", s.authenticated(s.handleEventTranscript))
+	s.mux.Handle("GET /api/v1/ai-transcript", s.authenticated(s.handleGetAITranscriptSetting))
+	s.mux.Handle("PUT /api/v1/ai-transcript", s.authenticated(s.handlePutAITranscriptSetting))
 	s.mux.Handle("GET /api/v1/events/removable", s.authenticated(s.handleRemovableEstate))
 	s.mux.Handle("GET /api/v1/events", s.authenticated(s.handleListEvents))
 	s.mux.Handle("GET /api/v1/analytics/data-flow", s.authenticated(s.handleDataFlow))

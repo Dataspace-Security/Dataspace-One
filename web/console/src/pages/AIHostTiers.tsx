@@ -16,6 +16,7 @@ export function AIHostTiers({
 }) {
   const current = useAsync(() => api.aiHostTiers(), [], { onUnauthenticated });
   const seen = useAsync(() => api.seenAIHosts(), [], { onUnauthenticated });
+  const keep = useAsync(() => api.aiTranscript(), [], { onUnauthenticated });
   const [rows, setRows] = useState<Row[] | undefined>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -89,6 +90,34 @@ export function AIHostTiers({
       ) : null}
       {error ? <Notice tone="error">{error}</Notice> : null}
       {note ? <Notice tone="info">{note}</Notice> : null}
+      {canEdit ? (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={keep.data?.enabled ?? false}
+            disabled={busy}
+            onChange={(e) => {
+              setBusy(true);
+              setError(undefined);
+              void api
+                .saveAITranscript(e.target.checked)
+                .then(() => {
+                  setNote(
+                    e.target.checked
+                      ? "Prompt text will be kept after the next policy publish."
+                      : "Prompt text will stop being kept after the next policy publish.",
+                  );
+                  keep.reload();
+                })
+                .catch((err: unknown) => {
+                  setError(err instanceof ApiError ? err.message : "The setting was not saved.");
+                })
+                .finally(() => setBusy(false));
+            }}
+          />
+          Keep the text of AI prompts and responses. People who can view evidence can read it. Text over 4 KB is not kept.
+        </label>
+      ) : null}
       <div className="space-y-2">
         <h2 className="text-sm font-medium">Hosts already seen</h2>
         <p className="text-sm text-muted-foreground">

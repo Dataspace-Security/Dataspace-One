@@ -432,6 +432,9 @@ type Bundle struct {
 	// FailOpen controls shim behaviour when user mode does not answer in time.
 	// Default true, deliberately; see docs/adr/0004-agent-safety.md.
 	FailOpen bool `json:"fail_open"`
+	// AITranscript allows the agent to attach the prompt or response text
+	// it inspected. Off unless the workspace has asked for it.
+	AITranscript bool `json:"ai_transcript,omitempty"`
 
 	// Datasets are the exact-match indexes the policies reference. Carried in
 	// the bundle rather than fetched separately so that a device holding a

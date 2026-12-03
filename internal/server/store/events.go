@@ -88,6 +88,8 @@ type IncomingEvent struct {
 	// holding. Set to the stored value after the insert. See 0093.
 	BundleVersion int64
 	Evidence      []byte
+	// Transcript is prompt or response text. It is not stored on the event row.
+	Transcript string
 
 	// Justification is the business reason a user gave when a policy demanded
 	// one, and Declined records that they were asked and refused.
@@ -213,6 +215,10 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			return fmt.Errorf("insert event: %w", err)
 		}
 		res.Accepted = true
+
+		if err := keepTranscript(ctx, tx, tenantID, res.EventUUID, ev); err != nil {
+			return err
+		}
 
 		if !ev.CreateIncident {
 			return nil
