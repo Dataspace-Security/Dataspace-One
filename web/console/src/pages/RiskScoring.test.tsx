@@ -20,6 +20,8 @@ vi.mock("../lib/api", async () => {
       setWorkingHours: vi.fn(),
       privilegedUsers: vi.fn(),
       setPrivilegedUsers: vi.fn(),
+      incidentSLA: vi.fn(),
+      setIncidentSLA: vi.fn(),
     },
   };
 });
@@ -61,6 +63,7 @@ describe("Settings › Risk scoring (SEG-1)", () => {
   it("edits the working week and the privileged users that moved from Compliance", async () => {
     m.workingHours.mockResolvedValue(hours as never);
     m.privilegedUsers.mockResolvedValue({ identifiers: ["root"] } as never);
+    m.incidentSLA.mockResolvedValue({ high_hours: 4, medium_hours: 24, low_hours: 120, custom: false } as never);
     m.setWorkingHours.mockResolvedValue(hours as never);
     m.setPrivilegedUsers.mockResolvedValue({
       identifiers: ["root", "ceo@bank.example"],
@@ -101,6 +104,7 @@ describe("Settings › Risk scoring (SEG-1)", () => {
   it("reads the settings to an analyst without offering a change", async () => {
     m.workingHours.mockResolvedValue(hours as never);
     m.privilegedUsers.mockResolvedValue({ identifiers: [] } as never);
+    m.incidentSLA.mockResolvedValue({ high_hours: 4, medium_hours: 24, low_hours: 120, custom: false } as never);
     page("analyst");
     expect(
       await screen.findByText(
@@ -116,6 +120,7 @@ describe("Settings › Risk scoring (SEG-1)", () => {
   it("says a failed read with Retry instead of an empty card", async () => {
     m.workingHours.mockRejectedValue(new Error("database unavailable"));
     m.privilegedUsers.mockResolvedValue({ identifiers: [] } as never);
+    m.incidentSLA.mockResolvedValue({ high_hours: 4, medium_hours: 24, low_hours: 120, custom: false } as never);
     page("owner");
     expect(await screen.findByText("database unavailable")).toBeTruthy();
   });

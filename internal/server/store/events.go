@@ -287,7 +287,11 @@ func correlateIncident(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ev In
 	if severity == "" {
 		severity = "medium"
 	}
-	slaDueAt := ev.OccurredAt.Add(slaDuration(severity))
+	hours, err := slaHoursIn(ctx, tx, tenantID)
+	if err != nil {
+		return uuid.Nil, 0, false, err
+	}
+	slaDueAt := ev.OccurredAt.Add(hours.Duration(severity))
 
 	// The prior CTE reads the incident's status as it was before this statement.
 	// RETURNING on an upsert only ever sees post-update values, so asking it
@@ -307,8 +311,8 @@ func correlateIncident(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ev In
 	// stale timestamp on reopen would have permanently disarmed the trigger for
 	// that incident id, and the auto-ticket note surfaced in the console would
 	// have pointed at a ticket attempt from a wholly separate, already-resolved
-	// episode.
-	err := tx.QueryRow(ctx, `
+	// 	episode.
+	err = tx.QueryRow(ctx, `
 		with prior as (
 			select status from incidents where dedupe_key = $3
 		), upserted as (
@@ -702,24 +706,6 @@ type Incident struct {
 	// claimed as its user. Nothing verified that address, so UserRef here is
 	// a claim, not who did it. Set by 0132's backfill; the incident is not re-pointed.
 	AttributedUnverifiedMailbox bool `json:"attributed_unverified_mailbox,omitempty"`
-}
-
-// slaDuration is how long an incident of this severity has before it counts
-// as overdue, measured from the event that opened or reopened it. Values
-// chosen to match a security team's own triage expectations: a "high"
-// incident (block/quarantine verdicts, or a warn against RESTRICTED data --
-// see ingest.severityFor) is worth a same-shift response, while "low" can
-// wait for the next business day without anything actionable having been
-// missed.
-func slaDuration(severity string) time.Duration {
-	switch severity {
-	case "high":
-		return 4 * time.Hour
-	case "low":
-		return 5 * 24 * time.Hour
-	default:
-		return 24 * time.Hour
-	}
 }
 
 func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status string, limit int) ([]Incident, error) {

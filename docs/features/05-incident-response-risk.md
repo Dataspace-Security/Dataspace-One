@@ -8,7 +8,7 @@ surface, not the detection surface.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 8 |
+| Shipped | 9 |
 | Partial | 1 |
 | Not started | 1 |
 
@@ -117,6 +117,15 @@ Ten points when the actor is on the leaving list and this event is outside
 the workspace's working hours. Either condition on its own keeps its own
 factor and does not add this one. It uses the hours the workspace already
 set. It does not learn the hours this person usually works.
+
+### Incident response hours
+`internal/server/slahours`, migration `0392_incident_sla.sql`, Settings → Risk scoring.
+High, medium, and low each have a number of hours. A new incident, and a
+reopened one, uses the number for its severity. A severity that is neither
+high nor low uses the medium number. A workspace that has not set them gets
+4, 24, and 120 hours, which is what every incident used before. An incident
+already open keeps the time it was given. Each number is from 1 to 720.
+This is not a support contract.
 
 ## Partial
 

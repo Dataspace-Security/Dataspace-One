@@ -495,7 +495,7 @@ export const SECTIONS: readonly NavSection[] = [
         // itself draws no tab strip (NO_STRIP_PATHS); this page is the
         // section of that job an owner opens from the grid.
         group: "Security controls",
-        hint: "Working hours and privileged users, which the risk score weighs.",
+        hint: "Working hours, privileged users, and how long an open incident has.",
       },
       {
         // One tile: the retention windows and the legal hold are two cards

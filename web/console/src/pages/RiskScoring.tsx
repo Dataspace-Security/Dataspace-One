@@ -18,7 +18,7 @@ import { Input } from "@/components/ui/input";
 
 const TITLE = "Risk scoring";
 const DESCRIPTION =
-  "What the risk score checks besides the policy: the working week, and whose actions carry elevated rights. A change applies to events scored from then on.";
+  "What the risk score checks besides the policy, and how long an open incident has. A change applies to events scored from then on. An incident already open keeps the time it was given.";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
@@ -59,6 +59,9 @@ export function RiskScoring({
     onUnauthenticated,
   });
   const privilegedUsers = useAsync(() => api.privilegedUsers(), [], {
+    onUnauthenticated,
+  });
+  const incidentSLA = useAsync(() => api.incidentSLA(), [], {
     onUnauthenticated,
   });
   const canEdit = session.role === "owner" || session.role === "admin";
@@ -114,6 +117,15 @@ export function RiskScoring({
             data={privilegedUsers.data}
             canEdit={canEdit}
             onSaved={privilegedUsers.reload}
+          />,
+        )}
+        {card(
+          incidentSLA,
+          "response hours",
+          <IncidentSLACard
+            data={incidentSLA.data}
+            canEdit={canEdit}
+            onSaved={incidentSLA.reload}
           />,
         )}
       </motion.div>
@@ -490,6 +502,84 @@ export function PrivilegedUsersCard({
           </Notice>
         ) : null}
       </div>
+    </section>
+  );
+}
+
+function IncidentSLACard({
+  data,
+  canEdit,
+  onSaved,
+}: {
+  data: { high_hours: number; medium_hours: number; low_hours: number; custom: boolean } | undefined;
+  canEdit: boolean;
+  onSaved: () => void;
+}) {
+  const [high, setHigh] = useState("");
+  const [medium, setMedium] = useState("");
+  const [low, setLow] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [note, setNote] = useState<string | undefined>();
+
+  useEffect(() => {
+    if (!data) return;
+    setHigh(String(data.high_hours));
+    setMedium(String(data.medium_hours));
+    setLow(String(data.low_hours));
+  }, [data]);
+
+  if (!data) return null;
+
+  const save = async () => {
+    setSaving(true);
+    setNote(undefined);
+    try {
+      await api.setIncidentSLA({
+        high_hours: Number(high),
+        medium_hours: Number(medium),
+        low_hours: Number(low),
+      });
+      setNote("Saved. An incident opened from now on uses these hours. One already open keeps its time.");
+      onSaved();
+    } catch (err) {
+      setNote(err instanceof Error ? err.message : "The hours were not saved.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <section className="flex flex-col gap-3">
+      <h2 className="text-sm font-medium">Response hours</h2>
+      <p className="text-[13px] text-foreground-secondary">
+        How long an open incident has before it is overdue. High, medium, and low are separate.
+        A severity that is neither high nor low uses the medium hours. This is not a support contract.
+        {data.custom ? "" : " These are the defaults, because this workspace has not set its own."}
+      </p>
+      {canEdit ? (
+        <>
+          <label className="block text-sm">
+            High
+            <Input className="mt-1" inputMode="numeric" value={high} onChange={(e) => setHigh(e.target.value)} />
+          </label>
+          <label className="block text-sm">
+            Medium
+            <Input className="mt-1" inputMode="numeric" value={medium} onChange={(e) => setMedium(e.target.value)} />
+          </label>
+          <label className="block text-sm">
+            Low
+            <Input className="mt-1" inputMode="numeric" value={low} onChange={(e) => setLow(e.target.value)} />
+          </label>
+          <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => void save()}>
+            {saving ? "Saving…" : "Save"}
+          </Button>
+          {note ? <Notice>{note}</Notice> : null}
+        </>
+      ) : (
+        <p className="text-[13px] text-foreground-secondary">
+          {data.high_hours} / {data.medium_hours} / {data.low_hours} hours. Changing this requires an admin role.
+        </p>
+      )}
     </section>
   );
 }
