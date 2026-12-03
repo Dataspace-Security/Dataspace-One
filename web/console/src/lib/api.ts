@@ -2817,6 +2817,14 @@ export const api = {
       body: JSON.stringify({ hosts }),
     }),
 
+  mcpProcesses: () => request<{ names: string[] }>("/api/v1/mcp-processes"),
+
+  saveMCPProcesses: (names: string[]) =>
+    request<{ names: string[] }>("/api/v1/mcp-processes", {
+      method: "PUT",
+      body: JSON.stringify({ names }),
+    }),
+
   vulnCatalogue: () =>
     request<{ source: string; imported_at: string; record_count: number }>(
       "/api/v1/vulnerabilities",

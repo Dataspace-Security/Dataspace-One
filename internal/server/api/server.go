@@ -709,6 +709,8 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/indexed/read", s.authenticated(s.handleReadIndexed))
 	s.mux.Handle("GET /api/v1/ai-host-tiers", s.authenticated(s.handleGetAIHostTiers))
 	s.mux.Handle("PUT /api/v1/ai-host-tiers", s.authenticated(s.handlePutAIHostTiers))
+	s.mux.Handle("GET /api/v1/mcp-processes", s.authenticated(s.handleGetMCPProcesses))
+	s.mux.Handle("PUT /api/v1/mcp-processes", s.authenticated(s.handlePutMCPProcesses))
 	s.mux.Handle("GET /api/v1/coverage/settings", s.authenticated(s.handleGetCoverageSettings))
 	s.mux.Handle("PUT /api/v1/coverage/settings", s.authenticated(s.handleSetCoverageSettings))
 	// The tenant's corporate email domains, for destination.account

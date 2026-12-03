@@ -404,6 +404,14 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "Label an AI host enterprise or consumer. Does not read a vendor contract.",
       },
       {
+        to: "/settings/mcp",
+        label: "MCP processes",
+        icon: SquareTerminal,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "Name MCP server processes. Does not read tool-call arguments.",
+      },
+      {
         to: "/ticketing",
         label: "Ticketing",
         icon: Ticket,

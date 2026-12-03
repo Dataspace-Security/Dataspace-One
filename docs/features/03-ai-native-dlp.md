@@ -8,9 +8,9 @@ of it is invisible to a product built only around files and USB drives.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 7 |
+| Shipped | 8 |
 | Partial | 1 |
-| Not started | 9 |
+| Not started | 8 |
 
 ## Shipped
 
@@ -109,6 +109,12 @@ consumer, at most 40. An AI prompt whose destination is a consumer host adds
 10 points. An enterprise host adds none. A host that is not on the list adds
 none: that is unknown, not enterprise. The list is not read from a vendor.
 
+### MCP processes
+Settings → MCP processes. The workspace lists up to 40 process file names.
+An event whose process file name matches, ignoring case, adds 10 points.
+A full path on the event is reduced to its file name before the match. The
+tool-call arguments are not read. A process that is not listed adds nothing.
+
 ## Partial
 
 ### Desktop AI clients
@@ -185,14 +191,6 @@ in one tab. Neither a single paste event nor a single prompt event describes thi
 and today's interception is built entirely around those two discrete moments. Needs
 detection of the driving pattern itself (rapid, scripted multi-page navigation and
 interaction) rather than a single interceptable action.
-
-### MCP and plugin/tool-call policy
-The concrete, already-common form of the agent-as-actor gap below: an MCP server or a
-ChatGPT/Claude plugin is itself a channel a connected assistant reads and writes through,
-with zero DLP visibility today. Worth naming on its own rather than folding into the
-general agent-as-actor item, because it is not a future format — it is the integration
-surface a growing share of enterprise AI deployments already run production traffic
-through, this very session's own tool-calling included.
 
 ### An agent-as-actor policy model
 Every policy here evaluates a human's operation. An AI agent reading files and calling

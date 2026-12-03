@@ -52,6 +52,9 @@ type Input struct {
 	// imported leaving list. A missing list is false, which is unknown, not
 	// "still employed".
 	Leaving bool
+	// MCPProcess is set when the event's process file name is on the
+	// workspace's MCP list. The tool-call arguments are not read.
+	MCPProcess bool
 	// ConsumerAI is set when this AI prompt's host was labelled consumer.
 	// An unlabelled host is false, which is unknown, not enterprise.
 	ConsumerAI bool
@@ -218,6 +221,10 @@ func Score(in Input) Result {
 	}
 	if p, reason := volumePoints(in.EventCount); p > 0 {
 		factors = append(factors, Factor{"volume", p, reason})
+	}
+	if in.MCPProcess {
+		factors = append(factors, Factor{"mcp_process", 10,
+			"actor process is a listed MCP server"})
 	}
 	if in.ConsumerAI {
 		factors = append(factors, Factor{"consumer_ai", 10,
