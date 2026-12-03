@@ -366,8 +366,9 @@ are too large to pretend they are the next commit.
   list the workspace connects. The host is the operator's; the path is
   fixed. Image names are kept, at most 100. The agent does not SSH into
   nodes, and nothing is executed in the cluster.
-- Cloud VM patching is the same agent on the VM. Managed databases and managed
-  Kubernetes are visibility through the cloud API, not package installs.
+- A virtual machine is patched by the agent on that machine. Managed
+  databases and managed Kubernetes are names read from the cloud API the
+  workspace connects. The path is fixed. Nothing is installed.
 - Air-gapped import of a package the operator already has, with signature and
   hash checked before it enters the catalogue.
 - Regional package distribution and peer cache. Not until one site’s
