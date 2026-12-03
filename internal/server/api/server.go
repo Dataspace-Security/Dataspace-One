@@ -1040,6 +1040,7 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/me/notifications/{id}/acknowledge", s.authenticated(s.handleAcknowledgeNotification))
 	s.mux.Handle("GET /api/v1/notification-routes", s.authenticated(s.handleListNotificationRoutes))
 	s.mux.Handle("POST /api/v1/notification-routes", s.authenticated(s.handleCreateNotificationRoute))
+	s.mux.Handle("PUT /api/v1/notification-routes/{id}", s.authenticated(s.handleUpdateNotificationRouteEvents))
 	s.mux.Handle("DELETE /api/v1/notification-routes/{id}", s.authenticated(s.handleDeleteNotificationRoute))
 	s.mux.Handle("POST /api/v1/notification-routes/{id}/test", s.authenticated(s.handleTestNotificationRoute))
 	s.mux.Handle("POST /api/v1/notification-routes/{id}/pause", s.authenticated(s.handlePauseNotificationRoute))

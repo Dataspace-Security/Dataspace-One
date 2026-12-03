@@ -706,6 +706,26 @@ func (db *DB) GetNotificationRoute(ctx context.Context, tenantID, id uuid.UUID) 
 	return out, err
 }
 
+// SetNotificationRouteEvents replaces the events a route listens for.
+// Destination, secret and pause state stay as they are.
+func (db *DB) SetNotificationRouteEvents(ctx context.Context, tenantID, id uuid.UUID, events []string) (NotificationRoute, error) {
+	if events == nil {
+		events = []string{}
+	}
+	var out NotificationRoute
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = scanNotificationRoute(tx.QueryRow(ctx, `
+			update notification_routes set events = $2 where id = $1
+			returning `+notificationRouteColumns, id, events))
+		return err
+	})
+	if err != nil {
+		return NotificationRoute{}, fmt.Errorf("store: set notification route events: %w", err)
+	}
+	return out, nil
+}
+
 // SetNotificationRouteEnabled pauses or resumes a route. Resuming also
 // clears failing: the admin has presumably fixed what broke, and the next
 // delivery sets it again if not.

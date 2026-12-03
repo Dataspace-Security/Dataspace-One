@@ -1831,6 +1831,8 @@ function RoutesCard({
   const [adding, setAdding] = useState(false);
   const [busyID, setBusyID] = useState<string | undefined>();
   const [removing, setRemoving] = useState<string | undefined>();
+  const [editing, setEditing] = useState<string | undefined>();
+  const [draft, setDraft] = useState<string[]>([]);
 
   const act = async (id: string, fn: () => Promise<unknown>, ok?: string) => {
     setBusyID(id);
@@ -1839,12 +1841,14 @@ function RoutesCard({
       await fn();
       if (ok) onMessage({ tone: "success", text: ok });
       feed.reload();
+      return true;
     } catch (err) {
       onMessage({
         tone: "error",
         text: err instanceof Error ? err.message : "Could not update the route",
       });
       feed.reload();
+      return false;
     } finally {
       setBusyID(undefined);
     }
@@ -1889,13 +1893,38 @@ function RoutesCard({
                 <span className="badge-dot" aria-hidden="true" />
                 {status.label}
               </Badge>
-              <span className="muted notif-small notif-route-events">
-                {describeEvents(r.events, labels)}
-                {r.last_delivery_at
-                  ? ` · last delivered ${relativeTime(r.last_delivery_at)}`
-                  : ""}
-                {r.failing && r.last_error ? ` · ${r.last_error}` : ""}
-              </span>
+              {editing === r.id ? (
+                <div className="notif-events" role="group" aria-label="Events">
+                  {kinds.map((k) => {
+                    const on = draft.includes(k.kind);
+                    return (
+                      <button
+                        key={k.kind}
+                        type="button"
+                        className={filterChipClass}
+                        aria-pressed={on}
+                        onClick={() =>
+                          setDraft(
+                            on
+                              ? draft.filter((e) => e !== k.kind)
+                              : [...draft, k.kind],
+                          )
+                        }
+                      >
+                        {k.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <span className="muted notif-small notif-route-events">
+                  {describeEvents(r.events, labels)}
+                  {r.last_delivery_at
+                    ? ` · last delivered ${relativeTime(r.last_delivery_at)}`
+                    : ""}
+                  {r.failing && r.last_error ? ` · ${r.last_error}` : ""}
+                </span>
+              )}
               {removing === r.id ? (
                 <div className="notif-route-confirm">
                   <ConfirmReason
@@ -1916,6 +1945,52 @@ function RoutesCard({
                 </div>
               ) : (
                 <div className="notif-actions">
+                  {editing === r.id ? (
+                    <>
+                      <button
+                        type="button"
+                        className={buttonVariants({ size: "sm" })}
+                        disabled={busyID === r.id || draft.length === 0}
+                        onClick={() =>
+                          void act(
+                            r.id,
+                            () => api.updateNotificationRouteEvents(r.id, draft),
+                            "Events updated.",
+                          ).then((saved) => {
+                            if (saved) setEditing(undefined);
+                          })
+                        }
+                      >
+                        Save events
+                      </button>
+                      <button
+                        type="button"
+                        className={buttonVariants({
+                          variant: "outline",
+                          size: "sm",
+                        })}
+                        onClick={() => setEditing(undefined)}
+                      >
+                        Cancel
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      className={buttonVariants({
+                        variant: "outline",
+                        size: "sm",
+                      })}
+                      disabled={busyID === r.id}
+                      onClick={() => {
+                        setEditing(r.id);
+                        setDraft(r.events);
+                        setRemoving(undefined);
+                      }}
+                    >
+                      Edit events
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={buttonVariants({

@@ -508,6 +508,25 @@ func (s *Server) handleListNotificationRoutes(w http.ResponseWriter, r *http.Req
 	writeJSON(w, r, http.StatusOK, map[string]any{"routes": out})
 }
 
+// cleanRouteEvents keeps known event kinds, once each, in the order given.
+func cleanRouteEvents(in []string) ([]string, error) {
+	if len(in) == 0 {
+		return nil, errors.New("pick at least one event for this route")
+	}
+	seen := map[string]bool{}
+	var events []string
+	for _, e := range in {
+		if _, ok := notify.Lookup(e); !ok {
+			return nil, errors.New("unknown event kind: " + e)
+		}
+		if !seen[e] {
+			seen[e] = true
+			events = append(events, e)
+		}
+	}
+	return events, nil
+}
+
 // validateRoute checks a route before it is stored -- in the form, not
 // from a last-error field ten minutes later, the same reasoning
 // validateTicketing gives. Returns the route and the secret to seal.
@@ -516,19 +535,9 @@ func (s *Server) validateRoute(ctx context.Context, req routeRequest) (store.Not
 	if !notify.ValidRouteKind(kind) {
 		return store.NotificationRoute{}, nil, errors.New("kind must be slack, teams, email, webhook, pagerduty or sms")
 	}
-	if len(req.Events) == 0 {
-		return store.NotificationRoute{}, nil, errors.New("pick at least one event for this route")
-	}
-	seen := map[string]bool{}
-	var events []string
-	for _, e := range req.Events {
-		if _, ok := notify.Lookup(e); !ok {
-			return store.NotificationRoute{}, nil, errors.New("unknown event kind: " + e)
-		}
-		if !seen[e] {
-			seen[e] = true
-			events = append(events, e)
-		}
+	events, err := cleanRouteEvents(req.Events)
+	if err != nil {
+		return store.NotificationRoute{}, nil, err
 	}
 	route := store.NotificationRoute{Kind: kind, Events: events, Enabled: true}
 	dest := strings.TrimSpace(req.Destination)
@@ -644,6 +653,40 @@ func (s *Server) handleCreateNotificationRoute(w http.ResponseWriter, r *http.Re
 		"signed": len(saved.SecretSealed) > 0,
 	})
 	writeJSON(w, r, http.StatusCreated, routeOut(saved))
+}
+
+// PUT /api/v1/notification-routes/{id} replaces the events. The destination
+// and the secret stay.
+func (s *Server) handleUpdateNotificationRouteEvents(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.requireAdmin(w, r)
+	if !ok {
+		return
+	}
+	route, ok := s.routeFromPath(w, r, p)
+	if !ok {
+		return
+	}
+	var req struct {
+		Events []string `json:"events"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed body")
+		return
+	}
+	events, err := cleanRouteEvents(req.Events)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	saved, err := s.db.SetNotificationRouteEvents(r.Context(), p.TenantID, route.ID, events)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "notification_route.events", "notification_route", route.ID.String(), map[string]any{
+		"kind": route.Kind, "destination": route.Destination, "events": saved.Events,
+	})
+	writeJSON(w, r, http.StatusOK, routeOut(saved))
 }
 
 func (s *Server) routeFromPath(w http.ResponseWriter, r *http.Request, p tenancy.Principal) (store.NotificationRoute, bool) {

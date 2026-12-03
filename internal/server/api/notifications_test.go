@@ -329,6 +329,21 @@ func TestNotificationRouteLifecycle(t *testing.T) {
 	if route["enabled"] != true || route["failing"] != false || route["signed"] != false || len(route["events"].([]any)) != 2 {
 		t.Fatalf("route = %v", route)
 	}
+	rec = f.sendJSON(t, http.MethodPut, "/api/v1/notification-routes/"+id, "token-a", map[string]any{
+		"events": []string{"incident.high"},
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update events = %d: %s", rec.Code, rec.Body)
+	}
+	updated := decode(t, rec.Body)
+	if updated["destination"] != route["destination"] || len(updated["events"].([]any)) != 1 || updated["events"].([]any)[0] != "incident.high" {
+		t.Fatalf("updated route = %v", updated)
+	}
+	if rec = f.sendJSON(t, http.MethodPut, "/api/v1/notification-routes/"+id, "token-a", map[string]any{
+		"events": []string{},
+	}); rec.Code != http.StatusBadRequest {
+		t.Fatalf("empty events = %d", rec.Code)
+	}
 
 	list := decode(t, f.do(t, http.MethodGet, "/api/v1/notification-routes", "token-a").Body)
 	if len(list["routes"].([]any)) != 1 {
