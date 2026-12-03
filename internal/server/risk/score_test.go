@@ -403,6 +403,18 @@ func TestTwentyFileEventsFromSomeoneLeavingAddTenPoints(t *testing.T) {
 	}
 }
 
+func TestAPrivilegedPersonWithASecretMatchAddsTenPoints(t *testing.T) {
+	priv := risk.Score(risk.Input{Channel: "file", PrivilegedUser: true})
+	secret := risk.Score(risk.Input{Channel: "file", SecretMatch: true})
+	if factorNamed(priv, "privileged_secret") || factorNamed(secret, "privileged_secret") {
+		t.Fatal("one condition was scored as both")
+	}
+	both := risk.Score(risk.Input{Channel: "file", PrivilegedUser: true, SecretMatch: true})
+	if both.Score != priv.Score+10+10 || !factorNamed(both, "privileged_secret") || !factorNamed(both, "secret_match") {
+		t.Fatalf("both = %+v", both)
+	}
+}
+
 func TestAPrivilegedPersonOutsideWorkingHoursAddsTenPoints(t *testing.T) {
 	priv := risk.Score(risk.Input{Channel: "file", PrivilegedUser: true})
 	off := risk.Score(risk.Input{Channel: "file", OffHours: true})
