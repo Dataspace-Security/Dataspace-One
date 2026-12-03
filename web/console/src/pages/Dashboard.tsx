@@ -455,6 +455,8 @@ export function Dashboard({
       : undefined,
     coverage: coverage.data,
     lostContact,
+    uninstalled: home.data?.counts.uninstalled,
+    retired: devices.data?.filter((d) => d.RetiredAt).length,
     policiesEnabled: s.policies_enabled,
     now: new Date(now),
   });

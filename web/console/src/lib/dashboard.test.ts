@@ -263,7 +263,7 @@ describe("needsYou", () => {
     expect(rows[3]).toMatchObject({
       tone: "warning",
       title: "11 devices have not checked in today",
-      href: "/devices",
+      href: "/devices?status=offline",
     });
     expect(rows[4]).toMatchObject({
       tone: "info",
@@ -417,6 +417,30 @@ describe("Needs attention: each device reported once (O3, O6)", () => {
       href: "/devices?status=not_seen",
     });
     expect(JSON.stringify(rows)).not.toMatch(/[Qq]uarantin/);
+  });
+
+  it("counts uninstalled and retired machines by those reasons", () => {
+    const rows = needsYou({
+      summary: { incidents_overdue: 0, devices: 10, devices_seen_today: 8 },
+      lostContact: 0,
+      uninstalled: 1,
+      retired: 2,
+      now: NOW,
+    });
+    const byKey = Object.fromEntries(rows.map((r) => [r.key, r]));
+    expect(byKey.devices).toMatchObject({
+      href: "/devices?status=offline",
+      sub: expect.stringContaining("no heartbeat"),
+    });
+    expect(byKey.uninstalled).toMatchObject({
+      title: "1 device was uninstalled",
+      href: "/devices?status=uninstalled",
+    });
+    expect(byKey.retired).toMatchObject({
+      title: "2 devices are retired",
+      href: "/devices?status=retired",
+    });
+    expect(byKey.retired.sub).toContain("not protected");
   });
 
   it("drops the coverage row when every gap is a silent device", () => {

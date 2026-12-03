@@ -167,13 +167,13 @@ and turns automatic time on. It does not set the clock and it does not issue
 a certificate. A remaining attention or failed line exits 1. Recorded in
 [features/13-production-readiness-operations.md](features/13-production-readiness-operations.md).
 
-### 3. Devices that have gone quiet
+### 3. Devices that have gone quiet — done
 
-The server already stores one last-seen time per device. Add a Devices filter
-and a Home count for machines past the check-in grace, with the reason the
-row is not “healthy” (no heartbeat, uninstalled, retired). Do not invent a
-heartbeat history table in this feature. Do not treat a registered agent as
-protected.
+Home counts machines past a healthy check-in and names the reason: no
+heartbeat, uninstalled, or retired. Each count opens Devices already
+filtered to that reason. The Devices status says the same words. A machine
+that is still checking in is not in the count. No heartbeat history was
+added here.
 
 ### 4. Catalogue method and verification
 
