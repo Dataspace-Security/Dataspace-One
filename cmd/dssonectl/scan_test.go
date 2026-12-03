@@ -90,7 +90,7 @@ func TestScanReportsTheLabelFloorWhenItOutranksDetection(t *testing.T) {
 	if err := os.WriteFile(target, []byte("nothing sensitive here"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := runLabelSet([]string{target, "restricted"}); err != nil {
+	if err := runLabelSet(nil, []string{target, "restricted"}); err != nil {
 		t.Fatalf("label set: %v", err)
 	}
 
@@ -154,7 +154,7 @@ func TestScanNeverLowersAnAlreadyHigherLabel(t *testing.T) {
 	if err := os.WriteFile(target, []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := runLabelSet([]string{target, "internal"}); err != nil {
+	if err := runLabelSet(nil, []string{target, "internal"}); err != nil {
 		t.Fatalf("label set: %v", err)
 	}
 
@@ -184,7 +184,7 @@ func TestScanTextOutputNotesTheLabelFloor(t *testing.T) {
 	if err := os.WriteFile(target, []byte("nothing sensitive here"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := runLabelSet([]string{target, "confidential"}); err != nil {
+	if err := runLabelSet(nil, []string{target, "confidential"}); err != nil {
 		t.Fatalf("label set: %v", err)
 	}
 
@@ -199,5 +199,46 @@ func TestScanTextOutputNotesTheLabelFloor(t *testing.T) {
 	}
 	if !bytes.Contains([]byte(out), []byte("via label floor")) {
 		t.Errorf("text output = %q, want a note that the label came from the floor", out)
+	}
+}
+
+func TestScanHonoursAWorkspaceLabelOnlyWhenTheHierarchyIsGiven(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "memo.txt")
+	if err := os.WriteFile(target, []byte("nothing sensitive here"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target+detection.LabelFloorExt, []byte("Client secret\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	labels := filepath.Join(dir, "labels.txt")
+	if err := os.WriteFile(labels, []byte("Client secret 5\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	plain := captureStdout(t, func() {
+		if err := runScan([]string{"-json", target}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var without scanJSONLine
+	if err := json.Unmarshal([]byte(plain), &without); err != nil {
+		t.Fatal(err)
+	}
+	if without.UserApplied || without.Res.Label.Name == "Client secret" {
+		t.Fatalf("without -labels the custom sidecar was treated as a floor: %+v", without)
+	}
+
+	marked := captureStdout(t, func() {
+		if err := runScan([]string{"-json", "-labels", labels, target}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var with scanJSONLine
+	if err := json.Unmarshal([]byte(marked), &with); err != nil {
+		t.Fatal(err)
+	}
+	if !with.UserApplied || with.Res.Label.Name != "Client secret" || with.Res.Label.Rank != 5 {
+		t.Fatalf("with -labels = %+v", with)
 	}
 }

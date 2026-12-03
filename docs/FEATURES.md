@@ -26,7 +26,7 @@ Status per item, used consistently across every file in `docs/features/`:
 
 | # | Pillar | Shipped | Partial | Not started |
 | --- | --- | --- | --- | --- |
-| 1 | [Detection & classification engine](features/01-detection-classification.md) | 7 | 3 | 1 |
+| 1 | [Detection & classification engine](features/01-detection-classification.md) | 11 | 1 | 1 |
 | 2 | [Data channels](features/02-data-channels.md) | 6 | 0 | 7 |
 | 3 | [AI-native DLP](features/03-ai-native-dlp.md) | 2 | 1 | 14 |
 | 4 | [Policy & enforcement](features/04-policy-enforcement.md) | 10 | 1 | 1 |
@@ -39,7 +39,7 @@ Status per item, used consistently across every file in `docs/features/`:
 | 11 | [Platform & deployment](features/11-platform-deployment.md) | 6 | 2 | 2 |
 | 12 | [Integrations](features/12-integrations.md) | 3 | 1 | 1 |
 | 13 | [Production readiness & operations](features/13-production-readiness-operations.md) | 2 | 5 | 2 |
-| | **Total** | **78** | **17** | **34** |
+| | **Total** | **82** | **15** | **34** |
 
 Pillars are ordered the way [docs/ROADMAP.md](ROADMAP.md)'s own build order reasons about
 risk and sellability — the earliest pillars are the ones a customer already runs in

@@ -9,8 +9,8 @@ pillar decides a piece of content *is*.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 8 |
-| Partial | 2 |
+| Shipped | 11 |
+| Partial | 1 |
 | Not started | 1 |
 
 ## Shipped
@@ -193,37 +193,6 @@ the document still asks for that. A fingerprint uploaded before this column has 
 and matches by shingles only. The 8 MB upload and inspection cap is unchanged: text past
 it is neither indexed nor read.
 
-## Partial
-
-### OCR / ML classification
-**OCR: optional, through tesseract.** `internal/extract/ocr.go`, `pdfimage.go`. When
-`tesseract` is installed on the endpoint (found on PATH or where its installers put it),
-the agent's content extraction reads text out of images (PNG, JPEG, TIFF, BMP, GIF, WebP)
-and out of PDFs with almost no text of their own, by handing tesseract the PDF's page
-images (JPEG and JPEG 2000 as they are, CCITT fax wrapped in a TIFF, 8-bit grey or RGB
-as PGM/PPM). The text goes to the same detection engine, exact data matching and
-fingerprints as any other. Bounded: one tesseract at a time, 2 s for a browser upload and
-20 s for a file on disk, images up to 20 MB and ten per PDF, output capped, a minimal
-environment and a private temporary file; tesseract needs no network for any of it.
-An image over that cap, or cut by the inspection budget, is not read: the event
-says "the file was not read" and the image bytes are not scanned in its place.
-A disk walk does not OCR images; they stay skipped there. Images are no longer skipped by name when OCR is available. A redaction policy never
-rewrites an image as text.
-
-Where tesseract is absent nothing changes, and the agent reports `ocr: unavailable` on
-its heartbeat; the console shows it on the device page and as an informational coverage
-gap (counted, never alerted on). An agent that predates this reports nothing and shows
-nothing. **Packaging tesseract with the agent (binaries and language data, tens of
-megabytes per platform, plus Hindi and other Indic language packs) is a decision for
-later**; today it is the customer's to install. Tested against a stand-in tesseract, not
-the real one; layout analysis and accuracy on real scans are not yet measured. The
-Outlook add-in's server-side check has no OCR.
-
-**ML classification**: not started. Needed for unstructured content where regex and
-checksums genuinely cannot reach (a contract's liability clause, free-text customer
-complaints). Deliberately sequenced last: regex + checksums + EDM reach high precision
-far more cheaply.
-
 ### User-applied classification
 README.md used to state this plainly as pending, and it was: everything else in this
 pillar is detection-derived, a label from what the content matched, never from a person
@@ -330,12 +299,43 @@ never reaches a real agent) did not. The console's Inventory.tsx page carries a 
 hierarchy" admin panel (add/remove, name + rank) and the existing "Set floor…" select is
 populated from it alongside the four built-ins.
 
-Still `[~]`, not `[x]`: `dssonectl scan`/`dssonectl label set` run standalone with no network
-connection and no bundle to read a tenant's labels from, so they stay built-in-only --
-a sidecar naming a custom label is reported the same quiet way a typo is when read by
-`dssonectl`, not an error, just not recognised outside a live agent. A policy condition
-matches a workspace label by name. Automatic content-based classification still only
-ever produces one of the built-in labels, and not HIGHLY_RESTRICTED.
+`dssonectl scan` and `dssonectl label` take `-labels`, a file with one workspace
+label and its rank on each line. With that file, a sidecar naming one of those
+labels is a floor, the same raise-never-lower rule the agent already applies.
+Without the file there is still no bundle to read, so a custom sidecar is not
+recognised, the same quiet way a typo is. Automatic classification still does
+not emit a workspace label, or HIGHLY_RESTRICTED.
+
+## Partial
+
+### OCR / ML classification
+**OCR: optional, through tesseract.** `internal/extract/ocr.go`, `pdfimage.go`. When
+`tesseract` is installed on the endpoint (found on PATH or where its installers put it),
+the agent's content extraction reads text out of images (PNG, JPEG, TIFF, BMP, GIF, WebP)
+and out of PDFs with almost no text of their own, by handing tesseract the PDF's page
+images (JPEG and JPEG 2000 as they are, CCITT fax wrapped in a TIFF, 8-bit grey or RGB
+as PGM/PPM). The text goes to the same detection engine, exact data matching and
+fingerprints as any other. Bounded: one tesseract at a time, 2 s for a browser upload and
+20 s for a file on disk, images up to 20 MB and ten per PDF, output capped, a minimal
+environment and a private temporary file; tesseract needs no network for any of it.
+An image over that cap, or cut by the inspection budget, is not read: the event
+says "the file was not read" and the image bytes are not scanned in its place.
+A disk walk does not OCR images; they stay skipped there. Images are no longer skipped by name when OCR is available. A redaction policy never
+rewrites an image as text.
+
+Where tesseract is absent nothing changes, and the agent reports `ocr: unavailable` on
+its heartbeat; the console shows it on the device page and as an informational coverage
+gap (counted, never alerted on). An agent that predates this reports nothing and shows
+nothing. **Packaging tesseract with the agent (binaries and language data, tens of
+megabytes per platform, plus Hindi and other Indic language packs) is a decision for
+later**; today it is the customer's to install. Tested against a stand-in tesseract, not
+the real one; layout analysis and accuracy on real scans are not yet measured. The
+Outlook add-in's server-side check has no OCR.
+
+**ML classification**: not started. Needed for unstructured content where regex and
+checksums genuinely cannot reach (a contract's liability clause, free-text customer
+complaints). Deliberately sequenced last: regex + checksums + EDM reach high precision
+far more cheaply.
 
 ## Not started
 
