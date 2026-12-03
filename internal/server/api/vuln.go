@@ -56,7 +56,12 @@ func (s *Server) handleVulnFindings(w http.ResponseWriter, r *http.Request) {
 	if list == nil {
 		list = []store.VulnFinding{}
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"findings": list})
+	imported, err := s.db.KEVImported(r.Context(), tenantID)
+	if err != nil {
+		writeError(w, r, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"findings": list, "kev_imported": imported})
 }
 
 func (s *Server) handleImportVulnCatalogue(w http.ResponseWriter, r *http.Request) {

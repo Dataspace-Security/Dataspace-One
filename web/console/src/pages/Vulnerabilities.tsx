@@ -68,7 +68,7 @@ export function Vulnerabilities({
     <div className="space-y-6">
       <PageHeader
         title="Vulnerabilities"
-        description="The agent matches software it read on that machine to this signed catalogue. It does not scan the network and it does not call NVD."
+        description="The agent matches software it read on that machine to this signed catalogue. It does not scan the network and it does not call NVD. A CVE on the imported CISA KEV list is marked known exploited. Without that list, exploited is unknown, not zero."
       />
       {catalogue.loading ? <Loading /> : null}
       {meta && meta.record_count > 0 ? (
@@ -82,6 +82,12 @@ export function Vulnerabilities({
           to match and reports no findings.
         </EmptyState>
       )}
+      {findings.data && !findings.data.kev_imported ? (
+        <p className="text-sm text-muted-foreground">
+          No CISA KEV list has been imported, so none of these findings can be
+          called known exploited.
+        </p>
+      ) : null}
       {rows.length > 0 ? (
         <table className="w-full text-sm">
           <thead>
@@ -99,7 +105,10 @@ export function Vulnerabilities({
                 <td className="py-2 pr-3">{f.hostname}</td>
                 <td className="py-2 pr-3">{f.product}</td>
                 <td className="py-2 pr-3">{f.version}</td>
-                <td className="py-2 pr-3">{f.cve}</td>
+                <td className="py-2 pr-3">
+                  {f.cve}
+                  {f.known_exploited ? " · Known exploited" : ""}
+                </td>
                 <td className="py-2">{f.title}</td>
               </tr>
             ))}

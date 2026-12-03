@@ -33,13 +33,13 @@ Status per item, used consistently across every file in `docs/features/`:
 | 5 | [Incident response & risk](features/05-incident-response-risk.md) | 5 | 1 | 1 |
 | 6 | [Fleet visibility & endpoint security](features/06-fleet-visibility.md) | 6 | 0 | 2 |
 | 7 | [Device management (MDM/UEM)](features/07-device-management-mdm-uem.md) | 1 | 0 | 2 |
-| 8 | [Vulnerability & patch management](features/08-vulnerability-patch-management.md) | 12 | 1 | 1 |
+| 8 | [Vulnerability & patch management](features/08-vulnerability-patch-management.md) | 13 | 1 | 0 |
 | 9 | [Compliance & governance](features/09-compliance-governance.md) | 9 | 1 | 1 |
 | 10 | [Identity, access & administration](features/10-identity-access-administration.md) | 7 | 1 | 1 |
 | 11 | [Platform & deployment](features/11-platform-deployment.md) | 6 | 2 | 2 |
 | 12 | [Integrations](features/12-integrations.md) | 3 | 1 | 2 |
 | 13 | [Production readiness & operations](features/13-production-readiness-operations.md) | 2 | 5 | 2 |
-| | **Total** | **76** | **17** | **37** |
+| | **Total** | **77** | **17** | **36** |
 
 Pillars are ordered the way [docs/ROADMAP.md](ROADMAP.md)'s own build order reasons about
 risk and sellability — the earliest pillars are the ones a customer already runs in
