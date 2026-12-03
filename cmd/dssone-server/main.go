@@ -947,6 +947,7 @@ func run(cfg config, log *slog.Logger) error {
 
 		go maintenance.RunQuarantineSweep(ctx, db, log, reg, webhooksSvc)
 		go maintenance.RunEnrollmentTokenSweep(ctx, db, log, reg)
+		go maintenance.RunSignupSweep(ctx, db, log, reg)
 		// Retrieved files are deleted when they expire. Idempotent, so safe
 		// on every replica; nil-safe without a key encryption key.
 		go itopsSvc.Run(ctx)

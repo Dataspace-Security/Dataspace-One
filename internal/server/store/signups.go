@@ -121,6 +121,27 @@ func (db *DB) CreateSignup(ctx context.Context, s Signup, codeHash []byte, now t
 	return s, nil
 }
 
+// SweepAbandonedSignups deletes sign-ups that expired without being used.
+// A consumed row stays: it is what stops the same code from making a second
+// workspace.
+func (db *DB) SweepAbandonedSignups(ctx context.Context, now time.Time) (int, error) {
+	var n int
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			delete from signups
+			where consumed_at is null and expires_at <= $1`, now)
+		if err != nil {
+			return err
+		}
+		n = int(tag.RowsAffected())
+		return nil
+	})
+	if err != nil {
+		return 0, fmt.Errorf("store: sweep abandoned sign-ups: %w", err)
+	}
+	return n, nil
+}
+
 // CompleteSignup checks a code against a sign-up and, if it verifies, makes
 // the workspace: the tenant, its owner, and the owner's first session, in
 // one transaction -- so a failure anywhere leaves no tenant without an

@@ -9,9 +9,9 @@ the private edition never has one.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 1 |
+| Shipped | 2 |
 | Partial | 1 |
-| Not started | 1 |
+| Not started | 0 |
 
 ## Shipped
 
@@ -75,6 +75,12 @@ workspace in a different region. There is still no password. The invite step cal
 and continues to `/welcome`. The person-facing write-up is
 [docs/help/signing-in-and-workspaces.md](../help/signing-in-and-workspaces.md).
 
+### Abandoned sign-up sweep
+`SweepAbandonedSignups` deletes a sign-up once `expires_at` has passed and
+`consumed_at` is still null. A consumed row stays, because that row is what
+stops the same code from creating a second workspace. The sweep runs hourly
+beside the enrollment-token sweep. `signups_expiry_idx` is the index it uses.
+
 ## Partial
 
 ### Social sign-up buttons
@@ -82,10 +88,3 @@ The board offers "Continue with Google" and "Continue with Microsoft" on the acc
 Single sign-on here is per-tenant (docs/features/10), configured after a workspace exists;
 there is no Dataspace-wide IdP to sign up through, so the page offers email only. Left out
 rather than faked.
-
-## Not started
-
-### Abandoned sign-up sweep
-`signups` rows that expire unconsumed are never deleted (`signups_expiry_idx` is there for
-when they are). Cardinality is bounded by sign-ups started, which is small; cleanup belongs
-with the other retention sweeps in `internal/server/maintenance`.
