@@ -170,6 +170,8 @@ var tenantScopedTables = []string{
 	"vuln_catalogue", "vuln_findings",
 	// Read-only Intune or Jamf posture (0375).
 	"mdm_connection", "mdm_posture",
+	// A registry catalogue or a Kubernetes pod list (0379). Names only.
+	"image_source", "image_names",
 	// Directories the data-at-rest scan does not enter (0377).
 	"discovery_exclusions",
 	// The package kill switch (0363).

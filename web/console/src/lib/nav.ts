@@ -21,6 +21,7 @@ import {
   Inbox,
   KeyRound,
   Laptop,
+  Box,
   Library,
   Network,
   Package,
@@ -351,6 +352,14 @@ export const SECTIONS: readonly NavSection[] = [
         roles: ADMINS,
         group: "Integrations",
         hint: "Read Intune or Jamf posture. Does not enrol, lock, or wipe.",
+      },
+      {
+        to: "/settings/images",
+        label: "Container images",
+        icon: Box,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "Read a registry catalogue or a Kubernetes pod list. Does not SSH.",
       },
       {
         to: "/ticketing",

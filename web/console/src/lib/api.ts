@@ -2699,6 +2699,29 @@ export const api = {
       method: "POST",
     }),
 
+  imageSource: () =>
+    request<{
+      connected: boolean;
+      names: string[];
+      connection?: {
+        kind: string;
+        base_url: string;
+        connected_at: string;
+        last_read_at?: string;
+        last_error?: string;
+        read_count: number;
+      };
+    }>("/api/v1/images"),
+
+  saveImageSource: (body: { kind: string; base_url: string; token: string }) =>
+    request<{ connected: boolean }>("/api/v1/images", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+
+  readImages: () =>
+    request<{ read: number }>("/api/v1/images/read", { method: "POST" }),
+
   vulnCatalogue: () =>
     request<{ source: string; imported_at: string; record_count: number }>(
       "/api/v1/vulnerabilities",

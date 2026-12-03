@@ -8,7 +8,7 @@ is a connector rather than a new subsystem.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 1 |
+| Shipped | 2 |
 | Partial | 1 |
 | Not started | 2 |
 
@@ -25,6 +25,15 @@ the stateless-replica discipline in
 the cursor, so the next pass retries the batch. LogScale HEC is the same event
 post as Splunk HEC, at `/api/v1/ingest/hec`, with the ingest token as a bearer
 token.
+
+### Container registry and Kubernetes, read-only
+Settings → Container images stores one connection, a registry or a Kubernetes
+API. A read uses the registry catalogue (`/v2/_catalog`) or the pod list
+(`/api/v1/pods`) and keeps image names, at most 100. The address the operator
+types is the host. The path is fixed, so the saved connection cannot be aimed
+at pod exec, attach, or an SSH URL. The token is sealed and is not returned
+to the page. A failed read leaves the previous names in place. The agent
+does not SSH into nodes, and this is not a package install.
 
 ## Partial
 
