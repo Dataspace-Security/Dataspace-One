@@ -22,6 +22,7 @@ vi.mock("../lib/api", async () => {
     api: {
       content: vi.fn(),
       customDetectors: vi.fn(),
+      labels: vi.fn(),
       setPolicyStage: vi.fn(),
       deviceGroups: vi.fn(),
     },
@@ -51,6 +52,7 @@ beforeEach(() => {
     distributing: { confidence_ceilings: {} },
   } as never);
   vi.mocked(api.customDetectors).mockResolvedValue([]);
+  vi.mocked(api.labels).mockResolvedValue([]);
   vi.mocked(api.deviceGroups).mockResolvedValue([]);
   vi.mocked(api.setPolicyStage).mockResolvedValue(undefined as never);
   vi.mocked(policyApi.create).mockResolvedValue({ ID: "new-1" } as never);

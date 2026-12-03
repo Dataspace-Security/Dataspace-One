@@ -37,6 +37,24 @@ func bundle(p ...Policy) *Bundle {
 	return &Bundle{Version: 1, Policies: p, DefaultVerdict: Log, FailOpen: true}
 }
 
+func TestAPolicyMatchesATenantLabelByName(t *testing.T) {
+	p := Policy{
+		ID: "pol_board", Version: 1, Name: "Board pack",
+		Enabled: true, Severity: "high",
+		Match:  Condition{Data: &DataCondition{Label: "BOARD"}},
+		Action: Action{Verdict: Block},
+	}
+	in := usbInput()
+	in.Label = "board"
+	if d := Evaluate(bundle(p), in); d.Verdict != Block || !d.Matched {
+		t.Fatalf("a tenant label did not match by name: %+v", d)
+	}
+	in.Label = "RESTRICTED"
+	if d := Evaluate(bundle(p), in); d.Matched {
+		t.Fatal("a built-in label matched a tenant label condition")
+	}
+}
+
 func TestBlocksOnMatch(t *testing.T) {
 	d := Evaluate(bundle(aadhaarToUSB()), usbInput())
 

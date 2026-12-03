@@ -20,6 +20,7 @@ import {
   incidentByDefault,
   modifierAllowed,
   parseList,
+  policyLabelOptions,
   stateFromDetail,
   toInput,
   toggle,
@@ -1078,5 +1079,20 @@ describe("Open an incident follows the verdict until chosen", () => {
     );
     expect(s.createIncident).toBe(false);
     expect(s.createIncidentChosen).toBe(false);
+  });
+});
+
+describe("policy label options", () => {
+  it("offers a workspace label and keeps a saved name", () => {
+    expect(policyLabelOptions(["BOARD", "restricted"], "OLD")).toEqual([
+      "",
+      "HIGHLY_RESTRICTED",
+      "RESTRICTED",
+      "CONFIDENTIAL",
+      "INTERNAL",
+      "PUBLIC",
+      "BOARD",
+      "OLD",
+    ]);
   });
 });

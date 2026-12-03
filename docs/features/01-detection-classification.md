@@ -306,8 +306,10 @@ A tenant can now define its own hierarchy, the gap this entry used to name: `ten
 (migration 0044) stores a name and a rank per custom label, `POST/GET/DELETE /api/v1/labels`
 (admin-gated write, open read, `internal/server/api/labels.go`) manage it, and
 `policy.Bundle.Labels` carries the whole set down to the agent the same unconditional way
-`Fingerprints` already does -- no policy condition selects one by name yet, so a bundle
-simply carries all of a tenant's configured labels. `detection.ParseLabelNameIn` and
+`Fingerprints` already does. A policy condition matches one by name: the
+editor lists the workspace's labels beside the built-ins, and the evaluator
+compares the name. Automatic classification still does not emit a workspace
+label, or HIGHLY_RESTRICTED. `detection.ParseLabelNameIn` and
 `LabelFloorIn` check a tenant's custom set ahead of the four built-ins wherever a floor is
 read: the real-time decision loop, the discovery scanner, and the remote label-floor command
 (`internal/server/api/commands.go`'s `handleSetLabelFloor`, `internal/agent/commands.go`'s
@@ -322,10 +324,9 @@ populated from it alongside the four built-ins.
 Still `[~]`, not `[x]`: `dssonectl scan`/`dssonectl label set` run standalone with no network
 connection and no bundle to read a tenant's labels from, so they stay built-in-only --
 a sidecar naming a custom label is reported the same quiet way a typo is when read by
-`dssonectl`, not an error, just not recognised outside a live agent. No policy condition
-selects a label by name yet either (the same v1 scope note `Fingerprints` already carries),
-and automatic content-based classification still only ever produces one of the four
-built-ins -- this reaches the operator-applied floor only.
+`dssonectl`, not an error, just not recognised outside a live agent. A policy condition
+matches a workspace label by name. Automatic content-based classification still only
+ever produces one of the built-in labels, and not HIGHLY_RESTRICTED.
 
 ## Not started
 
