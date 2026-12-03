@@ -8,9 +8,9 @@ of it is invisible to a product built only around files and USB drives.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 6 |
+| Shipped | 7 |
 | Partial | 1 |
-| Not started | 10 |
+| Not started | 9 |
 
 ## Shipped
 
@@ -102,6 +102,12 @@ The workspace names a host. The only read is `GET /v1/indexed-repos?limit=100`,
 which returns `{"names":[...]}`. Up to 100 repository names are kept. File
 bytes and embeddings are not fields of that response, so they are not stored.
 A failed read keeps the previous names. This is not a Copilot or Cursor client.
+
+### AI host tiers
+Settings → AI host tiers. The workspace labels a hostname enterprise or
+consumer, at most 40. An AI prompt whose destination is a consumer host adds
+10 points. An enterprise host adds none. A host that is not on the list adds
+none: that is unknown, not enterprise. The list is not read from a vendor.
 
 ## Partial
 
@@ -202,11 +208,6 @@ starts.
 Which AI vendors are actually in use, before they can be governed. Needs the egress proxy
 above — today's assistant-host list only sees what it is told to watch, so an
 undocumented vendor is invisible by construction rather than merely unsanctioned.
-
-### Destination risk-tiering
-An enterprise, zero-data-retention AI tenant is a different policy risk than the same
-vendor's consumer product. Needs the egress proxy above, since today's interception has no
-concept of "which contract tier is this destination" — only "is this host on the list."
 
 ### A live AI-vendor risk feed
 Rather than a static host list. `assistant_hosts` says where to look, not whether that

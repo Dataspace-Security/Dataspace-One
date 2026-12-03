@@ -396,6 +396,14 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "Read repository names a coding assistant indexed. Does not read file bytes.",
       },
       {
+        to: "/settings/ai-hosts",
+        label: "AI host tiers",
+        icon: Globe,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "Label an AI host enterprise or consumer. Does not read a vendor contract.",
+      },
+      {
         to: "/ticketing",
         label: "Ticketing",
         icon: Ticket,

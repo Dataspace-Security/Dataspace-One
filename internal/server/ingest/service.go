@@ -486,7 +486,7 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 			}
 		}
 
-		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged, leaving, aiPromptsIncludingThis(ctx, s, device.TenantID, incoming)))
+		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged, leaving, aiPromptsIncludingThis(ctx, s, device.TenantID, incoming), consumerAI(ctx, s, device.TenantID, incoming)))
 		if err != nil {
 			// A storage failure is ours, not the agent's. Do not acknowledge
 			// it: the agent keeps the event spooled and tries again.
@@ -734,9 +734,21 @@ func aiPromptsIncludingThis(ctx context.Context, s *Service, tenantID uuid.UUID,
 	return n + 1
 }
 
+func consumerAI(ctx context.Context, s *Service, tenantID uuid.UUID, ev store.IncomingEvent) bool {
+	if !strings.EqualFold(ev.Channel, "ai_prompt") {
+		return false
+	}
+	host := strings.ToLower(strings.TrimSpace(ev.DestinationDetail))
+	if host == "" {
+		return false
+	}
+	tier, err := s.db.AIHostTierFor(ctx, tenantID, host)
+	return err == nil && tier == "consumer"
+}
+
 // scorerFor returns the risk function for an event. It runs inside the ingest
 // transaction with the incident's running count, so volume is reflected.
-func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, privileged, leaving PrivilegedUsers, aiPrompts int) store.ScoreFunc {
+func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, privileged, leaving PrivilegedUsers, aiPrompts int, consumer bool) store.ScoreFunc {
 	return func(eventCount int) (int, json.RawMessage) {
 		result := risk.Score(risk.Input{
 			Label:           ev.Label,
@@ -750,6 +762,7 @@ func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, p
 			PrivilegedUser:  privileged.Matches(ev.ActorUser),
 			Leaving:         leaving.Matches(ev.ActorUser),
 			AIPromptsInHour: aiPrompts,
+			ConsumerAI:      consumer,
 		})
 
 		// Marshalling cannot fail for this shape, and a scoring error must not

@@ -180,6 +180,8 @@ var tenantScopedTables = []string{
 	"secret_source", "secret_names",
 	// Repository names a coding assistant reports as indexed (0385). Not file bytes.
 	"indexed_source", "indexed_names",
+	// Operator labels for AI hosts (0386). Not a vendor contract.
+	"ai_host_tiers",
 	// One claimed trial or dunning email (0383).
 	"account_notices",
 	// Directories the data-at-rest scan does not enter (0377).
