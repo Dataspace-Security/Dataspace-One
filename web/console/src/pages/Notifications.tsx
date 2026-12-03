@@ -141,6 +141,7 @@ const TABS: readonly { id: string; label: string; noun: string }[] = [
 const TAB_KINDS: Record<string, string[]> = {
   incidents: [
     "incident.overdue",
+    "incident.secret_match",
     "incident.high",
     "incident.critical",
     "incident.assigned",
@@ -207,6 +208,7 @@ function rowTone(kind: string): "dan" | "warn" | "info" | "neu" | "ok" {
  *  kinds get the plain "Open". */
 function actionLabel(kind: string): string {
   if (kind === "incident.overdue") return "Triage";
+  if (kind === "incident.secret_match") return "Review";
   if (kind === "approval.requested" || kind === "breakglass.requested")
     return "Decide";
   if (kind === "device.coverage_gap") return "Fix";
@@ -226,6 +228,8 @@ function actionTitle(kind: string): string {
   switch (kind) {
     case "incident.overdue":
       return "Opens the incident queue filtered to overdue cases.";
+    case "incident.secret_match":
+      return "Opens the incident. The matched text is not in this notice.";
     case "patch.kev":
       return "Opens the patch with the device that still needs it; nothing installs until you confirm.";
     case "rollout.waiting":

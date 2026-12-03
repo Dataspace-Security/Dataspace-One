@@ -515,7 +515,7 @@ func (s *Server) discoverTenant(w http.ResponseWriter, r *http.Request, email st
 // notificationCategories are the inbox tabs and the kinds each holds. A kind
 // in none of them is System's.
 var notificationCategories = map[string][]string{
-	"incidents": {"incident.overdue", "incident.high", "incident.critical", "incident.assigned"},
+	"incidents": {"incident.overdue", "incident.secret_match", "incident.high", "incident.critical", "incident.assigned"},
 	"requests":  {"approval.requested", "breakglass.requested", "change_approval.requested"},
 	"fleet": {"device.coverage_gap", "device.isolated", "agent.tamper", "rollout.halted",
 		"fim.changes", "remote.unattended", "patch.kev", "rollout.waiting"},
