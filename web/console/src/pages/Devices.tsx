@@ -1862,7 +1862,7 @@ export const COLUMN_HINTS = {
   person:
     "The account the agent last saw signed in at the device's console, shown as a pseudonym when the workspace hides names. Older agents don't report it.",
   status:
-    "Online: checked in within the last day. Offline: longer than that. Not seen in 60 d: the server quarantined it for silence.",
+    "Online: checked in within the last day. No heartbeat: longer than that. Not seen in 60 d: the server quarantined it for silence. Uninstalled and retired machines are not protected.",
   coverage:
     "Full when the server finds no coverage gap on the device; otherwise its first gap, with the rest in the chip's tooltip.",
   patches:
@@ -2344,9 +2344,9 @@ function StatusCell({
     );
   }
   return (
-    <Hint text="No check-in for more than a day; it keeps enforcing the policy it last received.">
+    <Hint text="No heartbeat for more than a day; it keeps the policy it last received. It is not protected.">
       <StatusChip tone="neutral" tabIndex={0}>
-        Offline
+        No heartbeat
       </StatusChip>
     </Hint>
   );
@@ -2438,7 +2438,7 @@ function downloadDevicesCsv(
           ? `not seen in ${NOT_SEEN_DAYS} d`
           : isOnline(d)
             ? "online"
-            : "offline";
+            : "no heartbeat";
   const coverage = (d: Device) =>
     !ctx.coverageLoaded || d.RetiredAt || isUninstalled(d)
       ? ""

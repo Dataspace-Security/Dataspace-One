@@ -276,6 +276,10 @@ export function needsYou(input: {
   /** Devices that lost contact 60+ days ago (the server's stale sweep): a
    *  subset of the silent devices, given their own row. */
   lostContact?: number;
+  /** Removed with the uninstall code. Not part of the enrolled fleet. */
+  uninstalled?: number;
+  /** Taken out of service. Not protected, and not part of the enrolled fleet. */
+  retired?: number;
   /** Switched-on policies: none means agents report and nothing is
    *  evaluated. */
   policiesEnabled?: number;
@@ -446,8 +450,8 @@ export function needsYou(input: {
       title: `${plural(silent, "device has", "devices have")} not checked in today`,
       // "Running", not "enforcing": a fleet in Monitor mode blocks nothing
       // either way (O4).
-      sub: "they keep running the policy they last received",
-      href: "/devices",
+      sub: "no heartbeat since yesterday; they keep the policy they last received",
+      href: "/devices?status=offline",
       action: "Inspect",
     });
   }
@@ -459,6 +463,30 @@ export function needsYou(input: {
       title: `${plural(lost, "device has", "devices have")} not checked in for ${STALE_DAYS} days or more`,
       sub: "not isolated: they keep the policy they last received, and count against protection until retired or back",
       href: "/devices?status=not_seen",
+      action: "Inspect",
+    });
+  }
+  const uninstalled = Math.max(0, input.uninstalled ?? 0);
+  if (uninstalled > 0) {
+    rows.push({
+      key: "uninstalled",
+      tone: "info",
+      label: "Uninstalled",
+      title: `${plural(uninstalled, "device was", "devices were")} uninstalled`,
+      sub: "the agent was removed with the uninstall code and is not protected",
+      href: "/devices?status=uninstalled",
+      action: "Inspect",
+    });
+  }
+  const retired = Math.max(0, input.retired ?? 0);
+  if (retired > 0) {
+    rows.push({
+      key: "retired",
+      tone: "info",
+      label: "Retired",
+      title: `${plural(retired, "device is", "devices are")} retired`,
+      sub: "out of the fleet. A retired machine is not protected",
+      href: "/devices?status=retired",
       action: "Inspect",
     });
   }

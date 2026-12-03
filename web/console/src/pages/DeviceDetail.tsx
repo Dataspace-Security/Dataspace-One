@@ -1255,11 +1255,11 @@ function LastSeenChip({ device }: { device: Device }) {
       text={
         online
           ? "Checked in within the last day, the window the Overview counts as reporting."
-          : "No check-in for more than a day; it keeps enforcing the policy it last received."
+          : "No heartbeat for more than a day; it keeps the policy it last received. It is not protected."
       }
     >
       <StatusChip tone={online ? "success" : "neutral"} tabIndex={0}>
-        {online ? "Online" : "Offline"}
+        {online ? "Online" : "No heartbeat"}
         {device.LastSeenAt ? ` · ${relativeTime(device.LastSeenAt)}` : ""}
       </StatusChip>
     </InfoTooltip>

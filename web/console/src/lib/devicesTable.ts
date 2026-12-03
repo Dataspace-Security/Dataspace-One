@@ -31,7 +31,7 @@ export function statusKey(
 
 export const STATUS_LABELS: Record<StatusKey, string> = {
   online: "Online",
-  offline: "Offline",
+  offline: "No heartbeat",
   not_seen: "Not seen in 60 d",
   uninstalled: "Uninstalled",
   retired: "Retired",

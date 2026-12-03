@@ -11,7 +11,7 @@ rather than a new one.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 4 |
+| Shipped | 5 |
 | Not started | 2 |
 
 ## Shipped
@@ -209,6 +209,14 @@ tenant's event window. The list drawer still shows the latest time only.
 lists the time, the agent version and the policy bundle version. A beat that
 repeats those versions inside an hour is not stored. The retention sweep
 deletes rows older than the tenant's event window, the same cutoff events use.
+
+### Quiet devices
+Home counts machines that are not healthy and names the reason: no heartbeat
+(no check-in since yesterday, and a separate count for 60 days), uninstalled,
+or retired. Each count opens the Devices list already filtered to that
+reason. An enrolled machine that is still checking in is not in these
+counts. There is no second heartbeat history; the device page's check-in
+list is the record of beats that were kept.
 
 ## Not started
 
