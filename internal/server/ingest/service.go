@@ -20,6 +20,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/policy"
 	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/secretdet"
 	"github.com/dataspace-security/dssone/internal/server/lake"
 	"github.com/dataspace-security/dssone/internal/server/mcpname"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
@@ -821,6 +822,15 @@ func leavingFileEvents(ctx context.Context, s *Service, tenantID uuid.UUID, ev s
 	return n + 1
 }
 
+func secretMatch(matches []protocol.MatchSummary) bool {
+	for _, m := range matches {
+		if secretdet.Present(m.Detector, m.Count) {
+			return true
+		}
+	}
+	return false
+}
+
 func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, privileged, leaving PrivilegedUsers, aiPrompts, destinations int, first, firstCh bool, fileEvents int, consumer, mcp bool) store.ScoreFunc {
 	return func(eventCount int) (int, json.RawMessage) {
 		result := risk.Score(risk.Input{
@@ -839,6 +849,7 @@ func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, p
 			FirstDestination:     first,
 			FirstChannel:         firstCh,
 			FileEventsInHour:     fileEvents,
+			SecretMatch:          secretMatch(raw.Matches),
 			ConsumerAI:           consumer,
 			MCPProcess:           mcp,
 		})

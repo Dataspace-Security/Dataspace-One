@@ -77,6 +77,10 @@ type Input struct {
 	// including the one being scored. Zero means the count was not loaded.
 	// It does not mean the person touched no files.
 	FileEventsInHour int
+	// SecretMatch is set when a secret-shaped detector matched at least
+	// once. The matched text is not on this input. False means none of
+	// those detectors matched.
+	SecretMatch bool
 	// OffHours is set when the event occurred outside the tenant's working
 	// hours. Weak on its own, useful in combination.
 	OffHours bool
@@ -261,6 +265,10 @@ func Score(in Input) Result {
 	}
 	if p, reason := leavingFilePoints(in.Leaving, in.FileEventsInHour); p > 0 {
 		factors = append(factors, Factor{"leaving_file_hour", p, reason})
+	}
+	if in.SecretMatch {
+		factors = append(factors, Factor{"secret_match", 10,
+			"a secret-shaped detector matched"})
 	}
 	if in.OffHours {
 		factors = append(factors, Factor{"off_hours", 5, "outside working hours"})

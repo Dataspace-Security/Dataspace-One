@@ -46,3 +46,13 @@ func Keep(rows []Finding) []Finding {
 	}
 	return out
 }
+
+// Present reports whether this detector is one of those patterns and it matched
+// at least once. A count of zero is not a match.
+func Present(detector string, count int) bool {
+	if count < 1 {
+		return false
+	}
+	_, ok := known()[detector]
+	return ok
+}
