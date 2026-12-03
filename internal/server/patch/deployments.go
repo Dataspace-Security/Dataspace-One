@@ -508,11 +508,16 @@ func (s *Service) createDeploymentTx(ctx context.Context, tx pgx.Tx, tenantID uu
 			n.RingMode, n.Speed, n.SoakMinutes, n.MinSuccessPct, n.ringLimit(), nullIfEmpty(n.PrerequisiteDeploymentID)); err != nil {
 			return err
 		}
+		details := map[string]any{"name": n.Name, "rings": n.Rings, "max_failure_pct": n.MaxFailurePct, "max_retries": n.MaxRetries,
+			"window": n.WindowStart + "-" + n.WindowEnd, "emergency": n.Emergency, "operation": n.Operation,
+			"auto_advance": n.AutoAdvance, "approvals_required": need, "alert": "deployment_awaiting_approval",
+			"ring_mode": n.RingMode, "speed": n.Speed, "soak_minutes": n.SoakMinutes, "min_success_pct": n.MinSuccessPct}
+		if n.RingMode == RingModeServers {
+			details["manual_steps"] = serverManualSteps
+			details["max_concurrent"] = n.MaxConcurrent
+		}
 		if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: action, ObjectType: "deployment", ObjectID: id, PackageID: n.PackageID,
-			Details: map[string]any{"name": n.Name, "rings": n.Rings, "max_failure_pct": n.MaxFailurePct, "max_retries": n.MaxRetries,
-				"window": n.WindowStart + "-" + n.WindowEnd, "emergency": n.Emergency, "operation": n.Operation,
-				"auto_advance": n.AutoAdvance, "approvals_required": need, "alert": "deployment_awaiting_approval",
-				"ring_mode": n.RingMode, "speed": n.Speed, "soak_minutes": n.SoakMinutes, "min_success_pct": n.MinSuccessPct}}); err != nil {
+			Details: details}); err != nil {
 			return err
 		}
 		out, err = s.getDeploymentCounted(ctx, tx, id)
@@ -644,6 +649,7 @@ func listEndpoints(ctx context.Context, tx pgx.Tx) ([]Endpoint, error) {
 	rows, err := tx.Query(ctx, `
 		select e.endpoint_id, e.hostname, e.os, e.os_version, e.build, e.arch, e.groups, e.site, e.edition,
 		       e.agent_version, e.inventory_at, e.retired_at, e.inventory, coalesce(dv.rollout_ring::int, -1),
+		       coalesce((select t.tag = 'server' from device_remote_tags t where t.device_id = dv.id), false),
 		       e.reboot_pending <> 0, e.reboot_pending_since, e.reboot_deferrals, e.reboot_forced_at, e.last_seen
 		from patch_endpoints e
 		  left join devices dv on dv.id::text = e.endpoint_id`)
@@ -656,7 +662,7 @@ func listEndpoints(ctx context.Context, tx pgx.Tx) ([]Endpoint, error) {
 		var e Endpoint
 		var groups, inv string
 		if err := rows.Scan(&e.EndpointID, &e.Hostname, &e.OS, &e.OSVersion, &e.Build, &e.Arch, &groups, &e.Site,
-			&e.Edition, &e.AgentVersion, &e.InventoryAt, &e.RetiredAt, &inv, &e.FleetRing,
+			&e.Edition, &e.AgentVersion, &e.InventoryAt, &e.RetiredAt, &inv, &e.FleetRing, &e.Server,
 			&e.RebootPending, &e.RebootPendingSince, &e.RebootDeferrals, &e.RebootForcedAt, &e.LastSeen); err != nil {
 			return nil, err
 		}
@@ -935,7 +941,9 @@ func (s *Service) remainingRingsEmpty(ctx context.Context, tx pgx.Tx, d Deployme
 		return true, nil
 	}
 	rows, err := tx.Query(ctx, `
-		select e.endpoint_id, e.groups, coalesce(dv.rollout_ring::int, -1) from patch_deployment_scope s
+		select e.endpoint_id, e.groups, coalesce(dv.rollout_ring::int, -1),
+		       coalesce((select t.tag = 'server' from device_remote_tags t where t.device_id = dv.id), false)
+		from patch_deployment_scope s
 		  join patch_endpoints e on e.endpoint_id = s.endpoint_id
 		  left join devices dv on dv.id::text = e.endpoint_id
 		where s.deployment_id = $1 and s.in_scope = true and e.retired_at = ''`, d.DeploymentID)
@@ -946,7 +954,7 @@ func (s *Service) remainingRingsEmpty(ctx context.Context, tx pgx.Tx, d Deployme
 	for rows.Next() {
 		var e Endpoint
 		var gs string
-		if err := rows.Scan(&e.EndpointID, &gs, &e.FleetRing); err != nil {
+		if err := rows.Scan(&e.EndpointID, &gs, &e.FleetRing, &e.Server); err != nil {
 			return false, err
 		}
 		json.Unmarshal([]byte(gs), &e.Groups)

@@ -299,6 +299,9 @@ type Endpoint struct {
 	// .. 4 general), -1 when the endpoint is not backed by a device. It
 	// makes the endpoint a member of the "ring:<name>" group (fleetrings.go).
 	FleetRing int `json:"fleet_ring"`
+	// Server is true when the device is tagged server (device_remote_tags).
+	// That tag is the membership of a server-ring deployment.
+	Server bool `json:"server"`
 	// Reboot state as the device last reported it.
 	RebootPending      bool   `json:"reboot_pending"`
 	RebootPendingSince string `json:"reboot_pending_since,omitempty"`
