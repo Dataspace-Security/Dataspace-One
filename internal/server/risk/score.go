@@ -48,6 +48,10 @@ type Input struct {
 	EventCount int
 	// PrivilegedUser is set when the actor holds elevated rights.
 	PrivilegedUser bool
+	// Leaving is set when the actor's exact address is on the workspace's
+	// imported leaving list. A missing list is false, which is unknown, not
+	// "still employed".
+	Leaving bool
 	// OffHours is set when the event occurred outside the tenant's working
 	// hours. Weak on its own, useful in combination.
 	OffHours bool
@@ -200,6 +204,10 @@ func Score(in Input) Result {
 	if in.PrivilegedUser {
 		factors = append(factors, Factor{"privileged_user", 10,
 			"actor holds elevated rights"})
+	}
+	if in.Leaving {
+		factors = append(factors, Factor{"leaving", 15,
+			"actor is on the leaving list"})
 	}
 	if p, reason := volumePoints(in.EventCount); p > 0 {
 		factors = append(factors, Factor{"volume", p, reason})

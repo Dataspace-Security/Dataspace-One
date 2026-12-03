@@ -174,6 +174,8 @@ var tenantScopedTables = []string{
 	"image_source", "image_names",
 	// Managed database and managed Kubernetes names (0380). Not a package install.
 	"cloud_source", "cloud_names",
+	// Email addresses of people who are leaving (0382). Not a user directory.
+	"hr_source", "hr_emails",
 	// Directories the data-at-rest scan does not enter (0377).
 	"discovery_exclusions",
 	// The package kill switch (0363).

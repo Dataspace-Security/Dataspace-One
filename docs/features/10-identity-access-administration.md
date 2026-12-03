@@ -7,9 +7,9 @@ boundary everything else in the product sits behind.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 7 |
+| Shipped | 8 |
 | Partial | 1 |
-| Not started | 1 |
+| Not started | 0 |
 
 ## Shipped
 
@@ -563,6 +563,18 @@ show on that row only, a switch yields a cookie that resolves to the other tenan
 the old cookie stops authenticating, with one audit row on each side, and a non-member
 switch is a 404 that changes nothing.
 
+### People who are leaving
+`internal/server/hr`, migration `0382_hr_leavers.sql`, Settings → People leaving.
+The workspace names a host. The only read is `GET /v1/leavers?limit=100`, which
+returns `{"emails":[...]}`. Up to 100 addresses are kept. A failed read keeps
+the previous list. The token is sealed and is not returned.
+
+When an event's actor is that exact address, the risk score adds a `leaving`
+factor of 15. With no list imported, the factor is absent: leaving is unknown,
+not a count of people still employed. Role changes and performance plans are
+not fields of the response, so they are not read. This is not an Okta, Entra,
+or Workday client, and it does not write back to a directory.
+
 ## Partial
 
 ### Role-based access control
@@ -573,14 +585,6 @@ evidence fragments that caused it are different permissions
 [09-compliance-governance.md](09-compliance-governance.md)). `[~]` because not
 every guard has moved onto the permission model yet (custom roles only add to the built-in
 roles; see "Fine-grained RBAC" above). Stage 5 FEAT-003 is UNVERIFIED: no Go toolchain.
-
-## Not started
-
-### HR/IAM risk-context feed
-Okta, Entra, Workday. Leavers, PIPs, role changes as a risk-scoring input for
-[05-incident-response-risk.md](05-incident-response-risk.md) — the single biggest
-predictor of intentional exfiltration that pure content-matching never sees on its own. No
-code.
 
 ## Related pillars
 

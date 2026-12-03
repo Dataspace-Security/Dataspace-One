@@ -2745,6 +2745,27 @@ export const api = {
   readCloud: () =>
     request<{ read: number }>("/api/v1/cloud/read", { method: "POST" }),
 
+  hrSource: () =>
+    request<{
+      connected: boolean;
+      emails: string[];
+      connection?: {
+        base_url: string;
+        connected_at: string;
+        last_read_at?: string;
+        last_error?: string;
+        read_count: number;
+      };
+    }>("/api/v1/hr"),
+
+  saveHRSource: (body: { base_url: string; token: string }) =>
+    request<{ connected: boolean }>("/api/v1/hr", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+
+  readHR: () => request<{ read: number }>("/api/v1/hr/read", { method: "POST" }),
+
   vulnCatalogue: () =>
     request<{ source: string; imported_at: string; record_count: number }>(
       "/api/v1/vulnerabilities",
