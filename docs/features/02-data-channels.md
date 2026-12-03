@@ -9,7 +9,7 @@ verdict is delivered back.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 14 |
+| Shipped | 15 |
 | Partial | 0 |
 | Not started | 6 |
 
@@ -210,6 +210,12 @@ says liveness is unknown. Nothing is rotated. An event that matched a
 card number or an identity number is not in this count. Settings → Secret
 names shows the counts.
 
+### Printers already seen
+`GET /api/v1/printers-seen`, Policies → Channels. Lists printers already
+named on a print event, with how many jobs named each, up to 100. The
+response says the page was not stamped. A printer the agent never reported
+is absent. macOS and Linux do not see print jobs.
+
 ## Not started
 
 ### Network / inline proxy DLP
@@ -233,11 +239,11 @@ Explicitly out of scope. See [07-device-management-mdm-uem.md](07-device-managem
 for the related, also-deferred MDM question.
 
 ### Print watermarking
-Print jobs on Windows are recorded (who printed, and the classification when
-one matched). The page is not stamped, on any system: the collector sees the
-job, not the page. The policy note and the event say so. macOS and Linux do
-not see print jobs. Stamping the page would need a print-path integration
-that does not exist.
+Print jobs on Windows are recorded, and Policies → Channels lists the
+printers already named. The page is not stamped, on any system: the
+collector sees the job, not the page. macOS and Linux do not see print
+jobs. Stamping the page would need a print-path integration that does not
+exist.
 
 ### Machine-identity / secrets lifecycle, beyond detection
 The name read and the finding count do not rotate a secret and do not say

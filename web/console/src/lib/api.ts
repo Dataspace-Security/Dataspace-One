@@ -2792,6 +2792,9 @@ export const api = {
       "/api/v1/secret-findings",
     ),
 
+  printersSeen: () =>
+    request<{ stamped: boolean; printers: { printer: string; jobs: number }[] }>("/api/v1/printers-seen"),
+
   indexedSource: () =>
     request<{
       connected: boolean;
