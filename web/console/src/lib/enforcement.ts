@@ -351,6 +351,24 @@ export function deviceLevel(reach: Reach): DeviceLevel {
   return reach.stops ? "block" : "record";
 }
 
+const REDACT_CHANNELS = new Set(["browser_upload", "ai_prompt"]);
+
+/**
+ * The actions this system can carry out on the channel, in the words the
+ * support matrix uses. A block, warn, justify or redact that the system
+ * cannot perform is named as record-only. This does not add enforcement.
+ */
+export function supportLine(channel: string, reach: Reach): string {
+  if (!reach.sees) return "not available";
+  if (reach.stops && reach.asks) {
+    const redact = REDACT_CHANNELS.has(channel) ? ", redact" : "";
+    return `block, warn, justify${redact}`;
+  }
+  if (reach.stops) return "block; warn and justify are record-only";
+  if (reach.asks) return "warn and justify; a block is record-only";
+  return "record-only";
+}
+
 /** The rows Device control shows, in its order. */
 export const DEVICE_CONTROL_CHANNELS = [
   "usb",
