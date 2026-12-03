@@ -59,6 +59,7 @@ import { CloudSettings } from "./pages/CloudSettings";
 import { LeaversSettings } from "./pages/LeaversSettings";
 import { SecretsSettings } from "./pages/SecretsSettings";
 import { IndexedSettings } from "./pages/IndexedSettings";
+import { AIHostTiers } from "./pages/AIHostTiers";
 import { Ticketing } from "./pages/Ticketing";
 import { Playbooks } from "./pages/Playbooks";
 import { CleanupConfirm } from "./pages/CleanupConfirm";
@@ -771,6 +772,17 @@ function Shell({
                   path="/audit"
                   element={
                     <Audit session={session} onUnauthenticated={onSignedOut} />
+                  }
+                />
+                <Route
+                  path="/settings/ai-hosts"
+                  element={
+                    <AIHostTiers
+                      canEdit={
+                        session.role === "owner" || session.role === "admin"
+                      }
+                      onUnauthenticated={onSignedOut}
+                    />
                   }
                 />
                 <Route

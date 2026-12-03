@@ -52,6 +52,9 @@ type Input struct {
 	// imported leaving list. A missing list is false, which is unknown, not
 	// "still employed".
 	Leaving bool
+	// ConsumerAI is set when this AI prompt's host was labelled consumer.
+	// An unlabelled host is false, which is unknown, not enterprise.
+	ConsumerAI bool
 	// AIPromptsInHour counts this person's AI prompts in the last hour,
 	// including the one being scored. Zero means the count was not loaded.
 	// It does not mean the person sent none.
@@ -215,6 +218,10 @@ func Score(in Input) Result {
 	}
 	if p, reason := volumePoints(in.EventCount); p > 0 {
 		factors = append(factors, Factor{"volume", p, reason})
+	}
+	if in.ConsumerAI {
+		factors = append(factors, Factor{"consumer_ai", 10,
+			"AI destination is the consumer tier"})
 	}
 	if p, reason := aiPromptPoints(in.AIPromptsInHour); p > 0 {
 		factors = append(factors, Factor{"ai_prompt_hour", p, reason})

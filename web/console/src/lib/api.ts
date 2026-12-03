@@ -2808,6 +2808,15 @@ export const api = {
 
   readIndexed: () => request<{ read: number }>("/api/v1/indexed/read", { method: "POST" }),
 
+  aiHostTiers: () =>
+    request<{ hosts: { host: string; tier: "enterprise" | "consumer" }[] }>("/api/v1/ai-host-tiers"),
+
+  saveAIHostTiers: (hosts: { host: string; tier: string }[]) =>
+    request<{ hosts: { host: string; tier: string }[] }>("/api/v1/ai-host-tiers", {
+      method: "PUT",
+      body: JSON.stringify({ hosts }),
+    }),
+
   vulnCatalogue: () =>
     request<{ source: string; imported_at: string; record_count: number }>(
       "/api/v1/vulnerabilities",

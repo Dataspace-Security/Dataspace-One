@@ -366,6 +366,16 @@ func TestFiftyAIPromptsInAnHourAddTenPoints(t *testing.T) {
 	}
 }
 
+func TestAConsumerAIHostScoresHigherAndAnEnterpriseHostDoesNot(t *testing.T) {
+	base := risk.Input{Channel: "ai_prompt"}
+	plain := risk.Score(base)
+	base.ConsumerAI = true
+	marked := risk.Score(base)
+	if marked.Score != plain.Score+10 || !factorNamed(marked, "consumer_ai") {
+		t.Fatalf("consumer = %+v", marked)
+	}
+}
+
 func factorNamed(res risk.Result, name string) bool {
 	for _, f := range res.Factors {
 		if f.Name == name {
