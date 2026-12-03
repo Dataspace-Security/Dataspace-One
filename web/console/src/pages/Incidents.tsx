@@ -1271,6 +1271,14 @@ function IncidentRow({
             auto-ticket may already exist
           </div>
         ) : null}
+        {incident.secret_ticket_at ? (
+          <div
+            className="mt-1 text-xs text-muted-foreground"
+            title="A secret-shaped detector matched. The matched text is not on this page. Whether the key is still live is unknown."
+          >
+            secret-shaped match recorded
+          </div>
+        ) : null}
       </td>
       <td data-label="SLA" data-card="chips" className={td}>
         <SlaCell incident={incident} />

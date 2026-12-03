@@ -434,6 +434,8 @@ export interface Incident {
   // riskBreached. Absent means the incident has not crossed it (or has no
   // threshold configured).
   risk_threshold_breached_at?: string;
+  /** Set once when an event on this incident named a secret-shaped detector. The matched text is not on the incident. */
+  secret_ticket_at?: string;
 
   /** The policy's current name, for the preview (lib/inbox.ts). */
   policy_name?: string;

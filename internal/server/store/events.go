@@ -690,6 +690,10 @@ type Incident struct {
 	// MarkRiskThresholdBreached observes this incident's risk score at or
 	// above its tenant's own configured risk_ticket_threshold.
 	RiskThresholdBreachedAt *time.Time `json:"risk_threshold_breached_at,omitempty"`
+	// SecretTicketAt is set once when an event on this incident named a
+	// secret-shaped detector. Resolve does not clear it. Reopening does.
+	// The matched text is not on this struct.
+	SecretTicketAt *time.Time `json:"secret_ticket_at,omitempty"`
 
 	// PolicyName is the policy's current name, for the preview; empty when
 	// the policy is gone or the incident has none.
@@ -741,7 +745,7 @@ func (db *DB) ListIncidentsPage(ctx context.Context, tenantID uuid.UUID, q Incid
 			       i.first_seen, i.last_seen, i.event_count,
 			       i.assigned_to, coalesce(a.email, ''),
 			       i.resolved_by, coalesce(rb.email, ''), i.resolved_at,
-			       i.sla_due_at, i.escalated_at, i.risk_threshold_breached_at,
+			       i.sla_due_at, i.escalated_at, i.risk_threshold_breached_at, i.secret_ticket_at,
 			       coalesce(pol.name, ''),
 			       array(select t.tag from incident_tags t
 			             where t.tenant_id = i.tenant_id and t.incident_id = i.id order by t.tag),
@@ -767,7 +771,7 @@ func (db *DB) ListIncidentsPage(ctx context.Context, tenantID uuid.UUID, q Incid
 				&i.FirstSeen, &i.LastSeen, &i.EventCount,
 				&i.AssignedTo, &i.AssignedEmail,
 				&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt,
-				&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt,
+				&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt, &i.SecretTicketAt,
 				&i.PolicyName, &i.Tags, &i.FPDetector, &i.FPCause, &i.ManagerEscalatedAt,
 				&i.AttributedUnverifiedMailbox, &i.Number); err != nil {
 				return err
@@ -792,7 +796,7 @@ func (db *DB) GetIncident(ctx context.Context, tenantID, incidentID uuid.UUID) (
 			       i.first_seen, i.last_seen, i.event_count,
 			       i.assigned_to, coalesce(a.email, ''),
 			       i.resolved_by, coalesce(rb.email, ''), i.resolved_at,
-			       i.sla_due_at, i.escalated_at, i.risk_threshold_breached_at,
+			       i.sla_due_at, i.escalated_at, i.risk_threshold_breached_at, i.secret_ticket_at,
 			       coalesce(pol.name, ''),
 			       array(select t.tag from incident_tags t
 			             where t.tenant_id = i.tenant_id and t.incident_id = i.id order by t.tag),
@@ -809,7 +813,7 @@ func (db *DB) GetIncident(ctx context.Context, tenantID, incidentID uuid.UUID) (
 			&i.FirstSeen, &i.LastSeen, &i.EventCount,
 			&i.AssignedTo, &i.AssignedEmail,
 			&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt,
-			&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt,
+			&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt, &i.SecretTicketAt,
 			&i.PolicyName, &i.Tags, &i.FPDetector, &i.FPCause, &i.ManagerEscalatedAt,
 			&i.AttributedUnverifiedMailbox, &i.Number)
 	})
