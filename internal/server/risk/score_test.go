@@ -386,6 +386,23 @@ func TestAListedMCPProcessScoresHigher(t *testing.T) {
 	}
 }
 
+func TestTwentyFileEventsFromSomeoneLeavingAddTenPoints(t *testing.T) {
+	base := risk.Input{Channel: "file", Leaving: true, FileEventsInHour: 19}
+	plain := risk.Score(base)
+	if factorNamed(plain, "leaving_file_hour") {
+		t.Fatal("19 file events were scored as a spike")
+	}
+	base.FileEventsInHour = 20
+	marked := risk.Score(base)
+	if marked.Score != plain.Score+10 || !factorNamed(marked, "leaving_file_hour") {
+		t.Fatalf("20 file events = %+v", marked)
+	}
+	base.Leaving = false
+	if factorNamed(risk.Score(base), "leaving_file_hour") {
+		t.Fatal("a person who is not leaving was scored as a spike")
+	}
+}
+
 func TestAFirstDestinationAddsTenPoints(t *testing.T) {
 	base := risk.Input{Channel: "ai_prompt"}
 	plain := risk.Score(base)

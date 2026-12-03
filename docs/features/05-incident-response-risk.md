@@ -8,7 +8,7 @@ surface, not the detection surface.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 6 |
+| Shipped | 7 |
 | Partial | 1 |
 | Not started | 1 |
 
@@ -103,6 +103,14 @@ AI-response event to this exact destination. The event being scored is not
 in the table yet, so a count of zero is a first time. A lookup that fails
 adds nothing: unknown is not a first time. An empty destination adds
 nothing. This is one comparison, not a baseline of normal behaviour.
+
+### File events from someone leaving
+Twenty or more file events from one person in an hour add 10 points, and
+only when that person is on the leaving list. The event being scored is
+included. Fewer than twenty adds nothing. Someone who is not on the list
+adds nothing, however many file events they have. A count that cannot be
+read adds nothing. The count does not say the files were different, and it
+does not say the person is about to resign.
 
 ## Partial
 
@@ -212,10 +220,10 @@ and actions rather than two hard-wired pairs are still unbuilt.
 Needs a year of event history to be credible, per [docs/ROADMAP.md](../ROADMAP.md) — data
 collection has been running since M1, so the data this would train against already exists;
 the feature itself does not. Baselines normal behaviour per user or role and flags
-deviation (a download spike before resignation, an unusual access hour) as a layer on
-top of the content-based rules that exist today, which alone miss insider risk that
-never trips a keyword. A first time to one destination is the separate factor above.
-It is not this baseline.
+deviation (an unusual access hour) as a layer on top of the content-based rules that
+exist today, which alone miss insider risk that never trips a keyword. A first time
+to one destination, and a file-event count for someone already on the leaving list,
+are the separate factors above. They are not this baseline.
 
 ## Related pillars
 
