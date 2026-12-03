@@ -26,24 +26,26 @@ Status per item, used consistently across every file in `docs/features/`:
 
 | # | Pillar | Shipped | Partial | Not started |
 | --- | --- | --- | --- | --- |
-| 1 | [Detection & classification engine](features/01-detection-classification.md) | 11 | 1 | 1 |
-| 2 | [Data channels](features/02-data-channels.md) | 15 | 0 | 6 |
-| 3 | [AI-native DLP](features/03-ai-native-dlp.md) | 15 | 1 | 1 |
-| 4 | [Policy & enforcement](features/04-policy-enforcement.md) | 10 | 1 | 1 |
-| 5 | [Incident response & risk](features/05-incident-response-risk.md) | 11 | 1 | 1 |
-| 6 | [Fleet visibility & endpoint security](features/06-fleet-visibility.md) | 6 | 0 | 2 |
-| 7 | [Device management (MDM/UEM)](features/07-device-management-mdm-uem.md) | 1 | 0 | 2 |
+| 1 | [Detection & classification engine](features/01-detection-classification.md) | 11 | 2 | 0 |
+| 2 | [Data channels](features/02-data-channels.md) | 15 | 6 | 0 |
+| 3 | [AI-native DLP](features/03-ai-native-dlp.md) | 15 | 2 | 0 |
+| 4 | [Policy & enforcement](features/04-policy-enforcement.md) | 13 | 1 | 0 |
+| 5 | [Incident response & risk](features/05-incident-response-risk.md) | 11 | 2 | 0 |
+| 6 | [Fleet visibility & endpoint security](features/06-fleet-visibility.md) | 8 | 2 | 0 |
+| 7 | [Device management (MDM/UEM)](features/07-device-management-mdm-uem.md) | 1 | 2 | 0 |
 | 8 | [Vulnerability & patch management](features/08-vulnerability-patch-management.md) | 13 | 1 | 0 |
 | 9 | [Compliance & governance](features/09-compliance-governance.md) | 10 | 1 | 0 |
 | 10 | [Identity, access & administration](features/10-identity-access-administration.md) | 8 | 1 | 0 |
-| 11 | [Platform & deployment](features/11-platform-deployment.md) | 7 | 1 | 2 |
-| 12 | [Integrations](features/12-integrations.md) | 3 | 1 | 1 |
-| 13 | [Production readiness & operations](features/13-production-readiness-operations.md) | 3 | 5 | 2 |
-| | **Total** | **113** | **14** | **19** |
+| 11 | [Platform & deployment](features/11-platform-deployment.md) | 7 | 3 | 0 |
+| 12 | [Integrations](features/12-integrations.md) | 3 | 2 | 0 |
+| 13 | [Production readiness & operations](features/13-production-readiness-operations.md) | 3 | 8 | 0 |
+| | **Total** | **118** | **33** | **0** |
 
 Pillars are ordered the way [docs/ROADMAP.md](ROADMAP.md)'s own build order reasons about
 risk and sellability — the earliest pillars are the ones a customer already runs in
-production today.
+production today. A partial heading is one that cannot be finished in this product.
+The heading text says what is missing. The numbered pillars have nothing left under
+not started.
 
 ## Stage 5 additions (UNVERIFIED)
 

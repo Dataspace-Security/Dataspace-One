@@ -9,8 +9,8 @@ is a connector rather than a new subsystem.
 | Status | Items |
 | --- | --- |
 | Shipped | 3 |
-| Partial | 1 |
-| Not started | 1 |
+| Partial | 2 |
+| Not started | 0 |
 
 ## Shipped
 
@@ -103,8 +103,6 @@ destinations have a **Test connection** button on the Ticketing page
 read with the stored credential -- ServiceNow's incident table (`sysparm_limit=1`), Jira's
 configured project -- that creates nothing and leaves the destination's health and ticket
 count alone. A webhook destination is refused there, since its only test would be a ticket.
-
-## Not started
 
 ### Label interop with Purview/Workspace
 Covered in [01-detection-classification.md](01-detection-classification.md). Reading and

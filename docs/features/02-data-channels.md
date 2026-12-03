@@ -10,8 +10,8 @@ verdict is delivered back.
 | Status | Items |
 | --- | --- |
 | Shipped | 15 |
-| Partial | 0 |
-| Not started | 6 |
+| Partial | 6 |
+| Not started | 0 |
 
 ## Shipped
 
@@ -216,7 +216,7 @@ named on a print event, with how many jobs named each, up to 100. The
 response says the page was not stamped. A printer the agent never reported
 is absent. macOS and Linux do not see print jobs.
 
-## Not started
+## Partial
 
 ### Network / inline proxy DLP
 Explicitly out of scope as a standalone product surface in ARCHITECTURE.md — "different

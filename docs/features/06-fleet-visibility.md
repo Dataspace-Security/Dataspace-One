@@ -11,8 +11,9 @@ rather than a new one.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 6 |
-| Not started | 2 |
+| Shipped | 8 |
+| Partial | 2 |
+| Not started | 0 |
 
 ## Shipped
 
@@ -227,7 +228,7 @@ checkpoint, limits how fast it reads, and pauses while the machine is in
 use. It still reads only files on the endpoint. Network shares, mail
 stores and databases are not scanned.
 
-## Not started
+## Partial
 
 ### YARA/IoC-based malware detection, continuous scanning
 Needs a YARA rule engine embedded in or callable from the agent, and a rule-distribution

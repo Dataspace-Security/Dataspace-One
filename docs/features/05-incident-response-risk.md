@@ -9,8 +9,8 @@ surface, not the detection surface.
 | Status | Items |
 | --- | --- |
 | Shipped | 11 |
-| Partial | 1 |
-| Not started | 1 |
+| Partial | 2 |
+| Not started | 0 |
 
 ## Shipped
 
@@ -246,8 +246,6 @@ one email per row) next to the risk-threshold config it already had.
 
 Still `[~]`, not `[x]`: auto-quarantine and a rules engine general enough to compose triggers
 and actions rather than two hard-wired pairs are still unbuilt.
-
-## Not started
 
 ### User/entity behaviour analytics (UEBA)
 Needs a year of event history to be credible, per [docs/ROADMAP.md](../ROADMAP.md) — data

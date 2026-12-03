@@ -10,8 +10,8 @@ pillar decides a piece of content *is*.
 | Status | Items |
 | --- | --- |
 | Shipped | 11 |
-| Partial | 1 |
-| Not started | 1 |
+| Partial | 2 |
+| Not started | 0 |
 
 ## Shipped
 
@@ -336,8 +336,6 @@ Outlook add-in's server-side check has no OCR.
 checksums genuinely cannot reach (a contract's liability clause, free-text customer
 complaints). Deliberately sequenced last: regex + checksums + EDM reach high precision
 far more cheaply.
-
-## Not started
 
 ### Data classification label interop (Microsoft Purview / Google Workspace)
 Read and write the labels a customer already has instead of inventing a parallel taxonomy.
