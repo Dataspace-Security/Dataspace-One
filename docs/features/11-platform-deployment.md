@@ -10,8 +10,8 @@ it in this repository.
 | Status | Items |
 | --- | --- |
 | Shipped | 7 |
-| Partial | 1 |
-| Not started | 2 |
+| Partial | 3 |
+| Not started | 0 |
 
 ## Shipped
 
@@ -167,8 +167,6 @@ representative data volume and hardware a real timed-recovery promise needs. Wri
 number from it would be exactly the kind of unverified claim this project's compliance
 philosophy disciplines against elsewhere, so the runbook says explicitly what this drill
 does and does not establish rather than inventing a plausible-sounding figure from it.
-
-## Not started
 
 ### AWS KMS / Azure Key Vault / PKCS#11 as key-manager backends
 `pki.Wrapper` is a two-method interface, and each additional backend is described in the

@@ -10,9 +10,9 @@ unit at a time. `approve` and CDR's own verdict were the latest; `encrypt` is wh
 
 | Status | Items |
 | --- | --- |
-| Shipped | 11 |
+| Shipped | 13 |
 | Partial | 1 |
-| Not started | 1 |
+| Not started | 0 |
 
 ## Shipped
 
@@ -452,7 +452,7 @@ The policy editor reads the same table before save and says when the
 chosen verdict is record-only or not available. The table does not add
 enforcement.
 
-## Not started
+## Partial
 
 ### Persistent file encryption / IRM
 Wrap a file so it travels but stays revocable and access-logged, turning "block" into

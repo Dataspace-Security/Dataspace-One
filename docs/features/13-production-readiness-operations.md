@@ -10,8 +10,8 @@ the claim was checked.
 | Status | Items |
 | --- | --- |
 | Shipped | 3 |
-| Partial | 5 |
-| Not started | 2 |
+| Partial | 8 |
+| Not started | 0 |
 
 ## Shipped
 
@@ -389,8 +389,6 @@ Still `[~]`: it is not in CI. It needs a PostgreSQL cluster it may create a data
 and run `deploy/bootstrap.sql` against as a superuser, a Chromium binary and the console
 toolchain, and a run takes several minutes, most of it pacing under the per-user API rate
 limit. When it does go into CI it should be its own job, not part of `make test-ci`.
-
-## Not started
 
 ### Data residency / multi-region hosting
 The private edition already solves this by letting a customer host anywhere they choose;

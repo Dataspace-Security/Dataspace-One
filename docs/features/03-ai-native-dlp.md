@@ -9,8 +9,8 @@ of it is invisible to a product built only around files and USB drives.
 | Status | Items |
 | --- | --- |
 | Shipped | 15 |
-| Partial | 1 |
-| Not started | 1 |
+| Partial | 2 |
+| Not started | 0 |
 
 ## Shipped
 
@@ -223,8 +223,6 @@ substring-matching -- `NotChatGPT.exe` and `ChatGPT.exe.bak` must not match, the
 discipline `browser.IsAssistant` already applies to hostnames -- an empty/nil list, and the
 Office-host exclusion above). Mutation-tested: substituting a substring match for the exact
 one is caught by a dedicated test before being reverted.
-
-## Not started
 
 ### Egress proxy for direct LLM API calls
 The single biggest remaining gap. A script or tool calling `api.openai.com` or

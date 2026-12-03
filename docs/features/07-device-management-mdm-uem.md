@@ -11,7 +11,8 @@ chose.
 | Status | Items |
 | --- | --- |
 | Shipped | 1 |
-| Not started | 2 |
+| Partial | 2 |
+| Not started | 0 |
 
 ## Why integrate rather than build
 
@@ -35,7 +36,7 @@ when MDM is not connected, when no read has run, and when this device was
 not in the last read. The client accepts only those two read addresses. It
 does not enrol, lock, or wipe. The risk score does not use this reading yet.
 
-## Not started
+## Partial
 
 ### Deploy the agent through a customer's existing MDM
 Packaging work, not a new subsystem. A Jamf policy, an Intune Win32/LOB app, an SCCM
