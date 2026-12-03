@@ -2766,6 +2766,27 @@ export const api = {
 
   readHR: () => request<{ read: number }>("/api/v1/hr/read", { method: "POST" }),
 
+  secretSource: () =>
+    request<{
+      connected: boolean;
+      names: string[];
+      connection?: {
+        base_url: string;
+        connected_at: string;
+        last_read_at?: string;
+        last_error?: string;
+        read_count: number;
+      };
+    }>("/api/v1/secrets"),
+
+  saveSecretSource: (body: { base_url: string; token: string }) =>
+    request<{ connected: boolean }>("/api/v1/secrets", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+
+  readSecrets: () => request<{ read: number }>("/api/v1/secrets/read", { method: "POST" }),
+
   vulnCatalogue: () =>
     request<{ source: string; imported_at: string; record_count: number }>(
       "/api/v1/vulnerabilities",
