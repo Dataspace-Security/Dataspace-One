@@ -57,6 +57,11 @@ type Event struct {
 	// redacted before it leaves the endpoint, that reading it requires a grant
 	// beyond tenancy (users.may_view_evidence), and that every read is audited.
 	Evidence []byte `json:"evidence,omitempty"`
+	// Transcript is the prompt or response text the agent inspected. It is
+	// set only when the signed bundle allows it, only for the AI prompt and
+	// response channels, and only when the text is at most 4096 bytes.
+	// It is not match evidence and it is not kept on the event row.
+	Transcript string `json:"transcript,omitempty"`
 }
 
 type Actor struct {

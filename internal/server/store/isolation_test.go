@@ -184,6 +184,8 @@ var tenantScopedTables = []string{
 	"ai_host_tiers",
 	// Process names listed as MCP servers (0387). Not tool-call arguments.
 	"mcp_processes",
+	// Kept AI prompt and response text (0388). Not on the event row.
+	"ai_transcripts",
 	// One claimed trial or dunning email (0383).
 	"account_notices",
 	// Directories the data-at-rest scan does not enter (0377).

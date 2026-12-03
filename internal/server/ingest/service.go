@@ -676,6 +676,7 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		AgentVersion:      truncate(ev.Agent.Version, 64),
 		BundleVersion:     max(0, ev.Agent.BundleVersion),
 		Evidence:          ev.Evidence,
+		Transcript:        aiTranscript(channel, ev.Transcript),
 		Justification:     truncate(strings.TrimSpace(ev.Verdict.Justification), MaxJustificationLen),
 		Declined:          ev.Verdict.Declined,
 		Approved:          ev.Verdict.Approved,
@@ -737,6 +738,16 @@ func aiPromptsIncludingThis(ctx context.Context, s *Service, tenantID uuid.UUID,
 		return 0
 	}
 	return n + 1
+}
+
+func aiTranscript(channel, text string) string {
+	if channel != "ai_prompt" && channel != "ai_response" {
+		return ""
+	}
+	if text == "" || len(text) > 4096 {
+		return ""
+	}
+	return text
 }
 
 func consumerAI(ctx context.Context, s *Service, tenantID uuid.UUID, ev store.IncomingEvent) bool {

@@ -859,6 +859,7 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 				Redacted:  redactedContent != "",
 				Sanitized: sanitizedContent != nil,
 			},
+			Transcript: transcriptText(l.bundles.Bundle(), obs),
 			Agent: protocol.AgentInfo{
 				Version: l.opt.AgentVersion,
 				Mode:    modeOf(l.opt.Enforce),

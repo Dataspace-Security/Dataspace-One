@@ -8,9 +8,9 @@ of it is invisible to a product built only around files and USB drives.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 10 |
+| Shipped | 11 |
 | Partial | 1 |
-| Not started | 6 |
+| Not started | 5 |
 
 ## Shipped
 
@@ -127,6 +127,15 @@ text, at most 256 KB. The same detectors used on the agent return a label
 and counts. The sample is not written to the database and is not sent to a
 training job. A dataset that is not pasted here is not screened.
 
+### AI prompt text
+When the workspace turns it on, the next published policy bundle lets the
+agent attach the prompt or response text it inspected, up to 4096 bytes.
+Longer text is not attached. Other channels never attach it. The server
+keeps the text in `ai_transcripts`, not on the event row, and only while
+the setting is still on. Reading it requires the evidence grant, and the
+read is audited. Text the agent did not see is not kept. Turning the
+setting off takes effect on the next policy publish.
+
 ## Partial
 
 ### Desktop AI clients
@@ -224,12 +233,6 @@ contracted status rather than trusting a configuration assumption.
 Vector stores, fine-tuning sets. Tied to the cloud/database DSPM gap in
 [02-data-channels.md](02-data-channels.md) — the same missing subsystem, a different
 target, not a separate one to build from scratch.
-
-### Full transcript capture for AI-governance evidence
-Distinct from `redact_content`, which changes what is sent — this is an audit-grade,
-separately retained and access-controlled record of prompts and responses, for the
-AI-governance framework in [09-compliance-governance.md](09-compliance-governance.md), the
-way `capture_evidence` already is for ordinary incidents.
 
 ## Suggested build order within this pillar
 
