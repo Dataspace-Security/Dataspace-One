@@ -1,6 +1,7 @@
 package decision
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -51,6 +52,48 @@ func TestAScannedImageIsReadWithOCR(t *testing.T) {
 	without := New(staticBundle{b}, Options{DeviceID: "d", Enforce: true})
 	if got, _ := without.Evaluate(obs); got.Verdict == policy.Block || got.Inspected {
 		t.Errorf("without OCR: verdict %q inspected %v", got.Verdict, got.Inspected)
+	}
+}
+
+func TestAnImageOverTheCapSaysItWasNotRead(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the tesseract stand-in is a shell script")
+	}
+	dir := t.TempDir()
+	ran := filepath.Join(dir, "ran")
+	fake := filepath.Join(dir, "tesseract")
+	script := "#!/bin/sh\ntouch \"" + ran + "\"\necho 'Income Tax PAN ABCPE1234F'\n"
+	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	png := append([]byte("\x89PNG\r\n\x1a\nPAN ABCPE1234F"), bytes.Repeat([]byte{0}, 200)...)
+	scan := filepath.Join(dir, "scan.png")
+	if err := os.WriteFile(scan, png, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b := &policy.Bundle{Version: 1, DefaultVerdict: policy.Log, Policies: []policy.Policy{{
+		ID: "pan", Version: 1, Name: "PAN off USB", Enabled: true,
+		Match: policy.Condition{All: []policy.Condition{
+			{Channel: []policy.Channel{policy.USB}},
+			{Data: &policy.DataCondition{Detector: "pan"}},
+		}},
+		Action: policy.Action{Verdict: policy.Block},
+	}}}
+	obs := collector.Observation{Channel: collector.ChannelUSB, Operation: collector.OpCreate,
+		Object: collector.Object{Path: scan, Size: int64(len(png))}, Destination: collector.Destination{Kind: "removable"}}
+	loop := New(staticBundle{b}, Options{DeviceID: "d", Enforce: true, MaxInspectBytes: 32, OCR: extract.NewOCR(fake)})
+	got, err := loop.Evaluate(obs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Event.Object.DetectedType != extract.ImageNotRead {
+		t.Fatalf("detected type = %q", got.Event.Object.DetectedType)
+	}
+	if got.Verdict == policy.Block {
+		t.Fatal("the unread image matched a detector")
+	}
+	if _, err := os.Stat(ran); !os.IsNotExist(err) {
+		t.Fatal("tesseract was run on an image over the cap")
 	}
 }
 

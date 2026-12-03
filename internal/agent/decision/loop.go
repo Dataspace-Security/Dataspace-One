@@ -364,14 +364,21 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 	// check still reads the file itself (Options.Container).
 	container := ""
 	x, ok := extract.Text([]byte(content), int(l.opt.MaxInspectBytes))
-	if l.opt.OCR.Available() {
+	if imageNotRead(content, obs, truncated) {
+		// A cut or oversized image is not a page. OCR of the bytes we have
+		// would claim the file was read.
+		x, ok = extract.Result{Kind: "image-unread", NotRead: true}, true
+	} else if l.opt.OCR.Available() {
 		budget := ocrFileBudget
 		if len(obs.Inline) > 0 {
 			budget = ocrInlineBudget
 		}
 		x, ok = l.opt.OCR.Augment([]byte(content), x, ok, int(l.opt.MaxInspectBytes), budget)
 	}
-	if ok {
+	if ok && x.NotRead {
+		content = ""
+		truncated = false
+	} else if ok {
 		container, content = content, x.Text
 		truncated = truncated || x.Truncated
 	}
@@ -449,7 +456,11 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 	// matchers the way a hand-picked field list did.
 	in := l.input(bundle, obs, found, datasets, fingerprints)
 	verdict, claims := l.decide(bundle, in, hash)
-	return l.result(obs, found, verdict, hash, true, datasets, fingerprints, userFloored).holding(claims), nil
+	res := l.result(obs, found, verdict, hash, true, datasets, fingerprints, userFloored).holding(claims)
+	if x.NotRead {
+		res.Event.Object.DetectedType = extract.ImageNotRead
+	}
+	return res, nil
 }
 
 // decide is the policy step: the verdict cache, the evaluator, and the claim
@@ -575,6 +586,20 @@ func (l *Loop) shouldSkip(obs collector.Observation) bool {
 		}
 	}
 	return false
+}
+
+// imageNotRead reports an image the inspection cap or the OCR cap did not
+// hold whole. The bytes on hand are not the page, so they are not read.
+func imageNotRead(content string, obs collector.Observation, truncated bool) bool {
+	data := []byte(content)
+	_, magic := extract.ImageKind(data)
+	if !magic && !extract.IsImageExtension(obs.Object.Path) {
+		return false
+	}
+	if len(data) > extract.MaxOCRImageBytes || obs.Object.Size > int64(extract.MaxOCRImageBytes) {
+		return true
+	}
+	return truncated
 }
 
 // read returns the content to inspect and a hash of it.

@@ -144,6 +144,18 @@ func TestTesseractGetsNothingOfTheAgentsEnvironment(t *testing.T) {
 	}
 }
 
+func TestAnImageOverTheCapIsNotRead(t *testing.T) {
+	ocr, runs := fakeTesseract(t, printsPAN)
+	big := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, MaxOCRImageBytes)...)
+	r, ok := ocr.Augment(big, Result{}, false, 1<<20, time.Second)
+	if !ok || !r.NotRead || r.Text != "" || r.Kind != "image-unread" {
+		t.Fatalf("over the cap: %+v ok=%v", r, ok)
+	}
+	if runCount(runs) != 0 {
+		t.Fatalf("tesseract ran %d times", runCount(runs))
+	}
+}
+
 // imagePDF is a one-page scan: no text, one image of the given encoding.
 func imagePDF(filter, extra string, stream []byte) []byte {
 	p := newPDF()

@@ -279,11 +279,12 @@ records who printed and the classification when one matched. The policy note
 and the event both say the page was not stamped. macOS and Linux do not see
 the job. A failed stamp is not reported as a watermark.
 
-### 16. OCR for a bounded image
+### 16. OCR for a bounded image — done
 
-Extract text from a scanned page or image up to a size cap, on the same
-detection path as PDF text. Over the cap, the event says the file was not
-read. No unbounded scan of a disk of images.
+An image or a scanned page is read on the same detection path as PDF text,
+up to the inspection cap and the OCR cap (20 MB, ten images in one PDF).
+Over either cap the event says "the file was not read" and the image bytes
+are not scanned. A disk walk does not OCR images.
 
 ### 17. Check-in history
 

@@ -34,7 +34,8 @@ import (
 //     file list, and needs no network for any of this.
 
 const (
-	// MaxOCRImageBytes is the largest image read.
+	// MaxOCRImageBytes is the largest image read. A larger one is not read,
+	// and the event says so; the image bytes are not scanned instead.
 	MaxOCRImageBytes = 20 << 20
 	// MaxOCRImages is how many images of one PDF are read.
 	MaxOCRImages = 10
@@ -128,6 +129,10 @@ func IsImageExtension(name string) bool {
 	return false
 }
 
+// ImageNotRead is the sentence an event carries when an image was over the
+// cap. It is the whole statement: the file was not read.
+const ImageNotRead = "the file was not read"
+
 // ErrOCRBusy is another OCR run holding the slot until the deadline.
 var ErrOCRBusy = errors.New("extract: OCR is busy")
 
@@ -199,6 +204,9 @@ func (o *OCR) Augment(data []byte, r Result, ok bool, limit int, timeout time.Du
 	defer cancel()
 
 	if ext, isImage := ImageKind(data); isImage && !ok {
+		if len(data) > MaxOCRImageBytes {
+			return Result{Kind: "image-unread", NotRead: true}, true
+		}
 		text, err := o.Image(ctx, data, ext)
 		if err != nil || text == "" {
 			return r, ok
