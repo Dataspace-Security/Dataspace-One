@@ -11,8 +11,8 @@ The target screen is `design/console/boards/SaasStates.dc.html`.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 4 |
-| Partial | 2 |
+| Shipped | 7 |
+| Partial | 0 |
 | Not started | 1 |
 
 ## The rule in one place
@@ -206,12 +206,15 @@ suspended) and "Export my data instead" to the audit log; `/billing` and `/setti
 reachable through it, and "Continue read-only" lets a reader past it for the page load. The
 wording is pure functions in `src/lib/accountState.ts`, tested in `accountState.test.ts`.
 
-## Partial
-
 ### Emails at each step
-The board has owners emailed at 7, 3 and 1 day before a trial ends, and owners and the billing
-contact at each dunning step. The sweep records each transition exactly once so these can be
-sent exactly once; nothing sends them yet.
+After the clocks move, the sweep claims one notice and sends it. A trial that
+is still running gets the window it has entered: 7 days, 3 days, or 1 day.
+A missed earlier window is not sent as well. A dunning step that has been
+recorded gets one mail for that step, not for the steps the clock jumped
+over. Owners receive both. A dunning mail also goes to `billing_details.invoice_email`
+when that address is set and is not already an owner. With no mail relay
+configured, nothing is claimed, so the notice is still waiting when a relay
+is. A claimed notice is not sent again, including when the send fails.
 
 ## Not started
 

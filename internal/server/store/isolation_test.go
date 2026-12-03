@@ -176,6 +176,8 @@ var tenantScopedTables = []string{
 	"cloud_source", "cloud_names",
 	// Email addresses of people who are leaving (0382). Not a user directory.
 	"hr_source", "hr_emails",
+	// One claimed trial or dunning email (0383).
+	"account_notices",
 	// Directories the data-at-rest scan does not enter (0377).
 	"discovery_exclusions",
 	// The package kill switch (0363).

@@ -985,10 +985,10 @@ func run(cfg config, log *slog.Logger) error {
 				Link:  "/audit",
 			})
 		})
-		// Account clocks: dunning steps, read-only marks, day-30 suspension.
-		// Independent of SMTP -- the sweep records state, it does not email --
-		// so it runs whether or not a relay is configured.
-		go maintenance.RunAccountSweep(ctx, db, log, reg)
+		// Account clocks: dunning steps, read-only marks, day-30 suspension,
+		// then one email for a trial window or a dunning step. A nil mailer
+		// still advances the clocks and claims no notice.
+		go maintenance.RunAccountSweep(ctx, db, mailSvc, log, reg)
 		// Period ends: pending downgrades take effect, cancellations complete,
 		// renewals are invoiced -- through the provider the deployment chose,
 		// manual by default (records what is owed, charges nothing), dry-run
