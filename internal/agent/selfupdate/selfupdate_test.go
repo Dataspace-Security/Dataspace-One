@@ -228,6 +228,31 @@ func TestInstallAndRestoreBothWays(t *testing.T) {
 	}
 }
 
+func TestWindowsInstallPutsTheOldBinaryBackWhenTheNewOneCannotTakeItsPlace(t *testing.T) {
+	dir := t.TempDir()
+	p := Paths{Exe: filepath.Join(dir, "dssone-agent.exe")}
+	writeFile(t, p.Exe, "old")
+	writeFile(t, p.Staged(), "new")
+	orig := renamePath
+	t.Cleanup(func() { renamePath = orig })
+	renamePath = func(old, newName string) error {
+		if old == p.Staged() && newName == p.Exe {
+			return errors.New("disk full")
+		}
+		return os.Rename(old, newName)
+	}
+	err := Install(p.Exe, p.Staged(), p.Previous(), true)
+	if err == nil {
+		t.Fatal("install reported success after the new binary could not take the service path")
+	}
+	if got := readFile(t, p.Exe); got != "old" {
+		t.Fatalf("service path = %q, want the previous binary still there", got)
+	}
+	if got := readFile(t, p.Staged()); got != "new" {
+		t.Fatalf("staged = %q, want the new binary left beside the service", got)
+	}
+}
+
 func TestInstallLeavesTheRunningBinaryWhenThereIsNothingStaged(t *testing.T) {
 	dir := t.TempDir()
 	p := Paths{Exe: filepath.Join(dir, "dssone-agent")}

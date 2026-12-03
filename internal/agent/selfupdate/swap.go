@@ -52,6 +52,9 @@ func (p Paths) InPlace() error {
 	return nil
 }
 
+// renamePath is os.Rename, replaced in tests that need the second rename to fail.
+var renamePath = os.Rename
+
 // Install puts staged at exe, keeping what was there as prev.
 //
 // renameAside is the Windows way: a running executable can be renamed but
@@ -67,11 +70,11 @@ func Install(exe, staged, prev string, renameAside bool) error {
 		return fmt.Errorf("selfupdate: clear the previous binary: %w", err)
 	}
 	if renameAside {
-		if err := os.Rename(exe, prev); err != nil {
+		if err := renamePath(exe, prev); err != nil {
 			return fmt.Errorf("selfupdate: move the running binary aside: %w", err)
 		}
-		if err := os.Rename(staged, exe); err != nil {
-			if back := os.Rename(prev, exe); back != nil {
+		if err := renamePath(staged, exe); err != nil {
+			if back := renamePath(prev, exe); back != nil {
 				return fmt.Errorf("selfupdate: install the new binary: %v; and putting the old one back failed: %w", err, back)
 			}
 			return fmt.Errorf("selfupdate: install the new binary: %w", err)
@@ -82,7 +85,7 @@ func Install(exe, staged, prev string, renameAside bool) error {
 	if err := linkOrCopy(exe, prev); err != nil {
 		return fmt.Errorf("selfupdate: keep the running binary: %w", err)
 	}
-	if err := os.Rename(staged, exe); err != nil {
+	if err := renamePath(staged, exe); err != nil {
 		return fmt.Errorf("selfupdate: install the new binary: %w", err)
 	}
 	syncDir(filepath.Dir(exe))
@@ -96,11 +99,11 @@ func Restore(exe, prev, failed string, renameAside bool) error {
 	}
 	_ = os.Remove(failed)
 	if renameAside {
-		if err := os.Rename(exe, failed); err != nil {
+		if err := renamePath(exe, failed); err != nil {
 			return fmt.Errorf("selfupdate: move the failing binary aside: %w", err)
 		}
-		if err := os.Rename(prev, exe); err != nil {
-			if back := os.Rename(failed, exe); back != nil {
+		if err := renamePath(prev, exe); err != nil {
+			if back := renamePath(failed, exe); back != nil {
 				return fmt.Errorf("selfupdate: restore the previous binary: %v; and putting the other back failed: %w", err, back)
 			}
 			return fmt.Errorf("selfupdate: restore the previous binary: %w", err)
@@ -111,7 +114,7 @@ func Restore(exe, prev, failed string, renameAside bool) error {
 	// Best effort: the failing binary is evidence, not something the
 	// restore depends on.
 	_ = linkOrCopy(exe, failed)
-	if err := os.Rename(prev, exe); err != nil {
+	if err := renamePath(prev, exe); err != nil {
 		return fmt.Errorf("selfupdate: restore the previous binary: %w", err)
 	}
 	syncDir(filepath.Dir(exe))

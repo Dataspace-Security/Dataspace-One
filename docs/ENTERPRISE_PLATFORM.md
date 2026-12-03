@@ -232,12 +232,17 @@ of events that must be kept, the line says it cannot accept another. Those
 events stay on disk. `health_spool_blocked` (migration 0371) and
 `deliveryItem` in `web/console/src/lib/coverage.ts`.
 
-### 11. Agent update failure leaves the previous agent running
+### 11. Agent update failure leaves the previous agent running — done
 
-Confirm in the update path, and in a test, that a failed agent upgrade does
-not leave the service stopped with no binary. The doctor repair from item 2
-is the operator escape hatch, not the only recovery. Document the OS where
-previous-version recovery is real, and where it is not.
+A failed swap puts the previous binary back on the service path. Windows
+moves the running binary aside first and moves it back when the new file
+cannot take the path (`TestWindowsInstallPutsTheOldBinaryBackWhenTheNewOneCannotTakeItsPlace`).
+Linux and macOS replace the file with one rename after keeping a copy, so a
+failed install never clears the path. The path is empty only when Windows
+cannot move the old binary back; the bytes are then `dssone-agent.exe.prev`,
+and doctor does not copy them. A version that starts and then dies is restored
+on the next start, on every OS. Written in
+[deploy/README.md](deploy/README.md).
 
 ### 12. Emergency halt is one control
 
