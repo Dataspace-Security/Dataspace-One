@@ -8,9 +8,9 @@ of it is invisible to a product built only around files and USB drives.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 12 |
+| Shipped | 13 |
 | Partial | 1 |
-| Not started | 4 |
+| Not started | 3 |
 
 ## Shipped
 
@@ -143,6 +143,13 @@ the checkbox beside Applications. A path is reduced to its file name. An
 empty list matches nothing. The tool-call arguments are not read, and a
 prompt injected into a tool is not detected.
 
+### AI host tier read
+`POST /api/v1/ai-host-tiers/read`. The workspace names a host and a token.
+The only read is `GET /v1/ai-host-tiers?limit=40`, which returns
+`{"hosts":[{"host","tier"}]}`. A good read replaces the labels. An empty
+list is refused, so a failed shape cannot clear them. The token is not
+saved. This is not a vendor's admin API.
+
 ## Partial
 
 ### Desktop AI clients
@@ -219,12 +226,6 @@ in one tab. Neither a single paste event nor a single prompt event describes thi
 and today's interception is built entirely around those two discrete moments. Needs
 detection of the driving pattern itself (rapid, scripted multi-page navigation and
 interaction) rather than a single interceptable action.
-
-### A live AI-vendor risk feed
-Rather than a static host list. `assistant_hosts` says where to look, not whether that
-destination's enterprise tier actually has zero-data-retention configured right now for
-this specific tenant. A real version reads the vendor's own admin API for that customer's
-contracted status rather than trusting a configuration assumption.
 
 ### DSPM against RAG/training data
 Vector stores, fine-tuning sets. Tied to the cloud/database DSPM gap in
