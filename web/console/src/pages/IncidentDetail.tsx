@@ -524,6 +524,14 @@ function Detail({
                 {slaCell(incident).label}
               </StatusChip>
             ) : null}
+            {incident.secret_ticket_at ? (
+              <StatusChip
+                tone="warning"
+                title="A secret-shaped detector matched. The matched text is not on this page. Whether the key is still live is unknown."
+              >
+                Secret-shaped match
+              </StatusChip>
+            ) : null}
             <span
               className={cn(
                 CHIP_TINT,
