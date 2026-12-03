@@ -89,16 +89,19 @@ type protectionContent struct {
 type protectionHealth struct {
 	// Reported is false for a device that has never sent a health report: the
 	// numbers below are then defaults, not facts.
-	Reported          bool       `json:"reported"`
-	LastSeenAt        *time.Time `json:"last_seen_at"`
-	EnrolledAt        time.Time  `json:"enrolled_at"`
-	SpoolDepth        int        `json:"spool_depth"`
-	SpoolBytes        int64      `json:"spool_bytes"`
-	EventsDropped     int64      `json:"events_dropped"`
-	Crashes           int64      `json:"crashes"`
-	VerdictTimeouts   int64      `json:"verdict_timeouts"`
-	UserMode          bool       `json:"user_mode"`
-	InsecureTransport bool       `json:"insecure_transport"`
+	Reported      bool       `json:"reported"`
+	LastSeenAt    *time.Time `json:"last_seen_at"`
+	EnrolledAt    time.Time  `json:"enrolled_at"`
+	SpoolDepth    int        `json:"spool_depth"`
+	SpoolBytes    int64      `json:"spool_bytes"`
+	EventsDropped int64      `json:"events_dropped"`
+	// SpoolBlocked: the agent refused the last event. The queued events are
+	// still on disk.
+	SpoolBlocked      bool  `json:"spool_blocked"`
+	Crashes           int64 `json:"crashes"`
+	VerdictTimeouts   int64 `json:"verdict_timeouts"`
+	UserMode          bool  `json:"user_mode"`
+	InsecureTransport bool  `json:"insecure_transport"`
 	// OCR is "available", "unavailable", or empty when the agent does not
 	// report it.
 	OCR string `json:"ocr,omitempty"`
@@ -199,7 +202,8 @@ func (s *Server) handleDeviceProtection(w http.ResponseWriter, r *http.Request) 
 		Health: protectionHealth{
 			Reported: d.HealthReportedAt != nil, LastSeenAt: d.LastSeenAt, EnrolledAt: d.EnrolledAt,
 			SpoolDepth: d.SpoolDepth, SpoolBytes: d.SpoolBytes, EventsDropped: d.EventsDropped,
-			Crashes: d.Crashes, VerdictTimeouts: d.VerdictTimeouts,
+			SpoolBlocked: d.SpoolBlocked,
+			Crashes:      d.Crashes, VerdictTimeouts: d.VerdictTimeouts,
 			UserMode: d.UserMode, InsecureTransport: d.InsecureTransport,
 			OCR: d.OCR,
 		},

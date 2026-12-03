@@ -243,7 +243,10 @@ type Health struct {
 	// non-zero value means telemetry went missing rather than enforcement
 	// records, but a bank's "who copied what" history still has a hole in it
 	// and nobody could see the hole before this.
-	EventsDropped  int   `json:"events_dropped,omitempty"`
+	EventsDropped int `json:"events_dropped,omitempty"`
+	// SpoolBlocked is true when the last event was refused because the spool
+	// was full of events that must not be dropped. Older agents omit it.
+	SpoolBlocked   bool  `json:"spool_blocked,omitempty"`
 	VerdictTimeout int64 `json:"verdict_timeouts"` // shim gave up and failed open
 	// VerdictOverload is how many times the shim's decision queue was full and
 	// the answer was "available, allow" without a decision. Unlike a timeout

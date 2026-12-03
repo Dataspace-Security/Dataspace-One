@@ -275,6 +275,9 @@ func TestSpoolFullOfEvidenceRefusesRatherThanDiscards(t *testing.T) {
 	if len(entries) != appended {
 		t.Errorf("%d entries survive, want all %d accepted block events", len(entries), appended)
 	}
+	if !s.Blocked() {
+		t.Error("a refused write should leave the spool blocked")
+	}
 }
 
 // Reading the count does not clear it; committing a reported figure does.

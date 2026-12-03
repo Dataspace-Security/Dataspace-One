@@ -71,6 +71,20 @@ function extensionItem(p: DeviceProtection) {
   )!;
 }
 
+describe("a spool that cannot accept another event", () => {
+  it("says the queue is still there", () => {
+    const p = device({});
+    p.health.spool_depth = 40;
+    p.health.spool_blocked = true;
+    const item = protectionItems(p, new Date("2026-11-24T10:05:00Z")).find(
+      (i) => i.key === "delivery",
+    );
+    expect(item?.value).toBe("40 queued, cannot accept another");
+    expect(item?.tone).toBe("warning");
+    expect(item?.note).toContain("Nothing was deleted");
+  });
+});
+
 describe("the browser extension's install state", () => {
   it("says which browsers have the policy and the native host", () => {
     const p = device({

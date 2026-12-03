@@ -1007,6 +1007,7 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 			// a device silently lost telemetry and the console showed a healthy
 			// green row.
 			EventsDropped: a.spool.OverflowCount(),
+			SpoolBlocked:  a.spool.Blocked(),
 			Crashes:       a.crashes.Load(),
 			// Both of these gate staged-rollout promotion (ADR-0004 §3). A
 			// build whose shim stops getting answers is failing open, which
