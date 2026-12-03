@@ -9,8 +9,8 @@ it in this repository.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 6 |
-| Partial | 2 |
+| Shipped | 7 |
+| Partial | 1 |
 | Not started | 2 |
 
 ## Shipped
@@ -116,6 +116,26 @@ certificate that does not verify is refused at the handshake. The suite now buil
 listener with 700 tenant CAs and handshakes through it, and asserts that the
 CertificateRequest names no acceptable CAs.
 
+### First-run onboarding
+`internal/server/api/onboarding.go`, `internal/server/store/onboarding.go`,
+`web/console/src/pages/Onboarding.tsx`, `web/console/src/lib/onboarding.ts`. A new
+workspace's first checklist is derived from what it has actually done. There is no
+progress table.
+
+`GET /api/v1/onboarding` returns the six welcome rows, then two facts shown inside
+them. The five that hold completion back are: a verified email domain, a second
+console user or an open invitation, a device that has checked in, a published policy
+bundle, and one workspace notification route. Connecting a SIEM or a ticketing
+destination is optional. The first event and the enforcement mode are reported and
+do not hold completion back. `complete` is those five rows done.
+
+`POST /api/v1/onboarding/dismiss` records "not now" for the caller only and keeps
+the first timestamp. `POST /api/v1/onboarding/restore` clears it. Both write an
+audit row. The `/welcome` page polls every five seconds while it is waiting on a
+device, and every thirty otherwise. An owner or admin is sent there from `/` once
+per browser session until the checklist is complete or dismissed. The step order,
+the poll interval and that redirect are functions in `lib/onboarding.ts` with tests.
+
 ## Partial
 
 ### Disaster recovery beyond backup verification
@@ -147,37 +167,6 @@ representative data volume and hardware a real timed-recovery promise needs. Wri
 number from it would be exactly the kind of unverified claim this project's compliance
 philosophy disciplines against elsewhere, so the runbook says explicitly what this drill
 does and does not establish rather than inventing a plausible-sounding figure from it.
-
-### First-run onboarding
-`internal/server/api/onboarding.go`, `internal/server/store/onboarding.go`,
-`web/console/src/pages/Onboarding.tsx`, `web/console/src/lib/onboarding.ts`. A new
-tenant's first ten minutes, as a checklist the console derives rather than stores.
-
-`GET /api/v1/onboarding` (every role) returns `{complete, dismissed, mode, steps}`. Each
-step is `{id, done, detail, optional?}`, in the order the console walks them:
-`install_agent` (a live device has heartbeated), `publish_bundle` (a policy bundle row
-exists), `first_event` (an event has been ingested; the count is capped at 10,000),
-`enforcement_mode` (optional: any live device in enforce with the kill switch off; `mode`
-is `monitor` otherwise), `invite_team` (two or more enabled human users, or a pending row
-in an `invitations` table when one exists — probed through `information_schema` so the
-query is correct whether or not that feature is present), `siem_or_ticketing` (optional:
-any destination). `complete` is every non-optional step done. Every count is one
-transaction over the tables that already hold the fact; there is no progress table.
-
-`POST /api/v1/onboarding/dismiss` (every role) sets `users.onboarding_dismissed_at`
-(0057_onboarding.sql, `add column if not exists`) for the caller only, keeps the first
-timestamp on a repeat, and writes `onboarding.dismiss` to the audit log.
-
-The console's `/welcome` page shows the four non-optional steps as a stepper and polls
-every five seconds while the step in view is waiting on the fleet (the first heartbeat
-after a token was minted there, the first event once the bundle is out) and every thirty
-otherwise; `App.tsx` sends an owner or admin from `/` to it once per browser session (a
-`sessionStorage` flag) when the server says the tenant is neither complete nor dismissed
-by that person, and the same one `GET /api/v1/onboarding` answer tells the sidebar whether
-to list "Get started" at all (`lib/nav.ts`'s `showsItem`: gone once complete or dismissed).
-The rules — step order, next-step selection, locking, the poll interval, the redirect — are
-plain functions in `lib/onboarding.ts` with vitest coverage, as are the three starter
-policies the page creates through the ordinary policies API.
 
 ## Not started
 
