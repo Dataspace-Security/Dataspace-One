@@ -2820,6 +2820,12 @@ export const api = {
   seenAIHosts: () =>
     request<{ hosts: { host: string; prompts: number }[] }>("/api/v1/ai-hosts-seen"),
 
+  screenSample: (text: string) =>
+    request<{ label: string; counts: Record<string, number>; match_count: number; truncated: boolean }>(
+      "/api/v1/screen",
+      { method: "POST", body: JSON.stringify({ text }) },
+    ),
+
   mcpProcesses: () => request<{ names: string[] }>("/api/v1/mcp-processes"),
 
   saveMCPProcesses: (names: string[]) =>
