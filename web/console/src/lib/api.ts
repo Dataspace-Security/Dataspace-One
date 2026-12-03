@@ -2817,6 +2817,12 @@ export const api = {
       body: JSON.stringify({ hosts }),
     }),
 
+  readAIHostTiers: (body: { base_url: string; token: string }) =>
+    request<{ read: number; hosts: { host: string; tier: string }[] }>("/api/v1/ai-host-tiers/read", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
   seenAIHosts: () =>
     request<{ hosts: { host: string; prompts: number }[] }>("/api/v1/ai-hosts-seen"),
 

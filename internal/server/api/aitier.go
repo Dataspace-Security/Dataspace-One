@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 
 	"github.com/dataspace-security/dssone/internal/server/aitier"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -70,6 +71,42 @@ func (s *Server) handlePutAIHostTiers(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditOn(r, p, "aitier.put", "aitier", p.TenantID.String(), map[string]any{"count": len(rows)})
 	writeJSON(w, r, http.StatusOK, map[string]any{"hosts": rows})
+}
+
+func (s *Server) handleReadAIHostTiers(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	var in struct {
+		BaseURL string `json:"base_url"`
+		Token   string `json:"token"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	rawURL, err := aitier.ReadURL(in.BaseURL)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	body, err := (&aitier.Client{Reach: s.siemReach}).Get(r.Context(), rawURL, strings.TrimSpace(in.Token))
+	if err != nil {
+		writeError(w, r, http.StatusBadGateway, "the read failed")
+		return
+	}
+	rows, err := aitier.ParseTiers(body)
+	if err != nil {
+		writeError(w, r, http.StatusBadGateway, err.Error())
+		return
+	}
+	if err := s.db.ReplaceAIHostTiers(r.Context(), p.TenantID, rows); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "aitier.read", "aitier", p.TenantID.String(), map[string]any{"count": len(rows)})
+	writeJSON(w, r, http.StatusOK, map[string]any{"read": len(rows), "hosts": rows})
 }
 
 func (s *Server) handleSeenAIHosts(w http.ResponseWriter, r *http.Request) {

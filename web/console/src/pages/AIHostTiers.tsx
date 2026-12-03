@@ -21,6 +21,8 @@ export function AIHostTiers({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [note, setNote] = useState<string | undefined>();
+  const [baseURL, setBaseURL] = useState("");
+  const [token, setToken] = useState("");
   const list = rows ?? current.data?.hosts ?? [];
 
   const save = async () => {
@@ -73,6 +75,52 @@ export function AIHostTiers({
           </select>
         </div>
       ))}
+      {canEdit ? (
+        <div className="space-y-2">
+          <p className="text-sm text-muted-foreground">
+            Or read tiers from a host. The path is /v1/ai-host-tiers. The token is not saved. This is not a vendor admin API. An empty read is refused, so it cannot clear the labels.
+          </p>
+          <input
+            className="h-9 w-full rounded-md border bg-transparent px-3"
+            placeholder="https://tiers.example"
+            value={baseURL}
+            aria-label="Tier source"
+            onChange={(e) => setBaseURL(e.target.value)}
+          />
+          <input
+            className="h-9 w-full rounded-md border bg-transparent px-3"
+            type="password"
+            autoComplete="off"
+            placeholder="Read token"
+            aria-label="Read token"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+          />
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy || token.trim() === ""}
+            onClick={() => {
+              setBusy(true);
+              setError(undefined);
+              void api
+                .readAIHostTiers({ base_url: baseURL.trim(), token: token.trim() })
+                .then((out) => {
+                  setToken("");
+                  setRows(undefined);
+                  setNote(`Read ${out.read} hosts.`);
+                  current.reload();
+                })
+                .catch((err: unknown) => {
+                  setError(err instanceof ApiError ? err.message : "The read failed.");
+                })
+                .finally(() => setBusy(false));
+            }}
+          >
+            Read tiers
+          </Button>
+        </div>
+      ) : null}
       {canEdit ? (
         <div className="flex gap-2">
           <Button

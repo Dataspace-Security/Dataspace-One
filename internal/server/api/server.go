@@ -709,6 +709,7 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/indexed/read", s.authenticated(s.handleReadIndexed))
 	s.mux.Handle("GET /api/v1/ai-host-tiers", s.authenticated(s.handleGetAIHostTiers))
 	s.mux.Handle("PUT /api/v1/ai-host-tiers", s.authenticated(s.handlePutAIHostTiers))
+	s.mux.Handle("POST /api/v1/ai-host-tiers/read", s.authenticated(s.handleReadAIHostTiers))
 	s.mux.Handle("GET /api/v1/ai-hosts-seen", s.authenticated(s.handleSeenAIHosts))
 	s.mux.Handle("POST /api/v1/screen", s.authenticated(s.handleScreenSample))
 	s.mux.Handle("GET /api/v1/mcp-processes", s.authenticated(s.handleGetMCPProcesses))
