@@ -183,13 +183,13 @@ high-impact package stops while the check is empty. A configuration
 remediation is labelled configuration, not an installed patch. BIOS,
 motherboard firmware and GPU firmware stay refused.
 
-### 5. Custom label as a policy condition
+### 5. Custom label as a policy condition — done
 
-Operators can already define a label rank. A policy still cannot match a
-custom label by name, and automatic classification still emits only Public,
-Internal, Confidential and Restricted. Let a policy match a label the tenant
-defined. Keep the four built-in ranks as the automatic output until a later
-feature adds a fifth on purpose.
+A policy matches a label this workspace defined, by name. The editor lists
+those labels beside the built-in ones. Automatic classification still does
+not emit a workspace label, or HIGHLY_RESTRICTED. `dssonectl` without a
+tenant bundle still reads only the built-in names. Recorded in
+[features/01-detection-classification.md](features/01-detection-classification.md).
 
 ### 6. Channel support matrix
 

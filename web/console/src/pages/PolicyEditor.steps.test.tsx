@@ -21,6 +21,7 @@ vi.mock("../lib/api", async () => {
     api: {
       content: vi.fn(),
       customDetectors: vi.fn(),
+      labels: vi.fn(),
       setPolicyStage: vi.fn(),
     },
     policyApi: {
@@ -68,6 +69,7 @@ beforeEach(() => {
     distributing: { confidence_ceilings: {} },
   } as never);
   vi.mocked(api.customDetectors).mockResolvedValue([]);
+  vi.mocked(api.labels).mockResolvedValue([]);
   vi.mocked(api.setPolicyStage).mockResolvedValue({
     stage: "simulate",
     previous: "enforce",

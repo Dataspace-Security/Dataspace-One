@@ -17,6 +17,7 @@ vi.mock("../lib/api", async () => {
     api: {
       content: vi.fn(),
       customDetectors: vi.fn(),
+      labels: vi.fn(),
       setPolicyStage: vi.fn(),
       bundlePending: vi.fn(),
     },
@@ -36,6 +37,7 @@ beforeEach(() => {
     distributing: { confidence_ceilings: {} },
   } as never);
   vi.mocked(api.customDetectors).mockResolvedValue([]);
+  vi.mocked(api.labels).mockResolvedValue([]);
 });
 afterEach(() => {
   cleanup();

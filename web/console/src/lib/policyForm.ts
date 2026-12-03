@@ -183,6 +183,24 @@ export const LABELS = [
   "PUBLIC",
 ] as const;
 
+/** Built-in labels, then names this workspace defined. The current value
+ *  stays in the list when it is neither, so a saved condition is not dropped. */
+export function policyLabelOptions(
+  custom: readonly string[],
+  current: string,
+): string[] {
+  const out: string[] = [...LABELS];
+  const known = new Set(out.map((s) => s.toUpperCase()));
+  for (const name of custom) {
+    const n = name.trim();
+    if (!n || known.has(n.toUpperCase())) continue;
+    known.add(n.toUpperCase());
+    out.push(n);
+  }
+  if (current && !known.has(current.toUpperCase())) out.push(current);
+  return out;
+}
+
 export const DESTINATION_KIND_LABELS: Record<string, string> = {
   removable: "Removable media",
   external: "External service",

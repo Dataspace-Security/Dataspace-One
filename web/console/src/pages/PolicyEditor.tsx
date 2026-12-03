@@ -85,7 +85,7 @@ import {
   CHANNEL_LABELS,
   DESTINATION_KIND_LABELS,
   DETECTORS,
-  LABELS,
+  policyLabelOptions,
   MAX_REASONS,
   POLICY_CHANNELS,
   POLICY_VERDICTS,
@@ -623,6 +623,7 @@ export function PolicyEditor({
   const content = useAsync(() => api.content(), []);
   // The workspace's own detectors, offered beside the built-ins.
   const customs = useAsync(() => api.customDetectors(), []);
+  const tenantLabels = useAsync(() => api.labels(), []);
   // Named destination lists (Protect > Destinations), offered by name.
   const destinationLists = useAsync(() => destinationsApi.list(), []);
   // Directory and device groups for "Who it applies to" (GA23).
@@ -832,6 +833,7 @@ export function PolicyEditor({
         set={set}
         edit={edit}
         customs={customs.data ?? []}
+        tenantLabels={(tenantLabels.data ?? []).map((l) => l.name)}
       />
     ) : step === "where" ? (
       <WhereStep state={state} set={set} lists={destinationLists.data ?? []} />
@@ -1330,11 +1332,13 @@ function WhatStep({
   set,
   edit,
   customs,
+  tenantLabels,
 }: {
   state: EditorState;
   set: SetField;
   edit: Edit;
   customs: readonly { id: string; name: string }[];
+  tenantLabels: readonly string[];
 }) {
   // Sections most rules never need start folded, unless the loaded rule
   // uses them: a clause somebody wrote must not be hidden on reopen.
@@ -1492,16 +1496,16 @@ function WhatStep({
             value={state.label}
             onChange={(e) => set("label", e.target.value)}
           >
-            {LABELS.map((l) => (
+            {policyLabelOptions(tenantLabels, state.label).map((l) => (
               <option key={l} value={l}>
                 {l || "any"}
               </option>
             ))}
-            {state.label &&
-            !(LABELS as readonly string[]).includes(state.label) ? (
-              <option value={state.label}>{state.label}</option>
-            ) : null}
           </select>
+          <p className={NOTE}>
+            A label this workspace defined matches by its name. Automatic
+            classification still uses the built-in labels.
+          </p>
         </div>
       </div>
 
