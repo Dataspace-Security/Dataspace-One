@@ -64,6 +64,9 @@ func (s *Server) handlePutMCPProcesses(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "mcp.put", "mcp", p.TenantID.String(), map[string]any{"count": len(names)})
-	writeJSON(w, r, http.StatusOK, map[string]any{"names": names})
+	published := s.republishAgentBundle(r.Context(), p.TenantID, p.UserID)
+	s.auditOn(r, p, "mcp.put", "mcp", p.TenantID.String(), map[string]any{
+		"count": len(names), "bundle_published": published,
+	})
+	writeJSON(w, r, http.StatusOK, map[string]any{"names": names, "bundle_published": published})
 }
