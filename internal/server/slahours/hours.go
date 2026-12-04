@@ -24,6 +24,15 @@ func Default() Hours {
 // Duration is the window for this severity.
 func (h Hours) Duration(severity string) time.Duration {
 	switch severity {
+	case "critical":
+		// N8: critical must not fall through to Medium (24h), which is longer
+		// than High. Use half of High, at least 1 hour, until a dedicated
+		// critical_hours setting exists.
+		hrs := h.High / 2
+		if hrs < 1 {
+			hrs = 1
+		}
+		return time.Duration(hrs) * time.Hour
 	case "high":
 		return time.Duration(h.High) * time.Hour
 	case "low":

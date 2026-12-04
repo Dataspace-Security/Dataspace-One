@@ -79,6 +79,10 @@ func (s *Server) handleReadAIHostTiers(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// N4: URL import replaces the whole list — same change-approval gate as PUT.
+	if s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "aitier.read", nil, nil, "replace AI host tiers from a URL") {
+		return
+	}
 	var in struct {
 		BaseURL string `json:"base_url"`
 		Token   string `json:"token"`

@@ -9,7 +9,6 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/server/hr"
 	"github.com/dataspace-security/dssone/internal/server/store"
-	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
 type hrPut struct {
@@ -18,12 +17,13 @@ type hrPut struct {
 }
 
 func (s *Server) handleGetHR(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := tenancy.TenantID(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+	// N3: leaver emails and the HR connection URL are not for every signed-in
+	// role; same admin gate as the write path.
+	p, ok := s.adminOr403(w, r)
+	if !ok {
 		return
 	}
-	conn, _, err := s.db.HRSource(r.Context(), tenantID)
+	conn, _, err := s.db.HRSource(r.Context(), p.TenantID)
 	if errors.Is(err, store.ErrNoHRSource) {
 		writeJSON(w, r, http.StatusOK, map[string]any{"connected": false, "emails": []string{}})
 		return
@@ -32,7 +32,7 @@ func (s *Server) handleGetHR(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	emails, err := s.db.HREmails(r.Context(), tenantID)
+	emails, err := s.db.HREmails(r.Context(), p.TenantID)
 	if err != nil {
 		s.fail(w, r, err)
 		return

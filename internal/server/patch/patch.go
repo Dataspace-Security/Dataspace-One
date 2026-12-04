@@ -235,7 +235,12 @@ func New(db *store.DB, objects objstore.Store, sealer pki.Sealer, opts Options) 
 	if s.maxBundleBytes <= 0 {
 		s.maxBundleBytes = DefaultMaxBundleBytes
 	}
-	s.vendor = VendorChecker{Roots: opts.VendorRoots, RequireValid: opts.RequireVendorSignature, Now: s.now}
+	// P11: CRL checking on at intake by default; a revoked vendor certificate
+	// must not pass because CheckRevocation was left false forever.
+	s.vendor = VendorChecker{
+		Roots: opts.VendorRoots, RequireValid: opts.RequireVendorSignature,
+		CheckRevocation: true, Now: s.now,
+	}
 	if s.policy.DeploymentApprovals == 0 {
 		s.policy.DeploymentApprovals = DefaultDeploymentApprovals
 	}

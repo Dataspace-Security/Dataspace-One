@@ -34,6 +34,24 @@ func (s *Service) ImportHeld(ctx context.Context, tenantID uuid.UUID, actor, key
 		return "", err
 	}
 
+	packageID := "held-" + sum[:32]
+	bundleID := "held-" + sum[:32]
+	// N2: refuse before touching quarantine. Re-importing the same hash used to
+	// overwrite the object then delete it on the failed insert's cleanup.
+	var exists bool
+	if err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select exists(
+				select 1 from patch_packages
+				where package_id = $1 or sha256 = $2
+			)`, packageID, sum).Scan(&exists)
+	}); err != nil {
+		return "", err
+	}
+	if exists {
+		return "", errf(ErrConflict, "a held package with this content is already in the catalogue")
+	}
+
 	name := heldBase(fileName)
 	attempt := "held-" + sum[:16]
 	key, err := repo.QuarantineKey(attempt, name)
@@ -68,8 +86,6 @@ func (s *Service) ImportHeld(ctx context.Context, tenantID uuid.UUID, actor, key
 		}
 	}()
 
-	packageID := "held-" + sum[:32]
-	bundleID := "held-" + sum[:32]
 	vs := manifest.VendorSignature{
 		Status: "valid", Signer: keyID, CheckedAt: s.now().UTC().Format("2006-01-02T15:04:05Z"),
 	}

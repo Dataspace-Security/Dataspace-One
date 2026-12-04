@@ -109,9 +109,11 @@ func (s *State) Save(dir string) error {
 func PlatformFor(s *State, dir string) (Platform, error) {
 	switch s.Platform {
 	case "sim":
-		// Sim is the supported stand-in for a Windows endpoint. It is selected
-		// by agent.json "platform": "sim", not by a compile flag, so the same
-		// binary can rehearse install, inventory and health without a VM.
+		// P12: sim reports made-up inventory that passes verification. Keep it
+		// for lab/CI only — refuse in production unless DSSONE_ALLOW_SIM=1.
+		if os.Getenv("DSSONE_ALLOW_SIM") != "1" {
+			return nil, fmt.Errorf("simulator platform is disabled; set DSSONE_ALLOW_SIM=1 only for lab use")
+		}
 		cfg := SimConfig{}
 		if s.Sim != nil {
 			cfg = *s.Sim
