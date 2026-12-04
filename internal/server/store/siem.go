@@ -266,10 +266,10 @@ func (db *DB) EventsAfter(ctx context.Context, tenantID uuid.UUID, after time.Ti
 // destination's hourly delivery row (0221, GC8) in the same transaction, so
 // a batch is counted exactly when its cursor move commits.
 func (db *DB) AdvanceSIEMCursor(ctx context.Context, tenantID, destID uuid.UUID,
-	at time.Time, id uuid.UUID, sent int, stats ...SIEMBatchStats) error {
+	at time.Time, id uuid.UUID, sent int, holder string, stats ...SIEMBatchStats) error {
 
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `
+		tag, err := tx.Exec(ctx, `
 			update siem_destinations
 			set cursor_at     = $2,
 			    cursor_id     = $3,
@@ -277,9 +277,13 @@ func (db *DB) AdvanceSIEMCursor(ctx context.Context, tenantID, destID uuid.UUID,
 			    last_ok_at    = now(),
 			    last_error    = null,
 			    last_error_at = null
-			where id = $1`, destID, at, id, sent)
+			where id = $1
+			  and ($5 = '' or leased_by = $5)`, destID, at, id, sent, holder)
 		if err != nil {
 			return err
+		}
+		if holder != "" && tag.RowsAffected() == 0 {
+			return fmt.Errorf("store: siem cursor not moved; lease is not held by %s", holder)
 		}
 		for _, st := range stats {
 			if st.Sent <= 0 {
