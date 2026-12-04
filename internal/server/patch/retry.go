@@ -30,10 +30,12 @@ func (s *Service) RetryFailed(ctx context.Context, tenantID uuid.UUID, actor, id
 		}
 
 		now := s.nowStr()
-		// Re-assign failed targets.
+		// P5: return failed targets to pending so DispatchPending issues new
+		// signed commands. Leaving them as "assigned" waited ~24h for an
+		// assignment that was never sent.
 		res, err := tx.Exec(ctx, `update patch_targets
-			set state = 'assigned', attempts = 0, detail = '', exit_code = 0,
-			    assigned_at = $1, updated_at = $1
+			set state = 'pending', attempts = 0, detail = '', exit_code = 0,
+			    assigned_at = null, updated_at = $1
 			where deployment_id = $2 and state = 'failed'`,
 			now, d.DeploymentID)
 		if err != nil {
@@ -42,7 +44,6 @@ func (s *Service) RetryFailed(ctx context.Context, tenantID uuid.UUID, actor, id
 		retried = int(res.RowsAffected())
 
 		if retried > 0 {
-			// Audit the batch retry.
 			if err := s.audit(ctx, tx, tenantID, ev{
 				Actor: actor, Action: "deployment.retry_failed", ObjectType: "deployment", ObjectID: id,
 				PackageID: d.PackageID,
@@ -60,6 +61,12 @@ func (s *Service) RetryFailed(ctx context.Context, tenantID uuid.UUID, actor, id
 	})
 	if err != nil {
 		return 0, err
+	}
+	if retried > 0 {
+		// Kick a dispatch pass so commands go out without waiting for the timer.
+		go func() {
+			_, _ = s.DispatchPending(context.WithoutCancel(ctx))
+		}()
 	}
 	return retried, nil
 }

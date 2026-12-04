@@ -317,12 +317,30 @@ func (m *Manager) syncPass(ctx context.Context) {
 }
 
 // recoverInterrupted runs once at start. A target left in "installing" means the
-// agent (or the machine) stopped mid-install. The outcome is unknown, so it is
-// reported failed/unknown; it is NEVER installed again blindly (fail-safe).
+// agent (or the machine) stopped mid-install. P4: check inventory first — if
+// the package is already present, record success instead of failed/unknown
+// (which the server would retry and install twice). Only when inventory cannot
+// confirm is it failed without automatic reinstall.
 func (m *Manager) recoverInterrupted() {
 	items, _ := m.store.List()
 	for _, it := range items {
 		if it.State.State != TargetInstalling {
+			continue
+		}
+		if _, pkg, err := m.opt.Trust.VerifyTicket(it.Signed); err == nil &&
+			m.opt.Platform != nil && installedVersion(m.opt.Platform, pkg) != "" {
+			_, merr := m.mutate(it.Name(), func(s *StageState) {
+				s.State = TargetInstalled
+				s.AdminRequested = false
+				s.LastError = ""
+				s.Detail = "install finished before the agent stopped; confirmed from inventory"
+				s.ExitCode = 0
+			})
+			if merr != nil {
+				m.log.Warn("could not record a completed interrupted install", "item", it.Name(), "err", merr)
+				continue
+			}
+			m.log.Info("interrupted install confirmed from inventory", "item", it.Name())
 			continue
 		}
 		_, err := m.mutate(it.Name(), func(s *StageState) {

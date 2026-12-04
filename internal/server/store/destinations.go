@@ -8,6 +8,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// riskLookback bounds first-use / prior-count queries so ingest does not
+// scan every partition for the life of the tenant (N5).
+const riskLookback = 90 * 24 * time.Hour
+
 // DistinctDestinations counts destinations this person already reached since
 // the given time, on browser and AI channels. The event being scored is not
 // in the table yet. An empty current destination is not added.
@@ -28,29 +32,33 @@ func (db *DB) DistinctDestinations(ctx context.Context, tenantID uuid.UUID, acto
 }
 
 // PriorDestinationEvents counts earlier browser and AI events from this person
-// to this exact destination. The event being scored is not in the table yet.
+// to this exact destination within riskLookback. The event being scored is not
+// in the table yet.
 func (db *DB) PriorDestinationEvents(ctx context.Context, tenantID uuid.UUID, actor, destination string, at time.Time) (int, error) {
 	var n int
+	since := at.Add(-riskLookback)
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			select count(*) from events
 			where actor_user = $1 and destination_detail = $2
-			  and occurred_at <= $3
+			  and occurred_at >= $3 and occurred_at <= $4
 			  and channel in ('browser_upload', 'ai_prompt', 'ai_response')`,
-			actor, destination, at).Scan(&n)
+			actor, destination, since, at).Scan(&n)
 	})
 	return n, err
 }
 
-// PriorChannelEvents counts earlier events from this person on this channel.
-// The event being scored is not in the table yet.
+// PriorChannelEvents counts earlier events from this person on this channel
+// within riskLookback. The event being scored is not in the table yet.
 func (db *DB) PriorChannelEvents(ctx context.Context, tenantID uuid.UUID, actor, channel string, at time.Time) (int, error) {
 	var n int
+	since := at.Add(-riskLookback)
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			select count(*) from events
-			where actor_user = $1 and channel = $2 and occurred_at <= $3`,
-			actor, channel, at).Scan(&n)
+			where actor_user = $1 and channel = $2
+			  and occurred_at >= $3 and occurred_at <= $4`,
+			actor, channel, since, at).Scan(&n)
 	})
 	return n, err
 }

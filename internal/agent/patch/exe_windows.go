@@ -196,8 +196,9 @@ func copyFile(src, dst string) error {
 }
 
 // winVerifyTrust checks the file's embedded Authenticode signature with the
-// generic verify policy. Endpoints are offline: no revocation checks and no
-// network retrieval (cached URLs only), so only locally trusted roots count.
+// generic verify policy. P11: check revocation against the local CRL cache
+// (CACHE_ONLY — no network on an offline fleet). WTD_REVOKE_NONE used to let
+// a revoked vendor certificate pass.
 func winVerifyTrust(path string) error {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
@@ -207,11 +208,11 @@ func winVerifyTrust(path string) error {
 	data := &windows.WinTrustData{
 		Size:                            uint32(unsafe.Sizeof(windows.WinTrustData{})),
 		UIChoice:                        windows.WTD_UI_NONE,
-		RevocationChecks:                windows.WTD_REVOKE_NONE,
+		RevocationChecks:                windows.WTD_REVOKE_WHOLECHAIN,
 		UnionChoice:                     windows.WTD_CHOICE_FILE,
 		StateAction:                     windows.WTD_STATEACTION_VERIFY,
 		FileOrCatalogOrBlobOrSgnrOrCert: unsafe.Pointer(fi),
-		ProvFlags:                       windows.WTD_REVOCATION_CHECK_NONE | windows.WTD_CACHE_ONLY_URL_RETRIEVAL,
+		ProvFlags:                       windows.WTD_CACHE_ONLY_URL_RETRIEVAL,
 	}
 	verr := windows.WinVerifyTrustEx(windows.InvalidHWND, &windows.WINTRUST_ACTION_GENERIC_VERIFY_V2, data)
 	data.StateAction = windows.WTD_STATEACTION_CLOSE
