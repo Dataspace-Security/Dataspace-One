@@ -17,4 +17,8 @@ func TestAnAgentConditionMatchesOnlyAListedProcess(t *testing.T) {
 	if (ApplicationSel{Agent: &yes}).matches(in) {
 		t.Fatal("an empty list matched")
 	}
+	no := false
+	if (ApplicationSel{Agent: &no}).matches(in) {
+		t.Fatal("agent:false with an empty MCP list matched every process")
+	}
 }

@@ -605,6 +605,11 @@ func (a ApplicationSel) matches(in Input) bool {
 		}
 	}
 	if a.Agent != nil {
+		// An empty MCP list cannot prove anything. Treating "not listed" as
+		// true would make agent:false match every process (N9).
+		if len(in.MCPProcesses) == 0 {
+			return false
+		}
 		listed := containsFold(in.MCPProcesses, processFile(in.Process))
 		if *a.Agent != listed {
 			return false
