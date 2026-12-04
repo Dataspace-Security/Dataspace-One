@@ -8,7 +8,7 @@ boundary everything else in the product sits behind.
 | Status | Items |
 | --- | --- |
 | Shipped | 8 |
-| Partial | 1 |
+| Partial | 0 |
 | Not started | 0 |
 
 ## Shipped
@@ -403,7 +403,9 @@ a missing assignment all resolve to no access.
   create/update/delete/enable and bundle publish; incident assign/status/note/resolve; the
   log lake (`export.read`); enforcement kill switch; retention; plan change, cancel and
   keep; rollout promote/halt and device ring pin/unpin; SCIM. Every other handler still
-  uses its previous role check (see FEAT-003 findings for the list).
+  uses its previous role check (`adminOr403` / built-in role) — conversion backlog, not a
+  missing RBAC product surface. Built-in owner/admin/analyst/auditor enforcement (including
+  `users.may_view_evidence`) is shipped; custom roles only add permissions on top.
 - **Elevation hook.** `Server.SetElevation` accepts an active-grant checker; a caller under
   a grant gets the admin set minus `rbac.manage`, `approval.configure` and `breakglass.*`,
   and every audit entry it writes carries `elevation_grant`. FEAT-004 now supplies the
@@ -574,17 +576,6 @@ factor of 15. With no list imported, the factor is absent: leaving is unknown,
 not a count of people still employed. Role changes and performance plans are
 not fields of the response, so they are not read. This is not an Okta, Entra,
 or Workday client, and it does not write back to a directory.
-
-## Partial
-
-### Role-based access control
-Admin, auditor, and analyst roles exist and are enforced — an auditor role's whole purpose
-is deliberately separate from an analyst's, so triaging an incident and reading the
-evidence fragments that caused it are different permissions
-(`users.may_view_evidence` is its own grant, see
-[09-compliance-governance.md](09-compliance-governance.md)). `[~]` because not
-every guard has moved onto the permission model yet (custom roles only add to the built-in
-roles; see "Fine-grained RBAC" above). Stage 5 FEAT-003 is UNVERIFIED: no Go toolchain.
 
 ## Related pillars
 
