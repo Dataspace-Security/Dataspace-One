@@ -216,7 +216,7 @@ func (db *DB) MarkPaymentRecoveredFor(ctx context.Context, tenantID uuid.UUID) e
 		if tag.RowsAffected() == 0 {
 			return pgx.ErrNoRows
 		}
-		return nil
+		return clearDunningNotices(ctx, tx, tenantID)
 	})
 }
 
@@ -226,7 +226,7 @@ func (db *DB) MarkPaymentRecoveredFor(ctx context.Context, tenantID uuid.UUID) e
 func (db *DB) MarkPaymentRecovered(ctx context.Context, slug string) (uuid.UUID, error) {
 	var id uuid.UUID
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `
+		if err := tx.QueryRow(ctx, `
 			update tenants
 			set payment_failed_at = null,
 			    dunning_step = 0,
@@ -235,12 +235,27 @@ func (db *DB) MarkPaymentRecovered(ctx context.Context, slug string) (uuid.UUID,
 			    suspended_at = case when suspended_reason = 'non_payment' then null else suspended_at end,
 			    suspended_reason = case when suspended_reason = 'non_payment' then null else suspended_reason end
 			where slug = $1 and deleted_at is null
-			returning id`, slug).Scan(&id)
+			returning id`, slug).Scan(&id); err != nil {
+			return err
+		}
+		return clearDunningNotices(ctx, tx, id)
 	})
 	if err != nil {
 		return uuid.Nil, err
 	}
 	return id, nil
+}
+
+// clearDunningNotices drops claimed dunning emails so a later failure can
+// notify again. The primary key is (tenant, kind) and was never cleared (N6).
+func clearDunningNotices(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID) error {
+	if _, err := tx.Exec(ctx, `select set_config('app.tenant_id', $1, true)`, tenantID.String()); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+		delete from account_notices
+		where tenant_id = $1 and kind like 'dunning_%'`, tenantID)
+	return err
 }
 
 // AccountSweepResult is what one pass of AdvanceAccountStates changed.
