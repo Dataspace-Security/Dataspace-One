@@ -27,6 +27,7 @@ package automation
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"time"
@@ -169,16 +170,34 @@ func (s *Service) ProcessDue(ctx context.Context) int {
 		switch {
 		case err == nil:
 			if ferr := s.db.FinishIncidentAutomation(ctx, job.TenantID, job.ID); ferr != nil {
-				s.log.Warn("automation: finish", "incident", job.IncidentID, "err", ferr)
+				s.log.Error("automation: finish failed; the job stays leased until retry",
+					"incident", job.IncidentID, "err", ferr)
 			}
 		case job.Attempts >= maxAttempts:
 			s.log.Warn("automation: giving up on an incident", "incident", job.IncidentID,
 				"trigger", job.Trigger, "attempts", job.Attempts, "err", err)
-			_ = s.db.FinishIncidentAutomation(ctx, job.TenantID, job.ID)
+			detail, _ := json.Marshal(map[string]any{
+				"trigger": job.Trigger, "attempts": job.Attempts, "error": err.Error(),
+			})
+			if _, aerr := s.db.AppendAudit(ctx, store.AuditEntry{
+				TenantID:   job.TenantID,
+				Action:     "automation.gave_up",
+				TargetType: "incident",
+				TargetID:   job.IncidentID.String(),
+				Detail:     detail,
+				Result:     "failed",
+			}); aerr != nil {
+				s.log.Error("automation: could not audit a give-up", "incident", job.IncidentID, "err", aerr)
+			}
+			if ferr := s.db.FinishIncidentAutomation(ctx, job.TenantID, job.ID); ferr != nil {
+				s.log.Error("automation: could not retire a given-up job", "incident", job.IncidentID, "err", ferr)
+			}
 		default:
 			s.log.Warn("automation: will retry", "incident", job.IncidentID, "err", err)
-			_ = s.db.RetryIncidentAutomation(ctx, job.TenantID, job.ID, err.Error(),
-				time.Duration(job.Attempts)*time.Minute)
+			if rerr := s.db.RetryIncidentAutomation(ctx, job.TenantID, job.ID, err.Error(),
+				time.Duration(job.Attempts)*time.Minute); rerr != nil {
+				s.log.Error("automation: retry schedule failed", "incident", job.IncidentID, "err", rerr)
+			}
 		}
 	}
 	return len(jobs)
