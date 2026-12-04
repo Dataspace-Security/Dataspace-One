@@ -294,18 +294,38 @@ const eventNotBehindOpenIncident = `not exists (select 1 from incidents i
 func (db *DB) PurgeEventsBefore(ctx context.Context, tenantID uuid.UUID, cutoff time.Time, limit int) (int64, error) {
 	var n int64
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
-			with doomed as (
-				select e.id from events e
-				where e.tenant_id = $1 and e.occurred_at < $2
-				  and `+eventNotHeld+`
-				  and `+eventNotBehindOpenIncident+`
-				order by e.occurred_at
-				limit $3
-				for update of e skip locked
-			)
-			delete from events where id in (select id from doomed)`,
+		rows, err := tx.Query(ctx, `
+			select e.id from events e
+			where e.tenant_id = $1 and e.occurred_at < $2
+			  and `+eventNotHeld+`
+			  and `+eventNotBehindOpenIncident+`
+			order by e.occurred_at
+			limit $3
+			for update of e skip locked`,
 			tenantID, cutoff, limit)
+		if err != nil {
+			return err
+		}
+		ids := make([]uuid.UUID, 0, limit)
+		for rows.Next() {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if err := deleteTranscriptsForEvents(ctx, tx, tenantID, ids); err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		tag, err := tx.Exec(ctx, `delete from events where id = any($1)`, ids)
 		if err != nil {
 			return err
 		}
@@ -334,18 +354,38 @@ func (db *DB) PurgeEventsBefore(ctx context.Context, tenantID uuid.UUID, cutoff 
 func (db *DB) PurgeProtectedEventsArchiveBefore(ctx context.Context, tenantID uuid.UUID, cutoff time.Time, limit int) (int64, error) {
 	var n int64
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
-			with doomed as (
-				select e.id from events_archive e
-				where e.tenant_id = $1 and e.occurred_at < $2
-				  and `+eventNotHeld+`
-				  and `+eventNotBehindOpenIncident+`
-				order by e.occurred_at
-				limit $3
-				for update of e skip locked
-			)
-			delete from events_archive where id in (select id from doomed)`,
+		rows, err := tx.Query(ctx, `
+			select e.id from events_archive e
+			where e.tenant_id = $1 and e.occurred_at < $2
+			  and `+eventNotHeld+`
+			  and `+eventNotBehindOpenIncident+`
+			order by e.occurred_at
+			limit $3
+			for update of e skip locked`,
 			tenantID, cutoff, limit)
+		if err != nil {
+			return err
+		}
+		ids := make([]uuid.UUID, 0, limit)
+		for rows.Next() {
+			var id uuid.UUID
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if err := deleteTranscriptsForEvents(ctx, tx, tenantID, ids); err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		tag, err := tx.Exec(ctx, `delete from events_archive where id = any($1)`, ids)
 		if err != nil {
 			return err
 		}

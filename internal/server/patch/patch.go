@@ -110,6 +110,10 @@ type Service struct {
 	scanner ScannerHook
 	// rateLimiter is the optional intake rate limiter (watcher.go).
 	rateLimiter RateLimiter
+	// homeRegion is the deployment's -region label. A tenant data_residency
+	// pin that differs from it (or a pin when home is empty) refuses object
+	// writes (F1). Empty home with empty pins keeps prior single-region behaviour.
+	homeRegion string
 }
 
 // Download modes for Options.DownloadMode.
@@ -168,6 +172,9 @@ type Options struct {
 	// reads it to warn before a certificate in it expires. Empty means
 	// the host system roots, which are not alerted on.
 	VendorRootsFile string
+	// HomeRegion is the deployment's -region label. A tenant pin that names
+	// another region is refused on every object write (F1).
+	HomeRegion string
 }
 
 // DefaultMaxBundleBytes caps an uploaded bundle when Options.MaxBundleBytes is
@@ -217,6 +224,7 @@ func New(db *store.DB, objects objstore.Store, sealer pki.Sealer, opts Options) 
 		quarantineDir:   opts.QuarantineDir,
 		maxBundleBytes:  opts.MaxBundleBytes,
 		vendorRootsFile: opts.VendorRootsFile,
+		homeRegion:      strings.TrimSpace(opts.HomeRegion),
 	}
 	if s.now == nil {
 		s.now = time.Now
@@ -244,11 +252,48 @@ func New(db *store.DB, objects objstore.Store, sealer pki.Sealer, opts Options) 
 // repoFor returns the tenant-confined content repository, or nil when no object
 // store is configured. Every content access goes through it, so a tenant's
 // objects are only reachable under tenants/<tenant>/patch/.
+//
+// A non-empty data_residency pin that this deployment does not serve returns
+// nil (same as unconfigured): callers already treat nil as "cannot write".
+// Prefer repoForChecked when the caller can surface ErrUnknownRegion.
 func (s *Service) repoFor(tenant uuid.UUID) *repo.Repo {
-	if s.objects == nil {
+	rp, err := s.repoForChecked(context.Background(), tenant)
+	if err != nil {
 		return nil
 	}
-	return repo.ForTenant(s.objects, tenant)
+	return rp
+}
+
+// repoForChecked is repoFor with an explicit residency error.
+func (s *Service) repoForChecked(ctx context.Context, tenant uuid.UUID) (*repo.Repo, error) {
+	if s.objects == nil {
+		return nil, nil
+	}
+	if err := s.enforceResidency(ctx, tenant); err != nil {
+		return nil, err
+	}
+	return repo.ForTenant(s.objects, tenant), nil
+}
+
+// enforceResidency refuses object I/O when the tenant's pin names a region
+// this deployment does not serve (F1). Empty pin → home (allowed). Pin equals
+// home → allowed. Pin set with no home label, or pin ≠ home → ErrUnknownRegion.
+func (s *Service) enforceResidency(ctx context.Context, tenant uuid.UUID) error {
+	pin, err := s.db.DataResidency(ctx, tenant)
+	if err != nil {
+		return err
+	}
+	pin = strings.TrimSpace(pin)
+	if pin == "" {
+		return nil
+	}
+	if s.homeRegion == "" {
+		return fmt.Errorf("%w: tenant pin %q set but this deployment has no home region (-region)", objstore.ErrUnknownRegion, pin)
+	}
+	if pin != s.homeRegion {
+		return fmt.Errorf("%w: tenant pin %q is not served (home is %q)", objstore.ErrUnknownRegion, pin, s.homeRegion)
+	}
+	return nil
 }
 
 // PublishFunc returns the publish callback SetPackageState takes: it copies the
@@ -258,7 +303,10 @@ func (s *Service) repoFor(tenant uuid.UUID) *repo.Repo {
 // approve) or, for older rows, a local file.
 func (s *Service) PublishFunc(tenant uuid.UUID) func(Package) error {
 	return func(p Package) error {
-		rp := s.repoFor(tenant)
+		rp, err := s.repoForChecked(context.Background(), tenant)
+		if err != nil {
+			return err
+		}
 		if rp == nil {
 			return ErrObjectsNotConfigured
 		}

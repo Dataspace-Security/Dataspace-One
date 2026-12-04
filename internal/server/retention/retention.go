@@ -600,6 +600,14 @@ func (s *Sweeper) Tenant(ctx context.Context, tenantID uuid.UUID, settings store
 		return report, err
 	}
 
+	// Orphan AI transcripts left by partition drops (no FK onto partitioned
+	// events). Bound the same way as every other class.
+	if _, _, err = s.drain(ctx, "ai_transcripts", func(limit int) (int64, error) {
+		return s.db.PurgeOrphanAITranscripts(ctx, tenantID, limit)
+	}); err != nil {
+		return report, err
+	}
+
 	n, _, err = s.drain(ctx, "checkins", func(limit int) (int64, error) {
 		return s.db.PurgeCheckinsBefore(ctx, tenantID, days(now, settings.EventDays), limit)
 	})

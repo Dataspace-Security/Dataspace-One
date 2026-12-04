@@ -347,6 +347,9 @@ type ErasedCounts struct {
 	// granted, when it ran) is the record of the technician's visit, not of
 	// the person at the screen, and stays.
 	RemoteSessions int `json:"remote_sessions"`
+	// AITranscripts: kept AI prompt/response bodies on this person's events
+	// are deleted. The event rows themselves are blanked by the events steps.
+	AITranscripts int `json:"ai_transcripts"`
 
 	// Withheld is set when a legal hold was in force: everything erasure
 	// left naming the person, per category, and why. Every count above is
@@ -394,6 +397,7 @@ type ErasureWithheld struct {
 	TamperReports        int `json:"tamper_reports"`
 	CleanupTasks         int `json:"cleanup_tasks"`
 	RemoteSessions       int `json:"remote_sessions"`
+	AITranscripts        int `json:"ai_transcripts"`
 
 	Note string `json:"note"`
 	// HoldScope is the scope of the hold that kept the rows: "workspace" or
