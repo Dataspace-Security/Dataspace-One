@@ -130,7 +130,11 @@ export function SecretsSettings({
           Events whose detector list names a secret-shaped pattern. The matched text is not shown.
           Whether a key is still live is {findings.data?.liveness ?? "unknown"}. Nothing here is rotated.
         </p>
-        {(findings.data?.findings ?? []).length === 0 ? (
+        {findings.error && !findings.data ? (
+          <p className="text-sm text-muted-foreground">{findings.error}</p>
+        ) : findings.loading && !findings.data ? (
+          <p className="text-sm text-muted-foreground">Loading findings…</p>
+        ) : (findings.data?.findings ?? []).length === 0 ? (
           <p className="text-sm text-muted-foreground">No secret-shaped detector has been recorded on an event.</p>
         ) : (
           <ul className="text-sm">
