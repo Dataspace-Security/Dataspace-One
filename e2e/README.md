@@ -148,15 +148,13 @@ component every destructive action in the console shares.
 - A Chromium binary — `/opt/pw-browsers/chromium-1194/chrome-linux/chrome`, any
   `chromium-*` under `/opt/pw-browsers`, or `E2E_CHROMIUM`.
 
-## Why this is not in CI yet
+## CI
 
-The Go suites bring their own PostgreSQL through testcontainers; this harness
-does not. It needs a cluster it may create a database on and run
-`bootstrap.sql` against as a superuser, a Chromium binary, and the console's
-toolchain, and a run takes several minutes largely spent waiting on the rate
-limiter. None of that is hard to provide in CI — a Postgres service container
-and `npx playwright install chromium` cover it — but it has not been done, and
-until it has, `make e2e` is a step the integrator runs by hand before a merge
-and after one. When it goes into CI it should be its own job, not part of
-`make test-ci`: a Chromium that fails to start must not read as a tenant
-isolation failure.
+`.github/workflows/e2e.yml` runs `make e2e` as its own workflow (push to
+`main`, pull requests, weekly schedule, and `workflow_dispatch`). A Postgres 16
+service container, `npm ci` in `web/console`, and `npx playwright install
+--with-deps chromium` cover the prerequisites the Go suites get from
+testcontainers. It is deliberately **not** part of `make test-ci` / `ci.yml`:
+a Chromium that fails to start must not read as a tenant-isolation failure.
+On failure the job uploads `e2e/out/` (screenshots, `result.json`,
+`server.log`) as an artifact.

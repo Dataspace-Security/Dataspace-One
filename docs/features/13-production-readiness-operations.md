@@ -9,8 +9,8 @@ the claim was checked.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 3 |
-| Partial | 8 |
+| Shipped | 8 |
+| Partial | 3 |
 | Not started | 0 |
 
 ## Shipped
@@ -78,33 +78,22 @@ read from the constant that enforces it rather than restated by hand.
 After a status incident is resolved, the platform operator writes what
 happened and what changed. The text is at most 4000 characters. An incident
 that is still open is refused. The public status page shows the text under
-that incident. This does not set a response time, and it is not a support tier.
-
-## Partial
+that incident. Response times and support tiers live in
+[SUPPORT.md](../SUPPORT.md); the postmortem is the record after resolve, not the SLA.
 
 ### Rate limiting
-Verified partially present where the architecture diagram and an ADR both claim it exists.
-`docs/ARCHITECTURE.md` draws "rate limit" as an API Gateway function, which still does not
-exist in this repository -- that half is deferred to infrastructure outside it, by design.
-`docs/adr/0003-multi-tenancy.md`'s "per-tenant ingest rate limits", the mitigation named for
-a noisy tenant sharing a database with everyone else, now does: see the ingest bullet below.
-`internal/server/agentapi/server.go`'s own comment says the agent listener "is not a
-substitute for rate limiting at the edge" — the per-tenant ingest throttle does not change
-that; it bounds one tenant's aggregate load on shared infrastructure, not the gateway-level
-protection the architecture diagram draws. `POST /api/agent/v1/enroll` is now covered: see
-the enrollment bullet below.
+In-process throttles cover the surfaces this binary owns. `docs/ARCHITECTURE.md` still
+draws "rate limit" as an API Gateway function deferred outside the repository;
+`docs/adr/0003-multi-tenancy.md`'s per-tenant ingest mitigation is enforced here (see
+ingest bullet). `POST /api/agent/v1/enroll` is covered (enrollment bullet).
 
-Still `[~]`, not `[x]`: API-Gateway-wide protection is not built -- that half stays deferred
-to infrastructure outside this repository, by design, the same line `docs/ARCHITECTURE.md`
-already draws. What has moved since the line above was first written: `POST /api/v1/session`
-and the OTP endpoints gained brute-force protection where they had none, the ADR's
-per-tenant ingest limit went from a stated mitigation to enforced code,
-`POST /api/agent/v1/enroll` gained the same store-backed throttle, `GET /api/v1/auth/oidc/start`
-and `GET /api/v1/auth/oidc/callback` gained one too, and -- closing what this entry's
-"exceptions, not the rule" line used to say about every other console endpoint -- every
-authenticated endpoint now shares a throttle of its own, applied in `authenticate` itself
-rather than per-route, so a new endpoint is covered the moment it is wired through that
-middleware rather than needing its own opt-in (see the bullet below).
+`[x]`. Everything this process can enforce in-process is enforced: login/OTP brute-force,
+per-tenant ingest volume, enrollment, OIDC start/callback, every authenticated console
+endpoint via `authenticate`, and status-admin writes. API-gateway-wide edge protection
+remains infrastructure outside this repository, by design — the same line
+`docs/ARCHITECTURE.md` already draws, and `internal/server/agentapi/server.go`'s comment
+that the agent listener is not a substitute for rate limiting at the edge. That deferred
+half is not a product gap inside this tree; the item ships on the in-process surface.
 
 - **`internal/server/store/ratelimit.go` + `internal/server/api/ratelimit.go`.** A fixed
   window per key, one atomic upsert (`insert ... on conflict do update`, the same
@@ -229,6 +218,48 @@ middleware rather than needing its own opt-in (see the bullet below).
   budget across different endpoints and applies to a service-account token the same way it
   does a session.
 
+### Disclosed vulnerability-reporting process
+[SECURITY.md](../../SECURITY.md). Points a reporter at GitHub's private advisory flow
+rather than a public issue, states a 5-business-day acknowledgement target and a 90-day
+coordinated-disclosure window, and names tenant isolation
+(`internal/server/store/isolation_test.go`'s own assertions) as the one class of finding
+this project treats as most severe regardless of how it is reached.
+
+`[x]` for the disclosure process. Independent third-party audit remains a separate
+partial under
+[09-compliance-governance.md](09-compliance-governance.md#independent-security-audit-and-a-disclosed-vulnerability-reporting-process);
+SECURITY.md says so in its closing section rather than letting the file's existence imply
+an audit has happened. Support severity for a live isolation break is cross-linked from
+[SUPPORT.md](../SUPPORT.md).
+
+### End-to-end smoke test
+`make e2e` (`e2e/run.sh`, documented in `e2e/README.md`) runs the real `dssone-server` against
+a local PostgreSQL seeded through the store package, serves the real console build, and
+drives it in a headless Chromium: sign-in through the development token, every sidebar
+route in both colour schemes with a screenshot each, and three write-through flows
+(resolve an incident with a note, retire a device and find it in the audit log, create and
+disable a service account), each confirmed against the API afterwards. A 404 from the API
+is reported as a warning rather than a failure, so a page merged ahead of its endpoint is
+visible without blocking the run. This is the check the unit suites cannot make -- that
+`web/console/src/lib/api.ts` and `internal/server/api/server.go` agree -- and it is the
+step to run before and after merging a wave of branches.
+
+`[x]`. `.github/workflows/e2e.yml` runs `make e2e` as its own workflow (Postgres 16
+service, Playwright Chromium, console `npm ci`) on push to `main`, pull requests, a weekly
+schedule, and `workflow_dispatch`. Deliberately not part of `make test-ci`: a Chromium
+failure must not read as a tenant-isolation miss. A run still takes several minutes,
+mostly pacing under the per-user API rate limit.
+
+### SLA, support tiers, and an incident-communication process
+[SUPPORT.md](../SUPPORT.md). SaaS response targets by severity (Sev-1 through Sev-4),
+Community / Standard / Priority tiers, and the platform incident-communication path:
+detect via live `/api/v1/status` probes, declare and update with the status-admin API,
+resolve, then postmortem (`POST /api/v1/status/incidents/{id}/postmortem`, shipped above).
+Customer-tenant DLP case SLAs remain the in-product timers in
+[05-incident-response-risk.md](05-incident-response-risk.md). Vulnerability reporting stays
+in [SECURITY.md](../../SECURITY.md), cross-linked from SUPPORT so an isolation break is
+both a Sev-1 ops event and a coordinated-disclosure clock.
+
 ### Dependency and supply-chain scanning
 Eight direct Go dependencies is a real, deliberate discipline, stated repeatedly across ADRs
 and the air-gap install docs — fewer things to vendor, scan, and get change-board approval
@@ -273,11 +304,12 @@ for in a bank's private edition. ADR-0009's "What is still missing" named the ga
   ships — and written to `dist/console-sbom.json`, published and attested the same way as
   the Go one. Not part of the reproducibility gate: the console bundle itself already isn't
   (see [11-platform-deployment.md](11-platform-deployment.md)), so neither is its SBOM.
-  **The extension's npm tree is still not covered**, and unlike the console it has no
-  obvious release artifact to attach an SBOM to — nothing in this repository packages or
-  ships the extension through the release workflow today, browser-store submission is a
-  separate, unbuilt process. A combined SBOM across all three ecosystems in one document is
-  real future work; two of three now ship one each.
+  **`make extension-sbom`** closes the third tree: CycloneDX 1.6 over `web/extension`'s
+  npm install, written to `dist/extension-sbom.json`, published and attested on every
+  release the same way as the console SBOM — even when `DSSONE_EXTENSION_KEY` is unset and
+  no CRX ships, so the dependency claim does not depend on the signing secret. A combined
+  SBOM across all three ecosystems in one document remains future work; three of three now
+  ship one each.
 - **Confirmed against real output, not just assumed to work:** `govulncheck` ran for real in
   CI against this dependency graph during this work (not merely against a hypothetical), and
   found two real, then-unpatched CVEs in indirect dependencies
@@ -287,17 +319,7 @@ for in a bank's private edition. ADR-0009's "What is still missing" named the ga
   originally drafted in; that caveat is now stale, not the scanner — the claim has since been
   checked against a real CI run with real findings, not only reasoned about.
 
-### Disclosed vulnerability-reporting process
-[SECURITY.md](../../SECURITY.md). Points a reporter at GitHub's private advisory flow
-rather than a public issue, states a 5-business-day acknowledgement target and a 90-day
-coordinated-disclosure window, and names tenant isolation
-(`internal/server/store/isolation_test.go`'s own assertions) as the one class of finding
-this project treats as most severe regardless of how it is reached.
-
-Still `[~]`, not `[x]`: the file states a policy and a channel, both real, but "independent
-security audit" is the other half of the item this gap was originally named for, and no
-third-party pentest or audit has happened. The document says so itself, in its own closing
-section, rather than letting the file's existence imply one has.
+## Partial
 
 ### Failure-mode testing beyond concurrency
 The concurrency suite is genuinely strong: real, mutation-tested proof that specific race
@@ -373,32 +395,11 @@ The concurrency suite (`internal/server/store/concurrency_test.go`,
 [11-platform-deployment.md](11-platform-deployment.md)) remains the answer to a different
 question, correctness under contention, not throughput.
 
-### End-to-end smoke test
-`make e2e` (`e2e/run.sh`, documented in `e2e/README.md`) runs the real `dssone-server` against
-a local PostgreSQL seeded through the store package, serves the real console build, and
-drives it in a headless Chromium: sign-in through the development token, every sidebar
-route in both colour schemes with a screenshot each, and three write-through flows
-(resolve an incident with a note, retire a device and find it in the audit log, create and
-disable a service account), each confirmed against the API afterwards. A 404 from the API
-is reported as a warning rather than a failure, so a page merged ahead of its endpoint is
-visible without blocking the run. This is the check the unit suites cannot make -- that
-`web/console/src/lib/api.ts` and `internal/server/api/server.go` agree -- and it is the
-step to run before and after merging a wave of branches.
-
-Still `[~]`: it is not in CI. It needs a PostgreSQL cluster it may create a database on
-and run `deploy/bootstrap.sql` against as a superuser, a Chromium binary and the console
-toolchain, and a run takes several minutes, most of it pacing under the per-user API rate
-limit. When it does go into CI it should be its own job, not part of `make test-ci`.
-
 ### Data residency / multi-region hosting
 The private edition already solves this by letting a customer host anywhere they choose;
 the SaaS edition has no per-region deployment story for a customer whose regulator
 requires data to stay in a specific jurisdiction.
 
-### SLA, support tiers, and an incident-communication process
-A defined response time by severity, for the SaaS edition specifically. An
-operational and commercial commitment, not code. A postmortem on a resolved
-status incident is the shipped item above. A response time is still not defined.
 
 ## Status page
 

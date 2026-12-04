@@ -230,9 +230,9 @@ add-in and webmail in the browser, above), not in transit — a different integr
 point (Exchange/Gmail transport rules) with a different buyer.
 
 ### Database / object-storage DSPM
-S3, RDS, warehouses (Snowflake, BigQuery). Explicitly out of scope; ADR-0007 keeps
+Stay `[~]` / out of scope. S3, RDS, warehouses (Snowflake, BigQuery). ADR-0007 keeps
 events in Postgres and states this is a DSPM concern sharing the detection engine but
-nothing else, a separate milestone.
+nothing else — a separate product milestone, not a gap inside endpoint DLP.
 
 ### Mobile (iOS/Android)
 Explicitly out of scope. See [07-device-management-mdm-uem.md](07-device-management-mdm-uem.md)
@@ -246,10 +246,10 @@ jobs. Stamping the page would need a print-path integration that does not
 exist.
 
 ### Machine-identity / secrets lifecycle, beyond detection
-The name read and the finding count do not rotate a secret and do not say
-whether a key found in a file is still live. A match adds ten points on the
-event's score. Liveness stays unknown. That still needs a secrets manager
-that can rotate, which this product does not call.
+Stay `[~]`. The name read and the finding count do not rotate a secret and do not say
+whether a key found in a file is still live. A match adds ten points on the event's score;
+liveness stays unknown. Closing this needs a secrets-manager integration that can rotate,
+which this product deliberately does not call today — detection and risk scoring only.
 
 ## Related pillars
 

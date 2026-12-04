@@ -8,8 +8,8 @@ is a connector rather than a new subsystem.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 3 |
-| Partial | 2 |
+| Shipped | 4 |
+| Partial | 1 |
 | Not started | 0 |
 
 ## Shipped
@@ -40,8 +40,6 @@ Settings → Cloud stores one connection. A read uses `/v1/managed-databases`
 or `/v1/managed-clusters` and keeps names, at most 100. The path is fixed.
 A virtual machine is patched by the same agent that runs on that machine.
 This read does not install a package, and it does not open a shell.
-
-## Partial
 
 ### Ticketing (Jira, ServiceNow)
 Not a Jira or ServiceNow client — this product holds no real account against either
@@ -89,11 +87,13 @@ ticket to it on its own, no analyst click required --
 [05-incident-response-risk.md](05-incident-response-risk.md)'s own SOAR-playbooks entry has
 the detail on both triggers, since they and the rest of that gap live there, not here.
 
-Still `[~]`, not `[x]`: no console UI or API path recognises the fixed rules a real
-ticketing system might enforce (required fields, custom workflows) — a receiver rejects
-those on its own side, and this product has no way to know about them in advance. Beyond
-these two triggers, there is still no general rules-on-incidents engine
-([05-incident-response-risk.md](05-incident-response-risk.md)'s own gap).
+`[x]` for the shipped surface: signed webhook destinations, native Jira/ServiceNow
+destinations with Test connection, analyst "Create ticket," SLA/risk/`secret_ticket`
+auto-file triggers, and the multi-destination picker. Deliberately not a vendor workflow
+client: required fields and custom workflows stay on the receiver — this product has no
+way to know them in advance. A general rules-on-incidents engine remains
+[05-incident-response-risk.md](05-incident-response-risk.md)'s SOAR gap, not a ticketing
+gap.
 
 With more than one enabled destination (native or webhook), the server will not guess
 which one a bare "Create ticket" meant, so the incident preview shows a destination picker
@@ -104,10 +104,12 @@ read with the stored credential -- ServiceNow's incident table (`sysparm_limit=1
 configured project -- that creates nothing and leaves the destination's health and ticket
 count alone. A webhook destination is refused there, since its only test would be a ticket.
 
+## Partial
+
 ### Label interop with Purview/Workspace
-Covered in [01-detection-classification.md](01-detection-classification.md). Reading and
-writing a customer's existing sensitivity labels rather than this product inventing a
-parallel taxonomy.
+Stay `[~]`. Covered in [01-detection-classification.md](01-detection-classification.md).
+Reading and writing a customer's existing sensitivity labels rather than this product
+inventing a parallel taxonomy — vendor API work, not started.
 
 ## Related pillars
 

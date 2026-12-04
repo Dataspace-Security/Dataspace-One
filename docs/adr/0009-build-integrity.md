@@ -118,9 +118,13 @@ complete one is worse than none.
   _Amended 2026-09-24:_ The console's npm tree is now covered too — `release.yml`'s Console
   step runs `@cyclonedx/cyclonedx-npm` against the same install its own build already
   resolved and ships `dist/console-sbom.json` alongside the Go one, attested the same way.
-  `make console-sbom` runs it standalone. The extension's npm tree remains uncovered, and
-  unlike the console has no release artifact to attach an SBOM to at all yet — nothing
-  packages or ships it through this repository's release workflow.
+  `make console-sbom` runs it standalone.
+
+  _Amended 2026-12-04:_ The extension's npm tree is covered the same way —
+  `make extension-sbom` / `release.yml`'s Extension SBOM step writes
+  `dist/extension-sbom.json`, attested with the other release subjects. Generated even when
+  no CRX ships (`DSSONE_EXTENSION_KEY` unset). A single combined SBOM across Go + console +
+  extension remains future work.
 - **No reproducibility check by a second builder.** We verify that *we* can reproduce our
   own build. A rebuilder operated by someone else is what turns that into an independent
   claim.

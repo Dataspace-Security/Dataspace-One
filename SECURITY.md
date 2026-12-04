@@ -35,11 +35,22 @@ before any public disclosure — coordinated disclosure, not silence: if a fix t
 the plan and the timeline get discussed with you, not just extended unilaterally. Credit in
 the advisory and the fixing commit, unless you'd rather stay anonymous.
 
+A confirmed tenant-isolation break that is already live in production is also treated as
+Sev-1 under the SaaS support severity table in [docs/SUPPORT.md](docs/SUPPORT.md), so the
+ops response and the disclosure clock run together rather than as two unrelated queues.
+
+Platform outages (the hosted service down for many tenants) are communicated on the public
+status page (`/status`, `GET /api/v1/status`) and closed with a postmortem — that process
+is documented in SUPPORT.md and is separate from this vulnerability channel. Do not use
+the status-admin token path to report a security finding.
+
 ## What this is not, yet
 
 There is no independently-run penetration test or third-party audit behind this project
 today, and no bug-bounty program. Both are real gaps this project is honest about (see
-[docs/features/13-production-readiness-operations.md](docs/features/13-production-readiness-operations.md)),
-not implied by this document's existence. What this document commits to is a real,
-private, monitored channel and a real response — not a claim that the code has already
-been through one.
+[docs/features/09-compliance-governance.md](docs/features/09-compliance-governance.md) for
+the audit half, and
+[docs/features/13-production-readiness-operations.md](docs/features/13-production-readiness-operations.md)
+for the disclosure process this file implements), not implied by this document's existence.
+What this document commits to is a real, private, monitored channel and a real response —
+not a claim that the code has already been through an independent audit.

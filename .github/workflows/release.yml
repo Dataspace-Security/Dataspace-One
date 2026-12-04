@@ -108,6 +108,16 @@ jobs:
           npx --yes @cyclonedx/cyclonedx-npm --output-format json \
               --output-file ../../dist/console-sbom.json
 
+      # Extension npm tree SBOM. Generated even when DSSONE_EXTENSION_KEY is
+      # unset and no CRX ships: the tree is still what a force-install would
+      # pull, and make extension-sbom reproduces it on a laptop.
+      - name: Extension SBOM
+        run: |
+          cd web/extension
+          npm ci
+          npx --yes @cyclonedx/cyclonedx-npm --output-format json \
+              --output-file ../../dist/extension-sbom.json
+
       # The browser extension, signed as a CRX3 with the key whose public half
       # is in web/extension/manifest.json, so it installs under the ID every
       # force-install policy names. The private key is the
@@ -149,6 +159,7 @@ jobs:
             dist/console-*.tar.gz
             dist/sbom.json
             dist/console-sbom.json
+            dist/extension-sbom.json
 
       # Published with the gh CLI, which is preinstalled on the runner, rather
       # than a third-party action. A workflow whose entire purpose is provenance

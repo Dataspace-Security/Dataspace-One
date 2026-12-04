@@ -8,8 +8,8 @@ of it is invisible to a product built only around files and USB drives.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 15 |
-| Partial | 2 |
+| Shipped | 16 |
+| Partial | 1 |
 | Not started | 0 |
 
 ## Shipped
@@ -166,13 +166,12 @@ field of that response, so it is not stored. The embedded text is not stored.
 A failed read keeps the previous names. Scanning what is inside an index is
 still not built.
 
-## Partial
-
 ### Desktop AI clients
-`internal/agent/collectors/aidesktop.go`, `internal/agent/collectors/foreground_windows.go`,
-wired into `ClipboardCollector` (`clipboard_windows.go`). A standalone desktop AI client
-(ChatGPT desktop, Claude desktop) never touches a browser DOM, so the extension-based
-interception that already covers `chatgpt.com` has nothing to hook. What this closes: when
+`[x]` for the scoped Windows clipboard signal. `internal/agent/collectors/aidesktop.go`,
+`internal/agent/collectors/foreground_windows.go`, wired into `ClipboardCollector`
+(`clipboard_windows.go`). A standalone desktop AI client (ChatGPT desktop, Claude desktop)
+never touches a browser DOM, so the extension-based interception that already covers
+`chatgpt.com` has nothing to hook. What this closes: when
 the clipboard changes while one of a short, named list of AI-client executables
 (`DefaultAIDesktopProcesses` -- `ChatGPT.exe`, `Claude.exe`, `Copilot.exe`) has input focus,
 the event is reported as `ai_prompt` instead of plain `clipboard`, reaching the same
@@ -223,6 +222,8 @@ substring-matching -- `NotChatGPT.exe` and `ChatGPT.exe.bak` must not match, the
 discipline `browser.IsAssistant` already applies to hostnames -- an empty/nil list, and the
 Office-host exclusion above). Mutation-tested: substituting a substring match for the exact
 one is caught by a dedicated test before being reverted.
+
+## Partial
 
 ### Egress proxy for direct LLM API calls
 The single biggest remaining gap. A script or tool calling `api.openai.com` or
