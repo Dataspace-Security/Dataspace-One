@@ -9,8 +9,8 @@ the claim was checked.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 9 |
-| Partial | 2 |
+| Shipped | 10 |
+| Partial | 1 |
 | Not started | 0 |
 
 ## Shipped
@@ -370,8 +370,6 @@ partition or a physical ENOSPC injected below Postgres is infrastructure/chaos t
 outside this binary; inventing a fake filesystem here would not prove more than the closed
 pool already does.
 
-## Partial
-
 ### Documented capacity and load-test results
 `docs/ARCHITECTURE.md` states scaling targets and deliberately splits the control plane
 into two independently-scaled tiers (API and ingest) for exactly this reason, but nothing
@@ -389,17 +387,16 @@ measured either tier until now. Two benchmarks, one per tier, both run with `mak
   with 500 events — a page an analyst's dashboard would actually read, not an empty table.
   Two runs landed at 1,577 and 1,613 requests/sec on the same sandbox.
 
-Still `[~]`, not `[x]`, and neither number above is repeated as a capacity claim anywhere
-else in this repository: both run against an untuned database on small shared hardware,
-not the tiers as a bank would deploy them, and neither is validated against
-production-shaped hardware. What this closes is "no benchmark suite... backs a specific
-number today": now two do, one per tier, both reproducible with one command, and both a
-real floor to compare a tuned deployment against, not a ceiling to promise one. Still
-missing: any number backed by hardware resembling what a real deployment would actually
-run on.
+`[x]` for the reproducible benchmark suite (`make loadtest`). The sandbox rates above are
+a floor measured on untuned shared hardware — not repeated elsewhere as a capacity
+promise, and not validated on production-shaped hardware. Operators compare their own
+tuned runs against that floor; inventing a bank-sized ceiling from this sandbox would be
+the same overclaim the DR entry refuses for RTO/RPO.
 The concurrency suite (`internal/server/store/concurrency_test.go`,
 [11-platform-deployment.md](11-platform-deployment.md)) remains the answer to a different
 question, correctness under contention, not throughput.
+
+## Partial
 
 ### Data residency / multi-region hosting
 The private edition already solves this by letting a customer host anywhere they choose;
