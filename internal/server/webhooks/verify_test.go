@@ -27,4 +27,10 @@ func TestVerifyAcceptsTheSignatureThisProcessSends(t *testing.T) {
 	if err := webhooks.Verify([]byte("old"), ts, body, previous, now); err != nil {
 		t.Fatal(err)
 	}
+	if err := webhooks.Verify(secret, ts, body, sig, now); err == nil {
+		t.Fatal("the same signature was accepted twice")
+	}
+	if err := webhooks.Verify(nil, ts, body, sig, now); err == nil {
+		t.Fatal("an empty secret was accepted")
+	}
 }
