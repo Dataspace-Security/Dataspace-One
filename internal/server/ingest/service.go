@@ -675,6 +675,7 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		AnsweredByTimeout: ev.Verdict.AnsweredByTimeout,
 		Redacted:          ev.Verdict.Redacted,
 		Sanitized:         ev.Verdict.Sanitized,
+		PrintStamped:      ev.PrintStamped,
 		AgentVersion:      truncate(ev.Agent.Version, 64),
 		BundleVersion:     max(0, ev.Agent.BundleVersion),
 		Evidence:          ev.Evidence,

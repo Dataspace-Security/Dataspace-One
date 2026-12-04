@@ -37,6 +37,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/isolation"
 	patchengine "github.com/dataspace-security/dssone/internal/agent/patch"
 	"github.com/dataspace-security/dssone/internal/agent/policycache"
+	"github.com/dataspace-security/dssone/internal/agent/printstamp"
 	"github.com/dataspace-security/dssone/internal/agent/procstat"
 	"github.com/dataspace-security/dssone/internal/agent/quietfim"
 	agentremote "github.com/dataspace-security/dssone/internal/agent/remote"
@@ -116,6 +117,9 @@ type Agent struct {
 	client   *client.Client
 
 	collectors []collector.Collector
+	// printStamps correlates Windows print-path stamp ACKs with spooler jobs.
+	// Nil-safe: Took returns false when unset.
+	printStamps *printstamp.Cache
 
 	started time.Time
 	// procMeter measures this process for the heartbeat's cpu_percent and
@@ -278,8 +282,11 @@ func New(opt Options) (*Agent, error) {
 		return collector.Actor{User: user, Process: "dssone-agent"}
 	}
 
+	stampCache := printstamp.NewCache(0)
 	enabled := opt.Collectors
 	if len(enabled) == 0 {
+		printCol := collectors.NewPrintCollector(actor)
+		printCol.SetStampCache(stampCache)
 		enabled = []collector.Collector{
 			collectors.NewFileCollector(opt.Config.WatchPaths, actor),
 			collectors.NewRemovableCollector(actor),
@@ -288,9 +295,15 @@ func New(opt Options) (*Agent, error) {
 			// from each client's own configuration: cloud_sync.
 			collectors.NewCloudSyncCollector(actor),
 			collectors.NewClipboardCollector(actor),
-			collectors.NewPrintCollector(actor),
+			printCol,
 			collectors.NewFIMCollector(opt.Config.FIMPaths, opt.Config.DataDir,
 				opt.Config.FIMInterval, actor),
+		}
+	} else {
+		for _, c := range enabled {
+			if pc, ok := c.(*collectors.PrintCollector); ok {
+				pc.SetStampCache(stampCache)
+			}
 		}
 	}
 
@@ -329,9 +342,10 @@ func New(opt Options) (*Agent, error) {
 			Grants: grants,
 			Log:    opt.Log,
 		}),
-		client:     api,
-		collectors: enabled,
-		patchHook:  opt.PatchRun,
+		client:      api,
+		collectors:  enabled,
+		printStamps: stampCache,
+		patchHook:   opt.PatchRun,
 
 		exceptions:        grants,
 		exceptionKick:     make(chan struct{}, 1),
@@ -517,6 +531,13 @@ func (a *Agent) Run(ctx context.Context) error {
 			}
 		})
 	}
+	// Print-path stamp ACKs (Windows named pipe). Off Windows this idles until
+	// cancel; without a loaded print processor every stamp stays false.
+	start("printstamp", func() {
+		if err := printstamp.ListenNamedPipe(ctx, a.printStamps, a.log); err != nil && ctx.Err() == nil {
+			a.log.Warn("printstamp stopped", "err", err)
+		}
+	})
 
 	// One decision worker per core, capped. Content inspection is CPU-bound and
 	// the agent's whole budget is 2% of one core averaged -- more workers would

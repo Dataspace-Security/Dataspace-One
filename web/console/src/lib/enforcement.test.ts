@@ -81,6 +81,7 @@ describe("the enforcement table", () => {
     const mark = printMark("ada@acme", "RESTRICTED");
     expect(mark.stamped).toBe(false);
     expect(mark.line).toBe("ada@acme · RESTRICTED");
+    expect(printMark("ada@acme", "RESTRICTED", true).stamped).toBe(true);
     expect(printMark("", "").line).toBe("unidentified");
   });
 

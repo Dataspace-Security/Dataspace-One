@@ -563,6 +563,9 @@ export interface EventRow {
    *  these stay false even though verdict names the action. */
   redacted?: boolean;
   sanitized?: boolean;
+  /** True only when a Windows print-path plugin confirmed the page watermark.
+   *  Absent / false means the page was not stamped. */
+  print_stamped?: boolean;
   risk_score: number;
   /** The arithmetic behind risk_score. A score an analyst cannot interrogate is
    *  a score they learn to ignore. */

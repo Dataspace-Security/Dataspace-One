@@ -80,6 +80,9 @@ type IncomingEvent struct {
 	// not the same fact as Verdict naming redact_content/sanitize_attachment.
 	Redacted  bool
 	Sanitized bool
+	// PrintStamped is true only when a print-path plugin confirmed the page
+	// watermark. False for every job without that ACK. See 0397.
+	PrintStamped bool
 
 	AgentVersion string
 	// BundleVersion is the policy bundle that decided this event, as the
@@ -184,13 +187,13 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 				datasets, justification, justification_declined,
 				destination_vid, destination_pid, approved, user_applied, fingerprints,
 				redacted, sanitized, bundle_version, unverified_mailbox, destination_account,
-				answered_by_timeout)
+				answered_by_timeout, print_stamped)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
 			        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32,
 			        $33, $34,
 			        coalesce(nullif($35::bigint, 0),
 			                 (select nullif(bundle_version, 0) from devices where id = $4)),
-			        $36, $37, $38)
+			        $36, $37, $38, $39)
 			on conflict (tenant_id, event_id, occurred_at) do nothing
 			returning id, coalesce(bundle_version, 0)`,
 			eventUUID, tenantID, ev.EventID, ev.DeviceID, ev.OccurredAt, ev.Channel, ev.Operation,
@@ -203,7 +206,7 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			nullable(ev.DestinationVID), nullable(ev.DestinationPID), ev.Approved, ev.UserApplied,
 			fingerprints, ev.Redacted, ev.Sanitized, ev.BundleVersion,
 			nullable(ev.UnverifiedMailbox), nullable(ev.DestinationAccount),
-			ev.AnsweredByTimeout,
+			ev.AnsweredByTimeout, ev.PrintStamped,
 		).Scan(&res.EventUUID, &ev.BundleVersion)
 
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -425,7 +428,10 @@ type Event struct {
 	// protocol.VerdictSummary's own comment.
 	Redacted  bool `json:"redacted,omitempty"`
 	Sanitized bool `json:"sanitized,omitempty"`
-	RiskScore int  `json:"risk_score"`
+	// PrintStamped: a print-path plugin confirmed the page watermark (0397).
+	// False / omitted means the page was not stamped.
+	PrintStamped bool `json:"print_stamped,omitempty"`
+	RiskScore    int  `json:"risk_score"`
 	// RiskFactors is the arithmetic behind RiskScore. The scorer has always
 	// produced it; until 0014 nothing kept it, so the console could only show a
 	// number an analyst had no way to argue with.
@@ -554,7 +560,7 @@ const eventColumns = `id, event_id, device_id, incident_id, occurred_at, receive
 	       (select d.device_group_id from devices d where d.id = events.device_id),
 	       coalesce(unverified_mailbox, ''), coalesce(destination_account, ''),
 	       coalesce(object_size, 0), policy_version,
-	       answered_by_timeout, coalesce(detected_type, '')`
+	       answered_by_timeout, coalesce(detected_type, ''), print_stamped`
 
 func scanEvent(rows pgx.Row) (Event, error) {
 	var e Event
@@ -566,7 +572,7 @@ func scanEvent(rows pgx.Row) (Event, error) {
 		&e.DestinationVID, &e.DestinationPID, &e.Approved, &e.UserApplied,
 		&e.Fingerprints, &e.Redacted, &e.Sanitized, &e.PolicyID,
 		&e.DeviceGroupID, &e.UnverifiedMailbox, &e.DestinationAccount, &e.ObjectSize, &e.PolicyVersion,
-		&e.AnsweredByTimeout, &e.DetectedType)
+		&e.AnsweredByTimeout, &e.DetectedType, &e.PrintStamped)
 	return e, err
 }
 

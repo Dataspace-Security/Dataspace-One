@@ -1474,8 +1474,18 @@ function EventDetail({
                 <>
                   <dt className={DETAIL_LABEL}>Page</dt>
                   <dd className="m-0 min-w-0">
-                    {printMark(event.actor_user ?? "", event.label ?? "").line}
-                    {". The page was not stamped."}
+                    {(() => {
+                      const mark = printMark(
+                        event.actor_user ?? "",
+                        event.label ?? "",
+                        event.print_stamped === true,
+                      );
+                      return `${mark.line}. ${
+                        mark.stamped
+                          ? "The page was stamped."
+                          : "The page was not stamped."
+                      }`;
+                    })()}
                   </dd>
                 </>
               ) : null}

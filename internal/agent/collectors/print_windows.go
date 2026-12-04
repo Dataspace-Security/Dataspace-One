@@ -60,11 +60,15 @@ type jobInfo1 struct {
 //
 // Printing is the analogue hole with a paper trail: the file never leaves the
 // machine over the network, so nothing but an endpoint agent can see it. What
-// is observable is the job's document name, who printed it and the page count
-// -- not the page. The job is recorded. The page is not stamped.
+// is observable is the job's document name, who printed it and the page count.
+// The page is stamped only when a print-path plugin ACKs through
+// internal/agent/printstamp; otherwise PrintStamped stays false.
 type PrintCollector struct {
-	actor func() collector.Actor
-	seen  map[uint32]time.Time
+	actor  func() collector.Actor
+	seen   map[uint32]time.Time
+	stamps interface {
+		Took(printer, document, user string, at time.Time) bool
+	}
 }
 
 func NewPrintCollector(actor func() collector.Actor) *PrintCollector {
@@ -72,6 +76,13 @@ func NewPrintCollector(actor func() collector.Actor) *PrintCollector {
 		actor = func() collector.Actor { return collector.Actor{} }
 	}
 	return &PrintCollector{actor: actor, seen: map[uint32]time.Time{}}
+}
+
+// SetStampCache wires the printstamp ACK cache. Nil keeps every job unstamped.
+func (c *PrintCollector) SetStampCache(stamps interface {
+	Took(printer, document, user string, at time.Time) bool
+}) {
+	c.stamps = stamps
 }
 
 func (c *PrintCollector) Name() string { return "print" }
@@ -106,11 +117,16 @@ func (c *PrintCollector) Run(ctx context.Context, out chan<- collector.Observati
 				}
 				c.seen[job.id] = time.Now()
 
+				user := firstNonEmpty(job.user, c.actor().User)
+				stamped := false
+				if c.stamps != nil {
+					stamped = c.stamps.Took(job.printer, job.document, user, time.Now())
+				}
 				if !collector.Emit(ctx, out, collector.Observation{
 					Channel:   collector.ChannelPrint,
 					Operation: collector.OpPrint,
 					Actor: collector.Actor{
-						User:    firstNonEmpty(job.user, c.actor().User),
+						User:    user,
 						Process: "spoolsv.exe",
 					},
 					Object: collector.Object{Path: job.document},
@@ -118,6 +134,7 @@ func (c *PrintCollector) Run(ctx context.Context, out chan<- collector.Observati
 						Kind: "printer",
 						Path: job.printer,
 					},
+					PrintStamped: stamped,
 				}) {
 					return nil
 				}

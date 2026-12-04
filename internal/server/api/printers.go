@@ -18,9 +18,14 @@ func (s *Server) handleSeenPrinters(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	stamped, err := s.db.AnyPrintStamped(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	kept := printjob.Keep(rows)
 	if kept == nil {
 		kept = []printjob.Row{}
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"printers": kept, "stamped": false})
+	writeJSON(w, r, http.StatusOK, map[string]any{"printers": kept, "stamped": stamped})
 }
