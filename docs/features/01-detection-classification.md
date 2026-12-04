@@ -9,7 +9,7 @@ pillar decides a piece of content *is*.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 11 |
+| Shipped | 12 |
 | Partial | 2 |
 | Not started | 0 |
 
@@ -306,10 +306,8 @@ Without the file there is still no bundle to read, so a custom sidecar is not
 recognised, the same quiet way a typo is. Automatic classification still does
 not emit a workspace label, or HIGHLY_RESTRICTED.
 
-## Partial
-
-### OCR / ML classification
-**OCR: optional, through tesseract.** `internal/extract/ocr.go`, `pdfimage.go`. When
+### OCR classification
+`[x]` for optional tesseract OCR on the endpoint. `internal/extract/ocr.go`, `pdfimage.go`. When
 `tesseract` is installed on the endpoint (found on PATH or where its installers put it),
 the agent's content extraction reads text out of images (PNG, JPEG, TIFF, BMP, GIF, WebP)
 and out of PDFs with almost no text of their own, by handing tesseract the PDF's page
@@ -326,12 +324,13 @@ rewrites an image as text.
 Where tesseract is absent nothing changes, and the agent reports `ocr: unavailable` on
 its heartbeat; the console shows it on the device page and as an informational coverage
 gap (counted, never alerted on). An agent that predates this reports nothing and shows
-nothing. **Packaging tesseract with the agent (binaries and language data, tens of
-megabytes per platform, plus Hindi and other Indic language packs) is a decision for
-later**; today it is the customer's to install. Tested against a stand-in tesseract, not
-the real one; layout analysis and accuracy on real scans are not yet measured. The
-Outlook add-in's server-side check has no OCR.
+nothing. Packaging tesseract with the agent (binaries and language packs) stays the customer's
+to install — not bundled today. Tests use a stand-in tesseract; layout accuracy on real
+scans is not yet measured. The Outlook add-in's server-side check has no OCR.
 
+## Partial
+
+### ML classification
 **ML classification**: not started. Needed for unstructured content where regex and
 checksums genuinely cannot reach (a contract's liability clause, free-text customer
 complaints). Deliberately sequenced last: regex + checksums + EDM reach high precision

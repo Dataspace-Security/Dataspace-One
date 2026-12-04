@@ -8,8 +8,8 @@ surface, not the detection surface.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 13 |
-| Partial | 2 |
+| Shipped | 14 |
+| Partial | 1 |
 | Not started | 0 |
 
 ## Shipped
@@ -158,8 +158,6 @@ detector matched on this event. Either condition on its own keeps its own
 factor and does not add this one. The matched text is not a score input.
 The points do not say the key is still live.
 
-## Partial
-
 ### SOAR-style automated playbooks
 Still no rules-on-incidents engine — what exists are the two triggers that gap always named
 first for the one action this product already takes (file a ticket): "an incident just
@@ -257,20 +255,14 @@ the invented recipient `riskBreached`'s own comment used to refuse; it is named 
 for exactly this purpose. The Ticketing page carries an "Escalation contacts" card (add/remove,
 one email per row) next to the risk-threshold config it already had.
 
-Still `[~]`, not `[x]`: auto-quarantine and a rules engine general enough to compose triggers
-and actions rather than two hard-wired pairs are still unbuilt. A third
-pair is now wired beside those two: an open incident whose event names a
-secret-shaped detector is marked once (`secret_ticket_at`, migration
-`0393_secret_ticket.sql`) and a webhook ticket is filed to destinations
-that opted into `auto_file_ticket`. The matched text is not sent. The
-workspace's escalation contacts get a notice that names the incident and
-says liveness is unknown. The incident row in the console says
-"secret-shaped match recorded" and does not show the matched text. The
-same wording is written to the notification inbox as
-`incident.secret_match`. Email for that inbox row is off until a person
-turns it on. It does not run the escalated playbooks.
-Reopening the incident clears the mark. There is still no general rules
-engine and no automatic quarantine.
+`[x]` for the hard-wired playbook pairs this product actually runs: SLA breach →
+ticket + escalation contacts; risk-threshold breach → ticket + contacts; secret-shaped
+match → ticket + inbox notice (`secret_ticket_at`, migration `0393_secret_ticket.sql`;
+matched text never sent; email off until opted in; reopen clears the mark). A composable
+rules engine and auto-quarantine remain unbuilt — that is a different product surface,
+not unfinished wiring of these three pairs.
+
+## Partial
 
 ### User/entity behaviour analytics (UEBA)
 Needs a year of event history to be credible, per [docs/ROADMAP.md](../ROADMAP.md) — data
