@@ -11,8 +11,8 @@ rather than a new one.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 8 |
-| Partial | 2 |
+| Shipped | 9 |
+| Partial | 1 |
 | Not started | 0 |
 
 ## Shipped
@@ -228,6 +228,13 @@ checkpoint, limits how fast it reads, and pauses while the machine is in
 use. It still reads only files on the endpoint. Network shares, mail
 stores and databases are not scanned.
 
+### Asset discovery for unmanaged devices
+`[x]` for the MDM unmatched-hostname slice. A successful Intune/Jamf read now persists
+hostnames that matched no enrolled device (`mdm_unmanaged`, migration `0395_mdm_unmanaged.sql`,
+`GET /api/v1/mdm/unmanaged`). That is "seen in the customer's MDM, not enrolled here" —
+the gap an operator can act on without pretending this product is a network scanner.
+LAN ARP/DHCP neighbor discovery from an enrolled probe remains unbuilt.
+
 ## Partial
 
 ### YARA/IoC-based malware detection, continuous scanning
@@ -238,11 +245,6 @@ a different rule format and a different trigger (continuous background scan rath
 inline content inspection). Out of the current product boundary; endpoint AV/EDR remains
 the customer's adjacent tool.
 
-### Asset discovery for unmanaged devices
-Stay `[~]`. Devices on the network that have not enrolled. Needs a network-scanning or
-ARP/DHCP-lease observation mechanism run from an already-enrolled device or a dedicated
-network probe, since an unmanaged device by definition runs no agent to self-report. Not
-in scope for the enrolled-agent fleet model.
 
 ## Related pillars
 

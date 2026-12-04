@@ -17,10 +17,12 @@
 // air-gapped private edition, where every dependency is something that has to be
 // vendored, scanned and signed off.
 //
-// AWS KMS, Azure Key Vault and PKCS#11 are not built. pki.Wrapper is a two-method
-// interface and each is a day's work, but claiming them before they have been run
-// against the real thing is the sort of half-support that turns into an
-// escalation in week two of a deployment.
+// AWS KMS is implemented in aws.go (pure HTTP + SigV4, no SDK). Azure Key Vault
+// and PKCS#11 are not built yet. pki.Wrapper is a two-method interface; claiming
+// a backend before it has been run against the real service is the sort of
+// half-support that turns into an escalation in week two of a deployment — AWS
+// ships with httptest coverage and stays Partial in the catalogue until a live
+// Encrypt/Decrypt Check has been run against a customer key.
 package kms
 
 import (

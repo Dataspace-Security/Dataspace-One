@@ -168,10 +168,14 @@ establish rather than inventing a figure.
 ## Partial
 
 ### AWS KMS / Azure Key Vault / PKCS#11 as key-manager backends
-`pki.Wrapper` is a two-method interface, and each additional backend is described in the
-README as about a day's work — the reason only HashiCorp Vault Transit is implemented is
-that claiming a backend before running it against the real service is the kind of
-half-support this codebase deliberately avoids, not that the others are hard.
+Vault Transit remains the default (`DLP_KMS_*` with `_BACKEND` unset or `vault`).
+**AWS KMS** is implemented (`internal/server/kms/aws.go`): pure HTTP + SigV4, no SDK,
+`DLP_KMS_BACKEND=aws` with `_REGION`, `_KEY`, `_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY`
+(or `_*_FILE`), optional `_ENDPOINT` for LocalStack. httptest-tested round-trip, denied vs
+unavailable, and Name() leaks no credential. Wire-up is `kmsSealer` in
+`cmd/dssone-server/main.go`. Still `[~]`: Azure Key Vault and PKCS#11 are not built, and
+AWS has not yet had a live Encrypt/Decrypt `Check` against a customer key — same honesty
+bar as claiming Vault before it was run.
 
 ### Helm charts
 Compose is the supported deployment path today; there is no cluster available to test a

@@ -162,8 +162,19 @@ func (s *Server) handleReadMDM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var matches []store.MDMMatch
+	var unmanaged []store.MDMUnmanaged
 	for _, post := range postures {
-		for _, id := range hosts[strings.ToLower(post.Hostname)] {
+		key := strings.ToLower(strings.TrimSpace(post.Hostname))
+		ids := hosts[key]
+		if len(ids) == 0 {
+			if key != "" {
+				unmanaged = append(unmanaged, store.MDMUnmanaged{
+					Hostname: key, State: post.State, OSVersion: post.OSVersion, Encrypted: post.Encrypted,
+				})
+			}
+			continue
+		}
+		for _, id := range ids {
 			matches = append(matches, store.MDMMatch{
 				DeviceID: id, State: post.State, OSVersion: post.OSVersion, Encrypted: post.Encrypted,
 			})
@@ -174,11 +185,33 @@ func (s *Server) handleReadMDM(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	if err := s.db.ReplaceMDMUnmanaged(r.Context(), p.TenantID, at, unmanaged); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	if err := s.db.NoteMDMRead(r.Context(), p.TenantID, at, len(postures), ""); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"read": len(postures), "matched": len(matches)})
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"read": len(postures), "matched": len(matches), "unmanaged": len(unmanaged),
+	})
+}
+
+func (s *Server) handleListMDMUnmanaged(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	rows, err := s.db.ListMDMUnmanaged(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if rows == nil {
+		rows = []store.MDMUnmanaged{}
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"devices": rows})
 }
 
 func (s *Server) handleDeviceMDM(w http.ResponseWriter, r *http.Request) {

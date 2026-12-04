@@ -687,6 +687,7 @@ func (s *Server) routes() {
 	s.mux.Handle("PUT /api/v1/mdm", s.authenticated(s.handlePutMDM))
 	s.mux.Handle("DELETE /api/v1/mdm", s.authenticated(s.handleDeleteMDM))
 	s.mux.Handle("POST /api/v1/mdm/read", s.authenticated(s.handleReadMDM))
+	s.mux.Handle("GET /api/v1/mdm/unmanaged", s.authenticated(s.handleListMDMUnmanaged))
 	s.mux.Handle("GET /api/v1/images", s.authenticated(s.handleGetImages))
 	s.mux.Handle("PUT /api/v1/images", s.authenticated(s.handlePutImages))
 	s.mux.Handle("DELETE /api/v1/images", s.authenticated(s.handleDeleteImages))
@@ -974,6 +975,9 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/labels", s.authenticated(s.handleListLabels))
 	s.mux.Handle("POST /api/v1/labels", s.authenticated(s.handlePutLabel))
 	s.mux.Handle("DELETE /api/v1/labels/{name}", s.authenticated(s.handleDeleteLabel))
+	s.mux.Handle("GET /api/v1/labels/vendor-maps", s.authenticated(s.handleListLabelVendorMaps))
+	s.mux.Handle("PUT /api/v1/labels/vendor-maps", s.authenticated(s.handlePutLabelVendorMap))
+	s.mux.Handle("DELETE /api/v1/labels/vendor-maps/{vendor}/{id}", s.authenticated(s.handleDeleteLabelVendorMap))
 
 	// Named destination groups; see destination_groups.go.
 	s.mux.Handle("GET /api/v1/destination-groups", s.authenticated(s.handleListDestinationGroups))

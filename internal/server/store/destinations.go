@@ -54,3 +54,53 @@ func (db *DB) PriorChannelEvents(ctx context.Context, tenantID uuid.UUID, actor,
 	})
 	return n, err
 }
+
+// ActorChannelRate returns today's event count on this channel (not including
+// an event that has not been inserted yet) and the median of daily counts over
+// the previous 14 UTC days. A thin history yields median 0 so scoring fails open.
+func (db *DB) ActorChannelRate(ctx context.Context, tenantID uuid.UUID, actor, channel string, at time.Time) (today int, median14d float64, err error) {
+	err = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		dayStart := time.Date(at.UTC().Year(), at.UTC().Month(), at.UTC().Day(), 0, 0, 0, 0, time.UTC)
+		if err := tx.QueryRow(ctx, `
+			select count(*) from events
+			where actor_user = $1 and channel = $2
+			  and occurred_at >= $3 and occurred_at < $4`,
+			actor, channel, dayStart, at).Scan(&today); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `
+			select count(*)::float8
+			from events
+			where actor_user = $1 and channel = $2
+			  and occurred_at >= $3 and occurred_at < $4
+			group by date_trunc('day', occurred_at at time zone 'UTC')
+			order by 1`,
+			actor, channel, dayStart.AddDate(0, 0, -14), dayStart)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		var days []float64
+		for rows.Next() {
+			var c float64
+			if err := rows.Scan(&c); err != nil {
+				return err
+			}
+			days = append(days, c)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(days) == 0 {
+			return nil
+		}
+		mid := len(days) / 2
+		if len(days)%2 == 0 {
+			median14d = (days[mid-1] + days[mid]) / 2
+		} else {
+			median14d = days[mid]
+		}
+		return nil
+	})
+	return today, median14d, err
+}

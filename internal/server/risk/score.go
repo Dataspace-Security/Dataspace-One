@@ -101,6 +101,15 @@ type Input struct {
 	// author judged the case worth stopping either way -- but the reason must
 	// not claim the operation was blocked when it went through.
 	Monitored bool
+
+	// ActorChannelMedian14d is this person's median daily event count on this
+	// channel over the last 14 days (excluding today). Zero means the median
+	// was not loaded or history is too thin — not "they never used this
+	// channel." ActorChannelToday is today's count including this event.
+	// Together they power the rate_deviation factor without claiming a
+	// trained UEBA baseline.
+	ActorChannelMedian14d float64
+	ActorChannelToday     int
 }
 
 // Factor is one contribution to a score, kept so the console can show the
@@ -263,6 +272,9 @@ func Score(in Input) Result {
 		factors = append(factors, Factor{"first_channel", 10,
 			"first time this person used this channel"})
 	}
+	if p, reason := rateDeviationPoints(in.ActorChannelToday, in.ActorChannelMedian14d); p > 0 {
+		factors = append(factors, Factor{"rate_deviation", p, reason})
+	}
 	if p, reason := leavingFilePoints(in.Leaving, in.FileEventsInHour); p > 0 {
 		factors = append(factors, Factor{"leaving_file_hour", p, reason})
 	}
@@ -356,6 +368,19 @@ func leavingFilePoints(leaving bool, count int) (int, string) {
 		return 0, ""
 	}
 	return 10, "20 or more file events from a person on the leaving list in the last hour"
+}
+
+// rateDeviationPoints fires when today's channel volume is at least 3× this
+// person's 14-day median daily count on that channel, and the median is at
+// least 1 (thin history fails open). Explainable, not a trained baseline.
+func rateDeviationPoints(today int, median14d float64) (int, string) {
+	if today <= 0 || median14d < 1 {
+		return 0, ""
+	}
+	if float64(today) < median14d*3 {
+		return 0, ""
+	}
+	return 10, "today's volume on this channel is at least 3× this person's 14-day median"
 }
 
 // exactMatchPoints scores confirmed hits against the tenant's own records.

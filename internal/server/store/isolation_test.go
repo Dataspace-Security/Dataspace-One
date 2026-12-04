@@ -169,7 +169,7 @@ var tenantScopedTables = []string{
 	// after matching versions it had read (0374).
 	"vuln_catalogue", "vuln_findings",
 	// Read-only Intune or Jamf posture (0375).
-	"mdm_connection", "mdm_posture",
+	"mdm_connection", "mdm_posture", "mdm_unmanaged", "label_vendor_map",
 	// A registry catalogue or a Kubernetes pod list (0379). Names only.
 	"image_source", "image_names",
 	// Managed database and managed Kubernetes names (0380). Not a package install.

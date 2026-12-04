@@ -337,11 +337,11 @@ complaints). Deliberately sequenced last: regex + checksums + EDM reach high pre
 far more cheaply.
 
 ### Data classification label interop (Microsoft Purview / Google Workspace)
-Stay `[~]`. Read and write the labels a customer already has instead of inventing a
-parallel taxonomy. Needs: a mapping table between this product's label ranks
-(Public/Internal/Confidential/Restricted) and each vendor's label IDs, and API integration
-to both read an existing label on ingest and write one back when this product's own
-detection raises the classification. Vendor Graph/Workspace API work; not started.
+Stay `[~]`. The **mapping table** now exists (`label_vendor_map`, migration
+`0396_label_vendor_map.sql`, `GET`/`PUT`/`DELETE /api/v1/labels/vendor-maps`) so a tenant
+can bind a Purview or Workspace label id to PUBLIC/INTERNAL/CONFIDENTIAL/RESTRICTED/
+HIGHLY_RESTRICTED. Live Graph/Workspace read-write on ingest is not started — mapping
+alone is not interop.
 
 ## Related pillars
 

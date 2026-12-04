@@ -73,6 +73,30 @@ func TestPublicDataOverALowRiskChannelIsLow(t *testing.T) {
 	}
 }
 
+func TestRateDeviationNeedsThreeTimesMedian(t *testing.T) {
+	base := risk.Input{Label: "PUBLIC", Channel: "clipboard", Verdict: "log", ActorChannelToday: 9, ActorChannelMedian14d: 3}
+	got := risk.Score(base)
+	found := false
+	for _, f := range got.Factors {
+		if f.Name == "rate_deviation" {
+			found = true
+			if f.Points != 10 {
+				t.Fatalf("points = %d", f.Points)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("expected rate_deviation at 3× median")
+	}
+	base.ActorChannelToday = 8
+	got = risk.Score(base)
+	for _, f := range got.Factors {
+		if f.Name == "rate_deviation" {
+			t.Fatal("8 is under 3×3; should not fire")
+		}
+	}
+}
+
 // ai_response carries the same weight as ai_prompt (score.go's own comment
 // explains why: the data left the organisation's control the moment it
 // rendered, same as a prompt leaving it the moment it was sent). Scored

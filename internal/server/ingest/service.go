@@ -492,7 +492,8 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 			}
 		}
 
-		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged, leaving, aiPromptsIncludingThis(ctx, s, device.TenantID, incoming), destinationsInWindow(ctx, s, device.TenantID, incoming), firstDestination(ctx, s, device.TenantID, incoming), firstChannel(ctx, s, device.TenantID, incoming), leavingFileEvents(ctx, s, device.TenantID, incoming, leaving), consumerAI(ctx, s, device.TenantID, incoming), mcpname.Listed(mcpname.Base(incoming.ActorProcess), mcpNames)))
+		todayCh, medianCh := actorChannelRate(ctx, s, device.TenantID, incoming)
+		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged, leaving, aiPromptsIncludingThis(ctx, s, device.TenantID, incoming), destinationsInWindow(ctx, s, device.TenantID, incoming), firstDestination(ctx, s, device.TenantID, incoming), firstChannel(ctx, s, device.TenantID, incoming), leavingFileEvents(ctx, s, device.TenantID, incoming, leaving), consumerAI(ctx, s, device.TenantID, incoming), mcpname.Listed(mcpname.Base(incoming.ActorProcess), mcpNames), todayCh, medianCh))
 		if err != nil {
 			// A storage failure is ours, not the agent's. Do not acknowledge
 			// it: the agent keeps the event spooled and tries again.
@@ -831,27 +832,42 @@ func secretMatch(matches []protocol.MatchSummary) bool {
 	return false
 }
 
-func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, privileged, leaving PrivilegedUsers, aiPrompts, destinations int, first, firstCh bool, fileEvents int, consumer, mcp bool) store.ScoreFunc {
+func actorChannelRate(ctx context.Context, s *Service, tenantID uuid.UUID, ev store.IncomingEvent) (today int, median float64) {
+	actor := strings.TrimSpace(ev.ActorUser)
+	if actor == "" || !risk.CountsAsFirstChannel(ev.Channel) {
+		return 0, 0
+	}
+	n, med, err := s.db.ActorChannelRate(ctx, tenantID, actor, strings.ToLower(ev.Channel), ev.OccurredAt)
+	if err != nil {
+		return 0, 0
+	}
+	// Include the event being scored in today's count.
+	return n + 1, med
+}
+
+func scorerFor(ev store.IncomingEvent, raw protocol.Event, hours WorkingHours, privileged, leaving PrivilegedUsers, aiPrompts, destinations int, first, firstCh bool, fileEvents int, consumer, mcp bool, channelToday int, channelMedian float64) store.ScoreFunc {
 	return func(eventCount int) (int, json.RawMessage) {
 		result := risk.Score(risk.Input{
-			Label:                ev.Label,
-			Channel:              ev.Channel,
-			Destination:          ev.DestinationKind,
-			Verdict:              ev.Verdict,
-			Monitored:            !ev.Enforced,
-			EventCount:           eventCount,
-			ExactRecords:         datasetRecords(raw.Datasets),
-			OffHours:             hours.IsOutside(ev.OccurredAt),
-			PrivilegedUser:       privileged.Matches(ev.ActorUser),
-			Leaving:              leaving.Matches(ev.ActorUser),
-			AIPromptsInHour:      aiPrompts,
-			DestinationsInWindow: destinations,
-			FirstDestination:     first,
-			FirstChannel:         firstCh,
-			FileEventsInHour:     fileEvents,
-			SecretMatch:          secretMatch(raw.Matches),
-			ConsumerAI:           consumer,
-			MCPProcess:           mcp,
+			Label:                 ev.Label,
+			Channel:               ev.Channel,
+			Destination:           ev.DestinationKind,
+			Verdict:               ev.Verdict,
+			Monitored:             !ev.Enforced,
+			EventCount:            eventCount,
+			ExactRecords:          datasetRecords(raw.Datasets),
+			OffHours:              hours.IsOutside(ev.OccurredAt),
+			PrivilegedUser:        privileged.Matches(ev.ActorUser),
+			Leaving:               leaving.Matches(ev.ActorUser),
+			AIPromptsInHour:       aiPrompts,
+			DestinationsInWindow:  destinations,
+			FirstDestination:      first,
+			FirstChannel:          firstCh,
+			FileEventsInHour:      fileEvents,
+			SecretMatch:           secretMatch(raw.Matches),
+			ConsumerAI:            consumer,
+			MCPProcess:            mcp,
+			ActorChannelToday:     channelToday,
+			ActorChannelMedian14d: channelMedian,
 		})
 
 		// Marshalling cannot fail for this shape, and a scoring error must not
