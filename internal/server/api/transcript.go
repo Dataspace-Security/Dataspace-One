@@ -46,8 +46,10 @@ func (s *Server) handlePutAITranscriptSetting(w http.ResponseWriter, r *http.Req
 	if !in.Enabled {
 		detail["purged"] = true // SetAITranscript deletes kept bodies on opt-out
 	}
+	published := s.republishAgentBundle(r.Context(), p.TenantID, p.UserID)
+	detail["bundle_published"] = published
 	s.auditOn(r, p, "ai_transcript.put", "ai_transcript", p.TenantID.String(), detail)
-	writeJSON(w, r, http.StatusOK, map[string]any{"enabled": in.Enabled})
+	writeJSON(w, r, http.StatusOK, map[string]any{"enabled": in.Enabled, "bundle_published": published})
 }
 
 func (s *Server) handleEventTranscript(w http.ResponseWriter, r *http.Request) {
