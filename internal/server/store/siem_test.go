@@ -192,7 +192,7 @@ func TestLeasingReturnsTheCurrentCursor(t *testing.T) {
 
 	want := time.Now().Add(-3 * time.Hour).UTC().Truncate(time.Millisecond)
 	wantID := store.NewID()
-	if err := testDB.AdvanceSIEMCursor(ctx, tenant.ID, dest.ID, want, wantID, 4); err != nil {
+	if err := testDB.AdvanceSIEMCursor(ctx, tenant.ID, dest.ID, want, wantID, 4, ""); err != nil {
 		t.Fatalf("advance: %v", err)
 	}
 
@@ -222,7 +222,7 @@ func TestAdvancingTheCursorClearsTheFailureState(t *testing.T) {
 		t.Fatal("a delivery failure was not recorded; the console would show a healthy feed that is sending nothing")
 	}
 
-	if err := testDB.AdvanceSIEMCursor(ctx, tenant.ID, dest.ID, time.Now(), store.NewID(), 7); err != nil {
+	if err := testDB.AdvanceSIEMCursor(ctx, tenant.ID, dest.ID, time.Now(), store.NewID(), 7, ""); err != nil {
 		t.Fatalf("advance: %v", err)
 	}
 

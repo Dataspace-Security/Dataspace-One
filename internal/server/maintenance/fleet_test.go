@@ -417,7 +417,7 @@ func (f *fleetEnv) destination(t *testing.T, tenant store.Tenant, name string) s
 // the last event it managed to send.
 func (f *fleetEnv) advance(t *testing.T, tenant store.Tenant, id uuid.UUID, at time.Time) {
 	t.Helper()
-	if err := f.db.AdvanceSIEMCursor(context.Background(), tenant.ID, id, at, store.NewID(), 1); err != nil {
+	if err := f.db.AdvanceSIEMCursor(context.Background(), tenant.ID, id, at, store.NewID(), 1, ""); err != nil {
 		t.Fatalf("advance cursor: %v", err)
 	}
 }
