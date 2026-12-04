@@ -469,7 +469,7 @@ func main() {
 		"directory for encrypted backup files; needs DLP_BACKUP_TENANT_ID with -backup/-backup-list "+
 			"(or set DLP_BACKUP_DIR; default /var/backups/dssone)")
 	flag.BoolVar(&cfg.backupRun, "backup", false,
-		"run a backup of the tenant named by -backup-tenant-id and exit; needs DLP_BACKUP_DIR and DLP_BACKUP_TENANT_ID")
+		"run an encrypted dump of the whole database named by DLP_DATABASE_URL (tenant id authorises who may list it; not a per-tenant extract); needs DLP_BACKUP_DIR and DLP_BACKUP_TENANT_ID")
 	flag.BoolVar(&cfg.backupList, "backup-list", false,
 		"list existing backups for the tenant named by -backup-tenant-id and exit")
 	flag.StringVar(&cfg.backupVerifyPath, "backup-verify", "",
@@ -1226,6 +1226,8 @@ func run(cfg config, log *slog.Logger) error {
 			VendorRoots:            patchVendorRoots,
 			RequireVendorSignature: cfg.patchRequireVendorSignature,
 			VendorRootsFile:        cfg.patchVendorRootsFile,
+			// F1: refuse object writes when a tenant pin names another region.
+			HomeRegion: cfg.region,
 		})
 		if err != nil {
 			return fmt.Errorf("start patch control plane: %w", err)

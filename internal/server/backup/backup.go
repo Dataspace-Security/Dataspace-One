@@ -1,10 +1,19 @@
 // Package backup creates, verifies and restores encrypted, signed SQL
-// dumps of a tenant's database.
+// dumps of the deployment database.
 //
-// Backups are written under the configured directory (default /var/backups/dssone)
-// as <backup-id>.sql.enc files, encrypted with the deployment KEK via pki.Sealer
-// (AES-256-GCM) and signed with the patch bundle-signing key.  A manifest row
-// in backup_manifests tracks each backup's metadata.
+// Honesty about tenancy (F2): pg_dump cannot filter one workspace out of a
+// shared Postgres catalogue. The tenantID on a manifest authorises who may
+// request and list the backup; the dump itself is the whole database named by
+// DLP_DATABASE_URL. Callers that need a single-tenant extract must use DSAR
+// export until a logical per-tenant exporter exists — labelling a whole-DB
+// dump as "per-tenant" was the earlier defect.
+//
+// Safety: dumps are written under the configured directory (default
+// /var/backups/dssone) as <backup-id>.sql.enc, encrypted with the deployment
+// KEK (pki.Sealer) and signed with the patch bundle-signing key. Temp
+// plaintext never lands in the shared OS temp dir. Restore and verify check
+// the signature before trusting the bytes, and psql/pg_dump always use the
+// full connection URL so ambient PG* settings cannot target another server.
 package backup
 
 import (
@@ -49,7 +58,7 @@ type VerifyResult struct {
 	Error     error
 }
 
-// Service manages encrypted, signed backups of a tenant's database.
+// Service manages encrypted, signed backups of the deployment database.
 type Service struct {
 	db     *store.DB
 	sealer pki.Sealer
@@ -62,10 +71,9 @@ func New(db *store.DB, sealer pki.Sealer, signer *pki.SigningKey, dir string) *S
 	return &Service{db: db, sealer: sealer, signer: signer, dir: dir}
 }
 
-// RunBackup creates an encrypted, signed backup of the tenant's database.
-//
-// Steps: create manifest row, pg_dump, encrypt with AEAD, sign, store,
-// update manifest, prune expired, prune if disk is low.
+// RunBackup creates an encrypted, signed dump of the database named by
+// DLP_DATABASE_URL. tenantID is recorded on the manifest for access control
+// (who may list this backup); it does not filter the dump to one tenant.
 func (s *Service) RunBackup(ctx context.Context, tenantID, userID uuid.UUID) (*BackupManifest, error) {
 	if s.sealer == nil {
 		return nil, errors.New("backup: no sealer configured")
@@ -74,14 +82,12 @@ func (s *Service) RunBackup(ctx context.Context, tenantID, userID uuid.UUID) (*B
 		return nil, errors.New("backup: no signing key configured")
 	}
 
-	dbURL := os.Getenv("DLP_DATABASE_URL")
+	dbURL := strings.TrimSpace(os.Getenv("DLP_DATABASE_URL"))
 	if dbURL == "" {
 		return nil, errors.New("backup: DLP_DATABASE_URL not set")
 	}
-
-	dbName, err := databaseName(dbURL)
-	if err != nil {
-		return nil, fmt.Errorf("backup: parse database name: %w", err)
+	if _, err := url.Parse(dbURL); err != nil {
+		return nil, fmt.Errorf("backup: parse DLP_DATABASE_URL: %w", err)
 	}
 
 	backupID := fmt.Sprintf("%s-%s", time.Now().Format("20060102-150405"), uuid.New().String()[:8])
@@ -104,7 +110,6 @@ func (s *Service) RunBackup(ctx context.Context, tenantID, userID uuid.UUID) (*B
 		Status:         "complete",
 	}
 
-	// Insert manifest row.
 	if err := s.db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 			insert into backup_manifests
@@ -117,57 +122,61 @@ func (s *Service) RunBackup(ctx context.Context, tenantID, userID uuid.UUID) (*B
 		return nil, fmt.Errorf("backup: insert manifest: %w", err)
 	}
 
-	// Run pg_dump to a temp file.
-	tmpFile := filepath.Join(os.TempDir(), fmt.Sprintf("dssone-backup-%s.sql", backupID))
-	cmd := exec.CommandContext(ctx, "pg_dump", "--format=plain", "--no-owner", "--no-acl", dbName)
-	outFile, err := os.Create(tmpFile)
+	if err := os.MkdirAll(s.dir, 0o700); err != nil {
+		return nil, fmt.Errorf("backup: create directory: %w", err)
+	}
+
+	// Plaintext temp under the backup dir (0700), never the shared OS temp.
+	tmpFile, err := os.CreateTemp(s.dir, "dssone-backup-*.sql")
 	if err != nil {
 		return nil, fmt.Errorf("backup: create temp file: %w", err)
 	}
-	cmd.Stdout = outFile
-	cmd.Stderr = os.Stderr
+	tmpPath := tmpFile.Name()
+	_ = tmpFile.Chmod(0o600)
+	defer func() {
+		_ = os.Remove(tmpPath)
+	}()
 
+	cmd := exec.CommandContext(ctx, "pg_dump",
+		"--format=plain", "--no-owner", "--no-acl",
+		"--dbname="+dbURL)
+	cmd.Stdout = tmpFile
+	cmd.Stderr = os.Stderr
 	if runErr := cmd.Run(); runErr != nil {
-		outFile.Close()
-		os.Remove(tmpFile)
+		_ = tmpFile.Close()
 		_ = s.db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 			_, _ = tx.Exec(ctx, `update backup_manifests set status = 'error' where id = $1`, manifest.ID)
 			return nil
 		})
 		return nil, fmt.Errorf("backup: pg_dump failed: %w", runErr)
 	}
-	outFile.Close()
+	if err := tmpFile.Close(); err != nil {
+		return nil, fmt.Errorf("backup: close temp: %w", err)
+	}
 
-	plaintext, err := os.ReadFile(tmpFile)
-	os.Remove(tmpFile)
+	plaintext, err := os.ReadFile(tmpPath)
 	if err != nil {
 		return nil, fmt.Errorf("backup: read dump: %w", err)
 	}
+	_ = os.Remove(tmpPath)
 
 	checksum := sha256.Sum256(plaintext)
 	manifest.Checksum = hex.EncodeToString(checksum[:])
 
-	// Encrypt with AEAD sealer.
 	sealed, err := s.sealer.Seal(ctx, plaintext)
 	if err != nil {
 		return nil, fmt.Errorf("backup: encrypt: %w", err)
 	}
 
-	// Sign the encrypted bytes.
 	sig := s.signer.Sign(sealed)
 	manifest.Signature = hex.EncodeToString(sig)
 
-	// Write encrypted backup file.
-	if err := os.MkdirAll(s.dir, 0o700); err != nil {
-		return nil, fmt.Errorf("backup: create directory: %w", err)
-	}
 	backupPath := filepath.Join(s.dir, fmt.Sprintf("%s.sql.enc", backupID))
 	if err := os.WriteFile(backupPath, sealed, 0o600); err != nil {
 		return nil, fmt.Errorf("backup: write file: %w", err)
 	}
 	manifest.SizeBytes = int64(len(sealed))
 
-	// Update manifest with final values.
 	if err := s.db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 			update backup_manifests
@@ -179,12 +188,9 @@ func (s *Service) RunBackup(ctx context.Context, tenantID, userID uuid.UUID) (*B
 		return nil, fmt.Errorf("backup: update manifest: %w", err)
 	}
 
-	// Prune expired backups.
 	if pruneErr := s.prune(ctx); pruneErr != nil {
 		fmt.Fprintf(os.Stderr, "backup: prune: %v\n", pruneErr)
 	}
-
-	// Low-disk prune: if free space < 10%, delete oldest backups.
 	if needsPrune(s.dir) {
 		if dpErr := s.pruneOldest(ctx); dpErr != nil {
 			fmt.Fprintf(os.Stderr, "backup: disk prune: %v\n", dpErr)
@@ -225,62 +231,98 @@ func (s *Service) ListBackups(ctx context.Context, tenantID uuid.UUID) ([]Backup
 	return out, err
 }
 
-// VerifyBackup decrypts a backup file and verifies its integrity.
-//
-// Decryption failure or a bad checksum returns a VerifyResult with Valid=false
-// and the error set, never a Go error.
+// VerifyBackup decrypts a backup, checks its ed25519 signature against the
+// deployment signing key, and verifies the plaintext SHA-256 when a matching
+// manifest row exists.
 func (s *Service) VerifyBackup(ctx context.Context, path string) (*VerifyResult, error) {
-	data, err := os.ReadFile(path)
+	if s.sealer == nil {
+		return &VerifyResult{Valid: false, Error: errors.New("no sealer configured")}, nil
+	}
+	if s.signer == nil {
+		return &VerifyResult{Valid: false, Error: errors.New("no signing key configured")}, nil
+	}
+
+	sealed, err := os.ReadFile(path)
 	if err != nil {
 		return &VerifyResult{Valid: false, Error: fmt.Errorf("read backup: %w", err)}, nil
 	}
 
-	plaintext, err := s.sealer.Open(ctx, data)
+	backupID := strings.TrimSuffix(filepath.Base(path), ".sql.enc")
+	var wantSig, wantChecksum string
+	_ = s.db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select coalesce(signature, ''), coalesce(checksum, '')
+			from backup_manifests where backup_id = $1`, backupID,
+		).Scan(&wantSig, &wantChecksum)
+	})
+
+	// When no manifest signature is stored (legacy row), refuse rather than
+	// claim integrity we cannot prove.
+	if wantSig == "" {
+		return &VerifyResult{Valid: false, Error: errors.New("no signature on manifest; refuse to verify")}, nil
+	}
+	sig, decErr := hex.DecodeString(wantSig)
+	if decErr != nil || pki.Verify(s.signer.Public, sealed, sig) != nil {
+		return &VerifyResult{Valid: false, Error: errors.New("signature does not verify")}, nil
+	}
+
+	plaintext, err := s.sealer.Open(ctx, sealed)
 	if err != nil {
 		return &VerifyResult{Valid: false, Error: fmt.Errorf("decrypt: %w", err)}, nil
 	}
 
 	cs := sha256.Sum256(plaintext)
-	return &VerifyResult{
-		Valid:     true,
-		SizeBytes: int64(len(plaintext)),
-		Checksum:  hex.EncodeToString(cs[:]),
-	}, nil
+	got := hex.EncodeToString(cs[:])
+	if wantChecksum != "" && wantChecksum != got {
+		return &VerifyResult{Valid: false, Error: errors.New("checksum mismatch")}, nil
+	}
+	return &VerifyResult{Valid: true, SizeBytes: int64(len(plaintext)), Checksum: got}, nil
 }
 
-// RestoreBackup decrypts a backup file and pipes the SQL into psql.
-//
-// The passphrase parameter is reserved for future passphrase-based backup
-// encryption; the current implementation uses the deployment KEK (pki.Sealer)
-// for all encryption and ignores this argument.
+// RestoreBackup decrypts a backup after verifying its signature, then pipes
+// the SQL into psql using the full DLP_DATABASE_URL. The passphrase argument
+// is refused if non-empty: encryption is the deployment KEK only; accepting
+// a passphrase that is ignored would pretend a second factor exists.
 func (s *Service) RestoreBackup(ctx context.Context, path, passphrase string) error {
 	if s.sealer == nil {
 		return errors.New("backup: no sealer configured")
 	}
+	if s.signer == nil {
+		return errors.New("backup: no signing key configured")
+	}
+	if strings.TrimSpace(passphrase) != "" {
+		return errors.New("backup: passphrase encryption is not implemented; unset DLP_BACKUP_PASSPHRASE and rely on the deployment KEK")
+	}
 
-	data, err := os.ReadFile(path)
+	dbURL := strings.TrimSpace(os.Getenv("DLP_DATABASE_URL"))
+	if dbURL == "" {
+		return errors.New("backup: DLP_DATABASE_URL not set")
+	}
+	if _, err := url.Parse(dbURL); err != nil {
+		return fmt.Errorf("backup: parse DLP_DATABASE_URL: %w", err)
+	}
+
+	res, err := s.VerifyBackup(ctx, path)
+	if err != nil {
+		return err
+	}
+	if res == nil || !res.Valid {
+		if res != nil && res.Error != nil {
+			return fmt.Errorf("backup: verify failed: %w", res.Error)
+		}
+		return errors.New("backup: verify failed")
+	}
+
+	sealed, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("backup: read file: %w", err)
 	}
-
-	plaintext, err := s.sealer.Open(ctx, data)
+	plaintext, err := s.sealer.Open(ctx, sealed)
 	if err != nil {
 		return fmt.Errorf("backup: decrypt: %w", err)
 	}
 
-	_ = passphrase // reserved for future use
-
-	dbURL := os.Getenv("DLP_DATABASE_URL")
-	if dbURL == "" {
-		return errors.New("backup: DLP_DATABASE_URL not set")
-	}
-
-	dbName, err := databaseName(dbURL)
-	if err != nil {
-		return fmt.Errorf("backup: parse database name: %w", err)
-	}
-
-	cmd := exec.CommandContext(ctx, "psql", "--dbname="+dbName, "-f", "-")
+	cmd := exec.CommandContext(ctx, "psql", "--dbname="+dbURL, "-v", "ON_ERROR_STOP=1", "-f", "-")
 	cmd.Stdin = strings.NewReader(string(plaintext))
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -316,7 +358,7 @@ func (s *Service) prune(ctx context.Context) error {
 		var expired []expiredRow
 		for rows.Next() {
 			var e expiredRow
-			if err := rows.Scan(&e.id, &e.tenantID, &e.backupID); err != nil {
+			if err := rows.Scan(&e.id, &e.tenantID, &e.backupID, new(time.Time)); err != nil {
 				return err
 			}
 			expired = append(expired, e)
@@ -325,7 +367,6 @@ func (s *Service) prune(ctx context.Context) error {
 			return err
 		}
 
-		// Count remaining complete backups per tenant.
 		counts := map[uuid.UUID]int{}
 		cr, err := tx.Query(ctx, `
 			select tenant_id, count(*) from backup_manifests
@@ -385,13 +426,4 @@ func (s *Service) pruneOldest(ctx context.Context) error {
 		}
 		return nil
 	})
-}
-
-// databaseName extracts the database name from a Postgres connection URL.
-func databaseName(databaseURL string) (string, error) {
-	u, err := url.Parse(databaseURL)
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimPrefix(u.Path, "/"), nil
 }

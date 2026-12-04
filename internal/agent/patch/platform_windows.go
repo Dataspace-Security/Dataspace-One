@@ -450,12 +450,14 @@ func (w *Windows) install(ctx context.Context, p manifest.Package, file string) 
 		logPath = w.msiLog(p, "")
 		code, res = runInstaller(ctx, filepath.Join(sys, "msiexec.exe"), "/i", file, "/qn", "/norestart", "/l*v", logPath)
 	case manifest.KindDriver:
-		code, res = runInstaller(ctx, filepath.Join(sys, "pnputil.exe"), "/add-driver", file, "/install")
+		// P1: real Windows inventory never emits driver items, so a successful
+		// pnputil install would still verify as failed and can auto-pause rings.
+		// Refuse until driver inventory exists; do not install what we cannot prove.
+		return Result{State: "failed", ExitCode: -1, Detail: "driver installs are refused until Windows driver inventory is implemented"}
 	case manifest.KindFirmware:
-		if _, why := channelInventory(p); why != "" {
-			return Result{State: "failed", ExitCode: -1, Detail: why}
-		}
-		code, res = runInstaller(ctx, file, p.Firmware.Args...)
+		// P2: beforeWrite also refuses when FirmwareImage is missing; refuse
+		// here too so a path that skips recovery cannot flash.
+		return Result{State: "failed", ExitCode: -1, Detail: "firmware installs are refused: this agent cannot read or hold the current firmware image"}
 	case manifest.KindFeature:
 		if _, why := channelInventory(p); why != "" {
 			return Result{State: "failed", ExitCode: -1, Detail: why}
