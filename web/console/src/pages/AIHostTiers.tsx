@@ -171,7 +171,11 @@ export function AIHostTiers({
         <p className="text-sm text-muted-foreground">
           Destinations named on an AI prompt or response this workspace already recorded. A host the agent never saw is not listed.
         </p>
-        {(seen.data?.hosts ?? []).length === 0 ? (
+        {seen.error && !seen.data ? (
+          <p className="text-sm text-muted-foreground">{seen.error}</p>
+        ) : seen.loading && !seen.data ? (
+          <p className="text-sm text-muted-foreground">Loading hosts…</p>
+        ) : (seen.data?.hosts ?? []).length === 0 ? (
           <p className="text-sm text-muted-foreground">No AI host has been recorded yet.</p>
         ) : (
           <ul className="text-sm">

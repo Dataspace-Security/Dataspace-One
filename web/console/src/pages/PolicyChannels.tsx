@@ -254,13 +254,19 @@ function PrintersSeen({ onUnauthenticated }: { onUnauthenticated: () => void }) 
       <h2 className="m-0 text-sm font-medium">Printers already seen</h2>
       <p className="m-0 text-[13px] text-foreground-secondary">
         Printers named on a print event.{" "}
-        {stamped
-          ? "A page was stamped on at least one job."
-          : "The page was not stamped."}{" "}
+        {seen.data
+          ? stamped
+            ? "A page was stamped on at least one job."
+            : "The page was not stamped."
+          : "Checking whether a page was stamped…"}{" "}
         A printer the agent never reported is absent. macOS and Linux do not see
         print jobs.
       </p>
-      {rows.length === 0 ? (
+      {seen.error && !seen.data ? (
+        <p className="m-0 text-[13px] text-foreground-secondary">{seen.error}</p>
+      ) : seen.loading && !seen.data ? (
+        <p className="m-0 text-[13px] text-foreground-secondary">Loading printers…</p>
+      ) : rows.length === 0 ? (
         <p className="m-0 text-[13px] text-foreground-secondary">No printer has been recorded.</p>
       ) : (
         <ul className="m-0 list-none p-0 text-[13px]">
