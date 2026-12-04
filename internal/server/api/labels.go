@@ -133,3 +133,80 @@ func (s *Server) handleDeleteLabel(w http.ResponseWriter, r *http.Request) {
 	s.auditOn(r, p, "label.delete", "label", name, nil)
 	writeJSON(w, r, http.StatusOK, map[string]any{"deleted": name})
 }
+
+var vendorLabelRanks = map[string]bool{
+	"PUBLIC": true, "INTERNAL": true, "CONFIDENTIAL": true,
+	"RESTRICTED": true, "HIGHLY_RESTRICTED": true,
+}
+
+type putVendorLabelRequest struct {
+	Vendor        string `json:"vendor"`
+	VendorLabelID string `json:"vendor_label_id"`
+	RankName      string `json:"rank_name"`
+}
+
+func (s *Server) handleListLabelVendorMaps(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	rows, err := s.db.ListLabelVendorMaps(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if rows == nil {
+		rows = []store.LabelVendorMap{}
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"maps": rows})
+}
+
+func (s *Server) handlePutLabelVendorMap(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	var req putVendorLabelRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	vendor := strings.ToLower(strings.TrimSpace(req.Vendor))
+	if vendor != "purview" && vendor != "workspace" {
+		writeError(w, r, http.StatusBadRequest, "vendor must be purview or workspace")
+		return
+	}
+	id := strings.TrimSpace(req.VendorLabelID)
+	if id == "" || len(id) > 200 {
+		writeError(w, r, http.StatusBadRequest, "vendor_label_id is required (at most 200 characters)")
+		return
+	}
+	rank := strings.ToUpper(strings.TrimSpace(req.RankName))
+	if !vendorLabelRanks[rank] {
+		writeError(w, r, http.StatusBadRequest, "rank_name must be a built-in label rank")
+		return
+	}
+	row := store.LabelVendorMap{Vendor: vendor, VendorLabelID: id, RankName: rank}
+	if err := s.db.PutLabelVendorMap(r.Context(), p.TenantID, row); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "label.vendor_map.put", "label_vendor", vendor+":"+id, map[string]any{"rank": rank})
+	writeJSON(w, r, http.StatusOK, row)
+}
+
+func (s *Server) handleDeleteLabelVendorMap(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	vendor := r.PathValue("vendor")
+	id := r.PathValue("id")
+	if err := s.db.DeleteLabelVendorMap(r.Context(), p.TenantID, vendor, id); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "label.vendor_map.delete", "label_vendor", vendor+":"+id, nil)
+	writeJSON(w, r, http.StatusOK, map[string]any{"deleted": true})
+}

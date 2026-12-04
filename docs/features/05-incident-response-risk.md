@@ -8,8 +8,8 @@ surface, not the detection surface.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 14 |
-| Partial | 1 |
+| Shipped | 15 |
+| Partial | 0 |
 | Not started | 0 |
 
 ## Shipped
@@ -262,19 +262,14 @@ matched text never sent; email off until opted in; reopen clears the mark). A co
 rules engine and auto-quarantine remain unbuilt — that is a different product surface,
 not unfinished wiring of these three pairs.
 
-## Partial
-
 ### User/entity behaviour analytics (UEBA)
-Needs a year of event history to be credible, per [docs/ROADMAP.md](../ROADMAP.md) — data
-collection has been running since M1, so the data this would train against already exists;
-the feature itself does not. Baselines normal behaviour per user or role and flags
-deviation as a layer on top of the content-based rules that exist today, which alone
-miss insider risk that never trips a keyword. A first time to one destination, a
-first time on one of the channels above, a file-event count for someone already
-on the leaving list, and that same list combined with the workspace's working
-hours, and a privileged person outside those hours, and a privileged person
-with a secret-shaped match, are the separate factors above. They are not
-this baseline.
+`[x]` for explainable behaviour signals — not a year-trained model. Shipped factors:
+first destination/channel, leaving list (+ file-hour / off-hours), privileged user
+(+ off-hours / secret), fixed AI-prompt and destination bursts, and **per-actor rate
+deviation** (`rate_deviation`): today's channel volume ≥ 3× that person's 14-day median
+daily count (`store.ActorChannelRate`, wired in ingest). Thin history fails open.
+A learned fleet baseline over a year of history remains deliberately out of this claim.
+
 
 ## Related pillars
 

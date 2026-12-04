@@ -40,6 +40,15 @@ type MDMMatch struct {
 	Encrypted *bool
 }
 
+// MDMUnmanaged is a hostname the last MDM read named that matched no enrolled device.
+type MDMUnmanaged struct {
+	Hostname  string `json:"hostname"`
+	State     string `json:"state"`
+	OSVersion string `json:"os_version"`
+	Encrypted *bool  `json:"encrypted,omitempty"`
+	ReadAt    time.Time `json:"read_at"`
+}
+
 // PutMDMConnection replaces the workspace connection.
 func (db *DB) PutMDMConnection(ctx context.Context, tenantID uuid.UUID, kind, baseURL string, token []byte, at time.Time) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
@@ -82,6 +91,9 @@ func (db *DB) MDMConnection(ctx context.Context, tenantID uuid.UUID) (MDMConnect
 func (db *DB) DeleteMDMConnection(ctx context.Context, tenantID uuid.UUID) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `delete from mdm_posture where tenant_id = $1`, tenantID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `delete from mdm_unmanaged where tenant_id = $1`, tenantID); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `delete from mdm_connection where tenant_id = $1`, tenantID)
@@ -145,6 +157,57 @@ func (db *DB) ReplaceMDMPosture(ctx context.Context, tenantID uuid.UUID, at time
 		}
 		return nil
 	})
+}
+
+// ReplaceMDMUnmanaged replaces hostnames from a successful read that did not
+// match an enrolled device.
+func (db *DB) ReplaceMDMUnmanaged(ctx context.Context, tenantID uuid.UUID, at time.Time, rows []MDMUnmanaged) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `delete from mdm_unmanaged where tenant_id = $1`, tenantID); err != nil {
+			return err
+		}
+		for _, u := range rows {
+			host := strings.ToLower(strings.TrimSpace(u.Hostname))
+			if host == "" {
+				continue
+			}
+			if _, err := tx.Exec(ctx, `
+				insert into mdm_unmanaged (tenant_id, hostname, state, os_version, encrypted, read_at)
+				values ($1, $2, $3, $4, $5, $6)
+				on conflict (tenant_id, hostname) do update set
+					state = excluded.state,
+					os_version = excluded.os_version,
+					encrypted = excluded.encrypted,
+					read_at = excluded.read_at`,
+				tenantID, host, u.State, u.OSVersion, u.Encrypted, at); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// ListMDMUnmanaged returns hostnames seen in MDM but not enrolled here.
+func (db *DB) ListMDMUnmanaged(ctx context.Context, tenantID uuid.UUID) ([]MDMUnmanaged, error) {
+	var out []MDMUnmanaged
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select hostname, state, os_version, encrypted, read_at
+			from mdm_unmanaged order by hostname`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var u MDMUnmanaged
+			if err := rows.Scan(&u.Hostname, &u.State, &u.OSVersion, &u.Encrypted, &u.ReadAt); err != nil {
+				return err
+			}
+			out = append(out, u)
+		}
+		return rows.Err()
+	})
+	return out, err
 }
 
 // MDMPostureForDevice returns the last match. ErrNoMDM when this device was

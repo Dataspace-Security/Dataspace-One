@@ -108,8 +108,7 @@ count alone. A webhook destination is refused there, since its only test would b
 
 ### Label interop with Purview/Workspace
 Stay `[~]`. Covered in [01-detection-classification.md](01-detection-classification.md).
-Reading and writing a customer's existing sensitivity labels rather than this product
-inventing a parallel taxonomy — vendor API work, not started.
+Vendor→rank mapping API is shipped; live Purview/Workspace sync is not.
 
 ## Related pillars
 

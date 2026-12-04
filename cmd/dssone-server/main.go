@@ -1704,18 +1704,20 @@ func sealerFrom(slot keySlot, reg *metrics.Registry) (pki.Sealer, error) {
 		return nil, err
 	}
 	addr := os.Getenv(slot.kms + "_ADDR")
+	backend := strings.ToLower(strings.TrimSpace(os.Getenv(slot.kms + "_BACKEND")))
+	useKMS := addr != "" || backend == "aws"
 
 	// Both is a hard error, never a precedence rule. "Which key is this
 	// deployment actually on" has to have exactly one answer, and the failure
 	// mode of picking one silently is a database half-sealed under each -- the
 	// same unrecoverable state the deployment-key check exists to prevent.
-	if encoded != "" && addr != "" {
-		return nil, fmt.Errorf("both %s and %s_ADDR are set; a deployment has one key, "+
-			"not two — use -rekey to move between them", slot.kek, slot.kms)
+	if encoded != "" && useKMS {
+		return nil, fmt.Errorf("both %s and a managed key manager (%s_ADDR or %s_BACKEND) are set; a deployment has one key, "+
+			"not two — use -rekey to move between them", slot.kek, slot.kms, slot.kms)
 	}
 
 	switch {
-	case addr != "":
+	case useKMS:
 		return kmsSealer(slot, reg)
 	case encoded != "":
 		key, err := base64.StdEncoding.DecodeString(encoded)
@@ -1740,20 +1742,55 @@ func kmsSealer(slot keySlot, reg *metrics.Registry) (pki.Sealer, error) {
 		timeout = d
 	}
 
-	client, err := kms.NewTransit(kms.Config{
-		Addr:       env("_ADDR"),
-		Mount:      env("_MOUNT"),
-		Key:        env("_KEY"),
-		Token:      env("_TOKEN"),
-		TokenFile:  env("_TOKEN_FILE"),
-		CACertFile: env("_CA_CERT"),
-		Timeout:    timeout,
-		Metrics:    reg,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", slot.kms, err)
+	backend := strings.ToLower(strings.TrimSpace(env("_BACKEND")))
+	if backend == "" {
+		backend = "vault"
 	}
-	return pki.NewEnvelopeSealer(client)
+
+	var wrapper pki.Wrapper
+	switch backend {
+	case "vault":
+		client, err := kms.NewTransit(kms.Config{
+			Addr:       env("_ADDR"),
+			Mount:      env("_MOUNT"),
+			Key:        env("_KEY"),
+			Token:      env("_TOKEN"),
+			TokenFile:  env("_TOKEN_FILE"),
+			CACertFile: env("_CA_CERT"),
+			Timeout:    timeout,
+			Metrics:    reg,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", slot.kms, err)
+		}
+		wrapper = client
+	case "aws":
+		// ADDR is Vault-shaped; AWS uses REGION + KEY (+ optional ENDPOINT for
+		// LocalStack / tests). Setting both ADDR and BACKEND=aws is refused so
+		// an operator cannot accidentally point two protocols at one slot.
+		if env("_ADDR") != "" {
+			return nil, fmt.Errorf("%s_BACKEND=aws cannot be combined with %s_ADDR (Vault); unset _ADDR", slot.kms, slot.kms)
+		}
+		client, err := kms.NewAWS(kms.AWSConfig{
+			Region:          env("_REGION"),
+			KeyID:           env("_KEY"),
+			AccessKeyID:     env("_ACCESS_KEY_ID"),
+			SecretAccessKey: env("_SECRET_ACCESS_KEY"),
+			AccessKeyFile:   env("_ACCESS_KEY_ID_FILE"),
+			SecretKeyFile:   env("_SECRET_ACCESS_KEY_FILE"),
+			SessionToken:    env("_SESSION_TOKEN"),
+			Endpoint:        env("_ENDPOINT"),
+			Timeout:         timeout,
+			Metrics:         reg,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", slot.kms, err)
+		}
+		wrapper = client
+	default:
+		return nil, fmt.Errorf("%s_BACKEND %q is not supported (vault, aws)", slot.kms, backend)
+	}
+	return pki.NewEnvelopeSealer(wrapper)
 }
 
 // checkKeyManager proves the key manager answers before anything depends on it.
