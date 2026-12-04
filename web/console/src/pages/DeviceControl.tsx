@@ -1522,7 +1522,7 @@ const EXTRA_ROWS: {
   {
     what: "Print watermark (user and classification)",
     level: { windows: "record", macos: "none", linux: "none" },
-    note: "Windows records who printed and the classification. The page is not stamped. macOS and Linux do not see the job.",
+    note: "Windows records who printed and the classification. The page is stamped only when a loaded print-path plugin ACKs; without that plugin the page is not stamped. macOS and Linux do not see the job.",
   },
 ];
 

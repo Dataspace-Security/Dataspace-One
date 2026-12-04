@@ -62,6 +62,11 @@ type Event struct {
 	// response channels, and only when the text is at most 4096 bytes.
 	// It is not match evidence and it is not kept on the event row.
 	Transcript string `json:"transcript,omitempty"`
+
+	// PrintStamped is true only when a Windows print-path plugin ACKed that
+	// the MarkPrint line was drawn on the page. False (or omitted) means the
+	// page was not stamped — job observation alone never sets this.
+	PrintStamped bool `json:"print_stamped,omitempty"`
 }
 
 type Actor struct {

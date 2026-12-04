@@ -183,8 +183,9 @@ systems. Hardware-encrypted sticks read as unencrypted; allow them by vendor and
 Enforced today on Linux only (fanotify, which now also reads the stick's VID/PID/serial
 from sysfs). Windows records until the signed file-system driver ships; macOS has no
 agent. "Allow this device" on a USB event or incident opens a prefilled Allow rule for
-its serial (administrators). Windows records a print job and does not stamp
-the page. macOS and Linux do not see print jobs.
+its serial (administrators). Windows records a print job; the page is stamped
+only when a loaded print-path plugin ACKs (`print_stamped`). macOS and Linux
+do not see print jobs.
 
 ### Secret names
 `internal/server/secrets`, migration `0384_secret_names.sql`, Settings → Secret names.
@@ -213,8 +214,9 @@ names shows the counts.
 ### Printers already seen
 `GET /api/v1/printers-seen`, Policies → Channels. Lists printers already
 named on a print event, with how many jobs named each, up to 100. The
-response says the page was not stamped. A printer the agent never reported
-is absent. macOS and Linux do not see print jobs.
+response's `stamped` is true only when at least one print event has a
+confirmed page stamp (`events.print_stamped`). A printer the agent never
+reported is absent. macOS and Linux do not see print jobs.
 
 ## Partial
 
@@ -239,11 +241,15 @@ Explicitly out of scope. See [07-device-management-mdm-uem.md](07-device-managem
 for the related, also-deferred MDM question.
 
 ### Print watermarking
-Print jobs on Windows are recorded, and Policies → Channels lists the
-printers already named. The page is not stamped, on any system: the
-collector sees the job, not the page. macOS and Linux do not see print
-jobs. Stamping the page would need a print-path integration that does not
-exist.
+Print jobs on Windows are recorded (`print` channel). The MarkPrint line
+(`user · CLASSIFICATION`) is carried on the event; `print_stamped` is true
+only when a print-path plugin ACKs over
+`\\.\pipe\dataspace-dlp-printstamp` (`internal/agent/printstamp`, migration
+`0397_events_print_stamped.sql`). The C print processor under
+`deploy/shims/windows/printstamp/` is SOURCE ONLY — never built, signed, or
+loaded — so every fleet today still reports unstamped pages. Console Events
+and `GET /api/v1/printers-seen` read the real bit. macOS and Linux do not
+see print jobs. Closing this needs a signed, loaded print processor.
 
 ### Machine-identity / secrets lifecycle, beyond detection
 Stay `[~]`. The name read and the finding count do not rotate a secret and do not say

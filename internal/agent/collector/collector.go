@@ -197,6 +197,11 @@ type Observation struct {
 	// print job's spooled body. When it is set, the decision loop inspects it
 	// directly instead of opening Object.Path.
 	Inline []byte
+
+	// PrintStamped is set on ChannelPrint when a print-path stamp ACK
+	// confirmed the MarkPrint line was drawn on the page. False means not
+	// stamped (or the plugin is absent). Never set true from a failed ACK.
+	PrintStamped bool
 }
 
 // Collector watches one channel.

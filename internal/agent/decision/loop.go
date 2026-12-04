@@ -865,7 +865,8 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 				Version: l.opt.AgentVersion,
 				Mode:    modeOf(l.opt.Enforce),
 			},
-			Evidence: evidence,
+			Evidence:     evidence,
+			PrintStamped: obs.PrintStamped,
 		},
 	}
 }

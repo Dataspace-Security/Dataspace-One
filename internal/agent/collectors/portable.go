@@ -272,6 +272,12 @@ type PrintCollector struct{}
 
 func NewPrintCollector(func() collector.Actor) *PrintCollector { return &PrintCollector{} }
 
+// SetStampCache is a no-op off Windows: there is no print-path stamp plugin.
+func (c *PrintCollector) SetStampCache(interface {
+	Took(printer, document, user string, at time.Time) bool
+}) {
+}
+
 func (c *PrintCollector) Name() string { return "print" }
 
 func (c *PrintCollector) Run(ctx context.Context, _ chan<- collector.Observation) error {
