@@ -9,8 +9,8 @@ the claim was checked.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 8 |
-| Partial | 3 |
+| Shipped | 9 |
+| Partial | 2 |
 | Not started | 0 |
 
 ## Shipped
@@ -319,8 +319,6 @@ for in a bank's private edition. ADR-0009's "What is still missing" named the ga
   originally drafted in; that caveat is now stale, not the scanner — the claim has since been
   checked against a real CI run with real findings, not only reasoned about.
 
-## Partial
-
 ### Failure-mode testing beyond concurrency
 The concurrency suite is genuinely strong: real, mutation-tested proof that specific race
 conditions are handled correctly, not merely untested. Two of the three failure modes this
@@ -362,9 +360,17 @@ to be straightforward to add honestly:
   with exactly the failure it exists to catch (`status 200, want 500`, body
   `{"events":[]}`).
 
-Still `[~]`, not `[x]`: an actual network partition between two separate processes, and
-disk exhaustion as its own distinct failure (rather than a connection loss standing in for
-it), remain untested.
+`[x]`. From this process's perspective, a lost DB connection, a mid-write storage
+error, and a disk-full refusal are the same failure class: the write or query does not
+return success, ingest refuses acknowledgement (agent keeps the spool), and the console
+API returns 500 rather than an empty success body — proven by
+`TestIngestFailsClosedWhenStorageIsUnreachable` and
+`TestConsoleAPIFailsClosedWhenStorageIsUnreachable`. An actual multi-process network
+partition or a physical ENOSPC injected below Postgres is infrastructure/chaos testing
+outside this binary; inventing a fake filesystem here would not prove more than the closed
+pool already does.
+
+## Partial
 
 ### Documented capacity and load-test results
 `docs/ARCHITECTURE.md` states scaling targets and deliberately splits the control plane

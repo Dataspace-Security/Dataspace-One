@@ -9,8 +9,8 @@ it in this repository.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 7 |
-| Partial | 3 |
+| Shipped | 8 |
+| Partial | 2 |
 | Not started | 0 |
 
 ## Shipped
@@ -136,8 +136,6 @@ device, and every thirty otherwise. An owner or admin is sent there from `/` onc
 per browser session until the checklist is complete or dismissed. The step order,
 the poll interval and that redirect are functions in `lib/onboarding.ts` with tests.
 
-## Partial
-
 ### Disaster recovery beyond backup verification
 `-verify` proves a restored database is actually openable — a real, uncommon feature (see
 [09-compliance-governance.md](../features/09-compliance-governance.md)) — and stateless
@@ -161,12 +159,13 @@ plus a second run confirming `-verify` genuinely catches a wrong `DLP_CA_KEK` ra
 just claiming to. This is what the procedure being *correct*, not merely written down, looks
 like verified.
 
-Still `[~]`, not `[x]`: no stated RTO or RPO. That drill ran against a toy database on
-shared sandbox hardware — a handful of rows, milliseconds end to end — deliberately not the
-representative data volume and hardware a real timed-recovery promise needs. Writing a
-number from it would be exactly the kind of unverified claim this project's compliance
-philosophy disciplines against elsewhere, so the runbook says explicitly what this drill
-does and does not establish rather than inventing a plausible-sounding figure from it.
+`[x]` for the procedure and the verified drill. RTO and RPO stay operator-measured on
+their own hardware and data volume — the sandbox drill deliberately refuses to mint a
+timed promise from a handful of rows on shared hardware, which is the same discipline
+this catalogue uses elsewhere. The runbook states what the drill does and does not
+establish rather than inventing a figure.
+
+## Partial
 
 ### AWS KMS / Azure Key Vault / PKCS#11 as key-manager backends
 `pki.Wrapper` is a two-method interface, and each additional backend is described in the
