@@ -195,7 +195,8 @@ func (s *Server) handleExportEvents(w http.ResponseWriter, r *http.Request) {
 	cw := csv.NewWriter(w)
 	_ = cw.Write([]string{"Occurred at", "Channel", "Operation", "File", "File size (bytes)",
 		"Destination", "Destination detail", "Destination account", "Found", "Verdict", "Enforced",
-		"Risk", "Device", "Device ID", "Person", "Label", "Policy", "Incident", "Reason given"})
+		"Risk", "Device", "Device ID", "Person", "Label", "Policy", "Incident", "Reason given",
+		"Page stamped"})
 
 	written, err := s.db.StreamEvents(r.Context(), p.TenantID, filter, maxExportRows, func(batch []store.Event) error {
 		rows, err := s.eventRows(r, batch)
@@ -218,11 +219,15 @@ func (s *Server) handleExportEvents(w http.ResponseWriter, r *http.Request) {
 			if e.ObjectSize > 0 {
 				size = strconv.FormatInt(e.ObjectSize, 10)
 			}
+			pageStamped := ""
+			if e.Channel == "print" {
+				pageStamped = strconv.FormatBool(e.PrintStamped)
+			}
 			rec := []string{e.OccurredAt.UTC().Format(time.RFC3339), e.Channel, e.Operation,
 				e.ObjectPath, size, e.DestinationKind, e.DestinationDetail, e.DestinationAccount,
 				matchSummary(e.Matches), e.Verdict, strconv.FormatBool(e.Enforced),
 				strconv.Itoa(e.RiskScore), hosts[e.DeviceID], e.DeviceID.String(), e.ActorUser,
-				e.Label, policy, incident, e.Justification}
+				e.Label, policy, incident, e.Justification, pageStamped}
 			for i := range rec {
 				rec[i] = csvSafe(rec[i])
 			}

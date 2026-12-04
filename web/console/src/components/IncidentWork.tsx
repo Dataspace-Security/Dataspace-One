@@ -727,6 +727,11 @@ export function IncidentTimeline({
                   {event.enforced ? "" : " (monitored)"}
                   {event.redacted ? " · content redacted" : ""}
                   {event.sanitized ? " · attachment sanitized" : ""}
+                  {event.channel === "print"
+                    ? event.print_stamped
+                      ? " · page stamped"
+                      : " · page not stamped"
+                    : ""}
                   {event.justification
                     ? ` · reason given: “${event.justification}”`
                     : ""}

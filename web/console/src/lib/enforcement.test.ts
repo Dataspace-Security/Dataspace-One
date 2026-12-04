@@ -8,6 +8,8 @@ import {
   enforcementFor,
   enforcementNotes,
   printMark,
+  printPageNote,
+  printStampChip,
   enforcementSummary,
   outcome,
   outcomeLabel,
@@ -71,18 +73,24 @@ describe("the enforcement table", () => {
     }
   });
 
-  it("records a print job and does not claim the page was stamped", () => {
+  it("records a print job and does not claim the page was stamped without an ACK", () => {
     const print = enforcementFor("print")!;
     expect(outcome(print.windows, "block")).toBe("recorded");
     expect(outcome(print.macos, "log")).toBe("none");
     expect(outcome(print.linux, "log")).toBe("none");
     expect(print.note).toMatch(/not stamped/i);
-    expect(print.note).not.toMatch(/page is stamped|page was stamped/i);
+    expect(print.note).toMatch(/print-path plugin/i);
+    // Must not claim unconditional stamping; "stamped only when" is fine.
+    expect(print.note).not.toMatch(/The page was stamped\./i);
     const mark = printMark("ada@acme", "RESTRICTED");
     expect(mark.stamped).toBe(false);
     expect(mark.line).toBe("ada@acme · RESTRICTED");
     expect(printMark("ada@acme", "RESTRICTED", true).stamped).toBe(true);
     expect(printMark("", "").line).toBe("unidentified");
+    expect(printPageNote(false)).toBe("The page was not stamped.");
+    expect(printPageNote(true)).toBe("The page was stamped.");
+    expect(printStampChip(false)).toBe("page not stamped");
+    expect(printStampChip(true)).toBe("page stamped");
   });
 
   it("says nothing reports archives or screenshots yet", () => {

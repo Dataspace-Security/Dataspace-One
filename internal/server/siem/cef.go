@@ -149,6 +149,16 @@ func FormatCEF(host string, e store.Event) string {
 	if n := exactRecordsOf(e); n > 0 {
 		ext.int("dsExactRecords", n)
 	}
+	// Print channel only: true when a print-path plugin ACKed the page stamp.
+	// Omitted on every other channel so a SOC rule does not read "false" as
+	// "this USB copy was not watermarked".
+	if e.Channel == "print" {
+		if e.PrintStamped {
+			ext.str("dsPrintStamped", "true")
+		} else {
+			ext.str("dsPrintStamped", "false")
+		}
+	}
 
 	return b.String()
 }

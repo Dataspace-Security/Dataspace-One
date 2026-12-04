@@ -815,6 +815,11 @@ function EventItem({
               {event.label}
             </StatusChip>
           ) : null}
+          {event.channel === "print" ? (
+            <StatusChip tone="neutral" variant="tint">
+              {event.print_stamped ? "page stamped" : "page not stamped"}
+            </StatusChip>
+          ) : null}
         </div>
         {todo ? (
           <p

@@ -256,9 +256,9 @@ function PrintersSeen({ onUnauthenticated }: { onUnauthenticated: () => void }) 
         Printers named on a print event.{" "}
         {seen.data
           ? stamped
-            ? "A page was stamped on at least one job."
-            : "The page was not stamped."
-          : "Checking whether a page was stamped…"}{" "}
+            ? "At least one job reported a confirmed page stamp."
+            : "No job has reported a confirmed page stamp."
+          : "Checking whether any page was stamped…"}{" "}
         A printer the agent never reported is absent. macOS and Linux do not see
         print jobs.
       </p>

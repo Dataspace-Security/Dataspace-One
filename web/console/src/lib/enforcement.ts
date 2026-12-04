@@ -200,6 +200,16 @@ export function printMark(
   return { line, stamped: Boolean(stamped) };
 }
 
+/** Short console sentence for whether the page carried that line. */
+export function printPageNote(stamped: boolean): string {
+  return stamped ? "The page was stamped." : "The page was not stamped.";
+}
+
+/** One-line chip under an event outcome (list / incident story). */
+export function printStampChip(stamped: boolean): string {
+  return stamped ? "page stamped" : "page not stamped";
+}
+
 /* --- A verdict on a system -------------------------------------------------- */
 
 /**

@@ -201,6 +201,11 @@ function EventRun({
         {outcomePhrase(event.verdict, event.enforced)}
         {event.redacted ? " · content redacted" : ""}
         {event.sanitized ? " · attachment sanitized" : ""}
+        {event.channel === "print"
+          ? event.print_stamped
+            ? " · page stamped"
+            : " · page not stamped"
+          : ""}
         {event.justification ? ` · reason given: “${event.justification}”` : ""}
         {event.justification_declined ? " · declined to give a reason" : ""}
       </div>
