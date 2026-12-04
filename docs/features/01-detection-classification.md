@@ -338,11 +338,11 @@ complaints). Deliberately sequenced last: regex + checksums + EDM reach high pre
 far more cheaply.
 
 ### Data classification label interop (Microsoft Purview / Google Workspace)
-Read and write the labels a customer already has instead of inventing a parallel taxonomy.
-Needs: a mapping table between this product's label ranks (Public/Internal/
-Confidential/Restricted) and each vendor's label IDs, and API integration to both read an
-existing label on ingest and write one back when this product's own detection raises the
-classification.
+Stay `[~]`. Read and write the labels a customer already has instead of inventing a
+parallel taxonomy. Needs: a mapping table between this product's label ranks
+(Public/Internal/Confidential/Restricted) and each vendor's label IDs, and API integration
+to both read an existing label on ingest and write one back when this product's own
+detection raises the classification. Vendor Graph/Workspace API work; not started.
 
 ## Related pillars
 

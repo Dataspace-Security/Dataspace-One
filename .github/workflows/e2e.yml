@@ -1,0 +1,83 @@
+# End-to-end smoke: real server, real PostgreSQL, real console in Chromium.
+# Its own workflow on purpose — a Chromium that fails to start must not read
+# as a tenant-isolation failure inside ci.yml / make test-ci. See e2e/README.md.
+name: E2E smoke
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  # Catch drift that no unit suite sees (a console route that stopped matching
+  # its API) even when nothing in a diff looks e2e-related.
+  schedule:
+    - cron: "41 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: make e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/console/package-lock.json
+
+      - name: PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+
+      - name: Console dependencies
+        working-directory: web/console
+        run: npm ci
+
+      - name: Playwright Chromium
+        working-directory: web/console
+        run: npx playwright install --with-deps chromium
+
+      - name: Smoke
+        # Default URL in e2e/run.sh matches this service (postgres:postgres@127.0.0.1:5432).
+        # Leave DLP_E2E_DATABASE_URL unset so the script creates dlp_e2e itself.
+        run: |
+          CHROME="$(find "$HOME/.cache/ms-playwright" -type f -path '*/chrome-linux/chrome' 2>/dev/null | head -n1 || true)"
+          if [ -n "$CHROME" ]; then
+            export E2E_CHROMIUM="$CHROME"
+          fi
+          make e2e
+
+      - name: Upload artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-out
+          path: e2e/out/
+          if-no-files-found: ignore
+          retention-days: 7

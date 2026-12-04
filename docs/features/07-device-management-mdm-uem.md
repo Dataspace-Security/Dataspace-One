@@ -10,8 +10,8 @@ chose.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 1 |
-| Partial | 2 |
+| Shipped | 2 |
+| Partial | 1 |
 | Not started | 0 |
 
 ## Why integrate rather than build
@@ -36,19 +36,31 @@ when MDM is not connected, when no read has run, and when this device was
 not in the last read. The client accepts only those two read addresses. It
 does not enrol, lock, or wipe. The risk score does not use this reading yet.
 
+### Deploy the agent through a customer's existing MDM
+`[x]`. Packaging for the customer's existing MDM, not a subsystem we host:
+`cmd/dssone-agent`'s unattended `install` is the shared enrol path every guide drives.
+
+- **Intune:** [docs/deploy/intune.md](../deploy/intune.md) — wrap the released MSI with
+  Microsoft's Win32 Content Prep Tool into `.intunewin`, install/uninstall commands,
+  detection rules (file, registry, MSI, script), extension forcelist, supersedence notes.
+- **Jamf Pro:** [docs/deploy/jamf.md](../deploy/jamf.md) — `.pkg`,
+  `deploy/macos/jamf/install-agent.sh` / `uninstall-agent.sh`, PPPC / login-items /
+  extension `.mobileconfig` profiles under `deploy/macos/profiles/` (parsed in
+  `deploy/macos_profiles_test.go`).
+- **GPO / SCCM:** [docs/deploy/gpo-sccm.md](../deploy/gpo-sccm.md) and
+  `deploy/gpo/*.ps1` for extension deploy and related policy.
+
+We do not run the Intune Content Prep Tool in CI (Windows-only Microsoft binary); the
+customer produces `.intunewin` from our MSI. That is the packaging shape Intune expects,
+not a missing product feature.
+
 ## Partial
 
-### Deploy the agent through a customer's existing MDM
-Packaging work, not a new subsystem. A Jamf policy, an Intune Win32/LOB app, an SCCM
-package, so a bank's existing device team pushes this agent the way they push everything
-else. `cmd/dssone-agent`'s single unattended `install` command already anticipates this shape
-(see the code comment at `cmd/dssone-agent/main.go` naming Jamf directly as an example
-deployment mechanism) — what's missing is the actual packaging artifact for each tool
-beyond the raw MSI.
-
 ### Native enrollment profiles, OS configuration, conditional access, lock/wipe
-Only if the product boundary above is deliberately revisited. Not planned. Listed here so
-the option is visible rather than silently foreclosed, not because it is recommended.
+Only if the product boundary above is deliberately revisited. Not planned — stay `[~]`.
+Native lock/wipe and enrollment profiles would make this product an MDM, which the
+architecture deliberately is not; integration with a customer's Jamf/Intune remains the
+shipped path above. Listed so the option is visible rather than silently foreclosed.
 
 ## Related pillars
 

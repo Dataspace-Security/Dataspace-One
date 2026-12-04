@@ -455,14 +455,13 @@ enforcement.
 ## Partial
 
 ### Persistent file encryption / IRM
-Wrap a file so it travels but stays revocable and access-logged, turning "block" into
-"allow, but controlled" — the single feature most likely to raise business-user adoption of
-DLP, and currently just the named, unimplemented `encrypt` verdict above. Needs: an
-encryption format the recipient's own tooling can open (or a lightweight viewer this
-product ships), a key-revocation mechanism tied to the tenant's existing KMS/PKI
-infrastructure ([11-platform-deployment.md](11-platform-deployment.md) already has the
-envelope-encryption primitives this would build on), and an access log every open reports
-back to the control plane.
+Stay `[~]`. Wrap a file so it travels but stays revocable and access-logged, turning
+"block" into "allow, but controlled" — currently just the named, unimplemented `encrypt`
+verdict above. Needs: an encryption format the recipient's own tooling can open (or a
+lightweight viewer this product ships), a key-revocation mechanism tied to the tenant's
+existing KMS/PKI infrastructure ([11-platform-deployment.md](11-platform-deployment.md)
+already has the envelope-encryption primitives this would build on), and an access log
+every open reports back to the control plane. Deliberately not started as a subsystem.
 
 ## Related pillars
 

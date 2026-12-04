@@ -239,13 +239,12 @@ saw is absent.
 ## Partial
 
 ### Independent security audit and a disclosed vulnerability-reporting process
-The disclosure half now exists: [SECURITY.md](../../SECURITY.md), a real private-reporting
-channel and stated response targets, detailed in
-[13-production-readiness-operations.md](13-production-readiness-operations.md#disclosed-vulnerability-reporting-process),
-where the operational half of this gap lives. `[~]`, not `[x]`, here too: the audit half —
-an independent, third-party pentest or security audit — is still not done, and is the kind
-of evidence a bank's own procurement security review asks for before this pillar's own
-compliance-probe mechanism becomes relevant to them at all.
+The disclosure half is shipped: [SECURITY.md](../../SECURITY.md), cross-linked from
+[SUPPORT.md](../SUPPORT.md), and counted under
+[13-production-readiness-operations.md](13-production-readiness-operations.md#disclosed-vulnerability-reporting-process).
+Still `[~]` here for the audit half only — an independent, third-party pentest or security
+audit has not happened, and is the kind of evidence a bank's procurement review asks for
+before this pillar's compliance-probe mechanism is relevant to them at all.
 
 ## Related pillars
 

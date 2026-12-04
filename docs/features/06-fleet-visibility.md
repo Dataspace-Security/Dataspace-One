@@ -231,16 +231,18 @@ stores and databases are not scanned.
 ## Partial
 
 ### YARA/IoC-based malware detection, continuous scanning
-Needs a YARA rule engine embedded in or callable from the agent, and a rule-distribution
-mechanism analogous to the existing signed detector content packs
-([01-detection-classification.md](01-detection-classification.md)) — the same
-trust model, a different rule format and a different trigger (continuous background scan
-rather than inline content inspection).
+Stay `[~]`. Needs a YARA rule engine embedded in or callable from the agent, and a
+rule-distribution mechanism analogous to the existing signed detector content packs
+([01-detection-classification.md](01-detection-classification.md)) — the same trust model,
+a different rule format and a different trigger (continuous background scan rather than
+inline content inspection). Out of the current product boundary; endpoint AV/EDR remains
+the customer's adjacent tool.
 
 ### Asset discovery for unmanaged devices
-Devices on the network that have not enrolled. Needs a network-scanning or ARP/DHCP-lease
-observation mechanism run from an already-enrolled device or a dedicated network probe,
-since an unmanaged device by definition runs no agent to self-report.
+Stay `[~]`. Devices on the network that have not enrolled. Needs a network-scanning or
+ARP/DHCP-lease observation mechanism run from an already-enrolled device or a dedicated
+network probe, since an unmanaged device by definition runs no agent to self-report. Not
+in scope for the enrolled-agent fleet model.
 
 ## Related pillars
 

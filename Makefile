@@ -1,4 +1,4 @@
-.PHONY: e2e airgap-bundle build test test-ci test-isolation accuracy vet-windows agent-windows console console-test console-dev extension-test lint fmt clean db-up db-down msi vulncheck loadtest sbom console-sbom race monitoring-check
+.PHONY: e2e airgap-bundle build test test-ci test-isolation accuracy vet-windows agent-windows console console-test console-dev extension-test lint fmt clean db-up db-down msi vulncheck loadtest sbom console-sbom extension-sbom race monitoring-check
 
 # Tests that need PostgreSQL bring their own via testcontainers. Docker's socket
 # is not in the same place on every machine -- Docker Desktop, Colima, and
@@ -106,13 +106,18 @@ console-test:
 
 # The console's half of the SBOM gap: CycloneDX over its own npm tree,
 # against the exact install `make console`'s own npm ci just resolved --
-# no separate resolve step to drift from what actually ships. The extension
-# is not covered here or anywhere in the release process: unlike the console,
-# nothing packages or ships it through this repository's release workflow
-# today, so an SBOM for it would have nowhere to attach.
+# no separate resolve step to drift from what actually ships.
 console-sbom:
 	mkdir -p dist
 	cd web/console && npm ci && npx --yes @cyclonedx/cyclonedx-npm --output-format json --output-file ../../dist/console-sbom.json
+
+# Same idea for the browser extension's npm tree. Ships as
+# dist/extension-sbom.json on every release (the CRX may be absent when
+# DSSONE_EXTENSION_KEY is unset; the SBOM still names what that tree would
+# pull). A combined SBOM across Go + console + extension remains future work.
+extension-sbom:
+	mkdir -p dist
+	cd web/extension && npm ci && npx --yes @cyclonedx/cyclonedx-npm --output-format json --output-file ../../dist/extension-sbom.json
 
 # The extension is a separate artefact with its own manifest and lifecycle, so
 # it has its own suite. It runs the real content script against a real DOM --
@@ -179,7 +184,7 @@ clean:
 	rm -rf bin dist
 
 # End-to-end smoke test: real server, real PostgreSQL, real console in
-# Chromium. Not in CI yet -- it needs a local Postgres superuser and a
-# Chromium binary; see e2e/README.md.
+# Chromium. Own CI job (.github/workflows/e2e.yml), not part of test-ci —
+# a Chromium failure must not read as a tenant-isolation miss. See e2e/README.md.
 e2e:
 	e2e/run.sh
