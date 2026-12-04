@@ -692,9 +692,19 @@ func worthReporting(r decision.Result) bool {
 	case "", "allow":
 		// Still report an allowed operation when sensitive data was involved:
 		// "restricted data went to a USB stick and policy permitted it" is
-		// exactly what a compliance review needs to see.
-		return r.Event.Classification.Label == "RESTRICTED" ||
-			r.Event.Classification.Label == "CONFIDENTIAL"
+		// exactly what a compliance review needs to see. Every label above
+		// INTERNAL counts, including HIGHLY_RESTRICTED and tenant labels —
+		// not only the two names this used to hard-code.
+		return sensitiveLabel(r.Event.Classification.Label)
+	default:
+		return true
+	}
+}
+
+func sensitiveLabel(label string) bool {
+	switch strings.ToUpper(strings.TrimSpace(label)) {
+	case "", "PUBLIC", "INTERNAL":
+		return false
 	default:
 		return true
 	}
