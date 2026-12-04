@@ -56,7 +56,7 @@ import {
 } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { policyEditorLink } from "../lib/inbox";
-import { printMark } from "../lib/enforcement";
+import { printMark, printPageNote, printStampChip } from "../lib/enforcement";
 import { UserName } from "../components/UserName";
 import { EmployeeReportNote } from "../components/EmployeeReport";
 import { useLayout } from "../lib/useMediaQuery";
@@ -1202,6 +1202,14 @@ function EventLine({
               {event.redacted ? "content redacted" : "attachment sanitized"}
             </div>
           ) : null}
+          {event.channel === "print" ? (
+            <div
+              className="mt-1 text-xs text-muted-foreground"
+              title={printPageNote(event.print_stamped === true)}
+            >
+              {printStampChip(event.print_stamped === true)}
+            </div>
+          ) : null}
           <Justification event={event} />
           <EmployeeReportNote report={event.employee_fp_report} />
           <Approval event={event} />
@@ -1480,11 +1488,7 @@ function EventDetail({
                         event.label ?? "",
                         event.print_stamped === true,
                       );
-                      return `${mark.line}. ${
-                        mark.stamped
-                          ? "The page was stamped."
-                          : "The page was not stamped."
-                      }`;
+                      return `${mark.line}. ${printPageNote(mark.stamped)}`;
                     })()}
                   </dd>
                 </>

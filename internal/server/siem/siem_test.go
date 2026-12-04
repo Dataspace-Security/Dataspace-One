@@ -158,6 +158,28 @@ func TestDetectorsAreCountsNotValues(t *testing.T) {
 	}
 }
 
+// TestPrintStampIsChannelScoped: dsPrintStamped is only on print events, and
+// false means the page was not stamped — never invent true from job observation.
+func TestPrintStampIsChannelScoped(t *testing.T) {
+	usb := event(`C:\customers.csv`)
+	if line := siem.FormatCEF("host", usb); strings.Contains(line, "dsPrintStamped=") {
+		t.Errorf("USB CEF must not carry dsPrintStamped:\n%s", line)
+	}
+	printEv := event("Quarterly.pdf")
+	printEv.Channel = "print"
+	printEv.Operation = "print"
+	printEv.PrintStamped = false
+	line := siem.FormatCEF("host", printEv)
+	if !strings.Contains(line, "dsPrintStamped=false") {
+		t.Errorf("unstamped print missing dsPrintStamped=false:\n%s", line)
+	}
+	printEv.PrintStamped = true
+	line = siem.FormatCEF("host", printEv)
+	if !strings.Contains(line, "dsPrintStamped=true") {
+		t.Errorf("stamped print missing dsPrintStamped=true:\n%s", line)
+	}
+}
+
 // TestAnUnverifiedMailboxNeverShowsAsTheUser: an Outlook add-in event that
 // only names a claimed mailbox has no user at all, and the feed must not fold
 // the claimed address into suser where a SOC would read it as who sent the
