@@ -53,8 +53,8 @@ func (s *Service) siteMirror(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID,
 	return u
 }
 
-// noteSiteFetch counts one use of the site origin. The grant already decided
-// the device belongs to a site that has one.
+// noteSiteFetch counts one completed fetch from the site origin. It is not
+// called when a download grant is minted: a grant is not a fetch (N11).
 func (s *Service) noteSiteFetch(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID) error {
 	tag, err := tx.Exec(ctx, `
 		update patch_distribution_points d
