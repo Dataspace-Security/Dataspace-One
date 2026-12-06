@@ -53,14 +53,14 @@ func (s *Server) replayFacts(ctx context.Context, tenantID uuid.UUID, route stri
 		return off
 	}
 	switch route {
-	case "vectors.put", "saas.put":
+	case "vectors.put", "saas.put", "aitier.read":
 		var b struct {
 			BaseURL string `json:"base_url"`
 		}
 		if json.Unmarshal(body, &b) != nil {
 			return nil
 		}
-		add("Reads names from", urlHost(b.BaseURL))
+		add("Source", urlHost(b.BaseURL))
 	case "mdm.put":
 		var b struct {
 			Kind    string `json:"kind"`

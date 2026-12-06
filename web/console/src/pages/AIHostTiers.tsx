@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, ApiError } from "../lib/api";
+import { isPendingChange } from "../lib/changeApprovals";
 import { useAsync } from "../lib/useAsync";
 import { PageHeader } from "../components/PageHeader";
 import { Notice } from "../components/ui";
@@ -30,7 +31,11 @@ export function AIHostTiers({
     setError(undefined);
     setNote(undefined);
     try {
-      await api.saveAIHostTiers(list);
+      const out = await api.saveAIHostTiers(list);
+      if (isPendingChange(out)) {
+        setNote(out.message ?? "Waiting for a second Owner or Admin to approve.");
+        return;
+      }
       setRows(undefined);
       setNote("Saved.");
       current.reload();
@@ -78,7 +83,7 @@ export function AIHostTiers({
       {canEdit ? (
         <div className="space-y-2">
           <p className="text-sm text-muted-foreground">
-            Or read tiers from a host. The path is /v1/ai-host-tiers. The token is not saved. This is not a vendor admin API. An empty read is refused, so it cannot clear the labels.
+            Read tiers from a host at /v1/ai-host-tiers. The token is used for this request only and is held encrypted if approval is required. This is not a vendor admin API. An empty read is refused, so it cannot clear the labels.
           </p>
           <input
             className="h-9 w-full rounded-md border bg-transparent px-3"
@@ -99,14 +104,19 @@ export function AIHostTiers({
           <Button
             type="button"
             variant="outline"
-            disabled={busy || token.trim() === ""}
+            disabled={busy || !baseURL.trim() || !token.trim()}
             onClick={() => {
               setBusy(true);
               setError(undefined);
+              setNote(undefined);
               void api
                 .readAIHostTiers({ base_url: baseURL.trim(), token: token.trim() })
                 .then((out) => {
                   setToken("");
+                  if (isPendingChange(out)) {
+                    setNote(out.message ?? "Waiting for a second Owner or Admin to approve.");
+                    return;
+                  }
                   setRows(undefined);
                   setNote(`Read ${out.read} hosts.`);
                   current.reload();
