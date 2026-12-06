@@ -190,6 +190,8 @@ var tenantScopedTables = []string{
 	"vector_source", "vector_names",
 	// Cloud location names (0390). Not the files.
 	"saas_source", "saas_names",
+	// First sight of a channel or destination (0398). Not purged with events.
+	"risk_first_seen",
 	// Hours before an incident is overdue (0392). No row means the defaults.
 	"incident_sla",
 	// One claimed trial or dunning email (0383).
