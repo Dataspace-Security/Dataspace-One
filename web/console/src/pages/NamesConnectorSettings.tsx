@@ -15,7 +15,7 @@ import { PageHeader } from "../components/PageHeader";
 import { Notice } from "../components/ui";
 import { api, ApiError } from "../lib/api";
 import { isPendingChange } from "../lib/changeApprovals";
-import { useAsync } from "../lib/useAsync";
+import { type AsyncState, useAsync } from "../lib/useAsync";
 
 const connectors = {
   vector: {
@@ -48,6 +48,82 @@ export interface NamesConnectorProps {
   onUnauthenticated: () => void;
 }
 
+type ConnectorData = Awaited<ReturnType<typeof api.vectorSource>>;
+
+function ConnectionStatus({
+  state,
+  data,
+  empty,
+}: {
+  state: AsyncState<ConnectorData | undefined>;
+  data: ConnectorData | undefined;
+  empty: string;
+}) {
+  const conn = data?.connection;
+  return (
+    <>
+      {state.loading ? <p role="status">Loading connection…</p> : null}
+      {state.error ? (
+        <Notice tone="error">
+          {state.error}{" "}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={state.reload}
+          >
+            Retry
+          </Button>
+        </Notice>
+      ) : null}
+      {data && !data.connected ? (
+        <p className="text-sm text-muted-foreground">{empty}</p>
+      ) : null}
+      {conn ? (
+        <p className="text-sm text-muted-foreground">
+          Connected at {conn.base_url}. Last read{" "}
+          {conn.last_read_at || "has not run"}. {conn.read_count} names in that
+          read.
+          {conn.last_error ? ` Last error: ${conn.last_error}` : ""}
+        </p>
+      ) : null}
+    </>
+  );
+}
+
+function DisconnectConfirmation({
+  disabled,
+  onDisconnect,
+}: {
+  disabled: boolean;
+  onDisconnect: () => void;
+}) {
+  return (
+    <AlertDialog>
+      <AlertDialogTrigger asChild>
+        <Button type="button" variant="outline" disabled={disabled}>
+          Disconnect
+        </Button>
+      </AlertDialogTrigger>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>Disconnect this source?</AlertDialogTitle>
+          <AlertDialogDescription>
+            This removes the saved token and the names read from this source.
+            You can connect it again later.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={onDisconnect}>
+            Disconnect source
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
 export function NamesConnectorSettings({
   kind,
   canEdit,
@@ -68,7 +144,6 @@ export function NamesConnectorSettings({
   }>();
   const [invalidated, setInvalidated] = useState<typeof current.data>();
   const data = current.data !== invalidated ? current.data : undefined;
-  const conn = data?.connection;
   const names = data?.names ?? [];
 
   const run = async (action: "connect" | "read" | "disconnect") => {
@@ -129,31 +204,11 @@ export function NamesConnectorSettings({
       <PageHeader title={connector.title} description={connector.description} />
       {canEdit ? (
         <>
-          {current.loading ? <p role="status">Loading connection…</p> : null}
-          {current.error ? (
-            <Notice tone="error">
-              {current.error}{" "}
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={current.reload}
-              >
-                Retry
-              </Button>
-            </Notice>
-          ) : null}
-          {data && !data.connected ? (
-            <p className="text-sm text-muted-foreground">{connector.empty}</p>
-          ) : null}
-          {conn ? (
-            <p className="text-sm text-muted-foreground">
-              Connected at {conn.base_url}. Last read{" "}
-              {conn.last_read_at || "has not run"}. {conn.read_count} names in
-              that read.
-              {conn.last_error ? ` Last error: ${conn.last_error}` : ""}
-            </p>
-          ) : null}
+          <ConnectionStatus
+            state={current}
+            data={data}
+            empty={connector.empty}
+          />
           <form
             className="space-y-3"
             onSubmit={(event) => {
@@ -200,35 +255,10 @@ export function NamesConnectorSettings({
               >
                 Read now
               </Button>
-              <AlertDialog>
-                <AlertDialogTrigger asChild>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={busy || !data?.connected}
-                  >
-                    Disconnect
-                  </Button>
-                </AlertDialogTrigger>
-                <AlertDialogContent>
-                  <AlertDialogHeader>
-                    <AlertDialogTitle>Disconnect this source?</AlertDialogTitle>
-                    <AlertDialogDescription>
-                      This removes the saved token and the names read from this
-                      source. You can connect it again later.
-                    </AlertDialogDescription>
-                  </AlertDialogHeader>
-                  <AlertDialogFooter>
-                    <AlertDialogCancel>Cancel</AlertDialogCancel>
-                    <AlertDialogAction
-                      variant="destructive"
-                      onClick={() => void run("disconnect")}
-                    >
-                      Disconnect source
-                    </AlertDialogAction>
-                  </AlertDialogFooter>
-                </AlertDialogContent>
-              </AlertDialog>
+              <DisconnectConfirmation
+                disabled={busy || !data?.connected}
+                onDisconnect={() => void run("disconnect")}
+              />
             </div>
           </form>
           {names.length > 0 ? (
