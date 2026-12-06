@@ -796,8 +796,8 @@ func firstDestination(ctx context.Context, s *Service, tenantID uuid.UUID, ev st
 	if actor == "" || dest == "" {
 		return false
 	}
-	n, err := s.db.PriorDestinationEvents(ctx, tenantID, actor, dest, ev.OccurredAt)
-	return err == nil && n == 0
+	n, err := s.db.ClaimFirstSeen(ctx, tenantID, "destination", actor, dest, ev.OccurredAt)
+	return err == nil && n
 }
 
 // firstChannel is true only when this channel is watched and the lookup
@@ -806,8 +806,8 @@ func firstChannel(ctx context.Context, s *Service, tenantID uuid.UUID, ev store.
 	if !risk.CountsAsFirstChannel(ev.Channel) || strings.TrimSpace(ev.ActorUser) == "" {
 		return false
 	}
-	n, err := s.db.PriorChannelEvents(ctx, tenantID, ev.ActorUser, strings.ToLower(ev.Channel), ev.OccurredAt)
-	return err == nil && n == 0
+	first, err := s.db.ClaimFirstSeen(ctx, tenantID, "channel", ev.ActorUser, strings.ToLower(ev.Channel), ev.OccurredAt)
+	return err == nil && first
 }
 
 // leavingFileEvents is previous file events in the hour plus this one, and
