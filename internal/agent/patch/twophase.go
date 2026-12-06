@@ -60,6 +60,7 @@ const (
 type PatchAPI interface {
 	DownloadSource
 	PatchSync(ctx context.Context, req protocol.PatchSyncRequest) (protocol.PatchSyncResponse, error)
+	PatchInstallAllowed(ctx context.Context, deploymentID, packageID string) (bool, error)
 }
 
 // ManagerOptions assemble a Manager.
@@ -650,9 +651,9 @@ func (m *Manager) InstallStaged(ctx context.Context, deploymentID, packageID, tr
 // installNow is the only code that reaches Platform.Install / Uninstall. In
 // order: reload the item, VerifyTicket (signature, device, expiry, approval,
 // entitlement), the trigger's decision, the fresh hash+size check of the staged
-// file, preflight (a failure defers), `installing` persisted BEFORE the
-// installer runs, then the installer. Any failure before the installer
-// installs nothing.
+// file, preflight (a failure defers), fresh control-plane permission,
+// `installing` persisted BEFORE the installer runs, then the installer. Any
+// failure before the installer installs nothing.
 func (m *Manager) installNow(ctx context.Context, name string, trig Trigger, triggerID string) (patchtypes.Report, error) {
 	m.installMu.Lock()
 	defer m.installMu.Unlock()
@@ -711,6 +712,32 @@ func (m *Manager) installNow(ctx context.Context, name string, trig Trigger, tri
 		_, _ = m.mutate(name, func(s *StageState) { s.RetryAfter, s.LastError = now.Add(preflightRetry), why })
 		rep.State, rep.Detail = TargetDeferred, why
 		return rep, nil
+	}
+
+	// Do not consume a retry, discard the payload, or cache a prior allow.
+	// All staged operations, including repair and rollback, come through here.
+	var allowed bool
+	if m.opt.API != nil {
+		allowed, err = m.opt.API.PatchInstallAllowed(ctx, tk.DeploymentID, tk.PackageID)
+	}
+	if err != nil || !allowed {
+		detail := "control plane did not authorize this install to start"
+		if err != nil {
+			m.fatal(err)
+			detail = "could not confirm permission to start with the control plane"
+		}
+		_, _ = m.mutate(name, func(s *StageState) {
+			s.RetryAfter, s.LastError = m.now().Add(preflightRetry), detail
+		})
+		rep.Detail = detail
+		return rep, fmt.Errorf("%w: %s", ErrInstallNotAllowed, detail)
+	}
+	if err := ctx.Err(); err != nil {
+		return rep, err
+	}
+	if now := m.now(); !now.Before(tk.NotAfter) || decide(tk.Policy, now, trig).Action != ActInstall {
+		rep.Detail = "ticket or install window expired while checking permission"
+		return rep, fmt.Errorf("%w: %s", ErrInstallNotAllowed, rep.Detail)
 	}
 
 	// Persist `installing` BEFORE running the installer. If this write fails

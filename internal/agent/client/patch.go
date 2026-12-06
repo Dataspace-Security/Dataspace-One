@@ -42,6 +42,15 @@ func (c *Client) PatchSync(ctx context.Context, req protocol.PatchSyncRequest) (
 	return out, err
 }
 
+// PatchInstallAllowed asks the control plane whether the assignment can start now.
+func (c *Client) PatchInstallAllowed(ctx context.Context, deploymentID, packageID string) (bool, error) {
+	var out protocol.PatchInstallCheckResponse
+	err := c.postJSON(ctx, protocol.PatchInstallCheckPath, protocol.PatchInstallCheckRequest{
+		DeploymentID: deploymentID, PackageID: packageID,
+	}, &out, shortTimeout)
+	return out.Allowed && err == nil, err
+}
+
 // PatchDownloadGrant asks how to fetch the payload of one assignment. The
 // control plane re-checks the assignment, the deployment and the package state
 // on every call.

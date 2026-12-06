@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/objstore"
+	"github.com/dataspace-security/dssone/internal/protocol"
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
@@ -165,6 +166,37 @@ func (s *Server) handlePatchSync(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// handlePatchInstallCheck rechecks live state for the certificate's assignment.
+// Refusal (including an unknown assignment) is not an authentication failure.
+func (s *Server) handlePatchInstallCheck(w http.ResponseWriter, r *http.Request) {
+	device, err := tenancy.DeviceFromContext(r.Context())
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "client certificate required")
+		return
+	}
+	checker, ok := s.patch.(interface {
+		InstallAllowed(context.Context, uuid.UUID, uuid.UUID, string, string) (bool, error)
+	})
+	if !ok {
+		writeError(w, http.StatusServiceUnavailable, "patch distribution is not configured")
+		return
+	}
+	var req protocol.PatchInstallCheckRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil ||
+		req.DeploymentID == "" || req.PackageID == "" ||
+		len(req.DeploymentID) > maxPatchIDLen || len(req.PackageID) > maxPatchIDLen {
+		writeError(w, http.StatusBadRequest, "valid deployment_id and package_id are required")
+		return
+	}
+	allowed, err := checker.InstallAllowed(r.Context(), device.TenantID, device.DeviceID, req.DeploymentID, req.PackageID)
+	if err != nil {
+		s.writePatchError(w, err, device)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, protocol.PatchInstallCheckResponse{Allowed: allowed})
 }
 
 // handlePatchContent streams a package for a device whose grant mode is

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/objstore"
+	"github.com/dataspace-security/dssone/internal/protocol"
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
@@ -60,6 +61,38 @@ func asDevice(r *http.Request, d tenancy.Device) *http.Request {
 
 func testDevice() tenancy.Device {
 	return tenancy.Device{TenantID: uuid.New(), DeviceID: uuid.New()}
+}
+
+type fakeInstallChecker struct {
+	fakePatchDist
+	allowed bool
+}
+
+func (f *fakeInstallChecker) InstallAllowed(_ context.Context, tenantID, deviceID uuid.UUID, dep, pkg string) (bool, error) {
+	f.gotTenant, f.gotDevice, f.gotDep, f.gotPkg = tenantID, deviceID, dep, pkg
+	return f.allowed, f.err
+}
+
+func TestInstallCheckUsesDeviceIdentityAndDoesNotCache(t *testing.T) {
+	p := &fakeInstallChecker{}
+	s, dev := patchTestServer(p), testDevice()
+	for _, allowed := range []bool{true, false} {
+		p.allowed = allowed
+		req := httptest.NewRequest("POST", protocol.PatchInstallCheckPath, strings.NewReader(
+			`{"deployment_id":"d","package_id":"p","device_id":"ignored","tenant_id":"ignored"}`))
+		rec := httptest.NewRecorder()
+		s.handlePatchInstallCheck(rec, asDevice(req, dev))
+		var got protocol.PatchInstallCheckResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK || got.Allowed != allowed {
+			t.Fatalf("check = %d %s, want allowed=%t", rec.Code, rec.Body.String(), allowed)
+		}
+		if rec.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("install check response can be cached")
+		}
+		if p.gotTenant != dev.TenantID || p.gotDevice != dev.DeviceID || p.gotDep != "d" || p.gotPkg != "p" {
+			t.Fatal("install check received the wrong assignment identity")
+		}
+	}
 }
 
 func TestPatchRoutesRejectUnauthenticatedCallers(t *testing.T) {

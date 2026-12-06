@@ -16,6 +16,10 @@ func (p patchAPI) PatchSync(ctx context.Context, req protocol.PatchSyncRequest) 
 	return p.a.api().PatchSync(ctx, req)
 }
 
+func (p patchAPI) PatchInstallAllowed(ctx context.Context, deploymentID, packageID string) (bool, error) {
+	return p.a.api().PatchInstallAllowed(ctx, deploymentID, packageID)
+}
+
 func (p patchAPI) PatchDownloadGrant(ctx context.Context, deploymentID, packageID string) (protocol.PatchDownloadGrant, error) {
 	return p.a.api().PatchDownloadGrant(ctx, deploymentID, packageID)
 }

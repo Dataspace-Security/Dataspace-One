@@ -690,6 +690,22 @@ A target can also be `cancelled` by the server when a deployment is pulled back 
 rings: a device that had been assigned it is told once through `cancel`, and widening the
 deployment again puts the target back to `pending`.
 
+#### Live permission to start a patch
+
+After checking its signed ticket, payload, and local install policy, the agent sends
+`POST /api/agent/v1/patch/install-check` with `deployment_id` and `package_id`. The
+server uses the device certificate to identify the assignment and returns an
+uncacheable `{"allowed":true}` only if the workspace is not halted, the deployment
+is active, and the device's assignment and package are eligible. The same check
+applies to user, administrator and deadline starts, including repair and rollback.
+
+A denial, an unavailable control plane or a server without this endpoint means
+the agent cannot start. It retains the staged payload without consuming an install
+retry. A halt or pause does not recall permission already issued for an install
+start or interrupt a running installer. Upgrade the server before agents; older
+agents that do not make this check are not covered by the staged-install safeguard.
+An air-gapped agent can use its local control plane without internet access.
+
 #### Reboot policy
 
 When the tenant has set a reboot policy, the response carries `reboot_policy`:
