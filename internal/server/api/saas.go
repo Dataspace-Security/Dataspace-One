@@ -111,17 +111,20 @@ func (s *Server) handleReadSaaS(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := (&saasloc.Client{Reach: s.siemReach}).Get(r.Context(), rawURL, string(token))
 	if err != nil {
-		_ = s.db.NoteSaaSRead(r.Context(), p.TenantID, "the read failed")
+		_ = s.db.NoteSaaSRead(r.Context(), p.TenantID, conn.ConnectedAt, "the read failed")
 		writeError(w, r, http.StatusBadGateway, "the read failed")
 		return
 	}
 	names, err := saasloc.ParseNames(body)
 	if err != nil {
-		_ = s.db.NoteSaaSRead(r.Context(), p.TenantID, err.Error())
+		_ = s.db.NoteSaaSRead(r.Context(), p.TenantID, conn.ConnectedAt, err.Error())
 		writeError(w, r, http.StatusBadGateway, err.Error())
 		return
 	}
-	if err := s.db.ReplaceSaaSNames(r.Context(), p.TenantID, time.Now().UTC(), names); err != nil {
+	if err := s.db.ReplaceSaaSNames(r.Context(), p.TenantID, conn.ConnectedAt, time.Now().UTC(), names); errors.Is(err, store.ErrNamesConnectionChanged) {
+		writeError(w, r, http.StatusConflict, "the cloud-location connection changed during the read; try again")
+		return
+	} else if err != nil {
 		s.fail(w, r, err)
 		return
 	}

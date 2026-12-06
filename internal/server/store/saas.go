@@ -24,9 +24,6 @@ type SaaSSource struct {
 // PutSaaSSource replaces the connection and forgets the previous names.
 func (db *DB) PutSaaSSource(ctx context.Context, tenantID uuid.UUID, baseURL string, token []byte, at time.Time) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `delete from saas_names where tenant_id = $1`, tenantID); err != nil {
-			return err
-		}
 		_, err := tx.Exec(ctx, `
 			insert into saas_source (tenant_id, base_url, token_sealed, connected_at)
 			values ($1, $2, $3, $4)
@@ -38,6 +35,10 @@ func (db *DB) PutSaaSSource(ctx context.Context, tenantID uuid.UUID, baseURL str
 				last_error = '',
 				read_count = 0`,
 			tenantID, baseURL, token, at)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `delete from saas_names where tenant_id = $1`, tenantID)
 		return err
 	})
 }
@@ -62,8 +63,17 @@ func (db *DB) SaaSSource(ctx context.Context, tenantID uuid.UUID) (SaaSSource, [
 }
 
 // ReplaceSaaSNames stores a successful read.
-func (db *DB) ReplaceSaaSNames(ctx context.Context, tenantID uuid.UUID, at time.Time, names []string) error {
+func (db *DB) ReplaceSaaSNames(ctx context.Context, tenantID uuid.UUID, connectedAt, at time.Time, names []string) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update saas_source set last_read_at = $3, last_error = '', read_count = $4
+			where tenant_id = $1 and connected_at = $2`, tenantID, connectedAt, at, len(names))
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNamesConnectionChanged
+		}
 		if _, err := tx.Exec(ctx, `delete from saas_names where tenant_id = $1`, tenantID); err != nil {
 			return err
 		}
@@ -74,17 +84,14 @@ func (db *DB) ReplaceSaaSNames(ctx context.Context, tenantID uuid.UUID, at time.
 				return err
 			}
 		}
-		_, err := tx.Exec(ctx, `
-			update saas_source set last_read_at = $2, last_error = '', read_count = $3
-			where tenant_id = $1`, tenantID, at, len(names))
-		return err
+		return nil
 	})
 }
 
 // NoteSaaSRead records a failed read. Stored names are left as they are.
-func (db *DB) NoteSaaSRead(ctx context.Context, tenantID uuid.UUID, readErr string) error {
+func (db *DB) NoteSaaSRead(ctx context.Context, tenantID uuid.UUID, connectedAt time.Time, readErr string) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `update saas_source set last_error = $2 where tenant_id = $1`, tenantID, readErr)
+		_, err := tx.Exec(ctx, `update saas_source set last_error = $3 where tenant_id = $1 and connected_at = $2`, tenantID, connectedAt, readErr)
 		return err
 	})
 }
@@ -113,10 +120,11 @@ func (db *DB) SaaSNames(ctx context.Context, tenantID uuid.UUID) ([]string, erro
 // DeleteSaaSSource removes the connection and every stored name.
 func (db *DB) DeleteSaaSSource(ctx context.Context, tenantID uuid.UUID) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `delete from saas_names where tenant_id = $1`, tenantID); err != nil {
+		tag, err := tx.Exec(ctx, `delete from saas_source where tenant_id = $1`, tenantID)
+		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
-		_, err := tx.Exec(ctx, `delete from saas_source where tenant_id = $1`, tenantID)
+		_, err = tx.Exec(ctx, `delete from saas_names where tenant_id = $1`, tenantID)
 		return err
 	})
 }
