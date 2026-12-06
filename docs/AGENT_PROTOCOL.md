@@ -684,7 +684,10 @@ Deferral is enforced by the server, not only by the agent: it is refused when th
 is admin-only, has no deadline, the deadline has passed, `deferred_until` is in the past or
 after the deadline. An accepted time is clamped to now plus the deployment's defer step
 (default 240 minutes). A failed attempt returns to `pending` while attempts do not exceed the
-deployment's retries.
+deployment's retries. If the agent stopped during an install and cannot confirm the
+outcome from inventory and the required health checks, it reports `failed` with
+`interrupted: true`. That target stays failed for operator review; the retry
+budget never causes an automatic re-run in this case.
 
 A target can also be `cancelled` by the server when a deployment is pulled back from its outer
 rings: a device that had been assigned it is told once through `cancel`, and widening the

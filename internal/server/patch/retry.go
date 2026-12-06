@@ -34,7 +34,7 @@ func (s *Service) RetryFailed(ctx context.Context, tenantID uuid.UUID, actor, id
 		// signed commands. Leaving them as "assigned" waited ~24h for an
 		// assignment that was never sent.
 		res, err := tx.Exec(ctx, `update patch_targets
-			set state = 'pending', attempts = 0, detail = '', exit_code = 0,
+			set state = 'pending', attempts = 0, detail = '', exit_code = 0, retry_held = false,
 			    assigned_at = '', updated_at = $1
 			where deployment_id = $2 and state = 'failed'`,
 			now, d.DeploymentID)

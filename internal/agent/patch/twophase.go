@@ -189,7 +189,7 @@ func (m *Manager) Run(ctx context.Context) {
 	m.cancel = cancel
 	defer cancel()
 
-	m.recoverInterrupted()
+	m.recoverInterrupted(ctx)
 
 	// Three goroutines so a long installer or a slow download never keeps the
 	// server from hearing about state changes: downloads, syncing, and the
@@ -317,22 +317,21 @@ func (m *Manager) syncPass(ctx context.Context) {
 	m.maybeSync(ctx, urgent, holding)
 }
 
-// recoverInterrupted runs once at start. A target left in "installing" means the
-// agent (or the machine) stopped mid-install. P4: check inventory first — if
-// the package is already present, record success instead of failed/unknown
-// (which the server would retry and install twice). Only when inventory cannot
-// confirm is it failed without automatic reinstall.
-func (m *Manager) recoverInterrupted() {
+// recoverInterrupted runs once at start. Confirm the exact target and its
+// health before reporting success. An uncertain outcome is held for review,
+// never automatically reinstalled.
+func (m *Manager) recoverInterrupted(ctx context.Context) {
 	items, _ := m.store.List()
 	for _, it := range items {
 		if it.State.State != TargetInstalling {
 			continue
 		}
-		if _, pkg, err := m.opt.Trust.VerifyTicket(it.Signed); err == nil &&
-			m.opt.Platform != nil && installedVersion(m.opt.Platform, pkg) != "" {
+		if tk, pkg, err := m.opt.Trust.VerifyTicket(it.Signed); err == nil &&
+			m.confirmInterruptedInstall(ctx, tk, pkg) {
 			_, merr := m.mutate(it.Name(), func(s *StageState) {
 				s.State = TargetInstalled
 				s.AdminRequested = false
+				s.Interrupted = false
 				s.LastError = ""
 				s.Detail = "install finished before the agent stopped; confirmed from inventory"
 				s.ExitCode = 0
@@ -347,7 +346,8 @@ func (m *Manager) recoverInterrupted() {
 		_, err := m.mutate(it.Name(), func(s *StageState) {
 			s.State = TargetFailed
 			s.AdminRequested = false
-			s.LastError = "the agent stopped while this install was running; the outcome is unknown and it was not retried automatically"
+			s.Interrupted = true
+			s.LastError = protocol.PatchInterruptedDetail
 			s.Detail = s.LastError
 			s.ExitCode = -1
 		})
@@ -357,6 +357,48 @@ func (m *Manager) recoverInterrupted() {
 		}
 		m.log.Warn("install was interrupted by a restart; reporting it failed/unknown", "item", it.Name())
 	}
+}
+
+// confirmInterruptedInstall is deliberately stricter than normal inventory
+// verification. A repair can leave the same version behind even if it never
+// completed, and a rollback needs evidence of the prior recovered version.
+func (m *Manager) confirmInterruptedInstall(ctx context.Context, tk protocol.PatchTicket, pkg manifest.Package) bool {
+	if m.opt.Platform == nil || tk.Operation != protocol.PatchOpInstall || ctx.Err() != nil {
+		return false
+	}
+	inv, reboot, err := m.opt.Platform.Inventory()
+	if err != nil || reboot {
+		return false
+	}
+	proven := false
+	for _, it := range inv {
+		switch pkg.Kind {
+		case "msu":
+			proven = pkg.KB != "" && it.Kind == "kb" && strings.EqualFold(pkg.KB, it.ID)
+		case "msi":
+			proven = pkg.ProductCode != "" && it.Kind == "product" && it.Scope != "user" &&
+				strings.EqualFold(pkg.ProductCode, it.ID) && pkg.Version != "" && pkg.Version == it.Version
+		case "deb", "rpm", "pkg":
+			kindMatches := it.Kind == "pkg" || (pkg.Kind == "pkg" && it.Kind == "app")
+			proven = pkg.PackageName != "" && kindMatches && pkg.PackageName == it.ID &&
+				pkg.Version != "" && pkg.Version == it.Version
+		}
+		if proven {
+			break
+		}
+	}
+	if !proven || ctx.Err() != nil {
+		return false
+	}
+	if len(tk.HealthChecks) == 0 {
+		return true
+	}
+	checks := make([]patchtypes.HealthCheck, len(tk.HealthChecks))
+	for i, check := range tk.HealthChecks {
+		checks[i] = patchtypes.HealthCheck{Type: check.Type, Name: check.Name}
+	}
+	healthy, _ := m.opt.Platform.Health(ctx, checks)
+	return healthy && ctx.Err() == nil
 }
 
 // mutate applies fn to the item's state under the lock and saves it.
@@ -1163,6 +1205,7 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 			DeploymentID: tk.DeploymentID, PackageID: tk.PackageID, State: hop,
 			Detail: st.Detail, ExitCode: st.ExitCode, Trigger: st.Trigger,
 			BytesDone: st.BytesDone, BytesTotal: st.BytesTotal, TicketID: tk.TicketID,
+			Interrupted: hop == TargetFailed && st.Interrupted,
 		}
 		if r.Detail == "" {
 			r.Detail = st.LastError

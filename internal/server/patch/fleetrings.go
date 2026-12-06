@@ -186,7 +186,7 @@ func ringCountsFor(ctx context.Context, tx pgx.Tx, d Deployment, ring int) (ring
 		select count(*),
 		  coalesce(sum(case when state in ('not_applicable','exception','cancelled') then 1 else 0 end),0),
 		  coalesce(sum(case when state = 'verified' then 1 else 0 end),0),
-		  coalesce(sum(case when (state = 'failed' and attempts > $1) or state = 'drifted' then 1 else 0 end),0),
+		  coalesce(sum(case when (state = 'failed' and (retry_held or attempts > $1)) or state = 'drifted' then 1 else 0 end),0),
 		  coalesce(sum(case when health = 'failed' and state not in ('failed','lost_after_install') then 1 else 0 end),0),
 		  coalesce(sum(case when state = 'lost_after_install' then 1 else 0 end),0),
 		  coalesce(sum(case when state = 'pending_reboot' then 1 else 0 end),0),
