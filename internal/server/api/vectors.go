@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/store"
-	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/dataspace-security/dssone/internal/server/vectors"
 )
 
@@ -18,12 +17,11 @@ type vectorPut struct {
 }
 
 func (s *Server) handleGetVectors(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := tenancy.TenantID(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+	p, ok := s.adminOr403(w, r)
+	if !ok {
 		return
 	}
-	conn, _, err := s.db.VectorSource(r.Context(), tenantID)
+	conn, _, err := s.db.VectorSource(r.Context(), p.TenantID)
 	if errors.Is(err, store.ErrNoVectorSource) {
 		writeJSON(w, r, http.StatusOK, map[string]any{"connected": false, "names": []string{}})
 		return
@@ -32,7 +30,7 @@ func (s *Server) handleGetVectors(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	names, err := s.db.VectorNames(r.Context(), tenantID)
+	names, err := s.db.VectorNames(r.Context(), p.TenantID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -129,4 +127,20 @@ func (s *Server) handleReadVectors(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditOn(r, p, "vectors.read", "vectors", p.TenantID.String(), map[string]any{"count": len(names)})
 	writeJSON(w, r, http.StatusOK, map[string]any{"read": len(names)})
+}
+
+func (s *Server) handleDeleteVectors(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	if s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "vectors.delete", nil, nil, "disconnect the vector-index read") {
+		return
+	}
+	if err := s.db.DeleteVectorSource(r.Context(), p.TenantID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "vectors.disconnected", "vectors", p.TenantID.String(), nil)
+	writeJSON(w, r, http.StatusOK, map[string]any{"connected": false})
 }

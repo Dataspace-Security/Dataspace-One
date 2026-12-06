@@ -109,3 +109,14 @@ func (db *DB) VectorNames(ctx context.Context, tenantID uuid.UUID) ([]string, er
 	})
 	return out, err
 }
+
+// DeleteVectorSource removes the connection and every stored name.
+func (db *DB) DeleteVectorSource(ctx context.Context, tenantID uuid.UUID) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `delete from vector_names where tenant_id = $1`, tenantID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `delete from vector_source where tenant_id = $1`, tenantID)
+		return err
+	})
+}
