@@ -2826,13 +2826,13 @@ export const api = {
     request<{ hosts: { host: string; tier: "enterprise" | "consumer" }[] }>("/api/v1/ai-host-tiers"),
 
   saveAIHostTiers: (hosts: { host: string; tier: string }[]) =>
-    request<{ hosts: { host: string; tier: string }[] }>("/api/v1/ai-host-tiers", {
+    request<{ hosts: { host: string; tier: string }[] } | PendingChange>("/api/v1/ai-host-tiers", {
       method: "PUT",
       body: JSON.stringify({ hosts }),
     }),
 
   readAIHostTiers: (body: { base_url: string; token: string }) =>
-    request<{ read: number; hosts: { host: string; tier: string }[] }>("/api/v1/ai-host-tiers/read", {
+    request<{ read: number; hosts: { host: string; tier: string }[] } | PendingChange>("/api/v1/ai-host-tiers/read", {
       method: "POST",
       body: JSON.stringify(body),
     }),
