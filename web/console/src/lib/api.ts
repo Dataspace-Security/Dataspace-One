@@ -13,6 +13,7 @@ import {
   changesNavCounts,
   changesSettingsCounts,
 } from "./navCounts";
+import type { PendingChange } from "./changeApprovals";
 
 /** Tells the shell's live counts that a successful change may have moved
  *  them: the sidebar's badges and the Settings tab counts. */
@@ -2864,12 +2865,15 @@ export const api = {
     }>("/api/v1/vectors"),
 
   saveVectorSource: (body: { base_url: string; token: string }) =>
-    request<{ connected: boolean }>("/api/v1/vectors", {
+    request<{ connected: boolean } | PendingChange>("/api/v1/vectors", {
       method: "PUT",
       body: JSON.stringify(body),
     }),
 
   readVectors: () => request<{ read: number }>("/api/v1/vectors/read", { method: "POST" }),
+
+  disconnectVectorSource: () =>
+    request<{ connected: false } | PendingChange>("/api/v1/vectors", { method: "DELETE" }),
 
   saasSource: () =>
     request<{
@@ -2885,12 +2889,15 @@ export const api = {
     }>("/api/v1/saas"),
 
   saveSaaSSource: (body: { base_url: string; token: string }) =>
-    request<{ connected: boolean }>("/api/v1/saas", {
+    request<{ connected: boolean } | PendingChange>("/api/v1/saas", {
       method: "PUT",
       body: JSON.stringify(body),
     }),
 
   readSaaS: () => request<{ read: number }>("/api/v1/saas/read", { method: "POST" }),
+
+  disconnectSaaSSource: () =>
+    request<{ connected: false } | PendingChange>("/api/v1/saas", { method: "DELETE" }),
 
   screenSample: (text: string) =>
     request<{ label: string; counts: Record<string, number>; match_count: number; truncated: boolean }>(

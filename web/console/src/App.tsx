@@ -62,8 +62,7 @@ import { IndexedSettings } from "./pages/IndexedSettings";
 import { AIHostTiers } from "./pages/AIHostTiers";
 import { MCPProcesses } from "./pages/MCPProcesses";
 import { ScreenSample } from "./pages/ScreenSample";
-import { VectorSettings } from "./pages/VectorSettings";
-import { SaaSSettings } from "./pages/SaaSSettings";
+import { NamesConnectorSettings } from "./pages/NamesConnectorSettings";
 import { Ticketing } from "./pages/Ticketing";
 import { Playbooks } from "./pages/Playbooks";
 import { CleanupConfirm } from "./pages/CleanupConfirm";
@@ -781,7 +780,9 @@ function Shell({
                 <Route
                   path="/settings/saas"
                   element={
-                    <SaaSSettings
+                    <NamesConnectorSettings
+                      key="saas"
+                      kind="saas"
                       canEdit={
                         session.role === "owner" || session.role === "admin"
                       }
@@ -792,7 +793,9 @@ function Shell({
                 <Route
                   path="/settings/vectors"
                   element={
-                    <VectorSettings
+                    <NamesConnectorSettings
+                      key="vector"
+                      kind="vector"
                       canEdit={
                         session.role === "owner" || session.role === "admin"
                       }
