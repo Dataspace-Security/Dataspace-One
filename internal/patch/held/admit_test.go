@@ -18,11 +18,15 @@ func TestAMismatchOrABadSignatureAdmitsNothing(t *testing.T) {
 	}
 	file := []byte("the package bytes")
 	sum := sha256.Sum256(file)
-	sig := ed25519.Sign(priv, file)
+	sig := ed25519.Sign(priv, held.SigningBytes(file))
 
 	got, err := held.Admit(file, hex.EncodeToString(sum[:]), pub, sig)
 	if err != nil || got != hex.EncodeToString(sum[:]) {
 		t.Fatalf("admit = %s %v", got, err)
+	}
+	raw := ed25519.Sign(priv, file)
+	if _, err := held.Admit(file, hex.EncodeToString(sum[:]), pub, raw); err != held.ErrSignature {
+		t.Fatalf("a signature over the raw file was admitted: %v", err)
 	}
 	if _, err := held.Admit(file, strings.Repeat("ab", 32), pub, sig); err != held.ErrHash {
 		t.Fatalf("wrong hash: %v", err)
