@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 func TestInstallHaltStopsNewInstallsAndLeavesOneRunning(t *testing.T) {
@@ -86,5 +88,41 @@ func TestInstallHaltStopsNewInstallsAndLeavesOneRunning(t *testing.T) {
 	res, err := f.s.TriggerInstall(ctx, f.tenant, "user:ada@acme", f.depID, TriggerScope{All: true}, "now")
 	if err != nil || res.Requested != 1 {
 		t.Fatalf("trigger after resume = %+v, %v", res, err)
+	}
+}
+
+func TestInstallAllowedRechecksWorkspaceAndAssignment(t *testing.T) {
+	f := newDLFixture(t, newFS(t), "")
+	f.seedDevice(t)
+	ctx := context.Background()
+	check := func(want bool) {
+		t.Helper()
+		if got, err := f.s.InstallAllowed(ctx, f.tenant, f.device, f.depID, f.packageI); got != want || err != nil {
+			t.Fatalf("install allowed = %v, %v; want %v", got, err, want)
+		}
+	}
+	f.setState(t, StatePending)
+	check(false)
+	f.setState(t, StateAssigned)
+	check(true) // The local stage may precede the device's report.
+	f.setState(t, StateStaged)
+	check(true)
+
+	for _, scope := range [][2]uuid.UUID{{f.tenant, uuid.New()}, {uuid.New(), f.device}} {
+		if got, err := f.s.InstallAllowed(ctx, scope[0], scope[1], f.depID, f.packageI); got || err != nil {
+			t.Fatalf("unassigned device or tenant = %v, %v", got, err)
+		}
+	}
+	for _, halted := range []bool{true, false} {
+		if _, err := f.s.SetInstallHalt(ctx, f.tenant, "user:operator", halted, "test change"); err != nil {
+			t.Fatal(err)
+		}
+		check(!halted)
+	}
+	for _, action := range []string{"pause", "resume", "cancel"} {
+		if _, err := f.s.DeploymentAction(ctx, f.tenant, "user:operator", f.depID, action, "test change"); err != nil {
+			t.Fatal(err)
+		}
+		check(action == "resume")
 	}
 }

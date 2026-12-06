@@ -2,6 +2,18 @@ package protocol
 
 import "time"
 
+// PatchInstallCheckPath is the authenticated, uncached pre-install check.
+const PatchInstallCheckPath = "/api/agent/v1/patch/install-check"
+
+type PatchInstallCheckRequest struct {
+	DeploymentID string `json:"deployment_id"`
+	PackageID    string `json:"package_id"`
+}
+
+type PatchInstallCheckResponse struct {
+	Allowed bool `json:"allowed"`
+}
+
 // Wire types of the agent patch endpoints (POST /api/agent/v1/patch/sync and
 // POST /api/agent/v1/patch/download). They mirror, field for field and tag for
 // tag, the server's patchsvc.SyncRequest / SyncResponse / DownloadGrant: the

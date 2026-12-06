@@ -220,6 +220,7 @@ func (s *Server) routes() []route {
 		{Pattern: "POST " + patchDownloadPath, Handler: s.handlePatchDownload},
 		{Pattern: "GET " + patchContentPath, Handler: s.handlePatchContent},
 		{Pattern: "POST " + patchSyncPath, Handler: s.handlePatchSync},
+		{Pattern: "POST " + protocol.PatchInstallCheckPath, Handler: s.handlePatchInstallCheck},
 		{Pattern: "POST " + approvalsPath, Handler: s.handleCreateApproval},
 		{Pattern: "GET " + approvalStatusPath, Handler: s.handleApprovalStatus},
 		{Pattern: "GET " + agentUpdateFilePath, Handler: s.handleAgentUpdateFile},

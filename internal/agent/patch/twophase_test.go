@@ -88,10 +88,18 @@ func (p *tpPlat) counts() (installs, uninstalls, reboots int) {
 // sync log and a canned sync response.
 type tpAPI struct {
 	*tpGrantSource
-	mu         sync.Mutex
-	syncs      []protocol.PatchSyncRequest
-	resp       protocol.PatchSyncResponse
-	contentErr error
+	mu           sync.Mutex
+	syncs        []protocol.PatchSyncRequest
+	resp         protocol.PatchSyncResponse
+	contentErr   error
+	installCheck func(context.Context, string, string) (bool, error)
+}
+
+func (a *tpAPI) PatchInstallAllowed(ctx context.Context, dep, pkg string) (bool, error) {
+	if a.installCheck != nil {
+		return a.installCheck(ctx, dep, pkg)
+	}
+	return true, nil
 }
 
 func (a *tpAPI) PatchSync(_ context.Context, req protocol.PatchSyncRequest) (protocol.PatchSyncResponse, error) {
@@ -258,6 +266,54 @@ func (e *tpEnv) noInstalls() {
 }
 
 // --- accepting and downloading ---------------------------------------------------
+
+func TestStagedInstallRequiresLivePermissionEveryTime(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		err  error
+	}{
+		{name: "workspace or deployment stopped"},
+		{name: "server unreachable", err: errors.New("connection refused")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTPEnv(t, nil)
+			name := e.stage(nil)
+			ctx := context.Background()
+			// A prior sync cannot authorize a later start.
+			if _, err := e.api.PatchSync(ctx, protocol.PatchSyncRequest{}); err != nil {
+				t.Fatal(err)
+			}
+			checks := 0
+			e.api.installCheck = func(_ context.Context, dep, pkg string) (bool, error) {
+				checks++
+				if dep != "d-1" || pkg != "pkg-1" {
+					t.Fatalf("checked wrong assignment: %q, %q", dep, pkg)
+				}
+				if checks == 1 {
+					return false, tc.err
+				}
+				return true, nil
+			}
+			rep, err := e.engine.InstallStaged(ctx, "d-1", "pkg-1", "trigger", false)
+			if rep.State != TargetStaged || !errors.Is(err, ErrInstallNotAllowed) {
+				t.Fatalf("denied install = %+v, %v", rep, err)
+			}
+			e.noInstalls()
+			it := e.item(name)
+			if it.State.Attempts != 0 || it.State.State != TargetStaged {
+				t.Fatalf("denial changed stage or consumed an attempt: %+v", it.State)
+			}
+			tk, _ := e.verified(name)
+			if err := it.Verify(tk); err != nil {
+				t.Fatalf("staged payload no longer usable: %v", err)
+			}
+			rep, err = e.engine.InstallStaged(ctx, "d-1", "pkg-1", "trigger-2", false)
+			if rep.State != TargetInstalled || err != nil || checks != 2 {
+				t.Fatalf("resume = %+v, %v after %d permission checks", rep, err, checks)
+			}
+		})
+	}
+}
 
 func TestAcceptStagesAndTheDownloadVerifies(t *testing.T) {
 	e := newTPEnv(t, nil)
@@ -990,6 +1046,9 @@ type tpPanicAPI struct{}
 func (*tpPanicAPI) PatchSync(context.Context, protocol.PatchSyncRequest) (protocol.PatchSyncResponse, error) {
 	panic("control plane client exploded")
 }
+func (*tpPanicAPI) PatchInstallAllowed(context.Context, string, string) (bool, error) {
+	panic("control plane client exploded")
+}
 func (*tpPanicAPI) PatchDownloadGrant(context.Context, string, string) (protocol.PatchDownloadGrant, error) {
 	panic("control plane client exploded")
 }
@@ -1018,6 +1077,9 @@ type tpFailAPI struct{ err error }
 
 func (f *tpFailAPI) PatchSync(context.Context, protocol.PatchSyncRequest) (protocol.PatchSyncResponse, error) {
 	return protocol.PatchSyncResponse{}, f.err
+}
+func (f *tpFailAPI) PatchInstallAllowed(context.Context, string, string) (bool, error) {
+	return false, f.err
 }
 func (f *tpFailAPI) PatchDownloadGrant(context.Context, string, string) (protocol.PatchDownloadGrant, error) {
 	return protocol.PatchDownloadGrant{}, f.err
