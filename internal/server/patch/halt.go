@@ -99,13 +99,11 @@ func (s *Service) SetInstallHalt(ctx context.Context, tenantID uuid.UUID, actor 
 				return err
 			}
 			out.Halted = true
-			// P6: pull assigned targets back to pending so no new install
-			// commands are left waiting; DispatchPending already refuses while
-			// halted. Agents that already hold a staged ticket still need an
-			// agent-side check (separate); this stops the server from feeding more.
+			// Pull assigned targets back to pending. DispatchPending refuses
+			// while halted, and the live install check rejects a stale command.
 			if _, err := tx.Exec(ctx, `
 				update patch_targets
-				set state = 'pending', assigned_at = null, updated_at = now(),
+				set state = 'pending', assigned_at = '', updated_at = now(),
 				    detail = 'requeued because workspace installs were halted'
 				where state = 'assigned'`); err != nil {
 				return err
