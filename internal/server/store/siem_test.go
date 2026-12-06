@@ -3,6 +3,7 @@ package store_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -192,7 +193,10 @@ func TestLeasingReturnsTheCurrentCursor(t *testing.T) {
 
 	want := time.Now().Add(-3 * time.Hour).UTC().Truncate(time.Millisecond)
 	wantID := store.NewID()
-	if err := testDB.AdvanceSIEMCursor(ctx, tenant.ID, dest.ID, want, wantID, 4, ""); err != nil {
+	if ok, _, _, err := testDB.LeaseSIEMDestination(ctx, tenant.ID, dest.ID, "replica-a", time.Minute); err != nil || !ok {
+		t.Fatalf("initial lease: ok=%v err=%v", ok, err)
+	}
+	if err := testDB.AdvanceSIEMCursor(ctx, tenant.ID, dest.ID, want, wantID, 4, "replica-a"); err != nil {
 		t.Fatalf("advance: %v", err)
 	}
 
@@ -222,7 +226,10 @@ func TestAdvancingTheCursorClearsTheFailureState(t *testing.T) {
 		t.Fatal("a delivery failure was not recorded; the console would show a healthy feed that is sending nothing")
 	}
 
-	if err := testDB.AdvanceSIEMCursor(ctx, tenant.ID, dest.ID, time.Now(), store.NewID(), 7, ""); err != nil {
+	if ok, _, _, err := testDB.LeaseSIEMDestination(ctx, tenant.ID, dest.ID, "replica-a", time.Minute); err != nil || !ok {
+		t.Fatalf("lease: ok=%v err=%v", ok, err)
+	}
+	if err := testDB.AdvanceSIEMCursor(ctx, tenant.ID, dest.ID, time.Now(), store.NewID(), 7, "replica-a"); err != nil {
 		t.Fatalf("advance: %v", err)
 	}
 
@@ -235,6 +242,48 @@ func TestAdvancingTheCursorClearsTheFailureState(t *testing.T) {
 	}
 	if got.SentTotal != 7 {
 		t.Errorf("sent_total = %d, want 7", got.SentTotal)
+	}
+}
+
+func TestSIEMCursorsRejectExpiredAndReplacedLeases(t *testing.T) {
+	ctx := t.Context()
+	tenant := newTenant(t, "siem-expired-cursor")
+	dest := newDest(t, tenant, "soc")
+	if ok, _, _, err := testDB.LeaseSIEMDestination(ctx, tenant.ID, dest.ID, "expired", -time.Minute); err != nil || !ok {
+		t.Fatalf("lease: ok=%v err=%v", ok, err)
+	}
+	denied := func(holder string) {
+		t.Helper()
+		at := time.Now()
+		stats := store.SIEMBatchStats{At: at, Sent: 5}
+		if err := testDB.AdvanceSIEMCursor(ctx, tenant.ID, dest.ID, at, store.NewID(), 5, holder, stats); !errors.Is(err, store.ErrSIEMLeaseLost) {
+			t.Fatalf("event cursor with %q: %v", holder, err)
+		}
+		if err := testDB.AdvanceSIEMIncidentCursor(ctx, tenant.ID, dest.ID, at, store.NewID(), 5, holder); !errors.Is(err, store.ErrSIEMLeaseLost) {
+			t.Fatalf("incident cursor with %q: %v", holder, err)
+		}
+	}
+	denied("expired")
+	denied("")
+	if ok, _, _, err := testDB.LeaseSIEMDestination(ctx, tenant.ID, dest.ID, "current", time.Minute); err != nil || !ok {
+		t.Fatalf("takeover: ok=%v err=%v", ok, err)
+	}
+	denied("expired")
+	got := onlyDest(t, tenant)
+	if got.SentTotal != 0 || got.CursorID != nil || got.IncidentCursorID != nil {
+		t.Fatalf("stale drain wrote cursor or counters: %+v", got)
+	}
+	at, eventID, incidentID := time.Now(), store.NewID(), store.NewID()
+	if err := testDB.AdvanceSIEMCursor(ctx, tenant.ID, dest.ID, at, eventID, 1, "current"); err != nil {
+		t.Fatal(err)
+	}
+	if err := testDB.AdvanceSIEMIncidentCursor(ctx, tenant.ID, dest.ID, at, incidentID, 1, "current"); err != nil {
+		t.Fatal(err)
+	}
+	got = onlyDest(t, tenant)
+	if got.SentTotal != 2 || got.CursorID == nil || *got.CursorID != eventID ||
+		got.IncidentCursorID == nil || *got.IncidentCursorID != incidentID {
+		t.Fatalf("current drain did not commit progress: %+v", got)
 	}
 }
 

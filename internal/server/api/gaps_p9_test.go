@@ -292,7 +292,11 @@ func TestSIEMDeliverySeriesAndTestAll(t *testing.T) {
 	if st.Delayed != 1 || st.LagMaxSeconds < 700 {
 		t.Fatalf("timing = %+v", st)
 	}
-	if err := f.env.DB.AdvanceSIEMCursor(ctx, f.tenantA.ID, dest.ID, now, uuid.New(), 2, "", st); err != nil {
+	const holder = "delivery-series-test"
+	if ok, _, _, err := f.env.DB.LeaseSIEMDestination(ctx, f.tenantA.ID, dest.ID, holder, time.Minute); err != nil || !ok {
+		t.Fatalf("lease: ok=%v err=%v", ok, err)
+	}
+	if err := f.env.DB.AdvanceSIEMCursor(ctx, f.tenantA.ID, dest.ID, now, uuid.New(), 2, holder, st); err != nil {
 		t.Fatal(err)
 	}
 	rec := f.do(t, http.MethodGet, "/api/v1/siem/delivery?days=7", "token-a-auditor")

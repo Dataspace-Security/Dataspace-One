@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -256,6 +257,22 @@ func (db *DB) EventsAfter(ctx context.Context, tenantID uuid.UUID, after time.Ti
 	return out, err
 }
 
+// ErrSIEMLeaseLost is returned when a drain can no longer record progress.
+var ErrSIEMLeaseLost = errors.New("store: SIEM delivery lease is not held or has expired")
+
+// Lock before testing the wall clock, so time spent waiting for the row
+// cannot make an expired holder look valid. Both feeds share this lease.
+const lockSIEMCursorLease = `
+	with locked_lease as materialized (
+		select leased_by, leased_until from siem_destinations where id = $1 for update
+	)
+`
+
+const requireSIEMCursorLease = `
+	where id = $1 and exists (
+		select 1 from locked_lease where leased_by = $5 and leased_until > clock_timestamp()
+	)`
+
 // AdvanceSIEMCursor records progress and clears the failure state.
 //
 // The cursor moves to the last event actually handed to the sink -- not to
@@ -268,8 +285,11 @@ func (db *DB) EventsAfter(ctx context.Context, tenantID uuid.UUID, after time.Ti
 func (db *DB) AdvanceSIEMCursor(ctx context.Context, tenantID, destID uuid.UUID,
 	at time.Time, id uuid.UUID, sent int, holder string, stats ...SIEMBatchStats) error {
 
+	if holder == "" {
+		return ErrSIEMLeaseLost
+	}
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
+		tag, err := tx.Exec(ctx, lockSIEMCursorLease+`
 			update siem_destinations
 			set cursor_at     = $2,
 			    cursor_id     = $3,
@@ -277,13 +297,12 @@ func (db *DB) AdvanceSIEMCursor(ctx context.Context, tenantID, destID uuid.UUID,
 			    last_ok_at    = now(),
 			    last_error    = null,
 			    last_error_at = null
-			where id = $1
-			  and ($5 = '' or leased_by = $5)`, destID, at, id, sent, holder)
+			`+requireSIEMCursorLease, destID, at, id, sent, holder)
 		if err != nil {
 			return err
 		}
-		if holder != "" && tag.RowsAffected() == 0 {
-			return fmt.Errorf("store: siem cursor not moved; lease is not held by %s", holder)
+		if tag.RowsAffected() == 0 {
+			return ErrSIEMLeaseLost
 		}
 		for _, st := range stats {
 			if st.Sent <= 0 {
@@ -491,10 +510,13 @@ func (db *DB) IncidentsChangedAfter(ctx context.Context, tenantID uuid.UUID, aft
 // AdvanceSIEMIncidentCursor records incident-feed progress. Counted into
 // sent_total with the events, and clears the failure state the same way.
 func (db *DB) AdvanceSIEMIncidentCursor(ctx context.Context, tenantID, destID uuid.UUID,
-	at time.Time, id uuid.UUID, sent int) error {
+	at time.Time, id uuid.UUID, sent int, holder string) error {
 
+	if holder == "" {
+		return ErrSIEMLeaseLost
+	}
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `
+		tag, err := tx.Exec(ctx, lockSIEMCursorLease+`
 			update siem_destinations
 			set incident_cursor_at = $2,
 			    incident_cursor_id = $3,
@@ -502,7 +524,13 @@ func (db *DB) AdvanceSIEMIncidentCursor(ctx context.Context, tenantID, destID uu
 			    last_ok_at    = now(),
 			    last_error    = null,
 			    last_error_at = null
-			where id = $1`, destID, at, id, sent)
-		return err
+			`+requireSIEMCursorLease, destID, at, id, sent, holder)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrSIEMLeaseLost
+		}
+		return nil
 	})
 }
