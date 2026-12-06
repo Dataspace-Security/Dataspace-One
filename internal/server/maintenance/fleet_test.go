@@ -417,7 +417,12 @@ func (f *fleetEnv) destination(t *testing.T, tenant store.Tenant, name string) s
 // the last event it managed to send.
 func (f *fleetEnv) advance(t *testing.T, tenant store.Tenant, id uuid.UUID, at time.Time) {
 	t.Helper()
-	if err := f.db.AdvanceSIEMCursor(context.Background(), tenant.ID, id, at, store.NewID(), 1, ""); err != nil {
+	ctx := context.Background()
+	const holder = "fleet-test"
+	if ok, _, _, err := f.db.LeaseSIEMDestination(ctx, tenant.ID, id, holder, time.Minute); err != nil || !ok {
+		t.Fatalf("lease: ok=%v err=%v", ok, err)
+	}
+	if err := f.db.AdvanceSIEMCursor(ctx, tenant.ID, id, at, store.NewID(), 1, holder); err != nil {
 		t.Fatalf("advance cursor: %v", err)
 	}
 }

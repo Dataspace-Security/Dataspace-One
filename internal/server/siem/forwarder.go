@@ -2,9 +2,9 @@ package siem
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/people"
@@ -63,7 +63,6 @@ const (
 type Forwarder struct {
 	db     *store.DB
 	host   string
-	holder string
 	reach  Reach
 	sealer pki.Sealer
 	// people shows each event's user under the tenant's pseudonym setting.
@@ -96,11 +95,8 @@ func NewForwarder(db *store.DB, host string, reach Reach, sealer pki.Sealer) *Fo
 	if host == "" {
 		host = "dlp"
 	}
-	// The lease holder is per-process, not per-host: two replicas on one machine
-	// must not be able to take each other's lease by having the same name.
-	holder := fmt.Sprintf("%s/%d/%s", host, os.Getpid(), uuid.NewString()[:8])
 	return &Forwarder{
-		db: db, host: host, holder: holder,
+		db: db, host: host,
 		reach: reach, sealer: sealer, newSink: NewSink,
 		people: people.NewResolver(db, sealer),
 	}
@@ -154,6 +150,10 @@ func (f *Forwarder) Pass(ctx context.Context, log *slog.Logger) error {
 			}
 		}
 		if err := f.drain(ctx, d); err != nil {
+			if errors.Is(err, store.ErrSIEMLeaseLost) {
+				log.Warn("siem drain lost its lease before recording progress", "destination", d.ID)
+				continue
+			}
 			// Recorded on the destination so the console can show the tenant
 			// why their feed is quiet. A SIEM feed failing invisibly is how a
 			// SOC ends up believing it has coverage it does not have.
@@ -177,7 +177,10 @@ func (f *Forwarder) drain(ctx context.Context, d store.SIEMDestination) error {
 	// Claim it. Another replica holding the lease is the normal case in a
 	// multi-replica deployment and is not a failure -- the events are being
 	// delivered, just not by us.
-	held, cursorAt, cursorID, err := f.db.LeaseSIEMDestination(ctx, d.TenantID, d.ID, f.holder, LeaseTTL)
+	// Identify this drain, not just this process: a replacement drain's
+	// lease must not let an older drain in this process advance its cursor.
+	holder := uuid.NewString()
+	held, cursorAt, cursorID, err := f.db.LeaseSIEMDestination(ctx, d.TenantID, d.ID, holder, LeaseTTL)
 	if err != nil {
 		return fmt.Errorf("siem: lease: %w", err)
 	}
@@ -189,7 +192,7 @@ func (f *Forwarder) drain(ctx context.Context, d store.SIEMDestination) error {
 		// a cancelled context would skip exactly that.
 		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 		defer cancel()
-		_ = f.db.ReleaseSIEMDestination(rctx, d.TenantID, d.ID, f.holder)
+		_ = f.db.ReleaseSIEMDestination(rctx, d.TenantID, d.ID, holder)
 	}()
 	d.CursorAt, d.CursorID = cursorAt, cursorID
 
@@ -202,17 +205,17 @@ func (f *Forwarder) drain(ctx context.Context, d store.SIEMDestination) error {
 	}
 	defer sink.Close()
 
-	if err := f.drainEvents(ctx, d, dest, sink); err != nil {
+	if err := f.drainEvents(ctx, d, dest, sink, holder); err != nil {
 		return err
 	}
 	if is, ok := sink.(IncidentSink); ok {
-		return f.drainIncidents(ctx, d, is)
+		return f.drainIncidents(ctx, d, is, holder)
 	}
 	return nil
 }
 
 // drainEvents sends the events due for one destination.
-func (f *Forwarder) drainEvents(ctx context.Context, d store.SIEMDestination, dest Destination, sink Sink) error {
+func (f *Forwarder) drainEvents(ctx context.Context, d store.SIEMDestination, dest Destination, sink Sink, holder string) error {
 	for i := 0; i < MaxBatchesPerPass; i++ {
 		events, err := f.db.EventsAfter(ctx, d.TenantID, d.CursorAt, d.CursorID, Lag, BatchSize)
 		if err != nil {
@@ -258,7 +261,7 @@ func (f *Forwarder) drainEvents(ctx context.Context, d store.SIEMDestination, de
 			received[i] = wanted[i].ReceivedAt
 		}
 		if err := f.db.AdvanceSIEMCursor(ctx, d.TenantID, d.ID,
-			last.ReceivedAt, last.ID, len(wanted), f.holder, store.SIEMBatchTiming(time.Now(), received)); err != nil {
+			last.ReceivedAt, last.ID, len(wanted), holder, store.SIEMBatchTiming(time.Now(), received)); err != nil {
 			// The send succeeded and the cursor did not move, so the next pass
 			// re-sends this batch. At-least-once, in the direction that keeps
 			// events rather than loses them.
@@ -280,7 +283,7 @@ func (f *Forwarder) drainEvents(ctx context.Context, d store.SIEMDestination, de
 // and MinRisk not applied -- an incident's risk changes as it grows, and a
 // SIEM that saw an incident open but never saw it resolve would hold a
 // case open forever.
-func (f *Forwarder) drainIncidents(ctx context.Context, d store.SIEMDestination, sink IncidentSink) error {
+func (f *Forwarder) drainIncidents(ctx context.Context, d store.SIEMDestination, sink IncidentSink, holder string) error {
 	at, id, err := f.db.SIEMIncidentCursor(ctx, d.TenantID, d.ID)
 	if err != nil {
 		return fmt.Errorf("siem: read incident cursor: %w", err)
@@ -305,7 +308,7 @@ func (f *Forwarder) drainIncidents(ctx context.Context, d store.SIEMDestination,
 		}
 		last := incidents[len(incidents)-1]
 		if err := f.db.AdvanceSIEMIncidentCursor(ctx, d.TenantID, d.ID,
-			last.UpdatedAt, last.ID, len(incidents)); err != nil {
+			last.UpdatedAt, last.ID, len(incidents), holder); err != nil {
 			return fmt.Errorf("siem: advance incident cursor: %w", err)
 		}
 		at, id = last.UpdatedAt, ptr(last.ID)
