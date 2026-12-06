@@ -9,7 +9,6 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/server/saasloc"
 	"github.com/dataspace-security/dssone/internal/server/store"
-	"github.com/dataspace-security/dssone/internal/server/tenancy"
 )
 
 type saasPut struct {
@@ -18,12 +17,11 @@ type saasPut struct {
 }
 
 func (s *Server) handleGetSaaS(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := tenancy.TenantID(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+	p, ok := s.adminOr403(w, r)
+	if !ok {
 		return
 	}
-	conn, _, err := s.db.SaaSSource(r.Context(), tenantID)
+	conn, _, err := s.db.SaaSSource(r.Context(), p.TenantID)
 	if errors.Is(err, store.ErrNoSaaSSource) {
 		writeJSON(w, r, http.StatusOK, map[string]any{"connected": false, "names": []string{}})
 		return
@@ -32,7 +30,7 @@ func (s *Server) handleGetSaaS(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	names, err := s.db.SaaSNames(r.Context(), tenantID)
+	names, err := s.db.SaaSNames(r.Context(), p.TenantID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
@@ -129,4 +127,20 @@ func (s *Server) handleReadSaaS(w http.ResponseWriter, r *http.Request) {
 	}
 	s.auditOn(r, p, "saas.read", "saas", p.TenantID.String(), map[string]any{"count": len(names)})
 	writeJSON(w, r, http.StatusOK, map[string]any{"read": len(names)})
+}
+
+func (s *Server) handleDeleteSaaS(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	if s.p8GateReplay(w, r, p, store.ChangeActionIntegrationChange, "saas.delete", nil, nil, "disconnect the cloud-location read") {
+		return
+	}
+	if err := s.db.DeleteSaaSSource(r.Context(), p.TenantID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "saas.disconnected", "saas", p.TenantID.String(), nil)
+	writeJSON(w, r, http.StatusOK, map[string]any{"connected": false})
 }
