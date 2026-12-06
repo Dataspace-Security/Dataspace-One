@@ -43,9 +43,10 @@ type ReportTarget struct {
 	PackageID    string `json:"package_id"`
 	// State is what the device says it is now: downloading, staged, installing,
 	// installed, pending_reboot, failed or deferred.
-	State    string `json:"state"`
-	Detail   string `json:"detail,omitempty"`
-	ExitCode int    `json:"exit_code,omitempty"`
+	State       string `json:"state"`
+	Detail      string `json:"detail,omitempty"`
+	ExitCode    int    `json:"exit_code,omitempty"`
+	Interrupted bool   `json:"interrupted,omitempty"`
 	// DeferredUntil (RFC 3339) accompanies State "deferred".
 	DeferredUntil string `json:"deferred_until,omitempty"`
 	DeferCount    int    `json:"defer_count,omitempty"`
@@ -425,6 +426,7 @@ func (s *Service) applyReport(ctx context.Context, tx pgx.Tx, tenantID, deviceID
 	trigger := cur.trigger
 	ticketID := cur.ticketID
 	requeued, exhausted := false, false
+	retryHeld := to == StateFailed && (r.Interrupted || r.Detail == protocol.PatchInterruptedDetail)
 
 	switch to {
 	case StateDownloading:
@@ -446,7 +448,7 @@ func (s *Service) applyReport(ctx context.Context, tx pgx.Tx, tenantID, deviceID
 		installedAt = now
 	case StateFailed:
 		attempts++
-		if attempts <= d.MaxRetries {
+		if !retryHeld && attempts <= d.MaxRetries {
 			// Same rule evaluate() uses: retry while attempts <= max_retries.
 			newState, requeued = StatePending, true
 		} else {
@@ -464,10 +466,10 @@ func (s *Service) applyReport(ctx context.Context, tx pgx.Tx, tenantID, deviceID
 	if _, err := tx.Exec(ctx, `
 		update patch_targets set state = $3, detail = $4, exit_code = $5, updated_at = $6, attempts = $7,
 			staged_at = $8, installing_at = $9, installed_at = $10, deferred_until = $11, defer_count = $12,
-			trigger = $13, bytes_done = $14, bytes_total = $15, ticket_id = $16
+			trigger = $13, bytes_done = $14, bytes_total = $15, ticket_id = $16, retry_held = $17
 		where deployment_id = $1 and endpoint_id = $2`,
 		r.DeploymentID, epID, newState, truncate(r.Detail, maxDetailLen), r.ExitCode, now, attempts,
-		stagedAt, installingAt, installedAt, deferredUntil, deferCount, trigger, bytesDone, bytesTotal, ticketID); err != nil {
+		stagedAt, installingAt, installedAt, deferredUntil, deferCount, trigger, bytesDone, bytesTotal, ticketID, retryHeld); err != nil {
 		return "", err
 	}
 	if requeued {
@@ -489,6 +491,9 @@ func (s *Service) applyReport(ctx context.Context, tx pgx.Tx, tenantID, deviceID
 	case StateFailed:
 		details["exit_code"] = r.ExitCode
 		details["requeued"] = requeued
+		if retryHeld {
+			details["retry_held"] = true
+		}
 		if !requeued {
 			kind := "patch.install_failure"
 			title := "Patch install failed"

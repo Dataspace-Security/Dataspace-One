@@ -39,12 +39,14 @@ func (c *tpClock) Set(t time.Time) {
 
 // tpPlat counts every call that could change the machine.
 type tpPlat struct {
-	mu         sync.Mutex
-	installs   int
-	uninstalls int
-	reboots    int
-	res        Result
-	items      []patchtypes.InventoryItem
+	mu            sync.Mutex
+	installs      int
+	uninstalls    int
+	reboots       int
+	res           Result
+	items         []patchtypes.InventoryItem
+	rebootPending bool
+	unhealthy     bool
 }
 
 func (p *tpPlat) Name() string { return "fake" }
@@ -53,9 +55,9 @@ func (p *tpPlat) Facts() (Facts, error) {
 }
 func (p *tpPlat) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 	if p.items != nil {
-		return p.items, false, nil
+		return p.items, p.rebootPending, nil
 	}
-	return []patchtypes.InventoryItem{{Kind: "kb", ID: "KB1", Name: "x", Version: "1"}}, false, nil
+	return []patchtypes.InventoryItem{{Kind: "kb", ID: "KB1", Name: "x", Version: "1"}}, p.rebootPending, nil
 }
 func (p *tpPlat) Install(ctx context.Context, pkg manifest.Package, file string) Result {
 	p.mu.Lock()
@@ -76,7 +78,7 @@ func (p *tpPlat) Reboot(ctx context.Context, reason string) error {
 	return nil
 }
 func (p *tpPlat) Health(ctx context.Context, checks []patchtypes.HealthCheck) (bool, string) {
-	return true, ""
+	return !p.unhealthy, ""
 }
 func (p *tpPlat) counts() (installs, uninstalls, reboots int) {
 	p.mu.Lock()
@@ -868,14 +870,47 @@ func TestARestartWhileInstallingReportsFailureAndNeverReinstalls(t *testing.T) {
 	if _, err := e.m.mutate(name, func(s *StageState) { s.State = TargetInstalling; s.AdminRequested = true }); err != nil {
 		t.Fatal(err)
 	}
-	e.m.recoverInterrupted()
+	e.m.recoverInterrupted(context.Background())
 	got := e.item(name)
-	if got.State.State != TargetFailed || got.State.AdminRequested || got.State.LastError == "" {
+	if got.State.State != TargetFailed || got.State.AdminRequested || !got.State.Interrupted {
 		t.Fatalf("state after recovery = %+v", got.State)
 	}
 	e.m.evaluate(context.Background(), got)
 	if _, err := e.engine.InstallStaged(context.Background(), "d-1", "pkg-1", "t", false); !errors.Is(err, ErrNotStaged) {
 		t.Errorf("InstallStaged after recovery = %v, want ErrNotStaged", err)
+	}
+	e.noInstalls()
+}
+
+func TestInterruptedInstallNeedsExactInventoryAndHealth(t *testing.T) {
+	e := newTPEnv(t, nil)
+	tk := protocol.PatchTicket{Operation: protocol.PatchOpInstall,
+		HealthChecks: []protocol.HealthCheck{{Type: "service", Name: "agent"}}}
+	pkg := manifest.Package{Kind: "deb", PackageName: "agent", Version: "2.0"}
+	e.plat.items = []patchtypes.InventoryItem{{Kind: "pkg", ID: "agent", Version: "1.0"}}
+	ctx := context.Background()
+	if e.m.confirmInterruptedInstall(ctx, tk, pkg) {
+		t.Fatal("an older version proved the exact install")
+	}
+	e.plat.items[0].Version = "2.0"
+	e.plat.rebootPending = true
+	if e.m.confirmInterruptedInstall(ctx, tk, pkg) {
+		t.Fatal("confirmed success before reboot")
+	}
+	e.plat.rebootPending = false
+	e.plat.unhealthy = true
+	if e.m.confirmInterruptedInstall(ctx, tk, pkg) {
+		t.Fatal("confirmed success despite a failed health check")
+	}
+	e.plat.unhealthy = false
+	if !e.m.confirmInterruptedInstall(ctx, tk, pkg) {
+		t.Fatal("rejected the exact healthy version")
+	}
+	for _, operation := range []string{protocol.PatchOpRepair, protocol.PatchOpRollback} {
+		tk.Operation = operation
+		if e.m.confirmInterruptedInstall(ctx, tk, pkg) {
+			t.Fatalf("inventory alone proved %s ran", operation)
+		}
 	}
 	e.noInstalls()
 }

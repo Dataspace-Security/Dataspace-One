@@ -90,6 +90,7 @@ type PatchTargetReport struct {
 	State         string `json:"state"`
 	Detail        string `json:"detail,omitempty"`
 	ExitCode      int    `json:"exit_code,omitempty"`
+	Interrupted   bool   `json:"interrupted,omitempty"`    // failed: install outcome unconfirmed after restart
 	DeferredUntil string `json:"deferred_until,omitempty"` // RFC3339
 	DeferCount    int    `json:"defer_count,omitempty"`
 	Trigger       string `json:"trigger,omitempty"` // user | deadline | admin | window
@@ -97,6 +98,10 @@ type PatchTargetReport struct {
 	BytesTotal    int64  `json:"bytes_total,omitempty"`
 	TicketID      string `json:"ticket_id,omitempty"`
 }
+
+// PatchInterruptedDetail is also recognized for agents predating the typed
+// Interrupted report flag.
+const PatchInterruptedDetail = "the agent stopped while this install was running; the outcome is unknown and it was not retried automatically"
 
 // PatchSyncRequest is a device's periodic patch check-in.
 type PatchSyncRequest struct {

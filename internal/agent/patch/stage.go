@@ -87,12 +87,13 @@ type StageState struct {
 	DeferCount    int       `json:"defer_count"`
 	// PromptedAt is when the end user was last asked; the next prompt is due at
 	// the later of the next defer step and PromptedAt plus one step.
-	PromptedAt time.Time `json:"prompted_at"`
-	BytesDone  int64     `json:"bytes_done"`
-	BytesTotal int64     `json:"bytes_total"`
-	LastError  string    `json:"last_error,omitempty"`
-	Detail     string    `json:"detail,omitempty"`
-	ExitCode   int       `json:"exit_code,omitempty"`
+	PromptedAt  time.Time `json:"prompted_at"`
+	BytesDone   int64     `json:"bytes_done"`
+	BytesTotal  int64     `json:"bytes_total"`
+	LastError   string    `json:"last_error,omitempty"`
+	Detail      string    `json:"detail,omitempty"`
+	ExitCode    int       `json:"exit_code,omitempty"`
+	Interrupted bool      `json:"interrupted,omitempty"`
 	// Trigger is what started the last install (admin, user, deadline).
 	Trigger string `json:"trigger,omitempty"`
 	// AdminRequested remembers an admin install request that arrived outside
