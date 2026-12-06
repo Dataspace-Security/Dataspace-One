@@ -111,17 +111,20 @@ func (s *Server) handleReadVectors(w http.ResponseWriter, r *http.Request) {
 	}
 	body, err := (&vectors.Client{Reach: s.siemReach}).Get(r.Context(), rawURL, string(token))
 	if err != nil {
-		_ = s.db.NoteVectorRead(r.Context(), p.TenantID, "the read failed")
+		_ = s.db.NoteVectorRead(r.Context(), p.TenantID, conn.ConnectedAt, "the read failed")
 		writeError(w, r, http.StatusBadGateway, "the read failed")
 		return
 	}
 	names, err := vectors.ParseNames(body)
 	if err != nil {
-		_ = s.db.NoteVectorRead(r.Context(), p.TenantID, err.Error())
+		_ = s.db.NoteVectorRead(r.Context(), p.TenantID, conn.ConnectedAt, err.Error())
 		writeError(w, r, http.StatusBadGateway, err.Error())
 		return
 	}
-	if err := s.db.ReplaceVectorNames(r.Context(), p.TenantID, time.Now().UTC(), names); err != nil {
+	if err := s.db.ReplaceVectorNames(r.Context(), p.TenantID, conn.ConnectedAt, time.Now().UTC(), names); errors.Is(err, store.ErrNamesConnectionChanged) {
+		writeError(w, r, http.StatusConflict, "the vector-index connection changed during the read; try again")
+		return
+	} else if err != nil {
 		s.fail(w, r, err)
 		return
 	}

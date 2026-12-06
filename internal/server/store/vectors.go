@@ -12,6 +12,9 @@ import (
 // ErrNoVectorSource means this workspace has not connected a vector-index read.
 var ErrNoVectorSource = errors.New("store: no vector-index source")
 
+// ErrNamesConnectionChanged means a connector's read outlived its connection.
+var ErrNamesConnectionChanged = errors.New("store: the connector changed during the read")
+
 // VectorSource is the saved read. The token is not on this struct.
 type VectorSource struct {
 	BaseURL     string     `json:"base_url"`
@@ -24,9 +27,6 @@ type VectorSource struct {
 // PutVectorSource replaces the connection and forgets the previous names.
 func (db *DB) PutVectorSource(ctx context.Context, tenantID uuid.UUID, baseURL string, token []byte, at time.Time) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `delete from vector_names where tenant_id = $1`, tenantID); err != nil {
-			return err
-		}
 		_, err := tx.Exec(ctx, `
 			insert into vector_source (tenant_id, base_url, token_sealed, connected_at)
 			values ($1, $2, $3, $4)
@@ -38,6 +38,10 @@ func (db *DB) PutVectorSource(ctx context.Context, tenantID uuid.UUID, baseURL s
 				last_error = '',
 				read_count = 0`,
 			tenantID, baseURL, token, at)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `delete from vector_names where tenant_id = $1`, tenantID)
 		return err
 	})
 }
@@ -62,8 +66,17 @@ func (db *DB) VectorSource(ctx context.Context, tenantID uuid.UUID) (VectorSourc
 }
 
 // ReplaceVectorNames stores a successful read.
-func (db *DB) ReplaceVectorNames(ctx context.Context, tenantID uuid.UUID, at time.Time, names []string) error {
+func (db *DB) ReplaceVectorNames(ctx context.Context, tenantID uuid.UUID, connectedAt, at time.Time, names []string) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `
+			update vector_source set last_read_at = $3, last_error = '', read_count = $4
+			where tenant_id = $1 and connected_at = $2`, tenantID, connectedAt, at, len(names))
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrNamesConnectionChanged
+		}
 		if _, err := tx.Exec(ctx, `delete from vector_names where tenant_id = $1`, tenantID); err != nil {
 			return err
 		}
@@ -74,17 +87,14 @@ func (db *DB) ReplaceVectorNames(ctx context.Context, tenantID uuid.UUID, at tim
 				return err
 			}
 		}
-		_, err := tx.Exec(ctx, `
-			update vector_source set last_read_at = $2, last_error = '', read_count = $3
-			where tenant_id = $1`, tenantID, at, len(names))
-		return err
+		return nil
 	})
 }
 
 // NoteVectorRead records a failed read. Stored names are left as they are.
-func (db *DB) NoteVectorRead(ctx context.Context, tenantID uuid.UUID, readErr string) error {
+func (db *DB) NoteVectorRead(ctx context.Context, tenantID uuid.UUID, connectedAt time.Time, readErr string) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `update vector_source set last_error = $2 where tenant_id = $1`, tenantID, readErr)
+		_, err := tx.Exec(ctx, `update vector_source set last_error = $3 where tenant_id = $1 and connected_at = $2`, tenantID, connectedAt, readErr)
 		return err
 	})
 }
@@ -113,10 +123,11 @@ func (db *DB) VectorNames(ctx context.Context, tenantID uuid.UUID) ([]string, er
 // DeleteVectorSource removes the connection and every stored name.
 func (db *DB) DeleteVectorSource(ctx context.Context, tenantID uuid.UUID) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `delete from vector_names where tenant_id = $1`, tenantID); err != nil {
+		tag, err := tx.Exec(ctx, `delete from vector_source where tenant_id = $1`, tenantID)
+		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
-		_, err := tx.Exec(ctx, `delete from vector_source where tenant_id = $1`, tenantID)
+		_, err = tx.Exec(ctx, `delete from vector_names where tenant_id = $1`, tenantID)
 		return err
 	})
 }
