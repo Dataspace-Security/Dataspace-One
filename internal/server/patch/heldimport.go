@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/base64"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/dataspace-security/dssone/internal/patch/held"
@@ -36,8 +38,8 @@ func (s *Service) ImportHeld(ctx context.Context, tenantID uuid.UUID, actor, key
 
 	packageID := "held-" + sum[:32]
 	bundleID := "held-" + sum[:32]
-	// N2: refuse before touching quarantine. Re-importing the same hash used to
-	// overwrite the object then delete it on the failed insert's cleanup.
+	// Avoid uploading an already-known duplicate. This is only a fast path;
+	// the bundle and package uniqueness constraints decide concurrent races.
 	var exists bool
 	if err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
@@ -53,7 +55,8 @@ func (s *Service) ImportHeld(ctx context.Context, tenantID uuid.UUID, actor, key
 	}
 
 	name := heldBase(fileName)
-	attempt := "held-" + sum[:16]
+	// A losing request must never delete the winning request's payload.
+	attempt := "held-" + uuid.NewString()
 	key, err := repo.QuarantineKey(attempt, name)
 	if err != nil {
 		return "", err
@@ -76,50 +79,69 @@ func (s *Service) ImportHeld(ctx context.Context, tenantID uuid.UUID, actor, key
 		return "", err
 	}
 	rp := s.repoFor(tenantID)
+	readyToCommit := false
+	defer func() {
+		// If COMMIT was attempted but the connection failed, the row may
+		// already be durable. In that case preserve its payload.
+		if !readyToCommit {
+			cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			if err := rp.QuarantineDelete(cleanupCtx, key); err != nil {
+				slog.Warn("patch: could not clean up held-package upload", "key", key, "err", err)
+			}
+		}
+	}()
 	if err := rp.QuarantinePut(ctx, key, tmpName); err != nil {
 		return "", err
 	}
-	ok := false
-	defer func() {
-		if !ok {
-			_ = rp.QuarantineDelete(context.WithoutCancel(ctx), key)
-		}
-	}()
 
 	vs := manifest.VendorSignature{
 		Status: "valid", Signer: keyID, CheckedAt: s.now().UTC().Format("2006-01-02T15:04:05Z"),
 	}
 	now := s.nowStr()
 	err = s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `
+		bundle, err := tx.Exec(ctx, `
 			insert into patch_bundles (id, tenant_id, bundle_id, source, sequence, key_id, state, filename,
 				file_sha256, file_size, received_at, package_count, checks, error, signature)
-			values ($1,$2,$3,'held',0,$4,'validated',$5,$6,$7,$8,1,'[]','',$9)`,
-			store.NewID(), tenantID, bundleID, keyID, name, sum, len(file), s.now(), base64.StdEncoding.EncodeToString(sig)); err != nil {
+			values ($1,$2,$3,'held',0,$4,'validated',$5,$6,$7,$8,1,'[]','',$9)
+			on conflict (tenant_id, bundle_id) do nothing`,
+			store.NewID(), tenantID, bundleID, keyID, name, sum, len(file), s.now(), base64.StdEncoding.EncodeToString(sig))
+		if err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `
+		if bundle.RowsAffected() == 0 {
+			return errf(ErrConflict, "a held package with this content is already in the catalogue")
+		}
+		pkg, err := tx.Exec(ctx, `
 			insert into patch_packages (id, tenant_id, package_id, bundle_id, title, vendor, kind, version, kb,
 				product_code, severity, release_date, supersedes, applicability, file_name, size, sha256,
 				source_url, vendor_signature, quarantine_path, state, state_reason, state_by, state_at,
 				created_at, classification)
 			values ($1,$2,$3,$4,$5,'held','third_party','0','','','','',$6,$7,$8,$9,$10,'',$11,$12,
-				'quarantined','held by the operator',$13,$14,$14,'third_party')`,
+				'quarantined','held by the operator',$13,$14,$14,'third_party')
+			on conflict (tenant_id, package_id) do nothing`,
 			store.NewID(), tenantID, packageID, bundleID, name,
 			mustJSON([]string{}), mustJSON(map[string]any{}), name, len(file), sum,
-			mustJSON(vs), key, actor, now); err != nil {
+			mustJSON(vs), key, actor, now)
+		if err != nil {
 			return err
 		}
-		return s.audit(ctx, tx, tenantID, ev{
+		if pkg.RowsAffected() == 0 {
+			return errf(ErrConflict, "a held package with this content is already in the catalogue")
+		}
+		if err := s.audit(ctx, tx, tenantID, ev{
 			Actor: actor, Action: "package.quarantined", ObjectType: "package",
 			ObjectID: packageID, PackageID: packageID,
 			Details: map[string]any{"sha256": sum, "size": len(file), "key_id": keyID, "held": true},
-		})
+		}); err != nil {
+			return err
+		}
+		readyToCommit = true
+		return nil
 	})
 	if err != nil {
 		return "", err
 	}
-	ok = true
 	return packageID, nil
 }
 
