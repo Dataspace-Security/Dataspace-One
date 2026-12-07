@@ -59,6 +59,11 @@ const (
 	// this is shown and counted but never alerted on, and it does not make a
 	// device one "with gaps" (Actionable).
 	GapOCRUnavailable = "ocr_unavailable"
+	// The agent let operations through, or lost what it decided, without a
+	// verdict reaching the console: evaluation errors, events that never
+	// reached the spool, enforcement that failed open, browser checks made
+	// while the extension could not reach the agent (0403).
+	GapUncheckedActivity = "unchecked_activity"
 )
 
 // SeverityInfo marks a gap that is a fact worth showing rather than a
@@ -68,7 +73,7 @@ const SeverityInfo = "info"
 // Kinds lists every gap kind in the order they are shown.
 var Kinds = []string{
 	GapSilent, GapNoPolicies, GapCannotBlock, GapPlatformCannotBlock,
-	GapInsecure, GapContentRejected, GapExtension, GapUserMode, GapOCRUnavailable,
+	GapInsecure, GapContentRejected, GapUncheckedActivity, GapExtension, GapUserMode, GapOCRUnavailable,
 }
 
 // Actionable is the gaps that are problems, without the informational ones.
@@ -247,6 +252,9 @@ func Derive(d store.DeviceCoverage, now time.Time, opt Options) []Gap {
 			Detail: "It was sent a content pack that did not verify and is running the detectors built into its agent. On one machine that is a damaged file; on several it is a distribution path someone has interfered with.",
 			Fix:    "Check the content pack on the server, then restart the agent so it fetches the pack again.",
 		})
+	}
+	if g, ok := uncheckedGap(d); ok {
+		gaps = append(gaps, g)
 	}
 	if !d.ExtensionOK {
 		if g, ok := extensionGap(d); ok {
@@ -430,6 +438,8 @@ func Label(kind string) string {
 		return "set to enforce where the platform cannot block yet"
 	case GapOCRUnavailable:
 		return "OCR unavailable"
+	case GapUncheckedActivity:
+		return "activity went unchecked"
 	}
 	return kind
 }
@@ -455,4 +465,33 @@ func joinWords(items []string) string {
 		return items[0] + " and " + items[1]
 	}
 	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+}
+
+// uncheckedGap reports activity the agent let through, or decided and then
+// lost, since it started (0403). Watch overflows are not counted: each is
+// followed by a rescan, so nothing goes unchecked.
+func uncheckedGap(d store.DeviceCoverage) (Gap, bool) {
+	var parts []string
+	add := func(n int64, one, many string) {
+		if n > 0 {
+			w := many
+			if n == 1 {
+				w = one
+			}
+			parts = append(parts, fmt.Sprintf("%d %s", n, w))
+		}
+	}
+	add(d.VerdictFailOpen, "operation allowed without a decision", "operations allowed without a decision")
+	add(d.BrowserMissed, "browser check allowed while the extension could not reach the agent", "browser checks allowed while the extension could not reach the agent")
+	add(d.EvalErrors, "observation that could not be evaluated", "observations that could not be evaluated")
+	add(d.SpoolWriteFailures, "decided event that could not be saved", "decided events that could not be saved")
+	if len(parts) == 0 {
+		return Gap{}, false
+	}
+	return Gap{
+		Kind: GapUncheckedActivity, Severity: "warning",
+		Title:  "Activity went unchecked",
+		Detail: "Since the agent started: " + strings.Join(parts, "; ") + ". Those operations went ahead and the console has no record of what they contained.",
+		Fix:    "Usually an overloaded machine or a full disk. Check free space and the agent log; if the count keeps rising, collect the log and contact support.",
+	}, true
 }
