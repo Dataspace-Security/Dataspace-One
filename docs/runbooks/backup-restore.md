@@ -176,6 +176,19 @@ database by hand would also break that tenant's chain. If a single tenant needs 
 restore the whole dump into a scratch database (path A, steps 2 to 5), and export what they
 need from there with the console or the API.
 
+To hand one tenant its own data (offboarding, portability, a legal hold), write a
+per-tenant export. It holds only that tenant's rows, one CSV per table, read under the
+tenant's own row-level security, and it is encrypted with the deployment KEK and signed
+like a backup:
+
+```
+dssone-server -backup-tenant-export -backup-tenant-id <tenant uuid>   # DLP_BACKUP_DIR, DLP_CA_KEK set
+dssone-server -backup-verify /var/backups/dssone/tenant-<id>.tenant.zip.enc
+```
+
+`index.json` inside lists the row count per table and any table the application role
+could not read. An export is not a database dump: `-backup-restore` refuses it.
+
 ## What you need on hand during an incident
 
 Fill this in for your deployment and keep it with the on-call notes, not in this repository.

@@ -270,6 +270,7 @@ type config struct {
 	// backup* configure the backup subcommand (G-114).
 	backupDir         string
 	backupTenantID    string
+	backupExport      bool
 	backupRun         bool
 	backupList        bool
 	backupVerifyPath  string
@@ -470,6 +471,8 @@ func main() {
 			"(or set DLP_BACKUP_DIR; default /var/backups/dssone)")
 	flag.BoolVar(&cfg.backupRun, "backup", false,
 		"run an encrypted dump of the whole database named by DLP_DATABASE_URL (tenant id authorises who may list it; not a per-tenant extract); needs DLP_BACKUP_DIR and DLP_BACKUP_TENANT_ID")
+	flag.BoolVar(&cfg.backupExport, "backup-tenant-export", false,
+		"write an encrypted, signed per-tenant export (one CSV per table, only the rows of -backup-tenant-id, read under that tenant's row-level security) to DLP_BACKUP_DIR and exit; verify it with -backup-verify")
 	flag.BoolVar(&cfg.backupList, "backup-list", false,
 		"list existing backups for the tenant named by -backup-tenant-id and exit")
 	flag.StringVar(&cfg.backupVerifyPath, "backup-verify", "",
@@ -576,7 +579,7 @@ func run(cfg config, log *slog.Logger) error {
 	if cfg.rotatePatchKey {
 		return runRotatePatchKey(ctx, cfg)
 	}
-	if cfg.backupRun || cfg.backupList || cfg.backupVerifyPath != "" || cfg.backupRestorePath != "" {
+	if cfg.backupRun || cfg.backupList || cfg.backupExport || cfg.backupVerifyPath != "" || cfg.backupRestorePath != "" {
 		return runBackup(ctx, cfg, log)
 	}
 	if cfg.setupAdmin {
@@ -2271,7 +2274,7 @@ func runBackup(ctx context.Context, cfg config, log *slog.Logger) error {
 	}
 
 	var signer *pki.SigningKey
-	if cfg.backupRun || cfg.backupList {
+	if cfg.backupRun || cfg.backupList || cfg.backupExport {
 		if sealer == nil {
 			return errors.New("backup: DLP_CA_KEK must be configured for backup and backup-list")
 		}
@@ -2307,6 +2310,24 @@ func runBackup(ctx context.Context, cfg config, log *slog.Logger) error {
 				return err
 			}
 			fmt.Printf("backup created: %s (%d bytes)\n", m.BackupID, m.SizeBytes)
+			return nil
+		}
+		if cfg.backupExport {
+			tenantID, err := uuid.Parse(cfg.backupTenantID)
+			if err != nil {
+				return fmt.Errorf("backup: -backup-tenant-id must be a UUID: %w", err)
+			}
+			userID, err := resolveCLIOperator(ctx, db, tenantID)
+			if err != nil {
+				return fmt.Errorf("backup: resolve operator: %w", err)
+			}
+			b := backup.New(db, sealer, signer, cfg.backupDir)
+			m, idx, err := b.RunTenantExport(ctx, tenantID, userID)
+			if err != nil {
+				return err
+			}
+			fmt.Printf("tenant export created: %s (%d bytes, %d tables, %d skipped)\n",
+				m.BackupID, m.SizeBytes, len(idx.Tables), len(idx.Skipped))
 			return nil
 		}
 		if cfg.backupList {
@@ -2394,7 +2415,7 @@ func runBackup(ctx context.Context, cfg config, log *slog.Logger) error {
 		fmt.Println("restore complete. verify with -verify before restarting the control plane.")
 		return nil
 	}
-	return errors.New("specify exactly one of -backup, -backup-list, -backup-verify, -backup-restore")
+	return errors.New("specify exactly one of -backup, -backup-tenant-export, -backup-list, -backup-verify, -backup-restore")
 }
 
 // loadOrCreateSigningKey loads the deployment patch signing key from the
