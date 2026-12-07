@@ -64,7 +64,9 @@ const maxSlaveDepth = 4
 // names (/dev/sdb1, /dev/mapper/luks-..., /dev/dm-0). Best effort: anything
 // it cannot read leaves the corresponding field at its zero value.
 func ProbeBlockDevice(sysRoot, source string) BlockDevice {
-	if !strings.Contains(source, "/dev/") {
+	// ToSlash: a no-op on Linux, where this runs; the tests also run on
+	// Windows, where the fake tree's paths use backslashes.
+	if !strings.Contains(filepath.ToSlash(source), "/dev/") {
 		return BlockDevice{}
 	}
 	resolved := source
@@ -114,7 +116,7 @@ func ProbeBlockDevice(sysRoot, source string) BlockDevice {
 		// A physical disk or partition: the bottom of the stack.
 		reached = true
 		if removableFlag(dir) || removableFlag(filepath.Dir(dir)) ||
-			strings.Contains(strings.TrimPrefix(dir, sysRoot), "/usb") {
+			strings.Contains(filepath.ToSlash(strings.TrimPrefix(dir, sysRoot)), "/usb") {
 			out.Removable = true
 		}
 		if out.USB.VID == "" {
