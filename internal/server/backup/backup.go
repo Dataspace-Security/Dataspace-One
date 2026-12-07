@@ -114,8 +114,8 @@ func (s *Service) RunBackup(ctx context.Context, tenantID, userID uuid.UUID) (*B
 	if err := s.db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
 			insert into backup_manifests
-				(id, tenant_id, backup_id, created_by, key_fingerprint, retained_until, status, checksum)
-			values ($1, $2, $3, $4, $5, $6, $7, '')
+				(id, tenant_id, backup_id, created_by, key_fingerprint, retained_until, status, checksum, signature)
+			values ($1, $2, $3, $4, $5, $6, $7, '', '')
 		`, manifest.ID, manifest.TenantID, manifest.BackupID, manifest.CreatedBy,
 			manifest.KeyFingerprint, manifest.RetainedUntil, manifest.Status)
 		return err
@@ -157,43 +157,8 @@ func (s *Service) RunBackup(ctx context.Context, tenantID, userID uuid.UUID) (*B
 		return nil, fmt.Errorf("backup: close temp: %w", err)
 	}
 
-	plaintext, err := os.ReadFile(tmpPath)
-	if err != nil {
-		return nil, fmt.Errorf("backup: read dump: %w", err)
-	}
-	_ = os.Remove(tmpPath)
-
-	checksum := sha256.Sum256(plaintext)
-	manifest.Checksum = hex.EncodeToString(checksum[:])
-
-	sealed, err := s.sealer.Seal(ctx, plaintext)
-	if err != nil {
-		return nil, fmt.Errorf("backup: encrypt: %w", err)
-	}
-
-	sig := s.signer.Sign(sealed)
-	manifest.Signature = hex.EncodeToString(sig)
-
-	backupPath := filepath.Join(s.dir, fmt.Sprintf("%s.sql.enc", backupID))
-	if err := os.WriteFile(backupPath, sealed, 0o600); err != nil {
-		return nil, fmt.Errorf("backup: write file: %w", err)
-	}
-	// G1: the signature and checksum also live beside the file, so a restore
-	// into an empty database (disaster recovery) can still verify it.
-	if err := writeSidecar(backupPath, manifest.Signature, manifest.Checksum); err != nil {
-		return nil, fmt.Errorf("backup: write signature file: %w", err)
-	}
-	manifest.SizeBytes = int64(len(sealed))
-
-	if err := s.db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `
-			update backup_manifests
-			set size_bytes = $1, checksum = $2, signature = $3
-			where id = $4
-		`, manifest.SizeBytes, manifest.Checksum, manifest.Signature, manifest.ID)
-		return err
-	}); err != nil {
-		return nil, fmt.Errorf("backup: update manifest: %w", err)
+	if err := s.sealFile(ctx, manifest, tmpPath, fmt.Sprintf("%s.sql.enc", backupID)); err != nil {
+		return nil, err
 	}
 
 	if pruneErr := s.prune(ctx); pruneErr != nil {
@@ -255,7 +220,7 @@ func (s *Service) VerifyBackup(ctx context.Context, path string) (*VerifyResult,
 		return &VerifyResult{Valid: false, Error: fmt.Errorf("read backup: %w", err)}, nil
 	}
 
-	backupID := strings.TrimSuffix(filepath.Base(path), ".sql.enc")
+	backupID := backupIDOf(path)
 	var wantSig, wantChecksum string
 	if s.db != nil {
 		_ = s.db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
@@ -307,6 +272,9 @@ func (s *Service) RestoreBackup(ctx context.Context, path, passphrase string) er
 	}
 	if s.signer == nil {
 		return errors.New("backup: no signing key configured")
+	}
+	if strings.HasSuffix(path, TenantExportSuffix) {
+		return errors.New("backup: this is a per-tenant export (CSV per table), not a database dump; it is not restored with -backup-restore")
 	}
 	if strings.TrimSpace(passphrase) != "" {
 		return errors.New("backup: passphrase encryption is not implemented; unset DLP_BACKUP_PASSPHRASE and rely on the deployment KEK")
@@ -414,8 +382,7 @@ func (s *Service) prune(ctx context.Context) error {
 			if counts[e.tenantID] <= maxCopies {
 				continue
 			}
-			_ = os.Remove(filepath.Join(s.dir, fmt.Sprintf("%s.sql.enc", e.backupID)))
-			_ = os.Remove(filepath.Join(s.dir, fmt.Sprintf("%s.sql.enc", e.backupID)) + sidecarSuffix)
+			s.removeFiles(e.backupID)
 			if _, err := tx.Exec(ctx, `delete from backup_manifests where id = $1`, e.id); err != nil {
 				return err
 			}
@@ -441,8 +408,7 @@ func (s *Service) pruneOldest(ctx context.Context) error {
 			if err != nil {
 				return err
 			}
-			_ = os.Remove(filepath.Join(s.dir, fmt.Sprintf("%s.sql.enc", backupID)))
-			_ = os.Remove(filepath.Join(s.dir, fmt.Sprintf("%s.sql.enc", backupID)) + sidecarSuffix)
+			s.removeFiles(backupID)
 			if _, err := tx.Exec(ctx, `delete from backup_manifests where id = $1`, id); err != nil {
 				return err
 			}
@@ -501,4 +467,49 @@ func pgCommand(ctx context.Context, tool, dbURL string, args ...string) (*exec.C
 	cmd := exec.CommandContext(ctx, tool, append([]string{"--dbname=" + u.String()}, args...)...)
 	cmd.Env = env
 	return cmd, nil
+}
+
+// sealFile encrypts and signs the plaintext at tmpPath into s.dir/name, writes
+// the signature sidecar, and records size, checksum and signature on the
+// manifest row.
+func (s *Service) sealFile(ctx context.Context, manifest *BackupManifest, tmpPath, name string) error {
+	plaintext, err := os.ReadFile(tmpPath)
+	if err != nil {
+		return fmt.Errorf("backup: read dump: %w", err)
+	}
+	_ = os.Remove(tmpPath)
+
+	checksum := sha256.Sum256(plaintext)
+	manifest.Checksum = hex.EncodeToString(checksum[:])
+
+	sealed, err := s.sealer.Seal(ctx, plaintext)
+	if err != nil {
+		return fmt.Errorf("backup: encrypt: %w", err)
+	}
+
+	sig := s.signer.Sign(sealed)
+	manifest.Signature = hex.EncodeToString(sig)
+
+	backupPath := filepath.Join(s.dir, name)
+	if err := os.WriteFile(backupPath, sealed, 0o600); err != nil {
+		return fmt.Errorf("backup: write file: %w", err)
+	}
+	// G1: the signature and checksum also live beside the file, so a restore
+	// into an empty database (disaster recovery) can still verify it.
+	if err := writeSidecar(backupPath, manifest.Signature, manifest.Checksum); err != nil {
+		return fmt.Errorf("backup: write signature file: %w", err)
+	}
+	manifest.SizeBytes = int64(len(sealed))
+
+	if err := s.db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			update backup_manifests
+			set size_bytes = $1, checksum = $2, signature = $3
+			where id = $4
+		`, manifest.SizeBytes, manifest.Checksum, manifest.Signature, manifest.ID)
+		return err
+	}); err != nil {
+		return fmt.Errorf("backup: update manifest: %w", err)
+	}
+	return nil
 }
