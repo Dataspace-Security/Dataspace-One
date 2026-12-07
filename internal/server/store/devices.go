@@ -269,6 +269,14 @@ type DeviceHealth struct {
 	// stored column goes back to '{}' and an earlier rejection does not
 	// outlive the detector being fixed. See 0123.
 	CustomRejected map[string]string
+
+	// Loss counters (0403), cumulative since the agent started and assigned
+	// like VerdictTimeouts. Zero from an agent that predates them.
+	EvalErrors         int64
+	SpoolWriteFailures int64
+	WatchOverflows     int64
+	VerdictFailOpen    int64
+	BrowserMissed      int64
 }
 
 // BrowserInstall mirrors protocol.BrowserInstall: which browsers have a
@@ -378,6 +386,11 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			    -- last acknowledged beat and its own counter resets on restart.
 			    health_events_dropped = health_events_dropped + $15,
 			    health_spool_blocked = $24,
+			    health_eval_errors = greatest($25::bigint, 0),
+			    health_spool_write_failures = greatest($26::bigint, 0),
+			    health_watch_overflows = greatest($27::bigint, 0),
+			    health_verdict_fail_open = greatest($28::bigint, 0),
+			    health_browser_missed = greatest($29::bigint, 0),
 			    health_insecure_transport = $16,
 			    health_user_mode = $17,
 			    mode = case when $18::text in ('monitor', 'enforce') then $18::text else mode end,
@@ -405,7 +418,9 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			health.EventsDropped, health.InsecureTransport, health.UserMode, health.Mode,
 			health.BrowserInstall.json(), health.OCR, UninstallTombstoneGrace,
 			customRejectedJSON(health.CustomRejected),
-			health.VerdictOverloads, health.SpoolBlocked)
+			health.VerdictOverloads, health.SpoolBlocked,
+			health.EvalErrors, health.SpoolWriteFailures, health.WatchOverflows,
+			health.VerdictFailOpen, health.BrowserMissed)
 		if err != nil {
 			return err
 		}

@@ -263,6 +263,12 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 			Mode:              hb.Mode,
 			BrowserInstall:    browserInstall(hb.Health.BrowserInstall),
 			OCR:               hb.Health.OCR,
+			// Loss counters (0403): cumulative since the agent started.
+			EvalErrors:         hb.Health.EvalErrors,
+			SpoolWriteFailures: hb.Health.SpoolWriteFailures,
+			WatchOverflows:     hb.Health.WatchOverflows,
+			VerdictFailOpen:    hb.Health.VerdictFailOpen,
+			BrowserMissed:      hb.Health.BrowserMissed,
 		}); err != nil {
 		s.log.Error("heartbeat failed", "err", err, "device_id", device.DeviceID)
 		writeError(w, http.StatusInternalServerError, "internal error")

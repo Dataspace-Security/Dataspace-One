@@ -1,0 +1,40 @@
+package store_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/server/store"
+)
+
+// 0403: the heartbeat's loss counters are stored as sent (assigned, so an
+// agent restart resets them) and read back for the coverage derivation. A
+// negative counter is stored as zero.
+func TestHeartbeatStoresLossCounters(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "alpha")
+	device := enrollTestDevice(t, tenant, "LOSSY-1")
+
+	h := store.DeviceHealth{EvalErrors: 2, SpoolWriteFailures: 3, WatchOverflows: 4, VerdictFailOpen: 5, BrowserMissed: -6}
+	if err := testDB.Heartbeat(ctx, tenant.ID, device.ID, time.Now(), 1, h); err != nil {
+		t.Fatalf("heartbeat: %v", err)
+	}
+	got, err := testDB.DeviceCoverageStates(ctx, tenant.ID, &device.ID)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("read: %v %v", got, err)
+	}
+	c := got[0]
+	if c.EvalErrors != 2 || c.SpoolWriteFailures != 3 || c.WatchOverflows != 4 || c.VerdictFailOpen != 5 || c.BrowserMissed != 0 {
+		t.Fatalf("stored %+v", c)
+	}
+
+	// Restarted agent: counters start again from zero.
+	if err := testDB.Heartbeat(ctx, tenant.ID, device.ID, time.Now(), 1, store.DeviceHealth{}); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = testDB.DeviceCoverageStates(ctx, tenant.ID, &device.ID)
+	if got[0].VerdictFailOpen != 0 {
+		t.Fatalf("after restart %+v", got[0])
+	}
+}

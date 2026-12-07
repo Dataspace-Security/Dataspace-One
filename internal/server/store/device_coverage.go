@@ -63,6 +63,12 @@ type DeviceCoverage struct {
 	// VerdictOverloads is how many times the device's decision engine was
 	// saturated and let the operation through without deciding it. 0370.
 	VerdictOverloads int64
+	// Loss counters (0403): checks the agent could not make or record.
+	EvalErrors         int64
+	SpoolWriteFailures int64
+	WatchOverflows     int64
+	VerdictFailOpen    int64
+	BrowserMissed      int64
 
 	// SoftwareReportedAt is when the device last sent its software inventory;
 	// nil when it never has, in which case Browsers says nothing either way.
@@ -107,6 +113,8 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 			       coalesce(d.health_ocr, ''), d.health_spool_depth, d.health_spool_bytes, d.health_events_dropped,
 			       d.health_spool_blocked,
 			       d.health_crashes, d.health_verdict_timeouts, d.health_verdict_overloads,
+			       d.health_eval_errors, d.health_spool_write_failures, d.health_watch_overflows,
+			       d.health_verdict_fail_open, d.health_browser_missed,
 			       d.last_software_report_at,
 			       array(select distinct s.name from device_software s
 			             where s.tenant_id = d.tenant_id and s.device_id = d.id
@@ -129,7 +137,9 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 				&c.RingPinned, &c.EnrolledAt, &c.LastSeenAt, &c.HealthReportedAt,
 				&c.ExtensionOK, &c.ShimHealthy, &c.ContentVersion, &c.ContentRejected,
 				&c.InsecureTransport, &c.UserMode, &browserInstall, &c.OCR, &c.SpoolDepth, &c.SpoolBytes,
-				&c.EventsDropped, &c.SpoolBlocked, &c.Crashes, &c.VerdictTimeouts, &c.VerdictOverloads, &c.SoftwareReportedAt,
+				&c.EventsDropped, &c.SpoolBlocked, &c.Crashes, &c.VerdictTimeouts, &c.VerdictOverloads,
+				&c.EvalErrors, &c.SpoolWriteFailures, &c.WatchOverflows, &c.VerdictFailOpen, &c.BrowserMissed,
+				&c.SoftwareReportedAt,
 				&c.Browsers, &c.Quarantined, &c.Retired, &c.Uninstalled); err != nil {
 				return err
 			}

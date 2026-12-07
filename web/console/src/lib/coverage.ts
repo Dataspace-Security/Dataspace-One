@@ -23,7 +23,8 @@ export type GapKind =
   | "content_rejected"
   | "cannot_block"
   | "platform_cannot_block"
-  | "ocr_unavailable";
+  | "ocr_unavailable"
+  | "unchecked_activity";
 
 export interface CoverageGap {
   kind: GapKind;
@@ -107,6 +108,13 @@ export interface DeviceProtection {
     spool_blocked?: boolean;
     crashes: number;
     verdict_timeouts: number;
+    /** Loss counters since the agent started (0403). Absent on an older
+     *  server. */
+    eval_errors?: number;
+    spool_write_failures?: number;
+    watch_overflows?: number;
+    verdict_fail_open?: number;
+    browser_missed?: number;
     user_mode: boolean;
     insecure_transport: boolean;
     /** Whether tesseract was found to read scanned images and image-only
@@ -179,6 +187,7 @@ const GAP_LABELS: Record<GapKind, string> = {
   cannot_block: "cannot block",
   platform_cannot_block: "macOS cannot block",
   ocr_unavailable: "OCR unavailable",
+  unchecked_activity: "unchecked activity",
 };
 
 /** A gap kind in two or three words, for a chip or a count. */
@@ -492,6 +501,16 @@ function deliveryItem(p: DeviceProtection): ProtectionItem {
 function stabilityItem(p: DeviceProtection): ProtectionItem {
   const { crashes, verdict_timeouts } = p.health;
   const label = "Agent stability";
+  const unchecked = p.gaps.find((g) => g.kind === "unchecked_activity");
+  if (unchecked)
+    return {
+      key: "stability",
+      label,
+      value: unchecked.title,
+      tone: "warning",
+      note: unchecked.detail,
+      fix: unchecked.fix,
+    };
   if (crashes === 0 && verdict_timeouts === 0)
     return {
       key: "stability",
