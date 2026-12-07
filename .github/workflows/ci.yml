@@ -142,9 +142,19 @@ jobs:
       - name: Vet Windows native collectors
         run: go vet -unsafeptr=false ./internal/agent/collectors/
       - name: Run Windows collector tests
-        run: go test -race -count=1 ./internal/agent/collectors/ -tags windows
+        run: go test -race -count=1 ./internal/agent/collectors/
       - name: Run verdict package tests
         run: go test -race -count=1 ./internal/agent/verdict/
+      # DLP-9: the Windows-only paths -- the browser pipe's caller identity
+      # (DLP-8), the print-stamp pipe and its SYSTEM-only ACL (R2/R3), the
+      # driver inventory (P1), user profiles (DLP-1) and the patch agent's
+      # installers -- run here, on Windows, not only compile.
+      - name: Run Windows agent tests
+        run: go test -race -count=1 ./internal/agent/browser/ ./internal/agent/printstamp/ ./internal/agent/patch/ ./internal/agent/service/
+      - name: Build the print-stamp processor
+        shell: bash
+        # The runner image ships mingw-w64's gcc, which targets Windows.
+        run: make -C deploy/shims/windows/printstamp CC=gcc
 
   # Phase Z removed the SQLite patch server. This job still calls
   # make build-legacy, which now builds the default tree.
