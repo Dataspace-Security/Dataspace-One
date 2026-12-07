@@ -51,7 +51,36 @@ func (m *Manager) serveReleaseRequest(ctx context.Context) {
 		res.OK, res.Message = true, ReleaseMessage(nil)
 	}
 	data, _ := json.Marshal(res)
-	_ = os.WriteFile(filepath.Join(m.opt.Dir, ReleaseResultFile), data, 0o600)
+	_ = writeReplace(filepath.Join(m.opt.Dir, ReleaseResultFile), data)
+}
+
+// writeReplace writes data to path so that a reader polling for path sees
+// either nothing or the whole file, never a half-written one. The request
+// and the result are each written by one process while the other polls for
+// them; a plain WriteFile could be read part-way through, which turned a good
+// code into "the release request could not be read" and deleted the request.
+// The temporary file sits in the same directory, so the rename stays on one
+// filesystem and replaces path in one step (on Windows too).
+func writeReplace(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".release-*.tmp")
+	if err != nil {
+		return err
+	}
+	name := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		tmp.Close()
+		os.Remove(name)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		os.Remove(name)
+		return err
+	}
+	if err := os.Rename(name, path); err != nil {
+		os.Remove(name)
+		return err
+	}
+	return nil
 }
 
 // ReleaseMessage is what a person is told about a release code.
@@ -85,7 +114,7 @@ func RequestRelease(dir, code string, wait time.Duration) (res ReleaseResult, an
 	_ = os.Remove(resPath)
 	data, _ := json.Marshal(ReleaseRequest{Code: code, At: time.Now()})
 	reqPath := filepath.Join(dir, ReleaseRequestFile)
-	if err := os.WriteFile(reqPath, data, 0o600); err != nil {
+	if err := writeReplace(reqPath, data); err != nil {
 		return ReleaseResult{}, false, err
 	}
 	deadline := time.Now().Add(wait)
