@@ -222,7 +222,9 @@ func TestCheapFiltersSkipInspection(t *testing.T) {
 	loop := newLoop(blockRestrictedToUSB())
 	secret := "aadhaar: " + synthAadhaar(t)
 
-	binary, binarySize := writeFile(t, "setup.exe", secret)
+	// A real executable (MZ header, binary bytes). Text named .exe is a
+	// disguise and is inspected (TestATextFileWithAnImageNameIsInspected).
+	binary, binarySize := writeFile(t, "setup.exe", "MZ"+strings.Repeat("\x00", 64)+secret)
 	doc, docSize := writeFile(t, "report.docx", secret)
 
 	cases := map[string]collector.Observation{

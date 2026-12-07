@@ -37,6 +37,11 @@ import (
 const (
 	// DefaultMaxInspectBytes bounds content inspection.
 	DefaultMaxInspectBytes = 8 << 20
+	// DefaultDeepInspectBytes and DefaultDeepInspectBudget bound the scan of
+	// a plain file past the first window (DLP-7). The budget sits inside the
+	// verdict budget (verdict.Budget, 2s); what does not fit stays Truncated.
+	DefaultDeepInspectBytes  = 256 << 20
+	DefaultDeepInspectBudget = time.Second
 	// cacheEntries bounds the verdict cache. Small on purpose: the agent's
 	// memory ceiling is 250 MB and the cache is the easiest thing to let grow.
 	cacheEntries = 4096
@@ -56,6 +61,11 @@ var skipExtensions = map[string]bool{
 // Options configure the loop.
 type Options struct {
 	MaxInspectBytes int64
+	// DeepInspectBytes caps how much of a plain file is read in all,
+	// DeepInspectBudget how long the read past the first window may take.
+	// Zero takes the defaults; a negative DeepInspectBytes turns it off.
+	DeepInspectBytes  int64
+	DeepInspectBudget time.Duration
 	// Enforce reports whether verdicts are applied. In monitor mode the verdict
 	// is still computed and recorded.
 	Enforce bool
@@ -158,6 +168,12 @@ type Loop struct {
 func New(bundles BundleSource, opt Options) *Loop {
 	if opt.MaxInspectBytes <= 0 {
 		opt.MaxInspectBytes = DefaultMaxInspectBytes
+	}
+	if opt.DeepInspectBytes == 0 {
+		opt.DeepInspectBytes = DefaultDeepInspectBytes
+	}
+	if opt.DeepInspectBudget <= 0 {
+		opt.DeepInspectBudget = DefaultDeepInspectBudget
 	}
 	if opt.Now == nil {
 		opt.Now = func() time.Time { return time.Now().UTC() }
@@ -348,6 +364,7 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 
 	// 2. Content, either inline or from the file.
 	content, hash, truncated, err := l.read(obs)
+	readCut := truncated
 	if err != nil {
 		// A file that vanished or is locked is ordinary on a live endpoint.
 		// Record the metadata rather than dropping the observation: knowing a
@@ -391,8 +408,15 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 	// The detector set comes from the bundle, not from the process: a content
 	// pack reaches an endpoint the same way a policy does, so a fleet picks up
 	// new detection on the next bundle rather than on the next upgrade.
-	found := l.detectorsFor(bundleOr(bundle)).Scan(content, opts)
+	reg := l.detectorsFor(bundleOr(bundle))
+	found := reg.Scan(content, opts)
 	found.Truncated = found.Truncated || truncated
+	// DLP-7: a plain file longer than the window is read on, so data placed
+	// after the first 8 MB is not a way past inspection. A document or an
+	// archive (container set) cannot be extracted from a part and stays cut.
+	if readCut && container == "" && len(obs.Inline) == 0 && l.opt.DeepInspectBytes > l.opt.MaxInspectBytes {
+		found, hash = l.scanRest(reg, obs.Object.Path, content, hash, opts, found)
+	}
 
 	// 4. Exact data matching, if the bundle carries any indexes.
 	//
@@ -581,7 +605,10 @@ func (l *Loop) shouldSkip(obs collector.Observation) bool {
 		return true
 	}
 	if skipExtensions[strings.ToLower(filepath.Ext(obs.Object.Path))] &&
-		!(l.opt.OCR.Available() && extract.IsImageExtension(obs.Object.Path)) {
+		!(l.opt.OCR.Available() && extract.IsImageExtension(obs.Object.Path)) &&
+		// DLP-7: the extension is a claim; text or a document behind a
+		// .jpg or .exe name is inspected.
+		!extract.Disguised(obs.Object.Path) {
 		return true
 	}
 
@@ -996,4 +1023,33 @@ func bundleMCPProcesses(b *policy.Bundle) []string {
 		return nil
 	}
 	return b.MCPProcesses
+}
+
+// scanRest scans a plain file past its first window (DLP-7) and returns the
+// merged result and a cache key covering every byte read: two files that
+// share their first window must not share a verdict.
+func (l *Loop) scanRest(reg *detection.Registry, path, content, hash string, opts detection.Options, found detection.Result) (detection.Result, string) {
+	f, err := os.Open(path)
+	if err != nil {
+		return found, hash
+	}
+	defer f.Close()
+	if _, err := f.Seek(int64(len(content)), io.SeekStart); err != nil {
+		return found, hash
+	}
+	sum := sha256.New()
+	sum.Write([]byte(hash))
+	prefix := content[max(0, len(content)-detection.StreamOverlap):]
+	res, complete := reg.ScanRest(found, f, []byte(prefix), opts, detection.StreamOptions{
+		Window:   int(l.opt.MaxInspectBytes),
+		MaxBytes: l.opt.DeepInspectBytes - l.opt.MaxInspectBytes,
+		Deadline: time.Now().Add(l.opt.DeepInspectBudget),
+	}, sum)
+	res.Truncated = !complete
+	if !complete {
+		// A cut read depends on timing; never cache it under a key a full
+		// read of the same file would also produce.
+		sum.Write([]byte{0})
+	}
+	return res, hex.EncodeToString(sum.Sum(nil))
 }
