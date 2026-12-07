@@ -349,6 +349,10 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 	if err != nil {
 		return store.Bundle{}, err
 	}
+	vendorLabels, err := s.vendorLabelsFor(ctx, tenantID)
+	if err != nil {
+		return store.Bundle{}, err
+	}
 	// The tenant's own detectors travel with the policies that name them.
 	customs, err := s.db.ListCustomDetectors(ctx, tenantID)
 	if err != nil {
@@ -386,6 +390,7 @@ func (s *Service) PublishWith(ctx context.Context, tenantID uuid.UUID, groupID *
 		Datasets:            indexes,
 		Fingerprints:        fingerprints,
 		Labels:              labels,
+		VendorLabels:        vendorLabels,
 		CustomDetectors:     specs,
 		DestinationGroups:   groups,
 		DisabledDetectors:   off,
@@ -442,6 +447,7 @@ func (s *Service) Restore(ctx context.Context, tenantID uuid.UUID, version int64
 		Datasets:            old.Datasets,
 		Fingerprints:        old.Fingerprints,
 		Labels:              old.Labels,
+		VendorLabels:        old.VendorLabels,
 		CustomDetectors:     old.CustomDetectors,
 		DestinationGroups:   old.DestinationGroups,
 		DisabledDetectors:   old.DisabledDetectors,

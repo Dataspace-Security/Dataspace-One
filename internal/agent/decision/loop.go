@@ -447,6 +447,13 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 			found.Label = floor
 			userFloored = true
 		}
+		// A Purview sensitivity label the tenant has mapped (R8).
+		if bundle != nil {
+			if floor, ok := detection.VendorLabelFloor(bundle.VendorLabels, obs.Object.Path); ok && found.Label.Rank < floor.Rank {
+				found.Label = floor
+				userFloored = true
+			}
+		}
 	}
 
 	// 5. Policy, with a cache keyed on what actually determines the verdict:
@@ -681,7 +688,7 @@ func (l *Loop) input(bundle *policy.Bundle, obs collector.Observation, found det
 		// matched nothing at all.
 		OS:           runtime.GOOS,
 		Process:      obs.Actor.Process,
-		MCPProcesses: bundle.MCPProcesses,
+		MCPProcesses: bundleMCPProcesses(bundle),
 		Destination: policy.Destination{
 			Kind:   obs.Destination.Kind,
 			Domain: obs.Destination.Domain,
@@ -979,4 +986,14 @@ func fingerprintHits(fingerprints map[string]policy.FingerprintHit) []protocol.F
 // marker, and honouring it let a real identifier through.
 func authoredByUser(channel string) bool {
 	return channel == collector.ChannelAIPrompt || channel == collector.ChannelBrowserUpload
+}
+
+// bundleMCPProcesses is the bundle's MCP process list, or none before the
+// agent has received a bundle: an agent with no policy yet allows and logs,
+// and must not panic on every file it sees.
+func bundleMCPProcesses(b *policy.Bundle) []string {
+	if b == nil {
+		return nil
+	}
+	return b.MCPProcesses
 }

@@ -487,13 +487,19 @@ func (s *Scanner) inspect(ctx context.Context, path string, d fs.DirEntry) (prot
 	// file would be silently dropped from the inventory rather than raising it
 	// -- the exact failure this mechanism exists to prevent.
 	var customLabels []detection.Label
+	var vendorLabels []detection.VendorLabel
 	if s.opt.Bundles != nil {
 		if b := s.opt.Bundles.Bundle(); b != nil {
-			customLabels = b.Labels
+			customLabels, vendorLabels = b.Labels, b.VendorLabels
 		}
 	}
 	var userFloored bool
 	if floor, ok := detection.LabelFloorIn(customLabels, path); ok && found.Label.Rank < floor.Rank {
+		found.Label = floor
+		userFloored = true
+	}
+	// A Purview sensitivity label the tenant has mapped (R8).
+	if floor, ok := detection.VendorLabelFloor(vendorLabels, path); ok && found.Label.Rank < floor.Rank {
 		found.Label = floor
 		userFloored = true
 	}

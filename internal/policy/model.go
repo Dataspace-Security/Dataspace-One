@@ -518,6 +518,13 @@ type Bundle struct {
 	// built-in label. See docs/features/01-detection-classification.md.
 	Labels []detection.Label `json:"labels,omitempty"`
 
+	// VendorLabels maps sensitivity labels another product stamps into a
+	// file (Microsoft Purview's label ids) to built-in labels: a file
+	// carrying a mapped label is raised to it, like a label floor (R8).
+	// From the tenant's label_vendor_map; omitempty so a tenant with none
+	// gets a byte-identical bundle.
+	VendorLabels []detection.VendorLabel `json:"vendor_labels,omitempty"`
+
 	// DiscoveryExclusions are directory names and path prefixes the data-at-rest
 	// scan does not enter. Empty means only the agent's built-in skips apply.
 	// A pattern that would skip a whole disk is refused before it is stored.

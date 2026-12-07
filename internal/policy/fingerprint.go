@@ -117,5 +117,7 @@ var (
 	// caller, so they belong to the bundle rather than the situation: the
 	// decision cache already keys on the bundle version (agent/decision
 	// cacheKey.bundleVersion).
-	bundleDerivedFields = []string{"identityDomains"}
+	// MCPProcesses is the bundle's own list (agent/decision input), so it is
+	// covered by the same bundle-version key.
+	bundleDerivedFields = []string{"identityDomains", "MCPProcesses"}
 )
