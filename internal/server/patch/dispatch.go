@@ -176,7 +176,7 @@ func (s *Service) dispatchTenant(ctx context.Context, tenantID uuid.UUID) (int, 
 			}
 			// Maintenance-window gate: if the device's group has a window and
 			// we are outside it, leave the target pending for the next pass.
-			mw, mwErr := s.GetEffectiveMaintenanceWindow(ctx, tenantID, c.deviceGroupID)
+			mw, mwErr := effectiveMaintenanceWindowTx(ctx, tx, tenantID, c.deviceGroupID) // in this tx: no second pool connection
 			if mwErr != nil {
 				return mwErr
 			}

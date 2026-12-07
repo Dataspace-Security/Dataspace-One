@@ -140,6 +140,13 @@ type firmwareImage interface {
 	FirmwareImage(ctx context.Context, p manifest.Package) (version, path string, err error)
 }
 
+// firmwareVersioner is a platform that reads the firmware version for a
+// detect id ("bios:<model>"); found is false when this device is another
+// model.
+type firmwareVersioner interface {
+	FirmwareVersion(detectID string) (version string, found bool)
+}
+
 func recoveryID(p manifest.Package) string {
 	if p.Firmware != nil && strings.TrimSpace(p.Firmware.DetectID) != "" {
 		return strings.TrimSpace(p.Firmware.DetectID)
@@ -157,6 +164,22 @@ func recoveryID(p manifest.Package) string {
 // the version that was read; a first install has nothing to hold.
 func (m *Manager) beforeWrite(ctx context.Context, pkg manifest.Package) (Result, bool) {
 	id := recoveryID(pkg)
+	if pkg.Kind == manifest.KindFirmware && pkg.Firmware != nil && pkg.Firmware.VendorRecovery {
+		// P2: the vendor's updater recovers itself; the agent holds the
+		// version it read, which is what a later read is compared with.
+		fv, ok := m.opt.Platform.(firmwareVersioner)
+		if !ok {
+			return Result{State: "not_applicable", ExitCode: -1, Detail: "unsupported on this device: this platform cannot read its firmware version"}, true
+		}
+		ver, found := fv.FirmwareVersion(pkg.Firmware.DetectID)
+		if !found {
+			return Result{State: "not_applicable", ExitCode: -1, Detail: "this device is not " + pkg.Firmware.DetectID + "; the firmware was not run"}, true
+		}
+		if _, err := Hold(m.opt.DataDir, id, "firmware-version", ver, ""); err != nil {
+			return Result{State: "failed", ExitCode: -1, Detail: err.Error()}, true
+		}
+		return Result{}, false
+	}
 	if pkg.Kind == manifest.KindFirmware {
 		ver, path := "", ""
 		var err error

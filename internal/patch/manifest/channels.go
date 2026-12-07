@@ -33,6 +33,13 @@ type Firmware struct {
 	// DetectID is what the device reports (inventory kind "firmware")
 	// after the vendor command has applied.
 	DetectID string `json:"detect_id"`
+	// VendorRecovery declares that the vendor's updater carries its own
+	// recovery (a dual-bank or recovery-image BIOS update, as Dell, HP and
+	// Lenovo updaters do), so the agent may run it without holding a copy of
+	// the current image, which it cannot read. Without it firmware is
+	// refused. It requires a model-scoped DetectID ("bios:<model>"), so a
+	// package reaches only the model it was built for (P2).
+	VendorRecovery bool `json:"vendor_recovery,omitempty"`
 }
 
 // FeatureUpgrade moves the device to TargetBuild. Args is the silent
@@ -81,6 +88,9 @@ func validateFirmware(p *Package, pfx string, add func(string, ...any)) {
 		return
 	}
 	validateArgv(p.Firmware.Args, pfx+".firmware.args", add)
+	if p.Firmware.VendorRecovery && !modelScopedBIOS(p.Firmware.DetectID) {
+		add("%s.firmware.detect_id must name the model (bios:<model>, as the agent reports it) when vendor_recovery is set", pfx)
+	}
 	// P3: verification compares the firmware version, so it must be known.
 	if !versionRe.MatchString(p.Version) {
 		add("%s: firmware packages need the firmware version like 1.4.2", pfx)
@@ -140,3 +150,10 @@ func (e channelError) Error() string { return string(e) }
 
 // infNameRe is a published INF file name, not a path.
 var infNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}\.inf$`)
+
+// modelScopedBIOS: "bios:<model>", the per-model firmware id the Windows
+// agent reports (SystemSKU or SystemProductName, lowercase).
+func modelScopedBIOS(id string) bool {
+	model, ok := strings.CutPrefix(strings.ToLower(strings.TrimSpace(id)), "bios:")
+	return ok && strings.TrimSpace(model) != ""
+}

@@ -42,7 +42,7 @@ func channelInventory(p manifest.Package) (patchtypes.InventoryItem, string) {
 		if p.Firmware == nil || len(p.Firmware.Args) == 0 || p.Firmware.DetectID == "" {
 			return patchtypes.InventoryItem{}, "firmware packages need a vendor command; this agent does not flash UEFI"
 		}
-		return patchtypes.InventoryItem{Kind: "firmware", ID: p.Firmware.DetectID, Name: p.Title, Version: p.Version}, ""
+		return patchtypes.InventoryItem{Kind: "firmware", ID: strings.ToLower(p.Firmware.DetectID), Name: p.Title, Version: p.Version}, ""
 	case manifest.KindFeature:
 		if p.Feature == nil || p.Feature.TargetBuild < 10240 || len(p.Feature.Args) == 0 {
 			return patchtypes.InventoryItem{}, "feature upgrades need a target build and the setup payload's arguments"
@@ -189,4 +189,30 @@ func extractZipFile(f *zip.File, dst string, budget int64) (int64, error) {
 		return n, errors.New("driver archive is larger than the agent accepts")
 	}
 	return n, nil
+}
+
+// biosItems is the firmware inventory for one machine (P2): "bios" for any
+// machine and "bios:<model>" for this model, both at the BIOS version.
+func biosItems(version, vendor, model string) []patchtypes.InventoryItem {
+	version, model = strings.TrimSpace(version), strings.ToLower(strings.TrimSpace(model))
+	if version == "" {
+		return nil
+	}
+	name := strings.TrimSpace(vendor + " BIOS")
+	items := []patchtypes.InventoryItem{{Kind: "firmware", ID: "bios", Name: name, Version: version}}
+	if model != "" {
+		items = append(items, patchtypes.InventoryItem{Kind: "firmware", ID: "bios:" + model, Name: name, Version: version})
+	}
+	return items
+}
+
+// firmwareVersionIn finds detectID in a firmware inventory.
+func firmwareVersionIn(items []patchtypes.InventoryItem, detectID string) (string, bool) {
+	id := strings.ToLower(strings.TrimSpace(detectID))
+	for _, it := range items {
+		if it.Kind == "firmware" && it.ID == id {
+			return it.Version, true
+		}
+	}
+	return "", false
 }
