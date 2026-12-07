@@ -332,6 +332,22 @@ type Health struct {
 	// OCRUnavailable when it did not. Absent from agents that predate it,
 	// which says nothing either way.
 	OCR string `json:"ocr,omitempty"`
+
+	// Losses the agent used to swallow, each cumulative since the agent
+	// started and absent from agents that predate them. EvalErrors is
+	// observations the decision loop could not evaluate (DLP-5);
+	// SpoolWriteFailures is decided events that could not be written to the
+	// spool (DLP-5); WatchOverflows is directory-watch buffers the kernel
+	// overflowed, each followed by a rescan (DLP-2); VerdictFailOpen is every
+	// operation the enforcement engine permitted without a decision --
+	// overload, timeout, evaluation error, panic (DLP-4); BrowserMissed is
+	// browser checks the extension allowed while it could not reach the
+	// agent, reported once it could again (DLP-4).
+	EvalErrors         int64 `json:"eval_errors,omitempty"`
+	SpoolWriteFailures int64 `json:"spool_write_failures,omitempty"`
+	WatchOverflows     int64 `json:"watch_overflows,omitempty"`
+	VerdictFailOpen    int64 `json:"verdict_fail_open,omitempty"`
+	BrowserMissed      int64 `json:"browser_missed,omitempty"`
 }
 
 // Values of Health.OCR.

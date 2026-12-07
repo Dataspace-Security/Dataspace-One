@@ -94,6 +94,9 @@ type StageState struct {
 	Detail      string    `json:"detail,omitempty"`
 	ExitCode    int       `json:"exit_code,omitempty"`
 	Interrupted bool      `json:"interrupted,omitempty"`
+	// FromSite is true when the staged payload came from the site mirror,
+	// reported once with the staged hop so the server can count site fetches.
+	FromSite bool `json:"from_site,omitempty"`
 	// Trigger is what started the last install (admin, user, deadline).
 	Trigger string `json:"trigger,omitempty"`
 	// AdminRequested remembers an admin install request that arrived outside
@@ -118,6 +121,9 @@ type Staged struct {
 	Dir    string
 	Signed protocol.SignedPatchTicket
 	State  StageState
+	// FetchedFromSite is set by a successful Fetch whose final bytes came
+	// from the site mirror. In memory only; copied into State by the caller.
+	FetchedFromSite bool
 }
 
 // Name is the directory's base name, the stable identity of the item.

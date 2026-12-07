@@ -35,6 +35,72 @@ let port = null;
 let nextId = 1;
 const pending = new Map();
 
+// DLP-4: a check allowed because the agent could not be reached left no trace
+// anywhere -- the agent never saw it. Each one is queued here as a minimal
+// record (kind, page host, time; never content or a file name) and sent as one
+// "missed" report the next time the agent answers. Capped, newest kept, so a
+// browser left without an agent for a week holds a few kilobytes, not a log.
+const MISSED_KEY = "dlpMissed";
+const MISSED_MAX = 50;
+let flushingMissed = false;
+
+/** unreachable is the allow ask() gives when the agent did not answer. */
+function unreachable(id) {
+  return { id, allow: true, reason: "unavailable", unreachable: true };
+}
+
+/**
+ * agentAnswered is whether an answer came from a working agent. The native
+ * host answers "unavailable" itself when it cannot reach the agent, so that
+ * reason counts as unanswered too -- which also covers the agent's own
+ * "too busy to decide", a fail-open just the same.
+ */
+function agentAnswered(answer) {
+  return !!answer && !answer.unreachable && answer.reason !== "unavailable";
+}
+
+async function noteMissed(kind, pageURL) {
+  let host = "";
+  try {
+    host = new URL(pageURL).hostname;
+  } catch {
+    // no page URL: the record still counts
+  }
+  try {
+    const v = await chrome.storage.local.get(MISSED_KEY);
+    const queue = (v && Array.isArray(v[MISSED_KEY]) ? v[MISSED_KEY] : [])
+      .concat({ kind, host, at: Date.now() })
+      .slice(-MISSED_MAX);
+    await chrome.storage.local.set({ [MISSED_KEY]: queue });
+  } catch (e) {
+    console.warn("dlp: could not queue a missed check", e);
+  }
+}
+
+/** flushMissed sends the queued records once the agent is answering again. */
+async function flushMissed() {
+  if (flushingMissed) return;
+  flushingMissed = true;
+  try {
+    const v = await chrome.storage.local.get(MISSED_KEY);
+    const queue = v && Array.isArray(v[MISSED_KEY]) ? v[MISSED_KEY] : [];
+    if (!queue.length) return;
+    const answer = await ask({ kind: "missed", missed: queue });
+    if (agentAnswered(answer)) {
+      // Only what was sent: a check missed while this was in flight stays.
+      const now = await chrome.storage.local.get(MISSED_KEY);
+      const rest = (
+        now && Array.isArray(now[MISSED_KEY]) ? now[MISSED_KEY] : []
+      ).slice(queue.length);
+      await chrome.storage.local.set({ [MISSED_KEY]: rest });
+    }
+  } catch (e) {
+    console.warn("dlp: could not report missed checks", e);
+  } finally {
+    flushingMissed = false;
+  }
+}
+
 function connect() {
   if (port) return port;
 
@@ -56,7 +122,7 @@ function connect() {
     port = null;
     for (const [id, waiter] of pending) {
       pending.delete(id);
-      waiter.resolve({ id, allow: true, reason: "unavailable" });
+      waiter.resolve(unreachable(id));
     }
   });
 
@@ -77,7 +143,7 @@ function ask(request, fixedId) {
       p = connect();
     } catch (e) {
       console.warn("dlp: cannot reach the agent", e);
-      resolve({ allow: true, reason: "unavailable" });
+      resolve(unreachable(undefined));
       return;
     }
 
@@ -88,7 +154,7 @@ function ask(request, fixedId) {
     const timer = setTimeout(() => {
       if (pending.delete(id)) {
         console.warn("dlp: the agent did not answer in time");
-        resolve({ id, allow: true, reason: "unavailable" });
+        resolve(unreachable(id));
       }
     }, ASK_TIMEOUT_MS);
 
@@ -105,7 +171,7 @@ function ask(request, fixedId) {
       clearTimeout(timer);
       pending.delete(id);
       console.warn("dlp: could not send to the agent", e);
-      resolve({ id, allow: true, reason: "unavailable" });
+      resolve(unreachable(id));
     }
   });
 }
@@ -123,6 +189,7 @@ async function hello() {
     browser: browserName(),
     extension_version: chrome.runtime.getManifest().version,
   });
+  if (agentAnswered(answer)) flushMissed();
 
   // The agent's list is authoritative. Broadcasting it to every open tab means
   // a newly sanctioned assistant is watched without a store review and without
@@ -194,9 +261,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     lastNoticeAsk = now;
   }
 
+  const kind = msg.kind || "upload";
   ask(
     {
-      kind: msg.kind || "upload",
+      kind,
       page_url: pageURL,
       target_url: msg.targetURL || "",
       file_name: msg.fileName || "",
@@ -231,7 +299,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       extension_version: chrome.runtime.getManifest().version,
     },
     msg.id,
-  ).then(sendResponse);
+  ).then((answer) => {
+    // DLP-4: a content check the agent never saw is queued as evidence; a
+    // real answer means the agent is back, so anything queued goes now.
+    if (!agentAnswered(answer)) {
+      if (kind !== "notices") noteMissed(kind, pageURL);
+    } else {
+      flushMissed();
+    }
+    sendResponse(answer);
+  });
 
   return true; // the response is asynchronous
 });

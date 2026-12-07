@@ -675,7 +675,7 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		AnsweredByTimeout: ev.Verdict.AnsweredByTimeout,
 		Redacted:          ev.Verdict.Redacted,
 		Sanitized:         ev.Verdict.Sanitized,
-		PrintStamped:      ev.PrintStamped,
+		PrintStamped:      ev.PrintStamped && channel == "print", // R9: only a print can be stamped
 		AgentVersion:      truncate(ev.Agent.Version, 64),
 		BundleVersion:     max(0, ev.Agent.BundleVersion),
 		Evidence:          ev.Evidence,
@@ -838,8 +838,12 @@ func actorChannelRate(ctx context.Context, s *Service, tenantID uuid.UUID, ev st
 	if actor == "" || !risk.CountsAsFirstChannel(ev.Channel) {
 		return 0, 0
 	}
-	n, med, err := s.db.ActorChannelRate(ctx, tenantID, actor, strings.ToLower(ev.Channel), ev.OccurredAt)
+	n, med, err := s.db.ActorChannelRate(ctx, tenantID, actor, strings.ToLower(ev.Channel), time.Now())
 	if err != nil {
+		// Fail open, but visibly: a lookup error is counted, not scored as 0 (R4).
+		s.reg.Counter(metrics.RiskLookupFailures,
+			"Risk-scoring lookups that failed and were scored as no history.",
+			map[string]string{"lookup": "channel_rate"}, 1)
 		return 0, 0
 	}
 	// Include the event being scored in today's count.

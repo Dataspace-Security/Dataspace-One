@@ -353,6 +353,9 @@ func Dial(endpoint string, timeout time.Duration) (net.Conn, error) {
 	return c, nil
 }
 
+// peerUser names an identified peer's account from its uid.
+func peerUser(p Peer) string { return userName(p.UID) }
+
 // userName resolves a uid to the account name the agent records, the same
 // form collectors.CurrentUser gives a per-user agent.
 //

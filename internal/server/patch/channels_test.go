@@ -7,13 +7,30 @@ import (
 )
 
 func TestChannelDetection(t *testing.T) {
-	driver := Package{Kind: manifest.KindDriver, Driver: &manifest.Driver{InfName: "netrtwlan.inf"}}
-	if ok, _, _ := presentOn([]InventoryItem{{Kind: "driver", ID: "netrtwlan.inf"}}, OSFacts{}, driver, nil); !ok {
+	driver := Package{Kind: manifest.KindDriver, Version: "2.0.1", Driver: &manifest.Driver{InfName: "netrtwlan.inf"}}
+	if ok, _, _ := presentOn([]InventoryItem{{Kind: "driver", ID: "netrtwlan.inf", Version: "2.0.1"}}, OSFacts{}, driver, nil); !ok {
 		t.Fatal("driver inf was not detected")
 	}
-	fw := Package{Kind: manifest.KindFirmware, Firmware: &manifest.Firmware{DetectID: "bios-1.4", Args: []string{"/silent"}}}
-	if ok, _, _ := presentOn([]InventoryItem{{Kind: "firmware", ID: "bios-1.4"}}, OSFacts{}, fw, nil); !ok {
+	fw := Package{Kind: manifest.KindFirmware, Version: "1.4", Firmware: &manifest.Firmware{DetectID: "bios", Args: []string{"/silent"}}}
+	if ok, _, _ := presentOn([]InventoryItem{{Kind: "firmware", ID: "bios", Version: "1.5"}}, OSFacts{}, fw, nil); !ok {
 		t.Fatal("firmware id was not detected")
+	}
+	// P3: the ID alone is not the install; an older or unknown version is not.
+	for _, it := range []InventoryItem{
+		{Kind: "driver", ID: "netrtwlan.inf", Version: "1.9"},
+		{Kind: "driver", ID: "netrtwlan.inf"},
+	} {
+		if ok, _, _ := presentOn([]InventoryItem{it}, OSFacts{}, driver, nil); ok {
+			t.Fatalf("driver %+v counted as the target version", it)
+		}
+	}
+	if ok, _, _ := presentOn([]InventoryItem{{Kind: "firmware", ID: "bios", Version: "1.3"}}, OSFacts{}, fw, nil); ok {
+		t.Fatal("older firmware counted as the target version")
+	}
+	noVer := driver
+	noVer.Version = ""
+	if ok, _, _ := presentOn([]InventoryItem{{Kind: "driver", ID: "netrtwlan.inf", Version: "2.0.1"}}, OSFacts{}, noVer, nil); ok {
+		t.Fatal("a driver package with no version was proven")
 	}
 	up := Package{Kind: manifest.KindFeature, Feature: &manifest.FeatureUpgrade{TargetBuild: 26100, TargetUBR: 100}}
 	if ok, _, _ := presentOn(nil, OSFacts{Build: 26100, UBR: 100}, up, nil); !ok {

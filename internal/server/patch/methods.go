@@ -45,13 +45,13 @@ func catalogueMethods(p Package) (CatalogueMethods, bool) {
 	m := CatalogueMethods{Recovery: recoveryOf(p)}
 	switch strings.ToLower(p.Kind) {
 	case "driver":
-		m.Discovery = "The agent records the INF name when it installs the driver. It does not list the driver store on its own."
+		m.Discovery = "The driver store, by INF name and driver version."
 		m.Deploy = "pnputil /add-driver /install"
-		m.Verify = "The inventory item of kind driver has the same INF name." + verifyNotExit
+		m.Verify = "The inventory item of kind driver has the same INF name, at the package version or later." + verifyNotExit
 	case "firmware":
 		m.Discovery = "The firmware identity the device reports, when it reports one."
 		m.Deploy = "The vendor command. This agent does not flash a UEFI capsule itself."
-		m.Verify = "The firmware identity read afterwards equals the identity in the package." + verifyNotExit
+		m.Verify = "The firmware identity read afterwards equals the identity in the package, at the package version or later." + verifyNotExit
 	case "feature":
 		m.Discovery = "The OS build the device reports."
 		m.Deploy = "The Windows setup payload."

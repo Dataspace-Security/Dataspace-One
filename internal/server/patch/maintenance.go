@@ -365,6 +365,18 @@ func (s *Service) windowForEndpoint(ctx context.Context, tenantID uuid.UUID, end
 func (s *Service) GetEffectiveMaintenanceWindow(ctx context.Context, tenantID, groupID uuid.UUID) (MaintenanceWindow, error) {
 	var mw MaintenanceWindow
 	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		mw, err = effectiveMaintenanceWindowTx(ctx, tx, tenantID, groupID)
+		return err
+	})
+	return mw, err
+}
+
+// effectiveMaintenanceWindowTx is GetEffectiveMaintenanceWindow inside the
+// caller's transaction (see effectiveDownloadCapTx for why ticketFor needs it).
+func effectiveMaintenanceWindowTx(ctx context.Context, tx pgx.Tx, tenantID, groupID uuid.UUID) (MaintenanceWindow, error) {
+	var mw MaintenanceWindow
+	err := func() error {
 		var gid *uuid.UUID
 		var daysJSON []byte
 		err := tx.QueryRow(ctx, `
@@ -413,7 +425,7 @@ func (s *Service) GetEffectiveMaintenanceWindow(ctx context.Context, tenantID, g
 			return nil
 		}
 		return err
-	})
+	}()
 	if err != nil {
 		return MaintenanceWindow{}, err
 	}

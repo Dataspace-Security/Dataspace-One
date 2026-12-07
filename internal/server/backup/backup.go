@@ -20,6 +20,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -137,9 +138,11 @@ func (s *Service) RunBackup(ctx context.Context, tenantID, userID uuid.UUID) (*B
 		_ = os.Remove(tmpPath)
 	}()
 
-	cmd := exec.CommandContext(ctx, "pg_dump",
-		"--format=plain", "--no-owner", "--no-acl",
-		"--dbname="+dbURL)
+	cmd, err := pgCommand(ctx, "pg_dump", dbURL, "--format=plain", "--no-owner", "--no-acl")
+	if err != nil {
+		_ = tmpFile.Close()
+		return nil, err
+	}
 	cmd.Stdout = tmpFile
 	cmd.Stderr = os.Stderr
 	if runErr := cmd.Run(); runErr != nil {
@@ -174,6 +177,11 @@ func (s *Service) RunBackup(ctx context.Context, tenantID, userID uuid.UUID) (*B
 	backupPath := filepath.Join(s.dir, fmt.Sprintf("%s.sql.enc", backupID))
 	if err := os.WriteFile(backupPath, sealed, 0o600); err != nil {
 		return nil, fmt.Errorf("backup: write file: %w", err)
+	}
+	// G1: the signature and checksum also live beside the file, so a restore
+	// into an empty database (disaster recovery) can still verify it.
+	if err := writeSidecar(backupPath, manifest.Signature, manifest.Checksum); err != nil {
+		return nil, fmt.Errorf("backup: write signature file: %w", err)
 	}
 	manifest.SizeBytes = int64(len(sealed))
 
@@ -249,17 +257,27 @@ func (s *Service) VerifyBackup(ctx context.Context, path string) (*VerifyResult,
 
 	backupID := strings.TrimSuffix(filepath.Base(path), ".sql.enc")
 	var wantSig, wantChecksum string
-	_ = s.db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `
-			select coalesce(signature, ''), coalesce(checksum, '')
-			from backup_manifests where backup_id = $1`, backupID,
-		).Scan(&wantSig, &wantChecksum)
-	})
-
-	// When no manifest signature is stored (legacy row), refuse rather than
-	// claim integrity we cannot prove.
+	if s.db != nil {
+		_ = s.db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+			return tx.QueryRow(ctx, `
+				select coalesce(signature, ''), coalesce(checksum, '')
+				from backup_manifests where backup_id = $1`, backupID,
+			).Scan(&wantSig, &wantChecksum)
+		})
+	}
+	// G1: an empty or rebuilt database has no manifest row. Fall back to the
+	// signature file written beside the backup. The signature is checked
+	// against the signing key below, so the file itself need not be trusted.
 	if wantSig == "" {
-		return &VerifyResult{Valid: false, Error: errors.New("no signature on manifest; refuse to verify")}, nil
+		if sc, err := readSidecar(path); err == nil {
+			wantSig, wantChecksum = sc.Signature, sc.Checksum
+		}
+	}
+
+	// With no signature anywhere, refuse rather than claim integrity we
+	// cannot prove.
+	if wantSig == "" {
+		return &VerifyResult{Valid: false, Error: errors.New("no signature in manifest or signature file; refuse to verify")}, nil
 	}
 	sig, decErr := hex.DecodeString(wantSig)
 	if decErr != nil || pki.Verify(s.signer.Public, sealed, sig) != nil {
@@ -322,7 +340,10 @@ func (s *Service) RestoreBackup(ctx context.Context, path, passphrase string) er
 		return fmt.Errorf("backup: decrypt: %w", err)
 	}
 
-	cmd := exec.CommandContext(ctx, "psql", "--dbname="+dbURL, "-v", "ON_ERROR_STOP=1", "-f", "-")
+	cmd, err := pgCommand(ctx, "psql", dbURL, "-v", "ON_ERROR_STOP=1", "-f", "-")
+	if err != nil {
+		return err
+	}
 	cmd.Stdin = strings.NewReader(string(plaintext))
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
@@ -394,6 +415,7 @@ func (s *Service) prune(ctx context.Context) error {
 				continue
 			}
 			_ = os.Remove(filepath.Join(s.dir, fmt.Sprintf("%s.sql.enc", e.backupID)))
+			_ = os.Remove(filepath.Join(s.dir, fmt.Sprintf("%s.sql.enc", e.backupID)) + sidecarSuffix)
 			if _, err := tx.Exec(ctx, `delete from backup_manifests where id = $1`, e.id); err != nil {
 				return err
 			}
@@ -420,10 +442,63 @@ func (s *Service) pruneOldest(ctx context.Context) error {
 				return err
 			}
 			_ = os.Remove(filepath.Join(s.dir, fmt.Sprintf("%s.sql.enc", backupID)))
+			_ = os.Remove(filepath.Join(s.dir, fmt.Sprintf("%s.sql.enc", backupID)) + sidecarSuffix)
 			if _, err := tx.Exec(ctx, `delete from backup_manifests where id = $1`, id); err != nil {
 				return err
 			}
 		}
 		return nil
 	})
+}
+
+// sidecarSuffix names the signature file written beside each backup.
+const sidecarSuffix = ".sig.json"
+
+type sidecar struct {
+	Signature string `json:"signature"`
+	Checksum  string `json:"checksum"`
+}
+
+func writeSidecar(backupPath, sig, checksum string) error {
+	b, err := json.Marshal(sidecar{Signature: sig, Checksum: checksum})
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(backupPath+sidecarSuffix, b, 0o600)
+}
+
+func readSidecar(backupPath string) (sidecar, error) {
+	var sc sidecar
+	b, err := os.ReadFile(backupPath + sidecarSuffix)
+	if err != nil {
+		return sc, err
+	}
+	err = json.Unmarshal(b, &sc)
+	return sc, err
+}
+
+// pgCommand runs a Postgres client tool against the full connection URL with
+// the password moved into PGPASSWORD, so it does not appear in process
+// arguments (G4). The rest of the URL still pins host, port and database.
+func pgCommand(ctx context.Context, tool, dbURL string, args ...string) (*exec.Cmd, error) {
+	u, err := url.Parse(dbURL)
+	if err != nil {
+		return nil, fmt.Errorf("backup: parse DLP_DATABASE_URL: %w", err)
+	}
+	env := os.Environ()
+	if u.User != nil {
+		if pw, ok := u.User.Password(); ok {
+			env = append(env, "PGPASSWORD="+pw)
+			u.User = url.User(u.User.Username())
+		}
+	}
+	q := u.Query()
+	if pw := q.Get("password"); pw != "" {
+		env = append(env, "PGPASSWORD="+pw)
+		q.Del("password")
+		u.RawQuery = q.Encode()
+	}
+	cmd := exec.CommandContext(ctx, tool, append([]string{"--dbname=" + u.String()}, args...)...)
+	cmd.Env = env
+	return cmd, nil
 }

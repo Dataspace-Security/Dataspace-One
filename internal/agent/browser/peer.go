@@ -27,6 +27,9 @@ type Peer struct {
 	UID uint32
 	// PID is the connecting process, 0 where the platform did not say.
 	PID int32
+	// SID is the connecting process's token user on Windows, where UID is
+	// always 0 (DLP-8). Empty elsewhere.
+	SID string
 	// User is the account name UID resolves to, or "uid:<n>" when the system
 	// has no name for it (a directory service that is unreachable, say). Never
 	// empty for an identified peer: an empty user would fall back to the
@@ -49,7 +52,7 @@ type peerConn struct {
 func (c *peerConn) Peer() Peer {
 	c.once.Do(func() {
 		if c.peer.User == "" {
-			c.peer.User = userName(c.peer.UID)
+			c.peer.User = peerUser(c.peer)
 		}
 	})
 	return c.peer
@@ -57,7 +60,7 @@ func (c *peerConn) Peer() Peer {
 
 // PeerOf reports who is on the other end of conn, if the listener that
 // accepted it established that. Connections from anything other than the
-// platform listener -- a test's TCP socket, the Windows pipe today -- report
+// platform listener -- a test's TCP socket, say -- report
 // false, and are handled exactly as they were before peers were identified.
 func PeerOf(conn net.Conn) (Peer, bool) {
 	if pc, ok := conn.(interface{ Peer() Peer }); ok {
@@ -91,6 +94,11 @@ type promptKey struct {
 
 func promptKeyFor(ctx context.Context, id uint64) promptKey {
 	if p, ok := peerFrom(ctx); ok {
+		// On Windows every peer's UID is 0; the SID is what tells two
+		// people's browsers apart.
+		if p.SID != "" {
+			return promptKey{owner: p.SID, id: id}
+		}
 		return promptKey{owner: strconv.FormatUint(uint64(p.UID), 10), id: id}
 	}
 	return promptKey{id: id}

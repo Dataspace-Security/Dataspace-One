@@ -22,7 +22,9 @@ func ListenNamedPipe(ctx context.Context, cache *Cache, log *slog.Logger) error 
 		cache = NewCache(0)
 	}
 	cfg := &winio.PipeConfig{
-		SecurityDescriptor: "D:P(A;;GA;;;BA)(A;;GA;;;SY)", // admins + SYSTEM (print spooler)
+		// SYSTEM only: the print processor runs inside spoolsv.exe as SYSTEM.
+		// Interactive admins no longer get a pipe to forge stamp ACKs on (R2).
+		SecurityDescriptor: "D:P(A;;GA;;;SY)",
 		MessageMode:        false,
 	}
 	for {

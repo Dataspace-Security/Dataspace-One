@@ -59,15 +59,22 @@ jobs:
         working-directory: web/console
         run: npm ci
 
-      - name: Playwright Chromium
-        working-directory: web/console
-        run: npx playwright install --with-deps chromium
+      # R6: one pinned playwright-core, installed where e2e/smoke.mjs is told to
+      # look (E2E_PLAYWRIGHT_CORE). An unpinned `npx playwright` fetched whatever
+      # was latest and did not leave playwright-core anywhere smoke.mjs searched.
+      - name: Playwright Chromium (pinned)
+        env:
+          PLAYWRIGHT_CORE_VERSION: "1.56.1"
+        run: |
+          npm install --no-save --prefix "$RUNNER_TEMP/pw" "playwright-core@${PLAYWRIGHT_CORE_VERSION}"
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright-core" install --with-deps chromium
+          echo "E2E_PLAYWRIGHT_CORE=$RUNNER_TEMP/pw/node_modules/playwright-core" >> "$GITHUB_ENV"
 
       - name: Smoke
         # Default URL in e2e/run.sh matches this service (postgres:postgres@127.0.0.1:5432).
         # Leave DLP_E2E_DATABASE_URL unset so the script creates dlp_e2e itself.
         run: |
-          CHROME="$(find "$HOME/.cache/ms-playwright" -type f -path '*/chrome-linux/chrome' 2>/dev/null | head -n1 || true)"
+          CHROME="$(find "$HOME/.cache/ms-playwright" -type f \( -path '*/chrome-linux/chrome' -o -path '*/chrome-linux64/chrome' \) 2>/dev/null | head -n1 || true)"
           if [ -n "$CHROME" ]; then
             export E2E_CHROMIUM="$CHROME"
           fi

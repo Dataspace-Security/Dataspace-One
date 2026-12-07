@@ -48,6 +48,14 @@ type Options struct {
 	// DrainTimeout bounds the final flush on shutdown. Default 15s.
 	DrainTimeout time.Duration
 
+	// Residency, when set, is asked before a tenant's records are buffered
+	// (F1). A tenant whose data-residency pin this deployment does not serve
+	// is refused: mirror-mode records are dropped (the event row stays in
+	// Postgres) and tiered-mode batches fail with the residency error.
+	Residency interface {
+		Check(ctx context.Context, tenant uuid.UUID) error
+	}
+
 	// Now is the clock; nil is time.Now. Tests inject a fake one.
 	Now func() time.Time
 	// Registry and Log may be nil.
@@ -142,6 +150,12 @@ func hourOf(t time.Time) time.Time { return t.UTC().Truncate(time.Hour) }
 // blocks on the object store. When the buffer is full the record is dropped,
 // counted, and ErrLakeBackpressure returned (callers ignore it).
 func (s *Sink) Append(tenant uuid.UUID, rec Record) error {
+	if s.opt.Residency != nil {
+		if err := s.opt.Residency.Check(context.Background(), tenant); err != nil {
+			s.countDropped(1)
+			return err
+		}
+	}
 	e := entry{rec: rec, size: rec.approxSize()}
 
 	s.mu.Lock()
@@ -180,6 +194,11 @@ func (s *Sink) Append(tenant uuid.UUID, rec Record) error {
 func (s *Sink) AppendDurable(ctx context.Context, tenant uuid.UUID, recs []Record) error {
 	if len(recs) == 0 {
 		return nil
+	}
+	if s.opt.Residency != nil {
+		if err := s.opt.Residency.Check(ctx, tenant); err != nil {
+			return err
+		}
 	}
 	sizes := make([]int, len(recs))
 	need := 0

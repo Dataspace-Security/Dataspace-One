@@ -130,7 +130,11 @@ type Agent struct {
 	facts      *devicefacts.Collector
 	crashes    atomic.Int64
 	suppressed atomic.Bool
+	// dropped is events decided but not written to the spool, and
+	// evalErrors observations the loop could not evaluate. DLP-5: both are
+	// reported on the heartbeat; neither used to be read by anything.
 	dropped    atomic.Int64
+	evalErrors atomic.Int64
 	inspects   atomic.Int64
 	verdicts   atomic.Int64
 
@@ -662,6 +666,7 @@ func (a *Agent) handle(obs collector.Observation) {
 
 	result, err := a.loop.Evaluate(obs)
 	if err != nil {
+		a.evalFailed(obs, err)
 		return
 	}
 	// A collector reports what already happened, or what enforcement has
@@ -683,6 +688,20 @@ func (a *Agent) handle(obs collector.Observation) {
 	if err := a.spool.Append(result.Event); err != nil {
 		a.dropped.Add(1)
 		a.log.Warn("could not spool event", "err", err)
+	}
+}
+
+// evalFailed records an observation the decision loop could not evaluate.
+//
+// DLP-5: these used to be dropped without a trace. Counted always and
+// reported on the heartbeat as eval_errors; logged first and then every
+// hundredth, so a systematic failure -- every file on a share erroring the
+// same way -- is a few lines rather than one per file.
+func (a *Agent) evalFailed(obs collector.Observation, err error) {
+	n := a.evalErrors.Add(1)
+	if n == 1 || n%100 == 0 {
+		a.log.Warn("could not evaluate an observation; nothing was recorded for it",
+			"channel", obs.Channel, "path", obs.Object.Path, "err", err, "eval_errors", n)
 	}
 }
 
@@ -1074,6 +1093,13 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 			// Which of the tenant's own detectors this build dropped, and why.
 			// {} for an endpoint that runs everything it was given.
 			CustomRejected: customRejected,
+
+			// DLP-5, DLP-2, DLP-4: losses that used to leave no trace.
+			EvalErrors:         a.evalErrors.Load(),
+			SpoolWriteFailures: a.dropped.Load(),
+			WatchOverflows:     collectors.WatchOverflows(),
+			VerdictFailOpen:    shim.FailOpen,
+			BrowserMissed:      web.Missed,
 		},
 	}
 	a.tamperHealth(&hb)

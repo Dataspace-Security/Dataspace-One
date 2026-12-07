@@ -350,6 +350,8 @@ type ErasedCounts struct {
 	// AITranscripts: kept AI prompt/response bodies on this person's events
 	// are deleted. The event rows themselves are blanked by the events steps.
 	AITranscripts int `json:"ai_transcripts"`
+	// RiskFirstSeen: the first-use rows naming the person are deleted.
+	RiskFirstSeen int `json:"risk_first_seen"`
 
 	// Withheld is set when a legal hold was in force: everything erasure
 	// left naming the person, per category, and why. Every count above is
@@ -398,6 +400,7 @@ type ErasureWithheld struct {
 	CleanupTasks         int `json:"cleanup_tasks"`
 	RemoteSessions       int `json:"remote_sessions"`
 	AITranscripts        int `json:"ai_transcripts"`
+	RiskFirstSeen        int `json:"risk_first_seen"`
 
 	Note string `json:"note"`
 	// HoldScope is the scope of the hold that kept the rows: "workspace" or

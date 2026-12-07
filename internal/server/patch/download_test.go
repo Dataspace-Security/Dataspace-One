@@ -289,10 +289,20 @@ func TestStreamPathIsNotCountedAgainstTheGrantCeiling(t *testing.T) {
 }
 
 func TestNoObjectStoreIsAClearError(t *testing.T) {
-	s := &Service{}
-	if _, err := s.AuthorizeDownload(context.Background(), uuid.New(), uuid.New(), "d", "p"); !errors.Is(err, ErrObjectsNotConfigured) {
+	f := newDLFixture(t, newFS(t), DownloadAuto)
+	f.s.objects = nil // the tenant's deployment has no object store
+	ctx := context.Background()
+	if _, err := f.s.AuthorizeDownload(ctx, f.tenant, f.device, f.depID, f.packageI); !errors.Is(err, ErrObjectsNotConfigured) {
 		t.Fatalf("got %v, want ErrObjectsNotConfigured", err)
 	}
+	// An agent-fetched package never touches the object store, so it is
+	// still granted.
+	f.setPackageSource(t, "https://vendor.example/f.msu")
+	g, err := f.s.AuthorizeDownload(ctx, f.tenant, f.device, f.depID, f.packageI)
+	if err != nil || g.Mode != GrantAgent {
+		t.Fatalf("agent grant without an object store: %+v, %v", g, err)
+	}
+	s := &Service{}
 	if err := s.PublishFunc(uuid.New())(Package{}); !errors.Is(err, ErrObjectsNotConfigured) {
 		t.Fatalf("publish got %v, want ErrObjectsNotConfigured", err)
 	}
@@ -303,5 +313,26 @@ func TestDeviceDeploymentNameCutsOnACharacter(t *testing.T) {
 	name := DeviceDeploymentName(strings.Repeat("é", 150), "host")
 	if len(name) > 200 || !utf8.ValidString(name) {
 		t.Errorf("name is %d bytes, valid UTF-8 %v", len(name), utf8.ValidString(name))
+	}
+}
+
+// brokenPresignStore can presign in principle but fails right now.
+type brokenPresignStore struct{ objstore.Store }
+
+func (brokenPresignStore) Presign(context.Context, string, objstore.PresignOp, time.Duration) (string, error) {
+	return "", errors.New("signer unavailable")
+}
+
+// In auto mode a presign outage is an error on both paths: the content
+// endpoint does not fall back to streaming what the grant refused.
+func TestAutoModeDoesNotStreamOnAPresignOutage(t *testing.T) {
+	f := newDLFixture(t, brokenPresignStore{newFS(t)}, DownloadAuto)
+	ctx := context.Background()
+	if _, err := f.s.AuthorizeDownload(ctx, f.tenant, f.device, f.depID, f.packageI); err == nil {
+		t.Fatal("grant issued during a presign outage")
+	}
+	if rc, _, _, err := f.s.OpenContent(ctx, f.tenant, f.device, f.depID, f.packageI); err == nil {
+		rc.Close()
+		t.Fatal("content streamed during a presign outage")
 	}
 }

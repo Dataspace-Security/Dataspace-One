@@ -13,6 +13,10 @@ func TestDriverFirmwareAndFeatureManifests(t *testing.T) {
 	ok.Packages[0].KB = ""
 	ok.Packages[0].File.Name = "payload/netrtwlan.inf"
 	ok.Packages[0].Driver = &Driver{InfName: "netrtwlan.inf"}
+	if err := ok.ValidateSchema(time.Now()); err == nil || !strings.Contains(err.Error(), "driver version") {
+		t.Fatalf("P3: a driver with no version was accepted: %v", err)
+	}
+	ok.Packages[0].Version = "10.0.1.2"
 	if err := ok.ValidateSchema(time.Now()); err != nil {
 		t.Fatalf("driver: %v", err)
 	}
@@ -24,7 +28,11 @@ func TestDriverFirmwareAndFeatureManifests(t *testing.T) {
 	fw.Packages[0].Kind = KindFirmware
 	fw.Packages[0].KB = ""
 	fw.Packages[0].File.Name = "payload/vendor.exe"
-	fw.Packages[0].Firmware = &Firmware{Args: []string{"/silent"}, DetectID: "bios-1.4"}
+	fw.Packages[0].Firmware = &Firmware{Args: []string{"/silent"}, DetectID: "bios"}
+	if err := fw.ValidateSchema(time.Now()); err == nil || !strings.Contains(err.Error(), "firmware version") {
+		t.Fatalf("P3: firmware with no version was accepted: %v", err)
+	}
+	fw.Packages[0].Version = "1.4"
 	if err := fw.ValidateSchema(time.Now()); err != nil {
 		t.Fatalf("firmware: %v", err)
 	}

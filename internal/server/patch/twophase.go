@@ -3,6 +3,7 @@ package patch
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -47,6 +48,9 @@ type ReportTarget struct {
 	Detail      string `json:"detail,omitempty"`
 	ExitCode    int    `json:"exit_code,omitempty"`
 	Interrupted bool   `json:"interrupted,omitempty"`
+	// FromSite accompanies State "staged" when the bytes came from the
+	// device's site mirror; it feeds the site-fetch counter (G6).
+	FromSite bool `json:"from_site,omitempty"`
 	// DeferredUntil (RFC 3339) accompanies State "deferred".
 	DeferredUntil string `json:"deferred_until,omitempty"`
 	DeferCount    int    `json:"defer_count,omitempty"`
@@ -114,6 +118,9 @@ var reportable = map[string]bool{
 	StateFailed:        true,
 	StateDeferred:      true,
 	StatePendingReboot: true,
+	// P10: reported only from installing (transitions), when the installer
+	// says the package does not apply to the machine.
+	StateNotApplicable: true,
 }
 
 // truncate bounds device-supplied text and makes it safe for a Postgres text
@@ -404,7 +411,17 @@ func (s *Service) applyReport(ctx context.Context, tx pgx.Tx, tenantID, deviceID
 	// install past the deadline, nor at all when the deployment is admin-only.
 	deferredUntil := cur.deferredUntil
 	deferCount := cur.deferCount
+	restartWait := false
 	if to == StateDeferred {
+		if restartWait, err = s.restartWait(ctx, tx, from, cur.packageID, r.DeferredUntil); err != nil {
+			return "", err
+		}
+	}
+	if restartWait {
+		// P10: waiting for a restart is not a user's deferral; it has no
+		// time, uses no deferral and no retry.
+		deferredUntil = ""
+	} else if to == StateDeferred {
 		du, why := checkDefer(d, r.DeferredUntil, nowT)
 		if why != "" {
 			if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: "patch.defer_rejected", ObjectType: "target", ObjectID: objID,
@@ -434,6 +451,13 @@ func (s *Service) applyReport(ctx context.Context, tx pgx.Tx, tenantID, deviceID
 	case StateStaged:
 		if stagedAt == "" {
 			stagedAt = now
+			// Count a completed site fetch once per staging, not per grant
+			// (N11). A device with no distribution point is not an error.
+			if r.FromSite {
+				if err := s.noteSiteFetch(ctx, tx, deviceID); err != nil && !errors.Is(err, ErrInvalid) {
+					return "", err
+				}
+			}
 		}
 		deferredUntil = ""
 		if bytesTotal > 0 {
@@ -508,6 +532,9 @@ func (s *Service) applyReport(ctx context.Context, tx pgx.Tx, tenantID, deviceID
 	case StateDeferred:
 		details["deferred_until"] = deferredUntil
 		details["defer_count"] = deferCount
+		if restartWait {
+			details["restart_wait"] = true
+		}
 	case StateInstalling:
 		details["trigger"] = trigger
 	}
@@ -521,6 +548,29 @@ func (s *Service) applyReport(ctx context.Context, tx pgx.Tx, tenantID, deviceID
 		failRing = cur.ring
 	}
 	return "", s.evaluate(ctx, tx, tenantID, r.DeploymentID, failRing)
+}
+
+// restartWait decides whether a deferral report is a wait for a restart
+// (P10): one with no deferred_until. From installing, the installer (wusa
+// 0x80070BC9) asked for it; from staged, only an MSU may ask, because an
+// earlier MSU's restart is pending. Anything else is judged by checkDefer.
+func (s *Service) restartWait(ctx context.Context, tx pgx.Tx, from, packageID, until string) (bool, error) {
+	if until != "" {
+		if t, err := time.Parse(time.RFC3339, until); err != nil || !t.IsZero() {
+			return false, nil // a user's deferral
+		}
+	}
+	switch from {
+	case StateInstalling:
+		return true, nil
+	case StateStaged:
+		p, err := getPackage(ctx, tx, packageID)
+		if err != nil {
+			return false, err
+		}
+		return p.Kind == "msu", nil
+	}
+	return false, nil
 }
 
 func nonNeg(n int64) int64 {
@@ -786,11 +836,13 @@ func (s *Service) ticketFor(ctx context.Context, tx pgx.Tx, tenantID, deviceID u
 	// G-51: apply the effective network bandwidth cap and per-site speed limit
 	// (choosing the tighter non-zero cap between deployment, fleet/site cap,
 	// and site speed limit).
-	for _, fn := range []func(context.Context, uuid.UUID, string) (int, error){
-		s.EffectiveDownloadCap,
-		s.EffectiveSpeedLimit,
+	// Read through tx, never a second pool connection: a nested acquire while
+	// this transaction holds one deadlocks when concurrent syncs hold them all.
+	for _, fn := range []func(context.Context, pgx.Tx, uuid.UUID, string) (int, error){
+		effectiveDownloadCapTx,
+		effectiveSpeedLimitTx,
 	} {
-		if lim, lerr := fn(ctx, tenantID, site); lerr == nil && lim > 0 {
+		if lim, lerr := fn(ctx, tx, tenantID, site); lerr == nil && lim > 0 {
 			if d.BandwidthKbps == 0 || lim < d.BandwidthKbps {
 				d.BandwidthKbps = lim
 			}
@@ -808,7 +860,7 @@ func (s *Service) ticketFor(ctx context.Context, tx pgx.Tx, tenantID, deviceID u
 			groupID = gid
 		}
 	}
-	if mw, mwErr := s.GetEffectiveMaintenanceWindow(ctx, tenantID, groupID); mwErr == nil && mw.ID != uuid.Nil {
+	if mw, mwErr := effectiveMaintenanceWindowTx(ctx, tx, tenantID, groupID); mwErr == nil && mw.ID != uuid.Nil {
 		restartAllowed = mw.RestartAllowed
 		if d.WindowStart == "" && d.WindowEnd == "" {
 			d.WindowStart = mw.WindowStart

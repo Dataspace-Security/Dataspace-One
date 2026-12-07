@@ -132,7 +132,7 @@ func (l *Linux) Install(ctx context.Context, p manifest.Package, file string) Re
 		}
 		if p.Kind == "deb" {
 			// Leave dpkg consistent: unpacked-but-unconfigured packages block later installs.
-			exec.Command("dpkg", "--configure", "-a").Run()
+			repairDpkg(ctx)
 		}
 		return Result{State: "failed", ExitCode: code, Detail: tail}
 	}
@@ -140,6 +140,29 @@ func (l *Linux) Install(ctx context.Context, p manifest.Package, file string) Re
 		return Result{State: "pending_reboot", Detail: "installed; reboot required. " + tail}
 	}
 	return Result{State: "installed", Detail: tail}
+}
+
+// dpkgConfigureTimeout bounds the `dpkg --configure -a` clean-up after a
+// failed .deb install. P9: a maintainer script waiting on a lock or a
+// prompt must not hang the install loop.
+var dpkgConfigureTimeout = 10 * time.Minute
+
+// dpkgConfigureCmd builds the clean-up command (a test substitutes it).
+var dpkgConfigureCmd = func(ctx context.Context) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "dpkg", "--configure", "-a")
+	cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
+	return cmd
+}
+
+// repairDpkg runs `dpkg --configure -a` with its own timeout. It runs even
+// when the install's own context has expired (that is when it is needed),
+// but never longer than dpkgConfigureTimeout (P9).
+func repairDpkg(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dpkgConfigureTimeout)
+	defer cancel()
+	cmd := dpkgConfigureCmd(ctx)
+	cmd.WaitDelay = 5 * time.Second
+	return cmd.Run()
 }
 
 // Uninstall removes the package (dpkg -r keeps conffiles; rpm -e). dpkg and

@@ -46,12 +46,14 @@ func canonicalState(s string) string {
 
 // transitions is the forward-only table. A state absent as a key is terminal.
 var transitions = map[string][]string{
-	StatePending:       {StateAssigned, StateNotApplicable, StateException},
-	StateAssigned:      {StateDownloading, StateFailed},
-	StateDownloading:   {StateStaged, StateFailed},
-	StateStaged:        {StateInstalling, StateDeferred, StateFailed},
-	StateDeferred:      {StateStaged},
-	StateInstalling:    {StateInstalled, StateFailed, StatePendingReboot},
+	StatePending:     {StateAssigned, StateNotApplicable, StateException},
+	StateAssigned:    {StateDownloading, StateFailed},
+	StateDownloading: {StateStaged, StateFailed},
+	StateStaged:      {StateInstalling, StateDeferred, StateFailed},
+	StateDeferred:    {StateStaged},
+	// P10: the installer may say the package does not apply, or (wusa
+	// 0x80070BC9) that an earlier change's restart must happen first.
+	StateInstalling:    {StateInstalled, StateFailed, StatePendingReboot, StateNotApplicable, StateDeferred},
 	StatePendingReboot: {StateInstalled, StateFailed},
 	StateInstalled:     {StateVerified, StateLostAfterInstall},
 	StateVerified:      {StateDrifted},

@@ -182,13 +182,17 @@ func TestSyncTransitions(t *testing.T) {
 		{StateStaged, StateInstalling, true},
 		{StateInstalling, StateInstalled, true},
 		{StateInstalling, StatePendingReboot, true},
+		// P10: wusa must wait for a restart (not_applicable is covered by
+		// TestSyncNotApplicableAndRestartWaitUseNoRetry: it completes the
+		// fixture's one-target deployment).
+		{StateInstalling, StateDeferred, true},
 		// Illegal, stale or server-owned: ignored and reported back.
 		{StatePending, StateStaged, false},
 		{StatePending, StateDownloading, false},
 		{StateAssigned, StateInstalled, false},
 		{StateInstalled, StateStaged, false},
 		{StateStaged, StateDownloading, false},
-		{StateInstalling, StateDeferred, false},
+		{StateStaged, StateNotApplicable, false},
 		{StateStaged, StateVerified, false},
 		{StateStaged, StateAssigned, false},
 	}
@@ -248,6 +252,59 @@ func TestSyncFailureRequeuesUntilRetriesRunOut(t *testing.T) {
 	}
 	if st, attempts, _ := f.target(t); st != StateFailed || attempts != 2 {
 		t.Fatalf("second failure: state %s attempts %d, want failed/2 (retries exhausted)", st, attempts)
+	}
+}
+
+// P10: "not applicable" and a wait for a restart use no retry and raise no
+// failure; a staged non-MSU cannot claim a restart wait to dodge the defer
+// rules.
+func TestSyncNotApplicableAndRestartWaitUseNoRetry(t *testing.T) {
+	f := newDLFixture(t, newFS(t), "")
+	f.seedDevice(t)
+	ctx := context.Background()
+	f.exec(t, `update patch_deployments set max_retries = 0, admin_only = true where deployment_id = $1`, f.depID)
+
+	f.setState(t, StateInstalling)
+	if _, err := f.s.Sync(ctx, f.tenant, f.device, f.report(StateDeferred)); err != nil {
+		t.Fatal(err)
+	}
+	if st, attempts, du := f.target(t); st != StateDeferred || attempts != 0 || du != "" {
+		t.Fatalf("restart wait: state %s attempts %d until %q, want deferred/0/\"\"", st, attempts, du)
+	}
+
+	// The fixture's package is an MSU: from staged it may wait for the
+	// restart an earlier MSU asked for.
+	f.setState(t, StateStaged)
+	resp, err := f.s.Sync(ctx, f.tenant, f.device, f.report(StateDeferred))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, _, _ := f.target(t); st != StateDeferred {
+		t.Fatalf("staged MSU restart wait: state %s, rejected %v", st, resp.Reject)
+	}
+
+	// Any other kind: from staged, an empty deferral is a user's deferral
+	// and the admin-only rule refuses it.
+	f.exec(t, `update patch_packages set kind = 'deb' where package_id = $1`, f.packageI)
+	f.setState(t, StateStaged)
+	resp, err = f.s.Sync(ctx, f.tenant, f.device, f.report(StateDeferred))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, rejected := resp.Reject[f.depID]; !rejected {
+		t.Fatal("a staged non-MSU deferral with no time was accepted on an admin-only deployment")
+	}
+
+	// Last: not_applicable completes the fixture's one-target deployment.
+	f.setState(t, StateInstalling)
+	if _, err := f.s.Sync(ctx, f.tenant, f.device, f.report(StateNotApplicable)); err != nil {
+		t.Fatal(err)
+	}
+	if st, attempts, _ := f.target(t); st != StateNotApplicable || attempts != 0 {
+		t.Fatalf("not applicable: state %s attempts %d, want not_applicable/0", st, attempts)
+	}
+	if n := f.count(t, `select count(*) from audit_log where action = 'target.failed'`); n != 0 {
+		t.Fatalf("target.failed audit rows = %d, want 0", n)
 	}
 }
 

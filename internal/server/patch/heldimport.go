@@ -24,7 +24,12 @@ import (
 // returns with the catalogue unchanged. A success is a quarantined package,
 // not an approved one.
 func (s *Service) ImportHeld(ctx context.Context, tenantID uuid.UUID, actor, keyID, fileName, claimed string, file, sig []byte) (string, error) {
-	if s.db == nil || s.repoFor(tenantID) == nil || s.quarantineDir == "" {
+	// F1: a residency refusal is reported as itself, not "not configured".
+	rp, err := s.repoForChecked(ctx, tenantID)
+	if err != nil {
+		return "", err
+	}
+	if s.db == nil || rp == nil || s.quarantineDir == "" {
 		return "", ErrObjectsNotConfigured
 	}
 	pub, err := s.activeKey(ctx, tenantID, strings.TrimSpace(keyID))
@@ -78,7 +83,6 @@ func (s *Service) ImportHeld(ctx context.Context, tenantID uuid.UUID, actor, key
 	if err := tmp.Close(); err != nil {
 		return "", err
 	}
-	rp := s.repoFor(tenantID)
 	readyToCommit := false
 	defer func() {
 		// If COMMIT was attempted but the connection failed, the row may

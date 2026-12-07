@@ -146,13 +146,16 @@ func agentSourceURL(raw string) bool {
 // presign (filesystem). In presigned DownloadMode a backend that cannot presign
 // is an error: SaaS never silently proxies package bytes.
 func (s *Service) AuthorizeDownload(ctx context.Context, tenantID, deviceID uuid.UUID, deploymentID, packageID string) (DownloadGrant, error) {
-	rp := s.repoFor(tenantID)
-	if rp == nil {
-		return DownloadGrant{}, ErrObjectsNotConfigured
+	rp, err := s.repoForChecked(ctx, tenantID)
+	if err != nil {
+		return DownloadGrant{}, err // F1: residency refusal
 	}
+	// rp may be nil here: an agent-fetched grant never touches the object
+	// store, so a tenant without one can still use it. The presign and
+	// stream branches below refuse when they would need the store.
 
 	var grant DownloadGrant
-	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+	err = s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		p, err := authorizeTx(ctx, tx, deviceID, deploymentID, packageID)
 		if err != nil {
 			return err
@@ -170,6 +173,8 @@ func (s *Service) AuthorizeDownload(ctx context.Context, tenantID, deviceID uuid
 		// process does not hold a copy per device.
 		if ringMode != "fleet" && agentSourceURL(p.SourceURL) {
 			grant.Mode, grant.URL = GrantAgent, p.SourceURL
+		} else if rp == nil {
+			return ErrObjectsNotConfigured
 		} else if s.downloadMode != DownloadStream {
 			u, perr := rp.Presign(ctx, p.SHA256, s.presignTTL)
 			switch {
@@ -244,14 +249,17 @@ func (s *Service) AuthorizeDownload(ctx context.Context, tenantID, deviceID uuid
 // have been presigned (presigned mode, or auto mode on a backend that can
 // presign): those bytes are fetched from the object store, not through the API.
 func (s *Service) OpenContent(ctx context.Context, tenantID, deviceID uuid.UUID, deploymentID, packageID string) (io.ReadCloser, objstore.ObjectInfo, string, error) {
-	rp := s.repoFor(tenantID)
+	rp, err := s.repoForChecked(ctx, tenantID)
+	if err != nil {
+		return nil, objstore.ObjectInfo{}, "", err // F1: residency refusal
+	}
 	if rp == nil {
 		return nil, objstore.ObjectInfo{}, "", ErrObjectsNotConfigured
 	}
 
 	var p Package
 	var ringMode string
-	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+	err = s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
 		p, err = authorizeTx(ctx, tx, deviceID, deploymentID, packageID)
 		if err != nil {
@@ -270,8 +278,15 @@ func (s *Service) OpenContent(ctx context.Context, tenantID, deviceID uuid.UUID,
 	case DownloadPresigned:
 		return nil, objstore.ObjectInfo{}, "", errf(ErrForbidden, "this deployment serves content by presigned URL only")
 	case DownloadAuto:
-		if _, perr := rp.Presign(ctx, p.SHA256, s.presignTTL); perr == nil {
+		// Same rule as AuthorizeDownload: auto streams only when the backend
+		// cannot presign. Any other presign failure is an error there, so it
+		// must not open a stream here either.
+		_, perr := rp.Presign(ctx, p.SHA256, s.presignTTL)
+		switch {
+		case perr == nil:
 			return nil, objstore.ObjectInfo{}, "", errf(ErrForbidden, "content is served by presigned URL, not streamed")
+		case !errors.Is(perr, objstore.ErrPresignUnsupported):
+			return nil, objstore.ObjectInfo{}, "", fmt.Errorf("patch: presign: %w", perr)
 		}
 	}
 

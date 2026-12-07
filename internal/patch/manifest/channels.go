@@ -7,7 +7,8 @@ import (
 
 // Windows channels beyond the cumulative update and the app installer.
 //
-// A driver is an INF the agent adds with pnputil. Firmware is a vendor
+// A driver is an INF the agent adds with pnputil; the payload is the INF
+// alone or a zip of the driver folder (INF, .sys, .cat). Firmware is a vendor
 // command: the payload is that command, and Args are its switches. This
 // agent does not flash a UEFI capsule itself. A feature upgrade is a
 // Windows setup payload (a new OS build), detected by the build the
@@ -63,6 +64,10 @@ func validateDriver(p *Package, pfx string, add func(string, ...any)) {
 	if p.Driver == nil || !infNameRe.MatchString(p.Driver.InfName) {
 		add("%s.driver.inf_name must look like netrtwlan.inf", pfx)
 	}
+	// P3: verification compares the driver version, so it must be known.
+	if !versionRe.MatchString(p.Version) {
+		add("%s: driver packages need the driver version (DriverVer) like 10.0.1.2", pfx)
+	}
 	if !strings.HasSuffix(strings.ToLower(p.File.Name), ".inf") {
 		add("%s.file.name must end in .inf for a driver", pfx)
 	}
@@ -74,6 +79,10 @@ func validateFirmware(p *Package, pfx string, add func(string, ...any)) {
 		return
 	}
 	validateArgv(p.Firmware.Args, pfx+".firmware.args", add)
+	// P3: verification compares the firmware version, so it must be known.
+	if !versionRe.MatchString(p.Version) {
+		add("%s: firmware packages need the firmware version like 1.4.2", pfx)
+	}
 	if !strings.HasSuffix(strings.ToLower(p.File.Name), ".exe") {
 		add("%s.file.name must be the vendor command (.exe)", pfx)
 	}

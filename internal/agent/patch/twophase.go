@@ -310,7 +310,7 @@ func (m *Manager) syncPass(ctx context.Context) {
 		if it.State.Reported != it.State.State || it.State.State == TargetDownloading {
 			urgent = true
 		}
-		if !it.State.terminal() {
+		if !it.State.terminal() && it.State.State != TargetNotApplicable {
 			holding = true
 		}
 	}
@@ -482,14 +482,40 @@ func seenOnMachine(tk protocol.PatchTicket, items []patchtypes.InventoryItem) bo
 		return false
 	}
 	for _, it := range items {
-		if pkg.KB != "" && it.Kind == "kb" && strings.EqualFold(it.ID, pkg.KB) {
-			return true
-		}
-		if pkg.PackageID != "" && strings.EqualFold(it.ID, pkg.PackageID) {
+		if copyAtVersion(pkg, it) {
 			return true
 		}
 	}
 	return false
+}
+
+// copyAtVersion: inventory line it is pkg at pkg's version or later. P7: an
+// ID match alone also matches an older copy, which is not the install.
+func copyAtVersion(pkg manifest.Package, it patchtypes.InventoryItem) bool {
+	switch pkg.Kind {
+	case "msu":
+		return pkg.KB != "" && it.Kind == "kb" && strings.EqualFold(it.ID, pkg.KB)
+	case "msi":
+		return pkg.ProductCode != "" && it.Kind == "product" && strings.EqualFold(it.ID, pkg.ProductCode) &&
+			versionAtLeastKnown(it.Version, pkg.Version)
+	case "deb", "rpm", "pkg":
+		return pkg.PackageName != "" && (it.Kind == "pkg" || (pkg.Kind == "pkg" && it.Kind == "app")) &&
+			it.ID == pkg.PackageName && versionAtLeastKnown(it.Version, pkg.Version)
+	case manifest.KindDriver, manifest.KindFirmware, manifest.KindFeature:
+		want, why := channelInventory(pkg)
+		return why == "" && it.Kind == want.Kind && strings.EqualFold(it.ID, want.ID) &&
+			want.Version != "" && versionAtLeastKnown(it.Version, want.Version)
+	}
+	return pkg.PackageID != "" && strings.EqualFold(it.ID, pkg.PackageID) && versionAtLeastKnown(it.Version, pkg.Version)
+}
+
+// versionAtLeastKnown: have is at or past want. When want is set, an
+// unknown have proves nothing.
+func versionAtLeastKnown(have, want string) bool {
+	if want == "" {
+		return true
+	}
+	return have != "" && patchtypes.VersionAtLeast(have, want)
 }
 
 func failedReport(tk protocol.PatchTicket, err error) patchtypes.Report {
@@ -574,6 +600,7 @@ func (m *Manager) fetchOne(ctx context.Context, it *Staged) {
 		_, _ = m.mutate(name, func(s *StageState) {
 			s.State, s.StagedAt, s.BytesDone, s.Attempts = TargetStaged, m.now(), tk.Size, 0
 			s.LastError, s.RetryAfter = "", time.Time{}
+			s.FromSite = it.FetchedFromSite
 		})
 		m.Wake()
 	case ctx.Err() != nil:
@@ -600,6 +627,11 @@ func (m *Manager) fetchOne(ctx context.Context, it *Staged) {
 	}
 }
 
+// TargetNotApplicable: the installer said the package does not apply to this
+// machine (wusa 0x80240017, an unsupported kind or channel). P10: it is not a
+// failure and uses no retry; the server records it as not_applicable.
+const TargetNotApplicable = "not_applicable"
+
 // --- install decision loop ---------------------------------------------------
 
 // evaluate looks at one staged or deferred item and starts what policy calls
@@ -621,12 +653,16 @@ func (m *Manager) evaluate(ctx context.Context, it *Staged) {
 
 	// A restart an earlier MSU asked for this cycle is still pending: defer
 	// later MSU installs until the machine restarts.
-	if m.restartQueued && tk.Kind == "msu" && tk.Operation == protocol.PatchOpInstall {
-		_, _ = m.mutate(it.Name(), func(s *StageState) {
-			s.State, s.DeferredUntil = TargetDeferred, time.Time{}
-			s.LastError, s.Detail = restartFirst, restartFirst
-		})
-		m.Wake()
+	// P10: so is one wusa reported (0x80070BC9) in an earlier pass, until the
+	// machine restarts (restartWanted), so wusa is not run again every pass.
+	if tk.Kind == "msu" && tk.Operation == protocol.PatchOpInstall && (m.restartQueued || m.restartPending()) {
+		if st.State != TargetDeferred || !strings.HasPrefix(st.Detail, restartFirst) {
+			_, _ = m.mutate(it.Name(), func(s *StageState) {
+				s.State, s.DeferredUntil = TargetDeferred, time.Time{}
+				s.LastError, s.Detail = restartFirst, restartFirst
+			})
+			m.Wake()
+		}
 		return
 	}
 
@@ -644,6 +680,12 @@ func (m *Manager) evaluate(ctx context.Context, it *Staged) {
 	case m.opt.Prompter != nil && promptDue(p, st, now):
 		m.startPrompt(ctx, it.Name(), tk, pkg)
 	}
+}
+
+// restartPending: a servicing restart recorded by markRestartWanted is still
+// outstanding on this boot.
+func (m *Manager) restartPending() bool {
+	return m.opt.DataDir != "" && m.restartWanted()
 }
 
 func (m *Manager) runInstall(ctx context.Context, name string, trig Trigger, triggerID string) {
@@ -803,7 +845,14 @@ func (m *Manager) installNow(ctx context.Context, name string, trig Trigger, tri
 	case "pending_reboot":
 		final = TargetPendingReboot
 	case "not_applicable":
+		// P10: not a failure, and no retry is used.
+		final = TargetNotApplicable
 		detail = "not applicable: " + res.Detail
+	case "deferred":
+		// P10: Windows must restart for an earlier change first (wusa
+		// 0x80070BC9). Nothing was installed: keep the payload and wait for
+		// the restart instead of failing and using a retry.
+		final = TargetDeferred
 	}
 
 	// G-07: run post-install health checks when the ticket carries them.
@@ -822,14 +871,17 @@ func (m *Manager) installNow(ctx context.Context, name string, trig Trigger, tri
 	it2, merr := m.mutate(name, func(s *StageState) {
 		s.State, s.Detail, s.ExitCode, s.AdminRequested = final, detail, res.ExitCode, false
 		s.RebootPending = final == TargetPendingReboot
-		if final == TargetFailed {
+		if final == TargetFailed || final == TargetDeferred {
 			s.LastError = detail
+		}
+		if final == TargetDeferred {
+			s.DeferredUntil, s.RetryAfter = time.Time{}, m.now().Add(preflightRetry)
 		}
 	})
 	if merr != nil {
 		m.log.Error("could not persist the install result", "item", name, "err", merr)
 	}
-	if it2 != nil && final != TargetFailed {
+	if it2 != nil && final != TargetFailed && final != TargetDeferred {
 		it2.RemovePayload()
 	}
 	if final == TargetPendingReboot {
@@ -1078,7 +1130,9 @@ var reportEdges = map[string][]string{
 	TargetDownloading:   {TargetStaged, TargetFailed},
 	TargetStaged:        {TargetInstalling, TargetDeferred, TargetFailed},
 	TargetDeferred:      {TargetStaged},
-	TargetInstalling:    {TargetInstalled, TargetFailed, TargetPendingReboot},
+	// P10: an installer that says "not applicable", or a wusa run that must
+	// wait for a restart, is reported as such, not as a failure.
+	TargetInstalling:    {TargetInstalled, TargetFailed, TargetPendingReboot, TargetNotApplicable, TargetDeferred},
 	TargetPendingReboot: {TargetInstalled, TargetFailed},
 }
 
@@ -1206,12 +1260,16 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 			Detail: st.Detail, ExitCode: st.ExitCode, Trigger: st.Trigger,
 			BytesDone: st.BytesDone, BytesTotal: st.BytesTotal, TicketID: tk.TicketID,
 			Interrupted: hop == TargetFailed && st.Interrupted,
+			FromSite:    hop == TargetStaged && st.FromSite,
 		}
 		if r.Detail == "" {
 			r.Detail = st.LastError
 		}
 		if hop == TargetDeferred {
-			r.DeferredUntil = st.DeferredUntil.UTC().Format(time.RFC3339)
+			// A zero time is a wait for a restart (P10): send none.
+			if !st.DeferredUntil.IsZero() {
+				r.DeferredUntil = st.DeferredUntil.UTC().Format(time.RFC3339)
+			}
 			r.DeferCount = st.DeferCount
 		}
 		req.Targets = append(req.Targets, r)

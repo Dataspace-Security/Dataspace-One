@@ -184,8 +184,8 @@ func TestAssessPromotion(t *testing.T) {
 	if p := assessPromotion(base, ringCounts{total: 10, verified: 8}, day, open); p.Promote || p.SuccessPct != 80 {
 		t.Fatalf("80%% installed must not widen at 90%%: %+v", p)
 	}
-	if p := assessPromotion(base, ringCounts{total: 10, verified: 7, restart: 2}, day, open); !p.Promote {
-		t.Fatalf("installed and waiting for a restart counts: %+v", p)
+	if p := assessPromotion(base, ringCounts{total: 10, verified: 7, restart: 2}, day, open); p.Promote {
+		t.Fatalf("P8: waiting for a restart is not a success: %+v", p)
 	}
 	// The reporting floor: a soaked ring widens on its own only once two or
 	// more of its machines have reported an outcome. None (an empty ring, or
@@ -199,7 +199,7 @@ func TestAssessPromotion(t *testing.T) {
 		{"no machine needs it", ringCounts{total: 4, skipped: 4}, false},
 		{"one installed", ringCounts{total: 1, verified: 1}, false},
 		{"one failed, one still pending", ringCounts{total: 2, exhausted: 1}, false},
-		{"two installed", ringCounts{total: 2, verified: 1, restart: 1}, true},
+		{"two installed", ringCounts{total: 2, verified: 2}, true},
 	} {
 		if p := assessPromotion(base, c.counts, liveNow, open); p.Promote || p.AwaitingDevices {
 			t.Fatalf("%s, not soaked: %+v", c.name, p)

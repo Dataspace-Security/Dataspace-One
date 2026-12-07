@@ -160,11 +160,14 @@ func (m *Manager) beforeWrite(ctx context.Context, pkg manifest.Package) (Result
 	if pkg.Kind == manifest.KindFirmware {
 		ver, path := "", ""
 		var err error
-		if r, ok := m.opt.Platform.(firmwareImage); ok {
-			ver, path, err = r.FirmwareImage(ctx, pkg)
-		} else {
-			err = ErrNoFirmwareImage
+		r, ok := m.opt.Platform.(firmwareImage)
+		if !ok {
+			// P2: no platform can read the current image yet, so firmware is
+			// unsupported here. That is not an install failure: report it
+			// not applicable so it uses no retry and cannot pause a ring.
+			return Result{State: "not_applicable", ExitCode: -1, Detail: "unsupported on this device: " + ErrNoFirmwareImage.Error()}, true
 		}
+		ver, path, err = r.FirmwareImage(ctx, pkg)
 		if err != nil || strings.TrimSpace(ver) == "" || strings.TrimSpace(path) == "" {
 			return Result{State: "failed", ExitCode: -1, Detail: ErrNoFirmwareImage.Error()}, true
 		}

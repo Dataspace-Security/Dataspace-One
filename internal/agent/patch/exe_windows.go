@@ -197,9 +197,32 @@ func copyFile(src, dst string) error {
 
 // winVerifyTrust checks the file's embedded Authenticode signature with the
 // generic verify policy. P11: check revocation against the local CRL cache
-// (CACHE_ONLY — no network on an offline fleet). WTD_REVOKE_NONE used to let
-// a revoked vendor certificate pass.
+// (CACHE_ONLY — no network on an offline fleet), so a certificate known to be
+// revoked fails. G2: when revocation simply cannot be checked (no cached CRL
+// on an offline or air-gapped endpoint), verify the signature and chain again
+// without revocation instead of failing every EXE install. The server already
+// checked revocation when it approved the package, and the ticket pins its hash.
 func winVerifyTrust(path string) error {
+	err := winVerifyTrustWith(path, windows.WTD_REVOKE_WHOLECHAIN, windows.WTD_CACHE_ONLY_URL_RETRIEVAL)
+	if revocationUnavailable(err) {
+		err = winVerifyTrustWith(path, windows.WTD_REVOKE_NONE, 0)
+	}
+	return trustError(err)
+}
+
+// revocationUnavailable is true only for "could not check", never "revoked".
+func revocationUnavailable(err error) bool {
+	var en syscall.Errno
+	if !errors.As(err, &en) {
+		return false
+	}
+	h := windows.Handle(en)
+	return h == windows.CRYPT_E_REVOCATION_OFFLINE || h == windows.CRYPT_E_NO_REVOCATION_CHECK
+}
+
+// winVerifyTrustWith returns the raw WinVerifyTrust error so callers can
+// tell "revocation unavailable" from other failures.
+func winVerifyTrustWith(path string, revocation, provFlags uint32) error {
 	p, err := windows.UTF16PtrFromString(path)
 	if err != nil {
 		return err
@@ -208,16 +231,16 @@ func winVerifyTrust(path string) error {
 	data := &windows.WinTrustData{
 		Size:                            uint32(unsafe.Sizeof(windows.WinTrustData{})),
 		UIChoice:                        windows.WTD_UI_NONE,
-		RevocationChecks:                windows.WTD_REVOKE_WHOLECHAIN,
+		RevocationChecks:                revocation,
 		UnionChoice:                     windows.WTD_CHOICE_FILE,
 		StateAction:                     windows.WTD_STATEACTION_VERIFY,
 		FileOrCatalogOrBlobOrSgnrOrCert: unsafe.Pointer(fi),
-		ProvFlags:                       windows.WTD_CACHE_ONLY_URL_RETRIEVAL,
+		ProvFlags:                       provFlags,
 	}
 	verr := windows.WinVerifyTrustEx(windows.InvalidHWND, &windows.WINTRUST_ACTION_GENERIC_VERIFY_V2, data)
 	data.StateAction = windows.WTD_STATEACTION_CLOSE
 	windows.WinVerifyTrustEx(windows.InvalidHWND, &windows.WINTRUST_ACTION_GENERIC_VERIFY_V2, data)
-	return trustError(verr)
+	return verr
 }
 
 func trustError(err error) error {
