@@ -47,3 +47,24 @@ func TestFailedStampIsNotRememberedAsSuccess(t *testing.T) {
 		t.Fatal("empty cache")
 	}
 }
+
+func TestCacheConcurrentUse(t *testing.T) {
+	c := printstamp.NewCache(time.Minute)
+	now := time.Now()
+	done := make(chan struct{})
+	for i := 0; i < 8; i++ {
+		go func(i int) {
+			defer func() { done <- struct{}{} }()
+			for j := 0; j < 500; j++ {
+				c.Remember("p", "doc", string(rune('a'+i)), now)
+				_ = c.Took("p", "doc", "a", now)
+			}
+		}(i)
+	}
+	for i := 0; i < 8; i++ {
+		<-done
+	}
+	if !c.Took("p", "doc", "a", now) {
+		t.Fatal("stamp lost")
+	}
+}

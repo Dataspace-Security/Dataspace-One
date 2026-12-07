@@ -26,7 +26,8 @@ package patch
 //	anything else         unverified (msu, cab, zip archives, pkg, deb, rpm,
 //	                      agent packages), with the reason.
 //
-// Revocation (CRL/OCSP) of vendor certificates is not checked.
+// Authenticode leaf certificates are checked against their CRL at intake;
+// when the CRL cannot be fetched the payload is reported unverified, not valid.
 
 import (
 	"archive/zip"
@@ -56,6 +57,9 @@ const (
 	VendorUnsigned   = "unsigned"
 	VendorUnverified = "unverified"
 )
+
+// intakeCRLTimeout bounds one CRL fetch during bundle intake.
+const intakeCRLTimeout = 5 * time.Second
 
 // VendorChecker verifies vendor signatures of extracted payloads.
 type VendorChecker struct {
@@ -121,11 +125,22 @@ func (c VendorChecker) check(path string, p manifest.Package) (manifest.VendorSi
 		if (c.CheckRevocation || c.Revocation != nil) && res.Leaf != nil {
 			rc := c.Revocation
 			if rc == nil {
-				rc = &acquire.RevocationChecker{}
+				// G8: a short bound so an unreachable CRL does not hold intake
+				// for 30 s per payload.
+				rc = &acquire.RevocationChecker{Timeout: intakeCRLTimeout}
 			}
 			rev := rc.Check(context.Background(), res.Leaf, res.IssuerCert, res.SignedAt)
-			if rev.Status == acquire.RevocationRevoked {
+			switch rev.Status {
+			case acquire.RevocationRevoked:
 				return vs(VendorInvalid, res.Signer), "Authenticode certificate revoked: " + rev.Detail
+			case acquire.RevocationGood:
+			default:
+				// G8: an unreachable CRL is not proof of good standing. Report
+				// the signature as unverified so the approver sees it, instead
+				// of a "valid" that silently skipped revocation.
+				return vs(VendorUnverified, res.Signer), fmt.Sprintf(
+					"Authenticode signature valid, signer %q issued by %q, but revocation could not be checked: %s",
+					res.Signer, res.Issuer, rev.Detail)
 			}
 		}
 		return vs(VendorValid, res.Signer), fmt.Sprintf("Authenticode valid, signer %q issued by %q", res.Signer, res.Issuer)

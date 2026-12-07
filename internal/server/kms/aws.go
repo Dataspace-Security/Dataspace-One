@@ -11,7 +11,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -34,6 +36,9 @@ type AWSConfig struct {
 	AccessKeyFile string
 	SecretKeyFile string
 	SessionToken  string
+	// SessionTokenFile is reread every call like the key files, so short-lived
+	// STS credentials rotated by a sidecar keep working (R7).
+	SessionTokenFile string
 	// Endpoint overrides the regional host (httptest tests, LocalStack). Empty
 	// means https://kms.<region>.amazonaws.com.
 	Endpoint string
@@ -66,8 +71,14 @@ func NewAWS(cfg AWSConfig) (*AWS, error) {
 	if host == "" {
 		host = "https://kms." + cfg.Region + ".amazonaws.com"
 	}
-	if !strings.HasPrefix(host, "https://") && !strings.HasPrefix(host, "http://") {
-		return nil, fmt.Errorf("kms: aws endpoint %q must start with https:// or http://", host)
+	switch u, err := url.Parse(host); {
+	case err != nil || u.Host == "":
+		return nil, fmt.Errorf("kms: aws endpoint %q is not a URL", host)
+	case u.Scheme == "https":
+	case u.Scheme == "http" && isLoopbackHost(u.Hostname()):
+		// LocalStack and tests on this machine only (R7).
+	default:
+		return nil, fmt.Errorf("kms: aws endpoint %q must use https:// (http:// only for a loopback host)", host)
 	}
 	return &AWS{
 		cfg:  cfg,
@@ -92,8 +103,9 @@ func (a *AWS) Wrap(ctx context.Context, dek []byte) ([]byte, error) {
 		CiphertextBlob string `json:"CiphertextBlob"`
 	}
 	err := a.call(ctx, "TrentService.Encrypt", map[string]any{
-		"KeyId":     a.cfg.KeyID,
-		"Plaintext": base64.StdEncoding.EncodeToString(dek),
+		"KeyId":             a.cfg.KeyID,
+		"Plaintext":         base64.StdEncoding.EncodeToString(dek),
+		"EncryptionContext": awsEncryptionContext,
 	}, &out)
 	if err != nil {
 		return nil, err
@@ -111,9 +123,20 @@ func (a *AWS) Unwrap(ctx context.Context, wrapped []byte) ([]byte, error) {
 	var out struct {
 		Plaintext string `json:"Plaintext"`
 	}
+	// R7: pin the key and the encryption context, so a blob wrapped under
+	// another key or for another purpose is refused by KMS.
 	err := a.call(ctx, "TrentService.Decrypt", map[string]any{
-		"CiphertextBlob": string(wrapped),
+		"CiphertextBlob":    string(wrapped),
+		"KeyId":             a.cfg.KeyID,
+		"EncryptionContext": awsEncryptionContext,
 	}, &out)
+	if err != nil && errors.Is(err, errAWSInvalidCiphertext) {
+		// A blob wrapped before the context was added: same key, no context.
+		err = a.call(ctx, "TrentService.Decrypt", map[string]any{
+			"CiphertextBlob": string(wrapped),
+			"KeyId":          a.cfg.KeyID,
+		}, &out)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +196,7 @@ func targetOp(target string) string {
 }
 
 func (a *AWS) attempt(parent context.Context, target string, body map[string]any, out any) error {
-	ak, sk, err := a.creds()
+	ak, sk, token, err := a.creds()
 	if err != nil {
 		return err
 	}
@@ -191,7 +214,7 @@ func (a *AWS) attempt(parent context.Context, target string, body map[string]any
 	}
 	req.Header.Set("Content-Type", "application/x-amz-json-1.1")
 	req.Header.Set("X-Amz-Target", target)
-	if err := signAWSV4(req, payload, ak, sk, a.cfg.SessionToken, a.cfg.Region, "kms", time.Now().UTC()); err != nil {
+	if err := signAWSV4(req, payload, ak, sk, token, a.cfg.Region, "kms", time.Now().UTC()); err != nil {
 		return err
 	}
 
@@ -211,8 +234,11 @@ func (a *AWS) attempt(parent context.Context, target string, body map[string]any
 
 	switch {
 	case resp.StatusCode == http.StatusOK:
-	case resp.StatusCode >= 500:
+	case resp.StatusCode >= 500, resp.StatusCode == http.StatusTooManyRequests, awsRetryable(raw):
+		// R7: throttling and KMS-side transient errors are "try again", not denied.
 		return fmt.Errorf("%w: %s returned %d: %s", ErrUnavailable, a.Name(), resp.StatusCode, awsError(raw))
+	case awsErrorType(raw) == "InvalidCiphertextException":
+		return fmt.Errorf("%w: %w: %s returned %d: %s", ErrDenied, errAWSInvalidCiphertext, a.Name(), resp.StatusCode, awsError(raw))
 	default:
 		return fmt.Errorf("%w: %s returned %d: %s", ErrDenied, a.Name(), resp.StatusCode, awsError(raw))
 	}
@@ -223,30 +249,38 @@ func (a *AWS) attempt(parent context.Context, target string, body map[string]any
 	return nil
 }
 
-func (a *AWS) creds() (accessKey, secretKey string, err error) {
+func (a *AWS) creds() (accessKey, secretKey, token string, err error) {
+	token = a.cfg.SessionToken
+	if a.cfg.SessionTokenFile != "" {
+		raw, readErr := os.ReadFile(a.cfg.SessionTokenFile)
+		if readErr != nil {
+			return "", "", "", fmt.Errorf("%w: reading session token file: %v", ErrUnavailable, readErr)
+		}
+		token = strings.TrimSpace(string(raw))
+	}
 	accessKey = a.cfg.AccessKeyID
 	if a.cfg.AccessKeyFile != "" {
 		raw, readErr := os.ReadFile(a.cfg.AccessKeyFile)
 		if readErr != nil {
-			return "", "", fmt.Errorf("%w: reading access key file: %v", ErrUnavailable, readErr)
+			return "", "", "", fmt.Errorf("%w: reading access key file: %v", ErrUnavailable, readErr)
 		}
 		accessKey = strings.TrimSpace(string(raw))
 		if accessKey == "" {
-			return "", "", fmt.Errorf("%w: access key file is empty", ErrUnavailable)
+			return "", "", "", fmt.Errorf("%w: access key file is empty", ErrUnavailable)
 		}
 	}
 	secretKey = a.cfg.SecretAccessKey
 	if a.cfg.SecretKeyFile != "" {
 		raw, readErr := os.ReadFile(a.cfg.SecretKeyFile)
 		if readErr != nil {
-			return "", "", fmt.Errorf("%w: reading secret key file: %v", ErrUnavailable, readErr)
+			return "", "", "", fmt.Errorf("%w: reading secret key file: %v", ErrUnavailable, readErr)
 		}
 		secretKey = strings.TrimSpace(string(raw))
 		if secretKey == "" {
-			return "", "", fmt.Errorf("%w: secret key file is empty", ErrUnavailable)
+			return "", "", "", fmt.Errorf("%w: secret key file is empty", ErrUnavailable)
 		}
 	}
-	return accessKey, secretKey, nil
+	return accessKey, secretKey, token, nil
 }
 
 func awsError(raw []byte) string {
@@ -359,4 +393,41 @@ func hmacSHA256(key, data []byte) []byte {
 func sha256Hex(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
+}
+
+// awsEncryptionContext is bound into every data key this deployment wraps.
+var awsEncryptionContext = map[string]string{"dssone:purpose": "data-key"}
+
+var errAWSInvalidCiphertext = errors.New("kms: aws invalid ciphertext")
+
+func awsErrorType(raw []byte) string {
+	var body struct {
+		Type string `json:"__type"`
+	}
+	if json.Unmarshal(raw, &body) != nil {
+		return ""
+	}
+	t := body.Type
+	if i := strings.LastIndex(t, "#"); i >= 0 {
+		t = t[i+1:]
+	}
+	return t
+}
+
+// awsRetryable names the 4xx error types AWS documents as transient.
+func awsRetryable(raw []byte) bool {
+	switch awsErrorType(raw) {
+	case "ThrottlingException", "LimitExceededException", "KMSInternalException",
+		"DependencyTimeoutException", "RequestLimitExceeded":
+		return true
+	}
+	return false
+}
+
+func isLoopbackHost(h string) bool {
+	if strings.EqualFold(h, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }

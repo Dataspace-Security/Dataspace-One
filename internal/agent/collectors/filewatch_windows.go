@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 	"unsafe"
 
 	"github.com/dataspace-security/dssone/internal/agent/collector"
@@ -97,29 +98,56 @@ func watchDirectory(ctx context.Context, root string, out chan<- collector.Obser
 	var overlapped windows.Overlapped
 	overlapped.HEvent = event
 
+	// DLP-2: lastRead is when the last batch of notifications arrived, the
+	// start of the window an overflow lost; rescan re-reports that window.
+	lastRead := time.Now()
+	var rescan rescanner
+	overflowed := func() {
+		noteOverflow(root)
+		rescan.request(lastRead, func(since time.Time) {
+			rescanSince(ctx, root, since, func(path string, size int64) bool {
+				return collector.Emit(ctx, out, collector.Observation{
+					Channel:     channel,
+					Operation:   collector.OpModify,
+					Actor:       actor(),
+					Object:      collector.Object{Path: path, Size: size},
+					Destination: destination,
+				})
+			})
+		})
+	}
+
+	// reading is whether a read is in flight. A timed-out wait leaves it in
+	// flight; issuing another into the same buffer and OVERLAPPED would have
+	// two reads racing over one buffer, which loses notifications exactly as
+	// an overflow does (DLP-2).
+	reading := false
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil
 		}
 
-		windows.ResetEvent(event)
+		if !reading {
+			windows.ResetEvent(event)
 
-		err := windows.ReadDirectoryChanges(
-			handle,
-			(*byte)(unsafe.Pointer(&buffer[0])),
-			uint32(len(buffer)*4),
-			true, // watch the whole subtree
-			notifyMask,
-			nil,
-			&overlapped,
-			0,
-		)
-		if err != nil {
-			if errors.Is(err, windows.ERROR_IO_PENDING) {
-				// Expected: the read is overlapped.
-			} else {
-				return fmt.Errorf("watch %s: read changes: %w", root, err)
+			err := windows.ReadDirectoryChanges(
+				handle,
+				(*byte)(unsafe.Pointer(&buffer[0])),
+				uint32(len(buffer)*4),
+				true, // watch the whole subtree
+				notifyMask,
+				nil,
+				&overlapped,
+				0,
+			)
+			if err != nil {
+				if errors.Is(err, windows.ERROR_IO_PENDING) {
+					// Expected: the read is overlapped.
+				} else {
+					return fmt.Errorf("watch %s: read changes: %w", root, err)
+				}
 			}
+			reading = true
 		}
 
 		// Bounded wait so ctx cancellation is noticed within a second even on a
@@ -131,22 +159,32 @@ func watchDirectory(ctx context.Context, root string, out chan<- collector.Obser
 		if status == uint32(windows.WAIT_TIMEOUT) {
 			continue
 		}
+		reading = false
 
 		var written uint32
 		if err := windows.GetOverlappedResult(handle, &overlapped, &written, false); err != nil {
 			if errors.Is(err, windows.ERROR_OPERATION_ABORTED) {
 				return nil
 			}
+			if errors.Is(err, windows.ERROR_NOTIFY_ENUM_DIR) {
+				overflowed()
+				lastRead = time.Now()
+				continue
+			}
 			return fmt.Errorf("watch %s: overlapped result: %w", root, err)
 		}
 		if written == 0 {
 			// Buffer overflow: the kernel dropped notifications because we did
-			// not drain fast enough. Nothing to parse, and nothing to do but
-			// carry on -- the alternative is walking the whole tree, which on a
-			// busy volume makes the overflow worse.
+			// not drain fast enough. DLP-2: counted, and the root rescanned
+			// in the background for what changed since the last batch -- one
+			// walk at a time, bounded, so a busy volume is not made busier
+			// by parallel walks.
+			overflowed()
+			lastRead = time.Now()
 			continue
 		}
 
+		lastRead = time.Now()
 		emitChanges(ctx, buffer, written, root, out, channel, destination, actor)
 	}
 }
@@ -221,21 +259,4 @@ func operationFor(action uint32) (string, bool) {
 	default:
 		return "", false
 	}
-}
-
-// DefaultWatchPaths are the directories worth watching when none are
-// configured: where a user's own work lives, not the whole disk.
-func DefaultWatchPaths() []string {
-	profile := os.Getenv("USERPROFILE")
-	if profile == "" {
-		return nil
-	}
-	var out []string
-	for _, sub := range []string{"Desktop", "Documents", "Downloads"} {
-		path := filepath.Join(profile, sub)
-		if _, err := os.Stat(path); err == nil {
-			out = append(out, path)
-		}
-	}
-	return out
 }

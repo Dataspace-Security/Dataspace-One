@@ -437,9 +437,9 @@ func (s *Service) PurgePackage(ctx context.Context, tenantID uuid.UUID, actor, i
 // repo layer, so the content remains on the object store for evidence after the
 // catalog entry is purged.
 func (s *Service) moveQuarantineToPurged(ctx context.Context, tenantID uuid.UUID, oldKey string) error {
-	r := s.repoFor(tenantID)
-	if r == nil {
-		return nil
+	r, err := s.repoForChecked(ctx, tenantID)
+	if err != nil || r == nil {
+		return err
 	}
 	return r.QuarantineMove(ctx, oldKey, s.QuarantineDir())
 }

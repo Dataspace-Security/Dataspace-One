@@ -475,11 +475,11 @@ func main() {
 	flag.StringVar(&cfg.backupVerifyPath, "backup-verify", "",
 		"verify the integrity of the encrypted backup at this path and exit")
 	flag.StringVar(&cfg.backupRestorePath, "backup-restore", "",
-		"decrypt and restore the encrypted backup at this path into the database; DLP_BACKUP_PASSPHRASE is the passphrase")
+		"verify and restore the encrypted backup at this path into the database named by DLP_DATABASE_URL; works on an empty database using the signature file beside the backup; leave DLP_BACKUP_PASSPHRASE unset")
 	flag.StringVar(&cfg.backupTenantID, "backup-tenant-id", os.Getenv("DLP_BACKUP_TENANT_ID"),
 		"tenant to back up or list backups for (or set DLP_BACKUP_TENANT_ID)")
 	flag.StringVar(&cfg.backupPassphrase, "backup-passphrase", os.Getenv("DLP_BACKUP_PASSPHRASE"),
-		"passphrase for backup encryption (or set DLP_BACKUP_PASSPHRASE); reserved for future passphrase-based encryption")
+		"not supported yet: backups are encrypted with the deployment KEK, and a non-empty value makes restore refuse (or set DLP_BACKUP_PASSPHRASE)")
 	flag.BoolVar(&cfg.setupAdmin, "setup-admin", false,
 		"generate a one-time setup code for the first local admin and exit; requires -tenancy single (private on-prem only)")
 	flag.BoolVar(&cfg.resetAdmin, "reset-admin", false,
@@ -1145,7 +1145,7 @@ func run(cfg config, log *slog.Logger) error {
 	if cfg.lakeEnabled {
 		if r.RunsIngest() {
 			var stopLake func()
-			lakeSink, stopLake = startLakeSink(cfg, objStore, log, reg)
+			lakeSink, stopLake = startLakeSink(cfg, objStore, db.DataResidency, log, reg)
 			// Deferred, so it runs after the listeners have drained below.
 			defer stopLake()
 		}
@@ -1774,16 +1774,17 @@ func kmsSealer(slot keySlot, reg *metrics.Registry) (pki.Sealer, error) {
 			return nil, fmt.Errorf("%s_BACKEND=aws cannot be combined with %s_ADDR (Vault); unset _ADDR", slot.kms, slot.kms)
 		}
 		client, err := kms.NewAWS(kms.AWSConfig{
-			Region:          env("_REGION"),
-			KeyID:           env("_KEY"),
-			AccessKeyID:     env("_ACCESS_KEY_ID"),
-			SecretAccessKey: env("_SECRET_ACCESS_KEY"),
-			AccessKeyFile:   env("_ACCESS_KEY_ID_FILE"),
-			SecretKeyFile:   env("_SECRET_ACCESS_KEY_FILE"),
-			SessionToken:    env("_SESSION_TOKEN"),
-			Endpoint:        env("_ENDPOINT"),
-			Timeout:         timeout,
-			Metrics:         reg,
+			Region:           env("_REGION"),
+			KeyID:            env("_KEY"),
+			AccessKeyID:      env("_ACCESS_KEY_ID"),
+			SecretAccessKey:  env("_SECRET_ACCESS_KEY"),
+			AccessKeyFile:    env("_ACCESS_KEY_ID_FILE"),
+			SecretKeyFile:    env("_SECRET_ACCESS_KEY_FILE"),
+			SessionToken:     env("_SESSION_TOKEN"),
+			SessionTokenFile: env("_SESSION_TOKEN_FILE"),
+			Endpoint:         env("_ENDPOINT"),
+			Timeout:          timeout,
+			Metrics:          reg,
 		})
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", slot.kms, err)

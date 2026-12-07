@@ -63,7 +63,10 @@ func (s *Service) IntakeFile(ctx context.Context, tenantID uuid.UUID, path strin
 	// not share (and, on rejection, delete) the other's quarantine.
 	attempt := fmt.Sprintf("%s-%s-%s", s.now().UTC().Format("20060102T150405"), sha[:12], strings.ReplaceAll(uuid.NewString(), "-", "")[:12])
 	qdir := filepath.Join(s.quarantineDir, tenantID.String(), attempt)
-	rp := s.repoFor(tenantID)
+	rp, err := s.repoForChecked(ctx, tenantID)
+	if err != nil {
+		return Bundle{}, err // F1: residency refusal, not a quiet nil store
+	}
 	var putKeys []string
 	discard := func() {
 		for _, k := range putKeys {

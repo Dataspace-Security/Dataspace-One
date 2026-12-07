@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/objstore"
 	"github.com/dataspace-security/dssone/internal/server/billing"
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
@@ -101,6 +102,9 @@ func (s *Server) patchFail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusForbidden, patchErrText(err))
 	case errors.Is(err, patchsvc.ErrObjectsNotConfigured):
 		writeError(w, r, http.StatusServiceUnavailable, "patch content store not configured")
+	case errors.Is(err, objstore.ErrUnknownRegion):
+		// F1: say why, instead of a 500 or "not configured".
+		writeError(w, r, http.StatusConflict, "this workspace's data residency region is not served by this deployment")
 	default:
 		s.fail(w, r, err)
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/lake"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/google/uuid"
 )
 
 // validateLakeConfig refuses configurations the log lake cannot run under.
@@ -69,8 +70,11 @@ func lakeNode(cfg config) string {
 // accepting records until the listeners have drained, and only then flush, or a
 // request still in flight at shutdown would be refused by an already-closed
 // sink.
-func startLakeSink(cfg config, objs objstore.Store, log *slog.Logger, reg *metrics.Registry) (*lake.Sink, func()) {
-	sink := lake.NewSink(objs, lakeNode(cfg), lake.Options{Registry: reg, Log: log})
+func startLakeSink(cfg config, objs objstore.Store, residencyPin func(context.Context, uuid.UUID) (string, error), log *slog.Logger, reg *metrics.Registry) (*lake.Sink, func()) {
+	// F1: refuse lake writes for a tenant pinned to a region this deployment
+	// does not serve.
+	pins := objstore.NewPinGuard(cfg.region, residencyPin, 0)
+	sink := lake.NewSink(objs, lakeNode(cfg), lake.Options{Registry: reg, Log: log, Residency: pins})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {

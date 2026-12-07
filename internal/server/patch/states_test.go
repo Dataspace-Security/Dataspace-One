@@ -18,6 +18,9 @@ func TestAllowedTransition(t *testing.T) {
 		{StateInstalling, StateInstalled, true},
 		{StateInstalling, StateFailed, true},
 		{StateInstalling, StatePendingReboot, true},
+		{StateInstalling, StateNotApplicable, true}, // P10
+		{StateInstalling, StateDeferred, true},      // P10: restart wait
+		{StateDownloading, StateNotApplicable, false},
 		{StatePendingReboot, StateInstalled, true},
 		{StateFailed, StateAssigned, true}, // retry bump
 		// Check-in recovery. Verified still has to be earned from inventory.

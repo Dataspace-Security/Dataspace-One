@@ -405,10 +405,16 @@ func subjectExtraErasureSteps(identifier string, erased *ErasedCounts, withheld 
 		// Kept AI prompt/response bodies on this person's events (N1).
 		// Deleted, not blanked: the body is the sensitive content. Join while
 		// events still name them; runs before the events blanking steps.
+		// Archived events count too: retention moves events to the archive
+		// but leaves their transcripts in place.
 		{
 			table: "ai_transcripts t",
 			where: `exists (
 				select 1 from events e
+				where e.tenant_id = t.tenant_id and e.id = t.event_id
+				  and (e.actor_user = $1 or e.unverified_mailbox = $1))
+			  or exists (
+				select 1 from events_archive e
 				where e.tenant_id = t.tenant_id and e.id = t.event_id
 				  and (e.actor_user = $1 or e.unverified_mailbox = $1))`,
 			args:   []any{identifier},
@@ -416,7 +422,19 @@ func subjectExtraErasureSteps(identifier string, erased *ErasedCounts, withheld 
 			reach: `exists (
 				select 1 from events e
 				where e.tenant_id = t.tenant_id and e.id = t.event_id
+				  and e.device_id = any(%[1]s))
+			  or exists (
+				select 1 from events_archive e
+				where e.tenant_id = t.tenant_id and e.id = t.event_id
 				  and e.device_id = any(%[1]s))`,
+		},
+		// First sight of the person on a channel or at a destination (0398).
+		// Deleted: the row is the person's name and where they sent data.
+		{
+			table: "risk_first_seen f", where: `f.actor_user = $1`, args: []any{identifier},
+			erased: &erased.RiskFirstSeen, withheld: &withheld.RiskFirstSeen,
+			// Per person, no device of its own: reached when the hold names them.
+			reach: `false`,
 		},
 		// The comment on each of the person's own reports, found through
 		// their events: the join is how a report is attributed at all.

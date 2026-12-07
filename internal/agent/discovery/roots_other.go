@@ -2,15 +2,16 @@
 
 package discovery
 
-import "os"
+import "github.com/dataspace-security/dssone/internal/agent/collectors"
 
 // defaultRoots are where user data lives off Windows.
 //
-// The home directory. Windows is the target platform and this exists so the
-// scanner runs, and is testable, on a developer's machine.
+// DLP-1: every user's home under /home or /Users when the agent is a root
+// daemon, rather than root's own home, which is nobody's work; the current
+// user's home for a per-user agent. Configured roots replace this entirely.
 func defaultRoots() []string {
-	if home, err := os.UserHomeDir(); err == nil && home != "" {
-		return []string{home}
+	if homes := collectors.UserHomes(); len(homes) > 0 {
+		return homes
 	}
 	return []string{"."}
 }

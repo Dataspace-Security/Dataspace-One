@@ -165,11 +165,17 @@ func presentOn(inv []InventoryItem, os OSFacts, p Package, sup map[string]bool) 
 		case it.Kind == "product" && p.ProductCode != "" && strings.EqualFold(it.ID, p.ProductCode) &&
 			(p.Version == "" || it.Version == "" || VersionAtLeast(it.Version, p.Version)):
 			return true, "inventory shows product " + p.ProductCode, evidenceLine(it)
-		case p.Kind == manifest.KindDriver && p.Driver != nil && it.Kind == "driver" && strings.EqualFold(it.ID, p.Driver.InfName):
-			return true, "inventory shows driver " + p.Driver.InfName, evidenceLine(it)
-		case p.Kind == manifest.KindFirmware && p.Firmware != nil && it.Kind == "firmware" && strings.EqualFold(it.ID, p.Firmware.DetectID):
-			return true, "inventory shows firmware " + p.Firmware.DetectID, evidenceLine(it)
-		case p.Kind == manifest.KindFeature && p.Feature != nil && it.Kind == "feature" && it.ID == fmt.Sprint(p.Feature.TargetBuild):
+		// P3: a driver or firmware is present only at the package's version
+		// or later. The ID alone matches an older copy too, and a package
+		// with no version cannot be proven.
+		case p.Kind == manifest.KindDriver && p.Driver != nil && it.Kind == "driver" && strings.EqualFold(it.ID, p.Driver.InfName) && channelVersionOK(it, p):
+			return true, "inventory shows driver " + p.Driver.InfName + " " + it.Version, evidenceLine(it)
+		case p.Kind == manifest.KindFirmware && p.Firmware != nil && it.Kind == "firmware" && strings.EqualFold(it.ID, p.Firmware.DetectID) && channelVersionOK(it, p):
+			return true, "inventory shows firmware " + p.Firmware.DetectID + " " + it.Version, evidenceLine(it)
+		// The feature item's version is the build revision (UBR): an older
+		// revision of the target build is not the upgrade.
+		case p.Kind == manifest.KindFeature && p.Feature != nil && it.Kind == "feature" && it.ID == fmt.Sprint(p.Feature.TargetBuild) &&
+			(p.Feature.TargetUBR == 0 || VersionAtLeast(it.Version, fmt.Sprint(p.Feature.TargetUBR))):
 			return true, "inventory shows feature build " + it.ID, evidenceLine(it)
 		}
 	}
@@ -184,6 +190,12 @@ func presentOn(inv []InventoryItem, os OSFacts, p Package, sup map[string]bool) 
 		}
 	}
 	return false, "", ""
+}
+
+// channelVersionOK: P3, a driver or firmware inventory line is at p's
+// version or later. Both versions must be known.
+func channelVersionOK(it InventoryItem, p Package) bool {
+	return p.Version != "" && it.Version != "" && VersionAtLeast(it.Version, p.Version)
 }
 
 // windowsAppKind: Windows app packages, decided from every copy of the app.

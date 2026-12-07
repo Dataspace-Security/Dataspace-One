@@ -51,6 +51,9 @@ const (
 	// matters because the three failure modes look identical from outside.
 	// Duplicates are normal and expected; the agent retries hard by design.
 	EventsTotal = "dssone_events_total"
+	// RiskLookupFailures counts risk-scoring lookups that failed and were
+	// scored as if there were no history (fail open), by which lookup.
+	RiskLookupFailures = "dssone_risk_lookup_failures_total"
 	// EventsRejected breaks the rejected outcome down by reason. A rejected
 	// event is a permanently lost event -- the agent is told to drop it from its
 	// spool -- so this is the series that catches a fleet and a control plane

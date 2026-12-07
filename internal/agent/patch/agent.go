@@ -109,16 +109,10 @@ func (s *State) Save(dir string) error {
 func PlatformFor(s *State, dir string) (Platform, error) {
 	switch s.Platform {
 	case "sim":
-		// P12: sim reports made-up inventory that passes verification. Keep it
-		// for lab/CI only — refuse in production unless DSSONE_ALLOW_SIM=1.
-		if os.Getenv("DSSONE_ALLOW_SIM") != "1" {
-			return nil, fmt.Errorf("simulator platform is disabled; set DSSONE_ALLOW_SIM=1 only for lab use")
-		}
-		cfg := SimConfig{}
-		if s.Sim != nil {
-			cfg = *s.Sim
-		}
-		return NewSim(cfg, filepath.Join(dir, "sim-state.json")), nil
+		// P12: the simulator reports made-up inventory that passes
+		// verification. Only a build with the dssone_sim tag can select it
+		// (platform_sim_select.go); a production binary refuses it.
+		return simPlatform(s, dir)
 	case "windows", "linux", "macos", "":
 		return NativePlatform(filepath.Join(dir, "logs"))
 	}

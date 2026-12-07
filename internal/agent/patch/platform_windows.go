@@ -153,6 +153,7 @@ func (w *Windows) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 		return nil, false, fmt.Errorf("inventory: %w", err)
 	}
 	items = append(items, mergeUserInventory(prods, userProducts())...)
+	items = append(items, driverInventory()...) // P1
 	return append(items, storeApps(ctx)...), rebootPending(), nil
 }
 
@@ -450,21 +451,21 @@ func (w *Windows) install(ctx context.Context, p manifest.Package, file string) 
 		logPath = w.msiLog(p, "")
 		code, res = runInstaller(ctx, filepath.Join(sys, "msiexec.exe"), "/i", file, "/qn", "/norestart", "/l*v", logPath)
 	case manifest.KindDriver:
-		// P1: real Windows inventory never emits driver items, so a successful
-		// pnputil install would still verify as failed and can auto-pause rings.
-		// Refuse until driver inventory exists; do not install what we cannot prove.
-		return Result{State: "failed", ExitCode: -1, Detail: "driver installs are refused until Windows driver inventory is implemented"}
+		// P1: driverInventory reports the INF name and version bound to each
+		// device, so the server can verify this install.
+		return installDriver(ctx, sys, p, file)
 	case manifest.KindFirmware:
 		// P2: beforeWrite also refuses when FirmwareImage is missing; refuse
-		// here too so a path that skips recovery cannot flash.
-		return Result{State: "failed", ExitCode: -1, Detail: "firmware installs are refused: this agent cannot read or hold the current firmware image"}
+		// here too so a path that skips recovery cannot flash. Unsupported is
+		// not a failure: it uses no retry and cannot pause a ring.
+		return Result{State: "not_applicable", ExitCode: -1, Detail: "unsupported on this device: this agent cannot read or hold the current firmware image"}
 	case manifest.KindFeature:
 		if _, why := channelInventory(p); why != "" {
 			return Result{State: "failed", ExitCode: -1, Detail: why}
 		}
 		code, res = runInstaller(ctx, file, p.Feature.Args...)
 	default:
-		return Result{State: "failed", ExitCode: -1, Detail: "unsupported kind " + p.Kind}
+		return Result{State: "not_applicable", ExitCode: -1, Detail: "kind " + p.Kind + " is not installable on Windows"}
 	}
 	if res != nil {
 		return withMSILog(*res, logPath)

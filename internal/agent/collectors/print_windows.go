@@ -66,6 +66,7 @@ type jobInfo1 struct {
 type PrintCollector struct {
 	actor  func() collector.Actor
 	seen   map[uint32]time.Time
+	wait   *stampWait[printJob]
 	stamps interface {
 		Took(printer, document, user string, at time.Time) bool
 	}
@@ -75,7 +76,7 @@ func NewPrintCollector(actor func() collector.Actor) *PrintCollector {
 	if actor == nil {
 		actor = func() collector.Actor { return collector.Actor{} }
 	}
-	return &PrintCollector{actor: actor, seen: map[uint32]time.Time{}}
+	return &PrintCollector{actor: actor, seen: map[uint32]time.Time{}, wait: newStampWait[printJob](printStampGrace)}
 }
 
 // SetStampCache wires the printstamp ACK cache. Nil keeps every job unstamped.
@@ -103,6 +104,7 @@ func (c *PrintCollector) Run(ctx context.Context, out chan<- collector.Observati
 			continue
 		}
 
+		seenThisPoll := map[uint32]bool{}
 		for _, name := range printers {
 			jobs, err := enumerateJobs(name)
 			if err != nil {
@@ -115,34 +117,55 @@ func (c *PrintCollector) Run(ctx context.Context, out chan<- collector.Observati
 				if _, already := c.seen[job.id]; already {
 					continue
 				}
-				c.seen[job.id] = time.Now()
-
-				user := firstNonEmpty(job.user, c.actor().User)
-				stamped := false
-				if c.stamps != nil {
-					stamped = c.stamps.Took(job.printer, job.document, user, time.Now())
+				seenThisPoll[job.id] = true
+				stamped := c.tookStamp(job)
+				// R3: with a stamp plugin wired, hold the job for its ACK
+				// instead of reporting it unstamped on first sight.
+				if c.stamps != nil && !c.wait.observe(job.id, job, stamped, time.Now()) {
+					continue
 				}
-				if !collector.Emit(ctx, out, collector.Observation{
-					Channel:   collector.ChannelPrint,
-					Operation: collector.OpPrint,
-					Actor: collector.Actor{
-						User:    user,
-						Process: "spoolsv.exe",
-					},
-					Object: collector.Object{Path: job.document},
-					Destination: collector.Destination{
-						Kind: "printer",
-						Path: job.printer,
-					},
-					PrintStamped: stamped,
-				}) {
+				c.seen[job.id] = time.Now()
+				if !c.emit(ctx, out, job, stamped) {
 					return nil
 				}
+			}
+		}
+		// Held jobs that left the queue: report them now, checking the stamp
+		// one last time.
+		for _, job := range c.wait.gone(seenThisPoll) {
+			c.seen[job.id] = time.Now()
+			if !c.emit(ctx, out, job, c.tookStamp(job)) {
+				return nil
 			}
 		}
 
 		c.forgetOldJobs()
 	}
+}
+
+func (c *PrintCollector) jobUser(job printJob) string {
+	return firstNonEmpty(job.user, c.actor().User)
+}
+
+func (c *PrintCollector) tookStamp(job printJob) bool {
+	return c.stamps != nil && c.stamps.Took(job.printer, job.document, c.jobUser(job), time.Now())
+}
+
+func (c *PrintCollector) emit(ctx context.Context, out chan<- collector.Observation, job printJob, stamped bool) bool {
+	return collector.Emit(ctx, out, collector.Observation{
+		Channel:   collector.ChannelPrint,
+		Operation: collector.OpPrint,
+		Actor: collector.Actor{
+			User:    c.jobUser(job),
+			Process: "spoolsv.exe",
+		},
+		Object: collector.Object{Path: job.document},
+		Destination: collector.Destination{
+			Kind: "printer",
+			Path: job.printer,
+		},
+		PrintStamped: stamped,
+	})
 }
 
 // forgetOldJobs bounds the deduplication set. Job ids are recycled by the

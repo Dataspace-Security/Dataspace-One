@@ -129,6 +129,12 @@ const (
 	// pre-push hook (dssone-browser-host git-pre-push) rather than by the
 	// extension. RemoteURL is where it is going. See codepush.go.
 	KindCodePush = "code_push"
+
+	// KindMissed is the extension reporting checks it allowed while it could
+	// not reach the agent (DLP-4): it queues a minimal record of each and
+	// sends them once the agent answers again. Carries Missed, no content.
+	// See missed.go.
+	KindMissed = "missed"
 )
 
 // Request is one question from the extension.
@@ -209,6 +215,19 @@ type Request struct {
 	// RemoteURL is the git remote a KindCodePush is going to, as `git push`
 	// named it to the hook: https, ssh or scp-style.
 	RemoteURL string `json:"remote_url,omitempty"`
+
+	// Missed are the checks a KindMissed request reports, oldest first.
+	Missed []MissedCheck `json:"missed,omitempty"`
+}
+
+// MissedCheck is the extension's minimal record of one check it allowed
+// because the agent was unreachable: what kind it was, the page's host (not
+// its URL), and when, in unix milliseconds. Deliberately nothing else -- no
+// content, no file name -- because it waits in the browser's storage.
+type MissedCheck struct {
+	Kind string `json:"kind"`
+	Host string `json:"host,omitempty"`
+	At   int64  `json:"at,omitempty"`
 }
 
 // Response is the agent's answer.

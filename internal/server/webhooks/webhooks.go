@@ -595,18 +595,22 @@ const MaxSignatureAge = 5 * time.Minute
 // and a bad signature are the same answer.
 var ErrSignature = errors.New("webhooks: signature does not verify")
 
-// seenDeliveries rejects a replay of the same timestamp and signature inside
-// MaxSignatureAge. Process-local: two replicas can each accept one copy.
+// seenDeliveries rejects a replay of the same timestamp and signature while
+// that timestamp is still acceptable. Process-local: two replicas can each
+// accept one copy; a receiver behind several replicas needs a shared store.
 var seenDeliveries sync.Map
 
-func rememberDelivery(key string, now time.Time) bool {
+// rememberDelivery keeps key until the delivery's own timestamp leaves the
+// acceptance window. Keeping it from "now" let a timestamp set up to
+// MaxSignatureAge in the future be replayed once the entry expired (N12).
+func rememberDelivery(key string, sent, now time.Time) bool {
 	seenDeliveries.Range(func(k, v any) bool {
-		if t, ok := v.(time.Time); ok && now.Sub(t) > MaxSignatureAge {
+		if until, ok := v.(time.Time); ok && now.After(until) {
 			seenDeliveries.Delete(k)
 		}
 		return true
 	})
-	_, loaded := seenDeliveries.LoadOrStore(key, now)
+	_, loaded := seenDeliveries.LoadOrStore(key, sent.Add(MaxSignatureAge))
 	return !loaded
 }
 
@@ -631,7 +635,7 @@ func Verify(secret []byte, ts string, body []byte, signature string, now time.Ti
 	if subtle.ConstantTimeCompare([]byte(signature), []byte(want)) != 1 {
 		return ErrSignature
 	}
-	if !rememberDelivery(ts+"\n"+signature, now) {
+	if !rememberDelivery(ts+"\n"+signature, when, now) {
 		return ErrSignature
 	}
 	return nil

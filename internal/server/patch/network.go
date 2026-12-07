@@ -147,6 +147,20 @@ func (s *Service) ListNetworkLimits(ctx context.Context, tenantID uuid.UUID) ([]
 func (s *Service) EffectiveDownloadCap(ctx context.Context, tenantID uuid.UUID, site string) (int, error) {
 	var cap int
 	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		cap, err = effectiveDownloadCapTx(ctx, tx, tenantID, site)
+		return err
+	})
+	return cap, err
+}
+
+// effectiveDownloadCapTx is EffectiveDownloadCap inside the caller's
+// transaction. Callers that already hold a transaction (ticketFor) must use
+// it: opening a second pool connection while holding one deadlocks once
+// concurrent syncs hold every connection.
+func effectiveDownloadCapTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, site string) (int, error) {
+	var cap int
+	err := func() error {
 		err := tx.QueryRow(ctx, `
 			select coalesce(
 				(select download_cap_kbps from patch_network_limits
@@ -155,7 +169,7 @@ func (s *Service) EffectiveDownloadCap(ctx context.Context, tenantID uuid.UUID, 
 				 where tenant_id = $1 and scope = 'fleet' limit 1),
 				0)`, tenantID, site).Scan(&cap)
 		return err
-	})
+	}()
 	return cap, err
 }
 
@@ -163,6 +177,17 @@ func (s *Service) EffectiveDownloadCap(ctx context.Context, tenantID uuid.UUID, 
 func (s *Service) EffectiveSpeedLimit(ctx context.Context, tenantID uuid.UUID, site string) (int, error) {
 	var limit int
 	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		limit, err = effectiveSpeedLimitTx(ctx, tx, tenantID, site)
+		return err
+	})
+	return limit, err
+}
+
+// effectiveSpeedLimitTx is EffectiveSpeedLimit inside the caller's transaction.
+func effectiveSpeedLimitTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, site string) (int, error) {
+	var limit int
+	err := func() error {
 		err := tx.QueryRow(ctx, `
 			select coalesce(
 				(select speed_limit_kbps from patch_network_limits
@@ -171,6 +196,6 @@ func (s *Service) EffectiveSpeedLimit(ctx context.Context, tenantID uuid.UUID, s
 				 where tenant_id = $1 and scope = 'fleet' limit 1),
 				0)`, tenantID, site).Scan(&limit)
 		return err
-	})
+	}()
 	return limit, err
 }

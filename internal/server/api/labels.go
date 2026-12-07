@@ -145,13 +145,13 @@ type putVendorLabelRequest struct {
 	RankName      string `json:"rank_name"`
 }
 
+// handleListLabelVendorMaps is admin-only, like the writes (R8).
 func (s *Server) handleListLabelVendorMaps(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := tenancy.TenantID(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+	p, ok := s.adminOr403(w, r)
+	if !ok {
 		return
 	}
-	rows, err := s.db.ListLabelVendorMaps(r.Context(), tenantID)
+	rows, err := s.db.ListLabelVendorMaps(r.Context(), p.TenantID)
 	if err != nil {
 		s.fail(w, r, err)
 		return

@@ -91,6 +91,7 @@ type PatchTargetReport struct {
 	Detail        string `json:"detail,omitempty"`
 	ExitCode      int    `json:"exit_code,omitempty"`
 	Interrupted   bool   `json:"interrupted,omitempty"`    // failed: install outcome unconfirmed after restart
+	FromSite      bool   `json:"from_site,omitempty"`      // staged: payload came from the site mirror
 	DeferredUntil string `json:"deferred_until,omitempty"` // RFC3339
 	DeferCount    int    `json:"defer_count,omitempty"`
 	Trigger       string `json:"trigger,omitempty"` // user | deadline | admin | window

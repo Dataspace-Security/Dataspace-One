@@ -171,7 +171,15 @@ type ringCounts struct {
 
 func (c ringCounts) considered() int { return c.total - c.skipped }
 func (c ringCounts) bad() int        { return c.exhausted + c.unhealthy + c.lost + c.unverified }
-func (c ringCounts) good() int       { return c.verified + c.restart }
+
+// good is the ring's proven installs. P8: a machine still waiting for its
+// restart has not finished the install, so it is not a success for
+// promotion; it has reported an outcome (reporting) but not a good one.
+func (c ringCounts) good() int { return c.verified }
+
+// reporting is how many machines reported an outcome: proven, waiting for a
+// restart, or failed.
+func (c ringCounts) reporting() int { return c.verified + c.restart + c.bad() }
 
 // overThreshold is the auto-pause rule: more than maxPct of the ring failed.
 func (c ringCounts) overThreshold(maxPct int) bool {
@@ -253,7 +261,7 @@ func parseStamp(s string) (time.Time, bool) {
 // Pure: the counts, the clock and the tenant's window are inputs.
 func assessPromotion(d Deployment, c ringCounts, now time.Time, w store.RolloutWindow) Promotion {
 	p := Promotion{Ring: d.CurrentRing, Considered: c.considered(), Succeeded: c.good(), Failed: c.bad(),
-		Reporting: c.good() + c.bad()}
+		Reporting: c.reporting()}
 	if d.CurrentRing >= 0 && d.CurrentRing < len(d.Rings) {
 		p.RingName = d.Rings[d.CurrentRing].Name
 	}

@@ -143,22 +143,6 @@ func scan(root string, known map[string]fileState, onChange func(string, fileSta
 	}
 }
 
-// DefaultWatchPaths returns the current user's working directories.
-func DefaultWatchPaths() []string {
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return nil
-	}
-	var out []string
-	for _, sub := range []string{"Desktop", "Documents", "Downloads"} {
-		path := filepath.Join(home, sub)
-		if _, err := os.Stat(path); err == nil {
-			out = append(out, path)
-		}
-	}
-	return out
-}
-
 func normalizeRoot(path string) string { return strings.TrimSpace(path) }
 
 // RemovableCollector watches mounted volumes.

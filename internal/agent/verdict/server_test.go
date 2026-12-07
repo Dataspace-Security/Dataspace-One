@@ -220,6 +220,9 @@ func TestBudgetExceededPermits(t *testing.T) {
 	if got := h.server.Stats().Timeouts; got != 1 {
 		t.Errorf("timeouts = %d, want 1 — this counter gates staged rollout, so it has to move", got)
 	}
+	if got := h.server.Stats().FailOpen; got != 1 {
+		t.Errorf("fail-opens = %d, want 1 (DLP-4)", got)
+	}
 }
 
 // TestPanickingDeciderPermits. The decision path parses attacker-influenced
@@ -240,6 +243,9 @@ func TestPanickingDeciderPermits(t *testing.T) {
 	if got := h.server.Stats().Panics; got != 1 {
 		t.Errorf("panics = %d, want 1", got)
 	}
+	if st := h.server.Stats(); st.FailOpen != 1 || st.Errors != 0 {
+		t.Errorf("fail-opens = %d errors = %d, want 1 and 0: a panic is a fail-open, not an evaluation error", st.FailOpen, st.Errors)
+	}
 
 	// And the server is still serving. A panic that silently killed the
 	// connection would leave the machine unprotected until someone noticed.
@@ -257,6 +263,10 @@ func TestDeciderErrorPermits(t *testing.T) {
 	resp := h.ask(t, usbCopy(5))
 	if resp.Decision != verdict.DecisionAllow || resp.Reason != verdict.ReasonUnavailable {
 		t.Errorf("decision = %d reason = %d, want allow/unavailable", resp.Decision, resp.Reason)
+	}
+	// DLP-4: the fail-open stays, and leaves a count behind.
+	if st := h.server.Stats(); st.Errors != 1 || st.FailOpen != 1 {
+		t.Errorf("errors = %d fail-opens = %d, want 1 and 1", st.Errors, st.FailOpen)
 	}
 }
 
@@ -298,6 +308,9 @@ func TestOverloadPermitsImmediately(t *testing.T) {
 	}
 	if got := h.server.Stats().Overloaded; got != 1 {
 		t.Errorf("overloaded = %d, want 1", got)
+	}
+	if got := h.server.Stats().FailOpen; got != 1 {
+		t.Errorf("fail-opens = %d, want 1 (DLP-4)", got)
 	}
 }
 

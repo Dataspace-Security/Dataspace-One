@@ -114,6 +114,14 @@ type Stats struct {
 	// applicable fail-closed policy. Appended last so positional readers of
 	// Stats keep working.
 	FailClosedDenied int64
+	// FailOpen counts every operation answered allow without a decision:
+	// queue or byte-budget overload, budget expiry, an evaluation error or a
+	// panic (DLP-4). The fail-open stays -- never slowing the machine is the
+	// product rule -- but each one is now evidence rather than nothing.
+	// Errors is the evaluation-error share of it, which no other counter
+	// held.
+	FailOpen int64
+	Errors   int64
 }
 
 // Server answers verdict requests from the kernel shim.
@@ -134,6 +142,10 @@ type Server struct {
 
 	failClosed       func(Request) bool
 	failClosedDenied atomic.Int64
+
+	// failOpen and evalErrors, see Stats (DLP-4).
+	failOpen   atomic.Int64
+	evalErrors atomic.Int64
 
 	enrich func(Request) Request
 
@@ -278,6 +290,21 @@ func (s *Server) Stats() Stats {
 		Malformed:  s.malformed.Load(),
 
 		FailClosedDenied: s.failClosedDenied.Load(),
+		FailOpen:         s.failOpen.Load(),
+		Errors:           s.evalErrors.Load(),
+	}
+}
+
+// failedOpen records one operation permitted without a decision (DLP-4).
+//
+// Logged first and then every hundredth, like the byte-budget shed in admit:
+// an overload storm is exactly when one line per request would itself slow
+// the machine. The count rides the heartbeat as verdict_fail_open.
+func (s *Server) failedOpen(why string, req Request) {
+	n := s.failOpen.Add(1)
+	if n == 1 || n%100 == 0 {
+		s.log.Warn("verdict permitted without a decision",
+			"why", why, "path", req.Path, "fail_opens", n)
 	}
 }
 
@@ -360,6 +387,7 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 		case s.sem <- struct{}{}:
 		default:
 			s.overloaded.Add(1)
+			s.failedOpen("queue full", req)
 			s.respond(conn, Response{ID: req.ID, Decision: DecisionAllow, Reason: ReasonUnavailable})
 			continue
 		}
@@ -367,6 +395,7 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) {
 		if !ok {
 			<-s.sem
 			s.overloaded.Add(1)
+			s.failedOpen("content budget", req)
 			s.respond(conn, Response{ID: req.ID, Decision: DecisionAllow, Reason: ReasonUnavailable})
 			continue
 		}
@@ -419,7 +448,7 @@ func (s *Server) decide(ctx context.Context, req Request) Response {
 				// where a panic is most likely and least acceptable.
 				s.panics.Add(1)
 				s.log.Error("verdict decision panicked", "panic", v, "path", req.Path)
-				done <- outcome{err: errors.New("verdict: decision panicked")}
+				done <- outcome{err: errDecisionPanicked}
 			}
 		}()
 		// A copy: the select below still reads req after this goroutine is
@@ -454,11 +483,17 @@ func (s *Server) decide(ctx context.Context, req Request) Response {
 
 		s.log.Warn("verdict budget exceeded; permitting",
 			"path", req.Path, "budget", s.budget)
+		s.failOpen.Add(1)
 		return Response{ID: req.ID, Decision: DecisionAllow, Reason: ReasonTimeout}
 
 	case got := <-done:
 		if got.err != nil {
 			s.log.Warn("verdict evaluation failed; permitting", "err", got.err, "path", req.Path)
+			// DLP-4: a panic arrives here too, already counted in panics.
+			if !errors.Is(got.err, errDecisionPanicked) {
+				s.evalErrors.Add(1)
+			}
+			s.failOpen.Add(1)
 			return Response{ID: req.ID, Decision: DecisionAllow, Reason: ReasonUnavailable}
 		}
 
@@ -472,6 +507,8 @@ func (s *Server) decide(ctx context.Context, req Request) Response {
 		}
 	}
 }
+
+var errDecisionPanicked = errors.New("verdict: decision panicked")
 
 // blocks reports whether a verdict stops the operation in the kernel.
 //
@@ -510,6 +547,7 @@ func (s *Server) Decide(ctx context.Context, req Request) Response {
 	release, ok := s.admit(req)
 	if !ok {
 		s.overloaded.Add(1)
+		s.failedOpen("content budget", req)
 		return Response{ID: req.ID, Decision: DecisionAllow, Reason: ReasonUnavailable}
 	}
 	defer release()

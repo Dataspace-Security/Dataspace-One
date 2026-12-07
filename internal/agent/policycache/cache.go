@@ -22,7 +22,28 @@ import (
 const (
 	currentFile  = "bundle.json"
 	previousFile = "bundle.prev.json"
+	// floorFile is the anti-rollback record (DLP-3); see floorState.
+	floorFile = "bundle.floor.json"
 )
+
+// floorState is what survives a restart about which bundle versions this
+// cache has already moved past (DLP-3).
+//
+// Without it, load() verified with a floor of 0, so after a restart any
+// validly signed bundle on disk was accepted -- including an old one somebody
+// copied back into place, which is a rollback to a weaker policy that the
+// in-memory check in Install never sees. Floor is the highest version Install
+// accepted, lowered only by a deliberate Rollback; Previous is the one older
+// version allowed as the fallback bundle.prev.json, which is the escape hatch
+// load() has always had for a current file that no longer verifies.
+//
+// Not tamper-evident: whoever can rewrite this file can rewrite the bundle
+// directory anyway. What it stops is an old, genuinely signed bundle being
+// accepted on restart.
+type floorState struct {
+	Floor    int64 `json:"floor"`
+	Previous int64 `json:"previous,omitempty"`
+}
 
 // There is deliberately no ErrNoBundle here. "No bundle installed" is a state
 // this cache reports rather than a failure it returns: Bundle() gives nil,
@@ -67,6 +88,7 @@ func Open(dir string, pinnedKey ed25519.PublicKey) (*Cache, error) {
 // local administrator can write to. Trusting it because we wrote it once would
 // make the signature decorative.
 func (c *Cache) load() error {
+	floor, recorded := c.readFloor()
 	for _, name := range []string{currentFile, previousFile} {
 		body, err := os.ReadFile(filepath.Join(c.dir, name))
 		if err != nil {
@@ -77,8 +99,13 @@ func (c *Cache) load() error {
 		if err := json.Unmarshal(body, &signed); err != nil {
 			continue
 		}
-		// currentVersion 0: any validly signed bundle is acceptable at startup.
-		bundle, err := signed.Verify(c.pinnedKey, 0)
+		// DLP-3: verified against the persisted floor, not 0. Verify refuses
+		// version <= its argument, hence the -1. The previous file may also be
+		// exactly the version recorded as previous, and nothing older.
+		bundle, err := signed.Verify(c.pinnedKey, floor.Floor-1)
+		if err != nil && name == previousFile && floor.Previous > 0 && signed.Version == floor.Previous {
+			bundle, err = signed.Verify(c.pinnedKey, floor.Previous-1)
+		}
 		if err != nil {
 			continue
 		}
@@ -87,6 +114,11 @@ func (c *Cache) load() error {
 		c.mu.Lock()
 		c.installed = time.Now()
 		c.mu.Unlock()
+		// An agent upgraded from before the floor existed starts recording
+		// one from what it holds now.
+		if !recorded {
+			_ = c.writeFloor(floorState{Floor: bundle.Version})
+		}
 		return nil
 	}
 	// No usable bundle is not an error. The agent runs with no policy and
@@ -163,7 +195,14 @@ func (c *Cache) Install(signed policy.SignedBundle) (*policy.Bundle, error) {
 	if err != nil {
 		return nil, fmt.Errorf("policycache: encode bundle: %w", err)
 	}
+	held := c.Version()
 	if err := c.persist(body); err != nil {
+		return nil, err
+	}
+	// DLP-3: recorded after the bundle is on disk, so a crash between the two
+	// leaves a current file at or above the floor rather than below it.
+	floor := floorState{Floor: bundle.Version, Previous: held}
+	if err := c.writeFloor(floor); err != nil {
 		return nil, err
 	}
 
@@ -173,6 +212,40 @@ func (c *Cache) Install(signed policy.SignedBundle) (*policy.Bundle, error) {
 	c.mu.Unlock()
 
 	return bundle, nil
+}
+
+// readFloor loads the anti-rollback record; false when there is none yet.
+func (c *Cache) readFloor() (floorState, bool) {
+	var f floorState
+	body, err := os.ReadFile(filepath.Join(c.dir, floorFile))
+	if err != nil {
+		return f, false
+	}
+	if err := json.Unmarshal(body, &f); err != nil {
+		// Present but unreadable is not "no floor": treating it as 0 would
+		// reopen the rollback the file exists to close. Nothing on disk is
+		// accepted until the control plane sends a bundle.
+		return floorState{Floor: 1<<62 - 1}, true
+	}
+	return f, true
+}
+
+// writeFloor persists the anti-rollback record atomically.
+func (c *Cache) writeFloor(f floorState) error {
+	body, err := json.Marshal(f)
+	if err != nil {
+		return fmt.Errorf("policycache: encode version floor: %w", err)
+	}
+	path := filepath.Join(c.dir, floorFile)
+	temp := path + ".tmp"
+	if err := os.WriteFile(temp, body, 0o600); err != nil {
+		return fmt.Errorf("policycache: write version floor: %w", err)
+	}
+	if err := os.Rename(temp, path); err != nil {
+		_ = os.Remove(temp)
+		return fmt.Errorf("policycache: commit version floor: %w", err)
+	}
+	return nil
 }
 
 // persist writes the new bundle and keeps the previous one for rollback.
@@ -257,7 +330,14 @@ func (c *Cache) Rollback() (*policy.Bundle, error) {
 		return nil, err
 	}
 
+	held := c.Version()
 	if err := c.persist(body); err != nil {
+		return nil, err
+	}
+	// DLP-3: the floor follows a deliberate rollback down, so the bundle the
+	// operator chose is still the one served after a restart.
+	floor := floorState{Floor: bundle.Version, Previous: held}
+	if err := c.writeFloor(floor); err != nil {
 		return nil, err
 	}
 	c.current.Store(bundle)

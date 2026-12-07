@@ -174,7 +174,7 @@ func (d *Downloader) transfer(ctx context.Context, st *Staged, tk protocol.Patch
 	dctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
-	resp, err := d.openGrant(dctx, tk, grant, have)
+	resp, fromSite, err := d.openGrant(dctx, tk, grant, have)
 	if err != nil {
 		return false, err
 	}
@@ -247,17 +247,21 @@ func (d *Downloader) transfer(ctx context.Context, st *Staged, tk protocol.Patch
 		return progressed, err
 	}
 	syncDir(st.Dir)
+	// Only a whole object from the mirror counts as a site fetch; a resume
+	// that mixed sources is attributed to wherever the last bytes came from.
+	st.FetchedFromSite = fromSite
 	return progressed, nil
 }
 
 // openGrant fetches the package. A site mirror is tried first when the
 // grant names one; a transport error or a non-success status falls back
 // to the central grant. The bytes are still checked against the ticket.
-func (d *Downloader) openGrant(ctx context.Context, tk protocol.PatchTicket, grant protocol.PatchDownloadGrant, from int64) (*http.Response, error) {
+// fromSite reports whether the response came from the site mirror.
+func (d *Downloader) openGrant(ctx context.Context, tk protocol.PatchTicket, grant protocol.PatchDownloadGrant, from int64) (resp *http.Response, fromSite bool, err error) {
 	if grant.MirrorURL != "" {
 		resp, err := d.fetchPresigned(ctx, grant.MirrorURL, from)
 		if err == nil && (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusPartialContent) {
-			return resp, nil
+			return resp, true, nil
 		}
 		if resp != nil {
 			resp.Body.Close()
@@ -267,12 +271,13 @@ func (d *Downloader) openGrant(ctx context.Context, tk protocol.PatchTicket, gra
 	case protocol.PatchGrantPresigned, protocol.PatchGrantAgent:
 		// agent: the approved vendor address. presigned: the one fleet copy.
 		// Neither carries the device certificate. The ticket's hash decides.
-		return d.fetchPresigned(ctx, grant.URL, from)
+		resp, err = d.fetchPresigned(ctx, grant.URL, from)
 	case protocol.PatchGrantStream:
-		return d.Source.PatchContent(ctx, tk.DeploymentID, tk.PackageID, from)
+		resp, err = d.Source.PatchContent(ctx, tk.DeploymentID, tk.PackageID, from)
 	default:
-		return nil, fmt.Errorf("patch download: unknown grant mode %q", grant.Mode)
+		err = fmt.Errorf("patch download: unknown grant mode %q", grant.Mode)
 	}
+	return resp, false, err
 }
 
 // fetchPresigned GETs a presigned URL with the plain client. It requires https

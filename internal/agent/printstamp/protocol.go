@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -66,7 +67,10 @@ func MatchKey(printer, document, user string) string {
 
 // Cache holds recent successful stamps so the print collector can set
 // Observation.PrintStamped when it sees the matching job.
+// It is safe for concurrent use: listener connections and the collector
+// touch it from different goroutines (R2).
 type Cache struct {
+	mu  sync.Mutex
 	ttl time.Duration
 	m   map[string]time.Time
 }
@@ -84,6 +88,8 @@ func (c *Cache) Remember(printer, document, user string, at time.Time) {
 	if c == nil {
 		return
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.expire(at)
 	c.m[MatchKey(printer, document, user)] = at
 }
@@ -93,6 +99,8 @@ func (c *Cache) Took(printer, document, user string, at time.Time) bool {
 	if c == nil {
 		return false
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.expire(at)
 	t, ok := c.m[MatchKey(printer, document, user)]
 	if !ok {
@@ -105,6 +113,7 @@ func (c *Cache) Took(printer, document, user string, at time.Time) bool {
 	return d <= c.ttl
 }
 
+// expire must be called with c.mu held.
 func (c *Cache) expire(now time.Time) {
 	cutoff := now.Add(-c.ttl)
 	for k, t := range c.m {

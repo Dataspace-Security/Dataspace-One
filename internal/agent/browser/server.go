@@ -152,6 +152,7 @@ type Server struct {
 	requests  atomic.Int64
 	denied    atomic.Int64
 	failures  atomic.Int64
+	missed    atomic.Int64 // DLP-4: checks the extension allowed while away
 	lastHello atomic.Int64 // unix seconds; 0 means the extension has never called
 
 	mu      sync.RWMutex
@@ -206,6 +207,9 @@ type Stats struct {
 	Requests int64
 	Denied   int64
 	Failures int64
+	// Missed is how many checks the extension reported having allowed while
+	// it could not reach the agent (DLP-4).
+	Missed int64
 	// LastHello is when the extension last announced itself. Zero means never,
 	// which is how "the extension is not installed" and "the extension was
 	// disabled an hour ago" become different facts in the console.
@@ -225,7 +229,7 @@ func (s *Server) Stats() Stats {
 	}
 	return Stats{
 		Requests: s.requests.Load(), Denied: s.denied.Load(),
-		Failures: s.failures.Load(), LastHello: hello,
+		Failures: s.failures.Load(), Missed: s.missed.Load(), LastHello: hello,
 		Browser: browser, Version: version,
 	}
 }
@@ -363,6 +367,8 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 		return s.redeemCode(req)
 	case KindNotices:
 		return s.exceptionNotices(req)
+	case KindMissed:
+		return s.recordMissed(ctx, req)
 	}
 
 	// An answer to a question this server already asked. It carries no content,
@@ -383,6 +389,9 @@ func (s *Server) Handle(ctx context.Context, req Request) Response {
 	// identified (Windows, a test listener) the agent's default still applies.
 	if peer, ok := peerFrom(ctx); ok {
 		obs.Actor.User = peer.User
+		if peer.SID != "" {
+			obs.Actor.SID = peer.SID
+		}
 	}
 
 	// A remote approver's decision, if one is already known for this exact

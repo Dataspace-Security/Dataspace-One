@@ -85,6 +85,9 @@ func (s *Server) writePatchError(w http.ResponseWriter, err error, device tenanc
 		writeError(w, http.StatusForbidden, "download not permitted")
 	case errors.Is(err, patchsvc.ErrObjectsNotConfigured):
 		writeError(w, http.StatusServiceUnavailable, "patch distribution is not configured")
+	case errors.Is(err, objstore.ErrUnknownRegion):
+		// F1: the tenant's residency region is not served here.
+		writeError(w, http.StatusServiceUnavailable, "patch content is not available in this workspace's data residency region")
 	default:
 		s.log.Error("patch distribution", "err", err, "device_id", device.DeviceID)
 		writeError(w, http.StatusInternalServerError, "internal error")

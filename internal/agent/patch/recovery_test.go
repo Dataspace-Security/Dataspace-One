@@ -3,6 +3,7 @@ package agent
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
@@ -54,7 +55,8 @@ func TestAFirmwareWriteDoesNotStartWithoutAnImage(t *testing.T) {
 		PackageID: "bios",
 		Firmware:  &manifest.Firmware{DetectID: "bios", Args: []string{"/silent"}},
 	})
-	if !stop || res.Detail != ErrNoFirmwareImage.Error() {
-		t.Fatalf("write was not refused: %+v %v", res, stop)
+	// P2: a platform with no firmware reader refuses as not applicable.
+	if !stop || res.State != "not_applicable" || !strings.Contains(res.Detail, ErrNoFirmwareImage.Error()) {
+		t.Fatalf("write was not refused as unsupported: %+v %v", res, stop)
 	}
 }

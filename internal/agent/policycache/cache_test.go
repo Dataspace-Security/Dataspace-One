@@ -421,3 +421,73 @@ func TestOpenRequiresAPinnedKey(t *testing.T) {
 		t.Error("a cache opened with a malformed pinned key")
 	}
 }
+
+// TestOlderBundleOnDiskIsRefusedAfterRestart: DLP-3. A validly signed but
+// older bundle copied back into place must not be accepted on restart just
+// because the in-memory version floor was lost with the process.
+func TestOlderBundleOnDiskIsRefusedAfterRestart(t *testing.T) {
+	s := newSigner(t)
+	dir := t.TempDir()
+
+	first, err := policycache.Open(dir, s.public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := s.sign(t, 2, blockUSB())
+	for _, b := range []policy.SignedBundle{old, s.sign(t, 3, blockUSB()), s.sign(t, 4, blockUSB())} {
+		if _, err := first.Install(b); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Put the genuinely signed version 2 back as both current and previous.
+	body, err := json.Marshal(old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"bundle.json", "bundle.prev.json"} {
+		if err := os.WriteFile(filepath.Join(dir, name), body, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	second, err := policycache.Open(dir, s.public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := second.Version(); v == 2 {
+		t.Fatal("an older signed bundle on disk was accepted after a restart")
+	}
+	// And the control plane can still install a newer one.
+	if _, err := second.Install(s.sign(t, 5, blockUSB())); err != nil {
+		t.Fatalf("install after refusing the old bundle: %v", err)
+	}
+}
+
+// TestDeliberateRollbackSurvivesRestart: DLP-3's floor follows an operator's
+// Rollback down, so the bundle they chose is still served after a restart.
+func TestDeliberateRollbackSurvivesRestart(t *testing.T) {
+	s := newSigner(t)
+	dir := t.TempDir()
+
+	first, err := policycache.Open(dir, s.public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range []int64{1, 2} {
+		if _, err := first.Install(s.sign(t, v, blockUSB())); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := first.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+
+	second, err := policycache.Open(dir, s.public)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := second.Version(); v != 1 {
+		t.Errorf("version after rollback and restart = %d, want 1", v)
+	}
+}

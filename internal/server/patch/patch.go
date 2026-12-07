@@ -335,7 +335,10 @@ func (s *Service) dropQuarantined(ctx context.Context, tenant uuid.UUID, ref str
 	if !repo.IsQuarantineKey(ref) {
 		return nil
 	}
-	rp := s.repoFor(tenant)
+	rp, err := s.repoForChecked(ctx, tenant)
+	if err != nil {
+		return err
+	}
 	if rp == nil {
 		return ErrObjectsNotConfigured
 	}
