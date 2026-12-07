@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 func writeDriverZip(t *testing.T, path string, files map[string]string) {
@@ -91,5 +94,18 @@ func TestOriginalInfNameFromStoreFileOrFolder(t *testing.T) {
 		if got := originalInfName(in); got != want {
 			t.Errorf("originalInfName(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestSeenOnMachineNeedsEveryDriverCopyCurrent(t *testing.T) {
+	raw := []byte(`{"kind":"driver","version":"2.0","title":"Wlan","driver":{"inf_name":"netrtwlan.inf"}}`)
+	tk := protocol.PatchTicket{Package: raw}
+	cur := patchtypes.InventoryItem{Kind: "driver", ID: "netrtwlan.inf", Version: "2.0"}
+	old := patchtypes.InventoryItem{Kind: "driver", ID: "netrtwlan.inf", Version: "1.0"}
+	if !seenOnMachine(tk, []patchtypes.InventoryItem{cur}) {
+		t.Fatal("current driver not seen")
+	}
+	if seenOnMachine(tk, []patchtypes.InventoryItem{cur, old}) {
+		t.Fatal("seen while a device still runs the older driver")
 	}
 }

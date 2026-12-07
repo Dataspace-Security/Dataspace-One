@@ -42,10 +42,10 @@ type MDMMatch struct {
 
 // MDMUnmanaged is a hostname the last MDM read named that matched no enrolled device.
 type MDMUnmanaged struct {
-	Hostname  string `json:"hostname"`
-	State     string `json:"state"`
-	OSVersion string `json:"os_version"`
-	Encrypted *bool  `json:"encrypted,omitempty"`
+	Hostname  string    `json:"hostname"`
+	State     string    `json:"state"`
+	OSVersion string    `json:"os_version"`
+	Encrypted *bool     `json:"encrypted,omitempty"`
 	ReadAt    time.Time `json:"read_at"`
 }
 
