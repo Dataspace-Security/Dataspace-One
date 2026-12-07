@@ -74,6 +74,11 @@ const (
 	// answer is worth, and the rate limiter would spend a whole minute on it.
 	MaxFileBytes = 8 << 20
 
+	// MaxDeepFileBytes is how much of a plain file is read in all (DLP-7):
+	// past MaxFileBytes the rest is scanned in windows, charged to the same
+	// rate limit, so data after the first 8 MB is found.
+	MaxDeepFileBytes = 256 << 20
+
 	// checkpointFile holds the resume position.
 	checkpointFile = "discovery.json"
 )
@@ -123,6 +128,8 @@ type Options struct {
 	Interval       time.Duration
 	BatchSize      int
 	MaxFileBytes   int64
+	// MaxDeepFileBytes: see the constant. Negative turns the deep read off.
+	MaxDeepFileBytes int64
 
 	// Busy reports whether the machine is in use. The scanner pauses while it
 	// returns true. Nil means never busy, which is right for a server and wrong
@@ -180,6 +187,9 @@ func New(opt Options) *Scanner {
 	}
 	if opt.BatchSize <= 0 {
 		opt.BatchSize = DefaultBatchSize
+	}
+	if opt.MaxDeepFileBytes == 0 {
+		opt.MaxDeepFileBytes = MaxDeepFileBytes
 	}
 	if opt.MaxFileBytes <= 0 {
 		opt.MaxFileBytes = MaxFileBytes
@@ -428,7 +438,7 @@ func (s *Scanner) inspect(ctx context.Context, path string, d fs.DirEntry) (prot
 	if info.Size() == 0 {
 		return protocol.Finding{}, false
 	}
-	if skipExtension(path) {
+	if skipExtension(path) && !extract.Disguised(path) {
 		return protocol.Finding{}, false
 	}
 
@@ -469,6 +479,11 @@ func (s *Scanner) inspect(ctx context.Context, path string, d fs.DirEntry) (prot
 		}
 	}
 	found := detect.Scan(content, opts)
+	// DLP-7: read a plain file on past the first window.
+	if truncated && container == "" && s.opt.MaxDeepFileBytes > s.opt.MaxFileBytes {
+		found = s.scanRest(ctx, detect, path, content, opts, found)
+		truncated = found.Truncated
+	}
 
 	datasets := s.matchDatasets(content)
 	if len(datasets) > 0 && found.Label.Rank < detection.Restricted.Rank {
@@ -679,4 +694,44 @@ func skipExtension(path string) bool {
 
 func newGeneration() string {
 	return time.Now().UTC().Format("20060102T150405.000000000")
+}
+
+// scanRest scans a plain file past its first window, charging each window to
+// the rate limit (DLP-7). Truncated stays set when the cap or a cancel stopped
+// it before the end.
+func (s *Scanner) scanRest(ctx context.Context, reg *detection.Registry, path, content string, opts detection.Options, found detection.Result) detection.Result {
+	f, err := os.Open(path)
+	if err != nil {
+		return found
+	}
+	defer f.Close()
+	if _, err := f.Seek(int64(len(content)), io.SeekStart); err != nil {
+		return found
+	}
+	prefix := content[max(0, len(content)-detection.StreamOverlap):]
+	cr := &ctxReader{ctx: ctx, r: f}
+	res, complete := reg.ScanRest(found, cr, []byte(prefix), opts, detection.StreamOptions{
+		Window:   int(s.opt.MaxFileBytes),
+		MaxBytes: s.opt.MaxDeepFileBytes - s.opt.MaxFileBytes,
+		Charge:   func(n int64) { s.limit.take(ctx, n) },
+	}, nil)
+	s.bytes.Add(cr.n)
+	res.Truncated = !complete
+	return res
+}
+
+// ctxReader stops a long read when the scan is cancelled, and counts bytes.
+type ctxReader struct {
+	ctx context.Context
+	r   io.Reader
+	n   int64
+}
+
+func (c *ctxReader) Read(p []byte) (int, error) {
+	if err := c.ctx.Err(); err != nil {
+		return 0, err
+	}
+	n, err := c.r.Read(p)
+	c.n += int64(n)
+	return n, err
 }

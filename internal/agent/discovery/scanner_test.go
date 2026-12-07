@@ -202,9 +202,16 @@ func TestUnreadableFormatsAreNotOpened(t *testing.T) {
 	tr := newTree(t)
 	body := "aadhaar: " + synthAadhaar(t) + "\n"
 
-	// The detector would match the bytes; the extension says not to look.
-	for _, name := range []string{"image.png", "installer.msi", "archive.7z", "lib.dll"} {
-		tr.write(t, "Downloads/"+name, body)
+	// The detector would match the bytes; the extension and the file's own
+	// header (real binary formats) say not to look.
+	heads := map[string]string{
+		"image.png":     "\x89PNG\r\n\x1a\n",
+		"installer.msi": "\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1",
+		"archive.7z":    "7z\xbc\xaf\x27\x1c",
+		"lib.dll":       "MZ" + strings.Repeat("\x00", 64),
+	}
+	for name, head := range heads {
+		tr.write(t, "Downloads/"+name, head+body)
 	}
 	tr.write(t, "Downloads/export.csv", body)
 
@@ -293,7 +300,7 @@ func TestALargeFileIsBoundedNotSkipped(t *testing.T) {
 	body := "aadhaar: " + synthAadhaar(t) + "\n" + strings.Repeat("filler line\n", 40_000)
 	tr.write(t, "Documents/big.csv", body)
 
-	s := tr.scanner(t, func(o *discovery.Options) { o.MaxFileBytes = 8 << 10 })
+	s := tr.scanner(t, func(o *discovery.Options) { o.MaxFileBytes, o.MaxDeepFileBytes = 8<<10, -1 })
 	if err := s.ScanOnce(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -307,6 +314,35 @@ func TestALargeFileIsBoundedNotSkipped(t *testing.T) {
 	}
 	if got := s.Stats().BytesRead; got > 16<<10 {
 		t.Errorf("read %d bytes of a file capped at 8 KB", got)
+	}
+}
+
+// DLP-7: with the deep read on (the default), data after the first window is
+// found and the finding covers the whole file.
+func TestDataPastTheFirstWindowIsFound(t *testing.T) {
+	tr := newTree(t)
+	body := strings.Repeat("filler line\n", 40_000) + "aadhaar: " + synthAadhaar(t) + "\n"
+	tr.write(t, "Documents/big.csv", body)
+
+	s := tr.scanner(t, func(o *discovery.Options) { o.MaxFileBytes = 8 << 10 })
+	if err := s.ScanOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	found := tr.rec.findings()
+	if len(found) != 1 || found[0].Label != "RESTRICTED" || found[0].Truncated {
+		t.Fatalf("findings = %+v, want one RESTRICTED, not truncated", found)
+	}
+}
+
+// DLP-7: a CSV renamed to .jpg is scanned.
+func TestATextFileWithAnImageNameIsScanned(t *testing.T) {
+	tr := newTree(t)
+	tr.write(t, "Downloads/holiday.jpg", "aadhaar: "+synthAadhaar(t)+"\n")
+	if err := tr.scanner(t).ScanOnce(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := tr.rec.paths(); len(got) != 1 || got[0] != "holiday.jpg" {
+		t.Fatalf("scanned %v, want holiday.jpg", got)
 	}
 }
 

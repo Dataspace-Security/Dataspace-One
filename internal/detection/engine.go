@@ -233,17 +233,23 @@ func (r *Registry) Scan(text string, opt Options) Result {
 		}
 	}
 
-	res.Label = classify(res)
-	// A detector that carries its own label raises the content to it.
+	res.Label = r.labelFor(res)
+	return res
+}
+
+// labelFor is the detection-derived label of a result: classify, raised by
+// any detector that carries its own label.
+func (r *Registry) labelFor(res Result) Label {
+	label := classify(res)
 	for id, n := range res.Counts {
 		if n == 0 {
 			continue
 		}
-		if p, ok := r.byID[id].(*pattern); ok && p.label != nil && p.label.Rank > res.Label.Rank {
-			res.Label = *p.label
+		if p, ok := r.byID[id].(*pattern); ok && p.label != nil && p.label.Rank > label.Rank {
+			label = *p.label
 		}
 	}
-	return res
+	return label
 }
 
 // resolveOverlaps keeps one match per span of text. Detectors are deliberately
