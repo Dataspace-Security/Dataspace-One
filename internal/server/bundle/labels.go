@@ -29,3 +29,20 @@ func (s *Service) labelsFor(ctx context.Context, tenantID uuid.UUID) ([]detectio
 	}
 	return out, nil
 }
+
+// vendorLabelsFor is the tenant's vendor-label maps in bundle form (R8): the
+// agent raises a file carrying a mapped Purview label to the mapped label.
+func (s *Service) vendorLabelsFor(ctx context.Context, tenantID uuid.UUID) ([]detection.VendorLabel, error) {
+	rows, err := s.db.ListLabelVendorMaps(ctx, tenantID)
+	if err != nil {
+		return nil, fmt.Errorf("bundle: read vendor label maps: %w", err)
+	}
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	out := make([]detection.VendorLabel, len(rows))
+	for i, r := range rows {
+		out[i] = detection.VendorLabel{Vendor: r.Vendor, ID: r.VendorLabelID, Label: r.RankName}
+	}
+	return out, nil
+}
