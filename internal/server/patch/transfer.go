@@ -76,7 +76,14 @@ func (s *Service) ReconcileTransfers(ctx context.Context, tenantID uuid.UUID) (R
 		ReceiptWithoutBundle: []TransferReceipt{},
 		BundleWithoutReceipt: []Bundle{},
 	}
-	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+	// Read before the receipts' transaction: ListBundles takes its own
+	// connection, and taking a second while holding one can exhaust the pool
+	// under concurrent requests.
+	bundles, err := s.ListBundles(ctx, tenantID)
+	if err != nil {
+		return rec, err
+	}
+	err = s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			select id, file_name, file_sha256, size, adapter, sent_at,
 				received_at, key_id, signature_ok, bundle_id
@@ -103,10 +110,6 @@ func (s *Service) ReconcileTransfers(ctx context.Context, tenantID uuid.UUID) (R
 			return err
 		}
 
-		bundles, err := s.ListBundles(ctx, tenantID)
-		if err != nil {
-			return err
-		}
 		arrived := map[string]bool{}
 		for _, b := range bundles {
 			if b.FileSHA256 != "" {

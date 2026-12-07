@@ -21,6 +21,7 @@ const (
 	recoveryNone      = "none"
 	recoveryUninstall = "The vendor uninstall, then the version read back. A version string alone is not a copy."
 	recoveryImage     = "A copy of the image read before the write. The write does not start when the hardware returns none. Rolled back only when the identity read afterwards matches."
+	recoveryVendor    = "The vendor updater's own recovery (declared in the signed manifest). The agent records the BIOS version it read before running it; it does not hold an image and does not roll firmware back."
 )
 
 // catalogueMethods names how every catalogue row is found, installed and
@@ -49,8 +50,8 @@ func catalogueMethods(p Package) (CatalogueMethods, bool) {
 		m.Deploy = "pnputil /add-driver /install"
 		m.Verify = "The inventory item of kind driver has the same INF name, at the package version or later." + verifyNotExit
 	case "firmware":
-		m.Discovery = "The firmware identity the device reports, when it reports one."
-		m.Deploy = "The vendor command. This agent does not flash a UEFI capsule itself."
+		m.Discovery = "The BIOS version and model the device reports (bios, bios:<model>), read from SMBIOS through the registry."
+		m.Deploy = "The vendor command, only when the manifest declares vendor recovery and only on the model the detect id names; it is written at the next restart. This agent does not flash a UEFI capsule itself."
 		m.Verify = "The firmware identity read afterwards equals the identity in the package, at the package version or later." + verifyNotExit
 	case "feature":
 		m.Discovery = "The OS build the device reports."
@@ -100,6 +101,9 @@ func catalogueMethods(p Package) (CatalogueMethods, bool) {
 func recoveryOf(p Package) string {
 	switch strings.ToLower(p.Kind) {
 	case "firmware":
+		if p.Firmware != nil && p.Firmware.VendorRecovery {
+			return recoveryVendor
+		}
 		return recoveryImage
 	case "configuration":
 		return recoveryNone

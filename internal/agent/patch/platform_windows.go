@@ -153,7 +153,8 @@ func (w *Windows) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 		return nil, false, fmt.Errorf("inventory: %w", err)
 	}
 	items = append(items, mergeUserInventory(prods, userProducts())...)
-	items = append(items, driverInventory()...) // P1
+	items = append(items, driverInventory()...)   // P1
+	items = append(items, firmwareInventory()...) // P2
 	return append(items, storeApps(ctx)...), rebootPending(), nil
 }
 
@@ -455,10 +456,7 @@ func (w *Windows) install(ctx context.Context, p manifest.Package, file string) 
 		// device, so the server can verify this install.
 		return installDriver(ctx, sys, p, file)
 	case manifest.KindFirmware:
-		// P2: beforeWrite also refuses when FirmwareImage is missing; refuse
-		// here too so a path that skips recovery cannot flash. Unsupported is
-		// not a failure: it uses no retry and cannot pause a ring.
-		return Result{State: "not_applicable", ExitCode: -1, Detail: "unsupported on this device: this agent cannot read or hold the current firmware image"}
+		return installFirmware(ctx, p, file)
 	case manifest.KindFeature:
 		if _, why := channelInventory(p); why != "" {
 			return Result{State: "failed", ExitCode: -1, Detail: why}

@@ -59,3 +59,11 @@ func TestRepairArgsRejectShellText(t *testing.T) {
 		t.Fatal("a quoted repair argument was accepted")
 	}
 }
+
+func TestVendorRecoveryFirmwareNeedsAModelScopedDetectID(t *testing.T) {
+	for id, ok := range map[string]bool{"bios:latitude 7440": true, "BIOS:X1": true, "bios": false, "bios:": false, "dell-bios": false} {
+		if got := modelScopedBIOS(id); got != ok {
+			t.Errorf("modelScopedBIOS(%q) = %v, want %v", id, got, ok)
+		}
+	}
+}
