@@ -1,12 +1,12 @@
-> **NOT FUNCTIONAL — SOURCE WRITTEN, NEVER COMPILED, NEVER SIGNED, NEVER LOADED.**
-> This print processor exists so the print-watermark path is real source, not a
-> console claim. Until it is built with the Windows SDK, installed as a print
-> processor, and signed, every print event reports `print_stamped=false`.
+> **COMPILED, NOT YET LOADED OR SIGNED.** `make` builds the DLL with mingw-w64
+> under `-Wall -Wextra -Werror` and exports the six print-processor entry
+> points. It has not been loaded by a Windows spooler or Authenticode-signed;
+> until it is, and a printer uses it, print events report `print_stamped=false`.
 
 # Windows print stamp (print processor)
 
-Overlays the MarkPrint line (`user · CLASSIFICATION`) on each page of a
-spooled job, then tells the agent over
+Overlays an attribution line (`user · machine · date time · job N`) on each
+page of a spooled job, then tells the agent over
 `\\.\pipe\dataspace-dlp-printstamp` whether the stamp succeeded.
 
 | Path | What |
@@ -15,13 +15,22 @@ spooled job, then tells the agent over
 | `processor.c` | Print processor entry points: open / print document / close |
 | `stamp.c` | Draw the mark line onto an EMF page (GDI) |
 | `ack.c` | Write one JSON line to the agent pipe |
-| `dssone_printstamp.inf` | Install as a print processor (never run through InfVerif) |
+| `dssone_printstamp.def` | Export list |
+| `Makefile` | mingw-w64 cross build |
+| `install.ps1` | Copy into the spooler's print-processor directory, `AddPrintProcessor`, point printers at it (`-Uninstall` restores winprint) |
 
 ## How a page gets stamped
 
 1. The spooler hands the job to `DssOnePrintDocumentOnPrintProcessor`.
-2. For each page EMF, `DssStampPage` draws the mark at the bottom margin.
-3. `DssAckStamp` writes `{"v":1,"ok":true,...}` to the agent pipe.
+2. For each EMF page it plays the page, then `DssStampPage` draws the line
+   on top at the bottom margin (7 pt grey).
+3. `DssAckStamp` writes `{"v":1,"ok":true,...}` to the agent pipe: ok only
+   when every page was stamped. A RAW job (printer language) cannot be drawn
+   on: it is passed through unchanged and reported `ok:false`.
+
+The processor does not know the document's classification: the agent decides
+that, after the job is spooled. The line identifies who printed it, where and
+when, which is what a leaked page is traced by.
 4. The agent's print collector sees the job via winspool and, if the cache
    has a matching successful ACK, sets `Observation.PrintStamped`.
 
@@ -36,8 +45,13 @@ claims a watermark from a failed ACK.
 - Monitor vs enforce does not apply: stamping is observation of a rewrite,
   not a block. Policy block on print remains record-only today.
 
-## Build (never run in this repository's CI)
+## Build
 
-Needs the Windows SDK print-processor headers and a VS / MSBuild host.
-There is no WDK requirement (user-mode DLL). Signing for production
-deployment follows the same EV Authenticode path as the agent MSI.
+```
+make            # x86_64-w64-mingw32-gcc; no WDK, no Windows SDK headers beyond mingw's
+```
+
+Signing for production follows the same EV Authenticode path as the agent
+MSI. Before shipping: load it on a test VM with a real and a PDF printer,
+print EMF and RAW jobs, check pause/resume/cancel, and run the spooler under
+Application Verifier.

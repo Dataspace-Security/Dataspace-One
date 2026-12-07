@@ -1,0 +1,8 @@
+LIBRARY dssone_printstamp
+EXPORTS
+    EnumPrintProcessorDatatypesW
+    OpenPrintProcessor
+    PrintDocumentOnPrintProcessor
+    ControlPrintProcessor
+    ClosePrintProcessor
+    GetPrintProcessorCapabilities
