@@ -1,7 +1,7 @@
 /*
  * dssone_printstamp.h -- pipe name and ACK shape for the print stamp plugin.
  *
- * SOURCE WRITTEN, NEVER BUILT, NEVER SIGNED, NEVER LOADED.
+ * Compiled with mingw-w64 (Makefile); not yet loaded by a spooler or signed.
  *
  * Mirrored in internal/agent/printstamp/protocol.go. Edit both together;
  * printstamp/header_test.go parses the #define lines below.
