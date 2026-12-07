@@ -66,10 +66,12 @@ func validateDriver(p *Package, pfx string, add func(string, ...any)) {
 	}
 	// P3: verification compares the driver version, so it must be known.
 	if !versionRe.MatchString(p.Version) {
-		add("%s: driver packages need the driver version (DriverVer) like 10.0.1.2", pfx)
+		add("%s: driver packages need the driver version like 10.0.1.2: the part of the INF's DriverVer after the date", pfx)
 	}
-	if !strings.HasSuffix(strings.ToLower(p.File.Name), ".inf") {
-		add("%s.file.name must end in .inf for a driver", pfx)
+	// A bare INF, or a zip of the driver folder (INF, .sys, .cat) that holds
+	// driver.inf_name; the agent unpacks the zip before pnputil runs.
+	if n := strings.ToLower(p.File.Name); !strings.HasSuffix(n, ".inf") && !strings.HasSuffix(n, ".zip") {
+		add("%s.file.name must end in .inf or .zip for a driver", pfx)
 	}
 }
 

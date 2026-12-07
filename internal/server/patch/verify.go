@@ -150,6 +150,9 @@ func presentOn(inv []InventoryItem, os OSFacts, p Package, sup map[string]bool) 
 	if windowsAppKind(p.Kind) {
 		return appPresentOn(inv, p)
 	}
+	if p.Kind == manifest.KindDriver {
+		return driverPresentOn(inv, p)
+	}
 	for _, it := range inv {
 		switch {
 		case p.Kind == "agent" && it.Kind == "agent" && VersionAtLeast(it.Version, p.Version):
@@ -502,4 +505,30 @@ func applicable(p Package, e Endpoint) (bool, string) {
 		}
 	}
 	return true, ""
+}
+
+// driverPresentOn: a driver is present when some device on the machine runs
+// p's INF at p's version or later and none still runs an older version of
+// it. One INF can bind several devices; pnputil updates every device it
+// matches, so an older copy left behind means the install did not take.
+func driverPresentOn(inv []InventoryItem, p Package) (bool, string, string) {
+	if p.Driver == nil {
+		return false, "", ""
+	}
+	var proof *InventoryItem
+	for i, it := range inv {
+		if it.Kind != "driver" || !strings.EqualFold(it.ID, p.Driver.InfName) {
+			continue
+		}
+		if !channelVersionOK(it, p) {
+			return false, "", ""
+		}
+		if proof == nil {
+			proof = &inv[i]
+		}
+	}
+	if proof == nil {
+		return false, "", ""
+	}
+	return true, "inventory shows driver " + p.Driver.InfName + " " + proof.Version, evidenceLine(*proof)
 }

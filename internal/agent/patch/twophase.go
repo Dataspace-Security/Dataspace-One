@@ -481,6 +481,21 @@ func seenOnMachine(tk protocol.PatchTicket, items []patchtypes.InventoryItem) bo
 	if json.Unmarshal(tk.Package, &pkg) != nil {
 		return false
 	}
+	if pkg.Kind == manifest.KindDriver && pkg.Driver != nil {
+		// One INF binds several devices; an older copy left on one of them
+		// means the install did not take (the server's rule too).
+		seen := false
+		for _, it := range items {
+			if it.Kind != "driver" || !strings.EqualFold(it.ID, pkg.Driver.InfName) {
+				continue
+			}
+			if !copyAtVersion(pkg, it) {
+				return false
+			}
+			seen = true
+		}
+		return seen
+	}
 	for _, it := range items {
 		if copyAtVersion(pkg, it) {
 			return true
@@ -1126,10 +1141,10 @@ func buildPrompt(tk protocol.PatchTicket, pkg manifest.Package, now time.Time) P
 
 // graph of the states a device may report in order (the server rejects a skip).
 var reportEdges = map[string][]string{
-	TargetAssigned:      {TargetDownloading, TargetFailed},
-	TargetDownloading:   {TargetStaged, TargetFailed},
-	TargetStaged:        {TargetInstalling, TargetDeferred, TargetFailed},
-	TargetDeferred:      {TargetStaged},
+	TargetAssigned:    {TargetDownloading, TargetFailed},
+	TargetDownloading: {TargetStaged, TargetFailed},
+	TargetStaged:      {TargetInstalling, TargetDeferred, TargetFailed},
+	TargetDeferred:    {TargetStaged},
 	// P10: an installer that says "not applicable", or a wusa run that must
 	// wait for a restart, is reported as such, not as a failure.
 	TargetInstalling:    {TargetInstalled, TargetFailed, TargetPendingReboot, TargetNotApplicable, TargetDeferred},
