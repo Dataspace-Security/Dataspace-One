@@ -312,6 +312,7 @@ func runAgent(args []string, log *slog.Logger) error {
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	applyResourceBudget() // Part L / Rule 21
 
 	// An explicit -config wins; otherwise use what enrollment wrote in the data
 	// directory. That is what lets a service definition be `dssone-agent run` with
