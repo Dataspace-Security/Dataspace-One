@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -48,6 +49,9 @@ func TestTenantExportHoldsOnlyThatTenant(t *testing.T) {
 	}
 	if idx.Tables["users"] < 1 || idx.Tables["tenants"] != 1 {
 		t.Fatalf("index = %+v", idx.Tables)
+	}
+	if !slices.Contains(idx.Withheld["users"], "password_hash") {
+		t.Fatalf("password hashes were exported: withheld = %v", idx.Withheld)
 	}
 	path := filepath.Join(dir, m.BackupID+backup.TenantExportSuffix)
 	res, err := svc.VerifyBackup(ctx, path)

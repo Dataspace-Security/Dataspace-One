@@ -359,7 +359,7 @@ func (s *Service) prune(ctx context.Context) error {
 		counts := map[uuid.UUID]int{}
 		cr, err := tx.Query(ctx, `
 			select tenant_id, count(*) from backup_manifests
-			where status = 'complete'
+			where status = 'complete' and backup_id not like 'tenant-%'
 			group by tenant_id
 		`)
 		if err != nil {
@@ -379,14 +379,20 @@ func (s *Service) prune(ctx context.Context) error {
 		}
 
 		for _, e := range expired {
-			if counts[e.tenantID] <= maxCopies {
+			// A per-tenant export is not a restore point: it goes when its
+			// retention ends and does not count toward the copies kept, so
+			// exports never push a database backup out.
+			export := strings.HasPrefix(e.backupID, "tenant-")
+			if !export && counts[e.tenantID] <= maxCopies {
 				continue
 			}
 			s.removeFiles(e.backupID)
 			if _, err := tx.Exec(ctx, `delete from backup_manifests where id = $1`, e.id); err != nil {
 				return err
 			}
-			counts[e.tenantID]--
+			if !export {
+				counts[e.tenantID]--
+			}
 		}
 		return nil
 	})

@@ -24,3 +24,17 @@ func TestDisguisedHead(t *testing.T) {
 		}
 	}
 }
+
+func TestLooksLikeTextForTheDeepRead(t *testing.T) {
+	latin1 := []byte("name;city\nJos\xe9;M\xfcnchen\n")
+	if !LooksLikeText(latin1) {
+		t.Fatal("Windows-1252 text is text")
+	}
+	bin := make([]byte, 4096)
+	for i := range bin {
+		bin[i] = byte(i * 7)
+	}
+	if LooksLikeText(bin) || LooksLikeText(nil) {
+		t.Fatal("binary or empty read as text")
+	}
+}
