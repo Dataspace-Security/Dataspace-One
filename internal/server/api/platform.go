@@ -365,6 +365,10 @@ func (s *Server) handlePlatformCreateTenant(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	t, err := s.db.CreateTenant(r.Context(), slug, name, strings.TrimSpace(body.Edition))
+	if errors.Is(err, store.ErrSlugTaken) {
+		writeError(w, r, http.StatusConflict, "a tenant with that slug already exists")
+		return
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return

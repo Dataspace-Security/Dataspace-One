@@ -47,7 +47,7 @@ func TestPlatformAuditChainAppendsAndVerifies(t *testing.T) {
 	}
 
 	// The filter by action and by tenant both narrow correctly.
-	grants, err := testDB.ListPlatformAudit(ctx, store.PlatformAuditFilter{Action: "platform.entitlement.grant"})
+	grants, err := testDB.ListPlatformAudit(ctx, store.PlatformAuditFilter{Action: "platform.entitlement.grant", TargetTenant: &tid})
 	if err != nil {
 		t.Fatalf("list by action: %v", err)
 	}

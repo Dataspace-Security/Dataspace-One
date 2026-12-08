@@ -32,8 +32,15 @@ func TestHostileClientHeadersCannotDropAuditRows(t *testing.T) {
 	if err := svc.RunDue(context.Background()); err != nil {
 		t.Fatalf("run due: %v", err)
 	}
+	// RunDue runs every due schedule on the tenant, including ones other
+	// tests in this package left on the shared fixture: keep this test's.
 	mail.mu.Lock()
-	sent := append([]sentMail(nil), mail.sent...)
+	var sent []sentMail
+	for _, m := range mail.sent {
+		if m.To == "auditor@firm.example" {
+			sent = append(sent, m)
+		}
+	}
 	mail.mu.Unlock()
 	if len(sent) != 1 {
 		t.Fatalf("mail sent = %+v", sent)
