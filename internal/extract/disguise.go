@@ -50,6 +50,28 @@ func DisguisedHead(ext string, head []byte) bool {
 	return looksLikeText(head)
 }
 
+// LooksLikeText reports whether the start of a file reads as text. The deep
+// read past the first window (DLP-7) is for text: a disk image, a video or a
+// database file read on as bytes costs I/O and finds nothing a person wrote.
+func LooksLikeText(b []byte) bool {
+	if len(b) > 4096 {
+		b = b[:4096]
+	}
+	// Not UTF-8 alone: a Windows-1252 export is text too. Binary formats
+	// carry control bytes throughout; text has almost none.
+	return len(b) > 0 && controlBytes(b)*50 <= len(b)
+}
+
+func controlBytes(b []byte) int {
+	n := 0
+	for _, c := range b {
+		if c < 0x20 && c != '\t' && c != '\n' && c != '\r' && c != '\f' {
+			n++
+		}
+	}
+	return n
+}
+
 // looksLikeText: valid UTF-8 (allowing a character cut at the end) with
 // almost no control bytes other than whitespace.
 func looksLikeText(b []byte) bool {
@@ -59,11 +81,5 @@ func looksLikeText(b []byte) bool {
 	if len(b) == 0 || !utf8.Valid(b) {
 		return false
 	}
-	ctrl := 0
-	for _, c := range b {
-		if c < 0x20 && c != '\t' && c != '\n' && c != '\r' && c != '\f' {
-			ctrl++
-		}
-	}
-	return ctrl*50 <= len(b) // at most 2%
+	return controlBytes(b)*50 <= len(b) // at most 2%
 }

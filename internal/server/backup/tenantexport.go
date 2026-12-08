@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -35,6 +36,26 @@ type TenantExportIndex struct {
 	Tables     map[string]int64 `json:"tables"`
 	// Skipped is tables the application role cannot read, with the reason.
 	Skipped map[string]string `json:"skipped,omitempty"`
+	// Withheld is the credential columns exported as empty, by table:
+	// password and token hashes, MFA secrets, and keys sealed under the
+	// deployment KEK. An export is the tenant's data, not a way to sign in
+	// or to sign as the tenant.
+	Withheld map[string][]string `json:"withheld,omitempty"`
+}
+
+// credentialColumn reports a column that holds a credential rather than data.
+func credentialColumn(name string) bool {
+	switch name {
+	case "password_hash", "private_key", "client_secret", "secret", "pseudonym_key":
+		return true
+	}
+	for _, suffix := range []string{"token_hash", "code_hash", "secret_hash",
+		"token_sealed", "secret_sealed", "key_sealed", "salt_sealed"} {
+		if strings.HasSuffix(name, suffix) {
+			return true
+		}
+	}
+	return false
 }
 
 // backupIDOf is the backup id a backup or export file is named by.
@@ -90,11 +111,14 @@ func (s *Service) RunTenantExport(ctx context.Context, tenantID, userID uuid.UUI
 	zw := zip.NewWriter(tmp)
 	err = s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		// The tenant's own row is keyed by id.
-		if err := exportTable(ctx, tx, zw, tenantID, "tenants", "id", idx); err != nil {
+		if err := exportTable(ctx, tx, zw, tenantID, "tenants", "id", tables["tenants"], idx); err != nil {
 			return err
 		}
-		for _, t := range tables {
-			if err := exportTable(ctx, tx, zw, tenantID, t, "tenant_id", idx); err != nil {
+		for _, t := range sortedTables(tables) {
+			if t == "tenants" {
+				continue
+			}
+			if err := exportTable(ctx, tx, zw, tenantID, t, "tenant_id", tables[t], idx); err != nil {
 				return err
 			}
 		}
@@ -134,7 +158,25 @@ func (s *Service) RunTenantExport(ctx context.Context, tenantID, userID uuid.UUI
 // exportTable copies one table's rows for the tenant into the zip. A table
 // the application role may not read is recorded as skipped; the savepoint
 // keeps the transaction usable.
-func exportTable(ctx context.Context, tx pgx.Tx, zw *zip.Writer, tenantID uuid.UUID, table, column string, idx *TenantExportIndex) error {
+func exportTable(ctx context.Context, tx pgx.Tx, zw *zip.Writer, tenantID uuid.UUID, table, column string, cols []string, idx *TenantExportIndex) error {
+	if len(cols) == 0 {
+		if idx.Skipped == nil {
+			idx.Skipped = map[string]string{}
+		}
+		idx.Skipped[table] = "no columns could be read"
+		return nil
+	}
+	list := make([]string, len(cols))
+	for i, c := range cols {
+		list[i] = pgx.Identifier{c}.Sanitize()
+		if credentialColumn(c) {
+			list[i] = "null as " + list[i]
+			if idx.Withheld == nil {
+				idx.Withheld = map[string][]string{}
+			}
+			idx.Withheld[table] = append(idx.Withheld[table], c)
+		}
+	}
 	sp, err := tx.Begin(ctx)
 	if err != nil {
 		return err
@@ -144,8 +186,8 @@ func exportTable(ctx context.Context, tx pgx.Tx, zw *zip.Writer, tenantID uuid.U
 		_ = sp.Rollback(ctx)
 		return err
 	}
-	q := fmt.Sprintf("copy (select * from %s where %s = '%s') to stdout with (format csv, header)",
-		pgx.Identifier{table}.Sanitize(), pgx.Identifier{column}.Sanitize(), tenantID.String())
+	q := fmt.Sprintf("copy (select %s from %s where %s = '%s') to stdout with (format csv, header)",
+		strings.Join(list, ", "), pgx.Identifier{table}.Sanitize(), pgx.Identifier{column}.Sanitize(), tenantID.String())
 	tag, err := sp.Conn().PgConn().CopyTo(ctx, w, q)
 	if err != nil {
 		_ = sp.Rollback(ctx)
@@ -160,29 +202,42 @@ func exportTable(ctx context.Context, tx pgx.Tx, zw *zip.Writer, tenantID uuid.U
 }
 
 // tenantTables is every ordinary or partitioned table (not a partition) in the
-// public schema with a tenant_id column.
-func (s *Service) tenantTables(ctx context.Context) ([]string, error) {
-	var out []string
+// public schema with a tenant_id column, plus tenants itself, each with its
+// columns in table order.
+func (s *Service) tenantTables(ctx context.Context) (map[string][]string, error) {
+	out := map[string][]string{}
 	err := s.db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select c.relname
+			select c.relname, a.attname
 			from pg_class c
 			join pg_namespace n on n.oid = c.relnamespace
-			join pg_attribute a on a.attrelid = c.oid and a.attname = 'tenant_id' and not a.attisdropped
+			join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped
 			where n.nspname = 'public' and c.relkind in ('r', 'p') and not c.relispartition
-			order by c.relname`)
+			  and (c.relname = 'tenants' or exists (
+			      select 1 from pg_attribute t
+			      where t.attrelid = c.oid and t.attname = 'tenant_id' and not t.attisdropped))
+			order by c.relname, a.attnum`)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var t string
-			if err := rows.Scan(&t); err != nil {
+			var t, col string
+			if err := rows.Scan(&t, &col); err != nil {
 				return err
 			}
-			out = append(out, t)
+			out[t] = append(out[t], col)
 		}
 		return rows.Err()
 	})
 	return out, err
+}
+
+func sortedTables(m map[string][]string) []string {
+	out := make([]string, 0, len(m))
+	for t := range m {
+		out = append(out, t)
+	}
+	sort.Strings(out)
+	return out
 }

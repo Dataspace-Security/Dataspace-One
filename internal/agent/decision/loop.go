@@ -414,7 +414,11 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 	// DLP-7: a plain file longer than the window is read on, so data placed
 	// after the first 8 MB is not a way past inspection. A document or an
 	// archive (container set) cannot be extracted from a part and stays cut.
-	if readCut && container == "" && len(obs.Inline) == 0 && l.opt.DeepInspectBytes > l.opt.MaxInspectBytes {
+	// Only text is read on: a large binary (an image that could not be
+	// OCR'd, a disk image, a video) would cost the verdict budget and find
+	// nothing.
+	if readCut && container == "" && len(obs.Inline) == 0 && l.opt.DeepInspectBytes > l.opt.MaxInspectBytes &&
+		extract.LooksLikeText([]byte(content[:min(len(content), 4096)])) {
 		found, hash = l.scanRest(reg, obs.Object.Path, content, hash, opts, found)
 	}
 

@@ -480,7 +480,9 @@ func (s *Scanner) inspect(ctx context.Context, path string, d fs.DirEntry) (prot
 	}
 	found := detect.Scan(content, opts)
 	// DLP-7: read a plain file on past the first window.
-	if truncated && container == "" && s.opt.MaxDeepFileBytes > s.opt.MaxFileBytes {
+	// Only text: a disk image, a video or a database is not read on.
+	if truncated && container == "" && s.opt.MaxDeepFileBytes > s.opt.MaxFileBytes &&
+		extract.LooksLikeText([]byte(content[:min(len(content), 4096)])) {
 		found = s.scanRest(ctx, detect, path, content, opts, found)
 		truncated = found.Truncated
 	}
