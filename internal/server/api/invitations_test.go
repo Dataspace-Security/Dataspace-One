@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strings"
 	"testing"
 
@@ -117,6 +118,9 @@ func TestCreateInvitationsEmailsEachInviteeAndAudits(t *testing.T) {
 			t.Errorf("fresh invitation reads expired: %v", inv)
 		}
 	}
+	// Both were created in one request, so their order is not part of the
+	// contract.
+	sort.Strings(emails)
 	if strings.Join(emails, ",") != "arjun.m@alpha.example,priya.n@alpha.example" {
 		t.Errorf("open invitations = %v", emails)
 	}

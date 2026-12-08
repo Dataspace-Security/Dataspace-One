@@ -29,6 +29,10 @@ func (db *DB) CreateTenant(ctx context.Context, slug, name, edition string) (Ten
 			t.ID, t.Slug, t.Name, t.Edition,
 		).Scan(&t.CreatedAt)
 	})
+	if isUniqueViolation(err) {
+		// The id is fresh, so the clash is the slug.
+		return Tenant{}, ErrSlugTaken
+	}
 	if err != nil {
 		return Tenant{}, fmt.Errorf("store: create tenant: %w", err)
 	}

@@ -4,11 +4,14 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/license"
 	"github.com/dataspace-security/dssone/internal/server/api"
+	"github.com/google/uuid"
 )
 
 // The superadmin plane. The guard is the same one the account operations
@@ -24,14 +27,30 @@ const platformSecret = "platform-secret-for-tests"
 // so a grant made through the plane is seen by the next GET /api/v1/account.
 func platformFixture(t *testing.T) *fixture {
 	t.Helper()
-	return uncachedFixture(t, func(o *api.Options) { o.PlatformAdminToken = platformSecret })
+	f := uncachedFixture(t, func(o *api.Options) { o.PlatformAdminToken = platformSecret })
+	// platform_audit is one deployment-wide, append-only chain: other tests
+	// in the package, and earlier runs on the same database, leave rows in
+	// it. Count only what this test writes.
+	var seq int64
+	if err := f.env.AdminConn(t).QueryRow(t.Context(),
+		`select coalesce(max(seq), 0) from platform_audit`).Scan(&seq); err != nil {
+		t.Fatalf("platform_audit baseline: %v", err)
+	}
+	platformBaseline.Store(f, seq)
+	return f
 }
+
+// platformBaseline is the highest platform_audit seq when each platform
+// fixture was made.
+var platformBaseline sync.Map
 
 func (f *fixture) countPlatformAudit(t *testing.T, action string) int {
 	t.Helper()
+	since, _ := platformBaseline.Load(f)
+	base, _ := since.(int64)
 	var n int
 	if err := f.env.AdminConn(t).QueryRow(t.Context(),
-		`select count(*) from platform_audit where action = $1`, action).Scan(&n); err != nil {
+		`select count(*) from platform_audit where action = $1 and seq > $2`, action, base).Scan(&n); err != nil {
 		t.Fatalf("count platform_audit rows: %v", err)
 	}
 	return n
@@ -206,12 +225,19 @@ func TestPlatformCreateTenant(t *testing.T) {
 	f := platformFixture(t)
 	with := map[string]string{"X-Platform-Token": platformSecret}
 
+	// A slug of its own: the database may be shared with earlier runs.
+	slug := "gamma-" + strings.ToLower(strings.ReplaceAll(uuid.NewString()[:8], "-", ""))
 	rec := f.accountJSON(t, http.MethodPost, "/api/v1/platform/tenants", "",
-		map[string]any{"slug": "gamma-corp", "name": "Gamma Corp"}, with)
+		map[string]any{"slug": slug, "name": "Gamma Corp"}, with)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create tenant = %d (%s)", rec.Code, rec.Body)
 	}
-	if body := decode(t, rec.Body); body["slug"] != "gamma-corp" {
+	// The same slug again is a conflict, not a server error.
+	if again := f.accountJSON(t, http.MethodPost, "/api/v1/platform/tenants", "",
+		map[string]any{"slug": slug, "name": "Gamma Again"}, with); again.Code != http.StatusConflict {
+		t.Errorf("duplicate slug = %d (%s), want 409", again.Code, again.Body)
+	}
+	if body := decode(t, rec.Body); body["slug"] != slug {
 		t.Errorf("create response = %v", body)
 	}
 	if f.countPlatformAudit(t, "platform.tenant.create") != 1 {
