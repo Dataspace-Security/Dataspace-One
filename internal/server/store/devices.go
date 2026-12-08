@@ -277,6 +277,10 @@ type DeviceHealth struct {
 	WatchOverflows     int64
 	VerdictFailOpen    int64
 	BrowserMissed      int64
+
+	// IdentityCopied: the heartbeat came from a machine other than the one
+	// this identity was enrolled on (PRD 32). Recorded as a time.
+	IdentityCopied bool
 }
 
 // BrowserInstall mirrors protocol.BrowserInstall: which browsers have a
@@ -391,6 +395,7 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			    health_watch_overflows = greatest($27::bigint, 0),
 			    health_verdict_fail_open = greatest($28::bigint, 0),
 			    health_browser_missed = greatest($29::bigint, 0),
+			    identity_copy_reported_at = case when $30::boolean then $2 else identity_copy_reported_at end,
 			    health_insecure_transport = $16,
 			    health_user_mode = $17,
 			    mode = case when $18::text in ('monitor', 'enforce') then $18::text else mode end,
@@ -420,7 +425,7 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			customRejectedJSON(health.CustomRejected),
 			health.VerdictOverloads, health.SpoolBlocked,
 			health.EvalErrors, health.SpoolWriteFailures, health.WatchOverflows,
-			health.VerdictFailOpen, health.BrowserMissed)
+			health.VerdictFailOpen, health.BrowserMissed, health.IdentityCopied)
 		if err != nil {
 			return err
 		}

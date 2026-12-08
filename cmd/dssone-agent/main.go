@@ -371,6 +371,7 @@ func runAgent(args []string, log *slog.Logger) error {
 	if err != nil {
 		return fmt.Errorf("run: not enrolled (%w); run `dssone-agent enroll` first", err)
 	}
+	identityCopied := checkIdentityMachine(cfg.DataDir, &identity, log)
 	if cfg.ServerURL == "" {
 		return errors.New("run: no control plane address; re-run `dssone-agent enroll` " +
 			"or pass -server")
@@ -414,7 +415,7 @@ func runAgent(args []string, log *slog.Logger) error {
 	}
 
 	opts := agent.Options{
-		Config: cfg, Identity: identity, Version: version, Log: log,
+		Config: cfg, Identity: identity, IdentityCopied: identityCopied, Version: version, Log: log,
 		Executable: exe, Supervised: supervised(),
 	}
 	// Service hardening is for the system service only: a per-user agent is the

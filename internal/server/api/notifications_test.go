@@ -379,7 +379,14 @@ func TestNotificationRouteLifecycle(t *testing.T) {
 		t.Fatalf("tenant B list = %v", l)
 	}
 
-	// Pause: a real event is not delivered. Resume: it is.
+	// Pause: a real event is not delivered. Resume: it is. The events were
+	// narrowed to incident.high above; listen to the emergency stop again so
+	// only the pause decides whether it arrives.
+	if rec = f.sendJSON(t, http.MethodPut, "/api/v1/notification-routes/"+id, "token-a", map[string]any{
+		"events": []string{"enforcement.disabled", "incident.high"},
+	}); rec.Code != http.StatusOK {
+		t.Fatalf("restore events = %d: %s", rec.Code, rec.Body)
+	}
 	rec = f.do(t, http.MethodPost, "/api/v1/notification-routes/"+id+"/pause", "token-a")
 	if rec.Code != http.StatusOK || decode(t, rec.Body)["enabled"] != false {
 		t.Fatalf("pause = %d: %s", rec.Code, rec.Body)

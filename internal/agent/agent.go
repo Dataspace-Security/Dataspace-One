@@ -64,7 +64,9 @@ const observationBuffer = 1024
 type Agent struct {
 	cfg config.Config
 	id  config.Identity
-	log *slog.Logger
+	// identityCopied: see Options.IdentityCopied.
+	identityCopied bool
+	log            *slog.Logger
 	// user is the account the agent attributes activity to when a
 	// collector cannot say -- also what an approval request names as the
 	// person waiting on it.
@@ -171,8 +173,11 @@ type Agent struct {
 type Options struct {
 	Config   config.Config
 	Identity config.Identity
-	Version  string
-	Log      *slog.Logger
+	// IdentityCopied: Identity was enrolled on another machine (PRD 32).
+	// Reported on every heartbeat so the console flags the clone.
+	IdentityCopied bool
+	Version        string
+	Log            *slog.Logger
 
 	// Collectors overrides the default set. Empty means every channel this
 	// platform supports.
@@ -323,14 +328,15 @@ func New(opt Options) (*Agent, error) {
 	})
 
 	a := &Agent{
-		guard: guard,
-		cfg:   opt.Config,
-		id:    opt.Identity,
-		log:   opt.Log,
-		user:  user,
-		spool: queue,
-		cache: cache,
-		ocr:   ocr.Available(),
+		guard:          guard,
+		cfg:            opt.Config,
+		id:             opt.Identity,
+		identityCopied: opt.IdentityCopied,
+		log:            opt.Log,
+		user:           user,
+		spool:          queue,
+		cache:          cache,
+		ocr:            ocr.Available(),
 		// The device's approved exceptions are laid over the verified bundle
 		// on every decision; the cache itself is never changed.
 		loop: decision.New(grantedBundles{Cache: cache, grants: grants}, decision.Options{
@@ -1100,6 +1106,7 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 			WatchOverflows:     collectors.WatchOverflows(),
 			VerdictFailOpen:    shim.FailOpen,
 			BrowserMissed:      web.Missed,
+			IdentityCopied:     a.identityCopied,
 		},
 	}
 	a.tamperHealth(&hb)

@@ -348,6 +348,10 @@ type Health struct {
 	WatchOverflows     int64 `json:"watch_overflows,omitempty"`
 	VerdictFailOpen    int64 `json:"verdict_fail_open,omitempty"`
 	BrowserMissed      int64 `json:"browser_missed,omitempty"`
+	// IdentityCopied: this agent's identity (device id and certificate) was
+	// enrolled on a different machine; the data directory was copied, as a
+	// VM clone or a disk image made after enrolment does (PRD 32).
+	IdentityCopied bool `json:"identity_copied,omitempty"`
 }
 
 // Values of Health.OCR.

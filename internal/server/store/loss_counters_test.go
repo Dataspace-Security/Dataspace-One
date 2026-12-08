@@ -38,3 +38,21 @@ func TestHeartbeatStoresLossCounters(t *testing.T) {
 		t.Fatalf("after restart %+v", got[0])
 	}
 }
+
+// 0404: a heartbeat from a copied identity is kept as a time; the original's
+// later beats (flag false) do not clear it.
+func TestHeartbeatKeepsIdentityCopyReport(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "clone")
+	device := enrollTestDevice(t, tenant, "CLONE-1")
+	if err := testDB.Heartbeat(ctx, tenant.ID, device.ID, time.Now(), 1, store.DeviceHealth{IdentityCopied: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := testDB.Heartbeat(ctx, tenant.ID, device.ID, time.Now(), 1, store.DeviceHealth{}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := testDB.DeviceCoverageStates(ctx, tenant.ID, &device.ID)
+	if err != nil || len(got) != 1 || got[0].IdentityCopyReportedAt == nil {
+		t.Fatalf("copy report lost: %+v %v", got, err)
+	}
+}

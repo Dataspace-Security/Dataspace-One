@@ -281,7 +281,10 @@ type Identity struct {
 	// the next verified document.
 	SettingsPin *SettingsPin `json:"settings_pin,omitempty"`
 	EnrolledAt  time.Time    `json:"enrolled_at"`
-	MachineID   string       `json:"machine_id"`
+	// MachineID is the machine id this identity was enrolled on. An agent
+	// that starts on a machine with another id runs on a copy of another
+	// device's identity (PRD 32).
+	MachineID string `json:"machine_id"`
 }
 
 // SettingsPin is the pinned part of the last verified signed settings

@@ -69,6 +69,9 @@ type DeviceCoverage struct {
 	WatchOverflows     int64
 	VerdictFailOpen    int64
 	BrowserMissed      int64
+	// IdentityCopyReportedAt is the last heartbeat from a copy of this
+	// device's identity on another machine (0404, PRD 32); nil when none.
+	IdentityCopyReportedAt *time.Time
 
 	// SoftwareReportedAt is when the device last sent its software inventory;
 	// nil when it never has, in which case Browsers says nothing either way.
@@ -114,7 +117,7 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 			       d.health_spool_blocked,
 			       d.health_crashes, d.health_verdict_timeouts, d.health_verdict_overloads,
 			       d.health_eval_errors, d.health_spool_write_failures, d.health_watch_overflows,
-			       d.health_verdict_fail_open, d.health_browser_missed,
+			       d.health_verdict_fail_open, d.health_browser_missed, d.identity_copy_reported_at,
 			       d.last_software_report_at,
 			       array(select distinct s.name from device_software s
 			             where s.tenant_id = d.tenant_id and s.device_id = d.id
@@ -138,7 +141,7 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 				&c.ExtensionOK, &c.ShimHealthy, &c.ContentVersion, &c.ContentRejected,
 				&c.InsecureTransport, &c.UserMode, &browserInstall, &c.OCR, &c.SpoolDepth, &c.SpoolBytes,
 				&c.EventsDropped, &c.SpoolBlocked, &c.Crashes, &c.VerdictTimeouts, &c.VerdictOverloads,
-				&c.EvalErrors, &c.SpoolWriteFailures, &c.WatchOverflows, &c.VerdictFailOpen, &c.BrowserMissed,
+				&c.EvalErrors, &c.SpoolWriteFailures, &c.WatchOverflows, &c.VerdictFailOpen, &c.BrowserMissed, &c.IdentityCopyReportedAt,
 				&c.SoftwareReportedAt,
 				&c.Browsers, &c.Quarantined, &c.Retired, &c.Uninstalled); err != nil {
 				return err

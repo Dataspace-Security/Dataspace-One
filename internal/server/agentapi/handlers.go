@@ -269,6 +269,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 			WatchOverflows:     hb.Health.WatchOverflows,
 			VerdictFailOpen:    hb.Health.VerdictFailOpen,
 			BrowserMissed:      hb.Health.BrowserMissed,
+			IdentityCopied:     hb.Health.IdentityCopied, // PRD 32
 		}); err != nil {
 		s.log.Error("heartbeat failed", "err", err, "device_id", device.DeviceID)
 		writeError(w, http.StatusInternalServerError, "internal error")

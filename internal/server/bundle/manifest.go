@@ -208,7 +208,11 @@ func ManifestOf(b policy.Bundle) Manifest {
 func fingerprintEntries(in []fingerprint.Index) []ManifestClassifier {
 	out := make([]ManifestClassifier, 0, len(in))
 	for _, f := range in {
-		out = append(out, fingerprintEntry(f.Name, f.Shingles, f.Hashes, sha(f.Bits)))
+		// The draft side hashes bits || passages in the database
+		// (store.FingerprintDigests); the live side must hash the same bytes,
+		// or every fingerprint with passages shows as changed for ever.
+		out = append(out, fingerprintEntry(f.Name, f.Shingles, f.Hashes,
+			sha(append(append([]byte{}, f.Bits...), f.Passages...))))
 	}
 	return out
 }
