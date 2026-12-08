@@ -43,7 +43,7 @@ const (
 	DefaultDeepInspectBytes  = 256 << 20
 	DefaultDeepInspectBudget = time.Second
 	// cacheEntries bounds the verdict cache. Small on purpose: the agent's
-	// memory ceiling is 250 MB and the cache is the easiest thing to let grow.
+	// memory budget is 200 MB (Part L) and the cache is the easiest thing to let grow.
 	cacheEntries = 4096
 )
 
