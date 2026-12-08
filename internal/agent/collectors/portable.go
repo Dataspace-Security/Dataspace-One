@@ -286,6 +286,17 @@ func MachineID() (string, error) {
 	return machineIDFrom(osInstallID(), hardwareUUID(), hostnameOrEmpty())
 }
 
+// LegacyMachineIDs are the ids earlier agents computed on this machine (the
+// hostname hash), so an identity enrolled under one is recognised as this
+// machine's and not as a copy.
+func LegacyMachineIDs() []string {
+	if h := strings.ToLower(strings.TrimSpace(hostnameOrEmpty())); h != "" {
+		sum := sha256.Sum256([]byte("dataspace-dlp:hostname:" + h))
+		return []string{hex.EncodeToString(sum[:])}
+	}
+	return nil
+}
+
 func hostnameOrEmpty() string {
 	h, _ := os.Hostname()
 	return h
@@ -305,18 +316,6 @@ func machineIDFrom(installID, hwUUID, host string) (string, error) {
 		return hex.EncodeToString(sum[:]), nil
 	}
 	return "", errors.New("collectors: cannot determine a stable machine id")
-}
-
-// normalHardwareUUID drops the placeholder UUIDs some firmware reports for
-// every board, which would make every such machine the same device.
-func normalHardwareUUID(u string) string {
-	u = strings.ToLower(strings.TrimSpace(u))
-	switch strings.ReplaceAll(u, "-", "") {
-	case "", "00000000000000000000000000000000", "ffffffffffffffffffffffffffffffff",
-		"03000200040005000006000700080009": // a common unprogrammed AMI default
-		return ""
-	}
-	return u
 }
 
 func readTrimmed(path string) string {

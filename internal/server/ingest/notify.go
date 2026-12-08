@@ -52,8 +52,13 @@ func (s *Service) announceIncident(ctx context.Context, tenantID uuid.UUID, ev s
 	// Critical by score, or because an administrator marked the policy that
 	// produced it critical: a rule written as "this must wake somebody" should
 	// not stay quiet because the event happened to score 71.
+	// The score escalates only where the administrator did not say less: a
+	// policy marked low or medium is a deliberate "do not wake anyone", and
+	// a page titled critical whose body says "low severity" contradicts
+	// itself.
 	kind, title := notify.IncidentHigh, "High incident opened"
-	if res.RiskScore >= 80 || ev.Severity == "critical" {
+	statedBelowHigh := ev.Severity == "low" || ev.Severity == "medium" || ev.Severity == "info"
+	if ev.Severity == "critical" || (res.RiskScore >= 80 && !statedBelowHigh) {
 		kind, title = notify.IncidentCritical, "Critical incident opened"
 	}
 	if res.Reopened {

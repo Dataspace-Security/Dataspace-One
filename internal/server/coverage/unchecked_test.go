@@ -35,3 +35,30 @@ func TestUncheckedActivityIsAGapAndOverflowsAreNot(t *testing.T) {
 		t.Fatalf("gap = %+v", got)
 	}
 }
+
+func TestACopiedIdentityIsACriticalGapForAWeek(t *testing.T) {
+	now := time.Now()
+	seen := now.Add(-time.Minute)
+	d := store.DeviceCoverage{LastSeenAt: &seen, HealthReportedAt: &seen, ExtensionOK: true, EnrolledAt: now.Add(-time.Hour)}
+	has := func(d store.DeviceCoverage) *Gap {
+		for _, g := range Derive(d, now, Options{}) {
+			if g.Kind == GapIdentityCopied {
+				return &g
+			}
+		}
+		return nil
+	}
+	if has(d) != nil {
+		t.Fatal("gap without a report")
+	}
+	recent := now.Add(-time.Hour)
+	d.IdentityCopyReportedAt = &recent
+	if g := has(d); g == nil || g.Severity != "critical" {
+		t.Fatalf("recent copy: %+v", g)
+	}
+	old := now.Add(-8 * 24 * time.Hour)
+	d.IdentityCopyReportedAt = &old
+	if has(d) != nil {
+		t.Fatal("a copy not heard from in a week still raised the gap")
+	}
+}

@@ -64,7 +64,15 @@ const (
 	// reached the spool, enforcement that failed open, browser checks made
 	// while the extension could not reach the agent (0403).
 	GapUncheckedActivity = "unchecked_activity"
+	// Two machines report under this device's identity: a VM clone or a
+	// disk image made after enrolment (0404, PRD 32).
+	GapIdentityCopied = "identity_copied"
 )
+
+// identityCopyWindow is how long a copy's last report keeps the gap open.
+// The original keeps beating without the flag, so the gap follows the
+// copy's reports rather than the latest beat.
+const identityCopyWindow = 7 * 24 * time.Hour
 
 // SeverityInfo marks a gap that is a fact worth showing rather than a
 // problem: it is left out of alerts and of the "with gaps" count.
@@ -72,7 +80,7 @@ const SeverityInfo = "info"
 
 // Kinds lists every gap kind in the order they are shown.
 var Kinds = []string{
-	GapSilent, GapNoPolicies, GapCannotBlock, GapPlatformCannotBlock,
+	GapSilent, GapIdentityCopied, GapNoPolicies, GapCannotBlock, GapPlatformCannotBlock,
 	GapInsecure, GapContentRejected, GapUncheckedActivity, GapExtension, GapUserMode, GapOCRUnavailable,
 }
 
@@ -251,6 +259,14 @@ func Derive(d store.DeviceCoverage, now time.Time, opt Options) []Gap {
 			Title:  "Refused the detection content",
 			Detail: "It was sent a content pack that did not verify and is running the detectors built into its agent. On one machine that is a damaged file; on several it is a distribution path someone has interfered with.",
 			Fix:    "Check the content pack on the server, then restart the agent so it fetches the pack again.",
+		})
+	}
+	if d.IdentityCopyReportedAt != nil && now.Sub(*d.IdentityCopyReportedAt) < identityCopyWindow {
+		gaps = append(gaps, Gap{
+			Kind: GapIdentityCopied, Severity: "critical",
+			Title:  "Two machines share this device's identity",
+			Detail: "An agent on another machine is using this device's certificate: the agent's data directory was copied by a VM clone or a disk image made after enrolment. Their events and health are mixed under this one device.",
+			Fix:    "On the copy, stop the agent, delete identity.json in its data directory and enrol it with a new token. For golden images, install the agent without enrolling and enrol each copy at first boot.",
 		})
 	}
 	if g, ok := uncheckedGap(d); ok {
@@ -440,6 +456,8 @@ func Label(kind string) string {
 		return "OCR unavailable"
 	case GapUncheckedActivity:
 		return "activity went unchecked"
+	case GapIdentityCopied:
+		return "identity copied to another machine"
 	}
 	return kind
 }

@@ -53,6 +53,9 @@ var mutatingDeviceRoutes = map[string][]string{
 	// An offline one-time exception code for a device that cannot reach the
 	// server, from the device drawer's "Generate offline code".
 	"exception-code": {"deviceExceptionCode"},
+	// Remote agent removal, from the device drawer's danger action
+	// (deviceActions.ts); admin-only, with a reason.
+	"remove-agent": {"removeAgent"},
 }
 
 func consoleSource(t *testing.T) string {

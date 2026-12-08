@@ -24,7 +24,8 @@ export type GapKind =
   | "cannot_block"
   | "platform_cannot_block"
   | "ocr_unavailable"
-  | "unchecked_activity";
+  | "unchecked_activity"
+  | "identity_copied";
 
 export interface CoverageGap {
   kind: GapKind;
@@ -188,6 +189,7 @@ const GAP_LABELS: Record<GapKind, string> = {
   platform_cannot_block: "macOS cannot block",
   ocr_unavailable: "OCR unavailable",
   unchecked_activity: "unchecked activity",
+  identity_copied: "identity copied",
 };
 
 /** A gap kind in two or three words, for a chip or a count. */
