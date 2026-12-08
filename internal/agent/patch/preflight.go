@@ -169,3 +169,11 @@ func winPower(acLine, flag, pct byte) PowerStatus {
 	}
 	return p
 }
+
+// OnBatteryPower reports whether the machine runs on battery right now. False
+// when the OS does not say, so a desktop or server never counts as busy.
+// Discovery pauses while it is true (Rule 21: no background scan on battery).
+func OnBatteryPower(ctx context.Context) bool {
+	p, err := readPower(ctx)
+	return err == nil && p.HasBattery && !p.OnAC
+}
