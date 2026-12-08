@@ -405,6 +405,8 @@ func New(opt Options) (*Agent, error) {
 		Publisher: findingPublisher{a},
 		Log:       opt.Log,
 		Interval:  opt.Config.ScanInterval,
+		// Rule 21: the background scan waits while the laptop is on battery.
+		Busy: onBatteryCached(time.Minute),
 	})
 	a.software = software.New(software.Options{
 		Lister:    software.DefaultLister(),
@@ -1361,4 +1363,24 @@ func (a *Agent) setEnforcementSuppressed(disabled bool, reason string) {
 		a.log.Info("enforcement re-enabled by the control plane")
 	}
 	a.loop.SetSuppressed(disabled)
+}
+
+// onBatteryCached reports battery power, re-reading it at most once per
+// interval: macOS reads it by running pmset, which the scanner's pause loop
+// must not do on every poll.
+func onBatteryCached(every time.Duration) func() bool {
+	var mu sync.Mutex
+	var at time.Time
+	var last bool
+	return func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if time.Since(at) >= every {
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			last = patchengine.OnBatteryPower(ctx)
+			cancel()
+			at = time.Now()
+		}
+		return last
+	}
 }
