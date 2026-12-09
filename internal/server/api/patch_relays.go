@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -107,5 +108,79 @@ func (s *Server) handleRemovePatchRelay(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	s.auditOn(r, p, "patch.relay_removed", "device", id.String(), nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Device-to-device sharing (0429): per site, every device serves what it has
+// downloaded to the site's other devices.
+
+func (s *Server) handleListPeerSharing(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := s.patchReader(w, r)
+	if !ok {
+		return
+	}
+	sites, err := s.db.PeerSharingSites(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if sites == nil {
+		sites = []store.PeerSharing{}
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"sites": sites})
+}
+
+func (s *Server) handleSetPeerSharing(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	site := strings.TrimSpace(r.PathValue("site"))
+	if site == "" || len(site) > 128 {
+		writeError(w, r, http.StatusBadRequest, "a site name is required")
+		return
+	}
+	var req struct {
+		Port    int `json:"port"`
+		CacheMB int `json:"cache_mb"`
+	}
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	if req.Port == 0 {
+		req.Port = 8743
+	}
+	if req.CacheMB == 0 {
+		req.CacheMB = 4096
+	}
+	if req.Port < 1024 || req.Port > 65535 || req.CacheMB < 256 || req.CacheMB > 1048576 {
+		writeError(w, r, http.StatusBadRequest, "port must be 1024-65535 and the cache 256 MB to 1 TB")
+		return
+	}
+	if err := s.db.SetPeerSharing(r.Context(), p.TenantID, site, req.Port, req.CacheMB, p.Email); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "patch.peer_sharing_on", "site", site, map[string]any{"port": req.Port, "cache_mb": req.CacheMB})
+	writeJSON(w, r, http.StatusOK, map[string]any{"site": site, "port": req.Port, "cache_mb": req.CacheMB})
+}
+
+func (s *Server) handleRemovePeerSharing(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchDeploy)
+	if !ok {
+		return
+	}
+	site := r.PathValue("site")
+	removed, err := s.db.RemovePeerSharing(r.Context(), p.TenantID, site)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if !removed {
+		writeError(w, r, http.StatusNotFound, "sharing is not on for this site")
+		return
+	}
+	s.auditOn(r, p, "patch.peer_sharing_off", "site", site, nil)
 	w.WriteHeader(http.StatusNoContent)
 }

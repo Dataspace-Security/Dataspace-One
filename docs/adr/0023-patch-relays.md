@@ -48,10 +48,20 @@ internet access.
 - The relay keeps the object only if it hashes to its name. Meanwhile, peers
   are told to retry in 20 seconds.
 
+**Device-to-device sharing** (0429, `PUT /api/v1/patch/peer-sharing/{site}`)
+- Turned on per site. Every device at the site then runs the same relay
+  server (its ops document carries `Relay` with `Peer` set) and keeps up to
+  4 GB of what it has downloaded, by default.
+- A device's grant lists up to four random peers that are already past the
+  download for that package, after any designated relay.
+- So the site's first download crosses the internet link, and later ones
+  mostly come from neighbours.
+- The trust and byte checks are the relay's. Peers are not gateways.
+
 ## Consequences and limits
 
-- Devices do not swarm (share with each other): one relay, or a few, per
-  site. The peer-cache answer says so.
+- A peer that evicted the package answers 404 and the next source is used.
+  Peers are chosen by assignment state, not by what is in their caches.
 - A relay's address is the IP it last reported. A relay behind NAT from its
   peers, or one whose address changes, is unreachable until it reports again;
   peers then fall back.

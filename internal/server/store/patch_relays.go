@@ -132,3 +132,85 @@ func (r PatchRelay) RelayURL() string {
 	}
 	return "https://" + net.JoinHostPort(ip.String(), strconv.Itoa(r.Port))
 }
+
+// PeerSharing is one site's device-to-device sharing setting (0429).
+type PeerSharing struct {
+	Site      string    `json:"site"`
+	Port      int       `json:"port"`
+	CacheMB   int       `json:"cache_mb"`
+	UpdatedAt time.Time `json:"updated_at"`
+	UpdatedBy string    `json:"updated_by,omitempty"`
+	// Devices is how many devices report this site.
+	Devices int `json:"devices"`
+}
+
+// SetPeerSharing turns sharing on for a site, or updates it.
+func (db *DB) SetPeerSharing(ctx context.Context, tenantID uuid.UUID, site string, port, cacheMB int, by string) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			insert into patch_peer_sharing (tenant_id, site, port, cache_mb, updated_by)
+			values ($1, $2, $3, $4, $5)
+			on conflict (tenant_id, site) do update
+			set port = excluded.port, cache_mb = excluded.cache_mb, updated_at = now(), updated_by = excluded.updated_by`,
+			tenantID, site, port, cacheMB, by)
+		return err
+	})
+}
+
+// RemovePeerSharing turns sharing off for a site; false when it was off.
+func (db *DB) RemovePeerSharing(ctx context.Context, tenantID uuid.UUID, site string) (bool, error) {
+	var n int64
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `delete from patch_peer_sharing where site = $1`, site)
+		n = tag.RowsAffected()
+		return err
+	})
+	return n > 0, err
+}
+
+// PeerSharingSites lists the sites with sharing on, with how many devices
+// each has.
+func (db *DB) PeerSharingSites(ctx context.Context, tenantID uuid.UUID) ([]PeerSharing, error) {
+	var out []PeerSharing
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select s.site, s.port, s.cache_mb, s.updated_at, s.updated_by,
+			       (select count(*) from patch_endpoints e where e.site = s.site)
+			from patch_peer_sharing s order by s.site`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var p PeerSharing
+			if err := rows.Scan(&p.Site, &p.Port, &p.CacheMB, &p.UpdatedAt, &p.UpdatedBy, &p.Devices); err != nil {
+				return err
+			}
+			out = append(out, p)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// PeerSharingFor is the sharing setting of the device's site; nil when off
+// or the site is not known yet.
+func (db *DB) PeerSharingFor(ctx context.Context, tenantID, deviceID uuid.UUID) (*PeerSharing, error) {
+	var out *PeerSharing
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var p PeerSharing
+		err := tx.QueryRow(ctx, `
+			select s.site, s.port, s.cache_mb
+			from patch_endpoints e join patch_peer_sharing s on s.tenant_id = e.tenant_id and s.site = e.site
+			where e.endpoint_id = $1`, deviceID.String()).Scan(&p.Site, &p.Port, &p.CacheMB)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		out = &p
+		return nil
+	})
+	return out, err
+}

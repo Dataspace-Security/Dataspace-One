@@ -204,7 +204,7 @@ func (s *Service) AuthorizeDownload(ctx context.Context, tenantID, deviceID uuid
 		}
 		// Relays serve any approved package, the vendor-addressed ones
 		// included: a gateway fetches those from the vendor URL.
-		grant.Relays = siteRelays(ctx, tx, deviceID)
+		grant.Relays = append(siteRelays(ctx, tx, deviceID), sitePeers(ctx, tx, deviceID, packageID)...)
 
 		// A presigned URL is a bearer capability, so the number of them one
 		// assignment may mint is capped. The conditional update is the atomic

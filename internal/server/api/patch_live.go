@@ -92,6 +92,9 @@ func (s *Server) patchLiveRoutes() {
 	s.mux.Handle("PUT /api/v1/patch/network-limits/sites/{site}", s.authenticated(s.handleSetSiteNetworkLimit))
 	s.mux.Handle("GET /api/v1/patch/distribution-points", s.authenticated(s.handleListDistributionPoints))
 	s.mux.Handle("GET /api/v1/patch/relays", s.authenticated(s.handleListPatchRelays))
+	s.mux.Handle("GET /api/v1/patch/peer-sharing", s.authenticated(s.handleListPeerSharing))
+	s.mux.Handle("PUT /api/v1/patch/peer-sharing/{site}", s.authenticated(s.handleSetPeerSharing))
+	s.mux.Handle("DELETE /api/v1/patch/peer-sharing/{site}", s.authenticated(s.handleRemovePeerSharing))
 	s.mux.Handle("PUT /api/v1/patch/relays/{device}", s.authenticated(s.handleSetPatchRelay))
 	s.mux.Handle("DELETE /api/v1/patch/relays/{device}", s.authenticated(s.handleRemovePatchRelay))
 	s.mux.Handle("GET /api/v1/patch/peer-cache/{site}", s.authenticated(s.handlePeerCache))
@@ -936,7 +939,22 @@ func (s *Server) handlePeerCache(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	n, err := s.patch.DistributionFetches(r.Context(), tenantID, r.PathValue("site"))
+	site := r.PathValue("site")
+	sites, err := s.db.PeerSharingSites(r.Context(), tenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	for _, ps := range sites {
+		if ps.Site == site {
+			writeJSON(w, r, http.StatusOK, map[string]any{
+				"measured": true, "enabled": true, "port": ps.Port, "cache_mb": ps.CacheMB,
+				"reason": "devices at this site share the packages they have downloaded with each other",
+			})
+			return
+		}
+	}
+	n, err := s.patch.DistributionFetches(r.Context(), tenantID, site)
 	if err != nil {
 		s.patchFail(w, r, err)
 		return
