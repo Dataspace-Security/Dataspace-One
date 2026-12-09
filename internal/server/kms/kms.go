@@ -17,12 +17,19 @@
 // air-gapped private edition, where every dependency is something that has to be
 // vendored, scanned and signed off.
 //
-// AWS KMS is implemented in aws.go (pure HTTP + SigV4, no SDK). Azure Key Vault
-// and PKCS#11 are not built yet. pki.Wrapper is a two-method interface; claiming
-// a backend before it has been run against the real service is the sort of
-// half-support that turns into an escalation in week two of a deployment — AWS
-// ships with httptest coverage and stays Partial in the catalogue until a live
-// Encrypt/Decrypt Check has been run against a customer key.
+// AWS KMS is implemented in aws.go (pure HTTP + SigV4, no SDK), Azure Key
+// Vault and Managed HSM in azure.go and Google Cloud KMS (Cloud HSM keys
+// included) in gcp.go, both plain REST with cloudrest.go. Each is reached
+// through a circuit breaker (internal/server/breaker). There is no in-process
+// PKCS#11 provider: every Go PKCS#11 binding loads the vendor's C module
+// through cgo, which the static, cross-compiled server does not use; an HSM
+// is reached through one of these key managers in front of it instead
+// (docs/deploy/HSM.md). pki.Wrapper is a two-method interface; claiming a
+// backend before it has been run against the real service is the sort of
+// half-support that turns into an escalation in week two of a deployment —
+// the cloud providers ship with httptest coverage and stay Partial in the
+// catalogue until a live Encrypt/Decrypt Check has been run against a
+// customer key.
 package kms
 
 import (
