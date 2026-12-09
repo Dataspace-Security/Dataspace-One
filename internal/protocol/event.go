@@ -87,6 +87,12 @@ type Object struct {
 	SHA256       string `json:"sha256,omitempty"`
 	Fuzzy        string `json:"fuzzy,omitempty"`
 	DetectedType string `json:"detected_type,omitempty"`
+	// TrueType is what the file's bytes show it to be (extract.TrueTypes),
+	// whatever it is called; empty when the endpoint could not tell or did
+	// not look. Disguised is true when the name claims a different type
+	// (PRD 37). Both are facts about the file, never its content.
+	TrueType  string `json:"true_type,omitempty"`
+	Disguised bool   `json:"disguised,omitempty"`
 }
 
 // Destination is where the data was going. Which fields are set depends on

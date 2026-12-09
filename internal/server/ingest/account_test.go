@@ -16,3 +16,17 @@ func TestDestinationAccountKeepsOnlyTheTwoWords(t *testing.T) {
 		}
 	}
 }
+
+// TestTrueTypeKeepsOnlyTheAgentsVocabulary: the type a file's bytes show
+// (PRD 37) is a word from a closed list; anything else is dropped rather
+// than stored, so the column never carries free text an endpoint chose.
+func TestTrueTypeKeepsOnlyTheAgentsVocabulary(t *testing.T) {
+	for in, want := range map[string]string{
+		"xlsx": "xlsx", "EXE": "exe", " pdf ": "pdf",
+		"": "", "spreadsheet": "", "xlsx; drop table": "",
+	} {
+		if got := trueType(in); got != want {
+			t.Errorf("trueType(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

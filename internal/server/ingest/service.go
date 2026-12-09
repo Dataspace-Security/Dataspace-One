@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/extract"
 	"github.com/dataspace-security/dssone/internal/policy"
 	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/secretdet"
@@ -704,6 +705,8 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		ObjectSize:         ev.Object.Size,
 		ObjectSHA256:       truncate(ev.Object.SHA256, 128),
 		DetectedType:       truncate(ev.Object.DetectedType, MaxStringLen),
+		TrueType:           trueType(ev.Object.TrueType),
+		Disguised:          ev.Object.Disguised,
 		DestinationKind:    truncate(strings.ToLower(ev.Destination.Kind), MaxStringLen),
 		DestinationDetail:  destinationDetail(ev.Destination),
 		DestinationVID:     protocol.NormaliseUSBID(ev.Destination.VID),
@@ -1154,6 +1157,17 @@ func destinationAccount(raw string) string {
 	switch a := strings.ToLower(strings.TrimSpace(raw)); a {
 	case policy.AccountPersonal, policy.AccountCorporate:
 		return a
+	}
+	return ""
+}
+
+// trueType keeps only a type from the agent's closed vocabulary
+// (extract.TrueTypes): anything else an endpoint sends is dropped rather
+// than stored, so the column only ever says something a policy could match.
+func trueType(raw string) string {
+	t := strings.ToLower(strings.TrimSpace(raw))
+	if extract.KnownTrueType(t) {
+		return t
 	}
 	return ""
 }

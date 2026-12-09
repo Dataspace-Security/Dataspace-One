@@ -76,6 +76,14 @@ type Input struct {
 	// when the file carries none, which is every file on Linux.
 	SourceDomains []string
 
+	// TrueType is the file's type as its bytes show it
+	// (internal/extract.TrueType), "" when the endpoint could not tell.
+	// Disguised is whether the file's name claims a different type; nil when
+	// that could not be decided (no type, or an extension that makes no
+	// claim is false, not nil -- see the decision loop).
+	TrueType  string
+	Disguised *bool
+
 	// identityDomains is the bundle's IdentityDomains, set by Evaluate so a
 	// subject compares the reported user under the workspace's mapping
 	// (IdentityMatches). Unexported: the bundle decides it, not the caller.
@@ -421,6 +429,8 @@ func (c Condition) eval(in Input) bool {
 	case c.Before != nil:
 		// An input with no time cannot be said to be before anything.
 		return !in.At.IsZero() && in.At.Before(*c.Before)
+	case c.File != nil:
+		return c.File.matches(in)
 	}
 	// An empty condition matches nothing. The alternative — matching
 	// everything — turns a malformed policy into a fleet-wide block.
@@ -510,6 +520,23 @@ func (d DataCondition) matches(in Input) bool {
 	}
 	return d.Label != "" || d.Detector != "" || d.Dataset != "" || d.Fingerprint != "" ||
 		len(d.SourceDomains) > 0
+}
+
+// matches reports whether the file's detected type, and whether its name
+// disguises it, are what the selector asks for. Unknown never matches.
+func (f FileSel) matches(in Input) bool {
+	if len(f.TrueTypes) == 0 && f.Disguised == nil {
+		return false
+	}
+	if len(f.TrueTypes) > 0 && !containsFold(f.TrueTypes, in.TrueType) {
+		return false
+	}
+	if f.Disguised != nil {
+		if in.Disguised == nil || *in.Disguised != *f.Disguised {
+			return false
+		}
+	}
+	return true
 }
 
 func (s *Subject) empty() bool {

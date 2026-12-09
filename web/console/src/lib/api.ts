@@ -559,6 +559,10 @@ export interface EventRow {
   answered_by_timeout?: boolean;
   /** Set when an image was over the read cap: "the file was not read". */
   detected_type?: string;
+  /** What the file's bytes show it to be, whatever it is called (PRD 37). */
+  true_type?: string;
+  /** The file's name claims a different type from its content. */
+  disguised?: boolean;
   /** A redact_content or sanitize_attachment action actually rewrote the
    *  content that left the endpoint -- not merely that the policy asked for
    *  it. A policy can pair either with block and still have nothing to
