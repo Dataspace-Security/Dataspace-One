@@ -60,6 +60,18 @@ func TestPrinterAllowListAndWatermark(t *testing.T) {
 	}
 }
 
+// A simulated policy shows nothing, so it draws no watermark; notify and
+// enforce keep it.
+func TestASimulatedWatermarkIsNotDrawn(t *testing.T) {
+	p := Policy{Name: "mark", Action: Action{Verdict: Log, Watermark: true}}
+	if ApplyStage(p, StageSimulate).Action.Watermark {
+		t.Error("simulate kept the watermark")
+	}
+	if !ApplyStage(p, StageNotify).Action.Watermark || !ApplyStage(p, StageEnforce).Action.Watermark {
+		t.Error("notify or enforce lost the watermark")
+	}
+}
+
 func TestPrintFactsChangeTheCacheKey(t *testing.T) {
 	a := printIn("HP-1", false, 5, 5)
 	for _, b := range []Input{printIn("HP-2", false, 5, 5), printIn("HP-1", true, 5, 5),

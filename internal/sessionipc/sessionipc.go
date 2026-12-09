@@ -38,6 +38,10 @@ const (
 const (
 	TypeCopy    = "copy"    // helper -> agent
 	TypeVerdict = "verdict" // agent -> helper
+	// TypeWatermark tells the helper what to show across the screen
+	// (Message.Watermark), or to show nothing; sent when the connection
+	// opens and whenever it changes.
+	TypeWatermark = "watermark" // agent -> helper
 )
 
 // Message is one line either way.
@@ -52,12 +56,27 @@ type Message struct {
 	// Foreground is the executable that had input focus when the copy was
 	// noticed: a desktop AI client makes it an ai_prompt observation.
 	Foreground string `json:"foreground,omitempty"`
+	// Target is set when the copy is offered again because focus moved to
+	// a Remote Desktop client: the executable about to receive a paste
+	// into the remote session.
+	Target string `json:"target,omitempty"`
+	// Remote says the helper's own session is a Remote Desktop session (the
+	// person is connected from elsewhere), so whatever is copied can be
+	// pasted on the client.
+	Remote bool `json:"remote,omitempty"`
+	// Image says the clipboard holds an image and no text: a screen capture
+	// copied to the clipboard (Print Screen, a snipping tool). Its pixels
+	// are not sent.
+	Image bool `json:"image,omitempty"`
 
 	// verdict
 	Block bool `json:"block,omitempty"`
 	// Notice is what to tell the person on a block: the policy author's
 	// message when there is one.
 	Notice string `json:"notice,omitempty"`
+
+	// watermark: who and which device, shown with the time; empty hides it.
+	Watermark string `json:"watermark,omitempty"`
 }
 
 // Conn reads and writes messages on one connection.
