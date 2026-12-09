@@ -830,6 +830,10 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 	// exact content, set by the agent itself on a later attempt of the same
 	// operation -- never by anything the first attempt could assert about
 	// itself.
+	if obs.MonitorOnly {
+		// Nothing on this path can stop it (collector.Observation.MonitorOnly).
+		applied = false
+	}
 	switch verdict.Verdict {
 	case policy.Warn:
 		applied = false

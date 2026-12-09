@@ -1431,6 +1431,7 @@ var validPolicyChannels = map[policy.Channel]bool{
 	policy.AIPrompt: true, policy.AIResponse: true, policy.FIM: true,
 	policy.File: true, policy.CodePush: true,
 	policy.Bluetooth: true, policy.Messaging: true,
+	policy.RDP: true, policy.FileTransfer: true,
 }
 
 // policyChannelNames lists validPolicyChannels for an error message.

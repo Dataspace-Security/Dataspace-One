@@ -107,12 +107,12 @@ describe("the enforcement table", () => {
     for (const os of OSES) expect(outcome(e[os], "block")).toBe("enforced");
   });
 
-  it("stops Bluetooth and messaging-app sends on Linux only", () => {
-    for (const ch of ["bluetooth", "messaging"]) {
+  it("stops app-channel sends on Linux and only records them on Windows and macOS", () => {
+    for (const ch of ["bluetooth", "messaging", "rdp", "file_transfer"]) {
       const e = enforcementFor(ch)!;
       expect(outcome(e.linux, "block")).toBe("enforced");
-      expect(outcome(e.windows, "block")).toBe("none");
-      expect(outcome(e.macos, "block")).toBe("none");
+      expect(outcome(e.windows, "block")).toBe("recorded");
+      expect(outcome(e.macos, "block")).toBe("recorded");
     }
   });
 

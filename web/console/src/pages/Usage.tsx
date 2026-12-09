@@ -74,6 +74,8 @@ const CHANNEL_LABELS: Record<string, string> = {
   screenshot: "Screenshot",
   bluetooth: "Bluetooth",
   messaging: "Messaging apps",
+  rdp: "Remote Desktop",
+  file_transfer: "File transfer",
   usb: "USB",
 };
 

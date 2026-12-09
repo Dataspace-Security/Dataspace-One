@@ -2611,9 +2611,7 @@ export const api = {
   /** Every status change, who made it and why, and where it may go next
    *  (the server's transition table). */
   incidentStatusHistory: (id: string) =>
-    request<IncidentStatusHistory>(
-      `/api/v1/incidents/${id}/status-history`,
-    ),
+    request<IncidentStatusHistory>(`/api/v1/incidents/${id}/status-history`),
 
   /** The events of one user action (PRD 50 correlation id), oldest first. */
   correlatedEvents: (correlationId: string) =>
@@ -5905,9 +5903,11 @@ export const EVENT_CHANNELS = [
   "email",
   "file",
   "fim",
+  "file_transfer",
   "messaging",
   "network_share",
   "print",
+  "rdp",
   "removable",
   "screenshot",
   "usb",

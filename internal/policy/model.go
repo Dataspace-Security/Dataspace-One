@@ -79,6 +79,14 @@ const (
 	// Signal, Telegram, WhatsApp, Zoom...) opens to upload. The destination
 	// is the app's service, by name.
 	Messaging Channel = "messaging"
+	// RDP is data crossing a Remote Desktop session: text copied into or out
+	// of it through the session's clipboard, a local file read by the RDP
+	// client for a redirected drive, or a copy to \\tsclient on the host.
+	// The destination is the remote session.
+	RDP Channel = "rdp"
+	// FileTransfer is a file a file-transfer client (FileZilla, WinSCP,
+	// sftp, scp, Cyberduck...) opens to send to a server.
+	FileTransfer Channel = "file_transfer"
 )
 
 // Names reports whether an enabled policy in b names channel c explicitly.
