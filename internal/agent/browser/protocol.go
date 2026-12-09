@@ -300,6 +300,11 @@ type Response struct {
 	// device" page, which the message links to. Empty when none is
 	// published; already checked to be https (decision.noticeURL).
 	NoticeURL string `json:"notice_url,omitempty"`
+	// ProductName and BrandColor are the workspace's own branding (PRD 15)
+	// for the prompt; empty means the prompt's own wording and colour.
+	// Already checked to be plain text and #rrggbb (decision.branding).
+	ProductName string `json:"product_name,omitempty"`
+	BrandColor  string `json:"brand_color,omitempty"`
 
 	// Notices answers KindNotices: what to tell the person about their
 	// exception requests, each once.

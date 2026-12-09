@@ -320,3 +320,47 @@ func Effective(role string, custom []string, elevated bool) Set {
 	}
 	return s
 }
+
+// JITGrantable reports whether a just-in-time grant (PRD 16) may add p: any
+// known permission except the governance acts an elevation must never
+// carry -- changing who is privileged (rbac.manage), reconfiguring approvals
+// (approval.configure) and the break-glass acts -- so a JIT grant can neither
+// widen nor extend itself, exactly as Effective keeps break-glass from doing.
+// approval.decide is refused too: a JIT grant goes through approvals, and a
+// grant that let its holder decide other people's grants would let two
+// people take turns approving each other into anything.
+func JITGrantable(p Permission) bool {
+	if !Known(p) {
+		return false
+	}
+	return p != ApprovalConfigure && p != RBACManage && p != ApprovalDecide &&
+		!strings.HasPrefix(string(p), breakglassPrefix)
+}
+
+// JITRolePermissions is what a just-in-time grant of a built-in role adds:
+// the role's set, less what JITGrantable refuses. Owner is never a JIT
+// target; an unknown role adds nothing.
+func JITRolePermissions(role string) []Permission {
+	if role == builtinOwner || !IsBuiltIn(role) {
+		return nil
+	}
+	var out []Permission
+	for p := range BuiltIn(role) {
+		if JITGrantable(p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// WithJIT adds just-in-time permissions to a computed set, each checked
+// against JITGrantable again here so a stored grant that names a governance
+// act (written before a rule changed, or by hand) still adds nothing.
+func WithJIT(s Set, perms []Permission) Set {
+	for _, p := range perms {
+		if JITGrantable(p) {
+			s[p] = struct{}{}
+		}
+	}
+	return s
+}

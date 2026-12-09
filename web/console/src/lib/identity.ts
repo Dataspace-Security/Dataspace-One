@@ -36,7 +36,14 @@ export interface SessionMfa {
 declare module "./api" {
   interface SessionInfo {
     auth_method?:
-      "oidc" | "saml" | "otp" | "passkey" | "token" | "recovery" | "google";
+      | "oidc"
+      | "saml"
+      | "otp"
+      | "passkey"
+      | "token"
+      | "recovery"
+      | "google"
+      | "ldap";
     mfa?: SessionMfa;
     /** 0 or absent: no idle timeout. */
     idle_timeout_seconds?: number;

@@ -311,6 +311,8 @@ func ActionPhrase(action string) string {
 		return "start an unattended remote session"
 	case store.ChangeActionBreakGlassActivate:
 		return "take break-glass access"
+	case store.ChangeActionJITAccess:
+		return "take time-boxed just-in-time access"
 	case store.ChangeActionRoleGrantAdmin:
 		return "make someone an Owner or Admin"
 	case store.ChangeActionIntegrationChange:

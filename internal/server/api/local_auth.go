@@ -50,6 +50,17 @@ func (s *Server) handleLocalLogin(w http.ResponseWriter, r *http.Request) {
 	v := auth.NewLocalVerifier(s.db, nil)
 	principal, err := v.Verify(r.Context(), email, req.Password)
 	if err != nil {
+		if tenant, tErr := s.db.SoleTenant(r.Context()); tErr == nil {
+			rec := signInRecord{TenantID: tenant.ID, Email: email, Method: store.AuthMethodLocal,
+				Result: store.SignInFailure, Reason: "wrong email or password"}
+			if errors.Is(err, auth.ErrLockedOut) {
+				rec.Result, rec.Reason = store.SignInLocked, "account locked after repeated failures"
+			}
+			if u, uErr := s.db.UserByEmail(r.Context(), tenant.ID, email); uErr == nil {
+				rec.UserID = &u.ID
+			}
+			s.recordSignIn(r, rec)
+		}
 		if errors.Is(err, auth.ErrLockedOut) {
 			if tenant, tErr := s.db.SoleTenant(r.Context()); tErr == nil && s.notify != nil {
 				s.notify.Emit(r.Context(), tenant.ID, notify.PatchSignInFlood, notify.Payload{

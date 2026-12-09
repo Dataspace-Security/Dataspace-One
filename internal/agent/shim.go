@@ -186,6 +186,8 @@ func (d browserDecider) wrap(result decision.Result) browser.Result {
 		PolicyLink:       result.Explain.PolicyLink,
 		Coaching:         result.Explain.Coaching,
 		NoticeURL:        result.Explain.NoticeURL,
+		ProductName:      result.Explain.ProductName,
+		BrandColor:       result.Explain.BrandColor,
 	}
 }
 

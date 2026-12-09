@@ -113,6 +113,10 @@ type authMethods struct {
 	// LocalAuth reports whether local email+password authentication is
 	// available (private on-prem deployments only).
 	LocalAuth bool `json:"local_auth,omitempty"`
+	// LDAP is whether directory (LDAP / Active Directory) sign-in is on for
+	// the named tenant (ldap_signin.go): the sign-in page then offers a
+	// username-and-password form that checks with the directory.
+	LDAP bool `json:"ldap,omitempty"`
 }
 
 // handleAuthMethods tells the sign-in page what to offer.
@@ -173,6 +177,13 @@ func (s *Server) handleAuthMethods(w http.ResponseWriter, r *http.Request) {
 		if a, err := s.db.TenantAccountBySlug(r.Context(), slug); err == nil &&
 			a.OTPFallbackUntil != nil && a.OTPFallbackUntil.After(time.Now()) {
 			methods.OTPFallbackUntil = a.OTPFallbackUntil
+		}
+	}
+	if slug != "" {
+		if id, err := s.db.TenantIDBySlug(r.Context(), slug); err == nil {
+			if cfg, err := s.db.LDAPSignIn(r.Context(), id); err == nil && cfg.Enabled {
+				methods.LDAP = true
+			}
 		}
 	}
 	// Local email+password authentication is available on private (single-tenant)

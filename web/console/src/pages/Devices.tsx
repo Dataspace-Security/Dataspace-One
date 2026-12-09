@@ -1,5 +1,7 @@
 import { Fragment, useContext, useState, type ReactNode } from "react";
 import { Link, Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { OrgFilter, hasOrgFilter } from "../components/OrgFilter";
+import { orgQuery, type OrgAssignment } from "../lib/platformGaps";
 import {
   ArrowDown,
   ArrowUp,
@@ -170,10 +172,14 @@ export function Devices({
   session: SessionInfo;
   onUnauthenticated: () => void;
 }) {
-  const devices = useAsync(() => api.devices(), [], {
-    refreshMs: 30_000,
-    onUnauthenticated,
-  });
+  // The tenant structure as filter dimensions (PRD 15): the server
+  // narrows the list, so counts and export follow the filter.
+  const [org, setOrg] = useState<OrgAssignment>({});
+  const devices = useAsync(
+    () => (hasOrgFilter(org) ? api.devices(orgQuery(org)) : api.devices()),
+    [org],
+    { refreshMs: 30_000, onUnauthenticated },
+  );
   // Polled with the device list. It was read once on arrival, so Refresh, the
   // 30-second poll and a retire or reinstate all updated the rows and left the
   // quarantine badges and the header count as they were until a full reload.
@@ -394,7 +400,9 @@ export function Devices({
       setPending(undefined);
     } catch (err) {
       setError(
-        err instanceof Error ? err.message : "Could not ask the agent to uninstall",
+        err instanceof Error
+          ? err.message
+          : "Could not ask the agent to uninstall",
       );
     } finally {
       setBusy(undefined);
@@ -933,6 +941,7 @@ export function Devices({
         }
         actions={
           <div className="flex gap-2">
+            <OrgFilter value={org} onChange={setOrg} />
             {phone ? (
               // RESPONSIVE §2: below 640 the secondary action folds into ⋯.
               <DropdownMenu>

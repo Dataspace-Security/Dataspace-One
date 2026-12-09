@@ -216,6 +216,12 @@ var tenantScopedTables = []string{
 	// Report packs and the audit export cursor (0353-0356).
 	"report_pack_attestations", "report_profiles", "report_profile_versions",
 	"audit_export_checkpoints", "report_pack_redaction",
+	// Platform gaps (0530-0536): LDAP sign-in, the sign-in history,
+	// just-in-time grants, tenant structure, quotas and branding, OAuth
+	// clients, and the event stream's consumers and outbox.
+	"tenant_ldap_signin", "signin_events", "jit_grants", "org_units",
+	"tenant_quotas", "tenant_branding", "oauth_clients",
+	"stream_consumers", "stream_outbox",
 }
 
 func pgCode(err error) string {

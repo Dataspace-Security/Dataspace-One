@@ -735,6 +735,11 @@ func (db *DB) PendingRetrievalFor(ctx context.Context, tenantID, deviceID, id uu
 func (db *DB) CompleteRetrieval(ctx context.Context, tenantID, deviceID, id uuid.UUID, size int64, sum string, sealed []byte) (FileRetrieval, error) {
 	var out FileRetrieval
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// The workspace's storage quota (0534): a retrieved file is bytes
+		// this server keeps on the workspace's behalf.
+		if err := CheckStorageQuotaTx(ctx, tx, int64(len(sealed))); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `
 			update file_retrievals
 			set status = 'uploaded', size_bytes = $4, sha256 = $5, content_sealed = $6, uploaded_at = now(), error = null
@@ -750,7 +755,7 @@ func (db *DB) CompleteRetrieval(ctx context.Context, tenantID, deviceID, id uuid
 			where f.tenant_id = $1 and f.id = $2`, tenantID, id))
 		return err
 	})
-	if errors.Is(err, ErrRetrievalNotFound) {
+	if errors.Is(err, ErrRetrievalNotFound) || errors.Is(err, ErrQuota) {
 		return FileRetrieval{}, err
 	}
 	if err != nil {

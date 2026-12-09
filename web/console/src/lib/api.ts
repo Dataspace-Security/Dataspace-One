@@ -803,6 +803,10 @@ export interface Device {
   /** The uninstall tombstone: when the agent reported it was removed with the
    *  uninstall code. Null for a device still in the fleet. Cleared by a later
    *  heartbeat or a re-enrolment. */
+  /** Its place in the tenant structure (PRD 15), null when unassigned. */
+  BusinessUnitID?: string | null;
+  DepartmentID?: string | null;
+  LocationID?: string | null;
   UninstalledAt?: string | null;
 
   /**
@@ -2796,10 +2800,11 @@ export const api = {
     ).then((r) => r.edges ?? []);
   },
 
-  devices: () =>
-    request<{ devices: Device[] | null }>("/api/v1/devices").then(
-      (r) => r.devices ?? [],
-    ),
+  /** query narrows by the tenant structure (lib/platformGaps orgQuery). */
+  devices: (query?: string) =>
+    request<{ devices: Device[] | null }>(
+      "/api/v1/devices" + (query ? "?" + query : ""),
+    ).then((r) => r.devices ?? []),
 
   /**
    * One device, plus how many live certificates it currently holds -- the

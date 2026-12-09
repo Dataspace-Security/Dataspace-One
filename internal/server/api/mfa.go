@@ -167,6 +167,11 @@ func (s *Server) markMFA(r *http.Request, p tenancy.Principal, method string) (t
 	if err := s.db.MarkSessionMFA(r.Context(), p.TenantID, p.SessionID, method, now); err != nil {
 		return time.Time{}, err
 	}
+	// "MFA used" on the sign-in history row of the sign-in this completes
+	// (0531). Best effort, like the row itself.
+	if err := s.db.MarkSignInMFA(r.Context(), p.TenantID, p.SessionID, method, now); err != nil {
+		s.log.Warn("could not stamp the sign-in's second factor", "err", err)
+	}
 	return now.Add(stepUpWindow), nil
 }
 

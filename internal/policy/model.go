@@ -705,6 +705,20 @@ type Bundle struct {
 	// the workspace excludes nothing, so such a bundle is byte-identical to
 	// one cut before this field existed.
 	MonitoringExclusions *MonitoringScope `json:"monitoring_exclusions,omitempty"`
+	// Branding is the workspace's own product name and colour (PRD 15),
+	// shown on the prompts its people see on their devices instead of
+	// "DSS ONE". Nil (omitted) when the workspace set none, so such a
+	// bundle is byte-identical to one cut before this field existed; an
+	// older agent ignores it.
+	Branding *Branding `json:"branding,omitempty"`
+}
+
+// Branding is Bundle.Branding. Both fields are checked by the server when
+// saved (store.PutBranding) and again by whatever renders them: a product
+// name is plain text, a colour is #rrggbb or ignored.
+type Branding struct {
+	ProductName string `json:"product_name,omitempty"`
+	Color       string `json:"color,omitempty"`
 }
 
 // CoachingSettings is Bundle.Coaching.

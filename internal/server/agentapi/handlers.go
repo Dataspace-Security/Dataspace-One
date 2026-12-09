@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/protocol"
@@ -69,6 +70,11 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 			// WWW-Authenticate challenge, and a bad token should not make an
 			// installer retry a prompt loop.
 			writeError(w, http.StatusForbidden, "enrollment rejected")
+			return
+		}
+		if errors.Is(err, enrollment.ErrDeviceQuota) {
+			// The installer shows this sentence: it names the quota.
+			writeError(w, http.StatusForbidden, strings.TrimPrefix(err.Error(), enrollment.ErrDeviceQuota.Error()+": "))
 			return
 		}
 		s.log.Error("enrollment failed", "err", err)
