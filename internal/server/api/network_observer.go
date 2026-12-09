@@ -38,3 +38,18 @@ func (s *Server) handleSetNetworkObserver(w http.ResponseWriter, r *http.Request
 	s.auditOn(r, p, "device.network_observer", "device", deviceID.String(), map[string]any{"on": in.On})
 	writeJSON(w, r, http.StatusOK, map[string]any{"network_observer": in.On})
 }
+
+// GET /api/v1/discovery/network-observers (admin): the devices reporting
+// their local network.
+func (s *Server) handleListNetworkObservers(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	out, err := s.db.ListNetworkObservers(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"observers": out})
+}
