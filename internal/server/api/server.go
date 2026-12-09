@@ -1125,6 +1125,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/v1/platform/tenants", s.handlePlatformListTenants)
 	s.mux.HandleFunc("GET /api/v1/platform/tenants/{slug}", s.handlePlatformGetTenant)
 	s.mux.HandleFunc("PUT /api/v1/platform/tenants/{slug}/plan", s.handlePlatformSetPlan)
+	s.mux.HandleFunc("POST /api/v1/platform/tenants/{slug}/trial", s.handlePlatformExtendTrial)
 	s.mux.HandleFunc("PUT /api/v1/platform/tenants/{slug}/pricing", s.handlePlatformSetPricing)
 	s.mux.HandleFunc("DELETE /api/v1/platform/tenants/{slug}/pricing", s.handlePlatformClearPricing)
 	s.mux.HandleFunc("POST /api/v1/platform/tenants/{slug}/enter", s.handlePlatformEnterTenant)

@@ -159,6 +159,7 @@ export function TenantSheet({
         ) : (
           <>
             <Subscription t={t} busy={busy} act={act} />
+            <TrialExtension t={t} busy={busy} act={act} />
             <Pricing
               t={t}
               list={catalogue.data?.features ?? []}
@@ -290,6 +291,85 @@ function Subscription({
           }
         >
           Save subscription
+        </button>
+      </div>
+    </Section>
+  );
+}
+
+/* --- Trial extension ------------------------------------------------------ */
+
+/** The days an operator can choose from; any 1-90 is accepted by the API. */
+const TRIAL_DAYS = [7, 14, 30];
+
+/**
+ * More trial time for a workspace on a trial (live or ended) or one that
+ * cancelled: the days are added to the later of today and its current trial
+ * end, and a console that went read-only when the trial ended is writable
+ * again. A paying workspace is not offered it. Needs a reason; audited.
+ */
+export function TrialExtension({
+  t,
+  busy,
+  act,
+}: {
+  t: PlatformTenantDetail;
+  busy: boolean;
+  act: Act;
+}) {
+  const [days, setDays] = useState(14);
+  const [reason, setReason] = useState("");
+  if (t.plan !== "trial" && t.plan !== "cancelled") return null;
+  const ended = !!t.trial_ends_at && new Date(t.trial_ends_at).getTime() <= Date.now();
+  const status =
+    t.plan === "cancelled"
+      ? "Cancelled."
+      : t.trial_ends_at
+        ? `${ended ? "Trial ended" : "Trial ends"} ${absoluteTime(t.trial_ends_at)}.`
+        : "Trial with no end date.";
+  return (
+    <Section
+      title="Trial"
+      note={`${status} Extending adds the days to the later of today and the current end, and makes a read-only console writable again.`}
+    >
+      <div className="platform-form-row">
+        <div className="field">
+          <label htmlFor="trial-days">Extend by</label>
+          <select
+            id="trial-days"
+            className="select"
+            value={days}
+            onChange={(e) => setDays(Number(e.target.value))}
+          >
+            {TRIAL_DAYS.map((d) => (
+              <option key={d} value={d}>
+                {d} days
+              </option>
+            ))}
+          </select>
+        </div>
+        <div className="field">
+          <label htmlFor="trial-reason">Reason</label>
+          <Input
+            id="trial-reason"
+            value={reason}
+            placeholder="e.g. customer still evaluating"
+            onChange={(e) => setReason(e.target.value)}
+          />
+        </div>
+      </div>
+      <div className="platform-actions">
+        <button
+          type="button"
+          className={buttonVariants({ variant: "default", size: "sm" })}
+          disabled={busy || !reason.trim()}
+          onClick={() =>
+            void act(`Trial extended by ${days} days.`, () =>
+              platformApi.extendTrial(t.slug, days, reason.trim()),
+            ).then(() => setReason(""))
+          }
+        >
+          Extend trial
         </button>
       </div>
     </Section>
