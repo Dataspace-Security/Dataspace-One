@@ -69,8 +69,8 @@ func catalogueMethods(p Package) (CatalogueMethods, bool) {
 		m.Discovery = "The Windows uninstall inventory, by display name and version."
 		m.Deploy = "The vendor executable."
 		m.Verify = "The display name and version are read from that inventory." + verifyNotExit
-	case "deb", "rpm":
-		m.Discovery = "The Linux package list (dpkg or rpm name and version)."
+	case "deb", "rpm", "apk", "pacman":
+		m.Discovery = "The Linux package list (dpkg, rpm, apk or pacman name and version)."
 		m.Deploy = "The package's own installer."
 		m.Verify = "The package name and version are read from that list." + verifyNotExit
 	case "pkg":

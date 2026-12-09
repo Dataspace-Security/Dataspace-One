@@ -43,6 +43,23 @@ type VendorSignature struct {
 	CheckedAt string `json:"checked_at"`
 }
 
+// KindApk and KindPacman are Alpine and Arch Linux packages, installed from
+// the internal repository like deb and rpm (apk add / pacman -U on the file).
+const (
+	KindApk    = "apk"
+	KindPacman = "pacman"
+)
+
+// IsLinuxPackage is a kind the Linux package list proves: deb, rpm, apk or
+// pacman, all matched by package name and version.
+func IsLinuxPackage(kind string) bool {
+	switch kind {
+	case "deb", "rpm", KindApk, KindPacman:
+		return true
+	}
+	return false
+}
+
 type Package struct {
 	PackageID   string `json:"package_id"`
 	Title       string `json:"title"`
@@ -218,7 +235,7 @@ func (m *Manifest) ValidateSchema(now time.Time) error {
 			if p.PackageName != "" && !displayNameRe.MatchString(p.PackageName) {
 				add("%s.package_name for msi must be a display name like \"Google Chrome\"", pfx)
 			}
-		case "deb", "rpm":
+		case "deb", "rpm", KindApk, KindPacman:
 			wantOS = "linux"
 			if !pkgNameRe.MatchString(p.PackageName) || strings.TrimSpace(p.Version) == "" {
 				add("%s: %s packages need package_name and version", pfx, p.Kind)
@@ -252,7 +269,7 @@ func (m *Manifest) ValidateSchema(now time.Time) error {
 				add("%s: agent packages need a version like 1.2.3", pfx)
 			}
 		default:
-			add("%s.kind must be msu, msi, exe, portable, msix, driver, firmware, feature, deb, rpm, pkg or agent", pfx)
+			add("%s.kind must be msu, msi, exe, portable, msix, driver, firmware, feature, deb, rpm, apk, pacman, pkg or agent", pfx)
 		}
 		if err := exeBlockMisuse(&p); err != nil {
 			add("%s: %v", pfx, err)
