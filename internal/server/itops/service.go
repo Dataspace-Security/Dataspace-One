@@ -150,7 +150,22 @@ func (s *Service) Document(ctx context.Context, tenantID, deviceID uuid.UUID) (p
 			RemoteConnect:   on(protocol.CapabilityRemoteConnect),
 			ScriptExecution: on(protocol.CapabilityScriptExecution),
 			FIM:             on(protocol.CapabilityFIM),
+			AppControl:      on(protocol.CapabilityAppControl),
 		},
+	}
+	if doc.Capabilities.AppControl {
+		rules, err := s.db.ListAppRules(ctx, tenantID)
+		if err != nil {
+			return protocol.SignedOpsSettings{}, err
+		}
+		ac := &protocol.AppControlSettings{
+			Mode:  AppControlOptionsOf(st.Capabilities[protocol.CapabilityAppControl].Options).Mode,
+			Rules: make([]protocol.AppRule, 0, len(rules)),
+		}
+		for _, r := range rules {
+			ac.Rules = append(ac.Rules, protocol.AppRule{ID: r.ID.String(), Match: r.Match, Value: r.Value})
+		}
+		doc.AppControl = ac
 	}
 	if doc.Capabilities.FIM {
 		doc.FIM = protocol.FIMSettings{Enabled: true,

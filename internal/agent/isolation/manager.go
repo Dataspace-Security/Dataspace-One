@@ -237,6 +237,18 @@ func (m *Manager) Settings() Settings {
 	return Settings{OrgName: m.doc.OrgName, Capabilities: m.doc.Capabilities, FIM: m.doc.FIM}
 }
 
+// AppControl returns the held document's app-control list (nil while the
+// capability is off) and the document's issue time, which changes whenever
+// the list might have.
+func (m *Manager) AppControl() (*protocol.AppControlSettings, time.Time) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.doc == nil || !m.doc.Capabilities.AppControl {
+		return nil, time.Time{}
+	}
+	return m.doc.AppControl, m.doc.IssuedAt
+}
+
 // Capabilities is Settings().Capabilities.
 func (m *Manager) Capabilities() protocol.OpsCapabilities { return m.Settings().Capabilities }
 

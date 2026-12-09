@@ -48,6 +48,7 @@ import {
   Building2,
   Handshake,
   Layers,
+  Ban,
 } from "lucide-react";
 import type { OnboardingState } from "./api";
 
@@ -333,6 +334,15 @@ export const SECTIONS: readonly NavSection[] = [
         roles: ADMINS,
         group: "People & sign-in",
         hint: "Identity provider, allowed domains, two-step codes.",
+      },
+      {
+        // 0420: app control -- applications stopped when they start.
+        to: "/settings/app-control",
+        label: "App control",
+        icon: Ban,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "Applications stopped or recorded when they start.",
       },
       {
         // 0415: percentage rollout -- how much of the fleet each ring holds.

@@ -81,6 +81,29 @@ var Catalogue = []Info{
 			"Changes are grouped per file per day, package updates are set aside, and you get a daily summary.",
 		Permissions: []rbac.Permission{rbac.FIMView},
 	},
+	{
+		Name: protocol.CapabilityAppControl, Label: "App control",
+		Description: "Stop listed applications from starting, matched by file hash, path or name. " +
+			"Start in audit mode to see what a list would stop before it blocks. Enforced on Linux; " +
+			"Windows and macOS record only until their kernel hooks ship.",
+	},
+}
+
+// AppControlOptions are the app-control switch's options.
+type AppControlOptions struct {
+	// Mode is "audit" (record each start of a listed app) or "enforce"
+	// (stop it). Audit is the default: a list is tried out before it blocks.
+	Mode string `json:"mode,omitempty"`
+}
+
+// AppControlOptionsOf decodes stored options; unreadable options read as audit.
+func AppControlOptionsOf(raw []byte) AppControlOptions {
+	var o AppControlOptions
+	_ = json.Unmarshal(raw, &o)
+	if o.Mode != protocol.AppControlEnforce {
+		o.Mode = protocol.AppControlAudit
+	}
+	return o
 }
 
 // Lookup finds a capability by name.
@@ -236,6 +259,19 @@ func Normalize(name string, raw json.RawMessage) (json.RawMessage, error) {
 			paths = append(paths, p)
 		}
 		o.ExtraPaths = paths
+		return json.Marshal(o)
+	case protocol.CapabilityAppControl:
+		var o AppControlOptions
+		if err := strict(&o); err != nil {
+			return nil, err
+		}
+		switch o.Mode {
+		case "":
+			o.Mode = protocol.AppControlAudit
+		case protocol.AppControlAudit, protocol.AppControlEnforce:
+		default:
+			return nil, invalid("mode must be audit or enforce")
+		}
 		return json.Marshal(o)
 	case protocol.CapabilityRemoteConnect, protocol.CapabilityScriptExecution:
 		var o map[string]any

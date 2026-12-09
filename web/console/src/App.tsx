@@ -58,6 +58,7 @@ import { EstateCoverage } from "./pages/EstateCoverage";
 import { PartnerAccess } from "./pages/PartnerAccess";
 import { DeadLetters } from "./pages/DeadLetters";
 import { RingSizesCard } from "./pages/RingSizesCard";
+import { AppControl } from "./pages/AppControl";
 import { PartnerConsole } from "./pages/PartnerConsole";
 import { MdmSettings } from "./pages/MdmSettings";
 import { ImagesSettings } from "./pages/ImagesSettings";
@@ -910,6 +911,15 @@ function Shell({
                 />
                 {/* PRD 45: partners. The customer's control over them, and
                     a partner's own customers. */}
+                <Route
+                  path="/settings/app-control"
+                  element={
+                    <AppControl
+                      canEdit={session.role === "owner" || session.role === "admin"}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
                 <Route
                   path="/settings/ring-sizes"
                   element={

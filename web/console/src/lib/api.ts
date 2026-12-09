@@ -2826,6 +2826,13 @@ export const api = {
       `/api/v1/partner-access/usage?partner=${encodeURIComponent(partnerID)}&month=${encodeURIComponent(month)}`,
     ),
 
+  // App control (0420): applications stopped or recorded when they start.
+  appRules: () => request<{ rules: AppRule[]; max: number }>("/api/v1/app-control/rules"),
+  addAppRule: (rule: { match: AppRuleMatch; value: string; note: string }) =>
+    request<AppRule>("/api/v1/app-control/rules", { method: "POST", body: JSON.stringify(rule) }),
+  deleteAppRule: (id: string) =>
+    request<void>(`/api/v1/app-control/rules/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
   // Percentage rollout (0415).
   ringSizes: () =>
     request<{
@@ -6362,4 +6369,14 @@ export interface DeadLetter {
   received_at: string;
   replay_count: number;
   last_replay_at?: string;
+}
+
+export type AppRuleMatch = "sha256" | "path" | "name";
+export interface AppRule {
+  id: string;
+  match: AppRuleMatch;
+  value: string;
+  note?: string;
+  created_at: string;
+  created_by?: string;
 }
