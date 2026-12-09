@@ -34,6 +34,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dataspace-security/dssone/internal/server/breaker"
 	"io"
 	"net/http"
 	"os"
@@ -137,11 +138,14 @@ func NewTransit(cfg Config) (*Transit, error) {
 	return &Transit{
 		cfg: cfg,
 		http: &http.Client{
-			Transport: &http.Transport{
+			// Behind the key manager's circuit breaker: when it is down,
+			// enrollments and bundle publishes fail fast with "unavailable"
+			// instead of each waiting out two timeouts.
+			Transport: breaker.Default.Transport("kms", &http.Transport{
 				TLSClientConfig:     tlsCfg,
 				MaxIdleConnsPerHost: 4,
 				IdleConnTimeout:     90 * time.Second,
-			},
+			}),
 		},
 	}, nil
 }

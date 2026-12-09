@@ -142,7 +142,7 @@ func (s *Server) serveAuthenticated(w http.ResponseWriter, r *http.Request, p te
 	if err != nil {
 		s.log.Warn("account state unavailable; allowing the request",
 			"err", err, "tenant", p.TenantID, "request_id", RequestIDFrom(r.Context()))
-		next(w, r.WithContext(tenancy.WithPrincipal(r.Context(), p)))
+		s.serveIdempotent(w, r.WithContext(tenancy.WithPrincipal(r.Context(), p)), p, next)
 		return
 	}
 	ctx := tenancy.WithAccountState(tenancy.WithPrincipal(r.Context(), p), state)
@@ -167,7 +167,10 @@ func (s *Server) serveAuthenticated(w http.ResponseWriter, r *http.Request, p te
 		return
 	}
 
-	next(w, r.WithContext(ctx))
+	// Idempotency-Key, when the request carries one (idempotency.go): after
+	// every gate, so a replay is still authenticated and still refused when
+	// the account is locked, and before the handler, so it does not run twice.
+	s.serveIdempotent(w, r.WithContext(ctx), p, next)
 }
 
 // writeLocked is the refusal a read-only console gives a write: 423 Locked,

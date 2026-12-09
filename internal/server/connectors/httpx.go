@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dataspace-security/dssone/internal/server/breaker"
 	"io"
 	"net/http"
 	"net/url"
@@ -80,14 +81,15 @@ func (e *Env) wait(ctx context.Context, d time.Duration) error {
 func (e *Env) client() *http.Client {
 	return &http.Client{
 		Timeout: 5 * time.Minute,
-		Transport: &http.Transport{
+		// Behind a circuit breaker per provider host (internal/server/breaker).
+		Transport: breaker.Default.Transport("connector", &http.Transport{
 			DialContext:           e.Reach.DialContext(15 * time.Second),
 			TLSHandshakeTimeout:   15 * time.Second,
 			ResponseHeaderTimeout: 90 * time.Second,
 			MaxIdleConnsPerHost:   4,
 			IdleConnTimeout:       90 * time.Second,
 			ForceAttemptHTTP2:     true,
-		},
+		}),
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 }

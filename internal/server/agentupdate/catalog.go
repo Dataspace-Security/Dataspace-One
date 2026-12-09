@@ -38,6 +38,10 @@ var ErrUnknownRelease = errors.New("agentupdate: no such agent release on this s
 // Release is one version of the agent the server can hand out.
 type Release struct {
 	Version string `json:"version"`
+	// Channel is "stable" or "beta" (PRD 31): a CHANNEL file in the release
+	// directory says which, and with none a pre-release version (one with a
+	// "-beta", "-rc" or "-alpha" suffix) is beta and anything else stable.
+	Channel string `json:"channel"`
 	// Files maps each platform's file name to the SHA-256 SHA256SUMS gives.
 	Files map[string]string `json:"files"`
 	dir   string
@@ -177,7 +181,7 @@ func readRelease(dir string) (Release, bool, error) {
 	}
 	defer f.Close()
 
-	r := Release{Version: version, Files: map[string]string{}, dir: dir}
+	r := Release{Version: version, Channel: readChannel(dir, version), Files: map[string]string{}, dir: dir}
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
 		fields := strings.Fields(sc.Text())
@@ -204,6 +208,35 @@ func readRelease(dir string) (Release, bool, error) {
 		return Release{}, false, nil
 	}
 	return r, true, nil
+}
+
+// The release channels (PRD 31).
+const (
+	ChannelStable = "stable"
+	ChannelBeta   = "beta"
+)
+
+// readChannel is the CHANNEL file's first line when it names a channel,
+// else beta for a pre-release version and stable for the rest. An
+// unreadable or unknown CHANNEL is beta: when in doubt, a build reaches
+// fewer devices, not more.
+func readChannel(dir, version string) string {
+	if b, err := os.ReadFile(filepath.Join(dir, "CHANNEL")); err == nil {
+		line, _, _ := strings.Cut(string(b), "\n")
+		switch strings.ToLower(strings.TrimSpace(line)) {
+		case ChannelStable:
+			return ChannelStable
+		default:
+			return ChannelBeta
+		}
+	}
+	v := strings.ToLower(version)
+	for _, tag := range []string{"-beta", "-rc", "-alpha", "-pre"} {
+		if strings.Contains(v, tag) {
+			return ChannelBeta
+		}
+	}
+	return ChannelStable
 }
 
 // readVersion is VERSION's first line, else BUILD-INFO's "version:" line.

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dataspace-security/dssone/internal/server/breaker"
 	"io"
 	"net"
 	"net/http"
@@ -309,10 +310,10 @@ func Body(t Ticket) []string {
 func client(reach siem.Reach) *http.Client {
 	return &http.Client{
 		Timeout: writeTimeout,
-		Transport: &http.Transport{
+		Transport: breaker.Default.Transport("ticketing", &http.Transport{
 			DialContext:       reach.DialContext(dialTimeout),
 			ForceAttemptHTTP2: true,
-		},
+		}),
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},

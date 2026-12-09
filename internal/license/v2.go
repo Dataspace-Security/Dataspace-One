@@ -44,7 +44,32 @@ const signingContextV2 = "dataspace-dlp:license:v2:"
 const (
 	ProductDLP     = "dlp"
 	ProductPatcher = "patcher"
+	// ProductVulnerability is vulnerability management as its own product
+	// line (PRD 47): CVE exposure, risk ranking, SLAs and exceptions. Sold
+	// with the patcher as the Patch & Vulnerability edition, or in Unified.
+	ProductVulnerability = "vulnerability"
 )
+
+// Editions (PRD 47): the SKUs a licence or a subscription is sold as. An
+// edition names the products it includes; the grants still carry the seats
+// and features, so an edition is a label the console and the invoice show,
+// checked against the grants rather than trusted instead of them.
+const (
+	EditionDLP                = "dlp"
+	EditionPatchVulnerability = "patch_vulnerability"
+	EditionUnified            = "unified"
+)
+
+// EditionProducts is the products each edition must carry a grant for.
+var EditionProducts = map[string][]string{
+	EditionDLP:                {ProductDLP},
+	EditionPatchVulnerability: {ProductPatcher, ProductVulnerability},
+	EditionUnified:            {ProductDLP, ProductPatcher, ProductVulnerability},
+}
+
+func validProduct(p string) bool {
+	return p == ProductDLP || p == ProductPatcher || p == ProductVulnerability
+}
 
 // Grant is one product's worth of entitlement inside a v2 licence: which paid
 // features that product is allowed, how many seats, and the optional per-feature
@@ -79,6 +104,10 @@ type LicenseV2 struct {
 	IssuedAt   time.Time `json:"issued_at"`
 	Grants     []Grant   `json:"grants"`
 	Note       string    `json:"note,omitempty"`
+	// Edition is the SKU this licence was sold as (EditionDLP,
+	// EditionPatchVulnerability, EditionUnified). Optional: a licence issued
+	// before editions existed has none, and is read from its grants alone.
+	Edition string `json:"edition,omitempty"`
 }
 
 // Validate checks the v2 document is internally coherent. Like v1's Validate it
@@ -95,8 +124,8 @@ func (l LicenseV2) Validate() error {
 	}
 	for i, g := range l.Grants {
 		switch {
-		case g.Product != ProductDLP && g.Product != ProductPatcher:
-			return fmt.Errorf("license: grant %d: product must be %q or %q", i, ProductDLP, ProductPatcher)
+		case !validProduct(g.Product):
+			return fmt.Errorf("license: grant %d: product must be %q, %q or %q", i, ProductDLP, ProductPatcher, ProductVulnerability)
 		case g.Seats < 1:
 			return fmt.Errorf("license: grant %d: seats must be at least 1", i)
 		case g.NotBefore.IsZero() || g.ExpiresAt.IsZero():
@@ -105,6 +134,21 @@ func (l LicenseV2) Validate() error {
 			return fmt.Errorf("license: grant %d: expires_at must be after not_before", i)
 		case g.PaidFeatures == nil:
 			return fmt.Errorf("license: grant %d: paid_features must not be null", i)
+		}
+	}
+	if l.Edition != "" {
+		need, ok := EditionProducts[l.Edition]
+		if !ok {
+			return fmt.Errorf("license: edition %q is not one of dlp, patch_vulnerability, unified", l.Edition)
+		}
+		have := map[string]bool{}
+		for _, g := range l.Grants {
+			have[g.Product] = true
+		}
+		for _, p := range need {
+			if !have[p] {
+				return fmt.Errorf("license: edition %q needs a %q grant", l.Edition, p)
+			}
 		}
 	}
 	return nil

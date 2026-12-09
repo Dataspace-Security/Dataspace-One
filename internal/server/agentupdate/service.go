@@ -72,6 +72,9 @@ var (
 	ErrNotConfigured = errors.New("agentupdate: agent self-update is not configured on this server")
 	// ErrDowngrade is a start with a version older than the fleet's.
 	ErrDowngrade = errors.New("agentupdate: that version is older than the one the fleet is on; roll back instead")
+	// ErrBetaOnStable is a start with a beta-channel release in a workspace
+	// on the stable channel (PRD 31).
+	ErrBetaOnStable = errors.New("agentupdate: that release is on the beta channel and this workspace is on stable")
 	// ErrAlreadyEverywhere is a start with the version every ring is on.
 	ErrAlreadyEverywhere = errors.New("agentupdate: every ring is already on that version")
 	// ErrNothingToRollBack is a rollback with nothing earlier to go back to.
@@ -350,6 +353,15 @@ func (s *Service) PrepareStart(ctx context.Context, tenantID uuid.UUID, version,
 	}
 	if err := rel.Verify(); err != nil {
 		return store.AgentUpdateRollout{}, err
+	}
+	if rel.Channel == ChannelBeta {
+		channel, err := s.db.ReleaseChannel(ctx, tenantID)
+		if err != nil {
+			return store.AgentUpdateRollout{}, err
+		}
+		if channel != ChannelBeta {
+			return store.AgentUpdateRollout{}, ErrBetaOnStable
+		}
 	}
 
 	previous, everywhere, err := s.generalVersion(ctx, tenantID)
