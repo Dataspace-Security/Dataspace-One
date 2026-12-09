@@ -655,7 +655,9 @@ export function OneDeviceEnrol({
         {!token ? (
           <p className="m-0 text-sm text-foreground-secondary">
             {isAdmin
-              ? "Copy, download or send the command first; this step then follows the code until a device uses it."
+              ? personal.length > 0
+                ? "Download the installer or send its link first; this step then follows the code until a device uses it."
+                : "Copy, download or send the command first; this step then follows the code until a device uses it."
               : "Once an admin's code is run on a device, it appears on the Devices page."}
           </p>
         ) : (
@@ -663,7 +665,9 @@ export function OneDeviceEnrol({
             done={!!joined}
             waiting={
               waitingTooLong
-                ? "No device yet. Check the command ran as administrator (or with sudo)."
+                ? personal.length > 0
+                  ? "No device yet. Check the installer was run and the administrator prompt approved."
+                  : "No device yet. Check the command ran as administrator (or with sudo)."
                 : "Waiting for the device to check in… this page updates by itself."
             }
             title={joined ? `${joined.Hostname} joined` : undefined}
