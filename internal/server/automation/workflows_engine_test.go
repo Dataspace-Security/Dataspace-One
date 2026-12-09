@@ -103,6 +103,10 @@ func newWFFixture(t *testing.T) *wfFixture {
 		*who = WorkflowActor{UserID: u.ID, Email: u.Email}
 	}
 	f.wf = NewWorkflows(WorkflowOptions{DB: env.DB, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	// Runs another package's tests left queued in a shared database are
+	// worked (and, with no executors yet, refused) before this test's fakes
+	// are connected, so they never count against this test.
+	f.drain()
 	for _, a := range Catalogue {
 		f.wf.SetExecutor(a.Type, f.exec)
 	}
@@ -233,6 +237,7 @@ func TestAnEventRunsOnceHoweverOftenItIsDelivered(t *testing.T) {
 	// start nothing.
 	f.wf.Fire(f.ctx, f.tenant.ID, TriggerVulnerabilityKEV, map[string]any{"package_id": "KB5032"})
 	f.wf.Fire(f.ctx, f.tenant.ID, TriggerPatchFailed, map[string]any{"package_id": "KB5033"})
+	f.wf.Fire(f.ctx, f.tenant.ID, TriggerApprovalDecided, map[string]any{"request_type": ApprovalRequestType})
 	if n := len(f.runs(w)); n != 2 {
 		t.Fatalf("%d runs, want 2", n)
 	}

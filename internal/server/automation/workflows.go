@@ -449,6 +449,11 @@ func (w *Workflows) Fire(ctx context.Context, tenantID uuid.UUID, trigger string
 		w.log.Warn("workflow: fire with an unknown trigger", "trigger", trigger)
 		return
 	}
+	// A workflow's own approvals do not start workflows: an approval_decided
+	// workflow whose action needs an approval would otherwise feed itself.
+	if trigger == TriggerApprovalDecided && fields["request_type"] == ApprovalRequestType {
+		return
+	}
 	wfs, err := w.db.EnabledWorkflowsFor(ctx, tenantID, trigger)
 	if err != nil {
 		if ctx.Err() == nil {
