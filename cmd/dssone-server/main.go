@@ -1556,6 +1556,8 @@ func run(cfg config, log *slog.Logger) error {
 	if r.RunsIngest() {
 		ingestSvc := ingest.New(db, time.Now, reg).WithNotifier(notifySvc)
 		ingestSvc.SetWebhooks(webhooksSvc)
+		// Match evidence is sealed under the deployment key at rest.
+		ingestSvc.SetEvidenceSealer(sealer)
 		if lakeSink != nil {
 			ingestSvc.SetLake(lakeSink, cfg.lakeMode)
 		}
