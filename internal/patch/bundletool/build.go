@@ -37,6 +37,12 @@ type BuildOpts struct {
 	Key, Pub, Out, Source, State string
 	Seq                          int64
 	TTL                          time.Duration
+	// Schema is the manifest schema to build: 0 picks manifest.SchemaVersion
+	// (with the patch record: cves, reboot, recovery), except for a bundle of
+	// agent self-upgrades only, which is built as schema 1 so that the older
+	// agents it upgrades can read it. 1 builds a schema 1 bundle for fleets
+	// whose agents predate schema 2; the patch record is then left out.
+	Schema int
 }
 
 // BuildResult reports what one build produced.
@@ -78,8 +84,12 @@ func BuildFromSpec(o BuildOpts, spec []SpecPackage, specDir string) (BuildResult
 		o.TTL = 30 * 24 * time.Hour
 	}
 	now := time.Now().UTC().Truncate(time.Second)
+	schema, err := buildSchema(o.Schema, spec)
+	if err != nil {
+		return BuildResult{}, err
+	}
 	m := manifest.Manifest{
-		SchemaVersion: manifest.SchemaVersion,
+		SchemaVersion: schema,
 		BundleID:      "b-pending",
 		Source:        o.Source,
 		Sequence:      1, // placeholder until reserved
@@ -108,6 +118,14 @@ func BuildFromSpec(o BuildOpts, spec []SpecPackage, specDir string) (BuildResult
 		// it carries one, otherwise record "not_checked".
 		if p.VendorSignature.Status == "" {
 			p.VendorSignature = manifest.VendorSignature{Status: "not_checked", CheckedAt: now.Format(time.RFC3339)}
+		}
+		// The patch record is signed with the rest: what the source said,
+		// else the kind's defaults (reboot unknown, the recovery the agent
+		// can actually perform), so the approver never sees a blank.
+		if schema == manifest.SchemaVersionLegacy {
+			manifest.StripRecord(&p)
+		} else {
+			manifest.FillRecord(&p)
 		}
 		files[p.File.Name] = path
 		res.PackageSHA256[p.PackageID] = sha
@@ -143,4 +161,27 @@ func BuildFromSpec(o BuildOpts, spec []SpecPackage, specDir string) (BuildResult
 	}
 	res.Path, res.BundleID, res.SHA256, res.Sequence, res.Packages = o.Out, m.BundleID, bsha, seq, len(m.Packages)
 	return res, nil
+}
+
+// buildSchema resolves BuildOpts.Schema for spec.
+func buildSchema(want int, spec []SpecPackage) (int, error) {
+	switch want {
+	case manifest.SchemaVersionLegacy, manifest.SchemaVersion:
+		return want, nil
+	case 0:
+	default:
+		return 0, fmt.Errorf("schema must be %d or %d", manifest.SchemaVersionLegacy, manifest.SchemaVersion)
+	}
+	if len(spec) == 0 {
+		return manifest.SchemaVersion, nil
+	}
+	for _, sp := range spec {
+		if sp.Kind != "agent" {
+			return manifest.SchemaVersion, nil
+		}
+	}
+	// Agent self-upgrades only: the agents being upgraded may predate
+	// schema 2 and would refuse the manifest, and with it the upgrade that
+	// teaches them schema 2.
+	return manifest.SchemaVersionLegacy, nil
 }
