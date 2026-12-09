@@ -42,15 +42,16 @@ type packageFormats struct {
 	Firmware    *manifest.Firmware       `json:"firmware,omitempty"`
 	Feature     *manifest.FeatureUpgrade `json:"feature,omitempty"`
 	Repair      *manifest.AppRepair      `json:"repair,omitempty"`
+	Native      *manifest.Native         `json:"native,omitempty"`
 }
 
 func formatsJSON(p manifest.Package) string {
 	f := packageFormats{
 		Archive: p.Archive, Portable: p.Portable, Msix: p.Msix, UpgradeCode: p.UpgradeCode,
-		Driver: p.Driver, Firmware: p.Firmware, Feature: p.Feature, Repair: p.Repair,
+		Driver: p.Driver, Firmware: p.Firmware, Feature: p.Feature, Repair: p.Repair, Native: p.Native,
 	}
 	if f.Archive == nil && f.Portable == nil && f.Msix == nil && f.UpgradeCode == "" &&
-		f.Driver == nil && f.Firmware == nil && f.Feature == nil && f.Repair == nil {
+		f.Driver == nil && f.Firmware == nil && f.Feature == nil && f.Repair == nil && f.Native == nil {
 		return ""
 	}
 	return string(mustJSON(f))
@@ -86,6 +87,7 @@ func scanPackage(sc interface{ Scan(...any) error }) (Package, error) {
 			p.Archive, p.Portable, p.Msix = f.Archive, f.Portable, f.Msix
 			p.UpgradeCode = f.UpgradeCode
 			p.Driver, p.Firmware, p.Feature, p.Repair = f.Driver, f.Firmware, f.Feature, f.Repair
+			p.Native = f.Native
 		}
 	}
 	if exe != "" {
@@ -120,7 +122,7 @@ func fillRecord(p *Package, cves, recovery string) {
 		p.Recovery, p.RecoveryDeclared = declared, true
 		return
 	}
-	mp := manifest.Package{Kind: p.Kind, Exe: p.Exe, Portable: p.Portable, Msix: p.Msix, Firmware: p.Firmware}
+	mp := manifest.Package{Kind: p.Kind, Exe: p.Exe, Portable: p.Portable, Msix: p.Msix, Firmware: p.Firmware, Native: p.Native}
 	p.Recovery = manifest.DefaultRecovery(&mp)
 	if p.Recovery.Method == manifest.RecoveryUninstall {
 		if why := RollbackUnsupported(*p); why != "" {

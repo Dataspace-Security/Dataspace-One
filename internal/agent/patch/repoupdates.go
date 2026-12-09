@@ -22,7 +22,9 @@ type repoScanner struct {
 	parse   func(string) []repoUpdate
 }
 
-type repoUpdate struct{ name, version string }
+// ref is the source's own id when it differs from the name (the Windows
+// Update update id).
+type repoUpdate struct{ name, version, ref string }
 
 // repoScanners read each manager's local cache only: no refresh, no network,
 // nothing installed. The first manager present answers.
@@ -65,7 +67,7 @@ func repoItems(manager string, ups []repoUpdate) []patchtypes.InventoryItem {
 		if u.name == "" || u.version == "" {
 			continue
 		}
-		items = append(items, patchtypes.InventoryItem{Kind: RepoUpdateKind, ID: u.name, Name: u.name, Version: u.version, Source: manager})
+		items = append(items, patchtypes.InventoryItem{Kind: RepoUpdateKind, ID: u.name, Name: u.name, Version: u.version, Source: manager, Ref: u.ref})
 	}
 	return items
 }
@@ -82,7 +84,7 @@ func parseAptUpgradable(out string) []repoUpdate {
 			continue
 		}
 		name, _, _ := strings.Cut(f[0], "/")
-		ups = append(ups, repoUpdate{name, f[1]})
+		ups = append(ups, repoUpdate{name: name, version: f[1]})
 	}
 	return ups
 }
@@ -99,7 +101,7 @@ func parseCheckUpdate(out string) []repoUpdate {
 		if i := strings.LastIndex(name, "."); i > 0 {
 			name = name[:i]
 		}
-		ups = append(ups, repoUpdate{name, f[1]})
+		ups = append(ups, repoUpdate{name: name, version: f[1]})
 	}
 	return ups
 }
@@ -112,7 +114,7 @@ func parseZypper(out string) []repoUpdate {
 		if len(f) < 5 || strings.TrimSpace(f[0]) != "v" {
 			continue
 		}
-		ups = append(ups, repoUpdate{strings.TrimSpace(f[2]), strings.TrimSpace(f[4])})
+		ups = append(ups, repoUpdate{name: strings.TrimSpace(f[2]), version: strings.TrimSpace(f[4])})
 	}
 	return ups
 }
@@ -124,7 +126,7 @@ func parseApkVersion(out string) []repoUpdate {
 	var ups []repoUpdate
 	for _, line := range strings.Split(out, "\n") {
 		if m := apkVersionLine.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
-			ups = append(ups, repoUpdate{m[1], m[2]})
+			ups = append(ups, repoUpdate{name: m[1], version: m[2]})
 		}
 	}
 	return ups
@@ -136,7 +138,7 @@ func parsePacmanQu(out string) []repoUpdate {
 	for _, line := range strings.Split(out, "\n") {
 		f := strings.Fields(line)
 		if len(f) == 4 && f[2] == "->" {
-			ups = append(ups, repoUpdate{f[0], f[3]})
+			ups = append(ups, repoUpdate{name: f[0], version: f[3]})
 		}
 	}
 	return ups

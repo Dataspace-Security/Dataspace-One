@@ -261,6 +261,36 @@ func (m *Manager) Relay() *protocol.RelaySettings {
 	return &r
 }
 
+// WUfB returns the held document's Windows Update for Business policy (nil:
+// off for this device) and whether a document is held at all, so a device
+// that has not yet heard from the server changes nothing.
+func (m *Manager) WUfB() (*protocol.WUfBPolicy, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.doc == nil {
+		return nil, false
+	}
+	if m.doc.WUfB == nil {
+		return nil, true
+	}
+	p := *m.doc.WUfB
+	return &p, true
+}
+
+// Baseline returns the held document's configuration baseline (nil: none
+// applies and nothing is ordered).
+func (m *Manager) Baseline() *protocol.BaselineSettings {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.doc == nil || m.doc.Baseline == nil {
+		return nil
+	}
+	b := *m.doc.Baseline
+	b.Rules = append([]protocol.BaselineRule(nil), b.Rules...)
+	b.Orders = append([]protocol.BaselineOrder(nil), b.Orders...)
+	return &b
+}
+
 // Capabilities is Settings().Capabilities.
 func (m *Manager) Capabilities() protocol.OpsCapabilities { return m.Settings().Capabilities }
 

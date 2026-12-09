@@ -108,6 +108,13 @@ type OpsSettings struct {
 	// listens on Port and serves package bytes to the site's other devices
 	// over mutual TLS. Nil: not a relay, nothing listens.
 	Relay *RelaySettings `json:"relay,omitempty"`
+	// WUfB is this Windows device's Windows Update for Business deferral
+	// (osconfig.go); nil while the tenant has it off.
+	WUfB *WUfBPolicy `json:"wufb,omitempty"`
+	// Baseline is the configuration baseline rules this device checks and
+	// the remediations an administrator approved (osconfig.go); nil when no
+	// baseline applies.
+	Baseline *BaselineSettings `json:"baseline,omitempty"`
 }
 
 // RelaySettings is one device's relay assignment.

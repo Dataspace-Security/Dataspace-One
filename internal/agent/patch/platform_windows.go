@@ -156,6 +156,10 @@ func (w *Windows) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 	items = append(items, driverInventory()...)   // P1
 	items = append(items, firmwareInventory()...) // P2
 	items = append(items, windowsUpdateItems(ctx)...)
+	// ConfigMgr co-existence and the WUfB values in force (osinventory.go,
+	// wufb.go): what manages updates here besides DSS One.
+	items = append(items, configMgrItems(ctx)...)
+	items = append(items, wufbInventory()...)
 	return append(items, storeApps(ctx)...), rebootPending(), nil
 }
 

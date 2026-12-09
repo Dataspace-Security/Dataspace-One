@@ -56,6 +56,10 @@ func catalogueMethodsOf(p Package) (CatalogueMethods, bool) {
 		}, true
 	}
 	m := CatalogueMethods{Recovery: recoveryOf(p)}
+	if p.Kind == manifest.KindNative && p.Native != nil {
+		nativeMethods(p, &m)
+		return m, true
+	}
 	switch strings.ToLower(p.Kind) {
 	case "driver":
 		m.Discovery = "The driver store, by INF name and driver version."
@@ -180,6 +184,10 @@ func runtimeName(p Package) string {
 // firmwareExcluded reports a title this item does not catalogue: BIOS,
 // motherboard firmware, or GPU firmware. A driver INF is not one of these.
 func firmwareExcluded(p Package) bool {
+	if p.Kind == manifest.KindNative {
+		// fwupd firmware is read back from fwupd by device id and version.
+		return false
+	}
 	s := strings.ToLower(p.Title + " " + p.Kind + " " + p.PackageName)
 	for _, w := range []string{"bios", "uefi", "motherboard", "gpu firmware", "graphics firmware"} {
 		if strings.Contains(s, w) {

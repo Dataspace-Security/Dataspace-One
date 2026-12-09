@@ -65,6 +65,11 @@ func (c *Client) PostFIM(ctx context.Context, r protocol.FIMReport) error {
 	return c.postJSON(ctx, protocol.FIMReportPath, r, nil, shortTimeout)
 }
 
+// PostBaseline sends the device's configuration baseline evaluation.
+func (c *Client) PostBaseline(ctx context.Context, r protocol.BaselineReport) error {
+	return c.postJSON(ctx, protocol.BaselineReportPath, r, nil, shortTimeout)
+}
+
 // UploadRetrieval sends a retrieved file's bytes for one retrieval. size is
 // the exact length of body and sum its hex SHA-256, which the server checks.
 func (c *Client) UploadRetrieval(ctx context.Context, retrievalID string, body io.Reader, size int64, sum string) error {

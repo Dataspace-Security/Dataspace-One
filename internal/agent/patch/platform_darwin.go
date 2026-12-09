@@ -72,6 +72,11 @@ func (m *MacOS) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 	// What softwareupdate found missing at its last scan (information only:
 	// macOS system updates still install from Apple, not from here).
 	items = append(items, softwareUpdateItems(ctx)...)
+	// Mac firmware ships with macOS updates from Apple: its versions are
+	// reported for inventory only (osinventory.go).
+	if hw, err := exec.CommandContext(ctx, "/usr/sbin/system_profiler", "SPHardwareDataType").Output(); err == nil {
+		items = append(items, parseMacFirmware(string(hw))...)
+	}
 	return items, false, nil
 }
 

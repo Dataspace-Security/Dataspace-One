@@ -126,6 +126,10 @@ var tenantScopedTables = []string{
 	// auto-approve rules, reboot settings and compensating controls (0112).
 	"patch_package_cves", "patch_kev", "patch_kev_imports", "patch_package_deferrals",
 	"patch_auto_approve_rules", "patch_settings", "patch_compensating_controls",
+	// Windows channel settings: WUfB ring deferrals and ConfigMgr (0510).
+	"patch_windows_channels",
+	// Configuration baselines, results, drift and remediations (0511).
+	"config_baselines", "config_baseline_results", "config_baseline_drift", "config_remediations",
 	// The owner's vendor support access grant (0127).
 	"tenant_support_access",
 	// The per-workspace counts and audit mark of the mail add-in backfill (0131).

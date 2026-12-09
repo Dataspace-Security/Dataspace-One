@@ -68,6 +68,11 @@ const (
 	FIMView       Permission = "fim.view"
 	// AppControlManage lists applications app control blocks (0420).
 	AppControlManage Permission = "app_control.manage"
+
+	// BaselineManage edits configuration baselines and approves a
+	// remediation (or its rollback) of a baseline rule on named devices
+	// (0511). Configuration, not patching (Rule 12).
+	BaselineManage Permission = "baseline.manage"
 )
 
 const (
@@ -116,6 +121,7 @@ var catalogue = []Info{
 	{ScriptRun, "Run a script from the library on devices", "operations"},
 	{FIMView, "See file-integrity changes on devices", "operations"},
 	{AppControlManage, "List the applications app control blocks or records", "operations"},
+	{BaselineManage, "Edit configuration baselines and approve changing or restoring a setting on devices", "configuration"},
 }
 
 // Operations is every IT-operations permission (Phase 8): the owner's by
@@ -246,6 +252,7 @@ func adminSet() Set {
 		PatchApprove, PatchDeploy, PatchInstallNow, PatchIntake, PatchKeyManage,
 		PolicyPublish, IncidentTriage, ExportRead, EnforcementKillSw, RetentionChange,
 		SCIMManage, RolloutManage, ApprovalDecide, ApprovalConfigure, BreakglassView,
+		BaselineManage,
 	)
 }
 

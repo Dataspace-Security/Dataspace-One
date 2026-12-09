@@ -60,6 +60,10 @@ type InventoryItem struct {
 	// UpgradeCode is the MSI UpgradeCode for a product-code entry, when the
 	// Windows Installer UpgradeCodes key could be read. Empty otherwise.
 	UpgradeCode string `json:"upgrade_code,omitempty"`
+	// Ref is the source's own identifier when it differs from ID: the
+	// Windows Update update id of a windows_update item, a snap's revision,
+	// a flatpak's deployed commit (short form). Empty otherwise.
+	Ref string `json:"ref,omitempty"`
 }
 
 // Hardware is the endpoint's hardware and system snapshot, reported by the
