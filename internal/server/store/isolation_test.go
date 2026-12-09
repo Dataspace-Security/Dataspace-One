@@ -226,6 +226,8 @@ var tenantScopedTables = []string{
 	// Report packs and the audit export cursor (0353-0356).
 	"report_pack_attestations", "report_profiles", "report_profile_versions",
 	"audit_export_checkpoints", "report_pack_redaction",
+	// Cloud and database connectors and their remediation history (0500).
+	"cloud_connectors", "connector_actions",
 }
 
 func pgCode(err error) string {

@@ -61,6 +61,18 @@ func (s *Server) replayFacts(ctx context.Context, tenantID uuid.UUID, route stri
 			return nil
 		}
 		add("Source", urlHost(b.BaseURL))
+	case "connector.create", "connector.update":
+		var b struct {
+			Kind      string `json:"kind"`
+			Name      string `json:"name"`
+			Remediate bool   `json:"remediate"`
+		}
+		if json.Unmarshal(body, &b) != nil {
+			return nil
+		}
+		add("Kind", b.Kind)
+		add("Name", b.Name)
+		add("Remediation", map[bool]string{true: "on: may change sharing and labels in the provider", false: "off (monitor only)"}[b.Remediate])
 	case "mdm.put":
 		var b struct {
 			Kind    string `json:"kind"`
