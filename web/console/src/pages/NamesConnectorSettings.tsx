@@ -226,7 +226,8 @@ export function NamesConnectorSettings({
               />
             </label>
             <p className="text-sm text-muted-foreground">
-              Give the host only. Up to 100 names are read at {connector.path}.
+              Give the host only. Names are read at {connector.path}, 100 a page
+              while the response gives a next cursor, up to 10,000.
               The token is not shown again after you save.
             </p>
             <label className="block text-sm">

@@ -288,6 +288,12 @@ type DeviceHealth struct {
 	HeartbeatSeconds   int
 	AnnouncesDeparture bool
 	Departing          string
+
+	// Decision latency (0406): the p95 of the agent's recent synchronous
+	// decisions in milliseconds and how many it covers. No samples stores
+	// null, so an agent that restarted does not keep an old figure.
+	DecisionP95Ms   int64
+	DecisionSamples int
 }
 
 // BrowserInstall mirrors protocol.BrowserInstall: which browsers have a
@@ -407,6 +413,8 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			    announces_departure = $32::boolean,
 			    departure_reason = case when $33::text in ('sleep', 'shutdown', 'stopped') then $33::text end,
 			    departed_at = case when $33::text in ('sleep', 'shutdown', 'stopped') then $2 end,
+			    health_decision_p95_ms = case when $35::int > 0 then least(greatest($34::bigint, 0), 2147483647)::int end,
+			    health_decision_samples = case when $35::int > 0 then $35::int end,
 			    health_insecure_transport = $16,
 			    health_user_mode = $17,
 			    mode = case when $18::text in ('monitor', 'enforce') then $18::text else mode end,
@@ -437,7 +445,8 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			health.VerdictOverloads, health.SpoolBlocked,
 			health.EvalErrors, health.SpoolWriteFailures, health.WatchOverflows,
 			health.VerdictFailOpen, health.BrowserMissed, health.IdentityCopied,
-			health.HeartbeatSeconds, health.AnnouncesDeparture, health.Departing)
+			health.HeartbeatSeconds, health.AnnouncesDeparture, health.Departing,
+			health.DecisionP95Ms, health.DecisionSamples)
 		if err != nil {
 			return err
 		}

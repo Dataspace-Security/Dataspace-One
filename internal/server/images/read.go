@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/namepage"
 	"github.com/dataspace-security/dssone/internal/server/siem"
 )
 
@@ -62,9 +63,9 @@ func Allow(raw string) error {
 		return errors.New("images: not a catalogue or pod read")
 	}
 	switch {
-	case u.Path == "/v2/_catalog" && u.RawQuery == "n=100":
+	case u.Path == "/v2/_catalog" && pagedQuery(u.RawQuery, "n", "last"):
 		return nil
-	case u.Path == "/api/v1/pods" && u.RawQuery == "limit=100":
+	case u.Path == "/api/v1/pods" && pagedQuery(u.RawQuery, "limit", "continue"):
 		return nil
 	default:
 		return errors.New("images: not a catalogue or pod read")
@@ -130,21 +131,63 @@ func (c *Client) Get(ctx context.Context, rawURL, token string) ([]byte, error) 
 	return body, nil
 }
 
-// ParseCatalog reads an OCI registry catalogue.
-func ParseCatalog(body []byte) ([]string, error) {
+// pagedQuery is the first page's query (size=100 alone) or a later page's:
+// size=100 and one cursor parameter. The registry pages by the last
+// repository name (OCI distribution "last"), a cluster by its continue token.
+func pagedQuery(raw, size, cursor string) bool {
+	if raw == size+"=100" {
+		return true
+	}
+	q, err := url.ParseQuery(raw)
+	if err != nil || len(q) != 2 || len(q[size]) != 1 || q.Get(size) != "100" || len(q[cursor]) != 1 {
+		return false
+	}
+	return namepage.CleanCursor(q.Get(cursor))
+}
+
+// pageURL is the first-page URL with the cursor. Same host and path: the
+// remote chooses only the cursor value, never where the next request goes.
+func pageURL(kind, first, cursor string) (string, error) {
+	u, err := url.Parse(first)
+	if err != nil {
+		return "", err
+	}
+	if cursor != "" {
+		if kind == "kubernetes" {
+			u.RawQuery = url.Values{"limit": {"100"}, "continue": {cursor}}.Encode()
+		} else {
+			u.RawQuery = url.Values{"n": {"100"}, "last": {cursor}}.Encode()
+		}
+	}
+	return u.String(), nil
+}
+
+// catalogPage reads one catalogue page. A full page may have more after it;
+// the next request starts after its last repository.
+func catalogPage(body []byte) ([]string, string, error) {
+	// The key must be there; its value may be null, which some registries
+	// send for the empty page after a full one.
+	var keys map[string]json.RawMessage
 	var page struct {
 		Repositories []string `json:"repositories"`
 	}
-	if err := json.Unmarshal(body, &page); err != nil || page.Repositories == nil {
-		return nil, errors.New("images: the registry response was not a catalogue")
+	if json.Unmarshal(body, &keys) != nil || keys["repositories"] == nil || json.Unmarshal(body, &page) != nil {
+		return nil, "", errors.New("images: the registry response was not a catalogue")
 	}
-	return CleanNames(page.Repositories), nil
+	next := ""
+	if n := len(page.Repositories); n >= namepage.PageSize {
+		next = page.Repositories[n-1]
+	}
+	return page.Repositories, next, nil
 }
 
-// ParsePods reads image names from a pod list. Commands, environment, and
-// addresses in the response are not kept.
-func ParsePods(body []byte) ([]string, error) {
+// podPage reads image names from one pod-list page and its continue token.
+// Commands, environment, and addresses in the response are not kept.
+func podPage(body []byte) ([]string, string, error) {
 	var page struct {
+		Metadata struct {
+			Continue string `json:"continue"`
+		} `json:"metadata"`
 		Items []struct {
 			Spec struct {
 				Containers []struct {
@@ -157,7 +200,7 @@ func ParsePods(body []byte) ([]string, error) {
 		} `json:"items"`
 	}
 	if err := json.Unmarshal(body, &page); err != nil || page.Items == nil {
-		return nil, errors.New("images: the cluster response was not a pod list")
+		return nil, "", errors.New("images: the cluster response was not a pod list")
 	}
 	var names []string
 	for _, item := range page.Items {
@@ -168,10 +211,49 @@ func ParsePods(body []byte) ([]string, error) {
 			names = append(names, c.Image)
 		}
 	}
+	return names, strings.TrimSpace(page.Metadata.Continue), nil
+}
+
+// ParseCatalog reads one OCI registry catalogue page.
+func ParseCatalog(body []byte) ([]string, error) {
+	names, _, err := catalogPage(body)
+	if err != nil {
+		return nil, err
+	}
 	return CleanNames(names), nil
 }
 
-// CleanNames keeps up to 100 distinct names. A blank, a newline, or a name
+// ParsePods reads image names from one pod-list page.
+func ParsePods(body []byte) ([]string, error) {
+	names, _, err := podPage(body)
+	if err != nil {
+		return nil, err
+	}
+	return CleanNames(names), nil
+}
+
+// ReadAll reads every page of the catalogue or pod list from first
+// (ReadURL's address), up to namepage.MaxNames names. Any page failing fails
+// the read.
+func (c *Client) ReadAll(ctx context.Context, kind, first, token string) ([]string, error) {
+	parse := catalogPage
+	if kind == "kubernetes" {
+		parse = podPage
+	}
+	return namepage.Collect(ctx, func(ctx context.Context, cursor string) ([]string, string, error) {
+		raw, err := pageURL(kind, first, cursor)
+		if err != nil {
+			return nil, "", err
+		}
+		body, err := c.Get(ctx, raw, token)
+		if err != nil {
+			return nil, "", err
+		}
+		return parse(body)
+	})
+}
+
+// CleanNames keeps up to namepage.MaxNames distinct names. A blank, a newline, or a name
 // longer than 200 characters is dropped.
 func CleanNames(in []string) []string {
 	seen := make(map[string]struct{}, len(in))
@@ -186,7 +268,7 @@ func CleanNames(in []string) []string {
 		}
 		seen[n] = struct{}{}
 		out = append(out, n)
-		if len(out) == 100 {
+		if len(out) == namepage.MaxNames {
 			break
 		}
 	}

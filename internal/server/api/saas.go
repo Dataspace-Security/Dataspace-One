@@ -109,16 +109,13 @@ func (s *Server) handleReadSaaS(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
-	body, err := (&saasloc.Client{Reach: s.siemReach}).Get(r.Context(), rawURL, string(token))
+	// Every page, up to namepage.MaxNames names; a failed page fails the
+	// read and the stored names stay as they were.
+	names, err := (&saasloc.Client{Reach: s.siemReach}).ReadAll(r.Context(), rawURL, string(token))
 	if err != nil {
-		_ = s.db.NoteSaaSRead(r.Context(), p.TenantID, conn.ConnectedAt, "the read failed")
-		writeError(w, r, http.StatusBadGateway, "the read failed")
-		return
-	}
-	names, err := saasloc.ParseNames(body)
-	if err != nil {
-		_ = s.db.NoteSaaSRead(r.Context(), p.TenantID, conn.ConnectedAt, err.Error())
-		writeError(w, r, http.StatusBadGateway, err.Error())
+		msg := readFailure(err)
+		_ = s.db.NoteSaaSRead(r.Context(), p.TenantID, conn.ConnectedAt, msg)
+		writeError(w, r, http.StatusBadGateway, msg)
 		return
 	}
 	if err := s.db.ReplaceSaaSNames(r.Context(), p.TenantID, conn.ConnectedAt, time.Now().UTC(), names); errors.Is(err, store.ErrNamesConnectionChanged) {

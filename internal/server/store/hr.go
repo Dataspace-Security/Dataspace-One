@@ -72,23 +72,22 @@ func (db *DB) DeleteHRSource(ctx context.Context, tenantID uuid.UUID) error {
 	})
 }
 
-// ReplaceHREmails stores a successful read.
-func (db *DB) ReplaceHREmails(ctx context.Context, tenantID uuid.UUID, at time.Time, emails []string) error {
+// ReplaceHREmails stores a successful read. The previous ones are removed.
+// connectedAt is the connection the read was made on: a source disconnected
+// or replaced while the read ran (a paged read can take a while) refuses the
+// write with ErrNamesConnectionChanged, so nothing outlives its connection.
+func (db *DB) ReplaceHREmails(ctx context.Context, tenantID uuid.UUID, connectedAt, at time.Time, emails []string) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `delete from hr_emails where tenant_id = $1`, tenantID); err != nil {
+		tag, err := tx.Exec(ctx, `
+			update hr_source set last_read_at = $3, last_error = '', read_count = $4
+			where tenant_id = $1 and connected_at = $2`, tenantID, connectedAt, at, len(emails))
+		if err != nil {
 			return err
 		}
-		for _, email := range emails {
-			if _, err := tx.Exec(ctx, `
-				insert into hr_emails (tenant_id, email, read_at) values ($1, $2, $3)`,
-				tenantID, email, at); err != nil {
-				return err
-			}
+		if tag.RowsAffected() == 0 {
+			return ErrNamesConnectionChanged
 		}
-		_, err := tx.Exec(ctx, `
-			update hr_source set last_read_at = $2, last_error = '', read_count = $3
-			where tenant_id = $1`, tenantID, at, len(emails))
-		return err
+		return replaceNames(ctx, tx, "hr_emails", tenantID, at, emails)
 	})
 }
 

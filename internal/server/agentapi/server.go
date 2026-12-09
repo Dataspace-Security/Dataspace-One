@@ -79,6 +79,9 @@ type Server struct {
 	// enforcement caches the kill switch for the command long-poll
 	// (enforcement_cache.go).
 	enforcement enforcementCache
+	// heartbeatEvery overrides the interval sent to agents; zero sends
+	// HeartbeatInterval, negative sends none (SetHeartbeatInterval).
+	heartbeatEvery time.Duration
 	// bundles, ingest, and commands may be nil, in which case those routes
 	// report themselves unconfigured rather than panicking.
 	bundles  *bundle.Service

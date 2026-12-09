@@ -79,6 +79,10 @@ type DeviceCoverage struct {
 	AnnouncesDeparture bool
 	DepartureReason    string
 	DepartedAt         *time.Time
+	// DecisionP95Ms over DecisionSamples synchronous decisions (0406); zero
+	// samples when not reported.
+	DecisionP95Ms   int
+	DecisionSamples int
 
 	// SoftwareReportedAt is when the device last sent its software inventory;
 	// nil when it never has, in which case Browsers says nothing either way.
@@ -127,6 +131,7 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 			       d.health_verdict_fail_open, d.health_browser_missed, d.identity_copy_reported_at,
 			       coalesce(d.heartbeat_seconds, 0), d.announces_departure,
 			       coalesce(d.departure_reason, ''), d.departed_at,
+			       coalesce(d.health_decision_p95_ms, 0), coalesce(d.health_decision_samples, 0),
 			       d.last_software_report_at,
 			       array(select distinct s.name from device_software s
 			             where s.tenant_id = d.tenant_id and s.device_id = d.id
@@ -152,6 +157,7 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 				&c.EventsDropped, &c.SpoolBlocked, &c.Crashes, &c.VerdictTimeouts, &c.VerdictOverloads,
 				&c.EvalErrors, &c.SpoolWriteFailures, &c.WatchOverflows, &c.VerdictFailOpen, &c.BrowserMissed, &c.IdentityCopyReportedAt,
 				&c.HeartbeatSeconds, &c.AnnouncesDeparture, &c.DepartureReason, &c.DepartedAt,
+				&c.DecisionP95Ms, &c.DecisionSamples,
 				&c.SoftwareReportedAt,
 				&c.Browsers, &c.Quarantined, &c.Retired, &c.Uninstalled); err != nil {
 				return err

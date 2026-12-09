@@ -286,6 +286,8 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 			HeartbeatSeconds:   hb.Health.HeartbeatSeconds,
 			AnnouncesDeparture: hb.Health.AnnouncesDeparture,
 			Departing:          hb.Departing,
+			DecisionP95Ms:      hb.Health.DecisionP95Ms,
+			DecisionSamples:    hb.Health.DecisionSamples,
 		}); err != nil {
 		s.log.Error("heartbeat failed", "err", err, "device_id", device.DeviceID)
 		writeError(w, http.StatusInternalServerError, "internal error")
@@ -323,7 +325,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		ServerTime:       now,
 		RenewCertificate: shouldRenew(device, now),
 		CertNotAfter:     device.CertNotAfter,
-		HeartbeatSeconds: int(HeartbeatInterval / time.Second),
+		HeartbeatSeconds: s.heartbeatSeconds(),
 	}
 	if state, err := s.db.Enforcement(r.Context(), device.TenantID); err == nil {
 		response.EnforcementDisabled = state.Disabled

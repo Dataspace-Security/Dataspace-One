@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/namepage"
 	"github.com/dataspace-security/dssone/internal/server/siem"
 )
 
@@ -52,7 +53,7 @@ func Allow(raw string) error {
 	if strings.Contains(lower, "user") || strings.Contains(lower, "group") || strings.Contains(lower, "write") || strings.Contains(lower, "delete") {
 		return errors.New("hr: not a leavers read")
 	}
-	if u.Path == "/v1/leavers" && u.RawQuery == "limit=100" {
+	if u.Path == "/v1/leavers" && pagedQuery(u.RawQuery) {
 		return nil
 	}
 	return errors.New("hr: not a leavers read")
@@ -141,7 +142,7 @@ func clean(in []string) []string {
 		}
 		seen[n] = struct{}{}
 		out = append(out, n)
-		if len(out) == 100 {
+		if len(out) == namepage.MaxNames {
 			break
 		}
 	}
@@ -158,4 +159,55 @@ func emailOK(n string) bool {
 	}
 	domain := n[at+1:]
 	return strings.Contains(domain, ".") && !strings.HasPrefix(domain, ".") && !strings.HasSuffix(domain, ".")
+}
+
+// pagedQuery is the first page's query, or a later page's: limit=100 and,
+// after the first, one cursor the previous page returned.
+func pagedQuery(raw string) bool {
+	if raw == "limit=100" {
+		return true
+	}
+	q, err := url.ParseQuery(raw)
+	if err != nil || len(q) != 2 || len(q["limit"]) != 1 || q.Get("limit") != "100" || len(q["cursor"]) != 1 {
+		return false
+	}
+	return namepage.CleanCursor(q.Get("cursor"))
+}
+
+// pageURL is the first-page URL with a cursor. Same host, same path: the
+// remote chooses only the cursor, never where the next request goes.
+func pageURL(first, cursor string) (string, error) {
+	u, err := url.Parse(first)
+	if err != nil {
+		return "", err
+	}
+	if cursor != "" {
+		u.RawQuery = url.Values{"limit": {"100"}, "cursor": {cursor}}.Encode()
+	}
+	return u.String(), nil
+}
+
+// ReadAll reads every page from first (ReadURL's address), following the
+// response's "next" cursor, up to namepage.MaxNames entries. Any page failing
+// fails the read.
+func (c *Client) ReadAll(ctx context.Context, first, token string) ([]string, error) {
+	return namepage.Collect(ctx, func(ctx context.Context, cursor string) ([]string, string, error) {
+		raw, err := pageURL(first, cursor)
+		if err != nil {
+			return nil, "", err
+		}
+		body, err := c.Get(ctx, raw, token)
+		if err != nil {
+			return nil, "", err
+		}
+		entries, err := ParseEmails(body)
+		if err != nil {
+			return nil, "", err
+		}
+		var page struct {
+			Next string `json:"next"`
+		}
+		_ = json.Unmarshal(body, &page)
+		return entries, strings.TrimSpace(page.Next), nil
+	})
 }

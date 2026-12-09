@@ -73,11 +73,13 @@ func TestHeartbeatRecordsAndClearsAGoodbye(t *testing.T) {
 	}
 
 	if err := testDB.Heartbeat(ctx, tenant.ID, device.ID, time.Now(), 1,
-		store.DeviceHealth{HeartbeatSeconds: 180, AnnouncesDeparture: true, Departing: "sleep"}); err != nil {
+		store.DeviceHealth{HeartbeatSeconds: 180, AnnouncesDeparture: true, Departing: "sleep",
+			DecisionP95Ms: 42, DecisionSamples: 300}); err != nil {
 		t.Fatal(err)
 	}
 	c := read()
-	if c.DepartureReason != "sleep" || c.DepartedAt == nil || c.HeartbeatSeconds != 180 || !c.AnnouncesDeparture {
+	if c.DepartureReason != "sleep" || c.DepartedAt == nil || c.HeartbeatSeconds != 180 || !c.AnnouncesDeparture ||
+		c.DecisionP95Ms != 42 || c.DecisionSamples != 300 {
 		t.Fatalf("goodbye not stored: %+v", c)
 	}
 
@@ -91,5 +93,8 @@ func TestHeartbeatRecordsAndClearsAGoodbye(t *testing.T) {
 	}
 	if c.HeartbeatSeconds != 180 {
 		t.Fatalf("interval lost on a beat without it: %d", c.HeartbeatSeconds)
+	}
+	if c.DecisionSamples != 0 || c.DecisionP95Ms != 0 {
+		t.Fatalf("a beat with no samples kept the old latency: %+v", c)
 	}
 }
