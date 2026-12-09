@@ -68,7 +68,8 @@ func (s *Server) handleCommands(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	writeJSON(w, http.StatusOK, protocol.CommandBatch{Cursor: time.Now().UTC()})
+	writeJSON(w, http.StatusOK, protocol.CommandBatch{Cursor: time.Now().UTC(),
+		Enforcement: s.enforcementSwitch(r.Context(), device.TenantID)})
 }
 
 func parseSince(raw string) time.Time {
@@ -91,8 +92,9 @@ func (s *Server) tryServeCommands(w http.ResponseWriter, r *http.Request, device
 	}
 
 	batch := protocol.CommandBatch{
-		Commands: make([]protocol.Command, 0, len(cmds)),
-		Cursor:   time.Now().UTC(),
+		Commands:    make([]protocol.Command, 0, len(cmds)),
+		Cursor:      time.Now().UTC(),
+		Enforcement: s.enforcementSwitch(r.Context(), device.TenantID),
 	}
 	for _, c := range cmds {
 		if c.Kind == protocol.CommandKindRemoteSession && s.withholdRemoteCommand(r, device, c.Payload) {

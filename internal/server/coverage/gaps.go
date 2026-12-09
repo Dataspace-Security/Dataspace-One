@@ -67,7 +67,64 @@ const (
 	// Two machines report under this device's identity: a VM clone or a
 	// disk image made after enrolment (0404, PRD 32).
 	GapIdentityCopied = "identity_copied"
+	// The device missed three check-ins without saying it was going to sleep
+	// or shutting down, on a machine whose agent would have said so -- or it
+	// said its agent was being stopped while the machine stayed up. Reported
+	// within minutes, long before GapSilent: an agent killed, uninstalled
+	// without the code, or cut off from the server (0405).
+	GapMissedCheckins = "missed_checkins"
 )
+
+// MissedBeats is how many check-ins a device may miss before
+// GapMissedCheckins, and missedGrace the allowance on top for a slow network
+// and the agent's ±20% jitter.
+const (
+	MissedBeats = 3
+	missedGrace = time.Minute
+)
+
+// defaultHeartbeat is the interval assumed for an agent that did not report
+// its own: config.DefaultHeartbeatInterval.
+const defaultHeartbeat = 3 * time.Minute
+
+// MissedAfter is how long a device may be quiet before it has missed
+// MissedBeats check-ins, by its own interval.
+func MissedAfter(d store.DeviceCoverage) time.Duration {
+	every := time.Duration(d.HeartbeatSeconds) * time.Second
+	if every <= 0 {
+		every = defaultHeartbeat
+	}
+	return MissedBeats*every + missedGrace
+}
+
+// missedCheckinsGap is GapMissedCheckins for a device quiet for `quiet`, or
+// nil when its silence is expected: a goodbye for sleep or shutdown, a
+// machine that may sleep unannounced, or not yet three beats.
+func missedCheckinsGap(d store.DeviceCoverage, quiet time.Duration) *Gap {
+	if quiet <= MissedAfter(d) {
+		return nil
+	}
+	switch d.DepartureReason {
+	case "sleep", "shutdown":
+		return nil
+	case "stopped":
+		return &Gap{
+			Kind: GapMissedCheckins, Severity: "critical",
+			Title:  fmt.Sprintf("Agent stopped %s ago while the machine stayed on", ago(quiet)),
+			Detail: "The agent said it was being stopped -- a service stop, an uninstall or an update restart -- and has not come back. Until it does, nothing on this machine is inspected or blocked.",
+			Fix:    "Find out who stopped the service. If it was an update that failed, reinstall the agent; if it was a person, check the uninstall and tamper records on this device.",
+		}
+	}
+	if !d.AnnouncesDeparture {
+		return nil
+	}
+	return &Gap{
+		Kind: GapMissedCheckins, Severity: "warning",
+		Title:  fmt.Sprintf("Missed %d check-ins (%s)", MissedBeats, ago(quiet)),
+		Detail: "This machine's agent says goodbye before it sleeps or shuts down, and it did not: it was stopped, killed, or cut off from this server without warning. It keeps enforcing its last policy if it is still running, but nothing reaches the console.",
+		Fix:    "Check the machine is on and the agent service is running, and that nothing between it and this server (firewall, proxy) blocks it. If it was taken off the network on purpose, no action is needed.",
+	}
+}
 
 // identityCopyWindow is how long a copy's last report keeps the gap open.
 // The original keeps beating without the flag, so the gap follows the
@@ -80,7 +137,7 @@ const SeverityInfo = "info"
 
 // Kinds lists every gap kind in the order they are shown.
 var Kinds = []string{
-	GapSilent, GapIdentityCopied, GapNoPolicies, GapCannotBlock, GapPlatformCannotBlock,
+	GapSilent, GapMissedCheckins, GapIdentityCopied, GapNoPolicies, GapCannotBlock, GapPlatformCannotBlock,
 	GapInsecure, GapContentRejected, GapUncheckedActivity, GapExtension, GapUserMode, GapOCRUnavailable,
 }
 
@@ -216,6 +273,12 @@ func Derive(d store.DeviceCoverage, now time.Time, opt Options) []Gap {
 	}
 
 	var gaps []Gap
+	// Quiet past three of its own beats, within the silent threshold: the
+	// short-range alarm. Ahead of everything else -- the rest is minutes old
+	// and the machine may no longer be protected at all.
+	if g := missedCheckinsGap(d, now.Sub(*last)); g != nil {
+		gaps = append(gaps, *g)
+	}
 	if !hasPolicy {
 		// The no-policy gap comes first: it outranks the health gaps, the
 		// way the silent gap does.
@@ -458,6 +521,8 @@ func Label(kind string) string {
 		return "activity went unchecked"
 	case GapIdentityCopied:
 		return "identity copied to another machine"
+	case GapMissedCheckins:
+		return "missed check-ins"
 	}
 	return kind
 }

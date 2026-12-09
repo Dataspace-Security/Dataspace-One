@@ -72,6 +72,13 @@ type DeviceCoverage struct {
 	// IdentityCopyReportedAt is the last heartbeat from a copy of this
 	// device's identity on another machine (0404, PRD 32); nil when none.
 	IdentityCopyReportedAt *time.Time
+	// Presence (0405). HeartbeatSeconds is zero when the agent never said.
+	// DepartureReason is the goodbye since the last ordinary beat, "" when
+	// there was none; DepartedAt when it was sent.
+	HeartbeatSeconds   int
+	AnnouncesDeparture bool
+	DepartureReason    string
+	DepartedAt         *time.Time
 
 	// SoftwareReportedAt is when the device last sent its software inventory;
 	// nil when it never has, in which case Browsers says nothing either way.
@@ -118,6 +125,8 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 			       d.health_crashes, d.health_verdict_timeouts, d.health_verdict_overloads,
 			       d.health_eval_errors, d.health_spool_write_failures, d.health_watch_overflows,
 			       d.health_verdict_fail_open, d.health_browser_missed, d.identity_copy_reported_at,
+			       coalesce(d.heartbeat_seconds, 0), d.announces_departure,
+			       coalesce(d.departure_reason, ''), d.departed_at,
 			       d.last_software_report_at,
 			       array(select distinct s.name from device_software s
 			             where s.tenant_id = d.tenant_id and s.device_id = d.id
@@ -142,6 +151,7 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 				&c.InsecureTransport, &c.UserMode, &browserInstall, &c.OCR, &c.SpoolDepth, &c.SpoolBytes,
 				&c.EventsDropped, &c.SpoolBlocked, &c.Crashes, &c.VerdictTimeouts, &c.VerdictOverloads,
 				&c.EvalErrors, &c.SpoolWriteFailures, &c.WatchOverflows, &c.VerdictFailOpen, &c.BrowserMissed, &c.IdentityCopyReportedAt,
+				&c.HeartbeatSeconds, &c.AnnouncesDeparture, &c.DepartureReason, &c.DepartedAt,
 				&c.SoftwareReportedAt,
 				&c.Browsers, &c.Quarantined, &c.Retired, &c.Uninstalled); err != nil {
 				return err

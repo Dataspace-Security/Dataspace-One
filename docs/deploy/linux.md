@@ -253,7 +253,7 @@ remove the package. The code is per device (`POST /api/v1/devices/{id}/uninstall
 or the device's page in the console where your version shows it). For many
 machines, turn tamper protection off for the tenant
 (`PUT /api/v1/security/agent` `{"tamper_protection": false}`), wait a heartbeat
-(about a minute), remove the packages, and turn it back on if machines keep
+(within about three minutes), remove the packages, and turn it back on if machines keep
 the agent. The code is passed to the agent on its command line for the
 moment of removal; it is not written to the install log.
 

@@ -191,7 +191,7 @@ followed by the MSI removal. The code is per device
 (`POST /api/v1/devices/{id}/uninstall-code`, or the device's page in the
 console where your version shows it). For many machines, turn tamper
 protection off for the tenant (`PUT /api/v1/security/agent`
-`{"tamper_protection": false}`), wait a heartbeat (about a minute), then
+`{"tamper_protection": false}`), wait a heartbeat (within about three minutes), then
 uninstall, then turn it back on if machines keep the agent.
 
 The enrolled identity in `C:\ProgramData\Dataspace\DLP` is kept, so a

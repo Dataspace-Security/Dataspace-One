@@ -396,7 +396,7 @@ func runAgent(args []string, log *slog.Logger) error {
 	// On Windows the service control manager owns the lifecycle; runService
 	// hands back a context that is cancelled on a stop request. Elsewhere it is
 	// a no-op and signals do the same job.
-	ctx, done := runService(ctx, log)
+	ctx, done, power := runService(ctx, log)
 	defer done()
 
 	// A binary swapped in by self-update counts its own starts until it has
@@ -415,7 +415,7 @@ func runAgent(args []string, log *slog.Logger) error {
 	}
 
 	opts := agent.Options{
-		Config: cfg, Identity: identity, IdentityCopied: identityCopied, Version: version, Log: log,
+		Config: cfg, Identity: identity, IdentityCopied: identityCopied, PowerEvents: power, Version: version, Log: log,
 		Executable: exe, Supervised: supervised(),
 	}
 	// Service hardening is for the system service only: a per-user agent is the

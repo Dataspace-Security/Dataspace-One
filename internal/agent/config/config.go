@@ -152,10 +152,16 @@ type Config struct {
 	SignedSettings *protocol.SignedAgentSettings `json:"signed_settings,omitempty"`
 }
 
+// DefaultHeartbeatInterval is how often an agent checks in unless the control
+// plane asks otherwise. Three minutes: about 560 check-ins a second at 100,000
+// endpoints, and a device that misses three of them (presence.go) is reported
+// within ten minutes.
+const DefaultHeartbeatInterval = 3 * time.Minute
+
 func Default() Config {
 	return Config{
 		Mode:              ModeMonitor,
-		HeartbeatInterval: 60 * time.Second,
+		HeartbeatInterval: DefaultHeartbeatInterval,
 		UploadInterval:    30 * time.Second,
 		UploadBatchSize:   100,
 		SpoolMaxBytes:     500 << 20,

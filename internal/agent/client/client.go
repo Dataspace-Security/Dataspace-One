@@ -432,12 +432,18 @@ type HeartbeatResponse struct {
 	// be thrown is still visible while it is being dealt with.
 	EnforcementDisabled bool   `json:"enforcement_disabled"`
 	EnforcementReason   string `json:"enforcement_reason,omitempty"`
+	// EnforcementUnknown: the server could not read the switch this time, so
+	// the two fields above say nothing and the agent keeps its stance.
+	EnforcementUnknown bool `json:"enforcement_unknown,omitempty"`
 	// AgentUpdate is an agent version this device's ring has been offered;
 	// see internal/agent/selfupdate.
 	AgentUpdate *protocol.AgentUpdate `json:"agent_update,omitempty"`
 	// Settings is a newer signed settings document, when the server has one.
 	// Verified by internal/agent/tamper before anything in it is used.
 	Settings *protocol.SignedAgentSettings `json:"settings,omitempty"`
+	// HeartbeatSeconds is the interval the control plane wants this agent to
+	// beat at; zero from a server that predates it.
+	HeartbeatSeconds int `json:"heartbeat_seconds,omitempty"`
 }
 
 func (c *Client) Heartbeat(ctx context.Context, hb protocol.Heartbeat) (HeartbeatResponse, error) {

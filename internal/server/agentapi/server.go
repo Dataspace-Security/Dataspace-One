@@ -76,6 +76,9 @@ const (
 
 type Server struct {
 	svc *enrollment.Service
+	// enforcement caches the kill switch for the command long-poll
+	// (enforcement_cache.go).
+	enforcement enforcementCache
 	// bundles, ingest, and commands may be nil, in which case those routes
 	// report themselves unconfigured rather than panicking.
 	bundles  *bundle.Service

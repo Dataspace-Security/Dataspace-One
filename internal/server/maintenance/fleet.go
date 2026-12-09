@@ -11,7 +11,7 @@ import (
 
 // GaugeInterval is how often the deployment-wide fleet gauges are refreshed.
 //
-// A minute. Agents heartbeat every thirty seconds, so the underlying numbers
+// A minute. Agents heartbeat every three minutes, so the underlying numbers
 // cannot move faster than that, and a Prometheus scrape is typically fifteen to
 // sixty seconds -- refreshing more often would have the database doing work
 // nobody reads. Refreshing much less often would hand an operator a spool depth

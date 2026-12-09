@@ -179,7 +179,7 @@ command line, so to remove the agent from many machines:
    `{"tamper_protection": false}`, which needs the `enforcement.kill_switch`
    permission and is audited).
 2. Wait for the devices to check in; the change reaches each one on its next
-   heartbeat, about a minute.
+   heartbeat, within about three minutes.
 3. Assign the app as **Uninstall**.
 4. Turn tamper protection back on if any machines keep the agent.
 

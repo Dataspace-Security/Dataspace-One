@@ -166,7 +166,7 @@ export function protectionConfirm(turningOn: boolean): {
   return turningOn
     ? {
         title: "Turn tamper protection on for every device?",
-        body: "From each device's next heartbeat (about a minute), removing its agent needs that device's uninstall code, shown on its page in Devices, and every attempt is reported here. Devices that are off or offline get it when they next check in.",
+        body: "From each device's next heartbeat (within about three minutes), removing its agent needs that device's uninstall code, shown on its page in Devices, and every attempt is reported here. Devices that are off or offline get it when they next check in.",
         confirm: "Turn on",
       }
     : {

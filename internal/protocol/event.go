@@ -235,6 +235,10 @@ type Heartbeat struct {
 	// Facts are the machine facts the console's Device 360 shows (fleet.go).
 	// Nil from an agent that predates them.
 	Facts *DeviceFacts `json:"facts,omitempty"`
+	// Departing is set on the last heartbeat before the agent goes quiet:
+	// DepartSleep, DepartShutdown or DepartStopped. Empty on every ordinary
+	// beat, which also clears a goodbye the server recorded.
+	Departing string `json:"departing,omitempty"`
 }
 
 type Health struct {
@@ -352,7 +356,31 @@ type Health struct {
 	// enrolled on a different machine; the data directory was copied, as a
 	// VM clone or a disk image made after enrolment does (PRD 32).
 	IdentityCopied bool `json:"identity_copied,omitempty"`
+
+	// HeartbeatSeconds is the interval this agent is beating at, so the
+	// server can count missed check-ins against the agent's own schedule
+	// rather than assume one. Zero from an agent that predates it.
+	HeartbeatSeconds int `json:"heartbeat_seconds,omitempty"`
+	// AnnouncesDeparture says this machine's silence means something: the
+	// agent says goodbye before the machine sleeps or shuts down, or the
+	// machine is one that does not sleep (no battery, not a Mac). For such a
+	// device, three missed check-ins without a goodbye are reported within
+	// minutes rather than after the tenant's silent threshold -- an agent
+	// killed or blocked from the network, not a closed laptop.
+	AnnouncesDeparture bool `json:"announces_departure,omitempty"`
 }
+
+// Departure reasons a goodbye heartbeat carries (Heartbeat.Departing).
+const (
+	// DepartSleep: the machine is suspending.
+	DepartSleep = "sleep"
+	// DepartShutdown: the machine is shutting down or restarting.
+	DepartShutdown = "shutdown"
+	// DepartStopped: the agent is stopping while the machine stays up -- a
+	// service stop, an uninstall, an update restart. Expected silence only if
+	// it is short.
+	DepartStopped = "stopped"
+)
 
 // Values of Health.OCR.
 const (

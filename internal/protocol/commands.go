@@ -162,6 +162,20 @@ type CommandBatch struct {
 	// response was built, rather than the agent re-asking about a window
 	// that has already been checked and found empty.
 	Cursor time.Time `json:"cursor"`
+	// Enforcement is the tenant's kill switch as of AsOf. Carried on the
+	// command long-poll -- which answers at least every thirty seconds -- so
+	// the switch reaches the fleet in well under a heartbeat interval. Nil
+	// from a server that predates it.
+	Enforcement *EnforcementSwitch `json:"enforcement,omitempty"`
+}
+
+// EnforcementSwitch is the kill switch as the server last read it. AsOf
+// orders it against the same fact on the heartbeat, so a slightly older
+// answer arriving later does not undo a newer one.
+type EnforcementSwitch struct {
+	Disabled bool      `json:"disabled"`
+	Reason   string    `json:"reason,omitempty"`
+	AsOf     time.Time `json:"as_of"`
 }
 
 // QueryPayload is a Command's payload when Kind is CommandKindQuery.

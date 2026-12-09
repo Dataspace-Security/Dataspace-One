@@ -170,6 +170,7 @@ describe("entitlements", () => {
     expect(visibleItems(section("devices"), {}).map((i) => i.to)).toEqual([
       "/devices",
       "/software",
+      "/vulnerabilities",
       "/scripts",
       "/inventory",
       "/fim",

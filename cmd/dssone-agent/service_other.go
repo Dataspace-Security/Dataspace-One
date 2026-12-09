@@ -6,12 +6,15 @@ import (
 	"context"
 	"log/slog"
 	"os"
+
+	"github.com/dataspace-security/dssone/internal/agent"
 )
 
 // runService is a no-op off Windows: there is no service control manager, and
-// signal handling in main already provides the same lifecycle.
-func runService(ctx context.Context, _ *slog.Logger) (context.Context, func()) {
-	return ctx, func() {}
+// signal handling in main already provides the same lifecycle. There are no
+// power notices either: the agent notices a sleep when it wakes.
+func runService(ctx context.Context, _ *slog.Logger) (context.Context, func(), <-chan agent.PowerEvent) {
+	return ctx, func() {}, nil
 }
 
 // supervised reports whether a service manager restarts the agent when it

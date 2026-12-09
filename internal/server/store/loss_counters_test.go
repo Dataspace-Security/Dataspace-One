@@ -56,3 +56,40 @@ func TestHeartbeatKeepsIdentityCopyReport(t *testing.T) {
 		t.Fatalf("copy report lost: %+v %v", got, err)
 	}
 }
+
+// 0405: a goodbye is recorded with its reason and time, and the next ordinary
+// beat clears it; the interval is kept when a beat omits it.
+func TestHeartbeatRecordsAndClearsAGoodbye(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "presence")
+	device := enrollTestDevice(t, tenant, "PRESENCE-1")
+	read := func() store.DeviceCoverage {
+		t.Helper()
+		got, err := testDB.DeviceCoverageStates(ctx, tenant.ID, &device.ID)
+		if err != nil || len(got) != 1 {
+			t.Fatalf("read: %v %v", got, err)
+		}
+		return got[0]
+	}
+
+	if err := testDB.Heartbeat(ctx, tenant.ID, device.ID, time.Now(), 1,
+		store.DeviceHealth{HeartbeatSeconds: 180, AnnouncesDeparture: true, Departing: "sleep"}); err != nil {
+		t.Fatal(err)
+	}
+	c := read()
+	if c.DepartureReason != "sleep" || c.DepartedAt == nil || c.HeartbeatSeconds != 180 || !c.AnnouncesDeparture {
+		t.Fatalf("goodbye not stored: %+v", c)
+	}
+
+	if err := testDB.Heartbeat(ctx, tenant.ID, device.ID, time.Now(), 1,
+		store.DeviceHealth{AnnouncesDeparture: true, Departing: "nonsense"}); err != nil {
+		t.Fatal(err)
+	}
+	c = read()
+	if c.DepartureReason != "" || c.DepartedAt != nil {
+		t.Fatalf("ordinary beat did not clear the goodbye: %+v", c)
+	}
+	if c.HeartbeatSeconds != 180 {
+		t.Fatalf("interval lost on a beat without it: %d", c.HeartbeatSeconds)
+	}
+}
