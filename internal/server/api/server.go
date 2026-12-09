@@ -249,6 +249,7 @@ type Server struct {
 	// selfServeSignup is whether the three /api/v1/signup endpoints exist at
 	// all; off, they answer 404. See signup.go.
 	selfServeSignup bool
+	agentPush       bool
 	// environment is the operator's -environment (production, staging, ...),
 	// reported with the licence for the console's top-bar chip; empty when
 	// the operator did not say. See license.go.
@@ -363,6 +364,10 @@ type Options struct {
 	ExtensionUpdateURL string
 	// DevTokenEnabled is true when the development token verifier is in use.
 	DevTokenEnabled bool
+	// AgentPush lets administrators install the agent on Linux machines over
+	// SSH from the console (agent_push.go). Off by default: only a
+	// self-hosted control plane that can reach the machines should turn it on.
+	AgentPush bool
 	// SelfServeSignup enables self-serve workspace creation (signup.go).
 	// Off by default, and the private edition never turns it on: its one
 	// tenant is provisioned at install time.
@@ -480,6 +485,7 @@ func New(db *store.DB, opt Options) *Server {
 		singleTenant:    opt.SingleTenant,
 		consoleBase:     opt.ConsoleURL,
 		selfServeSignup: opt.SelfServeSignup,
+		agentPush:       opt.AgentPush,
 		environment:     opt.Environment,
 		webhooks:        opt.Webhooks,
 		patch:           opt.Patch,
@@ -802,6 +808,8 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/devices/{id}/retire", s.authenticated(s.handleRetireDevice))
 	s.mux.Handle("POST /api/v1/devices/{id}/remove-agent", s.authenticated(s.handleRemoveAgent))
 	s.mux.Handle("POST /api/v1/devices/{id}/quarantine/{qid}/{action}", s.authenticated(s.handleQuarantineAction))
+	s.mux.Handle("POST /api/v1/devices/push/probe", s.authenticated(s.handleAgentPushProbe))
+	s.mux.Handle("POST /api/v1/devices/push", s.authenticated(s.handleAgentPush))
 	s.mux.Handle("GET /api/v1/app-control/rules", s.authenticated(s.handleListAppRules))
 	s.mux.Handle("POST /api/v1/app-control/rules", s.authenticated(s.handleAddAppRule))
 	s.mux.Handle("DELETE /api/v1/app-control/rules/{id}", s.authenticated(s.handleDeleteAppRule))

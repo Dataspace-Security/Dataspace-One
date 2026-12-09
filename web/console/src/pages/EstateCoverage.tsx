@@ -1,3 +1,4 @@
+import { PushAgentCard } from "../components/PushAgentCard";
 import { DiscoverySourcesCard, NetworkObserversCard } from "../components/DiscoverySourcesCard";
 import { useState } from "react";
 import {
@@ -130,6 +131,7 @@ export function EstateCoverage({
 
       {isAdmin && <DiscoverySourcesCard onUnauthenticated={onUnauthenticated} />}
       {isAdmin && <NetworkObserversCard onUnauthenticated={onUnauthenticated} />}
+      {isAdmin && <PushAgentCard />}
 
       <section className="space-y-2">
         <h2 className="text-base font-semibold">Machines without the agent</h2>

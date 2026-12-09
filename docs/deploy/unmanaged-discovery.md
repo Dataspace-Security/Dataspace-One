@@ -133,3 +133,28 @@ agent found"** notification (daily digest by default).
   matching rules (nested membership, disabled accounts) and has only been
   tested in parts here.
 - Pushing the agent to a found machine from the console.
+
+## Installing the agent over SSH (self-hosted)
+
+A self-hosted control plane that can reach the machines can install the
+agent on Linux from **Devices → Coverage → Install the agent over SSH**.
+Start the server with `-agent-push`; it is off otherwise, and a SaaS control
+plane cannot reach your network anyway (use GPO, Intune, an MDM or the
+install command).
+
+1. Enter the host and press **Check host key**. Compare the fingerprint with
+   `ssh-keyscan -t ed25519 <host> | ssh-keygen -lf -` or the machine's
+   console, and tick that it matches. No credential is sent before this.
+2. Enter an account that is root or has passwordless sudo, its password or
+   private key, and a reason. The credential is used for this connection
+   only and never stored, logged or audited.
+3. The server makes a single-use, one-hour enrolment code, connects only if
+   the host key still matches, and runs the install script through
+   `sudo -n sh -s` with the script (and the code) on stdin: it picks the
+   `.deb` or `.rpm` for the machine from `installers.json`, checks its
+   SHA-256, installs it, and removes the settings file once enrolled. A
+   failed push revokes the code.
+
+Loopback, link-local (cloud metadata), multicast and unspecified addresses
+are refused. Owners and admins only, with a step-up; each push is audited
+with the host, account name, host key, reason and result.
