@@ -18,6 +18,7 @@ import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { looksLikeEmail } from "../lib/signup";
 import { NoticeTranslations } from "../components/NoticeTranslations";
 import { MonitoringExclusions } from "../components/MonitoringExclusions";
+import { RecordsOfProcessing } from "../components/RecordsOfProcessing";
 import { retentionExtrasApi } from "../lib/api-p8";
 import {
   overrideState,
@@ -74,6 +75,9 @@ export function EmployeeNotice({
         <MonitoringExclusions
           canEdit={session.role === "owner" || session.role === "admin"}
         />
+      </motion.div>
+      <motion.div variants={StaggerChildVariants}>
+        <RecordsOfProcessing />
       </motion.div>
     </motion.div>
   );
