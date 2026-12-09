@@ -19,7 +19,7 @@ import (
 
 func sourceKind(r *http.Request) (string, bool) {
 	switch k := r.PathValue("kind"); k {
-	case cloud.KindEntra, cloud.KindAzure, cloud.KindAWS, cloud.KindGCP:
+	case cloud.KindEntra, cloud.KindAzure, cloud.KindAWS, cloud.KindGCP, cloud.KindLDAP:
 		return k, true
 	}
 	return "", false

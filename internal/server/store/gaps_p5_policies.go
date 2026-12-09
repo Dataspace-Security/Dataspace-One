@@ -324,11 +324,24 @@ func (db *DB) ListDirectoryGroups(ctx context.Context, tenantID uuid.UUID) ([]Di
 				join users u on u.id = m.user_id and u.tenant_id = m.tenant_id and u.removed_at is null
 				left join seen s on s.k = lower(btrim(u.email))
 				group by m.group_id)
-			select g.id, g.display_name, coalesce(c.members, 0), coalesce(c.unmatched, 0)
+			, synced as (
+				select m.group_id,
+				       count(*)::integer as members,
+				       count(*) filter (where s.k is null)::integer as unmatched
+				from directory_sync_members m
+				left join seen s on s.k = lower(btrim(m.email))
+				group by m.group_id)
+			select * from (
+			select g.id, g.display_name as name, coalesce(c.members, 0), coalesce(c.unmatched, 0)
 			from scim_groups g
 			left join counts c on c.group_id = g.id
 			where g.removed_at is null
-			order by lower(g.display_name)`)
+			union all
+			select d.id, d.name, coalesce(y.members, 0), coalesce(y.unmatched, 0)
+			from directory_sync_groups d
+			left join synced y on y.group_id = d.id
+			) all_groups
+			order by lower(all_groups.name)`)
 		if err != nil {
 			return err
 		}
@@ -388,7 +401,12 @@ func (db *DB) DirectoryGroupMembers(ctx context.Context, tenantID uuid.UUID, ids
 			join scim_group_members m on m.group_id = g.id and m.tenant_id = g.tenant_id
 			join users u on u.id = m.user_id and u.tenant_id = m.tenant_id
 			where g.id = any($1) and g.removed_at is null and u.removed_at is null
-			order by g.id, u.email`, parsed)
+			union all
+			-- Directory sync (0417): a synced group's members are addresses.
+			select m.group_id, m.email
+			from directory_sync_members m
+			where m.group_id = any($1)
+			order by 1, 2`, parsed)
 		if err != nil {
 			return err
 		}
@@ -420,7 +438,10 @@ func (db *DB) DirectoryGroupsExist(ctx context.Context, tenantID uuid.UUID, ids 
 		return out, nil
 	}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select id from scim_groups where id = any($1) and removed_at is null`, parsed)
+		rows, err := tx.Query(ctx, `
+			select id from scim_groups where id = any($1) and removed_at is null
+			union all
+			select id from directory_sync_groups where id = any($1)`, parsed)
 		if err != nil {
 			return err
 		}

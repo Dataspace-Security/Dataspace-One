@@ -58,6 +58,8 @@ func SourceLabel(source string) string {
 		return "Google Cloud"
 	case store.SourceNetwork:
 		return "an agent's network view"
+	case store.SourceLDAP:
+		return "Active Directory"
 	}
 	return source
 }

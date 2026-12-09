@@ -21,6 +21,7 @@ const (
 	SourceAWS     = "aws"
 	SourceGCP     = "gcp"
 	SourceNetwork = "network"
+	SourceLDAP    = "ldap"
 )
 
 // Discovered-asset states.

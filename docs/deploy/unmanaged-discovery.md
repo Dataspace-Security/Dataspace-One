@@ -22,7 +22,8 @@ Nothing here connects to the machines found, or installs anything on them.
 | Azure VMs | `PUT /api/v1/discovery/sources/azure` | The same kind of app registration with the **Reader** role on the subscriptions (or management group) |
 | AWS EC2 | `PUT /api/v1/discovery/sources/aws` | An IAM user or role key with **ec2:DescribeInstances** and **ec2:DescribeRegions** only |
 | Google Cloud | `PUT /api/v1/discovery/sources/gcp` | A service account JSON key with **roles/compute.viewer** on the listed projects |
-| On-premises AD, SCCM, DHCP, a CMDB | `POST /api/v1/discovery/import` (Coverage page → Import) with a CSV export | Nothing: the file |
+| On-premises Active Directory | `PUT /api/v1/discovery/sources/ldap` | A service account that can read computer (and, for group sync, group and user) objects; LDAPS, or LDAP with StartTLS |
+| SCCM, DHCP, a CMDB (or AD without a direct connection) | `POST /api/v1/discovery/import` (Coverage page → Import) with a CSV export | Nothing: the file |
 
 Connection bodies:
 
@@ -37,6 +38,33 @@ Connection bodies:
 { "config": { "projects": ["prod-123456"] },
   "secret": "<service account JSON key, as a string>" }
 ```
+
+```json
+{ "config": { "ldap_url": "ldaps://dc1.corp.example:636",
+              "base_dn": "DC=corp,DC=example",
+              "bind_dn": "CN=svc-dssone,OU=Service Accounts,DC=corp,DC=example",
+              "ca_pem": "<optional: your internal CA, PEM>",
+              "sync_groups": true, "group_prefix": "DLP-" },
+  "secret": "<the service account's password>" }
+```
+
+`ldap://` is refused unless `"start_tls": true`: a simple bind sends the
+password, and it never crosses the network in clear. The directory's
+certificate is always verified (system roots, or `ca_pem`). Disabled computer
+accounts are skipped; a computer's department is its nearest OU.
+
+## Directory sync (groups)
+
+With `"sync_groups": true` on an Entra ID or LDAP connection, each read also
+syncs the directory's **security groups** (those starting with
+`group_prefix`, when set; at most 500) and their members' addresses,
+nested membership included. They appear in the policy editor's group picker
+beside SCIM groups, and a policy scoped to one expands to its current members
+at publish. Synced members are addresses, not console accounts: they do not
+appear under Members or count as seats. Entra ID needs **Group.Read.All** and
+**User.Read.All**. A group renamed in the directory keeps its id here, so
+policies naming it keep working; a group the directory no longer has, or a
+disconnected source's groups, are removed and expand to nobody.
 
 Credentials are sealed with the workspace key and never returned. Hosts are
 the providers' own and cannot be changed, so a saved connection cannot be
@@ -83,6 +111,8 @@ agent found"** notification (daily digest by default).
 
 ## Not yet built
 
-- Reading on-premises Active Directory directly over LDAP (use the CSV export).
+- A live test against a real Active Directory: the LDAP read uses AD's
+  matching rules (nested membership, disabled accounts) and has only been
+  tested in parts here.
 - Network discovery from a designated agent (ARP and ping sweep).
 - Pushing the agent to a found machine from the console.

@@ -184,3 +184,69 @@ func TestConfigValidation(t *testing.T) {
 		t.Error("unknown kind accepted")
 	}
 }
+
+func TestEntraGroupsReadsTransitiveMembers(t *testing.T) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/token"):
+			tokenHandler(w, r)
+		case r.URL.Path == "/v1.0/groups":
+			if !strings.Contains(r.URL.Query().Get("$filter"), "startswith(displayName,'DLP-')") {
+				t.Errorf("prefix filter missing: %s", r.URL.RawQuery)
+			}
+			fmt.Fprint(w, `{"value":[{"id":"g1","displayName":"DLP-Finance"}]}`)
+		case r.URL.Path == "/v1.0/groups/g1/transitiveMembers/microsoft.graph.user" && r.URL.Query().Get("$skiptoken") == "":
+			fmt.Fprintf(w, `{"value":[{"mail":"Asha@Corp.example"},{"userPrincipalName":"ravi@corp.example"}],"@odata.nextLink":"%s/v1.0/groups/g1/transitiveMembers/microsoft.graph.user?$skiptoken=2"}`, srv.URL)
+		case r.URL.Path == "/v1.0/groups/g1/transitiveMembers/microsoft.graph.user":
+			fmt.Fprint(w, `{"value":[{"mail":"nested@corp.example"}]}`)
+		default:
+			t.Errorf("unexpected %s", r.URL)
+		}
+	}))
+	defer srv.Close()
+	rd := &Reader{base: map[string]string{"login": srv.URL, "graph": srv.URL}}
+	groups, err := rd.ReadGroups(context.Background(), KindEntra,
+		Config{DirectoryID: dirID, ClientID: clientID, SyncGroups: true, GroupPrefix: "DLP-"}, []byte("s"))
+	if err != nil || len(groups) != 1 || groups[0].Name != "DLP-Finance" ||
+		strings.Join(groups[0].Members, ",") != "asha@corp.example,ravi@corp.example,nested@corp.example" {
+		t.Fatalf("groups %+v %v", groups, err)
+	}
+}
+
+// LDAP: the bind password never crosses the network in clear, and the
+// department comes from the computer's nearest OU.
+func TestLDAPConfigAndOU(t *testing.T) {
+	base := Config{BaseDN: "DC=corp,DC=example", BindDN: "CN=svc-dlp,OU=Service,DC=corp,DC=example"}
+	plain := base
+	plain.LDAPURL = "ldap://dc1.corp.example:389"
+	if plain.Validate(KindLDAP) == nil {
+		t.Fatal("ldap:// without StartTLS accepted")
+	}
+	plain.StartTLS = true
+	if err := plain.Validate(KindLDAP); err != nil {
+		t.Fatalf("ldap:// with StartTLS: %v", err)
+	}
+	tls := base
+	tls.LDAPURL = "ldaps://dc1.corp.example:636"
+	if err := tls.Validate(KindLDAP); err != nil {
+		t.Fatalf("ldaps: %v", err)
+	}
+	tls.CAPEM = "not a certificate"
+	if tls.Validate(KindLDAP) == nil {
+		t.Fatal("bad CA accepted")
+	}
+	for _, bad := range []string{"https://dc1", "ldaps://", "ldaps://user:pw@dc1:636", "ldaps://dc1:636/DC=x"} {
+		c := base
+		c.LDAPURL = bad
+		if c.Validate(KindLDAP) == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+	if got := firstOU("CN=FIN-LT-1,OU=Finance,OU=Workstations,DC=corp,DC=example"); got != "Finance" {
+		t.Fatalf("first OU = %q", got)
+	}
+	if firstOU("CN=X,DC=corp") != "" {
+		t.Fatal("an OU out of nothing")
+	}
+}

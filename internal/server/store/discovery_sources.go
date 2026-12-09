@@ -89,7 +89,12 @@ func (db *DB) DeleteDiscoverySource(ctx context.Context, tenantID uuid.UUID, kin
 		if tag.RowsAffected() == 0 {
 			return ErrNoDiscoverySource
 		}
-		_, err = tx.Exec(ctx, `delete from discovered_assets where tenant_id = $1 and source = $2`, tenantID, kind)
+		if _, err := tx.Exec(ctx, `delete from discovered_assets where tenant_id = $1 and source = $2`, tenantID, kind); err != nil {
+			return err
+		}
+		// Groups it synced (0417) go with it: a policy naming one then
+		// expands to nobody, the fail-open stance a removed group takes.
+		_, err = tx.Exec(ctx, `delete from directory_sync_groups where tenant_id = $1 and source = $2`, tenantID, kind)
 		return err
 	})
 }

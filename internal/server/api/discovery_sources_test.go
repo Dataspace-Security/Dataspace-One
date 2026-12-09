@@ -36,7 +36,7 @@ func TestEntraSourceConnectReadDisconnect(t *testing.T) {
 		map[string]any{"config": cfg, "secret": "app-secret"}); rec.Code != http.StatusForbidden {
 		t.Fatalf("analyst connect = %d", rec.Code)
 	}
-	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/discovery/sources/ldap", "token-a",
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/discovery/sources/okta", "token-a",
 		map[string]any{"config": cfg, "secret": "x"}); rec.Code != http.StatusNotFound {
 		t.Fatalf("unknown kind = %d", rec.Code)
 	}
@@ -73,5 +73,47 @@ func TestEntraSourceConnectReadDisconnect(t *testing.T) {
 	}
 	if rec := f.do(t, http.MethodPost, "/api/v1/discovery/sources/entra/read", "token-a"); rec.Code != http.StatusConflict {
 		t.Fatalf("read after disconnect = %d", rec.Code)
+	}
+}
+
+// Directory sync: an Entra connection with sync_groups brings its security
+// groups into the policy editor's group list, with their members.
+func TestEntraGroupSyncReachesTheGroupList(t *testing.T) {
+	f := newFixture(t)
+	graph := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/token"):
+			fmt.Fprint(w, `{"access_token":"tok","token_type":"Bearer","expires_in":3600}`)
+		case r.URL.Path == "/v1.0/devices":
+			fmt.Fprint(w, `{"value":[]}`)
+		case r.URL.Path == "/v1.0/groups":
+			fmt.Fprint(w, `{"value":[{"id":"g-fin","displayName":"Finance"}]}`)
+		case strings.HasPrefix(r.URL.Path, "/v1.0/groups/g-fin/transitiveMembers"):
+			fmt.Fprint(w, `{"value":[{"mail":"asha@alpha.example"},{"mail":"ravi@alpha.example"}]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer graph.Close()
+	f.server.SetCloudReader(cloud.NewReaderWithHosts(graph.Client(), map[string]string{"login": graph.URL, "graph": graph.URL}))
+	cfg := map[string]any{"directory_id": "11111111-2222-3333-4444-555555555555",
+		"client_id": "66666666-7777-8888-9999-000000000000", "sync_groups": true}
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/discovery/sources/entra", "token-a",
+		map[string]any{"config": cfg, "secret": "s"}); rec.Code != http.StatusOK {
+		t.Fatalf("connect = %d %s", rec.Code, rec.Body)
+	}
+	rec := f.do(t, http.MethodPost, "/api/v1/discovery/sources/entra/read", "token-a")
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"groups":1`) || !strings.Contains(rec.Body.String(), `"memberships":2`) {
+		t.Fatalf("read = %d %s", rec.Code, rec.Body)
+	}
+	groups := f.do(t, http.MethodGet, "/api/v1/directory-groups", "token-a")
+	if !strings.Contains(groups.Body.String(), "Finance") {
+		t.Fatalf("directory groups = %s", groups.Body)
+	}
+	// Disconnecting takes the synced groups with it.
+	f.do(t, http.MethodDelete, "/api/v1/discovery/sources/entra", "token-a")
+	if groups := f.do(t, http.MethodGet, "/api/v1/directory-groups", "token-a"); strings.Contains(groups.Body.String(), "Finance") {
+		t.Fatal("synced groups outlived their connection")
 	}
 }
