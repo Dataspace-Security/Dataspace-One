@@ -129,10 +129,36 @@
          UNINSTALLCODE: it removes the agent from this machine. -->
     <Property Id="MsiHiddenProperties" Value="TOKEN;PROXY;UNINSTALLCODE" />
 
-    <!-- No launch conditions on SERVER and TOKEN.
-         The agent already refuses an install without them, with a message
-         naming what is missing, and that refusal is tested. Restating it here
-         would put one rule in two languages, and only one copy gets updated. -->
+    <!-- One launch condition: an enrolment code, on a machine that is not
+         already enrolled.
+
+         This used to be left to the agent alone, which refuses an install
+         without a code with a clear message. But that message never reaches
+         the person: the MSI runs the agent as a custom action and shows only
+         Windows' "a program run as part of the setup did not finish as
+         expected". Double-clicking the downloaded .msi, the obvious thing
+         to do with it, hit exactly that. So the package now says, before
+         installing anything, what it needs.
+
+         Let through: an installed product (repair, removal), an upgrade
+         (WIX_UPGRADE_DETECTED), and a machine already enrolled (its
+         identity.json found by AGENT_IDENTITY below); the agent
+         completes without a code by reusing the identity. The agent's own
+         refusal stays, and now also writes its reason to install-error.txt
+         and the Application event log.
+
+         UNVERIFIED like the rest of this file: built with wixl or WiX and run
+         on Windows, check (1) a double-click without TOKEN shows this
+         message, (2) msiexec with TOKEN installs, (3) an upgrade without
+         TOKEN passes. If wixl does not carry the DirectorySearch, (3) still
+         passes through WIX_UPGRADE_DETECTED; only re-running the same version
+         without a code on an enrolled machine would be stopped. -->
+    <Property Id="AGENT_IDENTITY">
+      <DirectorySearch Id="AgentDataDir" Path="[CommonAppDataFolder]Dataspace\DLP" Depth="0">
+        <FileSearch Id="AgentIdentityFile" Name="identity.json" />
+      </DirectorySearch>
+    </Property>
+    <Condition Message="This installer needs your Dataspace One enrolment code. Copy the install command from the console (Devices, Add devices) and run it as administrator, for example: msiexec /i DataspaceOneAgent-x64.msi TOKEN=dsone1.your-code. If the console says enrollment is paused, the account needs an active plan first.">Installed OR TOKEN OR AGENT_IDENTITY OR WIX_UPGRADE_DETECTED</Condition>
 
     <!-- Components sit inside their directory and the feature names each one,
          rather than in a ComponentGroup: wixl before 0.106 (Ubuntu 24.04 has

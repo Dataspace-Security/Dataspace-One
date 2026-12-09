@@ -70,6 +70,12 @@ func main() {
 		err = runIsolation(os.Args[2:], log)
 	case "install":
 		err = runInstall(os.Args[2:], log)
+		if err != nil {
+			// An installer (the MSI's custom action) shows only "a program
+			// did not finish as expected". Leave the reason where a person
+			// can find it.
+			reportInstallFailure(err)
+		}
 	case "uninstall":
 		err = runUninstall(os.Args[2:], log)
 	case "version":
@@ -706,6 +712,7 @@ func runInstall(args []string, log *slog.Logger) error {
 			"limits", "runs only while you are signed in, sees only your files, and you can stop it")
 		return nil
 	}
+	clearInstallFailure()
 	log.Info("installed", "service", service.Name, "executable", exe, "data_dir", absData)
 	return nil
 }
