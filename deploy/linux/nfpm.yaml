@@ -66,6 +66,19 @@ contents:
     file_info:
       mode: 0644
 
+  # The .dssenc file type and its opener, so a double-click on a file the
+  # encrypt verdict made runs `dssone-agent open -launch` (ADR 0020). The
+  # postinstall refreshes the desktop caches.
+  - src: deploy/linux/dssone-encrypted.xml
+    dst: /usr/share/mime/packages/dssone-encrypted.xml
+    file_info:
+      mode: 0644
+
+  - src: deploy/linux/dssone-encrypted.desktop
+    dst: /usr/share/applications/dssone-encrypted.desktop
+    file_info:
+      mode: 0644
+
   - src: deploy/linux/DataspaceDLPAgent.service
     dst: /usr/lib/systemd/system/DataspaceDLPAgent.service
     file_info:

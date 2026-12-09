@@ -287,6 +287,11 @@ gosec -quiet -severity medium -confidence high -exclude=G304 -exclude-dir=e2e -e
 3. On any Linux device of the same workspace: `dssone-agent open
    /media/usb/name.dssenc` writes `name` back beside it. On a machine
    without the agent, or another workspace's, it does not open.
+   Double-clicking the `.dssenc` in the file manager does the same and opens
+   the result; a second double-click writes `name (2)`.
+   On Windows (MSI install): copy the `.dssenc` over and double-click it, or
+   run `"C:\Program Files\Dataspace One\dssone-agent.exe" open name.dssenc`.
+   The event names the Windows account. Not yet run on real Windows.
 4. Settings → File encryption: an owner uploads the `.dssenc`, confirms with
    the second factor, gives a reason, and downloads the original; the audit
    log shows `file.decrypt`. Rotate the key; older files still open.

@@ -197,3 +197,35 @@ func TestMSIUninstallRunsTheAgentsUninstall(t *testing.T) {
 		t.Errorf("RunAgentUpgradeRemove is %q Return=%q; it must run uninstall -upgrade with Return=ignore", up.ExeCommand, up.Return)
 	}
 }
+
+// A double-click on a .dssenc file runs the agent's opener (ADR 0020), and
+// the enrolled-machine check is a RegistrySearch the agent's install writes
+// for: wixl 0.103 aborts on the DirectorySearch that was there before.
+func TestMSIRegistersEncryptedFilesAndFindsAnEnrolledMachine(t *testing.T) {
+	raw, err := os.ReadFile("msi/dataspace-dlp-agent.wxs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := string(raw)
+	for _, want := range []string{
+		`Key="Software\Classes\.dssenc"`,
+		`Key="Software\Classes\DataspaceOne.EncryptedFile\shell\open\command"`,
+		`dssone-agent.exe&quot; open -launch &quot;%1&quot;`,
+		`<ComponentRef Id="EncryptedFileType" />`,
+		`<RegistrySearch Id="AgentEnrolled" Root="HKLM" Key="SOFTWARE\Dataspace\DLP" Name="DeviceID"`,
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("wxs lacks %s", want)
+		}
+	}
+	if strings.Contains(src, "<DirectorySearch") {
+		t.Error("wxs uses DirectorySearch, which wixl 0.103 cannot build")
+	}
+	agent, err := os.ReadFile("../cmd/dssone-agent/enrolmark_windows.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(agent), "`SOFTWARE\\Dataspace\\DLP`") || !strings.Contains(string(agent), `"DeviceID"`) {
+		t.Error("the agent does not write the key and value the MSI searches for")
+	}
+}
