@@ -2826,6 +2826,17 @@ export const api = {
       `/api/v1/partner-access/usage?partner=${encodeURIComponent(partnerID)}&month=${encodeURIComponent(month)}`,
     ),
 
+  // Customer organisations (0421): several workspaces grouped.
+  organization: () => request<OrganizationView>("/api/v1/organization"),
+  createOrganization: (name: string) =>
+    request<Organization>("/api/v1/organization", { method: "POST", body: JSON.stringify({ name }) }),
+  renameOrganization: (name: string) =>
+    request<Organization>("/api/v1/organization", { method: "PUT", body: JSON.stringify({ name }) }),
+  attachWorkspace: (slug: string) =>
+    request<{ attached: string }>("/api/v1/organization/workspaces", { method: "POST", body: JSON.stringify({ slug }) }),
+  detachWorkspace: (slug: string) =>
+    request<void>(`/api/v1/organization/workspaces/${encodeURIComponent(slug)}`, { method: "DELETE" }),
+
   // App control (0420): applications stopped or recorded when they start.
   appRules: () => request<{ rules: AppRule[]; max: number }>("/api/v1/app-control/rules"),
   addAppRule: (rule: { match: AppRuleMatch; value: string; note: string }) =>
@@ -6235,6 +6246,8 @@ export interface PartnerLink {
 export interface PartnerCustomer {
   id: string;
   name: string;
+  /** The customer organisation the workspace belongs to, if any. */
+  organization?: string;
   slug: string;
   max_role: PartnerMaxRole;
   acts_as: string;
@@ -6379,4 +6392,27 @@ export interface AppRule {
   note?: string;
   created_at: string;
   created_by?: string;
+}
+
+export interface Organization {
+  id: string;
+  name: string;
+  created_at: string;
+  created_by?: string;
+}
+export interface OrganizationView {
+  organization: Organization | null;
+  can_change: boolean;
+  workspaces: {
+    id: string;
+    slug: string;
+    name: string;
+    plan: string;
+    current: boolean;
+    role?: string;
+    devices?: number;
+    reporting?: number;
+    open_incidents?: number;
+  }[];
+  attachable: { slug: string; name: string }[];
 }

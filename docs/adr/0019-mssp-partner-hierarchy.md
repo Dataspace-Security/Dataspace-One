@@ -79,9 +79,9 @@ context. Nothing is aggregated across customers in one query or report.
   templates (automation rules) are not: only `kind = 'policies'` exists.
 - ~~Branding, metering, console polish~~ **delivered (0413)**, see
   "Branding and metering" below.
-- Platform → partner → customer → *workspace*: a customer organisation with
-  several workspaces maps onto device groups today; first-class workspaces
-  under one customer are a separate change.
+- ~~Platform → partner → customer → *workspace*~~ **delivered (0421)**: a
+  customer organisation groups several workspaces, each still its own tenant.
+  See "Customer organisations" below.
 
 ## Templates (0412)
 
@@ -141,3 +141,24 @@ figures about themselves. Revoking a link stops metering it.
   admit it, which widens the blast radius of any bug.
 - **Copying staff as ordinary customer users**: revocation would depend on
   someone deleting them, and nothing would stop them signing in directly.
+
+## Customer organisations (0421)
+
+An organisation (`organizations`, with `tenants.organization_id`) groups one
+customer's workspaces under one name. Each workspace stays a tenant with its
+own row-level security, people, policies and audit trail; the organisation
+holds nothing but the grouping.
+
+- An **owner** creates one for their workspace, then adds other workspaces
+  they also own. Ownership of the other workspace is proven the way
+  workspace switching proves it: the same email, owner there, and a session
+  whose email was proven with a code. A workspace belongs to at most one
+  organisation; one left with no workspaces is removed.
+- Anyone in a member workspace sees the organisation's name and its
+  workspaces. **Figures** (devices, reporting, open incidents) are shown only
+  for workspaces the person is a member of, read inside that tenant.
+- Partner users may read but not change the grouping (`partnerRefused`).
+- A partner's customer list carries each workspace's organisation and is
+  ordered by it, so one customer's workspaces sit together. Links stay per
+  workspace: a partner is linked, and revoked, workspace by workspace.
+- Attaching and detaching are audited in both workspaces.

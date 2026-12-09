@@ -336,6 +336,15 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "Identity provider, allowed domains, two-step codes.",
       },
       {
+        // 0421: customer organisation -- several workspaces grouped.
+        to: "/settings/organization",
+        label: "Organisation",
+        icon: Building2,
+        roles: ["owner", "admin", "analyst", "auditor"],
+        group: "People & sign-in",
+        hint: "This company's other workspaces, grouped under one name.",
+      },
+      {
         // 0420: app control -- applications stopped when they start.
         to: "/settings/app-control",
         label: "App control",

@@ -206,6 +206,9 @@ type PartnerLink struct {
 	LinkedBy     string     `json:"linked_by"`
 	RevokedAt    *time.Time `json:"revoked_at,omitempty"`
 	RevokedBy    string     `json:"revoked_by,omitempty"`
+	// Organization is the customer organisation the workspace belongs to,
+	// if any, so a partner sees one customer's workspaces together.
+	Organization string `json:"organization,omitempty"`
 }
 
 func scanLinks(rows pgx.Rows) ([]PartnerLink, error) {
@@ -214,7 +217,7 @@ func scanLinks(rows pgx.Rows) ([]PartnerLink, error) {
 	for rows.Next() {
 		var l PartnerLink
 		if err := rows.Scan(&l.PartnerID, &l.PartnerName, &l.PartnerSlug, &l.CustomerID, &l.CustomerName,
-			&l.CustomerSlug, &l.MaxRole, &l.How, &l.LinkedAt, &l.LinkedBy, &l.RevokedAt, &l.RevokedBy); err != nil {
+			&l.CustomerSlug, &l.MaxRole, &l.How, &l.LinkedAt, &l.LinkedBy, &l.RevokedAt, &l.RevokedBy, &l.Organization); err != nil {
 			return nil, err
 		}
 		out = append(out, l)
@@ -224,7 +227,8 @@ func scanLinks(rows pgx.Rows) ([]PartnerLink, error) {
 
 const linkSelect = `
 	select l.partner_tenant_id, p.name, p.slug, l.customer_tenant_id, c.name, c.slug,
-	       l.max_role, l.how, l.linked_at, l.linked_by, l.revoked_at, l.revoked_by
+	       l.max_role, l.how, l.linked_at, l.linked_by, l.revoked_at, l.revoked_by,
+	       coalesce((select o.name from organizations o where o.id = c.organization_id), '')
 	from partner_customers l
 	join tenants p on p.id = l.partner_tenant_id
 	join tenants c on c.id = l.customer_tenant_id and c.deleted_at is null`
@@ -241,7 +245,7 @@ func (db *DB) PartnerCustomers(ctx context.Context, partnerID uuid.UUID, staffID
 			        and (ps.all_customers or exists (select 1 from partner_staff_customers sc
 			             where sc.partner_tenant_id = ps.partner_tenant_id and sc.user_id = ps.user_id
 			               and sc.customer_tenant_id = l.customer_tenant_id))))
-			order by c.name`, partnerID, staffID)
+			order by coalesce((select o.name from organizations o where o.id = c.organization_id), c.name), c.name`, partnerID, staffID)
 		if err != nil {
 			return err
 		}

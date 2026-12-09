@@ -59,6 +59,7 @@ import { PartnerAccess } from "./pages/PartnerAccess";
 import { DeadLetters } from "./pages/DeadLetters";
 import { RingSizesCard } from "./pages/RingSizesCard";
 import { AppControl } from "./pages/AppControl";
+import { OrganizationPage } from "./pages/OrganizationPage";
 import { PartnerConsole } from "./pages/PartnerConsole";
 import { MdmSettings } from "./pages/MdmSettings";
 import { ImagesSettings } from "./pages/ImagesSettings";
@@ -911,6 +912,10 @@ function Shell({
                 />
                 {/* PRD 45: partners. The customer's control over them, and
                     a partner's own customers. */}
+                <Route
+                  path="/settings/organization"
+                  element={<OrganizationPage onUnauthenticated={onSignedOut} />}
+                />
                 <Route
                   path="/settings/app-control"
                   element={

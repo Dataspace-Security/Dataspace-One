@@ -102,7 +102,7 @@ func (s *Server) handlePartnerCustomers(w http.ResponseWriter, r *http.Request) 
 	now := time.Now()
 	out := make([]map[string]any, 0, len(links))
 	for _, l := range links {
-		row := map[string]any{"id": l.CustomerID, "name": l.CustomerName, "slug": l.CustomerSlug,
+		row := map[string]any{"id": l.CustomerID, "name": l.CustomerName, "slug": l.CustomerSlug, "organization": l.Organization,
 			"max_role": l.MaxRole, "linked_at": l.LinkedAt, "how": l.How,
 			"acts_as": store.PartnerCustomerRole(role, l.MaxRole)}
 		// Each customer's numbers come from inside that customer's tenant.
@@ -510,6 +510,7 @@ func partnerRefused(method, path string) bool {
 		"/api/v1/support-access",
 		"/api/v1/partner-access",
 		"/api/v1/partner/",
+		"/api/v1/organization",
 		"/api/v1/users/",
 		"/api/v1/rbac/",
 		"/api/v1/privileged-users",
