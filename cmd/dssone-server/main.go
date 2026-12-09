@@ -77,6 +77,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/preflight"
 	"github.com/dataspace-security/dssone/internal/server/remote"
 	"github.com/dataspace-security/dssone/internal/server/reportpack"
+	"github.com/dataspace-security/dssone/internal/server/reports"
 	"github.com/dataspace-security/dssone/internal/server/retention"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
 	"github.com/dataspace-security/dssone/internal/server/scripts"
@@ -871,6 +872,19 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	automationSvc := automation.New(automationOpts)
 
+	// Automation workflows (PRD 18): scheduled and event-driven workflows of
+	// catalogue actions with R0-R4 risk levels. Built here, before any worker
+	// starts, so the incident worker and the coverage and KEV sweeps (through
+	// notifySvc's event sink) can fire it; its executors are connected below
+	// once the patch control plane exists. The console API connects the
+	// approval workflow engine (PRD 17) as its gate; a process with no
+	// console has none, so there R3 actions without a pre-authorisation and
+	// every R4 action are refused (fail closed) -- the loop that executes
+	// runs only on console replicas anyway.
+	workflowsSvc := automation.NewWorkflows(automation.WorkflowOptions{DB: db, Log: log})
+	automationSvc.SetWorkflows(workflowsSvc)
+	notifySvc.SetEventSink(workflowsSvc.Fire)
+
 	// Tamper protection: shared by the console (Security controls, uninstall
 	// codes) and the agent listener (signed settings, tamper reports), so a
 	// key opened by one is cached for both. Nothing to sign with and nothing
@@ -1149,6 +1163,15 @@ func run(cfg config, log *slog.Logger) error {
 		go reportPackSvc.Run(ctx, log)
 	}
 
+	// Reports (PRD 19): saved reports' schedules ride the report-pack
+	// machinery -- the same claim-once pass, cadences, signing key and link
+	// tokens. Built here so the schedule pass and the API share one
+	// instance; its pass is started below, once the patch control plane
+	// (which the missing-updates report reads) is wired.
+	reportsSvc := reports.New(db, reports.Options{
+		Mail: mailSvc, Log: log, Metrics: reg, ConsoleURL: consoleURL, Signer: reportPackSvc,
+	})
+
 	// Retention. Also safe on every replica and also without a lease: deleting a
 	// row a second sweeper already deleted is not an error, and the batches are
 	// taken with `for update skip locked` so two of them do disjoint work rather
@@ -1284,6 +1307,9 @@ func run(cfg config, log *slog.Logger) error {
 					Title: title, Body: body, Link: link,
 				})
 			})
+			// A patch install that fails for good fires patch_failed
+			// workflows (PRD 18).
+			patchSvc.SetEventHook(workflowsSvc.Fire)
 			if cmdLine := strings.TrimSpace(cfg.patchScanCommand); cmdLine != "" {
 				parts := strings.Fields(cmdLine)
 				patchSvc.SetScanner(func(ctx context.Context, path string) patchsvc.ScanResult {
@@ -1322,10 +1348,38 @@ func run(cfg config, log *slog.Logger) error {
 		// the row.
 		reportPackSvc.SetSigner(packSignerAdapter{svc: patchSvc})
 	}
+	if patchSvc != nil {
+		reportsSvc.SetPatch(patchSvc)
+	}
+	if r.ServesConsole() {
+		go reportsSvc.RunSchedules(ctx, log)
+	}
 	// --- gaps-p3 --- SIEM delivery notices without a patch plane (with one,
 	// the sweep started above also sends the KEV notices) (GA3).
 	if patchSvc == nil && r.ServesConsole() {
 		go maintenance.RunNoticeSweep(ctx, db, nil, notifySvc, log, reg)
+	}
+
+	// Automation workflows (PRD 18): the executors act through the same
+	// services the console's buttons use. The scripts service here is a second
+	// instance over the same library (it only caches signing keys).
+	{
+		var keys scripts.KeySource
+		if bundleSvc != nil {
+			keys = bundleSvc
+		}
+		wfScripts := scripts.New(db, sealer, keys, log)
+		wfScripts.SetNotifier(commandsSvc.Pending())
+		workflowsSvc.SetExecutors(automation.DefaultExecutors(automation.ExecutorDeps{
+			Automation: automationSvc, Scripts: wfScripts, Patch: patchSvc, ITOps: itopsSvc,
+			Wake: commandsSvc.Pending().Notify,
+		}))
+		if r.ServesConsole() {
+			// Evaluates schedules each minute and works queued runs, including
+			// runs an approval released. Runs are claimed with a lease and keyed
+			// uniquely, so safe on every replica.
+			go workflowsSvc.Run(ctx)
+		}
 	}
 	if dir := strings.TrimSpace(cfg.auditExportDir); dir != "" && r.ServesConsole() {
 		exp := &auditexport.Exporter{DB: db, Dir: dir, Log: log}
@@ -1431,6 +1485,7 @@ func run(cfg config, log *slog.Logger) error {
 			Compliance:         complianceSvc,
 			Snapshotter:        snapshotter,
 			ReportPacks:        reportPackSvc,
+			Reports:            reportsSvc,
 			Licensing:          licenseSvc,
 			Content:            contentInfo,
 			SIEMReach:          siemReach,
@@ -1468,6 +1523,7 @@ func run(cfg config, log *slog.Logger) error {
 		consoleOpts.Tamper = tamperSvc
 		consoleOpts.Exceptions = exceptionsSvc
 		consoleOpts.ITOps = itopsSvc
+		consoleOpts.Workflows = workflowsSvc
 		consoleOpts.Remote = remoteSvc
 		consoleOpts.PlatformOperators = strings.Split(cfg.platformOperators, ",")
 		// Licence governance is on-prem (single-tenant) only. There the signed
@@ -1519,6 +1575,11 @@ func run(cfg config, log *slog.Logger) error {
 		}
 		consoleOpts.MailRecorder = mailIngest
 		consoleAPI := api.New(db, consoleOpts)
+		// The approval workflow engine's sweep (PRD 17): engine rows for new
+		// endpoint requests, expiry, SLA reminders and escalation, and rows
+		// whose change or endpoint request ended on its own. Each request is
+		// locked while handled, so safe on every replica.
+		go consoleAPI.Flow().Run(ctx, time.Minute, store.FlowSourceStatusTx)
 		// The daily posture snapshot behind the Overview's "up N points this
 		// week" (G2). Console roles only, like the compliance snapshot; safe
 		// on every replica (unique tenant/day key).

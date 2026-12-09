@@ -174,6 +174,10 @@ export const SECTIONS: readonly NavSection[] = [
         title: "Requests",
         icon: Inbox,
       },
+      // The approval workflow engine's unified inbox (PRD 17): changes,
+      // device requests, automation and people's own requests, with their
+      // stage progress. Every role: anyone may ask, and sees their own.
+      { to: "/approval-inbox", label: "Approvals", icon: Inbox },
     ],
   },
   {
@@ -295,6 +299,15 @@ export const SECTIONS: readonly NavSection[] = [
     to: "/compliance",
     items: [
       { to: "/compliance", label: "Compliance", icon: ClipboardList },
+      {
+        // Reports (PRD 19): executive and operational reports, the custom
+        // builder, saved reports, schedules and links. The server answers
+        // to export.read (owner, admin, auditor by default).
+        to: "/reports",
+        label: "Reports",
+        icon: FileBarChart,
+        roles: ["owner", "admin", "auditor"],
+      },
       { to: "/audit", label: "Audit log", icon: History },
       { to: "/data-flow", label: "Data flow", icon: GitBranch },
       {
@@ -537,6 +550,18 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "When an incident matches: notify, ticket, assign, tag.",
       },
       {
+        // Automation workflows (PRD 18): schedules and events, conditions,
+        // and catalogue actions with R0-R4 risk levels. Beside Playbooks,
+        // which stay the small incident-only rule. One run's page is
+        // /workflows/runs/:id. Readers are those who triage incidents.
+        to: "/workflows",
+        label: "Workflows",
+        icon: Workflow,
+        roles: ["owner", "admin", "analyst"],
+        group: "Integrations",
+        hint: "On a schedule or an event: conditions, then actions with a risk level R0-R4.",
+      },
+      {
         // The bell's inbox; its preferences (each person's own, so every
         // role) are /notifications/settings, which the Settings tile, the
         // integrations tab and the palette's "Notification settings" open
@@ -546,6 +571,17 @@ export const SECTIONS: readonly NavSection[] = [
         icon: Bell,
         group: "Integrations",
         hint: "Email, Slack, Teams and PagerDuty. The inbox itself is the bell.",
+      },
+      {
+        // Approval policies (PRD 17): stages, parallel approvers, SLA and
+        // escalation per request type. Edited by owners and admins
+        // (approval.configure); read by those who decide or audit.
+        to: "/settings/approval-policies",
+        label: "Approval policies",
+        icon: Workflow,
+        roles: ["owner", "admin", "analyst", "auditor"],
+        group: "People & sign-in",
+        hint: "Who approves each kind of request: stages, SLA, escalation, emergency.",
       },
       {
         // Every role: without breakglass.view a caller reads their own

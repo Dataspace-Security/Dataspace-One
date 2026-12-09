@@ -191,6 +191,12 @@ const TILE_OVERLAYS: Record<string, TileOverlay> = {
     tone: "orange",
     icon: Zap,
   },
+  "/workflows": {
+    description:
+      "Schedules and events: conditions, then actions with a risk level",
+    tone: "orange",
+    icon: Zap,
+  },
   "/notifications": {
     title: "Notification settings",
     description: "Email, Slack, Teams and PagerDuty",

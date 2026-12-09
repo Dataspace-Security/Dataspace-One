@@ -380,6 +380,10 @@ func (s *Server) handleSCIMCreateUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if err := s.applySCIMDepartment(r, p, u.ID, raw); err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	m, err := s.db.GetMember(r.Context(), p.TenantID, u.ID)
 	if err != nil {
 		s.fail(w, r, err)
@@ -428,6 +432,10 @@ func (s *Server) handleSCIMReplaceUser(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, err)
 			return
 		}
+	}
+	if err := s.applySCIMDepartment(r, p, m.ID, raw); err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	s.applySCIMChange(w, r, p, m, &name, role, body.Active)
 }

@@ -408,7 +408,9 @@ func (s *Server) changeError(w http.ResponseWriter, r *http.Request, err error) 
 		why := strings.TrimPrefix(err.Error(), changeapproval.ErrApplyFailed.Error()+": ")
 		writeError(w, r, http.StatusBadGateway, "Approved, but the change could not be applied: "+why)
 	default:
-		s.fail(w, r, err)
+		// The approval engine's refusals: not an approver of this stage,
+		// approved an earlier stage, excluded, and so on.
+		s.flowError(w, r, err)
 	}
 }
 
@@ -594,6 +596,20 @@ func (s *Server) decideChange(w http.ResponseWriter, r *http.Request, approve bo
 			return
 		}
 		s.changeError(w, r, err)
+		return
+	}
+	if approve && a.Status == store.ChangeStatusPending {
+		// The workspace's approval policy asks for more than one approval
+		// (another approver in this stage, or a later stage): this one is
+		// recorded, and nothing is applied yet.
+		writeJSON(w, r, http.StatusAccepted, map[string]any{
+			"id": a.ID, "status": a.Status, "action": a.Action,
+			"message": "Your approval is recorded. The request now waits for the next approver or stage in this workspace's approval policy.",
+		})
+		return
+	}
+	if !approve && a.Status == store.ChangeStatusPending {
+		writeJSON(w, r, http.StatusAccepted, map[string]any{"id": a.ID, "status": a.Status, "action": a.Action})
 		return
 	}
 	writeJSON(w, r, http.StatusOK, a)

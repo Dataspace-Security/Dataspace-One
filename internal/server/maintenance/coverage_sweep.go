@@ -143,7 +143,32 @@ func SweepTenantCoverage(ctx context.Context, db *store.DB, notifier *notify.Ser
 		return strings.Compare(byID[a].Hostname, byID[b].Hostname)
 	})
 	notifier.Emit(ctx, tenantID, notify.DeviceCoverageGap, coverageNotice(claimed, byID, gapsOf))
+	// One workflow event per device (PRD 18), under the same claim, so a
+	// device's gap starts a workflow when it is announced and not on every
+	// pass. The gap's start is in the event id: a new gap is a new event.
+	for _, id := range claimed {
+		kinds := coverage.KindsOf(gapsOf[id])
+		since := ""
+		if st, ok := prevOrNow(prev, id); ok {
+			since = st
+		}
+		notifier.Event(ctx, tenantID, "device_coverage_gap", map[string]any{
+			"event_id":  "coverage:" + id.String() + ":" + since,
+			"device_id": id.String(), "hostname": byID[id].Hostname,
+			"gaps": kinds, "gap_count": len(kinds),
+		})
+	}
 	return claimed, nil
+}
+
+// prevOrNow is the start of a device's current gap as recorded before this
+// pass, as text for an event id; false for a gap first seen now.
+func prevOrNow(prev map[uuid.UUID]store.CoverageAlertState, id uuid.UUID) (string, bool) {
+	st, ok := prev[id]
+	if !ok || st.GapSince == nil {
+		return "", false
+	}
+	return st.GapSince.UTC().Format(time.RFC3339), true
 }
 
 // coverageNotice says which devices and what is wrong with each: a hostname and

@@ -150,6 +150,16 @@ func NotifyKEVPatches(ctx context.Context, db *store.DB, patches PatchStates, no
 			Body:  fmt.Sprintf("missing on %d %s", u.Missing, pluralWord(u.Missing, "device", "devices")),
 			Link:  "/patches",
 		})
+		// The same claim starts the tenant's KEV workflows once per patch
+		// (PRD 18).
+		cves := make([]string, 0, len(u.KEV))
+		for _, k := range u.KEV {
+			cves = append(cves, k.CVE)
+		}
+		notifier.Event(ctx, tenantID, "vulnerability_kev", map[string]any{
+			"event_id": "kev:" + u.PackageID, "package_id": u.PackageID, "title": u.Title, "kb": u.KB,
+			"missing_devices": u.Missing, "cves": cves,
+		})
 		out = append(out, u.PackageID)
 	}
 	return out, nil

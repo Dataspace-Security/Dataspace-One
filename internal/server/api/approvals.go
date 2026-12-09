@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/dataspace-security/dssone/internal/server/approvalflow"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
@@ -121,6 +122,56 @@ func (s *Server) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The approval engine (PRD 17): under a workspace policy that asks for
+	// more than one approval for this request type (DLP exception, USB
+	// access, sensitive data transfer), this decision may be one of several.
+	// Short of the end it is recorded and the request stays pending; at the
+	// end -- always, under the default policy -- the decision below applies
+	// as it always has, and the engine row is closed after it.
+	useFlow := s.flow != nil
+	if useFlow && p.ServiceAccountTokenID != uuid.Nil {
+		// This page has always taken a decision from an API token holding
+		// approval.decide, and under the default rule it still does. A
+		// policy with stages of its own is decided by people.
+		def, err := s.flow.EndpointDefaultRule(r.Context(), p.TenantID, id)
+		if errors.Is(err, approvalflow.ErrNotPending) {
+			// Already decided: the store answers that below, as before.
+			def, err = true, nil
+		}
+		switch {
+		case errors.Is(err, store.ErrApprovalNotFound):
+			writeError(w, r, http.StatusNotFound, "approval request not found or already decided")
+			return
+		case err != nil:
+			s.fail(w, r, err)
+			return
+		case !def:
+			s.flowError(w, r, approvalflow.ErrMachine)
+			return
+		}
+		useFlow = false
+	}
+	if useFlow {
+		o, err := s.flow.EndpointAdvance(r.Context(), p.TenantID, id, p.UserID, req.Approve, req.Note)
+		switch {
+		case err == nil:
+		case errors.Is(err, approvalflow.ErrNotPending):
+			writeError(w, r, http.StatusNotFound, "approval request not found or already decided")
+			return
+		default:
+			s.flowError(w, r, err)
+			return
+		}
+		if !o.Final {
+			s.flow.Announce(r.Context(), o)
+			writeJSON(w, r, http.StatusAccepted, map[string]any{
+				"id": id, "status": "pending", "stage": o.Request.CurrentStage + 1, "stages": o.Stages,
+				"message": "Your approval is recorded. The request now waits for the next approver or stage in this workspace's approval policy.",
+			})
+			return
+		}
+	}
+
 	detail := map[string]any{"approve": req.Approve}
 	grant, outcome := s.approveException(w, r, p, id, req, detail)
 	if outcome == exceptionRefused {
@@ -166,6 +217,16 @@ func (s *Server) handleDecideApproval(w http.ResponseWriter, r *http.Request) {
 		notice["device_id"], notice["channel"], notice["actor_user"] = a.DeviceID.String(), a.Channel, a.ActorUser
 	}
 	s.webhooks.Emit(r.Context(), p.TenantID, webhooks.EventApprovalDecided, notice)
+
+	if useFlow {
+		if o, err := s.flow.SourceFinish(r.Context(), p.TenantID, store.FlowSourceEndpoint, id, p.UserID, req.Approve, req.Note); err != nil {
+			// The decision itself has committed; the sweep closes the
+			// engine row from the request's status if this write failed.
+			s.log.Warn("approval engine: could not close endpoint request", "request", id, "err", err)
+		} else {
+			s.flow.Announce(r.Context(), o)
+		}
+	}
 
 	out := map[string]any{"id": id, "status": status}
 	if grant != nil {
