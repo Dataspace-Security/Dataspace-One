@@ -2822,6 +2822,19 @@ export const api = {
       `/api/v1/partner-access/usage?partner=${encodeURIComponent(partnerID)}&month=${encodeURIComponent(month)}`,
     ),
 
+  // Dead-letter store (0414): events the control plane refused.
+  deadLetters: (reason = "") =>
+    request<{ dead_letters: DeadLetter[]; by_reason: Record<string, number>; retention_days: number }>(
+      "/api/v1/dead-letters" + (reason ? `?reason=${encodeURIComponent(reason)}` : ""),
+    ),
+  deadLetter: (id: string) => request<DeadLetter>(`/api/v1/dead-letters/${encodeURIComponent(id)}`),
+  replayDeadLetter: (id: string) =>
+    request<{ outcome: string; reason?: string }>(`/api/v1/dead-letters/${encodeURIComponent(id)}/replay`, {
+      method: "POST",
+    }),
+  deleteDeadLetter: (id: string) =>
+    request<{ deleted: boolean }>(`/api/v1/dead-letters/${encodeURIComponent(id)}`, { method: "DELETE" }),
+
   // PRD 33: unmanaged device discovery and coverage.
   discoveryEstate: () => request<EstateSummary>("/api/v1/discovery/estate"),
 
@@ -6298,4 +6311,16 @@ export interface PartnerUsageMonth {
 /** The current month as YYYY-MM, for the usage pickers. */
 export function thisMonth(now = new Date()): string {
   return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
+}
+
+export interface DeadLetter {
+  id: string;
+  device_id: string;
+  event_id: string;
+  reason_code: string;
+  message: string;
+  raw?: unknown;
+  received_at: string;
+  replay_count: number;
+  last_replay_at?: string;
 }

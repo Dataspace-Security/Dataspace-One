@@ -402,6 +402,27 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 	}
 
 	now := s.now()
+	// Refused events are kept in the dead-letter store (0414) so they are not
+	// lost without trace. Best effort and after the fact: writing them never
+	// fails or slows the batch, and a replay does not capture itself again.
+	var dead []store.DeadLetter
+	if !isReplay(ctx) {
+		defer func() {
+			if len(dead) > 0 {
+				if err := s.db.AddDeadLetters(context.WithoutCancel(ctx), device.TenantID, dead, now); err != nil {
+					slog.Warn("ingest: could not keep refused events in the dead-letter store", "err", err, "count", len(dead))
+				}
+			}
+		}()
+	}
+	keepDead := func(raw protocol.Event, id string, err error) {
+		if isReplay(ctx) {
+			return
+		}
+		body, _ := json.Marshal(raw)
+		dead = append(dead, store.DeadLetter{DeviceID: device.DeviceID, EventID: id,
+			ReasonCode: reasonOf(err), Message: err.Error(), Raw: body})
+	}
 	// Guards against a batch that repeats one event id: the database would
 	// dedupe it anyway, but reporting it as both accepted and duplicate in the
 	// same acknowledgement would be incoherent.
@@ -450,6 +471,7 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 			// Nothing to key the rejection on, so use a positional label.
 			ack.Rejected[fmt.Sprintf("<malformed:%d>", len(ack.Rejected))] = "missing or oversized event_id"
 			s.countRejected(reject(ReasonBadEventID, "missing or oversized event_id"))
+			keepDead(raw, "", reject(ReasonBadEventID, "missing or oversized event_id"))
 			continue
 		}
 		if seen[id] {
@@ -463,6 +485,7 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 		if err != nil {
 			ack.Rejected[id] = err.Error()
 			s.countRejected(err)
+			keepDead(raw, id, err)
 			continue
 		}
 		if incoming.PolicyID != nil {

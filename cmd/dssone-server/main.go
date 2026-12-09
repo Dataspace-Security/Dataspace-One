@@ -960,6 +960,7 @@ func run(cfg config, log *slog.Logger) error {
 		go maintenance.RunInstanceSweep(ctx, db, log, reg)
 		go maintenance.RunDiscoverySweep(ctx, db, sealer, notifySvc, log, reg)
 		go maintenance.RunPartnerUsageSweep(ctx, db, log, reg)
+		go maintenance.RunDeadLetterPurge(ctx, db, log, reg)
 		// --- gaps-p3 --- exception requests expire (GA10).
 		go maintenance.RunRequestExpirySweep(ctx, db, log, reg)
 		// Stricter-on-repeat: opens a 24-hour block when one user's justified

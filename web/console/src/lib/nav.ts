@@ -334,6 +334,15 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "Identity provider, allowed domains, two-step codes.",
       },
       {
+        // 0414: events the server refused, kept 30 days and replayable.
+        to: "/settings/dead-letters",
+        label: "Refused events",
+        icon: Inbox,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "Events endpoints sent that were refused, and replaying them.",
+      },
+      {
         // PRD 45: which managed service providers may work here.
         to: "/settings/partner-access",
         label: "Partner access",

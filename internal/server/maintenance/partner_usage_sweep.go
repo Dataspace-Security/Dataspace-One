@@ -38,3 +38,25 @@ func RunPartnerUsageSweep(ctx context.Context, db *store.DB, log *slog.Logger, r
 		}
 	}
 }
+
+// RunDeadLetterPurge removes refused events past their 30 days, daily,
+// until ctx ends.
+func RunDeadLetterPurge(ctx context.Context, db *store.DB, log *slog.Logger, reg *metrics.Registry) {
+	if log == nil {
+		log = slog.Default()
+	}
+	t := time.NewTicker(24 * time.Hour)
+	defer t.Stop()
+	for {
+		n, err := db.PurgeDeadLetters(ctx, time.Now())
+		reg.WorkerPass("dead_letters", err)
+		if n > 0 {
+			log.Info("dead letters past retention removed", "count", n)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
