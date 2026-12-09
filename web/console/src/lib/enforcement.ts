@@ -116,7 +116,7 @@ export const ENFORCEMENT: readonly ChannelEnforcement[] = [
     windows: STOPS,
     macos: STOPS,
     linux: STOPS,
-    note: "A helper in each person's session checks every text copy; Block clears the clipboard (unless something newer was copied) and tells them why. A paste in the moment before the answer gets through, and is recorded. Linux needs xclip, xsel or wl-clipboard (the package recommends them). Pasting into a web page is also the browser extension, which can stop the paste itself.",
+    note: "A helper in each person's session checks every text copy; Block clears the clipboard (unless something newer was copied) and tells them why. A paste in the moment before the answer gets through, and is recorded. Linux needs xclip, xsel or wl-clipboard (the package recommends them). A copy in a desktop AI app is recorded as an AI prompt, except on a Wayland desktop with no X display, which does not say which app is in front. Pasting into a web page is also the browser extension, which can stop the paste itself.",
   },
   {
     channel: "file",

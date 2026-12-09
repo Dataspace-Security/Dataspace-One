@@ -371,6 +371,11 @@ gosec -quiet -severity medium -confidence high -exclude=G304 -exclude-dir=e2e -e
    and the console shows a clipboard event under your account.
 3. Ordinary text stays. On GNOME on Wayland, no window flickers while the
    helper runs.
+4. Copy matching text inside the ChatGPT or Claude desktop app: the event is
+   an AI prompt, not a clipboard copy (X11, XWayland, macOS).
+5. End `dssone-agent session` (Activity Monitor, or `pkill` as yourself):
+   within about a minute it runs again, and the device shows a "Clipboard
+   helper not running" tamper report naming your account.
 - Tests: `go test ./internal/sessionhelper/`, and
   `go test ./internal/agent/ -run TestTheSessionSocketBlocks` (a real socket
   with the kernel naming the caller; needs a database).
