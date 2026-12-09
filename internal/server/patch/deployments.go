@@ -49,7 +49,8 @@ const depCols = `id, deployment_id, package_id, name, state, emergency, justific
 	approvals_required, rejected_by, rejected_at, activated_at, keep_apps_open,
 	admin_only, bandwidth_kbps, defer_step_minutes, policy_rev,
 	ring_mode, speed, soak_minutes, min_success_pct, auto_ring_limit, ring_entered_at, source, rule_id,
-	prerequisite_deployment_id`
+	prerequisite_deployment_id, pre_script_id, pre_script_version, post_script_id, post_script_version,
+	script_timeout_seconds`
 
 func scanDeployment(sc interface{ Scan(...any) error }) (Deployment, error) {
 	var d Deployment
@@ -62,7 +63,7 @@ func scanDeployment(sc interface{ Scan(...any) error }) (Deployment, error) {
 		&d.Operation, &d.AutoAdvance, &d.ApprovalsRequired, &d.RejectedBy, &d.RejectedAt, &d.ActivatedAt, &d.KeepAppsOpen,
 		&d.AdminOnly, &d.BandwidthKbps, &d.DeferStepMinutes, &d.PolicyRev,
 		&d.RingMode, &d.Speed, &d.SoakMinutes, &d.MinSuccessPct, &limit, &d.RingEnteredAt, &d.Source, &d.RuleID,
-		&prereq)
+		&prereq, &d.PreScriptID, &d.PreScriptVersion, &d.PostScriptID, &d.PostScriptVersion, &d.ScriptTimeoutSeconds)
 	if err != nil {
 		return d, err
 	}
@@ -581,10 +582,20 @@ func (s *Service) createDeploymentTx(ctx context.Context, tx pgx.Tx, tenantID uu
 			n.RingMode, n.Speed, n.SoakMinutes, n.MinSuccessPct, n.ringLimit(), nullIfEmpty(n.PrerequisiteDeploymentID)); err != nil {
 			return err
 		}
+		// Pin the pre/post-install scripts (prepost.go).
+		if err := pinDeploymentScripts(ctx, tx, id, &n); err != nil {
+			return err
+		}
 		details := map[string]any{"name": n.Name, "rings": n.Rings, "max_failure_pct": n.MaxFailurePct, "max_retries": n.MaxRetries,
 			"window": n.WindowStart + "-" + n.WindowEnd, "emergency": n.Emergency, "operation": n.Operation,
 			"auto_advance": n.AutoAdvance, "approvals_required": need, "alert": "deployment_awaiting_approval",
 			"ring_mode": n.RingMode, "speed": n.Speed, "soak_minutes": n.SoakMinutes, "min_success_pct": n.MinSuccessPct}
+		if n.PreScriptID != nil {
+			details["pre_script"] = map[string]any{"id": n.PreScriptID.String(), "version": n.PreScriptVersion}
+		}
+		if n.PostScriptID != nil {
+			details["post_script"] = map[string]any{"id": n.PostScriptID.String(), "version": n.PostScriptVersion}
+		}
 		if n.RingMode == RingModeServers {
 			details["manual_steps"] = serverManualSteps
 			details["max_concurrent"] = n.MaxConcurrent

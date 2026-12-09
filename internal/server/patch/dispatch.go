@@ -108,6 +108,9 @@ func (s *Service) dispatchTenant(ctx context.Context, tenantID uuid.UUID) (int, 
 			// are not in this query, so an install already running continues.
 			return nil
 		}
+		if stopped, err := globalStopTx(ctx, tx); err != nil || stopped {
+			return err // the platform operator's stop: same as a halt
+		}
 		rows, err := tx.Query(ctx, `
 			select t.deployment_id, t.endpoint_id, t.package_id, d.max_concurrent,
 			       coalesce(dv.device_group_id, '00000000-0000-0000-0000-000000000000'), coalesce(e.site, '')
@@ -118,9 +121,11 @@ func (s *Service) dispatchTenant(ctx context.Context, tenantID uuid.UUID) (int, 
 			where t.state = 'pending' and d.state = 'active' and t.ring <= d.current_ring
 			  and e.retired_at = ''
 			  and exists (select 1 from devices dv where dv.id::text = t.endpoint_id)
+			  -- A retried target waits out its backoff (failures.go).
+			  and (t.next_attempt_at is null or t.next_attempt_at <= $2)
 			order by d.emergency desc, t.ring, t.deployment_id, t.endpoint_id
 			limit $1
-			for update of t skip locked`, dispatchBatch)
+			for update of t skip locked`, dispatchBatch, s.now())
 		if err != nil {
 			return err
 		}
@@ -181,6 +186,19 @@ func (s *Service) dispatchTenant(ctx context.Context, tenantID uuid.UUID) (int, 
 				return mwErr
 			}
 			if holdOutsideWindow(mw, s.now(), d.Emergency) || d.windowHold(s.now()) {
+				continue
+			}
+			// A device stop or a blackout leaves it pending (stops.go,
+			// blackouts.go); so does a package it depends on that is not
+			// installed on this device yet (selfservice.go).
+			if why, err := installGateTx(ctx, tx, c.endpointID, s.now(), d.Emergency); err != nil {
+				return err
+			} else if why != "" {
+				continue
+			}
+			if missing, err := missingDependencyTx(ctx, tx, c.endpointID, c.packageID); err != nil {
+				return err
+			} else if missing != "" {
 				continue
 			}
 			// Fail-safe: a package that is no longer approved, or a missing

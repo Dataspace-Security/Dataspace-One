@@ -217,6 +217,13 @@ var tenantScopedTables = []string{
 	"patch_transfer_receipts", "patch_library", "patch_library_tags",
 	"patch_evidence", "patch_acq_policies", "patch_acq_policy_pending",
 	"patch_acquisition_reports",
+	// Patch scheduling, failure handling, distribution, encryption,
+	// self-service and rule holds (0560-0564).
+	"patch_blackouts", "patch_device_halts", "patch_diagnostics",
+	"patch_endpoint_nics", "patch_wake_requests", "patch_site_sources",
+	"device_encryption_status", "encryption_escrow", "encryption_requests", "encryption_policy",
+	"patch_catalogue_apps", "patch_app_assignments", "patch_app_requests", "patch_package_dependencies",
+	"patch_rule_holds",
 	// Report packs and the audit export cursor (0353-0356).
 	"report_pack_attestations", "report_profiles", "report_profile_versions",
 	"audit_export_checkpoints", "report_pack_redaction",
