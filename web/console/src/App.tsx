@@ -109,6 +109,7 @@ const ReportPacks = lazyPage(
   () => import("./pages/ReportPacks"),
   "ReportPacks",
 );
+const Reports = lazyPage(() => import("./pages/Reports"), "Reports");
 const RetentionSettings = lazyPage(
   () => import("./pages/RetentionSettings"),
   "RetentionSettings",
@@ -827,6 +828,15 @@ function Shell({
                     path="/compliance"
                     element={
                       <Compliance
+                        session={session}
+                        onUnauthenticated={onSignedOut}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/reports"
+                    element={
+                      <Reports
                         session={session}
                         onUnauthenticated={onSignedOut}
                       />

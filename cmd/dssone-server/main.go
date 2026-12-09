@@ -75,6 +75,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/preflight"
 	"github.com/dataspace-security/dssone/internal/server/remote"
 	"github.com/dataspace-security/dssone/internal/server/reportpack"
+	"github.com/dataspace-security/dssone/internal/server/reports"
 	"github.com/dataspace-security/dssone/internal/server/retention"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
 	"github.com/dataspace-security/dssone/internal/server/scripts"
@@ -1145,6 +1146,15 @@ func run(cfg config, log *slog.Logger) error {
 		go reportPackSvc.Run(ctx, log)
 	}
 
+	// Reports (PRD 19): saved reports' schedules ride the report-pack
+	// machinery -- the same claim-once pass, cadences, signing key and link
+	// tokens. Built here so the schedule pass and the API share one
+	// instance; its pass is started below, once the patch control plane
+	// (which the missing-updates report reads) is wired.
+	reportsSvc := reports.New(db, reports.Options{
+		Mail: mailSvc, Log: log, Metrics: reg, ConsoleURL: consoleURL, Signer: reportPackSvc,
+	})
+
 	// Retention. Also safe on every replica and also without a lease: deleting a
 	// row a second sweeper already deleted is not an error, and the batches are
 	// taken with `for update skip locked` so two of them do disjoint work rather
@@ -1321,6 +1331,12 @@ func run(cfg config, log *slog.Logger) error {
 		// the row.
 		reportPackSvc.SetSigner(packSignerAdapter{svc: patchSvc})
 	}
+	if patchSvc != nil {
+		reportsSvc.SetPatch(patchSvc)
+	}
+	if r.ServesConsole() {
+		go reportsSvc.RunSchedules(ctx, log)
+	}
 	// --- gaps-p3 --- SIEM delivery notices without a patch plane (with one,
 	// the sweep started above also sends the KEV notices) (GA3).
 	if patchSvc == nil && r.ServesConsole() {
@@ -1440,6 +1456,7 @@ func run(cfg config, log *slog.Logger) error {
 			Compliance:         complianceSvc,
 			Snapshotter:        snapshotter,
 			ReportPacks:        reportPackSvc,
+			Reports:            reportsSvc,
 			Licensing:          licenseSvc,
 			Content:            contentInfo,
 			SIEMReach:          siemReach,
