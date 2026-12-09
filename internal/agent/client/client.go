@@ -823,3 +823,8 @@ func (c *Client) PublishVulnFindings(ctx context.Context, findings []protocol.Vu
 func (c *Client) ReportNeighbors(ctx context.Context, report protocol.NeighborReport) error {
 	return c.postJSON(ctx, neighborsPath, report, nil, shortTimeout)
 }
+
+// ReportNetworkScan sends a designated scanner's run (PRD 33).
+func (c *Client) ReportNetworkScan(ctx context.Context, report protocol.NetworkScanReport) error {
+	return c.postJSON(ctx, protocol.NetworkScanPath, report, nil, shortTimeout)
+}

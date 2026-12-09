@@ -114,6 +114,64 @@ have talked on that segment recently. Neighbours that are enrolled devices
 entries are left out; the rest join the estate from the source `network`,
 keyed by MAC, and leave it after 30 days unseen.
 
+## Active network scan from a designated agent (opt-in)
+
+The passive observer sees only machines that talked recently. An active scan
+finds the rest, and because it sends packets it needs two separate yeses:
+
+1. The owner switches on **Network discovery scan** under Settings, Security
+   controls (second factor and a reason, like every risky capability), and
+   sets how often (6 to 720 hours, default 24) and how fast (1 to 50 probes a
+   second per scanner, default 10).
+2. Someone holding `network_scan.manage` (the owner's alone by default)
+   chooses scanner devices under Devices, Coverage, Network discovery scan
+   (`PUT /api/v1/devices/{id}/network-scanner {"on": true}`).
+
+The device learns both only from its signed ops document. On each run it:
+
+- scans only the private IPv4 subnets (RFC 1918, 100.64.0.0/10) its own
+  interfaces are on; a network wider than a /22 is narrowed to the /22 around
+  the device's address, and a run never covers more than 1024 addresses;
+- sends each address one ICMP echo request and a TCP connect to ports 22, 135,
+  445, 548, 3389 and 5985, closed as soon as it is accepted (no data, no
+  banner, no login), all paced by a limiter at the configured rate;
+- then reads its own ARP table, which now holds every machine on the segment
+  that answered ARP, even one that drops echo requests and has every probed
+  port closed.
+
+Machines found that are not enrolled join the estate from the source
+`network_scan` ("Found on the network, no agent" in the coverage table), keyed
+by MAC, with an OS guessed from the open ports, and leave it after 30 days
+unseen. The card shows each scanner's last run: subnets, addresses tried,
+machines found and new ones. Tell the network team before switching it on: an
+intrusion sensor may notice the scan.
+
+## DHCP leases
+
+Upload the DHCP server's leases under Coverage, DHCP leases
+(`POST /api/v1/discovery/import/dhcp`, `?replace=1` for the whole list):
+
+- ISC dhcpd: `/var/lib/dhcp/dhcpd.leases` as it is (the last block for an
+  address wins; only `binding state active` leases count);
+- Windows DHCP Server: `Export-DhcpServer -File leases.xml -Leases` (UTF-16 or
+  UTF-8; only Active and ActiveReservation leases count);
+- or `Get-DhcpServerv4Lease -ScopeId ... | Export-Csv` (read as a CSV).
+
+The machines join the estate from the source `dhcp`, keyed by MAC.
+
+## Configuration Manager (SCCM / MECM)
+
+Connect the administration service under Coverage, Directory and cloud
+sources, "Configuration Manager (SCCM)": the address
+`https://<SMS Provider>/AdminService`, a domain account holding only the
+**Read-only Analyst** security role (`CORP\svc-dssone`), its password, and the
+CA certificate if the provider's certificate is from an internal CA. The read
+lists `SMS_R_System` (every system Configuration Manager knows, client or
+not), skipping obsolete and decommissioned records, and signs in with Windows
+authentication (NTLM or Negotiate). HTTPS with a verified certificate is
+required. Not yet run against a live site here: tested against a stand-in
+server.
+
 ## Acting on what is found
 
 - **Mark deploying**: someone is putting the agent on it. It stays in "no

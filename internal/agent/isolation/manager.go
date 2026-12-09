@@ -261,6 +261,20 @@ func (m *Manager) Relay() *protocol.RelaySettings {
 	return &r
 }
 
+// NetworkScan returns the held document's network-scan assignment (PRD 33),
+// nil unless the workspace switch is on and this device is a designated
+// scanner -- both said by the signed document, nothing else.
+func (m *Manager) NetworkScan() *protocol.NetworkScanSettings {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.doc == nil || !m.doc.Capabilities.NetworkScan || m.doc.NetworkScan == nil {
+		return nil
+	}
+	s := *m.doc.NetworkScan
+	s.Ports = append([]int(nil), s.Ports...)
+	return &s
+}
+
 // Capabilities is Settings().Capabilities.
 func (m *Manager) Capabilities() protocol.OpsCapabilities { return m.Settings().Capabilities }
 
