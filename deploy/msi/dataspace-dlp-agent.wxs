@@ -142,7 +142,8 @@
 
          Let through: an installed product (repair, removal), an upgrade
          (WIX_UPGRADE_DETECTED), and a machine already enrolled (its
-         identity.json found by AGENT_IDENTITY below); the agent
+         device id the agent records under HKLM\SOFTWARE\Dataspace\DLP at
+         install, found by AGENT_IDENTITY below); the agent
          completes without a code by reusing the identity. The agent's own
          refusal stays, and now also writes its reason to install-error.txt
          and the Application event log.
@@ -150,13 +151,13 @@
          UNVERIFIED like the rest of this file: built with wixl or WiX and run
          on Windows, check (1) a double-click without TOKEN shows this
          message, (2) msiexec with TOKEN installs, (3) an upgrade without
-         TOKEN passes. If wixl does not carry the DirectorySearch, (3) still
-         passes through WIX_UPGRADE_DETECTED; only re-running the same version
-         without a code on an enrolled machine would be stopped. -->
+         TOKEN passes. A RegistrySearch, not a DirectorySearch for
+         identity.json: wixl 0.103 aborts on DirectorySearch (it was never
+         built until 2026-12-09). An agent installed before the registry
+         record existed gets it on its next upgrade; until then only re-running
+         the same version without a code is stopped. -->
     <Property Id="AGENT_IDENTITY">
-      <DirectorySearch Id="AgentDataDir" Path="[CommonAppDataFolder]Dataspace\DLP" Depth="0">
-        <FileSearch Id="AgentIdentityFile" Name="identity.json" />
-      </DirectorySearch>
+      <RegistrySearch Id="AgentEnrolled" Root="HKLM" Key="SOFTWARE\Dataspace\DLP" Name="DeviceID" Type="raw" Win64="yes" />
     </Property>
     <Condition Message="This installer needs your Dataspace One enrolment code. Copy the install command from the console (Devices, Add devices) and run it as administrator, for example: msiexec /i DataspaceOneAgent-x64.msi TOKEN=dsone1.your-code. If the console says enrollment is paused, the account needs an active plan first.">Installed OR TOKEN OR AGENT_IDENTITY OR WIX_UPGRADE_DETECTED</Condition>
 
@@ -192,6 +193,18 @@
           <Component Id="BrowserHostExe" Guid="*">
             <File Id="dssone_browser_host.exe" Source="dssone-browser-host.exe" KeyPath="yes" />
           </Component>
+          <!-- The .dssenc file type: a double-click on a file the encrypt
+               verdict made runs `dssone-agent open -launch`, which opens it
+               through the agent and then in its usual application (ADR 0020).
+               Plain registry values rather than ProgId/Extension/Verb, which
+               wixl does not handle reliably; removed with the product. -->
+          <Component Id="EncryptedFileType" Guid="4F0C2B7E-6D1A-4E35-9B8C-2A7D5E31C9F4">
+            <RegistryValue Root="HKLM" Key="Software\Classes\.dssenc" Type="string" Value="DataspaceOne.EncryptedFile" KeyPath="yes" />
+            <RegistryValue Root="HKLM" Key="Software\Classes\.dssenc" Name="Content Type" Type="string" Value="application/x-dssone-encrypted" />
+            <RegistryValue Root="HKLM" Key="Software\Classes\DataspaceOne.EncryptedFile" Type="string" Value="DSS ONE encrypted file" />
+            <RegistryValue Root="HKLM" Key="Software\Classes\DataspaceOne.EncryptedFile\DefaultIcon" Type="string" Value="[INSTALLFOLDER]dssone-agent.exe,0" />
+            <RegistryValue Root="HKLM" Key="Software\Classes\DataspaceOne.EncryptedFile\shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]dssone-agent.exe&quot; open -launch &quot;%1&quot;" />
+          </Component>
         </Directory>
       </Directory>
     </Directory>
@@ -199,6 +212,7 @@
     <Feature Id="Agent" Title="Dataspace One Agent" Level="1">
       <ComponentRef Id="AgentExe" />
       <ComponentRef Id="BrowserHostExe" />
+      <ComponentRef Id="EncryptedFileType" />
     </Feature>
 
     <!-- Run the agent's own installer.

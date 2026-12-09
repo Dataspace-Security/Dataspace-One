@@ -59,6 +59,18 @@ say() {
     { printf '%s postinstall: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$*" >>"$LOG"; } 2>/dev/null || true
 }
 
+# The .dssenc file type (Linux desktops): refresh the MIME and application
+# caches so a double-click on an encrypted file runs `dssone-agent open
+# -launch`. In a subshell with umask 022: the caches must be readable by
+# everyone, and this script otherwise creates files private to root.
+if [ "$os" != Darwin ]; then
+    (
+        umask 022
+        command -v update-mime-database >/dev/null 2>&1 && update-mime-database /usr/share/mime >/dev/null 2>&1
+        command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database -q /usr/share/applications >/dev/null 2>&1
+    ) || true
+fi
+
 # Which invocation this is.
 if [ "$os" = Darwin ]; then
     # installer(8) passes: package path, destination, target volume. Only the

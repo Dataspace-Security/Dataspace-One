@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=DSS ONE encrypted file opener
+Comment=Opens files your organisation encrypted, on its managed devices
+Exec=/usr/bin/dssone-agent open -launch %f
+MimeType=application/x-dssone-encrypted;
+NoDisplay=true
+Terminal=false

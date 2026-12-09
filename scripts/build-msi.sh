@@ -141,5 +141,19 @@ if command -v msiinfo >/dev/null 2>&1; then
         echo "build-msi: StopServices is not sequenced before InstallFiles" >&2
         exit 1
     fi
-    echo "build-msi: package checks passed (self-contained custom actions, token hidden, x64, version $VERSION, actions in sequence)"
+    # The .dssenc association: without it a double-click on an encrypted
+    # file asks which program to use.
+    registry=$(msiinfo export "$OUT/DataspaceOneAgent.msi" Registry 2>/dev/null | tr -d '\r' || true)
+    if ! grep -q 'shell\\open\\command.*dssone-agent.exe" open -launch "%1"' <<<"$registry"; then
+        echo "build-msi: the .dssenc file type is not registered to dssone-agent open" >&2
+        exit 1
+    fi
+    # The enrolled-machine search behind the launch condition. Without it a
+    # repair or same-version reinstall on an enrolled machine demands a code.
+    locator=$(msiinfo export "$OUT/DataspaceOneAgent.msi" RegLocator 2>/dev/null | tr -d '\r' || true)
+    if ! grep -q 'SOFTWARE\\Dataspace\\DLP.DeviceID' <<<"$locator"; then
+        echo "build-msi: AGENT_IDENTITY has no registry search, so an enrolled machine is not recognised" >&2
+        exit 1
+    fi
+    echo "build-msi: package checks passed (self-contained custom actions, token hidden, x64, version $VERSION, actions in sequence, .dssenc association, enrolled-machine search)"
 fi

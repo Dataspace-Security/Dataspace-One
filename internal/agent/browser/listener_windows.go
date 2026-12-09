@@ -175,6 +175,32 @@ var sidNames = struct {
 	m map[string]string
 }{m: map[string]string{}}
 
+// PipeClientUser names the account (DOMAIN\user) of the process on the
+// client end of a pipe connection, from the kernel's client process id and
+// that process's token. Used by the agent's other user-facing pipes.
+func PipeClientUser(c net.Conn) (string, error) {
+	p, err := pipeClient(c)
+	if err != nil {
+		return "", err
+	}
+	return peerUser(p), nil
+}
+
+// DialTrustedPipe connects to a pipe of the agent's and refuses one owned by
+// anybody other than SYSTEM, the Administrators group or this user, as Dial
+// does for the browser pipe.
+func DialTrustedPipe(name string, timeout time.Duration) (net.Conn, error) {
+	c, err := winio.DialPipe(name, &timeout)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkPipeOwner(c); err != nil {
+		c.Close()
+		return nil, err
+	}
+	return c, nil
+}
+
 // Dial connects to the agent's browser channel.
 //
 // The endpoint argument is ignored: the pipe name is machine-wide, and taking

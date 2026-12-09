@@ -1,12 +1,19 @@
-//go:build !linux
+//go:build !linux && !windows
 
 package agent
 
-import "context"
+import (
+	"context"
+	"errors"
+	"net"
+)
 
 // OpenSocketPath is unused where opening encrypted files is not supported yet.
 var OpenSocketPath = ""
 
-// openSocketLoop: opening encrypted files on this platform is not built yet
-// (Windows needs a named pipe and its own caller identification).
+// openSocketLoop: opening encrypted files on macOS is not built yet.
 func (a *Agent) openSocketLoop(context.Context) {}
+
+func dialOpen(string) (net.Conn, error) {
+	return nil, errors.New("not supported on this system")
+}

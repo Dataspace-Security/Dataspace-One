@@ -29,9 +29,12 @@ Status: accepted, 2026-12-09.
   email, clipboard, print) are only blocked. Events record the encrypted path
   or why it could not be made.
 - Opening: `dssone-agent open name.dssenc` sends the bytes over a local socket
-  (`/run/dssone/open.sock`) to the running agent, which streams back the
+  (`/run/dssone/open.sock`; on Windows the named pipe
+  `\\.\pipe\dataspace-dlp-open`, first-instance only, any signed-in user,
+  the caller named from its process token) to the running agent, which streams back the
   plaintext and then a status; the command keeps the output only when the
-  status says the whole file authenticated. The caller writes the file with
+  status says the whole file authenticated. Both directions are length-framed,
+  so no half-close is needed (Windows byte pipes have none). The caller writes the file with
   its own permissions, so the agent never acts on paths for a user. Each open
   is recorded with the user the kernel names (SO_PEERCRED).
 
@@ -39,7 +42,13 @@ Status: accepted, 2026-12-09.
 
 - Every enrolled device holds the key: a compromised device with root access
   can open the workspace's encrypted files. Rotation limits new files only.
-- Linux only for now: Windows and macOS block without encrypting until their
-  enforcement hooks exist, and opening needs a named pipe on Windows.
-- Opening is a command, not a transparent double-click; a file association
-  can call it.
+- Encrypting is Linux only for now: Windows and macOS block without
+  encrypting until their enforcement hooks exist. Opening works on Linux and
+  Windows (an encrypted file carried from a Linux machine opens on a Windows
+  one of the same workspace); not yet on macOS.
+- A double-click opens: the Linux packages register `application/x-dssone-encrypted`
+  (`*.dssenc` and the `DSSENC1` magic) with a desktop entry, and the MSI
+  registers `.dssenc`, both running `dssone-agent open -launch`, which writes
+  the original beside the file (numbered if the name is taken) and opens it
+  in its usual application; errors appear in a dialog. It is not
+  transparent: the original is a separate file on disk.
