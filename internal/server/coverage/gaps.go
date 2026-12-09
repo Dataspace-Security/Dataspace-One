@@ -113,25 +113,34 @@ func slowDecisionsGap(d store.DeviceCoverage) *Gap {
 }
 
 // MissedBeats is how many check-ins a device may miss before
-// GapMissedCheckins, and missedGrace the allowance on top for a slow network
-// and the agent's ±20% jitter.
+// GapMissedCheckins (PRD Part I: alert after three missed heartbeats), and
+// missedGrace the allowance on top for a slow network.
 const (
 	MissedBeats = 3
 	missedGrace = time.Minute
 )
 
+// jitterShare is the agent's per-beat jitter (+/-20%, internal/agent jitter).
+// Three beats that each land late by the full share are three fifths of a
+// beat late in all, so that much is allowed on top of the beats themselves:
+// otherwise a healthy agent at the unlucky end of its jitter would be
+// reported as missing.
+const jitterShare = 5 // 1/5 = 20%
+
 // defaultHeartbeat is the interval assumed for an agent that did not report
-// its own: config.DefaultHeartbeatInterval.
-const defaultHeartbeat = 3 * time.Minute
+// its own: config.DefaultHeartbeatInterval and agentapi.HeartbeatInterval.
+const defaultHeartbeat = 5 * time.Minute
 
 // MissedAfter is how long a device may be quiet before it has missed
-// MissedBeats check-ins, by its own interval.
+// MissedBeats check-ins, by its own interval. At the five-minute default that
+// is 15 minutes of beats, 3 of jitter and 1 of grace: 19 minutes.
 func MissedAfter(d store.DeviceCoverage) time.Duration {
 	every := time.Duration(d.HeartbeatSeconds) * time.Second
 	if every <= 0 {
 		every = defaultHeartbeat
 	}
-	return MissedBeats*every + missedGrace
+	beats := MissedBeats * every
+	return beats + beats/jitterShare + missedGrace
 }
 
 // missedCheckinsGap is GapMissedCheckins for a device quiet for `quiet`, or

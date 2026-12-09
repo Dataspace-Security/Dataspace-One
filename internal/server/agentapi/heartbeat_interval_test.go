@@ -7,11 +7,11 @@ import (
 
 func TestHeartbeatIntervalSentToAgents(t *testing.T) {
 	var s Server
-	if got := s.heartbeatSeconds(); got != 180 {
+	if got := s.heartbeatSeconds(); got != 300 {
 		t.Fatalf("default: %d", got)
 	}
-	s.SetHeartbeatInterval(5 * time.Minute)
-	if got := s.heartbeatSeconds(); got != 300 {
+	s.SetHeartbeatInterval(2 * time.Minute)
+	if got := s.heartbeatSeconds(); got != 120 {
 		t.Fatalf("set: %d", got)
 	}
 	s.SetHeartbeatInterval(-1)

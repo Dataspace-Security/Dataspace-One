@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agent/config"
 	patchengine "github.com/dataspace-security/dssone/internal/agent/patch"
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
@@ -71,7 +72,7 @@ func (a *Agent) heartbeatEvery() time.Duration {
 	if a.cfg.HeartbeatInterval > 0 {
 		return a.cfg.HeartbeatInterval
 	}
-	return time.Minute * 3
+	return config.DefaultHeartbeatInterval
 }
 
 // adoptServerInterval applies the interval a heartbeat response asked for.
