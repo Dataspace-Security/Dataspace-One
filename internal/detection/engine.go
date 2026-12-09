@@ -3,6 +3,7 @@ package detection
 import (
 	"sort"
 	"strings"
+	"sync"
 )
 
 // Options bounds a scan. The caps exist because content inspection sits in the
@@ -125,6 +126,46 @@ func configOf(d Detector) config {
 
 // Scan runs the registry over text and returns matches, per-detector counts, and
 // a resolved classification label.
+// parallelFindBytes: at or above this size the detectors search on two
+// goroutines (the agent's two-core budget, Rule 21). Each detector's Find is
+// independent and pure, so the matches are the same either way.
+const parallelFindBytes = 64 << 10
+
+// findAll runs every detector's Find, in registry order.
+func (r *Registry) findAll(text string, opt Options) [][]Match {
+	found := make([][]Match, len(r.all))
+	find := func(i int) {
+		input := text
+		if _, structural := r.all[i].(containerReader); structural && opt.Container != "" {
+			input = opt.Container
+		}
+		found[i] = r.all[i].Find(input)
+	}
+	if len(text) < parallelFindBytes || len(r.all) < 2 {
+		for i := range r.all {
+			find(i)
+		}
+		return found
+	}
+	var wg sync.WaitGroup
+	next := make(chan int)
+	for w := 0; w < 2; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				find(i)
+			}
+		}()
+	}
+	for i := range r.all {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+	return found
+}
+
 func (r *Registry) Scan(text string, opt Options) Result {
 	res := Result{
 		Counts:     map[string]int{},
@@ -147,12 +188,9 @@ func (r *Registry) Scan(text string, opt Options) Result {
 	var established, pending []Match
 	cfgs := make(map[string]config, len(r.all))
 
-	for _, d := range r.all {
-		input := text
-		if _, structural := d.(containerReader); structural && opt.Container != "" {
-			input = opt.Container
-		}
-		matches := d.Find(input)
+	found := r.findAll(text, opt)
+	for di, d := range r.all {
+		matches := found[di]
 		if len(matches) == 0 {
 			continue
 		}
