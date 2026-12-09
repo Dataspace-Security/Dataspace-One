@@ -45,7 +45,7 @@
 #ifndef DSSONE_VERDICT_H
 #define DSSONE_VERDICT_H
 
-#include <stdint.h>
+#include "dssone_stdint.h"
 
 #define DSVR_MAGIC 0x44535652u
 #define DSVR_VERSION 1

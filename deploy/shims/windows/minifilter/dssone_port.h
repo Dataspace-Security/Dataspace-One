@@ -39,7 +39,7 @@
 #define DSMF_REQUEST_BYTES 8
 #define DSMF_STATS_BYTES 56
 
-#include <stdint.h>
+#include "dssone_stdint.h"
 
 #pragma pack(push, 1)
 typedef struct dsmf_request {
