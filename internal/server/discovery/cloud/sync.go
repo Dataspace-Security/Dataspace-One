@@ -18,6 +18,11 @@ import (
 type SyncResult struct {
 	Read            int `json:"read"`
 	NewWithoutAgent int `json:"new_without_agent"`
+	// Groups and Memberships are the directory groups synced (Entra, LDAP
+	// with sync_groups on); GroupError why that part failed, when it did.
+	Groups      int    `json:"groups,omitempty"`
+	Memberships int    `json:"memberships,omitempty"`
+	GroupError  string `json:"group_error,omitempty"`
 }
 
 // Sync reads one connected source and stores what it named, replacing the
@@ -51,10 +56,32 @@ func Sync(ctx context.Context, db *store.DB, sealer pki.Sealer, notifier *notify
 	if err != nil {
 		return SyncResult{}, err
 	}
-	if err := db.NoteDiscoveryRead(ctx, tenantID, kind, src.ConnectedAt, now, len(assets), ""); err != nil {
+	res := SyncResult{Read: len(assets), NewWithoutAgent: len(added)}
+	note := ""
+	// Directory sync: groups for policy scoping, from the same connection.
+	// A failure here does not undo the machine read; it is recorded on the
+	// connection and the groups already stored stay as they were.
+	if cfg.SyncGroups && (kind == KindEntra || kind == KindLDAP) {
+		groups, gerr := rd.ReadGroups(ctx, kind, cfg, secret)
+		if gerr != nil {
+			res.GroupError = readError(gerr)
+			note = "groups: " + res.GroupError
+		} else {
+			in := make([]store.SyncedGroup, 0, len(groups))
+			for _, g := range groups {
+				in = append(in, store.SyncedGroup{ExternalID: g.ExternalID, Name: g.Name, Members: g.Members})
+			}
+			n, m, err := db.ReplaceSyncedGroups(ctx, tenantID, kind, in, now)
+			if err != nil {
+				return SyncResult{}, err
+			}
+			res.Groups, res.Memberships = n, m
+		}
+	}
+	if err := db.NoteDiscoveryRead(ctx, tenantID, kind, src.ConnectedAt, now, len(assets), note); err != nil {
 		return SyncResult{}, err
 	}
-	return SyncResult{Read: len(assets), NewWithoutAgent: len(added)}, nil
+	return res, nil
 }
 
 // readError is what a failed read records: this package's own messages,

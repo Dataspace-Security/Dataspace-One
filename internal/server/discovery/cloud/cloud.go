@@ -11,6 +11,7 @@ package cloud
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,6 +53,18 @@ type Config struct {
 	Regions     []string `json:"regions,omitempty"`
 	// GCP: projects to read. The secret is the service account's JSON key.
 	Projects []string `json:"projects,omitempty"`
+	// LDAP (on-premises AD): the directory's address, where to search, who
+	// binds (the secret is the password), and optionally a CA for an internal
+	// certificate. ldap:// needs StartTLS.
+	LDAPURL  string `json:"ldap_url,omitempty"`
+	BaseDN   string `json:"base_dn,omitempty"`
+	BindDN   string `json:"bind_dn,omitempty"`
+	StartTLS bool   `json:"start_tls,omitempty"`
+	CAPEM    string `json:"ca_pem,omitempty"`
+	// SyncGroups (Entra, LDAP): also sync security groups for policy
+	// scoping; GroupPrefix limits it to groups whose name starts so.
+	SyncGroups  bool   `json:"sync_groups,omitempty"`
+	GroupPrefix string `json:"group_prefix,omitempty"`
 }
 
 // Validate checks a connection's settings for its kind.
@@ -75,6 +88,8 @@ func (c Config) Validate(kind string) error {
 				return fmt.Errorf("cloud: %q is not an AWS region", r)
 			}
 		}
+	case KindLDAP:
+		return c.checkLDAP()
 	case KindGCP:
 		if len(c.Projects) == 0 {
 			return errors.New("cloud: at least one GCP project is required")
@@ -98,6 +113,8 @@ type Reader struct {
 	// compute). Unexported: only this package's tests set it.
 	base map[string]string
 	now  func() time.Time
+	// ldapTLS replaces the LDAP TLS settings. Tests only.
+	ldapTLS *tls.Config
 }
 
 func (r *Reader) client() *http.Client {
@@ -140,6 +157,8 @@ func (r *Reader) Read(ctx context.Context, kind string, cfg Config, secret []byt
 		return r.readAWS(ctx, cfg, string(secret))
 	case KindGCP:
 		return r.readGCP(ctx, cfg, secret)
+	case KindLDAP:
+		return r.readLDAP(ctx, cfg, string(secret))
 	}
 	return nil, fmt.Errorf("cloud: unknown source %q", kind)
 }
