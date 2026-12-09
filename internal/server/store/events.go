@@ -112,9 +112,26 @@ type IncomingEvent struct {
 
 	// DedupeKey groups events into one incident. Computed by the ingest layer.
 	DedupeKey string
-	Severity  string
+	// Severity is the event's severity, and the severity an incident it
+	// opens starts with. SeverityDerived says the server worked it out from
+	// the verdict and label (neither the policy nor the agent said), which
+	// is the one case IngestEvent raises it to match the risk score: a
+	// "log" that scored 85 is not a low-severity event.
+	Severity        string
+	SeverityDerived bool
 	// Incident is only created for events that warrant one.
 	CreateIncident bool
+
+	// The rest of the common envelope (PRD 50, 0450). EnvelopeSchema is
+	// protocol.Event.Schema as sent. OS and OSVersion fall back to the
+	// device record in the insert when empty. Provenance is "observed" or
+	// "inferred"; empty is stored as observed.
+	EnvelopeSchema  int
+	CorrelationID   string
+	SourceComponent string
+	OS              string
+	OSVersion       string
+	Provenance      string
 }
 
 // ScoreFunc computes a risk score once the incident.s running event count is
@@ -194,13 +211,18 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 				datasets, justification, justification_declined,
 				destination_vid, destination_pid, approved, user_applied, fingerprints,
 				redacted, sanitized, bundle_version, unverified_mailbox, destination_account,
-				answered_by_timeout, print_stamped, quarantine_id, quarantine_error, encrypted_as, encrypt_error)
+				answered_by_timeout, print_stamped, quarantine_id, quarantine_error, encrypted_as, encrypt_error,
+				envelope_schema, correlation_id, severity, source_component, os, os_version, provenance)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
 			        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32,
 			        $33, $34,
 			        coalesce(nullif($35::bigint, 0),
 			                 (select nullif(bundle_version, 0) from devices where id = $4)),
-			        $36, $37, $38, $39, $40, $41, $42, $43)
+			        $36, $37, $38, $39, $40, $41, $42, $43,
+			        $44, $45, $46, $47,
+			        coalesce($48::text, (select nullif(os, '') from devices where id = $4)),
+			        coalesce($49::text, (select nullif(os_version, '') from devices where id = $4)),
+			        coalesce($50::text, 'observed'))
 			on conflict (tenant_id, event_id, occurred_at) do nothing
 			returning id, coalesce(bundle_version, 0)`,
 			eventUUID, tenantID, ev.EventID, ev.DeviceID, ev.OccurredAt, ev.Channel, ev.Operation,
@@ -215,6 +237,9 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			nullable(ev.UnverifiedMailbox), nullable(ev.DestinationAccount),
 			ev.AnsweredByTimeout, ev.PrintStamped, nullable(ev.QuarantineID), nullable(ev.QuarantineError),
 			nullable(ev.EncryptedAs), nullable(ev.EncryptError),
+			int16(min(max(ev.EnvelopeSchema, 0), 32767)), nullable(ev.CorrelationID),
+			nullable(ev.Severity), nullable(ev.SourceComponent),
+			nullable(ev.OS), nullable(ev.OSVersion), nullable(ev.Provenance),
 		).Scan(&res.EventUUID, &ev.BundleVersion)
 
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -262,10 +287,19 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			}
 		}
 
+		// A derived severity follows the score as well as the verdict, so the
+		// two can never tell an analyst different stories about one event.
+		// One the policy or the agent set is left as they set it.
+		eventSeverity := ev.Severity
+		if ev.SeverityDerived {
+			eventSeverity = RaiseSeverityForRisk(ev.Severity, res.RiskScore)
+		}
 		if _, err := tx.Exec(ctx,
-			`update events set incident_id = $2, risk_score = $3, risk_factors = $4
+			`update events set incident_id = $2, risk_score = $3, risk_factors = $4,
+			        severity = coalesce($6::text, severity)
 			 where id = $1 and occurred_at = $5`,
-			res.EventUUID, incidentID, res.RiskScore, factors, ev.OccurredAt); err != nil {
+			res.EventUUID, incidentID, res.RiskScore, factors, ev.OccurredAt,
+			nullable(eventSeverity)); err != nil {
 			return fmt.Errorf("attach event to incident: %w", err)
 		}
 
@@ -336,19 +370,19 @@ func correlateIncident(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ev In
 			set last_seen    = greatest(incidents.last_seen, excluded.last_seen),
 			    first_seen   = least(incidents.first_seen, excluded.first_seen),
 			    event_count  = incidents.event_count + 1,
-			    status       = case when incidents.status = 'resolved' then 'new' else incidents.status end,
-			    resolution   = case when incidents.status = 'resolved' then null else incidents.resolution end,
-			    fp_detector  = case when incidents.status = 'resolved' then null else incidents.fp_detector end,
-			    fp_cause     = case when incidents.status = 'resolved' then null else incidents.fp_cause end,
-			    sla_due_at   = case when incidents.status = 'resolved' then excluded.sla_due_at else incidents.sla_due_at end,
-			    escalated_at = case when incidents.status = 'resolved' then null else incidents.escalated_at end,
-			    risk_threshold_breached_at = case when incidents.status = 'resolved' then null else incidents.risk_threshold_breached_at end,
-			    secret_ticket_at = case when incidents.status = 'resolved' then null else incidents.secret_ticket_at end,
+			    status       = case when incidents.status in ('resolved', 'closed') then 'new' else incidents.status end,
+			    resolution   = case when incidents.status in ('resolved', 'closed') then null else incidents.resolution end,
+			    fp_detector  = case when incidents.status in ('resolved', 'closed') then null else incidents.fp_detector end,
+			    fp_cause     = case when incidents.status in ('resolved', 'closed') then null else incidents.fp_cause end,
+			    sla_due_at   = case when incidents.status in ('resolved', 'closed') then excluded.sla_due_at else incidents.sla_due_at end,
+			    escalated_at = case when incidents.status in ('resolved', 'closed') then null else incidents.escalated_at end,
+			    risk_threshold_breached_at = case when incidents.status in ('resolved', 'closed') then null else incidents.risk_threshold_breached_at end,
+			    secret_ticket_at = case when incidents.status in ('resolved', 'closed') then null else incidents.secret_ticket_at end,
 			    updated_at   = now()
 			returning id, event_count
 		)
 		select upserted.id, upserted.event_count,
-		       coalesce((select status from prior) = 'resolved', false)
+		       coalesce((select status from prior) in ('resolved', 'closed'), false)
 		from upserted`,
 		NewID(), tenantID, ev.DedupeKey, severity, ev.Channel, ev.DeviceID,
 		nullable(ev.ActorUser), ev.PolicyID, ev.PolicyVersion, ev.OccurredAt, slaDueAt,
@@ -471,6 +505,23 @@ type Event struct {
 	// PolicyVersion is the version of PolicyID that decided the event, as
 	// the endpoint reported it; nil when none matched or it was not said.
 	PolicyVersion *int `json:"policy_version,omitempty"`
+
+	// The common envelope (PRD 50, 0450). Read by the console and carried in
+	// every SIEM payload. Empty on rows stored before 0450, except
+	// Provenance, which those rows hold as "observed".
+	EnvelopeSchema  int    `json:"schema,omitempty"`
+	CorrelationID   string `json:"correlation_id,omitempty"`
+	Severity        string `json:"severity,omitempty"`
+	SourceComponent string `json:"source_component,omitempty"`
+	OS              string `json:"os,omitempty"`
+	OSVersion       string `json:"os_version,omitempty"`
+	Provenance      string `json:"provenance,omitempty"`
+	AgentVersion    string `json:"agent_version,omitempty"`
+	// CorrelatedCount is how many events share CorrelationID, this one
+	// included; filled by the console reads only (ListEvents, the grouped
+	// page), so the list can say "1 of 40 in this action" without a request
+	// per row. Zero when there is no correlation id.
+	CorrelatedCount int `json:"correlated_count,omitempty"`
 }
 
 // EventFilter narrows the event list.
@@ -575,7 +626,12 @@ const eventColumns = `id, event_id, device_id, incident_id, occurred_at, receive
 	       coalesce(object_size, 0), policy_version,
 	       answered_by_timeout, coalesce(detected_type, ''), print_stamped,
 	       coalesce(quarantine_id, ''), coalesce(quarantine_error, ''),
-	       coalesce(encrypted_as, ''), coalesce(encrypt_error, '')`
+	       coalesce(encrypted_as, ''), coalesce(encrypt_error, ''),
+	       coalesce(envelope_schema, 0), coalesce(correlation_id, ''), coalesce(severity, ''),
+	       coalesce(source_component, ''), coalesce(os, ''), coalesce(os_version, ''),
+	       provenance, coalesce(agent_version, ''),
+	       case when correlation_id is null then 0
+	            else (select count(*) from events c where c.correlation_id = events.correlation_id) end`
 
 func scanEvent(rows pgx.Row) (Event, error) {
 	var e Event
@@ -588,7 +644,9 @@ func scanEvent(rows pgx.Row) (Event, error) {
 		&e.Fingerprints, &e.Redacted, &e.Sanitized, &e.PolicyID,
 		&e.DeviceGroupID, &e.UnverifiedMailbox, &e.DestinationAccount, &e.ObjectSize, &e.PolicyVersion,
 		&e.AnsweredByTimeout, &e.DetectedType, &e.PrintStamped, &e.QuarantineID, &e.QuarantineError,
-		&e.EncryptedAs, &e.EncryptError)
+		&e.EncryptedAs, &e.EncryptError,
+		&e.EnvelopeSchema, &e.CorrelationID, &e.Severity, &e.SourceComponent, &e.OS, &e.OSVersion,
+		&e.Provenance, &e.AgentVersion, &e.CorrelatedCount)
 	return e, err
 }
 
@@ -733,6 +791,15 @@ type Incident struct {
 	// claimed as its user. Nothing verified that address, so UserRef here is
 	// a claim, not who did it. Set by 0132's backfill; the incident is not re-pointed.
 	AttributedUnverifiedMailbox bool `json:"attributed_unverified_mailbox,omitempty"`
+
+	// The lifecycle of PRD 51 (0451). ReopenCount is how many times a
+	// resolved or closed incident has come back, LastReopenedAt when it last
+	// did. ClosedAt and ClosedBy are the close: a closed incident keeps its
+	// resolution and false-positive detail.
+	ReopenCount    int        `json:"reopen_count"`
+	LastReopenedAt *time.Time `json:"last_reopened_at,omitempty"`
+	ClosedAt       *time.Time `json:"closed_at,omitempty"`
+	ClosedBy       *uuid.UUID `json:"closed_by,omitempty"`
 }
 
 func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status string, limit int) ([]Incident, error) {
@@ -741,7 +808,8 @@ func (db *DB) ListIncidents(ctx context.Context, tenantID uuid.UUID, status stri
 
 // IncidentListQuery is one page of the incident list.
 type IncidentListQuery struct {
-	// Status is a status, "open" (every status but resolved), or empty for all.
+	// Status is a status, "open" (every status but resolved and closed), or
+	// empty for all.
 	Status string
 	// Limit is the page size, 1-500 (100 when out of range); Offset is how
 	// many rows of the same order to skip, for "load more".
@@ -772,13 +840,14 @@ func (db *DB) ListIncidentsPage(ctx context.Context, tenantID uuid.UUID, q Incid
 			       array(select t.tag from incident_tags t
 			             where t.tenant_id = i.tenant_id and t.incident_id = i.id order by t.tag),
 			       coalesce(i.fp_detector, ''), coalesce(i.fp_cause, ''), i.manager_escalated_at,
-			       i.attributed_unverified_mailbox, coalesce(i.number, 0)
+			       i.attributed_unverified_mailbox, coalesce(i.number, 0),
+			       i.reopen_count, i.last_reopened_at, i.closed_at, i.closed_by
 			from incidents i
 			left join users a on a.id = i.assigned_to
 			left join users rb on rb.id = i.resolved_by
 			left join devices d on d.id = i.device_id
 			left join policies pol on pol.id = i.policy_id
-			where ($1 = '' or i.status = $1 or ($1 = 'open' and i.status <> 'resolved'))
+			where ($1 = '' or i.status = $1 or ($1 = 'open' and i.status not in ('resolved', 'closed')))
 			order by i.risk_score desc, i.last_seen desc, i.id
 			limit $2 offset $3`, status, limit, offset)
 		if err != nil {
@@ -795,7 +864,8 @@ func (db *DB) ListIncidentsPage(ctx context.Context, tenantID uuid.UUID, q Incid
 				&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt,
 				&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt, &i.SecretTicketAt,
 				&i.PolicyName, &i.Tags, &i.FPDetector, &i.FPCause, &i.ManagerEscalatedAt,
-				&i.AttributedUnverifiedMailbox, &i.Number); err != nil {
+				&i.AttributedUnverifiedMailbox, &i.Number,
+				&i.ReopenCount, &i.LastReopenedAt, &i.ClosedAt, &i.ClosedBy); err != nil {
 				return err
 			}
 			out = append(out, i)
@@ -823,7 +893,8 @@ func (db *DB) GetIncident(ctx context.Context, tenantID, incidentID uuid.UUID) (
 			       array(select t.tag from incident_tags t
 			             where t.tenant_id = i.tenant_id and t.incident_id = i.id order by t.tag),
 			       coalesce(i.fp_detector, ''), coalesce(i.fp_cause, ''), i.manager_escalated_at,
-			       i.attributed_unverified_mailbox, coalesce(i.number, 0)
+			       i.attributed_unverified_mailbox, coalesce(i.number, 0),
+			       i.reopen_count, i.last_reopened_at, i.closed_at, i.closed_by
 			from incidents i
 			left join users a on a.id = i.assigned_to
 			left join users rb on rb.id = i.resolved_by
@@ -837,7 +908,8 @@ func (db *DB) GetIncident(ctx context.Context, tenantID, incidentID uuid.UUID) (
 			&i.ResolvedBy, &i.ResolvedEmail, &i.ResolvedAt,
 			&i.SLADueAt, &i.EscalatedAt, &i.RiskThresholdBreachedAt, &i.SecretTicketAt,
 			&i.PolicyName, &i.Tags, &i.FPDetector, &i.FPCause, &i.ManagerEscalatedAt,
-			&i.AttributedUnverifiedMailbox, &i.Number)
+			&i.AttributedUnverifiedMailbox, &i.Number,
+			&i.ReopenCount, &i.LastReopenedAt, &i.ClosedAt, &i.ClosedBy)
 	})
 	if err != nil {
 		return Incident{}, err
@@ -865,30 +937,41 @@ type Resolution struct {
 	// incident that has moved since is refused with *ErrIncidentChanged, so
 	// a stale tab cannot overwrite a colleague's verdict.
 	Expect IncidentPrecondition
+	// Change is the reason, and the system actor when no person is signed
+	// in, recorded on the status history row (0451).
+	Change IncidentChange
 }
 
 // ResolveIncidentAs is ResolveIncident with the false-positive detail.
+//
+// Any open incident may be resolved, and a resolved one may be resolved again
+// to correct its verdict; a closed one may not -- closing is the point after
+// which the verdict is final, and changing it means reopening the case first,
+// which the history then shows (incidentTransitions).
 func (db *DB) ResolveIncidentAs(ctx context.Context, tenantID, incidentID uuid.UUID, res Resolution, by uuid.UUID) error {
 	detector, cause := res.FPDetector, res.FPCause
 	if res.Resolution != "false_positive" {
 		detector, cause = "", ""
 	}
-	cond, extra := res.Expect.where(6)
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
+		from, err := lockIncidentFor(ctx, tx, incidentID, res.Expect)
+		if err != nil {
+			return err
+		}
+		if from != IncidentResolved && !CanTransitionIncident(from, IncidentResolved) {
+			return &ErrIncidentTransition{From: from, To: IncidentResolved, Allowed: IncidentTransitionsFrom(from)}
+		}
+		if err := bindIncidentChange(ctx, tx, res.Change); err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `
 			update incidents
 			set status = 'resolved', resolution = $2,
 			    fp_detector = $4, fp_cause = $5,
 			    resolved_by = $3, resolved_at = now(), updated_at = now()
-			where id = $1`+cond,
-			append([]any{incidentID, res.Resolution, by, nullable(detector), nullable(cause)}, extra...)...)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return incidentMissOrChanged(ctx, tx, incidentID, res.Expect)
-		}
-		return nil
+			where id = $1`,
+			incidentID, res.Resolution, by, nullable(detector), nullable(cause))
+		return err
 	})
 }
 
@@ -935,7 +1018,7 @@ func (db *DB) EscalateOverdueIncidents(ctx context.Context, now time.Time) ([]Es
 				where escalated_at is null
 				  and sla_due_at is not null
 				  and sla_due_at < $1
-				  and status <> 'resolved'
+				  and status not in ('resolved', 'closed')
 				returning id, tenant_id, severity, coalesce(user_ref, '') as user_ref,
 				          coalesce(channel, '') as channel, assigned_to
 			)
@@ -996,7 +1079,7 @@ func (db *DB) MarkRiskThresholdBreached(ctx context.Context) ([]RiskThresholdBre
 				  and i.risk_threshold_breached_at is null
 				  and t.risk_ticket_threshold is not null
 				  and i.risk_score >= t.risk_ticket_threshold
-				  and i.status <> 'resolved'
+				  and i.status not in ('resolved', 'closed')
 				returning i.id, i.tenant_id
 			)
 			select id, tenant_id from breached`)

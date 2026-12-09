@@ -769,6 +769,7 @@ func (s *Server) observe(req Request) (collector.Observation, bool) {
 		Channel:    channel,
 		Operation:  op,
 		OccurredAt: s.opt.Now().UTC(),
+		Source:     "browser",
 		Actor: collector.Actor{
 			// The user is filled in by the agent's default; the extension is in
 			// no position to assert one and must not be believed if it tries.

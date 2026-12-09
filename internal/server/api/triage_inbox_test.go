@@ -147,7 +147,7 @@ func TestIncidentWritesConflictWhenStale(t *testing.T) {
 		t.Fatalf("stale release = %d, want 409", rec.Code)
 	}
 	if rec := f.postJSON(t, base+"/status", "token-a-analyst", map[string]any{
-		"status": "waiting", "expected_status": "closed",
+		"status": "waiting", "expected_status": "archived",
 	}); rec.Code != http.StatusBadRequest {
 		t.Fatalf("unknown expected_status = %d, want 400", rec.Code)
 	}

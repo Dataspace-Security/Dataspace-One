@@ -86,6 +86,11 @@ type Options struct {
 	// Grants, when set, is where the loop claims the single-use approved
 	// exceptions a decision was waived by (see SingleUseGrants and Settle).
 	Grants SingleUseGrants
+	// OS is stamped on every event as protocol.Event.OS: AgentOS() on an
+	// endpoint. Empty for a loop that is not running on the endpoint the
+	// event is about -- the server's mail add-in check -- so the server fills
+	// it in from the device record instead of reporting its own OS.
+	OS string
 }
 
 // SingleUseGrants is the agent's store of approved exceptions, seen from the
@@ -163,6 +168,8 @@ type Loop struct {
 	serverTime atomic.Int64
 	// deadlines makes a passed expiry a verdict-cache miss (clock.go).
 	deadlines deadlineIndex
+	// corr gives the events of one user action one correlation id.
+	corr *Correlator
 }
 
 func New(bundles BundleSource, opt Options) *Loop {
@@ -183,6 +190,7 @@ func New(bundles BundleSource, opt Options) *Loop {
 		detect:  detection.Default(),
 		bundles: bundles,
 		cache:   newVerdictCache(cacheEntries),
+		corr:    NewCorrelator(opt.Now, nil),
 		// The agent's own directories. Inspecting the spool would classify our
 		// own copies of detector results as sensitive data and feed itself.
 		skipDirs: []string{"dssone-agent", "Dataspace"},
@@ -841,6 +849,13 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 			OccurredAt: obs.OccurredAt.UTC(),
 			Channel:    obs.Channel,
 			Operation:  obs.Operation,
+			// The envelope (PRD 50). Everything a decision reports was seen
+			// happening, so it is observed; the correlation id is the user
+			// action this observation belongs to (Correlator).
+			CorrelationID:   l.corr.For(obs),
+			SourceComponent: firstNonEmpty(obs.Source, "decision"),
+			OS:              l.opt.OS,
+			Provenance:      protocol.ProvenanceObserved,
 			Actor: protocol.Actor{
 				User:    firstNonEmpty(obs.Actor.User, l.opt.DefaultUser),
 				SID:     obs.Actor.SID,

@@ -209,6 +209,45 @@ type Observation struct {
 	// confirmed the MarkPrint line was drawn on the page. False means not
 	// stamped (or the plugin is absent). Never set true from a failed ACK.
 	PrintStamped bool
+
+	// CorrelationID ties this observation to the others of the same user
+	// action (protocol.Event.CorrelationID). A producer that knows several
+	// observations are one action -- one print job, one multi-file upload --
+	// sets it; when it is empty the decision loop groups by what it can see
+	// (decision.Correlator).
+	CorrelationID string
+	// Source names the agent component that produced the observation, for
+	// protocol.Event.SourceComponent: the collector's Name(), or the
+	// synchronous channel ("shim", "browser", "ai_proxy"). The agent stamps a
+	// collector's name on everything it emits (see Tag), so a collector does
+	// not have to remember to.
+	Source string
+}
+
+// Tag forwards observations from in to out, setting Source to name on every
+// one that does not already say where it came from. It returns when ctx ends
+// or in is closed, and never blocks shutdown (it sends through Emit).
+//
+// One goroutine per collector, between the collector and the shared decision
+// channel: cheaper and harder to forget than asking every collector -- some
+// platform-specific and built only on one OS -- to stamp its own name.
+func Tag(ctx context.Context, name string, in <-chan Observation, out chan<- Observation) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case obs, ok := <-in:
+			if !ok {
+				return
+			}
+			if obs.Source == "" {
+				obs.Source = name
+			}
+			if !Emit(ctx, out, obs) {
+				return
+			}
+		}
+	}
 }
 
 // Collector watches one channel.

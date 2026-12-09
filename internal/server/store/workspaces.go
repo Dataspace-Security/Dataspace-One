@@ -166,8 +166,8 @@ func (db *DB) WorkspaceCounts(ctx context.Context, tenantID uuid.UUID, now time.
 			select
 			  (select count(*) from devices where retired_at is null),
 			  (select count(*) from devices where retired_at is null and last_seen_at > $1),
-			  (select count(*) from incidents where status <> 'resolved'),
-			  (select count(*) from incidents where status <> 'resolved' and sla_due_at < $2)`,
+			  (select count(*) from incidents where status not in ('resolved', 'closed')),
+			  (select count(*) from incidents where status not in ('resolved', 'closed') and sla_due_at < $2)`,
 			now.Add(-ReportingWindow), now,
 		).Scan(&c.Devices, &c.Reporting, &c.OpenIncidents, &c.OverdueIncidents)
 	})

@@ -93,7 +93,7 @@ var tenantScopedTables = []string{
 	// Corporate email domains for destination.account (0101).
 	"tenant_account_settings",
 	// Triage inbox: incident tags and trusted activity (0103).
-	"incident_tags", "trusted_activity",
+	"incident_tags", "trusted_activity", "incident_status_history",
 	// Employee false-positive reports, privacy settings and coaching notes (0104).
 	"false_positive_reports", "tenant_privacy_settings", "coaching_overrides",
 	// Approved exceptions on the device, offline codes, and the per-device

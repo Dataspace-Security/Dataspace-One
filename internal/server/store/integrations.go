@@ -224,7 +224,7 @@ func (db *DB) ResolveIncidentBySystem(ctx context.Context, tenantID, incidentID 
 			update incidents
 			set status = 'resolved', resolution = $2, fp_detector = null, fp_cause = null,
 			    resolved_by = null, resolved_at = now(), updated_at = now()
-			where id = $1 and status <> 'resolved'`, incidentID, resolution)
+			where id = $1 and status not in ('resolved', 'closed')`, incidentID, resolution)
 		changed = tag.RowsAffected() == 1
 		return err
 	})

@@ -654,7 +654,7 @@ func (s *Server) incidentStory(r *http.Request, inc store.Incident, page store.E
 	}
 	// An incident resolved before its resolve was audited (or by a path that
 	// wrote no entry) still shows when and by whom, from its own columns.
-	if !resolvedFromAudit && inc.Status == "resolved" && inc.ResolvedAt != nil {
+	if !resolvedFromAudit && !store.IncidentOpen(inc.Status) && inc.ResolvedAt != nil {
 		res := ""
 		if inc.Resolution != nil {
 			res = *inc.Resolution
@@ -664,7 +664,7 @@ func (s *Server) incidentStory(r *http.Request, inc store.Incident, page store.E
 	}
 
 	if inc.SLADueAt != nil && inc.SLADueAt.Before(now) &&
-		(inc.Status != "resolved" || (inc.ResolvedAt != nil && inc.ResolvedAt.After(*inc.SLADueAt))) {
+		(store.IncidentOpen(inc.Status) || (inc.ResolvedAt != nil && inc.ResolvedAt.After(*inc.SLADueAt))) {
 		hours := int(inc.SLADueAt.Sub(inc.FirstSeen).Round(time.Hour) / time.Hour)
 		items = append(items, timelineItem{Kind: "sla_passed", At: *inc.SLADueAt, SLAHours: hours, order: 4})
 	}

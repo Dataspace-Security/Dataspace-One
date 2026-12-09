@@ -125,6 +125,15 @@ type Record struct {
 	Declined      bool   `json:"declined,omitempty"`
 	Approved      bool   `json:"approved,omitempty"`
 	Severity      string `json:"severity,omitempty"`
+
+	// The rest of the common envelope (PRD 50); OS is the agent's word and
+	// stays empty here when only the device record knows it.
+	EnvelopeSchema  int    `json:"schema,omitempty"`
+	CorrelationID   string `json:"correlation_id,omitempty"`
+	SourceComponent string `json:"source_component,omitempty"`
+	OS              string `json:"os,omitempty"`
+	OSVersion       string `json:"os_version,omitempty"`
+	Provenance      string `json:"provenance,omitempty"`
 }
 
 // FromIncoming builds the stored record from a validated event.
@@ -177,6 +186,13 @@ func FromIncoming(tenant uuid.UUID, ev store.IncomingEvent, receivedAt time.Time
 		Declined:      ev.Declined,
 		Approved:      ev.Approved,
 		Severity:      ev.Severity,
+
+		EnvelopeSchema:  ev.EnvelopeSchema,
+		CorrelationID:   ev.CorrelationID,
+		SourceComponent: ev.SourceComponent,
+		OS:              ev.OS,
+		OSVersion:       ev.OSVersion,
+		Provenance:      ev.Provenance,
 	}
 }
 

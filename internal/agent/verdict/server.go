@@ -578,6 +578,9 @@ func ObservationOf(req Request) collector.Observation {
 		Channel:    req.Channel,
 		Operation:  req.Operation,
 		OccurredAt: time.Now().UTC(),
+		// The kernel shim, or the Linux fanotify enforcer standing in for it:
+		// the synchronous verdict channel either way.
+		Source: "shim",
 		Actor: collector.Actor{
 			User:    req.User,
 			Process: req.Process,
