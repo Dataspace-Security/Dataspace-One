@@ -30,6 +30,7 @@ const (
 	enrollPath        = "/api/agent/v1/enroll"
 	renewPath         = "/api/agent/v1/certificate/renew"
 	reidentifyPath    = "/api/agent/v1/identity/reidentify"
+	neighborsPath     = "/api/agent/v1/neighbors"
 	recoverPath       = "/api/agent/v1/certificate/recover"
 	heartbeatPath     = "/api/agent/v1/heartbeat"
 	policyPath        = "/api/agent/v1/policy"
@@ -479,6 +480,9 @@ type HeartbeatResponse struct {
 	// HeartbeatSeconds is the interval the control plane wants this agent to
 	// beat at; zero from a server that predates it.
 	HeartbeatSeconds int `json:"heartbeat_seconds,omitempty"`
+	// NetworkObserver: an administrator designated this device to report
+	// its neighbours for network discovery (PRD 33).
+	NetworkObserver bool `json:"network_observer,omitempty"`
 }
 
 func (c *Client) Heartbeat(ctx context.Context, hb protocol.Heartbeat) (HeartbeatResponse, error) {
@@ -813,4 +817,9 @@ func (c *Client) PublishVulnFindings(ctx context.Context, findings []protocol.Vu
 		Accepted int `json:"accepted"`
 	}
 	return c.postJSON(ctx, vulnFindingsPath, protocol.VulnFindingReport{Findings: findings}, &ack, shortTimeout)
+}
+
+// ReportNeighbors sends a network observer's neighbour table.
+func (c *Client) ReportNeighbors(ctx context.Context, report protocol.NeighborReport) error {
+	return c.postJSON(ctx, neighborsPath, report, nil, shortTimeout)
 }

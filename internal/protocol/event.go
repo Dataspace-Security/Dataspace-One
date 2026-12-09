@@ -569,3 +569,17 @@ type FindingAck struct {
 	// completion removed from the inventory.
 	Retired int `json:"retired,omitempty"`
 }
+
+// Neighbor is one machine a network-observer agent's own operating system
+// knows on its local network (the ARP / neighbour table), with its
+// reverse-DNS name when one resolved. Reported, never probed.
+type Neighbor struct {
+	IP       string `json:"ip"`
+	MAC      string `json:"mac"`
+	Hostname string `json:"hostname,omitempty"`
+}
+
+// NeighborReport is a network observer's report (POST /api/agent/v1/neighbors).
+type NeighborReport struct {
+	Neighbors []Neighbor `json:"neighbors"`
+}

@@ -96,6 +96,24 @@ Get-ADComputer -Filter 'Enabled -eq $true' -Properties DNSHostName,OperatingSyst
 An import adds to what earlier imports named; tick "this file is the whole
 list" (`?replace=1`) to remove machines the file does not name.
 
+## Network discovery from a designated agent
+
+Mark one or more enrolled machines per site as network observers:
+
+```
+PUT /api/v1/devices/{id}/network-observer   {"on": true}
+```
+
+An observer reports, every six hours, the neighbours its own operating system
+already knows on the local network (the IPv4 ARP table: `/proc/net/arp`,
+`arp -a`, `arp -an`), named by reverse DNS where a name answers within a
+second. It is passive: nothing is sent to the neighbours, so it cannot trip an
+intrusion sensor or be mistaken for a scan, and it sees only machines that
+have talked on that segment recently. Neighbours that are enrolled devices
+(by the address they last reported, or their name), broadcast and multicast
+entries are left out; the rest join the estate from the source `network`,
+keyed by MAC, and leave it after 30 days unseen.
+
 ## Acting on what is found
 
 - **Mark deploying**: someone is putting the agent on it. It stays in "no
@@ -114,5 +132,4 @@ agent found"** notification (daily digest by default).
 - A live test against a real Active Directory: the LDAP read uses AD's
   matching rules (nested membership, disabled accounts) and has only been
   tested in parts here.
-- Network discovery from a designated agent (ARP and ping sweep).
 - Pushing the agent to a found machine from the console.

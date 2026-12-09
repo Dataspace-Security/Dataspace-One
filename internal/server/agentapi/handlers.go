@@ -251,6 +251,9 @@ type heartbeatResponse struct {
 	// (HeartbeatInterval). Sent on every answer so a fleet installed with an
 	// older default moves to this one without being reconfigured.
 	HeartbeatSeconds int `json:"heartbeat_seconds,omitempty"`
+	// NetworkObserver: an administrator designated this device to report
+	// its neighbours (0418).
+	NetworkObserver bool `json:"network_observer,omitempty"`
 }
 
 // HeartbeatInterval is the check-in interval agents are asked to use. Three
@@ -373,6 +376,9 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		RenewCertificate: shouldRenew(device, now),
 		CertNotAfter:     device.CertNotAfter,
 		HeartbeatSeconds: s.heartbeatSeconds(),
+	}
+	if on, err := s.db.IsNetworkObserver(r.Context(), device.TenantID, device.DeviceID); err == nil {
+		response.NetworkObserver = on
 	}
 	if state, err := s.db.Enforcement(r.Context(), device.TenantID); err == nil {
 		response.EnforcementDisabled = state.Disabled
