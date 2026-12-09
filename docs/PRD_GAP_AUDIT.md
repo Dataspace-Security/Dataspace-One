@@ -72,9 +72,9 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 - 12 App control: Linux only and block-list only. No publisher trust, no allow-list mode, no local admin monitoring.
 - 13, 14 Servers and K8s: no dependency mapping, cluster-aware rolling, LB coordination, image vulnerabilities or SBOM.
 - 16 Identity: no LDAP/AD sign-in; no general JIT access; no login-history view.
-- 17 Approvals: two-person only. No multi-level, parallel, SLA, reminders or resubmission; no USB, driver or firmware approval types.
-- 18 Automation: no scheduled or conditional workflow builder; 3 tiers instead of R0–R4.
-- 19 Reports: compliance reports only. No executive or operational reports, no custom builder, no Excel export.
+- ~~17 Approvals: two-person only. No multi-level, parallel, SLA, reminders or resubmission; no USB, driver or firmware approval types.~~ Closed: see below.
+- ~~18 Automation: no scheduled or conditional workflow builder; 3 tiers instead of R0–R4.~~ Closed: see below.
+- ~~19 Reports: compliance reports only. No executive or operational reports, no custom builder, no Excel export.~~ Closed: see below.
 - 20 Integrations missing: Defender, SentinelOne, Wazuh, Elastic, QRadar, Freshservice, Zendesk, VMware, Hyper-V, Proxmox, Zabbix, OAuth API clients, event streaming.
 - 36 Self-hosted: no Helm chart, appliance image, sizing guide, upgrade with rollback, or support bundle.
 - 46, 47: no consented support bundles; no "Unified" edition SKU.
@@ -108,4 +108,37 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
   - Monitoring-scope exclusions: folders, site patterns and weekly windows, in the signed bundle; the agent skips observation, not just upload (migration 0442). Commit 51684c6c.
   - Records of processing: `GET /api/v1/privacy/records-of-processing` (JSON, CSV) generated from the workspace's settings, and a console section. Commit a1d1db08.
   - Evidence views audited: match evidence, AI transcripts and retrieved files are each audited on success and refusal; no unaudited path was found, and a regression test now covers all three.
+- **17 Approvals** (branch `worktree-agent-a417c8c0b116c404d`). A general approval workflow engine (`internal/server/approvalflow`, migration 0520). Request types: temporary access, DLP exception, USB access, sensitive data transfer, patch, driver, firmware, configuration change, administrative privilege, and automation action.
+  - Policies per type have 1 to 5 sequential stages. Approvers in a stage act in parallel, either any K of them or all of them, and are named by role, SCIM group, department (new `users.department`, set by an admin or by SCIM's enterprise `department`) or person.
+  - Each stage can have an SLA with reminders, and an escalation approver who may complete the stage alone once the SLA lapses. A sweep on console replicas runs this, notifying through `notify` (four new kinds).
+  - Rejection needs a reason. Resubmission files a new version linked to the old one (`previous_id`, `root_id`). Full history is kept in `approval_flow_events`, which is append-only. Policy versions are kept too.
+  - Emergency approval is owner-only, needs step-up and a reason of at least 20 characters, and is allowed only where the policy permits it. It is audited as `approval.emergency_override` and sent to every owner and admin.
+  - Two-person changes (`changeapproval`) and endpoint requests (`api/approvals.go`) run through the engine inside their own handlers, which keep their own checks. Under the default policy (no row saved) both behave exactly as before: one approval by whoever they already admitted. Requests filed before 0520 keep the old rule.
+  - Console: Settings › Approval policies (the stage editor) and Incidents › Approvals (the unified inbox, with stage progress, decide, emergency, withdraw and resubmit). A change or a device request links to its own page to be decided.
+  - Left out:
+    - Native requests for driver, firmware, patch, USB access and so on record the decision and fire the `approval_decided` workflow trigger, but do not themselves install anything or grant access; those actions stay in their own flows.
+    - Endpoint requests cannot be resubmitted from the console (the device user files them again).
+    - No console field for setting a member's department; it is set through the API or SCIM.
+- **18 Automation** (branch `worktree-agent-a5382df61fa41a372`, 96c7eb3f..a8546cb3, merged here). Workflows start on a schedule or on an event.
+  - Schedules use five-field cron in a named time zone. A slot in the spring-forward gap fires once after the gap, and a repeated fall-back wall time fires once.
+  - Events: incident created or changed, device coverage gap, KEV patch missing, patch install failed, approval decided.
+  - Conditions are typed (eq, neq, in, gte, lte, contains, exists; all-of or any-of). Actions come from an allow-listed catalogue whose typed parameters are checked at save: notify, create ticket, assign, tag, run an approved script, start a patch deployment, isolate a device, pause a rollout, collect diagnostics.
+  - Every action has a PRD risk level R0–R4. Script tiers map onto it in `automation.ScriptTierRisk`: read-only R2, change R3, high R4.
+  - Risk enforcement:
+    - R0–R2 run.
+    - R3 runs only under a pre-authorisation that someone other than the author recorded on the version (one action, bounded target count), or under an approval.
+    - R4 runs only under an approval through the PRD 17 engine (request type `automation_action`). The approver can be neither the author nor whoever triggered the run, and the action must have a recovery plan saved on it.
+  - Bulk safety: targets are bounded per action and per level; runs and per-target claims are idempotent through unique indexes; a stop rule ends a run on too many failures; every executor verifies its effect; a dry run previews targets and gates.
+  - Versions are immutable (migration 0523). Runs keep per-step state, per-target outcomes and a log.
+  - Console: Settings › Integrations › Workflows, with the builder (risk badges, dry run), run history and run detail.
+  - Left out: on-device diagnostics (no agent command yet), and revoking a pre-authorisation other than by saving a new version.
+- **19 Reports** (branch `worktree-agent-a8ae6a4d292adf412`, 03dbc047 and 07057431, merged here).
+  - Six executive reports: posture, incident trends, patch compliance, vulnerability exposure, department risk by device group, remediation performance.
+  - Ten operational reports: inventory, agent health, deployment status, install failures, missing updates, pending restarts, DLP violations, open incidents, approval backlog, SLA breaches.
+  - Each report runs for a period and can be compared with the previous period of the same length, with deltas on the summary figures.
+  - A custom report builder over an allow-listed dataset registry (`internal/server/reports`): columns, typed filters, grouping with aggregates, and a chart. Reports are saved as private, workspace-wide or for chosen roles (migration 0526).
+  - Exports to CSV (formula-guarded), Excel (.xlsx, standard library, inline strings only) and PDF.
+  - Saved reports are delivered on a schedule (0527) and shared by expiring, revocable, audited links (0529). This reuses the report-pack cadences, claim, deployment signature and link tokens. Produced files are kept and signed (0528).
+  - Console: Reports › Reports.
+  - Left out: department risk uses the device group, because the product records no department for devices.
 
