@@ -214,8 +214,13 @@ func (s *Server) handleGetMyMFA(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	codes, err := s.db.RecoveryCodeStateFor(r.Context(), p.TenantID, p.UserID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
-		"totp": totpOut, "passkeys": views, "policy": st.Policy,
+		"totp": totpOut, "passkeys": views, "policy": st.Policy, "recovery_codes": codes,
 		"required": st.Required, "satisfied": st.Satisfied,
 		"step_up_until": stepUpUntil(p, time.Now()), "webauthn": s.webauthn != nil,
 	})

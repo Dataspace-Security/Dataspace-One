@@ -83,7 +83,7 @@ packages, KEV, intel) ↔ control plane.
 
 | Threat | Mitigation | Residual |
 |---|---|---|
-| Guessable recovery codes | Codes come from `crypto/rand` (they were clock-seeded `math/rand` until 1d4af050) and are 16 symbols (80 bits) since this change, stored hashed; failed tries count towards lockout | Codes issued before 2026-12-09 are 8 symbols (40 bits) under a fast hash: users should mint new ones |
+| Guessable recovery codes | Codes come from `crypto/rand` and are 16 symbols (80 bits), stored hashed; failed tries count towards lockout. Per-user codes were clock-seeded `math/rand` until 1d4af050, and on a single-workspace install an email plus one code signs in, so migration 0426 revoked every code that existed; the console tells each affected person and offers a new set (Settings → Sign-in & SSO), and now shows codes once when an authenticator is set up (it had silently discarded them) | Owner (workspace) recovery codes were always `crypto/rand`, 12 symbols, and stay valid |
 | **Stolen admin sessions** | HttpOnly, SameSite=Lax, Secure cookies; `Sec-Fetch-Site` check on cookie writes; MFA (TOTP, passkeys); step-up for sensitive acts; sessions re-validated server-side every request; break-glass needs two people | A session stolen from an unlocked browser is usable until it expires or is revoked |
 | XSS | React escaping; the one raw-HTML use is the chart component's generated CSS (`components/ui/chart.tsx`), not data | — |
 | Clickjacking | Frame-ancestors headers | — |

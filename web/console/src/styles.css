@@ -9233,6 +9233,15 @@ li[data-done="true"] > .get-started-n {
   flex: 1;
   letter-spacing: 0.08em;
 }
+.recovery-codes {
+  display: grid;
+  grid-template-columns: repeat(2, max-content);
+  gap: 4px 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  letter-spacing: 0.06em;
+}
 .totp-qr {
   align-self: flex-start;
   border-radius: var(--radius-sm);

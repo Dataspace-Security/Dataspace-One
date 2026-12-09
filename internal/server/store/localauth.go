@@ -273,9 +273,35 @@ func (db *DB) HasRecoveryCode(ctx context.Context, tenantID, userID uuid.UUID) (
 	return exists, nil
 }
 
+// RecoveryCodeState is what the settings page may know about a person's own
+// recovery codes: how many are left, and whether their last set was revoked
+// (0426: codes from before the switch to crypto/rand) with none minted since.
+type RecoveryCodeState struct {
+	Unused  int  `json:"unused"`
+	Revoked bool `json:"revoked"`
+}
+
+// RecoveryCodeStateFor reports a user's recovery code state.
+func (db *DB) RecoveryCodeStateFor(ctx context.Context, tenantID, userID uuid.UUID) (RecoveryCodeState, error) {
+	var st RecoveryCodeState
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			select count(*) filter (where used_at is null),
+			       count(*) filter (where used_at is null) = 0
+			         and coalesce(bool_or(revoked_at is not null), false)
+			from user_recovery_codes
+			where tenant_id = $1 and user_id = $2`,
+			tenantID, userID).Scan(&st.Unused, &st.Revoked)
+	})
+	if err != nil {
+		return RecoveryCodeState{}, fmt.Errorf("store: recovery code state: %w", err)
+	}
+	return st, nil
+}
+
 // recoveryCodeLen is 16 symbols from a 32-symbol alphabet: 80 bits, beyond
 // offline brute force even of the fast hash they are stored under. (Codes were
-// 8 symbols, 40 bits, until 2026-12-09; those still verify.)
+// 8 symbols, 40 bits, and clock-seeded until 2026-12-09; 0426 revoked them.)
 const recoveryCodeLen = 16
 
 // generateRecoveryCode returns a code from the operating system's secure
