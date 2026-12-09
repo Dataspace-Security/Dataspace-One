@@ -45,6 +45,8 @@ import {
   Wrench,
   Workflow,
   type LucideIcon,
+  Building2,
+  Handshake,
 } from "lucide-react";
 import type { OnboardingState } from "./api";
 
@@ -330,6 +332,23 @@ export const SECTIONS: readonly NavSection[] = [
         roles: ADMINS,
         group: "People & sign-in",
         hint: "Identity provider, allowed domains, two-step codes.",
+      },
+      {
+        // PRD 45: which managed service providers may work here.
+        to: "/settings/partner-access",
+        label: "Partner access",
+        icon: Handshake,
+        roles: ADMINS,
+        group: "People & sign-in",
+        hint: "Let a managed service provider work here, and revoke it.",
+      },
+      {
+        // PRD 45: a partner's customers (explains itself elsewhere).
+        to: "/partner",
+        label: "Partner customers",
+        icon: Building2,
+        group: "People & sign-in",
+        hint: "If this workspace is a partner: your customers, and the way into each.",
       },
       {
         to: "/scim-groups",

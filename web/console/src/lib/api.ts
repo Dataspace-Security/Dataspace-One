@@ -2677,6 +2677,65 @@ export const api = {
       `/api/v1/devices/${deviceID}/mdm`,
     ),
 
+  // PRD 45: partners (internal/server/api/partners.go).
+  partnerSelf: () => request<{ partner: boolean; role: PartnerRole | "" }>("/api/v1/partner"),
+
+  partnerCustomers: () =>
+    request<{ customers: PartnerCustomer[] }>("/api/v1/partner/customers"),
+
+  provisionCustomer: (body: { slug: string; name: string }) =>
+    request<{ id: string; slug: string; name: string }>("/api/v1/partner/customers", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  redeemPartnerCode: (code: string) =>
+    request<PartnerLink>("/api/v1/partner/links", {
+      method: "POST",
+      body: JSON.stringify({ code }),
+    }),
+
+  enterCustomer: (id: string) =>
+    request<{ tenant_id: string; role: string }>(
+      `/api/v1/partner/customers/${encodeURIComponent(id)}/enter`,
+      { method: "POST" },
+    ),
+
+  partnerStaff: () => request<{ staff: PartnerStaff[] }>("/api/v1/partner/staff"),
+
+  setPartnerStaff: (
+    userID: string,
+    body: { role: PartnerRole; all_customers: boolean; customers: string[] },
+  ) =>
+    request<{ role: string }>(`/api/v1/partner/staff/${encodeURIComponent(userID)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+
+  removePartnerStaff: (userID: string) =>
+    request<{ removed: boolean }>(`/api/v1/partner/staff/${encodeURIComponent(userID)}`, {
+      method: "DELETE",
+    }),
+
+  partnerAccess: () => request<{ partners: PartnerLink[] }>("/api/v1/partner-access"),
+
+  createPartnerCode: (maxRole: PartnerMaxRole, hours: number) =>
+    request<{ code: string; expires_at: string; max_role: string }>(
+      "/api/v1/partner-access/codes",
+      { method: "POST", body: JSON.stringify({ max_role: maxRole, hours }) },
+    ),
+
+  setPartnerMaxRole: (partnerID: string, maxRole: PartnerMaxRole) =>
+    request<{ max_role: string }>(`/api/v1/partner-access/${encodeURIComponent(partnerID)}`, {
+      method: "PUT",
+      body: JSON.stringify({ max_role: maxRole }),
+    }),
+
+  revokePartner: (partnerID: string) =>
+    request<{ revoked: boolean }>(`/api/v1/partner-access/${encodeURIComponent(partnerID)}`, {
+      method: "DELETE",
+    }),
+
   // PRD 33: unmanaged device discovery and coverage.
   discoveryEstate: () => request<EstateSummary>("/api/v1/discovery/estate"),
 
@@ -6022,4 +6081,49 @@ export interface DiscoveredAsset {
   state: DiscoveredState;
   state_reason?: string;
   matched_device_id?: string;
+}
+
+/* --- PRD 45: partners (store/partners.go) --- */
+
+export type PartnerRole = "partner_admin" | "partner_analyst" | "partner_readonly";
+export type PartnerMaxRole = "admin" | "analyst" | "auditor";
+
+export interface PartnerLink {
+  partner_id: string;
+  partner_name: string;
+  partner_slug: string;
+  customer_id: string;
+  customer_name: string;
+  customer_slug: string;
+  max_role: PartnerMaxRole;
+  how: "provisioned" | "code";
+  linked_at: string;
+  linked_by: string;
+  revoked_at?: string;
+  revoked_by?: string;
+}
+
+export interface PartnerCustomer {
+  id: string;
+  name: string;
+  slug: string;
+  max_role: PartnerMaxRole;
+  acts_as: string;
+  linked_at: string;
+  how: string;
+  devices?: number;
+  reporting?: number;
+  open_incidents?: number;
+  overdue_incidents?: number;
+  patch_compliance_percent?: number | null;
+  patch_endpoints?: number;
+  unavailable?: boolean;
+}
+
+export interface PartnerStaff {
+  user_id: string;
+  email: string;
+  role: PartnerRole;
+  all_customers: boolean;
+  customers: string[];
 }

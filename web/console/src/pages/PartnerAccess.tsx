@@ -1,0 +1,196 @@
+import { useState } from "react";
+import { api, ApiError, type PartnerLink, type PartnerMaxRole } from "../lib/api";
+import { useAsync } from "../lib/useAsync";
+import { PageHeader } from "../components/PageHeader";
+import { Notice } from "../components/ui";
+import { Button } from "@/components/ui/button";
+
+const ROLE_LABEL: Record<PartnerMaxRole, string> = {
+  admin: "Admin (change settings and policies)",
+  analyst: "Analyst (work incidents, no configuration)",
+  auditor: "Read only",
+};
+
+/**
+ * PRD 45, the customer's side: which managed service providers can work in
+ * this workspace, the most each may do, and revoking one -- effective on the
+ * partner's next request. Only this workspace's own owners and admins see it;
+ * a partner never manages its own access.
+ */
+export function PartnerAccess({
+  canEdit,
+  onUnauthenticated,
+}: {
+  canEdit: boolean;
+  onUnauthenticated: () => void;
+}) {
+  const list = useAsync(() => api.partnerAccess(), [], { onUnauthenticated });
+  const [maxRole, setMaxRole] = useState<PartnerMaxRole>("analyst");
+  const [hours, setHours] = useState(72);
+  const [code, setCode] = useState<{ code: string; expires_at: string } | undefined>();
+  const [error, setError] = useState<string | undefined>();
+  const [busy, setBusy] = useState(false);
+
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await fn();
+      list.reload();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "That did not work.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const issue = () =>
+    run(async () => {
+      const out = await api.createPartnerCode(maxRole, hours);
+      setCode({ code: out.code, expires_at: out.expires_at });
+    });
+
+  const revoke = (p: PartnerLink) => {
+    if (
+      !window.confirm(
+        `Revoke ${p.partner_name}? Their people are signed out of this workspace at once and cannot return without a new code.`,
+      )
+    )
+      return;
+    void run(() => api.revokePartner(p.partner_id));
+  };
+
+  const partners = list.data?.partners ?? [];
+  const active = partners.filter((p) => !p.revoked_at);
+  const revoked = partners.filter((p) => p.revoked_at);
+
+  return (
+    <div className="space-y-6">
+      <PageHeader
+        title="Partner access"
+        description="Managed service providers that can work in this workspace. Everything they do is in your audit log."
+      />
+      {error && <Notice>{error}</Notice>}
+      {list.error && <Notice>{list.error}</Notice>}
+
+      <section className="space-y-2">
+        <h2 className="text-base font-semibold">Partners with access</h2>
+        {list.data && active.length === 0 && (
+          <p className="text-sm text-muted-foreground">No partner can work in this workspace.</p>
+        )}
+        {active.length > 0 && (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left">
+                <th>Partner</th>
+                <th>Most they may do</th>
+                <th>Since</th>
+                <th>Linked by</th>
+                {canEdit && <th />}
+              </tr>
+            </thead>
+            <tbody>
+              {active.map((p) => (
+                <tr key={p.partner_id} className="border-t">
+                  <td>{p.partner_name}</td>
+                  <td>
+                    {canEdit ? (
+                      <select
+                        aria-label={`Most ${p.partner_name} may do`}
+                        value={p.max_role}
+                        disabled={busy}
+                        onChange={(e) =>
+                          void run(() =>
+                            api.setPartnerMaxRole(p.partner_id, e.target.value as PartnerMaxRole),
+                          )
+                        }
+                      >
+                        {(Object.keys(ROLE_LABEL) as PartnerMaxRole[]).map((r) => (
+                          <option key={r} value={r}>
+                            {ROLE_LABEL[r]}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      ROLE_LABEL[p.max_role]
+                    )}
+                  </td>
+                  <td>{new Date(p.linked_at).toLocaleDateString()}</td>
+                  <td>{p.linked_by}</td>
+                  {canEdit && (
+                    <td className="text-right">
+                      <Button size="sm" variant="outline" disabled={busy} onClick={() => revoke(p)}>
+                        Revoke
+                      </Button>
+                    </td>
+                  )}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <p className="text-xs text-muted-foreground">
+          Whatever you allow, a partner cannot invite people, create API keys, change sign-in or
+          roles, or change partner access: nothing they could leave behind after you revoke them.
+        </p>
+      </section>
+
+      {canEdit && (
+        <section className="space-y-2">
+          <h2 className="text-base font-semibold">Give a partner access</h2>
+          <p className="text-sm text-muted-foreground">
+            Create a one-time code and send it to your provider. It works once, and only until it
+            expires.
+          </p>
+          <div className="flex flex-wrap items-end gap-3 text-sm">
+            <label className="flex flex-col">
+              Most they may do
+              <select
+                value={maxRole}
+                onChange={(e) => setMaxRole(e.target.value as PartnerMaxRole)}
+              >
+                {(Object.keys(ROLE_LABEL) as PartnerMaxRole[]).map((r) => (
+                  <option key={r} value={r}>
+                    {ROLE_LABEL[r]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="flex flex-col">
+              Valid for
+              <select value={hours} onChange={(e) => setHours(Number(e.target.value))}>
+                <option value={24}>1 day</option>
+                <option value={72}>3 days</option>
+                <option value={168}>7 days</option>
+              </select>
+            </label>
+            <Button disabled={busy} onClick={() => void issue()}>
+              Create code
+            </Button>
+          </div>
+          {code && (
+            <Notice tone="success">
+              <span className="font-mono break-all">{code.code}</span>
+              <br />
+              Shown once. Expires {new Date(code.expires_at).toLocaleString()}.
+            </Notice>
+          )}
+        </section>
+      )}
+
+      {revoked.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="text-base font-semibold">Revoked</h2>
+          <ul className="text-sm text-muted-foreground">
+            {revoked.map((p) => (
+              <li key={p.partner_id}>
+                {p.partner_name}: revoked {new Date(p.revoked_at!).toLocaleDateString()}
+                {p.revoked_by ? ` by ${p.revoked_by}` : ""}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}

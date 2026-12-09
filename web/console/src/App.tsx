@@ -54,6 +54,8 @@ import { Members } from "./pages/Members";
 import { Usage } from "./pages/Usage";
 import { Siem } from "./pages/Siem";
 import { EstateCoverage } from "./pages/EstateCoverage";
+import { PartnerAccess } from "./pages/PartnerAccess";
+import { PartnerConsole } from "./pages/PartnerConsole";
 import { MdmSettings } from "./pages/MdmSettings";
 import { ImagesSettings } from "./pages/ImagesSettings";
 import { CloudSettings } from "./pages/CloudSettings";
@@ -898,6 +900,28 @@ function Shell({
                       canEdit={
                         session.role === "owner" || session.role === "admin"
                       }
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                {/* PRD 45: partners. The customer's control over them, and
+                    a partner's own customers. */}
+                <Route
+                  path="/settings/partner-access"
+                  element={
+                    <PartnerAccess
+                      canEdit={
+                        session.role === "owner" || session.role === "admin"
+                      }
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
+                />
+                <Route
+                  path="/partner"
+                  element={
+                    <PartnerConsole
+                      session={session}
                       onUnauthenticated={onSignedOut}
                     />
                   }
