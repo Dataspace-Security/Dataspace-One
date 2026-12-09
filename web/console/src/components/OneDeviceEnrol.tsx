@@ -232,7 +232,9 @@ export function OneDeviceEnrol({
       // where the download came from; the installer reads the code there.
       window.location.assign(await personalURL(file));
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not create the code");
+      setError(
+        err instanceof Error ? err.message : "Could not create the code",
+      );
     }
   };
   const copyLink = async (file: string) => {
@@ -272,7 +274,11 @@ export function OneDeviceEnrol({
   const [qrText, setQrText] = useState<string | undefined>();
   const sendToDevice = async () => {
     try {
-      setQrText(await commandText());
+      setQrText(
+        personal.length > 0
+          ? await personalURL(personal[0]!.file)
+          : await commandText(),
+      );
       setQrOpen(true);
     } catch {
       // commandText has already said why.
@@ -514,8 +520,12 @@ export function OneDeviceEnrol({
               </IconTile>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5 text-sm leading-[21px] font-semibold">
-                  {personal.length > 0 ? personalFileName(personal[0]!) : INSTALLER_NAME[os]}
-                  {personal.length > 0 ? null : <TrustBadge trust={SCRIPT_TRUST[os]} />}
+                  {personal.length > 0
+                    ? personalFileName(personal[0]!)
+                    : INSTALLER_NAME[os]}
+                  {personal.length > 0 ? null : (
+                    <TrustBadge trust={SCRIPT_TRUST[os]} />
+                  )}
                 </div>
                 <div className="text-xs leading-[18px] text-muted-foreground">
                   {personal.length > 0
@@ -548,7 +558,13 @@ export function OneDeviceEnrol({
                     )
                   : null}
                 {isAdmin ? (
-                  <Hint text="Show the command as a QR code, so a phone can carry it to the machine.">
+                  <Hint
+                    text={
+                      personal.length > 0
+                        ? "Show the download link as a QR code."
+                        : "Show the command as a QR code, so a phone can carry it to the machine."
+                    }
+                  >
                     <Button
                       type="button"
                       intent="neutral"
@@ -582,50 +598,55 @@ export function OneDeviceEnrol({
                 </button>
               </p>
             ) : null}
-            <p className="mt-4 mb-1.5 text-xs text-muted-foreground">
-              {personal.length > 0 ? "For IT staff, the same in a terminal, " : "Or run this "}
-              {choice.hint}:
-            </p>
-            {shown ? (
-              <CodeBlock
-                code={shown}
-                label={`${choice.name} command`}
-                onCopy={isAdmin ? commandText : undefined}
-                disabledReason={isAdmin ? undefined : NON_ADMIN_REASON}
-              />
-            ) : (
-              <p className="m-0 text-sm text-foreground-secondary">
-                {unavailableReason}
-              </p>
+            {/* With an installer that carries the code, the download is the
+                whole install: no command line is offered alongside it. */}
+            {personal.length > 0 ? null : (
+              <>
+                <p className="mt-4 mb-1.5 text-xs text-muted-foreground">
+                  Or run this {choice.hint}:
+                </p>
+                {shown ? (
+                  <CodeBlock
+                    code={shown}
+                    label={`${choice.name} command`}
+                    onCopy={isAdmin ? commandText : undefined}
+                    disabledReason={isAdmin ? undefined : NON_ADMIN_REASON}
+                  />
+                ) : (
+                  <p className="m-0 text-sm text-foreground-secondary">
+                    {unavailableReason}
+                  </p>
+                )}
+                {placeholderNote}
+                <div className="mt-2.5 flex flex-wrap items-center gap-2">
+                  {adminOnly(
+                    <Button
+                      type="button"
+                      size="sm"
+                      intent="share"
+                      onClick={() => void copyCommand()}
+                      disabled={!isAdmin || !shown}
+                    >
+                      <Copy aria-hidden="true" />
+                      {copied ? "Copied" : "Copy command"}
+                    </Button>,
+                  )}
+                  <span aria-live="polite" className="sr-only">
+                    {copied ? "Command copied" : ""}
+                  </span>
+                </div>
+                {pkg ? (
+                  <PackageLine
+                    installer={pkg}
+                    howToEnrol={
+                      os === "windows"
+                        ? "enrolls with msiexec /i … TOKEN=<code>"
+                        : "enrolls from TOKEN=<code> in /etc/dssone/agent.env"
+                    }
+                  />
+                ) : null}
+              </>
             )}
-            {placeholderNote}
-            <div className="mt-2.5 flex flex-wrap items-center gap-2">
-              {adminOnly(
-                <Button
-                  type="button"
-                  size="sm"
-                  intent="share"
-                  onClick={() => void copyCommand()}
-                  disabled={!isAdmin || !shown}
-                >
-                  <Copy aria-hidden="true" />
-                  {copied ? "Copied" : "Copy command"}
-                </Button>,
-              )}
-              <span aria-live="polite" className="sr-only">
-                {copied ? "Command copied" : ""}
-              </span>
-            </div>
-            {pkg ? (
-              <PackageLine
-                installer={pkg}
-                howToEnrol={
-                  os === "windows"
-                    ? "enrolls with msiexec /i … TOKEN=<code>"
-                    : "enrolls from TOKEN=<code> in /etc/dssone/agent.env"
-                }
-              />
-            ) : null}
           </>
         )}
       </StepCard>
@@ -691,9 +712,9 @@ export function OneDeviceEnrol({
           <DialogHeader>
             <DialogTitle>Send to device</DialogTitle>
             <DialogDescription>
-              Scan it with a phone to carry the command to the machine, then run
-              it there {choice.hint}. It holds the single-use code: whoever
-              scans it can enroll one device.
+              {personal.length > 0
+                ? "Scan it with a phone to carry the download link to the machine. It holds the single-use code: whoever opens the link can enroll one device."
+                : `Scan it with a phone to carry the command to the machine, then run it there ${choice.hint}. It holds the single-use code: whoever scans it can enroll one device.`}
             </DialogDescription>
           </DialogHeader>
           {qrText ? <QrImage text={qrText} /> : null}
