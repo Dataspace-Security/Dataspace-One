@@ -6,7 +6,7 @@ import type { PatchUpdate } from "./patchLive";
  * eligibility (patches.html), from what the page already loads.
  */
 
-export type PatchSortKey = "package" | "severity" | "released";
+export type PatchSortKey = "package" | "severity" | "released" | "priority";
 export type PatchSortDir = "asc" | "desc";
 
 const SEVERITY_RANK: Record<string, number> = {
@@ -38,6 +38,8 @@ export function sortUpdates(
         return severityWeight(r);
       case "released":
         return r.release_date ? Date.parse(r.release_date) : 0;
+      case "priority":
+        return r.priority ?? 0;
     }
   };
   return [...rows].sort((a, b) => {

@@ -186,6 +186,10 @@ type UpdateRow struct {
 	CVSSVersion    string   `json:"cvss_version,omitempty"`
 	EPSS           *float64 `json:"epss,omitempty"`
 	EPSSPercentile *float64 `json:"epss_percentile,omitempty"`
+	// Priority is the documented 0-100 priority score (priority.go) and
+	// PriorityFactors the points each part contributed.
+	Priority        int             `json:"priority"`
+	PriorityFactors PriorityFactors `json:"priority_factors"`
 }
 
 // PatchState is everything the Patches page shows, from one read.
@@ -277,6 +281,9 @@ func computeState(in stateInput) PatchState {
 	byUpper := buildSupersessionMap(in.packages)
 	rows := make([]UpdateRow, len(in.packages))
 	rowGroups := make([]map[string]bool, len(in.packages))
+	// rowAsset is the criticality rank of the most critical device missing
+	// each row, for the priority score (0: none missing).
+	rowAsset := make([]int, len(in.packages))
 	approved := 0
 	for i, p := range in.packages {
 		if p.State == "approved" {
@@ -396,6 +403,9 @@ func computeState(in stateInput) PatchState {
 				continue
 			}
 			r.Missing++
+			if cr := criticalityRank(e.Criticality); cr > rowAsset[i] {
+				rowAsset[i] = cr
+			}
 			for _, g := range e.Groups {
 				rowGroups[i][g] = true
 			}
@@ -515,6 +525,7 @@ func computeState(in stateInput) PatchState {
 			r.Deployment = ref
 		}
 		r.Status = updateStatus(*r)
+		r.Priority, r.PriorityFactors = priorityScore(*r, rowAsset[i])
 		if len(r.KEV) > 0 && r.Missing > 0 {
 			c.KEVOutstanding++
 		}
@@ -531,6 +542,9 @@ func computeState(in stateInput) PatchState {
 		}
 		if a.KEVDue != b.KEVDue && a.KEVDue != "" && b.KEVDue != "" {
 			return a.KEVDue < b.KEVDue
+		}
+		if a.Priority != b.Priority {
+			return a.Priority > b.Priority
 		}
 		if ra, rb := severityRank(a.Severity), severityRank(b.Severity); ra != rb {
 			return ra < rb

@@ -105,6 +105,39 @@ export type UpdateStatus =
   | "deferred"
   | "not_applicable";
 
+/** The points each part of the priority score contributed. */
+export interface PriorityFactors {
+  kev: number;
+  cvss: number;
+  epss: number;
+  criticality: number;
+  breadth: number;
+  cvss_from_severity?: boolean;
+  asset?: string;
+}
+
+/**
+ * One line naming why a patch scored what it did, e.g.
+ * "KEV 30 · CVSS 24.5 · EPSS 19 · critical device 15 · 3 devices 2". Parts
+ * that added nothing are left out.
+ */
+export function priorityWhy(r: Pick<PatchUpdate, "priority_factors" | "missing">): string {
+  const f = r.priority_factors;
+  if (!f) return "";
+  const parts: string[] = [];
+  if (f.kev > 0) parts.push(`known exploited ${f.kev}`);
+  if (f.cvss > 0)
+    parts.push(`${f.cvss_from_severity ? "severity" : "CVSS"} ${f.cvss}`);
+  if (f.epss > 0) parts.push(`EPSS ${f.epss}`);
+  if (f.criticality > 0 && f.asset)
+    parts.push(`${f.asset} device ${f.criticality}`);
+  if (f.breadth > 0)
+    parts.push(
+      `${r.missing} device${r.missing === 1 ? "" : "s"} missing ${f.breadth}`,
+    );
+  return parts.join(" · ");
+}
+
 export interface PatchUpdate {
   package_id: string;
   title: string;
@@ -141,6 +174,9 @@ export interface PatchUpdate {
   cvss_version?: string;
   epss?: number;
   epss_percentile?: number;
+  /** The documented 0-100 priority score (server patch/priority.go). */
+  priority?: number;
+  priority_factors?: PriorityFactors;
   status: UpdateStatus;
   applicable: number;
   missing: number;

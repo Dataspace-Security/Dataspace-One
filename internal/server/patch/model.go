@@ -325,6 +325,9 @@ type Endpoint struct {
 	RebootDeferrals    int    `json:"reboot_deferrals"`
 	RebootForcedAt     string `json:"reboot_forced_at,omitempty"`
 	LastSeen           string `json:"last_seen"`
+	// Criticality is the operator's asset criticality (low, medium, high,
+	// critical, or "" when not set), an input to the priority score.
+	Criticality string `json:"criticality,omitempty"`
 }
 
 // InventoryItem is one line of an endpoint's reported inventory, used by
