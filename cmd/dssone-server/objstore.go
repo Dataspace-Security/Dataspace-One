@@ -1,7 +1,12 @@
 package main
 
 import (
+	"cmp"
+	"context"
+	"fmt"
 	"log/slog"
+	"os"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/objstore"
 )
@@ -40,11 +45,20 @@ func buildObjectStore(cfg config, log *slog.Logger) (objstore.Store, error) {
 		if oc.S3.SecretAccessKey, err = secretFrom("DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY"); err != nil {
 			return nil, err
 		}
+		applyLinkedS3(&oc.S3)
 	}
 
 	store, err := objstore.Open(oc)
 	if err != nil {
 		return nil, err
+	}
+	if cfg.objectStoreBackend == objstore.BackendS3 && os.Getenv("DLP_OBJECTSTORE_S3_CREATE_BUCKET") == "true" {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		err := objstore.EnsureBucket(ctx, store)
+		cancel()
+		if err != nil {
+			return nil, fmt.Errorf("create object store bucket: %w", err)
+		}
 	}
 	backend := cfg.objectStoreBackend
 	if backend == "" {
@@ -52,4 +66,15 @@ func buildObjectStore(cfg config, log *slog.Logger) (objstore.Store, error) {
 	}
 	log.Info("object store", "backend", backend)
 	return store, nil
+}
+
+// applyLinkedS3 fills what the DLP_OBJECTSTORE_S3_* variables leave empty from
+// the standard names a platform sets when it links an S3-compatible service
+// (Temps: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, S3_ENDPOINT, BLOB_REGION),
+// so the credentials never have to be copied by hand. The DLP_ names win.
+func applyLinkedS3(c *objstore.S3Config) {
+	c.AccessKeyID = cmp.Or(c.AccessKeyID, os.Getenv("AWS_ACCESS_KEY_ID"))
+	c.SecretAccessKey = cmp.Or(c.SecretAccessKey, os.Getenv("AWS_SECRET_ACCESS_KEY"))
+	c.Endpoint = cmp.Or(c.Endpoint, os.Getenv("S3_ENDPOINT"), os.Getenv("BLOB_ENDPOINT"))
+	c.Region = cmp.Or(c.Region, os.Getenv("BLOB_REGION"), os.Getenv("AWS_REGION"))
 }

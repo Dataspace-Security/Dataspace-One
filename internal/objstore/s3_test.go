@@ -277,3 +277,42 @@ func TestS3PresignAndValidation(t *testing.T) {
 		t.Error("missing credentials accepted")
 	}
 }
+
+func TestEnsureBucketCreatesAMissingBucketOnce(t *testing.T) {
+	var puts int
+	exists := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/b" {
+			t.Errorf("unexpected path %s", r.URL.Path)
+		}
+		switch r.Method {
+		case http.MethodHead:
+			if !exists {
+				w.WriteHeader(http.StatusNotFound)
+			}
+		case http.MethodPut:
+			puts++
+			exists = true
+		}
+	}))
+	defer srv.Close()
+	st, err := NewS3(S3Config{Endpoint: srv.URL, Region: "us-east-1", Bucket: "b", AccessKeyID: "id", SecretAccessKey: "s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := EnsureBucket(context.Background(), st); err != nil {
+			t.Fatalf("EnsureBucket %d: %v", i, err)
+		}
+	}
+	if puts != 1 {
+		t.Fatalf("bucket created %d times, want once", puts)
+	}
+	fs, err := NewFS(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureBucket(context.Background(), fs); err != nil {
+		t.Fatalf("filesystem store: %v", err)
+	}
+}

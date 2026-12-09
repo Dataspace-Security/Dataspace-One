@@ -359,3 +359,37 @@ func (s *s3Store) Presign(_ context.Context, key string, op PresignOp, ttl time.
 	}
 	return presignURL(string(op), s.url(s.prefix+key), s.creds, s.region, ttl, s.now()), nil
 }
+
+// EnsureBucket creates the store's bucket when it does not exist yet, for a
+// self-hosted S3-compatible service (RustFS, MinIO, Garage) handed over with no
+// bucket in it. It is a no-op for any backend but S3, and for a bucket that is
+// already there, whoever owns it.
+func EnsureBucket(ctx context.Context, st Store) error {
+	s, ok := st.(*s3Store)
+	if !ok {
+		return nil
+	}
+	resp, err := s.do(ctx, http.MethodHead, s.url(""), nil, 0, emptyBodyHash, "")
+	if err != nil {
+		return err
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrBody))
+	_ = resp.Body.Close()
+	switch {
+	case resp.StatusCode/100 == 2:
+		return nil
+	case resp.StatusCode != http.StatusNotFound:
+		return fmt.Errorf("objstore: check bucket %q: HTTP %d", s.bucket, resp.StatusCode)
+	}
+	resp, err = s.do(ctx, http.MethodPut, s.url(""), nil, 0, emptyBodyHash, "")
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode/100 == 2 || resp.StatusCode == http.StatusConflict {
+		// 409: created meanwhile by another replica, or already ours.
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrBody))
+		return nil
+	}
+	return statusError("PUT bucket", resp)
+}

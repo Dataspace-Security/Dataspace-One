@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/dataspace-security/dssone/internal/objstore"
 	"io"
 	"log/slog"
 	"os"
@@ -65,5 +66,29 @@ func TestBuildObjectStoreS3SecretFromFile(t *testing.T) {
 	}, quietLog())
 	if err != nil || st == nil {
 		t.Fatalf("s3 from files: store=%v err=%v", st, err)
+	}
+}
+
+// A platform that links an S3-compatible service (Temps) sets the standard
+// names; the server uses them when its own are not set, and its own win.
+func TestObjectStoreUsesLinkedServiceVariables(t *testing.T) {
+	t.Setenv("AWS_ACCESS_KEY_ID", "linked-id")
+	t.Setenv("AWS_SECRET_ACCESS_KEY", "linked-secret")
+	t.Setenv("S3_ENDPOINT", "http://blob.internal:9000")
+	t.Setenv("BLOB_REGION", "us-east-1")
+	c := objstore.S3Config{}
+	applyLinkedS3(&c)
+	if c.AccessKeyID != "linked-id" || c.SecretAccessKey != "linked-secret" ||
+		c.Endpoint != "http://blob.internal:9000" || c.Region != "us-east-1" {
+		t.Fatalf("linked variables not applied: %+v", c)
+	}
+	c = objstore.S3Config{AccessKeyID: "own", Endpoint: "http://own:9000", Region: "eu-west-1"}
+	applyLinkedS3(&c)
+	if c.AccessKeyID != "own" || c.Endpoint != "http://own:9000" || c.Region != "eu-west-1" {
+		t.Fatalf("DLP_ settings overridden: %+v", c)
+	}
+	st, err := buildObjectStore(config{objectStoreBackend: "s3", objectStoreS3Bucket: "dssone"}, quietLog())
+	if err != nil || st == nil {
+		t.Fatalf("s3 from linked variables: store=%v err=%v", st, err)
 	}
 }
