@@ -23,9 +23,6 @@ import (
 	"github.com/dataspace-security/dssone/internal/sessionipc"
 )
 
-// ErrUnsupportedText is why New returns nil off Windows.
-const ErrUnsupportedText = "dssone-session watches the clipboard on Windows only"
-
 // Clipboard is the session's clipboard.
 type Clipboard interface {
 	Seq() uint32

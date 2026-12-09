@@ -113,10 +113,10 @@ export const ENFORCEMENT: readonly ChannelEnforcement[] = [
   {
     channel: "clipboard",
     what: "Clipboard",
-    windows: RECORDS,
-    macos: NONE,
-    linux: NONE,
-    note: "The desktop clipboard is recorded, not stopped: a Block verdict is stored and the paste still happens. Pasting into a web page is the browser extension, which can stop it.",
+    windows: STOPS,
+    macos: STOPS,
+    linux: STOPS,
+    note: "A helper in each person's session checks every text copy; Block clears the clipboard (unless something newer was copied) and tells them why. A paste in the moment before the answer gets through, and is recorded. Linux needs xclip, xsel or wl-clipboard (the package recommends them). Pasting into a web page is also the browser extension, which can stop the paste itself.",
   },
   {
     channel: "file",

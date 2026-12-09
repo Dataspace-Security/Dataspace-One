@@ -1,4 +1,4 @@
-//go:build !windows
+//go:build !windows && !linux && !darwin
 
 package sessionhelper
 
@@ -10,6 +10,9 @@ import (
 // ErrUnsupported: only Windows separates the agent from the person's
 // clipboard this way, and Linux and macOS clipboard watching is not built.
 var ErrUnsupported = errors.New(ErrUnsupportedText)
+
+// ErrUnsupportedText is why New returns nil here.
+const ErrUnsupportedText = "the session helper does not run on this system"
 
 // New returns nil where the helper is not supported.
 func New(*slog.Logger) *Helper { return nil }

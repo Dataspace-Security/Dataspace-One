@@ -99,6 +99,8 @@ func main() {
 		err = runPromptOrganisationLink(os.Args[2:])
 	case "connect":
 		err = runConnect(os.Args[2:])
+	case "session":
+		err = runSession(os.Args[2:], log)
 	case "version":
 		// Exactly the version and nothing else: self-update runs a new
 		// binary with this to prove it runs here and is what it claims.

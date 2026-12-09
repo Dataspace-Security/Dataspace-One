@@ -1,4 +1,4 @@
-# ADR 0021: a per-session helper for the clipboard on Windows
+# ADR 0021: a per-session helper for the clipboard (Windows, Linux, macOS)
 
 Status: accepted, 2026-12-09.
 
@@ -34,6 +34,33 @@ impossible.
   monitoring there.
 - **The same program handles the double-click** on `.dssenc` files
   (`dssone-session open`), so opening one shows no console either.
+
+## Linux and macOS (added 2026-12-09)
+
+These systems have the same problem: the agent runs as root with no display,
+and the clipboard belongs to each person's desktop session. The same helper
+logic (`internal/sessionhelper`) runs there as `dssone-agent session`.
+- **Starting it:** `/etc/xdg/autostart/dssone-session.desktop` on Linux, and
+  the LaunchAgent `com.dataspace.dssone.session` on macOS, which launchd
+  restarts if the helper ends.
+- **The channel:** it talks to the agent over `session.sock`, beside the
+  browser channel's socket. The kernel names the caller (`SO_PEERCRED`,
+  `LOCAL_PEERCRED`), and an unidentified connection is refused.
+- **Reading and clearing the clipboard:** with the desktop's own tools.
+  - macOS: `pbpaste` and `pbcopy`.
+  - Where an X display is reachable: `xclip` or `xsel`. That includes GNOME
+    on Wayland through XWayland, whose clipboard Mutter keeps in step, and
+    avoids `wl-paste` opening a window on every read there.
+  - Other Wayland desktops: `wl-paste` and `wl-copy`.
+  - The Linux packages recommend these tools.
+- **How changes are seen:** there is no change counter, so a change is
+  detected by content every 750 ms. A clear checks that the content is still
+  the blocked copy. A copy made in the instant between that check and the
+  clear is lost.
+- **The person is told** by a desktop notification (`notify-send`, a macOS
+  notification).
+- **AI apps:** the foreground app is not known here, so a copy is always the
+  `clipboard` channel, never `ai_prompt`.
 
 ## Consequences and limits
 

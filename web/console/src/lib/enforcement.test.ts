@@ -102,6 +102,11 @@ describe("the enforcement table", () => {
     expect(outcome(shot.linux, "block")).toBe("recorded");
   });
 
+  it("clears a blocked clipboard copy on every system", () => {
+    const e = enforcementFor("clipboard")!;
+    for (const os of OSES) expect(outcome(e[os], "block")).toBe("enforced");
+  });
+
   it("stops Bluetooth and messaging-app sends on Linux only", () => {
     for (const ch of ["bluetooth", "messaging"]) {
       const e = enforcementFor(ch)!;

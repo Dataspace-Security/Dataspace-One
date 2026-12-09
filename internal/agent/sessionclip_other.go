@@ -1,9 +1,8 @@
-//go:build !windows
+//go:build !windows && !linux && !darwin
 
 package agent
 
 import "context"
 
-// sessionLoop: only Windows separates the service from the person's
-// clipboard this way. Linux and macOS clipboard monitoring is not built.
+// sessionLoop: no session helper on this platform.
 func (a *Agent) sessionLoop(context.Context) {}
