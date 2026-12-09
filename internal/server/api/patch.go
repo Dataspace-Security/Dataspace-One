@@ -234,6 +234,17 @@ func (s *Server) handleCreatePatchDeployment(w http.ResponseWriter, r *http.Requ
 		writeError(w, r, http.StatusBadRequest, "malformed request")
 		return
 	}
+	if n.PreScriptID != nil || n.PostScriptID != nil {
+		// A pre/post-install script runs on every device the deployment
+		// reaches: its author must be allowed to run scripts, and the
+		// workspace must have scripts switched on (PRD 10.4).
+		if _, ok := s.require(w, r, scriptRunPermission); !ok {
+			return
+		}
+		if !s.requireScriptCapability(w, r, p) {
+			return
+		}
+	}
 	d, err := s.patch.CreateDeployment(r.Context(), p.TenantID, patchActor(p.Email), n)
 	if err != nil {
 		s.patchFail(w, r, err)

@@ -30,11 +30,17 @@ import (
 type Permission string
 
 const (
-	PatchApprove      Permission = "patch.approve"
-	PatchDeploy       Permission = "patch.deploy"
-	PatchInstallNow   Permission = "patch.install_now"
-	PatchIntake       Permission = "patch.intake"
-	PatchKeyManage    Permission = "patch.key.manage"
+	PatchApprove    Permission = "patch.approve"
+	PatchDeploy     Permission = "patch.deploy"
+	PatchInstallNow Permission = "patch.install_now"
+	PatchIntake     Permission = "patch.intake"
+	PatchKeyManage  Permission = "patch.key.manage"
+	// PatchDiagnosticsRead opens a device's sealed diagnostics bundle (PRD
+	// 22): install and servicing logs can name files and users.
+	PatchDiagnosticsRead Permission = "patch.diagnostics.read"
+	// EncryptionKeyRead reads an escrowed disk recovery key (PRD 41). The
+	// owner's by default; never part of an elevation.
+	EncryptionKeyRead Permission = "encryption.recovery_key.read"
 	PolicyPublish     Permission = "policy.publish"
 	IncidentTriage    Permission = "incident.triage"
 	ExportRead        Permission = "export.read"
@@ -94,6 +100,8 @@ var catalogue = []Info{
 	{PatchInstallNow, "Trigger an immediate install of a staged patch deployment", "patch"},
 	{PatchIntake, "Upload signed patch bundles for intake", "patch"},
 	{PatchKeyManage, "Register and retire trusted bundle-signing keys", "patch"},
+	{PatchDiagnosticsRead, "Open a device's diagnostics bundle (install and servicing logs)", "patch"},
+	{EncryptionKeyRead, "Read a device's escrowed disk recovery key (BitLocker, FileVault)", "operations"},
 	{PolicyPublish, "Create, change, enable, disable, delete and publish policies", "policy"},
 	{IncidentTriage, "Assign, resolve and annotate incidents", "incident"},
 	{ExportRead, "Read and export the log lake", "export"},
@@ -222,7 +230,7 @@ func BuiltIn(role string) Set {
 	case builtinOwner:
 		s := adminSet()
 		for _, p := range []Permission{RBACManage, BreakglassRevoke, BillingChange, PeopleIdentify,
-			RemoteView, RemoteControl, RemoteFiles, RemoteShell} {
+			RemoteView, RemoteControl, RemoteFiles, RemoteShell, EncryptionKeyRead} {
 			s[p] = struct{}{}
 		}
 		for _, p := range Operations {
@@ -247,7 +255,7 @@ func BuiltIn(role string) Set {
 
 func adminSet() Set {
 	return setOf(
-		PatchApprove, PatchDeploy, PatchInstallNow, PatchIntake, PatchKeyManage,
+		PatchApprove, PatchDeploy, PatchInstallNow, PatchIntake, PatchKeyManage, PatchDiagnosticsRead,
 		PolicyPublish, IncidentTriage, ExportRead, EnforcementKillSw, RetentionChange,
 		SCIMManage, RolloutManage, ApprovalDecide, ApprovalConfigure, BreakglassView,
 	)
