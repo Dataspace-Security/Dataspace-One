@@ -127,6 +127,10 @@ const (
 	TamperUninstallAuthorized = "uninstall_authorized"
 	// TamperServiceChanged: the service's hardening was found removed.
 	TamperServiceChanged = "service_tampered"
+	// TamperSessionHelper: dssone-session, which watches a person's
+	// clipboard on Windows, ended while they were signed in or did not start
+	// (ADR 0021). The service restarts it.
+	TamperSessionHelper = "session_helper_missing"
 )
 
 // TamperReport is one event the agent files at /api/agent/v1/tamper.
@@ -141,7 +145,7 @@ type TamperReport struct {
 // TamperReportKind reports whether k is a kind the server accepts.
 func TamperReportKind(k string) bool {
 	switch k {
-	case TamperConfigChanged, TamperUninstallRefused, TamperUninstallAuthorized, TamperServiceChanged:
+	case TamperConfigChanged, TamperUninstallRefused, TamperUninstallAuthorized, TamperServiceChanged, TamperSessionHelper:
 		return true
 	}
 	return false

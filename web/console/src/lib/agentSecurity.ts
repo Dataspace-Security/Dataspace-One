@@ -46,7 +46,8 @@ export type TamperKind =
   | "config_tampered"
   | "service_tampered"
   | "uninstall_refused"
-  | "uninstall_authorized";
+  | "uninstall_authorized"
+  | "session_helper_missing";
 
 export interface TamperReport {
   id: string;
@@ -240,6 +241,7 @@ const KIND_LABEL: Record<TamperKind, string> = {
   service_tampered: "Service protection removed",
   uninstall_refused: "Uninstall refused",
   uninstall_authorized: "Uninstalled with a valid code",
+  session_helper_missing: "Clipboard helper not running",
 };
 
 export function tamperKindLabel(kind: string): string {
@@ -252,6 +254,7 @@ export function tamperKindTone(kind: string): "critical" | "warning" | "info" {
     case "uninstall_authorized":
       return "info";
     case "uninstall_refused":
+    case "session_helper_missing":
       return "warning";
     default:
       return "critical";

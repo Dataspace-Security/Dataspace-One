@@ -42,11 +42,22 @@ impossible.
   is normally under a second.
 - While the agent is unreachable, copies are not checked (fail open). The
   helper reconnects every 5 seconds.
-- The helper starts at the next sign-in after install. The service does not
-  start it in sessions that already exist.
-- A person can end their own helper; the copies they make afterwards are not
-  seen. The helper runs with the person's rights, so this cannot be prevented
-  from there. Tamper reporting of a missing helper is not built.
+- The service keeps a helper in every signed-in session (`sessionwatch.go`,
+  every 30 seconds):
+  - Sessions already open when the service starts (an install or upgrade with
+    people signed in) get one at once, started as that person with
+    `WTSQueryUserToken` and `CreateProcessAsUser`.
+  - A new sign-in has two minutes for the Run entry to start it, then the
+    service does.
+  - Each helper connection is tied to its session through the pipe client's
+    process.
+- A person can end their own helper, since it runs with their rights. If it
+  stays gone 20 seconds while they are still signed in, the service files a
+  `session_helper_missing` tamper report (administrators are notified) and
+  restarts it. A helper the service started that does not connect within two
+  minutes is reported the same way, once, and retried. Copies made while it
+  was gone were not checked.
+- Signing out is not reported: a session that leaves the list is forgotten.
 - Text only. Images and files on the clipboard are not inspected, as before.
 - Not yet run on Windows. It compiles and vets for windows/amd64 and 386 on
   every change.

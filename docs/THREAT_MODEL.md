@@ -48,7 +48,7 @@ packages, KEV, intel) ↔ control plane.
 |---|---|---|
 | Bypass by a process the sensor does not see | Linux gates opens and execs on every real mount; coverage page reports hook health (`server/coverage/gaps.go`) | Windows minifilter and macOS ES shim are not built or signed; those platforms monitor only |
 | Sensor deadlock (the agent waits on itself) | Own PID never gated; hashing reads through the event descriptor (no re-entry) | Large executables (>256 MB) matched by path and name only |
-| Clipboard out of the service's sight (Windows) | `dssone-session` in each person's session asks the agent about every copy over a first-instance pipe; the agent names the person from the client's token and decides; a block is cleared only if no newer copy exists (ADR 0021) | A paste in the gap before the answer gets through (reported); a person can end their own helper; no tamper report for a missing helper yet |
+| Clipboard out of the service's sight (Windows) | `dssone-session` in each person's session asks the agent about every copy over a first-instance pipe; the agent names the person from the client's token and decides; a block is cleared only if no newer copy exists (ADR 0021) | A paste in the gap before the answer gets through (reported); a person can end their own helper, which the service reports as tampering (`session_helper_missing`) and restarts within about a minute, copies in between unchecked |
 | Extension tampering | Extension is a managed install; agent cross-checks it | A user with admin rights can remove it; reported as a coverage gap |
 
 ### Update channel (agent self-update, patch distribution, intel)

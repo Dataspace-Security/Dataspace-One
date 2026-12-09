@@ -4,6 +4,7 @@ package agent
 
 import (
 	"context"
+	"time"
 
 	"github.com/Microsoft/go-winio"
 
@@ -33,6 +34,29 @@ func (a *Agent) sessionLoop(ctx context.Context) {
 		<-ctx.Done()
 		ln.Close()
 	}()
+	// As a service, keep a helper running in every signed-in session and
+	// report one that stops (sessionwatch.go). A per-user agent runs in the
+	// person's own session and watches the clipboard itself.
+	var watch *sessionWatch
+	if serviceSession() {
+		if plat, ok := newWinSessions(); ok {
+			watch = newSessionWatch(plat, a.reportSessionHelper, a.log)
+			go func() {
+				t := time.NewTicker(30 * time.Second)
+				defer t.Stop()
+				for {
+					watch.reconcile()
+					select {
+					case <-ctx.Done():
+						return
+					case <-t.C:
+					}
+				}
+			}()
+		} else {
+			a.log.Warn("dssone-session.exe is not beside the agent: the clipboard is not protected on this machine")
+		}
+	}
 	for {
 		c, err := ln.Accept()
 		if err != nil {
@@ -47,6 +71,17 @@ func (a *Agent) sessionLoop(ctx context.Context) {
 			c.Close()
 			continue
 		}
-		go a.serveSession(ctx, c, who)
+		release := func() {}
+		if watch != nil {
+			if f, ok := c.(interface{ Fd() uintptr }); ok {
+				if sid, err := pipeClientSession(f); err == nil {
+					release = watch.connected(sid)
+				}
+			}
+		}
+		go func() {
+			defer release()
+			a.serveSession(ctx, c, who)
+		}()
 	}
 }

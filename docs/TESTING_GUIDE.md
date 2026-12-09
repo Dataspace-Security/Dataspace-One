@@ -312,6 +312,11 @@ gosec -quiet -severity medium -confidence high -exclude=G304 -exclude-dir=e2e -e
    else at once: the newer copy stays.
 4. Stop the agent service and copy matching text: nothing is blocked. Start
    it again; within 5 seconds blocking resumes.
+5. Install while signed in, without signing out: within a minute
+   `dssone-session.exe` runs in your session, started by the service.
+6. End `dssone-session.exe` in Task Manager: within about a minute it is
+   running again, and the device shows a "Clipboard helper not running"
+   tamper report naming your account. Signing out reports nothing.
 - Tests: `go test ./internal/sessionhelper/ ./internal/sessionipc/`, and
   `go test ./internal/agent/ -run TestSessionClipboard` (with a database).
   Not yet run on real Windows.
