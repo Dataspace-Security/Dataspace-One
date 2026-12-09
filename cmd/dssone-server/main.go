@@ -867,9 +867,11 @@ func run(cfg config, log *slog.Logger) error {
 	// catalogue actions with R0-R4 risk levels. Built here, before any worker
 	// starts, so the incident worker and the coverage and KEV sweeps (through
 	// notifySvc's event sink) can fire it; its executors are connected below
-	// once the patch control plane exists. No approval engine is connected
-	// yet, so R3 actions without a pre-authorisation and every R4 action are
-	// refused (fail closed) until one is (Workflows.SetGate).
+	// once the patch control plane exists. The console API connects the
+	// approval workflow engine (PRD 17) as its gate; a process with no
+	// console has none, so there R3 actions without a pre-authorisation and
+	// every R4 action are refused (fail closed) -- the loop that executes
+	// runs only on console replicas anyway.
 	workflowsSvc := automation.NewWorkflows(automation.WorkflowOptions{DB: db, Log: log})
 	automationSvc.SetWorkflows(workflowsSvc)
 	notifySvc.SetEventSink(workflowsSvc.Fire)
@@ -1545,6 +1547,11 @@ func run(cfg config, log *slog.Logger) error {
 		}
 		consoleOpts.MailRecorder = mailIngest
 		consoleAPI := api.New(db, consoleOpts)
+		// The approval workflow engine's sweep (PRD 17): engine rows for new
+		// endpoint requests, expiry, SLA reminders and escalation, and rows
+		// whose change or endpoint request ended on its own. Each request is
+		// locked while handled, so safe on every replica.
+		go consoleAPI.Flow().Run(ctx, time.Minute, store.FlowSourceStatusTx)
 		// The daily posture snapshot behind the Overview's "up N points this
 		// week" (G2). Console roles only, like the compliance snapshot; safe
 		// on every replica (unique tenant/day key).

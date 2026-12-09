@@ -125,6 +125,16 @@ const EmployeeNotice = lazyPage(
 const Rollout = lazyPage(() => import("./pages/Rollout"), "Rollout");
 const Software = lazyPage(() => import("./pages/Software"), "Software");
 const Scripts = lazyPage(() => import("./pages/Scripts"), "Scripts");
+// The approval workflow engine (PRD 17): the unified inbox and the policy
+// editor.
+const ApprovalInbox = lazyPage(
+  () => import("./pages/ApprovalInbox"),
+  "ApprovalInbox",
+);
+const ApprovalPolicies = lazyPage(
+  () => import("./pages/ApprovalPolicies"),
+  "ApprovalPolicies",
+);
 // Automation workflows (PRD 18): the builder and runs, and one run's detail.
 const Workflows = lazyPage(() => import("./pages/Workflows"), "Workflows");
 const WorkflowRun = lazyPage(
@@ -1085,6 +1095,25 @@ function Shell({
                     path="/playbooks"
                     element={
                       <Playbooks
+                        session={session}
+                        onUnauthenticated={onSignedOut}
+                      />
+                    }
+                  />
+                  {/* The approval workflow engine (PRD 17). */}
+                  <Route
+                    path="/approval-inbox"
+                    element={
+                      <ApprovalInbox
+                        session={session}
+                        onUnauthenticated={onSignedOut}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/settings/approval-policies"
+                    element={
+                      <ApprovalPolicies
                         session={session}
                         onUnauthenticated={onSignedOut}
                       />

@@ -39,6 +39,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/approvalflow"
 	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
@@ -111,7 +112,19 @@ type Service struct {
 	// approvers, when set, names who is told about a request for an action
 	// whose second person is not "an Owner or Admin" (SetApproverLister).
 	approvers ApproverLister
+	// flow, when set, runs every request through the approval workflow
+	// engine (PRD 17): the workspace's policy for the action's request type
+	// can add stages, parallel approvers, an SLA and escalation on top of
+	// this package's own rules. With no policy saved, the engine's default
+	// is one approval by whoever this package admits -- today's rule.
+	flow *approvalflow.Service
 }
+
+// SetFlow connects the approval workflow engine.
+func (s *Service) SetFlow(f *approvalflow.Service) { s.flow = f }
+
+// Flow is the connected engine (nil when none).
+func (s *Service) Flow() *approvalflow.Service { return s.flow }
 
 // ApproverLister names the people to tell about a waiting request a, when
 // the action's approvers are not the policy's Owners/Admins. handled false
@@ -195,6 +208,47 @@ func (s *Service) audit(p tenancy.Principal, action, id string, detail map[strin
 // transaction. The caller has already checked that p may perform the action
 // itself and that the action's mode is two_person.
 func (s *Service) Request(ctx context.Context, p tenancy.Principal, action string, params any, reason string) (store.ChangeApproval, error) {
+	return s.request(ctx, p, action, params, reason, nil)
+}
+
+// ErrNotResubmittable is a resubmission of a request that is still pending
+// or was approved.
+var ErrNotResubmittable = errors.New("changeapproval: only a denied, expired or cancelled request can be resubmitted")
+
+// Resubmit files a denied, expired or cancelled request again, with the
+// same parameters and a new reason, as the next version of the old one in
+// the approval engine's history. Only its requester may. The caller has
+// checked that p may still perform the action.
+func (s *Service) Resubmit(ctx context.Context, p tenancy.Principal, id uuid.UUID, reason string) (store.ChangeApproval, error) {
+	old, err := s.db.GetChangeApproval(ctx, p.TenantID, id)
+	if err != nil {
+		return store.ChangeApproval{}, err
+	}
+	if old.RequestedBy != p.UserID {
+		return store.ChangeApproval{}, ErrNotRequester
+	}
+	switch old.Status {
+	case store.ChangeStatusDenied, store.ChangeStatusExpired, store.ChangeStatusCancelled:
+	default:
+		return store.ChangeApproval{}, ErrNotResubmittable
+	}
+	var prev *uuid.UUID
+	if s.flow != nil {
+		err := s.db.InTenant(ctx, p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+			r, found, err := store.LockApprovalFlowBySourceTx(ctx, tx, store.FlowSourceChange, old.ID)
+			if found {
+				prev = &r.ID
+			}
+			return err
+		})
+		if err != nil {
+			return store.ChangeApproval{}, err
+		}
+	}
+	return s.request(ctx, p, old.Action, old.Params, reason, prev)
+}
+
+func (s *Service) request(ctx context.Context, p tenancy.Principal, action string, params any, reason string, previousFlow *uuid.UUID) (store.ChangeApproval, error) {
 	e, ok := s.exec[action]
 	if !ok || !store.ChangeAction(action) {
 		return store.ChangeApproval{}, ErrUnknownAction
@@ -228,8 +282,36 @@ func (s *Service) Request(ctx context.Context, p tenancy.Principal, action strin
 			return err
 		}
 		a.ExpiresAt = now.Add(policy.Expiry())
+		var flowPolicy approvalflow.Policy
+		if s.flow != nil {
+			// A multi-stage policy may need longer than the two-person
+			// window: its own expiry, when it sets one, wins. The default
+			// policy sets none, so the window is unchanged.
+			if flowPolicy, err = approvalflow.PolicyTx(ctx, tx, approvalflow.ChangeRequestType(action)); err != nil {
+				return err
+			}
+			if flowPolicy.ExpiryHours > 0 {
+				a.ExpiresAt = now.Add(time.Duration(flowPolicy.ExpiryHours) * time.Hour)
+			}
+		}
 		if err := store.InsertChangeApprovalTx(ctx, tx, a); err != nil {
 			return err
+		}
+		if s.flow != nil {
+			uid, sid, exp := p.UserID, a.ID, a.ExpiresAt
+			var excluded []uuid.UUID
+			if a.RequestedByHuman != nil && *a.RequestedByHuman != p.UserID {
+				excluded = append(excluded, *a.RequestedByHuman)
+			}
+			if _, _, err := s.flow.OpenTx(ctx, tx, p.TenantID, approvalflow.Open{
+				RequestType: approvalflow.ChangeRequestType(action),
+				Title:       "Asked to " + ActionPhrase(action),
+				Detail:      map[string]any{"action": action, "params_hash": ParamsHash(raw)},
+				Reason:      reason, RequestedBy: &uid, SourceKind: store.FlowSourceChange, SourceID: &sid,
+				ExcludedDeciders: excluded, RequestedAt: now, ExpiresAt: &exp, PreviousID: previousFlow,
+			}); err != nil {
+				return err
+			}
 		}
 		_, err = s.db.AppendAuditTx(ctx, tx, s.audit(p, "change_approval.request", a.ID.String(), map[string]any{
 			"action": action, "params_hash": ParamsHash(raw), "reason": reason,
@@ -344,6 +426,7 @@ func (s *Service) Decide(ctx context.Context, approver tenancy.Principal, id uui
 	var (
 		out     store.ChangeApproval
 		expired bool
+		flowOut approvalflow.Outcome
 	)
 	// A token is a credential its minter holds: it is never the second
 	// person, whichever account it is on. Checked before anything is read,
@@ -382,6 +465,11 @@ func (s *Service) Decide(ctx context.Context, approver tenancy.Principal, id uui
 			})); err != nil {
 				return err
 			}
+			if s.flow != nil {
+				if err := s.flow.SourceCloseTx(ctx, tx, store.FlowSourceChange, id, store.FlowExpired, nil, ""); err != nil {
+					return err
+				}
+			}
 			expired = true
 			return nil
 		}
@@ -389,6 +477,22 @@ func (s *Service) Decide(ctx context.Context, approver tenancy.Principal, id uui
 		e, ok := s.exec[a.Action]
 		if !ok {
 			return ErrUnknownAction
+		}
+		// The approval engine: this approval may be one of several the
+		// policy asks for, or one stage of several. Short of the end it is
+		// recorded (with its own audit row) and the request stays pending;
+		// at the end -- always, under the default policy -- the change is
+		// applied below, in this same transaction.
+		if s.flow != nil {
+			o, err := s.flow.SourceDecideTx(ctx, tx, store.FlowSourceChange, id, approver.UserID, approve, note)
+			if err != nil {
+				return err
+			}
+			flowOut = o
+			if !o.Final {
+				out = a
+				return nil
+			}
 		}
 		status, auditAction := store.ChangeStatusDenied, "change_approval.deny"
 		if approve {
@@ -423,6 +527,11 @@ func (s *Service) Decide(ctx context.Context, approver tenancy.Principal, id uui
 	}
 	if expired {
 		return store.ChangeApproval{}, ErrExpired
+	}
+	s.flow.Announce(ctx, flowOut)
+	if out.Status == store.ChangeStatusPending {
+		// One approval of several: recorded, nothing applied yet.
+		return out, nil
 	}
 
 	var applyErr error
@@ -468,6 +577,12 @@ func (s *Service) Cancel(ctx context.Context, p tenancy.Principal, id uuid.UUID)
 		now := s.now()
 		if err := store.UpdateChangeApprovalTx(ctx, tx, id, store.ChangeStatusCancelled, nil, "", now); err != nil {
 			return err
+		}
+		if s.flow != nil {
+			uid := p.UserID
+			if err := s.flow.SourceCloseTx(ctx, tx, store.FlowSourceChange, id, store.FlowCancelled, &uid, p.Email); err != nil {
+				return err
+			}
 		}
 		if _, err := s.db.AppendAuditTx(ctx, tx, s.audit(p, "change_approval.cancel", id.String(), map[string]any{
 			"action": a.Action, "requested_by": a.RequestedByEmail, "params_hash": ParamsHash(a.Params),
