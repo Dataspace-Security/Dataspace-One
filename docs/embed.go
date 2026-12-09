@@ -19,3 +19,10 @@ var ReleasesMD string
 //
 //go:embed trust/trust.json trust/subprocessors.json trust/advisories.json
 var TrustFS embed.FS
+
+// ThreatModelMD is docs/THREAT_MODEL.md, shown read-only in the console
+// (internal/server/threatmodel parses it), so the page is always the document
+// engineering reviews in pull requests.
+//
+//go:embed THREAT_MODEL.md
+var ThreatModelMD string
