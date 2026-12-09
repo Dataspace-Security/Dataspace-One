@@ -149,6 +149,17 @@ func FormatCEF(host string, e store.Event) string {
 	if n := exactRecordsOf(e); n > 0 {
 		ext.int("dsExactRecords", n)
 	}
+	// The common envelope (PRD 50). The correlation id is what lets a SOC
+	// rule count one forty-file copy as one action; the rest says how the
+	// event was produced and on what. The CEF header severity stays the
+	// risk-score number; dsSeverity is the event's own word for it.
+	ext.str("dsCorrelationId", e.CorrelationID)
+	ext.str("dsSeverity", e.Severity)
+	ext.str("dsSourceComponent", e.SourceComponent)
+	ext.str("dsOs", e.OS)
+	ext.str("dsOsVersion", e.OSVersion)
+	ext.str("dsProvenance", e.Provenance)
+	ext.str("dsAgentVersion", e.AgentVersion)
 	// Print channel only: true when a print-path plugin ACKed the page stamp.
 	// Omitted on every other channel so a SOC rule does not read "false" as
 	// "this USB copy was not watermarked".

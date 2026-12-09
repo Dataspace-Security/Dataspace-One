@@ -100,7 +100,7 @@ func (s *Server) handleListRetrievals(w http.ResponseWriter, r *http.Request) {
 	}
 	view := retrievalsView{
 		CapabilityEnabled: c.Enabled,
-		CanRetrieve:       c.Enabled && set.Has(rbac.FileRetrieve) && inc.Status != "resolved",
+		CanRetrieve:       c.Enabled && set.Has(rbac.FileRetrieve) && store.IncidentOpen(inc.Status),
 		CanDownload:       c.Enabled && set.Has(rbac.FileRetrieve) && p.MayViewEvidence,
 		NotifyEmployee:    opts.NotifyEmployee, MaxMB: opts.MaxMB, KeepDays: opts.KeepDays,
 		Retrievals: list, Candidates: []store.RetrievalCandidate{},
@@ -153,7 +153,7 @@ func (s *Server) handleRequestRetrieval(w http.ResponseWriter, r *http.Request) 
 		s.fail(w, r, err)
 		return
 	}
-	if inc.Status == "resolved" {
+	if !store.IncidentOpen(inc.Status) {
 		writeErrorCode(w, r, http.StatusConflict, "incident_closed",
 			"files can only be requested while the incident is open", nil)
 		return

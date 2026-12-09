@@ -70,20 +70,20 @@ func (db *DB) UpsertSIEMAlertIncident(ctx context.Context, tenantID uuid.UUID, a
 					                    then excluded.severity else incidents.severity end,
 					device_id    = coalesce(excluded.device_id, incidents.device_id),
 					user_ref     = coalesce(excluded.user_ref, incidents.user_ref),
-					status       = case when incidents.status = 'resolved' then 'new' else incidents.status end,
-					resolution   = case when incidents.status = 'resolved' then null else incidents.resolution end,
-					resolved_by  = case when incidents.status = 'resolved' then null else incidents.resolved_by end,
-					resolved_at  = case when incidents.status = 'resolved' then null else incidents.resolved_at end,
-					fp_detector  = case when incidents.status = 'resolved' then null else incidents.fp_detector end,
-					fp_cause     = case when incidents.status = 'resolved' then null else incidents.fp_cause end,
-					sla_due_at   = case when incidents.status = 'resolved' then excluded.sla_due_at else incidents.sla_due_at end,
-					escalated_at = case when incidents.status = 'resolved' then null else incidents.escalated_at end,
-					risk_threshold_breached_at = case when incidents.status = 'resolved' then null else incidents.risk_threshold_breached_at end,
-					secret_ticket_at = case when incidents.status = 'resolved' then null else incidents.secret_ticket_at end,
+					status       = case when incidents.status in ('resolved', 'closed') then 'new' else incidents.status end,
+					resolution   = case when incidents.status in ('resolved', 'closed') then null else incidents.resolution end,
+					resolved_by  = case when incidents.status in ('resolved', 'closed') then null else incidents.resolved_by end,
+					resolved_at  = case when incidents.status in ('resolved', 'closed') then null else incidents.resolved_at end,
+					fp_detector  = case when incidents.status in ('resolved', 'closed') then null else incidents.fp_detector end,
+					fp_cause     = case when incidents.status in ('resolved', 'closed') then null else incidents.fp_cause end,
+					sla_due_at   = case when incidents.status in ('resolved', 'closed') then excluded.sla_due_at else incidents.sla_due_at end,
+					escalated_at = case when incidents.status in ('resolved', 'closed') then null else incidents.escalated_at end,
+					risk_threshold_breached_at = case when incidents.status in ('resolved', 'closed') then null else incidents.risk_threshold_breached_at end,
+					secret_ticket_at = case when incidents.status in ('resolved', 'closed') then null else incidents.secret_ticket_at end,
 					updated_at   = now()
 				returning id, (xmax = 0) as created
 			)
-			select upserted.id, upserted.created, coalesce((select status = 'resolved' from prior), false)
+			select upserted.id, upserted.created, coalesce((select status in ('resolved', 'closed') from prior), false)
 			  from upserted`,
 			uuid.New(), tenantID, dedupe, severity, SIEMAlertChannel, a.DeviceID, a.UserRef,
 			at, at.Add(hours.Duration(severity)),

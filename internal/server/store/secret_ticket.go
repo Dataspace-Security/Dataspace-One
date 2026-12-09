@@ -19,7 +19,7 @@ func (db *DB) MarkSecretTickets(ctx context.Context) ([]RiskThresholdBreach, err
 				update incidents i
 				set secret_ticket_at = now()
 				where i.secret_ticket_at is null
-				  and i.status <> 'resolved'
+				  and i.status not in ('resolved', 'closed')
 				  and exists (
 				    select 1 from events e
 				    where e.tenant_id = i.tenant_id

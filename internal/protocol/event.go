@@ -10,7 +10,41 @@ package protocol
 import "time"
 
 // Schema is the current event envelope version.
-const Schema = 1
+//
+// 2 added the common envelope fields of PRD 50: CorrelationID, Severity,
+// SourceComponent, OS, OSVersion and Provenance. They are additive, so by the
+// compatibility rules above a bump was not strictly required; it is made so
+// the server can tell "an old agent that could not have sent these" (schema 0
+// or 1, which the server fills in) from "a new agent that chose not to" and
+// record which envelope each stored event arrived in.
+const Schema = 2
+
+// Provenance says how an event's facts were obtained (PRD data-quality rule):
+// seen happening, worked out from other facts, or typed in by an
+// administrator. An agent only ever reports the first two; ProvenanceAdmin is
+// for records a person enters in the console, and the server refuses to take
+// it from an endpoint (see ingest).
+const (
+	ProvenanceObserved = "observed"
+	ProvenanceInferred = "inferred"
+	ProvenanceAdmin    = "admin_entered"
+)
+
+// Severities are the four event and incident severities, lowest first. The
+// same vocabulary as incidents.severity, so an event's severity and the
+// severity of the incident it opens are comparable without a mapping.
+var Severities = []string{"low", "medium", "high", "critical"}
+
+// SeverityRank is a severity's position in Severities, or -1 when it is not
+// one of them.
+func SeverityRank(s string) int {
+	for i, v := range Severities {
+		if v == s {
+			return i
+		}
+	}
+	return -1
+}
 
 // Event is what the agent reports. It carries metadata and detection results —
 // never file contents. Redacted evidence travels in Evidence, and only when the
@@ -24,6 +58,31 @@ type Event struct {
 
 	Channel   string `json:"channel"`
 	Operation string `json:"operation"`
+
+	// The rest of the common envelope (PRD 50, schema 2). All optional on the
+	// wire: an agent older than schema 2 sends none of them and the server
+	// fills in what it can (see ingest.Service.validate).
+	//
+	// CorrelationID ties together the events of one user action -- the forty
+	// files of one folder copy to a USB stick, the three files of one browser
+	// upload, the pages of one print job -- so an analyst sees one action and
+	// not forty unrelated rows. Chosen by the agent (a UUID), never
+	// interpreted by the server beyond being an opaque string it indexes.
+	CorrelationID string `json:"correlation_id,omitempty"`
+	// Severity is low, medium, high or critical when the endpoint has a view;
+	// empty lets the server derive it from the verdict, label and risk.
+	Severity string `json:"severity,omitempty"`
+	// SourceComponent names the agent part that produced the event: the
+	// collector ("filewatch", "clipboard", "print"), or the synchronous
+	// channel that answered it ("shim", "browser", "ai_proxy").
+	SourceComponent string `json:"source_component,omitempty"`
+	// OS and OSVersion are the endpoint's operating system as the agent sees
+	// it. The server falls back to the device record for either when absent.
+	OS        string `json:"os,omitempty"`
+	OSVersion string `json:"os_version,omitempty"`
+	// Provenance is ProvenanceObserved or ProvenanceInferred. Empty means
+	// observed, which is what every event before schema 2 was.
+	Provenance string `json:"provenance,omitempty"`
 
 	Actor          Actor          `json:"actor"`
 	Object         Object         `json:"object"`

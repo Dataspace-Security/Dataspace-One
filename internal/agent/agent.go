@@ -379,6 +379,7 @@ func New(opt Options) (*Agent, error) {
 			AgentVersion:    opt.Version,
 			DefaultUser:     user,
 			DeviceID:        opt.Identity.DeviceID,
+			OS:              decision.AgentOS(),
 			OCR:             ocr,
 			// "Approve once": a decision claims the single-use grant it
 			// was waived by, and the caller spends it once the operation
@@ -575,8 +576,13 @@ func (a *Agent) Run(ctx context.Context) error {
 
 	for _, c := range a.collectors {
 		c := c
+		// Each collector writes to its own small channel, and collector.Tag
+		// stamps the collector's name on what it emits before it reaches the
+		// shared one: that name becomes the event's source_component.
+		tagged := make(chan collector.Observation, 16)
+		start("collector-tag:"+c.Name(), func() { collector.Tag(ctx, c.Name(), tagged, observations) })
 		start("collector:"+c.Name(), func() {
-			if err := c.Run(ctx, observations); err != nil && ctx.Err() == nil {
+			if err := c.Run(ctx, tagged); err != nil && ctx.Err() == nil {
 				a.log.Warn("collector stopped", "collector", c.Name(), "err", err)
 			}
 		})

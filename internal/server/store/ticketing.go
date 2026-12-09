@@ -280,7 +280,7 @@ func (db *DB) IncidentTicketsToClose(ctx context.Context, tenantID, destID uuid.
 			from incident_tickets t
 			join incidents i on i.id = t.incident_id
 			where t.destination_id = $1 and t.state = 'open' and t.closed_there_at is null
-			  and t.external_id is not null and i.status = 'resolved'
+			  and t.external_id is not null and i.status in ('resolved', 'closed')
 			order by i.resolved_at nulls last
 			limit $2`, destID, limit)
 		if err != nil {

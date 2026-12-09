@@ -87,6 +87,38 @@
             "type": "string"
           },
           {
+            "name": "CorrelationId",
+            "type": "string"
+          },
+          {
+            "name": "EventSeverity",
+            "type": "string"
+          },
+          {
+            "name": "SourceComponent",
+            "type": "string"
+          },
+          {
+            "name": "Os",
+            "type": "string"
+          },
+          {
+            "name": "OsVersion",
+            "type": "string"
+          },
+          {
+            "name": "Provenance",
+            "type": "string"
+          },
+          {
+            "name": "AgentVersion",
+            "type": "string"
+          },
+          {
+            "name": "EnvelopeSchema",
+            "type": "int"
+          },
+          {
             "name": "SourceHost",
             "type": "string"
           },

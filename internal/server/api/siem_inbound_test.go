@@ -52,9 +52,14 @@ func TestSIEMInboundRoundTrip(t *testing.T) {
 	if code, body = post(map[string]any{"type": "incident_update", "incident_id": incident, "status": "closed", "resolution": "false_positive"}); code != http.StatusOK {
 		t.Fatalf("resolve = %d %v", code, body)
 	}
+	// "closed" is its own status now (PRD 51): resolved with the SIEM's
+	// verdict, then closed, the verdict kept.
 	rec := f.do(t, http.MethodGet, "/api/v1/incidents/"+incident, "token-a")
-	if !strings.Contains(rec.Body.String(), `"resolved"`) {
-		t.Errorf("incident not resolved: %s", rec.Body)
+	if !strings.Contains(rec.Body.String(), `"status":"closed"`) || !strings.Contains(rec.Body.String(), `"resolution":"false_positive"`) {
+		t.Errorf("incident not resolved and closed: %s", rec.Body)
+	}
+	if h := f.do(t, http.MethodGet, "/api/v1/incidents/"+incident+"/status-history", "token-a"); !strings.Contains(h.Body.String(), `"actor":"SIEM (soc)"`) {
+		t.Errorf("the SIEM's moves are not in the history as the SIEM's: %s", h.Body)
 	}
 
 	// Closed as a false positive with a cause, then sent again: it reopens

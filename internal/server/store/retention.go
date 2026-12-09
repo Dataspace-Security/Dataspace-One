@@ -228,7 +228,7 @@ func (db *DB) AllTenantIDs(ctx context.Context) ([]uuid.UUID, error) {
 //     whole: an incident kept without the events behind it is a case nobody
 //     can reconstruct.
 //   - An event behind an OPEN incident (events.incident_id naming one whose
-//     status is not 'resolved') is never purged, never has its evidence
+//     status is neither 'resolved' nor 'closed') is never purged, never has its evidence
 //     expired, and the employee report on it is kept. The investigation is
 //     still reading them.
 //
@@ -245,7 +245,7 @@ func (db *DB) AllTenantIDs(ctx context.Context) ([]uuid.UUID, error) {
 const eventIsProtected = `(exists (select 1 from legal_holds lh where lh.tenant_id = e.tenant_id
 	           and ` + holdCoversEvent + `)
 	or exists (select 1 from incidents i
-	           where i.tenant_id = e.tenant_id and i.id = e.incident_id and i.status <> 'resolved'))`
+	           where i.tenant_id = e.tenant_id and i.id = e.incident_id and i.status not in ('resolved', 'closed')))`
 
 // holdCoversEvent says a legal_holds row lh covers an events row e: the whole
 // workspace, or a scoped hold naming the person (by actor_user or, for a
@@ -286,7 +286,7 @@ const reportNotHeld = `not exists (select 1 from legal_holds lh where lh.tenant_
 // eventNotBehindOpenIncident is the open-investigation guard over an events
 // row aliased e.
 const eventNotBehindOpenIncident = `not exists (select 1 from incidents i
-	          where i.tenant_id = e.tenant_id and i.id = e.incident_id and i.status <> 'resolved')`
+	          where i.tenant_id = e.tenant_id and i.id = e.incident_id and i.status not in ('resolved', 'closed'))`
 
 // PurgeEventsBefore deletes up to limit events older than cutoff. It deletes
 // nothing while the tenant has a legal hold, and never an event behind an open
@@ -464,7 +464,7 @@ func (db *DB) PurgeIncidentsBefore(ctx context.Context, tenantID uuid.UUID, cuto
 				select id from incidents
 				where tenant_id = $1
 				  and last_seen < $2
-				  and status = 'resolved'
+				  and status in ('resolved', 'closed')
 				  and `+incidentNotHeld+`
 				order by last_seen
 				limit $3
@@ -740,7 +740,7 @@ func (db *DB) RetentionImpact(ctx context.Context, tenantID uuid.UUID, q Retenti
 			return err
 		}
 		return count(`select 1 from incidents
-				where tenant_id = $1 and last_seen < $2 and status = 'resolved'
+				where tenant_id = $1 and last_seen < $2 and status in ('resolved', 'closed')
 				  and `+incidentNotHeld, q.IncidentsBefore, &out.Incidents)
 	})
 	if err != nil {

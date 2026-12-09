@@ -9,6 +9,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agent/decision"
 	"github.com/dataspace-security/dssone/internal/filecrypt"
 	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/google/uuid"
@@ -160,9 +161,11 @@ func (a *Agent) recordOpen(who string, h filecrypt.Header, err error) {
 	ev := protocol.Event{
 		Schema: protocol.Schema, EventID: id.String(), DeviceID: a.id.DeviceID,
 		OccurredAt: time.Now().UTC(), Channel: "file", Operation: "decrypt",
-		Actor:   protocol.Actor{User: who, Process: "dssone-agent open"},
-		Object:  protocol.Object{Path: h.Name, Size: h.Size, SHA256: h.SHA256},
-		Verdict: protocol.VerdictSummary{Action: "log"},
+		CorrelationID: id.String(), SourceComponent: "open_socket", OS: decision.AgentOS(),
+		Provenance: protocol.ProvenanceObserved,
+		Actor:      protocol.Actor{User: who, Process: "dssone-agent open"},
+		Object:     protocol.Object{Path: h.Name, Size: h.Size, SHA256: h.SHA256},
+		Verdict:    protocol.VerdictSummary{Action: "log"},
 	}
 	if err != nil {
 		ev.Verdict.EncryptError = "open refused: " + err.Error()

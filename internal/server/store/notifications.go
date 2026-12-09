@@ -875,7 +875,7 @@ func (db *DB) IncidentWeekCountsSince(ctx context.Context, tenantID uuid.UUID, s
 			select count(*) filter (where first_seen >= $1),
 			       count(*) filter (where first_seen >= $1 and risk_score >= 80),
 			       count(*) filter (where resolved_at >= $1),
-			       count(*) filter (where status <> 'resolved')
+			       count(*) filter (where status not in ('resolved', 'closed'))
 			from incidents`, since).Scan(&c.Opened, &c.Critical, &c.Resolved, &c.OpenNow)
 	})
 	if err != nil {
