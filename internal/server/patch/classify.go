@@ -80,8 +80,9 @@ func cvesInText(s string) []string {
 	return out
 }
 
-// packageCVEs maps each package to the CVEs it fixes: the ones an operator
-// recorded plus any named in its title, sorted and de-duplicated.
+// packageCVEs maps each package to the CVEs it fixes: the ones its signed
+// manifest names, the ones an operator recorded, and any named in its
+// title, sorted and de-duplicated.
 func packageCVEs(ctx context.Context, tx pgx.Tx, pkgs []Package) (map[string][]string, error) {
 	set := map[string]map[string]bool{}
 	add := func(pkg, cve string) {
@@ -108,6 +109,10 @@ func packageCVEs(ctx context.Context, tx pgx.Tx, pkgs []Package) (map[string][]s
 	}
 	for _, p := range pkgs {
 		for _, c := range cvesInText(p.Title) {
+			add(p.PackageID, c)
+		}
+		// The CVEs the signed manifest names (schema 2).
+		for _, c := range p.CVEs {
 			add(p.PackageID, c)
 		}
 	}

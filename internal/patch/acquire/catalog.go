@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
 // DefaultCatalogURL is the Microsoft Update Catalog. It has no official API;
@@ -389,12 +391,17 @@ type Details struct {
 	MSRCSeverity string   `json:"msrc_severity"` // lowercase manifest severity, or ""
 	Supersedes   []string `json:"supersedes"`    // KBs this update replaces
 	SupersededBy []string `json:"superseded_by"` // KBs that replace this update
+	// Reboot is the page's "Reboot behavior" as a manifest reboot
+	// requirement: "Required" is always, "Can request restart" may, "Never
+	// restarts" none; "" when the page does not say.
+	Reboot string `json:"reboot,omitempty"`
 }
 
 var (
-	detTitleRe = regexp.MustCompile(`(?s)id="ScopedViewHandler_titleText"[^>]*>(.*?)</span>`)
-	detIDRe    = regexp.MustCompile(`(?s)id="ScopedViewHandler_UpdateID"[^>]*>(.*?)</span>`)
-	detSevRe   = regexp.MustCompile(`(?s)id="ScopedViewHandler_msrcSeverity"[^>]*>(.*?)</span>`)
+	detRebootRe = regexp.MustCompile(`(?s)id="ScopedViewHandler_rebootBehavior"[^>]*>(.*?)</span>`)
+	detTitleRe  = regexp.MustCompile(`(?s)id="ScopedViewHandler_titleText"[^>]*>(.*?)</span>`)
+	detIDRe     = regexp.MustCompile(`(?s)id="ScopedViewHandler_UpdateID"[^>]*>(.*?)</span>`)
+	detSevRe    = regexp.MustCompile(`(?s)id="ScopedViewHandler_msrcSeverity"[^>]*>(.*?)</span>`)
 )
 
 // Details fetches the catalog details page of an update.
@@ -429,6 +436,16 @@ func ParseDetails(page []byte) (*Details, error) {
 	}
 	if m := detSevRe.FindStringSubmatch(s); m != nil {
 		d.MSRCSeverity = NormalizeSeverity(cleanText(m[1]))
+	}
+	if m := detRebootRe.FindStringSubmatch(s); m != nil {
+		switch b := strings.ToLower(cleanText(m[1])); {
+		case strings.Contains(b, "never"):
+			d.Reboot = manifest.RebootNone
+		case strings.Contains(b, "can request"), strings.Contains(b, "may"):
+			d.Reboot = manifest.RebootMay
+		case strings.Contains(b, "required"):
+			d.Reboot = manifest.RebootAlways
+		}
 	}
 	own := Update{Title: d.Title}.KB()
 	byIdx := strings.Index(s, `id="supersededbyInfo"`)

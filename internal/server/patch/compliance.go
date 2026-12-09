@@ -3,11 +3,13 @@ package patch
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/patch/intel"
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -111,6 +113,10 @@ type DeviceState struct {
 	RebootPendingSince string   `json:"reboot_pending_since,omitempty"`
 	RebootDeferrals    int      `json:"reboot_deferrals"`
 	RebootForcedAt     string   `json:"reboot_forced_at,omitempty"`
+	// AwaitingRestart is approved packages that are installed here and
+	// always need a restart (signed reboot requirement "always") while a
+	// restart is pending: installed, but not yet in effect.
+	AwaitingRestart []string `json:"awaiting_restart,omitempty"`
 }
 
 // DeploymentRef is the deployment an update row points at.
@@ -358,6 +364,11 @@ func computeState(in stateInput) PatchState {
 			}
 			if present {
 				r.Installed++
+				// Installed, but a package that always needs a restart does
+				// not protect the device until the pending restart happens.
+				if e.RebootPending && p.Reboot == manifest.RebootAlways && p.State == "approved" {
+					ds.AwaitingRestart = append(ds.AwaitingRestart, p.PackageID)
+				}
 				continue
 			}
 			covered := false
@@ -440,6 +451,9 @@ func computeState(in stateInput) PatchState {
 		}
 		if ds.RebootPending && (ds.State == DeviceCompliant || ds.State == DeviceUpdatesAvailable) {
 			ds.State, ds.Reason = DeviceRestartNeeded, "a restart is pending after an update"
+			if n := len(ds.AwaitingRestart); n > 0 {
+				ds.Reason = fmt.Sprintf("a restart is pending; %d installed patch(es) that always need a restart take effect only after it", n)
+			}
 		}
 		if fresh && ds.RebootPending {
 			c.RebootPending++

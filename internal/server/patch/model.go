@@ -143,6 +143,17 @@ type Package struct {
 	// derived from what the package is (classify.go).
 	Classification    string `json:"classification"`
 	ClassificationSet bool   `json:"classification_set"`
+	// The patch record (PRD 6; manifest/record.go). CVEs are the ones the
+	// signed manifest names (operator-recorded and title CVEs are added on
+	// the Patches page). Reboot is none, may, always or unknown. Recovery is
+	// how the package is undone; RecoveryDeclared says whether the signed
+	// manifest stated it (schema 2) or the server described what the agent
+	// can do for the kind (schema 1). Rule 6: the console shows both before
+	// approval and never presents an undeclared recovery as a promise.
+	CVEs             []string          `json:"cves"`
+	Reboot           string            `json:"reboot"`
+	Recovery         manifest.Recovery `json:"recovery"`
+	RecoveryDeclared bool              `json:"recovery_declared"`
 }
 
 // Approval is one person's recorded approval of a package or deployment.
@@ -245,6 +256,9 @@ type Deployment struct {
 	// Methods is how the package on this deployment is found, installed,
 	// checked and recovered. Filled on read from the catalogue row.
 	Methods *CatalogueMethods `json:"methods,omitempty"`
+	// RebootWarning says when the package's reboot requirement and the
+	// reboot policy do not fit (deployments.go rebootWarning); "" when they do.
+	RebootWarning string `json:"reboot_warning,omitempty"`
 }
 
 // Target is one endpoint's state within a deployment.

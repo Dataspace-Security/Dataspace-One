@@ -49,6 +49,14 @@ type SpecEntry struct {
 	// VendorSignature: verified at fetch time (pmctl auto); build keeps it.
 	VendorSignature *manifest.VendorSignature `json:"vendor_signature,omitempty"`
 	Path            string                    `json:"path"`
+	// The patch record (manifest schema 2): CVEs the vendor says this fixes,
+	// the reboot requirement (none, may, always, unknown) and the declared
+	// recovery. Filled from the source where it says (MSRC and the Update
+	// Catalog for Windows updates, winget's return codes, the package name
+	// of a Linux kernel); the build fills what is left from the kind.
+	CVEs     []string           `json:"cves,omitempty"`
+	Reboot   string             `json:"reboot,omitempty"`
+	Recovery *manifest.Recovery `json:"recovery,omitempty"`
 	// Acquired records provenance for the operator; `pmctl build` ignores it.
 	Acquired *Provenance `json:"acquired,omitempty"`
 }
@@ -108,8 +116,13 @@ func ValidateEntry(e SpecEntry, size int64, sha256hex string) error {
 			File:            manifest.FileRef{Name: "payload/" + filepath.Base(filepath.FromSlash(e.Path)), Size: size, SHA256: sha256hex},
 			SourceURL:       e.SourceURL,
 			VendorSignature: manifest.VendorSignature{Status: "not_checked"},
+			CVEs:            e.CVEs,
+			Reboot:          e.Reboot,
+			Recovery:        e.Recovery,
 		}},
 	}
+	// As the build will: the kind's defaults for what the source left out.
+	manifest.FillRecord(&m.Packages[0])
 	if err := m.ValidateSchema(now); err != nil {
 		return fmt.Errorf("spec entry %q would be rejected by pmctl build: %w", e.PackageID, err)
 	}

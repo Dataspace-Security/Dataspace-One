@@ -78,6 +78,12 @@ func VersionAtLeast(have, want string) bool {
 
 // RollbackUnsupported returns why a package cannot be rolled back, or "".
 func RollbackUnsupported(p Package) string {
+	// Rule 6: when the signed manifest declares how the package is
+	// recovered and that is not an uninstall, a rollback deployment is not
+	// offered, whatever the agent could technically attempt.
+	if p.RecoveryDeclared && p.Recovery.Method != manifest.RecoveryUninstall {
+		return "the bundle declares recovery " + strings.ReplaceAll(p.Recovery.Method, "_", " ") + ", not an uninstall"
+	}
 	switch p.Kind {
 	case "msu":
 		if p.KB == "" {

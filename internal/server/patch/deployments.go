@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
@@ -165,8 +166,27 @@ func (s *Service) fillDeploymentMethods(ctx context.Context, tx pgx.Tx, ds []Dep
 		if m, ok := catalogueMethods(p); ok {
 			ds[i].Methods = &m
 		}
+		ds[i].RebootWarning = rebootWarning(p.Reboot, ds[i].RebootPolicy, ds[i].Operation)
 	}
 	return nil
+}
+
+// rebootWarning is what the plan should say about restarts: an install that
+// only completes after a restart, under a policy that never restarts, leaves
+// every device pending a restart (and not compliant) until someone restarts
+// it by hand. Drift repair and block-list rollbacks use "never" on purpose,
+// so this warns rather than refuses.
+func rebootWarning(reboot, policy, operation string) string {
+	if operation == "rollback" {
+		return ""
+	}
+	switch {
+	case reboot == manifest.RebootAlways && policy == "never":
+		return "This package always needs a restart to finish, and the reboot policy never restarts: devices stay pending a restart, and do not count as compliant, until someone restarts them."
+	case reboot == manifest.RebootMay && policy == "never":
+		return "This package may need a restart to finish, and the reboot policy never restarts: some devices may stay pending a restart until someone restarts them."
+	}
+	return ""
 }
 
 // ListDeployments returns deployments newest first.

@@ -7,8 +7,10 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/dataspace-security/dssone/internal/patch/acquire"
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
 func runAcquireFetchURL(args []string) error {
@@ -24,6 +26,10 @@ func runAcquireFetchURL(args []string) error {
 	severity := fs.String("severity", "", "severity: critical | important | moderate | low")
 	outDir := fs.String("out", "", "output directory")
 	specPath := fs.String("spec", "", "spec.json path to upsert into")
+	cves := fs.String("cves", "", "comma-separated CVE ids the vendor says this fixes")
+	reboot := fs.String("reboot", "", "reboot requirement: none | may | always | unknown (default: from the package where reliable, else unknown)")
+	recovery := fs.String("recovery", "", "declared recovery: uninstall | reinstall_previous | vendor | reimage | none | unknown (default: what the agent can do for the kind)")
+	recoveryLimits := fs.String("recovery-limitations", "", "plain-text limitations of the declared recovery, shown to approvers")
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, `dssonectl acquire fetch-url -url <https://...> -sha256 <hex> -vendor <name> -package-id <id> -title <name> -severity <level> -out <dir> -spec <file>
 
@@ -40,8 +46,30 @@ unverified downloads are refused.
 		return errors.New("-url, -sha256, -vendor, -package-id, -title, -severity, -out and -spec are required")
 	}
 
+	var rec *manifest.Recovery
+	if *recovery != "" {
+		if !manifest.ValidRecoveryMethod(*recovery) {
+			return fmt.Errorf("-recovery %q is not a recovery method", *recovery)
+		}
+		rec = &manifest.Recovery{Method: *recovery, Limitations: *recoveryLimits}
+	} else if *recoveryLimits != "" {
+		return errors.New("-recovery-limitations needs -recovery")
+	}
+	var cveList []string
+	for _, c := range strings.Split(*cves, ",") {
+		if c = strings.TrimSpace(c); c != "" {
+			if !manifest.ValidCVE(strings.ToUpper(c)) {
+				return fmt.Errorf("-cves: %q is not a CVE id", c)
+			}
+			cveList = append(cveList, c)
+		}
+	}
+
 	ctx := context.Background()
 	result, err := acquire.FetchURL(ctx, acquire.FetchURLOptions{
+		CVEs:      cveList,
+		Reboot:    *reboot,
+		Recovery:  rec,
 		URL:       *url,
 		SHA256:    *sha256,
 		FileName:  *fileName,
