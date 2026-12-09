@@ -237,6 +237,18 @@ func (m *Manager) Settings() Settings {
 	return Settings{OrgName: m.doc.OrgName, Capabilities: m.doc.Capabilities, FIM: m.doc.FIM}
 }
 
+// Context returns the held document's policy context (PRD 3.2), nil when
+// none is held. The document is persisted, so this survives a restart and an
+// offline device keeps deciding with the last facts it was given.
+func (m *Manager) Context() *protocol.DeviceContext {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.doc == nil {
+		return nil
+	}
+	return m.doc.Context
+}
+
 // AppControl returns the held document's app-control list (nil while the
 // capability is off) and the document's issue time, which changes whenever
 // the list might have.

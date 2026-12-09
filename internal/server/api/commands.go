@@ -157,6 +157,13 @@ type setLabelRequest struct {
 	// Label names the floor to set, one of detection's four built-in
 	// names. Empty clears any existing floor instead of setting one.
 	Label string `json:"label"`
+
+	// Justification is required when the change lowers the file's label
+	// (PRD 1.4; classification.go labelChangeGate), and kept in its label
+	// history either way. ReviewDueAt is when the label is due for
+	// reassessment; nil takes the workspace's review period, if any.
+	Justification string     `json:"justification,omitempty"`
+	ReviewDueAt   *time.Time `json:"review_due_at,omitempty"`
 }
 
 type setLabelResponse struct {
@@ -221,6 +228,13 @@ func (s *Server) handleSetLabelFloor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A downgrade needs a justification and, if the workspace says so, a
+	// second person (classification.go).
+	change, ok := s.labelChangeGate(w, r, p, deviceID, req)
+	if !ok {
+		return
+	}
+
 	payload, err := json.Marshal(protocol.LabelPayload{Path: req.Path, Label: req.Label})
 	if err != nil {
 		s.fail(w, r, err)
@@ -247,6 +261,10 @@ func (s *Server) handleSetLabelFloor(w http.ResponseWriter, r *http.Request) {
 		"label":      req.Label,
 		"answered":   final.CompletedAt != nil,
 	})
+
+	if final.Error == "" {
+		s.recordManualLabel(r.Context(), p, deviceID, req, change)
+	}
 
 	resp := setLabelResponse{CommandID: final.ID, Result: final.Result, Error: final.Error}
 	switch {

@@ -45,6 +45,9 @@ func (s *Server) referencesResolve(ctx context.Context, tenantID uuid.UUID, matc
 	if err := s.directoryGroupsResolve(ctx, tenantID, match); err != nil {
 		return err
 	}
+	if err := s.contextReferencesResolve(ctx, tenantID, match); err != nil {
+		return err
+	}
 	var detectors, datasets, fingerprints, groups []string
 	collectReferences(match, &detectors, &datasets, &fingerprints, &groups)
 

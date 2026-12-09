@@ -64,7 +64,7 @@ func (db *DB) ReplayEvents(ctx context.Context, tenantID uuid.UUID, since time.T
 			       coalesce(e.destination_detail, ''), e.verdict,
 			       coalesce(e.actor_process, ''),
 			       coalesce(e.destination_vid, ''), coalesce(e.destination_pid, ''),
-			       coalesce(d.os, '')
+			       coalesce(d.os, ''), e.policy_context
 			from events e
 			join devices d on d.tenant_id = e.tenant_id and d.id = e.device_id
 			where e.occurred_at >= $1
@@ -89,10 +89,11 @@ func (db *DB) ReplayEvents(ctx context.Context, tenantID uuid.UUID, since time.T
 				destVID    string
 				destPID    string
 				deviceOS   string
+				pctx       []byte
 			)
 			if err := rows.Scan(&ev.EventID, &ev.OccurredAt, &ev.DeviceID, &ev.ObjectPath,
 				&user, &channel, &operation, &label, &rawMatches, &destKind, &destDetail,
-				&ev.Actual, &process, &destVID, &destPID, &deviceOS); err != nil {
+				&ev.Actual, &process, &destVID, &destPID, &deviceOS, &pctx); err != nil {
 				return err
 			}
 
@@ -128,6 +129,9 @@ func (db *DB) ReplayEvents(ctx context.Context, tenantID uuid.UUID, since time.T
 				// decide whether a blocking rule is safe to turn on.
 				Destination: destinationFor(destKind, destDetail, destVID, destPID),
 			}
+			// The context the agent decided in (PRD 3.2): an event from an
+			// older agent has none, and its context conditions are unknown.
+			applyEventContext(&ev.Input, pctx)
 			out = append(out, ev)
 		}
 		return rows.Err()

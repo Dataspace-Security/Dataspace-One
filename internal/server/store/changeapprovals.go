@@ -65,7 +65,9 @@ func ChangeAction(a string) bool {
 		ChangeActionScriptRunHigh, ChangeActionRemoteUnattended, ChangeActionPatchExpedite,
 		ChangeActionBreakGlassActivate,
 		// gaps-p8 (GC6, 0217)
-		ChangeActionRoleGrantAdmin, ChangeActionIntegrationChange:
+		ChangeActionRoleGrantAdmin, ChangeActionIntegrationChange,
+		// PRD 1.4 (0491)
+		ChangeActionLabelDowngrade:
 		return true
 	}
 	return false

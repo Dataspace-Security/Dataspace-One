@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 )
 
 // ErrRollback is returned when an offered bundle is older than the one already
@@ -27,6 +28,12 @@ type PolicyDocument struct {
 	// it on every save, so the two can never disagree, and the bundle
 	// compiler orders device-control rules among themselves by it.
 	DeviceControl *DeviceRule `json:"device_control,omitempty"`
+
+	// ActiveFrom and ActiveUntil schedule the policy (PRD 3.1): compiled
+	// into Policy.ActiveFrom and Policy.ActiveUntil, which the endpoint
+	// honours on its own clock.
+	ActiveFrom  *time.Time `json:"active_from,omitempty"`
+	ActiveUntil *time.Time `json:"active_until,omitempty"`
 }
 
 // SignedBundle is the distribution unit.

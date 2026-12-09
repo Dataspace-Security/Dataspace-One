@@ -763,6 +763,8 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 	}
 
 	incoming.Severity, incoming.SeverityDerived = envelopeSeverity(ev.Severity, verdict, ev.Classification.Label)
+	// Policy context and label source (PRD 3.2, 1.4): checked, never trusted.
+	applyEventLifecycle(&incoming, ev)
 
 	if id, err := uuid.Parse(ev.Verdict.PolicyID); err == nil {
 		incoming.PolicyID = &id

@@ -93,6 +93,8 @@ func (in Input) CacheFingerprint() string {
 		write("signature:" + strconv.FormatBool(false))
 	}
 
+	writeContextFingerprint(write, in)
+
 	return hex.EncodeToString(h.Sum(nil))
 }
 

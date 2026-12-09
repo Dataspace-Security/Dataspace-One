@@ -242,6 +242,9 @@ func (s *Service) compiledPolicies(ctx context.Context, tenantID uuid.UUID) ([]p
 			Match:      doc.Match,
 			Action:     doc.Action,
 			Exceptions: doc.Exceptions,
+			// Scheduled activation (PRD 3.1), honoured on the endpoint.
+			ActiveFrom:  doc.ActiveFrom,
+			ActiveUntil: doc.ActiveUntil,
 		}, policy.Stage(p.Stage)))
 	}
 	// Device-control rules: the first that matches a device decides
@@ -288,6 +291,8 @@ func ExpandDirectoryGroups(ctx context.Context, db *store.DB, tenantID uuid.UUID
 	var refs []string
 	for _, p := range compiled {
 		refs = append(refs, policy.ReferencedDirectoryGroups(p)...)
+		// owner.groups names the owning department the same way (PRD 3.2).
+		refs = append(refs, policy.ReferencedOwnerGroups(p)...)
 	}
 	if len(refs) == 0 {
 		return nil
@@ -298,6 +303,7 @@ func ExpandDirectoryGroups(ctx context.Context, db *store.DB, tenantID uuid.UUID
 	}
 	for i := range compiled {
 		policy.ExpandDirectoryGroups(&compiled[i], members)
+		policy.ExpandOwnerGroups(&compiled[i], members)
 	}
 	return nil
 }
@@ -536,6 +542,11 @@ func (s *Service) signAndRoll(ctx context.Context, tenantID uuid.UUID, groupID, 
 		return store.Bundle{}, err
 	}
 	if b.NoticeURL, err = s.noticeURLFor(ctx, tenantID); err != nil {
+		return store.Bundle{}, err
+	}
+	// Business hours, the corporate network and the classification rules
+	// (PRD 3.2, 1.4): today's, like the corporate domains (context.go).
+	if err = s.contextFor(ctx, tenantID, &b); err != nil {
 		return store.Bundle{}, err
 	}
 

@@ -135,6 +135,15 @@ type Policy struct {
 	// kept so a reader can say what an event "would have" done.
 	Stage           Stage   `json:"stage,omitempty"`
 	IntendedVerdict Verdict `json:"intended_verdict,omitempty"`
+
+	// --- Scheduled activation (PRD 3.1); see context.go ActiveAt ---
+	//
+	// The policy applies from ActiveFrom (inclusive) until ActiveUntil
+	// (exclusive), on the endpoint's own decision clock, offline too. Nil is
+	// unbounded on that side. omitempty keeps every unscheduled policy
+	// byte-identical to before these existed.
+	ActiveFrom  *time.Time `json:"active_from,omitempty"`
+	ActiveUntil *time.Time `json:"active_until,omitempty"`
 }
 
 // Action is what happens when Match is satisfied.
@@ -283,6 +292,18 @@ type Condition struct {
 	// for an Allow -- it exempts nothing -- and is why the field is a match
 	// node rather than a bundle-level setting such an agent would ignore.
 	Before *time.Time `json:"before,omitempty"`
+
+	// --- Context conditions (PRD 3.2); see context.go ---
+	//
+	// Each is a leaf like the selectors above: one per node. An agent built
+	// before these existed decodes such a node as an empty condition, which
+	// matches nothing (see THREAT_MODEL.md, policy context conditions).
+	Time       *TimeSel       `json:"time,omitempty"`
+	Network    *NetworkSel    `json:"network,omitempty"`
+	Location   *LocationSel   `json:"location,omitempty"`
+	Risk       *RiskSel       `json:"risk,omitempty"`
+	Compliance *ComplianceSel `json:"compliance,omitempty"`
+	Owner      *OwnerSel      `json:"owner,omitempty"`
 }
 
 // DataCondition matches on what the detection engine found.
@@ -631,6 +652,23 @@ type Bundle struct {
 	// byte-identical to before this existed. The agent passes on only an
 	// https URL (or http to the local machine, for development).
 	NoticeURL string `json:"notice_url,omitempty"`
+
+	// --- Context and classification (PRD 3.2, 1.4); see context.go and
+	// classify.go. All omitempty, so a workspace that configures none of them
+	// gets a bundle byte-identical to before they existed. ---
+
+	// BusinessHours is the workspace's working week, read on each device in
+	// its own time zone by a time.business_hours condition.
+	BusinessHours *BusinessHours `json:"business_hours,omitempty"`
+	// CorporateNetwork is how a device recognises the corporate network for
+	// a network or location condition.
+	CorporateNetwork *CorporateNetwork `json:"corporate_network,omitempty"`
+	// ClassificationRules label a file by who or what wrote it, in addition
+	// to its content.
+	ClassificationRules []ClassificationRule `json:"classification_rules,omitempty"`
+	// LabelInheritance makes a copy of a labelled file keep the higher of its
+	// own label and its source's, where the endpoint can see the source.
+	LabelInheritance bool `json:"label_inheritance,omitempty"`
 }
 
 // CoachingSettings is Bundle.Coaching.
