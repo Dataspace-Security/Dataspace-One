@@ -59,8 +59,21 @@ logic (`internal/sessionhelper`) runs there as `dssone-agent session`.
   clear is lost.
 - **The person is told** by a desktop notification (`notify-send`, a macOS
   notification).
-- **AI apps:** the foreground app is not known here, so a copy is always the
-  `clipboard` channel, never `ai_prompt`.
+- **AI apps:** the app in front is read where the desktop says: `xprop` on
+  X11 and XWayland, and `lsappinfo` on macOS, which needs no Accessibility
+  permission. A copy in a desktop AI app (ChatGPT, Claude, Copilot,
+  Perplexity and the Linux clients) is then an `ai_prompt`. On a Wayland
+  desktop with no X display it stays unknown, because Wayland does not say.
+- **The service keeps a helper running here too** (`sessionwatch.go`, as
+  root).
+  - It lists the people signed in to a desktop (`internal/desktop`: a Linux
+    process with a display in its environment; on macOS, the console user).
+  - It matches helpers to them by the uid the socket's kernel credentials
+    give.
+  - It starts a missing helper: on Linux as the person, in their session;
+    on macOS through `launchctl kickstart` of the LaunchAgent.
+  - A helper that ends while its person is signed in is filed as a
+    `session_helper_missing` tamper report, as on Windows.
 
 ## Consequences and limits
 
