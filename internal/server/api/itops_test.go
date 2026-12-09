@@ -134,6 +134,7 @@ func TestCapabilitiesStartOffAndOnlyTheOwnerSwitchesThem(t *testing.T) {
 		"remote_connect":   {"remote.view", "remote.control", "remote.files", "remote.shell"},
 		"script.run":       {"script.run"},
 		"fim":              {"fim.view"},
+		"app_control":      {},
 	}
 	if len(list.Capabilities) != len(want) {
 		t.Fatalf("capabilities = %+v", list.Capabilities)

@@ -632,6 +632,7 @@ const CHANNEL_NAMES: Record<string, string> = {
   removable: "Removable media",
   screenshot: "Screenshot",
   usb: "USB",
+  app_launch: "App launch",
 };
 
 /**

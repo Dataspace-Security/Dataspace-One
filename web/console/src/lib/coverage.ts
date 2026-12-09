@@ -668,6 +668,7 @@ const CHANNEL_WORDS: Record<string, string> = {
   fim: "file integrity",
   file: "files at rest",
   code_push: "code push",
+  app_launch: "app launch",
 };
 
 /** "USB, browser upload" or "every channel". */
