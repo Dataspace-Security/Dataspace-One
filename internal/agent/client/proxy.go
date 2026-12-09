@@ -26,8 +26,10 @@ import (
 //     WinHTTP proxy (`netsh winhttp set proxy`), which is what a service
 //     running as LocalSystem is meant to use; elsewhere there is none.
 //
-// PAC files are not followed (yet): a site that only publishes a PAC sets the
-// proxy explicitly.
+// PAC files (proxy_pac.go) fit into that order: the explicit setting may be
+// "pac:<url>" or "wpad", and the operating system's setting may name an
+// auto-config URL or ask for auto-discovery, which is then preferred over
+// its fixed proxy, as browsers do.
 
 // ProxyNone is the explicit setting for "connect directly".
 const ProxyNone = "none"
@@ -38,10 +40,8 @@ var explicitProxy atomic.Pointer[string]
 // from now on. Empty clears it, so the environment and the system decide.
 func SetProxy(s string) error {
 	s = strings.TrimSpace(s)
-	if s != "" && !isDirect(s) {
-		if _, err := parseProxyURL(s); err != nil {
-			return err
-		}
+	if err := ValidateProxy(s); err != nil {
+		return err
 	}
 	explicitProxy.Store(&s)
 	return nil
@@ -65,6 +65,10 @@ func ValidateProxy(s string) error {
 	s = strings.TrimSpace(s)
 	if s == "" || isDirect(s) {
 		return nil
+	}
+	if isPACSetting(s) {
+		_, _, err := parsePACSetting(s)
+		return err
 	}
 	_, err := parseProxyURL(s)
 	return err
@@ -95,6 +99,9 @@ func parseProxyURL(s string) (*url.URL, error) {
 // redactProxy hides a password in a proxy URL before it reaches a log or an
 // error message.
 func redactProxy(s string) string {
+	if len(s) > 4 && strings.EqualFold(s[:4], "pac:") {
+		return s[:4] + redactProxy(s[4:])
+	}
 	u, err := url.Parse(s)
 	if err != nil || u.User == nil {
 		return s
@@ -109,9 +116,27 @@ func redactProxy(s string) string {
 // standard library.
 var envProxy = http.ProxyFromEnvironment
 
-// systemProxyFor is the operating system's machine-wide proxy, if any. Set by
-// proxy_windows.go; nil elsewhere.
+// systemProxyFor is the operating system's machine-wide fixed proxy, if any.
+// Set by proxy_windows.go and proxy_darwin.go; nil elsewhere.
 var systemProxyFor func(target *url.URL) (*url.URL, error)
+
+// systemPAC is the operating system's auto-config setting: a PAC URL, or
+// auto-discovery (WPAD). Set by proxy_windows.go and proxy_darwin.go.
+var systemPAC func() (pacURL string, autoDetect bool)
+
+// staticSystemProxy is the fixed proxy for target from the environment, else
+// the operating system: the fallback when a PAC cannot be used.
+func staticSystemProxy(req *http.Request) func() (*url.URL, error) {
+	return func() (*url.URL, error) {
+		if u, err := envProxy(req); err != nil || u != nil {
+			return u, err
+		}
+		if systemProxyFor != nil {
+			return systemProxyFor(req.URL)
+		}
+		return nil, nil
+	}
+}
 
 // ProxyFunc is the Proxy field for every http.Transport the agent builds.
 func ProxyFunc(req *http.Request) (*url.URL, error) {
@@ -123,10 +148,30 @@ func ProxyFunc(req *http.Request) (*url.URL, error) {
 		if bypassed(req.URL.Hostname(), os.Getenv("NO_PROXY")+","+os.Getenv("no_proxy")) {
 			return nil, nil
 		}
+		if isPACSetting(explicit) {
+			urls, creds, err := parsePACSetting(explicit)
+			if err != nil {
+				return nil, err
+			}
+			return pacSourceFor("explicit:"+explicit, urls, creds).resolve(req.URL, staticSystemProxy(req))
+		}
 		return parseProxyURL(explicit)
 	}
 	if u, err := envProxy(req); err != nil || u != nil {
 		return u, err
+	}
+	if systemPAC != nil && !bypassed(req.URL.Hostname(), "") {
+		if pacURL, auto := systemPAC(); pacURL != "" || auto {
+			var urls []string
+			if pacURL != "" {
+				urls = append(urls, pacURL)
+			}
+			if auto {
+				urls = append(urls, wpadCandidates()...)
+			}
+			src := pacSourceFor("system:"+strings.Join(urls, " "), urls, nil)
+			return src.resolve(req.URL, staticSystemProxy(req))
+		}
 	}
 	if systemProxyFor != nil {
 		return systemProxyFor(req.URL)
@@ -205,14 +250,21 @@ type winHTTPProxy struct {
 	direct bool
 	server string
 	bypass string
+	// pacURL and autoDetect are the auto-config part of the same blob
+	// (flags 0x4 and 0x8), which Group Policy and the Internet Options
+	// dialog write; `netsh winhttp set proxy` never sets them.
+	pacURL     string
+	autoDetect bool
 }
 
 // parseWinHTTPSettings reads the WinHttpSettings registry value
 // (HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Internet Settings\
 // Connections), the blob `netsh winhttp set proxy` writes:
 //
-//	uint32 version (0x18)   uint32 counter   uint32 flags (bit 0x2 = proxy set)
+//	uint32 version (0x18)   uint32 counter
+//	uint32 flags (0x2 = fixed proxy, 0x4 = auto-config URL, 0x8 = auto-detect)
 //	uint32 len, proxy string     uint32 len, bypass string
+//	uint32 len, auto-config URL  (then fields this does not need)
 //
 // Kept platform-independent so the parser is tested everywhere.
 func parseWinHTTPSettings(b []byte) (winHTTPProxy, error) {
@@ -222,24 +274,43 @@ func parseWinHTTPSettings(b []byte) (winHTTPProxy, error) {
 		}
 		return uint32(b[off]) | uint32(b[off+1])<<8 | uint32(b[off+2])<<16 | uint32(b[off+3])<<24, true
 	}
+	// str reads a length-prefixed string at off; ok is false when it runs
+	// past the end.
+	str := func(off int) (string, int, bool) {
+		n, ok := u32(off)
+		if !ok || n > uint32(len(b)) || off+4+int(n) > len(b) {
+			return "", off, false
+		}
+		return string(b[off+4 : off+4+int(n)]), off + 4 + int(n), true
+	}
 	flags, ok := u32(8)
 	if !ok {
 		return winHTTPProxy{}, errors.New("winhttp settings: too short")
 	}
-	if flags&0x2 == 0 {
-		return winHTTPProxy{direct: true}, nil
+	w := winHTTPProxy{direct: flags&0x2 == 0, autoDetect: flags&0x8 != 0}
+	server, off, ok := str(12)
+	if !ok {
+		if flags&0x2 != 0 {
+			return winHTTPProxy{}, errors.New("winhttp settings: bad proxy length")
+		}
+		return w, nil
 	}
-	n, ok := u32(12)
-	if !ok || 16+int(n) > len(b) {
-		return winHTTPProxy{}, errors.New("winhttp settings: bad proxy length")
+	if flags&0x2 != 0 {
+		w.server = strings.TrimSpace(server)
 	}
-	server := string(b[16 : 16+int(n)])
-	off := 16 + int(n)
-	var bypass string
-	if m, ok := u32(off); ok && off+4+int(m) <= len(b) {
-		bypass = string(b[off+4 : off+4+int(m)])
+	bypass, off, ok := str(off)
+	if !ok {
+		return w, nil
 	}
-	return winHTTPProxy{server: strings.TrimSpace(server), bypass: bypass}, nil
+	if flags&0x2 != 0 {
+		w.bypass = bypass
+	}
+	if flags&0x4 != 0 {
+		if pacURL, _, ok := str(off); ok {
+			w.pacURL = strings.TrimSpace(pacURL)
+		}
+	}
+	return w, nil
 }
 
 // proxyFor picks the proxy for target from a WinHTTP setting. The server is

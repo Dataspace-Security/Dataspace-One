@@ -287,8 +287,11 @@ The agent uses the first of:
    # Environment=NO_PROXY=.corp.example
    ```
 
-3. Nothing else: Linux has no machine-wide proxy setting the agent reads, and
-   PAC files are not followed.
+3. Nothing else: Linux has no machine-wide proxy setting the agent reads. A
+   proxy auto-config file is followed when set explicitly:
+   `PROXY=pac:https://wpad.corp.example/proxy.pac` (or `file:///etc/...`), or
+   `PROXY=wpad` to discover it. If it cannot be fetched the agent connects
+   directly, then through `HTTPS_PROXY`.
 
 `NO_PROXY` is honoured even with an explicit proxy. Exempt the agent port from
 TLS inspection; the agent uses mutual TLS. To change the proxy on enrolled

@@ -210,7 +210,12 @@ script:
 netsh winhttp set proxy proxy.corp:3128 "<local>;*.corp.example"
 ```
 
-`PROXY=none` forces a direct connection. PAC files are not followed. Exempt
+`PROXY=none` forces a direct connection. A site that publishes a proxy
+auto-config file sets `PROXY=pac:https://wpad.corp.example/proxy.pac` (or
+`PROXY=wpad` to discover it); without an explicit setting the agent also
+follows the WinHTTP auto-config URL or auto-detect flag, and the machine-wide
+`AutoConfigURL` policy. A PAC that cannot be fetched means DIRECT, then the
+fixed WinHTTP proxy. Exempt
 the agent port from TLS inspection: the agent uses mutual TLS and an
 inspecting proxy breaks it. To change the proxy on enrolled machines, run
 `dssone-agent.exe install -proxy <proxy>` as SYSTEM (re-running the MSI does
