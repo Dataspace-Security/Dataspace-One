@@ -62,6 +62,22 @@ const IncidentDetail = lazyPage(
   "IncidentDetail",
 );
 const MyActivity = lazyPage(() => import("./pages/MyActivity"), "MyActivity");
+// PRD 39, 40, 4/5: remediation, the self-service portal's requests and
+// their queue, insider-risk indicators and timelines.
+const MyRequests = lazyPage(() => import("./pages/MyRequests"), "MyRequests");
+const ServiceRequests = lazyPage(
+  () => import("./pages/ServiceRequests"),
+  "ServiceRequests",
+);
+const Remediation = lazyPage(
+  () => import("./pages/Remediation"),
+  "Remediation",
+);
+const InsiderRisk = lazyPage(
+  () => import("./pages/InsiderRisk"),
+  "InsiderRisk",
+);
+const Timeline = lazyPage(() => import("./pages/InsiderRisk"), "Timeline");
 const EmployeeShell = lazyPage(
   () => import("./components/EmployeeShell"),
   "EmployeeShell",
@@ -785,6 +801,46 @@ function Shell({
                         onUnauthenticated={onSignedOut}
                       />
                     }
+                  />
+                  <Route
+                    path="/my-requests"
+                    element={<MyRequests onUnauthenticated={onSignedOut} />}
+                  />
+                  <Route
+                    path="/service-requests"
+                    element={
+                      <ServiceRequests
+                        onUnauthenticated={onSignedOut}
+                        canDecide={session.role !== "auditor"}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/remediation"
+                    element={
+                      <Remediation
+                        onUnauthenticated={onSignedOut}
+                        isAdmin={
+                          session.role === "owner" || session.role === "admin"
+                        }
+                      />
+                    }
+                  />
+                  <Route
+                    path="/insider-risk"
+                    element={
+                      <InsiderRisk
+                        onUnauthenticated={onSignedOut}
+                        canReview={session.role !== "auditor"}
+                        isAdmin={
+                          session.role === "owner" || session.role === "admin"
+                        }
+                      />
+                    }
+                  />
+                  <Route
+                    path="/timeline"
+                    element={<Timeline onUnauthenticated={onSignedOut} />}
                   />
                   <Route
                     path="/software"

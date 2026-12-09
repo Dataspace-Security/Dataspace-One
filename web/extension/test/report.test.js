@@ -229,3 +229,108 @@ describe("the content script", () => {
     expect(sent.some((m) => m.kind === "paste")).toBe(true);
   });
 });
+
+describe("the prompt meets the WCAG checks (PRD 40)", () => {
+  it("passes the console's checker with every part shown", async () => {
+    // The console's checker (web/console/src/lib/a11y.ts), run over the
+    // panel's shadow root: labels, names, roles, references, language.
+    const { checkA11y, formatIssues } =
+      await import("../../console/src/lib/a11y.ts");
+    const root = open(
+      {
+        ...BLOCK,
+        report_token: "tok",
+        notice_url: "https://dss.example/notice/alpha",
+        policy_name: "USB rule",
+        exception_token: "x",
+      },
+      { report: async () => ({}), ask: async () => ({}) },
+    );
+    root.getElementById("dlp-learn").click();
+    const card = root.querySelector(".card");
+    const issues = checkA11y(card);
+    expect(issues, formatIssues(issues)).toEqual([]);
+  });
+});
+
+describe("self-service portal deep link (PRD 40)", () => {
+  const { portalLink } = globalThis.dlpExplain;
+
+  it("points at the portal on the notice's console, with the rule's name only", () => {
+    const link = portalLink(
+      "https://dss.example/notice/alpha",
+      "Customer data to personal cloud",
+    );
+    const u = new URL(link);
+    expect(u.origin).toBe("https://dss.example");
+    expect(u.pathname).toBe("/my-requests");
+    expect(u.searchParams.get("kind")).toBe("dlp_exception");
+    expect(u.searchParams.get("subject")).toBe(
+      "Customer data to personal cloud",
+    );
+    expect([...u.searchParams.keys()].sort()).toEqual(["kind", "subject"]);
+  });
+
+  it("offers no link without a notice it would trust", () => {
+    expect(portalLink("", "x")).toBe("");
+    expect(portalLink("javascript:alert(1)", "x")).toBe("");
+    expect(portalLink("http://evil.example/notice/a", "x")).toBe("");
+  });
+
+  it("shows the link on the panel when the answer carries a notice", () => {
+    const root = open({
+      ...BLOCK,
+      notice_url: "https://dss.example/notice/alpha",
+      policy_name: "USB rule",
+    });
+    const a = root.getElementById("portal");
+    expect(a.hidden).toBe(false);
+    expect(a.href).toContain("/my-requests?kind=dlp_exception");
+    const none = open({ ...BLOCK, notice_url: "" });
+    expect(none.getElementById("portal").hidden).toBe(true);
+  });
+});
+
+describe("regional languages (PRD 40)", () => {
+  const TA = {
+    title: "ஆதார், பான்",
+    text: "அங்கீகரிக்கப்பட்ட அமைப்புகள் வழியாக மட்டுமே பகிருங்கள்.",
+  };
+  const MR = { title: "आधार, पॅन", text: "फक्त मंजूर प्रणालींमधून शेअर करा." };
+
+  it("picks the first browser language a note is in, by base tag", () => {
+    expect(preferredLang({ languages: ["ta-IN", "en-GB"] })).toBe("ta");
+    expect(preferredLang({ languages: ["fr-FR", "mr-IN"] })).toBe("mr");
+    expect(preferredLang({ languages: ["fr-FR"], language: "fr" })).toBe("en");
+    expect(preferredLang({ language: "ta" }, ["en", "hi"])).toBe("en");
+  });
+
+  it("offers a regional language only when every note has it", () => {
+    const { languagesOf, textOf } = globalThis.dlpReport;
+    const both = { ...NOTE, i18n: { ta: TA, mr: MR } };
+    const onlyTa = { ...NOTE, topic: "usb", i18n: { ta: TA } };
+    expect(languagesOf([both, onlyTa]).map(([c]) => c)).toEqual([
+      "en",
+      "hi",
+      "ta",
+    ]);
+    expect(textOf(onlyTa, "mr")).toBe(NOTE.en);
+
+    const root = open(
+      { ...BLOCK, coaching: [both] },
+      { report: async () => ({}) },
+    );
+    const tamil = root.querySelector('button[data-lang="ta"]');
+    expect(tamil).not.toBeNull();
+    expect(tamil.lang).toBe("ta");
+    tamil.click();
+    const notes = root.getElementById("dlp-notes");
+    expect(notes.textContent).toContain(TA.text);
+    expect(notes.querySelector("p").lang).toBe("ta");
+    expect(notes.dir).toBe("ltr");
+    expect(root.getElementById("dlp-learn").textContent).toBe("மறை");
+    // An older agent's note (en and hi only) still offers two.
+    const old = open(BLOCK, { report: async () => ({}) });
+    expect(old.querySelectorAll(".langs button").length).toBe(2);
+  });
+});

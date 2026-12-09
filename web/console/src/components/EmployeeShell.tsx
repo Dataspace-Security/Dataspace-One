@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, NavLink, Route, Routes } from "react-router-dom";
+import { LanguagePicker, MyRequests } from "../pages/MyRequests";
+import { dirOf, t, usePortalLang } from "../lib/i18n";
 import { LogOut, ShieldCheck } from "lucide-react";
 import { api, ApiError, type SessionInfo } from "../lib/api";
 import { selfServiceApi } from "../lib/api-p4";
@@ -59,6 +61,19 @@ export function EmployeeShell({
   };
 
   const name = session.email.split("@")[0] ?? session.email;
+  const lang = usePortalLang((s) => s.lang);
+  // The page's language follows the portal's, for screen readers and
+  // hyphenation (WCAG 3.1.1); restored for whoever signs in next.
+  useEffect(() => {
+    const html = document.documentElement;
+    const before = { lang: html.lang, dir: html.dir };
+    html.lang = lang;
+    html.dir = dirOf(lang);
+    return () => {
+      html.lang = before.lang;
+      html.dir = before.dir;
+    };
+  }, [lang]);
 
   return (
     <div className="min-h-dvh bg-card">
@@ -77,18 +92,40 @@ export function EmployeeShell({
         </span>
         <span className="text-[15px] font-semibold max-sm:hidden">DSS ONE</span>
         <span aria-hidden="true" className="h-5 w-px bg-border max-sm:hidden" />
-        <span className="font-medium text-foreground-secondary">
-          My activity
-        </span>
-        <span className="ml-auto truncate text-[13px] text-muted-foreground max-sm:hidden">
+        {/* PRD 40: the portal's two pages and its language, in the
+            portal's own language. */}
+        <nav aria-label={t(lang, "portal.name")} lang={lang} dir={dirOf(lang)}>
+          <ul className="flex items-center gap-1">
+            {(
+              [
+                ["/my-activity", "nav.activity"],
+                ["/my-requests", "nav.requests"],
+              ] as const
+            ).map(([to, key]) => (
+              <li key={to}>
+                <NavLink
+                  to={to}
+                  className={({ isActive }) =>
+                    `rounded-md px-2 py-1 text-sm font-medium ${isActive ? "bg-muted text-foreground" : "text-foreground-secondary hover:text-foreground"}`
+                  }
+                >
+                  {t(lang, key)}
+                </NavLink>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <LanguagePicker />
+
+        <span className="ms-auto truncate text-[13px] text-muted-foreground max-sm:hidden">
           {organisation ?? ""}
         </span>
-        <ThemeToggle className="ml-auto size-[34px] max-lg:size-10 sm:ml-0" />
+        <ThemeToggle className="ms-auto size-[34px] max-lg:size-10 sm:ms-0" />
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <button
               type="button"
-              className="flex items-center gap-2 rounded-full py-0.5 pr-1 pl-0.5 hover:bg-muted"
+              className="flex items-center gap-2 rounded-full py-0.5 pe-1 ps-0.5 hover:bg-muted"
               aria-label={`Account: ${name}`}
               title={session.email}
             >
@@ -131,6 +168,10 @@ export function EmployeeShell({
                 employee
               />
             }
+          />
+          <Route
+            path="/my-requests"
+            element={<MyRequests onUnauthenticated={onSignedOut} />}
           />
           <Route path="*" element={<Navigate to="/my-activity" replace />} />
         </Routes>
