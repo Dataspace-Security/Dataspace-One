@@ -54,6 +54,8 @@ Decision records for the merge:
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | What you can actually do with it today, written for an admin/analyst/auditor rather than an engineer |
 | [docs/INTEGRATION_MAP.md](docs/INTEGRATION_MAP.md) | How the pillars connect — one observation's full journey, and which pillars share which underlying data |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Component map, deployment models, trust boundaries, scaling targets |
+| [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | STRIDE threats per component, the mitigation in code for each, what is left, and the secure development lifecycle (SAST, DAST, fuzzing, pen test) |
+| [docs/TESTING_GUIDE.md](docs/TESTING_GUIDE.md) | How to test each feature by hand, from setup to the expected result |
 | [docs/DETECTION.md](docs/DETECTION.md) | How sensitive data is found and scored; the Indian-identifier detector set |
 | [docs/POLICY_MODEL.md](docs/POLICY_MODEL.md) | Policy schema, evaluation order, conflict resolution |
 | [docs/AGENT_PROTOCOL.md](docs/AGENT_PROTOCOL.md) | Agent ↔ control-plane wire contract, enrollment, offline behaviour |

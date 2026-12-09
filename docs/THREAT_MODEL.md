@@ -104,11 +104,12 @@ packages, KEV, intel) ↔ control plane.
 | Practice | Where | Status |
 |---|---|---|
 | Design review | ADRs in `docs/adr/` for each trust change | In place |
+| Threat model review | The pull request template asks which trust-relevant areas a change touches; the `threat-model` job in `security.yml` warns on a pull request that changes migrations, the protocol, agent commands and sensors, connectors, parsers or access paths without updating this document | In place (warns, does not block) |
 | Code review | Pull requests | In place |
 | SAST | `go vet`, gosec and Semgrep (`.github/workflows/security.yml`). gosec blocks on every rule at medium severity and high confidence, plus the high-risk rules at medium confidence; each finding was fixed or carries `#nosec <rule> -- reason`. G304 (variable file paths) is excluded with its reason. Semgrep is report-only | Triage fixed clock-seeded recovery codes (1d4af050). Code-quality rules (G104 unchecked errors, G115 integer conversions) are in the report, not the gate |
 | DAST | OWASP ZAP baseline against staging when `STAGING_URL` is set (`.zap/baseline.conf` fails on missing security headers and cookie flags) | Unauthenticated baseline only; an authenticated scan is still to do |
 | Dependency scanning | `.github/workflows/vulnerabilities.yml` (govulncheck, npm audit) | In place |
-| Fuzzing of file parsers | CI fuzzes the manifest, safe extraction, signature verify and event intake. A review of integer conversions in parsers bounded PDF image sizes and CMap growth (bf37c474) | Partial: add fuzzing for the extractors (Office, PDF, archives) |
+| Fuzzing of file parsers | CI fuzzes the manifest, safe extraction, signature verify, event intake, and the content extractors: Office, OpenDocument and nested ZIP members, PDF text, fonts and CMaps, PDF images and fax wrapping, and the file sniffers (`internal/extract/fuzz_test.go`). A review of integer conversions in parsers bounded PDF image sizes and CMap growth (bf37c474) | In place; the first local runs (about 4.6 M inputs) found nothing |
 | Race detection | `go test -race` for store, ingest, collectors, verdict | In place |
 | Performance gate (Rule 21) | `TestAgentDecisionBudget`: inspection throughput, p95 latency and retained heap on the decision path, its own CI step | In place |
 | Penetration test | — | Gap: external test before each major release |
