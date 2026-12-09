@@ -252,6 +252,10 @@ not a hidden flag — regulators ask about it.
 
 ## 6. Trust boundaries
 
+The summary below is the design intent. The full threat model -- STRIDE per
+component, where each mitigation lives in code, and the risks accepted -- is
+[THREAT_MODEL.md](THREAT_MODEL.md), which is kept current with the code.
+
 | Boundary | Threat | Control |
 | --- | --- | --- |
 | Agent ↔ control plane | Impersonation, replay | mTLS with per-device certs issued at enrollment; short-lived, auto-rotated |

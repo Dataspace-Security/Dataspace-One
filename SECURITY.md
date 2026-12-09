@@ -28,6 +28,11 @@ the single class of bug this codebase treats as most severe; see
 and report a way to defeat any of those assertions as critical regardless of how it is
 reached.
 
+The threats this platform is designed against, the mitigation in code for each and the
+risks accepted on purpose are in [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md). A report
+that defeats a listed mitigation, or shows a "residual" risk is worse than stated there,
+is in scope.
+
 ## What to expect
 
 An acknowledgement within 5 business days, and a target of 90 days to a fix or a mitigation

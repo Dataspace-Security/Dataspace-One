@@ -99,7 +99,7 @@ jobs:
   fuzz:
     name: Fuzz
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -114,6 +114,12 @@ jobs:
         run: go test -run='^$' -fuzz=FuzzVerify -fuzztime=2m ./internal/patch/manifest/
       - name: Fuzz intake events
         run: go test -run='^$' -fuzz=FuzzIntakeEvent -fuzztime=2m ./e2e/
+      - name: Fuzz content extraction (Office, ZIP, PDF)
+        run: go test -run='^$' -fuzz='^FuzzText$' -fuzztime=2m ./internal/extract/
+      - name: Fuzz PDF images
+        run: go test -run='^$' -fuzz='^FuzzPDFImages$' -fuzztime=2m ./internal/extract/
+      - name: Fuzz file sniffers
+        run: go test -run='^$' -fuzz='^FuzzSniffers$' -fuzztime=1m ./internal/extract/
 
   # The agent ships to Windows and nobody on this team runs Windows daily. A
   # compile error in code that only builds under GOOS=windows is otherwise found

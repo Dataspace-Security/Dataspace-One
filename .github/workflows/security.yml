@@ -20,6 +20,51 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Threat model review (docs/THREAT_MODEL.md, "When to review"). On a pull
+  # request that touches a trust-relevant area -- migrations, the wire
+  # protocol and signed documents, agent commands and sensors, connectors,
+  # file parsers, roles -- without touching the threat model, this warns on
+  # the pull request and in the run summary. It does not fail the build: many
+  # such changes need no new row, and the reviewer decides (the pull request
+  # template asks the author to say which).
+  threat-model:
+    name: Threat model review
+    if: ${{ github.event_name == 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Check
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          changed=$(git diff --name-only "$BASE"...HEAD)
+          hits=$(printf '%s\n' "$changed" | grep -E \
+            -e '^internal/server/store/migrations/' \
+            -e '^internal/protocol/' \
+            -e '^internal/agent/(commands|remotesession|scripts|quarantine_glue|encrypt_glue|appcontrol_glue|opensock)' \
+            -e '^internal/agent/(collectors|appcontrol|quarantine|remote|isolation|scriptrun)/' \
+            -e '^internal/server/(rbac|agentpush|discovery|auth|oidc|saml|breakglass|pki|kms|secrets|webhooks|siem|ticketing|remote|tenancy|trust|cloud)/' \
+            -e '^internal/(extract|filecrypt|cdr)/' \
+            -e '^internal/server/api/(partners|support|organizations|authz|breakglass|agent_push|file_keys)' \
+            | grep -v '_test\.go$' || true)
+          if [ -z "$hits" ]; then
+            echo "No trust-relevant files changed." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if printf '%s\n' "$changed" | grep -qx 'docs/THREAT_MODEL.md'; then
+            echo "Trust-relevant files changed and docs/THREAT_MODEL.md was updated." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          {
+            echo "### Threat model review"
+            echo "These changes touch areas listed under \"When to review\" in docs/THREAT_MODEL.md, which this pull request does not update. Add or change a row there, or say in the pull request why none is needed."
+            echo
+            printf '%s\n' "$hits" | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "::warning file=docs/THREAT_MODEL.md::Trust-relevant files changed without a threat model update; see the run summary."
+
   # Go static analysis, blocking: every rule at medium severity and high
   # confidence or above is clean (2026-12-09); each remaining finding was
   # fixed or carries `#nosec <rule> -- reason`. G304 (reading a file whose
