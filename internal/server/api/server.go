@@ -131,6 +131,8 @@ type Server struct {
 	// automation files native tickets, runs playbooks and sends clean-up
 	// links (internal/server/automation).
 	automation *automation.Service
+	// workflows is the automation workflow engine (PRD 18, workflows.go).
+	workflows *automation.Workflows
 	// tamper is tamper protection and the uninstall codes (tamper.go). Nil on
 	// a deployment with no key encryption key; its Ready is nil-safe.
 	tamper *tamper.Service
@@ -402,6 +404,10 @@ type Options struct {
 	// main builds it so the same instance runs the worker; nil builds one
 	// here (tests), which acts when called but runs no worker.
 	Automation *automation.Service
+	// Workflows is the automation workflow engine (PRD 18). main builds it
+	// so the same instance runs the loop and receives events; nil builds one
+	// here (tests) whose loop nobody runs.
+	Workflows *automation.Workflows
 	// Patch is the Postgres-backed patch control plane. Nil when no patch
 	// repository directory is configured; the patch role is then structurally
 	// absent and the api role answers 503 on the /api/v1/patch routes.
@@ -564,6 +570,7 @@ func New(db *store.DB, opt Options) *Server {
 	if s.paymentProvider == nil {
 		s.paymentProvider = billing.Manual{}
 	}
+	s.setupWorkflows(opt.Workflows)
 	s.routes()
 
 	// Outermost first: a panic in authentication should still produce a 500
@@ -1314,6 +1321,21 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/ticketing/{name}/test", s.authenticated(s.handleTestTicketingDestination))
 	// Playbooks, clean-up tasks and the owner's no-account link (integrations.go).
 	s.integrationRoutes()
+
+	// Automation workflows (PRD 18): scheduled and event-driven workflows of
+	// catalogue actions with R0-R4 risk levels (workflows.go).
+	s.mux.Handle("GET /api/v1/workflows/catalogue", s.authenticated(s.handleWorkflowCatalogue))
+	s.mux.Handle("GET /api/v1/workflows", s.authenticated(s.handleListWorkflows))
+	s.mux.Handle("POST /api/v1/workflows", s.authenticated(s.handleCreateWorkflow))
+	s.mux.Handle("GET /api/v1/workflows/{id}", s.authenticated(s.handleGetWorkflow))
+	s.mux.Handle("POST /api/v1/workflows/{id}/versions", s.authenticated(s.handleWorkflowVersion))
+	s.mux.Handle("POST /api/v1/workflows/{id}/enable", s.authenticated(s.handleEnableWorkflow))
+	s.mux.Handle("POST /api/v1/workflows/{id}/disable", s.authenticated(s.handleDisableWorkflow))
+	s.mux.Handle("POST /api/v1/workflows/{id}/dry-run", s.authenticated(s.handleWorkflowDryRun))
+	s.mux.Handle("POST /api/v1/workflows/{id}/run", s.authenticated(s.handleRunWorkflow))
+	s.mux.Handle("POST /api/v1/workflows/{id}/versions/{version}/preauthorise", s.authenticated(s.handlePreauthoriseWorkflow))
+	s.mux.Handle("GET /api/v1/workflow-runs", s.authenticated(s.handleListWorkflowRuns))
+	s.mux.Handle("GET /api/v1/workflow-runs/{id}", s.authenticated(s.handleGetWorkflowRun))
 
 	// The console's command palette: one lookup across devices, users,
 	// incidents, policies and datasets. Every role, scoped inside the handler.
