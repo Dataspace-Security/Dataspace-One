@@ -398,6 +398,7 @@ func New(opt Options) (*Agent, error) {
 	}
 	self = a
 	a.newOps(opt.Executable)
+	a.wirePolicyContext()
 	a.remote = newRemoteManager(a)
 	a.shim = verdict.New(verdict.Options{
 		Decider: shimDecider{a}, Log: opt.Log,

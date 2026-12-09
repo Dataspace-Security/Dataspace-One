@@ -221,6 +221,16 @@ func (s *Service) Document(ctx context.Context, tenantID, deviceID uuid.UUID) (p
 		}
 		doc.CodeKey = exceptioncode.DeviceKey(key, deviceID.String())
 	}
+	// The policy context (PRD 3.2): site, users' risk bands, compliance flags.
+	// A failure to read it leaves it out rather than withholding the whole
+	// document -- the isolation order and capability switches matter more,
+	// and the endpoint reads a missing context as unknown.
+	if c, err := s.db.DeviceContext(ctx, tenantID, deviceID, st.Now); err != nil {
+		s.log.Warn("itops: device context left out of the ops document", "tenant", tenantID,
+			"device", deviceID, "err", err)
+	} else {
+		doc.Context = &c
+	}
 	signer, err := s.signer(ctx, tenantID)
 	if err != nil {
 		return protocol.SignedOpsSettings{}, err

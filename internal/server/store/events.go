@@ -132,6 +132,15 @@ type IncomingEvent struct {
 	OS              string
 	OSVersion       string
 	Provenance      string
+
+	// Policy context and label lifecycle (PRD 3.2, 1.4; 0490, 0491).
+	// PolicyContext is the checked protocol.EventContext as JSON, nil for
+	// none; the label fields say what set Label and feed file_labels and
+	// label_history (RecordEventLabelTx).
+	PolicyContext      []byte
+	LabelSource        string
+	LabelRuleID        string
+	LabelInheritedFrom string
 }
 
 // ScoreFunc computes a risk score once the incident.s running event count is
@@ -253,6 +262,9 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 		res.Accepted = true
 
 		if err := keepTranscript(ctx, tx, tenantID, res.EventUUID, ev); err != nil {
+			return err
+		}
+		if err := afterEventInsert(ctx, tx, tenantID, res.EventUUID, ev); err != nil {
 			return err
 		}
 

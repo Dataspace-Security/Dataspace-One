@@ -108,6 +108,12 @@ type OpsSettings struct {
 	// listens on Port and serves package bytes to the site's other devices
 	// over mutual TLS. Nil: not a relay, nothing listens.
 	Relay *RelaySettings `json:"relay,omitempty"`
+
+	// Context is what the server knows about this device and its users for
+	// the policy context conditions (PRD 3.2): site, users' risk bands,
+	// compliance flags. Nil from a server that predates them; the agent then
+	// treats every such fact as unknown.
+	Context *DeviceContext `json:"context,omitempty"`
 }
 
 // RelaySettings is one device's relay assignment.
