@@ -124,6 +124,7 @@ import {
   PageTabsList,
   PageTabsTrigger,
 } from "./pageTabs";
+import { incidentIsOpen } from "../lib/incidentLifecycle";
 
 /** Names only, as on the Devices page (the shares are on Rollout). */
 // Ring 0 is "pilot", as the pin dialog, Rollout and the server (rollout.RingName) call it.
@@ -355,7 +356,7 @@ export function DeviceDetail({
       label: "Incidents",
       count:
         incidents.data && !incidents.data.forbidden
-          ? incidents.data.value.filter((i) => i.status !== "resolved").length
+          ? incidents.data.value.filter((i) => incidentIsOpen(i.status)).length
           : undefined,
     },
     ...(holdsPatcher && !retired
@@ -1605,7 +1606,7 @@ function KpiCards({
 
   const open =
     incidents && !incidents.forbidden
-      ? incidents.value.filter((i) => i.status !== "resolved")
+      ? incidents.value.filter((i) => incidentIsOpen(i.status))
       : undefined;
   const worst = open?.length
     ? open.reduce((a, b) => (b.risk_score > a.risk_score ? b : a))
@@ -2287,7 +2288,7 @@ function IncidentsTab({
     incidents && !incidents.forbidden
       ? [...incidents.value].sort(
           (a, b) =>
-            Number(a.status === "resolved") - Number(b.status === "resolved") ||
+            Number(!incidentIsOpen(a.status)) - Number(!incidentIsOpen(b.status)) ||
             b.risk_score - a.risk_score,
         )
       : undefined;

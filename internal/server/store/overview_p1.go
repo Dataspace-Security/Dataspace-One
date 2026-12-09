@@ -117,7 +117,7 @@ func (db *DB) fillOverviewSeries(ctx context.Context, tenantID uuid.UUID, now ti
 			         filter (where resolved_at <= $2),
 			       count(*) filter (where resolved_at > $2)
 			from incidents
-			where status = 'resolved' and resolved_at is not null
+			where status in ('resolved', 'closed') and resolved_at is not null
 			  and resolved_at > $1 and resolved_at <= $3`,
 			prevSince, since, now).Scan(&cur, &prev, &resolved); err != nil {
 			return err
@@ -131,7 +131,7 @@ func (db *DB) fillOverviewSeries(ctx context.Context, tenantID uuid.UUID, now ti
 			       percentile_cont(0.5) within group (
 			         order by extract(epoch from (resolved_at - first_seen)) / 3600.0)
 			from incidents
-			where status = 'resolved' and resolved_at > $1 and resolved_at <= $2
+			where status in ('resolved', 'closed') and resolved_at > $1 and resolved_at <= $2
 			group by age`,
 			since, now, bucket)
 		if err != nil {
@@ -292,8 +292,8 @@ func (db *DB) PostureInputs(ctx context.Context, tenantID uuid.UUID, now time.Ti
 		return tx.QueryRow(ctx, `
 			select (select count(*) from policies where enabled),
 			       (select count(*) from policies where enabled and stage = 'enforce'),
-			       (select count(*) from incidents where status <> 'resolved'),
-			       (select count(*) from incidents where status <> 'resolved' and sla_due_at < $1)`,
+			       (select count(*) from incidents where status not in ('resolved', 'closed')),
+			       (select count(*) from incidents where status not in ('resolved', 'closed') and sla_due_at < $1)`,
 			now).Scan(&c.PoliciesEnabled, &c.PoliciesEnforcing, &c.IncidentsOpen, &c.IncidentsLate)
 	})
 	if err != nil {

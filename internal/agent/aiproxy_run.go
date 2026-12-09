@@ -42,6 +42,7 @@ func (a *Agent) judgeAICall(host string, body []byte) (bool, string) {
 		OccurredAt:  time.Now(),
 		Inline:      []byte(aiproxy.PromptText(body)),
 		Destination: collector.Destination{Kind: "ai_api", Domain: host},
+		Source:      "ai_proxy",
 	}
 	if a.ops != nil {
 		if _, _, isolated := a.ops.Isolated(); isolated {

@@ -187,9 +187,20 @@ type sentinelEvent struct {
 	// an event that only names a claimed mailbox must not surface that
 	// address as who did it.
 	UnverifiedMailbox string `json:"UnverifiedMailbox,omitempty"`
-	SourceHost        string `json:"SourceHost"`
-	Vendor            string `json:"Vendor"`
-	Product           string `json:"Product"`
+	// The common envelope (PRD 50). EventSeverity is the event's own
+	// severity word; Severity above is CEF's 0-10 number from the risk
+	// score, kept as it was for rules already written against it.
+	CorrelationId   string `json:"CorrelationId,omitempty"`
+	EventSeverity   string `json:"EventSeverity,omitempty"`
+	SourceComponent string `json:"SourceComponent,omitempty"`
+	Os              string `json:"Os,omitempty"`
+	OsVersion       string `json:"OsVersion,omitempty"`
+	Provenance      string `json:"Provenance,omitempty"`
+	AgentVersion    string `json:"AgentVersion,omitempty"`
+	EnvelopeSchema  int    `json:"EnvelopeSchema,omitempty"`
+	SourceHost      string `json:"SourceHost"`
+	Vendor          string `json:"Vendor"`
+	Product         string `json:"Product"`
 }
 
 // sentinelIncident is one row of DSSOneIncidents_CL: an incident's state at
@@ -236,7 +247,10 @@ func (s *sentinelSink) Send(ctx context.Context, host string, events []store.Eve
 			RiskScore: e.RiskScore, Severity: Severity(e.RiskScore), Detectors: det,
 			DestinationKind: e.DestinationKind, DestinationDetail: e.DestinationDetail,
 			UnverifiedMailbox: e.UnverifiedMailbox,
-			SourceHost:        host, Vendor: Vendor, Product: Product,
+			CorrelationId:     e.CorrelationID, EventSeverity: e.Severity,
+			SourceComponent: e.SourceComponent, Os: e.OS, OsVersion: e.OSVersion,
+			Provenance: e.Provenance, AgentVersion: e.AgentVersion, EnvelopeSchema: e.EnvelopeSchema,
+			SourceHost: host, Vendor: Vendor, Product: Product,
 		}
 		if e.IncidentID != nil {
 			r.IncidentId = e.IncidentID.String()

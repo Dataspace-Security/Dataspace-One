@@ -228,7 +228,10 @@ func (db *DB) EventsAfter(ctx context.Context, tenantID uuid.UUID, after time.Ti
 			       risk_factors,
 			       coalesce(destination_kind, ''), coalesce(destination_detail, ''),
 			       coalesce(destination_vid, ''), coalesce(destination_pid, ''),
-			       coalesce(unverified_mailbox, '')
+			       coalesce(unverified_mailbox, ''),
+			       coalesce(envelope_schema, 0), coalesce(correlation_id, ''), coalesce(severity, ''),
+			       coalesce(source_component, ''), coalesce(os, ''), coalesce(os_version, ''),
+			       provenance, coalesce(agent_version, ''), policy_version
 			from events
 			where (received_at, id) > ($1, coalesce($2::uuid, '00000000-0000-0000-0000-000000000000'::uuid))
 			  and received_at <= now() - $3::interval
@@ -247,7 +250,13 @@ func (db *DB) EventsAfter(ctx context.Context, tenantID uuid.UUID, after time.Ti
 				&e.ObjectPath, &e.Label, &e.Matches, &e.Datasets, &e.Verdict, &e.Enforced,
 				&e.RiskScore, &e.RiskFactors,
 				&e.DestinationKind, &e.DestinationDetail,
-				&e.DestinationVID, &e.DestinationPID, &e.UnverifiedMailbox); err != nil {
+				&e.DestinationVID, &e.DestinationPID, &e.UnverifiedMailbox,
+				// The common envelope (PRD 50): a SIEM correlating our
+				// events needs the action id, severity, source and OS as
+				// much as the console does.
+				&e.EnvelopeSchema, &e.CorrelationID, &e.Severity, &e.SourceComponent,
+				&e.OS, &e.OSVersion, &e.Provenance, &e.AgentVersion,
+				&e.PolicyVersion); err != nil {
 				return err
 			}
 			out = append(out, e)

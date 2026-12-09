@@ -210,10 +210,11 @@ func (in siemInbound) incidentUpdate(req siemInboundRequest) {
 	}
 	// Everything is checked before anything is written, so a refused request
 	// changes nothing and a SIEM that retries on 4xx repeats no partial work.
+	//
+	// "closed" used to be read as "resolved". It is a status of its own now
+	// (PRD 51): a SIEM that closes a case resolves it, if it was still open,
+	// and closes it, so its verdict is final here too.
 	status := req.Status
-	if status == "closed" {
-		status = "resolved"
-	}
 	note := strings.TrimSpace(req.Note)
 	email := strings.TrimSpace(req.AssigneeEmail)
 	if status == "" && email == "" && note == "" {
@@ -221,22 +222,20 @@ func (in siemInbound) incidentUpdate(req siemInboundRequest) {
 		return
 	}
 	resolution := req.Resolution
-	switch status {
-	case "", "new", "investigating", "waiting":
+	switch {
+	case status == "" || store.IncidentOpen(status):
 		if resolution != "" {
-			writeError(in.w, in.r, http.StatusBadRequest, "a resolution goes with status resolved")
+			writeError(in.w, in.r, http.StatusBadRequest, "a resolution goes with status resolved or closed")
 			return
 		}
-	case "resolved":
-		if resolution == "" {
-			resolution = "true_positive"
-		}
-		if resolution != "true_positive" && resolution != "false_positive" && resolution != "accepted_risk" {
+	case status == store.IncidentResolved || status == store.IncidentClosed:
+		if resolution != "" && !validResolutions[resolution] {
 			writeError(in.w, in.r, http.StatusBadRequest, "resolution must be true_positive, false_positive or accepted_risk")
 			return
 		}
 	default:
-		writeError(in.w, in.r, http.StatusBadRequest, "status must be new, investigating, waiting or resolved")
+		writeError(in.w, in.r, http.StatusBadRequest,
+			"status must be new, triaged, investigating, waiting, escalated, resolved or closed")
 		return
 	}
 	if utf8.RuneCountInString(note) > siemTextMax {
@@ -248,7 +247,8 @@ func (in siemInbound) incidentUpdate(req siemInboundRequest) {
 		return
 	}
 	ctx := in.r.Context()
-	if _, err := in.s.db.GetIncident(ctx, p.TenantID, id); err != nil {
+	current, err := in.s.db.GetIncident(ctx, p.TenantID, id)
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, store.ErrIncidentNotFound) {
 			writeError(in.w, in.r, http.StatusNotFound, "incident not found")
 			return
@@ -275,22 +275,54 @@ func (in siemInbound) incidentUpdate(req siemInboundRequest) {
 		in.audit(p, "incident.assign", "incident", id.String(), map[string]any{"assigned_to": assignee.ID.String()})
 		applied["assigned_to"] = assignee.Email
 	}
-	switch status {
-	case "new", "investigating", "waiting":
-		if err := in.s.db.SetIncidentStatusIf(ctx, p.TenantID, id, status, store.IncidentPrecondition{}); err != nil {
+	// The same transition table the console is held to: a SIEM cannot move
+	// a case anywhere an analyst could not (409 invalid_transition).
+	change := store.IncidentChange{Actor: in.author()}
+	if email != "" && (current.Status == store.IncidentNew || current.Status == store.IncidentTriaged) {
+		// The assignment above moved it to investigating.
+		current.Status = store.IncidentInvestigating
+	}
+	switch {
+	case store.IncidentOpen(status):
+		if err := in.s.db.SetIncidentStatusAs(ctx, p.TenantID, id, status, change, store.IncidentPrecondition{}); err != nil {
 			in.s.writeIncidentWriteError(in.w, in.r, err)
 			return
 		}
 		in.audit(p, "incident.status", "incident", id.String(), map[string]any{"status": status})
 		applied["status"] = status
-	case "resolved":
-		if err := in.s.db.ResolveIncidentAs(ctx, p.TenantID, id, store.Resolution{Resolution: resolution}, p.UserID); err != nil {
-			in.s.writeIncidentWriteError(in.w, in.r, err)
-			return
+	case status == store.IncidentResolved || status == store.IncidentClosed:
+		// Resolve when the case is still open, or when it is resolved and the
+		// SIEM names a different verdict. "resolved" sent for a closed case
+		// is passed to ResolveIncidentAs too, which refuses it with the
+		// transition table's reason: a closed verdict changes only by
+		// reopening. "closed" sent for a closed case resolves nothing and
+		// closes nothing -- a retried request is harmless.
+		needResolve := store.IncidentOpen(current.Status) ||
+			(current.Status == store.IncidentResolved && resolution != "" &&
+				(current.Resolution == nil || *current.Resolution != resolution)) ||
+			(status == store.IncidentResolved && current.Status == store.IncidentClosed)
+		if needResolve {
+			if resolution == "" {
+				resolution = "true_positive"
+			}
+			if err := in.s.db.ResolveIncidentAs(ctx, p.TenantID, id,
+				store.Resolution{Resolution: resolution, Change: change}, p.UserID); err != nil {
+				in.s.writeIncidentWriteError(in.w, in.r, err)
+				return
+			}
+			in.audit(p, "incident.resolve", "incident", id.String(), map[string]any{"resolution": resolution})
+			in.s.emitIncidentResolved(in.r, p, id, resolution)
+			applied["resolution"] = resolution
 		}
-		in.audit(p, "incident.resolve", "incident", id.String(), map[string]any{"resolution": resolution})
-		in.s.emitIncidentResolved(in.r, p, id, resolution)
-		applied["status"], applied["resolution"] = "resolved", resolution
+		applied["status"] = store.IncidentResolved
+		if status == store.IncidentClosed {
+			if err := in.s.db.SetIncidentStatusAs(ctx, p.TenantID, id, store.IncidentClosed, change, store.IncidentPrecondition{}); err != nil {
+				in.s.writeIncidentWriteError(in.w, in.r, err)
+				return
+			}
+			in.audit(p, "incident.status", "incident", id.String(), map[string]any{"status": store.IncidentClosed})
+			applied["status"] = store.IncidentClosed
+		}
 	}
 	if note != "" {
 		if err := in.s.db.AddSystemIncidentNote(ctx, p.TenantID, id, in.author(), note); err != nil {

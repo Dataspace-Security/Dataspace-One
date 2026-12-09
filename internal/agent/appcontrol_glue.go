@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/appcontrol"
+	"github.com/dataspace-security/dssone/internal/agent/decision"
 	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/google/uuid"
 )
@@ -50,9 +51,11 @@ func (a *Agent) appLaunchEvent(h appcontrol.Hit, pid int32, blocked bool) protoc
 	return protocol.Event{
 		Schema: protocol.Schema, EventID: id.String(), DeviceID: a.id.DeviceID,
 		OccurredAt: time.Now().UTC(), Channel: "app_launch", Operation: "exec",
-		Actor:   protocol.Actor{User: procUser(pid), Process: fmt.Sprintf("pid %d (app-control rule %s by %s)", pid, h.RuleID, h.Match)},
-		Object:  protocol.Object{Path: h.Path, Size: h.Size, SHA256: h.SHA256},
-		Verdict: protocol.VerdictSummary{Action: action, Enforced: blocked},
+		CorrelationID: id.String(), SourceComponent: "app_control", OS: decision.AgentOS(),
+		Provenance: protocol.ProvenanceObserved,
+		Actor:      protocol.Actor{User: procUser(pid), Process: fmt.Sprintf("pid %d (app-control rule %s by %s)", pid, h.RuleID, h.Match)},
+		Object:     protocol.Object{Path: h.Path, Size: h.Size, SHA256: h.SHA256},
+		Verdict:    protocol.VerdictSummary{Action: action, Enforced: blocked},
 	}
 }
 

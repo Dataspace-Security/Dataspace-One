@@ -35,9 +35,7 @@ func (s *Server) handleListIncidents(w http.ResponseWriter, r *http.Request) {
 	}
 
 	status := r.URL.Query().Get("status")
-	switch status {
-	case "", "open", "new", "investigating", "waiting", "resolved":
-	default:
+	if status != "" && status != "open" && !store.IsIncidentStatus(status) {
 		writeError(w, r, http.StatusBadRequest, "unknown status filter")
 		return
 	}
@@ -91,6 +89,8 @@ type resolveRequest struct {
 	// ExpectedStatus is the status the console last saw, optional; a
 	// mismatch is 409, so a stale tab cannot overwrite a colleague's verdict.
 	ExpectedStatus string `json:"expected_status"`
+	// Reason is the analyst's own words for the status history, optional.
+	Reason string `json:"reason"`
 }
 
 // handleResolveIncident closes an incident with an analyst's verdict.
@@ -135,6 +135,7 @@ func (s *Server) handleResolveIncident(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.db.ResolveIncidentAs(r.Context(), p.TenantID, incidentID, store.Resolution{
 		Resolution: req.Resolution, FPDetector: detector, FPCause: cause, Expect: pc,
+		Change: store.IncidentChange{Reason: req.Reason},
 	}, p.UserID); err != nil {
 		s.writeIncidentWriteError(w, r, err)
 		return

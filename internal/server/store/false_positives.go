@@ -192,7 +192,7 @@ func (db *DB) PurgeEmployeeReportsBefore(ctx context.Context, tenantID uuid.UUID
 					) e
 					join incidents i on i.tenant_id = e.tenant_id and i.id = e.incident_id
 					where e.tenant_id = f.tenant_id and e.event_id = f.event_id
-					  and e.device_id = f.device_id and i.status <> 'resolved')
+					  and e.device_id = f.device_id and i.status not in ('resolved', 'closed'))
 				order by f.reported_at
 				limit $3
 				for update of f skip locked

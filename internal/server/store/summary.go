@@ -74,8 +74,8 @@ func (db *DB) summaryOver(ctx context.Context, tenantID uuid.UUID, now time.Time
 			  (select count(*) from devices where last_seen_at > $1 and retired_at is null),
 			  (select count(*) from incidents where status = 'new'),
 			  (select count(*) from incidents where status in ('investigating', 'waiting')),
-			  (select count(*) from incidents where status = 'resolved' and resolved_at > $2),
-			  (select count(*) from incidents where status <> 'resolved' and sla_due_at < $3),
+			  (select count(*) from incidents where status in ('resolved', 'closed') and resolved_at > $2),
+			  (select count(*) from incidents where status not in ('resolved', 'closed') and sla_due_at < $3),
 			  (select count(*) from events where occurred_at > $4),
 			  (select count(*) from events where occurred_at > $4 and verdict in ('block','quarantine')),
 			(select count(*) from events where occurred_at > $4 and enforced),
@@ -100,7 +100,7 @@ func (db *DB) summaryOver(ctx context.Context, tenantID uuid.UUID, now time.Time
 			       end as band,
 			       count(*)
 			from incidents
-			where status <> 'resolved'
+			where status not in ('resolved', 'closed')
 			group by band`)
 		if err != nil {
 			return err

@@ -168,9 +168,11 @@ func incidentMissOrChanged(ctx context.Context, tx pgx.Tx, incidentID uuid.UUID,
 
 // AssignIncident gives an incident an owner, or clears it when to is nil.
 //
-// Assigning also moves a new incident to investigating. An incident with an
-// owner that still reads "new" is a queue that lies to the next analyst who
-// looks at it.
+// Assigning also moves a new or triaged incident to investigating: in the
+// PRD's lifecycle Assigned is the step before Investigating, and here it is a
+// field rather than a status (0451), so the status moves on with it. An
+// incident with an owner that still reads "new" is a queue that lies to the
+// next analyst who looks at it.
 func (db *DB) AssignIncident(ctx context.Context, tenantID, incidentID uuid.UUID, to *uuid.UUID) error {
 	return db.AssignIncidentIf(ctx, tenantID, incidentID, to, IncidentPrecondition{})
 }
@@ -184,7 +186,7 @@ func (db *DB) AssignIncidentIf(ctx context.Context, tenantID, incidentID uuid.UU
 			update incidents
 			set assigned_to = $2::uuid,
 			    status = case
-			        when $2::uuid is not null and status = 'new' then 'investigating'
+			        when $2::uuid is not null and status in ('new', 'triaged') then 'investigating'
 			        else status
 			    end,
 			    updated_at = now()
@@ -199,10 +201,10 @@ func (db *DB) AssignIncidentIf(ctx context.Context, tenantID, incidentID uuid.UU
 	})
 }
 
-// SetIncidentStatus moves an incident between new, investigating and
-// waiting (on someone outside the security team).
+// SetIncidentStatus moves an incident along its lifecycle to any status but
+// resolved (incidentTransitions).
 //
-// Resolution is deliberately not reachable here: closing a case requires a
+// Resolution is deliberately not reachable here: resolving a case requires a
 // resolution, and ResolveIncident is the only way to set one. A status field
 // that can reach 'resolved' with resolution left null would make every
 // false-positive-rate number in the compliance reporting wrong.
@@ -210,31 +212,14 @@ func (db *DB) SetIncidentStatus(ctx context.Context, tenantID, incidentID uuid.U
 	return db.SetIncidentStatusIf(ctx, tenantID, incidentID, status, IncidentPrecondition{})
 }
 
-// SetIncidentStatusIf is SetIncidentStatus with a precondition. Setting a
-// status clears a resolution, so a tab that last saw the incident open and
-// sends "waiting" after someone else resolved it would silently reopen the
+// SetIncidentStatusIf is SetIncidentStatus with a precondition. Reopening a
+// case clears its resolution, so a tab that last saw the incident open and
+// sends "waiting" after someone else resolved it must not silently reopen the
 // case and erase its verdict; with pc.Status set, that write is refused with
-// *ErrIncidentChanged instead.
+// *ErrIncidentChanged instead. A move the lifecycle does not allow is refused
+// with *ErrIncidentTransition.
 func (db *DB) SetIncidentStatusIf(ctx context.Context, tenantID, incidentID uuid.UUID, status string, pc IncidentPrecondition) error {
-	if status != "new" && status != "investigating" && status != "waiting" {
-		return fmt.Errorf("store: %q is not a status this call may set", status)
-	}
-	cond, extra := pc.where(3)
-	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
-			update incidents
-			set status = $2, resolution = null, resolved_by = null, resolved_at = null,
-			    fp_detector = null, fp_cause = null,
-			    updated_at = now()
-			where id = $1`+cond, append([]any{incidentID, status}, extra...)...)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return incidentMissOrChanged(ctx, tx, incidentID, pc)
-		}
-		return nil
-	})
+	return db.SetIncidentStatusAs(ctx, tenantID, incidentID, status, IncidentChange{}, pc)
 }
 
 // --- Evidence -------------------------------------------------------------

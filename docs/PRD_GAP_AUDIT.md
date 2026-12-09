@@ -27,7 +27,7 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 | 6 Patch record | CVEs, reboot requirement and declared recovery method are not in the signed package record |
 | 33 Coverage | No active network discovery scan (passive ARP only); SCCM and DHCP only through CSV |
 | 34 Mass rollout | No PAC proxy support; no Ansible |
-| 50 Event envelope | Missing correlation ID, severity, source component, OS, provenance |
+| ~~50 Event envelope~~ | ~~Missing correlation ID, severity, source component, OS, provenance~~ Closed: see below |
 | Rule 21 / Part L | CPU and RSS budgets not gated in CI; NFR constants differ from Part L |
 | Rule 22 | AV/EDR coexistence not tested automatically; no published exclusion lists |
 | Rule 3 | Offline buffer is 500 MB but has no 7-day guarantee; low-priority events can be dropped when full |
@@ -41,7 +41,7 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 - 2.9 and 37: screen capture, Bluetooth and messaging apps are Linux only. No RDP clipboard, FTP/SFTP or VDI controls. No print-to-PDF handling.
 - 3.1 and 3.2 Policy: no conflict detection or scheduled activation. No time, business-hours, network, location, risk or device-compliance conditions.
 - 1.4 Classification: no inheritance, propagation, review or approval, expiry or history.
-- 4 and 5 Incidents and insider risk: no repeat-offender tracking or cross-channel correlation. Lifecycle lacks triaged, escalated, closed and reopened.
+- 4 and 5 Incidents and insider risk: no repeat-offender tracking or cross-channel correlation. ~~Lifecycle lacks triaged, escalated, closed and reopened.~~ (closed, see below)
 - 39 Discovery remediation: no bulk or dry-run, no move or delete-with-approval, no owner workflow, no undo.
 - 40 Self-service: no end-user request portal; no WCAG checks; Hindi coaching only.
 
@@ -90,3 +90,8 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 - Agent: tamper protection; durable spool; signed self-update with rollback.
 - Platform: tenant isolation with RLS and tests; hash-chained audit; SBOM and provenance; restore drill in CI.
 - Patch tests: duplicate and interrupted-install tests.
+
+## Closed since this audit
+
+- **50 Event envelope** (branch `worktree-agent-af5b5d1809ee1abec`). Protocol schema 2 adds `correlation_id`, `severity`, `source_component`, `os`, `os_version` and `provenance` to `protocol.Event`. The agent sets one correlation id per user action (`agent/decision/correlate.go`: same channel, operation, user, process and destination within a 10 s idle gap and 5 min span, or the producer's own id), stamps the collector or channel as the source, and its OS. Ingest keeps schema 0/1 events working, derives severity from verdict and label (raised to the risk band; a policy's configured severity wins), refuses an agent's `admin_entered`, and fills the OS from the device record (migration 0450, indexed correlation id). Carried to the console (event detail, "one of N events in this action" on the event and incident views, `GET /api/v1/correlations/{id}/events`), CEF, Sentinel (new columns in `deploy/sentinel`), Splunk, LogScale and the webhook sink, the log lake, and the `incident.created` webhook.
+- **51 Incident lifecycle** (same branch). Statuses `triaged`, `escalated` and `closed` added beside `new`, `investigating`, `waiting` and `resolved` (migration 0451). Assigned stays a field (`assigned_to`), not a status: assigning a new or triaged incident moves it to investigating. One server-side transition table (`store/incident_lifecycle.go`) governs the console, bulk, SIEM inbound and ticket paths; a refused move is 409 `invalid_transition` with the allowed moves. Reopening (resolved or closed back to an open status, by an analyst, a new event or a SIEM alert) increments `reopen_count` and is marked on the history row. `incident_status_history` records every transition with actor and reason (trigger, append-only). A closed false positive keeps its resolution and tuning note (`fp_detector`, `fp_cause`) and still feeds the tuning view. Console: new status tabs and filters, a status menu driven by the server's allowed moves, and a status history card.
