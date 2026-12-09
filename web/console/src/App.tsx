@@ -53,6 +53,7 @@ import { Billing } from "./pages/Billing";
 import { Members } from "./pages/Members";
 import { Usage } from "./pages/Usage";
 import { Siem } from "./pages/Siem";
+import { EstateCoverage } from "./pages/EstateCoverage";
 import { MdmSettings } from "./pages/MdmSettings";
 import { ImagesSettings } from "./pages/ImagesSettings";
 import { CloudSettings } from "./pages/CloudSettings";
@@ -530,6 +531,16 @@ function Shell({
                 <Route
                   path="/enrollment"
                   element={<Navigate to="/devices/add" replace />}
+                />
+                {/* PRD 33: estate coverage and machines without the agent. */}
+                <Route
+                  path="/devices/coverage"
+                  element={
+                    <EstateCoverage
+                      session={session}
+                      onUnauthenticated={onSignedOut}
+                    />
+                  }
                 />
                 <Route
                   path="/devices/add"

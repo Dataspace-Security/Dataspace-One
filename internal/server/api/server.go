@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"github.com/dataspace-security/dssone/internal/server/discovery/cloud"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -124,6 +125,9 @@ type Server struct {
 	// workspace routes. Never nil: New builds one from the store and the
 	// mailer when none is given, so handlers call it unguarded.
 	notify *notify.Service
+	// cloudReader reads discovery sources (PRD 33); nil uses the providers'
+	// real hosts. Tests set it through SetCloudReader.
+	cloudReader *cloud.Reader
 	// automation files native tickets, runs playbooks and sends clean-up
 	// links (internal/server/automation).
 	automation *automation.Service
@@ -688,6 +692,16 @@ func (s *Server) routes() {
 	s.mux.Handle("DELETE /api/v1/mdm", s.authenticated(s.handleDeleteMDM))
 	s.mux.Handle("POST /api/v1/mdm/read", s.authenticated(s.handleReadMDM))
 	s.mux.Handle("GET /api/v1/mdm/unmanaged", s.authenticated(s.handleListMDMUnmanaged))
+	// PRD 33: unmanaged device discovery and coverage.
+	s.mux.Handle("GET /api/v1/discovery/estate", s.authenticated(s.handleDiscoveryEstate))
+	s.mux.Handle("GET /api/v1/discovery/assets", s.authenticated(s.handleListDiscovered))
+	s.mux.Handle("GET /api/v1/discovery/unmanaged.csv", s.authenticated(s.handleExportUnmanaged))
+	s.mux.Handle("POST /api/v1/discovery/import", s.authenticated(s.handleImportDiscovery))
+	s.mux.Handle("POST /api/v1/discovery/assets/{id}/state", s.authenticated(s.handleSetDiscoveredState))
+	s.mux.Handle("GET /api/v1/discovery/sources", s.authenticated(s.handleListDiscoverySources))
+	s.mux.Handle("PUT /api/v1/discovery/sources/{kind}", s.authenticated(s.handlePutDiscoverySource))
+	s.mux.Handle("POST /api/v1/discovery/sources/{kind}/read", s.authenticated(s.handleReadDiscoverySource))
+	s.mux.Handle("DELETE /api/v1/discovery/sources/{kind}", s.authenticated(s.handleDeleteDiscoverySource))
 	s.mux.Handle("GET /api/v1/images", s.authenticated(s.handleGetImages))
 	s.mux.Handle("PUT /api/v1/images", s.authenticated(s.handlePutImages))
 	s.mux.Handle("DELETE /api/v1/images", s.authenticated(s.handleDeleteImages))
@@ -1363,3 +1377,6 @@ func (s *Server) soleTenantSlug(ctx context.Context) string {
 	}
 	return slug
 }
+
+// SetCloudReader replaces the discovery source reader. Tests only.
+func (s *Server) SetCloudReader(r *cloud.Reader) { s.cloudReader = r }

@@ -258,6 +258,7 @@ export const SECTIONS: readonly NavSection[] = [
         requires: { product: "patcher" },
         locked: "Available with Patcher",
       },
+      { to: "/devices/coverage", label: "Coverage", icon: Shield },
       { to: "/software", label: "Software", icon: Package },
       { to: "/vulnerabilities", label: "Vulnerabilities", icon: Shield },
       {

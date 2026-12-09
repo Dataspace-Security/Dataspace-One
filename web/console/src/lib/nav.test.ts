@@ -169,6 +169,7 @@ describe("entitlements", () => {
     expect(itemState(item("/patches/needed"), {})).toBe("hidden");
     expect(visibleItems(section("devices"), {}).map((i) => i.to)).toEqual([
       "/devices",
+      "/devices/coverage",
       "/software",
       "/vulnerabilities",
       "/scripts",
