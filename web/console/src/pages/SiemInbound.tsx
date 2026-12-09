@@ -18,9 +18,12 @@ import { Notice } from "../components/ui";
  * server siem_inbound.go). The key is shown once, when it is made.
  */
 
-/** The API key name for a destination's inbound key (64 characters at most). */
+/**
+ * The API key name for a destination's inbound key. The server only lets a
+ * key post for the destination its name matches (siemInboundKeyName).
+ */
 export function inboundKeyName(destination: string): string {
-  return `siem-in-${destination}`.slice(0, 64);
+  return `siem-in-${destination}`;
 }
 
 /** Where the SIEM posts, on this console's origin. */
@@ -134,7 +137,17 @@ export function SiemInboundDialog({
         scopes: ["siem:inbound"],
         expires_in_days: 365,
       });
-      setToken(created.token);
+      // 202: the workspace asks a second person to approve an Admin-level
+      // account first; nothing was created, and the server says what to do.
+      const held = created as unknown as { token?: string; message?: string };
+      if (!held.token) {
+        setError(
+          held.message ??
+            "The key was not created. It may be waiting for approval under Change approvals.",
+        );
+        return;
+      }
+      setToken(held.token);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not create the key");
     } finally {
@@ -146,7 +159,10 @@ export function SiemInboundDialog({
     <Dialog
       open={open}
       onOpenChange={(o) => {
-        if (!o) setToken(undefined);
+        if (!o) {
+          setToken(undefined);
+          setError(undefined);
+        }
         onOpenChange(o);
       }}
     >

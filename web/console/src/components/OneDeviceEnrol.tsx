@@ -280,8 +280,13 @@ export function OneDeviceEnrol({
           : await commandText(),
       );
       setQrOpen(true);
-    } catch {
-      // commandText has already said why.
+    } catch (err) {
+      // commandText says why itself; the download link does not.
+      if (personal.length > 0) {
+        setError(
+          err instanceof Error ? err.message : "Could not create the code",
+        );
+      }
     }
   };
 
@@ -538,7 +543,7 @@ export function OneDeviceEnrol({
                   <Button
                     type="button"
                     onClick={() => void download()}
-                    disabled={!isAdmin || !shown}
+                    disabled={!isAdmin || (personal.length === 0 && !shown)}
                   >
                     <Download aria-hidden="true" />
                     Download installer
@@ -569,7 +574,7 @@ export function OneDeviceEnrol({
                       type="button"
                       intent="neutral"
                       onClick={() => void sendToDevice()}
-                      disabled={!shown}
+                      disabled={personal.length === 0 && !shown}
                     >
                       <QrCode aria-hidden="true" />
                       Send to device

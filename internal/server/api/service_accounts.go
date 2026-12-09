@@ -250,6 +250,10 @@ func (s *Server) handleCreateServiceAccountToken(w http.ResponseWriter, r *http.
 			scopes = append(scopes, sc)
 		}
 	}
+	if msg := siemInboundScopeAlone(scopes); msg != "" {
+		writeError(w, r, http.StatusBadRequest, msg)
+		return
+	}
 	// protection:disable is the standing grant that stands in for step-up on
 	// the emergency stop, tamper-off and the uninstall code reveal
 	// (requireProtectionStepUp). It means something only on an owner-role

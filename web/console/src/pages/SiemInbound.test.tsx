@@ -30,7 +30,6 @@ afterEach(() => {
 describe("SIEM inbound", () => {
   it("names the key and the address after the destination", () => {
     expect(inboundKeyName("soc")).toBe("siem-in-soc");
-    expect(inboundKeyName("x".repeat(80))).toHaveLength(64);
     expect(inboundURL("https://one.example.com/", "soc")).toBe(
       "https://one.example.com/api/v1/siem-inbound/soc",
     );
@@ -59,5 +58,20 @@ describe("SIEM inbound", () => {
     expect(
       screen.queryByRole("button", { name: "Create inbound key" }),
     ).toBeNull();
+  });
+
+  it("says why when the key waits for a second person's approval", async () => {
+    vi.spyOn(api, "createAPIKey").mockResolvedValue({
+      approval_id: "a1",
+      message: "needs another member of this workspace to approve it",
+    } as never);
+    render(
+      <SiemInboundDialog destination="soc" open onOpenChange={() => {}} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Create inbound key" }));
+    expect(await screen.findByText(/needs another member/)).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "Create inbound key" }),
+    ).toBeTruthy();
   });
 });

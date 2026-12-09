@@ -633,6 +633,7 @@ const CHANNEL_NAMES: Record<string, string> = {
   screenshot: "Screenshot",
   bluetooth: "Bluetooth",
   messaging: "Messaging app",
+  siem: "SIEM alert",
   usb: "USB",
   app_launch: "App launch",
 };

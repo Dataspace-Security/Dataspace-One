@@ -555,6 +555,10 @@ func (db *DB) RedeemRecoveryCode(ctx context.Context, tenantID, userID uuid.UUID
 // take it off the plan it pays for.
 var ErrNotOnTrial = errors.New("store: workspace is on a paid plan")
 
+// ErrTrialOpenEnded: the workspace is on a trial with no end date, so there
+// is nothing to extend, and giving it one would end an open-ended trial.
+var ErrTrialOpenEnded = errors.New("store: trial has no end date")
+
 // ExtendTrial gives a workspace on a trial (or one whose trial ended, or that
 // was cancelled) a trial ending days after the later of now and its current
 // trial end, and lifts the read-only state an ended trial or a cancellation
@@ -570,11 +574,21 @@ func (db *DB) ExtendTrial(ctx context.Context, tenantID uuid.UUID, days int, now
 		if was != "trial" && was != "cancelled" {
 			return ErrNotOnTrial
 		}
+		var open bool
+		if err := tx.QueryRow(ctx, `select trial_ends_at is null from tenants where id = $1`, tenantID).Scan(&open); err != nil {
+			return err
+		}
+		if open && was == "trial" {
+			return ErrTrialOpenEnded
+		}
+		// read_only_since stays only where dunning itself made the workspace
+		// read-only (step 4 on, the sweeper's rule above); an ended trial's or
+		// a cancellation's mark goes.
 		return tx.QueryRow(ctx, `
 			update tenants
 			set plan = 'trial',
-			    trial_ends_at = greatest(coalesce(trial_ends_at, $2), $2) + make_interval(days => $3),
-			    read_only_since = case when payment_failed_at is null then null else read_only_since end
+			    trial_ends_at = greatest(trial_ends_at, $2) + make_interval(days => $3),
+			    read_only_since = case when dunning_step >= 4 then read_only_since else null end
 			where id = $1
 			returning trial_ends_at`, tenantID, now, days).Scan(&end)
 	})

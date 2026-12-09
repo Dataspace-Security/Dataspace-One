@@ -117,6 +117,16 @@ func requiredScope(method, path string) (string, bool) {
 	return "", false
 }
 
+// siemInboundScopeAlone refuses siem:inbound beside any other scope. It
+// needs an Admin-level account (apiKeyRole), and a role is per account, so a
+// mixed key would carry that level onto the other scopes' paths.
+func siemInboundScopeAlone(scopes []string) string {
+	if slices.Contains(scopes, siemInboundScope) && len(scopes) > 1 {
+		return "siem:inbound cannot be combined with other scopes; mint a separate key"
+	}
+	return ""
+}
+
 // scopeAllows reports whether a token holding `scopes` may make the request.
 // No scopes is a legacy token: everything its role allows.
 func scopeAllows(scopes []string, method, path string) bool {
@@ -214,8 +224,8 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "name is required")
 		return
 	}
-	if len(req.Name) > 64 {
-		writeError(w, r, http.StatusBadRequest, "name is longer than 64 characters")
+	if len(req.Name) > 80 {
+		writeError(w, r, http.StatusBadRequest, "name is longer than 80 characters")
 		return
 	}
 	if len(req.Scopes) == 0 {
@@ -231,6 +241,10 @@ func (s *Server) handleCreateAPIKey(w http.ResponseWriter, r *http.Request) {
 		if !slices.Contains(scopes, sc) {
 			scopes = append(scopes, sc)
 		}
+	}
+	if msg := siemInboundScopeAlone(scopes); msg != "" {
+		writeError(w, r, http.StatusBadRequest, msg)
+		return
 	}
 
 	var expiresAt *time.Time
