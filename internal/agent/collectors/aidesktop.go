@@ -24,6 +24,14 @@ var DefaultAIDesktopProcesses = []string{
 	"ChatGPT.exe",
 	"Claude.exe",
 	"Copilot.exe",
+	// macOS (the app bundle's executable, as lsappinfo names it) and the
+	// Linux desktop clients, for the session helper there.
+	"ChatGPT",
+	"Claude",
+	"Copilot",
+	"Perplexity",
+	"claude-desktop",
+	"chatgpt-desktop",
 }
 
 // IsAIDesktopProcess reports whether process names a known AI desktop

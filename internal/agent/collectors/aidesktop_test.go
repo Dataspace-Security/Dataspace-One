@@ -43,7 +43,9 @@ func TestIsAIDesktopProcessRejectsOrdinaryApplications(t *testing.T) {
 // names: a substring match would let an unrelated or spoofed binary name
 // slip through the same list a real client sits on.
 func TestIsAIDesktopProcessDoesNotMatchOnASubstring(t *testing.T) {
-	cases := []string{"NotChatGPT.exe", "ChatGPT.exe.bak", "MyChatGPT.exe", "ChatGPT"}
+	// "ChatGPT" alone is the macOS app's executable and is on the list in its
+	// own right; these are near-misses of an entry, which must not match.
+	cases := []string{"NotChatGPT.exe", "ChatGPT.exe.bak", "MyChatGPT.exe", "ChatGPTHelper", "chatgpt-desktop-old"}
 	for _, c := range cases {
 		if IsAIDesktopProcess(c, DefaultAIDesktopProcesses) {
 			t.Errorf("IsAIDesktopProcess(%q, ...) = true, want false (substring match, not exact)", c)
@@ -74,6 +76,19 @@ func TestDefaultAIDesktopProcessesExcludesOfficeHosts(t *testing.T) {
 		if IsAIDesktopProcess(officeHost, DefaultAIDesktopProcesses) {
 			t.Errorf("%q is on the default AI-desktop-client list; it must not be -- "+
 				"see aidesktop.go's own comment on why", officeHost)
+		}
+	}
+}
+
+func TestDesktopAIAppsOnMacOSAndLinuxAreKnown(t *testing.T) {
+	for _, p := range []string{"ChatGPT", "Claude", "claude-desktop", "ChatGPT.exe"} {
+		if !IsAIDesktopProcess(p, DefaultAIDesktopProcesses) {
+			t.Errorf("%s not recognised", p)
+		}
+	}
+	for _, p := range []string{"gnome-text-editor", "TextEdit", ""} {
+		if IsAIDesktopProcess(p, DefaultAIDesktopProcesses) {
+			t.Errorf("%s recognised", p)
 		}
 	}
 }

@@ -3,76 +3,26 @@
 package main
 
 import (
-	"bytes"
+	"context"
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
-	"os/user"
-	"path/filepath"
-	"strconv"
 	"strings"
-	"syscall"
+
+	"github.com/dataspace-security/dssone/internal/desktop"
 )
 
-// desktopSession is a person's graphical session, as root finds it: the
-// account and the environment a window needs to appear there.
-type desktopSession struct {
-	user string
-	uid  int
-	env  []string
-}
-
-// findDesktop finds a signed-in person's graphical session: a process they
-// own whose environment names a display (X11 or Wayland).
-func findDesktop() (desktopSession, error) {
-	entries, err := os.ReadDir("/proc")
-	if err != nil {
-		return desktopSession{}, errNoDesktop
+// findDesktop is the first person signed in to a desktop.
+func findDesktop() (desktop.Session, error) {
+	if all := desktop.Sessions(); len(all) > 0 {
+		return all[0], nil
 	}
-	for _, e := range entries {
-		pid, err := strconv.Atoi(e.Name())
-		if err != nil {
-			continue
-		}
-		fi, err := os.Stat(filepath.Join("/proc", e.Name()))
-		if err != nil {
-			continue
-		}
-		st, ok := fi.Sys().(*syscall.Stat_t)
-		if !ok || st.Uid < 1000 || st.Uid == 65534 {
-			continue
-		}
-		raw, err := os.ReadFile(filepath.Join("/proc", strconv.Itoa(pid), "environ"))
-		if err != nil {
-			continue
-		}
-		var env []string
-		display := false
-		for _, kv := range bytes.Split(raw, []byte{0}) {
-			s := string(kv)
-			for _, k := range []string{"DISPLAY=", "WAYLAND_DISPLAY=", "XAUTHORITY=", "XDG_RUNTIME_DIR=", "DBUS_SESSION_BUS_ADDRESS="} {
-				if strings.HasPrefix(s, k) {
-					env = append(env, s)
-					display = display || k == "DISPLAY=" || k == "WAYLAND_DISPLAY="
-				}
-			}
-		}
-		if !display {
-			continue
-		}
-		u, err := user.LookupId(strconv.Itoa(int(st.Uid)))
-		if err != nil {
-			continue
-		}
-		return desktopSession{user: u.Username, uid: int(st.Uid), env: env}, nil
-	}
-	return desktopSession{}, errNoDesktop
+	return desktop.Session{}, errNoDesktop
 }
 
 // dialog runs zenity or kdialog; as is the person to run it as (root asks
 // in their session), "" for this process.
-func dialog(as *desktopSession, ask bool, title, text string) (string, error) {
+func dialog(as *desktop.Session, ask bool, title, text string) (string, error) {
 	var cmds [][]string
 	if ask {
 		cmds = [][]string{
@@ -92,10 +42,7 @@ func dialog(as *desktopSession, ask bool, title, text string) (string, error) {
 		}
 		var cmd *exec.Cmd
 		if as != nil {
-			argv := append([]string{"-u", as.user, "--", "env"}, as.env...)
-			argv = append(argv, path)
-			argv = append(argv, c[1:]...)
-			cmd = exec.Command("/usr/sbin/runuser", argv...) // #nosec G204 -- a fixed dialog program run as the session's own user
+			cmd = as.Command(context.Background(), append([]string{path}, c[1:]...)...)
 		} else {
 			cmd = exec.Command(path, c[1:]...) // #nosec G204 -- a fixed dialog program
 		}
