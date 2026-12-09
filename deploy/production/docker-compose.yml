@@ -108,6 +108,11 @@ services:
       # DLP_OBJECTSTORE_S3_BUCKET: dssone
       # DLP_OBJECTSTORE_S3_ACCESS_KEY_ID_FILE: /run/secrets/objectstore_access_key_id
       # DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY_FILE: /run/secrets/objectstore_secret_access_key
+      # A platform that links an S3-compatible service (Temps) already sets
+      # AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, S3_ENDPOINT and BLOB_REGION;
+      # the server uses those when the DLP_ names above are unset. A new
+      # self-hosted store has no bucket: this creates it at startup.
+      # DLP_OBJECTSTORE_S3_CREATE_BUCKET: "true"
       # DLP_LAKE_ENABLED: "true"
       # DLP_LAKE_MODE: mirror   # mirror (default) | tiered, see ADR-0014
     secrets:
