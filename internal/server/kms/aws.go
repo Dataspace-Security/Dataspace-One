@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/dataspace-security/dssone/internal/server/breaker"
 	"io"
 	"net"
 	"net/http"
@@ -84,10 +85,10 @@ func NewAWS(cfg AWSConfig) (*AWS, error) {
 		cfg:  cfg,
 		host: host,
 		http: &http.Client{
-			Transport: &http.Transport{
+			Transport: breaker.Default.Transport("kms", &http.Transport{
 				MaxIdleConnsPerHost: 4,
 				IdleConnTimeout:     90 * time.Second,
-			},
+			}),
 		},
 	}, nil
 }

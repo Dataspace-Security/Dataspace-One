@@ -10,7 +10,11 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"github.com/dataspace-security/dssone/internal/server/breaker"
 	"github.com/dataspace-security/dssone/internal/server/discovery/cloud"
+	"github.com/dataspace-security/dssone/internal/server/flags"
+	"github.com/dataspace-security/dssone/internal/server/jobs"
+	"github.com/dataspace-security/dssone/internal/server/logring"
 	"io/fs"
 	"log/slog"
 	"net/http"
@@ -278,6 +282,16 @@ type Server struct {
 	objectStoreBackend string
 	objectStoreBucket  string
 
+	// Control-plane reliability (PRD 23-24, 46): the metrics registry for the
+	// middleware counters, operator feature flags, the durable job runner,
+	// the outbound circuit breakers and the recent-log ring the support
+	// bundle reads. Each has a working default from New.
+	metricsReg *metrics.Registry
+	flags      *flags.Service
+	jobs       *jobs.Runner
+	breakers   *breaker.Registry
+	logRing    *logring.Ring
+
 	log    *slog.Logger
 	mux    *http.ServeMux
 	handle http.Handler
@@ -464,6 +478,19 @@ type Options struct {
 	// them without importing cmd.
 	ObjectStoreBackend string
 	ObjectStoreBucket  string
+
+	// Flags is the operator feature-flag service. Nil builds one on db.
+	Flags *flags.Service
+	// Jobs is the background job runner, shared with the process's worker
+	// loop so a job enqueued here wakes it. Nil builds one on db that this
+	// server registers its handlers on; the caller runs it.
+	Jobs *jobs.Runner
+	// Breakers is the outbound circuit-breaker registry shown on the health
+	// surfaces. Nil means breaker.Default, which the integrations use.
+	Breakers *breaker.Registry
+	// LogRing holds the process's recent log lines for the support bundle of
+	// a single-tenant deployment. Nil leaves the logs section empty.
+	LogRing *logring.Ring
 }
 
 func New(db *store.DB, opt Options) *Server {
@@ -578,11 +605,26 @@ func New(db *store.DB, opt Options) *Server {
 	if s.paymentProvider == nil {
 		s.paymentProvider = billing.Manual{}
 	}
+	s.metricsReg = opt.Metrics
+	s.flags = opt.Flags
+	if s.flags == nil {
+		s.flags = flags.NewFromStore(db)
+	}
+	s.breakers = opt.Breakers
+	if s.breakers == nil {
+		s.breakers = breaker.Default
+	}
+	s.jobs = opt.Jobs
+	if s.jobs == nil {
+		s.jobs = jobs.New(db, opt.Metrics, log)
+	}
+	s.logRing = opt.LogRing
+	s.registerJobHandlers()
 	s.routes()
 
 	// Outermost first: a panic in authentication should still produce a 500
 	// with a request id rather than killing the connection.
-	s.handle = requestID(recoverer(s.log, hsts(s.resolveClientIP(metrics.Middleware(opt.Metrics, "console", s.mux)), opt.HSTSMaxAge)))
+	s.handle = requestID(recoverer(s.log, hsts(s.resolveClientIP(metrics.Middleware(opt.Metrics, "console", deprecationHeaders(opt.Metrics, s.mux))), opt.HSTSMaxAge)))
 	return s
 }
 
@@ -993,6 +1035,12 @@ func (s *Server) routes() {
 	s.patchChannelRoutes()
 	// Configuration baselines (baselines.go).
 	s.baselineRoutes()
+	// Control-plane reliability, support bundles and release management
+	// (reliability.go, support_bundle.go, release_mgmt.go, editions.go).
+	s.reliabilityRoutes()
+	s.supportBundleRoutes()
+	s.releaseMgmtRoutes()
+	s.editionRoutes()
 	// Acquisition imports, library, intel and requests (patch_acquisition.go).
 	s.patchImportRoutes()
 

@@ -38,6 +38,34 @@ type Entry struct {
 	Body    string `json:"body"`
 	// Link points at the console page to try it on; nil when there is none.
 	Link *Link `json:"link,omitempty"`
+	// Channel is "stable", or "beta" for an entry marked `[beta]` after its
+	// kind: a change only a workspace on the beta channel has (PRD 31).
+	Channel string `json:"channel"`
+}
+
+// Release channels (PRD 31). Stable is everyone; beta is the workspaces an
+// operator has let opt in (flags.BetaReleaseChannel), and sees both.
+const (
+	ChannelStable = "stable"
+	ChannelBeta   = "beta"
+)
+
+// ValidChannel reports whether c is a channel.
+func ValidChannel(c string) bool { return c == ChannelStable || c == ChannelBeta }
+
+// ForChannel keeps the entries a workspace on channel c should see: beta
+// sees everything, stable sees only stable entries.
+func ForChannel(entries []Entry, c string) []Entry {
+	if c == ChannelBeta {
+		return entries
+	}
+	out := make([]Entry, 0, len(entries))
+	for _, e := range entries {
+		if e.Channel != ChannelBeta {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 // Link is a console path and the words on it.
@@ -127,7 +155,15 @@ func Parse(src string) ([]Entry, error) {
 			default:
 				return nil, fmt.Errorf("releases: line %d: unknown kind %q", lineNo, kind)
 			}
-			cur = &Entry{Version: version, Date: date, Kind: k, Title: strings.TrimSpace(title)}
+			title = strings.TrimSpace(title)
+			channel := ChannelStable
+			if rest, ok := strings.CutPrefix(title, "[beta]"); ok {
+				channel, title = ChannelBeta, strings.TrimSpace(rest)
+				if title == "" {
+					return nil, fmt.Errorf("releases: line %d: a [beta] entry needs a title", lineNo)
+				}
+			}
+			cur = &Entry{Version: version, Date: date, Kind: k, Title: title, Channel: channel}
 		case cur != nil && strings.HasPrefix(line, "Link:"):
 			path, label, ok := strings.Cut(strings.TrimSpace(line[len("Link:"):]), "|")
 			path, label = strings.TrimSpace(path), strings.TrimSpace(label)

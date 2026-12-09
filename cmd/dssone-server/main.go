@@ -25,6 +25,9 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/dataspace-security/dssone/internal/server/breaker"
+	"github.com/dataspace-security/dssone/internal/server/jobs"
+	"github.com/dataspace-security/dssone/internal/server/logring"
 	"io"
 	"log/slog"
 	"math/big"
@@ -559,7 +562,9 @@ func main() {
 
 	flag.Parse()
 
-	log := slog.New(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	// Every line is also kept in a ring of the last 2,000 for the owner's
+	// consented support bundle (internal/server/logring).
+	log := slog.New(logring.NewHandler(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelInfo}), serverLogRing))
 
 	if err := run(cfg, log); err != nil {
 		log.Error("fatal", "err", err)
@@ -648,6 +653,8 @@ func run(cfg config, log *slog.Logger) error {
 	}
 
 	reg := metrics.New()
+	// Outbound circuit breakers publish their open count per integration kind.
+	breaker.Default.SetMetrics(reg)
 	reg.Gauge(metrics.BuildInfo, "Always 1; the labels carry the build.",
 		map[string]string{"version": version, "commit": commit}, 1)
 
@@ -1451,6 +1458,12 @@ func run(cfg config, log *slog.Logger) error {
 			Commit:             commit,
 			ObjectStoreBackend: cfg.objectStoreBackend,
 			ObjectStoreBucket:  cfg.objectStoreS3Bucket,
+			// The support bundle reads the recent-log ring and the breakers;
+			// the job runner is run below, once the server has registered its
+			// handlers on it.
+			LogRing:  serverLogRing,
+			Breakers: breaker.Default,
+			Jobs:     jobs.New(db, reg, log),
 
 			// The public status page and who may post incidents to it.
 			Status:           statusSvc,
@@ -1519,6 +1532,10 @@ func run(cfg config, log *slog.Logger) error {
 		}
 		consoleOpts.MailRecorder = mailIngest
 		consoleAPI := api.New(db, consoleOpts)
+		// The durable background jobs (support bundles today) and the job and
+		// patch queue depth gauges. Safe on every replica: jobs are leased.
+		go consoleAPI.Jobs().Run(ctx)
+		go runReliabilityHousekeeping(ctx, db, reg, log)
 		// The daily posture snapshot behind the Overview's "up N points this
 		// week" (G2). Console roles only, like the compliance snapshot; safe
 		// on every replica (unique tenant/day key).

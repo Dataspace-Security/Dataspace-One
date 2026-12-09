@@ -47,9 +47,9 @@ type InvoiceLine struct {
 func (db *DB) RecordInvoiceLines(ctx context.Context, tenantID uuid.UUID, invoiceID uuid.UUID, reference string, lines []InvoiceLine) error {
 	for _, l := range lines {
 		switch l.Product {
-		case "dlp", "patcher":
+		case "dlp", "patcher", "vulnerability":
 		default:
-			return fmt.Errorf("store: invoice line product %q not in ('dlp','patcher')", l.Product)
+			return fmt.Errorf("store: invoice line product %q not in ('dlp','patcher','vulnerability')", l.Product)
 		}
 		if l.Endpoints < 0 || l.UnitPaise < 0 || l.AmountPaise < 0 {
 			return fmt.Errorf("store: invoice line quantities must not be negative")

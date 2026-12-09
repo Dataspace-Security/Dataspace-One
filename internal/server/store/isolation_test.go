@@ -134,6 +134,10 @@ var tenantScopedTables = []string{
 	"patch_windows_channels",
 	// Configuration baselines, results, drift and remediations (0511).
 	"config_baselines", "config_baseline_results", "config_baseline_drift", "config_remediations",
+	// Control-plane reliability (0590-0593): Idempotency-Keys, per-tenant
+	// flag overrides, background jobs, consented support bundles and the
+	// release channel.
+	"idempotency_keys", "tenant_feature_flags", "background_jobs", "support_bundles", "tenant_release_settings",
 	// The owner's vendor support access grant (0127).
 	"tenant_support_access",
 	// The per-workspace counts and audit mark of the mail add-in backfill (0131).
