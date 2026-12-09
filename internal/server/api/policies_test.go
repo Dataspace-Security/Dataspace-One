@@ -365,6 +365,10 @@ func TestTheEditorsSafeChannelListsMatchTheServer(t *testing.T) {
 		t.Fatalf("read the editor's logic module: %v", err)
 	}
 	channels := consoleList(t, src, "POLICY_CHANNELS")
+	// One fixture for every case: a fixture per channel and list opened ~48
+	// database pools at once and ran the shared test Postgres out of
+	// connections. The policy names differ, so the cases do not collide.
+	f := newFixture(t)
 
 	for constName, action := range map[string]map[string]any{
 		"REDACT_SAFE_CHANNELS":   {"verdict": "block", "redact_content": true},
@@ -376,7 +380,6 @@ func TestTheEditorsSafeChannelListsMatchTheServer(t *testing.T) {
 			t.Fatalf("%s is empty", constName)
 		}
 		for _, ch := range channels {
-			f := newFixture(t)
 			rec := f.postJSON(t, "/api/v1/policies", "token-a", map[string]any{
 				"name": fmt.Sprintf("%s on %s", constName, ch), "severity": "high",
 				"document": map[string]any{
