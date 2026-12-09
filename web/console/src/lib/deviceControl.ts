@@ -128,8 +128,8 @@ export const CLASSES: readonly ClassOption[] = [
   {
     value: "bluetooth",
     label: "Bluetooth",
-    available: false,
-    note: "Not seen by the agent yet.",
+    available: true,
+    note: "Files sent over Bluetooth. Allow or Block only. Linux blocks the send; Windows and macOS record it.",
   },
 ];
 
@@ -328,10 +328,13 @@ export function validateForm(f: DeviceRuleForm): FormErrors {
     const c = CLASSES.find((x) => x.value === f.cls);
     if (!c || !c.available) e.cls = c?.note ?? "Choose a class.";
     else if (
-      f.cls === "printer" &&
+      (f.cls === "printer" || f.cls === "bluetooth") &&
       (f.action === "read_only" || f.action === "encrypted_only")
     )
-      e.action = "A printer can only be allowed or blocked.";
+      e.action =
+        f.cls === "printer"
+          ? "A printer can only be allowed or blocked."
+          : "A Bluetooth transfer can only be allowed or blocked.";
   }
   if (f.kind === "vid_pid") {
     if (!normaliseUSBID(f.vid)) e.vid = "Four hex digits, like 0781.";
@@ -395,7 +398,7 @@ export function toPolicyInput(
     eval_order: evalOrder,
     enabled,
     document: {
-      match: { channel: [rule.match.class === "printer" ? "print" : "usb"] },
+      match: { channel: [ruleChannel(rule)] },
       action: { verdict: rule.action === "allow" ? "allow" : "block" },
       device_control: rule,
     },
@@ -508,14 +511,22 @@ export function shadowedBy(
   return undefined;
 }
 
+/** The channel a rule compiles to (policy.DeviceRule.Scope). */
+export function ruleChannel(r: DeviceRule): "print" | "bluetooth" | "usb" {
+  if (r.match.kind === "class" && r.match.class === "printer") return "print";
+  if (r.match.kind === "class" && r.match.class === "bluetooth")
+    return "bluetooth";
+  return "usb";
+}
+
 function covers(a: DeviceRule, b: DeviceRule): boolean {
   if (a.device_group && a.device_group !== b.device_group) return false;
   if (a.device && a.device !== b.device) return false;
   if (a.user && (a.user ?? "").toLowerCase() !== (b.user ?? "").toLowerCase())
     return false;
-  const printerA = a.match.kind === "class" && a.match.class === "printer";
-  const printerB = b.match.kind === "class" && b.match.class === "printer";
-  if (printerA || printerB) return printerA && printerB;
+  const chA = ruleChannel(a);
+  const chB = ruleChannel(b);
+  if (chA !== "usb" || chB !== "usb") return chA === chB;
   if (
     a.match.kind === "any_removable" ||
     (a.match.kind === "class" && a.match.class === "mass_storage")
@@ -553,10 +564,8 @@ const OS_NAMES: Record<OS, string> = {
  * page's per-OS grid (lib/enforcement.ts) so the two cannot disagree.
  */
 export function enforcedOn(r: DeviceRule): Record<OS, Enforced> {
-  const printer = r.match.kind === "class" && r.match.class === "printer";
-  const row = ENFORCEMENT.find(
-    (e) => e.channel === (printer ? "print" : "usb"),
-  )!;
+  const channel = ruleChannel(r);
+  const row = ENFORCEMENT.find((e) => e.channel === channel)!;
   const verdict = r.action === "allow" ? "allow" : "block";
   const out = {} as Record<OS, Enforced>;
   for (const os of OSES) {

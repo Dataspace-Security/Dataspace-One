@@ -329,7 +329,11 @@ export const DESTINATION_KIND_LABELS: Record<string, string> = {
  */
 export const REDACT_SAFE_CHANNELS = ["ai_prompt", "browser_upload"] as const;
 export const SANITIZE_SAFE_CHANNELS = ["browser_upload"] as const;
-export const APPROVE_SAFE_CHANNELS = ["browser_upload", "ai_prompt"] as const;
+export const APPROVE_SAFE_CHANNELS = [
+  "browser_upload",
+  "ai_prompt",
+  "print",
+] as const;
 /** Where a Warn notice or a Justify prompt can be shown (the server's
  *  promptSafeChannels): the browser host and the webmail add-in. */
 export const PROMPT_SAFE_CHANNELS = [
@@ -1519,7 +1523,7 @@ export function stepProblems(
   ) {
     add(
       "then",
-      "Approve only has approval machinery on the browser_upload and ai_prompt channels; elsewhere it silently resolves to allow. Scope the channels to those or pick another verdict.",
+      "Approve only has approval machinery on the browser_upload, ai_prompt and print channels (a print job is held in the queue); elsewhere it silently resolves to allow. Scope the channels to those or pick another verdict.",
     );
   }
   if (

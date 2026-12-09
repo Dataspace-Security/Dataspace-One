@@ -7,6 +7,7 @@ import {
   deviceLevel,
   enforcementFor,
   enforcementNotes,
+  printJobChip,
   printMark,
   printPageNote,
   printStampChip,
@@ -114,6 +115,16 @@ describe("the enforcement table", () => {
       expect(outcome(e.windows, "block")).toBe("recorded");
       expect(outcome(e.macos, "block")).toBe("recorded");
     }
+  });
+
+  it("says what the print gate knew about a job", () => {
+    expect(printJobChip({})).toBe("page not stamped");
+    expect(printJobChip({ print_pages: 12, print_stamped: true })).toBe(
+      "12 pages · page stamped",
+    );
+    expect(printJobChip({ print_pages: 1, print_virtual: true })).toBe(
+      "printed to a file · 1 page · page not stamped",
+    );
   });
 
   it("groups verdicts the way the endpoint treats them", () => {

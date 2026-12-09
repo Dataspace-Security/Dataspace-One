@@ -119,6 +119,8 @@ type Record struct {
 	// PrintStamped is set only for the print channel when a print-path
 	// plugin confirmed the page watermark.
 	PrintStamped bool `json:"print_stamped,omitempty"`
+	PrintPages   int  `json:"print_pages,omitempty"`
+	PrintVirtual bool `json:"print_virtual,omitempty"`
 
 	AgentVersion  string `json:"agent_version,omitempty"`
 	Justification string `json:"justification,omitempty"`
@@ -180,6 +182,8 @@ func FromIncoming(tenant uuid.UUID, ev store.IncomingEvent, receivedAt time.Time
 		Redacted:      ev.Redacted,
 		Sanitized:     ev.Sanitized,
 		PrintStamped:  ev.PrintStamped,
+		PrintPages:    ev.PrintPages,
+		PrintVirtual:  ev.PrintVirtual,
 
 		AgentVersion:  ev.AgentVersion,
 		Justification: ev.Justification,

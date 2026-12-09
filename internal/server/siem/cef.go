@@ -169,6 +169,12 @@ func FormatCEF(host string, e store.Event) string {
 		} else {
 			ext.str("dsPrintStamped", "false")
 		}
+		if e.PrintPages > 0 {
+			ext.str("dsPrintPages", strconv.Itoa(e.PrintPages))
+		}
+		if e.PrintVirtual {
+			ext.str("dsPrintVirtual", "true")
+		}
 	}
 
 	return b.String()

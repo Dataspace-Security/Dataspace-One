@@ -241,6 +241,22 @@ export function printStampChip(stamped: boolean): string {
   return stamped ? "page stamped" : "page not stamped";
 }
 
+/**
+ * The chip under a print event: the page stamp, and the pages and whether
+ * the queue wrote a file, when the print gate knew them.
+ */
+export function printJobChip(e: {
+  print_stamped?: boolean;
+  print_pages?: number;
+  print_virtual?: boolean;
+}): string {
+  const parts = [printStampChip(e.print_stamped === true)];
+  if (e.print_pages && e.print_pages > 0)
+    parts.unshift(e.print_pages === 1 ? "1 page" : `${e.print_pages} pages`);
+  if (e.print_virtual) parts.unshift("printed to a file");
+  return parts.join(" · ");
+}
+
 /* --- A verdict on a system -------------------------------------------------- */
 
 /**

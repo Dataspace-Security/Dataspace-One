@@ -376,22 +376,27 @@ func TestTheEditorsSafeChannelListsMatchTheServer(t *testing.T) {
 			t.Fatalf("%s is empty", constName)
 		}
 		for _, ch := range channels {
-			f := newFixture(t)
-			rec := f.postJSON(t, "/api/v1/policies", "token-a", map[string]any{
-				"name": fmt.Sprintf("%s on %s", constName, ch), "severity": "high",
-				"document": map[string]any{
-					"match":  map[string]any{"channel": []string{ch}},
-					"action": action,
-				},
+			// One subtest per probe, so each fixture's connections are
+			// released before the next opens: the probes outnumber what the
+			// test database allows at once.
+			t.Run(constName+"/"+ch, func(t *testing.T) {
+				f := newFixture(t)
+				rec := f.postJSON(t, "/api/v1/policies", "token-a", map[string]any{
+					"name": fmt.Sprintf("%s on %s", constName, ch), "severity": "high",
+					"document": map[string]any{
+						"match":  map[string]any{"channel": []string{ch}},
+						"action": action,
+					},
+				})
+				listed := listHas(safe, ch)
+				switch {
+				case listed && rec.Code != http.StatusCreated:
+					t.Errorf("%s lists %q but the server refuses it there: %s", constName, ch, rec.Body)
+				case !listed && rec.Code != http.StatusBadRequest:
+					t.Errorf("%s omits %q but the server accepts it there (%d); the editor's "+
+						"explanation is wrong", constName, ch, rec.Code)
+				}
 			})
-			listed := listHas(safe, ch)
-			switch {
-			case listed && rec.Code != http.StatusCreated:
-				t.Errorf("%s lists %q but the server refuses it there: %s", constName, ch, rec.Body)
-			case !listed && rec.Code != http.StatusBadRequest:
-				t.Errorf("%s omits %q but the server accepts it there (%d); the editor's "+
-					"explanation is wrong", constName, ch, rec.Code)
-			}
 		}
 	}
 }

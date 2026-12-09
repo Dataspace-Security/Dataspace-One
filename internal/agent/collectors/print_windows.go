@@ -98,6 +98,9 @@ func (c *PrintCollector) Run(ctx context.Context, out chan<- collector.Observati
 			return nil
 		case <-ticker.C:
 		}
+		if PrintGateOwnsJobs.Load() {
+			continue // the print gate decides and reports every job
+		}
 
 		printers, err := enumeratePrinters()
 		if err != nil {
