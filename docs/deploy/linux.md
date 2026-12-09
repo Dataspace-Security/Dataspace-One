@@ -118,6 +118,12 @@ never contains the token.
 
 ### With Ansible
 
+A ready role and playbook are in [`deploy/ansible/`](../../deploy/ansible/README.md):
+it writes the env file only on machines that are not enrolled yet, retries
+enrolment where the package is already installed, fails a host without a
+`device_id`, and is idempotent on a second run. The tasks below are the short
+form of what it does.
+
 ```yaml
 - name: DSS ONE enrolment settings
   ansible.builtin.copy:

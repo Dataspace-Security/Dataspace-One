@@ -1,0 +1,14 @@
+---
+# Roll the Dataspace One agent out to Linux machines.
+#
+#   ansible-playbook -i inventory.ini deploy/ansible/site.yml --ask-vault-pass
+#
+# Variables: see roles/dssone_agent/defaults/main.yml and README.md. Put
+# dssone_enrolment_code in a vault-encrypted group_vars file, never in the
+# inventory in clear text.
+- name: Dataspace One agent
+  hosts: "{{ dssone_hosts | default('dssone_linux') }}"
+  become: true
+  gather_facts: true
+  roles:
+    - role: dssone_agent
