@@ -30,6 +30,9 @@ const ROWS: {
   label: string;
   channels: string[];
   browser: boolean;
+  /** Enforced in user mode (the print gate), so it does not wait for the
+   *  kernel hook to be attached. */
+  userMode?: boolean;
 }[] = [
   {
     key: "browser",
@@ -50,7 +53,13 @@ const ROWS: {
     browser: false,
   },
   { key: "usb", label: "USB storage", channels: ["usb"], browser: false },
-  { key: "print", label: "Print", channels: ["print"], browser: false },
+  {
+    key: "print",
+    label: "Print",
+    channels: ["print"],
+    browser: false,
+    userMode: true,
+  },
 ];
 
 /** The enforcement table's system for a device's reported OS. */
@@ -91,10 +100,13 @@ export function deviceChannels(p: DeviceProtection): DeviceChannelRow[] {
             : "The browser extension is not reporting from this device, so uploads, pastes and AI prompts are not inspected here.",
       };
     }
-    // The extension blocks in the browser whatever the kernel hook does;
-    // file-system channels need the hook attached.
+    // The extension blocks in the browser, and the print gate holds jobs,
+    // whatever the kernel hook does; file-system channels need the hook
+    // attached.
     const canStop =
-      reach.stops && enforcing && (row.browser || p.enforcement.can_block);
+      reach.stops &&
+      enforcing &&
+      (row.browser || row.userMode === true || p.enforcement.can_block);
     if (canStop) {
       return {
         ...base,

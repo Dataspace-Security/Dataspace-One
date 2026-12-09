@@ -118,8 +118,8 @@ func (r policyRequest) validate() error {
 			"verdict")
 	}
 	if r.Document.Action.Verdict == policy.Approve && !conditionIsChannelSafe(r.Document.Match, approvalSafeChannels) {
-		return errors.New("action.verdict: approve only has synchronous approval machinery on " +
-			"the browser_upload and ai_prompt channels; on every other channel it silently " +
+		return errors.New("action.verdict: approve only has approval machinery that holds the operation on " +
+			"the browser_upload, ai_prompt and print channels (a print job is held in the queue); on every other channel it silently " +
 			"resolves to allow instead of holding or denying anything. Scope this rule's " +
 			"condition to those channels, or use a different verdict")
 	}
@@ -153,6 +153,15 @@ func (r policyRequest) validate() error {
 			"nowhere synchronous to send the masked content back to, so it is evaluated and has " +
 			"no observable effect. Scope this rule's condition to those channels, or turn " +
 			"redact_content off")
+	}
+	if r.Document.Action.Watermark && !conditionIsChannelSafe(r.Document.Match, watermarkSafeChannels) {
+		return errors.New("action.watermark: only the print channel (a line on each page, where " +
+			"the endpoint can draw it) and the screenshot channel (a line across the screen) have " +
+			"anything to mark; on every other channel it would do nothing. Scope this rule's " +
+			"condition to print or screenshot, or turn watermark off")
+	}
+	if err := conditionPrintValid(r.Document.Match); err != nil {
+		return err
 	}
 	if r.Document.Action.FailClosed && !r.Document.Action.Verdict.Blocks() {
 		return errors.New("action.fail_closed: only means anything on a blocking verdict " +
@@ -316,9 +325,22 @@ func conditionIsFeedable(c policy.Condition) error {
 // other channel policy.Verdict.Blocks() has never included Approve, so the
 // kernel shim's own enforcement check never matches it and the verdict
 // silently resolves to allow instead of holding or denying anything.
+//
+// print joined them with the print gate (internal/agent/printgate): a job is
+// held in the queue -- paused through the Windows spooler, held in CUPS on
+// Linux and macOS -- while the request waits, released when it is approved
+// and cancelled when it is denied or nobody answers in time.
 var approvalSafeChannels = map[policy.Channel]bool{
 	policy.BrowserUpload: true,
 	policy.AIPrompt:      true,
+	policy.Print:         true,
+}
+
+// watermarkSafeChannels are the channels Action.Watermark draws on: a
+// print job's pages and the screen.
+var watermarkSafeChannels = map[policy.Channel]bool{
+	policy.Print:      true,
+	policy.Screenshot: true,
 }
 
 // sanitizeSafeChannels is the only channel with the synchronous rewrite
@@ -505,7 +527,7 @@ func conditionIsEmpty(c policy.Condition) bool {
 		conditionDataEmpty(c.Data) && conditionSubjectEmpty(c.Subject) &&
 		conditionDeviceEmpty(c.Device) && conditionDestinationEmpty(c.Destination) &&
 		conditionApplicationEmpty(c.Application) && conditionBeforeEmpty(c.Before) &&
-		conditionFileEmpty(c.File) &&
+		conditionFileEmpty(c.File) && conditionPrintEmpty(c.Print) &&
 		conditionContextEmpty(c)
 }
 
@@ -526,13 +548,54 @@ func conditionFileFailsSafe(c policy.Condition, verdict policy.Verdict) error {
 	if verdict != policy.Allow || !fileUnderNot(c, true) {
 		return nil
 	}
-	return errors.New("match: this allow depends on a file condition being false (it sits under " +
-		"a not). An agent too old to read file conditions treats it as matching nothing, so there " +
-		"the allow would apply to every file. Name the file types the allow is for instead")
+	return errors.New("match: this allow depends on a file or print condition being false (it sits under " +
+		"a not). An agent too old to read file or print conditions treats it as matching nothing, so " +
+		"there the allow would apply to everything. Name the file types or printers the allow is for instead")
+}
+
+// conditionPrintEmpty: a print selector with no printer, virtual flag or
+// page threshold matches nothing (policy.PrintSel.matches).
+func conditionPrintEmpty(p *policy.PrintSel) bool {
+	return p == nil || (len(p.Printers) == 0 && p.Virtual == nil && p.MinPages == 0 && p.MinPagesToday == 0)
+}
+
+// conditionPrintValid refuses page thresholds below zero and printer
+// patterns that are blank or too long to be a queue name.
+func conditionPrintValid(c policy.Condition) error {
+	for _, sub := range c.All {
+		if err := conditionPrintValid(sub); err != nil {
+			return err
+		}
+	}
+	for _, sub := range c.Any {
+		if err := conditionPrintValid(sub); err != nil {
+			return err
+		}
+	}
+	if c.Not != nil {
+		if err := conditionPrintValid(*c.Not); err != nil {
+			return err
+		}
+	}
+	if c.Print == nil {
+		return nil
+	}
+	if c.Print.MinPages < 0 || c.Print.MinPagesToday < 0 {
+		return errors.New("match: print.min_pages and print.min_pages_today count pages and cannot be negative")
+	}
+	if len(c.Print.Printers) > 100 {
+		return errors.New("match: print.printers names more than 100 printers")
+	}
+	for _, p := range c.Print.Printers {
+		if strings.TrimSpace(p) == "" || len(p) > 256 {
+			return fmt.Errorf("match: print.printers: %q is not a printer name or pattern", p)
+		}
+	}
+	return nil
 }
 
 func fileUnderNot(c policy.Condition, positive bool) bool {
-	if c.File != nil && !positive {
+	if (c.File != nil || c.Print != nil) && !positive {
 		return true
 	}
 	for _, sub := range c.All {
@@ -698,6 +761,9 @@ func conditionSingleFieldPerNode(c policy.Condition) error {
 	}
 	contextNames := contextFieldNames(c)
 	set += len(contextNames)
+	if !conditionPrintEmpty(c.Print) {
+		set++
+	}
 	if set > 1 {
 		var names []string
 		if len(c.All) > 0 {
@@ -737,6 +803,9 @@ func conditionSingleFieldPerNode(c policy.Condition) error {
 			names = append(names, "file")
 		}
 		names = append(names, contextNames...)
+		if !conditionPrintEmpty(c.Print) {
+			names = append(names, "print")
+		}
 		return fmt.Errorf("match: one condition node says one thing, but this one says %s at "+
 			"the same time -- only %s would be enforced and the rest silently dropped. Say each "+
 			"clause in its own node, all of them under one all",
@@ -798,6 +867,11 @@ func conditionNoEmptyLeaves(c policy.Condition) error {
 	if c.Before != nil && conditionBeforeEmpty(c.Before) {
 		return fmt.Errorf("match: before names no time, so it matches nothing; give an " +
 			"RFC 3339 time, or leave it out")
+	}
+	if c.Print != nil && conditionPrintEmpty(c.Print) {
+		return fmt.Errorf("match: print names no printer, virtual flag or page count, so it matches " +
+			"nothing; name printers in print.printers, set print.virtual, or give print.min_pages " +
+			"or print.min_pages_today")
 	}
 	if c.File != nil && conditionFileEmpty(c.File) {
 		return fmt.Errorf("match: file names no type and does not say disguised, so it matches " +
@@ -1445,6 +1519,7 @@ var validPolicyChannels = map[policy.Channel]bool{
 	policy.AIPrompt: true, policy.AIResponse: true, policy.FIM: true,
 	policy.File: true, policy.CodePush: true,
 	policy.Bluetooth: true, policy.Messaging: true,
+	policy.RDP: true, policy.FileTransfer: true,
 }
 
 // policyChannelNames lists validPolicyChannels for an error message.

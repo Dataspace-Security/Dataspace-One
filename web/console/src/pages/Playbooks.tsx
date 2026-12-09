@@ -64,6 +64,8 @@ const CHANNELS = [
   "screenshot",
   "bluetooth",
   "messaging",
+  "rdp",
+  "file_transfer",
   "ai_prompt",
   "ai_response",
   "code_push",

@@ -649,6 +649,11 @@ export interface EventRow {
   /** True only when a Windows print-path plugin confirmed the page watermark.
    *  Absent / false means the page was not stamped. */
   print_stamped?: boolean;
+  /** A print job's pages times copies, as the print gate counted them;
+   *  absent when it could not. print_virtual: the queue writes a file
+   *  (print to PDF or XPS) instead of paper. */
+  print_pages?: number;
+  print_virtual?: boolean;
   /** The common envelope (PRD 50). correlation_id ties the events of one
    *  user action together; correlated_count is how many share it, this one
    *  included. All absent on events from agents older than the envelope,
@@ -2617,9 +2622,7 @@ export const api = {
   /** Every status change, who made it and why, and where it may go next
    *  (the server's transition table). */
   incidentStatusHistory: (id: string) =>
-    request<IncidentStatusHistory>(
-      `/api/v1/incidents/${id}/status-history`,
-    ),
+    request<IncidentStatusHistory>(`/api/v1/incidents/${id}/status-history`),
 
   /** The events of one user action (PRD 50 correlation id), oldest first. */
   correlatedEvents: (correlationId: string) =>
@@ -5926,9 +5929,11 @@ export const EVENT_CHANNELS = [
   "email",
   "file",
   "fim",
+  "file_transfer",
   "messaging",
   "network_share",
   "print",
+  "rdp",
   "removable",
   "screenshot",
   "usb",

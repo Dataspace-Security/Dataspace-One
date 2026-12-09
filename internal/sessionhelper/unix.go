@@ -38,7 +38,11 @@ func New(log *slog.Logger) *Helper {
 		Poll:   750 * time.Millisecond,
 		Dial:   dialAgent,
 		Notify: OneAtATime(notify),
-		Log:    log,
+		// The foreground costs a process start here: read it every 3 s to
+		// notice focus moving to a Remote Desktop client.
+		FocusEvery: 4,
+		Overlay:    newOverlay(),
+		Log:        log,
 	}
 }
 

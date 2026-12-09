@@ -7,6 +7,7 @@ import {
   deviceLevel,
   enforcementFor,
   enforcementNotes,
+  printJobChip,
   printMark,
   printPageNote,
   printStampChip,
@@ -73,11 +74,12 @@ describe("the enforcement table", () => {
     }
   });
 
-  it("records a print job and does not claim the page was stamped without an ACK", () => {
+  it("holds and blocks print jobs everywhere and does not claim the page was stamped without an ACK", () => {
     const print = enforcementFor("print")!;
-    expect(outcome(print.windows, "block")).toBe("recorded");
-    expect(outcome(print.macos, "log")).toBe("none");
-    expect(outcome(print.linux, "log")).toBe("none");
+    for (const os of OSES) expect(outcome(print[os], "block")).toBe("enforced");
+    // Approve holds the job until an approver answers; warn has no surface.
+    expect(outcome(print.windows, "approve")).toBe("enforced");
+    expect(outcome(print.windows, "warn")).toBe("recorded");
     expect(print.note).toMatch(/not stamped/i);
     expect(print.note).toMatch(/print-path plugin/i);
     // Must not claim unconditional stamping; "stamped only when" is fine.
@@ -93,13 +95,14 @@ describe("the enforcement table", () => {
     expect(printStampChip(true)).toBe("page stamped");
   });
 
-  it("says nothing reports archives yet, and screenshots only on Linux", () => {
+  it("says nothing reports archives yet, and records screenshots everywhere without preventing them", () => {
     const archive = enforcementFor("archive")!;
     for (const os of OSES) expect(outcome(archive[os], "log")).toBe("none");
     const shot = enforcementFor("screenshot")!;
-    expect(outcome(shot.windows, "log")).toBe("none");
-    expect(outcome(shot.macos, "log")).toBe("none");
-    expect(outcome(shot.linux, "block")).toBe("recorded");
+    for (const os of OSES) {
+      expect(outcome(shot[os], "log")).toBe("enforced");
+      expect(outcome(shot[os], "block")).toBe("recorded");
+    }
   });
 
   it("clears a blocked clipboard copy on every system", () => {
@@ -107,13 +110,23 @@ describe("the enforcement table", () => {
     for (const os of OSES) expect(outcome(e[os], "block")).toBe("enforced");
   });
 
-  it("stops Bluetooth and messaging-app sends on Linux only", () => {
-    for (const ch of ["bluetooth", "messaging"]) {
+  it("stops app-channel sends on Linux and only records them on Windows and macOS", () => {
+    for (const ch of ["bluetooth", "messaging", "rdp", "file_transfer"]) {
       const e = enforcementFor(ch)!;
       expect(outcome(e.linux, "block")).toBe("enforced");
-      expect(outcome(e.windows, "block")).toBe("none");
-      expect(outcome(e.macos, "block")).toBe("none");
+      expect(outcome(e.windows, "block")).toBe("recorded");
+      expect(outcome(e.macos, "block")).toBe("recorded");
     }
+  });
+
+  it("says what the print gate knew about a job", () => {
+    expect(printJobChip({})).toBe("page not stamped");
+    expect(printJobChip({ print_pages: 12, print_stamped: true })).toBe(
+      "12 pages · page stamped",
+    );
+    expect(printJobChip({ print_pages: 1, print_virtual: true })).toBe(
+      "printed to a file · 1 page · page not stamped",
+    );
   });
 
   it("groups verdicts the way the endpoint treats them", () => {
@@ -194,7 +207,7 @@ describe("support words", () => {
       supportLine("ai_response", enforcementFor("ai_response")!.windows),
     ).toBe("warn and justify; a block is record-only");
     expect(supportLine("print", enforcementFor("print")!.windows)).toBe(
-      "record-only",
+      "block; warn and justify are record-only",
     );
     expect(supportLine("fim", enforcementFor("fim")!.linux)).toBe(
       "record-only",

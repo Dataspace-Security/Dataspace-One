@@ -213,6 +213,9 @@ type Result struct {
 	Verdict policy.Verdict
 	// Applied reports whether enforcement acted on the verdict.
 	Applied bool
+	// Watermark: a matching policy asked for the operation to be marked
+	// (policy.Action.Watermark); the print gate stamps the job where it can.
+	Watermark bool
 	// Inspected is false when cheap filters skipped content inspection.
 	Inspected bool
 	// Excluded is true when the operation is outside what the workspace
@@ -821,9 +824,25 @@ func (l *Loop) input(bundle *policy.Bundle, obs collector.Observation, found det
 		SourceDomains: obs.Object.SourceDomains,
 		TrueType:      obs.Object.TrueType,
 		Disguised:     obs.Object.Disguised,
+		Print:         printFacts(obs.Print),
 	}
 	l.fillContext(bundle, obs, &in)
 	return in
+}
+
+func printPagesOf(j *collector.PrintJob) int {
+	if j == nil {
+		return 0
+	}
+	return j.Pages
+}
+
+// printFacts is the print gate's job as the policy selector reads it.
+func printFacts(j *collector.PrintJob) policy.PrintFacts {
+	if j == nil {
+		return policy.PrintFacts{}
+	}
+	return policy.PrintFacts{Printer: j.Printer, Virtual: j.Virtual, Pages: j.Pages, PagesToday: j.PagesToday}
 }
 
 // result assembles the event that goes to the spool.
@@ -861,6 +880,10 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 	// exact content, set by the agent itself on a later attempt of the same
 	// operation -- never by anything the first attempt could assert about
 	// itself.
+	if obs.MonitorOnly {
+		// Nothing on this path can stop it (collector.Observation.MonitorOnly).
+		applied = false
+	}
 	switch verdict.Verdict {
 	case policy.Warn:
 		applied = false
@@ -913,6 +936,7 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 	return Result{
 		Verdict:          verdict.Verdict,
 		Applied:          applied,
+		Watermark:        verdict.Watermark,
 		enforcing:        l.opt.Enforce && !l.suppressed.Load(),
 		Inspected:        inspected,
 		Message:          verdict.Message,
@@ -1001,6 +1025,8 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 			},
 			Evidence:     evidence,
 			PrintStamped: obs.PrintStamped,
+			PrintPages:   printPagesOf(obs.Print),
+			PrintVirtual: obs.Print != nil && obs.Print.Virtual,
 		},
 	}
 }

@@ -130,6 +130,11 @@ type Event struct {
 	// Context is the policy context the verdict was decided in (PRD 3.2):
 	// see EventContext.
 	Context *EventContext `json:"context,omitempty"`
+	// PrintPages is a print job's pages times copies, as the print gate
+	// counted them; 0 when it could not. PrintVirtual is a queue that
+	// writes a file instead of paper (print to PDF or XPS).
+	PrintPages   int  `json:"print_pages,omitempty"`
+	PrintVirtual bool `json:"print_virtual,omitempty"`
 }
 
 type Actor struct {

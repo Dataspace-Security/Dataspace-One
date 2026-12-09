@@ -148,6 +148,10 @@ export function eventSentence(event: EventRow): string {
       return `You ${done ? "sent" : "started sending"} ${thing} over Bluetooth`;
     case "messaging":
       return `You ${done ? "sent" : "started sending"} ${thing} through a messaging app`;
+    case "rdp":
+      return `You ${done ? "moved" : "started moving"} ${thing} through a Remote Desktop session`;
+    case "file_transfer":
+      return `You ${done ? "sent" : "started sending"} ${thing} with a file-transfer client`;
     default:
       return file ? `${event.operation}: ${file}` : event.operation;
   }

@@ -566,6 +566,10 @@ func channelPhrase(channel string) string {
 		return "a file sent over Bluetooth"
 	case "messaging":
 		return "a file sent through a messaging app"
+	case "rdp":
+		return "data moved through a Remote Desktop session"
+	case "file_transfer":
+		return "a file sent with a file-transfer client"
 	case "":
 		return "an activity on a company device"
 	}

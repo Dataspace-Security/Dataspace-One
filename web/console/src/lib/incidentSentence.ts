@@ -152,6 +152,12 @@ export function incidentSentence(
     case "messaging":
       sentence = `Sent ${object} through a messaging app`;
       break;
+    case "rdp":
+      sentence = `Moved ${object} through a Remote Desktop session`;
+      break;
+    case "file_transfer":
+      sentence = `Sent ${object} with a file-transfer client`;
+      break;
     case "archive":
       sentence = `Put ${object} into an archive`;
       break;

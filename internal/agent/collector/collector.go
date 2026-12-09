@@ -56,6 +56,11 @@ const (
 	ChannelBluetooth = "bluetooth"
 	// ChannelMessaging is a file opened by a desktop messaging app to upload.
 	ChannelMessaging = "messaging"
+	// ChannelRDP is data crossing a Remote Desktop session (clipboard or a
+	// redirected drive).
+	ChannelRDP = "rdp"
+	// ChannelFileTransfer is a file an FTP/SFTP/SCP client opens to send.
+	ChannelFileTransfer = "file_transfer"
 	// ChannelScreenshot is a screen capture a screenshot tool saved.
 	ChannelScreenshot = "screenshot"
 )
@@ -116,6 +121,19 @@ const (
 	// OpPush is a `git push`: the commits it would publish, as a diff.
 	OpPush = "push"
 )
+
+// PrintJob is one print job as the print gate saw it.
+type PrintJob struct {
+	// Printer is the queue's name.
+	Printer string
+	// Virtual is a queue that writes a file instead of paper: Microsoft
+	// Print to PDF, the XPS writer, CUPS-PDF, a FILE: port.
+	Virtual bool
+	// Pages is the job's pages times copies; 0 when it could not be told.
+	Pages int
+	// PagesToday is the person's printed pages today, this job included.
+	PagesToday int
+}
 
 type Actor struct {
 	User    string
@@ -211,6 +229,18 @@ type Observation struct {
 	// print job's spooled body. When it is set, the decision loop inspects it
 	// directly instead of opening Object.Path.
 	Inline []byte
+
+	// MonitorOnly says nothing on this path can stop the operation: it was
+	// seen after it happened, or by sampling while it ran (the Windows and
+	// macOS app-read samplers, a capture tool starting). The verdict is still
+	// computed and recorded, but never as enforced, so a Block reads "would
+	// have blocked" on the event rather than claiming a stop that did not
+	// happen (Rule 10).
+	MonitorOnly bool
+
+	// Print carries what the print gate knows about a job, for the print
+	// policy selector (policy.PrintSel): nil off the print channel.
+	Print *PrintJob
 
 	// PrintStamped is set on ChannelPrint when a print-path stamp ACK
 	// confirmed the MarkPrint line was drawn on the page. False means not

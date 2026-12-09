@@ -38,6 +38,10 @@ type IncomingEvent struct {
 	// whether its name claims otherwise (PRD 37, 0440).
 	TrueType  string
 	Disguised bool
+	// PrintPages and PrintVirtual: the print gate's page count and whether
+	// the queue writes a file (0540). Zero and false off the print channel.
+	PrintPages   int
+	PrintVirtual bool
 
 	DestinationKind   string
 	DestinationDetail string
@@ -226,7 +230,7 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 				redacted, sanitized, bundle_version, unverified_mailbox, destination_account,
 				answered_by_timeout, print_stamped, quarantine_id, quarantine_error, encrypted_as, encrypt_error,
 				envelope_schema, correlation_id, severity, source_component, os, os_version, provenance,
-				true_type, disguised)
+				true_type, disguised, print_pages, print_virtual)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
 			        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32,
 			        $33, $34,
@@ -237,7 +241,7 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			        coalesce($48::text, (select nullif(os, '') from devices where id = $4)),
 			        coalesce($49::text, (select nullif(os_version, '') from devices where id = $4)),
 			        coalesce($50::text, 'observed'),
-			        $51, $52)
+			        $51, $52, $53, $54)
 			on conflict (tenant_id, event_id, occurred_at) do nothing
 			returning id, coalesce(bundle_version, 0)`,
 			eventUUID, tenantID, ev.EventID, ev.DeviceID, ev.OccurredAt, ev.Channel, ev.Operation,
@@ -255,7 +259,7 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			int16(min(max(ev.EnvelopeSchema, 0), 32767)), nullable(ev.CorrelationID),
 			nullable(ev.Severity), nullable(ev.SourceComponent),
 			nullable(ev.OS), nullable(ev.OSVersion), nullable(ev.Provenance),
-			nullable(ev.TrueType), ev.Disguised,
+			nullable(ev.TrueType), ev.Disguised, min(max(ev.PrintPages, 0), 1000000), ev.PrintVirtual,
 		).Scan(&res.EventUUID, &ev.BundleVersion)
 
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -496,6 +500,9 @@ type Event struct {
 	// PrintStamped: a print-path plugin confirmed the page watermark (0397).
 	// False / omitted means the page was not stamped.
 	PrintStamped bool `json:"print_stamped,omitempty"`
+	// PrintPages and PrintVirtual: see the ingest-side Event (0540).
+	PrintPages   int  `json:"print_pages,omitempty"`
+	PrintVirtual bool `json:"print_virtual,omitempty"`
 	// QuarantineID / QuarantineError: see the ingest-side Event.
 	QuarantineID    string `json:"quarantine_id,omitempty"`
 	QuarantineError string `json:"quarantine_error,omitempty"`
@@ -655,7 +662,7 @@ const eventColumns = `id, event_id, device_id, incident_id, occurred_at, receive
 	       provenance, coalesce(agent_version, ''),
 	       case when correlation_id is null then 0
 	            else (select count(*) from events c where c.correlation_id = events.correlation_id) end,
-	       coalesce(true_type, ''), disguised`
+	       coalesce(true_type, ''), disguised, print_pages, print_virtual`
 
 func scanEvent(rows pgx.Row) (Event, error) {
 	var e Event
@@ -670,7 +677,8 @@ func scanEvent(rows pgx.Row) (Event, error) {
 		&e.AnsweredByTimeout, &e.DetectedType, &e.PrintStamped, &e.QuarantineID, &e.QuarantineError,
 		&e.EncryptedAs, &e.EncryptError,
 		&e.EnvelopeSchema, &e.CorrelationID, &e.Severity, &e.SourceComponent, &e.OS, &e.OSVersion,
-		&e.Provenance, &e.AgentVersion, &e.CorrelatedCount, &e.TrueType, &e.Disguised)
+		&e.Provenance, &e.AgentVersion, &e.CorrelatedCount, &e.TrueType, &e.Disguised,
+		&e.PrintPages, &e.PrintVirtual)
 	return e, err
 }
 

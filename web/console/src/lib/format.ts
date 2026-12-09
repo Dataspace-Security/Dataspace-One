@@ -633,6 +633,8 @@ const CHANNEL_NAMES: Record<string, string> = {
   screenshot: "Screenshot",
   bluetooth: "Bluetooth",
   messaging: "Messaging app",
+  rdp: "Remote Desktop",
+  file_transfer: "File transfer (FTP/SFTP)",
   siem: "SIEM alert",
   usb: "USB",
   app_launch: "App launch",

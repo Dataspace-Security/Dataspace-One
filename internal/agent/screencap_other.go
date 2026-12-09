@@ -1,4 +1,4 @@
-//go:build !linux
+//go:build !linux && !windows && !darwin
 
 package agent
 
@@ -8,5 +8,5 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/verdict"
 )
 
-// screenCapture: screenshot watching is Linux only for now.
+// screenCapture: no screenshot watch on this system.
 func (a *Agent) screenCapture(context.Context) error { return verdict.ErrNoShim }
