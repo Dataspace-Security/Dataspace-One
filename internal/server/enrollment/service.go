@@ -33,6 +33,11 @@ var (
 	// enrollment is reachable by anyone who can route to the control plane.
 	ErrRejected = errors.New("enrollment: rejected")
 
+	// ErrDeviceQuota is a valid enrolment refused because the workspace has
+	// as many devices as its quota allows (store.QuotaError, 0534). Its
+	// message names the limit.
+	ErrDeviceQuota = errors.New("enrollment: device quota reached")
+
 	// The four ways an agent's certificate fails to authenticate it. This list
 	// is the whole set: anything not here is accepted.
 	//
@@ -282,6 +287,14 @@ func (s *Service) enroll(ctx context.Context, req Request) (*Result, error) {
 		// that somebody is watching, which is information for the wrong person.
 		s.auditRejection(ctx, redemption.TenantID, req, err)
 		return nil, ErrRejected
+	}
+	if qe := (*store.QuotaError)(nil); errors.As(err, &qe) {
+		// The workspace is at its device quota (0534). Unlike the cases
+		// above, saying so tells a caller nothing it should not know: it
+		// holds a valid token for this workspace, and an installer that
+		// only said "rejected" would send an administrator hunting.
+		s.auditRejection(ctx, redemption.TenantID, req, err)
+		return nil, fmt.Errorf("%w: %s", ErrDeviceQuota, qe.Error())
 	}
 	if err != nil {
 		return nil, fmt.Errorf("enrollment: register device: %w", err)

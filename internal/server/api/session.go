@@ -74,11 +74,16 @@ func (s *Server) issueSession(w http.ResponseWriter, r *http.Request, user store
 		}
 		writeError(w, r, status, msg)
 	}
+	uid := user.ID
 	if msg, refused := s.signInRefused(r.Context(), user.TenantID, user.Role); refused {
+		s.recordSignIn(r, signInRecord{TenantID: user.TenantID, UserID: &uid, Email: user.Email,
+			Method: opt.AuthMethod, Result: store.SignInRefused, Reason: "workspace refused sign-in"})
 		refuse(http.StatusForbidden, msg)
 		return store.Session{}, false
 	}
 	if s.signInIPRefused(r, user.TenantID, user.ID, user.Email) {
+		s.recordSignIn(r, signInRecord{TenantID: user.TenantID, UserID: &uid, Email: user.Email,
+			Method: opt.AuthMethod, Result: store.SignInRefused, Reason: "address not on the IP allow-list"})
 		refuse(http.StatusForbidden, signInIPRefusedMessage)
 		return store.Session{}, false
 	}
@@ -102,6 +107,11 @@ func (s *Server) issueSession(w http.ResponseWriter, r *http.Request, user store
 		SameSite: http.SameSiteLaxMode,
 		Secure:   requestIsHTTPS(r),
 	})
+	// The sign-in history (0531): every session minted, whatever proved who
+	// the person is, with the second factor when the sign-in carried one.
+	sid := session.ID
+	s.recordSignIn(r, signInRecord{TenantID: user.TenantID, UserID: &uid, Email: user.Email,
+		Method: opt.AuthMethod, Result: store.SignInSuccess, SessionID: &sid, MFAMethod: opt.MFAMethod})
 	return session, true
 }
 

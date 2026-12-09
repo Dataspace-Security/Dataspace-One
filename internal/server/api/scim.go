@@ -468,6 +468,7 @@ func (s *Server) handleSCIMPatchUser(w http.ResponseWriter, r *http.Request) {
 		role    *string
 		active  *bool
 		manager *string
+		dept    *string
 	)
 	apply := func(path string, raw json.RawMessage) error {
 		switch strings.ToLower(path) {
@@ -477,14 +478,24 @@ func (s *Server) handleSCIMPatchUser(w http.ResponseWriter, r *http.Request) {
 				return errors.New("manager must be an object with a value, or a string")
 			}
 			manager = &ref
+		case strings.ToLower(scimEnterpriseDepartment):
+			var v string
+			if err := json.Unmarshal(raw, &v); err != nil {
+				return errors.New("department must be a string")
+			}
+			dept = &v
 		case strings.ToLower(scimEnterpriseSchema):
 			// The extension as an object: {"manager": {...}}.
-			ref, present, err := scimEnterpriseManagerOf([]byte(`{"` + scimEnterpriseSchema + `":` + string(raw) + `}`))
+			wrapped := []byte(`{"` + scimEnterpriseSchema + `":` + string(raw) + `}`)
+			ref, present, err := scimEnterpriseManagerOf(wrapped)
 			if err != nil {
 				return err
 			}
 			if present {
 				manager = &ref
+			}
+			if v, ok := scimEnterpriseDepartmentOf(wrapped); ok {
+				dept = &v
 			}
 		case "active":
 			b, err := scimBool(raw)
@@ -543,6 +554,12 @@ func (s *Server) handleSCIMPatchUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if manager != nil {
 		if err := s.applySCIMManager(r, p, m.ID, m.Email, *manager); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+	if dept != nil {
+		if err := s.setSCIMDepartment(r, p, m.ID, strings.TrimSpace(*dept)); err != nil {
 			s.fail(w, r, err)
 			return
 		}

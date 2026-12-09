@@ -189,6 +189,11 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 			if !s.checkAPIRateLimit(w, r, principal) {
 				return
 			}
+			// The workspace's daily API call quota (0534), on integration
+			// traffic only: API keys and OAuth clients' access tokens.
+			if !s.checkAPIQuota(w, r, sa.TenantID) {
+				return
+			}
 			// A scoped key is refused here, before the handler, on the
 			// method and path alone -- the handler's own role check still
 			// runs after, so a scope never adds access, only removes it.

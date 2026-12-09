@@ -82,6 +82,26 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { ReportAnalytics, UsbVertical, UserQuestion } from "./icons/navMarks";
 import { ReleaseNotes } from "./ReleaseNotes";
+import { brandColor, productName, useBranding } from "../lib/branding";
+import type { Branding } from "../lib/platformGaps";
+
+/** The shield, or the workspace's logo and colour when it set them (PRD 15). */
+function BrandMark({ brand }: { brand?: Branding }) {
+  const color = brandColor(brand);
+  return (
+    <span
+      className="brand-mark"
+      aria-hidden="true"
+      style={color ? { background: color } : undefined}
+    >
+      {brand?.has_logo ? (
+        <img src="/api/v1/branding/logo" alt="" width={20} height={20} />
+      ) : (
+        <ShieldCheck size={20} strokeWidth={2.25} />
+      )}
+    </span>
+  );
+}
 
 /**
  * The sidebar: brand, the workspace card, the four nav groups, the live
@@ -188,6 +208,7 @@ function NavBody({
   // deployment (the multi-tenant service, none by design) gets no line,
   // as LicenseBanner says nothing there.
   const ws = workspaceSummary(session, license ?? null, tenantName);
+  const brand = useBranding();
 
   return (
     <nav
@@ -195,12 +216,13 @@ function NavBody({
       aria-label="Sections"
       data-band="persistent"
     >
-      <div className="brand" title={rail ? `DSS ONE · ${ws.name}` : undefined}>
-        <span className="brand-mark" aria-hidden="true">
-          <ShieldCheck size={20} strokeWidth={2.25} />
-        </span>
+      <div
+        className="brand"
+        title={rail ? `${productName(brand)} · ${ws.name}` : undefined}
+      >
+        <BrandMark brand={brand} />
         <span className="brand-text">
-          <strong>DSS ONE</strong>
+          <strong>{productName(brand)}</strong>
           <span>Data security</span>
         </span>
       </div>
@@ -1254,6 +1276,7 @@ function NavSheet({
   // deployment (the multi-tenant service, none by design) gets no line,
   // as LicenseBanner says nothing there.
   const ws = workspaceSummary(session, license ?? null, tenantName);
+  const brand = useBranding();
 
   const signOut = () => {
     onOpenChange(false);
@@ -1269,11 +1292,9 @@ function NavSheet({
         <SheetTitle className="sr-only">Navigation</SheetTitle>
         <nav className="sidebar sidebar-sheet-body" aria-label="Sections">
           <div className="brand">
-            <span className="brand-mark" aria-hidden="true">
-              <ShieldCheck size={20} strokeWidth={2.25} />
-            </span>
+            <BrandMark brand={brand} />
             <span className="brand-text">
-              <strong>DSS ONE</strong>
+              <strong>{productName(brand)}</strong>
               <span>Data security</span>
             </span>
           </div>

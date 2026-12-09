@@ -86,6 +86,12 @@ func (db *DB) EnrollDevice(ctx context.Context, d Device) (Device, error) {
 		d.Mode = "monitor"
 	}
 	err := db.InTenant(ctx, d.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// The workspace's device quota (0534), here in the write for the
+		// same reason the retirement refusal is: enrolment is not the only
+		// caller. A *QuotaError names the limit.
+		if err := checkDeviceQuotaTx(ctx, tx, d.MachineID); err != nil {
+			return err
+		}
 		err := tx.QueryRow(ctx, `
 			insert into devices (id, tenant_id, device_group_id, machine_id, hostname,
 			                     os, os_version, agent_version, mode,
@@ -177,7 +183,8 @@ func (db *DB) ListDevices(ctx context.Context, tenantID uuid.UUID) ([]Device, er
 			       health_spool_depth, health_spool_bytes, health_events_dropped,
 			       health_insecure_transport, health_user_mode,
 			       retired_at, coalesce(retirement_reason, ''), retired_by,
-			       coalesce(rb.email, ''), uninstalled_at
+			       coalesce(rb.email, ''), uninstalled_at,
+			       devices.business_unit_id, devices.department_id, devices.location_id
 			from devices
 			left join users rb on rb.id = retired_by
 			order by retired_at nulls first, hostname`)
@@ -196,7 +203,8 @@ func (db *DB) ListDevices(ctx context.Context, tenantID uuid.UUID) ([]Device, er
 				&d.SpoolDepth, &d.SpoolBytes, &d.EventsDropped,
 				&d.InsecureTransport, &d.UserMode,
 				&d.RetiredAt, &d.RetirementReason, &d.RetiredBy,
-				&d.RetiredByEmail, &d.UninstalledAt); err != nil {
+				&d.RetiredByEmail, &d.UninstalledAt,
+				&d.BusinessUnitID, &d.DepartmentID, &d.LocationID); err != nil {
 				return err
 			}
 			out = append(out, d)

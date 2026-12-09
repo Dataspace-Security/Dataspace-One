@@ -39,7 +39,13 @@ var apiKeyScopes = []string{
 	// alerts, isolate/release and indicators, each still checked against the
 	// key's role.
 	siemInboundScope,
+	// stream:read pulls an event stream (stream.go, PRD 20): its SSE, its
+	// JSON pages and its acknowledgements, nothing else. A stream can carry
+	// the audit log, so the account behind it is Admin-level (apiKeyRole).
+	streamReadScope,
 }
+
+const streamReadScope = "stream:read"
 
 // scopeProtectionDisable is the one capability that lets a service-account
 // token take protection off the fleet: engage the emergency stop, switch
@@ -94,6 +100,10 @@ func requiredScope(method, path string) (string, bool) {
 		return scopeProtectionDisable, true
 	case under("/api/v1/siem-inbound"):
 		return siemInboundScope, method == http.MethodPost
+	case under("/api/v1/stream/consumers"):
+		// Reading a consumer and acknowledging it; creating, pausing and
+		// deleting consumers is the console's.
+		return streamReadScope, read || (method == http.MethodPost && strings.HasSuffix(path, "/ack"))
 	case under("/api/v1/events"):
 		return "events:read", read
 	case under("/api/v1/incidents"):
@@ -146,7 +156,7 @@ func apiKeyRole(scopes []string) string {
 	// Provisioning users is an administrative act, like writing policy, and
 	// so is submitting patch bundles for intake (owner/admin only).
 	if slices.Contains(scopes, "policies:write") || slices.Contains(scopes, "scim") || slices.Contains(scopes, "patch:intake") ||
-		slices.Contains(scopes, siemInboundScope) {
+		slices.Contains(scopes, siemInboundScope) || slices.Contains(scopes, streamReadScope) {
 		return "admin"
 	}
 	return "analyst"

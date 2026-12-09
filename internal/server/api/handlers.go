@@ -33,12 +33,17 @@ func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
 		return
 	}
+	// The tenant structure as filter dimensions (0533).
+	org, ok := orgFilter(w, r)
+	if !ok {
+		return
+	}
 	devices, err := s.db.ListDevices(r.Context(), tenantID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"devices": devices})
+	writeJSON(w, r, http.StatusOK, map[string]any{"devices": filterDevicesByOrg(devices, org)})
 }
 
 func (s *Server) handleListPolicies(w http.ResponseWriter, r *http.Request) {

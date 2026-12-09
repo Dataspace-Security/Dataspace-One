@@ -152,6 +152,31 @@ func coachingNotes(bundle *policy.Bundle, topics []string) []coaching.Note {
 	return coaching.Resolve(topics, off, overrides)
 }
 
+// branding is the bundle's product name and colour, if they are safe to
+// render: a name of plain printable text (no markup characters), at most 60
+// characters, and a colour written #rrggbb. Anything else is dropped and
+// the prompt keeps its own wording and colour.
+func branding(bundle *policy.Bundle) (name, color string) {
+	if bundle == nil || bundle.Branding == nil {
+		return "", ""
+	}
+	name = strings.TrimSpace(bundle.Branding.ProductName)
+	if len([]rune(name)) > 60 || strings.ContainsAny(name, "<>&\"'`") {
+		name = ""
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f {
+			name = ""
+			break
+		}
+	}
+	color = strings.ToLower(strings.TrimSpace(bundle.Branding.Color))
+	if len(color) != 7 || color[0] != '#' || strings.Trim(color[1:], "0123456789abcdef") != "" {
+		color = ""
+	}
+	return name, color
+}
+
 // noticeURL is the bundle's employee-notice link, if it is one the panel may
 // render: https, or http only to this machine (a development control plane).
 // Anything else -- a javascript: or data: URL, credentials in the URL, a

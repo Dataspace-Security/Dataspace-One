@@ -478,11 +478,22 @@ export const inboxApi = {
    *  can say "the first N of M") and the open incidents past SLA or with no
    *  owner, across the whole workspace. */
   incidents: (
-    opts: { status?: string; offset?: number; limit?: number } = {},
+    opts: {
+      status?: string;
+      offset?: number;
+      limit?: number;
+      /** The tenant structure as filter dimensions (PRD 15). */
+      org?: {
+        business_unit_id?: string | null;
+        department_id?: string | null;
+        location_id?: string | null;
+      };
+    } = {},
   ) => {
     const q = new URLSearchParams({ limit: String(opts.limit ?? QUEUE_PAGE) });
     if (opts.status) q.set("status", opts.status);
     if (opts.offset) q.set("offset", String(opts.offset));
+    for (const [k, v] of Object.entries(opts.org ?? {})) if (v) q.set(k, v);
     return request<{
       incidents: Incident[] | null;
       counts?: Partial<StatusCounts>;

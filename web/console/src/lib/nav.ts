@@ -584,6 +584,50 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "Who approves each kind of request: stages, SLA, escalation, emergency.",
       },
       {
+        // PRD 16: time-boxed access through a second person's approval.
+        // Everyone reads their own; owners, admins and auditors everyone's.
+        to: "/access",
+        label: "Just-in-time access",
+        icon: Hourglass,
+        group: "Break-glass",
+        hint: "Ask for more access for a while; another person approves it and it ends on its own.",
+      },
+      {
+        // PRD 16: every sign-in attempt, how and from where.
+        to: "/settings/sign-ins",
+        label: "Sign-in history",
+        icon: History,
+        group: "People & sign-in",
+        hint: "Who signed in when, how, from where, and whether a second factor followed.",
+      },
+      {
+        // PRD 15: business units, departments and locations.
+        to: "/settings/structure",
+        label: "Organisation structure",
+        icon: Building2,
+        roles: ["owner", "admin", "analyst", "auditor"],
+        group: "People & sign-in",
+        hint: "Business units, departments and locations, and the devices in each.",
+      },
+      {
+        // PRD 15: the workspace's own look, and its quotas.
+        to: "/settings/branding",
+        label: "Branding and quotas",
+        icon: SlidersHorizontal,
+        roles: ["owner", "admin", "auditor"],
+        group: "Billing & usage",
+        hint: "Your product name, colours and logo; the limits this workspace works within.",
+      },
+      {
+        // PRD 20: integration health, OAuth clients, event streams.
+        to: "/settings/integrations",
+        label: "Integration health",
+        icon: Activity,
+        roles: ["owner", "admin", "auditor"],
+        group: "Integrations",
+        hint: "Every integration's last success and failure; OAuth clients and event streams.",
+      },
+      {
         // Every role: without breakglass.view a caller reads their own
         // grants, and the auditor's read-only view is the reason the page
         // exists for that role at all.

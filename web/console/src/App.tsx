@@ -167,6 +167,23 @@ const Developers = lazyPage(() => import("./pages/Developers"), "Developers");
 const Roles = lazyPage(() => import("./pages/Roles"), "Roles");
 const ScimGroups = lazyPage(() => import("./pages/ScimGroups"), "ScimGroups");
 const BreakGlass = lazyPage(() => import("./pages/BreakGlass"), "BreakGlass");
+const JustInTime = lazyPage(() => import("./pages/JustInTime"), "JustInTime");
+const SignInHistory = lazyPage(
+  () => import("./pages/SignInHistory"),
+  "SignInHistory",
+);
+const OrgStructure = lazyPage(
+  () => import("./pages/OrgStructure"),
+  "OrgStructure",
+);
+const BrandingQuotas = lazyPage(
+  () => import("./pages/BrandingQuotas"),
+  "BrandingQuotas",
+);
+const IntegrationsHub = lazyPage(
+  () => import("./pages/IntegrationsHub"),
+  "IntegrationsHub",
+);
 const SecurityControls = lazyPage(
   () => import("./pages/SecurityControls"),
   "SecurityControls",
@@ -1243,6 +1260,51 @@ function Shell({
                     path="/break-glass"
                     element={
                       <BreakGlass
+                        session={session}
+                        onUnauthenticated={onSignedOut}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/access"
+                    element={
+                      <JustInTime
+                        session={session}
+                        onUnauthenticated={onSignedOut}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/settings/sign-ins"
+                    element={
+                      <SignInHistory
+                        session={session}
+                        onUnauthenticated={onSignedOut}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/settings/structure"
+                    element={
+                      <OrgStructure
+                        session={session}
+                        onUnauthenticated={onSignedOut}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/settings/branding"
+                    element={
+                      <BrandingQuotas
+                        session={session}
+                        onUnauthenticated={onSignedOut}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/settings/integrations"
+                    element={
+                      <IntegrationsHub
                         session={session}
                         onUnauthenticated={onSignedOut}
                       />

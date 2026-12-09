@@ -123,6 +123,12 @@ type Device struct {
 	// with a stale LastSeenAt, it went quiet on its own. A heartbeat more than
 	// UninstallTombstoneGrace after it, or a re-enrolment, clears it.
 	UninstalledAt *time.Time
+
+	// The device's place in the tenant structure (0533): business unit,
+	// department and location, each nil when unassigned.
+	BusinessUnitID *uuid.UUID
+	DepartmentID   *uuid.UUID
+	LocationID     *uuid.UUID
 }
 
 // Retired reports whether the device has been taken out of service.

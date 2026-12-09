@@ -23,6 +23,7 @@ import { PlanNotice } from "../components/PlanNotice";
 import { heldPartMessage } from "../lib/api-p8";
 import { TwoStepCard } from "../components/TwoStep";
 import { SamlCard } from "../components/SamlCard";
+import { LdapCard } from "../components/LdapCard";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { GoogleSignInCard } from "../components/GoogleSignInCard";
 import { SupportAccessCard } from "../components/SupportAccess";
@@ -116,6 +117,7 @@ export function Settings({
             <OwnerOnlySignIn data={config.data} />
           )}
           {isOwner ? <SamlCard onUnauthenticated={onUnauthenticated} /> : null}
+          {isAdmin ? <LdapCard canEdit={isOwner} /> : null}
           {isAdmin ? (
             <GoogleSignInCard onUnauthenticated={onUnauthenticated} />
           ) : null}

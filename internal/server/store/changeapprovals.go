@@ -64,6 +64,8 @@ func ChangeAction(a string) bool {
 		ChangeActionBundlePublish, ChangeActionAgentSecretsRotate,
 		ChangeActionScriptRunHigh, ChangeActionRemoteUnattended, ChangeActionPatchExpedite,
 		ChangeActionBreakGlassActivate,
+		// PRD 16 (0532): a just-in-time elevation, always two-person.
+		ChangeActionJITAccess,
 		// gaps-p8 (GC6, 0217)
 		ChangeActionRoleGrantAdmin, ChangeActionIntegrationChange,
 		// PRD 1.4 (0491)

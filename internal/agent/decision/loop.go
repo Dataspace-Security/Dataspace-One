@@ -330,6 +330,11 @@ type Explanation struct {
 	// bundle's value is not a safe link (see noticeURL), or when there is
 	// no deciding policy to explain.
 	NoticeURL string
+	// ProductName and BrandColor are the workspace's own branding from the
+	// bundle (PRD 15), for the prompt's title line and accent; empty when
+	// the workspace set none, and the prompt says "DSS ONE" as before.
+	ProductName string
+	BrandColor  string
 
 	// detectors are the detector ids DataTypes was named from, in the same
 	// order; topics are the coaching notes chosen for this decision before
@@ -352,6 +357,7 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 	if r.Explain.PolicyID != "" {
 		r.Explain.NoticeURL = noticeURL(bundle)
 	}
+	r.Explain.ProductName, r.Explain.BrandColor = branding(bundle)
 	if bundle != nil {
 		r.Event.Agent.BundleVersion = bundle.Version
 	}

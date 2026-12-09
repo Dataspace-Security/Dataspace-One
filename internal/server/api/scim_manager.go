@@ -128,11 +128,27 @@ func (s *Server) applySCIMDepartment(r *http.Request, p tenancy.Principal, userI
 	if !present {
 		return nil
 	}
+	return s.setSCIMDepartment(r, p, userID, dept)
+}
+
+// setSCIMDepartment stores a department name an identity provider sent, by a
+// full resource (applySCIMDepartment) or a PATCH.
+func (s *Server) setSCIMDepartment(r *http.Request, p tenancy.Principal, userID uuid.UUID, dept string) error {
 	uid := p.UserID
-	_, err := s.db.SetUserDepartment(r.Context(), p.TenantID, userID, dept, &store.AuditEntry{
+	if _, err := s.db.SetUserDepartment(r.Context(), p.TenantID, userID, dept, &store.AuditEntry{
 		ActorID: &uid, ActorEmail: p.Email, Action: "scim.user.department",
 		TargetType: "user", TargetID: userID.String(),
 		Detail: mustMarshal(map[string]any{"department": dept}),
-	})
-	return err
+	}); err != nil {
+		return err
+	}
+	// The same name also places the person in the organisation structure
+	// (PRD 15), finding or creating the department. Best effort: the
+	// person exists and can sign in either way.
+	if dept != "" {
+		if err := s.db.SetUserDepartmentByName(r.Context(), p.TenantID, userID, dept); err != nil {
+			s.log.Warn("scim: could not place the person in a department", "err", err, "tenant", p.TenantID)
+		}
+	}
+	return nil
 }
