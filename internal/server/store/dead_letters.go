@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -47,7 +48,7 @@ func (db *DB) AddDeadLetters(ctx context.Context, tenantID uuid.UUID, rows []Dea
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		for _, r := range rows {
 			raw := r.Raw
-			if len(raw) > MaxDeadLetterBytes || !json.Valid(raw) {
+			if len(raw) > MaxDeadLetterBytes || !json.Valid(raw) || !utf8.Valid(raw) {
 				raw = json.RawMessage(`{"truncated":true}`)
 			}
 			msg := r.Message
@@ -61,7 +62,7 @@ func (db *DB) AddDeadLetters(ctx context.Context, tenantID uuid.UUID, rows []Dea
 			if _, err := tx.Exec(ctx, `
 				insert into dead_letter_events (id, tenant_id, device_id, event_id, reason_code, message, raw, received_at)
 				values ($1, $2, $3, $4, $5, $6, $7, $8)`,
-				NewID(), tenantID, r.DeviceID, ev, r.ReasonCode, msg, raw, now); err != nil {
+				NewID(), tenantID, r.DeviceID, ev, r.ReasonCode, msg, string(raw), now); err != nil {
 				return err
 			}
 		}
@@ -124,11 +125,13 @@ func (db *DB) ListDeadLetters(ctx context.Context, tenantID uuid.UUID, reason st
 // GetDeadLetter reads one refused event with its payload.
 func (db *DB) GetDeadLetter(ctx context.Context, tenantID, id uuid.UUID) (DeadLetter, error) {
 	var d DeadLetter
+	var raw string
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		defer func() { d.Raw = json.RawMessage(raw) }()
 		return tx.QueryRow(ctx, `
 			select id, device_id, event_id, reason_code, message, raw, received_at, replay_count, last_replay_at
 			from dead_letter_events where id = $1`, id).
-			Scan(&d.ID, &d.DeviceID, &d.EventID, &d.ReasonCode, &d.Message, &d.Raw, &d.ReceivedAt,
+			Scan(&d.ID, &d.DeviceID, &d.EventID, &d.ReasonCode, &d.Message, &raw, &d.ReceivedAt,
 				&d.ReplayCount, &d.LastReplayAt)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {

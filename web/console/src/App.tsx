@@ -920,7 +920,7 @@ function Shell({
                   path="/settings/app-control"
                   element={
                     <AppControl
-                      canEdit={session.role === "owner" || session.role === "admin"}
+                      canEdit={session.role === "owner"}
                       onUnauthenticated={onSignedOut}
                     />
                   }

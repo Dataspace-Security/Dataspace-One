@@ -70,8 +70,12 @@ func TestRefusedEventsAreKeptAndReplayable(t *testing.T) {
 	}
 
 	// Purged after the retention.
-	if n, err := h.env.DB.PurgeDeadLetters(ctx, time.Now().Add(31*24*time.Hour)); err != nil || n != 1 {
+	// The purge is deployment-wide, so other tests' rows may go too.
+	if n, err := h.env.DB.PurgeDeadLetters(ctx, time.Now().Add(31*24*time.Hour)); err != nil || n < 1 {
 		t.Fatalf("purge = %d %v", n, err)
+	}
+	if rows, _, _ := h.env.DB.ListDeadLetters(ctx, h.tenant.ID, "", 0); len(rows) != 0 {
+		t.Fatalf("still kept after the retention: %+v", rows)
 	}
 	_ = protocol.Schema
 }

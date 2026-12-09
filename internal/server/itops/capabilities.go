@@ -85,7 +85,8 @@ var Catalogue = []Info{
 		Name: protocol.CapabilityAppControl, Label: "App control",
 		Description: "Stop listed applications from starting, matched by file hash, path or name. " +
 			"Start in audit mode to see what a list would stop before it blocks. Enforced on Linux; " +
-			"Windows and macOS record only until their kernel hooks ship.",
+			"Windows and macOS do not act on the list yet.",
+		Permissions: []rbac.Permission{rbac.AppControlManage},
 	},
 }
 
