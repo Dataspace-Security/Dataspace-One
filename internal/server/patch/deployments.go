@@ -723,7 +723,8 @@ func listEndpoints(ctx context.Context, tx pgx.Tx) ([]Endpoint, error) {
 		select e.endpoint_id, e.hostname, e.os, e.os_version, e.build, e.arch, e.groups, e.site, e.edition,
 		       e.agent_version, e.inventory_at, e.retired_at, e.inventory, coalesce(dv.rollout_ring::int, -1),
 		       coalesce((select t.tag = 'server' from device_remote_tags t where t.device_id = dv.id), false),
-		       e.reboot_pending <> 0, e.reboot_pending_since, e.reboot_deferrals, e.reboot_forced_at, e.last_seen
+		       e.reboot_pending <> 0, e.reboot_pending_since, e.reboot_deferrals, e.reboot_forced_at, e.last_seen,
+		       e.criticality, e.native_sources
 		from patch_endpoints e
 		  left join devices dv on dv.id::text = e.endpoint_id`)
 	if err != nil {
@@ -733,14 +734,15 @@ func listEndpoints(ctx context.Context, tx pgx.Tx) ([]Endpoint, error) {
 	var out []Endpoint
 	for rows.Next() {
 		var e Endpoint
-		var groups, inv string
+		var groups, inv, native string
 		if err := rows.Scan(&e.EndpointID, &e.Hostname, &e.OS, &e.OSVersion, &e.Build, &e.Arch, &groups, &e.Site,
 			&e.Edition, &e.AgentVersion, &e.InventoryAt, &e.RetiredAt, &inv, &e.FleetRing, &e.Server,
-			&e.RebootPending, &e.RebootPendingSince, &e.RebootDeferrals, &e.RebootForcedAt, &e.LastSeen); err != nil {
+			&e.RebootPending, &e.RebootPendingSince, &e.RebootDeferrals, &e.RebootForcedAt, &e.LastSeen, &e.Criticality, &native); err != nil {
 			return nil, err
 		}
 		json.Unmarshal([]byte(groups), &e.Groups)
 		json.Unmarshal([]byte(inv), &e.Inventory)
+		json.Unmarshal([]byte(native), &e.NativeSources)
 		out = append(out, e)
 	}
 	return out, rows.Err()
@@ -836,6 +838,10 @@ func (s *Service) ensureTarget(ctx context.Context, tx pgx.Tx, tenantID uuid.UUI
 	}
 	state, detail, evidence := "pending", "", ""
 	if ok, why := applicable(p, e); !ok {
+		state, detail = "not_applicable", why
+	} else if why := nativeUnavailable(p, e); why != "" {
+		state, detail = "not_applicable", why
+	} else if why := configMgrOwns(ctx, tx, p, e); why != "" {
 		state, detail = "not_applicable", why
 	} else if e.InventoryAt != "" {
 		sup, err := supersedingKBs(ctx, tx, p.KB)

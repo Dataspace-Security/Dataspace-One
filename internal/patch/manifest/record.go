@@ -176,6 +176,8 @@ func DefaultReboot(p *Package) string {
 // declares nothing; the server uses it to describe schema 1 packages.
 func DefaultRecovery(p *Package) Recovery {
 	switch p.Kind {
+	case KindNative:
+		return nativeRecovery(p.Native)
 	case KindFeature:
 		return Recovery{Method: RecoveryVendor, Limitations: "Windows keeps the previous version for a limited time (10 days by default) and can go back to it from Settings > Recovery; after that, or once disk cleanup removes it, only a reimage undoes the upgrade. The agent does not roll feature upgrades back."}
 	case KindFirmware:

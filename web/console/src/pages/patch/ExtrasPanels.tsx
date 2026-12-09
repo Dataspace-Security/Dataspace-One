@@ -32,7 +32,7 @@ import {
 
 /* --- Library (G-38) ----------------------------------------------------- */
 
-export function LibraryPanel({ onUnauthenticated }: PatchPageProps) {
+export function LibraryPanel({ session, onUnauthenticated }: PatchPageProps) {
   const [q, setQ] = useState("");
   const list = useAsync(() => patchLiveApi.library(q), [q], {
     onUnauthenticated,
@@ -109,7 +109,10 @@ export function LibraryPanel({ onUnauthenticated }: PatchPageProps) {
           </table>
         </div>
       ) : null}
-      <RepoUpdatesPanel onUnauthenticated={onUnauthenticated} />
+      <RepoUpdatesPanel
+        onUnauthenticated={onUnauthenticated}
+        canIntake={isPatchAdmin(session)}
+      />
     </section>
   );
 }
@@ -838,7 +841,10 @@ export function WindowsPanel({ session, onUnauthenticated }: PatchPageProps) {
         )}
       </div>
       <RelaysCard isAdmin={isAdmin} onUnauthenticated={onUnauthenticated} />
-      <PeerSharingCard isAdmin={isAdmin} onUnauthenticated={onUnauthenticated} />
+      <PeerSharingCard
+        isAdmin={isAdmin}
+        onUnauthenticated={onUnauthenticated}
+      />
     </section>
   );
 }

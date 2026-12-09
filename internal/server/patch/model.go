@@ -132,6 +132,7 @@ type Package struct {
 	Driver            *manifest.Driver         `json:"driver,omitempty"`
 	Firmware          *manifest.Firmware       `json:"firmware,omitempty"`
 	Feature           *manifest.FeatureUpgrade `json:"feature,omitempty"`
+	Native            *manifest.Native         `json:"native,omitempty"`
 	Repair            *manifest.AppRepair      `json:"repair,omitempty"`
 	Approvals         []Approval               `json:"approvals"`
 	ApprovalsRequired int                      `json:"approvals_required"`
@@ -325,6 +326,12 @@ type Endpoint struct {
 	RebootDeferrals    int    `json:"reboot_deferrals"`
 	RebootForcedAt     string `json:"reboot_forced_at,omitempty"`
 	LastSeen           string `json:"last_seen"`
+	// NativeSources are the OS update sources the device's agent installs
+	// native-source packages from (0510); empty for older agents.
+	NativeSources []string `json:"native_sources,omitempty"`
+	// Criticality is the operator's asset criticality (low, medium, high,
+	// critical, or "" when not set), an input to the priority score.
+	Criticality string `json:"criticality,omitempty"`
 }
 
 // InventoryItem is one line of an endpoint's reported inventory, used by
@@ -343,6 +350,9 @@ type InventoryItem struct {
 	// Older agents omit it. Matching uses it only together with the package's
 	// own UpgradeCode, so a missing field never changes a decision.
 	UpgradeCode string `json:"upgrade_code,omitempty"`
+	// Ref is the source's own id: a Windows Update update id, a snap
+	// revision, a flatpak commit. Older agents omit it.
+	Ref string `json:"ref,omitempty"`
 }
 
 // mustJSON marshals v or panics; the inputs are always marshalable store

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/objstore"
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/dataspace-security/dssone/internal/patch/repo"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -310,6 +311,11 @@ func (s *Service) enforceResidency(ctx context.Context, tenant uuid.UUID) error 
 // approve) or, for older rows, a local file.
 func (s *Service) PublishFunc(tenant uuid.UUID) func(Package) error {
 	return func(p Package) error {
+		if p.Kind == manifest.KindNative {
+			// Nothing to publish: the endpoint installs from the OS's own
+			// source (vendor-first); this deployment holds no payload.
+			return nil
+		}
 		rp, err := s.repoForChecked(context.Background(), tenant)
 		if err != nil {
 			return err

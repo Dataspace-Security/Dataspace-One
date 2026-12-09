@@ -113,6 +113,13 @@ type OpsSettings struct {
 	// netscan.go): set only while the workspace switch is on AND an
 	// administrator designated this device. Nil: nothing is scanned.
 	NetworkScan *NetworkScanSettings `json:"network_scan,omitempty"`
+	// WUfB is this Windows device's Windows Update for Business deferral
+	// (osconfig.go); nil while the tenant has it off.
+	WUfB *WUfBPolicy `json:"wufb,omitempty"`
+	// Baseline is the configuration baseline rules this device checks and
+	// the remediations an administrator approved (osconfig.go); nil when no
+	// baseline applies.
+	Baseline *BaselineSettings `json:"baseline,omitempty"`
 }
 
 // RelaySettings is one device's relay assignment.

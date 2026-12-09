@@ -98,6 +98,9 @@ type PatchInventoryItem struct {
 	View        string `json:"view,omitempty"`
 	Provisioned string `json:"provisioned,omitempty"`
 	UpgradeCode string `json:"upgrade_code,omitempty"`
+	// Ref is the source's own id: a Windows Update update id, a snap
+	// revision, a flatpak commit. Older agents omit it.
+	Ref string `json:"ref,omitempty"`
 }
 
 // PatchTargetReport is the device's report on one assignment.
@@ -146,6 +149,10 @@ type PatchSyncRequest struct {
 	// not know. Agents built from main omit it and reject those fields, so
 	// the server must not send them.
 	LenientTickets bool `json:"lenient_tickets,omitempty"`
+	// NativeSources are the OS update sources this device's agent installs
+	// native-source packages from (apt, dnf, yum, zypper, snap, flatpak,
+	// windows_update, fwupd). Older agents omit it and are sent none.
+	NativeSources []string `json:"native_sources,omitempty"`
 }
 
 // Reboot modes of a PatchRebootPolicy.

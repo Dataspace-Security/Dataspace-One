@@ -98,7 +98,7 @@ func (l *Linux) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 		}
 	}
 	if have("flatpak") {
-		if more, err := runInventory(ctx, parseFlatpak, "flatpak", "list", "--app", "--columns=application,version"); err == nil {
+		if more, err := runInventory(ctx, parseFlatpak, "flatpak", "list", "--app", "--system", "--columns=application,version,active"); err == nil {
 			items = append(items, more...)
 		}
 	}
@@ -106,6 +106,9 @@ func (l *Linux) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 	// cache (no refresh, nothing installed): what an operator may want to
 	// bring into the internal repository.
 	items = append(items, availableUpdates(ctx)...)
+	// Live patching, fwupd firmware, kernel modules and DKMS
+	// (osinventory.go): local reads, best effort.
+	items = append(items, linuxExtraInventory(ctx, execRunner{}, os.ReadFile)...)
 	return items, rebootRequired(ctx), nil
 }
 
@@ -169,7 +172,11 @@ func parseSnap(out string) []patchtypes.InventoryItem {
 		if i == 0 || len(f) < 2 {
 			continue
 		}
-		items = append(items, patchtypes.InventoryItem{Kind: "snap", ID: f[0], Name: f[0], Version: f[1], Source: "snap"})
+		it := patchtypes.InventoryItem{Kind: "snap", ID: f[0], Name: f[0], Version: f[1], Source: "snap"}
+		if len(f) >= 3 {
+			it.Ref = f[2] // the revision a native snap package pins
+		}
+		items = append(items, it)
 	}
 	return items
 }
@@ -182,11 +189,14 @@ func parseFlatpak(out string) []patchtypes.InventoryItem {
 		if len(f) == 0 || f[0] == "" {
 			continue
 		}
-		v := ""
+		v, ref := "", ""
 		if len(f) > 1 {
 			v = strings.TrimSpace(f[1])
 		}
-		items = append(items, patchtypes.InventoryItem{Kind: "flatpak", ID: f[0], Name: f[0], Version: v, Source: "flatpak"})
+		if len(f) > 2 {
+			ref = strings.TrimSpace(f[2]) // the deployed commit (short form)
+		}
+		items = append(items, patchtypes.InventoryItem{Kind: "flatpak", ID: f[0], Name: f[0], Version: v, Source: "flatpak", Ref: ref})
 	}
 	return items
 }

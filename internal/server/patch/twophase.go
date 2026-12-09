@@ -83,6 +83,9 @@ type SyncRequest struct {
 	// not know. Older agents omit it. The version string is not a substitute:
 	// a 1.x build from main still decodes tickets strictly.
 	LenientTickets bool `json:"lenient_tickets,omitempty"`
+	// NativeSources: the native sources this agent installs from
+	// (protocol.PatchSyncRequest). Older agents omit it.
+	NativeSources []string `json:"native_sources,omitempty"`
 }
 
 // SyncResponse tells the device what to do next.
@@ -248,8 +251,8 @@ func (s *Service) upsertEndpoint(ctx context.Context, tx pgx.Tx, tenantID, devic
 	_, err = tx.Exec(ctx, `
 		insert into patch_endpoints (id, tenant_id, endpoint_id, hostname, os, os_version, build, arch, groups,
 			site, last_seen, inventory_at, reboot_pending, agent_version, enrolled_at, secret_hash, inventory,
-			reboot_pending_since, reboot_deferrals, reboot_forced_at, lenient_tickets)
-		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'',$10,$11,$12,$13,$10,$14,$15,$16,$17,$18,$19)
+			reboot_pending_since, reboot_deferrals, reboot_forced_at, lenient_tickets, native_sources)
+		values ($1,$2,$3,$4,$5,$6,$7,$8,$9,'',$10,$11,$12,$13,$10,$14,$15,$16,$17,$18,$19,$20)
 		on conflict (tenant_id, endpoint_id) do update set
 			hostname = excluded.hostname, os = excluded.os, os_version = excluded.os_version,
 			build = excluded.build, arch = excluded.arch, groups = excluded.groups,
@@ -258,6 +261,7 @@ func (s *Service) upsertEndpoint(ctx context.Context, tx pgx.Tx, tenantID, devic
 			reboot_forced_at = excluded.reboot_forced_at,
 			agent_version = excluded.agent_version,
 			lenient_tickets = excluded.lenient_tickets,
+			native_sources = excluded.native_sources,
 			inventory_at = case when excluded.inventory_at <> '' then excluded.inventory_at else patch_endpoints.inventory_at end,
 			inventory = case when excluded.inventory_at <> '' then excluded.inventory else patch_endpoints.inventory end,
 			retired_at = '', retired_reason = ''`,
@@ -265,7 +269,7 @@ func (s *Service) upsertEndpoint(ctx context.Context, tx pgx.Tx, tenantID, devic
 		truncate(firstNonEmpty(req.Hostname, host), 255), strings.ToLower(truncate(firstNonEmpty(req.OS, osName), 64)),
 		truncate(firstNonEmpty(req.OSVersion, osVer), 255), req.Build, truncate(req.Arch, 32), string(mustJSON(groups)),
 		now, invAt, reboot, truncate(firstNonEmpty(req.AgentVersion, agent), 64), "device:"+deviceID.String(), inv,
-		since, deferrals, forced, req.LenientTickets)
+		since, deferrals, forced, req.LenientTickets, string(mustJSON(knownNativeSources(req.NativeSources))))
 	return err
 }
 

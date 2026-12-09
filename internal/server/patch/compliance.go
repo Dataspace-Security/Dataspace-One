@@ -117,6 +117,15 @@ type DeviceState struct {
 	// always need a restart (signed reboot requirement "always") while a
 	// restart is pending: installed, but not yet in effect.
 	AwaitingRestart []string `json:"awaiting_restart,omitempty"`
+	// Livepatched is approved packages this device misses whose CVEs a
+	// kernel live patch applied to the running kernel fixes (among Excepted).
+	Livepatched []string `json:"livepatched,omitempty"`
+	// Livepatch is the device's live patching state ("canonical-livepatch:
+	// applied", "kpatch: none"), empty when it reports none.
+	Livepatch string `json:"livepatch,omitempty"`
+	// ManagedBy is "configmgr" when a ConfigMgr client manages updates on
+	// this Windows device; DSS One does not install what ConfigMgr deploys.
+	ManagedBy string `json:"managed_by,omitempty"`
 }
 
 // DeploymentRef is the deployment an update row points at.
@@ -186,6 +195,10 @@ type UpdateRow struct {
 	CVSSVersion    string   `json:"cvss_version,omitempty"`
 	EPSS           *float64 `json:"epss,omitempty"`
 	EPSSPercentile *float64 `json:"epss_percentile,omitempty"`
+	// Priority is the documented 0-100 priority score (priority.go) and
+	// PriorityFactors the points each part contributed.
+	Priority        int             `json:"priority"`
+	PriorityFactors PriorityFactors `json:"priority_factors"`
 }
 
 // PatchState is everything the Patches page shows, from one read.
@@ -277,6 +290,9 @@ func computeState(in stateInput) PatchState {
 	byUpper := buildSupersessionMap(in.packages)
 	rows := make([]UpdateRow, len(in.packages))
 	rowGroups := make([]map[string]bool, len(in.packages))
+	// rowAsset is the criticality rank of the most critical device missing
+	// each row, for the priority score (0: none missing).
+	rowAsset := make([]int, len(in.packages))
 	approved := 0
 	for i, p := range in.packages {
 		if p.State == "approved" {
@@ -338,6 +354,10 @@ func computeState(in stateInput) PatchState {
 			FleetRing: e.FleetRing, Missing: []string{}, Excepted: []string{}, InventoryAt: e.InventoryAt,
 			LastSeen: e.LastSeen, RebootPending: e.RebootPending, RebootPendingSince: e.RebootPendingSince,
 			RebootDeferrals: e.RebootDeferrals, RebootForcedAt: e.RebootForcedAt}
+		ds.Livepatch = livepatchState(e)
+		if configMgrClient(e) {
+			ds.ManagedBy = "configmgr"
+		}
 		invAt, hasInv := parseStamp(e.InventoryAt)
 		fresh := hasInv && in.now.Sub(invAt) <= FreshnessWindow
 		osF := osFacts(e.OSVersion, e.Build)
@@ -385,6 +405,18 @@ func computeState(in stateInput) PatchState {
 				}
 				continue
 			}
+			// A kernel live patch that fixes every CVE of the package on the
+			// running kernel stands in for it until the next reboot into a
+			// patched kernel (livepatch.go): the device is protected, and
+			// the row still shows the package as not installed.
+			if livepatchCovers(e, in.cves[p.PackageID]) {
+				r.Excepted++
+				if p.State == "approved" {
+					ds.Excepted = append(ds.Excepted, p.PackageID)
+					ds.Livepatched = append(ds.Livepatched, p.PackageID)
+				}
+				continue
+			}
 			// Check active policy exceptions (endpoint or group scope, specific
 			// package or wildcard ""). Excepted devices do not count as missing,
 			// but NEVER count as compliant (G-53, G-54).
@@ -396,6 +428,9 @@ func computeState(in stateInput) PatchState {
 				continue
 			}
 			r.Missing++
+			if cr := criticalityRank(e.Criticality); cr > rowAsset[i] {
+				rowAsset[i] = cr
+			}
 			for _, g := range e.Groups {
 				rowGroups[i][g] = true
 			}
@@ -515,6 +550,7 @@ func computeState(in stateInput) PatchState {
 			r.Deployment = ref
 		}
 		r.Status = updateStatus(*r)
+		r.Priority, r.PriorityFactors = priorityScore(*r, rowAsset[i])
 		if len(r.KEV) > 0 && r.Missing > 0 {
 			c.KEVOutstanding++
 		}
@@ -531,6 +567,9 @@ func computeState(in stateInput) PatchState {
 		}
 		if a.KEVDue != b.KEVDue && a.KEVDue != "" && b.KEVDue != "" {
 			return a.KEVDue < b.KEVDue
+		}
+		if a.Priority != b.Priority {
+			return a.Priority > b.Priority
 		}
 		if ra, rb := severityRank(a.Severity), severityRank(b.Severity); ra != rb {
 			return ra < rb

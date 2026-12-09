@@ -2,7 +2,9 @@ package patch
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -23,8 +25,14 @@ type RepoUpdate struct {
 	Devices   int      `json:"devices"`
 	Hostnames []string `json:"hostnames"`
 	// InCatalog: the internal repository already holds this package at the
-	// candidate version or later.
+	// candidate version or later, or a native package pins this candidate.
 	InCatalog bool `json:"in_catalog"`
+	// Ref is the source's own id: the Windows Update update id, needed to
+	// bring a WSUS or Microsoft Update update in as a native package.
+	Ref string `json:"ref,omitempty"`
+	// Name is the display name when it differs from Package (an fwupd
+	// device's name).
+	Name string `json:"name,omitempty"`
 }
 
 // RepoUpdates lists what the tenant's Linux machines' own repositories offer,
@@ -56,10 +64,38 @@ func (s *Service) RepoUpdates(ctx context.Context, tenantID uuid.UUID) ([]RepoUp
 		if err := rows.Err(); err != nil {
 			return err
 		}
+		pkgs, err := tx.Query(ctx, `select formats, kb from patch_packages where kind = 'native' and state not in ('rejected', 'purged')`)
+		if err != nil {
+			return err
+		}
+		for pkgs.Next() {
+			var formats, kb string
+			if err := pkgs.Scan(&formats, &kb); err != nil {
+				pkgs.Close()
+				return err
+			}
+			var f packageFormats
+			if json.Unmarshal([]byte(formats), &f) == nil && f.Native != nil {
+				catalog[nativeKey(f.Native.Source, f.Native.Name, f.Native.Version, kb)] = "native"
+			}
+		}
+		pkgs.Close()
+		if err := pkgs.Err(); err != nil {
+			return err
+		}
 		out = repoUpdatesFrom(eps, catalog)
 		return nil
 	})
 	return out, err
+}
+
+// nativeKey names a native package for the "already in the catalogue"
+// check: Windows Update by KB (its candidate), the others by name and pin.
+func nativeKey(source, name, version, kb string) string {
+	if source == "windows_update" {
+		return "\x00native\x00windows_update\x00" + strings.ToUpper(kb)
+	}
+	return "\x00native\x00" + source + "\x00" + name + "\x00" + version
 }
 
 func repoUpdatesFrom(eps []Endpoint, catalog map[string]string) []RepoUpdate {
@@ -82,8 +118,14 @@ func repoUpdatesFrom(eps []Endpoint, catalog map[string]string) []RepoUpdate {
 			k := key{it.ID, it.Source, it.Version}
 			u := by[k]
 			if u == nil {
-				u = &RepoUpdate{Package: it.ID, Manager: it.Source, Candidate: it.Version, Installed: installed[it.ID]}
-				if have, ok := catalog[it.ID]; ok && VersionAtLeast(have, it.Version) {
+				u = &RepoUpdate{Package: it.ID, Manager: it.Source, Candidate: it.Version, Installed: installed[it.ID], Ref: it.Ref}
+				if it.Name != "" && it.Name != it.ID {
+					u.Name = it.Name
+				}
+				if have, ok := catalog[it.ID]; ok && have != "native" && VersionAtLeast(have, it.Version) {
+					u.InCatalog = true
+				}
+				if catalog[nativeKey(it.Source, it.ID, it.Version, it.Version)] == "native" {
 					u.InCatalog = true
 				}
 				by[k] = u

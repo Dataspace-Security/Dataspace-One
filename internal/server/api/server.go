@@ -965,6 +965,10 @@ func (s *Server) routes() {
 	// Patching live: compliance, the one Patches list, KEV, rules, rings,
 	// reboots and compensating controls (patch_live.go).
 	s.patchLiveRoutes()
+	// Native-source packages and Windows channel settings (patch_channels.go).
+	s.patchChannelRoutes()
+	// Configuration baselines (baselines.go).
+	s.baselineRoutes()
 	// Acquisition imports, library, intel and requests (patch_acquisition.go).
 	s.patchImportRoutes()
 

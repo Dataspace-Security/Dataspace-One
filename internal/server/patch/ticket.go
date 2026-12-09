@@ -49,6 +49,7 @@ func manifestPackage(p Package) manifest.Package {
 		Firmware:        p.Firmware,
 		Feature:         p.Feature,
 		Repair:          p.Repair,
+		Native:          p.Native,
 	}
 }
 
@@ -94,7 +95,13 @@ func buildTicket(now time.Time, tenantID, deviceID uuid.UUID, d Deployment, p Pa
 	if len(approvals) == 0 {
 		return protocol.PatchTicket{}, errf(ErrForbidden, "package %s has no recorded approval", p.PackageID)
 	}
-	if p.SHA256 == "" || p.Size <= 0 {
+	if p.Kind == manifest.KindNative {
+		// No payload: the signed package binds the source, name and pinned
+		// version, which must still be well formed.
+		if err := manifest.ValidateNative(manifestPackage(p)); err != nil {
+			return protocol.PatchTicket{}, errf(ErrInvalid, "native package %s: %v", p.PackageID, err)
+		}
+	} else if p.SHA256 == "" || p.Size <= 0 {
 		return protocol.PatchTicket{}, errf(ErrInvalid, "package %s has no recorded content hash/size", p.PackageID)
 	}
 
@@ -175,6 +182,9 @@ func shapeTicketForAgent(tk protocol.PatchTicket, lenient bool) (protocol.PatchT
 	}
 	if tk.Operation == protocol.PatchOpRepair {
 		return protocol.PatchTicket{}, errf(ErrForbidden, "this device's agent cannot take a repair ticket")
+	}
+	if tk.Kind == manifest.KindNative {
+		return protocol.PatchTicket{}, errf(ErrForbidden, "this device's agent cannot install native-source packages")
 	}
 	tk.Kind = ""
 	tk.KeepAppsOpen = false

@@ -28,7 +28,7 @@ func TestSoftwareUpdateListIsRead(t *testing.T) {
 		"* Label: macOS Sonoma 14.5-23F79\n\tTitle: macOS Sonoma 14.5, Version: 14.5, Size: 3612385K, Recommended: YES, Action: restart,\n" +
 		"* Label: Safari17.5SonomaAuto-17.5\n\tTitle: Safari, Version: 17.5, Size: 155385K, Recommended: YES, \n"
 	got := parseSoftwareUpdateList(out)
-	if len(got) != 2 || got[0] != (repoUpdate{"macOS Sonoma 14.5", "14.5"}) || got[1] != (repoUpdate{"Safari", "17.5"}) {
+	if len(got) != 2 || got[0] != (repoUpdate{name: "macOS Sonoma 14.5", version: "14.5"}) || got[1] != (repoUpdate{name: "Safari", version: "17.5"}) {
 		t.Fatalf("got %+v", got)
 	}
 	if len(parseSoftwareUpdateList("No new software available.\n")) != 0 {

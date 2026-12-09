@@ -23,6 +23,7 @@ import { Input } from "@/components/ui/input";
 import { TimeField } from "../../components/date-time";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { CARD, CardHead, NUM, PanelHead } from "./shared";
+import { WindowsChannelsCard } from "./WindowsChannels";
 
 /**
  * Automation, on the Patches page (owners and admins): auto-approve rules,
@@ -44,6 +45,7 @@ export function AutomationPanel({ onChanged }: { onChanged: () => void }) {
       <ApprovalRulesCard onChanged={onChanged} />
       <AutoDownloadPolicyCard />
       <RebootCard />
+      <WindowsChannelsCard />
       <KEVCard onChanged={onChanged} />
     </section>
   );

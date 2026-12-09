@@ -42,6 +42,7 @@ import {
   isPatchTab,
   kevLine,
   patchLiveApi,
+  priorityWhy,
   rowActions,
   searchUpdates,
   statusCounts,
@@ -1032,6 +1033,12 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                         onSort={toggleSort}
                       />
                       <SortTh
+                        label="Priority"
+                        k="priority"
+                        sort={sort}
+                        onSort={toggleSort}
+                      />
+                      <SortTh
                         label="Severity"
                         k="severity"
                         sort={sort}
@@ -1149,6 +1156,19 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                               ) : null}
                             </div>
                           </div>
+                        </td>
+                        <td data-label="Priority" data-card="meta">
+                          {r.priority !== undefined ? (
+                            <span
+                              className="font-mono text-[13px] font-semibold tabular-nums"
+                              title={priorityWhy(r)}
+                              aria-label={`Priority ${r.priority} of 100: ${priorityWhy(r)}`}
+                            >
+                              {r.priority}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground">—</span>
+                          )}
                         </td>
                         <td data-label="Severity" data-card="chips">
                           <div className="flex flex-nowrap items-center gap-1.5">

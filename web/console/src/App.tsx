@@ -83,6 +83,7 @@ const CustomDetectors = lazyPage(
 );
 const Inventory = lazyPage(() => import("./pages/Inventory"), "Inventory");
 const Fim = lazyPage(() => import("./pages/Fim"), "Fim");
+const Baselines = lazyPage(() => import("./pages/Baselines"), "Baselines");
 const Notifications = lazyPage(
   () => import("./pages/Notifications"),
   "Notifications",
@@ -771,6 +772,15 @@ function Shell({
                     path="/fim"
                     element={
                       <Fim session={session} onUnauthenticated={onSignedOut} />
+                    }
+                  />
+                  <Route
+                    path="/baselines"
+                    element={
+                      <Baselines
+                        session={session}
+                        onUnauthenticated={onSignedOut}
+                      />
                     }
                   />
                   <Route
