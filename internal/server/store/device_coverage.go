@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -102,6 +103,10 @@ type DeviceCoverage struct {
 	// OCR is "available", "unavailable", or "" when the agent does not say.
 	OCR string
 
+	// SecurityProducts are the antivirus and EDR products the agent found
+	// (0481); nil when it has not said.
+	SecurityProducts []protocol.SecurityProduct
+
 	Quarantined bool
 	Retired     bool
 	// Uninstalled is set while the device carries an uninstall tombstone
@@ -136,6 +141,7 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 			       coalesce(d.heartbeat_seconds, 0), d.announces_departure,
 			       coalesce(d.departure_reason, ''), d.departed_at,
 			       coalesce(d.health_decision_p95_ms, 0), coalesce(d.health_decision_samples, 0),
+			       d.health_security_products,
 			       d.cloned_from_device_id,
 			       coalesce((select o.hostname from devices o where o.id = d.cloned_from_device_id), ''),
 			       d.last_software_report_at,
@@ -155,6 +161,7 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 		for rows.Next() {
 			var c DeviceCoverage
 			var browserInstall []byte
+			var secProducts []byte
 			if err := rows.Scan(&c.ID, &c.Hostname, &c.OS, &c.OSVersion, &c.AgentVersion,
 				&c.Mode, &c.DeviceGroupID, &c.GroupName, &c.BundleVersion, &c.RolloutRing,
 				&c.RingPinned, &c.EnrolledAt, &c.LastSeenAt, &c.HealthReportedAt,
@@ -164,10 +171,14 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 				&c.EvalErrors, &c.SpoolWriteFailures, &c.WatchOverflows, &c.VerdictFailOpen, &c.BrowserMissed, &c.IdentityCopyReportedAt,
 				&c.HeartbeatSeconds, &c.AnnouncesDeparture, &c.DepartureReason, &c.DepartedAt,
 				&c.DecisionP95Ms, &c.DecisionSamples,
+				&secProducts,
 				&c.ClonedFrom, &c.ClonedFromHostname,
 				&c.SoftwareReportedAt,
 				&c.Browsers, &c.Quarantined, &c.Retired, &c.Uninstalled); err != nil {
 				return err
+			}
+			if len(secProducts) > 0 {
+				_ = json.Unmarshal(secProducts, &c.SecurityProducts)
 			}
 			if len(browserInstall) > 0 {
 				var b BrowserInstall

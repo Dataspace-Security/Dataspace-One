@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
@@ -81,6 +82,11 @@ const (
 	// identity (0407, PRD 32). Informational, for a week: worth knowing when
 	// a fleet grows by a pool overnight, not a problem.
 	GapCloned = "cloned"
+	// An antivirus the agent can read (Microsoft Defender on Windows) does
+	// not exclude the agent's program or data folder (Rule 22, 0481). The two
+	// then inspect each other's file reads: slower decisions, and a risk the
+	// antivirus flags or quarantines the agent.
+	GapAVExclusionMissing = "av_exclusion_missing"
 )
 
 // clonedWindow is how long GapCloned is shown after the split.
@@ -175,7 +181,7 @@ const SeverityInfo = "info"
 // Kinds lists every gap kind in the order they are shown.
 var Kinds = []string{
 	GapSilent, GapMissedCheckins, GapIdentityCopied, GapNoPolicies, GapCannotBlock, GapPlatformCannotBlock,
-	GapInsecure, GapContentRejected, GapUncheckedActivity, GapSlowDecisions, GapExtension, GapUserMode, GapOCRUnavailable, GapCloned,
+	GapInsecure, GapContentRejected, GapUncheckedActivity, GapSlowDecisions, GapExtension, GapUserMode, GapAVExclusionMissing, GapOCRUnavailable, GapCloned,
 }
 
 // Actionable is the gaps that are problems, without the informational ones.
@@ -400,6 +406,9 @@ func Derive(d store.DeviceCoverage, now time.Time, opt Options) []Gap {
 			Fix:    "Reinstall as administrator (the MSI, or the installer run elevated) for full coverage.",
 		})
 	}
+	if g := avExclusionGap(d); g != nil {
+		gaps = append(gaps, *g)
+	}
 	if d.OCR == "unavailable" {
 		gaps = append(gaps, Gap{
 			Kind: GapOCRUnavailable, Severity: SeverityInfo,
@@ -569,6 +578,8 @@ func Label(kind string) string {
 		return "set to enforce where the platform cannot block yet"
 	case GapOCRUnavailable:
 		return "OCR unavailable"
+	case GapAVExclusionMissing:
+		return "Antivirus does not exclude DSS One"
 	case GapUncheckedActivity:
 		return "activity went unchecked"
 	case GapIdentityCopied:
@@ -633,4 +644,27 @@ func uncheckedGap(d store.DeviceCoverage) (Gap, bool) {
 		Detail: "Since the agent started: " + strings.Join(parts, "; ") + ". Those operations went ahead and the console has no record of what they contained.",
 		Fix:    "Usually an overloaded machine or a full disk. Check free space and the agent log; if the count keeps rising, collect the log and contact support.",
 	}, true
+}
+
+// avExclusionGap is GapAVExclusionMissing when a security product the agent
+// could read says it does not exclude the agent's folders (Rule 22). Only a
+// known "missing" counts: products whose exclusions cannot be read from the
+// device are never a gap, and DSS One never changes their settings.
+func avExclusionGap(d store.DeviceCoverage) *Gap {
+	for _, p := range d.SecurityProducts {
+		if p.Exclusions != protocol.ExclusionsMissing {
+			continue
+		}
+		what := "the agent's folders"
+		if len(p.Missing) > 0 {
+			what = strings.Join(p.Missing, " and ")
+		}
+		return &Gap{
+			Kind: GapAVExclusionMissing, Severity: "warning",
+			Title:  p.Name + " does not exclude DSS One",
+			Detail: p.Name + " is scanning " + what + ". It and the agent then inspect each other's file reads, which slows decisions and risks the agent being flagged or quarantined.",
+			Fix:    "Add the exclusions from Add devices, Antivirus and EDR exclusions (or docs/AV_EXCLUSIONS.md) through Intune, Group Policy or the product's console. DSS One does not change other products' settings.",
+		}
+	}
+	return nil
 }

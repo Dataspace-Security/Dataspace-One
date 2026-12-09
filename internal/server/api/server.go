@@ -734,6 +734,9 @@ func (s *Server) routes() {
 	s.mux.Handle("PUT /api/v1/devices/{id}/network-scanner", s.authenticated(s.handleSetNetworkScanner))
 	s.mux.Handle("GET /api/v1/discovery/network-scanners", s.authenticated(s.handleListNetworkScanners))
 	s.mux.Handle("POST /api/v1/discovery/import/dhcp", s.authenticated(s.handleImportDHCP))
+	// Rule 22: the antivirus and EDR exclusion lists.
+	s.mux.Handle("GET /api/v1/agent/av-exclusions", s.authenticated(s.handleAVExclusions))
+	s.mux.Handle("GET /api/v1/agent/av-exclusions/{file}", s.authenticated(s.handleAVExclusionsFile))
 	s.mux.Handle("GET /api/v1/rollout/ring-sizes", s.authenticated(s.handleGetRingSizes))
 	s.mux.Handle("PUT /api/v1/rollout/ring-sizes", s.authenticated(s.handlePutRingSizes))
 	s.mux.Handle("GET /api/v1/dead-letters", s.authenticated(s.handleListDeadLetters))

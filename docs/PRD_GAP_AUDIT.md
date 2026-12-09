@@ -25,11 +25,11 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 | 37 True file type | Content-based type is detected (`extract/disguise.go`) but there is no file-type policy condition |
 | 38 Privacy | Reveal is one analyst, not four-eyes; no monitoring-scope exclusions; no hash-only evidence level; no DPDP records of processing |
 | 6 Patch record | CVEs, reboot requirement and declared recovery method are not in the signed package record |
-| 33 Coverage | No active network discovery scan (passive ARP only); SCCM and DHCP only through CSV |
+| ~~33 Coverage~~ | ~~No active network discovery scan (passive ARP only); SCCM and DHCP only through CSV~~ Closed, see "Closed since the audit" |
 | 34 Mass rollout | No PAC proxy support; no Ansible |
 | 50 Event envelope | Missing correlation ID, severity, source component, OS, provenance |
 | Rule 21 / Part L | CPU and RSS budgets not gated in CI; NFR constants differ from Part L |
-| Rule 22 | AV/EDR coexistence not tested automatically; no published exclusion lists |
+| ~~Rule 22~~ | ~~AV/EDR coexistence not tested automatically; no published exclusion lists~~ Closed, see "Closed since the audit" |
 | Rule 3 | Offline buffer is 500 MB but has no 7-day guarantee; low-priority events can be dropped when full |
 
 ## P1 gaps
@@ -79,6 +79,11 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 - 25, 28: PITR, replication and HA exist only as untested docs; no region failover.
 - 26, 31: no two-person release approval, HSM, release channels or migration approval; DAST is unauthenticated and non-blocking; no pen test.
 - 21: no minimum agent version enforced; no CPU priority; no metered-network or idle awareness; no macOS agent CI.
+
+## Closed since the audit
+
+- **33 Coverage** (commit 0ca7cb64, migration 0480). Opt-in active network discovery from designated agents: the owner's `network_scan` capability plus a `network_scan.manage` designation, both carried only in the signed ops document; private subnets the device is on only, at most a /22 per subnet and 1024 addresses per run, ICMP echo plus a bare TCP connect to 22/135/445/548/3389/5985, rate-limited (max 50/s), then the ARP table; results as source `network_scan` ("Found on the network, no agent"), last scan per scanner in Coverage. DHCP lease import (ISC dhcpd.leases, Windows Export-DhcpServer XML, lease CSV) as source `dhcp`; SCCM administration-service connector (HTTPS, NTLM/Negotiate) as source `sccm`. Not yet run against a live network, Windows DHCP export or SCCM site: tested with a fake network and stand-in servers.
+- **Rule 22 AV/EDR coexistence** (the AV/EDR commit after 0ca7cb64 on this branch, migration 0481). Published, versioned exclusion lists per OS (`docs/AV_EXCLUSIONS.md`, `docs/av-exclusions/*.json`, served under Add devices) in Defender, CrowdStrike, SentinelOne, Sophos, Trend Micro and Symantec shapes, kept equal to the installers by a test; a Windows CI job (`av-coexistence`) with Defender real-time protection on and no exclusion, plus the MSI install with Defender on (install-matrix); the agent reports AV/EDR products in its health and Defender's missing exclusions as the `av_exclusion_missing` coverage gap. Not covered: exclusions of products other than Defender cannot be read on the device (reported as unknown); no CI run with a third-party EDR; the CI job has not run yet (written without a Windows machine).
 
 ## Built and solid (for balance)
 
