@@ -322,21 +322,43 @@ func resolveOverlaps(in []Match) []Match {
 		return ranked[i].Offset < ranked[j].Offset
 	})
 
-	var out []Match
+	// out is kept sorted by offset. The spans in it never overlap one
+	// another, so a candidate can only overlap the kept span that starts just
+	// before it or the one that starts at or just after it: two binary-search
+	// neighbours instead of a walk over everything kept. The walk made this
+	// quadratic in the number of matches, and a spreadsheet column of
+	// identifiers has tens of thousands of them -- it was a fifth of the
+	// inline decision time on a 256 KB customer file (Part L latency gate,
+	// internal/agent/decision/budget_test.go).
+	//
+	// An empty span overlaps nothing, so it was always kept; it is set aside
+	// here so it cannot sit between two real spans and hide an overlap.
+	out := make([]Match, 0, len(ranked))
+	var empty []Match
 	for _, m := range ranked {
-		overlaps := false
-		for _, k := range out {
-			if m.Offset < k.Offset+k.Length && k.Offset < m.Offset+m.Length {
-				overlaps = true
-				break
+		if m.Length <= 0 {
+			empty = append(empty, m)
+			continue
+		}
+		i := sort.Search(len(out), func(i int) bool { return out[i].Offset >= m.Offset })
+		if i > 0 {
+			if k := out[i-1]; m.Offset < k.Offset+k.Length && k.Offset < m.Offset+m.Length {
+				continue
 			}
 		}
-		if !overlaps {
-			out = append(out, m)
+		if i < len(out) {
+			if k := out[i]; m.Offset < k.Offset+k.Length && k.Offset < m.Offset+m.Length {
+				continue
+			}
 		}
+		out = append(out, Match{})
+		copy(out[i+1:], out[i:])
+		out[i] = m
 	}
-
-	sort.Slice(out, func(i, j int) bool { return out[i].Offset < out[j].Offset })
+	if len(empty) > 0 {
+		out = append(out, empty...)
+		sort.SliceStable(out, func(i, j int) bool { return out[i].Offset < out[j].Offset })
+	}
 	return out
 }
 

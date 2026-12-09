@@ -12,18 +12,27 @@ import (
 
 // Rule 21 performance gate: the decision path must stay fast and small on
 // realistic files, so a change that makes inspection quadratic or retains
-// content fails CI rather than a customer's laptop. Limits are generous for
-// shared CI runners; a real regression blows through them by an order of
-// magnitude. The agent itself runs with a 170 MB soft memory limit and two
-// cores (cmd/dssone-agent/budget.go).
+// content fails CI rather than a customer's laptop. The agent itself runs
+// with a 170 MB soft memory limit and two cores (cmd/dssone-agent/budget.go),
+// and so does this test.
+//
+// This is the worst case the inline channels see: a 256 KB file that is
+// nothing but identifiers, alternating with a 1 MB document. The PRD's 100 ms
+// inline target is gated on typical inline content in
+// TestAgentInlineDecisionBudget; this file is not under it yet, and that
+// test's comment says exactly why. budgetP95 was 400 ms until the hot-path
+// work that came with that gate (p95 175 ms -> about 100 ms on the
+// development machine); it is now 200 ms, twice the measured figure for a
+// slower CI runner.
 const (
 	budgetDecisions = 120
-	budgetP95       = 400 * time.Millisecond
+	budgetP95       = 200 * time.Millisecond
 	// budgetMBps is the least inspection throughput on the decision path.
-	// Measured at about 6.6 MB/s on two shared cores (2026-12-09, after the
-	// required-literal prefilter, two-core search and windowed matching in its
-	// three modes); a regression of about 40% fails.
-	budgetMBps        = 4.0
+	// Measured at about 10 MB/s on two cores (2026-12-09, after the
+	// required-literal prefilter, two-core search, windowed matching in its
+	// three modes, chunked dense-text search and the linear overlap pass); a
+	// regression of about 40% fails.
+	budgetMBps        = 5.5
 	budgetHeapGrowth  = 48 << 20
 	budgetMatchedFile = 256 << 10
 	budgetPlainFile   = 1 << 20
@@ -33,6 +42,7 @@ func TestAgentDecisionBudget(t *testing.T) {
 	if testing.Short() || raceEnabled {
 		t.Skip("budget gate skipped in -short and under the race detector (its own CI step runs it)")
 	}
+	defer runtime.GOMAXPROCS(runtime.GOMAXPROCS(2))
 	dir := t.TempDir()
 	var matched strings.Builder
 	matched.WriteString("name,aadhaar\n")
