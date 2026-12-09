@@ -1,6 +1,6 @@
 // ShimActivation.swift -- activates or deactivates the system extension.
 //
-// SOURCE WRITTEN, NEVER COMPILED, NEVER SIGNED, NEVER RUN.
+// SOURCE BUILT UNSIGNED IN CI (shims.yml), NEVER SIGNED, NEVER RUN.
 //
 // A system extension can only be activated by the app that embeds it, from
 // /Applications. This is that app's whole job: submit one

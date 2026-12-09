@@ -1,6 +1,6 @@
 // VerdictClient.swift -- the extension's side of the agent's Unix socket.
 //
-// SOURCE WRITTEN, NEVER COMPILED, NEVER SIGNED, NEVER RUN.
+// SOURCE BUILT UNSIGNED IN CI (shims.yml), NEVER SIGNED, NEVER RUN.
 //
 // The agent listens on /var/run/dssone/verdict.sock
 // (internal/agent/verdict/listener_darwin.go): a root-owned 0700 directory,

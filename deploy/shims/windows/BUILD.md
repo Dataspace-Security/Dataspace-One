@@ -1,4 +1,4 @@
-> **NOT FUNCTIONAL -- SOURCE WRITTEN, NEVER COMPILED OR BUILT, NEVER SIGNED, NEVER LOADED.**
+> **NOT FUNCTIONAL -- SOURCE WRITTEN, BUILT UNSIGNED IN CI (shims.yml), NEVER SIGNED, NEVER LOADED.**
 > None of these steps has been run. They are the intended procedure.
 
 # Building, test-signing and loading dssonefilter.sys

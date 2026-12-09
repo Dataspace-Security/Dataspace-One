@@ -1,4 +1,4 @@
-> **NOT FUNCTIONAL -- SOURCE WRITTEN, NEVER COMPILED OR BUILT, NEVER SIGNED, NEVER LOADED.**
+> **NOT FUNCTIONAL -- SOURCE WRITTEN, BUILT UNSIGNED IN CI (shims.yml), NEVER SIGNED, NEVER LOADED.**
 > The Swift sources here have been read, not built: no Mac, Xcode or Swift toolchain was available. The Endpoint Security entitlement has not been granted. No macOS endpoint blocks anything through this extension.
 
 # macOS enforcement shim: Endpoint Security system extension

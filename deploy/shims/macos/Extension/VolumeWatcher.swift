@@ -1,6 +1,6 @@
 // VolumeWatcher.swift -- the mount table, kept current off the hot path.
 //
-// SOURCE WRITTEN, NEVER COMPILED, NEVER SIGNED, NEVER RUN.
+// SOURCE BUILT UNSIGNED IN CI (shims.yml), NEVER SIGNED, NEVER RUN.
 //
 // statfs on a path inside an Endpoint Security handler can hang on an
 // unresponsive network server, and a hung handler is a missed deadline and a

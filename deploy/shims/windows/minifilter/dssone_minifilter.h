@@ -1,7 +1,7 @@
 /*
  * dssone_minifilter.h -- internal declarations for dssonefilter.sys.
  *
- * SOURCE WRITTEN, NEVER COMPILED WITH THE WDK, NEVER SIGNED, NEVER LOADED.
+ * SOURCE BUILT UNSIGNED WITH THE WDK IN CI (shims.yml), NEVER SIGNED, NEVER LOADED.
  * Read README.md in this directory before building anything from it.
  *
  * The driver is the dumb half of ADR-0004: it notices a write-intent open,

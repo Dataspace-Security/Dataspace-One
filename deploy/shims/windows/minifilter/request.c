@@ -1,7 +1,7 @@
 /*
  * request.c -- gathering the facts for one question and asking the agent.
  *
- * SOURCE WRITTEN, NEVER COMPILED WITH THE WDK, NEVER SIGNED, NEVER LOADED.
+ * SOURCE BUILT UNSIGNED WITH THE WDK IN CI (shims.yml), NEVER SIGNED, NEVER LOADED.
  *
  * The facts are the ones the kernel is the only trustworthy source of: who
  * (the requestor's SID and image), what (the file's NT name), where (the

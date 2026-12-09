@@ -1,7 +1,7 @@
 // main.swift -- the host app: `DSS ONE Shim.app/Contents/MacOS/DSS ONE Shim
 // --activate | --deactivate`.
 //
-// SOURCE WRITTEN, NEVER COMPILED, NEVER SIGNED, NEVER RUN.
+// SOURCE BUILT UNSIGNED IN CI (shims.yml), NEVER SIGNED, NEVER RUN.
 //
 // No window. Exit status: 0 done, 1 failed, 2 timed out, 3 needs a reboot,
 // 4 needs user approval (no MDM profile). See ShimActivation.Exit.

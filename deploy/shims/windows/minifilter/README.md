@@ -1,4 +1,4 @@
-> **NOT FUNCTIONAL -- SOURCE WRITTEN, NEVER COMPILED OR BUILT, NEVER SIGNED, NEVER LOADED.**
+> **NOT FUNCTIONAL -- SOURCE WRITTEN, BUILT UNSIGNED IN CI (shims.yml), NEVER SIGNED, NEVER LOADED.**
 > Only `dsvr_frame.c` has been compiled (with gcc, on Linux, by `deploy/shims/shims_test.go`). Everything else here has been read, not built.
 
 # dssonefilter.sys -- filesystem minifilter

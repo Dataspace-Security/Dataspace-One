@@ -1,6 +1,6 @@
 // Volumes.swift -- which mounts are in scope, decided from statfs facts.
 //
-// SOURCE WRITTEN, NEVER COMPILED, NEVER RUN.
+// SOURCE BUILT UNSIGNED IN CI (shims.yml), NEVER RUN.
 //
 // The extension reads the mount table with getfsstat(MNT_NOWAIT) -- statfs
 // structs for every mount, without a round trip to any network server -- and

@@ -1,6 +1,6 @@
 // PendingTable.swift -- matching answers to questions on one socket.
 //
-// SOURCE WRITTEN, NEVER COMPILED, NEVER RUN.
+// SOURCE BUILT UNSIGNED IN CI (shims.yml), NEVER RUN.
 //
 // The agent answers concurrent requests on one connection in whatever order
 // it finishes them (internal/agent/verdict/server.go), so responses are

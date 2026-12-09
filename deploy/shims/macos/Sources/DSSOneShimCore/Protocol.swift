@@ -1,6 +1,6 @@
 // Protocol.swift -- the DSVR wire format, in Swift.
 //
-// SOURCE WRITTEN, NEVER COMPILED, NEVER RUN. No Swift toolchain was available
+// SOURCE BUILT UNSIGNED IN CI (shims.yml), NEVER RUN. No Swift toolchain was available
 // where this was written. `swift test` in deploy/shims/macos runs the tests
 // beside it against the same golden bytes the Go encoder and the C driver
 // codec are checked against (deploy/shims/testdata).

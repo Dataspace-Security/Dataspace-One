@@ -1,6 +1,6 @@
 // main.swift -- entry point of the DSS ONE Endpoint Security system extension.
 //
-// SOURCE WRITTEN, NEVER COMPILED, NEVER SIGNED, NEVER LOADED.
+// SOURCE BUILT UNSIGNED IN CI (shims.yml), NEVER SIGNED, NEVER LOADED.
 //
 // Runs as root under launchd once the host app has activated it
 // (HostApp/ShimActivation.swift) and MDM has approved it

@@ -1,7 +1,7 @@
 /*
  * driver.c -- registration, the communication port, and unload.
  *
- * SOURCE WRITTEN, NEVER COMPILED WITH THE WDK, NEVER SIGNED, NEVER LOADED.
+ * SOURCE BUILT UNSIGNED WITH THE WDK IN CI (shims.yml), NEVER SIGNED, NEVER LOADED.
  */
 #include "dssone_minifilter.h"
 
