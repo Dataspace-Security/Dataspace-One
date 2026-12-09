@@ -361,6 +361,11 @@ type EnforcerOptions struct {
 	// Resolve builds the Request for an event (path, size, process, user, and
 	// the mount's channel). Returning false answers allow.
 	Resolve func(pid int32, fd int32) (Request, bool)
+	// Prefilter, when set, is asked first and on the reading goroutine: false
+	// answers allow at once, with no goroutine, budget or decision. The app
+	// gate marks whole home filesystems and uses it to let every process
+	// that is not a watched sender through in microseconds.
+	Prefilter func(pid int32) bool
 }
 
 // LocalOptions tune StartLocalEnforcer. The zero value is the safe default.
@@ -427,6 +432,10 @@ func (e *Enforcer) handle(ev permEvent, fdio permIO) {
 		return
 	}
 	if ev.PID == e.opt.OwnPID {
+		r.answer(true)
+		return
+	}
+	if e.opt.Prefilter != nil && !e.opt.Prefilter(ev.PID) {
 		r.answer(true)
 		return
 	}

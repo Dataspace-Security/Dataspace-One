@@ -40,7 +40,13 @@ func quarantineNote(e quarantine.Entry, message string) string {
 // shouldQuarantine is a result whose file the agent moves into the vault:
 // a quarantine verdict that enforcement applied, on a local file.
 func (a *Agent) shouldQuarantine(result decision.Result) bool {
-	if a.vault == nil || result.Verdict != policy.Quarantine || !result.Applied {
+	if a.vault == nil || !result.Applied {
+		return false
+	}
+	// A saved screenshot cannot be un-taken; Block takes the file away,
+	// into the vault where an administrator can release it.
+	blockedCapture := result.Verdict == policy.Block && result.Event.Channel == "screenshot"
+	if result.Verdict != policy.Quarantine && !blockedCapture {
 		return false
 	}
 	p := result.Event.Object.Path

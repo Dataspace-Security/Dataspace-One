@@ -594,6 +594,7 @@ func ObservationOf(req Request) collector.Observation {
 			USBVID:    req.DestVID,
 			USBPID:    req.DestPID,
 			Encrypted: req.DestEncrypted,
+			Domain:    req.DestDomain,
 		},
 	}
 }

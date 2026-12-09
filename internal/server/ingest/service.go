@@ -110,6 +110,7 @@ var validChannels = map[string]bool{
 	"email": true, "cloud_sync": true, "network_share": true, "archive": true,
 	"screenshot": true, "ai_prompt": true, "file": true, "removable": true,
 	"fim": true, "ai_response": true, "code_push": true, "app_launch": true,
+	"bluetooth": true, "messaging": true,
 }
 
 var validVerdicts = map[string]bool{

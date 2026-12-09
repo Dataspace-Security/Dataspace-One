@@ -51,6 +51,13 @@ const (
 	// system-wide pre-push hook (internal/agent/githook). The destination is
 	// the remote's host.
 	ChannelCodePush = "code_push"
+
+	// ChannelBluetooth is a file opened by a Bluetooth sender (OBEX).
+	ChannelBluetooth = "bluetooth"
+	// ChannelMessaging is a file opened by a desktop messaging app to upload.
+	ChannelMessaging = "messaging"
+	// ChannelScreenshot is a screen capture a screenshot tool saved.
+	ChannelScreenshot = "screenshot"
 )
 
 // Operations an observation can describe.

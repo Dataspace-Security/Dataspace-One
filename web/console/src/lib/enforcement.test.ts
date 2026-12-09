@@ -93,10 +93,21 @@ describe("the enforcement table", () => {
     expect(printStampChip(true)).toBe("page stamped");
   });
 
-  it("says nothing reports archives or screenshots yet", () => {
-    for (const ch of ["archive", "screenshot"]) {
+  it("says nothing reports archives yet, and screenshots only on Linux", () => {
+    const archive = enforcementFor("archive")!;
+    for (const os of OSES) expect(outcome(archive[os], "log")).toBe("none");
+    const shot = enforcementFor("screenshot")!;
+    expect(outcome(shot.windows, "log")).toBe("none");
+    expect(outcome(shot.macos, "log")).toBe("none");
+    expect(outcome(shot.linux, "block")).toBe("recorded");
+  });
+
+  it("stops Bluetooth and messaging-app sends on Linux only", () => {
+    for (const ch of ["bluetooth", "messaging"]) {
       const e = enforcementFor(ch)!;
-      for (const os of OSES) expect(outcome(e[os], "log")).toBe("none");
+      expect(outcome(e.linux, "block")).toBe("enforced");
+      expect(outcome(e.windows, "block")).toBe("none");
+      expect(outcome(e.macos, "block")).toBe("none");
     }
   });
 

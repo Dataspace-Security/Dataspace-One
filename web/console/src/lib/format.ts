@@ -631,6 +631,8 @@ const CHANNEL_NAMES: Record<string, string> = {
   print: "Print",
   removable: "Removable media",
   screenshot: "Screenshot",
+  bluetooth: "Bluetooth",
+  messaging: "Messaging app",
   usb: "USB",
   app_launch: "App launch",
 };

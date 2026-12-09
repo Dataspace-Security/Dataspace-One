@@ -62,6 +62,8 @@ const CHANNELS = [
   "print",
   "clipboard",
   "screenshot",
+  "bluetooth",
+  "messaging",
   "ai_prompt",
   "ai_response",
   "code_push",

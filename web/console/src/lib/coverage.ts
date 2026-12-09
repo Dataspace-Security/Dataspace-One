@@ -663,6 +663,8 @@ const CHANNEL_WORDS: Record<string, string> = {
   network_share: "network share",
   archive: "archive",
   screenshot: "screenshot",
+  bluetooth: "Bluetooth",
+  messaging: "messaging app",
   ai_prompt: "AI prompt",
   ai_response: "AI response",
   fim: "file integrity",

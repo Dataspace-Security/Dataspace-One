@@ -171,8 +171,24 @@ export const ENFORCEMENT: readonly ChannelEnforcement[] = [
     what: "Screenshots",
     windows: NONE,
     macos: NONE,
-    linux: NONE,
-    note: "Nothing reports screenshots yet.",
+    linux: RECORDS,
+    note: "On Linux, a screenshot a screenshot tool saves (GNOME, KDE Spectacle, Flameshot, grim and others) is read with OCR once saved; Block moves it into the device's quarantine vault. The capture itself is not prevented, and an image only copied to the clipboard is not seen. Runs when a policy names this channel.",
+  },
+  {
+    channel: "bluetooth",
+    what: "Bluetooth file transfer",
+    windows: NONE,
+    macos: NONE,
+    linux: STOPS,
+    note: "On Linux, a file a Bluetooth sender (obexd, the GNOME and blueman send dialogs) opens to send is checked before it is read; Block stops the transfer. Runs when a policy names this channel.",
+  },
+  {
+    channel: "messaging",
+    what: "Messaging apps",
+    windows: NONE,
+    macos: NONE,
+    linux: STOPS,
+    note: "On Linux, a file Slack, Teams, Discord, Signal, Telegram, WhatsApp, Zoom and similar desktop apps open to upload is checked before it is read; Block stops the upload. Text typed or pasted into them is not seen. Runs when a policy names this channel.",
   },
 ];
 

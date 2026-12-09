@@ -1,9 +1,12 @@
 package agent
 
 import (
+	"context"
+	"log/slog"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/config"
+	"github.com/dataspace-security/dssone/internal/agent/verdict"
 )
 
 // RunningConfig is the configuration the agent started with, after the
@@ -23,3 +26,12 @@ func ShortenRetries(d time.Duration) (restore func()) {
 // ExceptionSeq is the sequence number of the exceptions document the agent
 // holds, 0 for none.
 func (a *Agent) ExceptionSeq() int64 { return a.exceptions.Seq() }
+
+// ReplaceAppGate swaps the Linux app gate for fn until restore is called.
+func ReplaceAppGate(fn func(ctx context.Context, srv *verdict.Server, opt verdict.AppGateOptions) error) (restore func()) {
+	old := startAppGate
+	startAppGate = func(ctx context.Context, srv *verdict.Server, _ *slog.Logger, opt verdict.AppGateOptions) error {
+		return fn(ctx, srv, opt)
+	}
+	return func() { startAppGate = old }
+}
