@@ -66,6 +66,10 @@ func pdfImages(data []byte, max, maxBytes int) []pdfImage {
 	return out
 }
 
+// maxImageSide is the largest width or height read from a PDF image: past
+// any scanner's page at 1200 dpi, and small enough that width*height*3 fits.
+const maxImageSide = 1 << 16
+
 func imageOf(obj pdfObject, maxBytes int) (pdfImage, bool) {
 	if len(obj.stream) > maxBytes {
 		return pdfImage{}, false
@@ -73,6 +77,12 @@ func imageOf(obj pdfObject, maxBytes int) (pdfImage, bool) {
 	filter := string(bytes.TrimSpace(dictValue(obj.dict, "/Filter")))
 	width := dictInt(obj.dict, "/Width")
 	height := dictInt(obj.dict, "/Height")
+	// Width and height come from the file. Bounded before anything multiplies
+	// or narrows them: an unbounded product can wrap to a small number that
+	// passes the size check while the image is built at the huge size.
+	if width > maxImageSide || height > maxImageSide {
+		return pdfImage{}, false
+	}
 	switch filter {
 	case "/DCTDecode", "[/DCTDecode]":
 		return pdfImage{data: obj.stream, ext: ".jpg"}, true
