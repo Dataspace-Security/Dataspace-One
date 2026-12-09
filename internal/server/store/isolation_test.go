@@ -216,6 +216,9 @@ var tenantScopedTables = []string{
 	// Report packs and the audit export cursor (0353-0356).
 	"report_pack_attestations", "report_profiles", "report_profile_versions",
 	"audit_export_checkpoints", "report_pack_redaction",
+	// Reports (PRD 19): saved reports, their schedules, produced files and
+	// share links (0526-0529).
+	"saved_reports", "saved_report_schedules", "saved_report_runs", "saved_report_links",
 }
 
 func pgCode(err error) string {
