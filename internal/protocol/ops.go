@@ -104,6 +104,20 @@ type OpsSettings struct {
 	// AppControl is the applications to stop (or, in audit mode, only
 	// record) when they start; nil while the capability is off.
 	AppControl *AppControlSettings `json:"app_control,omitempty"`
+	// Relay makes this device its site's patch relay (feature 35): it
+	// listens on Port and serves package bytes to the site's other devices
+	// over mutual TLS. Nil: not a relay, nothing listens.
+	Relay *RelaySettings `json:"relay,omitempty"`
+}
+
+// RelaySettings is one device's relay assignment.
+type RelaySettings struct {
+	Port int `json:"port"`
+	// Gateway: fetch from the server what the relay does not hold, for
+	// devices that cannot reach the internet.
+	Gateway bool `json:"gateway,omitempty"`
+	// CacheMB bounds the bytes kept; the oldest objects go first.
+	CacheMB int `json:"cache_mb"`
 }
 
 // App-control modes.

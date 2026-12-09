@@ -7,6 +7,7 @@ import {
 } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
 import { RepoUpdatesPanel } from "./RepoUpdates";
+import { RelaysCard } from "./Relays";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -658,7 +659,7 @@ export function WindowsPanel({ session, onUnauthenticated }: PatchPageProps) {
           <div className={CARD}>
             <CardHead
               title="Site download origin"
-              description="Devices at this site try this https address before the central store. The file name is the package hash. Each time a device is sent here, the fetch count goes up. Peer cache stays off: package bytes are not served from another machine."
+              description="Devices at this site try this https address before the central store. The file name is the package hash. Each time a device is sent here, the fetch count goes up. To serve packages from a machine at the site instead, choose a patch relay below."
             />
             <div className="flex flex-col gap-2">
               <div className="field">
@@ -836,6 +837,7 @@ export function WindowsPanel({ session, onUnauthenticated }: PatchPageProps) {
           </table>
         )}
       </div>
+      <RelaysCard isAdmin={isAdmin} onUnauthenticated={onUnauthenticated} />
     </section>
   );
 }

@@ -71,6 +71,11 @@ type Downloader struct {
 	Log       *slog.Logger
 	// Sleep waits between grant attempts (tests replace it).
 	Sleep func(ctx context.Context, d time.Duration) error
+	// Relay fetches from the site's relays (feature 35); nil skips them.
+	Relay *RelayClient
+	// OnFetched is told of each verified payload, so a device that is
+	// itself a relay can serve it to its site.
+	OnFetched func(path, sha string)
 }
 
 func (d *Downloader) log() *slog.Logger {
@@ -174,10 +179,11 @@ func (d *Downloader) transfer(ctx context.Context, st *Staged, tk protocol.Patch
 	dctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 
-	resp, fromSite, err := d.openGrant(dctx, tk, grant, have)
+	resp, src, err := d.openGrant(dctx, tk, grant, have)
 	if err != nil {
 		return false, err
 	}
+	fromSite := src == sourceSite
 	defer resp.Body.Close()
 
 	flags := os.O_CREATE | os.O_WRONLY
@@ -235,6 +241,13 @@ func (d *Downloader) transfer(ctx context.Context, st *Staged, tk protocol.Patch
 		return progressed, io.ErrUnexpectedEOF // short: keep the partial and resume
 	case n != tk.Size || !strings.EqualFold(h, tk.SHA256):
 		_ = os.Remove(part)
+		if src == sourceRelay {
+			// A relay that returns the wrong bytes is dropped for this
+			// attempt; the next source is tried.
+			d.log().Warn("a patch relay served bytes that do not match the signed ticket; not using it", "deployment", tk.DeploymentID)
+			grant.Relays = nil
+			return d.transfer(ctx, st, tk, grant, progress)
+		}
 		if grant.MirrorURL != "" {
 			// A mirror that returns the wrong bytes must not pin the site.
 			// The same attempt continues from the central grant.
@@ -250,18 +263,37 @@ func (d *Downloader) transfer(ctx context.Context, st *Staged, tk protocol.Patch
 	// Only a whole object from the mirror counts as a site fetch; a resume
 	// that mixed sources is attributed to wherever the last bytes came from.
 	st.FetchedFromSite = fromSite
+	if d.OnFetched != nil {
+		d.OnFetched(st.PayloadPath(), strings.ToLower(tk.SHA256))
+	}
 	return progressed, nil
 }
 
-// openGrant fetches the package. A site mirror is tried first when the
-// grant names one; a transport error or a non-success status falls back
-// to the central grant. The bytes are still checked against the ticket.
-// fromSite reports whether the response came from the site mirror.
-func (d *Downloader) openGrant(ctx context.Context, tk protocol.PatchTicket, grant protocol.PatchDownloadGrant, from int64) (resp *http.Response, fromSite bool, err error) {
+// Where a payload came from.
+const (
+	sourceRelay   = "relay"
+	sourceSite    = "site"
+	sourceCentral = "central"
+)
+
+// openGrant fetches the package. The site's relays are tried first, then a
+// site mirror when the grant names one; a transport error or a non-success
+// status falls back to the next, and finally to the central grant. The bytes
+// are still checked against the ticket. src says where they came from.
+func (d *Downloader) openGrant(ctx context.Context, tk protocol.PatchTicket, grant protocol.PatchDownloadGrant, from int64) (resp *http.Response, src string, err error) {
+	if d.Relay != nil {
+		for _, ep := range grant.Relays {
+			resp, err := d.Relay.Get(ctx, ep, strings.ToLower(tk.SHA256), from)
+			if err == nil {
+				return resp, sourceRelay, nil
+			}
+			d.log().Debug("patch relay not used", "relay", ep.URL, "err", err)
+		}
+	}
 	if grant.MirrorURL != "" {
 		resp, err := d.fetchPresigned(ctx, grant.MirrorURL, from)
 		if err == nil && (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusPartialContent) {
-			return resp, true, nil
+			return resp, sourceSite, nil
 		}
 		if resp != nil {
 			resp.Body.Close()
@@ -277,7 +309,7 @@ func (d *Downloader) openGrant(ctx context.Context, tk protocol.PatchTicket, gra
 	default:
 		err = fmt.Errorf("patch download: unknown grant mode %q", grant.Mode)
 	}
-	return resp, false, err
+	return resp, sourceCentral, err
 }
 
 // fetchPresigned GETs a presigned URL with the plain client. It requires https

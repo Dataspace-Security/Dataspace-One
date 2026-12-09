@@ -249,6 +249,18 @@ func (m *Manager) AppControl() (*protocol.AppControlSettings, time.Time) {
 	return m.doc.AppControl, m.doc.IssuedAt
 }
 
+// Relay returns the held document's patch relay assignment (feature 35), nil
+// when this device is not a relay.
+func (m *Manager) Relay() *protocol.RelaySettings {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.doc == nil || m.doc.Relay == nil {
+		return nil
+	}
+	r := *m.doc.Relay
+	return &r
+}
+
 // Capabilities is Settings().Capabilities.
 func (m *Manager) Capabilities() protocol.OpsCapabilities { return m.Settings().Capabilities }
 

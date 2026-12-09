@@ -100,6 +100,7 @@ func TestPatchRoutesRejectUnauthenticatedCallers(t *testing.T) {
 	for _, c := range []struct{ method, path, body string }{
 		{"POST", patchDownloadPath, `{"deployment_id":"d","package_id":"p"}`},
 		{"GET", "/api/agent/v1/patch/content/d/p", ""},
+		{"GET", "/api/agent/v1/patch/relay-object/" + strings.Repeat("a", 64), ""},
 	} {
 		req := httptest.NewRequest(c.method, c.path, strings.NewReader(c.body))
 		req.TLS = &tls.ConnectionState{}

@@ -65,6 +65,8 @@ const observationBuffer = 1024
 type Agent struct {
 	cfg config.Config
 	id  config.Identity
+	// relaySrv is the patch relay while this device is one (relay_glue.go).
+	relaySrv relaySrvPtr
 	// identityCopied: see Options.IdentityCopied.
 	identityCopied bool
 	// Presence (presence.go). hbInterval is the server-requested interval in
@@ -491,6 +493,10 @@ func New(opt Options) (*Agent, error) {
 			// A presigned URL must be https unless the control plane itself
 			// is plain http (the lab/insecure-transport setup).
 			AllowHTTP: api.BaseIsHTTP(),
+			// Fetch from the site's relays first, and serve what this
+			// device downloads when it is a relay (feature 35).
+			Relay:     &patchengine.RelayClient{Identity: a.relayIdentity},
+			OnFetched: a.relayAdd,
 			// No Fatal: a rejected certificate is retried like any other
 			// failure on the next cycle. See rejectedRetry.
 		})
@@ -599,6 +605,9 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("file-keys", func() { a.fileKeysLoop(ctx) })
 	start("open-socket", func() { a.openSocketLoop(ctx) })
 	start("session", func() { a.sessionLoop(ctx) })
+	start("app-channels", func() { a.appChannelsLoop(ctx) })
+	start("screen-capture", func() { a.screenCaptureLoop(ctx) })
+	start("patch-relay", func() { a.relayLoop(ctx) })
 	if a.powerEvents != nil {
 		start("power", func() { a.powerLoop(ctx, a.powerEvents) })
 	}

@@ -61,7 +61,24 @@ type PatchDownloadGrant struct {
 	// its sha256. The agent may try it before URL. The signed ticket still
 	// decides whether the bytes are the approved package.
 	MirrorURL string `json:"mirror_url,omitempty"`
+	// Relays are agents at the device's site serving the same object by its
+	// sha256 (feature 35), tried first. The agent checks each relay's
+	// certificate against the workspace CA and DeviceID; the signed ticket
+	// still decides whether the bytes are the approved package.
+	Relays []RelayEndpoint `json:"relays,omitempty"`
 }
+
+// RelayEndpoint is one relay: its https base URL and its device id, which
+// its certificate must name.
+type RelayEndpoint struct {
+	URL      string `json:"url"`
+	DeviceID string `json:"device_id"`
+}
+
+// RelayObjectPath is where a gateway relay fetches an object it does not
+// hold: GET, mTLS, answered by a redirect to a presigned or vendor URL or by
+// the bytes themselves.
+const RelayObjectPath = "/api/agent/v1/patch/relay-object/"
 
 // PatchDownloadRequest is the body of POST /api/agent/v1/patch/download.
 type PatchDownloadRequest struct {

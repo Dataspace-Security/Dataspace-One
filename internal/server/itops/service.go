@@ -167,6 +167,13 @@ func (s *Service) Document(ctx context.Context, tenantID, deviceID uuid.UUID) (p
 		}
 		doc.AppControl = ac
 	}
+	// A patch relay (0428): the listening port is opened on this signed
+	// document's say-so, and closed when the assignment is removed.
+	if relay, err := s.db.PatchRelayFor(ctx, tenantID, deviceID); err != nil {
+		return protocol.SignedOpsSettings{}, err
+	} else if relay != nil {
+		doc.Relay = &protocol.RelaySettings{Port: relay.Port, Gateway: relay.Gateway, CacheMB: relay.CacheMB}
+	}
 	if doc.Capabilities.FIM {
 		doc.FIM = protocol.FIMSettings{Enabled: true,
 			ExtraPaths: FIMOptionsOf(st.Capabilities[protocol.CapabilityFIM].Options).ExtraPaths}

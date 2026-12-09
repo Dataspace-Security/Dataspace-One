@@ -85,7 +85,10 @@ type ManagerOptions struct {
 	Fatal func(error) bool
 	// Downloader and Preflight replace the defaults (tests).
 	Downloader *Downloader
-	Preflight  func(ctx context.Context, size int64) string
+	// Relay and OnFetched configure the default downloader (feature 35).
+	Relay     *RelayClient
+	OnFetched func(path, sha string)
+	Preflight func(ctx context.Context, size int64) string
 	// Keys applies patch signing key rotations delivered on the sync channel.
 	// Nil disables rotation (no document is applied).
 	Keys KeyStore
@@ -150,7 +153,7 @@ func NewManager(opt ManagerOptions) (*Manager, error) {
 	}
 	dl := opt.Downloader
 	if dl == nil {
-		dl = &Downloader{Source: opt.API, AllowHTTP: opt.AllowHTTP, Log: opt.Log}
+		dl = &Downloader{Source: opt.API, AllowHTTP: opt.AllowHTTP, Log: opt.Log, Relay: opt.Relay, OnFetched: opt.OnFetched}
 	}
 	m := &Manager{
 		opt: opt, store: store, dl: dl, log: opt.Log,

@@ -299,6 +299,40 @@ gosec -quiet -severity medium -confidence high -exclude=G304 -exclude-dir=e2e -e
   `go test ./internal/server/agentapi/ -run FileKeys`, `go test ./internal/server/api/ -run TestOwnerRecovers`,
   console `FileEncryption.test.tsx`.
 
+## 16b. Bluetooth, messaging apps and screenshots on Linux (new)
+
+1. A Block policy in enforce mode on a detector, with channels **Bluetooth**
+   and **Messaging apps**; the agent runs as root. Within a minute the agent
+   log says "app channel gate active".
+2. Attach a matching file in Slack (or Teams, Telegram, Signal): the app
+   reports it cannot read the file, and the console shows a `messaging`
+   event with Slack as the destination. A file without matches attaches
+   normally.
+3. Send a matching file to a phone with the GNOME or blueman Bluetooth
+   dialog: the transfer fails and a `bluetooth` event is recorded.
+4. A policy on **Screenshot** (Block): take a screenshot of a document
+   showing matching text (Tesseract must be installed). The saved image moves
+   to the quarantine vault, with a note left in its place; the event shows it.
+5. Remove the channels from the policy: within a minute the gate lifts.
+- Tests: `go test ./internal/agent/verdict/ -run 'Sender|Documents|Prefilter|Screenshots|HomesAndMounts'`,
+  `go test ./internal/agent/ -run 'TestAMessagingPolicy|BlockedScreenshot'` (with a database).
+  The kernel halves have not been run as root.
+
+## 16c. Patch relays (new)
+
+1. Patching → Windows and network: make a device at a branch site a relay
+   (port 8743), with Gateway on. Open the port in that device's firewall.
+   Within a few minutes the table shows the address it serves at.
+2. Deploy a package to the site's other devices: their logs show the download
+   from the relay, and the server streams the package once (to the relay).
+3. Unplug a site device from the internet but not the LAN: it still installs,
+   through the gateway.
+4. Remove the relay: its cache folder is deleted and devices go back to the
+   server.
+- Tests: `go test ./internal/agent/patch/ -run 'Relay|Gateway|Evicts|PrefersTheSiteRelay'`,
+  `go test ./internal/server/patch/ -run TestRelaysAreOffered` (with a database).
+  Not yet run between real machines.
+
 ## 16a. Clipboard blocking on Windows (new)
 
 1. Install with the MSI as an administrator, then sign out and back in.

@@ -151,3 +151,35 @@ func patchStatusError(resp *http.Response, what string) error {
 		return fmt.Errorf("client: %s: %s", what, statusDetail(resp))
 	}
 }
+
+// RelayObject asks for an object a gateway relay does not hold (feature 35).
+// It returns either the response with the bytes, or redirect: the presigned
+// or vendor URL to fetch without the device certificate. Redirects are never
+// followed with the device certificate.
+func (c *Client) RelayObject(ctx context.Context, sha string) (resp *http.Response, redirect string, err error) {
+	target := *c.base
+	target.Path = protocol.RelayObjectPath + url.PathEscape(sha)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.String(), nil)
+	if err != nil {
+		return nil, "", err
+	}
+	hc := *c.streamClient()
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err = hc.Do(req)
+	if err != nil {
+		return nil, "", fmt.Errorf("client: relay object: %w", err)
+	}
+	if resp.StatusCode == http.StatusTemporaryRedirect || resp.StatusCode == http.StatusFound {
+		loc := resp.Header.Get("Location")
+		resp.Body.Close()
+		if loc == "" {
+			return nil, "", errors.New("client: relay object: redirect without a location")
+		}
+		return nil, loc, nil
+	}
+	if err := patchStatusError(resp, "relay object"); err != nil {
+		resp.Body.Close()
+		return nil, "", err
+	}
+	return resp, "", nil
+}
