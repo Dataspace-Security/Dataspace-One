@@ -21,7 +21,10 @@ func TestASingleRolloutIsDownloadedByTheAgent(t *testing.T) {
 	}
 }
 
-func TestAFleetRolloutKeepsOneServerCopy(t *testing.T) {
+// A fleet rollout is vendor-first too: a thousand endpoints downloading
+// through the server would not scale, so each fetches the vendor's address
+// (or its site's relay or a neighbour) and never the server.
+func TestAFleetRolloutDownloadsFromTheVendorNotTheServer(t *testing.T) {
 	f := newDLFixture(t, newFS(t), "")
 	f.setPackageSource(t, "https://vendor.example/f.msu")
 	f.setRingMode(t, "fleet")
@@ -29,7 +32,10 @@ func TestAFleetRolloutKeepsOneServerCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if g.Mode != GrantStream {
-		t.Fatalf("fleet mode = %s, want one streamed server copy", g.Mode)
+	if g.Mode != GrantAgent || g.URL != "https://vendor.example/f.msu" {
+		t.Fatalf("fleet grant = %+v, want the vendor's address", g)
+	}
+	if _, _, _, err := f.s.OpenContent(context.Background(), f.tenant, f.device, f.depID, f.packageI); err == nil {
+		t.Fatal("the server streamed a vendor package")
 	}
 }
