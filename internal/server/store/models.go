@@ -34,6 +34,15 @@ type DeviceGroup struct {
 	TenantID  uuid.UUID
 	Name      string
 	CreatedAt time.Time
+	// Kind is static or dynamic (0571); a dynamic group has a Rule
+	// (dyngroups.Rule) and a Priority (lower wins when a device matches
+	// several).
+	Kind        string          `json:"kind"`
+	Rule        json.RawMessage `json:"rule,omitempty"`
+	Priority    int             `json:"priority"`
+	EvaluatedAt *time.Time      `json:"evaluated_at,omitempty"`
+	// Members is the number of live devices in the group.
+	Members int `json:"member_count"`
 }
 
 type Device struct {

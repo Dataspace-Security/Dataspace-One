@@ -19,7 +19,7 @@ import (
 var ErrDeviceGroupExists = errors.New("store: a device group with that name already exists")
 
 func (db *DB) CreateDeviceGroup(ctx context.Context, tenantID uuid.UUID, name string) (DeviceGroup, error) {
-	g := DeviceGroup{ID: NewID(), TenantID: tenantID, Name: name}
+	g := DeviceGroup{ID: NewID(), TenantID: tenantID, Name: name, Kind: GroupStatic, Priority: 100}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			insert into device_groups (id, tenant_id, name) values ($1, $2, $3)
@@ -43,9 +43,11 @@ func (db *DB) ListDeviceGroups(ctx context.Context, tenantID uuid.UUID) ([]Devic
 	var out []DeviceGroup
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select id, tenant_id, name, created_at
-			from device_groups where tenant_id = $1
-			order by created_at desc`, tenantID)
+			select g.id, g.tenant_id, g.name, g.created_at, g.kind, g.rule, g.priority, g.evaluated_at,
+			       (select count(*) from devices d where d.tenant_id = g.tenant_id and d.device_group_id = g.id
+			          and d.retired_at is null)
+			from device_groups g where g.tenant_id = $1
+			order by g.created_at desc`, tenantID)
 		if err != nil {
 			return err
 		}
@@ -53,7 +55,8 @@ func (db *DB) ListDeviceGroups(ctx context.Context, tenantID uuid.UUID) ([]Devic
 
 		for rows.Next() {
 			var g DeviceGroup
-			if err := rows.Scan(&g.ID, &g.TenantID, &g.Name, &g.CreatedAt); err != nil {
+			if err := rows.Scan(&g.ID, &g.TenantID, &g.Name, &g.CreatedAt, &g.Kind, &g.Rule, &g.Priority,
+				&g.EvaluatedAt, &g.Members); err != nil {
 				return err
 			}
 			out = append(out, g)

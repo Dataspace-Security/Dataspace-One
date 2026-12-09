@@ -321,6 +321,10 @@ func (s *Server) handlePutRemoteTag(w http.ResponseWriter, r *http.Request) {
 		s.remoteFail(w, r, err)
 		return
 	}
+	// The tag is a dynamic-group fact (0571): re-place this device now.
+	if _, err := s.db.EvaluateDynamicGroups(r.Context(), p.TenantID, &deviceID, time.Now().UTC()); err != nil {
+		s.log.Warn("evaluate dynamic groups after a tag change", "err", err)
+	}
 	writeJSON(w, r, http.StatusOK, body)
 }
 

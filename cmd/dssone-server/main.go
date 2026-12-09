@@ -969,6 +969,8 @@ func run(cfg config, log *slog.Logger) error {
 		// Coverage gaps: a notice when a device newly stops being fully
 		// protected. Claims each notice atomically, so safe on every replica.
 		go maintenance.RunCoverageSweep(ctx, db, notifySvc, log, reg)
+		// Dynamic device groups (0571), re-evaluated every ten minutes.
+		go maintenance.RunDynamicGroupSweep(ctx, db, log, reg)
 		go maintenance.RunInstanceSweep(ctx, db, log, reg)
 		go maintenance.RunDiscoverySweep(ctx, db, sealer, notifySvc, log, reg)
 		go maintenance.RunPartnerUsageSweep(ctx, db, log, reg)

@@ -203,12 +203,16 @@ func (db *DB) SetDeviceGroup(ctx context.Context, tenantID, deviceID uuid.UUID, 
 			return ErrConflictFleet
 		}
 		if group != nil {
-			err := tx.QueryRow(ctx, `select name from device_groups where id = $1`, *group).Scan(&out.ToName)
+			var kind string
+			err := tx.QueryRow(ctx, `select name, kind from device_groups where id = $1`, *group).Scan(&out.ToName, &kind)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return ErrDeviceGroupNotFound
 			}
 			if err != nil {
 				return err
+			}
+			if kind == GroupDynamic {
+				return ErrGroupIsDynamic
 			}
 			out.To = group
 		}
@@ -216,10 +220,13 @@ func (db *DB) SetDeviceGroup(ctx context.Context, tenantID, deviceID uuid.UUID, 
 			out.Unchanged = true
 			return nil
 		}
-		_, err = tx.Exec(ctx, `update devices set device_group_id = $2 where id = $1`, deviceID, group)
+		// Into a static group: pinned there by a person, out of reach of
+		// every rule (0571). Out of every group: back to the rules.
+		_, err = tx.Exec(ctx, `update devices set device_group_id = $2,
+			group_source = case when $2::uuid is null then null else 'static' end where id = $1`, deviceID, group)
 		return err
 	})
-	if errors.Is(err, ErrDeviceNotFound) || errors.Is(err, ErrDeviceGroupNotFound) || errors.Is(err, ErrConflictFleet) {
+	if errors.Is(err, ErrDeviceNotFound) || errors.Is(err, ErrDeviceGroupNotFound) || errors.Is(err, ErrConflictFleet) || errors.Is(err, ErrGroupIsDynamic) {
 		return GroupChange{}, err
 	}
 	if err != nil {

@@ -676,6 +676,10 @@ func (s *Server) routes() {
 	// accept a device_group_id; this is where one gets made to point at.
 	s.mux.Handle("GET /api/v1/device-groups", s.authenticated(s.handleListDeviceGroups))
 	s.mux.Handle("POST /api/v1/device-groups", s.authenticated(s.handleCreateDeviceGroup))
+	s.mux.Handle("PUT /api/v1/device-groups/{id}/rule", s.authenticated(s.handleUpdateGroupRule))
+	s.mux.Handle("POST /api/v1/device-groups/preview", s.authenticated(s.handlePreviewGroupRule))
+	s.mux.Handle("POST /api/v1/device-groups/evaluate", s.authenticated(s.handleEvaluateGroups))
+	s.mux.Handle("GET /api/v1/device-groups/fields", s.authenticated(s.handleGroupFields))
 
 	s.mux.Handle("POST /api/v1/bundles/publish", s.authenticated(s.handlePublishBundle))
 	s.mux.Handle("GET /api/v1/bundles", s.authenticated(s.handleListBundles))
