@@ -910,6 +910,13 @@ func (a *Agent) rollback(ctx context.Context, as patchtypes.Assignment, pkg mani
 		a.report(ctx, as, "failed", -1, exeRollbackUnsupported)
 		return
 	}
+	// The signed manifest's declared recovery binds the agent too: a bundle
+	// that says "not by uninstall" is not uninstalled, whatever the server
+	// sent (the server refuses such rollbacks already).
+	if pkg.Recovery != nil && pkg.Recovery.Method != manifest.RecoveryUninstall {
+		a.report(ctx, as, "failed", -1, "the signed manifest declares recovery "+pkg.Recovery.Method+", not an uninstall")
+		return
+	}
 	present := false
 	for _, it := range inv {
 		if (pkg.KB != "" && it.Kind == "kb" && strings.EqualFold(it.ID, pkg.KB)) || (pkg.ProductCode != "" && it.Kind == "product" && strings.EqualFold(it.ID, pkg.ProductCode)) ||

@@ -202,7 +202,11 @@ The agent picks the first of:
    to set it. This is what a LocalSystem service is meant to use, and is
    usually the right one to configure.
 
-PAC files are not followed. `NO_PROXY` is honoured even with an explicit
+PAC files: set `PROXY=pac:https://wpad.corp.example/proxy.pac` (or
+`PROXY=wpad`), or rely on the WinHTTP auto-config URL / auto-detect flag or the
+machine-wide `AutoConfigURL` policy, which the agent follows when no explicit
+proxy is set. If the PAC cannot be fetched the agent connects directly, then
+through the fixed WinHTTP proxy. `NO_PROXY` is honoured even with an explicit
 proxy. A proxy that inspects TLS will break the agent's mutual-TLS connection
 to the control plane: exempt the agent port from inspection.
 

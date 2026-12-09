@@ -2234,6 +2234,22 @@ export interface PatchPackage {
   approvals: PatchApproval[];
   approvals_required: number;
   rollback_unsupported: string;
+  /** CVE ids the signed manifest names (schema 2 bundles). */
+  cves?: string[];
+  /** none | may | always | unknown: does installing it restart the machine. */
+  reboot?: string;
+  /** How the package is undone, and what that does not undo. */
+  recovery?: PatchRecovery;
+  /** True when the signed bundle declared the recovery; false when the
+   * server described what the agent can do (older, schema 1 bundles). */
+  recovery_declared?: boolean;
+}
+
+/** A package's declared way back (PRD Rule 6: never assume rollback). */
+export interface PatchRecovery {
+  /** uninstall | reinstall_previous | vendor | reimage | none | unknown */
+  method: string;
+  limitations?: string;
 }
 
 export interface PatchRing {
@@ -2310,7 +2326,11 @@ export interface PatchDeployment extends PatchNewDeployment {
     deploy: string;
     verify: string;
     recovery: string;
+    /** none | may | always | unknown */
+    reboot?: string;
   };
+  /** Set when the package's restart need and the reboot policy do not fit. */
+  reboot_warning?: string;
   scope_endpoints: number;
   scope_excluded: number;
   policy_rev: number;

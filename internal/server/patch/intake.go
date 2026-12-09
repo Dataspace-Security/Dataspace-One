@@ -286,22 +286,29 @@ func (s *Service) IngestBundle(ctx context.Context, tenantID uuid.UUID, in Intak
 		now := s.nowStr()
 		for _, p := range newPkgs {
 			qpath := in.quarantineRef(p.File.Name)
+			cves, reboot, recovery := recordColumns(p)
 			if _, err := tx.Exec(ctx, `
 				insert into patch_packages (id, tenant_id, package_id, bundle_id, title, vendor, kind, version, kb,
 					product_code, severity, release_date, supersedes, applicability, file_name, size, sha256,
 					source_url, vendor_signature, quarantine_path, state, state_reason, state_by, state_at,
-					created_at, superseded_by, package_name, prerequisites, expected_ubr, exe, formats)
+					created_at, superseded_by, package_name, prerequisites, expected_ubr, exe, formats,
+					cves, reboot, recovery)
 				values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
-					'quarantined','', 'system:intake', $21, $22, '', $23, $24, $25, $26, $27)`,
+					'quarantined','', 'system:intake', $21, $22, '', $23, $24, $25, $26, $27, $28, $29, $30)`,
 				store.NewID(), tenantID, p.PackageID, m.BundleID, p.Title, p.Vendor, p.Kind, p.Version, p.KB,
 				p.ProductCode, p.Severity, p.ReleaseDate, mustJSON(nonNil(p.Supersedes)), mustJSON(p.Applicability),
 				baseName(p.File.Name), p.File.Size, p.File.SHA256, p.SourceURL, mustJSON(p.VendorSignature),
-				qpath, now, now, p.PackageName, mustJSON(nonNil(p.Prerequisites)), p.ExpectedUBR, exeJSON(p.Exe), formatsJSON(p)); err != nil {
+				qpath, now, now, p.PackageName, mustJSON(nonNil(p.Prerequisites)), p.ExpectedUBR, exeJSON(p.Exe), formatsJSON(p),
+				cves, reboot, recovery); err != nil {
 				return err
 			}
+			details := map[string]any{"bundle_id": m.BundleID, "sha256": p.File.SHA256, "size": p.File.Size, "kb": p.KB, "product_code": p.ProductCode, "vendor_signature": p.VendorSignature.Status,
+				"vendor_signer": p.VendorSignature.Signer, "schema_version": m.SchemaVersion}
+			if m.SchemaVersion >= manifest.SchemaVersion {
+				details["reboot"], details["recovery"], details["cves"] = p.Reboot, p.Recovery, len(p.CVEs)
+			}
 			if err := s.audit(ctx, tx, tenantID, ev{Actor: "system:intake", Action: "package.quarantined", ObjectType: "package", ObjectID: p.PackageID, PackageID: p.PackageID,
-				Details: map[string]any{"bundle_id": m.BundleID, "sha256": p.File.SHA256, "size": p.File.Size, "kb": p.KB, "product_code": p.ProductCode, "vendor_signature": p.VendorSignature.Status,
-					"vendor_signer": p.VendorSignature.Signer}}); err != nil {
+				Details: details}); err != nil {
 				return err
 			}
 		}
@@ -320,17 +327,19 @@ func (s *Service) IngestBundle(ctx context.Context, tenantID uuid.UUID, in Intak
 // cleared, and the audit event records what changed.
 func (s *Service) reimportRejected(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, bundleID, qpath string, r reimport) error {
 	p, now := r.p, s.nowStr()
+	cves, reboot, recovery := recordColumns(p)
 	if _, err := tx.Exec(ctx, `
 		update patch_packages set bundle_id = $2, title = $3, vendor = $4, kind = $5, version = $6, kb = $7,
 			product_code = $8, severity = $9, release_date = $10, supersedes = $11, applicability = $12,
 			file_name = $13, size = $14, sha256 = $15, source_url = $16, vendor_signature = $17,
 			quarantine_path = $18, state = 'quarantined', state_reason = '', state_by = 'system:intake',
-			state_at = $19, package_name = $20, prerequisites = $21, expected_ubr = $22, exe = $23, formats = $24
+			state_at = $19, package_name = $20, prerequisites = $21, expected_ubr = $22, exe = $23, formats = $24,
+			cves = $26, reboot = $27, recovery = $28
 		where package_id = $1 and state = $25`,
 		p.PackageID, bundleID, p.Title, p.Vendor, p.Kind, p.Version, p.KB, p.ProductCode, p.Severity, p.ReleaseDate,
 		mustJSON(nonNil(p.Supersedes)), mustJSON(p.Applicability), baseName(p.File.Name), p.File.Size, p.File.SHA256,
 		p.SourceURL, mustJSON(p.VendorSignature), qpath, now, p.PackageName, mustJSON(nonNil(p.Prerequisites)),
-		p.ExpectedUBR, exeJSON(p.Exe), formatsJSON(p), r.prevState); err != nil {
+		p.ExpectedUBR, exeJSON(p.Exe), formatsJSON(p), r.prevState, cves, reboot, recovery); err != nil {
 		return err
 	}
 	tag, err := tx.Exec(ctx, `delete from patch_package_approvals where package_id = $1`, p.PackageID)

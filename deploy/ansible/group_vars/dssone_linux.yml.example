@@ -1,0 +1,22 @@
+---
+# Copy to group_vars/dssone_linux.yml and encrypt it:
+#   ansible-vault encrypt group_vars/dssone_linux.yml
+# The enrolment code lets a machine join your workspace; treat it like a
+# password.
+
+# Required: from the console, Devices > Add.
+dssone_enrolment_code: "dsone1.REPLACE-ME"
+
+# Required: exactly one of these two.
+# A directory on the controller holding the .deb and .rpm from
+# scripts/build-linux-packages.sh, plus the version they were built with:
+dssone_package_src: /srv/dssone/dist/pkg
+dssone_version: "1.2.3"
+# ...or a URL each host can download from (set it per group: a .deb for
+# Debian/Ubuntu hosts, a .rpm for RHEL/Rocky/Fedora hosts):
+# dssone_package_url: https://repo.corp.example/dssone/dssone-agent_1.2.3-1_amd64.deb
+
+# Optional.
+# dssone_server: https://dlp.bank.example:8443
+# dssone_proxy: proxy.corp.example:3128
+# dssone_extension_update_url: https://one.example.com/downloads/extension/update.xml

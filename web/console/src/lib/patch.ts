@@ -133,6 +133,52 @@ export function packageStateTone(state: string): PatchTone {
   }
 }
 
+/** A package's reboot requirement in words. */
+export function rebootLabel(reboot: string | undefined): string {
+  switch (reboot) {
+    case "none":
+      return "No restart";
+    case "may":
+      return "May restart";
+    case "always":
+      return "Restart required";
+    default:
+      return "Restart not stated";
+  }
+}
+
+/**
+ * A package's recovery in words (PRD Rule 6: never assume rollback). An
+ * undeclared recovery (older bundles) is labelled as the agent's capability,
+ * not the vendor's promise.
+ */
+export function recoveryLabel(
+  recovery: { method: string } | undefined,
+  declared: boolean | undefined,
+): string {
+  let text: string;
+  switch (recovery?.method) {
+    case "uninstall":
+      text = "Uninstall";
+      break;
+    case "reinstall_previous":
+      text = "Reinstall the previous version";
+      break;
+    case "vendor":
+      text = "Vendor recovery procedure";
+      break;
+    case "reimage":
+      text = "Reimage only";
+      break;
+    case "none":
+      text = "No way back";
+      break;
+    default:
+      text = "Unknown, nothing assumed";
+  }
+  return declared ? text : `${text} (not declared by the bundle)`;
+}
+
 /** The verified vendor signature, worded without overstating it. */
 export function vendorSignatureLabel(sig: {
   status: string;

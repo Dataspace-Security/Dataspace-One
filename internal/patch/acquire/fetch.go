@@ -143,7 +143,8 @@ func FetchKB(ctx context.Context, cat *Catalog, ms *MSRC, o FetchKBOptions) (*Fe
 	}
 
 	sev := o.Severity
-	var msrcSup []string
+	var msrcSup, msrcCVEs []string
+	var msrcReboot string
 	if o.MSRCMonth != "" {
 		list, err := ms.Month(ctx, o.MSRCMonth)
 		if err != nil {
@@ -159,6 +160,7 @@ func FetchKB(ctx context.Context, cat *Catalog, ms *MSRC, o FetchKBOptions) (*Fe
 			if sev == "" && scoped.Severity != "" {
 				sev = scoped.Severity
 			}
+			msrcCVEs, msrcReboot = scoped.CVEs, scoped.Reboot
 		} else {
 			warn("%s not found in MSRC %s release", o.KB, o.MSRCMonth)
 		}
@@ -236,6 +238,14 @@ func FetchKB(ctx context.Context, cat *Catalog, ms *MSRC, o FetchKBOptions) (*Fe
 	if kind == "msi" {
 		e.ProductCode = o.ProductCode
 	}
+	// The patch record from the two Microsoft sources: CVEs from MSRC (for
+	// the products fetched), the restart requirement from MSRC and the
+	// catalog's reboot behaviour, the stricter of the two.
+	e.CVEs = msrcCVEs
+	e.Reboot = msrcReboot
+	if det != nil {
+		e.Reboot = strongerReboot(e.Reboot, det.Reboot)
+	}
 	if len(prereqs) > 0 {
 		e.Prerequisites = prereqs
 	}
@@ -260,6 +270,9 @@ func FetchKB(ctx context.Context, cat *Catalog, ms *MSRC, o FetchKBOptions) (*Fe
 		if err != nil {
 			return nil, fmt.Errorf("checkpoint update %s (prerequisite of %s): %w", c.kb, o.KB, err)
 		}
+		// A checkpoint is a cumulative update of the same release: it
+		// restarts the machine as the update it prepares does.
+		ce.Reboot = e.Reboot
 		res.Prerequisites = append(res.Prerequisites, ce)
 	}
 	for _, ce := range res.Prerequisites {
@@ -433,6 +446,29 @@ type FetchURLOptions struct {
 	// extracted file's. Nothing is downloaded: the file is hashed in place,
 	// and the zip is recorded in the provenance.
 	FromZip *ZipOrigin
+	// The patch record, when the vendor states it (advisory CVEs, a
+	// documented restart, a supported downgrade path). Reboot defaults from
+	// the package itself where that is reliable (LinuxReboot); the rest is
+	// left for the build to fill from the kind.
+	CVEs     []string
+	Reboot   string
+	Recovery *manifest.Recovery
+}
+
+// LinuxReboot is the reboot requirement of a Linux package by its name: a
+// kernel only takes effect after a restart, and the C library, systemd and
+// D-Bus are loaded by everything that runs, so the distributions' own tools
+// (needs-restarting, needrestart) ask for one. Anything else: "" (unknown).
+func LinuxReboot(name string) string {
+	n := strings.ToLower(name)
+	switch {
+	case strings.HasPrefix(n, "linux-image"), strings.HasPrefix(n, "kernel"), n == "linux", n == "linux-lts",
+		strings.HasPrefix(n, "linux-signed"), strings.HasPrefix(n, "linux-modules"):
+		return manifest.RebootAlways
+	case n == "glibc", n == "libc6", n == "musl", n == "systemd", n == "dbus", n == "dbus-broker", strings.HasPrefix(n, "linux-firmware"):
+		return manifest.RebootMay
+	}
+	return ""
 }
 
 // ZipOrigin is the zip an installer was extracted from.
@@ -498,6 +534,13 @@ func FetchURL(ctx context.Context, o FetchURLOptions) (*FetchResult, error) {
 		Applicability: manifest.Applicability{OS: osForKind(o.Kind, o.OS), Arch: o.Arch, MinBuild: o.MinBuild, MaxBuild: o.MaxBuild},
 		SourceURL:     o.URL, Path: path, Exe: o.Exe, VendorSignature: o.VendorSignature,
 		Archive: o.Archive, Portable: o.Portable, Msix: o.Msix,
+		CVEs: manifest.NormalizeCVEs(o.CVEs), Reboot: o.Reboot, Recovery: o.Recovery,
+	}
+	if e.Reboot == "" && manifest.IsLinuxPackage(o.Kind) {
+		e.Reboot = LinuxReboot(o.PackageName)
+	}
+	if e.Reboot != "" && !manifest.ValidReboot(e.Reboot) {
+		return nil, fmt.Errorf("-reboot must be none, may, always or unknown (got %q)", e.Reboot)
 	}
 	// Validate metadata before spending bandwidth.
 	if err := ValidateEntry(e, 1, o.SHA256); err != nil {

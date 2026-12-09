@@ -115,6 +115,7 @@ func runPatchBuild(args []string) error {
 	seq := fs.Int64("seq", 0, "sequence number; must be above the recorded one (default: next from the state file)")
 	statePath := fs.String("state", ".dssonectl-state.json", "sequence state file (use the same file per source)")
 	ttl := fs.Duration("ttl", 30*24*time.Hour, "bundle validity")
+	schema := fs.Int("schema", 0, "manifest schema: 2 carries CVEs, reboot requirement and declared recovery; 1 leaves them out, for agents older than schema 2 (default: 2, or 1 for a bundle of agent upgrades only)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -126,6 +127,7 @@ func runPatchBuild(args []string) error {
 	}
 	r, err := bundletool.BuildFromSpecFile(bundletool.BuildOpts{
 		Key: *keyPath, Pub: *pubPath, Out: *out, Source: *source, Seq: *seq, State: *statePath, TTL: *ttl,
+		Schema: *schema,
 	}, *specPath)
 	if err != nil {
 		return err

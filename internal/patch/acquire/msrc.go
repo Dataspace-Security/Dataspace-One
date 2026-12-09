@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
 // DefaultMSRCURL is the MSRC security update API (CVRF v3).
@@ -29,6 +31,10 @@ type SecurityUpdate struct {
 	Severity   string   `json:"severity"` // max over products; manifest severity or ""
 	CVEs       []string `json:"cves"`
 	Supersedes []string `json:"supersedes,omitempty"` // KBs from the remediation "Supercedence" field
+	// Reboot is the remediation's RestartRequired, as a manifest reboot
+	// requirement: "always" (Yes), "may" (Maybe), "none" (No), or "" when
+	// MSRC did not say. Over several remediations, the strongest wins.
+	Reboot string `json:"reboot,omitempty"`
 
 	// Per-product detail, used to scope severity to what is actually fetched.
 	ProductSeverity map[string]string   `json:"-"`
@@ -87,10 +93,11 @@ type cvrfDoc struct {
 			ProductID   []string  `json:"ProductID"`
 		} `json:"Threats"`
 		Remediations []struct {
-			Type         int       `json:"Type"`
-			Description  cvrfValue `json:"Description"`
-			ProductID    []string  `json:"ProductID"`
-			Supercedence string    `json:"Supercedence"`
+			Type            int       `json:"Type"`
+			Description     cvrfValue `json:"Description"`
+			ProductID       []string  `json:"ProductID"`
+			Supercedence    string    `json:"Supercedence"`
+			RestartRequired cvrfValue `json:"RestartRequired"`
 		} `json:"Remediations"`
 	} `json:"Vulnerability"`
 }
@@ -106,7 +113,33 @@ var (
 	digitsRe  = regexp.MustCompile(`\d{4,10}`)
 )
 
-// ParseCVRF extracts per-KB products, max severity and CVEs.
+// cvrfReboot maps a CVRF RestartRequired value to a manifest reboot
+// requirement ("" when MSRC said nothing usable).
+func cvrfReboot(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "yes":
+		return manifest.RebootAlways
+	case "maybe":
+		return manifest.RebootMay
+	case "no":
+		return manifest.RebootNone
+	}
+	return ""
+}
+
+// strongerReboot is the stricter of two reboot requirements: always > may >
+// none > unknown/"". Several remediations for one KB can disagree; planning
+// must assume the strictest.
+func strongerReboot(a, b string) string {
+	rank := map[string]int{manifest.RebootNone: 1, manifest.RebootMay: 2, manifest.RebootAlways: 3}
+	if rank[b] > rank[a] {
+		return b
+	}
+	return a
+}
+
+// ParseCVRF extracts per-KB products, max severity, CVEs and the restart
+// requirement.
 func ParseCVRF(b []byte) ([]SecurityUpdate, error) {
 	var doc cvrfDoc
 	if err := json.Unmarshal(b, &doc); err != nil {
@@ -131,6 +164,7 @@ func ParseCVRF(b []byte) ([]SecurityUpdate, error) {
 		prodCVEs map[string]map[string]bool
 		cves     map[string]bool
 		sup      map[string]bool
+		reboot   string
 	}
 	byKB := map[string]*agg{}
 
@@ -167,6 +201,7 @@ func ParseCVRF(b []byte) ([]SecurityUpdate, error) {
 			if v.CVE != "" {
 				a.cves[v.CVE] = true
 			}
+			a.reboot = strongerReboot(a.reboot, cvrfReboot(r.RestartRequired.String()))
 			for _, s := range digitsRe.FindAllString(r.Supercedence, -1) {
 				if "KB"+s != kb {
 					a.sup["KB"+s] = true
@@ -202,6 +237,7 @@ func ParseCVRF(b []byte) ([]SecurityUpdate, error) {
 		sort.Strings(u.Products)
 		u.CVEs = sortedKeys(a.cves)
 		u.Supersedes = sortedKeys(a.sup)
+		u.Reboot = a.reboot
 		out = append(out, u)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].KB < out[j].KB })
@@ -244,7 +280,7 @@ func (u SecurityUpdate) ForProduct(product, arch string) (SecurityUpdate, bool) 
 			sel = byArch
 		}
 	}
-	r := SecurityUpdate{KB: u.KB, Supersedes: u.Supersedes, ProductSeverity: map[string]string{}, productCVEs: map[string][]string{}}
+	r := SecurityUpdate{KB: u.KB, Supersedes: u.Supersedes, Reboot: u.Reboot, ProductSeverity: map[string]string{}, productCVEs: map[string][]string{}}
 	cves := map[string]bool{}
 	for _, name := range sel {
 		r.Products = append(r.Products, name)

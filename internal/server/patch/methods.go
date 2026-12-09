@@ -14,6 +14,9 @@ type CatalogueMethods struct {
 	Deploy    string `json:"deploy"`
 	Verify    string `json:"verify"`
 	Recovery  string `json:"recovery"`
+	// Reboot is the package's reboot requirement: none, may, always or
+	// unknown (the signed manifest's, or unknown for a schema 1 package).
+	Reboot string `json:"reboot"`
 }
 
 const (
@@ -27,6 +30,15 @@ const (
 // catalogueMethods names how every catalogue row is found, installed and
 // checked. BIOS, motherboard firmware and GPU firmware have an empty check.
 func catalogueMethods(p Package) (CatalogueMethods, bool) {
+	m, ok := catalogueMethodsOf(p)
+	m.Reboot = p.Reboot
+	if m.Reboot == "" {
+		m.Reboot = manifest.RebootUnknown
+	}
+	return m, ok
+}
+
+func catalogueMethodsOf(p Package) (CatalogueMethods, bool) {
 	if firmwareExcluded(p) {
 		return CatalogueMethods{
 			Discovery: "BIOS, motherboard firmware and GPU firmware are not read back by this agent.",
@@ -99,6 +111,11 @@ func catalogueMethods(p Package) (CatalogueMethods, bool) {
 }
 
 func recoveryOf(p Package) string {
+	// Rule 6: a recovery the signed manifest declares is what the row says,
+	// with its limitations, even when it is "none".
+	if p.RecoveryDeclared {
+		return declaredRecoveryText(p.Recovery)
+	}
 	switch strings.ToLower(p.Kind) {
 	case "firmware":
 		if p.Firmware != nil && p.Firmware.VendorRecovery {
@@ -115,6 +132,31 @@ func recoveryOf(p Package) string {
 		return recoveryUninstall
 	}
 	return recoveryNone
+}
+
+// declaredRecoveryText is a declared recovery as one line: the method in
+// words, then its limitations. "none" stays exactly "none" so the rows that
+// test for it keep working.
+func declaredRecoveryText(r manifest.Recovery) string {
+	var s string
+	switch r.Method {
+	case manifest.RecoveryNone:
+		s = recoveryNone
+	case manifest.RecoveryUninstall:
+		s = "Declared: uninstall."
+	case manifest.RecoveryReinstallPrevious:
+		s = "Declared: install the previous version again."
+	case manifest.RecoveryVendor:
+		s = "Declared: the vendor's own recovery procedure."
+	case manifest.RecoveryReimage:
+		s = "Declared: restore the machine from an image."
+	default:
+		s = "Declared: unknown. Nothing is assumed."
+	}
+	if r.Limitations != "" && s != recoveryNone {
+		s += " " + r.Limitations
+	}
+	return s
 }
 
 func runtimeName(p Package) string {

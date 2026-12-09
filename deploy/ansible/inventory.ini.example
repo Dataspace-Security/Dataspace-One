@@ -1,0 +1,4 @@
+# Copy to inventory.ini. Hosts in [dssone_linux] get the agent.
+[dssone_linux]
+web01.corp.example
+db01.corp.example

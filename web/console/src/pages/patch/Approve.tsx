@@ -5,6 +5,8 @@ import { absoluteTime, relativeTime } from "../../lib/format";
 import {
   deploymentStateLabel,
   deploymentStateTone,
+  rebootLabel,
+  recoveryLabel,
   vendorSignatureLabel,
   vendorSignatureTone,
 } from "../../lib/patch";
@@ -32,6 +34,7 @@ type Pending =
       id: string;
       action: "approve" | "reject" | "revoke";
       label: string;
+      pkg: PatchPackage;
     }
   | {
       kind: "deployment";
@@ -139,9 +142,11 @@ export function ApprovalsPanel({
         <ConfirmReason
           title={pending.label}
           body={
-            pending.action === "approve"
-              ? "Approval publishes the package for deployment. The reason goes to the audit log."
-              : "The reason goes to the audit log."
+            pending.kind === "package" && pending.action === "approve"
+              ? `Approval publishes the package for deployment. ${recoveryStatement(pending.pkg)} The reason goes to the audit log.`
+              : pending.action === "approve"
+                ? "Approval publishes the package for deployment. The reason goes to the audit log."
+                : "The reason goes to the audit log."
           }
           confirmLabel={pending.action}
           busy={busy}
@@ -166,7 +171,13 @@ export function ApprovalsPanel({
               ["reject", "Reject"],
             ]}
             onAct={(p, action, label) =>
-              setPending({ kind: "package", id: p.package_id, action, label })
+              setPending({
+                kind: "package",
+                id: p.package_id,
+                action,
+                label,
+                pkg: p,
+              })
             }
           />
         )}
@@ -202,12 +213,59 @@ export function ApprovalsPanel({
             isAdmin={isAdmin}
             actions={[["revoke", "Revoke"]]}
             onAct={(p, action, label) =>
-              setPending({ kind: "package", id: p.package_id, action, label })
+              setPending({
+                kind: "package",
+                id: p.package_id,
+                action,
+                label,
+                pkg: p,
+              })
             }
           />
         )}
       </div>
     </section>
+  );
+}
+
+/**
+ * The approval confirmation's sentence about the way back (PRD Rule 6:
+ * never assume rollback): the approver reads the recovery and its
+ * limitations before the package is published.
+ */
+function recoveryStatement(p: PatchPackage): string {
+  const parts = [
+    `Recovery: ${recoveryLabel(p.recovery, p.recovery_declared)}.`,
+  ];
+  if (p.recovery?.limitations) parts.push(p.recovery.limitations);
+  parts.push(`${rebootLabel(p.reboot)}.`);
+  return parts.join(" ");
+}
+
+/** The patch record of one package: restart, recovery, CVEs. */
+function RecordCell({ p }: { p: PatchPackage }) {
+  const cves = p.cves ?? [];
+  return (
+    <div className="flex flex-col gap-0.5 text-xs">
+      <span>{rebootLabel(p.reboot)}</span>
+      <span
+        className={
+          p.recovery?.method === "uninstall" && p.recovery_declared
+            ? ""
+            : "text-warning-foreground"
+        }
+      >
+        Recovery: {recoveryLabel(p.recovery, p.recovery_declared)}
+      </span>
+      {p.recovery?.limitations ? (
+        <span className="text-muted-foreground">{p.recovery.limitations}</span>
+      ) : null}
+      {cves.length > 0 ? (
+        <span className="text-muted-foreground" title={cves.join(", ")}>
+          Fixes {cves.length === 1 ? cves[0] : `${cves.length} CVEs`}
+        </span>
+      ) : null}
+    </div>
   );
 }
 
@@ -233,6 +291,7 @@ function PackageRows({
           <tr>
             <th>Package</th>
             <th>Vendor signature</th>
+            <th>Restart &amp; recovery</th>
             <th>Approvals</th>
             <th>Since</th>
             <th />
@@ -259,6 +318,13 @@ function PackageRows({
                 >
                   {vendorSignatureLabel(p.vendor_signature)}
                 </ToneBadge>
+              </td>
+              <td
+                data-label="Restart &amp; recovery"
+                data-card="meta"
+                data-wide
+              >
+                <RecordCell p={p} />
               </td>
               <td data-label="Approvals" data-card="meta">
                 {p.approvals.length} of {p.approvals_required}

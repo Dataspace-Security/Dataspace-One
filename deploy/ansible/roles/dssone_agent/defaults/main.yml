@@ -1,0 +1,49 @@
+---
+# Defaults for the dssone_agent role. See deploy/ansible/README.md.
+#
+# Required (the role stops before touching a host without them):
+#   dssone_enrolment_code   the enrolment code (dsone1....) from the console's
+#                           Devices > Add page, or a plain dsdlp_ent_ token
+#                           together with dssone_server. Keep it in Ansible
+#                           Vault: it lets a machine join your workspace.
+#   and ONE of:
+#   dssone_package_url      https:// URL of the .deb or .rpm for the host's
+#                           family (use a per-group variable), OR
+#   dssone_package_src      path ON THE CONTROLLER to a directory holding the
+#                           .deb and .rpm, or to one package file.
+
+# The enrolment code. Deliberately empty: there is no safe default.
+dssone_enrolment_code: ""
+
+# Where the package comes from. With a URL the host downloads it. With a
+# directory, the role picks the .deb or .rpm for the host's family and
+# architecture from it (needs dssone_version); with a file it copies that.
+dssone_package_url: ""
+dssone_package_src: ""
+# Needed only when dssone_package_src is a directory: the x.y.z in
+# dssone-agent_x.y.z-1_amd64.deb and dssone-agent-x.y.z-1.x86_64.rpm.
+dssone_version: ""
+
+# Optional with an enrolment code (it carries the address); required with a
+# plain token. Example: https://dlp.bank.example:8443
+dssone_server: ""
+
+# Optional. HTTP(S) proxy for the agent, host:port or a URL; "none" to
+# connect directly.
+dssone_proxy: ""
+
+# Optional. The browser extension's update manifest on your console,
+# https://<console>/downloads/extension/update.xml.
+dssone_extension_update_url: ""
+
+# The packages are not signed yet (docs/deploy/linux.md), so dnf/yum must be
+# told not to check a signature. Set to false once you sign them.
+dssone_rpm_disable_gpg_check: true
+
+# Delete /etc/dssone/agent.env once the machine is enrolled. Upgrades reuse
+# the enrolled identity, so the code is not needed again, and leaving it
+# means a credential sits on disk.
+dssone_remove_env_after_enrol: true
+
+# Where the package is staged on the host while it is installed.
+dssone_stage_dir: /var/tmp/dssone-agent

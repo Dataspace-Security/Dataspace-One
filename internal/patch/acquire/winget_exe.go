@@ -193,6 +193,20 @@ func (in WingetInstaller) ExitCodes() (success, busy []int) {
 	return success, busy
 }
 
+// Reboot is the installer's reboot requirement as far as its winget
+// manifest tells: "may" when it lists a return code meaning a restart is
+// needed or was started, otherwise "" (unknown: winget has no field that
+// says an installer never restarts).
+func (in WingetInstaller) Reboot() string {
+	for _, rc := range in.ReturnCodes {
+		switch rc.Response {
+		case "rebootRequiredToFinish", "rebootRequiredForInstall", "rebootInitiated":
+			return manifest.RebootMay
+		}
+	}
+	return ""
+}
+
 // exeArchFits: an EXE installer runs on its own architecture; a neutral
 // one on x64 and x86. UnsupportedOSArchitectures excludes an entry.
 func exeArchFits(in WingetInstaller, arch string) bool {

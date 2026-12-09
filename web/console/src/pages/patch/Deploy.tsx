@@ -22,6 +22,7 @@ import {
   targetStateLabel,
   targetStateTone,
   triggerLabel,
+  rebootLabel,
   rolloutActions,
   type RolloutAction,
 } from "../../lib/patch";
@@ -178,6 +179,14 @@ export function DeploymentsPanel({
                         Find: {d.methods.discovery} Deploy: {d.methods.deploy}{" "}
                         Check: {d.methods.verify || "none"} Recovery:{" "}
                         {d.methods.recovery}
+                        {d.methods.reboot
+                          ? ` Restart: ${rebootLabel(d.methods.reboot)}.`
+                          : ""}
+                      </div>
+                    ) : null}
+                    {d.reboot_warning ? (
+                      <div className="mt-1 rounded bg-warning/10 px-1.5 py-0.5 text-xs text-warning-foreground">
+                        {d.reboot_warning}
                       </div>
                     ) : null}
                   </td>
@@ -627,9 +636,13 @@ function TargetTable({
                 <td data-label="Device" data-card="title">
                   {t.hostname || t.endpoint_id}
                   {failure ? (
-                    <div className="text-xs text-muted-foreground">{failure}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {failure}
+                    </div>
                   ) : t.detail ? (
-                    <div className="text-xs text-muted-foreground">{t.detail}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {t.detail}
+                    </div>
                   ) : null}
                 </td>
                 <td data-label="Ring" data-card="meta" className="num">
@@ -1041,8 +1054,8 @@ function CreateDeployment({
           <p className="text-xs text-muted-foreground sm:col-span-2">
             Only machines tagged server. One install at a time unless
             concurrency is raised. A maintenance window is required. Cluster
-            drain, a database backup and load-balancer changes stay manual
-            and are recorded on the change.
+            drain, a database backup and load-balancer changes stay manual and
+            are recorded on the change.
           </p>
         ) : null}
         {fleet ? (
