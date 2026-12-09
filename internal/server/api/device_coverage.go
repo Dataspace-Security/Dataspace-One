@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agentversion"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/coverage"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
@@ -342,6 +344,21 @@ func (s *Server) handleCoverageGaps(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, out)
 }
 
+// coverageSettingsResponse is the tenant's settings plus the minimum agent
+// version the platform sets and the one in effect, so the console can say
+// "the platform requires 1.4.0; you require 1.5.0" without knowing the rule.
+type coverageSettingsResponse struct {
+	store.CoverageSettings
+	PlatformMinAgentVersion  string `json:"platform_min_agent_version"`
+	EffectiveMinAgentVersion string `json:"effective_min_agent_version"`
+}
+
+func coverageSettingsOut(s store.CoverageSettings) coverageSettingsResponse {
+	platform := agentversion.PlatformMinimum()
+	return coverageSettingsResponse{CoverageSettings: s, PlatformMinAgentVersion: platform,
+		EffectiveMinAgentVersion: agentversion.EffectiveMinimum(platform, s.MinAgentVersion)}
+}
+
 func (s *Server) handleGetCoverageSettings(w http.ResponseWriter, r *http.Request) {
 	tenantID, err := tenancy.TenantID(r.Context())
 	if err != nil {
@@ -353,7 +370,7 @@ func (s *Server) handleGetCoverageSettings(w http.ResponseWriter, r *http.Reques
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, settings)
+	writeJSON(w, r, http.StatusOK, coverageSettingsOut(settings))
 }
 
 // handleSetCoverageSettings changes how long a device may be silent before it
@@ -368,6 +385,9 @@ func (s *Server) handleSetCoverageSettings(w http.ResponseWriter, r *http.Reques
 		SilentHours int `json:"silent_hours"`
 		// InstanceStaleDays is optional; absent leaves it as it is.
 		InstanceStaleDays *int `json:"instance_stale_days"`
+		// MinAgentVersion is optional; absent leaves it, "" clears it.
+		// Agents below it are told to update and shown as unsupported.
+		MinAgentVersion *string `json:"min_agent_version"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed body")
@@ -380,6 +400,14 @@ func (s *Server) handleSetCoverageSettings(w http.ResponseWriter, r *http.Reques
 	if req.InstanceStaleDays != nil && (*req.InstanceStaleDays < 0 || *req.InstanceStaleDays > 365) {
 		writeError(w, r, http.StatusBadRequest, "instance_stale_days must be between 0 (off) and 365")
 		return
+	}
+	if req.MinAgentVersion != nil {
+		v := strings.TrimSpace(*req.MinAgentVersion)
+		if agentversion.ValidMinimum(v) != nil {
+			writeError(w, r, http.StatusBadRequest, "min_agent_version must be a release version like 1.4.0, or empty for none")
+			return
+		}
+		req.MinAgentVersion = &v
 	}
 	before, err := s.db.CoverageSettings(r.Context(), p.TenantID)
 	if err != nil {
@@ -400,13 +428,21 @@ func (s *Server) handleSetCoverageSettings(w http.ResponseWriter, r *http.Reques
 		detail["instance_stale_days_from"] = before.InstanceStaleDays
 		detail["instance_stale_days_to"] = *req.InstanceStaleDays
 	}
+	if req.MinAgentVersion != nil {
+		if err := s.db.SetMinAgentVersion(r.Context(), p.TenantID, *req.MinAgentVersion, &by, time.Now()); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		detail["min_agent_version_from"] = before.MinAgentVersion
+		detail["min_agent_version_to"] = *req.MinAgentVersion
+	}
 	s.auditOn(r, p, "coverage.configure", "tenant", p.TenantID.String(), detail)
 	after, err := s.db.CoverageSettings(r.Context(), p.TenantID)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, after)
+	writeJSON(w, r, http.StatusOK, coverageSettingsOut(after))
 }
 
 type memberScopePolicies struct {

@@ -254,6 +254,9 @@ type heartbeatResponse struct {
 	// NetworkObserver: an administrator designated this device to report
 	// its neighbours (0418).
 	NetworkObserver bool `json:"network_observer,omitempty"`
+	// UpdateRequired: the agent's version is below the minimum supported one
+	// (minversion.go).
+	UpdateRequired *protocol.UpdateRequired `json:"update_required,omitempty"`
 }
 
 // HeartbeatInterval is the check-in interval agents are asked to use. Five
@@ -404,6 +407,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		s.log.Warn("could not read the enforcement switch", "err", err)
 	}
 	response.AgentUpdate = s.agentUpdateFor(r.Context(), device, hb)
+	response.UpdateRequired = s.updateRequired(r.Context(), device.TenantID, hb.AgentVersion)
 	s.answerTamper(r.Context(), device, hb, &response)
 
 	writeJSON(w, http.StatusOK, response)

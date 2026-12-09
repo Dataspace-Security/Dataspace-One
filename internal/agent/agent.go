@@ -164,8 +164,11 @@ type Agent struct {
 	// reported on the heartbeat; neither used to be read by anything.
 	dropped    atomic.Int64
 	evalErrors atomic.Int64
-	inspects   atomic.Int64
-	verdicts   atomic.Int64
+	// updateRequired: the control plane last said this version is below
+	// its minimum supported one.
+	updateRequired atomic.Bool
+	inspects       atomic.Int64
+	verdicts       atomic.Int64
 
 	// guard is tamper protection: the signed settings, the pinned fields,
 	// the uninstall code and service hardening (tamper_hooks.go).
@@ -1096,7 +1099,14 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 		}
 		a.afterBeat(resp)
 
+		if resp.UpdateRequired != nil && !a.updateRequired.Swap(true) {
+			a.log.Warn("this agent version is no longer supported by the control plane; updating as soon as an update is offered",
+				"running", resp.UpdateRequired.RunningVersion, "minimum", resp.UpdateRequired.MinimumVersion)
+		} else if resp.UpdateRequired == nil {
+			a.updateRequired.Store(false)
+		}
 		if a.updater != nil {
+			a.updater.SetRequired(resp.UpdateRequired != nil)
 			a.updater.CheckedIn()
 			if resp.AgentUpdate != nil {
 				a.updater.Offer(*resp.AgentUpdate)

@@ -251,6 +251,15 @@ type Heartbeat struct {
 	Departing string `json:"departing,omitempty"`
 }
 
+// UpdateRequired is the control plane telling an agent that its version is
+// below the minimum supported one (the platform's or its tenant's, whichever
+// is newer). The agent takes its ring's update even on a metered connection
+// while this is set, and the console shows it as unsupported.
+type UpdateRequired struct {
+	MinimumVersion string `json:"minimum_version"`
+	RunningVersion string `json:"running_version"`
+}
+
 // DropReport is what an endpoint's event spool lost since its last
 // acknowledged report (PRD Rule 3: no silent loss). Counts and times only.
 type DropReport struct {

@@ -27,6 +27,7 @@ export type GapKind =
   | "unchecked_activity"
   | "identity_copied"
   | "missed_checkins"
+  | "unsupported_agent"
   | "slow_decisions"
   | "cloned";
 
@@ -170,9 +171,16 @@ export const coverageApi = {
   memberPolicies: (userID: string) =>
     request<MemberPolicies>(`/api/v1/members/${userID}/policies`),
   coverageSettings: () =>
-    request<{ silent_hours: number; updated_at?: string }>(
-      "/api/v1/coverage/settings",
-    ),
+    request<{
+      silent_hours: number;
+      updated_at?: string;
+      /** The tenant's minimum supported agent version, "" for none. */
+      min_agent_version?: string;
+      /** The platform operator's floor, "" for none. */
+      platform_min_agent_version?: string;
+      /** The newer of the two: agents below it are "unsupported". */
+      effective_min_agent_version?: string;
+    }>("/api/v1/coverage/settings"),
   setCoverageSettings: (silentHours: number) =>
     request<{ silent_hours: number }>("/api/v1/coverage/settings", {
       method: "PUT",
@@ -194,6 +202,7 @@ const GAP_LABELS: Record<GapKind, string> = {
   unchecked_activity: "unchecked activity",
   identity_copied: "identity copied",
   missed_checkins: "missed check-ins",
+  unsupported_agent: "unsupported agent",
   slow_decisions: "slow decisions",
   cloned: "cloned",
 };
