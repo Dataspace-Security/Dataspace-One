@@ -839,6 +839,9 @@ type IncidentListQuery struct {
 	// many rows of the same order to skip, for "load more".
 	Limit  int
 	Offset int
+	// Org narrows to incidents whose device sits in these units of the
+	// tenant structure (0533); a nil field does not narrow.
+	Org OrgAssignment
 }
 
 // ListIncidentsPage is ListIncidents with "open" and an offset. The order is
@@ -872,8 +875,12 @@ func (db *DB) ListIncidentsPage(ctx context.Context, tenantID uuid.UUID, q Incid
 			left join devices d on d.id = i.device_id
 			left join policies pol on pol.id = i.policy_id
 			where ($1 = '' or i.status = $1 or ($1 = 'open' and i.status not in ('resolved', 'closed')))
+			  and ($4::uuid is null or d.business_unit_id = $4)
+			  and ($5::uuid is null or d.department_id = $5)
+			  and ($6::uuid is null or d.location_id = $6)
 			order by i.risk_score desc, i.last_seen desc, i.id
-			limit $2 offset $3`, status, limit, offset)
+			limit $2 offset $3`, status, limit, offset,
+			q.Org.BusinessUnitID, q.Org.DepartmentID, q.Org.LocationID)
 		if err != nil {
 			return err
 		}

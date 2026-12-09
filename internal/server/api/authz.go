@@ -16,6 +16,26 @@ type ElevationChecker interface {
 	ActiveGrant(ctx context.Context, tenantID, userID uuid.UUID) (uuid.UUID, bool)
 }
 
+// Elevation is what a caller's live grants add right now: Admin is a
+// break-glass grant (the admin set, through rbac.Effective's elevated path);
+// Permissions are a just-in-time grant's exact permissions (rbac.WithJIT).
+// GrantID is the grant the request is acting under, named on every audit row
+// it writes: the break-glass grant when there is one, else the JIT grant
+// that expires last.
+type Elevation struct {
+	GrantID     uuid.UUID
+	Admin       bool
+	Permissions []rbac.Permission
+}
+
+// PermissionElevator is the general form of ElevationChecker (PRD 16): an
+// ElevationChecker that also implements it is asked this instead, so a grant
+// can add less than the whole admin set. Break-glass alone implements only
+// ElevationChecker and reads as Admin.
+type PermissionElevator interface {
+	ActiveElevation(ctx context.Context, tenantID, userID uuid.UUID) (Elevation, bool)
+}
+
 // SetElevation installs the elevation hook. Call it before the server starts
 // serving; it is not safe to change while requests are in flight.
 func (s *Server) SetElevation(e ElevationChecker) { s.elevation = e }
@@ -30,13 +50,21 @@ func (s *Server) effectivePermissions(ctx context.Context, p tenancy.Principal) 
 	if err != nil {
 		return nil, uuid.Nil, err
 	}
-	var grant uuid.UUID
-	if s.elevation != nil {
-		if id, ok := s.elevation.ActiveGrant(ctx, p.TenantID, p.UserID); ok {
-			grant = id
+	var el Elevation
+	switch e := s.elevation.(type) {
+	case nil:
+	case PermissionElevator:
+		el, _ = e.ActiveElevation(ctx, p.TenantID, p.UserID)
+	default:
+		if id, ok := e.ActiveGrant(ctx, p.TenantID, p.UserID); ok {
+			el = Elevation{GrantID: id, Admin: true}
 		}
 	}
-	return rbac.Effective(p.Role, custom, grant != uuid.Nil), grant, nil
+	set := rbac.Effective(p.Role, custom, el.Admin)
+	if len(el.Permissions) > 0 && rbac.IsBuiltIn(p.Role) {
+		set = rbac.WithJIT(set, el.Permissions)
+	}
+	return set, el.GrantID, nil
 }
 
 // require is the permission guard. It resolves the principal (401 when there

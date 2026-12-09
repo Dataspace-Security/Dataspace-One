@@ -222,6 +222,8 @@ type Server struct {
 	// URLs; siemHost is what appears in the CEF header. See internal/server/siem.
 	siemReach siem.Reach
 	siemHost  string
+	// streamClient is Options.StreamHTTPClient.
+	streamClient *http.Client
 	// agentURL is what an install command tells an endpoint to connect to.
 	agentURL string
 	// installerURL is the origin the one-line install scripts are served from
@@ -357,6 +359,10 @@ type Options struct {
 	Licensing *licensing.Service
 	// Content describes the detector content pack this deployment distributes.
 	Content ContentInfo
+	// StreamHTTPClient sends event-stream push batches (stream.go). Nil
+	// builds the reach-guarded client every tenant-supplied destination
+	// gets; a test passes one that trusts its own TLS receiver.
+	StreamHTTPClient *http.Client
 	// SIEMReach defaults to ReachPublic, the safe choice: a zero value that
 	// allowed private addresses would turn a forgotten wire-up into an SSRF.
 	SIEMReach siem.Reach
@@ -510,6 +516,7 @@ func New(db *store.DB, opt Options) *Server {
 		licensing:       opt.Licensing,
 		content:         opt.Content,
 		siemReach:       opt.SIEMReach,
+		streamClient:    opt.StreamHTTPClient,
 		siemHost:        cmp.Or(opt.SIEMHost, "dlp"),
 		agentURL:        opt.AgentURL,
 		installerURL:    opt.InstallerURL,
@@ -595,8 +602,11 @@ func New(db *store.DB, opt Options) *Server {
 			Webhooks: opt.Webhooks, Notify: s.notify, Metrics: opt.Metrics, Log: log,
 		})
 	}
-	s.elevation = s.breakglass
+	// The elevation hook: break-glass and just-in-time grants, asked
+	// together on every permission check (authz.go, jit.go).
+	s.elevation = elevations{breakglass: s.breakglass, db: db, log: log, now: time.Now}
 	s.registerBreakGlassExecutor()
+	s.registerJITExecutor()
 	s.webauthn = newWebAuthn(opt.ConsoleURL)
 	s.samlSP = samlsp.New(db, opt.Sealer, opt.ConsoleURL, nil)
 	s.platformAdminToken = opt.PlatformAdminToken
@@ -658,6 +668,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/auth/otp/request", s.handleRequestOTP)
 	s.mux.HandleFunc("POST /api/v1/auth/otp/verify", s.handleVerifyOTP)
 	s.localAuthRoutes()
+	s.platformGapRoutes()
 	// Self-serve workspace sign-up; each answers 404 unless Options.SelfServeSignup.
 	s.mux.HandleFunc("GET /api/v1/signup/availability", s.handleSignupAvailability)
 	s.mux.HandleFunc("POST /api/v1/signup", s.handleSignup)

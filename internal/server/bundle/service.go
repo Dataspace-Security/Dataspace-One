@@ -560,6 +560,16 @@ func (s *Service) signAndRoll(ctx context.Context, tenantID uuid.UUID, groupID, 
 	if err = s.contextFor(ctx, tenantID, &b); err != nil {
 		return store.Bundle{}, err
 	}
+	// The workspace's own name and colour on its people's prompts (PRD 15):
+	// today's, like the notice.
+	brand, err := s.db.BrandingOf(ctx, tenantID)
+	if err != nil {
+		return store.Bundle{}, fmt.Errorf("bundle: branding: %w", err)
+	}
+	b.Branding = nil
+	if brand.ProductName != "" || brand.PrimaryColor != "" {
+		b.Branding = &policy.Branding{ProductName: brand.ProductName, Color: brand.PrimaryColor}
+	}
 
 	manifestDoc := ManifestOf(b)
 	if missing := droppedDatasetNames(b.Policies, b.Datasets); len(missing) > 0 {

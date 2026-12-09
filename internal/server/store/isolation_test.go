@@ -237,6 +237,12 @@ var tenantScopedTables = []string{
 	"saved_reports", "saved_report_schedules", "saved_report_runs", "saved_report_links",
 	// 0520: the approval workflow engine (PRD 17).
 	"approval_policies", "approval_policy_versions", "approval_flow_requests", "approval_flow_events",
+	// Platform gaps (0530-0536): LDAP sign-in, the sign-in history,
+	// just-in-time grants, tenant structure, quotas and branding, OAuth
+	// clients, and the event stream's consumers and outbox.
+	"tenant_ldap_signin", "signin_events", "jit_grants", "org_units",
+	"tenant_quotas", "tenant_branding", "oauth_clients",
+	"stream_consumers", "stream_outbox",
 }
 
 func pgCode(err error) string {

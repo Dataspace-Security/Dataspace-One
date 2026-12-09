@@ -251,6 +251,13 @@ func (s *Server) handleRetrievalUpload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "no retrieval is waiting for that file")
 		return
 	}
+	if errors.Is(err, store.ErrQuota) {
+		// The workspace's storage quota (0534). 413 so the agent stops
+		// retrying a file that will not fit; the analyst sees the
+		// retrieval stay requested until it expires.
+		writeError(w, http.StatusRequestEntityTooLarge, err.Error())
+		return
+	}
 	if err != nil {
 		s.log.Error("store retrieved file", "err", err, "device_id", device.DeviceID)
 		writeError(w, http.StatusInternalServerError, "internal error")

@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { LdapSignIn } from "../components/LdapSignIn";
 import { Link } from "react-router-dom";
 import { useNavigate } from "react-router-dom";
 import {
@@ -155,6 +156,9 @@ export function Login({
     ...(methods.local_auth
       ? [{ id: "local" as const, label: "Password", icon: KeyRound }]
       : []),
+    ...(methods.ldap
+      ? [{ id: "ldap" as const, label: "Directory", icon: KeyRound }]
+      : []),
     ...(methods.email_otp
       ? [{ id: "otp" as const, label: "Email code", icon: Mail }]
       : []),
@@ -226,6 +230,27 @@ export function Login({
             </>
           ) : null}
 
+          {activeTab === "ldap" ? (
+            <>
+              <LdapSignIn
+                organisation={organisation}
+                knownTenant={knownTenant}
+                setOrganisation={setOrganisation}
+                onSignedIn={onSignedIn}
+                setError={setError}
+              />
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="mt-2 w-full"
+                onClick={() => setTab("sso")}
+              >
+                Use your work email instead
+              </Button>
+            </>
+          ) : null}
+
           {activeTab === "token" ? (
             <>
               <TokenTab onSignedIn={onSignedIn} />
@@ -239,6 +264,18 @@ export function Login({
                 Use your work email instead
               </Button>
             </>
+          ) : null}
+
+          {methods.ldap && activeTab !== "ldap" && activeTab !== "recovery" ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-2 w-full"
+              onClick={() => setTab("ldap")}
+            >
+              Sign in with your directory account
+            </Button>
           ) : null}
 
           {activeTab === "recovery" ? (

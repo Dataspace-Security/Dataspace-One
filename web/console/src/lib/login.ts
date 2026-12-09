@@ -9,7 +9,7 @@
  * under the single sign-on form, so it is never in the strip and must not be
  * discarded for that.
  */
-export type LoginTab = "sso" | "local" | "otp" | "token" | "recovery";
+export type LoginTab = "sso" | "local" | "ldap" | "otp" | "token" | "recovery";
 
 export function activeLoginTab(
   chosen: LoginTab,

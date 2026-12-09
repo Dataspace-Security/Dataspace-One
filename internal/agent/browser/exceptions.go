@@ -229,6 +229,7 @@ func (s *Server) explained(req Request, obs collector.Observation, result Result
 	resp.ReportToken = s.offerReport(result)
 	resp.Coaching = result.Coaching
 	resp.NoticeURL = result.NoticeURL
+	resp.ProductName, resp.BrandColor = result.ProductName, result.BrandColor
 	return resp
 }
 

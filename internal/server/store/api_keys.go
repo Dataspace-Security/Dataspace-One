@@ -161,7 +161,9 @@ func (db *DB) GetAPIKey(ctx context.Context, tenantID, id uuid.UUID) (APIKey, er
 func (db *DB) ListAPIKeys(ctx context.Context, tenantID uuid.UUID) ([]APIKey, error) {
 	var out []APIKey
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, apiKeySelect+` order by t.created_at desc`)
+		// Access tokens an OAuth client minted (0535) are the client's,
+		// listed on its row; they are not keys anyone created.
+		rows, err := tx.Query(ctx, apiKeySelect+` where t.oauth_client_id is null order by t.created_at desc`)
 		if err != nil {
 			return err
 		}
