@@ -134,6 +134,9 @@ jobs:
           cp stage/msi-input/dssone-session-windows-amd64.exe dist/
           OUT=dist/msi bash scripts/build-msi.sh
           cp dist/msi/DataspaceOneAgent.msi stage/agent/DataspaceOneAgent-x64.msi
+          # The double-click installer, with the MSI inside; each download is
+          # stamped with the workspace's enrolment code (/dl/<code>/...).
+          MSI=dist/msi/DataspaceOneAgent.msi OUT=stage/agent VERSION="$VERSION" bash scripts/build-setup-exe.sh
           rm -rf stage/msi-input dist
 
       # The signed extension, served at /downloads/extension/ with an

@@ -138,6 +138,7 @@ func fakeAgent(t *testing.T, dir string, enrolled bool, installRC string) (agent
 case "$1" in
   status) ` + status + ` ;;
   install) echo "fake install"; exit ` + installRC + ` ;;
+  find-download-code) [ -n "${FAKE_DOWNLOAD_CODE:-}" ] && echo "$FAKE_DOWNLOAD_CODE" && exit 0; exit 1 ;;
   uninstall) echo "${FAKE_UNINSTALL_OUT:-fake uninstall}"; exit "${FAKE_UNINSTALL_RC:-0}" ;;
 esac
 `
@@ -185,7 +186,24 @@ func TestPostinstallDecisions(t *testing.T) {
 		wantCall   string // substring of the recorded install argv; "" means install must not run
 		wantToken  bool   // DLP_ENROLLMENT_TOKEN carried the secret to install
 		wantOutput string
+		// downloaded: the package was double-clicked from a download that
+		// carries the code (find-download-code answers it).
+		downloaded bool
+		// codeInPackage: the .deb carried the code inside it.
+		codeInPackage bool
 	}{
+		{
+			name: "a stamped .deb: the code inside the package, then emptied", systemd: true, args: []string{"configure"},
+			codeInPackage: true,
+			wantCall:      "argv: [install]\n", wantToken: true,
+			wantOutput:    "came inside the downloaded package",
+		},
+		{
+			name: "double-clicked download: the code comes with it", systemd: true, args: []string{"configure"},
+			downloaded: true,
+			wantCall:   "argv: [install]\n", wantToken: true,
+			wantOutput: "came with the downloaded installer",
+		},
 		{
 			name: "no env file", systemd: true, args: []string{"configure"},
 			wantOutput: "installed, not enrolled",
@@ -256,14 +274,25 @@ func TestPostinstallDecisions(t *testing.T) {
 			if tc.systemd {
 				systemdDir = dir
 			}
-			r := runScript(t, "unix/postinstall.sh", map[string]string{
+			env := map[string]string{
 				"DSSONE_AGENT":       agent,
 				"DSSONE_ENV_FILE":    envPath,
 				"DSSONE_INSTALL_LOG": filepath.Join(dir, "install.log"),
 				"DSSONE_SYSTEMD_DIR": systemdDir,
 				"DSSONE_SYSTEMCTL":   "true",
 				"CALLS_FILE":         calls,
-			}, tc.args...)
+			}
+			if tc.downloaded {
+				env["FAKE_DOWNLOAD_CODE"] = secret
+			}
+			codeFile := filepath.Join(dir, "enrolment-code")
+			env["DSSONE_CODE_FILE"] = codeFile
+			if tc.codeInPackage {
+				if err := os.WriteFile(codeFile, []byte(secret+"\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			r := runScript(t, "unix/postinstall.sh", env, tc.args...)
 			if r.err != nil {
 				t.Fatalf("postinstall exited non-zero (%v); it must never fail the package:\n%s", r.err, r.out)
 			}
@@ -288,6 +317,9 @@ func TestPostinstallDecisions(t *testing.T) {
 			}
 			if tc.wantOutput != "" && !strings.Contains(r.out, tc.wantOutput) {
 				t.Errorf("output lacks %q:\n%s", tc.wantOutput, r.out)
+			}
+			if b, err := os.ReadFile(codeFile); err == nil && len(b) != 0 {
+				t.Errorf("the packaged code was left on disk: %q", b)
 			}
 		})
 	}

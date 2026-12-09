@@ -232,7 +232,10 @@ export function fileTrust(i: AgentInstaller): TrustChip {
 
 const KIND_NAME: Record<AgentInstaller["kind"], string> = {
   msi: "Windows installer package",
+  exe: "Windows setup (double-click)",
   pkg: "macOS installer package",
+  dmg: "macOS disk image",
+  zip: "macOS installer package (zip)",
   deb: "Debian / Ubuntu package",
   rpm: "RHEL / Rocky package",
 };
@@ -269,6 +272,34 @@ export function primaryInstaller(
   if (os === "windows") return pick("msi");
   if (os === "macos") return pick("pkg");
   return pick("deb") ?? pick("rpm");
+}
+
+/**
+ * The installer a person downloads and double-clicks for this system, with
+ * the enrolment code carried in the download (/dl/<code>/<file>): the Windows
+ * setup .exe, the macOS .dmg (or .pkg), the Linux .deb (then .rpm).
+ */
+export function personalInstallers(
+  m: InstallersManifest | undefined,
+  os: InstallerOs,
+): AgentInstaller[] {
+  const list = installersFor(m, os);
+  const of = (kind: AgentInstaller["kind"]) =>
+    list.filter((i) => i.kind === kind).sort((a, b) => (a.arch === "amd64" || a.arch === "universal" ? -1 : b.arch === "amd64" ? 1 : 0));
+  if (os === "windows") return of("exe").slice(0, 1);
+  if (os === "macos") return (of("dmg").length ? of("dmg") : of("pkg")).slice(0, 1);
+  return [...of("deb").slice(0, 1), ...of("rpm").slice(0, 1)];
+}
+
+/** The download link for one installer with the code in it. */
+export function personalLink(origin: string, code: string, file: string): string {
+  return `${origin.replace(/\/+$/, "")}/dl/${encodeURIComponent(code)}/${encodeURIComponent(file)}`;
+}
+
+/** What a person sees the file called once downloaded. */
+export function personalFileName(i: AgentInstaller): string {
+  if (i.kind === "exe") return "DSSOneSetup.exe";
+  return i.file;
 }
 
 /** The first 12 hex digits, for display; the full hash is what is copied. */

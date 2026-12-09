@@ -74,3 +74,4 @@ web/console/vite.preview.local.ts
 # can drop one where /node_modules never looked.
 **/node_modules
 **/node_modules/
+cmd/dssone-setup/payload/*.msi

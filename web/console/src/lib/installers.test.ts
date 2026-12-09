@@ -11,6 +11,8 @@ import {
   fileTrust,
   installerMeta,
   osTrust,
+  personalInstallers,
+  personalLink,
   primaryInstaller,
   repoLines,
   trustSummary,
@@ -278,5 +280,36 @@ describe("agentInstallers", () => {
         }) as never,
       ),
     ).rejects.toThrow();
+  });
+});
+
+describe("personal installers", () => {
+  const m = {
+    schema: 1,
+    version: "0.1.7",
+    installers: [
+      { file: "DataspaceOneAgent-x64.msi", kind: "msi", os: "windows", arch: "amd64", version: "", size: 1, sha256: "a", signature: { signed: false } },
+      { file: "DSSOneSetup-x64.exe", kind: "exe", os: "windows", arch: "amd64", version: "", size: 1, sha256: "b", signature: { signed: false } },
+      { file: "DataspaceOneAgent-0.1.7.pkg", kind: "pkg", os: "macos", arch: "universal", version: "0.1.7", size: 1, sha256: "c", signature: { signed: false } },
+      { file: "DataspaceOneAgent-0.1.7.dmg", kind: "dmg", os: "macos", arch: "universal", version: "0.1.7", size: 1, sha256: "d", signature: { signed: false } },
+      { file: "dssone-agent-0.1.7-1.x86_64.rpm", kind: "rpm", os: "linux", arch: "amd64", version: "0.1.7", size: 1, sha256: "e", signature: { signed: false } },
+      { file: "dssone-agent_0.1.7-1_amd64.deb", kind: "deb", os: "linux", arch: "amd64", version: "0.1.7", size: 1, sha256: "f", signature: { signed: false } },
+    ],
+  } as unknown as InstallersManifest;
+
+  it("picks the double-click file for each system", () => {
+    expect(personalInstallers(m, "windows").map((i) => i.file)).toEqual(["DSSOneSetup-x64.exe"]);
+    expect(personalInstallers(m, "macos").map((i) => i.file)).toEqual(["DataspaceOneAgent-0.1.7.dmg"]);
+    expect(personalInstallers(m, "linux").map((i) => i.file)).toEqual([
+      "dssone-agent_0.1.7-1_amd64.deb",
+      "dssone-agent-0.1.7-1.x86_64.rpm",
+    ]);
+    expect(personalInstallers(undefined, "windows")).toEqual([]);
+  });
+
+  it("builds the link that carries the code", () => {
+    expect(personalLink("https://one.example.com/", "dsone1.abc_DEF-1", "DSSOneSetup-x64.exe")).toBe(
+      "https://one.example.com/dl/dsone1.abc_DEF-1/DSSOneSetup-x64.exe",
+    );
   });
 });

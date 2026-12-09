@@ -26,7 +26,14 @@ import { encodeQr, qrPath } from "../lib/qr";
 import { DownloadsOffNotice, downloadInstaller } from "./AgentInstall";
 import { PackageLine, TrustBadge } from "./InstallerPackages";
 import type { InstallersManifest } from "../lib/api-p10";
-import { SCRIPT_TRUST, osTrust, primaryInstaller } from "../lib/installers";
+import {
+  SCRIPT_TRUST,
+  osTrust,
+  personalFileName,
+  personalInstallers,
+  personalLink,
+  primaryInstaller,
+} from "../lib/installers";
 import { GroupPicker } from "./GroupPicker";
 import { OsMark } from "./OsMark";
 import { Notice } from "./ui";
@@ -206,8 +213,45 @@ export function OneDeviceEnrol({
     }
   };
 
+  // The real installer with the code carried in the download, where this
+  // server hosts one: the person double-clicks it and approves the
+  // administrator prompt, nothing else.
+  const personal = personalInstallers(installers, os);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const personalURL = async (file: string): Promise<string> => {
+    const t = await mint();
+    const code = t.enrolment_code ?? "";
+    const base = t.installer_url || origin;
+    if (!code) throw new Error("This code cannot be put in a download link.");
+    return personalLink(base, code, file);
+  };
+  const downloadPersonal = async (file: string) => {
+    setError(undefined);
+    try {
+      // A plain navigation, not a script-made file, so the browser records
+      // where the download came from; the installer reads the code there.
+      window.location.assign(await personalURL(file));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create the code");
+    }
+  };
+  const copyLink = async (file: string) => {
+    setError(undefined);
+    try {
+      await navigator.clipboard.writeText(await personalURL(file));
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), COPIED_MS);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not copy the link");
+    }
+  };
+
   const download = async () => {
     setError(undefined);
+    if (personal.length > 0) {
+      await downloadPersonal(personal[0]!.file);
+      return;
+    }
     try {
       const t = await mint();
       const file = installerFiles(t).find((f) => f.platform === choice.name);
@@ -470,12 +514,13 @@ export function OneDeviceEnrol({
               </IconTile>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-1.5 text-sm leading-[21px] font-semibold">
-                  {INSTALLER_NAME[os]}
-                  <TrustBadge trust={SCRIPT_TRUST[os]} />
+                  {personal.length > 0 ? personalFileName(personal[0]!) : INSTALLER_NAME[os]}
+                  {personal.length > 0 ? null : <TrustBadge trust={SCRIPT_TRUST[os]} />}
                 </div>
                 <div className="text-xs leading-[18px] text-muted-foreground">
-                  {choice.name} installer · your single-use code is built in, so
-                  the person just runs it
+                  {personal.length > 0
+                    ? `${choice.name} installer · the person double-clicks it and approves the administrator prompt. The download carries this code, so the device joins this workspace${groupId ? ` in ${groupName(groupId)}` : ""} and no other`
+                    : `${choice.name} installer · your single-use code is built in, so the person just runs it`}
                 </div>
               </div>
               <div className="flex flex-wrap items-center gap-2">
@@ -489,6 +534,19 @@ export function OneDeviceEnrol({
                     Download installer
                   </Button>,
                 )}
+                {personal.length > 0
+                  ? adminOnly(
+                      <Button
+                        type="button"
+                        intent="share"
+                        onClick={() => void copyLink(personal[0]!.file)}
+                        disabled={!isAdmin}
+                      >
+                        <Copy aria-hidden="true" />
+                        {linkCopied ? "Link copied" : "Copy download link"}
+                      </Button>,
+                    )
+                  : null}
                 {isAdmin ? (
                   <Hint text="Show the command as a QR code, so a phone can carry it to the machine.">
                     <Button
@@ -511,8 +569,22 @@ export function OneDeviceEnrol({
                 )}
               </div>
             </div>
+            {personal.length > 1 ? (
+              <p className="mt-2 mb-0 text-xs text-muted-foreground">
+                Fedora, RHEL or SUSE:{" "}
+                <button
+                  type="button"
+                  className="underline"
+                  disabled={!isAdmin}
+                  onClick={() => void downloadPersonal(personal[1]!.file)}
+                >
+                  download the .rpm instead
+                </button>
+              </p>
+            ) : null}
             <p className="mt-4 mb-1.5 text-xs text-muted-foreground">
-              Or run this {choice.hint}:
+              {personal.length > 0 ? "For IT staff, the same in a terminal, " : "Or run this "}
+              {choice.hint}:
             </p>
             {shown ? (
               <CodeBlock

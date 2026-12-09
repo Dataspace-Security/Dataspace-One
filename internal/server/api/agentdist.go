@@ -168,6 +168,8 @@ func WithAgentDist(next http.Handler, dir, origin string) (http.Handler, error) 
 		}
 		http.ServeFile(w, r, filepath.Join(root, filepath.FromSlash(name)))
 	})
+	// The personalised download a person double-clicks: /dl/<code>/<installer>.
+	mux.HandleFunc("/dl/", personalDownload(root, packaged))
 	mux.HandleFunc("/downloads/extension/", func(w http.ResponseWriter, r *http.Request) {
 		if !readOnly(w, r) {
 			return

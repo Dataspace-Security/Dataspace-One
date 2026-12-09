@@ -191,6 +191,32 @@ if "$AGENT" status 2>/dev/null | grep -q '^device_id:'; then
     exit 0
 fi
 
+# A package a person downloaded and double-clicked: no env file, no command
+# line. The enrolment code came with the download (the link it was fetched
+# from, which the browser recorded on the file, or the file's name). macOS
+# passes the package's path as $1; a Linux software centre passes nothing,
+# so the agent looks at recent downloads.
+# A .deb downloaded from the console carries the code inside it.
+CODE_FILE=${DSSONE_CODE_FILE:-/usr/share/dssone-agent/enrolment-code}
+if [ -z "$TOKEN" ] && [ -s "$CODE_FILE" ]; then
+    TOKEN=$(head -c 2048 "$CODE_FILE" | tr -d '[:space:]')
+    say "using the enrolment code that came inside the downloaded package"
+fi
+# Kept no longer than this run: the code is a way in.
+[ -f "$CODE_FILE" ] && : >"$CODE_FILE" 2>/dev/null
+
+if [ -z "$TOKEN" ]; then
+    if [ "$os" = Darwin ]; then
+        found=$("$AGENT" find-download-code -package "${1:-}" 2>/dev/null) || found=
+    else
+        found=$("$AGENT" find-download-code 2>/dev/null) || found=
+    fi
+    if [ -n "$found" ]; then
+        TOKEN=$found
+        say "using the enrolment code that came with the downloaded installer"
+    fi
+fi
+
 if [ -z "$TOKEN" ]; then
     say "installed, not enrolled: no TOKEN in $ENV_FILE."
     say "to enrol this machine, either run:   sudo $AGENT install 'dsone1....'"
