@@ -38,6 +38,7 @@ import { EmployeeReportNote } from "./EmployeeReport";
 import { AllowDeviceLink } from "./AllowDevice";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
+import { incidentIsOpen } from "../lib/incidentLifecycle";
 
 /*
  * The working parts of one incident, shared by the queue's slide-out panel
@@ -168,7 +169,7 @@ export function IncidentActions({
   const size = stacked ? "default" : "sm";
 
   const resolveBlock =
-    canTriage && incident.status !== "resolved" ? (
+    canTriage && incidentIsOpen(incident.status) ? (
       <ResolveButtons
         key={defaultDetector}
         detectors={detectors}
@@ -181,7 +182,7 @@ export function IncidentActions({
   const waiting =
     canTriage &&
     incident.status !== "waiting" &&
-    incident.status !== "resolved" ? (
+    incidentIsOpen(incident.status) ? (
       <Button
         type="button"
         variant="outline"

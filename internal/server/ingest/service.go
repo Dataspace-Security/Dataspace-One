@@ -513,7 +513,9 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 		}
 		if incoming.PolicyID != nil {
 			if sev := policySeverities.lookup(ctx, s.db, device.TenantID, *incoming.PolicyID); sev != "" {
-				incoming.Severity = sev
+				// The tenant's own setting on the policy outranks both the
+				// agent's view and the derived one (envelopeSeverity).
+				incoming.Severity, incoming.SeverityDerived = sev, false
 			}
 		}
 		// Whether this event opens an incident, decided before the lake
@@ -586,7 +588,7 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 			if severity == "" {
 				severity = "medium"
 			}
-			s.webhooks.Emit(ctx, device.TenantID, webhooks.EventIncidentCreated, map[string]any{
+			notice := map[string]any{
 				"incident_id": res.IncidentID.String(),
 				"device_id":   device.DeviceID.String(),
 				"channel":     incoming.Channel,
@@ -596,7 +598,19 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 				"actor_user":  incoming.ActorUser,
 				"reopened":    res.Reopened,
 				"link":        s.webhooks.Link("/incidents"),
-			})
+				// The envelope of the event that opened it (PRD 50), so a
+				// receiver can tie the incident to the rest of the action.
+				"provenance": incoming.Provenance,
+			}
+			for k, v := range map[string]string{
+				"correlation_id": incoming.CorrelationID, "source_component": incoming.SourceComponent,
+				"os": incoming.OS, "os_version": incoming.OSVersion,
+			} {
+				if v != "" {
+					notice[k] = v
+				}
+			}
+			s.webhooks.Emit(ctx, device.TenantID, webhooks.EventIncidentCreated, notice)
 			// Native tickets and response playbooks run from this row, on
 			// the automation worker rather than here (internal/server/
 			// automation). A reopen is its own occurrence; a failure to
@@ -734,9 +748,21 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		Justification:     truncate(strings.TrimSpace(ev.Verdict.Justification), MaxJustificationLen),
 		Declined:          ev.Verdict.Declined,
 		Approved:          ev.Verdict.Approved,
-		Severity:          severityFor(verdict, ev.Classification.Label),
-		CreateIncident:    incidentWorthy(verdict),
+		// The common envelope (PRD 50). An agent older than schema 2 sends
+		// none of it: severity is then derived, provenance is observed (all
+		// an endpoint ever reported), OS falls back to the device record in
+		// the insert, and the correlation id and source stay empty rather
+		// than being invented here.
+		EnvelopeSchema:  ev.Schema,
+		CorrelationID:   envelopeToken(ev.CorrelationID, MaxCorrelationIDLen),
+		SourceComponent: strings.ToLower(envelopeToken(ev.SourceComponent, MaxSourceComponentLen)),
+		OS:              envelopeToken(strings.ToLower(ev.OS), 32),
+		OSVersion:       truncate(ev.OSVersion, 128),
+		Provenance:      agentProvenance(ev.Provenance),
+		CreateIncident:  incidentWorthy(verdict),
 	}
+
+	incoming.Severity, incoming.SeverityDerived = envelopeSeverity(ev.Severity, verdict, ev.Classification.Label)
 
 	if id, err := uuid.Parse(ev.Verdict.PolicyID); err == nil {
 		incoming.PolicyID = &id

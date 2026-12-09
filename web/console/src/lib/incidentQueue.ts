@@ -4,6 +4,7 @@ import { toCsv } from "./csv";
 import { channelLabel, type RiskBand } from "./format";
 import { incidentSentence as plainSentence } from "./incidentSentence";
 import { isOverdue, type InboxTab } from "./inbox";
+import { INCIDENT_STATUSES, incidentIsOpen } from "./incidentLifecycle";
 
 /*
  * The triage queue's own words and orders, as plain functions: the
@@ -144,7 +145,7 @@ export function slaCell(
       label: `Overdue ${word}`,
       tone: "danger",
       fill: 100,
-      overdue: incident.status !== "resolved",
+      overdue: incidentIsOpen(incident.status),
     };
   // The bar is the window's elapsed share: from first_seen to the
   // deadline, so a half-used window paints half the bar.
@@ -170,7 +171,7 @@ export function statusMatches(
   incident: Pick<Incident, "status">,
   status: string | undefined,
 ): boolean {
-  if (!status || status === "open") return incident.status !== "resolved";
+  if (!status || status === "open") return incidentIsOpen(incident.status);
   if (status === "all") return true;
   return incident.status === status;
 }
@@ -237,10 +238,7 @@ export type QueueTab = InboxTab | "open";
 
 export const QUEUE_TABS: readonly QueueTab[] = [
   "open",
-  "new",
-  "investigating",
-  "waiting",
-  "resolved",
+  ...INCIDENT_STATUSES,
   "all",
 ];
 

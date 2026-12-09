@@ -12,6 +12,7 @@ import { gapBreakdown, type CoverageList } from "./coverage";
 import { bucketStart as chartBucketStart } from "./activityChart";
 import { displayUser, userContext } from "./people";
 import { NOT_SEEN_DAYS } from "./home";
+import { incidentIsOpen } from "./incidentLifecycle";
 
 /* --- Time range ----------------------------------------------------------- */
 
@@ -292,7 +293,7 @@ export function needsYou(input: {
     const late = (input.incidents ?? [])
       .filter(
         (i) =>
-          i.status !== "resolved" &&
+          incidentIsOpen(i.status) &&
           i.sla_due_at &&
           new Date(i.sla_due_at).getTime() < nowMs,
       )

@@ -334,7 +334,7 @@ func searchIncidents(ctx context.Context, tx pgx.Tx, sub, prefix, numPrefix stri
 		   or ($4 <> '' and i.number::text like $4 || '%')
 		order by ($4 <> '' and i.number::text = $4) desc,
 		         (i.user_ref ilike $2 escape '\') desc,
-		         (i.status <> 'resolved') desc, i.risk_score desc, i.last_seen desc
+		         (i.status not in ('resolved', 'closed')) desc, i.risk_score desc, i.last_seen desc
 		limit $3`, sub, prefix, limit, numPrefix, anyNumbered)
 	if err != nil {
 		return nil, err

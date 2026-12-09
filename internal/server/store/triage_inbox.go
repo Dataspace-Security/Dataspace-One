@@ -25,7 +25,10 @@ const MaxTagsPerIncident = 20
 // The list is a page; the counts are the whole tenant, so a tab never says
 // "100" when there are four hundred.
 func (db *DB) IncidentStatusCounts(ctx context.Context, tenantID uuid.UUID) (map[string]int, error) {
-	out := map[string]int{"new": 0, "investigating": 0, "waiting": 0, "resolved": 0}
+	out := make(map[string]int, len(IncidentStatuses))
+	for _, st := range IncidentStatuses {
+		out[st] = 0
+	}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select status, count(*) from incidents group by status`)
 		if err != nil {
@@ -68,9 +71,9 @@ func (db *DB) CountIncidentQueue(ctx context.Context, tenantID uuid.UUID, status
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			select
-			  count(*) filter (where $1 = '' or status = $1 or ($1 = 'open' and status <> 'resolved')),
-			  count(*) filter (where status <> 'resolved' and sla_due_at < now()),
-			  count(*) filter (where status <> 'resolved' and assigned_to is null)
+			  count(*) filter (where $1 = '' or status = $1 or ($1 = 'open' and status not in ('resolved', 'closed'))),
+			  count(*) filter (where status not in ('resolved', 'closed') and sla_due_at < now()),
+			  count(*) filter (where status not in ('resolved', 'closed') and assigned_to is null)
 			from incidents`, status).Scan(&out.Matching, &out.Overdue, &out.Unassigned)
 	})
 	if err != nil {
@@ -150,7 +153,7 @@ func (db *DB) BulkAssignIncidents(ctx context.Context, tenantID uuid.UUID, ids [
 			update incidents
 			set assigned_to = $2::uuid,
 			    status = case
-			        when $2::uuid is not null and status = 'new' then 'investigating'
+			        when $2::uuid is not null and status in ('new', 'triaged') then 'investigating'
 			        else status
 			    end,
 			    updated_at = now()
@@ -168,9 +171,11 @@ func (db *DB) BulkAssignIncidents(ctx context.Context, tenantID uuid.UUID, ids [
 	return out, nil
 }
 
-// BulkResolveIncidents closes every named incident that is still open with
-// one verdict. One already resolved is left alone -- re-resolving it would
-// overwrite who closed it and why -- and is not in the returned list.
+// BulkResolveIncidents resolves every named incident that is still open with
+// one verdict. One already resolved or closed is left alone -- re-resolving
+// it would overwrite who closed it and why -- and is not in the returned
+// list. Which statuses count as open is the transition table's answer
+// (incidentSourcesOf), not a second list here.
 func (db *DB) BulkResolveIncidents(ctx context.Context, tenantID uuid.UUID, ids []uuid.UUID, res Resolution, by uuid.UUID) ([]uuid.UUID, error) {
 	detector, cause := res.FPDetector, res.FPCause
 	if res.Resolution != "false_positive" {
@@ -183,8 +188,9 @@ func (db *DB) BulkResolveIncidents(ctx context.Context, tenantID uuid.UUID, ids 
 			set status = 'resolved', resolution = $2,
 			    fp_detector = $4, fp_cause = $5,
 			    resolved_by = $3, resolved_at = now(), updated_at = now()
-			where id = any($1) and status <> 'resolved'
-			returning id`, ids, res.Resolution, by, nullable(detector), nullable(cause))
+			where id = any($1) and status = any($6)
+			returning id`, ids, res.Resolution, by, nullable(detector), nullable(cause),
+			incidentSourcesOf(IncidentResolved))
 		if err != nil {
 			return err
 		}
@@ -606,7 +612,7 @@ func (db *DB) ResolvedIncidentsSince(ctx context.Context, tenantID uuid.UUID, si
 		rows, err := tx.Query(ctx, `
 			select id, policy_id, resolution, coalesce(fp_detector, ''), coalesce(fp_cause, '')
 			from incidents
-			where status = 'resolved' and resolution is not null
+			where status in ('resolved', 'closed') and resolution is not null
 			  and policy_id is not null and resolved_at >= $1
 			order by resolved_at desc
 			limit $2`, since, maxTuningIncidents)

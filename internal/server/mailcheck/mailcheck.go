@@ -320,6 +320,7 @@ func observation(req Request, now time.Time) (collector.Observation, error) {
 		Channel:    collector.ChannelEmail,
 		Operation:  collector.OpSend,
 		OccurredAt: now.UTC(),
+		Source:     "mail_addin",
 		Actor:      collector.Actor{User: mailbox, Process: "outlook"},
 		Object: collector.Object{
 			// The attachments' names, which is what an analyst needs to find

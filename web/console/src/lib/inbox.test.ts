@@ -67,9 +67,12 @@ describe("statusCounts", () => {
   it("counts the loaded incidents when the server sends no counts", () => {
     expect(statusCounts(rows)).toEqual({
       new: 2,
+      triaged: 0,
       investigating: 0,
       waiting: 1,
+      escalated: 0,
       resolved: 1,
+      closed: 0,
       all: 4,
     });
   });

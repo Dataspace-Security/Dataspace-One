@@ -45,19 +45,13 @@ type assignRequest struct {
 	ExpectedAssignedTo *string `json:"expected_assigned_to"`
 }
 
-// incidentStatuses is every status an incident can be in, for checking an
-// expected_status a caller sends.
-var incidentStatuses = map[string]bool{
-	"new": true, "investigating": true, "waiting": true, "resolved": true,
-}
-
 // incidentPrecondition reads the optional expected status and owner a
 // triage write carries, answering 400 itself for a value it refuses.
 func incidentPrecondition(w http.ResponseWriter, r *http.Request, status string, owner *string) (store.IncidentPrecondition, bool) {
 	var pc store.IncidentPrecondition
 	if status != "" {
-		if !incidentStatuses[status] {
-			writeError(w, r, http.StatusBadRequest, "expected_status must be new, investigating, waiting or resolved")
+		if !store.IsIncidentStatus(status) {
+			writeError(w, r, http.StatusBadRequest, "expected_status must be one of "+strings.Join(store.IncidentStatuses, ", "))
 			return pc, false
 		}
 		pc.Status = status
@@ -89,10 +83,20 @@ func statusPhrase(status string) string {
 // precondition no longer held (the console tells the person and reloads),
 // and the ordinary failure otherwise.
 func (s *Server) writeIncidentWriteError(w http.ResponseWriter, r *http.Request, err error) {
-	var changed *store.ErrIncidentChanged
+	var (
+		changed *store.ErrIncidentChanged
+		illegal *store.ErrIncidentTransition
+	)
 	switch {
-	case errors.Is(err, pgx.ErrNoRows):
+	case errors.Is(err, pgx.ErrNoRows), errors.Is(err, store.ErrIncidentNotFound):
 		writeError(w, r, http.StatusNotFound, "not found")
+	case errors.As(err, &illegal):
+		// 409, not 400: the request was well formed, and would have been
+		// accepted from another status. allowed is where it can go from here,
+		// so a client can offer those instead.
+		writeErrorCode(w, r, http.StatusConflict, "invalid_transition",
+			"An incident that is "+statusPhrase(illegal.From)+" cannot be moved to "+statusPhrase(illegal.To)+".",
+			map[string]any{"current_status": illegal.From, "allowed": illegal.Allowed})
 	case errors.As(err, &changed):
 		extra := map[string]any{"current_status": changed.Status}
 		if changed.AssignedTo != nil {
@@ -165,18 +169,25 @@ func (s *Server) handleAssignIncident(w http.ResponseWriter, r *http.Request) {
 
 type statusRequest struct {
 	Status string `json:"status"`
+	// Reason is why, in the analyst's words, optional. Kept on the status
+	// history row (0451), not in the audit detail: it can name people.
+	Reason string `json:"reason"`
 	// ExpectedStatus is the status the console last saw, optional. When it no
 	// longer holds the change is refused with 409: setting a status clears a
 	// resolution, so a stale tab must not reopen a case someone just closed.
 	ExpectedStatus string `json:"expected_status"`
 }
 
-// handleSetIncidentStatus reopens an incident or moves it into investigation.
+// handleSetIncidentStatus moves an incident along its lifecycle (PRD 51):
+// triage it, investigate, park it waiting, escalate it, close a resolved one,
+// or reopen one. Which moves are allowed from where is store's one transition
+// table; a move it refuses is 409 invalid_transition with the moves that are.
 //
-// Resolving is a different endpoint on purpose: closing a case requires a
+// Resolving is a different endpoint on purpose: resolving a case requires a
 // resolution, and a status field that could reach "resolved" with the
 // resolution left null would make every false-positive-rate figure in the
-// compliance reporting wrong.
+// compliance reporting wrong. Closing is here because a closed case keeps the
+// resolution it was resolved with.
 func (s *Server) handleSetIncidentStatus(w http.ResponseWriter, r *http.Request) {
 	p, incidentID, ok := s.triageOr403(w, r)
 	if !ok {
@@ -188,9 +199,14 @@ func (s *Server) handleSetIncidentStatus(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, http.StatusBadRequest, "malformed request")
 		return
 	}
-	if req.Status != "new" && req.Status != "investigating" && req.Status != "waiting" {
+	if !store.IsIncidentStatus(req.Status) || req.Status == store.IncidentResolved {
 		writeError(w, r, http.StatusBadRequest,
-			"status must be new, investigating or waiting; use /resolve to close an incident")
+			"status must be new, triaged, investigating, waiting, escalated or closed; use /resolve to resolve an incident")
+		return
+	}
+	reason := strings.TrimSpace(req.Reason)
+	if utf8.RuneCountInString(reason) > 2000 {
+		writeError(w, r, http.StatusBadRequest, "a reason is limited to 2000 characters")
 		return
 	}
 
@@ -198,7 +214,8 @@ func (s *Server) handleSetIncidentStatus(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	if err := s.db.SetIncidentStatusIf(r.Context(), p.TenantID, incidentID, req.Status, pc); err != nil {
+	if err := s.db.SetIncidentStatusAs(r.Context(), p.TenantID, incidentID, req.Status,
+		store.IncidentChange{Reason: reason}, pc); err != nil {
 		s.writeIncidentWriteError(w, r, err)
 		return
 	}

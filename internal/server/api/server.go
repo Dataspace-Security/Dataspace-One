@@ -846,6 +846,9 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/incidents/{id}/resolve", s.authenticated(s.handleResolveIncident))
 	s.mux.Handle("POST /api/v1/incidents/{id}/assign", s.authenticated(s.handleAssignIncident))
 	s.mux.Handle("POST /api/v1/incidents/{id}/status", s.authenticated(s.handleSetIncidentStatus))
+	// Every lifecycle transition the incident has made, with who and why
+	// (0451, incident_lifecycle.go).
+	s.mux.Handle("GET /api/v1/incidents/{id}/status-history", s.authenticated(s.handleIncidentStatusHistory))
 	s.mux.Handle("GET /api/v1/incidents/{id}/notes", s.authenticated(s.handleListIncidentNotes))
 	s.mux.Handle("POST /api/v1/incidents/{id}/notes", s.authenticated(s.handleAddIncidentNote))
 	s.mux.Handle("GET /api/v1/incidents/{id}/breach-notification", s.authenticated(s.handleDraftBreachNotification))
@@ -864,6 +867,8 @@ func (s *Server) routes() {
 	s.mux.Handle("PUT /api/v1/ai-transcript", s.authenticated(s.handlePutAITranscriptSetting))
 	s.mux.Handle("GET /api/v1/events/removable", s.authenticated(s.handleRemovableEstate))
 	s.mux.Handle("GET /api/v1/events", s.authenticated(s.handleListEvents))
+	// The events of one user action (PRD 50 correlation id).
+	s.mux.Handle("GET /api/v1/correlations/{id}/events", s.authenticated(s.handleCorrelatedEvents))
 	s.mux.Handle("GET /api/v1/analytics/data-flow", s.authenticated(s.handleDataFlow))
 	s.mux.Handle("GET /api/v1/me/events", s.authenticated(s.handleMyEvents))
 	// Self-scoped audit log: any role may read its own rows, unlike /audit
