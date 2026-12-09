@@ -862,6 +862,17 @@ func run(cfg config, log *slog.Logger) error {
 	}
 	automationSvc := automation.New(automationOpts)
 
+	// Automation workflows (PRD 18): scheduled and event-driven workflows of
+	// catalogue actions with R0-R4 risk levels. Built here, before any worker
+	// starts, so the incident worker and the coverage and KEV sweeps (through
+	// notifySvc's event sink) can fire it; its executors are connected below
+	// once the patch control plane exists. No approval engine is connected
+	// yet, so R3 actions without a pre-authorisation and every R4 action are
+	// refused (fail closed) until one is (Workflows.SetGate).
+	workflowsSvc := automation.NewWorkflows(automation.WorkflowOptions{DB: db, Log: log})
+	automationSvc.SetWorkflows(workflowsSvc)
+	notifySvc.SetEventSink(workflowsSvc.Fire)
+
 	// Tamper protection: shared by the console (Security controls, uninstall
 	// codes) and the agent listener (signed settings, tamper reports), so a
 	// key opened by one is cached for both. Nothing to sign with and nothing
@@ -1269,6 +1280,9 @@ func run(cfg config, log *slog.Logger) error {
 					Title: title, Body: body, Link: link,
 				})
 			})
+			// A patch install that fails for good fires patch_failed
+			// workflows (PRD 18).
+			patchSvc.SetEventHook(workflowsSvc.Fire)
 			if cmdLine := strings.TrimSpace(cfg.patchScanCommand); cmdLine != "" {
 				parts := strings.Fields(cmdLine)
 				patchSvc.SetScanner(func(ctx context.Context, path string) patchsvc.ScanResult {
@@ -1311,6 +1325,28 @@ func run(cfg config, log *slog.Logger) error {
 	// the sweep started above also sends the KEV notices) (GA3).
 	if patchSvc == nil && r.ServesConsole() {
 		go maintenance.RunNoticeSweep(ctx, db, nil, notifySvc, log, reg)
+	}
+
+	// Automation workflows (PRD 18): the executors act through the same
+	// services the console's buttons use. The scripts service here is a second
+	// instance over the same library (it only caches signing keys).
+	{
+		var keys scripts.KeySource
+		if bundleSvc != nil {
+			keys = bundleSvc
+		}
+		wfScripts := scripts.New(db, sealer, keys, log)
+		wfScripts.SetNotifier(commandsSvc.Pending())
+		workflowsSvc.SetExecutors(automation.DefaultExecutors(automation.ExecutorDeps{
+			Automation: automationSvc, Scripts: wfScripts, Patch: patchSvc, ITOps: itopsSvc,
+			Wake: commandsSvc.Pending().Notify,
+		}))
+		if r.ServesConsole() {
+			// Evaluates schedules each minute and works queued runs, including
+			// runs an approval released. Runs are claimed with a lease and keyed
+			// uniquely, so safe on every replica.
+			go workflowsSvc.Run(ctx)
+		}
 	}
 	if dir := strings.TrimSpace(cfg.auditExportDir); dir != "" && r.ServesConsole() {
 		exp := &auditexport.Exporter{DB: db, Dir: dir, Log: log}
@@ -1440,6 +1476,7 @@ func run(cfg config, log *slog.Logger) error {
 		consoleOpts.Tamper = tamperSvc
 		consoleOpts.Exceptions = exceptionsSvc
 		consoleOpts.ITOps = itopsSvc
+		consoleOpts.Workflows = workflowsSvc
 		consoleOpts.Remote = remoteSvc
 		consoleOpts.PlatformOperators = strings.Split(cfg.platformOperators, ",")
 		// Licence governance is on-prem (single-tenant) only. There the signed

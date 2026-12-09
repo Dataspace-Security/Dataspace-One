@@ -32,7 +32,7 @@ type fakeExec struct {
 }
 
 func (f *fakeExec) Targets(ctx context.Context, env ExecEnv) ([]Target, error) { return f.targets, nil }
-func (f *fakeExec) Preview(env ExecEnv, t Target) string                     { return "would touch " + t.Label }
+func (f *fakeExec) Preview(env ExecEnv, t Target) string                       { return "would touch " + t.Label }
 func (f *fakeExec) Execute(ctx context.Context, env ExecEnv, t Target) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

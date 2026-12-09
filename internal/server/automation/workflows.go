@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -39,12 +40,17 @@ import (
 // A run waiting on an approval keeps its place (next_step); OnApprovalDecided
 // queues it again or ends it, and the loop picks it up.
 type Workflows struct {
-	db        *store.DB
-	log       *slog.Logger
-	now       func() time.Time
+	db   *store.DB
+	log  *slog.Logger
+	now  func() time.Time
+	wake chan struct{}
+
+	// mu guards what main wires after the workers have started: the patch
+	// control plane, and so the executors, comes up later than the incident
+	// worker that fires events.
+	mu        sync.RWMutex
 	gate      ApprovalGate
 	executors map[string]Executor
-	wake      chan struct{}
 }
 
 // ApprovalGate files an approval request for an R3/R4 action that has no pre-authorisation.
@@ -133,19 +139,42 @@ func NewWorkflows(o WorkflowOptions) *Workflows {
 // SetGate wires the approval engine. Call before serving.
 func (w *Workflows) SetGate(g ApprovalGate) {
 	if w != nil {
+		w.mu.Lock()
 		w.gate = g
+		w.mu.Unlock()
 	}
 }
 
 // SetExecutor replaces one action's executor (tests, and main wiring).
 func (w *Workflows) SetExecutor(action string, e Executor) {
 	if w != nil {
+		w.mu.Lock()
 		w.executors[action] = e
+		w.mu.Unlock()
 	}
 }
 
+// SetExecutors replaces every executor named in m.
+func (w *Workflows) SetExecutors(m map[string]Executor) {
+	for k, v := range m {
+		w.SetExecutor(k, v)
+	}
+}
+
+func (w *Workflows) executor(action string) Executor {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.executors[action]
+}
+
+func (w *Workflows) approvalGate() ApprovalGate {
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.gate
+}
+
 // HasGate reports whether an approval engine is wired.
-func (w *Workflows) HasGate() bool { return w != nil && w.gate != nil }
+func (w *Workflows) HasGate() bool { return w != nil && w.approvalGate() != nil }
 
 func (w *Workflows) poke() {
 	select {
@@ -845,7 +874,7 @@ func (w *Workflows) process(ctx context.Context, run store.WorkflowRun) error {
 		if err := w.runtimeCheck(ctx, tenantID, a); err != nil {
 			return refuse(err.Error())
 		}
-		exec := w.executors[a.Type]
+		exec := w.executor(a.Type)
 		if exec == nil {
 			return refuse("no executor is connected for this action on this server")
 		}
@@ -871,7 +900,7 @@ func (w *Workflows) process(ctx context.Context, run store.WorkflowRun) error {
 		if limit := min(a.MaxTargets, HardCap(a.Risk)); len(targets) > limit {
 			return refuse(fmt.Sprintf("resolves to %d targets, more than its bound of %d", len(targets), limit))
 		}
-		in := GateInput{Risk: a.Risk, Targets: len(targets), HaveGate: w.gate != nil, RecoveryPlan: a.RecoveryPlan,
+		in := GateInput{Risk: a.Risk, Targets: len(targets), HaveGate: w.HasGate(), RecoveryPlan: a.RecoveryPlan,
 			Approved: step.Decision == "approved", ApprovedTargets: step.ApprovedTargets}
 		if a.Risk == R3 {
 			if p, ok := w.preauthFor(ctx, rs, i); ok {
@@ -1010,7 +1039,12 @@ func (w *Workflows) askApproval(ctx context.Context, rs *runState, i int, exec E
 		RequestedBy:     requestedBy,
 		ExcludeDeciders: exclude,
 	}
-	reqID, err := w.gate.RequestApproval(ctx, rs.run.TenantID, ask)
+	gate := w.approvalGate()
+	if gate == nil {
+		step.Status, step.Error = stepRefused, "no approval engine is connected"
+		return w.finish(ctx, rs, store.WorkflowRunRefused, "no approval engine is connected (fail closed)", i)
+	}
+	reqID, err := gate.RequestApproval(ctx, rs.run.TenantID, ask)
 	if err != nil || reqID == uuid.Nil {
 		why := "the approval request could not be filed"
 		if err != nil {
@@ -1159,7 +1193,7 @@ func (w *Workflows) DryRun(ctx context.Context, tenantID, id uuid.UUID, version 
 			HardCap: HardCap(a.Risk)}
 		env := w.env(rs, i)
 		env.DryRun = true
-		exec := w.executors[a.Type]
+		exec := w.executor(a.Type)
 		if err := w.runtimeCheck(ctx, tenantID, a); err != nil {
 			sp.Gate, sp.Error = GateRefuse, err.Error()
 		} else if exec == nil {
@@ -1172,7 +1206,7 @@ func (w *Workflows) DryRun(ctx context.Context, tenantID, id uuid.UUID, version 
 			for _, t := range targets[:min(len(targets), 50)] {
 				sp.Would = append(sp.Would, Target{ID: t.ID, Label: exec.Preview(env, t)})
 			}
-			in := GateInput{Risk: a.Risk, Targets: len(targets), HaveGate: w.gate != nil, RecoveryPlan: a.RecoveryPlan}
+			in := GateInput{Risk: a.Risk, Targets: len(targets), HaveGate: w.HasGate(), RecoveryPlan: a.RecoveryPlan}
 			for _, p := range preauths {
 				if p.ActionIndex == i && (v.AuthorID == nil || *v.AuthorID != p.GrantedBy) {
 					in.Preauth = p.MaxTargets
