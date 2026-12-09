@@ -14,8 +14,12 @@ import (
 
 // PRD 45 (0412): partner templates.
 
-// TemplateOverridable is what a template may let customers set themselves.
+// TemplateOverridable is what a template may let customers set themselves,
+// by kind.
 var TemplateOverridable = map[string]bool{"enabled": true, "severity": true, "stage": true, "eval_order": true}
+
+// PlaybookOverridable is what a playbook template may let customers set.
+var PlaybookOverridable = map[string]bool{"enabled": true, "min_severity": true, "min_risk": true}
 
 var (
 	ErrTemplateNotFound = errors.New("store: template not found")
@@ -44,6 +48,7 @@ type PartnerTemplate struct {
 // TemplateVersion is one published version.
 type TemplateVersion struct {
 	TemplateID  uuid.UUID       `json:"template_id"`
+	Kind        string          `json:"kind"`
 	Version     int             `json:"version"`
 	Document    json.RawMessage `json:"document"`
 	Overridable []string        `json:"overridable"`
@@ -52,17 +57,30 @@ type TemplateVersion struct {
 	PublishedBy string          `json:"published_by"`
 }
 
-// CreateTemplate names a new template in a partner workspace.
-func (db *DB) CreateTemplate(ctx context.Context, partnerID uuid.UUID, name, description, by string, now time.Time) (PartnerTemplate, error) {
-	t := PartnerTemplate{ID: NewID(), PartnerID: partnerID, Kind: "policies", Name: strings.TrimSpace(name),
+// Template kinds (0412, 0416).
+const (
+	TemplatePolicies  = "policies"
+	TemplatePlaybooks = "playbooks"
+)
+
+// CreateTemplate names a new template in a partner workspace. kind is
+// TemplatePolicies (the default) or TemplatePlaybooks.
+func (db *DB) CreateTemplate(ctx context.Context, partnerID uuid.UUID, kind, name, description, by string, now time.Time) (PartnerTemplate, error) {
+	if kind == "" {
+		kind = TemplatePolicies
+	}
+	if kind != TemplatePolicies && kind != TemplatePlaybooks {
+		return PartnerTemplate{}, fmt.Errorf("store: a template is of policies or playbooks")
+	}
+	t := PartnerTemplate{ID: NewID(), PartnerID: partnerID, Kind: kind, Name: strings.TrimSpace(name),
 		Description: strings.TrimSpace(description), CreatedAt: now, Overridable: []string{}}
 	if t.Name == "" || len(t.Name) > 120 || len(t.Description) > 2000 {
 		return PartnerTemplate{}, fmt.Errorf("store: a template needs a name of up to 120 characters")
 	}
 	err := db.InTenant(ctx, partnerID, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `
-			insert into partner_templates (id, partner_tenant_id, name, description, created_at, created_by)
-			values ($1, $2, $3, $4, $5, $6)`, t.ID, partnerID, t.Name, t.Description, now, by)
+			insert into partner_templates (id, partner_tenant_id, kind, name, description, created_at, created_by)
+			values ($1, $2, $3, $4, $5, $6, $7)`, t.ID, partnerID, kind, t.Name, t.Description, now, by)
 		return err
 	})
 	if isUniqueViolation(err) {
@@ -74,16 +92,24 @@ func (db *DB) CreateTemplate(ctx context.Context, partnerID uuid.UUID, name, des
 // PublishTemplateVersion adds the next version. Versions never change once
 // published: a customer adopting version 3 adopts exactly what was reviewed.
 func (db *DB) PublishTemplateVersion(ctx context.Context, partnerID, templateID uuid.UUID, document []byte, overridable []string, notes, by string, now time.Time) (int, error) {
+	kind, err := db.PartnerTemplateKind(ctx, partnerID, templateID)
+	if err != nil {
+		return 0, err
+	}
+	allowed := TemplateOverridable
+	if kind == TemplatePlaybooks {
+		allowed = PlaybookOverridable
+	}
 	for _, f := range overridable {
-		if !TemplateOverridable[f] {
-			return 0, fmt.Errorf("store: %q cannot be overridable (enabled, severity, stage, eval_order)", f)
+		if !allowed[f] {
+			return 0, fmt.Errorf("store: %q cannot be overridable in a %s template", f, kind)
 		}
 	}
 	if len(notes) > 2000 {
 		return 0, fmt.Errorf("store: release notes are longer than 2000 characters")
 	}
 	var v int
-	err := db.InTenant(ctx, partnerID, func(ctx context.Context, tx pgx.Tx) error {
+	err = db.InTenant(ctx, partnerID, func(ctx context.Context, tx pgx.Tx) error {
 		var archived *time.Time
 		if err := tx.QueryRow(ctx, `select archived_at from partner_templates where id = $1 for update`, templateID).Scan(&archived); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -196,14 +222,14 @@ func (db *DB) TemplateVersionFor(ctx context.Context, customerID, templateID uui
 	var v TemplateVersion
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
-			select v.template_id, v.version, v.document, v.overridable, v.notes, v.published_at, v.published_by
+			select v.template_id, t.kind, v.version, v.document, v.overridable, v.notes, v.published_at, v.published_by
 			from partner_template_versions v
 			join partner_templates t on t.id = v.template_id and t.archived_at is null
 			join partner_customers l on l.partner_tenant_id = t.partner_tenant_id
 			     and l.customer_tenant_id = $1 and l.revoked_at is null
 			where v.template_id = $2 and ($3 = 0 or v.version = $3)
 			order by v.version desc limit 1`, customerID, templateID, version).
-			Scan(&v.TemplateID, &v.Version, &v.Document, &v.Overridable, &v.Notes, &v.PublishedAt, &v.PublishedBy)
+			Scan(&v.TemplateID, &v.Kind, &v.Version, &v.Document, &v.Overridable, &v.Notes, &v.PublishedAt, &v.PublishedBy)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrTemplateNotFound
 		}
@@ -278,4 +304,16 @@ func (db *DB) DeleteAdoption(ctx context.Context, customerID, templateID uuid.UU
 		}
 		return err
 	})
+}
+
+// PartnerTemplateKind is a partner's own template's kind.
+func (db *DB) PartnerTemplateKind(ctx context.Context, partnerID, templateID uuid.UUID) (string, error) {
+	var kind string
+	err := db.InTenant(ctx, partnerID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select kind from partner_templates where id = $1`, templateID).Scan(&kind)
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrTemplateNotFound
+	}
+	return kind, err
 }

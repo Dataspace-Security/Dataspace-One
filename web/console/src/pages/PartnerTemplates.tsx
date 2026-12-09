@@ -4,12 +4,19 @@ import { useAsync } from "../lib/useAsync";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
 
-const FIELDS: { field: TemplateField; label: string }[] = [
-  { field: "stage", label: "Stage (simulate, notify, enforce)" },
-  { field: "enabled", label: "On or off" },
-  { field: "severity", label: "Severity" },
-  { field: "eval_order", label: "Evaluation order" },
-];
+const FIELDS: Record<"policies" | "playbooks", { field: TemplateField; label: string }[]> = {
+  policies: [
+    { field: "stage", label: "Stage (simulate, notify, enforce)" },
+    { field: "enabled", label: "On or off" },
+    { field: "severity", label: "Severity" },
+    { field: "eval_order", label: "Evaluation order" },
+  ],
+  playbooks: [
+    { field: "enabled", label: "On or off" },
+    { field: "min_severity", label: "Lowest severity it runs for" },
+    { field: "min_risk", label: "Lowest risk score it runs for" },
+  ],
+};
 
 /**
  * PRD 45, a partner admin publishing policy templates. A version is a
@@ -28,6 +35,7 @@ export function PartnerTemplates({
   const [note, setNote] = useState<string | undefined>();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const [kind, setKind] = useState<"policies" | "playbooks">("policies");
   const [publishing, setPublishing] = useState<string>();
   const [overridable, setOverridable] = useState<TemplateField[]>(["stage"]);
   const [notes, setNotes] = useState("");
@@ -52,7 +60,10 @@ export function PartnerTemplates({
       try {
         document = JSON.parse(await file.text());
       } catch {
-        throw new ApiError(400, "That file is not JSON. Use the file Policies → Export writes.");
+        throw new ApiError(
+          400,
+          "That file is not JSON. For policies, use the file Policies → Export writes; for playbooks, a dssone.playbooks/v1 file.",
+        );
       }
       const out = await api.publishTemplateVersion(id, { document, overridable, notes });
       setPublishing(undefined);
@@ -86,7 +97,12 @@ export function PartnerTemplates({
             {templates.map((t) => (
               <tr key={t.id} className="border-t align-top">
                 <td>
-                  <div>{t.name}</div>
+                  <div>
+                    {t.name}{" "}
+                    <span className="text-xs text-muted-foreground">
+                      ({t.kind === "playbooks" ? "response playbooks" : "policies"})
+                    </span>
+                  </div>
                   {t.description && (
                     <div className="text-xs text-muted-foreground">{t.description}</div>
                   )}
@@ -100,7 +116,7 @@ export function PartnerTemplates({
                       />
                       <fieldset className="space-y-1">
                         <legend className="text-xs">Customers may set</legend>
-                        {FIELDS.map((f) => (
+                        {FIELDS[t.kind === "playbooks" ? "playbooks" : "policies"].map((f) => (
                           <label key={f.field} className="flex items-center gap-2">
                             <input
                               type="checkbox"
@@ -166,6 +182,10 @@ export function PartnerTemplates({
 
       {canEdit && (
         <div className="flex flex-wrap items-end gap-2 text-sm">
+          <select aria-label="Template kind" value={kind} onChange={(e) => setKind(e.target.value as "policies" | "playbooks")}>
+            <option value="policies">Policies</option>
+            <option value="playbooks">Response playbooks</option>
+          </select>
           <input
             aria-label="Template name"
             className="rounded border px-2 py-1"
@@ -185,7 +205,7 @@ export function PartnerTemplates({
             disabled={!name.trim()}
             onClick={() =>
               void run(async () => {
-                await api.createPartnerTemplate({ name: name.trim(), description: description.trim() });
+                await api.createPartnerTemplate({ name: name.trim(), description: description.trim(), kind });
                 setName("");
                 setDescription("");
               }, "Template created. Publish its first version to offer it.")

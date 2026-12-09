@@ -2743,7 +2743,7 @@ export const api = {
   // PRD 45 templates: a partner's side, then the customer's.
   partnerTemplates: () => request<{ templates: PartnerTemplate[] }>("/api/v1/partner/templates"),
 
-  createPartnerTemplate: (body: { name: string; description: string }) =>
+  createPartnerTemplate: (body: { name: string; description: string; kind?: "policies" | "playbooks" }) =>
     request<PartnerTemplate>("/api/v1/partner/templates", {
       method: "POST",
       body: JSON.stringify(body),
@@ -6241,7 +6241,13 @@ export interface PartnerStaff {
 
 /* --- PRD 45 templates (store/templates.go, api/templates.go) --- */
 
-export type TemplateField = "enabled" | "severity" | "stage" | "eval_order";
+export type TemplateField =
+  | "enabled"
+  | "severity"
+  | "stage"
+  | "eval_order"
+  | "min_severity"
+  | "min_risk";
 
 export interface PartnerTemplate {
   id: string;
@@ -6266,10 +6272,20 @@ export interface TemplatePolicy {
   stage?: string;
 }
 
+export interface TemplatePlaybook {
+  name: string;
+  enabled: boolean;
+  triggers: string[];
+  min_severity?: string;
+  min_risk?: number;
+  steps: { type: string; route_kind?: string; destination?: string; tag?: string }[];
+}
+
 export interface TemplateVersion {
   template_id: string;
+  kind?: "policies" | "playbooks";
   version: number;
-  document: { kind: string; policies: TemplatePolicy[] };
+  document: { kind: string; policies?: TemplatePolicy[]; playbooks?: TemplatePlaybook[] };
   overridable: TemplateField[];
   notes: string;
   published_at: string;
@@ -6293,7 +6309,7 @@ export interface TemplateAdoptResult {
     valid: boolean;
     applied?: boolean;
     summary: Record<string, number>;
-    changes: { name: string; action: string; fields?: string[]; error?: string }[];
+    changes: { name: string; action: string; fields?: string[]; error?: string; uses?: string[] }[];
   };
 }
 
