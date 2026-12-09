@@ -195,7 +195,49 @@ sudo -E go test -run TestLiveExecGate ./internal/agent/appcontrol/
   `go test ./internal/server/api/ -run AppControl`, `go test ./internal/server/agentapi/ -run AppControl`,
   console `AppControl.test.tsx`.
 
-## 10. Threat model
+## 10. Evidence sealed at rest (new)
+
+- On a server with a key encryption key, trigger a policy that captures
+  evidence. In Postgres, `select substring(evidence for 7) from events order by
+  received_at desc limit 1` reads `dssev1:`; the masked values are not in the
+  row. The event's evidence still opens in the console for someone with the
+  evidence grant (and each read is audited).
+- If sealing fails the evidence is dropped, never stored in the clear; the
+  `dssone_events_total{outcome="evidence_seal_failed"}` metric counts it.
+- Older rows (before this change) still open as before.
+- Tests: `go test ./internal/server/ingest/ -run TestEvidenceIsSealed`,
+  `go test ./internal/server/api/ -run TestSealedEvidence`.
+
+## 11. KEV catalogue from CISA (new)
+
+**Where:** Patches → Automation → Known exploited vulnerabilities.
+
+- **Fetch from CISA**: the server downloads the catalogue from cisa.gov over
+  verified TLS. The card then says "fetched from cisa.gov by …". Air-gapped
+  servers keep using **Import** with the file.
+- Upload a catalogue less than half the size of the current one: refused as
+  truncated or altered. Add `?force=1` to the API call to accept it anyway.
+- Tests: `go test ./internal/server/patch/ -run TestKEVFetch`.
+
+## 12. Security scans and the performance gate (new)
+
+- `.github/workflows/security.yml`: gosec and Semgrep on every change
+  (report-only for now; the SARIF files are build artifacts), and an OWASP ZAP
+  baseline scan of staging when the repository variable `STAGING_URL` is set.
+- Agent performance gate (Rule 21), its own CI step:
+
+```bash
+go test -count=1 -run TestAgentDecisionBudget -v ./internal/agent/decision/
+```
+
+  Expect a line like "120 decisions: p95 … , 2.9 MB/s, heap growth …". It
+  fails below 1.5 MB/s, above 600 ms p95, or when the heap keeps content.
+  Detector search was made about 2.6 times faster for this: a literal every
+  match must contain is checked before a regex runs, and detectors search on
+  two cores for inputs of 64 KB and more. Detection results are unchanged
+  (corpus and accuracy tests).
+
+## 13. Threat model
 
 `docs/THREAT_MODEL.md` (PRD 52). Review it when adding a component,
 integration, signed document, agent command or table.
@@ -206,4 +248,5 @@ integration, signed document, agent command or table.
   built or signed), so quarantine and app control act on Linux only.
 - The MSI changes (need WiX and Windows).
 - Encrypt verdict: still behaves as block; needs a key-management decision.
+- gosec's 724 findings are not triaged yet, so the scan does not block.
 - Installing from a host's live repositories (by design, see section 8).
