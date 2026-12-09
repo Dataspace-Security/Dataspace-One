@@ -93,6 +93,18 @@ func (in Input) CacheFingerprint() string {
 		write("signature:" + strconv.FormatBool(false))
 	}
 
+	// The true type follows from the content, but whether it is disguised
+	// follows from the name too: the same bytes as report.xlsx and as
+	// holiday.jpg must not share a verdict. Both are written, three states
+	// for disguised as for the signature.
+	write(in.TrueType)
+	switch {
+	case in.Disguised == nil:
+		write("disguised:unknown")
+	default:
+		write("disguised:" + strconv.FormatBool(*in.Disguised))
+	}
+
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -107,6 +119,7 @@ var (
 		"Destination",
 		"Process", "Publisher", "Signed",
 		"SourceDomains",
+		"TrueType", "Disguised",
 	}
 	contentDerivedFields = []string{
 		"Label", "LabelRank", "Counts", "Confidence", "Datasets", "Fingerprints",

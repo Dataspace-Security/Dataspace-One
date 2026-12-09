@@ -1,4 +1,5 @@
 import { QuarantineControls } from "../components/QuarantineControls";
+import { trueTypeSentence } from "../lib/policyForm";
 import { isAdminRole } from "../lib/deviceActions";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -1523,6 +1524,14 @@ function EventDetail({
                 <>
                   <dt className={DETAIL_LABEL}>File</dt>
                   <dd className="m-0 min-w-0">The file was not read.</dd>
+                </>
+              ) : null}
+              {event.true_type ? (
+                <>
+                  <dt className={DETAIL_LABEL}>Real file type</dt>
+                  <dd className="m-0 min-w-0">
+                    {trueTypeSentence(event.true_type, event.disguised)}
+                  </dd>
                 </>
               ) : null}
               <dt className={DETAIL_LABEL}>Person</dt>

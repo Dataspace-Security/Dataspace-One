@@ -537,11 +537,15 @@ export interface IncidentNote {
   created_at: string;
 }
 
-/** One masked match. Never the identifier itself. */
+/**
+ * One masked match. Never the identifier itself. Under hash-only evidence
+ * there is no mask at all: only the count and the hash of the content.
+ */
 export interface EvidenceItem {
   detector: string;
-  redacted: string;
+  redacted?: string;
   count: number;
+  content_sha256?: string;
 }
 
 /** One status change of an incident (0451). */
@@ -631,6 +635,10 @@ export interface EventRow {
   answered_by_timeout?: boolean;
   /** Set when an image was over the read cap: "the file was not read". */
   detected_type?: string;
+  /** What the file's bytes show it to be, whatever it is called (PRD 37). */
+  true_type?: string;
+  /** The file's name claims a different type from its content. */
+  disguised?: boolean;
   /** A redact_content or sanitize_attachment action actually rewrote the
    *  content that left the endpoint -- not merely that the policy asked for
    *  it. A policy can pair either with block and still have nothing to

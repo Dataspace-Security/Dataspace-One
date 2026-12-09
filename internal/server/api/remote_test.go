@@ -409,7 +409,7 @@ func TestRemoteSessionLocalUserFollowsThePseudonymRule(t *testing.T) {
 	}
 	privacy := func(on bool) {
 		t.Helper()
-		if rec := rf.idReq(t, http.MethodPut, "/api/v1/privacy", rf.owner, map[string]any{"pseudonymise_users": on}, nil); rec.Code != http.StatusOK {
+		if rec := rf.idReq(t, http.MethodPut, "/api/v1/privacy", rf.owner, map[string]any{"pseudonymise_users": on, "reveal_requires_approval": false}, nil); rec.Code != http.StatusOK {
 			t.Fatalf("pseudonyms %v = %d %s", on, rec.Code, rec.Body)
 		}
 	}
