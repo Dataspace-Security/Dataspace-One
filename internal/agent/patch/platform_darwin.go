@@ -69,6 +69,9 @@ func (m *MacOS) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 	// Drag-installed apps have no package receipt; report them by bundle ID so
 	// updates can be matched (e.g. com.google.Chrome 155 → 156).
 	items = append(items, appBundles(ctx, "/Applications")...)
+	// What softwareupdate found missing at its last scan (information only:
+	// macOS system updates still install from Apple, not from here).
+	items = append(items, softwareUpdateItems(ctx)...)
 	return items, false, nil
 }
 
