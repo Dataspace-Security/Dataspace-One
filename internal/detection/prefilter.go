@@ -66,6 +66,11 @@ type window struct {
 	fold     bool
 	wb       bool
 	anchored *regexp.Regexp
+	// split marks the bytes no match can contain that are also not word
+	// bytes: text may be cut just after any of them without changing a single
+	// match (findChunked). chunk is set when there is at least one.
+	split [256]bool
+	chunk bool
 }
 
 func windowOf(re *regexp.Regexp) window {
@@ -94,7 +99,65 @@ func windowOf(re *regexp.Regexp) window {
 	if n == 0 || n > 96 {
 		return window{}
 	}
-	return window{ok: true, need: need, maxLen: maxLen}
+	w := window{ok: true, need: need, maxLen: maxLen}
+	if allow, ok := allowedBytes(tree); ok {
+		w.split, w.chunk = splitBytes(allow)
+	}
+	return w
+}
+
+// splitBytes is every byte that is neither allowed in a match nor a word
+// byte, and whether there is any.
+func splitBytes(allow [256]bool) (split [256]bool, any bool) {
+	for b := range 256 {
+		if !allow[b] && !isWordByte(byte(b)) {
+			split[b], any = true, true
+		}
+	}
+	return split, any
+}
+
+// chunkBytes is the size findChunked aims for. Go's regexp runs a pattern
+// with its backtracker, several times faster than its general matcher, only
+// on input short enough for the backtracker's visited set; a couple of
+// kilobytes is under that limit for every built-in detector.
+const chunkBytes = 512
+
+// findChunked returns exactly re.FindAllStringIndex(text, -1), computed over
+// pieces of about chunkBytes each.
+//
+// Each piece ends just after a split byte (w.split): a byte no match can
+// contain and that is not a word byte. Because no match can contain it, no
+// match crosses a cut, and the search of one piece cannot be affected by the
+// matches of another. Because it is not a word byte, \b and \B see the same
+// thing at a piece's edges -- the start or end of input counts as a non-word
+// neighbour -- as they see in the whole text, and the windowed patterns have
+// no other anchors (lengths, allowedBytes). So every match, and the order of
+// leftmost-first matching between them, is unchanged.
+//
+// It is what findWindowed and findRuns fall back to when windows would cover
+// most of the text: text dense with the bytes a detector needs -- a
+// spreadsheet column of identifiers -- which used to be searched whole, by
+// the slow matcher, once per detector. On a 256 KB customer extract that was
+// most of the PRD's 100 ms inline decision budget.
+func findChunked(re *regexp.Regexp, split *[256]bool, text string) [][]int {
+	n := len(text)
+	var out [][]int
+	for start := 0; start < n; {
+		end := start + chunkBytes
+		if end >= n {
+			end = n
+		} else {
+			for end < n && !split[text[end-1]] {
+				end++
+			}
+		}
+		for _, loc := range re.FindAllStringIndex(text[start:end], -1) {
+			out = append(out, []int{loc[0] + start, loc[1] + start})
+		}
+		start = end
+	}
+	return out
 }
 
 // lengths returns the shortest and longest match in bytes (max -1: unbounded)
@@ -279,6 +342,9 @@ func findWindowed(re *regexp.Regexp, w window, text string) [][]int {
 			covered += e - s
 		}
 		if covered*10 > n*6 {
+			if w.chunk {
+				return findChunked(re, &w.split, text)
+			}
 			return re.FindAllStringIndex(text, -1)
 		}
 	}
@@ -318,7 +384,9 @@ func runsWindow(tree *syntax.Regexp, need [256]bool) window {
 	if n > 240 {
 		return window{}
 	}
-	return window{ok: true, runs: true, need: need, allow: allow}
+	w := window{ok: true, runs: true, need: need, allow: allow}
+	w.split, w.chunk = splitBytes(allow)
+	return w
 }
 
 // canMatchNonEmptyOnly reports that the regex never matches the empty string.
@@ -420,6 +488,9 @@ func findRuns(re *regexp.Regexp, w window, text string) [][]int {
 			wins = append(wins, [2]int{s, i})
 			covered += i - s
 			if covered*10 > n*6 {
+				if w.chunk {
+					return findChunked(re, &w.split, text)
+				}
 				return re.FindAllStringIndex(text, -1)
 			}
 		}
