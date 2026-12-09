@@ -81,6 +81,11 @@ func (r policyRequest) validate() error {
 	if err := conditionFileFailsSafe(r.Document.Match, r.Document.Action.Verdict); err != nil {
 		return err
 	}
+	// Context conditions and scheduled activation (PRD 3.2, 3.1):
+	// policy_context.go.
+	if err := validateContextAndSchedule(r.Document); err != nil {
+		return err
+	}
 	switch r.Document.Action.CaptureEvidence {
 	case "", policy.EvidenceNone, policy.EvidenceRedacted, policy.EvidenceHash:
 	case policy.EvidenceFull:
@@ -500,7 +505,8 @@ func conditionIsEmpty(c policy.Condition) bool {
 		conditionDataEmpty(c.Data) && conditionSubjectEmpty(c.Subject) &&
 		conditionDeviceEmpty(c.Device) && conditionDestinationEmpty(c.Destination) &&
 		conditionApplicationEmpty(c.Application) && conditionBeforeEmpty(c.Before) &&
-		conditionFileEmpty(c.File)
+		conditionFileEmpty(c.File) &&
+		conditionContextEmpty(c)
 }
 
 // conditionFileEmpty: a file selector with no type and no disguised flag
@@ -690,6 +696,8 @@ func conditionSingleFieldPerNode(c policy.Condition) error {
 	if !conditionFileEmpty(c.File) {
 		set++
 	}
+	contextNames := contextFieldNames(c)
+	set += len(contextNames)
 	if set > 1 {
 		var names []string
 		if len(c.All) > 0 {
@@ -728,6 +736,7 @@ func conditionSingleFieldPerNode(c policy.Condition) error {
 		if !conditionFileEmpty(c.File) {
 			names = append(names, "file")
 		}
+		names = append(names, contextNames...)
 		return fmt.Errorf("match: one condition node says one thing, but this one says %s at "+
 			"the same time -- only %s would be enforced and the rest silently dropped. Say each "+
 			"clause in its own node, all of them under one all",
@@ -798,7 +807,7 @@ func conditionNoEmptyLeaves(c policy.Condition) error {
 		return fmt.Errorf("match: data names no detector, label, dataset or fingerprint, so it " +
 			"matches nothing; name a detector or a dataset or a fingerprint")
 	}
-	return nil
+	return contextLeafValid(c)
 }
 
 func conditionDepth(c policy.Condition) int {
@@ -891,7 +900,11 @@ func (s *Server) handleCreatePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, r, http.StatusCreated, created)
+	// Shadowed or contradictory rules (PRD 3.1): warnings, never refusals.
+	writeJSON(w, r, http.StatusCreated, struct {
+		store.Policy
+		Warnings []policy.Finding `json:"warnings"`
+	}{created, s.warningsFor(r.Context(), p.TenantID, created.ID, req, "")})
 }
 
 // handleUpdatePolicy changes a policy and publishes a new version of its rule.
@@ -983,7 +996,8 @@ func (s *Server) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, r, http.StatusOK, map[string]any{"version": version})
+	writeJSON(w, r, http.StatusOK, map[string]any{"version": version,
+		"warnings": s.warningsFor(r.Context(), p.TenantID, policyID, req, "")})
 }
 
 func (s *Server) handleGetPolicy(w http.ResponseWriter, r *http.Request) {

@@ -591,6 +591,25 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "How long each kind of data is kept, and the hold that freezes deletion.",
       },
       {
+        // PRD 3.2: what time, network, location and compliance conditions
+        // compare against.
+        to: "/settings/policy-context",
+        label: "Policy context",
+        icon: Network,
+        roles: ADMINS,
+        group: "Data & privacy",
+        hint: "Business hours, the corporate network, sites and patch age that policy conditions use.",
+      },
+      {
+        // PRD 1.4: classification rules, review and label history.
+        to: "/settings/classification",
+        label: "Classification",
+        icon: Layers,
+        roles: ["owner", "admin", "analyst"],
+        group: "Data & privacy",
+        hint: "Label by who wrote a file, label inheritance and review, and each file's label history.",
+      },
+      {
         to: "/settings/employee-notice",
         label: "Employee notice & privacy",
         icon: BadgeInfo,

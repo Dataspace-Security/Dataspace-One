@@ -36,14 +36,9 @@ type MonitoringScope struct {
 	Windows []TimeWindow `json:"windows,omitempty"`
 }
 
-// TimeWindow is one weekly period. Days are "mon" to "sun"; none means
-// every day. Start and End are "HH:MM", 24-hour, device-local; an End
-// before the Start runs past midnight into the next day.
-type TimeWindow struct {
-	Days  []string `json:"days,omitempty"`
-	Start string   `json:"start"`
-	End   string   `json:"end"`
-}
+// The windows use TimeWindow (context.go), the same weekly window the time
+// condition reads: days "mon" to "sun" (none means every day), "HH:MM"
+// device-local, an End before the Start running past midnight.
 
 // Limits on a monitoring scope, so the bundle stays small and the list
 // stays something a person can review.

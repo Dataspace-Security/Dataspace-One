@@ -134,6 +134,20 @@ import {
   impactSentence,
   weekImpact,
 } from "../lib/draftImpact";
+import {
+  COMPLIANCE_CHECKS,
+  COMPLIANCE_LABELS,
+  DAY_LABELS,
+  RISK_BANDS,
+  WEEK_DAYS,
+  contextApi,
+  contextSummary,
+  findingsFor,
+  fromLocalInput,
+  toLocalInput,
+  type PolicyFinding,
+  type TimeWindowRow,
+} from "../lib/policyContext";
 
 // The form's state and its mapping to and from the stored document live in
 // lib/policyForm.ts, where they can be tested without a DOM. Re-exported so
@@ -531,6 +545,8 @@ function whoSummary(state: EditorState, names?: Map<string, string>): string {
           : []),
       ].join(", ")}`,
     );
+  // When and in what context (PRD 3.2).
+  parts.push(...contextSummary(state));
   return parts.length
     ? parts.join(" · ")
     : "Everyone on the devices it is published to";
@@ -662,6 +678,14 @@ export function PolicyEditor({
     }
   };
   const devGroups = useAsync(() => api.deviceGroups(), []);
+  // Rules this one is shadowed by or contradicts (PRD 3.1), as saved.
+  const analysis = useAsync(
+    () => (policyId ? contextApi.analysis() : Promise.resolve(undefined)),
+    [policyId],
+  );
+  const warnings = policyId
+    ? findingsFor(analysis.data?.findings ?? [], policyId)
+    : [];
   const tagged = stepProblems(
     state,
     content.data?.distributing.confidence_ceilings,
@@ -734,7 +758,7 @@ export function PolicyEditor({
         const stageChanged = stage !== initialStage;
         const writeRule = () =>
           ruleChanged
-            ? policyApi.update(policyId, toInput(state))
+            ? policyApi.update(policyId, toInput(state)).then(announceWarnings)
             : Promise.resolve();
         const writeStage = () =>
           stageChanged
@@ -751,7 +775,7 @@ export function PolicyEditor({
           await writeStage();
         }
       } else if (stage === "enforce") {
-        await policyApi.create(toInput(state));
+        announceWarnings(await policyApi.create(toInput(state)));
       } else {
         // Created switched off, moved to its stage, then switched on (as
         // Device control does): never a moment where it is live in Enforce,
@@ -763,7 +787,9 @@ export function PolicyEditor({
         if (id) {
           await policyApi.update(id, input);
         } else {
-          id = (await policyApi.create(input)).ID;
+          const created = await policyApi.create(input);
+          announceWarnings(created);
+          id = created.ID;
           createdId.current = id;
         }
         await api.setPolicyStage(id, stage, "new policy");
@@ -776,6 +802,12 @@ export function PolicyEditor({
       setBusy(undefined);
     }
   };
+
+  // The server's warnings on a save (PRD 3.1): saved anyway, and said.
+  function announceWarnings(res: unknown) {
+    const found = (res as { warnings?: PolicyFinding[] } | undefined)?.warnings;
+    for (const f of found ?? []) toast.warning(f.message);
+  }
 
   const stepIndex = UI_STEPS.indexOf(step);
   const Heading = back ? "h1" : "h2";
@@ -877,14 +909,21 @@ export function PolicyEditor({
         ) : null}
       </>
     ) : step === "who" ? (
-      <WhoStep
-        state={state}
-        set={set}
-        directory={dirGroups.data ?? []}
-        deviceGroups={devGroups.data ?? []}
-      />
+      <>
+        <WhoStep
+          state={state}
+          set={set}
+          directory={dirGroups.data ?? []}
+          deviceGroups={devGroups.data ?? []}
+        />
+        <ContextCard state={state} set={set} directory={dirGroups.data ?? []} />
+      </>
     ) : (
-      <ReviewStep state={state} set={set} mode={mode} />
+      <>
+        <ReviewStep state={state} set={set} mode={mode} />
+        <ScheduleCard state={state} set={set} />
+        <PolicyWarnings findings={warnings} />
+      </>
     );
 
   return (
@@ -3319,5 +3358,289 @@ function SimulationReport({ result }: { result: SimulationResult }) {
         </div>
       ) : null}
     </div>
+  );
+}
+
+/* --- Context conditions, schedule and conflict warnings (PRD 3.2, 3.1) ----- */
+
+/**
+ * "When and in what context": the time, network, location, risk, compliance
+ * and owner conditions. Each narrows the rule; left at "Any" it says nothing.
+ * Facts a device does not have (no corporate network configured, an agent too
+ * old to report one) match neither choice, so "Not known on" is offered as its
+ * own option: it also covers a device that cannot tell.
+ */
+function ContextCard({
+  state,
+  set,
+  directory,
+}: {
+  state: EditorState;
+  set: SetField;
+  directory: DirectoryGroup[];
+}) {
+  const windows = state.timeWindows;
+  const setWindow = (i: number, w: TimeWindowRow) =>
+    set(
+      "timeWindows",
+      windows.map((x, j) => (j === i ? w : x)),
+    );
+  return (
+    <StepCard
+      title="When and in what context"
+      sub="Narrow the rule to a time, a network, a place, a person's risk, the device's compliance or the file's owner. Each is decided on the device, offline too. Leave them at Any to apply everywhere."
+    >
+      <div className={GRID}>
+        <div className={FIELD}>
+          <span className={LABEL}>Business hours</span>
+          <Segmented
+            label="Business hours"
+            value={state.businessHours || "any"}
+            onChange={(v) =>
+              set("businessHours", v === "any" ? "" : (v as "inside" | "outside"))
+            }
+            options={[
+              { value: "any", label: "Any time" },
+              { value: "inside", label: "Inside" },
+              {
+                value: "outside",
+                label: "Outside",
+                hint: "Outside the working week set under Settings › Policy context, in the device's own time zone.",
+              },
+            ]}
+          />
+        </div>
+        <div className={FIELD}>
+          <span className={LABEL}>Network</span>
+          <Segmented
+            label="Network"
+            value={state.network || "any"}
+            onChange={(v) =>
+              set("network", v === "any" ? "" : (v as "on" | "off" | "not_on"))
+            }
+            options={[
+              { value: "any", label: "Any" },
+              { value: "on", label: "Corporate" },
+              { value: "off", label: "Off corporate" },
+              {
+                value: "not_on",
+                label: "Not known on",
+                hint: "Also catches a device that cannot tell which network it is on.",
+              },
+            ]}
+          />
+        </div>
+        <div className={FIELD}>
+          <label htmlFor="pminrisk" className={LABEL}>
+            User risk at least
+          </label>
+          <select
+            id="pminrisk"
+            className="h-9 rounded-md border border-border bg-card px-2 text-sm"
+            value={state.minRisk}
+            onChange={(e) => set("minRisk", e.target.value)}
+          >
+            <option value="">Any risk</option>
+            {RISK_BANDS.map((b) => (
+              <option key={b} value={b}>
+                {b[0]!.toUpperCase() + b.slice(1)}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+
+      <div className={FIELD}>
+        <span className={LABEL}>Time windows (device-local)</span>
+        {windows.map((w, i) => (
+          <div
+            key={i}
+            className="flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label={`Time window ${i + 1}`}
+          >
+            {WEEK_DAYS.map((d) => (
+              <label key={d} className="flex items-center gap-1 text-[12.5px]">
+                <input
+                  type="checkbox"
+                  className={CHECK}
+                  checked={w.days.includes(d)}
+                  onChange={() => setWindow(i, { ...w, days: toggle(w.days, d) })}
+                />
+                {DAY_LABELS[d]}
+              </label>
+            ))}
+            <Input
+              aria-label={`Window ${i + 1} start`}
+              className="w-24"
+              value={w.start}
+              placeholder="22:00"
+              onChange={(e) => setWindow(i, { ...w, start: e.target.value })}
+            />
+            <span className="text-[12.5px]">to</span>
+            <Input
+              aria-label={`Window ${i + 1} end`}
+              className="w-24"
+              value={w.end}
+              placeholder="06:00"
+              onChange={(e) => setWindow(i, { ...w, end: e.target.value })}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                set(
+                  "timeWindows",
+                  windows.filter((_, j) => j !== i),
+                )
+              }
+            >
+              Remove
+            </Button>
+          </div>
+        ))}
+        <div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() =>
+              set("timeWindows", [...windows, { days: [], start: "", end: "" }])
+            }
+          >
+            Add a time window
+          </Button>
+        </div>
+        <p className={NOTE}>
+          Any window matching is enough. No days ticked means every day; an end
+          before the start runs past midnight.
+        </p>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <ListInput
+          id="plocsites"
+          label="Sites"
+          values={state.locationSites}
+          onChange={(v) => set("locationSites", v)}
+          placeholder="Pune, Head office"
+          hint="The site of the corporate subnet the device is on, or the device's own site."
+        />
+        <ListInput
+          id="ploccountries"
+          label="Countries"
+          values={state.locationCountries}
+          onChange={(v) => set("locationCountries", v)}
+          placeholder="IN, SG"
+          hint="Two-letter codes, from the site's country. No GPS is used."
+        />
+      </div>
+
+      <div className={FIELD}>
+        <span className={LABEL}>Device compliance</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <Segmented
+            label="Compliance"
+            value={state.complianceMode}
+            onChange={(v) => set("complianceMode", v)}
+            options={[
+              { value: "fails", label: "Fails any of" },
+              { value: "passes", label: "Passes all of" },
+            ]}
+          />
+          {COMPLIANCE_CHECKS.map((c) => (
+            <label key={c} className="flex items-center gap-1.5 text-sm">
+              <input
+                type="checkbox"
+                className={CHECK}
+                checked={state.complianceChecks.includes(c)}
+                onChange={() =>
+                  set("complianceChecks", toggle(state.complianceChecks, c))
+                }
+              />
+              {COMPLIANCE_LABELS[c]}
+            </label>
+          ))}
+        </div>
+        <p className={NOTE}>
+          From what the server knows: the disk encryption the agent reported,
+          the agent&apos;s own health, and a patch installed within the age set
+          under Settings › Policy context. A check with no fact counts for
+          neither.
+        </p>
+      </div>
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <ListInput
+          id="powners"
+          label="File owned by"
+          values={state.ownerUsers}
+          onChange={(v) => set("ownerUsers", v)}
+          placeholder="cfo@acme.in, jdoe"
+          hint="The owner the operating system records: an address matches CORP\name where the domain is mapped; on Linux and macOS write the login name."
+        />
+        <GroupChecks
+          legend="Owning department (directory group)"
+          groups={directory.map((g) => ({ id: g.id, name: g.name }))}
+          selected={state.ownerGroups}
+          onChange={(v) => set("ownerGroups", v)}
+          empty="No directory groups yet."
+        />
+      </div>
+    </StepCard>
+  );
+}
+
+/** Scheduled activation: the device applies the rule only in this window, by
+ *  its own clock, offline too. */
+function ScheduleCard({ state, set }: { state: EditorState; set: SetField }) {
+  return (
+    <StepCard
+      title="Schedule"
+      sub="Optional. The rule applies from the start until the end on each device's own clock, even offline. Leave both empty to apply whenever the policy is on."
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <div className={FIELD}>
+          <label htmlFor="pactivefrom" className={LABEL}>
+            Starts
+          </label>
+          <Input
+            id="pactivefrom"
+            type="datetime-local"
+            value={toLocalInput(state.activeFrom)}
+            onChange={(e) => set("activeFrom", fromLocalInput(e.target.value))}
+          />
+        </div>
+        <div className={FIELD}>
+          <label htmlFor="pactiveuntil" className={LABEL}>
+            Ends
+          </label>
+          <Input
+            id="pactiveuntil"
+            type="datetime-local"
+            value={toLocalInput(state.activeUntil)}
+            onChange={(e) => set("activeUntil", fromLocalInput(e.target.value))}
+          />
+        </div>
+      </div>
+    </StepCard>
+  );
+}
+
+/** Rules this one collides with (PRD 3.1): advice, never a refusal. */
+function PolicyWarnings({ findings }: { findings: PolicyFinding[] }) {
+  if (findings.length === 0) return null;
+  return (
+    <Notice tone="warning">
+      <div className="flex flex-col gap-1">
+        <strong>This rule may not do what you expect</strong>
+        <ul className="m-0 flex list-disc flex-col gap-1 pl-5">
+          {findings.map((f) => (
+            <li key={`${f.kind}:${f.policy_id}:${f.other_id}`}>{f.message}</li>
+          ))}
+        </ul>
+      </div>
+    </Notice>
   );
 }

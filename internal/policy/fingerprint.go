@@ -104,6 +104,7 @@ func (in Input) CacheFingerprint() string {
 	default:
 		write("disguised:" + strconv.FormatBool(*in.Disguised))
 	}
+	writeContextFingerprint(write, in)
 
 	return hex.EncodeToString(h.Sum(nil))
 }

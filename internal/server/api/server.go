@@ -1333,6 +1333,10 @@ func (s *Server) routes() {
 	// Security controls: tamper protection, uninstall codes, rotate-all.
 	s.tamperRoutes()
 
+	// Policy context, conflict analysis and the classification lifecycle
+	// (policy_context.go, classification.go).
+	s.policyContextRoutes()
+
 	// IT operations: capability switches, isolation, retrieval, FIM (itops.go).
 	s.itopsRoutes()
 

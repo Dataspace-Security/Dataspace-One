@@ -88,6 +88,27 @@ type Input struct {
 	// subject compares the reported user under the workspace's mapping
 	// (IdentityMatches). Unexported: the bundle decides it, not the caller.
 	identityDomains IdentityDomains
+
+	// --- Context (PRD 3.2); see context.go ---
+
+	// LocalZone is the device's time zone, for time conditions. The agent
+	// sets time.Local; the simulator the offset the event reported. Nil
+	// falls back to the business hours' own zone, then to unknown.
+	LocalZone *time.Location
+	// CorporateNetwork is whether the device is on the corporate network;
+	// nil when it cannot tell.
+	CorporateNetwork *bool
+	// Site and Country are where the device is, "" when unknown.
+	Site    string
+	Country string
+	// UserRisk is the acting user's risk band, "" when unknown.
+	UserRisk string
+	// Compliance has a flag for each check the server has a fact for.
+	Compliance map[string]bool
+	// FileOwner is the file's owner as the OS records it, "" when unknown.
+	FileOwner string
+	// businessHours is the bundle's, set by Evaluate.
+	businessHours *BusinessHours
 }
 
 // DatasetHit is what an exact-match scan found for one dataset.
@@ -191,9 +212,11 @@ type Decision struct {
 // evidence, redaction, sanitising -- is the deciding policy's.
 func Evaluate(b *Bundle, in Input) Decision {
 	in.identityDomains = b.IdentityDomains
+	in.businessHours = b.BusinessHours
 	ordered := make([]Policy, 0, len(b.Policies))
 	for _, p := range b.Policies {
-		if p.Enabled {
+		// A scheduled policy outside its window is not in force (PRD 3.1).
+		if p.Enabled && p.ActiveAt(in.At) {
 			ordered = append(ordered, p)
 		}
 	}
@@ -431,6 +454,8 @@ func (c Condition) eval(in Input) bool {
 		return !in.At.IsZero() && in.At.Before(*c.Before)
 	case c.File != nil:
 		return c.File.matches(in)
+	case c.hasContext():
+		return c.evalContext(in)
 	}
 	// An empty condition matches nothing. The alternative — matching
 	// everything — turns a malformed policy into a fleet-wide block.
@@ -460,6 +485,7 @@ func Deadlines(policies []Policy) []time.Time {
 	}
 	for _, p := range policies {
 		walk(p.Match)
+		out = append(out, p.scheduleDeadlines()...)
 		for _, ex := range p.Exceptions {
 			if ex.Expires != nil {
 				out = append(out, *ex.Expires)

@@ -20,6 +20,8 @@ export const CHANGE_ACTIONS: readonly ChangeAction[] = [
   // gaps-p8 (GC6)
   "role.grant_admin",
   "integration.change",
+  // PRD 1.4
+  "label.downgrade",
 ];
 
 export const ACTION_LABEL: Record<ChangeAction, string> = {
@@ -32,6 +34,7 @@ export const ACTION_LABEL: Record<ChangeAction, string> = {
   "breakglass.activate": "Break-glass elevation",
   "role.grant_admin": "Make someone an Owner or Admin",
   "integration.change": "Change an integration",
+  "label.downgrade": "Lower a file's label",
 };
 
 /** Actions that are always two-person, so have no mode to set and are not

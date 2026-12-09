@@ -126,6 +126,10 @@ type Event struct {
 	// the MarkPrint line was drawn on the page. False (or omitted) means the
 	// page was not stamped — job observation alone never sets this.
 	PrintStamped bool `json:"print_stamped,omitempty"`
+
+	// Context is the policy context the verdict was decided in (PRD 3.2):
+	// see EventContext.
+	Context *EventContext `json:"context,omitempty"`
 }
 
 type Actor struct {
@@ -222,6 +226,18 @@ type Classification struct {
 	// wire -- omitted (false) on every event detection and EDM already
 	// account for on their own.
 	UserApplied bool `json:"user_applied,omitempty"`
+
+	// --- Label lifecycle (PRD 1.4) ---
+
+	// Source says what set Label: LabelSourceContent (detection, exact data,
+	// fingerprints), LabelSourceFloor (a .dlplabel sidecar or a vendor
+	// label), LabelSourceRule (a classification rule on who or what wrote
+	// the file; RuleID names it) or LabelSourceInherited (the label of the
+	// file this one is a copy of; InheritedFrom is that file's path). Empty
+	// on events from an older agent.
+	Source        string `json:"source,omitempty"`
+	RuleID        string `json:"rule_id,omitempty"`
+	InheritedFrom string `json:"inherited_from,omitempty"`
 }
 
 // MatchSummary is the aggregate form of detection results. Individual match
