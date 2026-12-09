@@ -34,6 +34,38 @@ type Finding struct {
 	// Datasets -- protocol.Finding's own field, carried on the wire since
 	// the label-floor feature shipped but dropped here until 0040.
 	UserApplied bool `json:"user_applied,omitempty"`
+
+	// Source is "endpoint" (an agent's scan; DeviceID is set) or "connector"
+	// (a cloud or database connector, 0500; DeviceID is the zero id and
+	// ConnectorID is set). Exposure and Owner come from the provider's
+	// sharing and ownership metadata and are empty for endpoint findings.
+	Source        string     `json:"source"`
+	ConnectorID   *uuid.UUID `json:"connector_id,omitempty"`
+	ConnectorName string     `json:"connector_name,omitempty"`
+	Exposure      string     `json:"exposure,omitempty"`
+	Owner         string     `json:"owner,omitempty"`
+}
+
+// findingColumns is what ListFindings and FindingsByID read. device_id is
+// null for a connector's finding; it reads as the zero id so the endpoint
+// callers' types stay as they were.
+const findingColumns = `f.id, coalesce(f.device_id, '00000000-0000-0000-0000-000000000000'::uuid),
+	coalesce(d.hostname, cc.name, ''), f.path, f.size_bytes,
+	f.modified_at, f.label, f.matches, f.datasets, f.fingerprints, f.truncated,
+	f.first_seen, f.last_seen, f.user_applied, f.source, f.connector_id, coalesce(cc.name, ''),
+	f.exposure, f.owner`
+
+const findingJoins = `from discovery_findings f
+	left join devices d on d.id = f.device_id
+	left join cloud_connectors cc on cc.id = f.connector_id`
+
+func scanFinding(rows pgx.Rows) (Finding, error) {
+	var x Finding
+	err := rows.Scan(&x.ID, &x.DeviceID, &x.Hostname, &x.Path, &x.SizeBytes,
+		&x.ModifiedAt, &x.Label, &x.Matches, &x.Datasets, &x.Fingerprints, &x.Truncated,
+		&x.FirstSeen, &x.LastSeen, &x.UserApplied, &x.Source, &x.ConnectorID, &x.ConnectorName,
+		&x.Exposure, &x.Owner)
+	return x, err
 }
 
 // IncomingFinding is one row from a scan.
@@ -159,7 +191,9 @@ type FindingFilter struct {
 	Label    string
 	DeviceID *uuid.UUID
 	Dataset  string
-	Limit    int
+	// Source keeps only "endpoint" or only "connector" findings; '' is both.
+	Source string
+	Limit  int
 }
 
 // ListFindings returns the inventory.
@@ -171,26 +205,22 @@ func (db *DB) ListFindings(ctx context.Context, tenantID uuid.UUID, f FindingFil
 	var out []Finding
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select f.id, f.device_id, coalesce(d.hostname, ''), f.path, f.size_bytes,
-			       f.modified_at, f.label, f.matches, f.datasets, f.fingerprints, f.truncated,
-			       f.first_seen, f.last_seen, f.user_applied
-			from discovery_findings f
-			left join devices d on d.id = f.device_id
+			select `+findingColumns+`
+			`+findingJoins+`
 			where ($1 = '' or f.label = $1)
 			  and ($2::uuid is null or f.device_id = $2::uuid)
 			  and ($3 = '' or f.datasets @> jsonb_build_array(jsonb_build_object('dataset', $3::text)))
+			  and ($5 = '' or f.source = $5)
 			order by f.label desc, f.size_bytes desc
-			limit $4`, f.Label, f.DeviceID, f.Dataset, f.Limit)
+			limit $4`, f.Label, f.DeviceID, f.Dataset, f.Limit, f.Source)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 
 		for rows.Next() {
-			var x Finding
-			if err := rows.Scan(&x.ID, &x.DeviceID, &x.Hostname, &x.Path, &x.SizeBytes,
-				&x.ModifiedAt, &x.Label, &x.Matches, &x.Datasets, &x.Fingerprints, &x.Truncated,
-				&x.FirstSeen, &x.LastSeen, &x.UserApplied); err != nil {
+			x, err := scanFinding(rows)
+			if err != nil {
 				return err
 			}
 			out = append(out, x)
@@ -219,7 +249,8 @@ func (db *DB) Inventory(ctx context.Context, tenantID uuid.UUID) ([]InventoryRow
 		rows, err := tx.Query(ctx, `
 			select label,
 			       count(*),
-			       count(distinct device_id),
+			       -- Places: devices, and connectors counted as one place each.
+			       count(distinct coalesce(device_id, connector_id)),
 			       coalesce(sum(size_bytes), 0),
 			       count(*) filter (where jsonb_array_length(datasets) > 0)
 			from discovery_findings

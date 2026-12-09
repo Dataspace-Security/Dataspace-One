@@ -124,11 +124,8 @@ func (db *DB) FindingsByID(ctx context.Context, tenantID uuid.UUID, ids []uuid.U
 	var out []Finding
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select f.id, f.device_id, coalesce(d.hostname, ''), f.path, f.size_bytes,
-			       f.modified_at, f.label, f.matches, f.datasets, f.fingerprints, f.truncated,
-			       f.first_seen, f.last_seen, f.user_applied
-			from discovery_findings f
-			left join devices d on d.id = f.device_id
+			select `+findingColumns+`
+			`+findingJoins+`
 			where f.id = any($1)
 			order by f.path`, ids)
 		if err != nil {
@@ -136,10 +133,8 @@ func (db *DB) FindingsByID(ctx context.Context, tenantID uuid.UUID, ids []uuid.U
 		}
 		defer rows.Close()
 		for rows.Next() {
-			var x Finding
-			if err := rows.Scan(&x.ID, &x.DeviceID, &x.Hostname, &x.Path, &x.SizeBytes,
-				&x.ModifiedAt, &x.Label, &x.Matches, &x.Datasets, &x.Fingerprints, &x.Truncated,
-				&x.FirstSeen, &x.LastSeen, &x.UserApplied); err != nil {
+			x, err := scanFinding(rows)
+			if err != nil {
 				return err
 			}
 			out = append(out, x)

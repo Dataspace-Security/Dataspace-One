@@ -774,11 +774,13 @@ func (p *cardDataAtRest) Run(ctx context.Context, tenantID uuid.UUID) (Finding, 
 	if files > 0 {
 		detail["hosts"] = hosts
 		return finding(p.ID(), StatusGap,
-			fmt.Sprintf("%d file(s) containing card numbers are held on %d endpoint(s)",
+			// A place is an endpoint, or a cloud or database connector
+			// (whose findings carry the connector's name as the host).
+			fmt.Sprintf("%d file(s) containing card numbers are held in %d place(s) (endpoints or connected cloud and database sources)",
 				files, len(hosts)), detail), nil
 	}
 	return finding(p.ID(), StatusSatisfied,
-		"discovery has found no cardholder data at rest on endpoints", detail), nil
+		"discovery has found no cardholder data at rest on endpoints or connected cloud and database sources", detail), nil
 }
 
 // --- Recording and access --------------------------------------------------

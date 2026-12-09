@@ -175,6 +175,7 @@ const AIHostTiers = lazyPage(() => import("./pages/AIHostTiers"), "AIHostTiers")
 const MCPProcesses = lazyPage(() => import("./pages/MCPProcesses"), "MCPProcesses");
 const ScreenSample = lazyPage(() => import("./pages/ScreenSample"), "ScreenSample");
 const NamesConnectorSettings = lazyPage(() => import("./pages/NamesConnectorSettings"), "NamesConnectorSettings");
+const CloudConnectors = lazyPage(() => import("./pages/CloudConnectors"), "CloudConnectors");
 const Vulnerabilities = lazyPage(() => import("./pages/Vulnerabilities"), "Vulnerabilities");
 
 type SessionState =
@@ -866,6 +867,17 @@ function Shell({
                     path="/audit"
                     element={
                       <Audit session={session} onUnauthenticated={onSignedOut} />
+                    }
+                  />
+                  <Route
+                    path="/settings/connectors"
+                    element={
+                      <CloudConnectors
+                        canEdit={
+                          session.role === "owner" || session.role === "admin"
+                        }
+                        onUnauthenticated={onSignedOut}
+                      />
                     }
                   />
                   <Route
