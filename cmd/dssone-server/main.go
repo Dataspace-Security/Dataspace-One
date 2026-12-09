@@ -188,6 +188,8 @@ type config struct {
 	// person with a work email can create a workspace without an operator.
 	// Only the multi-tenant service: -tenancy single ignores it.
 	selfServeSignup bool
+	// agentPush allows installing the agent over SSH from the console.
+	agentPush bool
 	// trustedProxies names the load balancers in front of this process, as
 	// comma-separated CIDRs. Only a request from one of them has its client
 	// address read from X-Forwarded-For; empty ignores the header entirely.
@@ -430,6 +432,8 @@ func main() {
 		"start even though the configured key does not match what sealed this database; "+
 			"everything sealed under the previous key becomes permanently unreadable. "+
 			"Refused when the key manager simply did not answer: that is an outage, not a lost key")
+	flag.BoolVar(&cfg.agentPush, "agent-push", false,
+		"let administrators install the agent on Linux machines over SSH from the console (self-hosted control planes that can reach them)")
 	flag.BoolVar(&cfg.selfServeSignup, "signup", false,
 		"offer self-serve workspace sign-up on the console (multi-tenant service only; needs -smtp-host)")
 	flag.StringVar(&cfg.devPrincipal, "dev-principal", "",
@@ -1410,6 +1414,7 @@ func run(cfg config, log *slog.Logger) error {
 			SingleTenant:       cfg.tenancy == "single",
 			ConsoleURL:         consoleURL,
 			SelfServeSignup:    cfg.selfServeSignup && cfg.tenancy != "single",
+			AgentPush:          cfg.agentPush,
 			Environment:        cfg.environment,
 			Metrics:            reg,
 			Log:                log,

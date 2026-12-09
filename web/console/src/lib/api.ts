@@ -2848,6 +2848,27 @@ export const api = {
       body: JSON.stringify({ on }),
     }),
 
+  // Install the agent over SSH (self-hosted servers started with -agent-push).
+  agentPushProbe: (host: string, port: number) =>
+    request<{ host_key_sha256: string; key_type: string }>("/api/v1/devices/push/probe", {
+      method: "POST",
+      body: JSON.stringify({ host, port }),
+    }),
+  agentPush: (body: {
+    host: string;
+    port: number;
+    username: string;
+    password?: string;
+    private_key?: string;
+    passphrase?: string;
+    host_key_sha256: string;
+    reason: string;
+  }) =>
+    request<{ exit_code: number; output: string }>("/api/v1/devices/push", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
   // Customer organisations (0421): several workspaces grouped.
   organization: () => request<OrganizationView>("/api/v1/organization"),
   createOrganization: (name: string) =>
