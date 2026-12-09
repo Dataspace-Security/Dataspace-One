@@ -143,7 +143,7 @@ it regardless.
 
 | Endpoint | Direction | Cadence | Purpose |
 | --- | --- | --- | --- |
-| `POST /heartbeat` | agent → server | 60 s (jittered ±20%) | Liveness, health counters, current bundle version, config hash |
+| `POST /heartbeat` | agent → server | 5 min (jittered ±20%; the server's `heartbeat_seconds` sets it) | Liveness, health counters, current bundle version, config hash |
 | `GET /policy?since=<version>` | agent → server | long-poll, 5 min timeout | Fetch new bundle; server holds the connection until a new version exists or timeout |
 | `POST /events` | agent → server | batched: 30 s or 100 events or 1 MB, whichever first | Event upload |
 | `POST /approvals` | agent → server | on demand, at most once per `ApprovalCacheTTL` per distinct content | File a remote-approval request for one `approve`-gated browser/AI-prompt operation, or refresh the still-pending one already filed for the same content |
@@ -171,6 +171,16 @@ distribution target.
 
 `renew_certificate` is decided by the server rather than by each agent's own clock, so a
 fleet with skewed clocks still renews on schedule.
+
+`update_required` (`{"minimum_version": "1.4.0", "running_version": "1.2.0"}`) is present
+on every answer while the agent's version is below the minimum supported one -- the newer
+of the platform's (`-min-agent-version`) and the tenant's (coverage settings). The agent
+then takes its ring's update even on a metered connection, and the console shows the
+device with the `unsupported_agent` gap.
+
+The request's `health.drops` (`count`, `by_reason`, `by_priority`, `oldest_at`,
+`newest_at`, `since`) reports what the spool lost since the last acknowledged beat, beside
+the `events_dropped` count; the server stores each report (`device_event_drops`).
 
 **The agent checks what comes back before it keeps it.** A renewal replaces the only
 credential it has, and renewal is itself an mTLS call -- so an agent holding a certificate
@@ -371,10 +381,14 @@ Server unreachable
    │
    ├─ Enforcement continues from the cached bundle. Unchanged. Indefinitely.
    ├─ Events append to an encrypted, size-capped, disk-backed FIFO spool
-   │    · cap: 500 MB; there is no age limit, so a device that stays dark keeps its
-   │      events until it reports (a 7-day age limit was specified and never built)
-   │    · on overflow: drop lowest-severity events first, never drop `block`
-   │      events, and emit one "spool overflow" event when connectivity returns
+   │    · at least 7 days or 500 MB, whichever first: there is no age limit, so a
+   │      device that stays dark keeps its events until it reports; only the size
+   │      cap ever evicts
+   │    · at the cap: evict the lowest value first (telemetry with nothing found,
+   │      then logged findings, then warnings); never `block` or `quarantine`
+   │    · every loss (evicted, refused, unreadable, unwritable) goes into a drop
+   │      ledger on disk that survives restarts and is reported on the heartbeat
+   │      (`health.drops`) until acknowledged -- never silently
    ├─ Backoff: 1s → 2s → … → 5 min, with jitter
    └─ On reconnect: drain oldest-first, rate-limited so a fleet returning from a
       network outage doesn't thundering-herd the ingest tier

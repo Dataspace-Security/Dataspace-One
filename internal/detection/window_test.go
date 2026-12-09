@@ -74,3 +74,68 @@ func TestRunsWindowSplitsOnlyOnBytesNoMatchCanHold(t *testing.T) {
 		t.Fatalf("email window = %+v", w.ok)
 	}
 }
+
+// Text dense with the bytes a detector needs -- a column of identifiers, a
+// block of numbers -- makes findWindowed and findRuns fall back to
+// findChunked, which cuts the text into pieces. It must still find exactly
+// what one search of the whole text finds, for every built-in, wherever the
+// cuts land.
+func TestChunkedMatchingEqualsWholeText(t *testing.T) {
+	pieces := []string{
+		"Aadhaar 2345 6789 0124 ", "PAN ABCDE1234F ", "card 4111 1111 1111 1111 ", "+91 98765 43210 ",
+		"2345 6789 0124,", "4111-1111-1111-1111;", "98765 43210\t", "123-45-6789\n", "AB12345|",
+		"IBAN GB82 WEST 1234 5698 7654 32 ", "IFSC HDFC0001234,", "NPI 1234567893\n", "x123456789y ",
+		"12345678901234567890 ", "\n", "\t", ",", "-", "_", "9", "A", ".", "ünï ", "mail a.b@corp.example,",
+		"upi ravi@okaxis\n", "AKIAIOSFODNN7EXAMPLE,", "ICD J45.909 ", "C000123,A Sharma,Pune,234567890124,1000.00\n",
+	}
+	r := rand.New(rand.NewPCG(3, 4))
+	eq := func(a, b []int) bool { return a[0] == b[0] && a[1] == b[1] }
+	chunked := 0
+	for round := 0; round < 25; round++ {
+		var b strings.Builder
+		for b.Len() < 12000+round*997 {
+			b.WriteString(pieces[r.IntN(len(pieces))])
+		}
+		text := b.String()
+		for _, d := range Default().all {
+			p, ok := d.(*pattern)
+			if !ok {
+				continue
+			}
+			w := windowOf(p.candidate)
+			if !w.ok || !w.chunk {
+				continue
+			}
+			chunked++
+			want := p.candidate.FindAllStringIndex(text, -1)
+			if got := findChunked(p.candidate, &w.split, text); !slices.EqualFunc(got, want, eq) {
+				t.Fatalf("round %d, %s: chunked %d matches, whole text %d", round, p.id, len(got), len(want))
+			}
+			if got := findWindowed(p.candidate, w, text); !slices.EqualFunc(got, want, eq) {
+				t.Fatalf("round %d, %s: windowed %d matches, whole text %d", round, p.id, len(got), len(want))
+			}
+		}
+	}
+	if chunked == 0 {
+		t.Fatal("no built-in detector is chunkable; the test checked nothing")
+	}
+}
+
+// A cut is only ever made after a byte that is neither a word byte nor one a
+// match may contain.
+func TestSplitBytesAreSafeCuts(t *testing.T) {
+	w := windowOf(regexp.MustCompile(`\b\d{4}\s?\d{4}\s?\d{4}\b`))
+	if !w.ok || !w.chunk {
+		t.Fatalf("an Aadhaar-shaped pattern should be chunkable (ok %v)", w.ok)
+	}
+	for _, b := range []byte{' ', '\n', '\t', '0', '9', 'a', '_'} {
+		if w.split[b] {
+			t.Errorf("%q may be in a match or is a word byte, yet is a cut point", b)
+		}
+	}
+	for _, b := range []byte{',', ';', '|', '.'} {
+		if !w.split[b] {
+			t.Errorf("%q cannot be in a match and is not a word byte; it should be a cut point", b)
+		}
+	}
+}

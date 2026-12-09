@@ -316,6 +316,36 @@ type Heartbeat struct {
 	Departing string `json:"departing,omitempty"`
 }
 
+// UpdateRequired is the control plane telling an agent that its version is
+// below the minimum supported one (the platform's or its tenant's, whichever
+// is newer). The agent takes its ring's update even on a metered connection
+// while this is set, and the console shows it as unsupported.
+type UpdateRequired struct {
+	MinimumVersion string `json:"minimum_version"`
+	RunningVersion string `json:"running_version"`
+}
+
+// DropReport is what an endpoint's event spool lost since its last
+// acknowledged report (PRD Rule 3: no silent loss). Counts and times only.
+type DropReport struct {
+	Count int `json:"count"`
+	// ByReason counts by why the event was lost: "evicted" to make room at
+	// the size cap, "refused" because the spool was full of events that must
+	// not be discarded, "unreadable" when a queued entry could not be
+	// decrypted, "write_failed" when it could not be stored at all.
+	ByReason map[string]int `json:"by_reason,omitempty"`
+	// ByPriority counts by importance: "low" (telemetry with nothing found),
+	// "normal", "high" (warn and similar), "critical" (block, quarantine --
+	// never evicted, so only ever refused or unreadable).
+	ByPriority map[string]int `json:"by_priority,omitempty"`
+	// OldestAt and NewestAt bound when the lost events happened, where the
+	// agent could tell (event ids carry their time).
+	OldestAt time.Time `json:"oldest_at,omitzero"`
+	NewestAt time.Time `json:"newest_at,omitzero"`
+	// Since is when the first of these losses was recorded.
+	Since time.Time `json:"since,omitzero"`
+}
+
 type Health struct {
 	UptimeSeconds int64   `json:"uptime_seconds"`
 	CPUPercent    float64 `json:"cpu_percent"`
@@ -333,6 +363,12 @@ type Health struct {
 	// records, but a bank's "who copied what" history still has a hole in it
 	// and nobody could see the hole before this.
 	EventsDropped int `json:"events_dropped,omitempty"`
+	// Drops describes the same loss: why, how important the lost events
+	// were, and the span of time they covered. Sent with EventsDropped (whose
+	// figure is Drops.Count) by agents that keep the persistent drop ledger;
+	// the server stores one record per report (device_event_drops). Older
+	// agents omit it.
+	Drops *DropReport `json:"drops,omitempty"`
 	// SpoolBlocked is true when the last event was refused because the spool
 	// was full of events that must not be dropped. Older agents omit it.
 	SpoolBlocked   bool  `json:"spool_blocked,omitempty"`

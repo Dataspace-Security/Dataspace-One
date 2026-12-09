@@ -204,8 +204,12 @@ type CoverageSettings struct {
 	SilentHours int `json:"silent_hours"`
 	// InstanceStaleDays: VDI and cloud devices silent this long are retired
 	// automatically (0408); 0 is off.
-	InstanceStaleDays int        `json:"instance_stale_days"`
-	UpdatedAt         *time.Time `json:"updated_at,omitempty"`
+	InstanceStaleDays int `json:"instance_stale_days"`
+	// MinAgentVersion is the tenant's minimum supported agent version (0471),
+	// "" for none. The one that applies is the newer of this and the
+	// platform's (agentversion.EffectiveMinimum).
+	MinAgentVersion string     `json:"min_agent_version"`
+	UpdatedAt       *time.Time `json:"updated_at,omitempty"`
 }
 
 // CoverageSettings returns the tenant's settings, or the defaults when it has
@@ -215,7 +219,7 @@ func (db *DB) CoverageSettings(ctx context.Context, tenantID uuid.UUID) (Coverag
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var at time.Time
 		err := tx.QueryRow(ctx,
-			`select silent_hours, instance_stale_days, updated_at from coverage_settings`).Scan(&s.SilentHours, &s.InstanceStaleDays, &at)
+			`select silent_hours, instance_stale_days, min_agent_version, updated_at from coverage_settings`).Scan(&s.SilentHours, &s.InstanceStaleDays, &s.MinAgentVersion, &at)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}

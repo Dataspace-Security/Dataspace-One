@@ -23,15 +23,23 @@ func TestMissedCheckinsTellsAKilledAgentFromAClosedLaptop(t *testing.T) {
 	device := func(quiet time.Duration) store.DeviceCoverage {
 		seen := now.Add(-quiet)
 		return store.DeviceCoverage{LastSeenAt: &seen, HealthReportedAt: &seen, ExtensionOK: true,
-			EnrolledAt: now.Add(-48 * time.Hour), HeartbeatSeconds: 180, AnnouncesDeparture: true}
+			EnrolledAt: now.Add(-48 * time.Hour), HeartbeatSeconds: 300, AnnouncesDeparture: true}
 	}
 
-	// Three beats of 3 minutes plus a minute's grace is ten minutes.
-	if g := gapOf(device(9 * time.Minute)); g != nil {
-		t.Fatalf("within three beats: %+v", g)
+	// Three beats of 5 minutes, 20% for the agent's jitter on each, and a
+	// minute's grace is nineteen minutes (PRD Part I: alert after three
+	// missed heartbeats).
+	if g := gapOf(device(18 * time.Minute)); g != nil {
+		t.Fatalf("within three jittered beats: %+v", g)
 	}
-	if g := gapOf(device(11 * time.Minute)); g == nil || g.Severity != "warning" {
-		t.Fatalf("no goodbye, 11 minutes: %+v", g)
+	if g := gapOf(device(20 * time.Minute)); g == nil || g.Severity != "warning" {
+		t.Fatalf("no goodbye, 20 minutes: %+v", g)
+	}
+	// An agent with no interval on record is held to the 5-minute default.
+	d0 := device(20 * time.Minute)
+	d0.HeartbeatSeconds = 0
+	if g := gapOf(d0); g == nil {
+		t.Fatal("default interval, 20 minutes: no gap")
 	}
 
 	for _, reason := range []string{"sleep", "shutdown"} {
@@ -56,8 +64,8 @@ func TestMissedCheckinsTellsAKilledAgentFromAClosedLaptop(t *testing.T) {
 		t.Fatalf("agent stopped: %+v", g)
 	}
 
-	// The agent's own interval counts: a 10-minute beat is not missed at 11.
-	d = device(11 * time.Minute)
+	// The agent's own interval counts: a 10-minute beat is not missed at 20.
+	d = device(20 * time.Minute)
 	d.HeartbeatSeconds = 600
 	if g := gapOf(d); g != nil {
 		t.Fatalf("slow beat: %+v", g)

@@ -44,6 +44,38 @@ func (db *DB) SetInstanceStaleDays(ctx context.Context, tenantID uuid.UUID, days
 	})
 }
 
+// MinAgentVersion is the tenant's own minimum supported agent version (0471),
+// "" when it has not set one.
+func (db *DB) MinAgentVersion(ctx context.Context, tenantID uuid.UUID) (string, error) {
+	v := ""
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `select min_agent_version from coverage_settings where tenant_id = $1`, tenantID).Scan(&v)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		return err
+	})
+	return v, err
+}
+
+// SetMinAgentVersion stores the tenant's minimum supported agent version; ""
+// clears it. The caller validates it (agentversion.ValidMinimum).
+func (db *DB) SetMinAgentVersion(ctx context.Context, tenantID uuid.UUID, v string, by *uuid.UUID, now time.Time) error {
+	if len(v) > 64 {
+		return fmt.Errorf("store: minimum agent version is too long")
+	}
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			insert into coverage_settings (tenant_id, min_agent_version, updated_by, updated_at)
+			values ($1, $2, $3, $4)
+			on conflict (tenant_id) do update
+			set min_agent_version = excluded.min_agent_version,
+			    updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+			tenantID, v, by, now)
+		return err
+	})
+}
+
 // StaleInstances lists live VDI and cloud devices silent since before cutoff
 // (or never seen and enrolled before it), at most limit.
 func (db *DB) StaleInstances(ctx context.Context, tenantID uuid.UUID, cutoff time.Time, limit int) ([]uuid.UUID, error) {

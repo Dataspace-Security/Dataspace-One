@@ -483,6 +483,9 @@ type HeartbeatResponse struct {
 	// NetworkObserver: an administrator designated this device to report
 	// its neighbours for network discovery (PRD 33).
 	NetworkObserver bool `json:"network_observer,omitempty"`
+	// UpdateRequired is set while this agent's version is below the
+	// minimum the control plane supports.
+	UpdateRequired *protocol.UpdateRequired `json:"update_required,omitempty"`
 }
 
 func (c *Client) Heartbeat(ctx context.Context, hb protocol.Heartbeat) (HeartbeatResponse, error) {

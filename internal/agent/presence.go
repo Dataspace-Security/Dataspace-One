@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agent/config"
 	patchengine "github.com/dataspace-security/dssone/internal/agent/patch"
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
@@ -71,7 +72,7 @@ func (a *Agent) heartbeatEvery() time.Duration {
 	if a.cfg.HeartbeatInterval > 0 {
 		return a.cfg.HeartbeatInterval
 	}
-	return time.Minute * 3
+	return config.DefaultHeartbeatInterval
 }
 
 // adoptServerInterval applies the interval a heartbeat response asked for.
@@ -122,12 +123,13 @@ func (a *Agent) sayGoodbye(reason string) {
 	// stop) this is the last chance to report it, and it is committed below.
 	if reason == protocol.DepartSleep {
 		beat.Health.EventsDropped = 0
+		beat.Health.Drops = nil
 	}
 	if _, err := a.api().Heartbeat(ctx, beat); err != nil {
 		a.log.Debug("goodbye heartbeat not delivered", "reason", reason, "err", err)
 		return
 	}
-	a.spool.CommitOverflow(beat.Health.EventsDropped)
+	a.spool.CommitDrops(beat.Health.Drops)
 	a.log.Info("told the control plane this machine is going quiet", "reason", reason)
 }
 

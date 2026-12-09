@@ -461,13 +461,28 @@ func TestPriorityOf(t *testing.T) {
 		"quarantine": spool.PriorityCritical,
 		"warn":       spool.PriorityHigh,
 		"justify":    spool.PriorityHigh,
-		"log":        spool.PriorityNormal,
-		"allow":      spool.PriorityNormal,
-		"":           spool.PriorityNormal,
+		// Allowed or logged with nothing found: pure telemetry.
+		"log":   spool.PriorityLow,
+		"allow": spool.PriorityLow,
+		"":      spool.PriorityLow,
 	}
 	for verdict, want := range cases {
 		if got := spool.PriorityOf(event(verdict)); got != want {
 			t.Errorf("PriorityOf(%q) = %d, want %d", verdict, got, want)
+		}
+	}
+	// Allowed or logged with something sensitive in it is worth more than
+	// telemetry.
+	for _, mut := range []func(*protocol.Event){
+		func(e *protocol.Event) { e.Matches = []protocol.MatchSummary{{Detector: "aadhaar", Count: 1}} },
+		func(e *protocol.Event) { e.Classification.Label = "CONFIDENTIAL" },
+		func(e *protocol.Event) { e.Datasets = []protocol.DatasetHit{{}} },
+		func(e *protocol.Event) { e.Fingerprints = []protocol.FingerprintHit{{}} },
+	} {
+		ev := event("log")
+		mut(&ev)
+		if got := spool.PriorityOf(ev); got != spool.PriorityNormal {
+			t.Errorf("logged event with a finding: priority %d, want normal", got)
 		}
 	}
 }

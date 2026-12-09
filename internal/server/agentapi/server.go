@@ -82,6 +82,9 @@ type Server struct {
 	// heartbeatEvery overrides the interval sent to agents; zero sends
 	// HeartbeatInterval, negative sends none (SetHeartbeatInterval).
 	heartbeatEvery time.Duration
+	// minVersions caches each tenant's minimum supported agent version
+	// (minversion.go).
+	minVersions minVersionCache
 	// bundles, ingest, and commands may be nil, in which case those routes
 	// report themselves unconfigured rather than panicking.
 	bundles  *bundle.Service

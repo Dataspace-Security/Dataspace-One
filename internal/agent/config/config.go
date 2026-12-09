@@ -157,10 +157,12 @@ type Config struct {
 }
 
 // DefaultHeartbeatInterval is how often an agent checks in unless the control
-// plane asks otherwise. Three minutes: about 560 check-ins a second at 100,000
-// endpoints, and a device that misses three of them (presence.go) is reported
-// within ten minutes.
-const DefaultHeartbeatInterval = 3 * time.Minute
+// plane asks otherwise. Five minutes, the PRD's Part L figure, jittered by
+// +/-20% on every beat: about 330 check-ins a second at 100,000 endpoints, and
+// a device that misses three of them (presence.go) is reported within about
+// twenty minutes. Must match agentapi.HeartbeatInterval and
+// coverage.defaultHeartbeat.
+const DefaultHeartbeatInterval = 5 * time.Minute
 
 func Default() Config {
 	return Config{
