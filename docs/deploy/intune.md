@@ -183,7 +183,7 @@ command line, so to remove the agent from many machines:
 3. Assign the app as **Uninstall**.
 4. Turn tamper protection back on if any machines keep the agent.
 
-Uninstall keeps the enrolled identity in `C:\ProgramData\Dataspace\DLP`, so a
+Uninstall keeps the enrolled identity in `C:\ProgramData\DSSONE`, so a
 reinstalled machine comes back as the same device. To retire a device, retire
 it in the console; to make it enrol as a new one, delete that folder after
 uninstalling.

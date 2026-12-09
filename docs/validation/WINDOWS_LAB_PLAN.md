@@ -26,7 +26,7 @@ Names used here come from the source:
   deferred custom action and `dssone-agent.exe uninstall` on removal.
 - Service: name `DataspaceDLPAgent` (`internal/agent/service/service.go`), recovery actions
   restart after 10 s / 30 s / 60 s.
-- Data directory: `C:\ProgramData\Dataspace\DLP` (`config.DefaultDataDir()`).
+- Data directory: `C:\ProgramData\DSSONE` (`config.DefaultDataDir()`).
 - Agent subcommands (`cmd/dssone-agent/main.go`): `install`, `uninstall [-purge]`,
   `enroll`, `run`, `status`.
 - Verdict pipe: `\\.\pipe\dataspace-dlp-verdict`.

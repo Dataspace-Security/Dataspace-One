@@ -432,7 +432,7 @@ above. The macOS equivalent is the Unix script run as root, which is what Jamf a
 Mac do with a script; a `.pkg` that MDM accepts needs an Apple Developer ID signature.
 
 A system install keeps its state in a fixed system location: `%ProgramData%\Dataspace\DLP`,
-`/Library/Application Support/Dataspace/DLP` on macOS, `/var/lib/dataspace-dlp` on Linux. Not
+`/Library/Application Support/DSSONE` on macOS, `/var/lib/dssone` on Linux. Not
 under HOME, which `sudo` keeps on macOS: that put the root daemon's state in the very folder a
 per-user install uses. An agent installed before this keeps the directory it enrolled into, so
 it is not enrolled a second time. State lives under `%ProgramData%\Dataspace\DLP` for the service — not a user profile, because

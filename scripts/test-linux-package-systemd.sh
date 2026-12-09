@@ -81,7 +81,7 @@ else
 fi
 echo "testing $pkg under systemd on $(. /etc/os-release && echo "$PRETTY_NAME")"
 svc=DataspaceDLPAgent
-data=/var/lib/dataspace-dlp
+data=/var/lib/dssone
 
 wait_active() {
     for _ in $(seq 1 30); do

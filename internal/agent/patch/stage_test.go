@@ -305,3 +305,21 @@ func TestHasStagedState(t *testing.T) {
 		t.Fatal("a staged directory was not detected")
 	}
 }
+
+// Downloaded patches live in <data>/Patches; an agent's old <data>/patch
+// folder moves there with what it holds.
+func TestThePatchFolderMovesToPatches(t *testing.T) {
+	data := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(data, "patch", "staged", "d-1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := OpenStageStore(data); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(data, PatchesDir, "staged", "d-1")); err != nil {
+		t.Fatal("the staged work did not move to Patches")
+	}
+	if _, err := os.Stat(filepath.Join(data, "patch")); !os.IsNotExist(err) {
+		t.Fatal("the old folder is still there")
+	}
+}

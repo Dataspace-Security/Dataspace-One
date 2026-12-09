@@ -210,8 +210,19 @@ type StageStore struct {
 }
 
 // OpenStageStore creates <dataDir>/patch/staged with restricted permissions.
+// PatchesDir is the folder, inside the agent's DSSONE folder, where
+// downloaded patches wait to install.
+const PatchesDir = "Patches"
+
 func OpenStageStore(dataDir string) (*StageStore, error) {
-	patchDir := filepath.Join(dataDir, "patch")
+	// Downloaded patches live in <data>/Patches (the DSSONE folder's
+	// Patches); agents before kept them in <data>/patch, moved here once.
+	patchDir := filepath.Join(dataDir, PatchesDir)
+	if _, err := os.Stat(patchDir); errors.Is(err, os.ErrNotExist) {
+		if fi, lerr := os.Lstat(filepath.Join(dataDir, "patch")); lerr == nil && fi.IsDir() {
+			_ = os.Rename(filepath.Join(dataDir, "patch"), patchDir)
+		}
+	}
 	if err := SecureStateDir(patchDir); err != nil {
 		return nil, err
 	}
@@ -226,7 +237,10 @@ func OpenStageStore(dataDir string) (*StageStore, error) {
 // creating anything. The agent uses it to decide whether the patch manager must
 // run on a device that has no pinned patch key.
 func HasStagedState(dataDir string) bool {
-	entries, err := os.ReadDir(filepath.Join(dataDir, "patch", "staged"))
+	entries, err := os.ReadDir(filepath.Join(dataDir, PatchesDir, "staged"))
+	if errors.Is(err, os.ErrNotExist) {
+		entries, err = os.ReadDir(filepath.Join(dataDir, "patch", "staged"))
+	}
 	if err != nil {
 		return false
 	}

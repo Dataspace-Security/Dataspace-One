@@ -74,6 +74,20 @@ contents:
   # The .dssenc file type and its opener, so a double-click on a file the
   # encrypt verdict made runs `dssone-agent open -launch` (ADR 0020). The
   # postinstall refreshes the desktop caches.
+  # "Connect to your organisation": the window that asks for the link when
+  # the package came without one (ADR 0024), from the menu and at sign-in
+  # while the machine is not connected.
+  - src: deploy/linux/dssone-connect.desktop
+    dst: /usr/share/applications/dssone-connect.desktop
+    file_info:
+      mode: 0644
+
+  - src: deploy/linux/dssone-connect-autostart.desktop
+    dst: /etc/xdg/autostart/dssone-connect.desktop
+    type: config
+    file_info:
+      mode: 0644
+
   - src: deploy/linux/dssone-encrypted.xml
     dst: /usr/share/mime/packages/dssone-encrypted.xml
     file_info:

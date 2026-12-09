@@ -10,7 +10,7 @@ import (
 )
 
 // installErrorFile is where a failed install leaves its reason, in the
-// system data directory: C:\ProgramData\Dataspace\DLP\install-error.txt on
+// system data directory: C:\ProgramData\DSSONE\install-error.txt on
 // Windows. A package manager or the MSI shows only that the step failed; the
 // agent's own message -- "an enrolment code is required", "enrollment is
 // paused for this account" -- is what tells a person what to do.

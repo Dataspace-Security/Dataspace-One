@@ -67,6 +67,37 @@ for IT staff.
 **MDM and fleet tools keep the MSI and `.pkg`** with the code as a property
 or setting.
 
+**When nothing came with the file, the person is asked for the link.** This
+is the one place anything is typed. A pasted link or a bare code both work.
+- **Windows:** the setup shows Windows' own input box before the
+  administrator prompt, and hands the code to its elevated copy in a private
+  temporary file, never on a command line.
+- **macOS:** the installer's step shows a dialog to the person at the screen
+  (`osascript` in their session).
+- **Linux:** the install step shows a zenity or kdialog window in the
+  signed-in desktop. If nobody can be asked then, "Connect to your
+  organisation" is in the application menu and opens at sign-in while the
+  machine is not connected. It asks for the link, then installs through the
+  desktop's administrator prompt (`pkexec`), with the code on standard input
+  (`install -token-stdin`).
+
+**Where things go on the endpoint.** The agent's folder is DSSONE:
+`C:\ProgramData\DSSONE`, `/Library/Application Support/DSSONE` and
+`/var/lib/dssone` (per-user installs: `%LOCALAPPDATA%\DSSONE`, and the
+equivalents on the other systems).
+- Downloaded patches wait in its `Patches` folder.
+- An agent from before is moved over at its next install, upgrade or start,
+  and a service registered with the old folder is pointed at the new one.
+
+**Patches are downloaded by the endpoint, never through the server.** This is
+vendor first, for every rollout including fleet ones, so a thousand endpoints
+do not funnel through the control plane.
+- An endpoint fetches the vendor's address itself, after trying its site's
+  relay and neighbours.
+- A package with no vendor address (imported, offline) comes from the object
+  store by presigned link. It is streamed through the server only when the
+  store cannot presign.
+
 ## Consequences and limits
 
 - A link is as much a secret as its code: whoever has it can enrol a device
@@ -74,7 +105,7 @@ or setting.
   revoked. The one-device flow mints single-use codes.
 - A macOS or `.rpm` file that is renamed and has lost its download attribute
   (copied through a file share, for example) does not know its workspace. The
-  install step then enrols nothing and says so.
+  person is then asked for the link.
 - Windows and `.deb` files carry the code inside, so renaming or passing them
   on keeps it.
 - The Windows setup has not been run on Windows, nor the macOS path on a Mac.

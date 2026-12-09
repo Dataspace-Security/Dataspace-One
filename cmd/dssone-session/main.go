@@ -6,7 +6,7 @@
 // The MSI starts the first form for every person at sign-in (HKLM Run) and
 // registers the second as the .dssenc double-click handler. It is built as a
 // Windows GUI program (-H windowsgui), so neither form opens a console
-// window; it logs to %LOCALAPPDATA%\Dataspace\DLP\session.log.
+// window; it logs to %LOCALAPPDATA%\DSSONE\session.log.
 //
 // The agent, a service in session 0, cannot see or clear a person's
 // clipboard: see internal/sessionipc and internal/sessionhelper.
@@ -72,14 +72,14 @@ func main() {
 	_ = h.Run(ctx)
 }
 
-// logFile is %LOCALAPPDATA%\Dataspace\DLP\session.log, started afresh when
+// logFile is %LOCALAPPDATA%\DSSONE\session.log, started afresh when
 // it passes 1 MB; standard error where there is no such folder.
 func logFile() io.Writer {
 	base := os.Getenv("LOCALAPPDATA")
 	if base == "" {
 		return os.Stderr
 	}
-	dir := filepath.Join(base, "Dataspace", "DLP")
+	dir := filepath.Join(base, "DSSONE")
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return os.Stderr
 	}

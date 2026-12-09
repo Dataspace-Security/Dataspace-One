@@ -189,7 +189,7 @@ The browser's host runs as the signed-in user and reaches the agent on
 kernel says made it. Details: [browser-extension.md](browser-extension.md).
 
 Packages before the browser-channel fix put the socket in
-`/var/lib/dataspace-dlp`, which a user cannot open, so the extension never
+`/var/lib/dssone`, which a user cannot open, so the extension never
 reached the agent. Upgrading the package fixes it; self-update alone does not,
 since it does not replace `dssone-browser-host`.
 
@@ -233,9 +233,9 @@ sudo apt remove dssone-agent         # or: sudo dnf remove dssone-agent
 The pre-remove runs `dssone-agent uninstall`, which stops and disables the
 service, removes the unit from `/etc/systemd/system`, and removes the browser
 policy and native host it wrote. The enrolled identity in
-`/var/lib/dataspace-dlp` and your `/etc/dssone/agent.env` are kept, so a
+`/var/lib/dssone` and your `/etc/dssone/agent.env` are kept, so a
 reinstalled machine comes back as the same device; delete
-`/var/lib/dataspace-dlp` to make it enrol as a new one, and retire devices in
+`/var/lib/dssone` to make it enrol as a new one, and retire devices in
 the console.
 
 **With tamper protection on**, `uninstall` refuses without the device's
@@ -260,7 +260,7 @@ moment of removal; it is not written to the install log.
 The pre-remove always asks `/usr/bin/dssone-agent`; no environment variable
 changes which program answers. If that binary has already been deleted on an
 enrolled machine, the package is removed anyway, and a tamper report is
-queued in `/var/lib/dataspace-dlp` for the console (sent if the agent is
+queued in `/var/lib/dssone` for the console (sent if the agent is
 reinstalled with the same identity) and noted in the install log.
 
 ## Proxy

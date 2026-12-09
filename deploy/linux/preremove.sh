@@ -10,7 +10,7 @@
 #   deb prerm:    remove | upgrade <new> | deconfigure ... | failed-upgrade ...
 #   rpm %preun:   0 when the package is being erased, 1 when upgraded
 #
-# The enrolled identity in /var/lib/dataspace-dlp is kept, the same as
+# The enrolled identity in /var/lib/dssone is kept, the same as
 # `uninstall` without -purge, so a reinstalled machine comes back as the same
 # device rather than as a second one taking another licence seat. Retiring a
 # device is done in the console.
@@ -55,7 +55,10 @@ case "${1:-}" in
 esac
 
 AGENT=/usr/bin/dssone-agent
-DATA_DIR=/var/lib/dataspace-dlp
+# The DSSONE folder; an agent not yet upgraded past the rename kept the
+# legacy one.
+DATA_DIR=/var/lib/dssone
+[ -d "$DATA_DIR" ] || [ ! -d /var/lib/dataspace-dlp ] || DATA_DIR=/var/lib/dataspace-dlp
 LOG=${DSSONE_INSTALL_LOG:-/var/log/dssone-agent-install.log}
 
 say() {
@@ -98,7 +101,7 @@ set -- uninstall
 
 if out=$("$AGENT" "$@" 2>&1); then
     say "service removed, and the browser extension's policy and native host with it;"
-    say "the enrolled identity is kept (normally in /var/lib/dataspace-dlp)"
+    say "the enrolled identity is kept (normally in /var/lib/dssone)"
     say "delete it to make this machine enrol as a new device next time"
 elif printf '%s\n' "$out" | grep -q "uninstall refused"; then
     say "tamper protection is on and the uninstall was refused; the package stays installed:"

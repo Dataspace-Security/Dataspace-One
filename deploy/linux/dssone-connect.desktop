@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Connect to your organisation (DSS ONE)
+Comment=Connect this computer to your organisation's DSS ONE with the link your IT team sent
+Exec=/usr/bin/dssone-agent connect
+Icon=security-high
+Terminal=false
+Categories=System;Settings;
