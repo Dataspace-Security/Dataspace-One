@@ -571,6 +571,19 @@ func (s *Service) SetAlertHook(f func(ctx context.Context, tenantID uuid.UUID, k
 	s.onAlert = f
 }
 
+// SetEventHook registers what receives structured patch events: the
+// automation workflow engine's Fire. Set once at startup.
+func (s *Service) SetEventHook(f func(ctx context.Context, tenantID uuid.UUID, trigger string, fields map[string]any)) {
+	s.onEvent = f
+}
+
+func (s *Service) emitEvent(ctx context.Context, tenantID uuid.UUID, trigger string, fields map[string]any) {
+	if s.onEvent == nil {
+		return
+	}
+	s.onEvent(ctx, tenantID, trigger, fields)
+}
+
 func (s *Service) emitAlert(ctx context.Context, tenantID uuid.UUID, kind, title, body, link string) {
 	if s.onAlert == nil {
 		return

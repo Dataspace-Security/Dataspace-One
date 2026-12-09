@@ -198,6 +198,10 @@ var tenantScopedTables = []string{
 	"incident_sla",
 	// One claimed trial or dunning email (0383).
 	"account_notices",
+	// Automation workflows, their immutable versions, R3 pre-authorisations,
+	// runs, per-target idempotency claims and run logs (0523, PRD 18).
+	"automation_workflows", "automation_workflow_versions", "automation_preauthorisations",
+	"automation_runs", "automation_run_targets", "automation_run_logs",
 	// Directories the data-at-rest scan does not enter (0377).
 	"discovery_exclusions",
 	// The package kill switch (0363).

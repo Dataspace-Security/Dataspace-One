@@ -399,6 +399,28 @@ type Service struct {
 	// SMS gateway configuration.
 	sms         *SMSConfig
 	smsInternal bool
+	// events is where structured events go besides the feed: the workflow
+	// engine (automation.Workflows.Fire), wired by main. Nil drops them.
+	events func(ctx context.Context, tenantID uuid.UUID, trigger string, fields map[string]any)
+}
+
+// SetEventSink registers what receives structured events (Event): the
+// automation workflow engine's Fire. Set once at startup, before serving.
+func (s *Service) SetEventSink(f func(ctx context.Context, tenantID uuid.UUID, trigger string, fields map[string]any)) {
+	if s != nil {
+		s.events = f
+	}
+}
+
+// Event hands a structured event to the sink, for the sweeps that already
+// hold this service (coverage gaps, known-exploited patches) and so need no
+// new dependency to start a workflow. Nil-safe, never fails its caller, and
+// says nothing to anyone by itself: telling people is Emit's job.
+func (s *Service) Event(ctx context.Context, tenantID uuid.UUID, trigger string, fields map[string]any) {
+	if s == nil || s.events == nil {
+		return
+	}
+	s.events(ctx, tenantID, trigger, fields)
 }
 
 // New builds a Service.
