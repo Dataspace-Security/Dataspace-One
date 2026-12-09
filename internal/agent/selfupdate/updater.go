@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/agentversion"
@@ -62,6 +63,11 @@ type Options struct {
 	// Restart is called once the new binary is in place. The agent reports
 	// and exits; the service manager starts the new binary.
 	Restart func()
+	// Metered reports a metered connection (PRD Part L). An update is held
+	// while it is, unless the control plane has said this version is below
+	// the minimum it supports (SetRequired): an unsupported agent updates on
+	// whatever network it has. Nil never holds.
+	Metered func() bool
 
 	Log *slog.Logger
 	Now func() time.Time
@@ -82,7 +88,16 @@ type Updater struct {
 	retryAt  time.Time
 
 	offers chan protocol.AgentUpdate
+
+	// required is set while the control plane reports this version below
+	// its minimum supported one.
+	required atomic.Bool
 }
+
+// SetRequired records whether the control plane says this agent must update
+// (its version is below the minimum supported). A required update is not held
+// for a metered connection.
+func (u *Updater) SetRequired(required bool) { u.required.Store(required) }
 
 // New loads the update state and returns an Updater.
 func New(opt Options) (*Updater, error) {
@@ -284,6 +299,13 @@ func (u *Updater) Handle(ctx context.Context, upd protocol.AgentUpdate) error {
 	wait := u.retryKey == key && u.opt.Now().Before(u.retryAt)
 	u.mu.Unlock()
 	if wait {
+		return nil
+	}
+
+	if d.Action != RestorePrevious && u.opt.Metered != nil && !u.required.Load() && u.opt.Metered() {
+		// Held, not failed: the offer comes again on every heartbeat, and is
+		// taken on the first one made over an unmetered connection.
+		u.opt.Log.Info("agent update waits for an unmetered network connection", "version", offer.Version)
 		return nil
 	}
 

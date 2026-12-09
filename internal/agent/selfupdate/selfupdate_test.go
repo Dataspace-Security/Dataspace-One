@@ -916,3 +916,28 @@ func TestVerifyOfferReadsTheSignedSequence(t *testing.T) {
 		t.Fatalf("a negative sequence verified: %v", err)
 	}
 }
+
+// PRD Part L: an update waits for an unmetered connection -- unless the
+// control plane says this version is below its minimum supported one, when it
+// is taken on whatever network there is.
+func TestUpdaterWaitsForAnUnmeteredNetworkUnlessRequired(t *testing.T) {
+	r := newRig(t)
+	offer := r.publish("1.2.0")
+	metered := true
+	u := r.updater("1.1.0", func(o *Options) { o.Metered = func() bool { return metered } })
+
+	if err := u.Handle(context.Background(), offer); err != nil {
+		t.Fatal(err)
+	}
+	if r.restarted != 0 || r.srv.calls != 0 {
+		t.Fatalf("metered: restarted %d, downloads %d; want neither", r.restarted, r.srv.calls)
+	}
+
+	u.SetRequired(true)
+	if err := u.Handle(context.Background(), offer); err != nil {
+		t.Fatal(err)
+	}
+	if r.restarted != 1 {
+		t.Fatalf("required update on a metered network: restarted %d, want 1", r.restarted)
+	}
+}

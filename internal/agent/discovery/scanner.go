@@ -140,6 +140,19 @@ type Options struct {
 	// a load average in a tight loop would itself be load.
 	IdlePoll time.Duration
 
+	// Pace, when set, is called after every file the scanner reads: the
+	// agent's CPU duty cycle (internal/agent/throttle.Limiter), which sleeps
+	// whenever the agent has used more than its share of a core. The byte
+	// rate above bounds the disk; this bounds the processor, which a byte
+	// rate does not -- a megabyte of dense identifiers costs far more to
+	// classify than a megabyte of prose (PRD Part L: under 15% of one core
+	// while scanning).
+	Pace func(ctx context.Context)
+	// Background, when set, runs each scan pass: the agent passes
+	// throttle.RunInBackground, which puts the walk on a thread at the OS's
+	// background CPU and I/O priority. Nil runs it on the calling goroutine.
+	Background func(fn func())
+
 	// Exclude are directory names or path prefixes this scanner never
 	// enters, in addition to the names the agent always skips. A bundle's
 	// discovery exclusions are read as well.
@@ -294,7 +307,22 @@ func (s *Scanner) ScanOnce(ctx context.Context) error {
 	return s.scan(ctx, &cp)
 }
 
+// scan runs one pass at background priority when the agent asked for it.
 func (s *Scanner) scan(ctx context.Context, cp *checkpoint) error {
+	if s.opt.Background == nil {
+		return s.scanPass(ctx, cp)
+	}
+	var err error
+	s.opt.Background(func() { err = s.scanPass(ctx, cp) })
+	return err
+}
+
+func (s *Scanner) scanPass(ctx context.Context, cp *checkpoint) error {
+	// Once before the first file, so the duty cycle's window opens here and
+	// the first file's work is counted against it.
+	if s.opt.Pace != nil {
+		s.opt.Pace(ctx)
+	}
 	s.running.Store(true)
 	defer s.running.Store(false)
 	s.rules = s.exclusionRules()
@@ -385,6 +413,9 @@ func (s *Scanner) walk(ctx context.Context, root string, cp *checkpoint, batch *
 
 		finding, ok := s.inspect(ctx, path, d)
 		cp.After = path
+		if s.opt.Pace != nil {
+			s.opt.Pace(ctx)
+		}
 		if !ok {
 			return nil
 		}

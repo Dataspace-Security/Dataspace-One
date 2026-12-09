@@ -37,6 +37,12 @@ import (
 // ErrInstallNotAllowed: policy does not allow this trigger to install now.
 var ErrInstallNotAllowed = errors.New("patch manager: install not allowed now")
 
+// MeteredHoldBytes is the smallest payload held back on a metered connection.
+// Below it (a definition update, a small hotfix) the cost to the user is
+// negligible and the protection is worth having now. A variable so a test can
+// lower it.
+var MeteredHoldBytes int64 = 5 << 20
+
 // ErrNothingStaged: no staged assignment matches the request.
 var ErrNothingStaged = fmt.Errorf("%w: no such staged assignment", ErrNotStaged)
 
@@ -89,6 +95,12 @@ type ManagerOptions struct {
 	Relay     *RelayClient
 	OnFetched func(path, sha string)
 	Preflight func(ctx context.Context, size int64) string
+	// Metered reports whether the machine's connection is metered (a phone
+	// hotspot, a connection the user marked metered). A payload of
+	// MeteredHoldBytes or more is held while it is (PRD Part L): the user
+	// pays for those bytes, and the patch can wait for the office network.
+	// Nil never holds.
+	Metered func() bool
 	// Keys applies patch signing key rotations delivered on the sync channel.
 	// Nil disables rotation (no document is applied).
 	Keys KeyStore
@@ -591,6 +603,16 @@ func (m *Manager) fetchOne(ctx context.Context, it *Staged) {
 			s.State, s.StagedAt, s.BytesTotal, s.LastError = TargetStaged, now, 0, ""
 		})
 		m.Wake()
+		return
+	}
+
+	// A large payload waits for an unmetered connection. Held, not failed:
+	// no attempt is counted, so a laptop that spends a week on a hotspot
+	// does not exhaust its retries.
+	if m.opt.Metered != nil && tk.Size >= MeteredHoldBytes && m.opt.Metered() {
+		why := "waiting for an unmetered network connection"
+		m.log.Info("download held back", "item", name, "why", why, "bytes", tk.Size)
+		_, _ = m.mutate(name, func(s *StageState) { s.RetryAfter, s.LastError = now.Add(preflightRetry), why })
 		return
 	}
 
