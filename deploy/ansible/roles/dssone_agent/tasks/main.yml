@@ -1,0 +1,183 @@
+---
+# Install the Dataspace One agent's .deb or .rpm and enrol the machine.
+#
+# Idempotent: a second run on an enrolled machine with the same package
+# changes nothing. The enrolment code is written to disk only while the
+# machine is NOT enrolled, and removed once it is, so a converged host never
+# shows "changed" for it.
+#
+# The package's own postinstall (deploy/unix/postinstall.sh) does the
+# enrolment from /etc/dssone/agent.env. This role adds what a package manager
+# cannot: it checks the result (the postinstall never fails the package, by
+# design), and it retries enrolment on a host where the package is already
+# installed but enrolment did not happen (the package manager would see
+# nothing to do and the postinstall would not run again).
+
+- name: Check the required variables
+  ansible.builtin.assert:
+    that:
+      - dssone_enrolment_code | length > 0
+      - (dssone_package_url | length > 0) or (dssone_package_src | length > 0)
+      - not ((dssone_package_url | length > 0) and (dssone_package_src | length > 0))
+      - ansible_os_family in ['Debian', 'RedHat']
+    fail_msg: >-
+      dssone_agent needs dssone_enrolment_code and exactly one of
+      dssone_package_url or dssone_package_src, on a Debian- or
+      RedHat-family host (see deploy/ansible/README.md).
+    quiet: true
+  no_log: true
+
+- name: Work out the package file name
+  ansible.builtin.set_fact:
+    dssone_pkg_ext: "{{ 'deb' if ansible_os_family == 'Debian' else 'rpm' }}"
+    dssone_pkg_arch: >-
+      {{ ({'x86_64': 'amd64', 'aarch64': 'arm64'} if ansible_os_family == 'Debian'
+          else {'x86_64': 'x86_64', 'aarch64': 'aarch64'})[ansible_architecture] | default(ansible_architecture) }}
+
+# The staged file keeps the package's own (versioned) name, so a new version
+# is a new file: get_url and copy would otherwise see the old one in place
+# and never fetch the upgrade.
+- name: Work out where the package is staged
+  ansible.builtin.set_fact:
+    dssone_pkg_name: >-
+      {{ (dssone_package_url | urlsplit('path') | basename) if dssone_package_url | length > 0
+         else (dssone_package_src | basename) if dssone_package_src is regex('\.(deb|rpm)$')
+         else ('dssone-agent_' ~ dssone_version ~ '-1_' ~ dssone_pkg_arch ~ '.deb')
+              if dssone_pkg_ext == 'deb' else
+              ('dssone-agent-' ~ dssone_version ~ '-1.' ~ dssone_pkg_arch ~ '.rpm') }}
+
+- name: Check the package file name
+  ansible.builtin.assert:
+    that:
+      - dssone_pkg_name is regex('^[A-Za-z0-9._+-]+\.' ~ dssone_pkg_ext ~ '$')
+      - (dssone_package_src | length == 0) or (dssone_package_src is regex('\.(deb|rpm)$')) or (dssone_version | length > 0)
+    fail_msg: >-
+      This {{ ansible_os_family }} host needs a .{{ dssone_pkg_ext }} package
+      (got {{ dssone_pkg_name }}); with a package directory, set dssone_version.
+    quiet: true
+
+- name: Is the agent already enrolled?
+  ansible.builtin.command: dssone-agent status
+  register: dssone_status_before
+  changed_when: false
+  failed_when: false
+  check_mode: false
+
+- name: Note whether enrolment is still needed
+  ansible.builtin.set_fact:
+    dssone_needs_enrol: "{{ 'device_id:' not in (dssone_status_before.stdout | default('')) }}"
+
+- name: Enrolment settings directory
+  ansible.builtin.file:
+    path: /etc/dssone
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: dssone_needs_enrol | bool
+
+# The postinstall ignores a file anyone but root can write, so owner and mode
+# matter, not just tidiness.
+- name: Enrolment settings (only while not enrolled)
+  ansible.builtin.template:
+    src: agent.env.j2
+    dest: /etc/dssone/agent.env
+    owner: root
+    group: root
+    mode: "0600"
+  when: dssone_needs_enrol | bool
+  no_log: true
+
+- name: Staging directory for the package
+  ansible.builtin.file:
+    path: "{{ dssone_stage_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: Copy the package from the controller
+  ansible.builtin.copy:
+    src: >-
+      {{ dssone_package_src if dssone_package_src is regex('\.(deb|rpm)$')
+         else dssone_package_src ~ '/' ~ dssone_pkg_name }}
+    dest: "{{ dssone_stage_dir }}/{{ dssone_pkg_name }}"
+    owner: root
+    group: root
+    mode: "0600"
+  when: dssone_package_src | length > 0
+
+- name: Download the package
+  ansible.builtin.get_url:
+    url: "{{ dssone_package_url }}"
+    dest: "{{ dssone_stage_dir }}/{{ dssone_pkg_name }}"
+    owner: root
+    group: root
+    mode: "0600"
+  when: dssone_package_url | length > 0
+
+# apt and dnf compare the file's version with what is installed: same
+# version, nothing happens, so the postinstall does not run again.
+- name: Install the agent package (Debian family)
+  ansible.builtin.apt:
+    deb: "{{ dssone_stage_dir }}/{{ dssone_pkg_name }}"
+  when: ansible_os_family == 'Debian'
+  register: dssone_pkg_install_deb
+
+- name: Install the agent package (RedHat family)
+  ansible.builtin.dnf:
+    name: "{{ dssone_stage_dir }}/{{ dssone_pkg_name }}"
+    state: present
+    disable_gpg_check: "{{ dssone_rpm_disable_gpg_check | bool }}"
+  when: ansible_os_family == 'RedHat'
+  register: dssone_pkg_install_rpm
+
+- name: Is the agent enrolled now?
+  ansible.builtin.command: dssone-agent status
+  register: dssone_status_after_pkg
+  changed_when: false
+  failed_when: false
+  when: dssone_needs_enrol | bool
+  check_mode: false
+
+# The package was already there (a previous run whose enrolment failed, or
+# an install by hand), so its postinstall did not run this time. Enrol
+# directly. The code goes in the environment, never on the command line,
+# where any local user could read it with ps.
+- name: Enrol the agent (package was already installed)
+  ansible.builtin.command:
+    argv: >-
+      {{ ['dssone-agent', 'install']
+         + (['-server', dssone_server] if dssone_server else [])
+         + (['-proxy', dssone_proxy] if dssone_proxy else [])
+         + (['-extension-update-url', dssone_extension_update_url] if dssone_extension_update_url else []) }}
+  environment:
+    DLP_ENROLLMENT_TOKEN: "{{ dssone_enrolment_code }}"
+  when:
+    - dssone_needs_enrol | bool
+    - "'device_id:' not in (dssone_status_after_pkg.stdout | default(''))"
+    - not ansible_check_mode
+  no_log: true
+
+# The detection rule. The postinstall never fails the package (a failed
+# postinst blocks every later apt run), so this is where a host whose
+# enrolment did not happen goes red.
+- name: The agent is enrolled
+  ansible.builtin.command: dssone-agent status
+  register: dssone_status
+  changed_when: false
+  failed_when: "'device_id:' not in dssone_status.stdout"
+  when: not ansible_check_mode
+
+- name: The agent service is running
+  ansible.builtin.systemd:
+    name: DataspaceDLPAgent
+    state: started
+    enabled: true
+  when: not ansible_check_mode
+
+- name: Remove the enrolment code from disk
+  ansible.builtin.file:
+    path: /etc/dssone/agent.env
+    state: absent
+  when: dssone_remove_env_after_enrol | bool

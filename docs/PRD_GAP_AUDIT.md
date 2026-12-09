@@ -24,13 +24,19 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 | Part M / Rule 15 | Inline enforcement on Windows and macOS (shims built, signed, loaded); Part M matrix should say "monitor" until then |
 | 37 True file type | Content-based type is detected (`extract/disguise.go`) but there is no file-type policy condition |
 | 38 Privacy | Reveal is one analyst, not four-eyes; no monitoring-scope exclusions; no hash-only evidence level; no DPDP records of processing |
-| 6 Patch record | CVEs, reboot requirement and declared recovery method are not in the signed package record |
+| ~~6 Patch record~~ | ~~CVEs, reboot requirement and declared recovery method are not in the signed package record~~ Closed (c1ba691b): see Closed below |
 | 33 Coverage | No active network discovery scan (passive ARP only); SCCM and DHCP only through CSV |
-| 34 Mass rollout | No PAC proxy support; no Ansible |
+| ~~34 Mass rollout~~ | ~~No PAC proxy support; no Ansible~~ Closed (7123aeb1, 75dd5ec7): see Closed below |
 | ~~50 Event envelope~~ | ~~Missing correlation ID, severity, source component, OS, provenance~~ Closed: see below |
 | Rule 21 / Part L | CPU and RSS budgets not gated in CI; NFR constants differ from Part L |
 | Rule 22 | AV/EDR coexistence not tested automatically; no published exclusion lists |
 | Rule 3 | Offline buffer is 500 MB but has no 7-day guarantee; low-priority events can be dropped when full |
+
+### Closed
+
+- **6 Patch record** (c1ba691b). Manifest schema 2 signs `cves`, `reboot` (none / may / always / unknown) and `recovery` {method, limitations} per package; schema 1 bundles still verify and show their recovery as "not declared". Acquisition fills them from MSRC (CVEs, RestartRequired), the Update Catalog (reboot behaviour), winget return codes and Linux package names; the build fills the rest from the kind. Stored by intake (migration 0460), returned by the API, shown in the approval queue and its confirmation (Rule 6), used to block rollbacks a bundle does not declare, to warn when a restart-needing package meets reboot policy "never", and in compliance for installed patches awaiting a pending restart. Left out: the agent does not yet report reboot needs per package, and non-Microsoft sources rarely state a reboot requirement (shown as unknown).
+- **34 PAC proxy** (7123aeb1). `-proxy pac:<url>` or `wpad`, plus the Windows WinHTTP / AutoConfigURL and macOS `scutil` auto-config; pure-Go sandboxed PAC evaluator; fallbacks probed in order; DIRECT then the static proxy when the PAC is unavailable. Left out: DHCP-based WPAD (option 252) and per-user (HKCU) PAC settings.
+- **34 Ansible** (75dd5ec7). `deploy/ansible` role and playbook install the .deb/.rpm and enrol idempotently from a vaulted variable; `deploy/ansible_test.go` validates the YAML, required variables and secret handling. Not run against a live fleet.
 
 ## P1 gaps
 

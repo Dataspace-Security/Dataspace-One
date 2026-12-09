@@ -1,0 +1,17 @@
+---
+galaxy_info:
+  role_name: dssone_agent
+  author: Dataspace
+  description: Install and enrol the Dataspace One (DSS ONE) Linux agent from its .deb or .rpm
+  license: Proprietary
+  min_ansible_version: "2.12"
+  platforms:
+    - name: Ubuntu
+      versions: [all]
+    - name: Debian
+      versions: [all]
+    - name: EL
+      versions: [all]
+    - name: Fedora
+      versions: [all]
+dependencies: []

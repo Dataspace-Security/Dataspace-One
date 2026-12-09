@@ -19,7 +19,18 @@ import (
 const packageCols = `id, package_id, bundle_id, title, vendor, kind, version, kb, product_code, severity, release_date,
 	supersedes, applicability, file_name, size, sha256, source_url, vendor_signature, quarantine_path,
 	state, state_reason, state_by, state_at, created_at, superseded_by, package_name, prerequisites, expected_ubr, exe, formats,
-	classification`
+	classification, cves, reboot, recovery`
+
+// recordColumns are the patch record values for the cves, reboot and
+// recovery columns (0460): the signed manifest's, or the "not declared"
+// defaults for a schema 1 package.
+func recordColumns(p manifest.Package) (cves []byte, reboot, recovery string) {
+	cves = mustJSON(nonNil(manifest.NormalizeCVEs(p.CVEs)))
+	if p.Recovery != nil {
+		recovery = string(mustJSON(p.Recovery))
+	}
+	return cves, p.Reboot, recovery
+}
 
 // packageFormats is the formats column: the manifest's app-format blocks.
 type packageFormats struct {
@@ -54,11 +65,11 @@ func exeJSON(e *manifest.ExeInstall) string {
 
 func scanPackage(sc interface{ Scan(...any) error }) (Package, error) {
 	var p Package
-	var sup, app, vs, prq, exe, formats string
+	var sup, app, vs, prq, exe, formats, cves, recovery string
 	err := sc.Scan(&p.ID, &p.PackageID, &p.BundleID, &p.Title, &p.Vendor, &p.Kind, &p.Version, &p.KB, &p.ProductCode,
 		&p.Severity, &p.ReleaseDate, &sup, &app, &p.FileName, &p.Size, &p.SHA256, &p.SourceURL, &vs, &p.QuarantinePath,
 		&p.State, &p.StateReason, &p.StateBy, &p.StateAt, &p.CreatedAt, &p.SupersededBy, &p.PackageName, &prq,
-		&p.ExpectedUBR, &exe, &formats, &p.Classification)
+		&p.ExpectedUBR, &exe, &formats, &p.Classification, &cves, &p.Reboot, &recovery)
 	if err != nil {
 		return p, err
 	}
@@ -89,8 +100,35 @@ func scanPackage(sc interface{ Scan(...any) error }) (Package, error) {
 	p.Supersedes = nonNil(p.Supersedes)
 	json.Unmarshal([]byte(prq), &p.Prerequisites)
 	p.Prerequisites = nonNil(p.Prerequisites)
+	fillRecord(&p, cves, recovery)
 	p.RollbackUnsupported = RollbackUnsupported(p)
 	return p, nil
+}
+
+// fillRecord sets the patch record fields of a scanned package: the signed
+// values when the bundle declared them, otherwise reboot "unknown" and the
+// recovery the agent can perform, marked as not declared (Rule 6: the
+// approver is told it was not declared rather than shown a guess as fact).
+func fillRecord(p *Package, cves, recovery string) {
+	_ = json.Unmarshal([]byte(cves), &p.CVEs)
+	p.CVEs = nonNil(p.CVEs)
+	if p.Reboot == "" {
+		p.Reboot = manifest.RebootUnknown
+	}
+	var declared manifest.Recovery
+	if recovery != "" && json.Unmarshal([]byte(recovery), &declared) == nil && declared.Method != "" {
+		p.Recovery, p.RecoveryDeclared = declared, true
+		return
+	}
+	mp := manifest.Package{Kind: p.Kind, Exe: p.Exe, Portable: p.Portable, Msix: p.Msix, Firmware: p.Firmware}
+	p.Recovery = manifest.DefaultRecovery(&mp)
+	if p.Recovery.Method == manifest.RecoveryUninstall {
+		if why := RollbackUnsupported(*p); why != "" {
+			// The server knows more than the kind (no KB, no product
+			// code): never present an uninstall it would refuse.
+			p.Recovery = manifest.Recovery{Method: manifest.RecoveryNone, Limitations: "Rollback is not possible: " + why + "."}
+		}
+	}
 }
 
 // getPackage loads one package (no approvals filled) inside the caller's tx.
@@ -285,7 +323,8 @@ func (s *Service) SetPackageState(ctx context.Context, tenantID uuid.UUID, actor
 			have := len(p.Approvals) + 1
 			if have < p.ApprovalsRequired {
 				if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: "package.approval_recorded", ObjectType: "package", ObjectID: id, PackageID: id,
-					Details: map[string]any{"reason": reason, "approvals": have, "required": p.ApprovalsRequired, "severity": p.Severity}}); err != nil {
+					Details: map[string]any{"reason": reason, "approvals": have, "required": p.ApprovalsRequired, "severity": p.Severity,
+						"recovery": p.Recovery.Method, "recovery_declared": p.RecoveryDeclared, "reboot": p.Reboot}}); err != nil {
 					return err
 				}
 				out, err = s.loadPackage(ctx, tx, id)
@@ -302,8 +341,14 @@ func (s *Service) SetPackageState(ctx context.Context, tenantID uuid.UUID, actor
 			where package_id = $1`, id, to, reason, actor, s.nowStr()); err != nil {
 			return err
 		}
+		details := map[string]any{"from": from, "to": to, "reason": reason, "sha256": p.SHA256}
+		if action == "approve" {
+			// What the approver was shown (Rule 6): the recovery, whether the
+			// bundle declared it, and the reboot requirement.
+			details["recovery"], details["recovery_declared"], details["reboot"] = p.Recovery.Method, p.RecoveryDeclared, p.Reboot
+		}
 		if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: "package." + to, ObjectType: "package", ObjectID: id, PackageID: id,
-			Details: map[string]any{"from": from, "to": to, "reason": reason, "sha256": p.SHA256}}); err != nil {
+			Details: details}); err != nil {
 			return err
 		}
 		if action == "revoke" {

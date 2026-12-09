@@ -19,7 +19,10 @@ import (
 	"time"
 )
 
-const SchemaVersion = 1
+// SchemaVersion is the schema new bundles are built with. Schema 2 adds the
+// patch record (cves, reboot, recovery; record.go). Schema 1
+// (SchemaVersionLegacy) is still accepted.
+const SchemaVersion = 2
 
 type Applicability struct {
 	OS       string `json:"os"`
@@ -106,6 +109,12 @@ type Package struct {
 	// repair deployment runs the payload with that argv instead of the
 	// kind's default (msiexec /fa, or re-running the installer).
 	Repair *AppRepair `json:"repair,omitempty"`
+
+	// The patch record (schema 2 only; record.go). CVEs the package fixes,
+	// whether installing it restarts the machine, and how it is undone.
+	CVEs     []string  `json:"cves,omitempty"`
+	Reboot   string    `json:"reboot,omitempty"`
+	Recovery *Recovery `json:"recovery,omitempty"`
 }
 
 type Manifest struct {
@@ -165,8 +174,8 @@ func (m *Manifest) ValidateSchema(now time.Time) error {
 	var errs []string
 	add := func(f string, a ...any) { errs = append(errs, fmt.Sprintf(f, a...)) }
 
-	if m.SchemaVersion != SchemaVersion {
-		add("schema_version must be %d", SchemaVersion)
+	if m.SchemaVersion != SchemaVersion && m.SchemaVersion != SchemaVersionLegacy {
+		add("schema_version must be %d or %d", SchemaVersionLegacy, SchemaVersion)
 	}
 	if !idRe.MatchString(m.BundleID) {
 		add("bundle_id invalid")
@@ -278,6 +287,7 @@ func (m *Manifest) ValidateSchema(now time.Time) error {
 			add("%s: %v", pfx, err)
 		}
 		validateAppRepair(&p, pfx, add)
+		validateRecord(&p, m.SchemaVersion, pfx, add)
 		if err := formatBlockMisuse(&p); err != nil {
 			add("%s: %v", pfx, err)
 		} else if p.Archive != nil {
