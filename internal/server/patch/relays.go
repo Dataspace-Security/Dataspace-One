@@ -105,6 +105,11 @@ func (s *Service) RelayObject(ctx context.Context, tenantID, relayID uuid.UUID, 
 	if err != nil {
 		return "", nil, info, err
 	}
+	// Vendor first, as for every device: the gateway fetches the vendor's
+	// address itself rather than through this server.
+	if agentSourceURL(p.SourceURL) {
+		return p.SourceURL, nil, info, nil
+	}
 	rp, rerr := s.repoForChecked(ctx, tenantID)
 	if rerr != nil {
 		return "", nil, info, rerr

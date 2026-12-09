@@ -169,12 +169,15 @@ func (s *Service) AuthorizeDownload(ctx context.Context, tenantID, deviceID uuid
 		if err := tx.QueryRow(ctx, `select ring_mode from patch_deployments where deployment_id = $1`, deploymentID).Scan(&ringMode); err != nil {
 			return err
 		}
-		// A rollout that is not a fleet keeps the bytes off the server when
-		// the approved package already has an https address. The agent
-		// downloads that address and checks it against the signed ticket.
-		// A fleet rollout keeps one copy on disk and streams it; the server
-		// process does not hold a copy per device.
-		if ringMode != "fleet" && agentSourceURL(p.SourceURL) {
+		// Vendor first, for every rollout: an approved package with an https
+		// address is downloaded by each endpoint from there (or from its
+		// site's relay or a neighbour), never through this server, which
+		// would not scale to a fleet. The agent checks the bytes against the
+		// signed ticket. Only a package with no vendor address (imported,
+		// offline) comes from the object store, by presigned link, and only
+		// where the store cannot presign, streamed as a last resort.
+		_ = ringMode
+		if agentSourceURL(p.SourceURL) {
 			grant.Mode, grant.URL = GrantAgent, p.SourceURL
 		} else if rp == nil {
 			return ErrObjectsNotConfigured
@@ -276,7 +279,8 @@ func (s *Service) OpenContent(ctx context.Context, tenantID, deviceID uuid.UUID,
 	if err != nil {
 		return nil, objstore.ObjectInfo{}, "", err
 	}
-	if ringMode != "fleet" && agentSourceURL(p.SourceURL) {
+	_ = ringMode
+	if agentSourceURL(p.SourceURL) {
 		return nil, objstore.ObjectInfo{}, "", errf(ErrForbidden, "this package is downloaded by the agent from its approved address")
 	}
 
