@@ -277,10 +277,18 @@ function OptionsSummary({ cap }: { cap: Capability }) {
     const o = retrievalOptions(cap.options);
     text = `Up to ${o.max_mb} MB, kept ${o.keep_days} days. ${o.notify_employee ? "Asked to show a notice: on Windows one is shown on the device, elsewhere none yet (no desktop notifier)." : "No notice is shown on the device."}`;
   } else if (cap.name === "app_control") {
+    const o = appControlOptions(cap.options);
     text =
-      (cap.options as { mode?: string } | undefined)?.mode === "enforce"
-        ? "Enforce: listed applications are stopped when they start (Linux). Rules are under Settings → App control."
-        : "Audit: listed applications are recorded when they start, not stopped. Rules are under Settings → App control.";
+      (o.mode === "enforce"
+        ? "Enforce: disallowed programs are stopped before they run on Linux, and terminated just after they start on Windows and macOS."
+        : o.mode === "learning"
+          ? "Learning: every program that runs is recorded; nothing is stopped."
+          : "Audit: disallowed programs are recorded when they start, not stopped.") +
+      (o.list === "allow" ? " Allow list: only allowed programs and the operating system's own may run." : " Block list.") +
+      (o.windows_native
+        ? ` Windows ${o.windows_native === "auto" ? "AppLocker or WDAC" : o.windows_native === "wdac" ? "WDAC" : "AppLocker"} policy applied (audit until enforce).`
+        : "") +
+      " Rules are under Settings → App control.";
   } else if (cap.name === "network_scan") {
     const o = networkScanOptions(cap.options);
     text = `Each scanner runs every ${o.interval_hours} hours at up to ${o.rate_per_second} probes a second. Scanner devices are chosen under Devices, Coverage.`;
@@ -293,6 +301,17 @@ function OptionsSummary({ cap }: { cap: Capability }) {
   return text ? (
     <p className="mt-1 text-[12.5px] text-muted-foreground">{text}</p>
   ) : null;
+}
+
+type AppControlOptions = { mode: string; list: string; windows_native: string };
+
+function appControlOptions(raw: unknown): AppControlOptions {
+  const o = (raw ?? {}) as Partial<AppControlOptions>;
+  return {
+    mode: o.mode === "enforce" || o.mode === "learning" ? o.mode : "audit",
+    list: o.list === "allow" ? "allow" : "block",
+    windows_native: ["auto", "applocker", "wdac"].includes(o.windows_native ?? "") ? (o.windows_native as string) : "",
+  };
 }
 
 function OptionsEditor({
@@ -316,9 +335,7 @@ function OptionsEditor({
     fimOptions(cap.options).extra_paths.join("\n"),
   );
   const fim: FimOptions = { extra_paths: lines(fimText) };
-  const [appMode, setAppMode] = useState<string>(
-    () => ((cap.options as { mode?: string } | undefined)?.mode === "enforce" ? "enforce" : "audit"),
-  );
+  const [app, setApp] = useState<AppControlOptions>(() => appControlOptions(cap.options));
 
   const [scan, setScan] = useState<NetworkScanOptions>(() =>
     networkScanOptions(cap.options),
@@ -336,7 +353,7 @@ function OptionsEditor({
         : fimProblem(fim);
   const value: Record<string, unknown> =
     cap.name === "app_control"
-      ? { mode: appMode }
+      ? { ...app }
       : cap.name === "network_scan"
       ? { ...scan }
       : cap.name === "device_isolation"
@@ -482,13 +499,36 @@ function OptionsEditor({
           </label>
         </>
       ) : cap.name === "app_control" ? (
-        <label>
-          Mode{" "}
-          <select aria-label="App control mode" value={appMode} onChange={(e) => setAppMode(e.target.value)}>
-            <option value="audit">Audit: record only</option>
-            <option value="enforce">Enforce: stop listed applications</option>
-          </select>
-        </label>
+        <>
+          <label>
+            Mode{" "}
+            <select aria-label="App control mode" value={app.mode} onChange={(e) => setApp({ ...app, mode: e.target.value })}>
+              <option value="learning">Learning: record everything that runs</option>
+              <option value="audit">Audit: record what would be stopped</option>
+              <option value="enforce">Enforce: stop disallowed programs</option>
+            </select>
+          </label>
+          <label>
+            List{" "}
+            <select aria-label="App control list" value={app.list} onChange={(e) => setApp({ ...app, list: e.target.value })}>
+              <option value="block">Block list: stop what is listed</option>
+              <option value="allow">Allow list: stop what is not allowed</option>
+            </select>
+          </label>
+          <label>
+            Windows policy{" "}
+            <select
+              aria-label="Windows native policy"
+              value={app.windows_native}
+              onChange={(e) => setApp({ ...app, windows_native: e.target.value })}
+            >
+              <option value="">None: terminate after launch only</option>
+              <option value="auto">Automatic: AppLocker where the edition supports it, otherwise WDAC</option>
+              <option value="applocker">AppLocker (Enterprise, Education, Server)</option>
+              <option value="wdac">WDAC (block lists only)</option>
+            </select>
+          </label>
+        </>
       ) : cap.name === "file_retrieval" ? (
         <>
           <Switch

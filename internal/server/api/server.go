@@ -834,6 +834,12 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/encrypted-files/open", s.authenticated(s.handleRecoverFile))
 	s.mux.Handle("POST /api/v1/app-control/rules", s.authenticated(s.handleAddAppRule))
 	s.mux.Handle("DELETE /api/v1/app-control/rules/{id}", s.authenticated(s.handleDeleteAppRule))
+	s.mux.Handle("GET /api/v1/app-control/learning", s.authenticated(s.handleAppLearning))
+	s.mux.Handle("GET /api/v1/app-control/launches", s.authenticated(s.handleAppLaunches))
+	s.mux.Handle("GET /api/v1/app-control/local-admins", s.authenticated(s.handleLocalAdmins))
+	s.mux.Handle("GET /api/v1/app-control/status", s.authenticated(s.handleAppControlStatus))
+	s.mux.Handle("GET /api/v1/app-control/unauthorized-software", s.authenticated(s.handleUnauthorizedSoftware))
+	s.mux.Handle("POST /api/v1/app-control/authorizations", s.authenticated(s.handleCreateAppAuthorization))
 	s.mux.Handle("POST /api/v1/devices/{id}/reinstate", s.authenticated(s.handleReinstateDevice))
 	s.mux.Handle("POST /api/v1/devices/{id}/revoke-certificates", s.authenticated(s.handleRevokeDeviceCertificates))
 
