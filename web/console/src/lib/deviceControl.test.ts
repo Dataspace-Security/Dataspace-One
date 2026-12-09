@@ -262,8 +262,9 @@ describe("enforcedOn", () => {
       match: { kind: "class", class: "printer" },
       action: "block",
     });
-    expect(on.windows.outcome).toBe("recorded");
-    expect(on.linux.outcome).toBe("none");
+    expect(on.windows.outcome).toBe("enforced");
+    expect(on.macos.outcome).toBe("enforced");
+    expect(on.linux.outcome).toBe("enforced");
   });
 });
 

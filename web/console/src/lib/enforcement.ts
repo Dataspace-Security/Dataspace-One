@@ -15,15 +15,15 @@
  *   warning, a reason prompt. Where it cannot, a Warn or a Justify is
  *   recorded and nobody is shown anything.
  *
- * The rows follow the agent as built (internal/agent): the browser extension
- * on every system; on Windows the file, removable-volume, share, clipboard
- * and print collectors, which record only until the signed driver ships; on
- * Linux the fanotify enforcer, which blocks opens on removable and network
- * mounts; no macOS agent. Email is the extension in webmail plus the
- * Outlook add-in; cloud sync is the file watcher on the sync clients'
- * folders; code push is the git pre-push hook. Channels nothing reports yet
- * (archive, screenshot) say so rather than look covered.
+ * The levels are not written here: they come from the support matrix
+ * (internal/capabilities, the same table docs/SUPPORT_MATRIX.md is generated
+ * from), so the console and the document cannot disagree. Only the words
+ * are here. Windows and macOS are user mode -- the agent service and the
+ * session helper -- because the kernel shims are built but not signed or
+ * loaded.
  */
+
+import { CHANNEL_SUPPORT, type SupportLevel } from "./supportMatrix.generated";
 
 export type OS = "windows" | "macos" | "linux";
 
@@ -40,6 +40,9 @@ export interface Reach {
   sees: boolean;
   stops: boolean;
   asks: boolean;
+  /** The endpoint can hold the operation while an approver decides (an
+   *  approve verdict): the browser, and the print gate's held job. */
+  holds?: boolean;
 }
 
 export interface ChannelEnforcement {
@@ -55,155 +58,142 @@ export interface ChannelEnforcement {
 }
 
 const NONE: Reach = { sees: false, stops: false, asks: false };
-const RECORDS: Reach = { sees: true, stops: false, asks: false };
-const STOPS: Reach = { sees: true, stops: true, asks: false };
-const EXTENSION: Reach = { sees: true, stops: true, asks: true };
-const FLAGS: Reach = { sees: true, stops: false, asks: true };
-const HOOK: Reach = { sees: true, stops: true, asks: true };
+
+/**
+ * A channel's reach on each system, from the support matrix the agent's
+ * capabilities are written down in (internal/capabilities, generated into
+ * supportMatrix.generated.ts): enforce stops, monitor sees, absent is not
+ * available. A channel the matrix does not list is not available anywhere.
+ */
+/** Where an approve verdict holds the operation (the server's
+ *  approvalSafeChannels). */
+const HOLD_CHANNELS = new Set(["browser_upload", "ai_prompt", "print"]);
+
+export function levels(channel: string): Record<OS, Reach> {
+  const s = CHANNEL_SUPPORT[channel];
+  const reach = (l: SupportLevel | undefined): Reach =>
+    !s || !l || l === "absent"
+      ? NONE
+      : {
+          sees: true,
+          stops: l === "enforce",
+          asks: s.asks,
+          holds: l === "enforce" && HOLD_CHANNELS.has(channel),
+        };
+  return {
+    windows: reach(s?.windows),
+    macos: reach(s?.macos),
+    linux: reach(s?.linux),
+  };
+}
 
 export const ENFORCEMENT: readonly ChannelEnforcement[] = [
   {
     channel: "browser_upload",
     what: "Upload or paste in the browser",
-    windows: EXTENSION,
-    macos: EXTENSION,
-    linux: EXTENSION,
+    ...levels("browser_upload"),
     note: "Through the DSS ONE browser extension: block, warn, ask for a reason, or redact.",
   },
   {
     channel: "ai_prompt",
     what: "AI assistant prompts",
-    windows: EXTENSION,
-    macos: EXTENSION,
-    linux: EXTENSION,
+    ...levels("ai_prompt"),
     note: "Through the browser extension, in the assistants it watches: block, warn, ask for a reason, or redact.",
   },
   {
     channel: "ai_response",
     what: "AI assistant replies",
-    windows: FLAGS,
-    macos: FLAGS,
-    linux: FLAGS,
+    ...levels("ai_response"),
     note: "The reply has already appeared when it is seen: it can be flagged to the person and recorded, never stopped.",
   },
   {
     channel: "usb",
     what: "Copy to USB storage",
-    windows: RECORDS,
-    macos: NONE,
-    linux: STOPS,
+    ...levels("usb"),
     note: "Linux blocks through the kernel's own file-access hook. Windows records the copy; blocking needs the signed file-system driver.",
   },
   {
     channel: "network_share",
     what: "Copy to a network share",
-    windows: RECORDS,
-    macos: NONE,
-    linux: STOPS,
+    ...levels("network_share"),
     note: "Linux blocks opens on mounted network shares through the same hook as USB. Windows records.",
   },
   {
     channel: "print",
     what: "Print",
-    windows: RECORDS,
-    macos: NONE,
-    linux: NONE,
-    note: "Windows records the job: who printed, and the classification when one matched. The page is stamped only when a loaded print-path plugin ACKs; without that plugin the page is not stamped. A block is recorded and the job still prints. macOS and Linux do not see print jobs.",
+    ...levels("print"),
+    note: "The print gate holds each job until it is decided, on every system: the Windows spooler pauses it, and on Linux and macOS CUPS holds it while a print policy is active. Block cancels the job; approve keeps it held until an approver answers. Printer allow and block lists, pages per job and per day, and per-person rules work everywhere. A watermark is drawn only on CUPS PostScript and plain-text jobs; a PDF job is not stamped, and on Windows the page is not stamped until the print-path plugin is built. Print to PDF or XPS: the file written is decided as a file created on the device. A job printed before the hold lands is decided as it prints and cancelled late. Runs when a policy names this channel.",
   },
   {
     channel: "clipboard",
     what: "Clipboard",
-    windows: STOPS,
-    macos: STOPS,
-    linux: STOPS,
+    ...levels("clipboard"),
     note: "A helper in each person's session checks every text copy; Block clears the clipboard (unless something newer was copied) and tells them why. A paste in the moment before the answer gets through, and is recorded. Linux needs xclip, xsel or wl-clipboard (the package recommends them). A copy in a desktop AI app is recorded as an AI prompt, except on a Wayland desktop with no X display, which does not say which app is in front. Pasting into a web page is also the browser extension, which can stop the paste itself.",
   },
   {
     channel: "file",
     what: "Save a file in watched folders",
-    windows: RECORDS,
-    macos: NONE,
-    linux: RECORDS,
+    ...levels("file"),
     note: "Files in the watched folders are scanned after they are written, so a rule here records; it cannot stop the write.",
   },
   {
     channel: "fim",
     what: "Changes to protected system files",
-    windows: RECORDS,
-    macos: NONE,
-    linux: RECORDS,
+    ...levels("fim"),
     note: "A tripwire on the files you list: the change is recorded after it happens.",
   },
   {
     channel: "email",
     what: "Email: webmail and Outlook",
-    windows: EXTENSION,
-    macos: EXTENSION,
-    linux: EXTENSION,
+    ...levels("email"),
     note: "Gmail and Outlook on the web through the browser extension, desktop Outlook through the DSS ONE Outlook add-in: block, warn, or ask for a reason before it sends. Other mail clients are not seen.",
   },
   {
     channel: "cloud_sync",
     what: "Cloud-sync folders",
-    windows: RECORDS,
-    macos: RECORDS,
-    linux: RECORDS,
+    ...levels("cloud_sync"),
     note: "Files saved into OneDrive, Google Drive, Dropbox or iCloud Drive folders are scanned after they are written, before the sync client uploads them: a rule here records, it cannot stop the write. Linux has Dropbox only.",
   },
   {
     channel: "code_push",
     what: "git push",
-    windows: HOOK,
-    macos: HOOK,
-    linux: HOOK,
+    ...levels("code_push"),
     note: "Through a system-wide git pre-push hook: block, warn in the terminal, or ask for a reason. A push with --no-verify, or from a repository that sets its own core.hooksPath, is not seen; nor is code sent to an AI tool outside the browser.",
   },
   {
     channel: "archive",
     what: "Archives",
-    windows: NONE,
-    macos: NONE,
-    linux: NONE,
+    ...levels("archive"),
     note: "Nothing reports this channel yet.",
   },
   {
     channel: "screenshot",
     what: "Screenshots",
-    windows: NONE,
-    macos: NONE,
-    linux: RECORDS,
-    note: "On Linux, a screenshot a screenshot tool saves (GNOME, KDE Spectacle, Flameshot, grim and others) is read with OCR once saved; Block moves it into the device's quarantine vault. The capture itself is not prevented, and an image only copied to the clipboard is not seen. Runs when a policy names this channel.",
+    ...levels("screenshot"),
+    note: "A saved screenshot is read with OCR once saved and Block moves it into the device's quarantine vault: Linux through fanotify (any screenshot tool), Windows from the Screenshots and Captures folders, macOS from the screencapture location. An image copied to the clipboard (Print Screen) is cleared on Block. Capture tools starting are recorded on Windows and macOS, and macOS apps holding the screen-recording permission. The capture itself is never prevented. A policy here can also draw a watermark across the screen. Runs when a policy names this channel.",
   },
   {
     channel: "bluetooth",
     what: "Bluetooth file transfer",
-    windows: RECORDS,
-    macos: RECORDS,
-    linux: STOPS,
+    ...levels("bluetooth"),
     note: "On Linux, a file a Bluetooth sender (obexd, the GNOME and blueman send dialogs) opens to send is checked before it is read; Block stops the transfer. On Windows (the Bluetooth File Transfer wizard) and macOS (Bluetooth File Exchange, AirDrop) the file the sender holds open is sampled every two seconds and recorded; a Block is recorded and the transfer goes ahead, and a very quick send can be missed. Runs when a policy names this channel.",
   },
   {
     channel: "messaging",
     what: "Messaging apps",
-    windows: RECORDS,
-    macos: RECORDS,
-    linux: STOPS,
+    ...levels("messaging"),
     note: "On Linux, a file Slack, Teams, Discord, Signal, Telegram, WhatsApp, Zoom and similar desktop apps open to upload is checked before it is read; Block stops the upload. On Windows and macOS the files those apps hold open are sampled every two seconds and recorded; a Block is recorded and the upload goes ahead, and a very quick read can be missed. Text typed or pasted into them is not seen. Runs when a policy names this channel.",
   },
   {
     channel: "rdp",
     what: "Remote Desktop",
-    windows: RECORDS,
-    macos: RECORDS,
-    linux: STOPS,
-    note: "A local file a Remote Desktop client (mstsc, the Windows App, FreeRDP, Remmina) reads for the remote session -- a redirected drive or a pasted file -- is checked before it is read on Linux, where Block stops it, and sampled and recorded on Windows and macOS. On a Windows host, a copy to \\\\tsclient is sampled and recorded. Runs when a policy names this channel.",
+    ...levels("rdp"),
+    note: "A paste into a Remote Desktop session is decided when focus moves to the client, and Block clears the clipboard first, on every system; on a Windows host, a copy inside the session is cleared before the client can paste it. A local file the RDP client (mstsc, the Windows App, FreeRDP, Remmina) reads for a redirected drive is checked before it is read on Linux, where Block stops it, and sampled and recorded on Windows and macOS; a copy to \\\\tsclient on a Windows host is recorded. Runs when a policy names this channel.",
   },
   {
     channel: "file_transfer",
     what: "File transfer (FTP/SFTP)",
-    windows: RECORDS,
-    macos: RECORDS,
-    linux: STOPS,
+    ...levels("file_transfer"),
     note: "A file FileZilla, WinSCP, sftp, scp, lftp, Cyberduck and similar clients open to send is checked before it is read on Linux, where Block stops the transfer, and sampled and recorded on Windows and macOS. Runs when a policy names this channel.",
   },
 ];
@@ -295,6 +285,7 @@ export function outcome(reach: Reach, verdict: string): Outcome {
       return "enforced";
     case "warn":
     case "ask":
+      if (verdict === "approve" && reach.holds) return "enforced";
       return reach.asks ? "enforced" : "recorded";
     case "stop":
       return reach.stops ? "enforced" : "recorded";

@@ -243,7 +243,7 @@ describe("Device 360", () => {
       "Email: webmail and OutlookCan block",
       "Cloud sync foldersRecords only",
       "USB storageRecords only",
-      "PrintRecords only",
+      "PrintCan block",
     ]);
     // The Details card moved to the Agent tab.
     expect(screen.queryByText("Machine id", { selector: "dt" })).toBeNull();
