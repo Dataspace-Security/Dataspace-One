@@ -751,7 +751,8 @@ func SoakWords(d time.Duration) string {
 
 // RingName is the operator-facing label for a ring.
 //
-// A name only: the 1/10/50% figures are cutoffs on a hash of the device id
+// A name only: the ring sizes (1/10/50% unless the tenant set its own, 0415)
+// are cutoffs on a hash of the device id
 // (store.ringCutoffs), not each ring's share of a fleet, which with a small
 // fleet can be far from them. The console shows the real share beside it.
 func RingName(ring int16) string {
@@ -784,9 +785,13 @@ func (s *Service) AssignRings(ctx context.Context, tenantID uuid.UUID) (int, err
 		return 0, err
 	}
 
+	sizes, err := s.db.RingSizesOf(ctx, tenantID)
+	if err != nil {
+		return 0, err
+	}
 	assigned := 0
 	for _, d := range devices {
-		if err := s.db.SetDerivedRing(ctx, tenantID, d.ID, store.RingFor(d.ID)); err != nil {
+		if err := s.db.SetDerivedRing(ctx, tenantID, d.ID, store.RingForSizes(d.ID, sizes)); err != nil {
 			continue
 		}
 		assigned++

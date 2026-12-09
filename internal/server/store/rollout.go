@@ -2,8 +2,6 @@ package store
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/binary"
 	"errors"
 	"fmt"
 	"strings"
@@ -23,35 +21,17 @@ const (
 	MaxRing      = RingGeneral
 )
 
-// ringCutoffs are the cumulative shares of the fleet each derived ring covers.
-//
-// A device's position is a stable hash of its id, so ring membership does not
-// change between rollouts. That stability is the point: a canary of a hundred
-// randomly reshuffled machines tells you nothing, because a clean result may
-// just mean this time it missed the ones that break.
-var ringCutoffs = []struct {
-	ring   int16
-	cutoff float64
-}{
-	{RingCanary, 0.01},
-	{RingEarly, 0.10},
-	{RingBroad, 0.50},
-	{RingGeneral, 1.00},
-}
+// The derived rings' shares of the fleet are cumulative cutoffs on a stable
+// hash of the device id: DefaultRingSizes (1, 10, 50%), or a tenant's own
+// (0415, ring_sizes.go). A device's position never changes between
+// rollouts. That stability is the point: a canary of a hundred randomly
+// reshuffled machines tells you nothing, because a clean result may just
+// mean this time it missed the ones that break.
 
-// RingFor assigns a device to a ring from its id.
+// RingFor assigns a device to a ring from its id, with the default sizes.
+// A tenant that set its own (0415) uses RingForSizes.
 func RingFor(deviceID uuid.UUID) int16 {
-	sum := sha256.Sum256(append([]byte("dlp-rollout-ring:"), deviceID[:]...))
-	// Top 52 bits, so the division lands cleanly in a float64.
-	n := binary.BigEndian.Uint64(sum[:8]) >> 12
-	position := float64(n) / float64(uint64(1)<<52)
-
-	for _, c := range ringCutoffs {
-		if position < c.cutoff {
-			return c.ring
-		}
-	}
-	return RingGeneral
+	return RingForSizes(deviceID, DefaultRingSizes)
 }
 
 var ErrNoRollout = errors.New("store: no rollout for that bundle")
@@ -870,8 +850,9 @@ func (db *DB) RingCounts(ctx context.Context, tenantID uuid.UUID) ([]RingCount, 
 // promotion out of the pilot group quietly reshapes the ring distribution, and
 // the shares the promoter reasons about stop being true.
 func (db *DB) UnpinDeviceRing(ctx context.Context, tenantID, deviceID uuid.UUID) (int16, error) {
-	ring := RingFor(deviceID)
+	var ring int16
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		ring = RingForSizes(deviceID, ringSizesTx(ctx, tx, tenantID))
 		tag, err := tx.Exec(ctx, `
 			update devices set rollout_ring = $2, ring_pinned = false where id = $1`,
 			deviceID, ring)

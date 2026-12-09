@@ -47,6 +47,7 @@ import {
   type LucideIcon,
   Building2,
   Handshake,
+  Layers,
 } from "lucide-react";
 import type { OnboardingState } from "./api";
 
@@ -332,6 +333,15 @@ export const SECTIONS: readonly NavSection[] = [
         roles: ADMINS,
         group: "People & sign-in",
         hint: "Identity provider, allowed domains, two-step codes.",
+      },
+      {
+        // 0415: percentage rollout -- how much of the fleet each ring holds.
+        to: "/settings/ring-sizes",
+        label: "Ring sizes",
+        icon: Layers,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "What share of the fleet each rollout ring reaches.",
       },
       {
         // 0414: events the server refused, kept 30 days and replayable.

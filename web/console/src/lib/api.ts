@@ -2822,6 +2822,18 @@ export const api = {
       `/api/v1/partner-access/usage?partner=${encodeURIComponent(partnerID)}&month=${encodeURIComponent(month)}`,
     ),
 
+  // Percentage rollout (0415).
+  ringSizes: () =>
+    request<{
+      sizes: { canary_pct: number; early_pct: number; broad_pct: number };
+      defaults: { canary_pct: number; early_pct: number; broad_pct: number };
+    }>("/api/v1/rollout/ring-sizes"),
+  setRingSizes: (sizes: { canary_pct: number; early_pct: number; broad_pct: number }) =>
+    request<{ devices_moved: number }>("/api/v1/rollout/ring-sizes", {
+      method: "PUT",
+      body: JSON.stringify(sizes),
+    }),
+
   // Dead-letter store (0414): events the control plane refused.
   deadLetters: (reason = "") =>
     request<{ dead_letters: DeadLetter[]; by_reason: Record<string, number>; retention_days: number }>(
