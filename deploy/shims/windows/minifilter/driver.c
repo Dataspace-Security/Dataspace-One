@@ -14,6 +14,7 @@ static NTSTATUS FLTAPI DsPortConnect(
     _In_ ULONG SizeOfContext,
     _Outptr_result_maybenull_ PVOID *ConnectionPortCookie);
 static VOID FLTAPI DsPortDisconnect(_In_opt_ PVOID ConnectionCookie);
+static BOOLEAN IsLocalSystem(VOID);
 static NTSTATUS FLTAPI DsPortMessage(
     _In_opt_ PVOID PortCookie,
     _In_reads_bytes_opt_(InputBufferLength) PVOID InputBuffer,
@@ -28,6 +29,7 @@ static NTSTATUS FLTAPI DsPortMessage(
 #pragma alloc_text(PAGE, DsPortConnect)
 #pragma alloc_text(PAGE, DsPortDisconnect)
 #pragma alloc_text(PAGE, DsPortMessage)
+#pragma alloc_text(PAGE, IsLocalSystem)
 #endif
 
 static const FLT_CONTEXT_REGISTRATION DsContexts[] = {
