@@ -678,6 +678,11 @@ var (
 	hexTok    = regexp.MustCompile(`<([0-9A-Fa-f]*)>|\[([^\]]*)\]`)
 )
 
+// maxCMapEntries bounds one ToUnicode CMap. Each bfrange may name up to
+// 65,536 codes; without a total, a file with thousands of ranges builds a
+// map of hundreds of millions of entries.
+const maxCMapEntries = 1 << 17
+
 // parseCMap reads the bfchar and bfrange sections of a ToUnicode CMap.
 func parseCMap(data []byte) *cmap {
 	cm := &cmap{width: 2, m: map[int]string{}}
@@ -690,6 +695,9 @@ func parseCMap(data []byte) *cmap {
 	for _, sec := range bfchar.FindAllSubmatch(data, -1) {
 		toks := hexTok.FindAllSubmatch(sec[1], -1)
 		for i := 0; i+1 < len(toks); i += 2 {
+			if len(cm.m) >= maxCMapEntries {
+				return cm
+			}
 			cm.m[hexInt(toks[i][1])] = utf16Hex(toks[i+1][1])
 		}
 	}
@@ -703,6 +711,9 @@ func parseCMap(data []byte) *cmap {
 			if toks[i+2][2] != nil { // an array of destinations
 				dests := hexTok.FindAllSubmatch(toks[i+2][2], -1)
 				for k := 0; k < len(dests) && lo+k <= hi; k++ {
+					if len(cm.m) >= maxCMapEntries {
+						return cm
+					}
 					cm.m[lo+k] = utf16Hex(dests[k][1])
 				}
 				continue
@@ -712,6 +723,9 @@ func parseCMap(data []byte) *cmap {
 				continue
 			}
 			for c := lo; c <= hi; c++ {
+				if len(cm.m) >= maxCMapEntries {
+					return cm
+				}
 				r := append([]rune{}, base...)
 				r[len(r)-1] += rune(c - lo)
 				cm.m[c] = string(r)

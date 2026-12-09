@@ -18,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 )
 
 // Wire format.
@@ -212,9 +213,13 @@ func DecodeRequest(r io.Reader) (Request, error) {
 	}
 
 	req := Request{
-		ID:   binary.LittleEndian.Uint64(head[8:16]),
-		PID:  binary.LittleEndian.Uint32(head[16:20]),
-		Size: int64(binary.LittleEndian.Uint64(head[24:32])),
+		ID:  binary.LittleEndian.Uint64(head[8:16]),
+		PID: binary.LittleEndian.Uint32(head[16:20]),
+	}
+	// A size past int64 is no real file; read it as unknown (0) rather than
+	// let it wrap negative into the event.
+	if size := binary.LittleEndian.Uint64(head[24:32]); size <= math.MaxInt64 {
+		req.Size = int64(size)
 	}
 
 	// A newer driver may send fields we do not know about. Read all of them so
