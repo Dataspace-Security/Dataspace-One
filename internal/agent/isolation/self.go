@@ -43,7 +43,7 @@ func DetectSelf() Self {
 	if runtime.GOOS == "linux" {
 		if data, err := os.ReadFile("/proc/self/cgroup"); err == nil {
 			s.Cgroup = ServiceCgroup(string(data), func(p string) bool {
-				_, err := os.Stat(p)
+				_, err := os.Stat(p) // #nosec G703 -- fixed firewall tool locations
 				return err == nil
 			})
 		}

@@ -29,10 +29,10 @@ func installUser(d Definition) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { // #nosec G301 -- the per-user autostart directory, read by the desktop session
 		return fmt.Errorf("service: create %s: %w", filepath.Dir(path), err)
 	}
-	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil { // #nosec G306 -- an autostart entry, read by the desktop session
 		return fmt.Errorf("service: write %s: %w", path, err)
 	}
 	if out, err := exec.Command("systemctl", "--user", "daemon-reload").CombinedOutput(); err != nil {

@@ -58,7 +58,7 @@ func (a *Agent) shouldQuarantine(result decision.Result) bool {
 func (a *Agent) quarantineAndRecord(result decision.Result, what string) {
 	e, err := a.vault.Quarantine(result.Event.Object.Path, result.Event.Verdict.PolicyID, "")
 	if err == nil {
-		_ = os.WriteFile(e.OriginalPath+quarantine.NoteSuffix, []byte(quarantineNote(e, result.Message)), 0o644)
+		_ = os.WriteFile(e.OriginalPath+quarantine.NoteSuffix, []byte(quarantineNote(e, result.Message)), 0o644) // #nosec G306 -- the note left for the file's owner to read
 		result.Event.Verdict.QuarantineID = e.ID
 		a.log.Info("quarantined a file", "path", e.OriginalPath, "id", e.ID)
 	} else {

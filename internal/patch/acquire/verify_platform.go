@@ -25,7 +25,7 @@ type HostSignatureResult struct {
 type commandRunner func(ctx context.Context, env []string, name string, args ...string) ([]byte, error)
 
 func execHostCommand(ctx context.Context, env []string, name string, args ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- fixed platform signature tools with a downloaded file's path
 	if len(env) > 0 {
 		cmd.Env = append(cmd.Environ(), env...)
 	}

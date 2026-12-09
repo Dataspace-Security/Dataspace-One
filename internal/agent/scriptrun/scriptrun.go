@@ -337,7 +337,7 @@ func (r *Runner) step(ctx context.Context, job protocol.ScriptJob, name, body, w
 
 	runCtx, cancel := context.WithTimeout(ctx, job.Timeout())
 	defer cancel()
-	cmd := exec.CommandContext(runCtx, exe, args...)
+	cmd := exec.CommandContext(runCtx, exe, args...) // #nosec G204 -- running a library script is this package's purpose; it needs the capability switch and a signed grant
 	cmd.Dir = work
 	cmd.Env = r.Env(work)
 	stdout := &capped{max: protocol.ScriptStdoutCap}

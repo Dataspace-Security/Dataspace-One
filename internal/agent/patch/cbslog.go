@@ -79,7 +79,7 @@ func cbsLogPathFor() string {
 		return ""
 	}
 	p := filepath.Join(sysroot, "Logs", "CBS", "CBS.log")
-	if _, err := os.Stat(p); err != nil {
+	if _, err := os.Stat(p); err != nil { // #nosec G703 -- a fixed Windows servicing log path
 		return ""
 	}
 	return p

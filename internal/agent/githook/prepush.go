@@ -56,7 +56,7 @@ type Git func(args ...string) (string, error)
 // SystemGit is the git on PATH, in the current directory (git runs hooks at
 // the top of the work tree).
 func SystemGit(args ...string) (string, error) {
-	out, err := exec.Command("git", args...).Output()
+	out, err := exec.Command("git", args...).Output() // #nosec G204 -- git with arguments the hook builds from git's own input
 	return string(out), err
 }
 

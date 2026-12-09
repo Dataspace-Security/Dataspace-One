@@ -155,7 +155,7 @@ func runLicenseIssue(args []string) error {
 	}
 
 	if *out != "" {
-		if err := os.WriteFile(*out, []byte(token+"\n"), 0o644); err != nil {
+		if err := os.WriteFile(*out, []byte(token+"\n"), 0o644); err != nil { // #nosec G306 -- a signed licence token, public by design
 			return err
 		}
 		fmt.Fprintf(os.Stderr, "wrote %s\n", *out)

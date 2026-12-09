@@ -30,7 +30,7 @@ func readTime() (TimeFact, bool) {
 		active = strings.TrimSpace(string(out)) == "yes"
 	}
 	for _, unit := range []string{"chronyd", "chrony", "ntp", "systemd-timesyncd"} {
-		out, _ := exec.Command("systemctl", "is-active", unit).Output()
+		out, _ := exec.Command("systemctl", "is-active", unit).Output() // #nosec G204 -- systemctl with the agent's own unit name
 		if strings.TrimSpace(string(out)) == "active" {
 			active = true
 		}

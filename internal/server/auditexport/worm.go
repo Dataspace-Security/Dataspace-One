@@ -90,7 +90,7 @@ func LoadOrCreateKey(path string) (ed25519.PrivateKey, error) {
 		return nil, err
 	}
 	pubPath := strings.TrimSuffix(path, ".key") + ".pub"
-	return priv, os.WriteFile(pubPath, manifest.EncodePublic(pub), 0o644)
+	return priv, os.WriteFile(pubPath, manifest.EncodePublic(pub), 0o644) // #nosec G306 -- a public key, meant to be read
 }
 
 // ExportAll runs one export pass across all live tenants.
@@ -199,7 +199,7 @@ func (x *Exporter) ExportTenant(ctx context.Context, tenantID uuid.UUID) (Checkp
 
 	name := fmt.Sprintf("audit-%012d-%012d.jsonl", fromSeq+1, headSeq)
 	tmp := filepath.Join(tDir, name+".part")
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o640)
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o640) // #nosec G302 -- audit export files are group-readable for the archive operator, never secret
 	if err != nil {
 		return Checkpoint{}, err
 	}
@@ -262,7 +262,7 @@ func AppendCheckpointLine(path string, cp Checkpoint) error {
 	if err != nil {
 		return err
 	}
-	cf, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o640)
+	cf, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o640) // #nosec G302 -- audit export files are group-readable for the archive operator, never secret
 	if err != nil {
 		return err
 	}

@@ -536,7 +536,7 @@ func (m *Manager) writeStatusLocked(text string) {
 	if m.opt.Dir == "" {
 		return
 	}
-	_ = os.WriteFile(filepath.Join(m.opt.Dir, StatusFile), []byte(text), 0o644)
+	_ = os.WriteFile(filepath.Join(m.opt.Dir, StatusFile), []byte(text), 0o644) // #nosec G306 -- isolation status text for the person at the device to read
 }
 
 // ReleaseWithCode checks an offline release code against the isolation in

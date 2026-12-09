@@ -115,7 +115,7 @@ func (l Loginctl) run(args ...string) (map[string]string, error) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, append([]string{"--no-pager"}, args...)...)
+	cmd := exec.CommandContext(ctx, path, append([]string{"--no-pager"}, args...)...) // #nosec G204 -- loginctl at a fixed path with fixed arguments
 	cmd.Env = []string{"LC_ALL=C", "SYSTEMD_PAGER=", "SYSTEMD_COLORS=0"}
 	out, err := cmd.Output()
 	if err != nil {

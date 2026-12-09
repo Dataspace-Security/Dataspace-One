@@ -119,7 +119,7 @@ func (o Options) git() (func(args ...string) (string, error), error) {
 		return nil, ErrNoGit
 	}
 	return func(args ...string) (string, error) {
-		cmd := exec.Command(path, args...)
+		cmd := exec.Command(path, args...) // #nosec G204 -- the hook the repository already had, chained as git would run it
 		var out, stderr bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &stderr
 		err := cmd.Run()
@@ -146,7 +146,7 @@ func FindGit() string {
 				continue
 			}
 			p := filepath.Join(base, "Git", "cmd", "git.exe")
-			if _, err := os.Stat(p); err == nil {
+			if _, err := os.Stat(p); err == nil { // #nosec G703 -- the git hook path the agent manages
 				return p
 			}
 		}

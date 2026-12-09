@@ -26,7 +26,7 @@ func install(d Definition) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(unitPath(), []byte(body), 0o644); err != nil {
+	if err := os.WriteFile(unitPath(), []byte(body), 0o644); err != nil { // #nosec G306 -- a systemd unit file, which systemd requires readable
 		return fmt.Errorf("service: write %s: %w (run as root)", unitPath(), err)
 	}
 	// Reload before enabling, or systemd enables the unit it had cached.

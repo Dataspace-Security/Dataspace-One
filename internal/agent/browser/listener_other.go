@@ -221,7 +221,7 @@ func secureRuntimeDir(dir string, euid int) error {
 		return fmt.Errorf("browser: %s is writable by every user; refusing to serve the browser channel beneath it", parent)
 	}
 
-	if err := os.Mkdir(dir, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
+	if err := os.Mkdir(dir, 0o755); err != nil && !errors.Is(err, fs.ErrExist) { // #nosec G301 -- the socket directory users' browsers connect through; the socket checks the peer
 		return fmt.Errorf("browser: create %s: %w", dir, err)
 	}
 	// Lstat, so that a symlink planted at this name is seen as one rather
@@ -240,7 +240,7 @@ func secureRuntimeDir(dir string, euid int) error {
 	// Ours, so only we could have set its mode; corrected rather than refused,
 	// since a umask or an earlier version may have left it otherwise.
 	if fi.Mode().Perm() != 0o755 {
-		if err := os.Chmod(dir, 0o755); err != nil {
+		if err := os.Chmod(dir, 0o755); err != nil { // #nosec G302 -- the socket directory users' browsers connect through; the socket checks the peer
 			return fmt.Errorf("browser: set the mode of %s: %w", dir, err)
 		}
 	}
@@ -405,7 +405,7 @@ func lookupName(uid uint32) (string, bool) {
 	if runtime.GOOS == "linux" {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
-		if out, err := exec.CommandContext(ctx, "getent", "passwd", id).Output(); err == nil {
+		if out, err := exec.CommandContext(ctx, "getent", "passwd", id).Output(); err == nil { // #nosec G204 -- getent with a numeric uid from the socket peer
 			if name, _, ok := strings.Cut(strings.TrimSpace(string(out)), ":"); ok && name != "" {
 				return name, true
 			}

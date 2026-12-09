@@ -16,7 +16,7 @@ import (
 // planted hook that runs on every commit and push, so it is refused rather
 // than served.
 func SecureHooksDir(dir string) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o755); err != nil { // #nosec G301 -- the shared git hooks directory must be readable by every user's git
 		return fmt.Errorf("githook: create %s: %w", dir, err)
 	}
 	// Lstat, so a symlink planted at this name is seen as one, not followed.
@@ -34,7 +34,7 @@ func SecureHooksDir(dir string) error {
 	// Ours: a mode left by an earlier install is corrected rather than
 	// refused, as the DACL is on Windows.
 	if fi.Mode().Perm()&^0o755 != 0 {
-		if err := os.Chmod(dir, 0o755); err != nil {
+		if err := os.Chmod(dir, 0o755); err != nil { // #nosec G302 -- the shared git hooks directory must be readable by every user's git
 			return fmt.Errorf("githook: set the mode of %s: %w", dir, err)
 		}
 	}

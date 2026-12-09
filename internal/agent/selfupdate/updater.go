@@ -349,7 +349,7 @@ func (u *Updater) install(ctx context.Context, offer Offer, p Paths) error {
 	if err := copyFile(downloaded, staged); err != nil {
 		return fmt.Errorf("stage the new binary beside %s: %w", filepath.Base(p.Exe), err)
 	}
-	if err := os.Chmod(staged, 0o755); err != nil {
+	if err := os.Chmod(staged, 0o755); err != nil { // #nosec G302 -- the staged agent binary must be executable
 		os.Remove(staged)
 		return fmt.Errorf("stage the new binary: %w", err)
 	}

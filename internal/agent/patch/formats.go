@@ -218,7 +218,7 @@ func installPortableFiles(p manifest.Package, payload string, env portableEnv) (
 	if po == nil || !manifest.ValidFolderName(po.Folder) {
 		return fail("portable package refused: invalid folder")
 	}
-	if err := os.MkdirAll(env.parent, 0o755); err != nil {
+	if err := os.MkdirAll(env.parent, 0o755); err != nil { // #nosec G301 -- staging directory the OS installer reads from
 		return fail("could not create %s: %v", env.parent, err)
 	}
 	dir := portableDir(p, env.parent)
@@ -241,7 +241,7 @@ func installPortableFiles(p manifest.Package, payload string, env portableEnv) (
 		return fail("could not stage the app: %v", err)
 	}
 	stage := filepath.Join(env.parent, "."+po.Folder+".new-"+sfx)
-	if err := os.Mkdir(stage, 0o755); err != nil {
+	if err := os.Mkdir(stage, 0o755); err != nil { // #nosec G301 -- staging directory the OS installer reads from
 		return fail("could not stage the app: %v", err)
 	}
 	keep := false
@@ -333,7 +333,7 @@ func copyPlain(src, dst string) error {
 		return err
 	}
 	defer in.Close()
-	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644) // #nosec G302 -- an installer extracted for the OS installer to read
 	if err != nil {
 		return err
 	}

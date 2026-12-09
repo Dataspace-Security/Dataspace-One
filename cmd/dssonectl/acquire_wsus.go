@@ -111,7 +111,7 @@ func writeWSUSIntel(path string, updates []WSUSUpdate) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(raw, '\n'), 0o644)
+	return os.WriteFile(path, append(raw, '\n'), 0o644) // #nosec G306 -- public update metadata the operator asked for
 }
 
 func wsusWindows(updates []WSUSUpdate) []intel.WindowsRelease {

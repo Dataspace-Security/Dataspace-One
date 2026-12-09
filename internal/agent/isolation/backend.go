@@ -24,7 +24,7 @@ type Runner func(ctx context.Context, name string, args []string, stdin []byte) 
 func ExecRunner(ctx context.Context, name string, args []string, stdin []byte) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- fixed firewall tools with arguments the backend builds
 	if stdin != nil {
 		cmd.Stdin = bytes.NewReader(stdin)
 	}

@@ -20,10 +20,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Go static analysis, every rule, report-only: about 230 remaining findings
-  # (2026-12-09) are G304 file paths from variables, G306/G302/G301 file
-  # permissions and G204/G703 subprocess and path checks on operator
-  # configuration. The SARIF report is kept as an artifact.
+  # Go static analysis, blocking: every rule at medium severity and high
+  # confidence or above is clean (2026-12-09); each remaining finding was
+  # fixed or carries `#nosec <rule> -- reason`. G304 (reading a file whose
+  # path is a variable) is excluded: reading files by path is what a DLP agent
+  # and an operator's CLI do. The taint-based G703 path check still applies.
+  # A report of every rule at every level is kept as SARIF for review.
   gosec:
     name: Go (gosec)
     runs-on: ubuntu-latest
@@ -34,10 +36,14 @@ jobs:
           go-version-file: go.mod
       - name: Install gosec
         run: go install github.com/securego/gosec/v2/cmd/gosec@latest
-      - name: Scan
+      - name: Full report
         run: |
-          gosec -quiet -no-fail -severity medium -confidence high -exclude-generated \
-            -exclude-dir=e2e -exclude-dir=pilot -fmt sarif -out gosec.sarif ./...
+          gosec -quiet -no-fail -exclude-generated -exclude-dir=e2e -exclude-dir=pilot \
+            -fmt sarif -out gosec.sarif ./...
+      - name: Scan (blocking)
+        run: |
+          gosec -quiet -severity medium -confidence high -exclude=G304 -exclude-generated \
+            -exclude-dir=e2e -exclude-dir=pilot ./...
       - uses: actions/upload-artifact@v4
         if: always()
         with:

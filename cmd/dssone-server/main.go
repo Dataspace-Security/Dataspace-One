@@ -1275,7 +1275,7 @@ func run(cfg config, log *slog.Logger) error {
 					sctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 					defer cancel()
 					args := append(append([]string{}, parts[1:]...), path)
-					out, err := exec.CommandContext(sctx, parts[0], args...).CombinedOutput()
+					out, err := exec.CommandContext(sctx, parts[0], args...).CombinedOutput() // #nosec G204 -- the operator's configured command
 					if err != nil {
 						return patchsvc.ScanResult{
 							Engine:   parts[0],
@@ -1702,7 +1702,7 @@ func secretFrom(variable string) (string, error) {
 	case inline != "" && path != "":
 		return "", fmt.Errorf("both %s and %s_FILE are set; use one", variable, variable)
 	case path != "":
-		raw, err := os.ReadFile(path)
+		raw, err := os.ReadFile(path) // #nosec G703 -- a file the operator named on the command line
 		if err != nil {
 			return "", fmt.Errorf("read %s_FILE: %w", variable, err)
 		}
@@ -1924,7 +1924,7 @@ func loadLicense(ctx context.Context, db *store.DB, cfg config,
 		return nil, nil
 	}
 
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G703 -- a file the operator named on the command line
 	if err != nil {
 		return nil, fmt.Errorf("read licence: %w", err)
 	}
@@ -2003,7 +2003,7 @@ func loadContent(cfg config, reg *metrics.Registry, log *slog.Logger) (token str
 		publishAccuracy(reg, def, log)
 		return "", api.ContentInfo{Detectors: def.IDs(), ConfidenceCeilings: def.ConfidenceCeilings()}, nil
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) // #nosec G703 -- a file the operator named on the command line
 	if err != nil {
 		return "", api.ContentInfo{}, fmt.Errorf("read content pack: %w", err)
 	}

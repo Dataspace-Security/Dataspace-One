@@ -90,7 +90,7 @@ func FindTesseract() string {
 		candidates = []string{"/usr/bin/tesseract", "/usr/local/bin/tesseract"}
 	}
 	for _, c := range candidates {
-		if fi, err := os.Stat(c); err == nil && !fi.IsDir() {
+		if fi, err := os.Stat(c); err == nil && !fi.IsDir() { // #nosec G703 -- probing fixed OCR tool locations
 			if ok, _ := TrustedTesseract(c); ok {
 				return c
 			}
@@ -161,7 +161,7 @@ func (o *OCR) Image(ctx context.Context, data []byte, ext string) (string, error
 		return "", err
 	}
 
-	cmd := exec.CommandContext(ctx, o.Path, in, "stdout")
+	cmd := exec.CommandContext(ctx, o.Path, in, "stdout") // #nosec G204 -- the configured OCR tool with a temp file path
 	cmd.Env = ocrEnv()
 	cmd.Dir = dir
 	// Past the deadline the process is killed; this bounds the wait for its
