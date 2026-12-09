@@ -601,6 +601,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("heartbeat", func() { a.heartbeatLoop(ctx) })
 	start("wake-watch", func() { a.wakeWatch(ctx) })
 	start("network", func() { a.networkLoop(ctx) })
+	start("network-scan", func() { a.networkScanLoop(ctx) })
 	start("app-control", func() { a.appControlLoop(ctx) })
 	start("file-keys", func() { a.fileKeysLoop(ctx) })
 	start("open-socket", func() { a.openSocketLoop(ctx) })

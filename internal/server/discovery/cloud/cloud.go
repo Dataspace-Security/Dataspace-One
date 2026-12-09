@@ -65,6 +65,12 @@ type Config struct {
 	// scoping; GroupPrefix limits it to groups whose name starts so.
 	SyncGroups  bool   `json:"sync_groups,omitempty"`
 	GroupPrefix string `json:"group_prefix,omitempty"`
+	// SCCM: the administration service's address
+	// (https://<SMS Provider>/AdminService) and the read-only account
+	// (DOMAIN\account); the secret is its password. CAPEM, when set,
+	// verifies an internal certificate.
+	SCCMURL  string `json:"sccm_url,omitempty"`
+	SCCMUser string `json:"sccm_user,omitempty"`
 }
 
 // Validate checks a connection's settings for its kind.
@@ -90,6 +96,8 @@ func (c Config) Validate(kind string) error {
 		}
 	case KindLDAP:
 		return c.checkLDAP()
+	case KindSCCM:
+		return c.checkSCCM()
 	case KindGCP:
 		if len(c.Projects) == 0 {
 			return errors.New("cloud: at least one GCP project is required")
@@ -159,6 +167,8 @@ func (r *Reader) Read(ctx context.Context, kind string, cfg Config, secret []byt
 		return r.readGCP(ctx, cfg, secret)
 	case KindLDAP:
 		return r.readLDAP(ctx, cfg, string(secret))
+	case KindSCCM:
+		return r.readSCCM(ctx, cfg, string(secret))
 	}
 	return nil, fmt.Errorf("cloud: unknown source %q", kind)
 }

@@ -151,7 +151,21 @@ func (s *Service) Document(ctx context.Context, tenantID, deviceID uuid.UUID) (p
 			ScriptExecution: on(protocol.CapabilityScriptExecution),
 			FIM:             on(protocol.CapabilityFIM),
 			AppControl:      on(protocol.CapabilityAppControl),
+			NetworkScan:     on(protocol.CapabilityNetworkScan),
 		},
+	}
+	// Active network discovery (0480): only while the switch is on AND this
+	// device is a designated scanner. The agent scans on nothing else.
+	if doc.Capabilities.NetworkScan {
+		scanner, err := s.db.IsNetworkScanner(ctx, tenantID, deviceID)
+		if err != nil {
+			return protocol.SignedOpsSettings{}, err
+		}
+		if scanner {
+			o := NetworkScanOptionsOf(st.Capabilities[protocol.CapabilityNetworkScan].Options)
+			doc.NetworkScan = &protocol.NetworkScanSettings{IntervalHours: o.IntervalHours,
+				RatePerSecond: o.RatePerSecond, Ports: append([]int(nil), protocol.NetworkScanPorts...)}
+		}
 	}
 	if doc.Capabilities.AppControl {
 		rules, err := s.db.ListAppRules(ctx, tenantID)

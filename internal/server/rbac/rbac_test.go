@@ -169,7 +169,7 @@ func TestOperationsPermissionsAreTheOwnersAlone(t *testing.T) {
 	want := []rbac.Permission{
 		"device.isolate", "device.release", "file.retrieve",
 		"remote.view", "remote.control", "remote.files", "remote.shell",
-		"script.run", "fim.view", "app_control.manage",
+		"script.run", "fim.view", "app_control.manage", "network_scan.manage",
 	}
 	if len(rbac.Operations) != len(want) {
 		t.Fatalf("operations = %v", rbac.Operations)

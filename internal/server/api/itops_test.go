@@ -135,6 +135,7 @@ func TestCapabilitiesStartOffAndOnlyTheOwnerSwitchesThem(t *testing.T) {
 		"script.run":       {"script.run"},
 		"fim":              {"fim.view"},
 		"app_control":      {"app_control.manage"},
+		"network_scan":     {"network_scan.manage"},
 	}
 	if len(list.Capabilities) != len(want) {
 		t.Fatalf("capabilities = %+v", list.Capabilities)

@@ -67,6 +67,7 @@ const (
 	CapabilityScriptExecution = "script.run"
 	CapabilityFIM             = "fim"
 	CapabilityAppControl      = "app_control"
+	// CapabilityNetworkScan (netscan.go) is declared beside the scan itself.
 )
 
 // MaxIsolation is the longest an isolation may run. The agent also holds an
@@ -108,6 +109,10 @@ type OpsSettings struct {
 	// listens on Port and serves package bytes to the site's other devices
 	// over mutual TLS. Nil: not a relay, nothing listens.
 	Relay *RelaySettings `json:"relay,omitempty"`
+	// NetworkScan makes this device an active network scanner (PRD 33,
+	// netscan.go): set only while the workspace switch is on AND an
+	// administrator designated this device. Nil: nothing is scanned.
+	NetworkScan *NetworkScanSettings `json:"network_scan,omitempty"`
 }
 
 // RelaySettings is one device's relay assignment.
@@ -151,6 +156,7 @@ type OpsCapabilities struct {
 	ScriptExecution bool `json:"script_run"`
 	FIM             bool `json:"fim"`
 	AppControl      bool `json:"app_control,omitempty"`
+	NetworkScan     bool `json:"network_scan,omitempty"`
 }
 
 // IsolationOrder cuts a device off from everything but the control plane and

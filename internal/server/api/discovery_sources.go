@@ -13,13 +13,13 @@ import (
 // PRD 33 directory and cloud sources:
 //
 //	GET    /api/v1/discovery/sources              connected sources (no credentials)
-//	PUT    /api/v1/discovery/sources/{kind}       connect entra | azure | aws | gcp
+//	PUT    /api/v1/discovery/sources/{kind}       connect entra | azure | aws | gcp | ldap | sccm
 //	POST   /api/v1/discovery/sources/{kind}/read  read now
 //	DELETE /api/v1/discovery/sources/{kind}       disconnect, and drop what only it named
 
 func sourceKind(r *http.Request) (string, bool) {
 	switch k := r.PathValue("kind"); k {
-	case cloud.KindEntra, cloud.KindAzure, cloud.KindAWS, cloud.KindGCP, cloud.KindLDAP:
+	case cloud.KindEntra, cloud.KindAzure, cloud.KindAWS, cloud.KindGCP, cloud.KindLDAP, cloud.KindSCCM:
 		return k, true
 	}
 	return "", false

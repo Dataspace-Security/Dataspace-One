@@ -60,6 +60,12 @@ func SourceLabel(source string) string {
 		return "an agent's network view"
 	case store.SourceLDAP:
 		return "Active Directory"
+	case store.SourceNetworkScan:
+		return "a network scan"
+	case store.SourceDHCP:
+		return "DHCP leases"
+	case store.SourceSCCM:
+		return "SCCM"
 	}
 	return source
 }
