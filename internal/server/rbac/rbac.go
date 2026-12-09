@@ -105,7 +105,7 @@ var catalogue = []Info{
 	{BreakglassRequest, "Request time-boxed elevated access", "breakglass"},
 	{BreakglassView, "View elevation grants", "breakglass"},
 	{BreakglassRevoke, "Revoke another person's elevation grant", "breakglass"},
-	{PeopleIdentify, "See real user names in lists while pseudonyms are on, without opening a case", "privacy"},
+	{PeopleIdentify, "See real user names in lists while pseudonyms are on, without opening a case (not while a reveal needs a second person)", "privacy"},
 	{DeviceIsolate, "Cut a device off the network, except the management server, until a set time", "operations"},
 	{DeviceRelease, "Release an isolated device, and issue its offline release code", "operations"},
 	{FileRetrieve, "Request the original file behind an open incident's event, and download it", "operations"},

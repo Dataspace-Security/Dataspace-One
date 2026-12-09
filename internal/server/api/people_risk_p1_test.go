@@ -136,7 +136,7 @@ func TestPeopleRiskIsForTheIncidentReadersOnly(t *testing.T) {
 func TestPeopleRiskNeverUndoesAPseudonym(t *testing.T) {
 	f := adaptiveFixture(t)
 	id := riskIncident(t, f, f.tenantA, "ravi@alpha.example", 70, time.Hour)
-	f.pseudonymsOn(t)
+	f.pseudonymsOnOnePerson(t)
 
 	_, b := getPeopleRisk(t, f, "", "token-a")
 	if !b.Pseudonymous || len(b.People) != 1 {

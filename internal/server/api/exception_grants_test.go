@@ -367,7 +367,7 @@ func TestExceptionGrantsFollowThePseudonymRule(t *testing.T) {
 	f := adaptiveFixture(t)
 	pid, _ := f.policy(t, "No customer data to personal Drive", true)
 	policyID := uuid.MustParse(pid)
-	f.pseudonymsOn(t)
+	f.pseudonymsOnOnePerson(t)
 
 	approve := func(key, token string) store.ExceptionGrant {
 		t.Helper()

@@ -6,7 +6,10 @@
 // turns on "Show pseudonyms until a case is opened"; every list, export and
 // outbound feed then shows "User 7F3A2C" in place of the recorded user, and
 // the real name appears only when an analyst opens or assigns the case
-// (audited as a reveal), or to a role holding rbac.PeopleIdentify.
+// (audited as a reveal), or to a role holding rbac.PeopleIdentify. With
+// four-eyes reveal on (PRD 38, the default) neither of those: one member
+// asks and a different member approves, for a set window
+// (internal/server/api/reveal_requests.go).
 //
 // This package is the one place that rule is written down on the server.
 // Every list handler, the lake export, the SIEM forwarder and the webhooks
