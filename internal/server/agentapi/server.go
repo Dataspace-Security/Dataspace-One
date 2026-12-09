@@ -289,11 +289,11 @@ func (s *Server) TLSConfig(serverCert tls.Certificate) *tls.Config {
 	// GetConfigForClient runs per handshake, so the verifier closes over that
 	// handshake's context: a client that goes away cancels the index refresh
 	// its handshake started.
-	base.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
+	base.GetConfigForClient = func(hello *tls.ClientHelloInfo) (*tls.Config, error) { // #nosec G123 -- every request re-verifies the client chain (issuerCache.verifyPeer), covering resumed sessions
 		cfg := base.Clone()
 		cfg.GetConfigForClient = nil
 		ctx := hello.Context()
-		cfg.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+		cfg.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error { // #nosec G123 -- every request re-verifies the client chain (issuerCache.verifyPeer), covering resumed sessions
 			return s.issuers.verifyRaw(ctx, rawCerts)
 		}
 		return cfg, nil

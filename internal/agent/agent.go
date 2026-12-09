@@ -1421,7 +1421,7 @@ func jitter(d time.Duration) time.Duration {
 	}
 	// ±20%.
 	delta := float64(d) * 0.2
-	return time.Duration(float64(d) - delta + rand.Float64()*2*delta)
+	return time.Duration(float64(d) - delta + rand.Float64()*2*delta) // #nosec G404 -- timing jitter, not a secret
 }
 
 // setEnforcementSuppressed applies the control plane's kill switch.

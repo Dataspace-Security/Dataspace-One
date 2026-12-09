@@ -111,7 +111,7 @@ func (d *Downloader) sleep(ctx context.Context, dur time.Duration) error {
 
 // retryJitter spreads retries by up to +50%.
 func retryJitter(base time.Duration) time.Duration {
-	return base + rand.N(base/2+1)
+	return base + rand.N(base/2+1) // #nosec G404 -- retry jitter, not a secret
 }
 
 // Fetch downloads the payload of st into payload.bin. tk is the VERIFIED ticket;

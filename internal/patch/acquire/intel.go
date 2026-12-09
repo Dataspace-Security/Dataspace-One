@@ -200,7 +200,7 @@ func readWingetIndex(ctx context.Context, path string) ([]intel.App, string, err
 		"norm_publishers2": func(a *intel.App, v string) { a.Publishers = append(a.Publishers, v) },
 	} {
 		col := map[string]string{"productcodes2": "productcode", "norm_names2": "norm_name", "norm_publishers2": "norm_publisher"}[table]
-		rs, err := db.QueryContext(ctx, `SELECT package, `+col+` FROM `+table)
+		rs, err := db.QueryContext(ctx, `SELECT package, `+col+` FROM `+table) // #nosec G202 -- table and column come from the constant map above, never from input
 		if err != nil {
 			return nil, "", fmt.Errorf("winget index: %w", err)
 		}

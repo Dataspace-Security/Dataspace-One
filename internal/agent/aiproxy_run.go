@@ -23,7 +23,7 @@ func (a *Agent) serveAIProxy(ctx context.Context, addr string) {
 		a.log.Warn("ai proxy did not start", "err", err)
 		return
 	}
-	srv := &http.Server{Addr: addr, Handler: proxy}
+	srv := &http.Server{Addr: addr, Handler: proxy, ReadHeaderTimeout: 10 * time.Second}
 	go func() {
 		<-ctx.Done()
 		shut, cancel := context.WithTimeout(context.Background(), 2*time.Second)

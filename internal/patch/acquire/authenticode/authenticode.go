@@ -45,7 +45,7 @@ import (
 	"sync"
 	"time"
 
-	_ "crypto/sha1" // SHA-1 timestamp imprints
+	_ "crypto/sha1" // #nosec G505 -- SHA-1 timestamp imprints: registers SHA-1 for legacy Authenticode timestamp imprints; signatures themselves need SHA-256
 )
 
 // Result describes a verified signature.
