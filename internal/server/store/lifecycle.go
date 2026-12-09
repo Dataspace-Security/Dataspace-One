@@ -43,6 +43,13 @@ const RetirementReasonMax = 500
 // enrolled and never completed, and which the console shows because "retired, 0
 // certificates revoked" and "retired, 1 revoked" are different situations.
 func (db *DB) RetireDevice(ctx context.Context, tenantID, deviceID uuid.UUID, reason string, by *uuid.UUID) (int64, error) {
+	return db.retireDevice(ctx, tenantID, deviceID, reason, by, false)
+}
+
+// retireDevice is RetireDevice; auto marks a retirement the stale-instance
+// sweep made (0408), which lets the slot enrol again. Set in the same
+// statement, so a device is never retired with the wrong kind of retirement.
+func (db *DB) retireDevice(ctx context.Context, tenantID, deviceID uuid.UUID, reason string, by *uuid.UUID, auto bool) (int64, error) {
 	reason = strings.TrimSpace(reason)
 	if reason == "" {
 		return 0, errors.New("store: a retirement reason is required")
@@ -55,9 +62,9 @@ func (db *DB) RetireDevice(ctx context.Context, tenantID, deviceID uuid.UUID, re
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `
 			update devices
-			set retired_at = now(), retirement_reason = $2, retired_by = $3
+			set retired_at = now(), retirement_reason = $2, retired_by = $3, auto_retired = $4
 			where id = $1 and retired_at is null`,
-			deviceID, reason, by)
+			deviceID, reason, by, auto)
 		if err != nil {
 			return fmt.Errorf("retire device: %w", err)
 		}

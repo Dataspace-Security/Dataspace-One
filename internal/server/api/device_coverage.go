@@ -366,6 +366,8 @@ func (s *Server) handleSetCoverageSettings(w http.ResponseWriter, r *http.Reques
 	}
 	var req struct {
 		SilentHours int `json:"silent_hours"`
+		// InstanceStaleDays is optional; absent leaves it as it is.
+		InstanceStaleDays *int `json:"instance_stale_days"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&req); err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed body")
@@ -373,6 +375,10 @@ func (s *Server) handleSetCoverageSettings(w http.ResponseWriter, r *http.Reques
 	}
 	if req.SilentHours < 1 || req.SilentHours > store.MaxSilentHours {
 		writeError(w, r, http.StatusBadRequest, "silent_hours must be between 1 and 720")
+		return
+	}
+	if req.InstanceStaleDays != nil && (*req.InstanceStaleDays < 0 || *req.InstanceStaleDays > 365) {
+		writeError(w, r, http.StatusBadRequest, "instance_stale_days must be between 0 (off) and 365")
 		return
 	}
 	before, err := s.db.CoverageSettings(r.Context(), p.TenantID)
@@ -385,9 +391,16 @@ func (s *Server) handleSetCoverageSettings(w http.ResponseWriter, r *http.Reques
 		s.fail(w, r, err)
 		return
 	}
-	s.auditOn(r, p, "coverage.configure", "tenant", p.TenantID.String(), map[string]any{
-		"silent_hours_from": before.SilentHours, "silent_hours_to": req.SilentHours,
-	})
+	detail := map[string]any{"silent_hours_from": before.SilentHours, "silent_hours_to": req.SilentHours}
+	if req.InstanceStaleDays != nil {
+		if err := s.db.SetInstanceStaleDays(r.Context(), p.TenantID, *req.InstanceStaleDays, &by, time.Now()); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		detail["instance_stale_days_from"] = before.InstanceStaleDays
+		detail["instance_stale_days_to"] = *req.InstanceStaleDays
+	}
+	s.auditOn(r, p, "coverage.configure", "tenant", p.TenantID.String(), detail)
 	after, err := s.db.CoverageSettings(r.Context(), p.TenantID)
 	if err != nil {
 		s.fail(w, r, err)

@@ -77,7 +77,14 @@ const (
 	// holds, a browser upload -- are slow: the 95th percentile is over the
 	// PRD's 100 ms (info) or over half a second, which people feel (warning).
 	GapSlowDecisions = "slow_decisions"
+	// The device was split from another as a clone and given its own
+	// identity (0407, PRD 32). Informational, for a week: worth knowing when
+	// a fleet grows by a pool overnight, not a problem.
+	GapCloned = "cloned"
 )
+
+// clonedWindow is how long GapCloned is shown after the split.
+const clonedWindow = 7 * 24 * time.Hour
 
 // Decision-latency thresholds for GapSlowDecisions, and the fewest samples
 // a percentile is trusted on.
@@ -168,7 +175,7 @@ const SeverityInfo = "info"
 // Kinds lists every gap kind in the order they are shown.
 var Kinds = []string{
 	GapSilent, GapMissedCheckins, GapIdentityCopied, GapNoPolicies, GapCannotBlock, GapPlatformCannotBlock,
-	GapInsecure, GapContentRejected, GapUncheckedActivity, GapSlowDecisions, GapExtension, GapUserMode, GapOCRUnavailable,
+	GapInsecure, GapContentRejected, GapUncheckedActivity, GapSlowDecisions, GapExtension, GapUserMode, GapOCRUnavailable, GapCloned,
 }
 
 // Actionable is the gaps that are problems, without the informational ones.
@@ -368,6 +375,18 @@ func Derive(d store.DeviceCoverage, now time.Time, opt Options) []Gap {
 	if g := slowDecisionsGap(d); g != nil {
 		gaps = append(gaps, *g)
 	}
+	if d.ClonedFrom != nil && now.Sub(d.EnrolledAt) < clonedWindow {
+		from := d.ClonedFromHostname
+		if from == "" {
+			from = "a device since removed"
+		}
+		gaps = append(gaps, Gap{
+			Kind: GapCloned, Severity: SeverityInfo,
+			Title:  "Cloned from " + from,
+			Detail: "This machine was copied from another enrolled device (a VM clone or disk image) and was given its own identity on its first start. It took the original's group and mode.",
+			Fix:    "Nothing to fix. If clones should not join this workspace, retire this device and build images in golden-image mode.",
+		})
+	}
 	if !d.ExtensionOK {
 		if g, ok := extensionGap(d); ok {
 			gaps = append(gaps, g)
@@ -558,6 +577,8 @@ func Label(kind string) string {
 		return "missed check-ins"
 	case GapSlowDecisions:
 		return "slow blocking decisions"
+	case GapCloned:
+		return "cloned from another device"
 	}
 	return kind
 }

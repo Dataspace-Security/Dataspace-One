@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/protocol"
@@ -138,6 +139,8 @@ type Request struct {
 	OSVersion    string
 	AgentVersion string
 	CSR          []byte
+	// Instance: a VDI desktop or cloud instance (PRD 32); nil otherwise.
+	Instance *protocol.Instance
 }
 
 type Result struct {
@@ -268,6 +271,9 @@ func (s *Service) enroll(ctx context.Context, req Request) (*Result, error) {
 		OS:            req.OS,
 		OSVersion:     req.OSVersion,
 		AgentVersion:  req.AgentVersion,
+		InstanceKind:  instanceKind(req.Instance),
+		InstancePool:  instancePool(req.Instance),
+		NonPersistent: req.Instance != nil && req.Instance.NonPersistent && instanceKind(req.Instance) == protocol.InstanceVDI,
 	})
 	if errors.Is(err, store.ErrDeviceRetired) {
 		// The stolen-laptop case, arriving with a valid token. Audited loudly and
@@ -754,4 +760,29 @@ func (s *Service) auditRejection(ctx context.Context, tenantID uuid.UUID, req Re
 		"hostname":   req.Hostname,
 		"reason":     cause.Error(),
 	})
+}
+
+// instanceKind is the stored kind for a request: only the known kinds, so an
+// agent cannot invent one that the schema would refuse mid-enrolment.
+func instanceKind(in *protocol.Instance) string {
+	if in == nil {
+		return ""
+	}
+	switch in.Kind {
+	case protocol.InstanceVDI, protocol.InstanceCloud:
+		return in.Kind
+	}
+	return ""
+}
+
+// instancePool is the VDI pool, trimmed to what the schema holds.
+func instancePool(in *protocol.Instance) string {
+	if instanceKind(in) != protocol.InstanceVDI {
+		return ""
+	}
+	p := strings.TrimSpace(in.Pool)
+	if r := []rune(p); len(r) > 100 {
+		p = string(r[:100])
+	}
+	return p
 }

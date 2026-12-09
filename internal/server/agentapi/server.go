@@ -214,6 +214,7 @@ func (s *Server) routes() []route {
 		{Pattern: "POST /api/agent/v1/certificate/recover", Handler: s.handleRecover, Anonymous: true},
 
 		{Pattern: "POST /api/agent/v1/certificate/renew", Handler: s.handleRenew},
+		{Pattern: "POST /api/agent/v1/identity/reidentify", Handler: s.handleReidentify},
 		{Pattern: "POST /api/agent/v1/heartbeat", Handler: s.handleHeartbeat},
 		{Pattern: "GET /api/agent/v1/policy", Handler: s.handlePolicy},
 		{Pattern: "POST " + eventsPath, Handler: s.handleEvents},

@@ -27,7 +27,6 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent"
 	"github.com/dataspace-security/dssone/internal/agent/browserinstall"
 	"github.com/dataspace-security/dssone/internal/agent/client"
-	"github.com/dataspace-security/dssone/internal/agent/collectors"
 	"github.com/dataspace-security/dssone/internal/agent/config"
 	"github.com/dataspace-security/dssone/internal/agent/instance"
 	"github.com/dataspace-security/dssone/internal/agent/isolation"
@@ -106,6 +105,7 @@ func usage() {
 Usage:
   dssone-agent install <enrolment-code> [-user] [-data-dir <path>] [-extension-update-url <url>] [-no-git-hook]
   dssone-agent install -server <url> -token <enrollment-token> [-user] [-data-dir <path>]
+  dssone-agent install <enrolment-code> -golden-image [-vdi-pool <name> [-non-persistent]] [-instance-kind cloud]
   dssone-agent uninstall [-code <uninstall-code>] [-user] [-purge] [-keep-browser]
   dssone-agent enroll <enrolment-code> [-data-dir <path>]
   dssone-agent enroll -server <url> -token <enrollment-token> [-data-dir <path>]
@@ -188,6 +188,13 @@ func settleToken(flagToken, positional string, extra []string) (string, error) {
 	}
 }
 
+// Instance flags on enroll and install (PRD 32).
+const (
+	instanceKindUsage  = "vdi or cloud: what this machine is, when it is not a machine of its own (cloud is detected on Linux)"
+	vdiPoolUsage       = "the VDI pool this desktop belongs to; its identity is then the pool and its name, so every session is the same device"
+	nonPersistentUsage = "the VDI desktop is reset each session: events are uploaded within seconds, before a logout discards them"
+)
+
 // retryForUsage describes -retry-for on enroll and install.
 const retryForUsage = "how long to keep retrying when the control plane is throttling enrolments " +
 	"from this network address (many machines behind one NAT); 0 tries once"
@@ -201,6 +208,9 @@ func runEnroll(args []string, log *slog.Logger) error {
 	userMode := fs.Bool("user", false, "enrol for a per-user install (see install -user)")
 	proxy := fs.String("proxy", "", proxyUsage)
 	retryFor := fs.Duration("retry-for", client.DefaultEnrollRetryBudget, retryForUsage)
+	instanceKind := fs.String("instance-kind", "", instanceKindUsage)
+	vdiPool := fs.String("vdi-pool", "", vdiPoolUsage)
+	nonPersistent := fs.Bool("non-persistent", false, nonPersistentUsage)
 	positional, args := tokenArg(args)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -242,7 +252,11 @@ func runEnroll(args []string, log *slog.Logger) error {
 			existing.DeviceID, config.IdentityPath(*dataDir))
 	}
 
-	machineID, err := collectors.MachineID()
+	inst, err := instanceFrom(*instanceKind, *vdiPool, *nonPersistent)
+	if err != nil {
+		return fmt.Errorf("enroll: %w", err)
+	}
+	machineID, err := machineIDFor(inst)
 	if err != nil {
 		return err
 	}
@@ -257,6 +271,7 @@ func runEnroll(args []string, log *slog.Logger) error {
 		OS:           runtime.GOOS,
 		OSVersion:    osVersion(),
 		AgentVersion: version,
+		Instance:     inst,
 	}
 	budget := *retryFor
 	if budget == 0 {
@@ -284,6 +299,7 @@ func runEnroll(args []string, log *slog.Logger) error {
 	settings.InsecureSkipVerify = *insecure
 	settings.UserMode = *userMode
 	settings.Proxy = strings.TrimSpace(*proxy)
+	settings.Instance = inst
 	if err := config.Save(*dataDir, settings); err != nil {
 		return err
 	}
@@ -367,20 +383,11 @@ func runAgent(args []string, log *slog.Logger) error {
 		cfg.WatchPaths = splitList(*watch)
 	}
 
-	identity, err := config.LoadIdentity(cfg.DataDir)
-	if err != nil {
-		return fmt.Errorf("run: not enrolled (%w); run `dssone-agent enroll` first", err)
-	}
-	identityCopied := checkIdentityMachine(cfg.DataDir, &identity, log)
-	if cfg.ServerURL == "" {
-		return errors.New("run: no control plane address; re-run `dssone-agent enroll` " +
-			"or pass -server")
-	}
-	warnInsecure(log, cfg)
-
 	// One agent per state directory: a per-user install starts at every
 	// sign-in, and two agents on one spool would each upload and trim what the
 	// other is using.
+	// Before the identity is read: a golden-image template waits here,
+	// unenrolled, as a running service (enrollFromGoldenImage).
 	lock, err := instance.AcquireWait(cfg.DataDir, 3*time.Second)
 	if errors.Is(err, instance.ErrRunning) {
 		return fmt.Errorf("run: an agent is already running on %s (pid %d)", cfg.DataDir, instance.PID(cfg.DataDir))
@@ -398,6 +405,46 @@ func runAgent(args []string, log *slog.Logger) error {
 	// a no-op and signals do the same job.
 	ctx, done, power := runService(ctx, log)
 	defer done()
+
+	identity, err := config.LoadIdentity(cfg.DataDir)
+	if err != nil {
+		g, golden := loadGolden(cfg.DataDir)
+		if !golden {
+			return fmt.Errorf("run: not enrolled (%w); run `dssone-agent enroll` first", err)
+		}
+		// PRD 32: installed into a golden image. Enrol now if this is a
+		// copy; wait if it is the template.
+		if gerr := enrollFromGoldenImage(ctx, cfg.DataDir, g, log); gerr != nil {
+			if errors.Is(gerr, context.Canceled) {
+				return nil
+			}
+			return gerr
+		}
+		if identity, err = config.LoadIdentity(cfg.DataDir); err != nil {
+			return fmt.Errorf("run: enrolled from the golden image but cannot read the identity: %w", err)
+		}
+		if loaded, lerr := config.LoadFromDataDir(cfg.DataDir); lerr == nil && cfg.ServerURL == "" {
+			cfg.ServerURL = loaded.ServerURL
+		}
+	}
+	identityCopied := checkIdentityMachine(cfg.DataDir, cfg.Instance, &identity, log)
+	if cfg.Instance != nil && cfg.Instance.NonPersistent && (cfg.UploadInterval <= 0 || cfg.UploadInterval > agent.NonPersistentUpload) {
+		// PRD 32: this desktop's queue is discarded at logout.
+		cfg.UploadInterval = agent.NonPersistentUpload
+	}
+	if cfg.ServerURL == "" {
+		return errors.New("run: no control plane address; re-run `dssone-agent enroll` " +
+			"or pass -server")
+	}
+	if identityCopied {
+		// PRD 32: ask for a device of our own. Until that succeeds the copy
+		// keeps running as the original and says so on every heartbeat.
+		if next, ok := reidentifyCopy(cfg, identity, log); ok {
+			identity, identityCopied = next, false
+			cfg.SignedSettings = nil // the original's; see forgetOriginalState
+		}
+	}
+	warnInsecure(log, cfg)
 
 	// A binary swapped in by self-update counts its own starts until it has
 	// proved itself, and puts the previous one back if it keeps failing.
@@ -557,6 +604,10 @@ func runInstall(args []string, log *slog.Logger) error {
 	extUpdate := fs.String("extension-update-url", "", extensionUpdateURLUsage)
 	noGitHook := fs.Bool("no-git-hook", false, "do not install the system-wide git pre-push hook (the code_push channel)")
 	retryFor := fs.Duration("retry-for", client.DefaultEnrollRetryBudget, retryForUsage)
+	instanceKind := fs.String("instance-kind", "", instanceKindUsage)
+	vdiPool := fs.String("vdi-pool", "", vdiPoolUsage)
+	nonPersistent := fs.Bool("non-persistent", false, nonPersistentUsage)
+	golden := fs.Bool("golden-image", false, "prepare a template for imaging: install without enrolling; each copy enrols on its first start (PRD 32)")
 	positional, args := tokenArg(args)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -598,6 +649,22 @@ func runInstall(args []string, log *slog.Logger) error {
 	}
 
 	switch _, err := config.LoadIdentity(absData); {
+	case *golden && err == nil:
+		return errors.New("install: -golden-image on a machine that is already enrolled; " +
+			"uninstall with -purge first, or every copy of the image would carry this device's identity")
+	case *golden:
+		if _, err := instanceFrom(*instanceKind, *vdiPool, *nonPersistent); err != nil {
+			return fmt.Errorf("install: %w", err)
+		}
+		if err := prepareGoldenImage(absData, *server, *token, *insecure, *proxy, goldenInstance{
+			Kind: *instanceKind, Pool: *vdiPool, NonPersistent: *nonPersistent,
+		}); err != nil {
+			return err
+		}
+		if err := recordUserMode(absData, *userMode); err != nil {
+			return err
+		}
+		log.Info("golden image prepared: this machine is not enrolled; each copy enrols itself on its first start", "data_dir", absData)
 	case err == nil:
 		// Already enrolled: an earlier attempt got this far. Keep the identity
 		// and carry on to the service, which is what makes a retry safe.
@@ -618,6 +685,7 @@ func runInstall(args []string, log *slog.Logger) error {
 			"-server", *server, "-token", *token, "-data-dir", absData,
 			fmt.Sprintf("-insecure=%t", *insecure), fmt.Sprintf("-user=%t", *userMode),
 			"-proxy", *proxy, "-retry-for", retryFor.String(),
+			"-instance-kind", *instanceKind, "-vdi-pool", *vdiPool, fmt.Sprintf("-non-persistent=%t", *nonPersistent),
 		}, log); err != nil {
 			return err
 		}

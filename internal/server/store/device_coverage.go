@@ -83,6 +83,10 @@ type DeviceCoverage struct {
 	// samples when not reported.
 	DecisionP95Ms   int
 	DecisionSamples int
+	// ClonedFrom is the device this one was split from as a clone (0407),
+	// with its hostname; nil for a device enrolled the ordinary way.
+	ClonedFrom         *uuid.UUID
+	ClonedFromHostname string
 
 	// SoftwareReportedAt is when the device last sent its software inventory;
 	// nil when it never has, in which case Browsers says nothing either way.
@@ -132,6 +136,8 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 			       coalesce(d.heartbeat_seconds, 0), d.announces_departure,
 			       coalesce(d.departure_reason, ''), d.departed_at,
 			       coalesce(d.health_decision_p95_ms, 0), coalesce(d.health_decision_samples, 0),
+			       d.cloned_from_device_id,
+			       coalesce((select o.hostname from devices o where o.id = d.cloned_from_device_id), ''),
 			       d.last_software_report_at,
 			       array(select distinct s.name from device_software s
 			             where s.tenant_id = d.tenant_id and s.device_id = d.id
@@ -158,6 +164,7 @@ func (db *DB) DeviceCoverageStates(ctx context.Context, tenantID uuid.UUID, devi
 				&c.EvalErrors, &c.SpoolWriteFailures, &c.WatchOverflows, &c.VerdictFailOpen, &c.BrowserMissed, &c.IdentityCopyReportedAt,
 				&c.HeartbeatSeconds, &c.AnnouncesDeparture, &c.DepartureReason, &c.DepartedAt,
 				&c.DecisionP95Ms, &c.DecisionSamples,
+				&c.ClonedFrom, &c.ClonedFromHostname,
 				&c.SoftwareReportedAt,
 				&c.Browsers, &c.Quarantined, &c.Retired, &c.Uninstalled); err != nil {
 				return err
@@ -194,18 +201,21 @@ func (db *DB) DeviceCoverageState(ctx context.Context, tenantID, deviceID uuid.U
 
 // CoverageSettings is the tenant's coverage configuration.
 type CoverageSettings struct {
-	SilentHours int        `json:"silent_hours"`
-	UpdatedAt   *time.Time `json:"updated_at,omitempty"`
+	SilentHours int `json:"silent_hours"`
+	// InstanceStaleDays: VDI and cloud devices silent this long are retired
+	// automatically (0408); 0 is off.
+	InstanceStaleDays int        `json:"instance_stale_days"`
+	UpdatedAt         *time.Time `json:"updated_at,omitempty"`
 }
 
 // CoverageSettings returns the tenant's settings, or the defaults when it has
 // not chosen any.
 func (db *DB) CoverageSettings(ctx context.Context, tenantID uuid.UUID) (CoverageSettings, error) {
-	s := CoverageSettings{SilentHours: DefaultSilentHours}
+	s := CoverageSettings{SilentHours: DefaultSilentHours, InstanceStaleDays: DefaultInstanceStaleDays}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var at time.Time
 		err := tx.QueryRow(ctx,
-			`select silent_hours, updated_at from coverage_settings`).Scan(&s.SilentHours, &at)
+			`select silent_hours, instance_stale_days, updated_at from coverage_settings`).Scan(&s.SilentHours, &s.InstanceStaleDays, &at)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}

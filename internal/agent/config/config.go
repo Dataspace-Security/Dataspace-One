@@ -150,6 +150,10 @@ type Config struct {
 	// refused and reported. Written only by the agent; see
 	// internal/agent/tamper.
 	SignedSettings *protocol.SignedAgentSettings `json:"signed_settings,omitempty"`
+	// Instance is set on a VDI desktop or a cloud instance (PRD 32): written
+	// at enrolment, read for the machine id (a pool desktop is its pool and
+	// slot) and for how a non-persistent desktop handles its queue.
+	Instance *protocol.Instance `json:"instance,omitempty"`
 }
 
 // DefaultHeartbeatInterval is how often an agent checks in unless the control

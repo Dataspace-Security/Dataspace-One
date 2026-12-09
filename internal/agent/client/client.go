@@ -29,6 +29,7 @@ import (
 const (
 	enrollPath        = "/api/agent/v1/enroll"
 	renewPath         = "/api/agent/v1/certificate/renew"
+	reidentifyPath    = "/api/agent/v1/identity/reidentify"
 	recoverPath       = "/api/agent/v1/certificate/recover"
 	heartbeatPath     = "/api/agent/v1/heartbeat"
 	policyPath        = "/api/agent/v1/policy"
@@ -185,6 +186,8 @@ type MachineInfo struct {
 	OS           string
 	OSVersion    string
 	AgentVersion string
+	// Instance: a VDI desktop or cloud instance (PRD 32); nil otherwise.
+	Instance *protocol.Instance
 }
 
 // Enroll exchanges an enrollment token for a device identity.
@@ -206,6 +209,7 @@ func Enroll(ctx context.Context, serverURL, token string, info MachineInfo, inse
 		OS:              info.OS,
 		OSVersion:       info.OSVersion,
 		AgentVersion:    info.AgentVersion,
+		Instance:        info.Instance,
 		CSR:             csrDER,
 	})
 	if err != nil {
@@ -265,6 +269,37 @@ func (c *Client) RenewCertificate(ctx context.Context, current config.Identity) 
 		return config.Identity{}, err
 	}
 	return adoptRenewal(current, out, key)
+}
+
+// Reidentify asks for a device of this machine's own (PRD 32), presenting the
+// identity it holds -- one copied from the machine it was enrolled on. The
+// answer is a new identity: a new device id and certificate in the same
+// tenant, checked like a renewal before anything is kept. The pinned keys
+// carry over; the tenant is the same, and re-pinning on this path would let
+// it change policy trust.
+func (c *Client) Reidentify(ctx context.Context, current config.Identity, info MachineInfo) (config.Identity, error) {
+	key, csrDER, err := generateKeyAndCSR(info.Hostname)
+	if err != nil {
+		return config.Identity{}, err
+	}
+	var out protocol.EnrollResponse
+	req := protocol.EnrollRequest{
+		MachineID: info.MachineID, Hostname: info.Hostname, OS: info.OS,
+		OSVersion: info.OSVersion, AgentVersion: info.AgentVersion, CSR: csrDER,
+	}
+	if err := c.postJSON(ctx, reidentifyPath, req, &out, shortTimeout); err != nil {
+		return config.Identity{}, err
+	}
+	if out.DeviceID == "" || out.DeviceID == current.DeviceID {
+		return config.Identity{}, fmt.Errorf("%w: the server did not issue a new device", ErrRenewalRejected)
+	}
+	next, err := adoptRenewal(current, out, key)
+	if err != nil {
+		return config.Identity{}, err
+	}
+	next.MachineID = info.MachineID
+	next.EnrolledAt = time.Now().UTC()
+	return next, nil
 }
 
 // adoptRenewal turns the server's answer to a renewal or a recovery into the

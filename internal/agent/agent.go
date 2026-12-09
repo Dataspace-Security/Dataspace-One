@@ -777,6 +777,22 @@ func (a *Agent) drain(in <-chan collector.Observation) {
 
 // --- Sync loops -----------------------------------------------------------
 
+// NonPersistentUpload is the upload interval on a non-persistent VDI
+// desktop (PRD 32): the queue lives on a disk the next logout discards.
+const NonPersistentUpload = 5 * time.Second
+
+// finalFlush uploads what is queued, for a few seconds, as the agent stops.
+func (a *Agent) finalFlush() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for ctx.Err() == nil {
+		sent, _, err := a.uploadBatch(ctx)
+		if err != nil || sent == 0 {
+			return
+		}
+	}
+}
+
 func (a *Agent) uploadLoop(ctx context.Context) {
 	backoff := newBackoff()
 	ticker := time.NewTicker(a.cfg.UploadInterval)
@@ -785,6 +801,11 @@ func (a *Agent) uploadLoop(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			// A non-persistent VDI desktop loses its disk at logout, and
+			// with it every event still queued: one last bounded flush.
+			if a.cfg.Instance != nil && a.cfg.Instance.NonPersistent {
+				a.finalFlush()
+			}
 			return
 		case <-ticker.C:
 		}
