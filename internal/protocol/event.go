@@ -209,6 +209,12 @@ type VerdictSummary struct {
 	// have, but the endpoint let it slide on a timeout" -- the second is a
 	// protection gap, not a stop.
 	AnsweredByTimeout bool `json:"answered_by_timeout,omitempty"`
+	// QuarantineID names the vault entry the file was moved to when the
+	// verdict was quarantine and the agent quarantined it (quarantine.go);
+	// empty otherwise. QuarantineError says why a quarantine verdict could
+	// not move the file (it was still blocked).
+	QuarantineID    string `json:"quarantine_id,omitempty"`
+	QuarantineError string `json:"quarantine_error,omitempty"`
 }
 
 type AgentInfo struct {

@@ -98,6 +98,8 @@ func (a *Agent) answerCommand(ctx context.Context, cmd protocol.Command) {
 		result = a.answerRetrieveFile(ctx, cmd.Payload)
 	case protocol.CommandKindRemoteSession:
 		result = a.answerRemoteSession(ctx, cmd.Payload)
+	case protocol.CommandKindQuarantine:
+		result = a.answerQuarantine(ctx, cmd.Payload)
 	case protocol.CommandKindRemoveAgent:
 		result = a.answerRemoveAgent(ctx, cmd.Payload)
 	default:

@@ -698,6 +698,8 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		AnsweredByTimeout: ev.Verdict.AnsweredByTimeout,
 		Redacted:          ev.Verdict.Redacted,
 		Sanitized:         ev.Verdict.Sanitized,
+		QuarantineID:      quarantineID(ev.Verdict.QuarantineID),
+		QuarantineError:   truncate(ev.Verdict.QuarantineError, 500),
 		PrintStamped:      ev.PrintStamped && channel == "print", // R9: only a print can be stamped
 		AgentVersion:      truncate(ev.Agent.Version, 64),
 		BundleVersion:     max(0, ev.Agent.BundleVersion),
@@ -1128,4 +1130,18 @@ func destinationAccount(raw string) string {
 		return a
 	}
 	return ""
+}
+
+// quarantineID keeps only a well-formed vault id (32 hex characters); the
+// console builds a release URL from it.
+func quarantineID(id string) string {
+	if len(id) != 32 {
+		return ""
+	}
+	for _, c := range id {
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return ""
+		}
+	}
+	return id
 }

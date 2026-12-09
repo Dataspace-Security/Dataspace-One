@@ -108,6 +108,10 @@ func (a *Agent) record(result decision.Result, what string) {
 	if result.Inspected {
 		a.inspects.Add(1)
 	}
+	if a.shouldQuarantine(result) {
+		go a.quarantineAndRecord(result, what)
+		return
+	}
 	if worthReporting(result) {
 		if err := a.spool.Append(result.Event); err != nil {
 			a.dropped.Add(1)

@@ -39,6 +39,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/policycache"
 	"github.com/dataspace-security/dssone/internal/agent/printstamp"
 	"github.com/dataspace-security/dssone/internal/agent/procstat"
+	"github.com/dataspace-security/dssone/internal/agent/quarantine"
 	"github.com/dataspace-security/dssone/internal/agent/quietfim"
 	agentremote "github.com/dataspace-security/dssone/internal/agent/remote"
 	"github.com/dataspace-security/dssone/internal/agent/selfupdate"
@@ -73,6 +74,9 @@ type Agent struct {
 	hbInterval atomic.Int64
 	beatNow    chan struct{}
 	departedAt atomic.Int64
+	// vault is the quarantine vault (quarantine_glue.go); nil when it could
+	// not be opened, in which case a quarantine verdict still blocks.
+	vault *quarantine.Vault
 	// networkObserver mirrors the heartbeat answer's designation (network.go).
 	networkObserver atomic.Bool
 	// decideTimes is how long synchronous decisions took (latency.go).
@@ -357,6 +361,7 @@ func New(opt Options) (*Agent, error) {
 		log:            opt.Log,
 		user:           user,
 		spool:          queue,
+		vault:          openVaultOrNil(opt.Config.DataDir, opt.Log),
 		cache:          cache,
 		ocr:            ocr.Available(),
 		// The device's approved exceptions are laid over the verified bundle
@@ -716,6 +721,10 @@ func (a *Agent) handle(obs collector.Observation) {
 	// Allowed-and-uninteresting activity is not worth a round trip. Without
 	// this an idle laptop still ships tens of thousands of events a day saying
 	// nothing happened, and the 100 MB/day uplink budget is gone.
+	if a.shouldQuarantine(result) {
+		go a.quarantineAndRecord(result, "collector")
+		return
+	}
 	if !worthReporting(result) {
 		return
 	}

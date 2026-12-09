@@ -569,6 +569,10 @@ export interface EventRow {
   /** True only when a Windows print-path plugin confirmed the page watermark.
    *  Absent / false means the page was not stamped. */
   print_stamped?: boolean;
+  /** A quarantine verdict moved the file into the device's encrypted vault
+   *  under this id; quarantine_error says why it could not (still blocked). */
+  quarantine_id?: string;
+  quarantine_error?: string;
   risk_score: number;
   /** The arithmetic behind risk_score. A score an analyst cannot interrogate is
    *  a score they learn to ignore. */
@@ -3535,6 +3539,13 @@ export const api = {
    * Asks the agent to remove itself from the machine. The command waits
    * until the device checks in. This does not revoke certificates.
    */
+  /** Releases (puts back) or deletes one file in a device's quarantine vault. */
+  quarantineAction: (deviceID: string, quarantineID: string, action: "release" | "delete", reason: string) =>
+    request<{ command_id: string; status: string }>(
+      `/api/v1/devices/${encodeURIComponent(deviceID)}/quarantine/${encodeURIComponent(quarantineID)}/${action}`,
+      { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+
   removeAgent: (deviceID: string, reason: string) =>
     request<{ command_id: string; status: string }>(
       `/api/v1/devices/${deviceID}/remove-agent`,
