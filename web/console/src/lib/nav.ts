@@ -291,6 +291,15 @@ export const SECTIONS: readonly NavSection[] = [
     to: "/compliance",
     items: [
       { to: "/compliance", label: "Compliance", icon: ClipboardList },
+      {
+        // Reports (PRD 19): executive and operational reports, the custom
+        // builder, saved reports, schedules and links. The server answers
+        // to export.read (owner, admin, auditor by default).
+        to: "/reports",
+        label: "Reports",
+        icon: FileBarChart,
+        roles: ["owner", "admin", "auditor"],
+      },
       { to: "/audit", label: "Audit log", icon: History },
       { to: "/data-flow", label: "Data flow", icon: GitBranch },
       {
