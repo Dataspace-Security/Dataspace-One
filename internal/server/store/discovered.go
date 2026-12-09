@@ -306,3 +306,13 @@ func (db *DB) Estate(ctx context.Context, tenantID uuid.UUID) ([]EstateDevice, e
 	})
 	return out, err
 }
+
+// PurgeStaleDiscovered removes a source's machines nobody has reported since
+// before cutoff (a neighbour gone from every observer's network).
+func (db *DB) PurgeStaleDiscovered(ctx context.Context, tenantID uuid.UUID, source string, cutoff time.Time) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `delete from discovered_assets where tenant_id = $1 and source = $2 and last_seen_at < $3`,
+			tenantID, source, cutoff)
+		return err
+	})
+}

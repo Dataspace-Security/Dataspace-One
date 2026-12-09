@@ -73,6 +73,8 @@ type Agent struct {
 	hbInterval atomic.Int64
 	beatNow    chan struct{}
 	departedAt atomic.Int64
+	// networkObserver mirrors the heartbeat answer's designation (network.go).
+	networkObserver atomic.Bool
 	// decideTimes is how long synchronous decisions took (latency.go).
 	decideTimes decisionWindow
 	// enforcementMu orders kill-switch readings (applyEnforcement).
@@ -582,6 +584,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("upload", func() { a.uploadLoop(ctx) })
 	start("heartbeat", func() { a.heartbeatLoop(ctx) })
 	start("wake-watch", func() { a.wakeWatch(ctx) })
+	start("network", func() { a.networkLoop(ctx) })
 	if a.powerEvents != nil {
 		start("power", func() { a.powerLoop(ctx, a.powerEvents) })
 	}
@@ -1020,6 +1023,7 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 		// Heard from as an ordinary beat: any goodbye before it is over.
 		a.departedAt.Store(0)
 		a.adoptServerInterval(resp.HeartbeatSeconds)
+		a.networkObserver.Store(resp.NetworkObserver)
 
 		// Only now is the discard count safe to clear. A spool overflows
 		// because the uplink is down, which is exactly when a heartbeat fails

@@ -220,6 +220,7 @@ func (s *Server) routes() []route {
 		{Pattern: "POST " + eventsPath, Handler: s.handleEvents},
 		{Pattern: "POST " + findingsPath, Handler: s.handleFindings},
 		{Pattern: "POST " + softwarePath, Handler: s.handleSoftware},
+		{Pattern: "POST " + neighborsPath, Handler: s.handleNeighbors},
 		{Pattern: "GET " + vulnCataloguePath, Handler: s.handleVulnCatalogue},
 		{Pattern: "POST " + vulnFindingsPath, Handler: s.handleVulnFindings},
 		{Pattern: "GET " + commandsPath, Handler: s.handleCommands},
