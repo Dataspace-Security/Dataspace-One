@@ -11,6 +11,7 @@ import type {
 import type { PatchCompliance } from "./patchLive";
 import { incidentByDefault } from "./policyForm";
 import { STEPS, type StepID } from "./onboarding";
+import { incidentIsOpen } from "./incidentLifecycle";
 
 /**
  * Home's rules, as plain functions: the "Get started" checklist, the first-run
@@ -442,7 +443,7 @@ export function posture(input: {
   }
 
   if (input.incidents) {
-    const open = input.incidents.filter((i) => i.status !== "resolved");
+    const open = input.incidents.filter((i) => incidentIsOpen(i.status));
     const late = open.filter(
       (i) =>
         i.sla_due_at && new Date(i.sla_due_at).getTime() < input.now.getTime(),

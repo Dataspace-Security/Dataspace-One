@@ -1,6 +1,7 @@
 import type { Incident, Summary, SummaryRange } from "./api";
 import { isOverdue } from "./inbox";
 import { bandOf, type RiskBand } from "./format";
+import { incidentIsOpen } from "./incidentLifecycle";
 
 /*
  * The Overview's numbers as plain functions: the Open incidents card's
@@ -37,7 +38,7 @@ export function openIncidentStats(
   selfId: string,
   now = Date.now(),
 ): OpenIncidentStats {
-  const open = incidents.filter((i) => i.status !== "resolved");
+  const open = incidents.filter((i) => incidentIsOpen(i.status));
   const severity: Record<RiskBand, number> = {
     critical: 0,
     high: 0,

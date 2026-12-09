@@ -5,6 +5,11 @@ import {
   type Incident,
   type IncidentExpectation,
 } from "./api";
+import {
+  INCIDENT_STATUSES,
+  STATUS_LABELS,
+  incidentIsOpen,
+} from "./incidentLifecycle";
 
 /**
  * The triage inbox: the Incidents page an analyst clears a day's queue from.
@@ -25,10 +30,7 @@ export type StatusCounts = Record<IncidentStatus, number>;
 export type InboxTab = IncidentStatus | "all";
 
 export const INBOX_TABS: readonly { value: InboxTab; label: string }[] = [
-  { value: "new", label: "New" },
-  { value: "investigating", label: "Investigating" },
-  { value: "waiting", label: "Waiting on someone" },
-  { value: "resolved", label: "Resolved" },
+  ...INCIDENT_STATUSES.map((value) => ({ value, label: STATUS_LABELS[value] })),
   { value: "all", label: "All" },
 ];
 
@@ -56,25 +58,18 @@ export function statusCounts(
   incidents: readonly Pick<Incident, "status">[],
   server?: Partial<StatusCounts> | null,
 ): Record<InboxTab, number> {
-  const local: StatusCounts = {
-    new: 0,
-    investigating: 0,
-    waiting: 0,
-    resolved: 0,
-  };
+  const local = Object.fromEntries(
+    INCIDENT_STATUSES.map((s) => [s, 0]),
+  ) as StatusCounts;
   for (const i of incidents) {
     if (i.status in local) local[i.status] += 1;
   }
-  const pick = (s: IncidentStatus) => server?.[s] ?? local[s];
-  const counts = {
-    new: pick("new"),
-    investigating: pick("investigating"),
-    waiting: pick("waiting"),
-    resolved: pick("resolved"),
-  };
+  const counts = Object.fromEntries(
+    INCIDENT_STATUSES.map((s) => [s, server?.[s] ?? local[s]]),
+  ) as StatusCounts;
   return {
     ...counts,
-    all: counts.new + counts.investigating + counts.waiting + counts.resolved,
+    all: INCIDENT_STATUSES.reduce((n, s) => n + counts[s], 0),
   };
 }
 
@@ -85,14 +80,14 @@ export function isOverdue(
   now = Date.now(),
 ): boolean {
   return (
-    incident.status !== "resolved" &&
+    incidentIsOpen(incident.status) &&
     !!incident.sla_due_at &&
     new Date(incident.sla_due_at).getTime() < now
   );
 }
 
 export interface QueueFilter {
-  /** A status, "all", or "open" (every status but resolved). */
+  /** A status, "all", or "open" (every status but resolved and closed). */
   tab: InboxTab | "open";
   highOnly: boolean;
   overdueOnly: boolean;
@@ -117,7 +112,7 @@ export function filterQueue<T extends Incident>(
   return incidents.filter(
     (i) =>
       (f.tab === "all" ||
-        (f.tab === "open" ? i.status !== "resolved" : i.status === f.tab)) &&
+        (f.tab === "open" ? incidentIsOpen(i.status) : i.status === f.tab)) &&
       (!f.highOnly || i.risk_score >= 60) &&
       (!f.assignee ||
         (f.assignee === "me"

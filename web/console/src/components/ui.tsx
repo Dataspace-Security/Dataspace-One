@@ -220,10 +220,16 @@ export function SeverityBadge({ severity }: { severity: string }) {
 // (blue), Waiting on someone warning (amber), Resolved ok (green).
 const INCIDENT_STATUS_TONE: Record<string, StatusTone> = {
   resolved: "success",
+  // Closed is done and final; the same green as resolved.
+  closed: "success",
   investigating: "info",
+  // Triaged: someone has looked and decided it is real; nobody is on it yet.
+  triaged: "info",
   new: "neutral",
   waiting: "warning",
   waiting_on_person: "warning",
+  // Escalated is handed up, the most urgent of the open states.
+  escalated: "danger",
 };
 
 export function StatusBadge({ status }: { status: string }) {

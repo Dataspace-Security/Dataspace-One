@@ -41,7 +41,7 @@ export const INBOUND_EXAMPLES: {
   {
     type: "incident_update",
     title: "Incident status sync",
-    note: "An analyst's status, assignee or comment in the SIEM updates the DSS ONE incident (by id or INC- number). status: new, investigating, waiting or resolved.",
+    note: "An analyst's status, assignee or comment in the SIEM updates the DSS ONE incident (by id or INC- number). status: new, triaged, investigating, waiting, escalated, resolved or closed (closing resolves it first if it is still open). Moves follow the same lifecycle rules as the console.",
     body: {
       type: "incident_update",
       incident_number: "INC-1043",

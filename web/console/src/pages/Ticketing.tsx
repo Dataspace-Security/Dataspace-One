@@ -43,6 +43,7 @@ import {
   ToneTile,
   type IntegrationTone,
 } from "./integrationsUi";
+import { incidentIsOpen } from "../lib/incidentLifecycle";
 
 /**
  * Ticketing.
@@ -151,7 +152,7 @@ export function Ticketing({
   const isAdmin = session.role === "owner" || session.role === "admin";
   const destinations = feed.data?.destinations ?? [];
   const openIncidents = (allIncidents.data ?? []).filter(
-    (i) => i.status !== "resolved",
+    (i) => incidentIsOpen(i.status),
   );
   // GET /incidents returns the newest INCIDENT_PAGE (store ListIncidents'
   // default); at that size the open figure is over those, and says so. A

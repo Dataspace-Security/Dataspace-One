@@ -109,6 +109,15 @@ import {
 import { IncidentActions } from "../components/IncidentWork";
 import { IncidentStory, outcomePhrase } from "../components/IncidentStory";
 import { cn } from "@/lib/utils";
+import {
+  incidentIsOpen,
+  statusLabel,
+  transitionLabel,
+} from "../lib/incidentLifecycle";
+import {
+  CorrelatedAction,
+  StatusHistory,
+} from "../components/IncidentLifecycle";
 
 /**
  * One incident on its own page, /incidents/:id (incident.html): a header
@@ -282,7 +291,7 @@ function Detail({
     setRawError(msg?.startsWith(INCIDENT_CHANGED) ? undefined : msg);
   const [resolveOpen, setResolveOpen] = useState<false | "any" | "fp">(() =>
     canTriage &&
-    incident.status !== "resolved" &&
+    incidentIsOpen(incident.status) &&
     (location.state as { resolve?: boolean } | null)?.resolve
       ? "any"
       : false,
@@ -330,6 +339,12 @@ function Detail({
     [incident.device_id],
   );
   const remote = useAsync(() => remoteApi.settings().catch(() => null), []);
+  // The lifecycle (PRD 51): the status history, and the moves the server's
+  // transition table allows from here, re-read whenever the status changes.
+  const lifecycle = useAsync(
+    () => api.incidentStatusHistory(incident.id).catch(() => null),
+    [incident.id, incident.status],
+  );
   // The policy's stage, to offer "Turn this policy to Block" only while it
   // is not already enforcing.
   const policy = useAsync(
@@ -371,7 +386,7 @@ function Detail({
       else if (k === "a" && canTriage) {
         e.preventDefault();
         setReassignOpen(true);
-      } else if (k === "r" && canTriage && incident.status !== "resolved") {
+      } else if (k === "r" && canTriage && incidentIsOpen(incident.status)) {
         e.preventDefault();
         setResolveOpen("any");
       } else if (k === "n") {
@@ -494,7 +509,7 @@ function Detail({
             </span>
             <StatusChip
               tone={
-                incident.status === "resolved"
+                !incidentIsOpen(incident.status)
                   ? "success"
                   : incident.status === "investigating"
                     ? "info"
@@ -503,7 +518,7 @@ function Detail({
                       : "neutral"
               }
             >
-              {incident.status === "resolved"
+              {!incidentIsOpen(incident.status)
                 ? `Resolved · ${(incident.resolution ?? "").replace("_", " ")}`
                 : `${statusWord(incident.status)}${assignee ? ` · ${assignee}` : ""}`}
             </StatusChip>
@@ -514,7 +529,7 @@ function Detail({
               >
                 SLA {slaCell(incident).label.toLowerCase()}
               </StatusChip>
-            ) : incident.status !== "resolved" && incident.sla_due_at ? (
+            ) : incidentIsOpen(incident.status) && incident.sla_due_at ? (
               <StatusChip
                 tone={
                   slaCell(incident).tone === "warning" ? "warning" : "success"
@@ -581,7 +596,7 @@ function Detail({
         </div>
         {canTriage ? (
           <div className="flex shrink-0 flex-row gap-2 sm:flex-col sm:items-stretch max-sm:fixed max-sm:inset-x-0 max-sm:bottom-[calc(57px+env(safe-area-inset-bottom))] max-sm:z-20 max-sm:border-t max-sm:border-border max-sm:bg-card max-sm:p-3 max-sm:shadow-[0_-4px_12px_rgb(0_0_0/0.06)]">
-            {incident.status !== "resolved" ? (
+            {incidentIsOpen(incident.status) ? (
               <InfoTooltip text="Close this incident with a resolution; it leaves the open queue.">
                 <Button
                   type="button"
@@ -609,6 +624,7 @@ function Detail({
               <StatusMenu
                 incident={incident}
                 session={session}
+                allowed={lifecycle.data?.allowed}
                 onChanged={changed}
                 onError={setError}
               />
@@ -866,7 +882,7 @@ function Detail({
               }
               stacked
             />
-            {canTriage && incident.status !== "resolved" ? (
+            {canTriage && incidentIsOpen(incident.status) ? (
               <InfoTooltip text="Resolve as a false positive and say what was wrong, to tune the policy.">
                 <Button
                   type="button"
@@ -895,10 +911,15 @@ function Detail({
               onChanged={() => changed()}
             />
           </section>
+          <StatusHistory
+            className={cn(CARD, "p-5")}
+            history={lifecycle.data}
+            loading={lifecycle.loading}
+          />
           <FileRetrievals
             className={cn(CARD, "p-5")}
             incidentId={incident.id}
-            resolved={incident.status === "resolved"}
+            resolved={!incidentIsOpen(incident.status)}
           />
         </div>
       </div>
@@ -928,25 +949,30 @@ function Detail({
 }
 
 function statusWord(status: Incident["status"]): string {
-  return status === "waiting"
-    ? "Waiting on someone"
-    : status.charAt(0).toUpperCase() + status.slice(1);
+  return statusLabel(status);
 }
 
-/** The "⋯" beside Reassign: waiting on someone, back to investigating. */
+/** The "⋯" beside Reassign: take the case, and every lifecycle move the
+ *  server allows from where the incident is now (triage, investigate, wait,
+ *  escalate, close, reopen). Resolving is the Resolve button, which asks for
+ *  the verdict. Until the server has said what is allowed, nothing is
+ *  offered but taking the case -- a guessed list would offer moves the server
+ *  then refuses. */
 function StatusMenu({
   incident,
   session,
+  allowed,
   onChanged,
   onError,
 }: {
   incident: Incident;
   session: SessionInfo;
+  allowed?: Incident["status"][];
   onChanged: (msg?: string) => void;
   onError: (msg?: string) => void;
 }) {
   const set = async (
-    status: "new" | "investigating" | "waiting",
+    status: Exclude<Incident["status"], "resolved">,
     msg: string,
   ) => {
     onError(undefined);
@@ -972,6 +998,9 @@ function StatusMenu({
       onError(err instanceof Error ? err.message : "Could not assign");
     }
   };
+  const moves = (allowed ?? []).filter(
+    (s): s is Exclude<Incident["status"], "resolved"> => s !== "resolved",
+  );
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -985,39 +1014,27 @@ function StatusMenu({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        {incident.assigned_to !== session.user_id ? (
+        {incident.assigned_to !== session.user_id &&
+        incidentIsOpen(incident.status) ? (
           <DropdownMenuItem onSelect={() => void take()}>
             {incident.assigned_to ? "Take over" : "Assign to me"}
           </DropdownMenuItem>
         ) : null}
-        {incident.status !== "investigating" &&
-        incident.status !== "resolved" ? (
+        {moves.map((to) => (
           <DropdownMenuItem
+            key={to}
             onSelect={() =>
-              void set("investigating", "Moved to investigating.")
+              void set(
+                to,
+                !incidentIsOpen(incident.status) && incidentIsOpen(to)
+                  ? "Reopened."
+                  : `Moved to ${statusLabel(to).toLowerCase()}.`,
+              )
             }
           >
-            {incident.status === "waiting"
-              ? "Back to investigating"
-              : "Start investigating"}
+            {transitionLabel(incident.status, to)}
           </DropdownMenuItem>
-        ) : null}
-        {incident.status !== "waiting" && incident.status !== "resolved" ? (
-          <DropdownMenuItem
-            onSelect={() =>
-              void set("waiting", "Marked as waiting on someone.")
-            }
-          >
-            Waiting on someone
-          </DropdownMenuItem>
-        ) : null}
-        {incident.status === "resolved" ? (
-          <DropdownMenuItem
-            onSelect={() => void set("investigating", "Reopened.")}
-          >
-            Reopen
-          </DropdownMenuItem>
-        ) : null}
+        ))}
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -1398,6 +1415,11 @@ function RawEvents({ incidentId }: { incidentId: string }) {
               </td>
               <td className={td} title={e.operation}>
                 {operationLabel(e.operation)}
+                <CorrelatedAction
+                  correlationId={e.correlation_id}
+                  count={e.correlated_count}
+                  currentEventId={e.id}
+                />
               </td>
               <td
                 className={cn(td, "max-w-[260px] [overflow-wrap:anywhere]")}

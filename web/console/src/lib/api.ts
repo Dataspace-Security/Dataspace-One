@@ -400,7 +400,16 @@ export interface Home {
 
 export interface Incident {
   id: string;
-  status: "new" | "investigating" | "waiting" | "resolved";
+  /** The lifecycle of PRD 51 (lib/incidentLifecycle.ts). Assigned is not a
+   *  status: it is assigned_to. */
+  status:
+    | "new"
+    | "triaged"
+    | "investigating"
+    | "waiting"
+    | "escalated"
+    | "resolved"
+    | "closed";
   resolution?: string;
   severity: string;
   risk_score: number;
@@ -454,6 +463,14 @@ export interface Incident {
    *  user_ref is that claim. Not re-pointed; shown as a flag
    *  (components/UnverifiedMailbox). */
   attributed_unverified_mailbox?: boolean;
+  /** How many times a resolved or closed incident has come back, and when it
+   *  last did (0451). */
+  reopen_count?: number;
+  last_reopened_at?: string;
+  /** The close: a closed incident keeps its resolution and false-positive
+   *  detail. */
+  closed_at?: string;
+  closed_by?: string;
   /** user_ref is a pseudonym ("User 7F3A2C"), not the recorded user: the
    *  workspace shows pseudonyms until a case is opened. Show it with
    *  displayUser (lib/people.ts). */
@@ -513,6 +530,47 @@ export interface EvidenceItem {
   count: number;
 }
 
+/** One status change of an incident (0451). */
+export interface IncidentStatusChange {
+  id: string;
+  from_status: string;
+  to_status: string;
+  actor_id?: string;
+  /** The person's address, a system actor ("SIEM (splunk)"), or "system". */
+  actor: string;
+  reason?: string;
+  reopened?: boolean;
+  created_at: string;
+}
+
+export interface IncidentStatusHistory {
+  status: Incident["status"];
+  reopen_count: number;
+  /** Where the incident may move from here. */
+  allowed: Incident["status"][];
+  history: IncidentStatusChange[];
+}
+
+/** One event of a user action. */
+export interface CorrelatedEvent {
+  id: string;
+  incident_id?: string;
+  occurred_at: string;
+  channel: string;
+  operation: string;
+  object_path?: string;
+  verdict: string;
+  severity?: string;
+}
+
+export interface CorrelatedEvents {
+  correlation_id: string;
+  events: CorrelatedEvent[];
+  total: number;
+  truncated: boolean;
+  limit: number;
+}
+
 export interface EventRow {
   id: string;
   event_id: string;
@@ -569,6 +627,19 @@ export interface EventRow {
   /** True only when a Windows print-path plugin confirmed the page watermark.
    *  Absent / false means the page was not stamped. */
   print_stamped?: boolean;
+  /** The common envelope (PRD 50). correlation_id ties the events of one
+   *  user action together; correlated_count is how many share it, this one
+   *  included. All absent on events from agents older than the envelope,
+   *  except provenance, which those hold as "observed". */
+  correlation_id?: string;
+  correlated_count?: number;
+  severity?: string;
+  source_component?: string;
+  os?: string;
+  os_version?: string;
+  provenance?: "observed" | "inferred" | "admin_entered";
+  agent_version?: string;
+  schema?: number;
   /** A quarantine verdict moved the file into the device's encrypted vault
    *  under this id; quarantine_error says why it could not (still blocked). */
   quarantine_id?: string;
@@ -2474,16 +2545,33 @@ export const api = {
       expect,
     ),
 
+  /** Moves an incident along its lifecycle. Any status but resolved, which
+   *  needs a resolution (resolveIncident). A move the server's transition
+   *  table refuses is a 409 with code invalid_transition. */
   setIncidentStatus: (
     id: string,
-    status: "new" | "investigating" | "waiting",
+    status: Exclude<Incident["status"], "resolved">,
     expect?: IncidentExpectation,
+    reason?: string,
   ) =>
     incidentWrite<{ status: string }>(
       id,
       `/api/v1/incidents/${id}/status`,
-      { status },
+      reason ? { status, reason } : { status },
       expect,
+    ),
+
+  /** Every status change, who made it and why, and where it may go next
+   *  (the server's transition table). */
+  incidentStatusHistory: (id: string) =>
+    request<IncidentStatusHistory>(
+      `/api/v1/incidents/${id}/status-history`,
+    ),
+
+  /** The events of one user action (PRD 50 correlation id), oldest first. */
+  correlatedEvents: (correlationId: string) =>
+    request<CorrelatedEvents>(
+      `/api/v1/correlations/${encodeURIComponent(correlationId)}/events`,
     ),
 
   incidentNotes: (id: string) =>
