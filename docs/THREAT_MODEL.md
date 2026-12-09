@@ -3,7 +3,10 @@
 Status: first issue, 2026-12-09. Owner: engineering. Review it whenever a new
 component, integration or trust boundary is added (see "When to review").
 
-This model covers the shipped code on `docs/dss-patcher`. Each mitigation
+This model covers the shipped code on `docs/dss-patcher`. The server ships
+this file and shows it read-only in the console (Settings → Threat model) to
+owners, administrators and auditors, so what they read is what the build
+contains. Each mitigation
 names where it lives so a reviewer can check it; a gap is called a gap.
 
 ## System and trust boundaries

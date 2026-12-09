@@ -811,6 +811,7 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/devices/push/probe", s.authenticated(s.handleAgentPushProbe))
 	s.mux.Handle("POST /api/v1/devices/push", s.authenticated(s.handleAgentPush))
 	s.mux.Handle("GET /api/v1/app-control/rules", s.authenticated(s.handleListAppRules))
+	s.mux.Handle("GET /api/v1/security/threat-model", s.authenticated(s.handleThreatModel))
 	s.mux.Handle("GET /api/v1/file-keys", s.authenticated(s.handleListFileKeys))
 	s.mux.Handle("POST /api/v1/file-keys/rotate", s.authenticated(s.handleRotateFileKey))
 	s.mux.Handle("POST /api/v1/encrypted-files/open", s.authenticated(s.handleRecoverFile))

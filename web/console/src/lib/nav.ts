@@ -33,6 +33,7 @@ import {
   ScreenShare,
   Settings as SettingsIcon,
   Shield,
+  ShieldCheck,
   ShieldAlert,
   Siren,
   SquareTerminal,
@@ -552,6 +553,16 @@ export const SECTIONS: readonly NavSection[] = [
         roles: ["owner", "admin", "auditor"],
         group: "Security controls",
         hint: "Tamper protection, uninstall codes, rotating agent secrets.",
+      },
+      {
+        // The platform's threat model (docs/THREAT_MODEL.md, built into the
+        // server), read-only; the same readers as Security controls.
+        to: "/settings/threat-model",
+        label: "Threat model",
+        icon: ShieldCheck,
+        roles: ["owner", "admin", "auditor"],
+        group: "Security controls",
+        hint: "Each threat to the platform, the mitigation in the code, and what remains.",
       },
       {
         // Readable by every role, as the working-hours and privileged-users
