@@ -1,0 +1,209 @@
+# Testing guide: what was built on `docs/dss-patcher`, and how to check it
+
+Each section says where the feature is, what to do, what you should see, and
+the automated tests that cover it. Commands assume the repository root.
+
+## 0. Before you start
+
+**Database for automated tests** (Postgres from `deploy/docker-compose.yml` on
+port 5433). Keep memory low: one package at a time.
+
+```bash
+make db-up
+```
+
+```bash
+export GOFLAGS=-p=1 GOMAXPROCS=2 GOMEMLIMIT=1000MiB
+export DLP_TEST_DATABASE_URL="postgres://postgres:<password>@127.0.0.1:5433/<a test database>?sslmode=disable"
+```
+
+Console tests, one worker:
+
+```bash
+cd web/console && NODE_OPTIONS=--max-old-space-size=1024 npx vitest run --maxWorkers=1
+```
+
+**A workspace that can enrol devices.** A workspace waiting for a plan
+refuses new enrolment tokens ("Enrollment is paused while the account is
+waiting for a plan"). Give it a plan with the platform token:
+
+```bash
+curl -X PUT https://<server>/api/v1/platform/tenants/<slug>/plan -H "X-Platform-Token: $DLP_PLATFORM_ADMIN_TOKEN" -H "Content-Type: application/json" -d '{"plan":"team","cycle":"monthly","seat_limit":100,"reason":"testing"}'
+```
+
+**Windows install** (run as administrator, with a token from Devices → Add):
+
+```bash
+msiexec /i DataspaceOneAgent-x64.msi TOKEN=dsone1.<code>
+```
+
+Without a token the installer now stops with a plain message instead of
+error 1722, and the agent writes the reason to
+`C:\ProgramData\Dataspace\DLP\install-error.txt` and the Application event
+log. If the console cannot create a token it now says why ("Not copied:
+…") instead of "Copy failed". The MSI changes need a rebuild with WiX and a
+real Windows run; they were not run here.
+
+Servers running an older build need a redeploy for everything below.
+
+## 1. Clone- and VDI-safe identity (PRD 32)
+
+- Enrol a VM, clone it, start the clone.
+- Expect: the clone gets a new device and is flagged as a clone; the
+  original keeps its identity. Golden images: see `docs/deploy/golden-images-vdi.md`.
+- Tests: `go test ./internal/server/agentapi/ -run Clone`.
+
+## 2. Unmanaged device discovery (PRD 33)
+
+**Where:** Devices → Coverage.
+
+- **CSV import:** upload a CSV with a `hostname` column. Machines without
+  the agent appear under "Machines without the agent". Mark one deploying,
+  undo, dismiss.
+- **Directory and cloud sources (new card):** connect Entra ID, Azure, AWS,
+  GCP or Active Directory (LDAP). For LDAP use `ldaps://` or `ldap://` with
+  StartTLS ticked; a read-only bind account. Tick "Also sync groups" to
+  bring directory groups into policy scoping. Press **Read now**: expect
+  "Read N machines, M new without the agent, G groups".
+  Read-only permissions per source: `docs/deploy/unmanaged-discovery.md`.
+- **Network discovery (new card):** choose a device, "Observe from this
+  device". Within six hours (or after an agent restart) machines in its
+  ARP/neighbour table that have no agent appear with source "network".
+  Broadcast, multicast and enrolled addresses are left out.
+- Tests: `go test ./internal/server/discovery/... -run LDAP`, `go test ./internal/agent/collectors/ -run Neighbor`,
+  `go test ./internal/server/api/ -run 'Discovery|NetworkObserver'`,
+  console `src/components/DiscoverySourcesCard.test.tsx`.
+
+## 3. Partners (MSSP, PRD 45)
+
+**Where:** a partner workspace (platform marks it partner) → Partner
+customers; a customer workspace → Settings → Partner access.
+
+1. Customer: create a link code. Partner: redeem it. Or the partner
+   provisions a new customer.
+2. Partner staff: set role (admin, analyst, read-only) and all or selected
+   customers. Open a customer: the session acts inside it, capped at the
+   customer's allowed role; Members shows the partner user as "Through partner".
+3. Try as a partner user to invite someone, create an API key or change
+   Security controls: refused.
+4. Customer revokes the partner: the partner's next request in that
+   workspace is refused.
+- Customer audit log shows every partner act.
+- Tests: `go test ./internal/server/api/ -run Partner`, `go test ./internal/server/store/ -run Partner`.
+
+### Templates
+
+- Partner: New template (Policies or Response playbooks), publish a version
+  from a file (Policies → Export, or a `dssone.playbooks/v1` file), choose
+  which fields customers may set.
+- Customer: Policies shows "Templates from your partners" → Review →
+  Preview → Adopt. Only allowed fields are editable. Publish a newer version
+  that drops a policy: on adopting it, the dropped policy stays, turned off.
+- Playbooks: steps with webhooks or assignments are refused; routes match
+  by kind, destinations by name.
+- Tests: `go test ./internal/server/api/ -run Template`, console `OfferedTemplates.test.tsx`.
+
+### Branding and metering
+
+- Partner: Branding (name, support email, https page, phone, PNG/JPEG logo
+  up to 64 KB). Customer: a "Managed by" banner with those details.
+- Partner: Usage, pick a month, Download CSV. Readings are hourly, keeping
+  each day's peak.
+- Tests: `go test ./internal/server/api/ -run TestPartnerBrandingAndMetering`, console `ManagedByBanner.test.tsx`.
+
+## 4. Customer organisations (new)
+
+**Where:** Settings → Organisation.
+
+1. As owner, create an organisation.
+2. Sign in with an emailed code (needed to prove you own other workspaces),
+   then add another workspace you own.
+3. Open the page from a workspace where you are not a member of the other:
+   the other is listed with "not a member" and no figures.
+4. A partner's customer list shows the organisation under each workspace.
+5. Take a workspace out; taking out the last removes the organisation.
+- Tests: `go test ./internal/server/api/ -run Organization`, console `OrganizationPage.test.tsx`.
+
+## 5. Dead-letter store
+
+**Where:** Settings → Dead letters.
+
+- Send an event the server refuses (for example an unknown channel through
+  the agent API). It appears with its reason; replay it after fixing, or
+  drop it. Kept 30 days, at most 10,000 per workspace.
+- Tests: `go test ./internal/server/ingest/ -run TestRefusedEventsAreKeptAndReplayable`.
+
+## 6. Percentage rollout
+
+**Where:** Settings → Ring sizes.
+
+- Set canary/early/broad percentages (each above the last, broad under 100).
+  The response says how many devices moved; pinned devices never move.
+- Tests: `go test ./internal/server/store/ -run Ring`.
+
+## 7. Quarantine action (new)
+
+1. Make a policy whose verdict is **quarantine** in enforce mode on a Linux
+   device (fanotify enforcement, agent as root).
+2. Copy a matching file. Expect: the copy is blocked; the file is gone from
+   its folder and `<name>.quarantined.txt` explains why, with a reference.
+   The encrypted copy is under the agent data directory in `quarantine/`.
+3. In Events, open the event: "Quarantine" shows the vault id with
+   **Release** and **Delete** (owners and admins; a reason is required).
+4. Release: at the device's next check-in the file returns with its
+   permissions, unless a file now exists at that path (then nothing is
+   overwritten and the command reports why).
+- Files over 64 MB are still blocked but not moved; the event says so.
+- Tests: `go test ./internal/agent/quarantine/ ./internal/agent/ -run Quarantine`,
+  `go test ./internal/server/api/ -run Quarantine`, console `QuarantineControls.test.tsx`.
+
+## 8. Linux patching (new)
+
+- **Inventory:** on Alpine (apk), Arch (pacman), and with snaps or
+  flatpaks installed, the device inventory lists them (snaps and flatpaks as
+  their own kinds).
+- **Install:** import an `.apk` or `.pkg.tar.zst` into the internal
+  repository (kind inferred from the name), approve and deploy as for deb/rpm.
+  Verification reads the package list back.
+- **Repository updates:** Patches → Library shows "Updates the machines'
+  repositories offer": package, manager (apt, dnf, yum, zypper, apk, pacman),
+  installed and offered version, machine count, and whether the internal
+  repository already has it. Read from each host's cache; run
+  `apt update` (or the distribution's equivalent) on a test host first.
+  Nothing installs from a host's live repositories.
+- Tests: `go test ./internal/agent/patch/ -run 'RepoUpdate|LinuxInventory'`,
+  `go test ./internal/server/patch/ -run RepoUpdates`, console `RepoUpdates.test.tsx`.
+
+## 9. App control (new)
+
+1. Settings → Security controls → App control: switch on, mode **Audit**.
+2. Settings → App control: add a rule, e.g. file name `nc`, or a SHA-256, or
+   a path such as `/opt/games/*`.
+3. On a Linux device (agent as root), run the program. Audit: it runs, and an
+   event appears in Events on channel **app launch** with verdict log.
+4. Switch the mode to **Enforce**: within the ops refresh the program is
+   refused ("Operation not permitted") and the event says block.
+5. Remove all rules or switch it off: the exec hook is removed.
+- Windows and macOS do not act on the list yet.
+- Real enforcement test (needs root):
+
+```bash
+sudo -E go test -run TestLiveExecGate ./internal/agent/appcontrol/
+```
+
+- Other tests: `go test ./internal/agent/appcontrol/ ./internal/agent/ -run 'Matcher|AppLaunch|Mountinfo'`,
+  `go test ./internal/server/api/ -run AppControl`, `go test ./internal/server/agentapi/ -run AppControl`,
+  console `AppControl.test.tsx`.
+
+## 10. Threat model
+
+`docs/THREAT_MODEL.md` (PRD 52). Review it when adding a component,
+integration, signed document, agent command or table.
+
+## Still not testable here
+
+- Windows and macOS blocking (minifilter and Endpoint Security shim not
+  built or signed), so quarantine and app control act on Linux only.
+- The MSI changes (need WiX and Windows).
+- Encrypt verdict: still behaves as block; needs a key-management decision.
+- Installing from a host's live repositories (by design, see section 8).
