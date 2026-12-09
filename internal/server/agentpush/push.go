@@ -146,10 +146,24 @@ type Result struct {
 	Output   string `json:"output"` // the last lines, for the operator
 }
 
+// Remote commands that read the install script from stdin.
+const (
+	// LinuxShell needs root or passwordless sudo: a sudo password would have
+	// to share stdin with the script.
+	LinuxShell = "sudo -n sh -s"
+	// WindowsShell runs in the OpenSSH session, which Windows elevates for a
+	// member of Administrators.
+	WindowsShell = "powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command -"
+)
+
 // Run connects to t (refusing any other host key) and runs script through
-// "sudo -n sh -s", the script on stdin. The account must be root or have
-// passwordless sudo: a sudo password would have to share stdin with the script.
+// LinuxShell. RunWith takes the remote command.
 func Run(ctx context.Context, t Target, script string) (Result, error) {
+	return RunWith(ctx, t, LinuxShell, script)
+}
+
+// RunWith is Run with the remote command that reads the script from stdin.
+func RunWith(ctx context.Context, t Target, command, script string) (Result, error) {
 	addr, err := resolve(ctx, t.Host, t.Port)
 	if err != nil {
 		return Result{}, err
@@ -205,7 +219,7 @@ func Run(ctx context.Context, t Target, script string) (Result, error) {
 	sess.Stderr = sess.Stdout
 	sess.Stdin = strings.NewReader(script)
 	done := make(chan error, 1)
-	go func() { done <- sess.Run("sudo -n sh -s") }()
+	go func() { done <- sess.Run(command) }()
 	select {
 	case <-ctx.Done():
 		_ = sess.Signal(ssh.SIGKILL)
@@ -289,4 +303,34 @@ else dnf install -y "$TMP/$FILE" 2>/dev/null || yum install -y "$TMP/$FILE" || r
 rm -f /etc/dssone/agent.env
 systemctl is-active --quiet DataspaceDLPAgent && echo "agent installed and running"
 `
+}
+
+// WindowsScript installs the MSI on Windows through its built-in OpenSSH
+// server: picks the MSI for the machine's architecture from installers.json,
+// checks its SHA-256, and runs msiexec with the code as TOKEN (which the MSI
+// keeps out of its logs). One statement per line, as PowerShell reads a
+// script from stdin. The account must be a member of Administrators.
+func WindowsScript(base, code string) string {
+	q := func(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
+	lines := []string{
+		`$ErrorActionPreference = 'Stop'`,
+		`$ProgressPreference = 'SilentlyContinue'`,
+		`[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12`,
+		`$base = ` + q(strings.TrimRight(base, "/")+"/downloads/agent"),
+		`$arch = switch ($env:PROCESSOR_ARCHITECTURE) { 'AMD64' { 'amd64' } 'ARM64' { 'arm64' } default { 'x86' } }`,
+		`$m = Invoke-RestMethod -UseBasicParsing "$base/installers.json"`,
+		`$i = $m.installers | Where-Object { $_.kind -eq 'msi' -and $_.arch -eq $arch } | Select-Object -First 1`,
+		`if (-not $i) { [Console]::Error.WriteLine("this server publishes no MSI for $arch"); exit 23 }`,
+		`if ($i.file -match '[\\/]' -or $i.file -match '\.\.') { [Console]::Error.WriteLine('bad installer name'); exit 23 }`,
+		`$f = Join-Path $env:TEMP $i.file`,
+		`Invoke-WebRequest -UseBasicParsing "$base/$($i.file)" -OutFile $f`,
+		`if ((Get-FileHash -Algorithm SHA256 $f).Hash.ToLower() -ne $i.sha256) { Remove-Item $f -Force; [Console]::Error.WriteLine("checksum mismatch for $($i.file)"); exit 24 }`,
+		`$p = Start-Process msiexec.exe -ArgumentList @('/i', ('"' + $f + '"'), ` + q("TOKEN="+code) + `, '/quiet', '/norestart') -Wait -PassThru`,
+		`Remove-Item $f -Force`,
+		`if ($p.ExitCode -ne 0 -and $p.ExitCode -ne 3010) { [Console]::Error.WriteLine("msiexec exit $($p.ExitCode)"); exit $p.ExitCode }`,
+		`Write-Output 'agent installed'`,
+		`exit 0`,
+		``,
+	}
+	return strings.Join(lines, "\r\n")
 }

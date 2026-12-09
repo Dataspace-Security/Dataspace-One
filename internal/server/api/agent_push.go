@@ -28,9 +28,15 @@ type agentPushRequest struct {
 	Passphrase    string `json:"passphrase"`
 	HostKeySHA256 string `json:"host_key_sha256"`
 	Reason        string `json:"reason"`
+	// OS is "linux" (default) or "windows" (its built-in OpenSSH server).
+	OS string `json:"os"`
 }
 
-var pushUserRe = regexp.MustCompile(`^[a-z_][a-z0-9_.-]{0,31}$`)
+var (
+	pushUserRe = regexp.MustCompile(`^[a-z_][a-z0-9_.-]{0,31}$`)
+	// Windows: user, DOMAIN\user or user@domain.
+	pushWinUserRe = regexp.MustCompile(`^(?:[A-Za-z0-9._-]{1,63}\\)?[A-Za-z0-9._ -]{1,64}(?:@[A-Za-z0-9.-]{1,253})?$`)
+)
 
 func (s *Server) agentPushGate(w http.ResponseWriter, r *http.Request) (tenancy.Principal, agentPushRequest, bool) {
 	var req agentPushRequest
@@ -96,7 +102,16 @@ func (s *Server) handleAgentPush(w http.ResponseWriter, r *http.Request) {
 	if !s.requireStepUp(w, r, p, "devices.push") {
 		return
 	}
-	if !pushUserRe.MatchString(req.Username) {
+	switch req.OS {
+	case "", "linux":
+		req.OS = "linux"
+	case "windows":
+	default:
+		writeError(w, r, http.StatusBadRequest, "os must be linux or windows")
+		return
+	}
+	if (req.OS == "linux" && !pushUserRe.MatchString(req.Username)) ||
+		(req.OS == "windows" && !pushWinUserRe.MatchString(req.Username)) {
 		writeError(w, r, http.StatusBadRequest, "a valid user name is required")
 		return
 	}
@@ -133,17 +148,21 @@ func (s *Server) handleAgentPush(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusInternalServerError, "could not make an enrolment code")
 		return
 	}
-	res, runErr := agentpush.Run(r.Context(), agentpush.Target{
+	command, script := agentpush.LinuxShell, agentpush.Script(s.installerURL, code)
+	if req.OS == "windows" {
+		command, script = agentpush.WindowsShell, agentpush.WindowsScript(s.installerURL, code)
+	}
+	res, runErr := agentpush.RunWith(r.Context(), agentpush.Target{
 		Host: req.Host, Port: req.Port, User: req.Username,
 		Password: req.Password, PrivateKey: req.PrivateKey, Passphrase: req.Passphrase,
 		HostKeySHA256: req.HostKeySHA256,
-	}, agentpush.Script(s.installerURL, code))
+	}, command, script)
 	if runErr != nil || res.ExitCode != 0 {
 		// The code must not outlive a failed push.
 		_ = s.db.RevokeEnrollmentToken(r.Context(), p.TenantID, tok.ID, time.Now())
 	}
 	s.auditOn(r, p, "device.push", "host", req.Host, map[string]any{
-		"port": req.Port, "username": req.Username, "host_key_sha256": req.HostKeySHA256,
+		"port": req.Port, "os": req.OS, "username": req.Username, "host_key_sha256": req.HostKeySHA256,
 		"reason": reason, "token_id": tok.ID.String(), "exit_code": res.ExitCode,
 		"error": errString(runErr), "auth": map[bool]string{true: "key", false: "password"}[req.PrivateKey != ""],
 	})
