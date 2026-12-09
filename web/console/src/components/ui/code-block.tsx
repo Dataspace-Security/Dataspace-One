@@ -37,6 +37,11 @@ export function CodeBlock({
   const [expanded, setExpanded] = React.useState(false);
   const [copied, setCopied] = React.useState(false);
   const [failed, setFailed] = React.useState(false);
+  // Why copying failed, when it was something to say: the server refusing to
+  // make the code the command carries (enrollment paused, no permission)
+  // rather than the clipboard itself. Shown, not swallowed: "Copy failed"
+  // alone sends a person to try again, and again.
+  const [failReason, setFailReason] = React.useState<string>();
   const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(
     undefined,
   );
@@ -44,8 +49,17 @@ export function CodeBlock({
 
   const copy = async () => {
     setFailed(false);
+    setFailReason(undefined);
+    let replaced: void | string;
     try {
-      const replaced = await onCopy?.();
+      replaced = await onCopy?.();
+    } catch (err) {
+      setCopied(false);
+      setFailed(true);
+      setFailReason(err instanceof Error && err.message ? err.message : undefined);
+      return;
+    }
+    try {
       await navigator.clipboard.writeText(
         typeof replaced === "string" ? replaced : code,
       );
@@ -135,7 +149,7 @@ export function CodeBlock({
         aria-live="polite"
         className={copied || failed ? "py-1.5" : "sr-only"}
       >
-        {copied ? "Copied" : failed ? "Copy failed" : ""}
+        {copied ? "Copied" : failed ? (failReason ? `Not copied: ${failReason}` : "Copy failed") : ""}
       </span>
     </div>
   );
