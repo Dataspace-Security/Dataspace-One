@@ -102,6 +102,12 @@ func (a *Agent) answerCommand(ctx context.Context, cmd protocol.Command) {
 		result = a.answerQuarantine(ctx, cmd.Payload)
 	case protocol.CommandKindRemoveAgent:
 		result = a.answerRemoveAgent(ctx, cmd.Payload)
+	case protocol.CommandKindWakeOnLAN:
+		result = a.answerWakeOnLAN(cmd.Payload)
+	case protocol.CommandKindPatchDiagnostics:
+		result = a.answerPatchDiagnostics(ctx, cmd.Payload)
+	case protocol.CommandKindEncryption:
+		result = a.answerEncryption(ctx, cmd.Payload)
 	default:
 		result.Error = "unsupported command kind: " + cmd.Kind
 	}
