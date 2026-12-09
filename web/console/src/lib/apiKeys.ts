@@ -27,6 +27,10 @@ export const API_KEY_SCOPES: readonly { name: string; note: string }[] = [
     name: "patch:intake",
     note: "upload signed patch bundles from an acquisition host; admins only",
   },
+  {
+    name: "siem:inbound",
+    note: "a SIEM or SOAR posting back to its own address; admins only",
+  },
 ];
 
 /** The two scopes a fresh create form starts with. */

@@ -65,7 +65,7 @@ export const STEPS: readonly StepCopy[] = [
     id: "siem_or_ticketing",
     n: 5,
     title: "Connect your SIEM",
-    sub: "Send events and incidents to Splunk, Microsoft Sentinel or syslog. Skip this if you don't use one.",
+    sub: "Send events and incidents to Splunk, Microsoft Sentinel or syslog, and let it send back status, alerts, response actions and indicators. Skip this if you don't use one.",
     optional: true,
     minutes: 2,
   },

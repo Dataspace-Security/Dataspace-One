@@ -34,6 +34,11 @@ var apiKeyScopes = []string{
 	// patch:intake is a connected acquisition host pushing signed patch
 	// bundles (POST /api/v1/patch/bundles, patch.go) and nothing else.
 	"patch:intake",
+	// siem:inbound is a SIEM or SOAR posting back to one endpoint
+	// (POST /api/v1/siem-inbound/{name}, siem_inbound.go): incident updates,
+	// alerts, isolate/release and indicators, each still checked against the
+	// key's role.
+	siemInboundScope,
 }
 
 // scopeProtectionDisable is the one capability that lets a service-account
@@ -87,6 +92,8 @@ func requiredScope(method, path string) (string, bool) {
 		// scope lets a token reach these paths at all; the handler still
 		// insists the token be owner-role and hold it (requireProtectionStepUp).
 		return scopeProtectionDisable, true
+	case under("/api/v1/siem-inbound"):
+		return siemInboundScope, method == http.MethodPost
 	case under("/api/v1/events"):
 		return "events:read", read
 	case under("/api/v1/incidents"):
@@ -128,7 +135,8 @@ func scopeAllows(scopes []string, method, path string) bool {
 func apiKeyRole(scopes []string) string {
 	// Provisioning users is an administrative act, like writing policy, and
 	// so is submitting patch bundles for intake (owner/admin only).
-	if slices.Contains(scopes, "policies:write") || slices.Contains(scopes, "scim") || slices.Contains(scopes, "patch:intake") {
+	if slices.Contains(scopes, "policies:write") || slices.Contains(scopes, "scim") || slices.Contains(scopes, "patch:intake") ||
+		slices.Contains(scopes, siemInboundScope) {
 		return "admin"
 	}
 	return "analyst"

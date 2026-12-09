@@ -69,8 +69,8 @@ func TestCreateAPIKeyReturnsThePlaintextOnceAndAudits(t *testing.T) {
 	if row["role"] != "analyst" {
 		t.Errorf("role = %v, want analyst for read-only scopes", row["role"])
 	}
-	if vocab, _ := listed["scopes"].([]any); len(vocab) != 8 {
-		t.Errorf("scope vocabulary = %v, want eight entries (six API, scim, patch:intake)", listed["scopes"])
+	if vocab, _ := listed["scopes"].([]any); len(vocab) != 9 {
+		t.Errorf("scope vocabulary = %v, want nine entries (six API, scim, patch:intake, siem:inbound)", listed["scopes"])
 	}
 
 	if n := f.countAudit(t, "api_key.create"); n != 1 {
