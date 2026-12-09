@@ -136,6 +136,58 @@ export function OfferedTemplates({
             {open.name}, version {version.version}
           </div>
           {version.notes && <p className="text-muted-foreground">{version.notes}</p>}
+          {version.kind === "playbooks" ? (
+            <table className="w-full">
+              <thead>
+                <tr className="text-left">
+                  <th>Playbook</th>
+                  <th>Runs when</th>
+                  <th>Does</th>
+                  <th>On</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(version.document.playbooks ?? []).map((p) => {
+                  const o = overrides[p.name] ?? {};
+                  const can = canEdit && version.overridable.includes("enabled");
+                  return (
+                    <tr key={p.name} className="border-t">
+                      <td>{p.name}</td>
+                      <td>
+                        {p.triggers.join(" or ")}
+                        {p.min_severity ? `, ${p.min_severity} and above` : ""}
+                      </td>
+                      <td>
+                        {p.steps
+                          .map((st) =>
+                            st.type === "notify"
+                              ? `notify ${st.route_kind}`
+                              : st.type === "ticket"
+                                ? `ticket in ${st.destination}`
+                                : `tag ${st.tag}`,
+                          )
+                          .join(", ")}
+                      </td>
+                      <td>
+                        {can ? (
+                          <input
+                            type="checkbox"
+                            aria-label={`${p.name} on`}
+                            checked={(o.enabled as boolean) ?? p.enabled}
+                            onChange={(e) => setField(p.name, "enabled", e.target.checked)}
+                          />
+                        ) : p.enabled ? (
+                          "yes"
+                        ) : (
+                          "no"
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          ) : (
           <table className="w-full">
             <thead>
               <tr className="text-left">
@@ -146,7 +198,7 @@ export function OfferedTemplates({
               </tr>
             </thead>
             <tbody>
-              {version.document.policies.map((p) => {
+              {(version.document.policies ?? []).map((p) => {
                 const o = overrides[p.name] ?? {};
                 const can = (f: string) => canEdit && version.overridable.includes(f as never);
                 return (
@@ -201,6 +253,7 @@ export function OfferedTemplates({
               })}
             </tbody>
           </table>
+          )}
 
           {plan && (
             <div className="space-y-1">
@@ -212,6 +265,7 @@ export function OfferedTemplates({
                   <li key={c.name}>
                     {c.name}: {c.action}
                     {c.fields?.length ? ` (${c.fields.join(", ")})` : ""}
+                    {c.uses?.length ? ` (${c.uses.join("; ")})` : ""}
                     {c.error && <span className="text-tone-danger-fg"> — {c.error}</span>}
                   </li>
                 ))}

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -108,12 +109,12 @@ func (s *Server) handleCreatePartnerTemplate(w http.ResponseWriter, r *http.Requ
 	if !ok {
 		return
 	}
-	var in struct{ Name, Description string }
+	var in struct{ Kind, Name, Description string }
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10)).Decode(&in); err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed request")
 		return
 	}
-	t, err := s.db.CreateTemplate(r.Context(), p.TenantID, in.Name, in.Description, p.Email, time.Now().UTC())
+	t, err := s.db.CreateTemplate(r.Context(), p.TenantID, in.Kind, in.Name, in.Description, p.Email, time.Now().UTC())
 	switch {
 	case errors.Is(err, store.ErrTemplateName):
 		writeError(w, r, http.StatusConflict, "a template with that name already exists")
@@ -139,19 +140,57 @@ func (s *Server) handlePublishTemplateVersion(w http.ResponseWriter, r *http.Req
 		writeError(w, r, http.StatusBadRequest, "malformed template id")
 		return
 	}
-	var in templateVersionBody
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPolicyCodeBytes))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&in); err != nil {
+	kind, err := s.db.PartnerTemplateKind(r.Context(), p.TenantID, id)
+	if errors.Is(err, store.ErrTemplateNotFound) {
+		writeError(w, r, http.StatusNotFound, "no such template")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	var raw struct {
+		Document    json.RawMessage `json:"document"`
+		Overridable []string        `json:"overridable"`
+		Notes       string          `json:"notes"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxPolicyCodeBytes)).Decode(&raw); err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed request: "+err.Error())
 		return
 	}
-	if err := checkTemplateDocument(&in.Document); err != nil {
-		writeError(w, r, http.StatusBadRequest, err.Error())
-		return
+	var in templateVersionBody
+	in.Overridable, in.Notes = raw.Overridable, raw.Notes
+	var doc []byte
+	var count int
+	if kind == store.TemplatePlaybooks {
+		var pd playbookTemplateDoc
+		dec := json.NewDecoder(bytes.NewReader(raw.Document))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&pd); err != nil {
+			writeError(w, r, http.StatusBadRequest, "malformed playbooks document: "+err.Error())
+			return
+		}
+		if err := checkPlaybookTemplate(&pd); err != nil {
+			writeError(w, r, http.StatusBadRequest, err.Error())
+			return
+		}
+		doc, _ = json.Marshal(pd)
+		count = len(pd.Playbooks)
+	} else {
+		dec := json.NewDecoder(bytes.NewReader(raw.Document))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&in.Document); err != nil {
+			writeError(w, r, http.StatusBadRequest, "malformed policies document: "+err.Error())
+			return
+		}
+		if err := checkTemplateDocument(&in.Document); err != nil {
+			writeError(w, r, http.StatusBadRequest, err.Error())
+			return
+		}
+		in.Document.ExportedAt = nil
+		doc, _ = json.Marshal(in.Document)
+		count = len(in.Document.Policies)
 	}
-	in.Document.ExportedAt = nil
-	doc, _ := json.Marshal(in.Document)
 	v, err := s.db.PublishTemplateVersion(r.Context(), p.TenantID, id, doc, in.Overridable, in.Notes, p.Email, time.Now().UTC())
 	switch {
 	case errors.Is(err, store.ErrTemplateNotFound):
@@ -165,7 +204,7 @@ func (s *Server) handlePublishTemplateVersion(w http.ResponseWriter, r *http.Req
 		return
 	}
 	s.auditOn(r, p, "partner.template.publish", "partner_template", id.String(), map[string]any{
-		"version": v, "policies": len(in.Document.Policies), "overridable": in.Overridable,
+		"version": v, "kind": kind, "items": count, "overridable": in.Overridable,
 	})
 	writeJSON(w, r, http.StatusCreated, map[string]any{"template_id": id, "version": v})
 }
@@ -309,6 +348,10 @@ func (s *Server) handleAdoptTemplate(w http.ResponseWriter, r *http.Request) {
 	}
 	if err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if ver.Kind == store.TemplatePlaybooks {
+		s.adoptPlaybookTemplate(w, r, mode, id, ver, in)
 		return
 	}
 	var doc policyCode
