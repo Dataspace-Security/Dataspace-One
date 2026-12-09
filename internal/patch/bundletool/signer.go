@@ -55,7 +55,7 @@ var SignerTimeout = 60 * time.Second
 func (e execSigner) Sign(msg []byte) (string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), SignerTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, e.argv[0], e.argv[1:]...)
+	cmd := exec.CommandContext(ctx, e.argv[0], e.argv[1:]...) // #nosec G204 -- the operator's configured signing command
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Stdin = bytes.NewReader(msg)
 	var stderr bytes.Buffer

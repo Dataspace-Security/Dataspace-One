@@ -90,7 +90,7 @@ func (s *fsStore) Put(ctx context.Context, key string, r io.Reader, _ PutOptions
 		cleanup()
 		return fmt.Errorf("objstore: close: %w", err)
 	}
-	if err := os.Chmod(tmpName, 0o640); err != nil {
+	if err := os.Chmod(tmpName, 0o640); err != nil { // #nosec G302 -- stored objects are group-readable for the service group; secrets in them are sealed
 		cleanup()
 		return fmt.Errorf("objstore: chmod: %w", err)
 	}

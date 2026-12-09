@@ -45,7 +45,7 @@ func availableUpdates(ctx context.Context) []patchtypes.InventoryItem {
 		cctx, cancel := context.WithTimeout(ctx, time.Minute)
 		// dnf/yum check-update exits 100 when updates exist, so the output is
 		// read whatever the exit status.
-		out, _ := exec.CommandContext(cctx, s.manager, s.args...).Output()
+		out, _ := exec.CommandContext(cctx, s.manager, s.args...).Output() // #nosec G204 -- fixed package-manager commands from the repoScanners table
 		cancel()
 		return repoItems(s.manager, s.parse(string(out)))
 	}

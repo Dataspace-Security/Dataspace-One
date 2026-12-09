@@ -49,7 +49,7 @@ func Neighbors(ctx context.Context) ([]protocol.Neighbor, error) {
 func commandOutput(ctx context.Context, name string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	b, err := exec.CommandContext(ctx, name, args...).Output()
+	b, err := exec.CommandContext(ctx, name, args...).Output() // #nosec G204 -- fixed neighbour-table commands
 	return string(b), err
 }
 

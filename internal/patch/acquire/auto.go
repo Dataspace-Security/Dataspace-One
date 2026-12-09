@@ -476,11 +476,11 @@ func writeAutoStatusReport(dropDir, keyPath string, report acqstatus.Report) err
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(target, b, 0o640)
+		return os.WriteFile(target, b, 0o640) // #nosec G306 -- public package metadata, group-readable
 	}
 	b, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(target, b, 0o640)
+	return os.WriteFile(target, b, 0o640) // #nosec G306 -- public package metadata, group-readable
 }

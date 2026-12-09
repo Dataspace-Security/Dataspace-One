@@ -26,7 +26,7 @@ func (r RootFS) ReadFile(name string) ([]byte, error) { return os.ReadFile(r.pat
 // one. World-readable: the browser reading it runs as the signed-in user.
 func (r RootFS) WriteFile(name string, data []byte) error {
 	p := r.path(name)
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil { // #nosec G301 -- browser policy directories must be readable by the browser running as the user
 		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(p), ".dssone-*")
@@ -41,7 +41,7 @@ func (r RootFS) WriteFile(name string, data []byte) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Chmod(tmp.Name(), 0o644); err != nil {
+	if err := os.Chmod(tmp.Name(), 0o644); err != nil { // #nosec G302 -- browser policy files must be readable by the browser running as the user
 		return err
 	}
 	return os.Rename(tmp.Name(), p)

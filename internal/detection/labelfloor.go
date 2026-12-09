@@ -139,7 +139,7 @@ func SetLabelFloor(path string, label Label) error {
 		return err
 	}
 	sidecar := path + LabelFloorExt
-	if err := os.WriteFile(sidecar, []byte(label.Name+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(sidecar, []byte(label.Name+"\n"), 0o644); err != nil { // #nosec G306 -- a label sidecar beside the user's own file, readable like the file
 		return err
 	}
 	if got, ok := LabelFloorIn([]Label{label}, path); !ok || got != label {

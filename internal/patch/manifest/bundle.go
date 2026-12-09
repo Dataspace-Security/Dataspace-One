@@ -23,7 +23,7 @@ const (
 // files maps manifest file names ("payload/x.msu") to local paths.
 func WriteBundle(out string, manifestBytes []byte, sigB64 string, files map[string]string) error {
 	tmp := out + ".part"
-	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o644) // #nosec G302 -- a public bundle manifest, meant to be read
 	if err != nil {
 		return err
 	}
@@ -173,7 +173,7 @@ func ExtractSafe(bundlePath, destDir string, lim Limits) (*Extracted, error) {
 				return nil, errors.New("too many payload files")
 			}
 			dst := filepath.Join(destDir, "payload", base)
-			out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
+			out, err := os.OpenFile(dst, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640) // #nosec G302 -- package payloads are group-readable for the service group; integrity is the signed hash
 			if err != nil {
 				return nil, err
 			}

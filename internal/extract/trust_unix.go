@@ -29,7 +29,7 @@ func TrustedTesseract(path string) (bool, string) {
 	// Resolve symlinks only after refusing a link at the name itself: a
 	// symlink the local user controls can point at whatever the user
 	// wants, so the name must be the binary.
-	fi, err := os.Lstat(path)
+	fi, err := os.Lstat(path) // #nosec G703 -- checking ownership of the file being inspected, which is the point
 	if err != nil {
 		return false, fmt.Sprintf("cannot stat %s", path)
 	}
@@ -45,7 +45,7 @@ func TrustedTesseract(path string) (bool, string) {
 	// written by a local user, so the file cannot be swapped out.)
 	dir := filepath.Dir(path)
 	for {
-		di, err := os.Lstat(dir)
+		di, err := os.Lstat(dir) // #nosec G703 -- checking ownership of the file being inspected, which is the point
 		if err != nil {
 			return false, fmt.Sprintf("cannot stat %s: %v", dir, err)
 		}

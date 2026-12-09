@@ -106,7 +106,7 @@ func pack(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(*out, b, 0o644); err != nil {
+	if err := os.WriteFile(*out, b, 0o644); err != nil { // #nosec G306 -- a public extension package
 		return err
 	}
 	fmt.Printf("%s %s %s\n", p.ID, p.Manifest.Version, *out)
@@ -135,7 +135,7 @@ func updateXML(args []string) error {
 		_, err = os.Stdout.Write(doc)
 		return err
 	}
-	return os.WriteFile(*out, doc, 0o644)
+	return os.WriteFile(*out, doc, 0o644) // #nosec G306 G703 -- an operator's build tool writing the output path they named
 }
 
 func id(args []string) error {
@@ -250,7 +250,7 @@ func setManifestKey(path string, key *crx.PrivateKey) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, append(out, '\n'), 0o644)
+	return os.WriteFile(path, append(out, '\n'), 0o644) // #nosec G306 -- a public extension manifest
 }
 
 // checkManifestFiles refuses to pack an extension whose manifest names a

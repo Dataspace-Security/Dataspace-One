@@ -105,7 +105,7 @@ func atomicCopy(src io.Reader, dst string) error {
 			return fmt.Errorf("remove stale %s: %w", tmp, err)
 		}
 	}
-	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640)
+	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o640) // #nosec G302 -- package payloads are group-readable for the service group; integrity is the signed hash
 	if errors.Is(err, os.ErrExist) {
 		return fmt.Errorf("%s exists: another transfer is in progress, or one was interrupted less than %s ago", tmp, StalePartAge)
 	}
@@ -190,8 +190,8 @@ func (c Command) run(path string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.WaitDelay = 10 * time.Second // don't hang on pipes held by grandchildren
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...) // #nosec G204 -- the operator's configured transfer command
+	cmd.WaitDelay = 10 * time.Second                      // don't hang on pipes held by grandchildren
 	out, err := cmd.CombinedOutput()
 	if ctx.Err() == context.DeadlineExceeded {
 		return fmt.Errorf("gateway command timed out after %s: %s", timeout, strings.TrimSpace(string(out)))
@@ -220,7 +220,7 @@ func (c Command) SendReceipt(r Receipt) error {
 	}
 	p := filepath.Join(dir, r.File+ReceiptSuffix)
 	b, _ := json.MarshalIndent(r, "", "  ")
-	if err := os.WriteFile(p, b, 0o640); err != nil {
+	if err := os.WriteFile(p, b, 0o640); err != nil { // #nosec G306 -- package payloads are group-readable for the service group; integrity is the signed hash
 		return err
 	}
 	defer os.Remove(p)

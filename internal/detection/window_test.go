@@ -50,13 +50,13 @@ func TestWindowedMatchingEqualsWholeText(t *testing.T) {
 
 func TestWindowOfOnlyWhereSound(t *testing.T) {
 	for re, want := range map[string]bool{
-		`\b\d{3}-\d{2}-\d{4}\b`:     true,
-		`\b\d+\b`:                   false, // unbounded
-		`^\d{4}$`:                   false, // anchors
-		`(?i)\bmrn\s*\d{5}`:         false, // \s* unbounded
-		`[^a]{3}`:                   false, // negated class reaches non-ASCII
-		`.{3}`:                      false,
-		`x?`:                        false, // may match empty
+		`\b\d{3}-\d{2}-\d{4}\b`:    true,
+		`\b\d+\b`:                  false, // unbounded
+		`^\d{4}$`:                  false, // anchors
+		`(?i)\bmrn\s*\d{5}`:        false, // \s* unbounded
+		`[^a]{3}`:                  false, // negated class reaches non-ASCII
+		`.{3}`:                     false,
+		`x?`:                       false, // may match empty
 		`\b(?:[XYZ]\d{7}|\d{8})\b`: true,
 	} {
 		if got := windowOf(regexp.MustCompile(re)).ok; got != want {

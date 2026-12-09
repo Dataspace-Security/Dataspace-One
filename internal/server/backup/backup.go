@@ -470,7 +470,7 @@ func pgCommand(ctx context.Context, tool, dbURL string, args ...string) (*exec.C
 		q.Del("password")
 		u.RawQuery = q.Encode()
 	}
-	cmd := exec.CommandContext(ctx, tool, append([]string{"--dbname=" + u.String()}, args...)...) // #nosec G702 -- tool and database URL are the operator's own configuration
+	cmd := exec.CommandContext(ctx, tool, append([]string{"--dbname=" + u.String()}, args...)...) // #nosec G702 G204 -- tool and database URL are the operator's own configuration
 	cmd.Env = env
 	return cmd, nil
 }
@@ -497,7 +497,7 @@ func (s *Service) sealFile(ctx context.Context, manifest *BackupManifest, tmpPat
 	manifest.Signature = hex.EncodeToString(sig)
 
 	backupPath := filepath.Join(s.dir, name)
-	if err := os.WriteFile(backupPath, sealed, 0o600); err != nil {
+	if err := os.WriteFile(backupPath, sealed, 0o600); err != nil { // #nosec G703 -- the operator's configured backup path
 		return fmt.Errorf("backup: write file: %w", err)
 	}
 	// G1: the signature and checksum also live beside the file, so a restore

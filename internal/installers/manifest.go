@@ -496,7 +496,7 @@ func Write(dir string, m *Manifest) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, ManifestName), b, 0o644)
+	return os.WriteFile(filepath.Join(dir, ManifestName), b, 0o644) // #nosec G306 -- installers.json is served publicly
 }
 
 // Load reads dir/installers.json and checks it against the directory. It

@@ -32,7 +32,7 @@ func reportInstallFailure(err error) {
 	msg := fmt.Sprintf("%s  Dataspace One agent install failed: %v\n\n%s\n",
 		time.Now().UTC().Format(time.RFC3339), err, installHint)
 	dir := config.SystemDataDir()
-	if mkErr := os.MkdirAll(dir, 0o755); mkErr == nil {
+	if mkErr := os.MkdirAll(dir, 0o755); mkErr == nil { // #nosec G301 G306 -- the agent data directory as the installer makes it, and an install error for administrators that holds no secret
 		_ = os.WriteFile(filepath.Join(dir, installErrorFile), []byte(msg), 0o644)
 	}
 	writeEventLog(fmt.Sprintf("Dataspace One agent install failed: %v. %s", err, installHint))

@@ -50,7 +50,7 @@ func runSanitize(args []string) error {
 	if err != nil {
 		return fmt.Errorf("sanitize: %w", err)
 	}
-	if err := os.WriteFile(*out, sanitized, 0o644); err != nil {
+	if err := os.WriteFile(*out, sanitized, 0o644); err != nil { // #nosec G306 G703 -- an operator's CLI writing the output path they named
 		return err
 	}
 	if stripped {

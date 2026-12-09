@@ -110,7 +110,7 @@ func (l *Linux) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 }
 
 func runInventory(ctx context.Context, parse func(string) []patchtypes.InventoryItem, name string, args ...string) ([]patchtypes.InventoryItem, error) {
-	out, err := exec.CommandContext(ctx, name, args...).Output()
+	out, err := exec.CommandContext(ctx, name, args...).Output() // #nosec G204 -- fixed package-manager inventory commands
 	if err != nil {
 		return nil, fmt.Errorf("package inventory (%s): %w", name, err)
 	}
@@ -210,16 +210,16 @@ func (l *Linux) Install(ctx context.Context, p manifest.Package, file string) Re
 	var cmd *exec.Cmd
 	switch p.Kind {
 	case "deb":
-		cmd = exec.CommandContext(ctx, "dpkg", "--force-confold", "-i", file)
+		cmd = exec.CommandContext(ctx, "dpkg", "--force-confold", "-i", file) // #nosec G204 -- an absolute path to a staged package whose hash the signed ticket proved
 		cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
 	case "rpm":
-		cmd = exec.CommandContext(ctx, "rpm", "-U", "--replacepkgs", file)
+		cmd = exec.CommandContext(ctx, "rpm", "-U", "--replacepkgs", file) // #nosec G204 -- an absolute path to a staged package whose hash the signed ticket proved
 	case manifest.KindApk:
 		// The file's hash was proven against the signed ticket; apk's own key
 		// check is for repository indexes, which this install never reads.
-		cmd = exec.CommandContext(ctx, "apk", "add", "--no-network", "--allow-untrusted", file)
+		cmd = exec.CommandContext(ctx, "apk", "add", "--no-network", "--allow-untrusted", file) // #nosec G204 -- an absolute path to a staged package whose hash the signed ticket proved
 	case manifest.KindPacman:
-		cmd = exec.CommandContext(ctx, "pacman", "-U", "--noconfirm", "--needed", file)
+		cmd = exec.CommandContext(ctx, "pacman", "-U", "--noconfirm", "--needed", file) // #nosec G204 -- an absolute path to a staged package whose hash the signed ticket proved
 	default:
 		return Result{State: "not_applicable", Detail: "kind " + p.Kind + " is not installable on Linux"}
 	}
@@ -278,14 +278,14 @@ func (l *Linux) Uninstall(ctx context.Context, p manifest.Package) Result {
 	var cmd *exec.Cmd
 	switch p.Kind {
 	case "deb":
-		cmd = exec.CommandContext(ctx, "dpkg", "-r", p.PackageName)
+		cmd = exec.CommandContext(ctx, "dpkg", "-r", p.PackageName) // #nosec G204 -- package name validated by debName (cannot start with -)
 		cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
 	case "rpm":
-		cmd = exec.CommandContext(ctx, "rpm", "-e", p.PackageName)
+		cmd = exec.CommandContext(ctx, "rpm", "-e", p.PackageName) // #nosec G204 -- package name validated by debName (cannot start with -)
 	case manifest.KindApk:
-		cmd = exec.CommandContext(ctx, "apk", "del", "--no-network", p.PackageName)
+		cmd = exec.CommandContext(ctx, "apk", "del", "--no-network", p.PackageName) // #nosec G204 -- package name validated by debName (cannot start with -)
 	case manifest.KindPacman:
-		cmd = exec.CommandContext(ctx, "pacman", "-R", "--noconfirm", p.PackageName)
+		cmd = exec.CommandContext(ctx, "pacman", "-R", "--noconfirm", p.PackageName) // #nosec G204 -- package name validated by debName (cannot start with -)
 	default:
 		return Result{State: "failed", ExitCode: -1, Detail: "rollback is not supported for kind " + p.Kind + " on Linux"}
 	}
@@ -317,7 +317,7 @@ func lastLines(s string, n int) string {
 }
 
 func (l *Linux) Reboot(ctx context.Context, reason string) error {
-	out, err := exec.CommandContext(ctx, "shutdown", "-r", "+10", "offpatch: restarting in 10 minutes to finish installing updates. "+reason).CombinedOutput()
+	out, err := exec.CommandContext(ctx, "shutdown", "-r", "+10", "offpatch: restarting in 10 minutes to finish installing updates. "+reason).CombinedOutput() // #nosec G204 -- shutdown with a message as one argument, no shell
 	if err != nil {
 		return fmt.Errorf("shutdown: %v %s", err, strings.TrimSpace(string(out)))
 	}
@@ -329,7 +329,7 @@ func (l *Linux) Health(ctx context.Context, checks []patchtypes.HealthCheck) (bo
 		if !have("systemctl") {
 			return false, errors.New("systemctl not available")
 		}
-		return exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", name).Run() == nil, nil
+		return exec.CommandContext(ctx, "systemctl", "is-active", "--quiet", name).Run() == nil, nil // #nosec G204 -- systemctl is-active with a health-check unit from the signed ticket
 	})
 }
 

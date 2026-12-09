@@ -133,7 +133,7 @@ func Download(ctx context.Context, hc *http.Client, req DownloadRequest) (*Downl
 	if req.IdleTimeout <= 0 {
 		req.IdleTimeout = 2 * time.Minute
 	}
-	if err := os.MkdirAll(req.DestDir, 0o755); err != nil {
+	if err := os.MkdirAll(req.DestDir, 0o755); err != nil { // #nosec G301 -- download directory for public vendor packages
 		return nil, err
 	}
 	final := filepath.Join(req.DestDir, req.FileName)
@@ -301,7 +301,7 @@ func fetchToPart(ctx context.Context, hc *http.Client, req DownloadRequest, part
 		}
 	}
 
-	f, err := os.OpenFile(part, flags, 0o644)
+	f, err := os.OpenFile(part, flags, 0o644) // #nosec G302 -- a public vendor download being fetched; integrity is its hash
 	if err != nil {
 		return false, err
 	}

@@ -142,7 +142,7 @@ func runTrustSign(fs *flag.FlagSet) error {
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(*out, outb, 0o644); err != nil {
+	if err := os.WriteFile(*out, outb, 0o644); err != nil { // #nosec G306 -- a public trust list the operator asked for
 		return err
 	}
 	fmt.Printf("signed: %s  root_key: %s\n", *out, keyID)

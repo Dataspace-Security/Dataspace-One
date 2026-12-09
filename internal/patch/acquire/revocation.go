@@ -121,7 +121,7 @@ func (rc *RevocationChecker) crl(ctx context.Context, u string, issuer *x509.Cer
 	}
 	if cp != "" {
 		if err := os.MkdirAll(rc.CacheDir, 0o750); err == nil {
-			_ = os.WriteFile(cp, b, 0o640) // a cache: a failed write only costs a download
+			_ = os.WriteFile(cp, b, 0o640) // #nosec G306 -- a cache of a public revocation list; a cache: a failed write only costs a download
 		}
 	}
 	return rl, nil

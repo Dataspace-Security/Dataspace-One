@@ -98,7 +98,7 @@ func runPatchKeygen(args []string) error {
 	if err := os.WriteFile(*out+".key", privEnc, 0o600); err != nil {
 		return err
 	}
-	if err := os.WriteFile(*out+".pub", pubEnc, 0o644); err != nil {
+	if err := os.WriteFile(*out+".pub", pubEnc, 0o644); err != nil { // #nosec G306 -- a public key, meant to be read
 		return err
 	}
 	fmt.Printf("key_id: %s\nprivate: %s.key (keep in the acquisition zone / HSM)\npublic:  %s.pub (install on the server and agents)\n", keyID, *out, *out)

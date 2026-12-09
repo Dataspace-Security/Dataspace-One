@@ -120,7 +120,7 @@ func (v *Vault) Quarantine(path, policyID, note string) (Entry, error) {
 		_ = os.Remove(meta)
 		return Entry{}, fmt.Errorf("quarantine: could not remove the original: %w", err)
 	}
-	_ = os.WriteFile(path+NoteSuffix, []byte(note), 0o644)
+	_ = os.WriteFile(path+NoteSuffix, []byte(note), 0o644) // #nosec G306 -- the note left for the file's owner to read
 	return e, nil
 }
 

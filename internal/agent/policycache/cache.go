@@ -260,7 +260,7 @@ func (c *Cache) persist(body []byte) error {
 	}
 
 	temp := current + ".tmp"
-	if err := os.WriteFile(temp, body, 0o600); err != nil {
+	if err := os.WriteFile(temp, body, 0o600); err != nil { // #nosec G703 -- a temp file in the agent's own data directory
 		return fmt.Errorf("policycache: write bundle: %w", err)
 	}
 	if err := os.Rename(temp, current); err != nil {
