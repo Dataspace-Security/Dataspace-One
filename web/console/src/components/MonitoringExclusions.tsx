@@ -150,7 +150,10 @@ export function MonitoringExclusions({ canEdit }: { canEdit: boolean }) {
                 >
                   <span role="group" aria-label={`Days for time ${i + 1}`}>
                     {DAYS.map((d) => (
-                      <label key={d} className="mr-1.5 inline-flex items-center gap-0.5">
+                      <label
+                        key={d}
+                        className="mr-1.5 inline-flex items-center gap-0.5"
+                      >
                         <input
                           type="checkbox"
                           disabled={!canEdit || busy}
@@ -174,7 +177,9 @@ export function MonitoringExclusions({ canEdit }: { canEdit: boolean }) {
                     className="h-8 w-28"
                     disabled={!canEdit || busy}
                     value={w.start}
-                    onChange={(e) => setWindow(i, { ...w, start: e.target.value })}
+                    onChange={(e) =>
+                      setWindow(i, { ...w, start: e.target.value })
+                    }
                   />
                   to
                   <Input
@@ -183,7 +188,9 @@ export function MonitoringExclusions({ canEdit }: { canEdit: boolean }) {
                     className="h-8 w-28"
                     disabled={!canEdit || busy}
                     value={w.end}
-                    onChange={(e) => setWindow(i, { ...w, end: e.target.value })}
+                    onChange={(e) =>
+                      setWindow(i, { ...w, end: e.target.value })
+                    }
                   />
                   {canEdit ? (
                     <Button
@@ -191,7 +198,9 @@ export function MonitoringExclusions({ canEdit }: { canEdit: boolean }) {
                       size="sm"
                       type="button"
                       disabled={busy}
-                      onClick={() => setWindows(windows.filter((_, j) => j !== i))}
+                      onClick={() =>
+                        setWindows(windows.filter((_, j) => j !== i))
+                      }
                     >
                       Remove
                     </Button>

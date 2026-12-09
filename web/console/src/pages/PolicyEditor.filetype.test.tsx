@@ -51,7 +51,9 @@ describe("the real file type control", () => {
     const set = vi.fn();
     render(<FileTypeControl state={emptyEditorState()} set={set} />);
 
-    const group = screen.getByRole("group", { name: "Real file type (optional)" });
+    const group = screen.getByRole("group", {
+      name: "Real file type (optional)",
+    });
     expect(group.querySelectorAll("button")).toHaveLength(TRUE_TYPES.length);
 
     fireEvent.click(screen.getByRole("button", { name: "Excel (.xlsx)" }));
@@ -76,14 +78,14 @@ describe("the real file type control", () => {
         .getAttribute("aria-pressed"),
     ).toBe("true");
     expect(
-      screen
-        .getByRole("button", { name: "PDF" })
-        .getAttribute("aria-pressed"),
+      screen.getByRole("button", { name: "PDF" }).getAttribute("aria-pressed"),
     ).toBe("false");
     expect(
-      (screen.getByRole("checkbox", {
-        name: /Only disguised files/,
-      }) as HTMLInputElement).checked,
+      (
+        screen.getByRole("checkbox", {
+          name: /Only disguised files/,
+        }) as HTMLInputElement
+      ).checked,
     ).toBe(true);
   });
 });
@@ -122,7 +124,9 @@ describe("a file-type rule round-trips through the form", () => {
 
   it("carries a selector it has no control for through untouched", () => {
     // "Honest names only" has no checkbox; it must not be dropped on save.
-    const match = { all: [{ channel: ["usb"] }, { file: { disguised: false } }] };
+    const match = {
+      all: [{ channel: ["usb"] }, { file: { disguised: false } }],
+    };
     const state = stateFromDetail(detail(match));
     expect(state.disguisedOnly).toBe(false);
     expect(state.passthrough.kept.length).toBe(1);

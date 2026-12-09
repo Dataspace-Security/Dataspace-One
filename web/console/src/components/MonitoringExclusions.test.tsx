@@ -38,10 +38,15 @@ describe("Not monitored", () => {
       name: "Folders not monitored",
     })) as HTMLTextAreaElement;
     expect(folders.value).toBe("Personal");
-    fireEvent.change(folders, { target: { value: "Personal\n/home/hr-private" } });
-    fireEvent.change(screen.getByRole("textbox", { name: "Sites not monitored" }), {
-      target: { value: "netbanking.bank.example, *.health.example" },
+    fireEvent.change(folders, {
+      target: { value: "Personal\n/home/hr-private" },
     });
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Sites not monitored" }),
+      {
+        target: { value: "netbanking.bank.example, *.health.example" },
+      },
+    );
     fireEvent.click(screen.getByRole("button", { name: "Add a time" }));
     fireEvent.click(screen.getByRole("button", { name: "Save and publish" }));
 
@@ -50,7 +55,11 @@ describe("Not monitored", () => {
       paths: ["Personal", "/home/hr-private"],
       hosts: ["netbanking.bank.example", "*.health.example"],
       windows: [
-        { days: ["mon", "tue", "wed", "thu", "fri"], start: "13:00", end: "14:00" },
+        {
+          days: ["mon", "tue", "wed", "thu", "fri"],
+          start: "13:00",
+          end: "14:00",
+        },
       ],
     });
   });
@@ -65,7 +74,9 @@ describe("Not monitored", () => {
       name: "Sites not monitored",
     })) as HTMLTextAreaElement;
     expect(sites.disabled).toBe(true);
-    expect(screen.queryByRole("button", { name: "Save and publish" })).toBeNull();
+    expect(
+      screen.queryByRole("button", { name: "Save and publish" }),
+    ).toBeNull();
     expect(screen.getByText(/Only an owner or administrator/)).toBeTruthy();
   });
 });

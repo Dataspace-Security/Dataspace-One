@@ -26,7 +26,8 @@ export function RecordsOfProcessing() {
         if (live) setRec(r);
       })
       .catch((err) => {
-        if (live) setError(err instanceof Error ? err.message : "Could not load");
+        if (live)
+          setError(err instanceof Error ? err.message : "Could not load");
       });
     return () => {
       live = false;
@@ -64,7 +65,9 @@ export function RecordsOfProcessing() {
           "Evidence kept",
           Object.entries(rec.evidence.modes).length
             ? Object.entries(rec.evidence.modes)
-                .map(([m, n]) => `${m}: ${n} ${n === 1 ? "policy" : "policies"}`)
+                .map(
+                  ([m, n]) => `${m}: ${n} ${n === 1 ? "policy" : "policies"}`,
+                )
                 .join(", ")
             : "None",
         ],

@@ -45,7 +45,11 @@ export function RevealButton({
         // An auditor cannot read requests; the plain button stays, and the
         // server refuses it with its own message.
         if (live)
-          setState({ requires_approval: false, reveal_window_hours: 0, requests: [] });
+          setState({
+            requires_approval: false,
+            reveal_window_hours: 0,
+            requests: [],
+          });
       });
     return () => {
       live = false;
@@ -74,7 +78,8 @@ export function RevealButton({
       setBusy(false);
     }
   };
-  const reload = async () => setState(await privacyApi.revealRequests(incident.id));
+  const reload = async () =>
+    setState(await privacyApi.revealRequests(incident.id));
 
   if (!state.requires_approval) {
     return (
