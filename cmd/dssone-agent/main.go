@@ -78,6 +78,8 @@ func main() {
 		}
 	case "uninstall":
 		err = runUninstall(os.Args[2:], log)
+	case "open":
+		err = runOpen(os.Args[2:])
 	case "version":
 		// Exactly the version and nothing else: self-update runs a new
 		// binary with this to prove it runs here and is what it claims.
@@ -120,6 +122,7 @@ Usage:
   dssone-agent doctor [-data-dir <path>] [-fix]
   dssone-agent isolation status [-data-dir <path>]
   dssone-agent isolation release -code XXXX-XXXX-XXXX [-data-dir <path>]
+  dssone-agent open <file.dssenc> [-o <output>]
   dssone-agent version
 
 An enrolment code (dsone1.…, shown in the console beside the token) carries the

@@ -621,9 +621,11 @@ type CoachingSettings struct {
 // was not blocked, was not moved, and the console reported it as enforced. An
 // admin reading the policy editor had every reason to think otherwise.
 //
-// Encrypt is here because nothing on the endpoint can encrypt yet: a rule
-// that asked for encryption must not let the data through in the clear.
-// The server refuses new encrypt rules; this covers any already stored.
+// Encrypt stops the operation, and the agent then encrypts the file where it
+// is with the workspace key (internal/filecrypt), so only the workspace's
+// managed devices can open it. Where there is no local file to encrypt
+// (browser upload, email, clipboard, print) the operation is simply stopped:
+// the data never leaves in the clear.
 func (v Verdict) Blocks() bool {
 	switch v {
 	case Block, Quarantine, Encrypt:

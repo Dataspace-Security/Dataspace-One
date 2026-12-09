@@ -1495,6 +1495,16 @@ function EventDetail({
                   </dd>
                 </>
               ) : null}
+              {event.encrypted_as || event.encrypt_error ? (
+                <>
+                  <dt className={DETAIL_LABEL}>Encrypted</dt>
+                  <dd className="m-0 min-w-0">
+                    {event.encrypted_as
+                      ? `Left as ${event.encrypted_as}; it opens only on this workspace's devices.`
+                      : `Not encrypted: ${event.encrypt_error}.`}
+                  </dd>
+                </>
+              ) : null}
               {event.quarantine_id || event.quarantine_error ? (
                 <>
                   <dt className={DETAIL_LABEL}>Quarantine</dt>

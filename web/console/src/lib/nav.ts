@@ -48,6 +48,7 @@ import {
   Building2,
   Handshake,
   Layers,
+  Lock,
   Ban,
 } from "lucide-react";
 import type { OnboardingState } from "./api";
@@ -343,6 +344,15 @@ export const SECTIONS: readonly NavSection[] = [
         roles: ["owner", "admin", "analyst", "auditor"],
         group: "People & sign-in",
         hint: "This company's other workspaces, grouped under one name.",
+      },
+      {
+        // 0425: the encrypt verdict's keys and an owner's file recovery.
+        to: "/settings/file-encryption",
+        label: "File encryption",
+        icon: Lock,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "Keys for the Encrypt action, and recovering an encrypted file.",
       },
       {
         // 0420: app control -- applications stopped when they start.
