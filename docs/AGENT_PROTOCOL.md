@@ -260,13 +260,19 @@ latch: the case worth catching is a driver that attached at boot and died an hou
 
 ```json
 {
-  "schema": 1,
+  "schema": 2,
   "event_id": "01HZ...",
   "device_id": "dev_01HZ...",
   "occurred_at": "2026-09-09T15:32:04.117Z",
   "sent_at": "2026-09-09T15:32:34.002Z",
   "channel": "usb",
   "operation": "file_copy",
+  "correlation_id": "0190f5a0-...",
+  "severity": "high",
+  "source_component": "filewatch",
+  "os": "windows",
+  "os_version": "10.0.22631",
+  "provenance": "observed",
   "actor": { "user": "DOMAIN\\samiran", "sid": "S-1-5-21-...", "process": "explorer.exe" },
   "object": {
     "path": "C:\\Users\\samiran\\Documents\\Customer_Data.xlsx",
@@ -322,6 +328,24 @@ server because ingest is a boundary and an agent is a program on somebody's lapt
 are sent even when `serial` is empty, which is the common case rather than an edge one: the
 USB serial string descriptor is optional and for a device that omits one the model is the
 whole identity the event carries.
+
+Schema 2 (PRD 50) added the common envelope fields, all optional:
+
+- `correlation_id` is one id per user action, shared by every event of it (the files of
+  one copy, one upload, one print job). The agent infers the action from what the
+  observations share (channel, operation, user, process and destination, within a 10 s
+  idle gap and a 5 min span) unless the producer set one. Letters, digits and `. _ : -`,
+  at most 128 bytes; anything else is dropped by the server.
+- `severity` is `low`, `medium`, `high` or `critical`. Absent or unrecognised, the server
+  derives it from the verdict and label and raises it to the risk band; a policy's
+  configured severity overrides either.
+- `source_component` names the collector or channel that produced the event.
+- `os`, `os_version`: absent, the server uses the device record.
+- `provenance` is `observed` or `inferred`. `admin_entered` is for records a person enters
+  in the console; the server stores it as `observed` when an agent sends it.
+
+Schema 0 and 1 events (older agents) are accepted unchanged and the server fills in what
+it can; the stored row keeps the schema it arrived in.
 
 **Never** in this envelope: file contents, unredacted match values, full clipboard text.
 Redacted evidence, when the tenant enables it, goes in a separate `evidence` field, stripped
