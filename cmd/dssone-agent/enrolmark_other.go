@@ -8,3 +8,8 @@ import "log/slog"
 // condition; other platforms' packages read the identity file directly.
 func markEnrolled(string, *slog.Logger) {}
 func clearEnrolled()                    {}
+
+// registerSessionHelper and unregisterSessionHelper: dssone-session is
+// Windows only.
+func registerSessionHelper(string, *slog.Logger) {}
+func unregisterSessionHelper()                   {}

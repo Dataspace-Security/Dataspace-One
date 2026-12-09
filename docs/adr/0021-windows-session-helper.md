@@ -1,0 +1,52 @@
+# ADR 0021: a per-session helper for the clipboard on Windows
+
+Status: accepted, 2026-12-09.
+
+## Context
+
+The Windows agent runs as a SYSTEM service, in session 0. Each signed-in
+person's clipboard belongs to their own session, and a service cannot open
+it. The clipboard collector, written as if it could, would have watched
+session 0's empty clipboard: no copy was ever seen, and blocking was
+impossible.
+
+## Decision
+
+- **`dssone-session.exe`** is a small Windows GUI program, so no console
+  window opens. It starts in every person's session at sign-in from an
+  all-users `Run` value. The MSI writes that value, and so does the agent's
+  `install` for the one-line installer.
+- **It watches the clipboard** by polling the sequence number every 250 ms
+  and reading the text, capped at 1 MB. It sends each copy, with the
+  foreground executable, to the agent on `\\.\pipe\dataspace-dlp-session`
+  (`internal/sessionipc`).
+- **The agent decides.** The pipe is first-instance only and open to signed-in
+  users. The agent names the person from the client process's token, never
+  from anything the helper says. It decides and records the copy like any
+  other observation (the clipboard channel, or ai_prompt when a desktop AI
+  client has focus), then answers.
+- **On a block, the helper clears the clipboard**, but only while it still
+  holds that copy: the sequence number is checked with the clipboard open.
+  It then shows the policy's message, or a default one, at most one dialog at
+  a time.
+- **The session-0 collector stands down** when it finds itself in session 0.
+  A per-user agent (`install -user`) runs in the person's session and keeps
+  monitoring there.
+- **The same program handles the double-click** on `.dssenc` files
+  (`dssone-session open`), so opening one shows no console either.
+
+## Consequences and limits
+
+- The check runs after the copy. A paste made in the gap between copying and
+  the agent's answer gets through, and that copy is still reported. The gap
+  is normally under a second.
+- While the agent is unreachable, copies are not checked (fail open). The
+  helper reconnects every 5 seconds.
+- The helper starts at the next sign-in after install. The service does not
+  start it in sessions that already exist.
+- A person can end their own helper; the copies they make afterwards are not
+  seen. The helper runs with the person's rights, so this cannot be prevented
+  from there. Tamper reporting of a missing helper is not built.
+- Text only. Images and files on the clipboard are not inspected, as before.
+- Not yet run on Windows. It compiles and vets for windows/amd64 and 386 on
+  every change.

@@ -98,6 +98,11 @@ ldflags="-s -w -buildid= -X main.version=${version} -X main.commit=${commit}"
 # the browser spawns it, and `dssone-agent install` registers it with the
 # browsers from beside the agent binary (internal/agent/browserinstall).
 #
+# dssone-session runs in each signed-in person's Windows session: it watches
+# their clipboard for the agent (a service cannot see it) and opens .dssenc
+# files on a double-click. Built as a GUI program (-H windowsgui) so neither
+# opens a console window.
+#
 # dssone-remote-helper is remote connect's part in each person's desktop
 # session (docs/deploy/remote-connect.md). Linux only: it is the one platform
 # where the consent card and banner are built, so it is the one it ships for.
@@ -116,6 +121,9 @@ targets=(
     "dssone-browser-host darwin  amd64"
     "dssone-browser-host linux   amd64"
     "dssone-browser-host linux   arm64"
+    "dssone-session      windows amd64 .exe"
+    "dssone-session      windows arm64 .exe"
+    "dssone-session      windows 386   .exe"
     "dssone-remote-helper linux  amd64"
     "dssone-remote-helper linux  arm64"
     "dssone-server       linux   amd64"
@@ -134,8 +142,10 @@ for target in "${targets[@]}"; do
     ext="${ext:-}"
     out="${OUT}/${cmd}-${goos}-${goarch}${ext}"
 
+    flags="$ldflags"
+    [[ "$cmd" == dssone-session ]] && flags="$ldflags -H windowsgui"
     GOOS="$goos" GOARCH="$goarch" \
-        go build -trimpath -buildvcs=false -ldflags "$ldflags" -o "$out" "./cmd/${cmd}"
+        go build -trimpath -buildvcs=false -ldflags "$flags" -o "$out" "./cmd/${cmd}"
 
     echo "  $(basename "$out")"
 done

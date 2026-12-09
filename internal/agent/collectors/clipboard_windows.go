@@ -69,6 +69,16 @@ func NewClipboardCollector(actor func() collector.Actor) *ClipboardCollector {
 func (c *ClipboardCollector) Name() string { return "clipboard" }
 
 func (c *ClipboardCollector) Run(ctx context.Context, out chan<- collector.Observation) error {
+	// As a service the agent is in session 0, whose clipboard no person
+	// uses: watching it reports nothing and could block nothing. There,
+	// dssone-session watches each person's clipboard from their own session
+	// and asks the agent over the session channel (internal/sessionipc).
+	// A per-user agent (install -user) runs in the person's session and
+	// keeps watching here, monitor only.
+	if inServiceSession() {
+		<-ctx.Done()
+		return nil
+	}
 	ticker := time.NewTicker(clipboardPollInterval)
 	defer ticker.Stop()
 

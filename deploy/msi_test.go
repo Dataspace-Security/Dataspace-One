@@ -210,7 +210,10 @@ func TestMSIRegistersEncryptedFilesAndFindsAnEnrolledMachine(t *testing.T) {
 	for _, want := range []string{
 		`Key="Software\Classes\.dssenc"`,
 		`Key="Software\Classes\DataspaceOne.EncryptedFile\shell\open\command"`,
-		`dssone-agent.exe&quot; open -launch &quot;%1&quot;`,
+		`dssone-session.exe&quot; open &quot;%1&quot;`,
+		`<File Id="dssone_session.exe" Source="dssone-session.exe"`,
+		`Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="DataspaceOneSession"`,
+		`<ComponentRef Id="SessionAtSignIn" />`,
 		`<ComponentRef Id="EncryptedFileType" />`,
 		`<RegistrySearch Id="AgentEnrolled" Root="HKLM" Key="SOFTWARE\Dataspace\DLP" Name="DeviceID"`,
 	} {
