@@ -46,7 +46,7 @@ jobs:
             Write-Error "The Windows Driver Kit is not on this runner image; install it (winget install Microsoft.WindowsWDK.10.0.22621) before msbuild."
           }
       # WDK 10.0.26100's build-time InfVerif loads a missing x86 DLL and fails
-      # the build; the project replaces that target (dssonefilter.vcxproj) and
+      # the build; the project sets SkipPackageVerification (dssonefilter.vcxproj) and
       # the step after the build checks the stamped INF with the x64 tool.
       - name: Build (Release x64, unsigned)
         shell: pwsh
