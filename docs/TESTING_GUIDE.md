@@ -239,7 +239,10 @@ go test -count=1 -run TestAgentDecisionBudget -v ./internal/agent/decision/
 
 ## 13. Install the agent over SSH (new)
 
-Self-hosted only: start the server with `-agent-push`.
+Self-hosted only: start the server with `-agent-push`. Linux, or Windows
+through its built-in OpenSSH server (choose Windows in the card; the account
+must be in Administrators). The Windows script has not yet run on Windows:
+try it on a test machine first.
 
 1. Devices → Coverage → **Install the agent over SSH**. Enter a Linux
    machine's address, press **Check host key**, and compare the fingerprint
@@ -257,7 +260,8 @@ Self-hosted only: start the server with `-agent-push`.
 ## 14. Faster detection and the gosec gate (new)
 
 - Detection on large inputs runs only where a match could be (windowed
-  matching): the budget gate reports about 4.9 MB/s. A randomised test proves
+  matching in three modes; 34 of 35 detectors): the budget gate reports
+  about 6.6 MB/s. A randomised test proves
   windowed and whole-text results identical:
   `go test ./internal/detection/ -run TestWindowedMatchingEqualsWholeText`.
 - gosec in CI fails on any new medium-severity, high-confidence finding.
@@ -267,7 +271,13 @@ Self-hosted only: start the server with `-agent-push`.
 gosec -quiet -severity medium -confidence high -exclude=G304 -exclude-dir=e2e -exclude-dir=pilot ./...
 ```
 
-## 15. Threat model
+## 15. Hostile PDFs (new)
+
+- A PDF image whose width or height is above 65,536 is skipped, not
+  decoded; a ToUnicode CMap stops at 131,072 entries.
+- Tests: `go test ./internal/extract/ -run 'CMapEntriesAreBounded|HugeImageSides'`.
+
+## 16. Threat model
 
 `docs/THREAT_MODEL.md` (PRD 52). Review it when adding a component,
 integration, signed document, agent command or table.

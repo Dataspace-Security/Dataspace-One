@@ -74,7 +74,7 @@ packages, KEV, intel) ↔ control plane.
 |---|---|---|
 | Stolen connector secrets | Sealed at rest; read-only scopes documented (`docs/deploy/unmanaged-discovery.md`) | — |
 | LDAP credential sniffing | `ldap://` requires StartTLS; custom CA supported (`discovery/cloud/ldap.go`) | — |
-| Agent push over SSH (`-agent-push`) | Off by default; host key fingerprint confirmed before any credential is sent; credential used once, never stored or logged; single-use one-hour enrolment code on stdin only, revoked on failure; loopback, link-local and metadata addresses refused; step-up and audit (`server/agentpush`) | A control plane able to SSH into the fleet is a high-value target: enable only where needed, with a dedicated install account |
+| Agent push over SSH (`-agent-push`, Linux and Windows OpenSSH) | Off by default; host key fingerprint confirmed before any credential is sent; credential used once, never stored or logged; single-use one-hour enrolment code on stdin only, revoked on failure; loopback, link-local and metadata addresses refused; step-up and audit (`server/agentpush`) | A control plane able to SSH into the fleet is a high-value target: enable only where needed, with a dedicated install account |
 | Webhook SSRF / spoofing | Outbound targets validated; signed deliveries | — |
 | Malicious directory data | Synced groups stored separately and unioned; names length-limited | — |
 
@@ -107,7 +107,7 @@ packages, KEV, intel) ↔ control plane.
 | SAST | `go vet`, gosec and Semgrep (`.github/workflows/security.yml`). gosec blocks on every rule at medium severity and high confidence, plus the high-risk rules at medium confidence; each finding was fixed or carries `#nosec <rule> -- reason`. G304 (variable file paths) is excluded with its reason. Semgrep is report-only | Triage fixed clock-seeded recovery codes (1d4af050). Code-quality rules (G104 unchecked errors, G115 integer conversions) are in the report, not the gate |
 | DAST | OWASP ZAP baseline against staging when `STAGING_URL` is set (`.zap/baseline.conf` fails on missing security headers and cookie flags) | Unauthenticated baseline only; an authenticated scan is still to do |
 | Dependency scanning | `.github/workflows/vulnerabilities.yml` (govulncheck, npm audit) | In place |
-| Fuzzing of file parsers | CI fuzzes the manifest, safe extraction, signature verify and event intake | Partial: add extractors (Office, PDF, archives) |
+| Fuzzing of file parsers | CI fuzzes the manifest, safe extraction, signature verify and event intake. A review of integer conversions in parsers bounded PDF image sizes and CMap growth (bf37c474) | Partial: add fuzzing for the extractors (Office, PDF, archives) |
 | Race detection | `go test -race` for store, ingest, collectors, verdict | In place |
 | Performance gate (Rule 21) | `TestAgentDecisionBudget`: inspection throughput, p95 latency and retained heap on the decision path, its own CI step | In place |
 | Penetration test | — | Gap: external test before each major release |
