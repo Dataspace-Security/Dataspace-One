@@ -91,6 +91,7 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { CorrelatedAction } from "../components/IncidentLifecycle";
 
 /** The rows-per-page choices; the mockup's default is 25. */
 const PAGE_SIZES = [10, 25, 50, 100] as const;
@@ -1592,7 +1593,50 @@ function EventDetail({
                 >
                   {host || `ID ${event.device_id.slice(0, 8)}`}
                 </Link>
+                {event.os ? (
+                  <span className="text-muted-foreground">
+                    {" "}
+                    · {event.os}
+                    {event.os_version ? ` ${event.os_version}` : ""}
+                  </span>
+                ) : null}
               </dd>
+              {/* The common envelope (PRD 50): which part of the agent saw
+                  it, how it is known, and the user action it belongs to.
+                  Absent on events from agents older than the envelope. */}
+              {event.source_component ? (
+                <>
+                  <dt className={DETAIL_LABEL}>Seen by</dt>
+                  <dd className="m-0 min-w-0">
+                    {event.source_component}
+                    {event.agent_version
+                      ? ` · agent ${event.agent_version}`
+                      : ""}
+                  </dd>
+                </>
+              ) : null}
+              {event.provenance && event.provenance !== "observed" ? (
+                <>
+                  <dt className={DETAIL_LABEL}>Provenance</dt>
+                  <dd className="m-0 min-w-0">
+                    {event.provenance === "inferred"
+                      ? "Inferred from other facts, not seen directly"
+                      : "Entered by an administrator"}
+                  </dd>
+                </>
+              ) : null}
+              {event.correlated_count && event.correlated_count > 1 ? (
+                <>
+                  <dt className={DETAIL_LABEL}>Action</dt>
+                  <dd className="m-0 min-w-0">
+                    <CorrelatedAction
+                      correlationId={event.correlation_id}
+                      count={event.correlated_count}
+                      currentEventId={event.id}
+                    />
+                  </dd>
+                </>
+              ) : null}
             </dl>
           </section>
 

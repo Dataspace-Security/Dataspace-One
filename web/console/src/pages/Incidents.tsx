@@ -111,6 +111,10 @@ import {
   type QueueUrlState,
   type SavedView,
 } from "../lib/incidentQueue";
+import {
+  OPEN_INCIDENT_STATUSES,
+  incidentIsOpen,
+} from "../lib/incidentLifecycle";
 
 type View = "queue" | "tuning" | "trusted";
 
@@ -516,13 +520,13 @@ function Queue({
 
   // The band: the server's own whole-workspace counts (status counts, and
   // the open incidents past SLA or unowned), never just the page loaded.
-  const openCount = counts.new + counts.investigating + counts.waiting;
+  const openCount = OPEN_INCIDENT_STATUSES.reduce((n, s) => n + counts[s], 0);
   const queueCounts = incidents.data?.queue;
   const overdue =
     queueCounts?.overdue ?? all.filter((i) => isOverdue(i)).length;
   const unassigned =
     queueCounts?.unassigned ??
-    all.filter((i) => i.status !== "resolved" && !i.assigned_to).length;
+    all.filter((i) => incidentIsOpen(i.status) && !i.assigned_to).length;
   const bandLoading = incidents.loading && !incidents.data;
   // A failed load has no figures: the band and the tabs show "—", never a
   // reassuring 0 (I-5).
@@ -563,7 +567,7 @@ function Queue({
             tileTone: "high",
             ...figure(openCount),
             label: "open",
-            hint: "Incidents not yet resolved: new, investigating and waiting on someone, across the whole workspace.",
+            hint: "Incidents still being worked: new, triaged, investigating, waiting on someone and escalated, across the whole workspace.",
             to: "/incidents?status=open",
           },
           {
@@ -588,9 +592,9 @@ function Queue({
             key: "resolved",
             icon: <CircleCheck size={18} />,
             tileTone: "c2",
-            ...figure(counts.resolved),
+            ...figure(counts.resolved + counts.closed),
             label: "resolved",
-            hint: "Incidents closed with a resolution, across the whole workspace.",
+            hint: "Incidents resolved with a verdict, including those since closed, across the whole workspace.",
           },
         ]}
       />
@@ -1345,7 +1349,7 @@ function SlaCell({ incident }: { incident: Incident }) {
       </div>
     );
   }
-  if (incident.status !== "resolved" && incident.sla_due_at) {
+  if (incidentIsOpen(incident.status) && incident.sla_due_at) {
     const cell = slaCell(incident);
     return (
       <div className="flex flex-col gap-1">

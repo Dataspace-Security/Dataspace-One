@@ -13,6 +13,7 @@ import { Notice } from "./ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import { incidentIsOpen } from "../lib/incidentLifecycle";
 
 /**
  * Ownership, status, and the written record for one incident.
@@ -143,7 +144,7 @@ export function TriagePanel({
           </select>
         ) : null}
 
-        {canTriage && incident.status === "resolved" ? (
+        {canTriage && !incidentIsOpen(incident.status) ? (
           <Button variant="outline" size="sm" onClick={reopen} disabled={busy}>
             Reopen
           </Button>
