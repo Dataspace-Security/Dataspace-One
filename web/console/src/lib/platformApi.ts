@@ -121,6 +121,12 @@ export const platformApi = {
       method: "POST",
       ...json({ reason }),
     }),
+  /** More trial time for a workspace on a trial, ended or cancelled. */
+  extendTrial: (slug: string, days: number, reason: string) =>
+    request<{ trial_ends_at: string }>(`${P}/tenants/${encodeURIComponent(slug)}/trial`, {
+      method: "POST",
+      ...json({ days, reason }),
+    }),
   unsuspend: (slug: string) =>
     request<unknown>(`${P}/tenants/${encodeURIComponent(slug)}/unsuspend`, {
       method: "POST",

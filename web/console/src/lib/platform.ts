@@ -308,6 +308,7 @@ const ACTION_LABELS: Record<string, string> = {
   "platform.feature.delete": "Removed a catalogue price",
   "platform.account.suspend": "Suspended workspace",
   "platform.account.unsuspend": "Reinstated workspace",
+  "platform.trial.extended": "Extended trial",
   "platform.account.payment_failed": "Recorded a failed payment",
   "platform.account.payment_recovered": "Recorded a recovered payment",
 };

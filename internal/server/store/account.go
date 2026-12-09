@@ -550,3 +550,33 @@ func (db *DB) RedeemRecoveryCode(ctx context.Context, tenantID, userID uuid.UUID
 	}
 	return s, token, nil
 }
+
+// ErrNotOnTrial: the workspace is on a paid plan; extending a trial would
+// take it off the plan it pays for.
+var ErrNotOnTrial = errors.New("store: workspace is on a paid plan")
+
+// ExtendTrial gives a workspace on a trial (or one whose trial ended, or that
+// was cancelled) a trial ending days after the later of now and its current
+// trial end, and lifts the read-only state an ended trial or a cancellation
+// caused. Dunning on a failed payment is left alone. Returns the new end and
+// the plan it was on. A platform operator's act (handlePlatformExtendTrial).
+func (db *DB) ExtendTrial(ctx context.Context, tenantID uuid.UUID, days int, now time.Time) (time.Time, string, error) {
+	var end time.Time
+	var was string
+	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `select plan from tenants where id = $1 and deleted_at is null for update`, tenantID).Scan(&was); err != nil {
+			return err
+		}
+		if was != "trial" && was != "cancelled" {
+			return ErrNotOnTrial
+		}
+		return tx.QueryRow(ctx, `
+			update tenants
+			set plan = 'trial',
+			    trial_ends_at = greatest(coalesce(trial_ends_at, $2), $2) + make_interval(days => $3),
+			    read_only_since = case when payment_failed_at is null then null else read_only_since end
+			where id = $1
+			returning trial_ends_at`, tenantID, now, days).Scan(&end)
+	})
+	return end, was, err
+}
