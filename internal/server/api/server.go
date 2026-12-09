@@ -965,6 +965,9 @@ func (s *Server) routes() {
 	// Patching live: compliance, the one Patches list, KEV, rules, rings,
 	// reboots and compensating controls (patch_live.go).
 	s.patchLiveRoutes()
+	// Blackouts, stops, dead letters, diagnostics, Wake-on-LAN, encryption
+	// escrow, the self-service catalogue and rule holds (patch_ops.go).
+	s.patchOpsRoutes()
 	// Acquisition imports, library, intel and requests (patch_acquisition.go).
 	s.patchImportRoutes()
 
