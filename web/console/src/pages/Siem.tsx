@@ -28,6 +28,7 @@ import {
 } from "../lib/api-p9";
 import { ConfirmButton, Notice } from "../components/ui";
 import { PlanNotice } from "../components/PlanNotice";
+import { SiemInboundButton } from "./SiemInbound";
 import { StatusChip } from "@/components/ui/status-chip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -94,7 +95,12 @@ const KINDS: { value: SIEMKind; label: string; hint: string }[] = [
 ];
 
 /** Kinds addressed by URL (the rest by host:port). */
-const URL_KINDS: SIEMKind[] = ["webhook", "splunk_hec", "logscale_hec", "sentinel"];
+const URL_KINDS: SIEMKind[] = [
+  "webhook",
+  "splunk_hec",
+  "logscale_hec",
+  "sentinel",
+];
 
 /** The secret field's label and hint, per kind. */
 function secretField(kind: SIEMKind): { label: string; hint: string } {
@@ -493,11 +499,11 @@ export function Siem({
                         ? "https://splunk.example.com:8088"
                         : kind === "logscale_hec"
                           ? "https://cloud.humio.com"
-                        : kind === "webhook"
-                          ? "https://siem.example.com/hooks/dlp"
-                          : kind === "sentinel"
-                            ? "https://dssone-dce.centralindia-1.ingest.monitor.azure.com"
-                            : "collector.example.com:6514"
+                          : kind === "webhook"
+                            ? "https://siem.example.com/hooks/dlp"
+                            : kind === "sentinel"
+                              ? "https://dssone-dce.centralindia-1.ingest.monitor.azure.com"
+                              : "collector.example.com:6514"
                     }
                     defaultValue={editing?.url}
                     required
@@ -899,6 +905,7 @@ function DestinationCard({
                 Edit
               </Button>
             </InfoTooltip>
+            <SiemInboundButton destination={d.name} />
             <ConfirmButton label="Delete" danger onConfirm={onDelete} />
           </div>
         ) : null}

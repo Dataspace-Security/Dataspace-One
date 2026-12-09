@@ -1290,6 +1290,8 @@ func (s *Server) routes() {
 	s.mux.Handle("PUT /api/v1/siem", s.authenticated(s.handlePutSIEMDestination))
 	s.mux.Handle("POST /api/v1/siem/{name}/test", s.authenticated(s.handleTestSIEMDestination))
 	s.mux.Handle("DELETE /api/v1/siem/{name}", s.authenticated(s.handleDeleteSIEMDestination))
+	// The receiving half: a SIEM or SOAR posting back (siem_inbound.go).
+	s.mux.Handle("POST /api/v1/siem-inbound/{name}", s.authenticated(s.handleSIEMInbound))
 
 	s.mux.Handle("GET /api/v1/ticketing", s.authenticated(s.handleListTicketingDestinations))
 	s.mux.Handle("PUT /api/v1/ticketing", s.authenticated(s.handlePutTicketingDestination))
