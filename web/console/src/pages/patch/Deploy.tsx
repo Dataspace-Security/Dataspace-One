@@ -1053,9 +1053,10 @@ function CreateDeployment({
         {servers ? (
           <p className="text-xs text-muted-foreground sm:col-span-2">
             Only machines tagged server. One install at a time unless
-            concurrency is raised. A maintenance window is required. Cluster
-            drain, a database backup and load-balancer changes stay manual and
-            are recorded on the change.
+            concurrency is raised. A maintenance window is required. This does
+            not drain members from a load balancer; for that, declare the
+            cluster under Settings, Servers and start a rolling run there. A
+            database backup stays manual and is recorded on the change.
           </p>
         ) : null}
         {fleet ? (

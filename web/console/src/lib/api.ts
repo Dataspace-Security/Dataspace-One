@@ -1287,11 +1287,31 @@ export interface BundleComparison {
 /** Scopes an enrollment token, and a bundle publish, to less than the whole
  *  fleet. Membership is decided once, at enrollment: whichever token a
  *  device enrolls with names the group it lands in. */
+export interface GroupCondition {
+  field: string;
+  op: string;
+  value: string;
+}
+export interface GroupRule {
+  match: "all" | "any";
+  conditions: GroupCondition[];
+}
+export interface GroupPreview {
+  matching: number;
+  pinned: number;
+  sample: string[];
+}
 export interface DeviceGroup {
   ID: string;
   TenantID: string;
   Name: string;
   CreatedAt: string;
+  /** static, or dynamic (0571): members chosen by the rule. */
+  kind?: "static" | "dynamic";
+  rule?: GroupRule;
+  priority?: number;
+  evaluated_at?: string;
+  member_count?: number;
   /** The newest bundle published to this group alone. Set, a tenant-wide
    *  publish does not reach the group; absent, it runs the tenant-wide one. */
   own_bundle_version?: number;
@@ -3683,6 +3703,27 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ name }),
     }),
+
+  // Dynamic device groups (0571).
+  createDynamicGroup: (name: string, rule: GroupRule, priority: number) =>
+    request<DeviceGroup>("/api/v1/device-groups", {
+      method: "POST",
+      body: JSON.stringify({ name, kind: "dynamic", rule, priority }),
+    }),
+  updateGroupRule: (id: string, rule: GroupRule, priority: number) =>
+    request<{ group: DeviceGroup; devices_moved: number }>(
+      `/api/v1/device-groups/${encodeURIComponent(id)}/rule`,
+      { method: "PUT", body: JSON.stringify({ rule, priority }) },
+    ),
+  previewGroupRule: (rule: GroupRule) =>
+    request<GroupPreview>("/api/v1/device-groups/preview", {
+      method: "POST",
+      body: JSON.stringify({ rule }),
+    }),
+  groupFields: () =>
+    request<{ fields: { name: string; label: string }[] }>("/api/v1/device-groups/fields"),
+  evaluateGroups: () =>
+    request<{ devices_moved: number }>("/api/v1/device-groups/evaluate", { method: "POST" }),
 
   rolloutStatus: () => request<RolloutStatus>("/api/v1/rollouts"),
 
