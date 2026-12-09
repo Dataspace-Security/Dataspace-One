@@ -81,6 +81,9 @@ type Result struct {
 	Coaching []coaching.Note
 	// NoticeURL is the tenant's employee notice; see Response.NoticeURL.
 	NoticeURL string
+	// ProductName and BrandColor: see Response.ProductName.
+	ProductName string
+	BrandColor  string
 
 	// Settle, when set, must be called once with whether the operation this
 	// decision was for went ahead: it spends the single-use exception the

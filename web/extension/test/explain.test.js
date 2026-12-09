@@ -169,6 +169,39 @@ describe("renderPanel", () => {
     expect(host.shadowRoot.getElementById("ask").hidden).toBe(true);
   });
 
+  it("shows the workspace's own product name and colour, and only safe ones", () => {
+    const host = renderPanel(
+      document,
+      explanationOf({
+        ...BLOCK,
+        notice_url: "https://console.bank.example/notice/bank",
+        product_name: "Bank Shield",
+        brand_color: "#0F766E",
+      }),
+      { shadowMode: "open" },
+    );
+    const root = host.shadowRoot;
+    expect(root.getElementById("brand").textContent).toBe("Bank Shield");
+    expect(root.getElementById("notice").textContent).toBe(
+      "What Bank Shield records on this device",
+    );
+    expect(root.querySelector(".card").style.borderLeftColor).not.toBe("");
+
+    const plain = renderPanel(
+      document,
+      explanationOf({
+        ...BLOCK,
+        product_name: "<b>x</b>".repeat(20),
+        brand_color: "red;background:url(x)",
+      }),
+      { shadowMode: "open" },
+    );
+    expect(plain.shadowRoot.getElementById("brand").hidden).toBe(true);
+    expect(plain.shadowRoot.getElementById("notice").textContent).toBe(
+      "What DSS ONE records on this device",
+    );
+  });
+
   it("links the employee notice, and only a safe one", () => {
     const host = renderPanel(
       document,

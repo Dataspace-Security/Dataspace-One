@@ -157,6 +157,10 @@ func (db *DB) AddControlEvidence(ctx context.Context, tenantID uuid.UUID, e Cont
 	sum := sha256.Sum256(e.Content)
 	var out ControlEvidence
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		// The workspace's storage quota (0534), in the storing transaction.
+		if err := CheckStorageQuotaTx(ctx, tx, int64(len(e.Content))); err != nil {
+			return err
+		}
 		id := NewID()
 		if _, err := tx.Exec(ctx, `
 			insert into compliance_evidence (id, tenant_id, framework_id, control_ref, filename,

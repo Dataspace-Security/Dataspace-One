@@ -250,6 +250,9 @@ func (s *Server) handleUploadControlEvidence(w http.ResponseWriter, r *http.Requ
 		FrameworkID: frameworkID, ControlRef: ref, Filename: name, ContentType: kind.media,
 		Note: note, Content: body,
 	}, p.UserID)
+	if quotaRefusal(w, r, err) {
+		return
+	}
 	if err != nil {
 		s.fail(w, r, err)
 		return

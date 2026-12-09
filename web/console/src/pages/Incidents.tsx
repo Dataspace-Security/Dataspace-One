@@ -33,6 +33,8 @@ import {
   shortPath,
 } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
+import { OrgFilter, hasOrgFilter } from "../components/OrgFilter";
+import type { OrgAssignment } from "../lib/platformGaps";
 import {
   BulkBar,
   NeedsDecisionStrip,
@@ -249,16 +251,25 @@ function IncidentsPage({
 
 /** Loads the first `pages` pages of one status tab, in order, as one list,
  *  with the server's counts from the first page. */
-async function loadQueuePages(tab: QueueTab, pages: number) {
+async function loadQueuePages(
+  tab: QueueTab,
+  pages: number,
+  org: OrgAssignment = {},
+) {
   const status = serverStatus(tab);
-  const first = await inboxApi.incidents({ status });
+  const scoped = hasOrgFilter(org) ? { org } : {};
+  const first = await inboxApi.incidents({ status, ...scoped });
   const incidents = [...first.incidents];
   for (
     let p = 1;
     p < pages && incidents.length < (first.queue?.matching ?? 0);
     p++
   ) {
-    const next = await inboxApi.incidents({ status, offset: incidents.length });
+    const next = await inboxApi.incidents({
+      status,
+      offset: incidents.length,
+      ...scoped,
+    });
     if (next.incidents.length === 0) break;
     incidents.push(...next.incidents);
   }
@@ -343,10 +354,16 @@ function Queue({
   // The server pages the queue per status, so the Open tab is never cut
   // short by a backlog of resolved cases.
   const [pages, setPages] = useState(1);
-  const incidents = useAsync(() => loadQueuePages(tab, pages), [tab, pages], {
-    onUnauthenticated,
-    refreshMs: 30_000,
-  });
+  // The tenant structure as filter dimensions (PRD 15).
+  const [org, setOrg] = useState<OrgAssignment>({});
+  const incidents = useAsync(
+    () => loadQueuePages(tab, pages, org),
+    [tab, pages, org],
+    {
+      onUnauthenticated,
+      refreshMs: 30_000,
+    },
+  );
   // "A" on an incident someone else owns asks first (I-2).
   const [takeOver, setTakeOver] = useState<Incident | undefined>();
   const ticketing = useAsync(
@@ -557,6 +574,7 @@ function Queue({
 
   return (
     <>
+      <OrgFilter value={org} onChange={setOrg} />
       <StatBand
         className="mb-1"
         loading={bandLoading}

@@ -49,8 +49,14 @@ func (s *Server) handleListIncidents(w http.ResponseWriter, r *http.Request) {
 		offset = n
 	}
 
+	// The tenant structure as filter dimensions (0533): the incident's
+	// device's business unit, department and location.
+	org, ok := orgFilter(w, r)
+	if !ok {
+		return
+	}
 	incidents, err := s.db.ListIncidentsPage(r.Context(), tenantID, store.IncidentListQuery{
-		Status: status, Limit: queryLimit(r), Offset: offset,
+		Status: status, Limit: queryLimit(r), Offset: offset, Org: org,
 	})
 	if err != nil {
 		s.fail(w, r, err)

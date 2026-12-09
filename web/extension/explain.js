@@ -94,6 +94,8 @@
       tool,
       // The tenant's published employee notice, when there is one.
       notice: noticeLink(answer.notice_url),
+      // The workspace's own product name and colour (PRD 15), when set.
+      brand: brandOf(answer),
       token: answer.exception_token || "",
       persistent: !!answer.exception_token || !!answer.report_token,
       // "Report as false positive" and the coaching note (report.js).
@@ -101,6 +103,27 @@
         ? globalThis.dlpReport.extrasOf(answer)
         : null,
     };
+  }
+
+  /**
+   * brandOf keeps the workspace's product name only as plain text (it is
+   * only ever set with textContent) of at most 60 characters, and its
+   * colour only as #rrggbb, which is then safe to put in a style. The agent
+   * checks both too; a page-visible panel checks again, whoever sent them.
+   */
+  function brandOf(answer) {
+    const name =
+      typeof answer.product_name === "string" &&
+      answer.product_name.trim() &&
+      answer.product_name.trim().length <= 60
+        ? answer.product_name.trim()
+        : "";
+    const color =
+      typeof answer.brand_color === "string" &&
+      /^#[0-9a-fA-F]{6}$/.test(answer.brand_color)
+        ? answer.brand_color
+        : "";
+    return { name, color };
   }
 
   /**
@@ -209,6 +232,8 @@
           border-left:4px solid #b91c1c; box-shadow:0 10px 32px rgba(0,0,0,.28);
           font:13px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif; }
         h2 { margin:0 0 6px; font-size:14px; }
+        .brand { margin:0 0 2px; font-size:11px; font-weight:600; color:#475569;
+          text-transform:uppercase; letter-spacing:.04em; }
         p { margin:0 0 8px; color:#334155; }
         .instead { font-weight:600; color:#0f172a; }
         a.tool { display:inline-block; margin:0 0 8px; color:#1d4ed8; font-weight:600; }
@@ -226,6 +251,7 @@
         [hidden] { display:none !important; }
       </style>
       <div class="card" role="alertdialog" aria-labelledby="t" aria-describedby="w">
+        <p id="brand" class="brand"></p>
         <h2 id="t"></h2>
         <p id="w"></p>
         <p id="m"></p>
@@ -285,6 +311,17 @@
       $("notice").href = model.notice;
     } else {
       $("notice").hidden = true;
+    }
+    const brand = model.brand || {};
+    if (brand.name) {
+      $("notice").textContent = `What ${brand.name} records on this device`;
+      $("t").setAttribute("data-brand", brand.name);
+      $("brand").textContent = brand.name;
+    } else {
+      $("brand").hidden = true;
+    }
+    if (brand.color) {
+      root.querySelector(".card").style.borderLeftColor = brand.color;
     }
     if (!model.token || typeof ask !== "function") $("ask").hidden = true;
 
