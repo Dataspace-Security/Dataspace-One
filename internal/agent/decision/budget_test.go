@@ -20,10 +20,10 @@ const (
 	budgetDecisions = 120
 	budgetP95       = 400 * time.Millisecond
 	// budgetMBps is the least inspection throughput on the decision path.
-	// Measured at about 4.9 MB/s on two shared cores (2026-12-09, after the
-	// required-literal prefilter, two-core search and windowed matching); a
-	// regression of about 40% fails.
-	budgetMBps        = 3.0
+	// Measured at about 6.6 MB/s on two shared cores (2026-12-09, after the
+	// required-literal prefilter, two-core search and windowed matching in its
+	// three modes); a regression of about 40% fails.
+	budgetMBps        = 4.0
 	budgetHeapGrowth  = 48 << 20
 	budgetMatchedFile = 256 << 10
 	budgetPlainFile   = 1 << 20
