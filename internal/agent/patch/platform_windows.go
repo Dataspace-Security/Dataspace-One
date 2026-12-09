@@ -155,6 +155,7 @@ func (w *Windows) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 	items = append(items, mergeUserInventory(prods, userProducts())...)
 	items = append(items, driverInventory()...)   // P1
 	items = append(items, firmwareInventory()...) // P2
+	items = append(items, windowsUpdateItems(ctx)...)
 	return append(items, storeApps(ctx)...), rebootPending(), nil
 }
 
