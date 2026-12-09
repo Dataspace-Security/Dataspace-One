@@ -292,6 +292,8 @@ export interface SessionInfo {
   role: string;
   may_view_evidence: boolean;
   expires_at?: string;
+  /** PRD 45: a partner's staff member working in this workspace. */
+  partner?: boolean;
 }
 
 /**
@@ -806,6 +808,8 @@ export interface User {
   role: string;
   may_view_evidence: boolean;
   disabled: boolean;
+  /** PRD 45: a partner user, signed in through its partner. */
+  partner?: boolean;
 }
 
 /** A machine identity for a script or integration -- never a human, never
@@ -1636,7 +1640,7 @@ export interface Member extends User {
   /** Newest sessions.last_seen_at for the account; absent if never signed in. */
   last_seen_at?: string;
   /** "sso" when the tenant has an identity provider, "email_code" otherwise. */
-  auth?: "sso" | "email_code";
+  auth?: "sso" | "email_code" | "partner";
   /** An Owner or Admin grant waiting for a second person (M1): asked for on
    *  this page, or filed when SSO, SAML or SCIM would have made them one. */
   pending_role?: PendingRole;
@@ -2780,6 +2784,42 @@ export const api = {
     request<{ following: boolean }>(
       `/api/v1/partner-templates/${encodeURIComponent(id)}/adoption`,
       { method: "DELETE" },
+    ),
+
+  // PRD 45 branding and metering.
+  partnerBranding: () => request<PartnerBranding>("/api/v1/partner/branding"),
+
+  savePartnerBranding: (body: {
+    display_name: string;
+    support_email: string;
+    support_url: string;
+    support_phone: string;
+  }) =>
+    request<PartnerBranding>("/api/v1/partner/branding", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+
+  uploadPartnerLogo: (file: Blob) =>
+    request<{ has_logo: boolean }>("/api/v1/partner/branding/logo", {
+      method: "PUT",
+      body: file,
+      headers: { "Content-Type": file.type || "application/octet-stream" },
+    }),
+
+  removePartnerLogo: () =>
+    request<{ has_logo: boolean }>("/api/v1/partner/branding/logo", { method: "DELETE" }),
+
+  managedBy: () => request<{ partners: PartnerBranding[] }>("/api/v1/managed-by"),
+
+  partnerUsage: (month: string) =>
+    request<{ month: string; customers: PartnerUsageMonth[] }>(
+      `/api/v1/partner/usage?month=${encodeURIComponent(month)}`,
+    ),
+
+  customerUsage: (partnerID: string, month: string) =>
+    request<{ month: string; usage: PartnerUsageMonth[] }>(
+      `/api/v1/partner-access/usage?partner=${encodeURIComponent(partnerID)}&month=${encodeURIComponent(month)}`,
     ),
 
   // PRD 33: unmanaged device discovery and coverage.
@@ -6230,4 +6270,32 @@ export interface TemplateAdoptResult {
     summary: Record<string, number>;
     changes: { name: string; action: string; fields?: string[]; error?: string }[];
   };
+}
+
+/* --- PRD 45 branding and metering (store/partner_branding.go) --- */
+
+export interface PartnerBranding {
+  partner_id: string;
+  display_name: string;
+  support_email?: string;
+  support_url?: string;
+  support_phone?: string;
+  has_logo: boolean;
+  updated_at?: string;
+}
+
+export interface PartnerUsageMonth {
+  customer_id: string;
+  customer_name: string;
+  customer_slug: string;
+  days_metered: number;
+  peak_devices: number;
+  average_devices: number;
+  device_days: number;
+  peak_patch_endpoints: number;
+}
+
+/** The current month as YYYY-MM, for the usage pickers. */
+export function thisMonth(now = new Date()): string {
+  return `${now.getUTCFullYear()}-${String(now.getUTCMonth() + 1).padStart(2, "0")}`;
 }

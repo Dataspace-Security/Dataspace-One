@@ -14,6 +14,9 @@ import (
 // Shared with the DSAR export's own account field, which needed the same
 // shape for the same reason.
 type userRow struct {
+	// Partner marks a partner user (PRD 45): someone from a managed service
+	// provider, signed in through it, never directly.
+	Partner         bool   `json:"partner,omitempty"`
 	ID              string `json:"id"`
 	Email           string `json:"email"`
 	DisplayName     string `json:"display_name,omitempty"`
@@ -103,7 +106,10 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		row := userRow{
 			ID: u.ID.String(), Email: u.Email, DisplayName: u.DisplayName,
 			Role: u.Role, MayViewEvidence: u.MayViewEvidence, Disabled: u.Disabled,
-			RemovedAt: u.RemovedAt, LastSeenAt: u.LastSeenAt, Auth: auth,
+			RemovedAt: u.RemovedAt, LastSeenAt: u.LastSeenAt, Auth: auth, Partner: u.Partner,
+		}
+		if u.Partner {
+			row.Auth = "partner"
 		}
 		if g, ok := waiting[u.ID]; ok && u.RemovedAt == nil {
 			row.PendingRole = &pendingRole{ApprovalID: g.ApprovalID.String(), Role: g.Role, Via: g.Via, ExpiresAt: g.ExpiresAt}
