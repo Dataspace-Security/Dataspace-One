@@ -66,6 +66,12 @@ type PatchDownloadGrant struct {
 	// certificate against the workspace CA and DeviceID; the signed ticket
 	// still decides whether the bytes are the approved package.
 	Relays []RelayEndpoint `json:"relays,omitempty"`
+	// Site is the device's site, the key the agent remembers its nearest
+	// source under; Preferred is the source the site last measured as
+	// nearest ("relay:<device id>", "peer:<device id>", "mirror",
+	// "vendor" or "central"), a hint until the device measures its own.
+	Site      string `json:"site,omitempty"`
+	Preferred string `json:"preferred,omitempty"`
 }
 
 // RelayEndpoint is one relay: its https base URL and its device id, which
@@ -118,6 +124,11 @@ type PatchTargetReport struct {
 	BytesDone     int64  `json:"bytes_done,omitempty"`
 	BytesTotal    int64  `json:"bytes_total,omitempty"`
 	TicketID      string `json:"ticket_id,omitempty"`
+	// FailureClass is the failclass.Class of a failed install, as the agent
+	// saw it (PRD 22). Older agents leave it out.
+	FailureClass string `json:"failure_class,omitempty"`
+	// Scripts are the pre/post-install script outcomes.
+	Scripts []PatchScriptOutcome `json:"scripts,omitempty"`
 }
 
 // PatchInterruptedDetail is also recognized for agents predating the typed
@@ -153,6 +164,11 @@ type PatchSyncRequest struct {
 	// native-source packages from (apt, dnf, yum, zypper, snap, flatpak,
 	// windows_update, fwupd). Older agents omit it and are sent none.
 	NativeSources []string `json:"native_sources,omitempty"`
+	// NICs are this device's network interfaces, for Wake-on-LAN.
+	NICs []PatchNIC `json:"nics,omitempty"`
+	// Source is this device's latest measurement of the nearest download
+	// source at its site.
+	Source *PatchSourceMeasure `json:"source,omitempty"`
 }
 
 // Reboot modes of a PatchRebootPolicy.

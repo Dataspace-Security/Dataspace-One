@@ -144,6 +144,8 @@ func buildTicket(now time.Time, tenantID, deviceID uuid.UUID, d Deployment, p Pa
 		ApprovalRefs: refs,
 		KeepAppsOpen: d.KeepAppsOpen,
 		HealthChecks: hcs,
+		PreScript:    d.preScript,
+		PostScript:   d.postScript,
 		Policy: protocol.DeliveryPolicy{
 			DeadlineAt:       deadline,
 			WindowStart:      d.WindowStart,
@@ -185,6 +187,11 @@ func shapeTicketForAgent(tk protocol.PatchTicket, lenient bool) (protocol.PatchT
 	}
 	if tk.Kind == manifest.KindNative {
 		return protocol.PatchTicket{}, errf(ErrForbidden, "this device's agent cannot install native-source packages")
+	}
+	if tk.PreScript != nil || tk.PostScript != nil {
+		// Dropping the scripts would install without the pre-install
+		// check the approver asked for. Wait for an agent that takes them.
+		return protocol.PatchTicket{}, errf(ErrForbidden, "this device's agent cannot run pre/post-install scripts")
 	}
 	tk.Kind = ""
 	tk.KeepAppsOpen = false

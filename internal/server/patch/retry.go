@@ -35,8 +35,9 @@ func (s *Service) RetryFailed(ctx context.Context, tenantID uuid.UUID, actor, id
 		// assignment that was never sent.
 		res, err := tx.Exec(ctx, `update patch_targets
 			set state = 'pending', attempts = 0, detail = '', exit_code = 0, retry_held = false,
-			    assigned_at = '', updated_at = $1
-			where deployment_id = $2 and state = 'failed'`,
+			    assigned_at = '', updated_at = $1, next_attempt_at = null, dead_lettered_at = null,
+			    failure_class = ''
+			where deployment_id = $2 and state = 'failed' and abandoned_at is null`,
 			now, d.DeploymentID)
 		if err != nil {
 			return err

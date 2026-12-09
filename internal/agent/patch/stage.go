@@ -107,6 +107,11 @@ type StageState struct {
 	AdminIgnoreWindow bool   `json:"admin_ignore_window,omitempty"`
 	TriggerID         string `json:"trigger_id,omitempty"`
 	RebootPending     bool   `json:"reboot_pending,omitempty"`
+	// FailureClass is the failclass.Class of the last failure, when this
+	// agent knew it better than the detail says (PRD 22).
+	FailureClass string `json:"failure_class,omitempty"`
+	// Scripts are the pre/post-install script outcomes of the last install.
+	Scripts []protocol.PatchScriptOutcome `json:"scripts,omitempty"`
 
 	CreatedAt time.Time `json:"created_at"`
 	StagedAt  time.Time `json:"staged_at"`

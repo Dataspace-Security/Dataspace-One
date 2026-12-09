@@ -1046,6 +1046,9 @@ func (s *Server) routes() {
 	s.patchChannelRoutes()
 	// Configuration baselines (baselines.go).
 	s.baselineRoutes()
+	// Blackouts, stops, dead letters, diagnostics, Wake-on-LAN, encryption
+	// escrow, the self-service catalogue and rule holds (patch_ops.go).
+	s.patchOpsRoutes()
 	// Acquisition imports, library, intel and requests (patch_acquisition.go).
 	s.patchImportRoutes()
 

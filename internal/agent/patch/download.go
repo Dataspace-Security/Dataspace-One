@@ -76,6 +76,10 @@ type Downloader struct {
 	// OnFetched is told of each verified payload, so a device that is
 	// itself a relay can serve it to its site.
 	OnFetched func(path, sha string)
+	// Sources remembers the nearest source per site (sources.go); nil keeps
+	// the grant's order. Probe replaces the timed read (tests).
+	Sources *SourceMemory
+	Probe   ProbeFunc
 }
 
 func (d *Downloader) log() *slog.Logger {
@@ -281,35 +285,69 @@ const (
 // status falls back to the next, and finally to the central grant. The bytes
 // are still checked against the ticket. src says where they came from.
 func (d *Downloader) openGrant(ctx context.Context, tk protocol.PatchTicket, grant protocol.PatchDownloadGrant, from int64) (resp *http.Response, src string, err error) {
+	cands := d.grantSources(tk, grant)
+	// The nearest source first (sources.go); measured only before a fresh
+	// download, never in the middle of a resume.
+	cands = d.orderSources(ctx, grant.Site, grant.Preferred, cands, from == 0)
+	for i, c := range cands {
+		resp, src, err = c.open(ctx, from)
+		if err == nil && (src == sourceCentral || resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusPartialContent) {
+			return resp, src, nil
+		}
+		if resp != nil && err == nil {
+			resp.Body.Close()
+		}
+		if i == len(cands)-1 {
+			return resp, src, err
+		}
+		d.log().Debug("patch source not used", "source", c.key, "err", err)
+	}
+	return nil, sourceCentral, fmt.Errorf("patch download: no source in the grant")
+}
+
+// grantSources lists the grant's sources in their usual order: the site's
+// relays and peers, then a site mirror, then the central address (the
+// vendor's URL for a vendor-addressed package). A failed source falls
+// through to the next.
+func (d *Downloader) grantSources(tk protocol.PatchTicket, grant protocol.PatchDownloadGrant) []sourceCand {
+	var cands []sourceCand
 	if d.Relay != nil {
 		for _, ep := range grant.Relays {
-			resp, err := d.Relay.Get(ctx, ep, strings.ToLower(tk.SHA256), from)
-			if err == nil {
-				return resp, sourceRelay, nil
-			}
-			d.log().Debug("patch relay not used", "relay", ep.URL, "err", err)
+			ep := ep
+			cands = append(cands, sourceCand{key: protocol.SourceRelay + ":" + ep.DeviceID,
+				open: func(ctx context.Context, from int64) (*http.Response, string, error) {
+					resp, err := d.Relay.Get(ctx, ep, strings.ToLower(tk.SHA256), from)
+					return resp, sourceRelay, err
+				}})
 		}
 	}
 	if grant.MirrorURL != "" {
-		resp, err := d.fetchPresigned(ctx, grant.MirrorURL, from)
-		if err == nil && (resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusPartialContent) {
-			return resp, sourceSite, nil
-		}
-		if resp != nil {
-			resp.Body.Close()
-		}
+		cands = append(cands, sourceCand{key: protocol.SourceMirror,
+			open: func(ctx context.Context, from int64) (*http.Response, string, error) {
+				resp, err := d.fetchPresigned(ctx, grant.MirrorURL, from)
+				return resp, sourceSite, err
+			}})
 	}
-	switch grant.Mode {
-	case protocol.PatchGrantPresigned, protocol.PatchGrantAgent:
-		// agent: the approved vendor address. presigned: the one fleet copy.
-		// Neither carries the device certificate. The ticket's hash decides.
-		resp, err = d.fetchPresigned(ctx, grant.URL, from)
-	case protocol.PatchGrantStream:
-		resp, err = d.Source.PatchContent(ctx, tk.DeploymentID, tk.PackageID, from)
-	default:
-		err = fmt.Errorf("patch download: unknown grant mode %q", grant.Mode)
+	central := protocol.SourceCentral
+	if grant.Mode == protocol.PatchGrantAgent {
+		central = protocol.SourceVendor
 	}
-	return resp, sourceCentral, err
+	cands = append(cands, sourceCand{key: central,
+		open: func(ctx context.Context, from int64) (*http.Response, string, error) {
+			switch grant.Mode {
+			case protocol.PatchGrantPresigned, protocol.PatchGrantAgent:
+				// agent: the approved vendor address. presigned: the one fleet
+				// copy. Neither carries the device certificate. The ticket's
+				// hash decides.
+				resp, err := d.fetchPresigned(ctx, grant.URL, from)
+				return resp, sourceCentral, err
+			case protocol.PatchGrantStream:
+				resp, err := d.Source.PatchContent(ctx, tk.DeploymentID, tk.PackageID, from)
+				return resp, sourceCentral, err
+			}
+			return nil, sourceCentral, fmt.Errorf("patch download: unknown grant mode %q", grant.Mode)
+		}})
+	return cands
 }
 
 // fetchPresigned GETs a presigned URL with the plain client. It requires https

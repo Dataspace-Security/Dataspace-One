@@ -13,7 +13,7 @@ import (
 func (s *Service) InstallAllowed(ctx context.Context, tenantID, deviceID uuid.UUID, deploymentID, packageID string) (bool, error) {
 	var allowed bool
 	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `
+		err := tx.QueryRow(ctx, `
 			select not exists (select 1 from patch_install_halt) and exists (
 				select 1
 				from patch_targets t
@@ -27,6 +27,22 @@ func (s *Service) InstallAllowed(ctx context.Context, tenantID, deviceID uuid.UU
 					select 1 from patch_blocklist b where b.tenant_id = t.tenant_id and b.package_id = t.package_id
 				  ))
 			)`, deploymentID, deviceID.String(), packageID).Scan(&allowed)
+		if err != nil || !allowed {
+			return err
+		}
+		// The platform stop, this device's stop and a blackout over its
+		// group refuse too, so a package staged before any of them does not
+		// start inside it (stops.go, blackouts.go).
+		var emergency bool
+		if err := tx.QueryRow(ctx, `select emergency from patch_deployments where deployment_id = $1`, deploymentID).Scan(&emergency); err != nil {
+			return err
+		}
+		why, err := installGateTx(ctx, tx, deviceID.String(), s.now(), emergency)
+		if err != nil {
+			return err
+		}
+		allowed = why == ""
+		return nil
 	})
 	return allowed && err == nil, err
 }

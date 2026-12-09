@@ -518,6 +518,9 @@ func New(opt Options) (*Agent, error) {
 			// device downloads when it is a relay (feature 35).
 			Relay:     &patchengine.RelayClient{Identity: a.relayIdentity},
 			OnFetched: a.relayAdd,
+			// Pre/post-install scripts carried in signed tickets run
+			// through the script runner (patchops.go).
+			Scripts: a.runPatchScript,
 			// No Fatal: a rejected certificate is retried like any other
 			// failure on the next cycle. See rejectedRetry.
 		})
