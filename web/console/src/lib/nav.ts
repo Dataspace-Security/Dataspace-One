@@ -523,6 +523,18 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "When an incident matches: notify, ticket, assign, tag.",
       },
       {
+        // Automation workflows (PRD 18): schedules and events, conditions,
+        // and catalogue actions with R0-R4 risk levels. Beside Playbooks,
+        // which stay the small incident-only rule. One run's page is
+        // /workflows/runs/:id. Readers are those who triage incidents.
+        to: "/workflows",
+        label: "Workflows",
+        icon: Workflow,
+        roles: ["owner", "admin", "analyst"],
+        group: "Integrations",
+        hint: "On a schedule or an event: conditions, then actions with a risk level R0-R4.",
+      },
+      {
         // The bell's inbox; its preferences (each person's own, so every
         // role) are /notifications/settings, which the Settings tile, the
         // integrations tab and the palette's "Notification settings" open

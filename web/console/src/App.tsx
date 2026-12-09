@@ -124,6 +124,12 @@ const EmployeeNotice = lazyPage(
 const Rollout = lazyPage(() => import("./pages/Rollout"), "Rollout");
 const Software = lazyPage(() => import("./pages/Software"), "Software");
 const Scripts = lazyPage(() => import("./pages/Scripts"), "Scripts");
+// Automation workflows (PRD 18): the builder and runs, and one run's detail.
+const Workflows = lazyPage(() => import("./pages/Workflows"), "Workflows");
+const WorkflowRun = lazyPage(
+  () => import("./pages/WorkflowRun"),
+  "WorkflowRun",
+);
 const SignInSettings = lazyPage(() => import("./pages/Settings"), "Settings");
 const SettingsHome = lazyPage(
   () => import("./pages/SettingsHome"),
@@ -1073,6 +1079,20 @@ function Shell({
                         onUnauthenticated={onSignedOut}
                       />
                     }
+                  />
+                  {/* Automation workflows (PRD 18). */}
+                  <Route
+                    path="/workflows"
+                    element={
+                      <Workflows
+                        session={session}
+                        onUnauthenticated={onSignedOut}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/workflows/runs/:id"
+                    element={<WorkflowRun onUnauthenticated={onSignedOut} />}
                   />
 
                   {/* Settings is one page listing every setting; sign-in
