@@ -1,3 +1,5 @@
+import { QuarantineControls } from "../components/QuarantineControls";
+import { isAdminRole } from "../lib/deviceActions";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import {
@@ -1490,6 +1492,19 @@ function EventDetail({
                       );
                       return `${mark.line}. ${printPageNote(mark.stamped)}`;
                     })()}
+                  </dd>
+                </>
+              ) : null}
+              {event.quarantine_id || event.quarantine_error ? (
+                <>
+                  <dt className={DETAIL_LABEL}>Quarantine</dt>
+                  <dd className="m-0 min-w-0">
+                    <QuarantineControls
+                      deviceID={event.device_id}
+                      quarantineID={event.quarantine_id}
+                      quarantineError={event.quarantine_error}
+                      canAct={isAdminRole(session?.role ?? "")}
+                    />
                   </dd>
                 </>
               ) : null}

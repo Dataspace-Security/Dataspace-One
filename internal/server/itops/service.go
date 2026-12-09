@@ -115,6 +115,22 @@ func (s *Service) RetrievalGrant(ctx context.Context, tenantID, deviceID, retrie
 	}, signer.Sign)
 }
 
+// QuarantineGrant signs the grant one quarantine release or delete command
+// carries, under the tenant's active bundle signing key: the agent acts on
+// one vault entry, on this device, only with it.
+func (s *Service) QuarantineGrant(ctx context.Context, tenantID, deviceID uuid.UUID, quarantineID, action string) (protocol.SignedQuarantineGrant, error) {
+	if !s.Ready() {
+		return protocol.SignedQuarantineGrant{}, ErrNotConfigured
+	}
+	signer, err := s.signer(ctx, tenantID)
+	if err != nil {
+		return protocol.SignedQuarantineGrant{}, err
+	}
+	return protocol.SignQuarantineGrant(protocol.QuarantineGrant{
+		DeviceID: deviceID.String(), QuarantineID: quarantineID, Action: action, IssuedAt: s.now().UTC(),
+	}, signer.Sign)
+}
+
 // Document builds and signs one device's ops document.
 func (s *Service) Document(ctx context.Context, tenantID, deviceID uuid.UUID) (protocol.SignedOpsSettings, error) {
 	if !s.Ready() {

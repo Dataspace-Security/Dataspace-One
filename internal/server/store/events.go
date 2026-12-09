@@ -83,6 +83,10 @@ type IncomingEvent struct {
 	// PrintStamped is true only when a print-path plugin confirmed the page
 	// watermark. False for every job without that ACK. See 0397.
 	PrintStamped bool
+	// QuarantineID is the endpoint vault entry a quarantine verdict moved the
+	// file into; QuarantineError says why it could not (it was still blocked).
+	QuarantineID    string
+	QuarantineError string
 
 	AgentVersion string
 	// BundleVersion is the policy bundle that decided this event, as the
@@ -187,13 +191,13 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 				datasets, justification, justification_declined,
 				destination_vid, destination_pid, approved, user_applied, fingerprints,
 				redacted, sanitized, bundle_version, unverified_mailbox, destination_account,
-				answered_by_timeout, print_stamped)
+				answered_by_timeout, print_stamped, quarantine_id, quarantine_error)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
 			        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32,
 			        $33, $34,
 			        coalesce(nullif($35::bigint, 0),
 			                 (select nullif(bundle_version, 0) from devices where id = $4)),
-			        $36, $37, $38, $39)
+			        $36, $37, $38, $39, $40, $41)
 			on conflict (tenant_id, event_id, occurred_at) do nothing
 			returning id, coalesce(bundle_version, 0)`,
 			eventUUID, tenantID, ev.EventID, ev.DeviceID, ev.OccurredAt, ev.Channel, ev.Operation,
@@ -206,7 +210,7 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			nullable(ev.DestinationVID), nullable(ev.DestinationPID), ev.Approved, ev.UserApplied,
 			fingerprints, ev.Redacted, ev.Sanitized, ev.BundleVersion,
 			nullable(ev.UnverifiedMailbox), nullable(ev.DestinationAccount),
-			ev.AnsweredByTimeout, ev.PrintStamped,
+			ev.AnsweredByTimeout, ev.PrintStamped, nullable(ev.QuarantineID), nullable(ev.QuarantineError),
 		).Scan(&res.EventUUID, &ev.BundleVersion)
 
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -431,7 +435,10 @@ type Event struct {
 	// PrintStamped: a print-path plugin confirmed the page watermark (0397).
 	// False / omitted means the page was not stamped.
 	PrintStamped bool `json:"print_stamped,omitempty"`
-	RiskScore    int  `json:"risk_score"`
+	// QuarantineID / QuarantineError: see the ingest-side Event.
+	QuarantineID    string `json:"quarantine_id,omitempty"`
+	QuarantineError string `json:"quarantine_error,omitempty"`
+	RiskScore       int    `json:"risk_score"`
 	// RiskFactors is the arithmetic behind RiskScore. The scorer has always
 	// produced it; until 0014 nothing kept it, so the console could only show a
 	// number an analyst had no way to argue with.
@@ -560,7 +567,8 @@ const eventColumns = `id, event_id, device_id, incident_id, occurred_at, receive
 	       (select d.device_group_id from devices d where d.id = events.device_id),
 	       coalesce(unverified_mailbox, ''), coalesce(destination_account, ''),
 	       coalesce(object_size, 0), policy_version,
-	       answered_by_timeout, coalesce(detected_type, ''), print_stamped`
+	       answered_by_timeout, coalesce(detected_type, ''), print_stamped,
+	       coalesce(quarantine_id, ''), coalesce(quarantine_error, '')`
 
 func scanEvent(rows pgx.Row) (Event, error) {
 	var e Event
@@ -572,7 +580,7 @@ func scanEvent(rows pgx.Row) (Event, error) {
 		&e.DestinationVID, &e.DestinationPID, &e.Approved, &e.UserApplied,
 		&e.Fingerprints, &e.Redacted, &e.Sanitized, &e.PolicyID,
 		&e.DeviceGroupID, &e.UnverifiedMailbox, &e.DestinationAccount, &e.ObjectSize, &e.PolicyVersion,
-		&e.AnsweredByTimeout, &e.DetectedType, &e.PrintStamped)
+		&e.AnsweredByTimeout, &e.DetectedType, &e.PrintStamped, &e.QuarantineID, &e.QuarantineError)
 	return e, err
 }
 
