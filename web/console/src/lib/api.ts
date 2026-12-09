@@ -2863,6 +2863,7 @@ export const api = {
     passphrase?: string;
     host_key_sha256: string;
     reason: string;
+    os?: "linux" | "windows";
   }) =>
     request<{ exit_code: number; output: string }>("/api/v1/devices/push", {
       method: "POST",

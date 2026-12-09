@@ -137,7 +137,9 @@ agent found"** notification (daily digest by default).
 ## Installing the agent over SSH (self-hosted)
 
 A self-hosted control plane that can reach the machines can install the
-agent on Linux from **Devices → Coverage → Install the agent over SSH**.
+agent on Linux, and on Windows through its built-in OpenSSH server (Windows
+10 1809+, Server 2019+), from **Devices → Coverage → Install the agent over
+SSH**.
 Start the server with `-agent-push`; it is off otherwise, and a SaaS control
 plane cannot reach your network anyway (use GPO, Intune, an MDM or the
 install command).
@@ -154,6 +156,14 @@ install command).
    `.deb` or `.rpm` for the machine from `installers.json`, checks its
    SHA-256, installs it, and removes the settings file once enrolled. A
    failed push revokes the code.
+4. On Windows the account must be a member of Administrators (OpenSSH
+   elevates its session). The script, read by PowerShell from stdin, picks
+   the MSI for the architecture from `installers.json`, checks its SHA-256 and
+   runs `msiexec /i … TOKEN=… /quiet`. The MSI keeps `TOKEN` out of its logs;
+   while msiexec runs, its command line is visible to local administrators,
+   and the code is single-use and expires in an hour. Enable the server with
+   `Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0` and
+   `Start-Service sshd`. The Windows script has not yet been run on Windows.
 
 Loopback, link-local (cloud metadata), multicast and unspecified addresses
 are refused. Owners and admins only, with a step-up; each push is audited

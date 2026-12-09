@@ -33,4 +33,15 @@ func TestAgentPushIsOffByDefaultAndGuarded(t *testing.T) {
 	if rec := f.send(t, http.MethodPost, "/api/v1/devices/push", "token-a", push); rec.Code != http.StatusBadRequest {
 		t.Errorf("push without a reason = %d %s", rec.Code, rec.Body)
 	}
+
+	push["reason"] = "new laptop"
+	push["os"] = "windows"
+	push["username"] = "a;b"
+	if rec := f.send(t, http.MethodPost, "/api/v1/devices/push", "token-a", push); rec.Code != http.StatusBadRequest {
+		t.Errorf("windows account with ';' = %d %s", rec.Code, rec.Body)
+	}
+	push["os"] = "solaris"
+	if rec := f.send(t, http.MethodPost, "/api/v1/devices/push", "token-a", push); rec.Code != http.StatusBadRequest {
+		t.Errorf("unknown os = %d", rec.Code)
+	}
 }

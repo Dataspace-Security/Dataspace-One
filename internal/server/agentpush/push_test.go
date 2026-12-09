@@ -140,3 +140,55 @@ func TestPushChecksTheHostKeyBeforeAnyCredential(t *testing.T) {
 		t.Fatalf("no credential = %v", err)
 	}
 }
+
+func TestWindowsPushRunsPowerShellWithTheScriptOnStdin(t *testing.T) {
+	old := CheckAddress
+	CheckAddress = func(net.IP) error { return nil }
+	t.Cleanup(func() { CheckAddress = old })
+	f := startSSH(t)
+	ctx := context.Background()
+	fp, _, err := Probe(ctx, f.addr, f.port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := WindowsScript("https://one.example.com/", "dsone1.abc")
+	if _, err := RunWith(ctx, Target{Host: f.addr, Port: f.port, User: "admin", Password: "s3cret", HostKeySHA256: fp}, WindowsShell, script); err != nil {
+		t.Fatal(err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.command != WindowsShell || strings.Contains(f.command, "dsone1") {
+		t.Fatalf("command = %q", f.command)
+	}
+	if f.stdin != script {
+		t.Fatal("the script did not arrive on stdin")
+	}
+}
+
+func TestWindowsScriptShape(t *testing.T) {
+	s := WindowsScript("https://one.example.com", "dsone1.abc")
+	for _, want := range []string{
+		"$base = 'https://one.example.com/downloads/agent'",
+		"Get-FileHash -Algorithm SHA256",
+		"'TOKEN=dsone1.abc'",
+		"$_.kind -eq 'msi'",
+		"exit 0",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("script lacks %q", want)
+		}
+	}
+	// PowerShell reads stdin a line at a time: every block opens and closes
+	// on its own line, and lines end CRLF.
+	for _, line := range strings.Split(strings.TrimSuffix(s, "\r\n"), "\r\n") {
+		if strings.Count(line, "{") != strings.Count(line, "}") || strings.Count(line, "(") != strings.Count(line, ")") {
+			t.Errorf("unbalanced line: %s", line)
+		}
+		if strings.Contains(line, "\n") {
+			t.Errorf("bare LF in %q", line)
+		}
+	}
+	if q := WindowsScript("https://x/'; evil", "c"); !strings.Contains(q, "'https://x/''; evil/downloads/agent'") {
+		t.Errorf("quote not escaped: %s", q)
+	}
+}

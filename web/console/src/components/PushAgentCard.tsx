@@ -15,6 +15,7 @@ export function PushAgentCard({ initialHost = "" }: { initialHost?: string }) {
   const [port, setPort] = useState(22);
   const [fingerprint, setFingerprint] = useState<string>();
   const [confirmed, setConfirmed] = useState(false);
+  const [os, setOs] = useState<"linux" | "windows">("linux");
   const [username, setUsername] = useState("root");
   const [useKey, setUseKey] = useState(false);
   const [secret, setSecret] = useState("");
@@ -60,6 +61,7 @@ export function PushAgentCard({ initialHost = "" }: { initialHost?: string }) {
         ...(useKey ? { private_key: secret, passphrase: passphrase || undefined } : { password: secret }),
         host_key_sha256: fingerprint.split(" ").pop() ?? "",
         reason: reason.trim(),
+        os,
       });
       setResult(out);
     } catch (err) {
@@ -75,11 +77,24 @@ export function PushAgentCard({ initialHost = "" }: { initialHost?: string }) {
     <section className="space-y-2" aria-label="Push the agent">
       <h2 className="text-base font-semibold">Install the agent over SSH</h2>
       <p className="text-sm text-muted-foreground">
-        For Linux machines this server can reach. The password or key is used for this one connection and
-        never stored. The account must be root or have passwordless sudo.
+        For machines this server can reach: Linux, or Windows through its built-in OpenSSH server. The
+        password or key is used for this one connection and never stored. On Linux the account must be root
+        or have passwordless sudo; on Windows, a member of Administrators.
       </p>
       {error && <Notice>{error}</Notice>}
       <div className="flex flex-wrap items-end gap-2 text-sm">
+        <select
+          aria-label="Operating system"
+          value={os}
+          onChange={(e) => {
+            const next = e.target.value as "linux" | "windows";
+            setOs(next);
+            setUsername(next === "windows" ? "Administrator" : "root");
+          }}
+        >
+          <option value="linux">Linux</option>
+          <option value="windows">Windows (OpenSSH)</option>
+        </select>
         <input
           aria-label="Host"
           className="rounded border px-2 py-1"
