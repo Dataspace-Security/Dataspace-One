@@ -57,7 +57,8 @@
     <EnableInf2cat>true</EnableInf2cat>
     <!-- Code analysis with the driver rule set on every build. -->
     <RunCodeAnalysis>true</RunCodeAnalysis>
-    <CodeAnalysisRuleSet>DriverMinimumRules.ruleset</CodeAnalysisRuleSet>
+    <!-- The WDK keeps its rule sets under CodeAnalysis; a bare name is looked for beside the project. -->
+    <CodeAnalysisRuleSet>$(WDKContentRoot)CodeAnalysis\DriverMinimumRules.ruleset</CodeAnalysisRuleSet>
   </PropertyGroup>
 
   <ItemDefinitionGroup>
