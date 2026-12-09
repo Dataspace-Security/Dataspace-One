@@ -27,6 +27,9 @@ var tenantScopedTables = []string{
 	"tenants", "users", "device_groups", "devices",
 	// PRD 33 active network discovery (0480): each scanner's runs.
 	"network_scans",
+	// PRD 12 app control and the host report (0570).
+	"device_local_admins", "local_admin_changes", "app_launch_observations",
+	"device_app_control_status", "device_listeners", "device_connections",
 	"policies", "policy_versions", "incidents", "audit_log",
 	"tenant_cas", "enrollment_tokens", "device_certificates",
 	"tenant_signing_keys", "policy_bundles", "events", "sessions", "tenant_oidc",

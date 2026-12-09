@@ -83,9 +83,10 @@ var Catalogue = []Info{
 	},
 	{
 		Name: protocol.CapabilityAppControl, Label: "App control",
-		Description: "Stop listed applications from starting, matched by file hash, path or name. " +
-			"Start in audit mode to see what a list would stop before it blocks. Enforced on Linux; " +
-			"Windows and macOS do not act on the list yet.",
+		Description: "Stop listed applications from starting, matched by file hash, path, name or publisher, " +
+			"or allow only listed ones. Learn what runs first, then audit, then enforce. Linux stops a program before it runs; " +
+			"Windows and macOS terminate it just after it starts (Windows can also apply an AppLocker or WDAC policy). " +
+			"Also reports local administrators and programs run from Downloads, temporary folders or USB drives.",
 		Permissions: []rbac.Permission{rbac.AppControlManage},
 	},
 	{
@@ -125,14 +126,28 @@ type AppControlOptions struct {
 	// Mode is "audit" (record each start of a listed app) or "enforce"
 	// (stop it). Audit is the default: a list is tried out before it blocks.
 	Mode string `json:"mode,omitempty"`
+	// List is block (stop what is listed) or allow (stop what is not).
+	List string `json:"list,omitempty"`
+	// WindowsNative: "" (off), auto, applocker or wdac -- generate and apply
+	// an operating-system policy on Windows devices.
+	WindowsNative string `json:"windows_native,omitempty"`
 }
 
-// AppControlOptionsOf decodes stored options; unreadable options read as audit.
+// AppControlOptionsOf decodes stored options; unreadable options read as
+// audit, block list, no native policy.
 func AppControlOptionsOf(raw []byte) AppControlOptions {
 	var o AppControlOptions
 	_ = json.Unmarshal(raw, &o)
-	if o.Mode != protocol.AppControlEnforce {
+	if o.Mode != protocol.AppControlEnforce && o.Mode != protocol.AppControlLearning {
 		o.Mode = protocol.AppControlAudit
+	}
+	if o.List != protocol.AppListAllow {
+		o.List = protocol.AppListBlock
+	}
+	switch o.WindowsNative {
+	case protocol.WindowsNativeAuto, protocol.WindowsNativeAppLocker, protocol.WindowsNativeWDAC:
+	default:
+		o.WindowsNative = protocol.WindowsNativeOff
 	}
 	return o
 }
@@ -299,9 +314,21 @@ func Normalize(name string, raw json.RawMessage) (json.RawMessage, error) {
 		switch o.Mode {
 		case "":
 			o.Mode = protocol.AppControlAudit
-		case protocol.AppControlAudit, protocol.AppControlEnforce:
+		case protocol.AppControlAudit, protocol.AppControlEnforce, protocol.AppControlLearning:
 		default:
-			return nil, invalid("mode must be audit or enforce")
+			return nil, invalid("mode must be learning, audit or enforce")
+		}
+		switch o.List {
+		case "":
+			o.List = protocol.AppListBlock
+		case protocol.AppListBlock, protocol.AppListAllow:
+		default:
+			return nil, invalid("list must be block or allow")
+		}
+		switch o.WindowsNative {
+		case protocol.WindowsNativeOff, protocol.WindowsNativeAuto, protocol.WindowsNativeAppLocker, protocol.WindowsNativeWDAC:
+		default:
+			return nil, invalid("windows_native must be empty, auto, applocker or wdac")
 		}
 		return json.Marshal(o)
 	case protocol.CapabilityNetworkScan:
