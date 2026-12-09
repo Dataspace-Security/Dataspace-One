@@ -45,10 +45,9 @@ jobs:
           if (-not (Test-Path "$kits\Include\*\km\fltKernel.h")) {
             Write-Error "The Windows Driver Kit is not on this runner image; install it (winget install Microsoft.WindowsWDK.10.0.22621) before msbuild."
           }
-      # WDK 10.0.26100 ships InfVerif only for x64 and arm64, while its build
-      # targets still load x86\InfVerif.dll: the build logs "INF verification
-      # exception" and carries on. The step below checks the INF with the x64
-      # infverif.exe instead.
+      # WDK 10.0.26100's build-time InfVerif loads a missing x86 DLL and fails
+      # the build; the project replaces that target (dssonefilter.vcxproj) and
+      # the step after the build checks the stamped INF with the x64 tool.
       - name: Build (Release x64, unsigned)
         shell: pwsh
         run: |
@@ -63,7 +62,12 @@ jobs:
         run: |
           $iv = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Tools" -Recurse -Filter infverif.exe -ErrorAction SilentlyContinue |
             Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -First 1
-          if ($iv) { & $iv.FullName /w /v deploy\shims\windows\minifilter\dssonefilter.inf } else { Write-Warning "infverif not found" }
+          # The stamped copy the build writes (stampinf fills in DriverVer);
+          # the source INF has no date by design.
+          $inf = "deploy\shims\windows\minifilter\x64\Release\dssonefilter.inf"
+          if (-not $iv) { Write-Error "infverif.exe (x64) not found" ; exit 1 }
+          & $iv.FullName /w /v $inf
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - uses: actions/upload-artifact@v4
         if: always()
         with:
