@@ -147,6 +147,9 @@ type SessionPrincipal struct {
 	// BreakGlass marks a session issued through the SSO recovery code --
 	// see CreateBreakGlassSession.
 	BreakGlass bool
+	// Partner marks a partner user's session (0411): a partner's staff
+	// member acting inside this customer.
+	Partner bool
 
 	// AuthMethod is how the session was signed in ("" before 0109).
 	AuthMethod string
@@ -195,7 +198,7 @@ func (db *DB) LookupSession(ctx context.Context, token string, now time.Time) (S
 	err := db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			select s.id, s.tenant_id, s.user_id, u.email, u.role, u.may_view_evidence, s.expires_at,
-			       s.break_glass, s.auth_method, s.mfa_method, s.mfa_at,
+			       s.break_glass, u.partner_tenant_id is not null, s.auth_method, s.mfa_method, s.mfa_at,
 			       exists (select 1 from user_totp f
 			               where f.tenant_id = s.tenant_id and f.user_id = s.user_id
 			                 and f.confirmed_at is not null)
@@ -217,10 +220,25 @@ func (db *DB) LookupSession(ctx context.Context, token string, now time.Time) (S
 			  and (u.email <> $4 or exists (
 			       select 1 from tenant_support_access g
 			       where g.tenant_id = s.tenant_id and g.granted_at is not null
-			         and g.revoked_at is null and g.expires_at > $2))`,
+			         and g.revoked_at is null and g.expires_at > $2))
+			  -- A partner user (0411) is valid only while the customer's link
+			  -- to the partner is live and the staff member still reaches this
+			  -- customer: either side's revocation ends the session here.
+			  and (u.partner_tenant_id is null or exists (
+			       select 1 from partner_customers l
+			       join tenants pt on pt.id = l.partner_tenant_id and pt.partner and pt.deleted_at is null
+			       join partner_staff ps on ps.partner_tenant_id = l.partner_tenant_id and ps.user_id = u.partner_staff_id
+			       join users su on su.tenant_id = ps.partner_tenant_id and su.id = ps.user_id
+			            and not su.disabled and su.removed_at is null
+			       where l.partner_tenant_id = u.partner_tenant_id and l.customer_tenant_id = s.tenant_id
+			         and l.revoked_at is null
+			         and (ps.all_customers or exists (
+			              select 1 from partner_staff_customers sc
+			              where sc.partner_tenant_id = ps.partner_tenant_id and sc.user_id = ps.user_id
+			                and sc.customer_tenant_id = s.tenant_id))))`,
 			HashSessionToken(token), now, DefaultIdleTimeoutMinutes, SupportUserEmail,
 		).Scan(&p.SessionID, &p.TenantID, &p.UserID, &p.Email, &p.Role,
-			&p.MayViewEvidence, &p.ExpiresAt, &p.BreakGlass, &authMethod, &mfaMethod, &p.MFAAt,
+			&p.MayViewEvidence, &p.ExpiresAt, &p.BreakGlass, &p.Partner, &authMethod, &mfaMethod, &p.MFAAt,
 			&p.HasFactor, &p.MFAPolicy, &idleMinutes, &p.IPAllowlist)
 	})
 	if authMethod != nil {

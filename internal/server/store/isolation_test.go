@@ -697,3 +697,23 @@ func seedTenant(t *testing.T, tenant store.Tenant, prefix string) store.Device {
 
 	return device
 }
+
+// The partner tables (0411) are keyed by partner_tenant_id and
+// customer_tenant_id rather than tenant_id, so the check above does not see
+// them; they must force row-level security with a policy all the same.
+func TestPartnerTablesForceRLS(t *testing.T) {
+	conn := adminConn(t)
+	for _, name := range []string{"partner_customers", "partner_staff", "partner_staff_customers", "partner_link_codes"} {
+		var enabled, forced bool
+		var policies int
+		if err := conn.QueryRow(context.Background(), `
+			select c.relrowsecurity, c.relforcerowsecurity, (select count(*) from pg_policy p where p.polrelid = c.oid)
+			from pg_class c join pg_namespace n on n.oid = c.relnamespace
+			where n.nspname = 'public' and c.relname = $1`, name).Scan(&enabled, &forced, &policies); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if !enabled || !forced || policies == 0 {
+			t.Errorf("%s: rls %v forced %v policies %d", name, enabled, forced, policies)
+		}
+	}
+}

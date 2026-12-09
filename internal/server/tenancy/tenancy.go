@@ -52,6 +52,10 @@ type Principal struct {
 	// that may only be called from such a session (the email-code fallback)
 	// checks it; everything else treats the principal as the owner it is.
 	BreakGlass bool
+	// Partner is set for a partner user's session (store 0411): a partner's
+	// staff member acting inside this customer. Acts that would outlive the
+	// partner's access are refused to it (api.partnerRefused).
+	Partner bool
 	// ElevationGrantID is set for the duration of one request when the
 	// caller holds an active time-boxed elevation grant (break_glass_grants,
 	// FEAT-004). It is NOT the BreakGlass flag above: that one marks an SSO

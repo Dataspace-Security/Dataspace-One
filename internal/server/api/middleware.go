@@ -117,6 +117,7 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 				SessionID:        session.SessionID,
 				SessionExpiresAt: session.ExpiresAt,
 				BreakGlass:       session.BreakGlass,
+				Partner:          session.Partner,
 				AuthMethod:       session.AuthMethod,
 				MFAAt:            session.MFAAt,
 				MFAMethod:        session.MFAMethod,
@@ -131,6 +132,11 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 			if !principal.MFASatisfied() && !mfaExempt(r.Method, r.URL.Path) {
 				writeErrorCode(w, r, http.StatusForbidden, "mfa_required",
 					"Confirm your second factor to continue.", nil)
+				return
+			}
+			if principal.Partner && partnerRefused(r.Method, r.URL.Path) {
+				writeError(w, r, http.StatusForbidden,
+					"a partner cannot do this in a customer's workspace: it would outlive the partner's access")
 				return
 			}
 			r = r.WithContext(withStepUpSlot(r.Context()))
