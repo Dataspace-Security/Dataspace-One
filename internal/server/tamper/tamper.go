@@ -405,6 +405,9 @@ func Describe(kind, hostname, detail string) (title, body string) {
 	case protocol.TamperUninstallAuthorized:
 		title = "Agent removed with its code on " + who
 		body = who + ": the agent was uninstalled with a valid uninstall code."
+	case protocol.TamperSessionHelper:
+		title = "Clipboard protection interrupted on " + who
+		body = who + ": the clipboard helper (dssone-session) was not running in a signed-in person's session, so their copies were not checked. The agent restarts it."
 	case protocol.TamperServiceChanged:
 		title = "Agent service tampered with on " + who
 		body = who + ": the agent's service protection was removed or changed. The agent put it back."
