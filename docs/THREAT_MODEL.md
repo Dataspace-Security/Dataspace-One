@@ -53,7 +53,7 @@ packages, KEV, intel) ↔ control plane.
 |---|---|---|
 | **Forged updates** | Patch tickets signed with patch keys pinned at enrolment; payload SHA-256 in the ticket; install only from the staged two-phase flow; Authenticode checked at intake and on the agent for EXE/MSIX; manifest fuzzed in CI (`FuzzParse`, `FuzzVerify`, `FuzzExtractSafe`) | MSI, MSU, deb, rpm, apk, pacman and pkg rely on the ticket hash, not on vendor signatures at install |
 | Downgrade / replay | Tickets name package, version and device; verification proves installed version from inventory | — |
-| **Poisoned vulnerability feeds** | Intel snapshots are Ed25519-signed with a domain-separated prefix (`patch/intel/intel.go`); KEV import is size- and shape-checked, CVE ids normalised, failure keeps the previous catalogue (`server/patch/kev.go`) | KEV import is not signed: an admin uploading a doctored file changes prioritisation. Gap: verify the CISA feed's signature or fetch over pinned TLS |
+| **Poisoned vulnerability feeds** | Intel snapshots are Ed25519-signed with a domain-separated prefix (`patch/intel/intel.go`); the server can fetch the KEV catalogue itself from cisa.gov over verified TLS (`server/patch/kev_fetch.go`); every import records its source, SHA-256 and who did it; a catalogue under half the size of the last is refused unless forced (CISA only adds); bad files keep the previous catalogue | CISA does not sign the file, so an uploaded copy is only as good as where the administrator got it; air-gapped deployments must upload |
 | Repository updates scan used to install | `repo_update` items are information only; nothing installs from a host's live repository | — |
 
 ### Control plane (API, ingest, patch, itops, storage)
@@ -64,7 +64,7 @@ packages, KEV, intel) ↔ control plane.
 | Partner over-reach | Partner users re-checked on every request (link and staff scope); `partnerRefused` blocks acts that persist access; all partner acts audited in the customer's trail | — |
 | Vendor support abuse | Customer-approved, time-boxed grants (0127); actions audited in the customer trail | — |
 | Injection | Parameterised SQL throughout (pgx); CSV exports formula-safe; logos served with nosniff and sandbox CSP | — |
-| **Evidence store theft** | Retrieved files and secrets sealed with the deployment KEK (`pki.Sealer`); evidence access needs `may_view_evidence` and is audited | Event match evidence is **redacted, not encrypted** (`protocol.Event.Evidence` comment). A database dump exposes masked values and metadata |
+| **Evidence store theft** | Match evidence is masked on the endpoint and then sealed under the deployment KEK at ingest (`ingest.sealEvidence`, `store.SealedEvidencePrefix`); if sealing fails it is dropped, never stored in the clear; retrieved files and secrets are sealed too; reading evidence needs `may_view_evidence` and is audited | Rows stored before sealing was added stay masked-only until they expire. A dump plus the KEK opens everything; keep the KEK in a KMS |
 | Repudiation | Per-tenant audit hash chain (`store/audit.go`, `prev_hash`/`row_hash`), verifiable | — |
 | DoS | Per-tenant ingest throttle, batch caps, dead-letter store capped at 10 k per tenant | No global WAF in the code; deploy behind one |
 
@@ -93,8 +93,8 @@ packages, KEV, intel) ↔ control plane.
 | Agent privilege escalation | Signed grants + capability switches; no unsigned command runs | Mitigated |
 | Tenant data leakage | FORCE RLS + isolation test | Mitigated; keep the table list current |
 | Stolen admin sessions | Cookie flags, MFA, step-up, server-side checks | Mitigated, residual risk accepted |
-| Poisoned vulnerability feeds | Signed intel; checked KEV import | Partly: KEV is unsigned |
-| Evidence store theft | KEK sealing for files; redaction for match evidence | Partly: evidence redacted, not encrypted |
+| Poisoned vulnerability feeds | Signed intel; KEV fetched from cisa.gov, provenance recorded, shrink guard | Mitigated as far as CISA allows (the feed is unsigned) |
+| Evidence store theft | Masking on the endpoint, KEK sealing at ingest | Mitigated |
 
 ## Secure development lifecycle
 
@@ -102,11 +102,12 @@ packages, KEV, intel) ↔ control plane.
 |---|---|---|
 | Design review | ADRs in `docs/adr/` for each trust change | In place |
 | Code review | Pull requests | In place |
-| SAST | `go vet` in CI | Partial: add gosec or Semgrep |
-| DAST | — | Gap: add an authenticated ZAP run against staging |
+| SAST | `go vet`, gosec and Semgrep (`.github/workflows/security.yml`) | Report-only: the first gosec run found 724 findings (mostly G304 variable file paths and file permissions; also 3 InsecureSkipVerify, 3 SQL concatenations, command-injection taint hits) to triage before the jobs block |
+| DAST | OWASP ZAP baseline against staging when `STAGING_URL` is set (`.zap/baseline.conf` fails on missing security headers and cookie flags) | Unauthenticated baseline only; an authenticated scan is still to do |
 | Dependency scanning | `.github/workflows/vulnerabilities.yml` (govulncheck, npm audit) | In place |
 | Fuzzing of file parsers | CI fuzzes the manifest, safe extraction, signature verify and event intake | Partial: add extractors (Office, PDF, archives) |
 | Race detection | `go test -race` for store, ingest, collectors, verdict | In place |
+| Performance gate (Rule 21) | `TestAgentDecisionBudget`: inspection throughput, p95 latency and retained heap on the decision path, its own CI step | In place |
 | Penetration test | — | Gap: external test before each major release |
 | Disclosure | `SECURITY.md` (private GitHub advisories) | In place; no public bug bounty yet |
 

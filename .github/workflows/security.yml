@@ -1,0 +1,81 @@
+# Static and dynamic security testing (docs/THREAT_MODEL.md, "Secure
+# development lifecycle"): gosec and Semgrep on every change, and an OWASP ZAP
+# baseline scan of the staging console when a staging URL is configured.
+# Separate from vulnerabilities.yml, which scans dependencies.
+name: Security scans
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "41 5 * * 2"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Go static analysis, report-only for now: the first run (2026-12-09) found
+  # 724 medium-or-higher, high-confidence findings, most of them G304 file
+  # paths from variables and G306/G302 permissions, to be triaged before the
+  # job is made blocking. The SARIF report is kept as an artifact.
+  gosec:
+    name: Go (gosec)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install gosec
+        run: go install github.com/securego/gosec/v2/cmd/gosec@latest
+      - name: Scan
+        run: |
+          gosec -quiet -no-fail -severity medium -confidence high -exclude-generated \
+            -exclude-dir=e2e -exclude-dir=pilot -fmt sarif -out gosec.sarif ./...
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gosec-sarif
+          path: gosec.sarif
+
+  # Go and TypeScript rules from the Semgrep registry, report-only until the
+  # first findings are triaged; the SARIF report is kept as an artifact.
+  semgrep:
+    name: Semgrep
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep:1.97.0
+    steps:
+      - uses: actions/checkout@v7
+      - name: Scan
+        run: semgrep scan --sarif --output semgrep.sarif --config p/golang --config p/typescript --config p/react --config p/secrets --exclude e2e --exclude pilot --exclude node_modules
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: semgrep-sarif
+          path: semgrep.sarif
+
+  # Dynamic scan of a running console. Runs only when the repository has a
+  # STAGING_URL variable set (a staging deployment, never production), so
+  # forks and pull requests from outside do not scan anything.
+  zap-baseline:
+    name: OWASP ZAP baseline (staging)
+    if: ${{ vars.STAGING_URL != '' && github.event_name != 'pull_request' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Baseline scan
+        run: |
+          docker run --rm -v "$PWD:/zap/wrk" -t ghcr.io/zaproxy/zaproxy:stable \
+            zap-baseline.py -t "${{ vars.STAGING_URL }}" -c .zap/baseline.conf -r zap-report.html -I
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zap-report
+          path: zap-report.html
