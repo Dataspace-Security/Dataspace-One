@@ -5,6 +5,7 @@ import {
   BadgeInfo,
   FileStack,
   FileSearch,
+  ClipboardCheck,
   Bell,
   ClipboardList,
   Code2,
@@ -280,6 +281,9 @@ export const SECTIONS: readonly NavSection[] = [
       // system files devices watch, once the owner switches it on (the
       // server answers 403 without fim.view, and the page says so).
       { to: "/fim", label: "File integrity", icon: FileSearch },
+      // Configuration baselines: CIS-style checks, drift and approved
+      // remediations. Configuration, not patching (Rule 12).
+      { to: "/baselines", label: "Baselines", icon: ClipboardCheck },
       // Remote connect's history; a session's own page sits under it.
       { to: "/remote", label: "Remote sessions", icon: ScreenShare },
     ],
