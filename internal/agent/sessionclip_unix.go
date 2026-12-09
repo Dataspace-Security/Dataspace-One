@@ -4,6 +4,8 @@ package agent
 
 import (
 	"context"
+	"os"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/browser"
 	"github.com/dataspace-security/dssone/internal/sessionipc"
@@ -25,6 +27,25 @@ func (a *Agent) sessionLoop(ctx context.Context) {
 		<-ctx.Done()
 		ln.Close()
 	}()
+	// As root (the service), keep a helper running in every desktop session
+	// and report one that stops, as on Windows (sessionwatch.go). A per-user
+	// agent runs in the person's own session and has nobody else to watch.
+	var watch *sessionWatch
+	if os.Geteuid() == 0 {
+		watch = newSessionWatch(newUnixSessions(), a.reportSessionHelper, a.log)
+		go func() {
+			t := time.NewTicker(30 * time.Second)
+			defer t.Stop()
+			for {
+				watch.reconcile()
+				select {
+				case <-ctx.Done():
+					return
+				case <-t.C:
+				}
+			}
+		}()
+	}
 	for {
 		c, err := ln.Accept()
 		if err != nil {
@@ -39,6 +60,13 @@ func (a *Agent) sessionLoop(ctx context.Context) {
 			c.Close()
 			continue
 		}
-		go a.serveSession(ctx, c, peer.User)
+		release := func() {}
+		if watch != nil {
+			release = watch.connected(peer.UID)
+		}
+		go func() {
+			defer release()
+			a.serveSession(ctx, c, peer.User)
+		}()
 	}
 }

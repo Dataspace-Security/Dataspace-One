@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/desktop"
 	"github.com/dataspace-security/dssone/internal/sessionipc"
 )
 
@@ -103,8 +104,10 @@ func (c *cmdClipboard) Text() ([]byte, bool) {
 	return append([]byte(nil), c.text...), len(c.text) > 0
 }
 
-// Foreground is not known on these desktops; a copy is a clipboard copy.
-func (c *cmdClipboard) Foreground() string { return "" }
+// Foreground is the app with input focus where the desktop says (X11 and
+// XWayland through xprop, macOS through lsappinfo), so a copy made in a
+// desktop AI app is an ai_prompt; "" on a Wayland desktop with no X display.
+func (c *cmdClipboard) Foreground() string { return desktop.Foreground(os.Environ()) }
 
 // ClearIf empties the clipboard if it still holds the copy counted at seq.
 func (c *cmdClipboard) ClearIf(seq uint32) bool {
