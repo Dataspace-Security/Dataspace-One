@@ -470,7 +470,7 @@ func pgCommand(ctx context.Context, tool, dbURL string, args ...string) (*exec.C
 		q.Del("password")
 		u.RawQuery = q.Encode()
 	}
-	cmd := exec.CommandContext(ctx, tool, append([]string{"--dbname=" + u.String()}, args...)...)
+	cmd := exec.CommandContext(ctx, tool, append([]string{"--dbname=" + u.String()}, args...)...) // #nosec G702 -- tool and database URL are the operator's own configuration
 	cmd.Env = env
 	return cmd, nil
 }

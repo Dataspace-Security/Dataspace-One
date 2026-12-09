@@ -72,7 +72,7 @@ func downloadPct(done, total int64) int {
 const hintJitter = 0.2
 
 // jitterFrac returns a uniform value in [-1, 1) (var for tests).
-var jitterFrac = func() float64 { return rand.Float64()*2 - 1 }
+var jitterFrac = func() float64 { return rand.Float64()*2 - 1 } // #nosec G404 -- timing jitter, not a secret
 
 // nextWait is the delay before the next cycle. After failures the backoff
 // applies; otherwise a positive server hint (next_checkin_seconds) shortens

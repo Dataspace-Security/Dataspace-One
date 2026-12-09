@@ -45,7 +45,7 @@ const Seed = 0x0D15EA5E
 type gen struct{ r *rand.Rand }
 
 func newGen() *gen {
-	return &gen{r: rand.New(rand.NewPCG(Seed, Seed>>7))}
+	return &gen{r: rand.New(rand.NewPCG(Seed, Seed>>7))} // #nosec G404 -- deterministic test-corpus generator; must be seeded and reproducible
 }
 
 func (g *gen) digits(n int) string {

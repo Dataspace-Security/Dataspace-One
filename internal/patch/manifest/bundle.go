@@ -178,7 +178,7 @@ func ExtractSafe(bundlePath, destDir string, lim Limits) (*Extracted, error) {
 				return nil, err
 			}
 			hs := sha256.New()
-			n, err := io.Copy(io.MultiWriter(out, hs), tr)
+			n, err := io.Copy(io.MultiWriter(out, hs), tr) // #nosec G110 -- tar yields at most the header's size, which is checked against MaxFileBytes and MaxTotal above
 			cerr := out.Close()
 			if err != nil {
 				return nil, err

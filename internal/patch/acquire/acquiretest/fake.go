@@ -6,7 +6,7 @@ package acquiretest
 
 import (
 	"bytes"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- test fake serving vendor SHA-1 manifests
 	"encoding/base64"
 	"encoding/hex"
 	"net/http"
@@ -77,7 +77,7 @@ func New(t testing.TB, fixtures string, payload []byte) *Server {
 	details := read("details-ac395651.html")
 	cvrf := read("cvrf-2026-Oct.json")
 
-	sum := sha1.Sum(payload)
+	sum := sha1.Sum(payload) // #nosec G401 -- test fake: vendor manifests carry SHA-1
 	s := &Server{Payload: payload, Vendor: map[string][]byte{}}
 	s.FileName = "windows10.0-kb5126657-x64_" + hex.EncodeToString(sum[:]) + ".msu"
 
@@ -115,7 +115,7 @@ func New(t testing.TB, fixtures string, payload []byte) *Server {
 		cp, cpName := s.Checkpoint, s.CheckpointName
 		s.mu.Unlock()
 		if cp != nil {
-			csum := sha1.Sum(cp)
+			csum := sha1.Sum(cp) // #nosec G401 -- test fake: vendor manifests carry SHA-1
 			page = strings.NewReplacer(
 				"{{CHECKPOINT_URL}}", s.URL+"/dl/"+cpName, "{{CHECKPOINT_NAME}}", cpName,
 				"{{CHECKPOINT_DIGEST}}", base64.StdEncoding.EncodeToString(csum[:]),
@@ -187,7 +187,7 @@ func New(t testing.TB, fixtures string, payload []byte) *Server {
 // SetCheckpoint makes the download dialog list a checkpoint update with
 // content b (see Server.Checkpoint).
 func (s *Server) SetCheckpoint(b []byte) {
-	sum := sha1.Sum(b)
+	sum := sha1.Sum(b) // #nosec G401 -- test fake: vendor manifests carry SHA-1
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.Checkpoint = b

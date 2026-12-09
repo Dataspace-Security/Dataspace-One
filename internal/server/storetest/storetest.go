@@ -64,7 +64,7 @@ func TestPoolCap() int32 {
 		if err != nil || n <= 0 {
 			return TestPoolCapDefault
 		}
-		return int32(n)
+		return int32(n) // #nosec G109 -- test helper; value is a small configured count
 	}
 	return TestPoolCapDefault
 }
@@ -243,7 +243,7 @@ func runBootstrap(ctx context.Context, adminURL string) error {
 	}
 	defer lock.Exec(context.Background(), `select pg_advisory_unlock($1)`, int64(bootstrapLockKey))
 
-	cmd := exec.CommandContext(ctx, "psql", adminURL, "-v", "ON_ERROR_STOP=1", "-f", path)
+	cmd := exec.CommandContext(ctx, "psql", adminURL, "-v", "ON_ERROR_STOP=1", "-f", path) // #nosec G702 -- test helper running psql against the test database
 	if out, err := cmd.CombinedOutput(); err != nil {
 		return fmt.Errorf("run bootstrap.sql: %w: %s", err, out)
 	}

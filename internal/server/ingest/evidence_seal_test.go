@@ -14,8 +14,12 @@ import (
 
 type failingSealer struct{}
 
-func (failingSealer) Seal(context.Context, []byte) ([]byte, error) { return nil, errors.New("kms down") }
-func (failingSealer) Open(context.Context, []byte) ([]byte, error) { return nil, errors.New("kms down") }
+func (failingSealer) Seal(context.Context, []byte) ([]byte, error) {
+	return nil, errors.New("kms down")
+}
+func (failingSealer) Open(context.Context, []byte) ([]byte, error) {
+	return nil, errors.New("kms down")
+}
 
 func TestEvidenceIsSealedOrDroppedNeverStoredInTheClear(t *testing.T) {
 	kek := bytes.Repeat([]byte{7}, 32)

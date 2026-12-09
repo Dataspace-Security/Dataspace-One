@@ -202,7 +202,7 @@ func (p *Proxy) dial(addr string) (net.Conn, error) {
 	if p.TunnelDial != nil {
 		return p.TunnelDial("tcp", addr)
 	}
-	return net.Dial("tcp", addr)
+	return net.Dial("tcp", addr) // #nosec G704 -- forward proxy by design: dials the host the intercepted client asked for
 }
 
 func (p *Proxy) mitm(client net.Conn, hostport string) {

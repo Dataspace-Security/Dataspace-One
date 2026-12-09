@@ -142,8 +142,8 @@ func httpClient(caFile, certFile, keyFile string) (*http.Client, error) {
 			return nil, errors.New("ca_file contains no certificates")
 		}
 		tr.TLSClientConfig.RootCAs = pool
-		tr.TLSClientConfig.InsecureSkipVerify = true
-		tr.TLSClientConfig.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+		tr.TLSClientConfig.InsecureSkipVerify = true                                                        // #nosec G402 -- verification is not skipped: VerifyPeerCertificate below verifies the chain against the pinned deployment CA file
+		tr.TLSClientConfig.VerifyPeerCertificate = func(rawCerts [][]byte, _ [][]*x509.Certificate) error { // #nosec G123 -- this client keeps no session cache, so every handshake is a full one and this callback runs
 			if len(rawCerts) == 0 {
 				return errors.New("no server certificate presented")
 			}
@@ -589,7 +589,7 @@ func (a *Agent) Run(ctx context.Context, once bool) error {
 		}
 		wait := nextWait(a.interval, a.nextHint, a.failures)
 		if a.failures > 0 {
-			wait += rand.N(wait/10 + 1) // spread retries across the fleet
+			wait += rand.N(wait/10 + 1) // #nosec G404 -- retry jitter that spreads retries across the fleet, not a secret
 		}
 		wait = a.afterInstallWait(wait)
 		select {

@@ -20,10 +20,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Go static analysis, report-only for now: the first run (2026-12-09) found
-  # 724 medium-or-higher, high-confidence findings, most of them G304 file
-  # paths from variables and G306/G302 permissions, to be triaged before the
-  # job is made blocking. The SARIF report is kept as an artifact.
+  # Go static analysis, every rule, report-only: about 230 remaining findings
+  # (2026-12-09) are G304 file paths from variables, G306/G302/G301 file
+  # permissions and G204/G703 subprocess and path checks on operator
+  # configuration. The SARIF report is kept as an artifact.
   gosec:
     name: Go (gosec)
     runs-on: ubuntu-latest
@@ -43,6 +43,27 @@ jobs:
         with:
           name: gosec-sarif
           path: gosec.sarif
+
+  # Blocking: the high-risk rules (credentials, weak crypto and randomness,
+  # TLS verification, SQL and command injection, SSRF, decompression bombs,
+  # integer overflow), at medium confidence or higher. Clean as of
+  # 2026-12-09: every finding was fixed or carries a `#nosec <rule> -- reason`
+  # saying why it is safe. A new finding fails the build.
+  gosec-high-risk:
+    name: Go (gosec, high-risk rules)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install gosec
+        run: go install github.com/securego/gosec/v2/cmd/gosec@latest
+      - name: Scan
+        run: |
+          gosec -quiet -confidence medium -exclude-generated -exclude-dir=e2e -exclude-dir=pilot \
+            -include=G101,G102,G103,G106,G108,G109,G110,G112,G114,G201,G202,G203,G401,G402,G403,G404,G405,G406,G501,G502,G503,G504,G505,G506,G507,G601,G602,G702,G704,G123 \
+            ./...
 
   # Go and TypeScript rules from the Semgrep registry, report-only until the
   # first findings are triaged; the SARIF report is kept as an artifact.

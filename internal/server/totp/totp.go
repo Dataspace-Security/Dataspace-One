@@ -8,7 +8,7 @@ package totp
 import (
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- RFC 6238 TOTP is HMAC-SHA1, which authenticator apps expect
 	"crypto/subtle"
 	"encoding/base32"
 	"encoding/binary"

@@ -227,18 +227,18 @@ func (s *Server) handleSetRingGate(w http.ResponseWriter, r *http.Request) {
 			"soak_seconds must be from 1800 (30 minutes, the built-in soak) to 1209600 (14 days); a gate can lengthen a soak, never shorten it")
 		return
 	}
-	before, err := s.db.RingGateFor(r.Context(), p.TenantID, int16(ring))
+	before, err := s.db.RingGateFor(r.Context(), p.TenantID, int16(ring)) // #nosec G109 -- ring checked to be within 0..MaxRing above
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	g := store.RingGate{Ring: int16(ring), Mode: req.Mode, SoakSeconds: req.SoakSeconds}
+	g := store.RingGate{Ring: int16(ring), Mode: req.Mode, SoakSeconds: req.SoakSeconds} // #nosec G109 -- ring checked to be within 0..MaxRing above
 	if err := s.db.SetRingGate(r.Context(), p.TenantID, g, &p.UserID); err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	detail := map[string]any{
-		"ring": ring, "ring_name": rollout.RingName(int16(ring)),
+		"ring": ring, "ring_name": rollout.RingName(int16(ring)), // #nosec G109 -- ring checked to be within 0..MaxRing above
 		"mode": req.Mode, "soak_seconds": req.SoakSeconds,
 		"before_mode": before.Mode, "before_soak_seconds": before.SoakSeconds,
 	}

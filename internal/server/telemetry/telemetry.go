@@ -229,13 +229,13 @@ func HandleTunnel(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "rejected", http.StatusBadRequest)
 		return
 	}
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, dest, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, dest, bytes.NewReader(body)) // #nosec G704 -- destination is the operator's SENTRY_DSN, and the envelope must match it
 	if err != nil {
 		http.Error(w, "rejected", http.StatusBadRequest)
 		return
 	}
 	req.Header.Set("Content-Type", "application/x-sentry-envelope")
-	resp, err := tunnelClient.Do(req)
+	resp, err := tunnelClient.Do(req) // #nosec G704 -- destination is the operator's SENTRY_DSN, and the envelope must match it
 	if err != nil {
 		http.Error(w, "unavailable", http.StatusBadGateway)
 		return

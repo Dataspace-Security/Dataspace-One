@@ -2,11 +2,11 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
 	"fmt"
-	"math/rand"
 	"time"
 
 	"github.com/google/uuid"
@@ -271,13 +271,19 @@ func (db *DB) HasRecoveryCode(ctx context.Context, tenantID, userID uuid.UUID) (
 	return exists, nil
 }
 
-// generateRecoveryCode returns an 8-character alphanumeric code (no ambiguous chars).
+// generateRecoveryCode returns an 8-character alphanumeric code (no ambiguous
+// chars) from the operating system's secure random source. It was drawn from
+// math/rand seeded with the clock, so anyone who knew roughly when codes were
+// made could reproduce them. 32 symbols divide 256 evenly, so taking each byte
+// modulo 32 is unbiased.
 func generateRecoveryCode() (string, error) {
 	const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 	b := make([]byte, 8)
-	src := rand.New(rand.NewSource(time.Now().UnixNano()))
+	if _, err := rand.Read(b); err != nil {
+		return "", err
+	}
 	for i := range b {
-		b[i] = chars[src.Intn(len(chars))]
+		b[i] = chars[int(b[i])%len(chars)]
 	}
 	return string(b), nil
 }

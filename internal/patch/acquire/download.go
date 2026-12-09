@@ -2,7 +2,7 @@ package acquire
 
 import (
 	"context"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- some vendors publish only SHA-1; SHA-256 is always computed and is what is trusted
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -353,7 +353,7 @@ func verifyFile(path string, req DownloadRequest) (*DownloadResult, error) {
 		return nil, err
 	}
 	defer f.Close()
-	h1, h256 := sha1.New(), sha256.New()
+	h1, h256 := sha1.New(), sha256.New() // #nosec G401 -- SHA-1 only to compare with a vendor's published SHA-1; SHA-256 is the trusted hash
 	n, err := io.Copy(io.MultiWriter(h1, h256), f)
 	if err != nil {
 		return nil, err
