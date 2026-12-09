@@ -93,8 +93,8 @@ type DiskInfo struct {
 // commands: the agent offers no remote execution). Recovered from
 // internal/patch/store/deployments.go.
 type HealthCheck struct {
-	Type string `json:"type"` // service_running | tcp_listening
-	Name string `json:"name"` // service name, or port number
+	Type string `json:"type"` // service_running | tcp_listening | process_running | http_ok | db_connect (protocol/healthcheck.go)
+	Name string `json:"name"` // service, port, process, local URL or database address
 }
 
 // EnrollRequest is the agent's enrollment payload. Recovered from

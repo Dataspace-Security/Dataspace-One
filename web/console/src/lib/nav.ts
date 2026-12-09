@@ -365,6 +365,24 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "Applications stopped or recorded when they start.",
       },
       {
+        // 0571: dynamic device groups -- members chosen by a rule.
+        to: "/settings/device-groups",
+        label: "Device groups",
+        icon: Layers,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "Static groups, and dynamic groups whose rule picks their devices.",
+      },
+      {
+        // 0572: servers -- clusters, dependencies and rolling patch runs.
+        to: "/settings/servers",
+        label: "Servers",
+        icon: Layers,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "Clusters, dependencies and rolling patching of servers.",
+      },
+      {
         // 0415: percentage rollout -- how much of the fleet each ring holds.
         to: "/settings/ring-sizes",
         label: "Ring sizes",

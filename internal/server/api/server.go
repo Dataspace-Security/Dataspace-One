@@ -41,6 +41,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/remote"
+	"github.com/dataspace-security/dssone/internal/server/servers"
 
 	"github.com/dataspace-security/dssone/internal/server/oidc"
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
@@ -228,6 +229,10 @@ type Server struct {
 	// rather than panicking -- the same nil-safety every other optional
 	// service here follows.
 	patch *patchsvc.Service
+	// rolling orchestrates rolling patch runs of server clusters (servers.go,
+	// 0572); built on first use from patch and the script library.
+	rolling   *servers.Service
+	rollingMu sync.Mutex
 	// elevation answers whether a caller holds an active time-boxed
 	// elevation grant (authz.go). Nil until the elevation feature supplies
 	// one through SetElevation; require treats nil as "no grant".
@@ -832,6 +837,7 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/devices/push/probe", s.authenticated(s.handleAgentPushProbe))
 	s.mux.Handle("POST /api/v1/devices/push", s.authenticated(s.handleAgentPush))
 	s.mux.Handle("GET /api/v1/app-control/rules", s.authenticated(s.handleListAppRules))
+	s.registerServerRoutes()
 	s.mux.Handle("GET /api/v1/security/threat-model", s.authenticated(s.handleThreatModel))
 	s.mux.Handle("GET /api/v1/file-keys", s.authenticated(s.handleListFileKeys))
 	s.mux.Handle("POST /api/v1/file-keys/rotate", s.authenticated(s.handleRotateFileKey))

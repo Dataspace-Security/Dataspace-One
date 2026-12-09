@@ -1511,6 +1511,9 @@ func run(cfg config, log *slog.Logger) error {
 		// week" (G2). Console roles only, like the compliance snapshot; safe
 		// on every replica (unique tenant/day key).
 		go consoleAPI.RunPostureSnapshots(ctx)
+		// Rolling patch runs of server clusters (0572): leased per run, so
+		// safe on every replica.
+		go consoleAPI.RunRollingRuns(ctx)
 
 		// gaps-p8 (GC5): the agent listener's certificate, for Security
 		// controls' "Server certificate" row, when this process has it.
