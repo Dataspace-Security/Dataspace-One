@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"github.com/dataspace-security/dssone/internal/server/approvalflow"
 	"github.com/dataspace-security/dssone/internal/server/discovery/cloud"
 	"io/fs"
 	"log/slog"
@@ -48,6 +49,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/people"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/reportpack"
+	"github.com/dataspace-security/dssone/internal/server/reports"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
 	samlsp "github.com/dataspace-security/dssone/internal/server/saml"
 	"github.com/dataspace-security/dssone/internal/server/siem"
@@ -136,6 +138,8 @@ type Server struct {
 	// automation files native tickets, runs playbooks and sends clean-up
 	// links (internal/server/automation).
 	automation *automation.Service
+	// workflows is the automation workflow engine (PRD 18, workflows.go).
+	workflows *automation.Workflows
 	// tamper is tamper protection and the uninstall codes (tamper.go). Nil on
 	// a deployment with no key encryption key; its Ready is nil-safe.
 	tamper *tamper.Service
@@ -174,6 +178,13 @@ type Server struct {
 	// reportPacks produces compliance report packs on demand and keeps the
 	// schedules; nil when not configured (the endpoints answer 503).
 	reportPacks *reportpack.Service
+	// reports runs the Reports area (PRD 19): built-in and custom reports,
+	// exports, saved reports, their schedules and share links.
+	reports *reports.Service
+	// flow is the approval workflow engine (PRD 17). Never nil: New builds
+	// one when Options.Flow is nil. The change-approval workflow runs
+	// through it (changes.SetFlow).
+	flow *approvalflow.Service
 	// licensing may be nil, which is the unlicensed deployment; its methods are
 	// nil-safe and report exactly that.
 	licensing *licensing.Service
@@ -411,10 +422,22 @@ type Options struct {
 	// main builds it so the same instance runs the worker; nil builds one
 	// here (tests), which acts when called but runs no worker.
 	Automation *automation.Service
+	// Workflows is the automation workflow engine (PRD 18). main builds it
+	// so the same instance runs the loop and receives events; nil builds one
+	// here (tests) whose loop nobody runs.
+	Workflows *automation.Workflows
 	// Patch is the Postgres-backed patch control plane. Nil when no patch
 	// repository directory is configured; the patch role is then structurally
 	// absent and the api role answers 503 on the /api/v1/patch routes.
 	Patch *patchsvc.Service
+	// Reports runs the Reports area (PRD 19). main builds it so the same
+	// instance runs the schedule pass; nil builds one here (tests), which
+	// runs reports and produces files but delivers no schedule on its own.
+	Reports *reports.Service
+	// Flow is the approval workflow engine (PRD 17). main builds it so the
+	// same instance runs the SLA sweep and the automation gate; nil builds
+	// one here (tests) whose sweep nobody runs.
+	Flow *approvalflow.Service
 	// BreakGlass is the elevation service. main builds it so the same
 	// instance also runs the expiry sweep; nil builds one here (tests).
 	BreakGlass *breakglass.Service
@@ -534,6 +557,12 @@ func New(db *store.DB, opt Options) *Server {
 			Env: &connectors.Env{Reach: opt.SIEMReach}}
 	}
 	s.changes = changeapproval.New(db, changeapproval.Options{Webhooks: opt.Webhooks, Log: log})
+	s.flow = opt.Flow
+	if s.flow == nil {
+		s.flow = approvalflow.New(db, approvalflow.Options{Notify: s.notify, Log: log})
+	}
+	s.flow.SetNotifier(s.notify)
+	s.changes.SetFlow(s.flow)
 	s.registerChangeExecutors()
 	s.registerPublishExecutor()
 	s.setupTamper(opt.Tamper)
@@ -577,6 +606,19 @@ func New(db *store.DB, opt Options) *Server {
 	s.paymentProvider = opt.PaymentProvider
 	if s.paymentProvider == nil {
 		s.paymentProvider = billing.Manual{}
+	}
+	s.setupWorkflows(opt.Workflows)
+	s.connectApprovalsToWorkflows()
+	s.reports = opt.Reports
+	if s.reports == nil {
+		ropt := reports.Options{Mail: opt.Mailer, ConsoleURL: opt.ConsoleURL, Log: log, Metrics: opt.Metrics}
+		if opt.ReportPacks != nil {
+			ropt.Signer = opt.ReportPacks
+		}
+		s.reports = reports.New(db, ropt)
+	}
+	if opt.Patch != nil {
+		s.reports.SetPatch(opt.Patch)
 	}
 	s.routes()
 
@@ -1223,6 +1265,34 @@ func (s *Server) routes() {
 	s.mux.Handle("DELETE /api/v1/report-schedules/{id}", s.authenticated(s.handleDeleteReportSchedule))
 	s.mux.Handle("POST /api/v1/report-schedules/{id}/run", s.authenticated(s.handleRunReportSchedule))
 
+	// Reports (PRD 19): see reports.go. Reading, running and exporting
+	// reports, and saving one's own, need export.read (owner, admin,
+	// auditor); schedules, share links and revoking them, which send a
+	// report out of the product, are owners' and admins' too. The public
+	// link path is redeemed without a session: the token is the credential.
+	s.mux.Handle("GET /api/v1/reports/catalog", s.authenticated(s.handleReportsCatalog))
+	s.mux.Handle("POST /api/v1/reports/run", s.authenticated(s.handleRunReport))
+	s.mux.Handle("POST /api/v1/reports/export", s.authenticated(s.handleExportReport))
+	s.mux.Handle("GET /api/v1/reports/builtin/{id}/export", s.authenticated(s.handleExportBuiltinReport))
+	s.mux.Handle("GET /api/v1/reports/saved", s.authenticated(s.handleListSavedReports))
+	s.mux.Handle("POST /api/v1/reports/saved", s.authenticated(s.handleCreateSavedReport))
+	s.mux.Handle("GET /api/v1/reports/saved/{id}", s.authenticated(s.handleGetSavedReport))
+	s.mux.Handle("PUT /api/v1/reports/saved/{id}", s.authenticated(s.handleUpdateSavedReport))
+	s.mux.Handle("DELETE /api/v1/reports/saved/{id}", s.authenticated(s.handleDeleteSavedReport))
+	s.mux.Handle("POST /api/v1/reports/saved/{id}/run", s.authenticated(s.handleRunSavedReport))
+	s.mux.Handle("GET /api/v1/reports/saved/{id}/export", s.authenticated(s.handleExportSavedReport))
+	s.mux.Handle("POST /api/v1/reports/saved/{id}/share", s.authenticated(s.handleShareSavedReport))
+	s.mux.Handle("GET /api/v1/reports/files", s.authenticated(s.handleListReportFiles))
+	s.mux.Handle("GET /api/v1/reports/files/{id}", s.authenticated(s.handleDownloadReportFile))
+	s.mux.Handle("GET /api/v1/reports/links", s.authenticated(s.handleListReportLinks))
+	s.mux.Handle("POST /api/v1/reports/links/{id}/revoke", s.authenticated(s.handleRevokeReportLink))
+	s.mux.Handle("GET /api/v1/reports/schedules", s.authenticated(s.handleListSavedReportSchedules))
+	s.mux.Handle("POST /api/v1/reports/schedules", s.authenticated(s.handleCreateSavedReportSchedule))
+	s.mux.Handle("PUT /api/v1/reports/schedules/{id}", s.authenticated(s.handleUpdateSavedReportSchedule))
+	s.mux.Handle("DELETE /api/v1/reports/schedules/{id}", s.authenticated(s.handleDeleteSavedReportSchedule))
+	s.mux.Handle("POST /api/v1/reports/schedules/{id}/run", s.authenticated(s.handleRunSavedReportSchedule))
+	s.mux.HandleFunc("GET "+reports.LinkPath+"{token}", s.handleRedeemReportLink)
+
 	// The employee transparency notice (notice.go). The settings are an
 	// administrator's; the page itself is public, by workspace slug, with no
 	// session -- employees read it without a console account.
@@ -1349,6 +1419,25 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/ticketing/{name}/test", s.authenticated(s.handleTestTicketingDestination))
 	// Playbooks, clean-up tasks and the owner's no-account link (integrations.go).
 	s.integrationRoutes()
+
+	// Approval workflow engine (PRD 17): policies, the unified inbox, native
+	// requests, resubmission and the emergency override (approvalflow.go).
+	s.approvalFlowRoutes()
+
+	// Automation workflows (PRD 18): scheduled and event-driven workflows of
+	// catalogue actions with R0-R4 risk levels (workflows.go).
+	s.mux.Handle("GET /api/v1/workflows/catalogue", s.authenticated(s.handleWorkflowCatalogue))
+	s.mux.Handle("GET /api/v1/workflows", s.authenticated(s.handleListWorkflows))
+	s.mux.Handle("POST /api/v1/workflows", s.authenticated(s.handleCreateWorkflow))
+	s.mux.Handle("GET /api/v1/workflows/{id}", s.authenticated(s.handleGetWorkflow))
+	s.mux.Handle("POST /api/v1/workflows/{id}/versions", s.authenticated(s.handleWorkflowVersion))
+	s.mux.Handle("POST /api/v1/workflows/{id}/enable", s.authenticated(s.handleEnableWorkflow))
+	s.mux.Handle("POST /api/v1/workflows/{id}/disable", s.authenticated(s.handleDisableWorkflow))
+	s.mux.Handle("POST /api/v1/workflows/{id}/dry-run", s.authenticated(s.handleWorkflowDryRun))
+	s.mux.Handle("POST /api/v1/workflows/{id}/run", s.authenticated(s.handleRunWorkflow))
+	s.mux.Handle("POST /api/v1/workflows/{id}/versions/{version}/preauthorise", s.authenticated(s.handlePreauthoriseWorkflow))
+	s.mux.Handle("GET /api/v1/workflow-runs", s.authenticated(s.handleListWorkflowRuns))
+	s.mux.Handle("GET /api/v1/workflow-runs/{id}", s.authenticated(s.handleGetWorkflowRun))
 
 	// The console's command palette: one lookup across devices, users,
 	// incidents, policies and datasets. Every role, scoped inside the handler.

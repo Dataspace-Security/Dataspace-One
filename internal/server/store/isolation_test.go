@@ -208,6 +208,10 @@ var tenantScopedTables = []string{
 	"incident_sla",
 	// One claimed trial or dunning email (0383).
 	"account_notices",
+	// Automation workflows, their immutable versions, R3 pre-authorisations,
+	// runs, per-target idempotency claims and run logs (0523, PRD 18).
+	"automation_workflows", "automation_workflow_versions", "automation_preauthorisations",
+	"automation_runs", "automation_run_targets", "automation_run_logs",
 	// Directories the data-at-rest scan does not enter (0377).
 	"discovery_exclusions",
 	// The package kill switch (0363).
@@ -228,6 +232,11 @@ var tenantScopedTables = []string{
 	"audit_export_checkpoints", "report_pack_redaction",
 	// Cloud and database connectors and their remediation history (0500).
 	"cloud_connectors", "connector_actions",
+	// Reports (PRD 19): saved reports, their schedules, produced files and
+	// share links (0526-0529).
+	"saved_reports", "saved_report_schedules", "saved_report_runs", "saved_report_links",
+	// 0520: the approval workflow engine (PRD 17).
+	"approval_policies", "approval_policy_versions", "approval_flow_requests", "approval_flow_events",
 }
 
 func pgCode(err error) string {

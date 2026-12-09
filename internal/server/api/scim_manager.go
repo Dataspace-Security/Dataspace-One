@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
 )
@@ -84,4 +85,54 @@ func (s *Server) applySCIMManager(r *http.Request, p tenancy.Principal, userID u
 		"email": email, "manager": manager, "resolved": ref == "" || manager != "",
 	})
 	return nil
+}
+
+// scimEnterpriseDepartmentOf reads the enterprise extension's department
+// from a full User resource. present is false when the extension, or the
+// attribute in it, is absent: an identity provider that does not map the
+// attribute must not clear a department an administrator set.
+func scimEnterpriseDepartmentOf(body []byte) (dept string, present bool) {
+	var outer map[string]json.RawMessage
+	if json.Unmarshal(body, &outer) != nil {
+		return "", false
+	}
+	ext, ok := outer[scimEnterpriseSchema]
+	if !ok {
+		return "", false
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(ext, &fields) != nil {
+		return "", false
+	}
+	raw, ok := fields["department"]
+	if !ok {
+		return "", false
+	}
+	if string(raw) == "null" {
+		return "", true
+	}
+	if json.Unmarshal(raw, &dept) != nil {
+		return "", false
+	}
+	dept = strings.TrimSpace(dept)
+	if len(dept) > 200 {
+		dept = dept[:200]
+	}
+	return dept, true
+}
+
+// applySCIMDepartment stores the department an identity provider sent, which
+// department-based approvers (PRD 17) match. Audited only when it changes.
+func (s *Server) applySCIMDepartment(r *http.Request, p tenancy.Principal, userID uuid.UUID, body []byte) error {
+	dept, present := scimEnterpriseDepartmentOf(body)
+	if !present {
+		return nil
+	}
+	uid := p.UserID
+	_, err := s.db.SetUserDepartment(r.Context(), p.TenantID, userID, dept, &store.AuditEntry{
+		ActorID: &uid, ActorEmail: p.Email, Action: "scim.user.department",
+		TargetType: "user", TargetID: userID.String(),
+		Detail: mustMarshal(map[string]any{"department": dept}),
+	})
+	return err
 }

@@ -106,6 +106,9 @@ type Service struct {
 	onLost func(ctx context.Context, tenantID uuid.UUID, endpointID, depID, detail string)
 	// onAlert emits typed patch alerts (G-70); nil means nobody.
 	onAlert func(ctx context.Context, tenantID uuid.UUID, kind, title, body, link string)
+	// onEvent hands structured events to the automation workflow engine
+	// (PRD 18): today, a device's install failing for good. Nil drops them.
+	onEvent func(ctx context.Context, tenantID uuid.UUID, trigger string, fields map[string]any)
 	// detect is the optional detection hook (hooks.go); nil means inventory
 	// alone decides whether a patch is present.
 	detect DetectHook
