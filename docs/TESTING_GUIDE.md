@@ -277,7 +277,24 @@ gosec -quiet -severity medium -confidence high -exclude=G304 -exclude-dir=e2e -e
   decoded; a ToUnicode CMap stops at 131,072 entries.
 - Tests: `go test ./internal/extract/ -run 'CMapEntriesAreBounded|HugeImageSides'`.
 
-## 16. Threat model
+## 16. Encrypt verdict (new)
+
+1. Policies → a rule with the action **Encrypt**, in enforce mode, matching
+   files on removable media, on a Linux device (agent as root).
+2. Put a matching file on a USB stick and open it: the open is stopped, and
+   the file is replaced by `name.dssenc`. The event shows "Encrypted: left
+   as …".
+3. On any Linux device of the same workspace: `dssone-agent open
+   /media/usb/name.dssenc` writes `name` back beside it. On a machine
+   without the agent, or another workspace's, it does not open.
+4. Settings → File encryption: an owner uploads the `.dssenc`, confirms with
+   the second factor, gives a reason, and downloads the original; the audit
+   log shows `file.decrypt`. Rotate the key; older files still open.
+- Tests: `go test ./internal/filecrypt/`, `go test ./internal/agent/ -run TestEncryptInPlace`,
+  `go test ./internal/server/agentapi/ -run FileKeys`, `go test ./internal/server/api/ -run TestOwnerRecovers`,
+  console `FileEncryption.test.tsx`.
+
+## 17. Threat model
 
 `docs/THREAT_MODEL.md` (PRD 52). Review it when adding a component,
 integration, signed document, agent command or table.
@@ -287,6 +304,6 @@ integration, signed document, agent command or table.
 - Windows and macOS blocking (minifilter and Endpoint Security shim not
   built or signed), so quarantine and app control act on Linux only.
 - The MSI changes (need WiX and Windows).
-- Encrypt verdict: still behaves as block; needs a key-management decision.
+- The encrypt verdict acts on files on Linux only; elsewhere it blocks.
 - Semgrep findings are not triaged yet, so it does not block.
 - Installing from a host's live repositories (by design, see section 8).
