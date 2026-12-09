@@ -320,17 +320,20 @@ export function TrialExtension({
   const [days, setDays] = useState(14);
   const [reason, setReason] = useState("");
   if (t.plan !== "trial" && t.plan !== "cancelled") return null;
-  const ended = !!t.trial_ends_at && new Date(t.trial_ends_at).getTime() <= Date.now();
+  // A trial with no end date has nothing to extend; the server refuses it.
+  if (t.plan === "trial" && !t.trial_ends_at) return null;
+  const ended =
+    !!t.trial_ends_at && new Date(t.trial_ends_at).getTime() <= Date.now();
   const status =
     t.plan === "cancelled"
       ? "Cancelled."
       : t.trial_ends_at
         ? `${ended ? "Trial ended" : "Trial ends"} ${absoluteTime(t.trial_ends_at)}.`
-        : "Trial with no end date.";
+        : "";
   return (
     <Section
       title="Trial"
-      note={`${status} Extending adds the days to the later of today and the current end, and makes a read-only console writable again.`}
+      note={`${status ? status + " " : ""}Extending adds the days to the later of today and the current end, and makes a read-only console writable again.`}
     >
       <div className="platform-form-row">
         <div className="field">
@@ -364,9 +367,10 @@ export function TrialExtension({
           className={buttonVariants({ variant: "default", size: "sm" })}
           disabled={busy || !reason.trim()}
           onClick={() =>
-            void act(`Trial extended by ${days} days.`, () =>
-              platformApi.extendTrial(t.slug, days, reason.trim()),
-            ).then(() => setReason(""))
+            void act(`Trial extended by ${days} days.`, async () => {
+              await platformApi.extendTrial(t.slug, days, reason.trim());
+              setReason(""); // only once it worked: a refused one keeps it
+            })
           }
         >
           Extend trial

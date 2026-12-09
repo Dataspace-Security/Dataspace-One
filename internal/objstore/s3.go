@@ -362,8 +362,11 @@ func (s *s3Store) Presign(_ context.Context, key string, op PresignOp, ttl time.
 
 // EnsureBucket creates the store's bucket when it does not exist yet, for a
 // self-hosted S3-compatible service (RustFS, MinIO, Garage) handed over with no
-// bucket in it. It is a no-op for any backend but S3, and for a bucket that is
-// already there, whoever owns it.
+// bucket in it. It is a no-op for any backend but S3 and for a bucket that is
+// already there. A 403 on the check means the bucket exists but these
+// credentials may not list it, which is not this function's business; a
+// bucket that exists under another owner is an error, since nothing could be
+// written to it.
 func EnsureBucket(ctx context.Context, st Store) error {
 	s, ok := st.(*s3Store)
 	if !ok {
@@ -376,20 +379,39 @@ func EnsureBucket(ctx context.Context, st Store) error {
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrBody))
 	_ = resp.Body.Close()
 	switch {
-	case resp.StatusCode/100 == 2:
+	case resp.StatusCode/100 == 2, resp.StatusCode == http.StatusForbidden:
 		return nil
 	case resp.StatusCode != http.StatusNotFound:
 		return fmt.Errorf("objstore: check bucket %q: HTTP %d", s.bucket, resp.StatusCode)
 	}
-	resp, err = s.do(ctx, http.MethodPut, s.url(""), nil, 0, emptyBodyHash, "")
+	// Outside us-east-1, S3 wants the region named in the request body.
+	var body []byte
+	if s.region != "" && s.region != "us-east-1" {
+		body = []byte(`<CreateBucketConfiguration xmlns="http://s3.amazonaws.com/doc/2006-03-01/"><LocationConstraint>` +
+			s.region + `</LocationConstraint></CreateBucketConfiguration>`)
+	}
+	sum := sha256.Sum256(body)
+	var reader io.Reader
+	if len(body) > 0 {
+		reader = bytes.NewReader(body)
+	}
+	resp, err = s.do(ctx, http.MethodPut, s.url(""), reader, int64(len(body)), hex.EncodeToString(sum[:]), "")
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode/100 == 2 || resp.StatusCode == http.StatusConflict {
-		// 409: created meanwhile by another replica, or already ours.
+	if resp.StatusCode/100 == 2 {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, maxErrBody))
 		return nil
+	}
+	if resp.StatusCode == http.StatusConflict {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrBody))
+		// Created meanwhile by another replica, or already ours: fine. Taken
+		// by someone else (BucketAlreadyExists): not.
+		if bytes.Contains(raw, []byte("BucketAlreadyOwnedByYou")) {
+			return nil
+		}
+		return fmt.Errorf("objstore: bucket %q exists and belongs to someone else", s.bucket)
 	}
 	return statusError("PUT bucket", resp)
 }

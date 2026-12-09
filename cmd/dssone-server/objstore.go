@@ -70,11 +70,18 @@ func buildObjectStore(cfg config, log *slog.Logger) (objstore.Store, error) {
 
 // applyLinkedS3 fills what the DLP_OBJECTSTORE_S3_* variables leave empty from
 // the standard names a platform sets when it links an S3-compatible service
-// (Temps: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, S3_ENDPOINT, BLOB_REGION),
-// so the credentials never have to be copied by hand. The DLP_ names win.
+// (Temps: AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY, S3_ENDPOINT or
+// BLOB_ENDPOINT, BLOB_REGION or AWS_REGION), so the credentials never have to
+// be copied by hand. The DLP_ names win. Credentials are taken only as a pair
+// and only when neither DLP_ credential is set, so a DLP_ key id is never
+// matched with someone else's secret.
 func applyLinkedS3(c *objstore.S3Config) {
-	c.AccessKeyID = cmp.Or(c.AccessKeyID, os.Getenv("AWS_ACCESS_KEY_ID"))
-	c.SecretAccessKey = cmp.Or(c.SecretAccessKey, os.Getenv("AWS_SECRET_ACCESS_KEY"))
+	if c.AccessKeyID == "" && c.SecretAccessKey == "" {
+		id, secret := os.Getenv("AWS_ACCESS_KEY_ID"), os.Getenv("AWS_SECRET_ACCESS_KEY")
+		if id != "" && secret != "" {
+			c.AccessKeyID, c.SecretAccessKey = id, secret
+		}
+	}
 	c.Endpoint = cmp.Or(c.Endpoint, os.Getenv("S3_ENDPOINT"), os.Getenv("BLOB_ENDPOINT"))
 	c.Region = cmp.Or(c.Region, os.Getenv("BLOB_REGION"), os.Getenv("AWS_REGION"))
 }

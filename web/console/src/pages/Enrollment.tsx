@@ -819,6 +819,9 @@ function TokenList({
   const all = tokens ?? [];
   const listed = showSingleUse ? all : all.filter((t) => !isSingleUse(t));
   const hidden = all.length - listed.length;
+  const hiddenLive = showSingleUse
+    ? 0
+    : all.filter((t) => isSingleUse(t) && tokenFilterOf(t) === "live").length;
   // Revoked, spent and expired tokens enroll nothing more; they stay one
   // click away for the record instead of crowding the ones still in use.
   const counts = {
@@ -862,7 +865,10 @@ function TokenList({
           type="single"
           size="sm"
           value={statusFilter}
-          onValueChange={(v) => setStatusFilter((v as TokenFilter) || "live")}
+          onValueChange={(v) => {
+            // Radix sends "" when the selected segment is clicked again.
+            if (v) setStatusFilter(v as TokenFilter);
+          }}
           aria-label="Filter tokens by status"
           className="gap-0.5 rounded-md border border-border bg-muted p-[3px]"
         >
@@ -922,7 +928,9 @@ function TokenList({
               : listed.length === 0
                 ? `No fleet tokens. ${hidden} single-use code${hidden === 1 ? " is" : "s are"} hidden.`
                 : statusFilter === "live"
-                  ? `No token can enroll a device right now. ${counts.ended} revoked, spent or expired token${counts.ended === 1 ? " is" : "s are"} listed under "Revoked, spent or expired".`
+                  ? hiddenLive > 0
+                    ? `No fleet token is in use. ${hiddenLive} single-use code${hiddenLive === 1 ? " is" : "s are"} still usable; turn on "Show single-use codes" to see ${hiddenLive === 1 ? "it" : "them"}.`
+                    : `No token can enroll a device right now. ${counts.ended} revoked, spent or expired token${counts.ended === 1 ? " is" : "s are"} listed under "Revoked, spent or expired".`
                   : "No tokens here."}
           </EmptyState>
         </div>

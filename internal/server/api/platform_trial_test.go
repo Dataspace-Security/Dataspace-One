@@ -73,3 +73,43 @@ func TestOperatorExtendsAnEndedTrial(t *testing.T) {
 		t.Fatalf("unknown workspace: %d", rec.Code)
 	}
 }
+
+// A trial with no end date has nothing to extend (giving it one would end
+// it); a cancelled workspace goes back on a trial from today, and the plan
+// history records the change.
+func TestOperatorTrialExtensionEdges(t *testing.T) {
+	f := operatorFixture(t)
+	ctx := context.Background()
+	cookie := f.operatorSignIn(t, operatorEmail)
+	path := "/api/v1/platform/tenants/" + f.tenantA.Slug + "/trial"
+
+	if err := f.env.DB.SetTenantPlan(ctx, f.tenantA.ID, "trial", nil); err != nil {
+		t.Fatal(err)
+	}
+	if rec := f.operatorReq(t, http.MethodPost, path, map[string]any{"days": 14, "reason": "asked"}, cookie, nil); rec.Code != http.StatusConflict {
+		t.Fatalf("open-ended trial: %d %s", rec.Code, rec.Body)
+	}
+
+	if err := f.env.DB.SetTenantPlan(ctx, f.tenantA.ID, "cancelled", nil); err != nil {
+		t.Fatal(err)
+	}
+	rec := f.operatorReq(t, http.MethodPost, path, map[string]any{"days": 7, "reason": "win-back offer"}, cookie, nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("cancelled: %d %s", rec.Code, rec.Body)
+	}
+	a, err := f.env.DB.TenantAccount(ctx, f.tenantA.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a.Plan != "trial" || a.TrialEndsAt == nil || a.TrialEndsAt.Sub(time.Now()) < 6*24*time.Hour {
+		t.Fatalf("after: plan %s ends %v", a.Plan, a.TrialEndsAt)
+	}
+	var n int
+	if err := f.env.AdminConn(t).QueryRow(ctx,
+		`select count(*) from plan_changes where tenant_id = $1 and from_plan = 'cancelled' and to_plan = 'trial'`, f.tenantA.ID).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Errorf("plan history has %d cancelled-to-trial rows", n)
+	}
+}

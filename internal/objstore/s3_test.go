@@ -316,3 +316,66 @@ func TestEnsureBucketCreatesAMissingBucketOnce(t *testing.T) {
 		t.Fatalf("filesystem store: %v", err)
 	}
 }
+
+func TestEnsureBucketAnswers(t *testing.T) {
+	cases := []struct {
+		name       string
+		head, put  int
+		putBody    string
+		wantErr    bool
+		wantPutHit bool
+	}{
+		{name: "cannot list but exists", head: http.StatusForbidden},
+		{name: "already ours", head: http.StatusNotFound, put: http.StatusConflict, putBody: "<Code>BucketAlreadyOwnedByYou</Code>", wantPutHit: true},
+		{name: "someone else's", head: http.StatusNotFound, put: http.StatusConflict, putBody: "<Code>BucketAlreadyExists</Code>", wantErr: true, wantPutHit: true},
+		{name: "server error", head: http.StatusInternalServerError, wantErr: true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			put := false
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.Method {
+				case http.MethodHead:
+					w.WriteHeader(c.head)
+				case http.MethodPut:
+					put = true
+					w.WriteHeader(c.put)
+					_, _ = w.Write([]byte(c.putBody))
+				}
+			}))
+			defer srv.Close()
+			st, err := NewS3(S3Config{Endpoint: srv.URL, Region: "us-east-1", Bucket: "b", AccessKeyID: "id", SecretAccessKey: "s"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = EnsureBucket(context.Background(), st)
+			if (err != nil) != c.wantErr || put != c.wantPutHit {
+				t.Fatalf("err = %v, put = %v", err, put)
+			}
+		})
+	}
+}
+
+// Outside us-east-1 the create names the region, as S3 requires.
+func TestEnsureBucketNamesTheRegion(t *testing.T) {
+	var body string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		raw, _ := io.ReadAll(r.Body)
+		body = string(raw)
+	}))
+	defer srv.Close()
+	st, err := NewS3(S3Config{Endpoint: srv.URL, Region: "ap-south-1", Bucket: "b", AccessKeyID: "id", SecretAccessKey: "s"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := EnsureBucket(context.Background(), st); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(body, "<LocationConstraint>ap-south-1</LocationConstraint>") {
+		t.Fatalf("create body = %q", body)
+	}
+}

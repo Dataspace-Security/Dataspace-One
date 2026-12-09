@@ -87,6 +87,10 @@ func TestObjectStoreUsesLinkedServiceVariables(t *testing.T) {
 	if c.AccessKeyID != "own" || c.Endpoint != "http://own:9000" || c.Region != "eu-west-1" {
 		t.Fatalf("DLP_ settings overridden: %+v", c)
 	}
+	// A DLP_ key id is never paired with the platform's secret.
+	if c.SecretAccessKey != "" {
+		t.Fatalf("secret mixed in from AWS_SECRET_ACCESS_KEY: %+v", c)
+	}
 	st, err := buildObjectStore(config{objectStoreBackend: "s3", objectStoreS3Bucket: "dssone"}, quietLog())
 	if err != nil || st == nil {
 		t.Fatalf("s3 from linked variables: store=%v err=%v", st, err)

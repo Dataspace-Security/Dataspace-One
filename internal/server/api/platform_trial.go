@@ -52,6 +52,9 @@ func (s *Server) handlePlatformExtendTrial(w http.ResponseWriter, r *http.Reques
 	}
 	end, was, err := s.db.ExtendTrial(r.Context(), t.ID, body.Days, time.Now())
 	switch {
+	case errors.Is(err, store.ErrTrialOpenEnded):
+		writeError(w, r, http.StatusConflict, "this trial has no end date, so there is nothing to extend")
+		return
 	case errors.Is(err, store.ErrNotOnTrial):
 		writeError(w, r, http.StatusConflict, "this workspace is on a paid plan; a trial would take it off it")
 		return
@@ -60,6 +63,15 @@ func (s *Server) handlePlatformExtendTrial(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	s.forgetAccountState(t.ID)
+	if was != "trial" {
+		// A cancelled workspace back on a trial is a plan change, kept in the
+		// plan history as handlePlatformSetPlan keeps one.
+		if _, err := s.db.RecordPlanChange(r.Context(), t.ID, store.PlanChange{
+			FromPlan: was, ToPlan: "trial", EffectiveAt: time.Now(), Actor: platformActor(r), Reason: "trial extended: " + reason,
+		}); err != nil {
+			s.log.Warn("could not record a plan change", "err", err)
+		}
+	}
 	id := t.ID
 	s.auditPlatformAct(r, "platform.trial.extended", "tenant", t.Slug, &id, map[string]any{
 		"days": body.Days, "trial_ends_at": end, "was": was, "reason": reason,
