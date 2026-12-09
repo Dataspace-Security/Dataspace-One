@@ -22,6 +22,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/secretdet"
 	"github.com/dataspace-security/dssone/internal/server/lake"
+	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/mcpname"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
@@ -151,6 +152,8 @@ type Service struct {
 	// tiered mode over mirror. See SetLake.
 	lake       *lake.Sink
 	lakeTiered bool
+	// evidenceSealer seals match evidence at rest; nil stores it as masked.
+	evidenceSealer pki.Sealer
 
 	// incidentRules caches each published bundle's per-policy incident
 	// choices; see incident_rule.go.
@@ -182,6 +185,25 @@ func (s *Service) SetLake(sink *lake.Sink, mode string) {
 // SetWebhooks wires outbound notices for incidents opened by ingest. Set
 // once at startup, like SetIngestRateLimit; nil-safe at every call site.
 func (s *Service) SetWebhooks(w *webhooks.Service) { s.webhooks = w }
+
+// SetEvidenceSealer seals match evidence under the deployment key before it
+// is stored. Without one, evidence is stored as the endpoint masked it.
+func (s *Service) SetEvidenceSealer(sealer pki.Sealer) { s.evidenceSealer = sealer }
+
+// sealEvidence seals incoming evidence. If sealing fails the evidence is
+// dropped, never stored in the clear: the event itself is still recorded.
+func (s *Service) sealEvidence(ctx context.Context, ev *store.IncomingEvent) {
+	if s.evidenceSealer == nil || len(ev.Evidence) == 0 {
+		return
+	}
+	sealed, err := s.evidenceSealer.Seal(ctx, ev.Evidence)
+	if err != nil {
+		ev.Evidence = nil
+		s.countEvent("evidence_seal_failed")
+		return
+	}
+	ev.Evidence = append(append([]byte{}, store.SealedEvidencePrefix...), sealed...)
+}
 
 // New builds the ingest service.
 //
@@ -516,6 +538,7 @@ func (s *Service) Ingest(ctx context.Context, device tenancy.Device, batch proto
 		}
 
 		todayCh, medianCh := actorChannelRate(ctx, s, device.TenantID, incoming)
+		s.sealEvidence(ctx, &incoming)
 		res, err := s.db.IngestEvent(ctx, device.TenantID, incoming, scorerFor(incoming, raw, hours, privileged, leaving, aiPromptsIncludingThis(ctx, s, device.TenantID, incoming), destinationsInWindow(ctx, s, device.TenantID, incoming), firstDestination(ctx, s, device.TenantID, incoming), firstChannel(ctx, s, device.TenantID, incoming), leavingFileEvents(ctx, s, device.TenantID, incoming, leaving), consumerAI(ctx, s, device.TenantID, incoming), mcpname.Listed(mcpname.Base(incoming.ActorProcess), mcpNames), todayCh, medianCh))
 		if err != nil {
 			// A storage failure is ours, not the agent's. Do not acknowledge

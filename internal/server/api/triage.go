@@ -337,6 +337,20 @@ func (s *Server) handleEventEvidence(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Sealed at ingest under the deployment key (store.SealedEvidencePrefix);
+	// rows from before that are the masked JSON as it came.
+	if store.IsSealedEvidence(evidence) {
+		if s.sealer == nil {
+			writeError(w, r, http.StatusServiceUnavailable, "this evidence is sealed and no key encryption key is configured")
+			return
+		}
+		evidence, err = s.sealer.Open(r.Context(), evidence[len(store.SealedEvidencePrefix):])
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
+
 	// The agent produced a JSON array of masked values, and this is where
 	// that promise is checked rather than assumed: every "redacted" value
 	// is held to the shape the detectors' own masking produces before it is
