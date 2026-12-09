@@ -223,6 +223,8 @@ var tenantScopedTables = []string{
 	// Reports (PRD 19): saved reports, their schedules, produced files and
 	// share links (0526-0529).
 	"saved_reports", "saved_report_schedules", "saved_report_runs", "saved_report_links",
+	// 0520: the approval workflow engine (PRD 17).
+	"approval_policies", "approval_policy_versions", "approval_flow_requests", "approval_flow_events",
 }
 
 func pgCode(err error) string {

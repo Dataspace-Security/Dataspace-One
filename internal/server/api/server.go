@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"github.com/dataspace-security/dssone/internal/server/approvalflow"
 	"github.com/dataspace-security/dssone/internal/server/discovery/cloud"
 	"io/fs"
 	"log/slog"
@@ -175,6 +176,10 @@ type Server struct {
 	// reports runs the Reports area (PRD 19): built-in and custom reports,
 	// exports, saved reports, their schedules and share links.
 	reports *reports.Service
+	// flow is the approval workflow engine (PRD 17). Never nil: New builds
+	// one when Options.Flow is nil. The change-approval workflow runs
+	// through it (changes.SetFlow).
+	flow *approvalflow.Service
 	// licensing may be nil, which is the unlicensed deployment; its methods are
 	// nil-safe and report exactly that.
 	licensing *licensing.Service
@@ -420,6 +425,10 @@ type Options struct {
 	// instance runs the schedule pass; nil builds one here (tests), which
 	// runs reports and produces files but delivers no schedule on its own.
 	Reports *reports.Service
+	// Flow is the approval workflow engine (PRD 17). main builds it so the
+	// same instance runs the SLA sweep and the automation gate; nil builds
+	// one here (tests) whose sweep nobody runs.
+	Flow *approvalflow.Service
 	// BreakGlass is the elevation service. main builds it so the same
 	// instance also runs the expiry sweep; nil builds one here (tests).
 	BreakGlass *breakglass.Service
@@ -534,6 +543,12 @@ func New(db *store.DB, opt Options) *Server {
 		})
 	}
 	s.changes = changeapproval.New(db, changeapproval.Options{Webhooks: opt.Webhooks, Log: log})
+	s.flow = opt.Flow
+	if s.flow == nil {
+		s.flow = approvalflow.New(db, approvalflow.Options{Notify: s.notify, Log: log})
+	}
+	s.flow.SetNotifier(s.notify)
+	s.changes.SetFlow(s.flow)
 	s.registerChangeExecutors()
 	s.registerPublishExecutor()
 	s.setupTamper(opt.Tamper)
@@ -579,6 +594,7 @@ func New(db *store.DB, opt Options) *Server {
 		s.paymentProvider = billing.Manual{}
 	}
 	s.setupWorkflows(opt.Workflows)
+	s.connectApprovalsToWorkflows()
 	s.reports = opt.Reports
 	if s.reports == nil {
 		ropt := reports.Options{Mail: opt.Mailer, ConsoleURL: opt.ConsoleURL, Log: log, Metrics: opt.Metrics}
@@ -1368,6 +1384,10 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/ticketing/{name}/test", s.authenticated(s.handleTestTicketingDestination))
 	// Playbooks, clean-up tasks and the owner's no-account link (integrations.go).
 	s.integrationRoutes()
+
+	// Approval workflow engine (PRD 17): policies, the unified inbox, native
+	// requests, resubmission and the emergency override (approvalflow.go).
+	s.approvalFlowRoutes()
 
 	// Automation workflows (PRD 18): scheduled and event-driven workflows of
 	// catalogue actions with R0-R4 risk levels (workflows.go).

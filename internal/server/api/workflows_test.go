@@ -80,8 +80,9 @@ func TestWorkflowCatalogueShowsRiskLevelsAndParams(t *testing.T) {
 	if tiers["read_only"] != "R2" || tiers["change"] != "R3" || tiers["high"] != "R4" {
 		t.Errorf("tiers %v", tiers)
 	}
-	if body["approvals_enabled"] != false {
-		t.Error("an approval engine is reported connected")
+	// The approval workflow engine (PRD 17) is the gate.
+	if body["approvals_enabled"] != true {
+		t.Error("the approval engine is not reported connected")
 	}
 	if rec := az.do(t, http.MethodGet, "/api/v1/workflows/catalogue", "token-a-auditor"); rec.Code != http.StatusForbidden {
 		t.Errorf("auditor = %d", rec.Code)

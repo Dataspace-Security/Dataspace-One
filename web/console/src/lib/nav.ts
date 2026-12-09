@@ -173,6 +173,10 @@ export const SECTIONS: readonly NavSection[] = [
         title: "Requests",
         icon: Inbox,
       },
+      // The approval workflow engine's unified inbox (PRD 17): changes,
+      // device requests, automation and people's own requests, with their
+      // stage progress. Every role: anyone may ask, and sees their own.
+      { to: "/approval-inbox", label: "Approvals", icon: Inbox },
     ],
   },
   {
@@ -553,6 +557,17 @@ export const SECTIONS: readonly NavSection[] = [
         icon: Bell,
         group: "Integrations",
         hint: "Email, Slack, Teams and PagerDuty. The inbox itself is the bell.",
+      },
+      {
+        // Approval policies (PRD 17): stages, parallel approvers, SLA and
+        // escalation per request type. Edited by owners and admins
+        // (approval.configure); read by those who decide or audit.
+        to: "/settings/approval-policies",
+        label: "Approval policies",
+        icon: Workflow,
+        roles: ["owner", "admin", "analyst", "auditor"],
+        group: "People & sign-in",
+        hint: "Who approves each kind of request: stages, SLA, escalation, emergency.",
       },
       {
         // Every role: without breakglass.view a caller reads their own

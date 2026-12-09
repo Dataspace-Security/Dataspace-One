@@ -98,6 +98,13 @@ const (
 	// ChangeApprovalRequested is a change waiting for a second person's
 	// approval, sent to the workspace's approvers (gaps-p8, GC6).
 	ChangeApprovalRequested Kind = "change_approval.requested"
+	// The approval workflow engine's notices (PRD 17, approvalflow):
+	// a stage is waiting for you, a reminder while it waits, an SLA that
+	// lapsed and was escalated to you, and an emergency override.
+	ApprovalWaiting   Kind = "approval.waiting"
+	ApprovalReminder  Kind = "approval.reminder"
+	ApprovalEscalated Kind = "approval.escalated"
+	ApprovalEmergency Kind = "approval.emergency"
 	// --- Patch alert kinds (N1, G-70) ------------------------------------------
 	// PatchLostAfterInstall is a device that went silent after an install.
 	PatchLostAfterInstall Kind = "patch.lost_after_install"
@@ -257,6 +264,21 @@ var Catalog = []Definition{
 	{Kind: ChangeApprovalRequested, Label: "Change waiting for approval",
 		Note:         "Someone proposed a change that needs a second person to approve it",
 		DefaultEmail: true, DefaultTiming: TimingInstant},
+	// Instant: a stage has an SLA, and a reminder an hour late defeats it.
+	{Kind: ApprovalWaiting, Label: "Approval stage waiting for you",
+		Note:         "A request reached a stage of its approval policy that you can approve",
+		DefaultEmail: true, DefaultTiming: TimingInstant},
+	{Kind: ApprovalReminder, Label: "Approval reminder",
+		Note:         "A request is still waiting at a stage you can approve",
+		DefaultEmail: true, DefaultTiming: TimingInstant},
+	{Kind: ApprovalEscalated, Label: "Approval escalated to you",
+		Note:         "A stage passed its SLA and you are the fallback approver",
+		DefaultEmail: true, DefaultTiming: TimingInstant, Critical: true},
+	// Always on: an override of the approval chain is the thing every owner
+	// and admin must hear about, like break-glass.
+	{Kind: ApprovalEmergency, Label: "Emergency approval used",
+		Note:         "Someone overrode the remaining stages of an approval. Always on.",
+		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true, Critical: true},
 	// --- Patch alert kinds (N1, G-70) ------------------------------------------
 	{Kind: PatchLostAfterInstall, Label: "Patch: device lost after install",
 		Note: "A device went silent after a patch was installed", DefaultEmail: true, DefaultTiming: TimingDaily},
