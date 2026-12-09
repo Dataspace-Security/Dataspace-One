@@ -53,6 +53,21 @@ func (s *Server) handleMyEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// PRD 40: a workspace may keep the portal to requests only. The
+	// employee role then sees no events here; console roles still do, since
+	// the event list is theirs anyway.
+	if p.Role == roleEmployee {
+		st, err := s.db.GetSelfServiceSettings(r.Context(), p.TenantID)
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		if !st.ShowOwnEvents {
+			writeJSON(w, r, http.StatusOK, map[string]any{"events": []store.Event{}, "hidden": true})
+			return
+		}
+	}
+
 	filter := store.EventFilter{
 		SelfActor: p.Email,
 		Limit:     store.EventPageSize(queryLimit(r)),

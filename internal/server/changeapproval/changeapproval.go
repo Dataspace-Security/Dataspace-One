@@ -315,6 +315,8 @@ func ActionPhrase(action string) string {
 		return "make someone an Owner or Admin"
 	case store.ChangeActionIntegrationChange:
 		return "change an integration"
+	case store.ChangeActionDiscoveryDelete:
+		return "delete files found by discovery"
 	}
 	return action
 }

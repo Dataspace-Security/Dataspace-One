@@ -26,6 +26,9 @@ const (
 	CleanupOpen      = "open"
 	CleanupDone      = "done"
 	CleanupDismissed = "dismissed"
+	// CleanupKept is the owner's answer "I need this file, and here is why"
+	// (0550): the justification is on the task and the file stays.
+	CleanupKept = "kept"
 )
 
 // CleanupTask is one file its owner is asked to deal with.
@@ -53,6 +56,12 @@ type CleanupTask struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	// FilePresent is false once a later scan no longer found the file.
 	FilePresent bool `json:"file_present"`
+	// DeadlineAt is when the owner should have answered by (0550);
+	// EscalatedAt is when an administrator was told they had not.
+	// Justification is the owner's reason for keeping the file.
+	DeadlineAt    *time.Time `json:"deadline_at,omitempty"`
+	EscalatedAt   *time.Time `json:"escalated_at,omitempty"`
+	Justification string     `json:"justification,omitempty"`
 
 	// LinkNonce is mixed into the owner's link, so a new link retires the
 	// old one. Never serialised.
@@ -62,7 +71,8 @@ type CleanupTask struct {
 const cleanupColumns = `t.id, t.tenant_id, t.finding_id, t.device_id, t.hostname, t.path, t.data_types,
 	t.label, t.action, t.status, t.owner_ref, coalesce(t.owner_email, ''), t.notified_at,
 	coalesce(t.notify_error, ''), coalesce(t.note, ''), t.resolved_at, coalesce(t.resolved_via, ''),
-	coalesce(u.email, ''), t.created_at, t.finding_id is not null, t.link_nonce`
+	coalesce(u.email, ''), t.created_at, t.finding_id is not null, t.link_nonce,
+	t.deadline_at, t.escalated_at, coalesce(t.justification, '')`
 
 const cleanupFrom = ` from cleanup_tasks t left join users u on u.id = t.resolved_by `
 
@@ -71,7 +81,8 @@ func scanCleanupTask(row pgx.Row) (CleanupTask, error) {
 	err := row.Scan(&c.ID, &c.TenantID, &c.FindingID, &c.DeviceID, &c.Hostname, &c.Path, &c.DataTypes,
 		&c.Label, &c.Action, &c.Status, &c.OwnerRef, &c.OwnerEmail, &c.NotifiedAt,
 		&c.NotifyError, &c.Note, &c.ResolvedAt, &c.ResolvedVia,
-		&c.ResolvedBy, &c.CreatedAt, &c.FilePresent, &c.LinkNonce)
+		&c.ResolvedBy, &c.CreatedAt, &c.FilePresent, &c.LinkNonce,
+		&c.DeadlineAt, &c.EscalatedAt, &c.Justification)
 	return c, err
 }
 
