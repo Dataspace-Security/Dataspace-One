@@ -692,6 +692,7 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/devices/coverage", s.authenticated(s.handleCoverageGaps))
 	s.mux.Handle("GET /api/v1/devices/{id}/protection", s.authenticated(s.handleDeviceProtection))
 	s.mux.Handle("GET /api/v1/devices/{id}/checkins", s.authenticated(s.handleDeviceCheckins))
+	s.mux.Handle("GET /api/v1/devices/{id}/event-drops", s.authenticated(s.handleDeviceEventDrops))
 	s.mux.Handle("GET /api/v1/devices/{id}/mdm", s.authenticated(s.handleDeviceMDM))
 	s.mux.Handle("GET /api/v1/mdm", s.authenticated(s.handleGetMDM))
 	s.mux.Handle("PUT /api/v1/mdm", s.authenticated(s.handlePutMDM))

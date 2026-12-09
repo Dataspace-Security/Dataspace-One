@@ -372,6 +372,15 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 			"Events discarded by endpoints because their spool was full.",
 			nil, float64(dropped))
 	}
+	// The record behind the count (0470): why, how important and when. Not
+	// fatal: the count above is already stored, and the agent keeps the
+	// report only until this answer reaches it.
+	if d := hb.Health.Drops; d != nil && d.Count > 0 {
+		if err := s.db.RecordEventDrops(r.Context(), device.TenantID, device.DeviceID, now,
+			store.EventDropFrom(d.Count, d.ByReason, d.ByPriority, d.OldestAt, d.NewestAt, d.Since)); err != nil {
+			s.log.Warn("could not record the device's dropped-events report", "err", err, "device_id", device.DeviceID)
+		}
+	}
 
 	// The kill switch rides on the heartbeat because that is the one exchange
 	// that still happens when policy distribution is the thing that has gone
