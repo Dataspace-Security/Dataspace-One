@@ -97,7 +97,7 @@ export function TotpEnrol({
   onEnrolled,
   onCancel,
 }: {
-  onEnrolled: () => void;
+  onEnrolled: (recoveryCodes?: string[]) => void;
   onCancel?: () => void;
 }) {
   const [enrolment, setEnrolment] = useState<TotpEnrollment | undefined>();
@@ -125,7 +125,7 @@ export function TotpEnrol({
     try {
       const r = await identityApi.totpConfirm(code);
       noteFactorVerified(r.step_up_until);
-      onEnrolled();
+      onEnrolled(r.recovery_codes);
     } catch (err) {
       setError(
         errorText(err, "That code did not match. Check the device's clock."),
@@ -292,6 +292,82 @@ function defaultPasskeyName(): string {
 }
 
 /**
+ * The person's own recovery codes: each signs in once when the authenticator
+ * is lost. New codes are shown here once and never again. Codes made before
+ * 2026-12-09 were predictable and have been withdrawn; the warning says so
+ * until a new set is made.
+ */
+export function RecoveryCodesSection({
+  state,
+  newCodes,
+  minting,
+  onMint,
+  onDone,
+}: {
+  state?: { unused: number; revoked: boolean };
+  newCodes?: string[];
+  minting: boolean;
+  onMint: () => void;
+  onDone: () => void;
+}) {
+  return (
+    <>
+      <h3 className="identity-subhead">Recovery codes</h3>
+      {newCodes ? (
+        <div className="identity-steps">
+          <Notice tone="info">
+            Save these codes somewhere safe, such as a password manager. Each
+            signs in once if you lose your authenticator. They will not be
+            shown again.
+          </Notice>
+          <ul className="recovery-codes" aria-label="New recovery codes">
+            {newCodes.map((c) => (
+              <li key={c}>
+                <code>{c}</code>
+              </li>
+            ))}
+          </ul>
+          <div className="identity-actions">
+            <CopyButton text={newCodes.join("\n")} label="recovery codes" />
+            <Button variant="default" size="sm" type="button" onClick={onDone}>
+              I have saved them
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <>
+          {state?.revoked ? (
+            <Notice tone="warning">
+              Your recovery codes were withdrawn: codes made before 9 December
+              2026 could be predicted. Make a new set now so you can still sign
+              in if you lose your authenticator.
+            </Notice>
+          ) : null}
+          <div className="identity-row">
+            <span className="muted">
+              {state
+                ? state.unused === 0
+                  ? "No unused codes."
+                  : `${state.unused} unused ${state.unused === 1 ? "code" : "codes"}.`
+                : null}
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              type="button"
+              disabled={minting}
+              onClick={onMint}
+            >
+              {minting ? "Making…" : "Make new codes"}
+            </Button>
+          </div>
+        </>
+      )}
+    </>
+  );
+}
+
+/**
  * Settings → Sign-in & SSO: the person's own second factors. Everyone sees
  * it; whether the workspace requires one is the policy's business (Security
  * controls). Removing a factor is a high-risk action, so it asks for a
@@ -307,6 +383,30 @@ export function TwoStepCard({
   const [message, setMessage] = useState<
     { tone: "success" | "error" | "warning"; text: string } | undefined
   >();
+  // Recovery codes are shown once, right after they are made.
+  const [newCodes, setNewCodes] = useState<string[] | undefined>();
+  const [minting, setMinting] = useState(false);
+
+  const mintCodes = async () => {
+    setMessage(undefined);
+    setMinting(true);
+    try {
+      const r = await identityApi.mintRecoveryCodes();
+      setNewCodes(r.recovery_codes);
+      mfa.reload();
+    } catch (err) {
+      setMessage(
+        stepUpChallenge(err)
+          ? {
+              tone: "warning",
+              text: "No new codes were made: the confirmation was not completed.",
+            }
+          : { tone: "error", text: errorText(err, "Could not make new codes") },
+      );
+    } finally {
+      setMinting(false);
+    }
+  };
 
   const act = async (run: () => Promise<unknown>, done: string) => {
     setMessage(undefined);
@@ -401,8 +501,9 @@ export function TwoStepCard({
             </div>
           ) : adding === "totp" ? (
             <TotpEnrol
-              onEnrolled={() => {
+              onEnrolled={(codes) => {
                 setAdding(undefined);
+                if (codes?.length) setNewCodes(codes);
                 setMessage({
                   tone: "success",
                   text: "Authenticator app turned on.",
@@ -424,6 +525,16 @@ export function TwoStepCard({
               </Button>
             </div>
           )}
+
+          {data.totp.enrolled || newCodes ? (
+            <RecoveryCodesSection
+              state={data.recovery_codes}
+              newCodes={newCodes}
+              minting={minting}
+              onMint={() => void mintCodes()}
+              onDone={() => setNewCodes(undefined)}
+            />
+          ) : null}
 
           <h3 className="identity-subhead">Passkeys</h3>
           {data.passkeys.length === 0 ? (

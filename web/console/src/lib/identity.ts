@@ -68,6 +68,11 @@ export interface MyMfa {
   step_up_until?: string;
   /** False: this deployment cannot offer passkeys. */
   webauthn: boolean;
+  /**
+   * The person's own recovery codes: how many are unused, and whether their
+   * last set was withdrawn (codes made before 2026-12-09 were predictable).
+   */
+  recovery_codes?: { unused: number; revoked: boolean };
 }
 
 export interface TotpEnrollment {
@@ -195,10 +200,15 @@ export const identityApi = {
   totpEnroll: () =>
     request<TotpEnrollment>("/api/v1/me/mfa/totp/enroll", post()),
   totpConfirm: (code: string) =>
-    request<{ enrolled: true; step_up_until: string }>(
-      "/api/v1/me/mfa/totp/confirm",
-      post({ code }),
-    ),
+    request<{
+      enrolled: true;
+      step_up_until: string;
+      /** Shown once: the new recovery codes. */
+      recovery_codes?: string[];
+    }>("/api/v1/me/mfa/totp/confirm", post({ code })),
+  /** A new set of recovery codes, replacing the unused ones. Step-up. */
+  mintRecoveryCodes: () =>
+    request<{ recovery_codes: string[] }>("/api/v1/me/recovery-codes", post()),
   totpRemove: () => request<{ removed: true }>("/api/v1/me/mfa/totp", del),
 
   verifyTotp: (code: string) =>
