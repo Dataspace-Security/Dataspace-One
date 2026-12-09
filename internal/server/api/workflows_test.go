@@ -195,9 +195,9 @@ func TestDryRunRunNowAndRunHistory(t *testing.T) {
 		t.Fatalf("preview %v", preview)
 	}
 	patch := steps[1].(map[string]any)
-	// No approval engine and no pre-authorisation: the R3 step would be
-	// refused, and the preview says so before anything runs.
-	if patch["risk"] != "R3" || patch["gate"] != "refuse" || patch["target_count"] != float64(1) {
+	// No pre-authorisation: the R3 step goes to the approval engine (PRD 17,
+	// always connected), and the preview says so before anything runs.
+	if patch["risk"] != "R3" || patch["gate"] != "ask_approval" || patch["target_count"] != float64(1) {
 		t.Errorf("patch step %v", patch)
 	}
 	if runs, _ := az.env.DB.ListWorkflowRuns(context.Background(), az.tenantA.ID, nil, 10); len(runs) != 0 {
