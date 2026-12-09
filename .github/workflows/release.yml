@@ -317,7 +317,12 @@ jobs:
           WINDOWS_SIGNING_CERT: ${{ secrets.WINDOWS_SIGNING_CERT }}
           WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
           WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
-        run: scripts/sign-msi.sh dist/installers/DataspaceOneAgent-x64.msi
+        run: |
+          scripts/sign-msi.sh dist/installers/DataspaceOneAgent-x64.msi
+          # The double-click installer people download embeds the signed MSI,
+          # and is signed itself; the server's code stamp keeps that valid.
+          MSI=dist/installers/DataspaceOneAgent-x64.msi OUT=dist/installers VERSION="$VERSION" scripts/build-setup-exe.sh
+          scripts/sign-msi.sh dist/installers/DSSOneSetup-x64.exe
       - uses: actions/upload-artifact@v4
         with:
           name: installers-windows

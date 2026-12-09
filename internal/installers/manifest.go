@@ -125,7 +125,10 @@ type Manifest struct {
 // Anything else in the directory is not an installer.
 var (
 	msiRe = regexp.MustCompile(`^DataspaceOneAgent-(x64|arm64)\.msi$`)
-	pkgRe = regexp.MustCompile(`^DataspaceOneAgent-([0-9]+\.[0-9]+\.[0-9]+)\.pkg$`)
+	// setupRe is the double-click Windows installer (cmd/dssone-setup): the
+	// MSI inside a program the server stamps with the enrolment code.
+	setupRe = regexp.MustCompile(`^DSSOneSetup-(x64|arm64)\.exe$`)
+	pkgRe   = regexp.MustCompile(`^DataspaceOneAgent-([0-9]+\.[0-9]+\.[0-9]+)\.pkg$`)
 	// G-122: the manual-download macOS pair. The .dmg is what a person
 	// double-clicks; the .zip is the same binaries for a machine that refuses
 	// to attach disk images. Both hold universal binaries.
@@ -166,6 +169,10 @@ func classify(name string) (Installer, bool) {
 	if m := msiRe.FindStringSubmatch(name); m != nil {
 		arch := map[string]string{"x64": "amd64", "arm64": "arm64"}[m[1]]
 		return Installer{File: name, Kind: "msi", OS: "windows", Arch: arch}, true
+	}
+	if m := setupRe.FindStringSubmatch(name); m != nil {
+		arch := map[string]string{"x64": "amd64", "arm64": "arm64"}[m[1]]
+		return Installer{File: name, Kind: "exe", OS: "windows", Arch: arch}, true
 	}
 	if m := pkgRe.FindStringSubmatch(name); m != nil {
 		return Installer{File: name, Kind: "pkg", OS: "macos", Arch: "universal", Version: m[1]}, true
@@ -622,6 +629,7 @@ func checkSignature(what string, s Signature, kind string) error {
 	}
 	allowed := map[string][]string{
 		"msi": {SchemeAuthenticode},
+		"exe": {SchemeAuthenticode},
 		"pkg": {SchemeDeveloperID, SchemeNotarized},
 		// The .dmg and .zip are signed with the Developer ID Application
 		// identity the binaries carry, and may be notarized (a zip also

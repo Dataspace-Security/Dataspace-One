@@ -37,6 +37,11 @@ description: |-
   when one is present at install time; see
   /usr/share/dssone-agent/agent.env.example.
 
+# gzip, pinned: the console stamps each downloaded .deb with its workspace's
+# enrolment code by rewriting data.tar.gz (internal/installtag.StampDeb).
+deb:
+  compression: gzip
+
 contents:
   - src: dist/pkg-stage/dssone-agent
     dst: /usr/bin/dssone-agent

@@ -80,6 +80,8 @@ func main() {
 		err = runUninstall(os.Args[2:], log)
 	case "open":
 		err = runOpen(os.Args[2:])
+	case "find-download-code":
+		err = runFindDownloadCode(os.Args[2:])
 	case "version":
 		// Exactly the version and nothing else: self-update runs a new
 		// binary with this to prove it runs here and is what it claims.

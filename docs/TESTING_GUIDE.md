@@ -336,6 +336,24 @@ gosec -quiet -severity medium -confidence high -exclude=G304 -exclude-dir=e2e -e
   `go test ./internal/server/patch/ -run TestRelaysAreOffered` (with a database).
   Not yet run between real machines.
 
+## 16d. Double-click installers (new)
+
+1. Devices → Add devices → One device → Windows → Download installer. The
+   file is `DSSOneSetup.exe`. On a Windows PC, double-click it, approve the
+   administrator prompt and confirm. Windows Installer's progress bar runs,
+   then "DSS ONE is installed". The device appears in the chosen group.
+2. Rename the file and run it on another PC (a new code): it still enrols,
+   because the code is inside it.
+3. macOS: download the .dmg, open it, open the package, and enter the admin
+   password. The Mac enrols into the group. Linux: download the .deb, open it
+   in the software centre and install. The machine enrols.
+   `/usr/share/dssone-agent/enrolment-code` is empty afterwards.
+4. "Copy download link", then open the link on another computer: same result.
+   Revoke the code and try again: the install says it could not enrol.
+- Tests: `go test ./internal/installtag/` (including a real `dpkg-deb`), and
+  `go test ./internal/server/api/ -run TestPersonalDownloads`. Not yet run on
+  Windows or a Mac.
+
 ## 16a. Clipboard blocking on Windows (new)
 
 1. Install with the MSI as an administrator, then sign out and back in.
