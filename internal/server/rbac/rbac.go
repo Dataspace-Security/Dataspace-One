@@ -71,6 +71,11 @@ const (
 	// NetworkScanManage designates the devices that actively scan their
 	// local subnets for machines without the agent (PRD 33, 0480).
 	NetworkScanManage Permission = "network_scan.manage"
+
+	// BaselineManage edits configuration baselines and approves a
+	// remediation (or its rollback) of a baseline rule on named devices
+	// (0511). Configuration, not patching (Rule 12).
+	BaselineManage Permission = "baseline.manage"
 )
 
 const (
@@ -120,6 +125,7 @@ var catalogue = []Info{
 	{FIMView, "See file-integrity changes on devices", "operations"},
 	{AppControlManage, "List the applications app control blocks or records", "operations"},
 	{NetworkScanManage, "Choose the devices that scan their local network for machines without the agent", "operations"},
+	{BaselineManage, "Edit configuration baselines and approve changing or restoring a setting on devices", "configuration"},
 }
 
 // Operations is every IT-operations permission (Phase 8): the owner's by
@@ -250,6 +256,7 @@ func adminSet() Set {
 		PatchApprove, PatchDeploy, PatchInstallNow, PatchIntake, PatchKeyManage,
 		PolicyPublish, IncidentTriage, ExportRead, EnforcementKillSw, RetentionChange,
 		SCIMManage, RolloutManage, ApprovalDecide, ApprovalConfigure, BreakglassView,
+		BaselineManage,
 	)
 }
 

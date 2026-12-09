@@ -120,6 +120,8 @@ func RollbackUnsupported(p Package) string {
 		return "firmware is applied by the vendor command and is not rolled back by this agent"
 	case manifest.KindFeature:
 		return "a Windows feature upgrade is not rolled back by a deployment; deploy the previous build's setup instead"
+	case manifest.KindNative:
+		return "a native-source install is not rolled back by a deployment; pin the previous version as a new native package"
 	default:
 		return "unknown package kind " + p.Kind
 	}
@@ -158,6 +160,9 @@ func presentOn(inv []InventoryItem, os OSFacts, p Package, sup map[string]bool) 
 	}
 	if p.Kind == manifest.KindDriver {
 		return driverPresentOn(inv, p)
+	}
+	if p.Kind == manifest.KindNative {
+		return nativePresentOn(inv, p)
 	}
 	for _, it := range inv {
 		switch {

@@ -105,6 +105,9 @@ type Package struct {
 	Driver   *Driver         `json:"driver,omitempty"`
 	Firmware *Firmware       `json:"firmware,omitempty"`
 	Feature  *FeatureUpgrade `json:"feature,omitempty"`
+	// Native: installed from the OS's own update source (kind native,
+	// native.go). Server-created only; never in a bundle.
+	Native *Native `json:"native,omitempty"`
 	// Repair is an optional per-app repair command. When Args is set, a
 	// repair deployment runs the payload with that argv instead of the
 	// kind's default (msiexec /fa, or re-running the installer).

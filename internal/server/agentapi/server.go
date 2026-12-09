@@ -245,6 +245,7 @@ func (s *Server) routes() []route {
 		{Pattern: "POST " + protocol.OpsIsolationPath, Handler: s.handleIsolationReport},
 		{Pattern: "PUT " + protocol.RetrievalUploadPath, Handler: s.handleRetrievalUpload},
 		{Pattern: "POST " + protocol.FIMReportPath, Handler: s.handleFIMReport},
+		{Pattern: "POST " + protocol.BaselineReportPath, Handler: s.handleBaselineReport},
 		{Pattern: "POST " + protocol.RemoteStatePath, Handler: s.handleRemoteState},
 		{Pattern: "GET " + protocol.RemoteSignalPath, Handler: s.handleRemoteSignalPoll},
 		{Pattern: "POST " + protocol.RemoteSignalPath, Handler: s.handleRemoteSignalPost},

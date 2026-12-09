@@ -68,7 +68,9 @@ func parseWUSearch(out []byte) []repoUpdate {
 		if version == "" {
 			continue
 		}
-		res = append(res, repoUpdate{title, version})
+		// The update id travels too: it is what a native Windows Update
+		// package installs (native.go).
+		res = append(res, repoUpdate{title, version, strings.ToLower(strings.TrimSpace(u.ID))})
 	}
 	return res
 }
@@ -87,7 +89,7 @@ func parseSoftwareUpdateList(out string) []repoUpdate {
 	var res []repoUpdate
 	for _, line := range strings.Split(out, "\n") {
 		if m := suTitle.FindStringSubmatch(line); m != nil {
-			res = append(res, repoUpdate{strings.TrimSpace(m[1]), strings.TrimSpace(m[2])})
+			res = append(res, repoUpdate{name: strings.TrimSpace(m[1]), version: strings.TrimSpace(m[2])})
 		}
 	}
 	return res

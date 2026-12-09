@@ -123,7 +123,7 @@ func (p *Package) RollbackSupported() bool {
 		return false
 	case KindExe:
 		return p.Exe != nil && p.Exe.Uninstall.QuietUninstall && p.Exe.Scope != ExeScopeUser
-	case KindDriver, KindFirmware, KindFeature:
+	case KindDriver, KindFirmware, KindFeature, KindNative:
 		return false
 	}
 	return true

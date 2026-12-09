@@ -1,6 +1,8 @@
 package agent
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -258,10 +260,21 @@ func stageDirName(tk protocol.PatchTicket) (string, error) {
 	if !stageDeploymentRe.MatchString(tk.DeploymentID) || tk.DeploymentID == "." || tk.DeploymentID == ".." {
 		return "", fmt.Errorf("deployment id %q is not usable as a directory name", tk.DeploymentID)
 	}
-	if !stageSHARe.MatchString(strings.ToLower(tk.SHA256)) {
+	sum := strings.ToLower(tk.SHA256)
+	if sum == "" {
+		// A native-source package has no payload and so no hash; its
+		// directory is named by a digest of the signed package instead
+		// (VerifyTicket already checked it is a well-formed native one).
+		var pkg manifest.Package
+		if json.Unmarshal(tk.Package, &pkg) == nil && pkg.Kind == manifest.KindNative {
+			d := sha256.Sum256(append([]byte(tk.PackageID+"\x00"), tk.Package...))
+			sum = hex.EncodeToString(d[:])
+		}
+	}
+	if !stageSHARe.MatchString(sum) {
 		return "", fmt.Errorf("ticket sha256 %q is not a lowercase hex digest", tk.SHA256)
 	}
-	return tk.DeploymentID + "__" + strings.ToLower(tk.SHA256), nil
+	return tk.DeploymentID + "__" + sum, nil
 }
 
 // Put records a VERIFIED ticket as a new assignment (state "assigned") or, when

@@ -689,6 +689,9 @@ func (a *Agent) Run(ctx context.Context) error {
 	// network or not) and quiet FIM. Each capability is off until the
 	// tenant's owner switches it on.
 	start("ops", func() { a.opsLoop(ctx) })
+	// Windows Update for Business and configuration baselines, from the
+	// same signed document (osconfig_glue.go).
+	start("osconfig", func() { a.osConfigLoop(ctx) })
 	start("isolation", func() { a.ops.Run(ctx, 0) })
 	start("fim", func() { a.quietFIM.Run(ctx) })
 	start("remote", func() { a.remoteLoop(ctx) })

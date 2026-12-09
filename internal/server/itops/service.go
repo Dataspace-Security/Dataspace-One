@@ -216,6 +216,21 @@ func (s *Service) Document(ctx context.Context, tenantID, deviceID uuid.UUID) (p
 			}
 		}
 	}
+	// Windows Update for Business deferral for this device's fleet ring
+	// (0510), and the configuration baseline rules and approved
+	// remediations (0511). Neither depends on a capability switch: WUfB is
+	// a patch setting the tenant turned on, and a baseline only reads
+	// settings until an administrator approves a change for this device.
+	wufb, err := s.db.WUfBPolicyFor(ctx, tenantID, deviceID)
+	if err != nil {
+		return protocol.SignedOpsSettings{}, err
+	}
+	doc.WUfB = wufb
+	bl, err := s.db.BaselineFor(ctx, tenantID, deviceID)
+	if err != nil {
+		return protocol.SignedOpsSettings{}, err
+	}
+	doc.Baseline = bl
 	// An isolation is only sent while the capability is on: switching it off
 	// lets every isolated device back on at its next poll.
 	if iso := st.Isolation; iso != nil && doc.Capabilities.DeviceIsolation {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { PatchUpdate } from "./patchLive";
+import { priorityWhy, type PatchUpdate } from "./patchLive";
 import {
   devicesByPackage,
   patchesDescription,
@@ -45,6 +45,47 @@ describe("patch table helpers", () => {
       "c",
     ]);
     expect(sortUpdates(rows, undefined, "asc")).toBe(rows);
+  });
+
+  it("sorts by the priority score and explains it", () => {
+    const rows = [
+      u({ title: "low", priority: 12 }),
+      u({ title: "high", priority: 81 }),
+      u({ title: "unscored" }),
+    ];
+    expect(sortUpdates(rows, "priority", "desc").map((r) => r.title)).toEqual([
+      "high",
+      "low",
+      "unscored",
+    ]);
+    expect(
+      priorityWhy({
+        missing: 3,
+        priority_factors: {
+          kev: 30,
+          cvss: 24.5,
+          epss: 0,
+          criticality: 15,
+          breadth: 2,
+          asset: "critical",
+        },
+      }),
+    ).toBe(
+      "known exploited 30 · CVSS 24.5 · critical device 15 · 3 devices missing 2",
+    );
+    expect(
+      priorityWhy({
+        missing: 0,
+        priority_factors: {
+          kev: 0,
+          cvss: 9,
+          epss: 0,
+          criticality: 0,
+          breadth: 0,
+          cvss_from_severity: true,
+        },
+      }),
+    ).toBe("severity 9");
   });
 
   it("counts vendors and names the devices missing each package", () => {

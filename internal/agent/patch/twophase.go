@@ -104,6 +104,9 @@ type ManagerOptions struct {
 	// Keys applies patch signing key rotations delivered on the sync channel.
 	// Nil disables rotation (no document is applied).
 	Keys KeyStore
+
+	// native replaces the host tools native-source installs use (tests).
+	native *nativeEnv
 }
 
 // Manager runs the two-phase flow.
@@ -496,6 +499,14 @@ func seenOnMachine(tk protocol.PatchTicket, items []patchtypes.InventoryItem) bo
 	if json.Unmarshal(tk.Package, &pkg) != nil {
 		return false
 	}
+	if pkg.Kind == manifest.KindNative {
+		for _, it := range items {
+			if nativePresent(pkg, it) {
+				return true
+			}
+		}
+		return false
+	}
 	if pkg.Kind == manifest.KindDriver && pkg.Driver != nil {
 		// One INF binds several devices; an older copy left on one of them
 		// means the install did not take (the server's rule too).
@@ -537,6 +548,14 @@ func copyAtVersion(pkg manifest.Package, it patchtypes.InventoryItem) bool {
 			want.Version != "" && versionAtLeastKnown(it.Version, want.Version)
 	}
 	return pkg.PackageID != "" && strings.EqualFold(it.ID, pkg.PackageID) && versionAtLeastKnown(it.Version, pkg.Version)
+}
+
+// nativeSources is what this device can install natively, for the sync.
+func (m *Manager) nativeSources() []string {
+	if m.opt.native != nil {
+		return nativeSourcesWith(m.opt.native.run, m.opt.native.powershell != nil)
+	}
+	return NativeSources()
 }
 
 // versionAtLeastKnown: have is at or past want. When want is set, an
@@ -597,8 +616,10 @@ func (m *Manager) fetchOne(ctx context.Context, it *Staged) {
 		return
 	}
 
-	if tk.Operation == protocol.PatchOpRollback {
-		// A rollback has no payload: it is "staged" as soon as it is verified.
+	if tk.Operation == protocol.PatchOpRollback || pkg.Kind == manifest.KindNative {
+		// A rollback has no payload, and neither has a native-source
+		// package (the OS's own tool fetches it from the vendor at install
+		// time): either is "staged" as soon as it is verified.
 		_, _ = m.mutate(name, func(s *StageState) {
 			s.State, s.StagedAt, s.BytesTotal, s.LastError = TargetStaged, now, 0, ""
 		})
@@ -813,7 +834,7 @@ func (m *Manager) installNow(ctx context.Context, name string, trig Trigger, tri
 		return rep, e
 	}
 
-	if protocol.OperationHasPayload(tk.Operation) {
+	if protocol.OperationHasPayload(tk.Operation) && pkg.Kind != manifest.KindNative {
 		if verr := it.Verify(tk); verr != nil {
 			// Corrupted or swapped after staging: install nothing, drop the
 			// file, and fail the target so the server can re-assign it.
@@ -966,6 +987,18 @@ func (m *Manager) runPlatform(ctx context.Context, tk protocol.PatchTicket, pkg 
 			return Result{State: "failed", ExitCode: -1, Detail: "rollback is not supported on platform " + plat.Name()}
 		}
 		return m.afterRollback(pkg, u.Uninstall(ictx, pkg))
+	}
+	if pkg.Kind == manifest.KindNative {
+		// Installed by the OS's own tool from the vendor's source, pinned
+		// to the signed version and read back afterwards (native.go).
+		if tk.Operation == protocol.PatchOpRollback {
+			return Result{State: "failed", ExitCode: -1, Detail: "native-source packages are not rolled back by a deployment"}
+		}
+		env := defaultNativeEnv()
+		if m.opt.native != nil {
+			env = *m.opt.native
+		}
+		return installNative(ictx, env, pkg)
 	}
 	if stopped, stop := m.beforeWrite(ictx, pkg); stop {
 		return stopped
@@ -1268,9 +1301,10 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 				req.Inventory = append(req.Inventory, protocol.PatchInventoryItem{
 					Kind: it.Kind, ID: it.ID, Name: it.Name, Version: it.Version, Source: it.Source,
 					Scope: it.Scope, Hidden: it.Hidden, View: it.View, Provisioned: it.Provisioned,
-					UpgradeCode: it.UpgradeCode,
+					UpgradeCode: it.UpgradeCode, Ref: it.Ref,
 				})
 			}
+			req.NativeSources = m.nativeSources()
 		} else {
 			m.log.Debug("inventory unavailable for the patch sync", "err", err)
 		}

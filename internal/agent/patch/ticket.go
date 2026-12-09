@@ -169,7 +169,16 @@ func (t Trust) VerifyTicket(s protocol.SignedPatchTicket) (protocol.PatchTicket,
 	if err := json.Unmarshal(tk.Package, &pkg); err != nil {
 		return zeroT, zeroP, fmt.Errorf("%w: embedded package: %v", ErrHashBinding, err)
 	}
-	if tk.SHA256 == "" || tk.Size <= 0 ||
+	if pkg.Kind == manifest.KindNative {
+		// A native-source package has no payload: what is bound is the
+		// source, name and pinned version inside the signed package, and
+		// they must be well formed. A ticket that names a hash, or a
+		// package with a file, is not a native install.
+		if tk.SHA256 != "" || tk.Size != 0 || pkg.File != (manifest.FileRef{}) ||
+			pkg.PackageID != tk.PackageID || tk.PackageID == "" || manifest.ValidateNative(pkg) != nil {
+			return zeroT, zeroP, ErrHashBinding
+		}
+	} else if tk.SHA256 == "" || tk.Size <= 0 ||
 		pkg.File.SHA256 != tk.SHA256 || pkg.File.Size != tk.Size || pkg.PackageID != tk.PackageID || tk.PackageID == "" {
 		return zeroT, zeroP, ErrHashBinding
 	}
