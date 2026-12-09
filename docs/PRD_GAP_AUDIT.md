@@ -13,8 +13,8 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 | Area | Gap |
 |---|---|
 | Part M / Rule 15 | Inline enforcement on Windows and macOS (shims built, signed, loaded); Part M matrix should say "monitor" until then |
-| 37 True file type | Content-based type is detected (`extract/disguise.go`) but there is no file-type policy condition |
-| 38 Privacy | Reveal is one analyst, not four-eyes; no monitoring-scope exclusions; no hash-only evidence level; no DPDP records of processing |
+| ~~37 True file type~~ | Closed: `file: {true_type, disguised}` policy condition, evaluated on the endpoint and shown on events and incidents (see "Closed since the audit") |
+| ~~38 Privacy~~ | Closed: four-eyes reveal, monitoring-scope exclusions, hash-only evidence, records of processing, evidence views audited (see "Closed since the audit") |
 | 6 Patch record | CVEs, reboot requirement and declared recovery method are not in the signed package record |
 | 33 Coverage | No active network discovery scan (passive ARP only); SCCM and DHCP only through CSV |
 | 34 Mass rollout | No PAC proxy support; no Ansible |
@@ -81,3 +81,14 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 - Agent: tamper protection; durable spool; signed self-update with rollback.
 - Platform: tenant isolation with RLS and tests; hash-chained audit; SBOM and provenance; restore drill in CI.
 - Patch tests: duplicate and interrupted-install tests.
+
+## Closed since the audit
+
+- **37 True file type (P0).** `extract.TrueType` names the type a file's bytes show from a closed vocabulary; `policy.FileSel` (`file: {true_type: [...], disguised: true|false}`) matches it and a name that claims another type. The agent types every file it reads, and the first 64 KB of a file it would otherwise skip when a policy asks; events carry `true_type` and `disguised` (migration 0440), the simulator replays them, and the console policy editor and the event and incident views show them. Commit ff364684.
+- **38 Privacy (P0).**
+  - Hash-only evidence level: `capture_evidence: hash` keeps per-detector counts and the content's SHA-256, no fragment of any value. Commit ad44f598.
+  - Four-eyes reveal: request by one member, approval by a different one, time-boxed, audited on both acts; on by default with pseudonyms; owner-only switch (migration 0441). Commit a6caa8c2.
+  - Monitoring-scope exclusions: folders, site patterns and weekly windows, in the signed bundle; the agent skips observation, not just upload (migration 0442). Commit 51684c6c.
+  - Records of processing: `GET /api/v1/privacy/records-of-processing` (JSON, CSV) generated from the workspace's settings, and a console section. Commit a1d1db08.
+  - Evidence views audited: match evidence, AI transcripts and retrieved files are each audited on success and refusal; no unaudited path was found, and a regression test now covers all three.
+
