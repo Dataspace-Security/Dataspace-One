@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { AuditEntry } from "./api";
 import {
+  auditTarget,
   actionCategory,
   actionParts,
   actionSentence,
@@ -280,5 +281,37 @@ describe("AUD-2: names, times and targets", () => {
         entry({ action: "report_schedule.run", detail: { name: "Quarterly" } }),
       ),
     ).toContain("Quarterly");
+  });
+});
+
+describe("live-test fixes", () => {
+  const base = { seq: 1, occurred_at: "2026-12-09T10:00:00Z", row_hash: "h" };
+  it("names the export's real format", () => {
+    expect(
+      actionSentence({
+        ...base,
+        action: "audit.export",
+        detail: { format: "pdf" },
+      } as AuditEntry),
+    ).toContain("as PDF");
+    expect(
+      actionSentence({
+        ...base,
+        action: "audit.export",
+        detail: {},
+      } as AuditEntry),
+    ).toContain("as CSV");
+  });
+  it("links an enrollment token to the token list, not a device page", () => {
+    const t = auditTarget({
+      ...base,
+      action: "enrollment_token.create",
+      target_type: "device",
+      target_id: "01a20459-3cca-7acd-8456-c9380c59ad5d",
+      detail: { label: "Pilot laptops" },
+    } as AuditEntry);
+    expect(t?.noun).toBe("enrollment token");
+    expect(t?.name).toBe("Pilot laptops");
+    expect(t?.to).toBe("/devices/add#enrollment-tokens");
   });
 });

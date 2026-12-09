@@ -328,6 +328,10 @@ export function auditContext(entry: PlatformAuditEntry): string {
   const tenant = typeof d.tenant === "string" ? d.tenant : "";
   if (tenant) parts.push(tenant);
   else if (typeof d.slug === "string") parts.push(d.slug);
+  // Trial extensions written before they carried the slug in detail have it
+  // as their target.
+  else if (entry.action === "platform.trial.extended" && entry.target_id)
+    parts.push(entry.target_id);
   if (entry.action === "platform.plan.set") {
     parts.push(
       `${d.from_plan ?? "?"} → ${d.plan ?? "?"}, ${d.seat_limit} seats`,
@@ -336,9 +340,9 @@ export function auditContext(entry: PlatformAuditEntry): string {
     entry.action.startsWith("platform.entitlement.") &&
     typeof d.feature === "string"
   ) {
-    parts.push(`${d.product}/${d.feature}`);
+    parts.push(featureLabel(`${d.product}/${d.feature}`));
   } else if (entry.action.startsWith("platform.kill_switch.")) {
-    parts.push(`${d.product}/${d.feature}`);
+    parts.push(featureLabel(`${d.product}/${d.feature}`));
   } else if (entry.action === "platform.residency.set") {
     parts.push(d.region ? String(d.region) : "pin cleared");
   }

@@ -42,10 +42,11 @@ export function RingSizesCard({ canEdit }: { canEdit: boolean }) {
 
   return (
     <section className="space-y-2 rounded-[10px] border p-4">
-      <h2 className="text-base font-semibold">Ring sizes</h2>
+      <h1 className="text-base font-semibold">Ring sizes</h1>
       <p className="text-sm text-muted-foreground">
-        The share of the fleet each ring reaches, counted from the start: canary first, then early,
-        then broad; general is everyone else. Machines you pinned to a ring stay where they are.
+        The share of the fleet each ring reaches, counted from the start: canary
+        first, then early, then broad; general is everyone else. Machines you
+        pinned to a ring stay where they are.
       </p>
       {error && <Notice>{error}</Notice>}
       {note && <Notice tone="success">{note}</Notice>}
@@ -61,8 +62,14 @@ export function RingSizesCard({ canEdit }: { canEdit: boolean }) {
               setNote(undefined);
               void api
                 .setRingSizes(sizes)
-                .then((r) => setNote(`Saved. ${r.devices_moved} devices changed ring.`))
-                .catch((err) => setError(err instanceof ApiError ? err.message : "Not saved."));
+                .then((r) =>
+                  setNote(`Saved. ${r.devices_moved} devices changed ring.`),
+                )
+                .catch((err) =>
+                  setError(
+                    err instanceof ApiError ? err.message : "Not saved.",
+                  ),
+                );
             }}
           >
             Save ring sizes

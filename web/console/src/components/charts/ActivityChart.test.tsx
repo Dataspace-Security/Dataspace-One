@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   act,
@@ -294,15 +295,19 @@ describe("ActivityChart — plot rules", () => {
   it("exposes the View-report slot without hard-routing", () => {
     const onOpen = vi.fn();
     render(
-      <ActivityChart
-        buckets={sevenDayBuckets()}
-        range="7d"
-        onOpenReport={onOpen}
-        reportHref="/events?range=7d"
-      />,
+      <MemoryRouter basename="/app" initialEntries={["/app/"]}>
+        <ActivityChart
+          buckets={sevenDayBuckets()}
+          range="7d"
+          onOpenReport={onOpen}
+          reportHref="/events?range=7d"
+        />
+      </MemoryRouter>,
     );
     const link = screen.getByRole("link", { name: /View report/ });
-    expect(link.getAttribute("href")).toBe("/events?range=7d");
+    // Through the router, so the console's /app base path is kept: a bare
+    // href went to the server's 404.
+    expect(link.getAttribute("href")).toBe("/app/events?range=7d");
     fireEvent.click(link);
     expect(onOpen).toHaveBeenCalledTimes(1);
   });

@@ -304,3 +304,34 @@ describe("featureOn", () => {
     expect(featureOn(t, "patcher", "multi_os")).toBe(false);
   });
 });
+
+describe("auditContext after the live test", () => {
+  it("names the workspace of an old trial extension and words features", () => {
+    expect(
+      auditContext({
+        id: "1",
+        seq: 1,
+        occurred_at: "",
+        actor: "op",
+        action: "platform.trial.extended",
+        target_type: "tenant",
+        target_id: "acme",
+        target_tenant: null,
+        detail: { reason: "eval" },
+      }),
+    ).toBe("acme · “eval”");
+    expect(
+      auditContext({
+        id: "2",
+        seq: 2,
+        occurred_at: "",
+        actor: "op",
+        action: "platform.entitlement.grant",
+        target_type: "tenant",
+        target_id: "x",
+        target_tenant: null,
+        detail: { tenant: "acme", product: "dlp", feature: "ai_prompt" },
+      }),
+    ).toBe("acme · DLP · AI prompt");
+  });
+});

@@ -26,7 +26,7 @@ import {
   Search,
   SlidersHorizontal,
 } from "lucide-react";
-import { api } from "../../lib/api";
+import { api, PATCH_NOT_CONFIGURED } from "../../lib/api";
 import { absoluteTime, relativeTime } from "../../lib/format";
 import { SEVERITIES, severityLabel, severityTone } from "../../lib/patchNeeded";
 import {
@@ -318,6 +318,16 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
   }
   if (data.loading && !data.data) return <Loading />;
   if (data.error && !data.data) {
+    // Patching switched off on the deployment is not a load failure to
+    // retry: say what it is, once, instead of five identical error tabs.
+    if (data.error === PATCH_NOT_CONFIGURED) {
+      return (
+        <>
+          {head}
+          <EmptyState>{PATCH_NOT_CONFIGURED}</EmptyState>
+        </>
+      );
+    }
     return (
       <>
         {head}
@@ -1114,8 +1124,8 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
                                   classificationLabel(r.classification),
                                   r.version,
                                 ]
-                                .filter(Boolean)
-                                .join(" · ")}
+                                  .filter(Boolean)
+                                  .join(" · ")}
                               </div>
                               {r.methods ? (
                                 <div className="mt-0.5 text-xs leading-[18px] text-muted-foreground">

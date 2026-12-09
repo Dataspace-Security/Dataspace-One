@@ -44,6 +44,12 @@ export function Platform() {
 
 type Tab = "workspaces" | "controls" | "audit";
 
+function tabFromLocation(): Tab {
+  if (typeof window === "undefined") return "workspaces";
+  const t = new URLSearchParams(window.location.search).get("tab");
+  return t === "controls" || t === "audit" ? t : "workspaces";
+}
+
 function PlatformShell({
   operator,
   onSignedOut,
@@ -51,7 +57,17 @@ function PlatformShell({
   operator: OperatorInfo;
   onSignedOut: () => void;
 }) {
-  const [tab, setTab] = useState<Tab>("workspaces");
+  // The tab is in the address (?tab=), so a link or a reload opens it.
+  const [tab, setTabState] = useState<Tab>(tabFromLocation);
+  const setTab = (next: Tab) => {
+    setTabState(next);
+    if (typeof window !== "undefined") {
+      const url = new URL(window.location.href);
+      if (next === "workspaces") url.searchParams.delete("tab");
+      else url.searchParams.set("tab", next);
+      window.history.replaceState(window.history.state, "", url);
+    }
+  };
   useEffect(() => {
     document.title = "Platform · DSS ONE";
   }, []);

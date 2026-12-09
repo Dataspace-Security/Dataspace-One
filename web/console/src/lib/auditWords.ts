@@ -202,11 +202,11 @@ const SENTENCES: Record<string, (d: Detail, e: AuditEntry) => Part[]> = {
   "device_control.reorder": () => ["Reordered the device control rules"],
   "deployment.activated": (d) =>
     d?.bypasses_maintenance_window === true
-      ? ["Approved an emergency patch deployment that bypasses the maintenance window"]
+      ? [
+          "Approved an emergency patch deployment that bypasses the maintenance window",
+        ]
       : ["Approved a patch deployment"],
-  "patch.install_halt": () => [
-    "Stopped new patch installs for the workspace",
-  ],
+  "patch.install_halt": () => ["Stopped new patch installs for the workspace"],
   "patch.install_resume": () => ["Allowed patch installs to start again"],
   "patch.rule_created": (d) =>
     named("Created patch rule", "Created a patch rule", d),
@@ -235,7 +235,9 @@ const SENTENCES: Record<string, (d: Detail, e: AuditEntry) => Part[]> = {
       ? ["Skipped the ", { b: ring }, " ring in a rollout"]
       : ["Skipped a ring in a rollout"];
   },
-  "audit.export": () => ["Exported the audit log as CSV"],
+  "audit.export": (d) => [
+    `Exported the audit log as ${(str(d, "format") ?? "csv").toUpperCase()}`,
+  ],
   "remote.session.note": (d) => [
     "Added a note to the remote session",
     ...on(d),
@@ -645,6 +647,7 @@ const TARGET_NOUNS: Record<string, string> = {
   user: "member",
   rbac_role: "role",
   service_account_token: "API key",
+  enrollment_token: "enrollment token",
   siem_destination: "SIEM destination",
   ticketing_destination: "ticketing destination",
   notification_route: "alert route",
@@ -662,6 +665,8 @@ function targetLink(type: string, id: string): string | undefined {
       return `/approvals?id=${enc}`;
     case "device":
       return `/devices/${enc}`;
+    case "enrollment_token":
+      return "/devices/add#enrollment-tokens";
     case "policy":
       return `/policies?edit=${enc}`;
     case "remote_session":
@@ -678,12 +683,18 @@ function targetLink(type: string, id: string): string | undefined {
  * with a link to its page. Undefined for workspace-wide actions.
  */
 export function auditTarget(e: AuditEntry): AuditTarget | undefined {
-  const type = e.target_type ?? "";
+  // Enrollment tokens were audited with target type "device" before the
+  // server named them; read them as what they are, so the link does not
+  // open a device page for a token id.
+  const type = e.action?.startsWith("enrollment_token.")
+    ? "enrollment_token"
+    : (e.target_type ?? "");
   const id = e.target_id ?? "";
   if (!type || !id || type === "tenant" || type === "session") return undefined;
   const isId = UUID_RE.test(id);
   const named =
     str(e.detail, "name") ??
+    str(e.detail, "label") ??
     str(e.detail, "domain") ??
     str(e.detail, "hostname") ??
     str(e.detail, "email") ??
