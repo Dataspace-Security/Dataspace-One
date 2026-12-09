@@ -38,9 +38,15 @@ import (
 //
 // What the user sees on Windows is the same session message box the install
 // prompt uses (WTSSendMessageW, prompt_windows.go), and the forced restart's
-// warning is shutdown.exe's own countdown notice. macOS and Linux have no
-// prompt (ErrPromptUnsupported, treated as no answer), so there a deferrable
-// policy restarts at the limit; the console says so.
+// warning is shutdown.exe's own countdown notice. On macOS and Linux the
+// prompt is asked in the person's own session (prompt_session.go: osascript,
+// zenity, kdialog or notify-send) and the forced restart's warning is a
+// desktop notice beside shutdown's own broadcast. Where no prompt program
+// exists the question is logged and treated as no answer.
+//
+// Neither the question nor a forced restart interrupts a call or a
+// presentation (busy.go): the manager looks again in busyRecheck, for at
+// most maxBusyHold, without using a deferral.
 
 // rebootStateFile is the state file under the agent's data directory.
 const rebootStateFile = "reboot_state.json"
@@ -60,6 +66,10 @@ type rebootState struct {
 	// ForcedAt is when a restart was scheduled (forced or asked for); the
 	// machine is going down, so nothing more is decided until it has.
 	ForcedAt time.Time `json:"forced_at,omitempty"`
+	// BusyUntil holds the restart back for a call or a presentation;
+	// BusyHeldSince is when that started (busy.go).
+	BusyUntil     time.Time `json:"busy_until,omitempty"`
+	BusyHeldSince time.Time `json:"busy_held_since,omitempty"`
 }
 
 // rebootAction is what decideReboot calls for.
@@ -421,6 +431,22 @@ func (m *Manager) rebootPass(ctx context.Context) {
 		return
 	}
 	d := decideReboot(*s.Policy, s, m.now())
+	if d.Action == rebootForce || d.Action == rebootAsk {
+		now := m.now()
+		if now.Before(s.BusyUntil) {
+			return
+		}
+		busy, why := m.busy(ctx)
+		until, since := busyHold(busy, s.BusyHeldSince, now)
+		if !until.IsZero() {
+			m.updateReboot(func(st *rebootState) { st.BusyUntil, st.BusyHeldSince = until, since })
+			m.log.Info("restart held back: the person is in a call or presenting", "why", why, "until", until)
+			return
+		}
+		if !s.BusyHeldSince.IsZero() {
+			m.updateReboot(func(st *rebootState) { st.BusyUntil, st.BusyHeldSince = time.Time{}, time.Time{} })
+		}
+	}
 	switch d.Action {
 	case rebootForce:
 		m.restart(ctx, rebootCountdown(*s.Policy), "Restart required to finish installing approved updates ("+d.Reason+").")
@@ -476,7 +502,8 @@ func (m *Manager) restart(ctx context.Context, after time.Duration, reason strin
 		return
 	}
 	var err error
-	if c, ok := plat.(countdownRebooter); ok {
+	c, countdown := plat.(countdownRebooter)
+	if countdown {
 		err = c.RebootIn(ctx, reason, after)
 	} else {
 		err = plat.Reboot(ctx, reason)
@@ -484,6 +511,13 @@ func (m *Manager) restart(ctx context.Context, after time.Duration, reason strin
 	if err != nil {
 		m.log.Error("restart failed", "err", err)
 		return
+	}
+	if !countdown {
+		// macOS and Linux restart in ten minutes (shutdown -r +10); say so
+		// on the person's screen as well as in shutdown's broadcast.
+		if why := ShowNotice(ctx, "Restart in 10 minutes", countdownMessage(10*time.Minute, reason)); why != NoticeShown {
+			m.log.Info("restart notice not shown", "why", string(why))
+		}
 	}
 	now := m.now()
 	m.updateReboot(func(s *rebootState) { s.ForcedAt = now })

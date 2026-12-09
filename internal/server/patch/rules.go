@@ -53,6 +53,32 @@ type AutoApproveRule struct {
 	UpdatedAt       time.Time  `json:"updated_at"`
 	LastRunAt       *time.Time `json:"last_run_at,omitempty"`
 	LastResult      string     `json:"last_result,omitempty"`
+	RuleFilters
+}
+
+// RuleFilters narrow and time a rule (PRD 44, rulefilters.go).
+type RuleFilters struct {
+	// Vendors and Products: empty means any. A vendor matches the package's
+	// vendor exactly (any case); a product matches when it appears in the
+	// package title (any case).
+	Vendors  []string `json:"vendors"`
+	Products []string `json:"products"`
+	// VersionMin and VersionMax bound the package version (inclusive);
+	// empty is unbounded.
+	VersionMin string `json:"version_min"`
+	VersionMax string `json:"version_max"`
+	// Trigger is "arrival" (DelayHours after the patch reached the
+	// catalogue) or "patch_tuesday" (the first second-Tuesday-of-the-month,
+	// plus PatchTuesdayOffsetDays, after the patch arrived, at midnight in
+	// PatchTuesdayTZ).
+	Trigger                string `json:"trigger"`
+	PatchTuesdayOffsetDays int    `json:"patch_tuesday_offset_days"`
+	PatchTuesdayTZ         string `json:"patch_tuesday_tz"`
+	// KEVFastTrack: a patch that fixes a known-exploited CVE skips the
+	// delay and the trigger, goes at emergency speed and may reach
+	// KEVMaxRing on its own.
+	KEVFastTrack bool `json:"kev_fast_track"`
+	KEVMaxRing   int  `json:"kev_max_ring"`
 }
 
 // RuleInput is what an operator writes.
@@ -65,6 +91,7 @@ type RuleInput struct {
 	DelayHours      int      `json:"delay_hours"`
 	MaxRing         int      `json:"max_ring"`
 	Speed           string   `json:"speed"`
+	RuleFilters
 }
 
 var ruleSeverities = map[string]bool{"critical": true, "important": true, "moderate": true, "low": true}
@@ -111,9 +138,11 @@ func (in *RuleInput) validate() error {
 	if !rollout.ValidSpeed(in.Speed) {
 		errs = append(errs, "speed must be standard, cautious or emergency")
 	}
-	if len(in.Classifications) == 0 && len(in.Severities) == 0 && !in.KEVOnly {
+	errs = append(errs, in.RuleFilters.validate()...)
+	if len(in.Classifications) == 0 && len(in.Severities) == 0 && !in.KEVOnly &&
+		len(in.Vendors) == 0 && len(in.Products) == 0 {
 		// "Approve everything" is not a rule anyone should write by accident.
-		errs = append(errs, "a rule must narrow by classification, severity or known-exploited")
+		errs = append(errs, "a rule must narrow by classification, severity, known-exploited, vendor or product")
 	}
 	if len(errs) > 0 {
 		return errf(ErrInvalid, "%s", strings.Join(errs, "; "))
@@ -132,20 +161,27 @@ func (r AutoApproveRule) matches(u UpdateRow) bool {
 	if r.KEVOnly && len(u.KEV) == 0 {
 		return false
 	}
-	return true
+	return r.RuleFilters.matches(u)
 }
 
 const ruleCols = `id, name, enabled, classifications, severities, kev_only, delay_hours, max_ring, speed,
-	created_by, created_at, updated_by, updated_at, last_run_at, last_result`
+	created_by, created_at, updated_by, updated_at, last_run_at, last_result,
+	vendors, products, version_min, version_max, trigger, patch_tuesday_offset_days, patch_tuesday_tz,
+	kev_fast_track, kev_max_ring`
 
 func scanRule(sc interface{ Scan(...any) error }) (AutoApproveRule, error) {
 	var r AutoApproveRule
-	var cls, sev []byte
+	var cls, sev, vendors, products []byte
 	err := sc.Scan(&r.ID, &r.Name, &r.Enabled, &cls, &sev, &r.KEVOnly, &r.DelayHours, &r.MaxRing, &r.Speed,
-		&r.CreatedBy, &r.CreatedAt, &r.UpdatedBy, &r.UpdatedAt, &r.LastRunAt, &r.LastResult)
+		&r.CreatedBy, &r.CreatedAt, &r.UpdatedBy, &r.UpdatedAt, &r.LastRunAt, &r.LastResult,
+		&vendors, &products, &r.VersionMin, &r.VersionMax, &r.Trigger, &r.PatchTuesdayOffsetDays, &r.PatchTuesdayTZ,
+		&r.KEVFastTrack, &r.KEVMaxRing)
 	if err != nil {
 		return r, err
 	}
+	_ = json.Unmarshal(vendors, &r.Vendors)
+	_ = json.Unmarshal(products, &r.Products)
+	r.Vendors, r.Products = nonNil(r.Vendors), nonNil(r.Products)
 	_ = json.Unmarshal(cls, &r.Classifications)
 	_ = json.Unmarshal(sev, &r.Severities)
 	r.Classifications, r.Severities = nonNil(r.Classifications), nonNil(r.Severities)
@@ -202,6 +238,9 @@ func (s *Service) CreateRule(ctx context.Context, tenantID uuid.UUID, actor stri
 			in.DelayHours, in.MaxRing, in.Speed, by, s.now()); err != nil {
 			return err
 		}
+		if err := saveRuleFilters(ctx, tx, id, in.RuleFilters); err != nil {
+			return err
+		}
 		if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: "patch.rule_created", ObjectType: "auto_approve_rule", ObjectID: id.String(),
 			Details: ruleDetail(in)}); err != nil {
 			return err
@@ -216,7 +255,10 @@ func (s *Service) CreateRule(ctx context.Context, tenantID uuid.UUID, actor stri
 func ruleDetail(in RuleInput) map[string]any {
 	return map[string]any{"name": in.Name, "enabled": in.Enabled, "classifications": in.Classifications,
 		"severities": in.Severities, "kev_only": in.KEVOnly, "delay_hours": in.DelayHours,
-		"max_ring": in.MaxRing, "max_ring_name": rollout.RingName(int16(in.MaxRing)), "speed": in.Speed}
+		"max_ring": in.MaxRing, "max_ring_name": rollout.RingName(int16(in.MaxRing)), "speed": in.Speed,
+		"vendors": in.Vendors, "products": in.Products, "version_min": in.VersionMin, "version_max": in.VersionMax,
+		"trigger": in.Trigger, "patch_tuesday_offset_days": in.PatchTuesdayOffsetDays, "patch_tuesday_tz": in.PatchTuesdayTZ,
+		"kev_fast_track": in.KEVFastTrack, "kev_max_ring": in.KEVMaxRing}
 }
 
 // UpdateRule replaces a rule's settings (enabling or disabling it included).
@@ -236,6 +278,9 @@ func (s *Service) UpdateRule(ctx context.Context, tenantID uuid.UUID, actor stri
 		}
 		if tag.RowsAffected() == 0 {
 			return errf(ErrNotFound, "auto-approve rule %s", id)
+		}
+		if err := saveRuleFilters(ctx, tx, id, in.RuleFilters); err != nil {
+			return err
 		}
 		if err := s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: "patch.rule_updated", ObjectType: "auto_approve_rule", ObjectID: id.String(),
 			Details: ruleDetail(in)}); err != nil {
@@ -296,6 +341,10 @@ func (s *Service) ApplyRules(ctx context.Context, tenantID uuid.UUID) ([]RuleOut
 		return nil, err
 	}
 	now := s.now()
+	holds, err := s.activeRuleHolds(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
 	var out []RuleOutcome
 	taken := map[string]bool{}
 	for _, rule := range rules {
@@ -311,10 +360,17 @@ func (s *Service) ApplyRules(ctx context.Context, tenantID uuid.UUID) ([]RuleOut
 				continue // already counted as one approver; waiting for a person
 			}
 			arrived, ok := parseStamp(u.CreatedAt)
-			if !ok || now.Sub(arrived) < time.Duration(rule.DelayHours)*time.Hour {
+			if !ok || !rule.due(u, arrived, now) {
 				continue
 			}
 			taken[u.PackageID] = true
+			if h, held := holdFor(holds, u); held {
+				// A hold stops every rule for this product or version. Say
+				// so on the rule, once per pass, and approve nothing.
+				mine = append(mine, RuleOutcome{RuleID: rule.ID, Rule: rule.Name, PackageID: u.PackageID,
+					Note: "held: " + h.Reason})
+				continue
+			}
 			o, err := s.applyRule(ctx, tenantID, rule, u)
 			if err != nil {
 				o.Note = "failed: " + err.Error()
@@ -345,9 +401,16 @@ func (s *Service) applyRule(ctx context.Context, tenantID uuid.UUID, rule AutoAp
 		}
 	}
 	o.Approved = true
-	limit := rule.MaxRing
+	limit, speed := rule.MaxRing, rule.Speed
+	fastTrack := rule.KEVFastTrack && len(u.KEV) > 0
+	if fastTrack {
+		// Known exploited: the emergency ring speed, as far as the rule's
+		// KEV ring, never narrower than its usual one.
+		speed, limit = rollout.SpeedEmergency, max(rule.MaxRing, rule.KEVMaxRing)
+		o.Note = "known-exploited fast track"
+	}
 	n := NewDeployment{
-		PackageID: u.PackageID, Name: truncate("Auto: "+u.Title, 200), RingMode: RingModeFleet, Speed: rule.Speed,
+		PackageID: u.PackageID, Name: truncate("Auto: "+u.Title, 200), RingMode: RingModeFleet, Speed: speed,
 		AutoRingLimit: &limit, MaxFailurePct: 10, MaxRetries: 2,
 		// A week to install, deferrable by the user until then; restarts
 		// follow the tenant's reboot policy, or wait for the deadline.
@@ -386,7 +449,8 @@ func (s *Service) applyRule(ctx context.Context, tenantID uuid.UUID, rule AutoAp
 		}
 		return s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: "patch.rule_applied", ObjectType: "auto_approve_rule", ObjectID: rule.ID.String(),
 			PackageID: u.PackageID, Details: map[string]any{"deployment_id": d.DeploymentID, "started": started,
-				"max_ring": rule.MaxRing, "speed": rule.Speed, "kev": len(u.KEV) > 0}})
+				"max_ring": limit, "speed": speed, "kev": len(u.KEV) > 0, "kev_fast_track": fastTrack,
+				"trigger": rule.Trigger, "vendors": rule.Vendors, "products": rule.Products}})
 	})
 	return o, err
 }
@@ -432,6 +496,8 @@ func (s *Service) recordRuleRun(ctx context.Context, tenantID uuid.UUID, rule Au
 	parts := make([]string, 0, len(did))
 	for _, o := range did {
 		switch {
+		case o.Note != "" && o.DeploymentID != "":
+			parts = append(parts, o.PackageID+": "+o.Note+" ("+o.DeploymentID+")")
 		case o.Note != "":
 			parts = append(parts, o.PackageID+": "+o.Note)
 		case o.DeploymentID != "":

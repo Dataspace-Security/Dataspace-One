@@ -7,12 +7,14 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
+	"github.com/dataspace-security/dssone/internal/patch/failclass"
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
@@ -107,6 +109,16 @@ type ManagerOptions struct {
 
 	// native replaces the host tools native-source installs use (tests).
 	native *nativeEnv
+	// Scripts runs a pre/post-install script carried in a verified ticket
+	// (prepost.go); the agent wires the script runner. Nil: a ticket with
+	// a script fails its install, never installs without it.
+	Scripts ScriptRunner
+	// NICs lists this machine's network interfaces for Wake-on-LAN
+	// (wol.go); nil uses the system's.
+	NICs func() []protocol.PatchNIC
+	// Busy reports a call or presentation in progress (busy.go); nil uses
+	// the platform's check.
+	Busy func(ctx context.Context) (bool, string)
 }
 
 // Manager runs the two-phase flow.
@@ -168,7 +180,10 @@ func NewManager(opt ManagerOptions) (*Manager, error) {
 	}
 	dl := opt.Downloader
 	if dl == nil {
-		dl = &Downloader{Source: opt.API, AllowHTTP: opt.AllowHTTP, Log: opt.Log, Relay: opt.Relay, OnFetched: opt.OnFetched}
+		dl = &Downloader{Source: opt.API, AllowHTTP: opt.AllowHTTP, Log: opt.Log, Relay: opt.Relay, OnFetched: opt.OnFetched,
+			// The nearest source per site, remembered beside the staged
+			// patches (sources.go).
+			Sources: NewSourceMemory(filepath.Dir(store.Root))}
 	}
 	m := &Manager{
 		opt: opt, store: store, dl: dl, log: opt.Log,
@@ -885,11 +900,31 @@ func (m *Manager) installNow(ctx context.Context, name string, trig Trigger, tri
 		return rep, fmt.Errorf("%w: %s", ErrInstallNotAllowed, rep.Detail)
 	}
 
+	// The pre-install script, from the signed ticket (prepost.go). If it
+	// fails, this device's install stops here: nothing is installed and the
+	// failure is reported in the pre_script class, which is not retried.
+	var scripts []protocol.PatchScriptOutcome
+	if tk.PreScript != nil {
+		out := m.runPatchScript(ctx, tk, protocol.PatchScriptPre, tk.PreScript)
+		scripts = append(scripts, out)
+		if out.ExitCode != 0 || out.TimedOut || out.Error != "" {
+			detail := preScriptDetail(out)
+			_, _ = m.mutate(name, func(s *StageState) {
+				s.State, s.LastError, s.Detail, s.ExitCode = TargetFailed, detail, detail, out.ExitCode
+				s.FailureClass, s.Scripts, s.AdminRequested = string(failclass.PreScript), scripts, false
+			})
+			m.Wake()
+			return patchtypes.Report{DeploymentID: tk.DeploymentID, PackageID: tk.PackageID, State: TargetFailed,
+				ExitCode: out.ExitCode, Detail: detail}, nil
+		}
+	}
+
 	// Persist `installing` BEFORE running the installer. If this write fails
 	// nothing is installed: we could not recover from a crash otherwise.
 	if _, err := m.mutate(name, func(s *StageState) {
 		s.State, s.Trigger, s.TriggerID = TargetInstalling, string(trig.Kind), triggerID
 		s.Attempts++
+		s.FailureClass = ""
 		s.LastError, s.Detail, s.ExitCode = "", "", 0
 	}); err != nil {
 		e := fmt.Errorf("could not persist the installing state, install not started: %w", err)
@@ -929,8 +964,16 @@ func (m *Manager) installNow(ctx context.Context, name string, trig Trigger, tri
 		}
 	}
 
+	// The post-install script runs after an install that took (or waits
+	// for a restart). Its failure is recorded, not a reason to call a
+	// successful install failed.
+	if tk.PostScript != nil && (final == TargetInstalled || final == TargetPendingReboot) {
+		scripts = append(scripts, m.runPatchScript(ctx, tk, protocol.PatchScriptPost, tk.PostScript))
+	}
+
 	it2, merr := m.mutate(name, func(s *StageState) {
 		s.State, s.Detail, s.ExitCode, s.AdminRequested = final, detail, res.ExitCode, false
+		s.Scripts, s.FailureClass = scripts, ""
 		s.RebootPending = final == TargetPendingReboot
 		if final == TargetFailed || final == TargetDeferred {
 			s.LastError = detail
@@ -1313,6 +1356,12 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 
 	req.RebootPending = m.osReboot
 	m.rebootReport(&req)
+	// Wake-on-LAN addresses and the nearest download source (wol.go,
+	// sources.go).
+	req.NICs = m.nics()
+	if m.dl != nil && m.dl.Sources != nil {
+		req.Source = m.dl.Sources.Latest()
+	}
 
 	var sent []sentReport
 	items, _ := m.store.List()
@@ -1335,6 +1384,10 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 			BytesDone: st.BytesDone, BytesTotal: st.BytesTotal, TicketID: tk.TicketID,
 			Interrupted: hop == TargetFailed && st.Interrupted,
 			FromSite:    hop == TargetStaged && st.FromSite,
+			Scripts:     st.Scripts,
+		}
+		if hop == TargetFailed {
+			r.FailureClass = st.FailureClass
 		}
 		if r.Detail == "" {
 			r.Detail = st.LastError

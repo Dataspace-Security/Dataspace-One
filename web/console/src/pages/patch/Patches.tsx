@@ -1,5 +1,6 @@
 import { ExposurePanel } from "./Exposure";
 import { InstallHaltBar } from "./InstallHalt";
+import { PatchOperations } from "./Operations";
 import { RingsAndWindowsCard, RingsButton, ScanNow, osWord } from "./fleet-p7";
 import { useMemo, useState } from "react";
 import {
@@ -156,6 +157,11 @@ const TABS: readonly {
     value: "automation",
     label: "Automation & rules",
     hint: "Auto-approve rules, auto-download, restart policy, KEV feed, maintenance windows, download caps, and patch exceptions.",
+  },
+  {
+    value: "operations",
+    label: "Safety & software",
+    hint: "Blackouts and holidays, emergency stops, failed installs waiting for a person, disk encryption, the self-service catalogue, Wake-on-LAN and auto-approval holds.",
   },
   {
     value: "reports",
@@ -1400,6 +1406,9 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
             onChanged={data.reload}
           />
         </section>
+      </PageTabsContent>
+      <PageTabsContent value="operations" className="min-w-0">
+        <PatchOperations session={session} onUnauthenticated={onUnauthenticated} />
       </PageTabsContent>
       <PageTabsContent value="reports" className="min-w-0">
         <ReportsPanel session={session} onUnauthenticated={onUnauthenticated} />

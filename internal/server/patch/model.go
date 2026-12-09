@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
+	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/google/uuid"
 )
 
@@ -221,6 +222,15 @@ type NewDeployment struct {
 	// PrerequisiteDeploymentID is an optional deployment that must reach a
 	// terminal state before this one may activate.
 	PrerequisiteDeploymentID string `json:"prerequisite_deployment_id,omitempty"`
+	// PreScriptID and PostScriptID name single scripts from the script
+	// library to run before and after the installer on each device
+	// (prepost.go). The version current when the deployment is created is
+	// pinned; ScriptTimeoutSeconds (0: the script's own) bounds each run.
+	PreScriptID          *uuid.UUID `json:"pre_script_id,omitempty"`
+	PostScriptID         *uuid.UUID `json:"post_script_id,omitempty"`
+	ScriptTimeoutSeconds int        `json:"script_timeout_seconds,omitempty"`
+	PreScriptVersion     int        `json:"pre_script_version,omitempty"`
+	PostScriptVersion    int        `json:"post_script_version,omitempty"`
 }
 
 // Deployment is a staged rollout and its lifecycle state.
@@ -260,6 +270,10 @@ type Deployment struct {
 	// RebootWarning says when the package's reboot requirement and the
 	// reboot policy do not fit (deployments.go rebootWarning); "" when they do.
 	RebootWarning string `json:"reboot_warning,omitempty"`
+
+	// preScript and postScript are the pinned scripts loaded for a ticket
+	// (prepost.go); never stored or sent to the console.
+	preScript, postScript *protocol.PatchScript
 }
 
 // Target is one endpoint's state within a deployment.

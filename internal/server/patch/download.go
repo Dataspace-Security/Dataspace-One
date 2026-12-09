@@ -40,6 +40,11 @@ type DownloadGrant struct {
 	MirrorURL string `json:"mirror_url,omitempty"`
 	// Relays are the site's relay agents (feature 35), tried first.
 	Relays []protocol.RelayEndpoint `json:"relays,omitempty"`
+	// Site and Preferred: the device's site and the source the site last
+	// measured as nearest (distribution.go). A hint; the grant's own
+	// sources and the vendor-first address are unchanged.
+	Site      string `json:"site,omitempty"`
+	Preferred string `json:"preferred,omitempty"`
 }
 
 // maxGrantsPerTarget is how many presigned URLs one assignment may be granted
@@ -208,6 +213,7 @@ func (s *Service) AuthorizeDownload(ctx context.Context, tenantID, deviceID uuid
 		// Relays serve any approved package, the vendor-addressed ones
 		// included: a gateway fetches those from the vendor URL.
 		grant.Relays = append(siteRelays(ctx, tx, deviceID), sitePeers(ctx, tx, deviceID, packageID)...)
+		grant.Site, grant.Preferred = sitePreferredSource(ctx, tx, deviceID)
 
 		// A presigned URL is a bearer capability, so the number of them one
 		// assignment may mint is capped. The conditional update is the atomic

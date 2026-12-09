@@ -36,6 +36,12 @@ func refuseIfInstallHalted(ctx context.Context, tx pgx.Tx) error {
 	if halted {
 		return errf(ErrConflict, installHaltRefusal)
 	}
+	// The platform operator's stop covers every workspace (stops.go).
+	if on, err := globalStopTx(ctx, tx); err != nil {
+		return err
+	} else if on {
+		return errf(ErrConflict, globalStopRefusal)
+	}
 	return nil
 }
 

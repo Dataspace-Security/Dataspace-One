@@ -90,6 +90,7 @@ describe("deep links into the one Patches page", () => {
       "deployments",
       "catalogue",
       "automation",
+      "operations",
       "reports",
     ]);
     expect(isPatchTab("automation")).toBe(true);

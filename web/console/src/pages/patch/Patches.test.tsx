@@ -52,6 +52,7 @@ vi.mock("./Automation", () => ({
   AutomationPanel: () => <p>automation panel</p>,
 }));
 vi.mock("./Catalog", () => ({ CatalogPanel: () => <p>catalogue panel</p> }));
+vi.mock("./Operations", () => ({ PatchOperations: () => <p>operations panel</p> }));
 vi.mock("./ExtrasPanels", () => ({
   LibraryPanel: () => <p>library panel</p>,
   ImportsPanel: () => <p>imports panel</p>,
@@ -195,6 +196,7 @@ describe("Patches tabs", () => {
       "Deployments",
       "Catalogue & intake",
       "Automation & rules",
+      "Safety & software",
       "Trend",
     ]);
     expect(

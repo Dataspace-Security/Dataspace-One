@@ -159,6 +159,9 @@ func (s *Server) handleCommandResult(w http.ResponseWriter, r *http.Request) {
 		if _, serr := scripts.RecordCommandResult(r.Context(), s.db, device.TenantID, device.DeviceID, commandID, result); serr != nil {
 			s.log.Error("record script result", "err", serr, "device_id", device.DeviceID)
 		}
+		// A wake, diagnostics or encryption answer settles its request
+		// (patch_ops.go); any other command is left alone there.
+		s.patchCommandAnswered(r.Context(), device, commandID, result)
 		// A refused patch assignment is only ever reported here, as a failed
 		// command; tell the patch service so the target says why.
 		if result.Error == "" {

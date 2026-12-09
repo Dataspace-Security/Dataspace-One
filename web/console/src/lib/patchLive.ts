@@ -235,6 +235,18 @@ export interface AutoApproveRule {
   created_at: string;
   last_run_at?: string;
   last_result?: string;
+  /** Narrowing (PRD 44): empty means any. A product matches in the title. */
+  vendors?: string[];
+  products?: string[];
+  version_min?: string;
+  version_max?: string;
+  /** arrival (delay_hours after the patch arrives) or patch_tuesday. */
+  trigger?: "arrival" | "patch_tuesday";
+  patch_tuesday_offset_days?: number;
+  patch_tuesday_tz?: string;
+  /** A known-exploited fix skips the wait and goes at emergency speed. */
+  kev_fast_track?: boolean;
+  kev_max_ring?: number;
 }
 
 export type RuleInput = Pick<
@@ -247,6 +259,15 @@ export type RuleInput = Pick<
   | "delay_hours"
   | "max_ring"
   | "speed"
+  | "vendors"
+  | "products"
+  | "version_min"
+  | "version_max"
+  | "trigger"
+  | "patch_tuesday_offset_days"
+  | "patch_tuesday_tz"
+  | "kev_fast_track"
+  | "kev_max_ring"
 >;
 
 export interface RebootSettings {
@@ -1011,6 +1032,7 @@ export const PATCH_TABS = [
   "deployments",
   "catalogue",
   "automation",
+  "operations",
   "reports",
 ] as const;
 export type PatchTab = (typeof PATCH_TABS)[number];
@@ -1321,7 +1343,22 @@ export function ruleSummary(r: RuleInput): string {
         .join(" or ") + " updates"
     : "updates";
   const kev = r.kev_only ? " that fix a known-exploited CVE" : "";
+  const from = r.vendors?.length ? ` from ${r.vendors.join(" or ")}` : "";
+  const product = r.products?.length ? ` for ${r.products.join(" or ")}` : "";
+  const range =
+    r.version_min || r.version_max
+      ? ` (version ${r.version_min || "any"} to ${r.version_max || "any"})`
+      : "";
   const ring = FLEET_RINGS[r.max_ring] ?? `ring ${r.max_ring}`;
-  const delay = r.delay_hours > 0 ? ` after ${r.delay_hours} h` : " at once";
-  return `${sev}${cls}${kev} to the ${ring} ring${delay}`;
+  const offset = r.patch_tuesday_offset_days ?? 0;
+  const delay =
+    r.trigger === "patch_tuesday"
+      ? offset > 0
+        ? ` ${offset} day${offset === 1 ? "" : "s"} after Patch Tuesday`
+        : " on Patch Tuesday"
+      : r.delay_hours > 0
+        ? ` after ${r.delay_hours} h`
+        : " at once";
+  const fast = r.kev_fast_track ? "; known-exploited fixes go at once" : "";
+  return `${sev}${cls}${from}${product}${range}${kev} to the ${ring} ring${delay}${fast}`;
 }
