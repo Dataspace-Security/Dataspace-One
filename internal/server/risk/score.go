@@ -110,6 +110,15 @@ type Input struct {
 	// trained UEBA baseline.
 	ActorChannelMedian14d float64
 	ActorChannelToday     int
+
+	// RepeatIncidents is how many incidents this person had over the
+	// tenant's repeat-offender window (PRD 4/5); RepeatThreshold and
+	// RepeatWindowDays are the tenant's settings. Zero threshold means the
+	// count was not loaded. The factor is an indicator (Rule 23): it raises
+	// the band, and only a policy an administrator wrote acts on the band.
+	RepeatIncidents  int
+	RepeatThreshold  int
+	RepeatWindowDays int
 }
 
 // Factor is one contribution to a score, kept so the console can show the
@@ -289,6 +298,9 @@ func Score(in Input) Result {
 	}
 	if p, reason := leavingFilePoints(in.Leaving, in.FileEventsInHour); p > 0 {
 		factors = append(factors, Factor{"leaving_file_hour", p, reason})
+	}
+	if p, reason := repeatPoints(in.RepeatIncidents, in.RepeatThreshold, in.RepeatWindowDays); p > 0 {
+		factors = append(factors, Factor{"repeat_offender", p, reason})
 	}
 	if in.SecretMatch {
 		factors = append(factors, Factor{"secret_match", 10,

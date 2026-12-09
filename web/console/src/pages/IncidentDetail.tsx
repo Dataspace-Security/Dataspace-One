@@ -80,6 +80,8 @@ import { TagEditor } from "../components/inbox";
 import { FileRetrievals } from "../components/FileRetrievals";
 import { Notice, RiskBadge } from "../components/ui";
 import { UserName } from "../components/UserName";
+import { RepeatBadge } from "../components/RepeatBadge";
+import { IncidentChain } from "./InsiderRisk";
 import { RevealButton } from "../components/RevealButton";
 import { AttributedUnverifiedMailbox } from "../components/UnverifiedMailbox";
 import { EmptyState } from "../components/EmptyState";
@@ -899,6 +901,7 @@ function Detail({
             ) : null}
           </section>
           <RelatedCard incident={incident} related={data.related} />
+          <IncidentChain incidentId={incident.id} />
           <section className={cn(CARD, "p-5")} aria-labelledby="incident-tags">
             <h2
               id="incident-tags"
@@ -1505,6 +1508,10 @@ function WhoFact({ incident, others }: { incident: Incident; others: number }) {
             user={incident.user_ref}
             pseudonymous={incident.user_pseudonymous}
             max={32}
+          />
+          <RepeatBadge
+            repeat={incident.repeat_offender}
+            count={incident.repeat_incidents}
           />
           <RevealButton incident={incident} />
         </div>

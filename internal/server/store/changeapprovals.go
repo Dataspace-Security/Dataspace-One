@@ -69,7 +69,9 @@ func ChangeAction(a string) bool {
 		// gaps-p8 (GC6, 0217)
 		ChangeActionRoleGrantAdmin, ChangeActionIntegrationChange,
 		// PRD 1.4 (0491)
-		ChangeActionLabelDowngrade:
+		ChangeActionLabelDowngrade,
+		// PRD 39 (0550): deleting discovered files, always two-person.
+		ChangeActionDiscoveryDelete:
 		return true
 	}
 	return false

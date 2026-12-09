@@ -487,9 +487,9 @@ export function MyActivity({
           className="overflow-hidden rounded-lg border border-border bg-card shadow-sm lg:col-start-1"
         >
           <header className="border-b border-border px-5 py-4">
-            <h3 id="ma-events" className="m-0 text-[15px] font-semibold">
+            <h2 id="ma-events" className="m-0 text-[15px] font-semibold">
               Your events
-            </h3>
+            </h2>
             <p className="m-0 mt-0.5 text-[12.5px] text-foreground-secondary">
               Newest first · in plain language, with what to do next
             </p>
@@ -740,12 +740,12 @@ function AsideCard({
   return (
     <section className="rounded-lg border border-border bg-card p-5 shadow-sm">
       <div className="mb-1.5 flex items-center gap-2">
-        <h3 className="m-0 flex grow items-center gap-2 text-[15px] font-semibold">
+        <h2 className="m-0 flex grow items-center gap-2 text-[15px] font-semibold">
           {Icon ? (
             <Icon size={16} aria-hidden="true" className={iconClass} />
           ) : null}
           {title}
-        </h3>
+        </h2>
         {aside}
       </div>
       {children}
@@ -940,10 +940,10 @@ function RequestCard({
       className="rounded-lg border border-border bg-card p-5 shadow-sm"
       data-testid="ma-request"
     >
-      <h3 className="m-0 flex items-center gap-2 text-[15px] font-semibold">
+      <h2 className="m-0 flex items-center gap-2 text-[15px] font-semibold">
         <icon.Icon size={16} aria-hidden="true" className={icon.cls} />
         Your request
-      </h3>
+      </h2>
       <p
         className="m-0 mt-0.5 text-[12.5px] text-muted-foreground [overflow-wrap:anywhere]"
         title={request.message}
@@ -1184,13 +1184,13 @@ function WhyCard({
       aria-labelledby="ma-why"
       className="rounded-lg border border-border bg-card p-5 shadow-sm lg:col-start-1"
     >
-      <h3
+      <h2
         id="ma-why"
         className="m-0 flex items-center gap-2 text-[15px] font-semibold"
       >
         <CircleHelp size={16} aria-hidden="true" className="text-primary" />
         Why am I seeing this?
-      </h3>
+      </h2>
       <p className="m-0 mt-1.5 flex items-center gap-1.5 text-[13px] text-foreground-secondary">
         The {orgName} policies that apply to you, and why they exist.
         <InfoTooltip
@@ -1443,9 +1443,9 @@ function ConsoleActions({
       className="overflow-hidden rounded-lg border border-border bg-card shadow-sm"
     >
       <header className="border-b border-border px-5 py-4">
-        <h3 id="ma-audit" className="m-0 text-[15px] font-semibold">
+        <h2 id="ma-audit" className="m-0 text-[15px] font-semibold">
           Your console actions
-        </h3>
+        </h2>
         <p className="m-0 mt-0.5 text-[12.5px] text-foreground-secondary">
           What you did in this console, newest first
         </p>

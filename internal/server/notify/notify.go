@@ -105,6 +105,16 @@ const (
 	ApprovalReminder  Kind = "approval.reminder"
 	ApprovalEscalated Kind = "approval.escalated"
 	ApprovalEmergency Kind = "approval.emergency"
+	// CleanupOverdue: a data owner did not answer a clean-up task by its
+	// deadline (PRD 39, 0550/0552).
+	CleanupOverdue Kind = "cleanup.overdue"
+	// InsiderIndicator: an insider-risk indicator is waiting for a person to
+	// review it (PRD 4/5). An indicator, never a verdict (Rule 23).
+	InsiderIndicator Kind = "insider.indicator"
+	// ServiceRequestFiled / ServiceRequestDecided: the self-service portal
+	// (PRD 40). Decided goes to the person who asked.
+	ServiceRequestFiled   Kind = "service_request.filed"
+	ServiceRequestDecided Kind = "service_request.decided"
 	// --- Patch alert kinds (N1, G-70) ------------------------------------------
 	// PatchLostAfterInstall is a device that went silent after an install.
 	PatchLostAfterInstall Kind = "patch.lost_after_install"
@@ -279,6 +289,14 @@ var Catalog = []Definition{
 	{Kind: ApprovalEmergency, Label: "Emergency approval used",
 		Note:         "Someone overrode the remaining stages of an approval. Always on.",
 		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true, Critical: true},
+	{Kind: CleanupOverdue, Label: "Data owner did not answer",
+		Note: "A clean-up task for a sensitive file passed its deadline without the owner's answer", DefaultEmail: true, DefaultTiming: TimingDaily},
+	{Kind: InsiderIndicator, Label: "Insider-risk indicator to review",
+		Note: "An unusual-activity indicator needs a person to look at it. It is not a finding of wrongdoing.", DefaultEmail: false, DefaultTiming: TimingDaily},
+	{Kind: ServiceRequestFiled, Label: "Self-service request filed",
+		Note: "Someone asked for USB access, a DLP exception or software in the self-service portal", DefaultEmail: true, DefaultTiming: TimingInstant},
+	{Kind: ServiceRequestDecided, Label: "My request was decided",
+		Note: "A request you filed in the self-service portal was approved or denied", DefaultEmail: true, DefaultTiming: TimingInstant},
 	// --- Patch alert kinds (N1, G-70) ------------------------------------------
 	{Kind: PatchLostAfterInstall, Label: "Patch: device lost after install",
 		Note: "A device went silent after a patch was installed", DefaultEmail: true, DefaultTiming: TimingDaily},

@@ -48,6 +48,7 @@ import (
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
 	"github.com/dataspace-security/dssone/internal/server/people"
 	"github.com/dataspace-security/dssone/internal/server/pki"
+	"github.com/dataspace-security/dssone/internal/server/remediation"
 	"github.com/dataspace-security/dssone/internal/server/reportpack"
 	"github.com/dataspace-security/dssone/internal/server/reports"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
@@ -150,6 +151,8 @@ type Server struct {
 	scripts scriptState
 	// itops is IT operations (itops.go). Nil-safe through Ready.
 	itops *itops.Service
+	// remediation is discovery remediation (remediation.go, PRD 39).
+	remediation *remediation.Service
 	// remote is remote connect (remote.go). Nil-safe through Ready.
 	remote *remote.Service
 	// mail answers the Outlook add-in's on-send checks (mail_addin.go). Nil
@@ -579,6 +582,7 @@ func New(db *store.DB, opt Options) *Server {
 		s.exceptions = exceptions.New(s.db, s.sealer, s.bundles, s.log)
 	}
 	s.setupScripts()
+	s.setupRemediation()
 	s.setupRemote(opt.Remote)
 	if s.bundles != nil {
 		rec := opt.MailRecorder
@@ -1549,6 +1553,14 @@ func (s *Server) routes() {
 	// compliance owners and evidence, report-pack formats, agent security
 	// detail, approval breadth, retention extras (p8_*.go).
 	s.p8Routes()
+
+	// --- PRD 39, 40, 4/5 ---
+	// Discovery remediation, the self-service portal's requests, and
+	// insider-risk indicators (remediation.go, servicerequests.go,
+	// insiderrisk.go).
+	s.remediationRoutes()
+	s.serviceRequestRoutes()
+	s.insiderRiskRoutes()
 }
 
 // authenticated wraps a handler so it only runs with a valid principal.
