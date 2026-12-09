@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/objstore"
+	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -37,6 +38,8 @@ type DownloadGrant struct {
 	// MirrorURL is the device's site distribution point, when one is
 	// configured. Empty means the central grant is the only copy.
 	MirrorURL string `json:"mirror_url,omitempty"`
+	// Relays are the site's relay agents (feature 35), tried first.
+	Relays []protocol.RelayEndpoint `json:"relays,omitempty"`
 }
 
 // maxGrantsPerTarget is how many presigned URLs one assignment may be granted
@@ -199,6 +202,9 @@ func (s *Service) AuthorizeDownload(ctx context.Context, tenantID, deviceID uuid
 		if grant.Mode != GrantAgent {
 			grant.MirrorURL = s.siteMirror(ctx, tx, deviceID, p.SHA256)
 		}
+		// Relays serve any approved package, the vendor-addressed ones
+		// included: a gateway fetches those from the vendor URL.
+		grant.Relays = siteRelays(ctx, tx, deviceID)
 
 		// A presigned URL is a bearer capability, so the number of them one
 		// assignment may mint is capped. The conditional update is the atomic

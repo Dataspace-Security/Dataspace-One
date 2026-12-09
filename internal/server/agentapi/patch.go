@@ -261,3 +261,55 @@ func (s *Server) handlePatchContent(w http.ResponseWriter, r *http.Request) {
 		s.log.Warn("patch content stream interrupted", "err", err, "device_id", device.DeviceID)
 	}
 }
+
+// PatchRelayer serves gateway relays (feature 35). Found by type assertion on
+// whatever SetPatch was given; *patch.Service implements it.
+type PatchRelayer interface {
+	RelayObject(ctx context.Context, tenantID, relayID uuid.UUID, sha string) (string, io.ReadCloser, objstore.ObjectInfo, error)
+}
+
+// handleRelayObject: GET /api/agent/v1/patch/relay-object/{sha}. A gateway
+// relay fetching an object its site needs: a redirect to the presigned or
+// vendor URL, or the bytes.
+func (s *Server) handleRelayObject(w http.ResponseWriter, r *http.Request) {
+	device, err := tenancy.DeviceFromContext(r.Context())
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "client certificate required")
+		return
+	}
+	relayer, ok := s.patch.(PatchRelayer)
+	if s.patch == nil || !ok {
+		writeError(w, http.StatusServiceUnavailable, "patch distribution is not configured")
+		return
+	}
+	sha := r.PathValue("sha")
+	select {
+	case patchStreamSlots <- struct{}{}:
+		defer func() { <-patchStreamSlots }()
+	default:
+		w.Header().Set("Retry-After", "15")
+		writeError(w, http.StatusTooManyRequests, "the server is already streaming patches; try again shortly")
+		return
+	}
+	redirect, rc, info, err := relayer.RelayObject(r.Context(), device.TenantID, device.DeviceID, sha)
+	if err != nil {
+		s.writePatchError(w, err, device)
+		return
+	}
+	if redirect != "" {
+		w.Header().Set("Cache-Control", "no-store")
+		http.Redirect(w, r, redirect, http.StatusTemporaryRedirect)
+		return
+	}
+	defer rc.Close()
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(patchStreamTimeout))
+	h := w.Header()
+	h.Set("Content-Type", "application/octet-stream")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Cache-Control", "no-store")
+	h.Set("Content-Length", strconv.FormatInt(info.Size, 10))
+	w.WriteHeader(http.StatusOK)
+	if _, err := io.Copy(w, rc); err != nil {
+		s.log.Warn("relay object stream interrupted", "err", err, "device_id", device.DeviceID)
+	}
+}

@@ -161,6 +161,7 @@ var tenantScopedTables = []string{
 	// A site's content origin (0362). Devices there try it before the
 	// central object store.
 	"patch_distribution_points",
+	"patch_relays",
 	// The one workspace halt for new patch installs (0372).
 	"patch_install_halt",
 	// Check-in history (0373). Kept for the tenant's event window.

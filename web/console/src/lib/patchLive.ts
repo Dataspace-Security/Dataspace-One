@@ -1,4 +1,20 @@
 import { request } from "./api";
+
+/** A device serving package bytes to the other devices at its site. */
+export interface PatchRelay {
+  device_id: string;
+  hostname: string;
+  site: string;
+  port: number;
+  gateway: boolean;
+  cache_mb: number;
+  /** The address it last reported; empty until it has. */
+  address?: string;
+  /** Where peers fetch from; empty while the address is unknown. */
+  url?: string;
+  created_at?: string;
+  created_by?: string;
+}
 import type { PatchDeployment } from "./api";
 import type { PatchTone } from "./patch";
 import { severityLabel } from "./patchNeeded";
@@ -428,6 +444,15 @@ export const patchLiveApi = {
       `/api/v1/patch/distribution-points/${enc(site)}`,
       { method: "PUT", body: JSON.stringify({ base_url: baseURL }) },
     ),
+  /** Patch relays (feature 35): devices serving package bytes to their site. */
+  relays: () => request<{ relays: PatchRelay[] }>("/api/v1/patch/relays"),
+  setRelay: (deviceID: string, body: { port?: number; gateway: boolean; cache_mb?: number }) =>
+    request<PatchRelay>(`/api/v1/patch/relays/${enc(deviceID)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  removeRelay: (deviceID: string) =>
+    request<void>(`/api/v1/patch/relays/${enc(deviceID)}`, { method: "DELETE" }),
   deleteDistributionPoint: (site: string) =>
     request<void>(`/api/v1/patch/distribution-points/${enc(site)}`, {
       method: "DELETE",
