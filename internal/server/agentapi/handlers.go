@@ -256,10 +256,17 @@ type heartbeatResponse struct {
 	NetworkObserver bool `json:"network_observer,omitempty"`
 }
 
-// HeartbeatInterval is the check-in interval agents are asked to use. Three
-// minutes: about 560 check-ins a second at 100,000 endpoints, and three missed
-// beats (coverage.GapMissedCheckins) are noticed within about ten minutes.
-const HeartbeatInterval = 3 * time.Minute
+// HeartbeatInterval is the check-in interval agents are asked to use. Five
+// minutes, the PRD's Part L figure: about 330 check-ins a second at 100,000
+// endpoints, each jittered by +/-20% on the agent so a fleet restarted
+// together does not stay in step. Three missed beats
+// (coverage.GapMissedCheckins) are still noticed within about twenty minutes.
+//
+// The heartbeat no longer carries anything that has to arrive faster than
+// this: policy comes on the /policy long-poll and the kill switch on the
+// /commands long-poll as well as here, so lengthening the beat costs only how
+// soon a silent machine is noticed (docs/SLO.md).
+const HeartbeatInterval = 5 * time.Minute
 
 func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	device, err := tenancy.DeviceFromContext(r.Context())
