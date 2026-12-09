@@ -91,7 +91,7 @@ type SyncRequest struct {
 	LenientTickets bool `json:"lenient_tickets,omitempty"`
 	// NICs and Source: Wake-on-LAN addresses and the nearest-source
 	// measurement (distribution.go).
-	NICs   []protocol.PatchNIC           `json:"nics,omitempty"`
+	NICs   []protocol.PatchNIC          `json:"nics,omitempty"`
 	Source *protocol.PatchSourceMeasure `json:"source,omitempty"`
 }
 
