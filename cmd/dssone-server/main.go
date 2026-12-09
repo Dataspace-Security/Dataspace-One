@@ -1849,8 +1849,42 @@ func kmsSealer(slot keySlot, reg *metrics.Registry) (pki.Sealer, error) {
 			return nil, fmt.Errorf("%s: %w", slot.kms, err)
 		}
 		wrapper = client
+	case "azure":
+		// Azure Key Vault, or a Managed HSM at *.managedhsm.azure.net: the
+		// KEK stays in the vault's HSM; ADDR is the vault URL.
+		client, err := kms.NewAzure(kms.AzureConfig{
+			VaultURL:         env("_ADDR"),
+			Key:              env("_KEY"),
+			KeyVersion:       env("_KEY_VERSION"),
+			TenantID:         env("_AZURE_TENANT_ID"),
+			ClientID:         env("_AZURE_CLIENT_ID"),
+			ClientSecret:     env("_AZURE_CLIENT_SECRET"),
+			ClientSecretFile: env("_AZURE_CLIENT_SECRET_FILE"),
+			TokenFile:        env("_TOKEN_FILE"),
+			AuthorityHost:    env("_AZURE_AUTHORITY_HOST"),
+			Timeout:          timeout,
+			Metrics:          reg,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", slot.kms, err)
+		}
+		wrapper = client
+	case "gcp":
+		// Google Cloud KMS; a key with protection level HSM is Cloud HSM.
+		client, err := kms.NewGCP(kms.GCPConfig{
+			KeyName:         env("_KEY"),
+			CredentialsFile: env("_GCP_CREDENTIALS_FILE"),
+			TokenFile:       env("_TOKEN_FILE"),
+			Endpoint:        env("_ENDPOINT"),
+			Timeout:         timeout,
+			Metrics:         reg,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", slot.kms, err)
+		}
+		wrapper = client
 	default:
-		return nil, fmt.Errorf("%s_BACKEND %q is not supported (vault, aws)", slot.kms, backend)
+		return nil, fmt.Errorf("%s_BACKEND %q is not supported (vault, aws, azure, gcp)", slot.kms, backend)
 	}
 	return pki.NewEnvelopeSealer(wrapper)
 }
