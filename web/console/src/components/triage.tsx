@@ -305,8 +305,17 @@ export function EvidencePanel({
               className="size-1.5 shrink-0 rounded-full bg-current"
               aria-hidden="true"
             />
-            {item.detector} {item.redacted}
+            {item.detector} {item.redacted ?? ""}
             {item.count > 1 ? ` ×${item.count}` : ""}
+            {item.content_sha256 ? (
+              <span
+                className="font-mono text-muted-foreground"
+                title={`SHA-256 of the file inspected: ${item.content_sha256}`}
+              >
+                {" "}
+                file {item.content_sha256.slice(0, 12)}…
+              </span>
+            ) : null}
           </Badge>
         ))}
       </span>

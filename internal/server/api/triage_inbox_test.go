@@ -599,7 +599,7 @@ func TestEscalationStateFollowsThePseudonymRule(t *testing.T) {
 	}
 
 	// No manager yet: the reason names the subject.
-	f.pseudonymsOn(t)
+	f.pseudonymsOnOnePerson(t)
 	pseudonym := f.incidentRow(t, "token-a-analyst", id)["user_ref"].(string)
 	for _, token := range []string{"token-a", "token-a-analyst", "token-a-auditor"} {
 		st := state(token)

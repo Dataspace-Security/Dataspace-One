@@ -835,7 +835,7 @@ describe("documentProblems mirrors the server's validate()", () => {
     ).toMatch(/not available yet/);
     expect(
       documentProblems(withChannels(["usb"], { captureEvidence: "all" }))[0],
-    ).toMatch(/none or redacted/);
+    ).toMatch(/none, hash or redacted/);
     expect(
       documentProblems(withChannels(["usb"], { captureEvidence: "none" })),
     ).toEqual([]);

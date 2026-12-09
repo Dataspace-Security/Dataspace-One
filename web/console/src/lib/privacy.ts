@@ -4,9 +4,13 @@ import { request } from "./api";
  * Employee privacy settings, coaching notes and the employee
  * false-positive count.
  *
- * - Pseudonyms: off by default. While on, lists show "User 7F3A2C" until an
- *   analyst opens or assigns the case (audited as a reveal). Only an owner
- *   switches them, because turning them off shows every analyst every name.
+ * - Pseudonyms: off by default. While on, lists show "User 7F3A2C" in place
+ *   of the person. Only an owner switches them, because turning them off
+ *   shows every analyst every name.
+ * - Four-eyes reveal (PRD 38): while pseudonyms are on, seeing who a case is
+ *   about needs one member to ask, with a reason, and a different member to
+ *   approve; the name then shows for the reveal window. On by default; an
+ *   owner can switch it off, and then opening a case shows the name.
  * - Coaching: the short "why this matters" notes a block or warn message
  *   links to, in English and Hindi. Shown on the device from text the agent
  *   carries; nothing is fetched to read one. The workspace can switch them
@@ -21,9 +25,96 @@ export interface PrivacySettings {
   /** False when the deployment has no key-encryption key to seal the
    *  pseudonym key with; the switch cannot be turned on. */
   pseudonyms_available: boolean;
-  /** The caller sees real names whatever the setting (people.identify). */
+  /** The caller holds people.identify. Under four-eyes it shows nothing. */
   may_identify: boolean;
+  /** A name is shown only after a second person approves a request. */
+  reveal_requires_approval: boolean;
+  /** How long an approved reveal shows the name, in hours (1 to 168). */
+  reveal_window_hours: number;
   updated_at?: string;
+}
+
+export type RevealStatus =
+  "pending" | "approved" | "denied" | "cancelled" | "expired";
+
+export interface RevealRequest {
+  id: string;
+  incident_id: string;
+  requested_by: string;
+  requested_by_email?: string;
+  reason: string;
+  requested_at: string;
+  expires_at: string;
+  status: RevealStatus;
+  decided_by?: string;
+  decided_by_email?: string;
+  decided_at?: string;
+  decision_note?: string;
+  reveal_until?: string;
+  /** The caller asked. */
+  mine: boolean;
+  /** The caller may approve or deny it: a different person, signed in. */
+  can_decide: boolean;
+}
+
+/** One weekly period the agents do not watch, in device-local time. */
+export interface MonitoringWindow {
+  /** "mon".."sun"; none means every day. */
+  days?: string[];
+  /** "HH:MM", 24-hour. */
+  start: string;
+  end: string;
+}
+
+/** What the workspace's agents must not watch at all (PRD 38). */
+export interface MonitoringScope {
+  paths?: string[];
+  hosts?: string[];
+  windows?: MonitoringWindow[];
+  /** Set on save: whether the change went out in a new bundle. */
+  bundle_published?: boolean;
+}
+
+/** The DPDP employee-monitoring record, generated from the settings. */
+export interface RecordOfProcessing {
+  generated_at: string;
+  workspace: string;
+  purpose: string;
+  data_subjects: string;
+  monitoring: {
+    channels: string[];
+    every_channel: boolean;
+    enabled_policies: number;
+    managed_devices: number;
+    data_categories: string[];
+  };
+  evidence: {
+    modes: Record<string, number>;
+    ai_transcripts: boolean;
+    evidence_viewers: string[];
+  };
+  retention: {
+    event_days: number;
+    evidence_days: number;
+    incident_days: number;
+    lake_days: number;
+    is_default: boolean;
+  };
+  identity: {
+    pseudonymised: boolean;
+    reveal_needs_two_people: boolean;
+    reveal_window_hours?: number;
+    who_can_reveal: string[];
+    see_names_directly: string[];
+  };
+  exclusions: { paths: string[]; hosts: string[]; windows: MonitoringWindow[] };
+  transparency: { notice_published: boolean; contact?: string };
+}
+
+export interface IncidentReveals {
+  requires_approval: boolean;
+  reveal_window_hours: number;
+  requests: RevealRequest[];
 }
 
 export interface CoachingText {
@@ -65,7 +156,13 @@ export const privacyApi = {
   settings: () => request<PrivacySettings>("/api/v1/privacy"),
   setSettings: (
     patch: Partial<
-      Pick<PrivacySettings, "coaching_enabled" | "pseudonymise_users">
+      Pick<
+        PrivacySettings,
+        | "coaching_enabled"
+        | "pseudonymise_users"
+        | "reveal_requires_approval"
+        | "reveal_window_hours"
+      >
     >,
   ) =>
     request<PrivacySettings>("/api/v1/privacy", {
@@ -87,6 +184,39 @@ export const privacyApi = {
       `/api/v1/incidents/${encodeURIComponent(id)}/reveal`,
       { method: "POST", body: "{}" },
     ),
+  /** The case's reveal requests, and whether a reveal needs two people. */
+  revealRequests: (incidentID: string) =>
+    request<IncidentReveals>(
+      `/api/v1/incidents/${encodeURIComponent(incidentID)}/reveal-requests`,
+    ),
+  /** Asks to see who a case is about. Audited; a second person decides. */
+  requestReveal: (incidentID: string, reason: string) =>
+    request<RevealRequest>(
+      `/api/v1/incidents/${encodeURIComponent(incidentID)}/reveal-requests`,
+      { method: "POST", body: JSON.stringify({ reason }) },
+    ),
+  /** Every request in the workspace waiting for a second person. */
+  pendingReveals: () =>
+    request<{ requests: RevealRequest[] }>("/api/v1/reveal-requests"),
+  decideReveal: (id: string, approve: boolean, note = "") =>
+    request<{ request: RevealRequest; user_ref?: string }>(
+      `/api/v1/reveal-requests/${encodeURIComponent(id)}/${approve ? "approve" : "deny"}`,
+      { method: "POST", body: JSON.stringify({ note }) },
+    ),
+  cancelReveal: (id: string) =>
+    request<RevealRequest>(
+      `/api/v1/reveal-requests/${encodeURIComponent(id)}/cancel`,
+      { method: "POST", body: "{}" },
+    ),
+  monitoringExclusions: () =>
+    request<MonitoringScope>("/api/v1/privacy/monitoring-exclusions"),
+  setMonitoringExclusions: (scope: MonitoringScope) =>
+    request<MonitoringScope>("/api/v1/privacy/monitoring-exclusions", {
+      method: "PUT",
+      body: JSON.stringify(scope),
+    }),
+  recordsOfProcessing: () =>
+    request<RecordOfProcessing>("/api/v1/privacy/records-of-processing"),
   employeeReports: (days = 30) =>
     request<{ since: string; days: number; policies: PolicyEmployeeReports[] }>(
       `/api/v1/false-positive-reports/summary?days=${days}`,

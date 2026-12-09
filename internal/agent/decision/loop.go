@@ -211,6 +211,11 @@ type Result struct {
 	Applied bool
 	// Inspected is false when cheap filters skipped content inspection.
 	Inspected bool
+	// Excluded is true when the operation is outside what the workspace
+	// lets the agent watch (policy.MonitoringScope): nothing was read or
+	// decided, the verdict is Allow, and Event is empty. Nothing about it
+	// may be recorded or sent.
+	Excluded bool
 
 	// Message is what the policy author wrote for the user, and NotifyUser is
 	// whether they asked for it to be shown.
@@ -350,8 +355,40 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 }
 
 func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (Result, error) {
+	// 0. Outside the monitoring scope (PRD 38): a person's own folder, their
+	// bank, their lunch break. Checked before anything else, so the file is
+	// not opened, nothing is classified, and the result carries no event --
+	// not observed, rather than observed and then not uploaded.
+	if bundle != nil && !bundle.MonitoringExclusions.Empty() {
+		at := obs.OccurredAt
+		if at.IsZero() {
+			at = l.opt.Now()
+		}
+		paths := []string{obs.Object.Path, obs.Destination.Path}
+		if excluded, _ := bundle.MonitoringExclusions.Excludes(paths, obs.Destination.Domain, at.Local()); excluded {
+			return Result{Verdict: policy.Allow, Excluded: true}, nil
+		}
+	}
+
 	// 1. Cheap filters, before anything is read from disk.
 	if l.shouldSkip(obs) {
+		// A file skipped for having nothing worth reading (an .exe, a
+		// video) is exactly what a true-type rule is about: "no programs to
+		// USB" must see the program. When a policy asks, the first bytes are
+		// read -- the type, never the content -- and policy decides on that.
+		// Only a skip for the extension: an empty file has no type, and the
+		// agent's own state is never read, whatever a policy says.
+		if bundle.NamesFile() && obs.Object.Path != "" && obs.Object.Size > 0 &&
+			obs.Operation != collector.OpDelete && obs.Operation != collector.OpWrite &&
+			len(obs.Inline) == 0 && !l.ownState(obs.Object.Path) {
+			if head, ok := readHead(obs.Object.Path); ok {
+				obs = withFileType(obs, head)
+				obs = enrich(bundle, obs)
+				found := detection.Result{Label: detection.Internal}
+				d, claims := l.evaluate(bundle, obs, found, nil, nil)
+				return l.result(obs, found, d, "", false, nil, nil, false).holding(claims), nil
+			}
+		}
 		return l.result(obs, detection.Result{Label: detection.Internal},
 			policy.Decision{Verdict: policy.Allow}, "", false, nil, nil, false), nil
 	}
@@ -382,6 +419,10 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 		return l.result(obs, detection.Result{Label: detection.Internal},
 			d, "", false, nil, nil, false).holding(claims), nil
 	}
+
+	// 2-. What the bytes are, before extraction turns a document into its
+	// text: the true type and whether the name disguises it (PRD 37).
+	obs = withFileType(obs, []byte(content))
 
 	// 2a. A document or an archive is read for its text: a spreadsheet is
 	// deflated XML, and scanned as bytes it hides every number in it.
@@ -625,7 +666,12 @@ func (l *Loop) shouldSkip(obs collector.Observation) bool {
 	}
 
 	// Never inspect our own state.
-	path := filepath.ToSlash(obs.Object.Path)
+	return l.ownState(obs.Object.Path)
+}
+
+// ownState reports whether path is inside the agent's own directories.
+func (l *Loop) ownState(path string) bool {
+	path = filepath.ToSlash(path)
 	for _, dir := range l.skipDirs {
 		if strings.Contains(path, "/"+dir+"/") {
 			return true
@@ -744,6 +790,8 @@ func (l *Loop) input(bundle *policy.Bundle, obs collector.Observation, found det
 		Datasets:      datasets,
 		Fingerprints:  fingerprints,
 		SourceDomains: obs.Object.SourceDomains,
+		TrueType:      obs.Object.TrueType,
+		Disguised:     obs.Object.Disguised,
 	}
 }
 
@@ -791,7 +839,7 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 		applied = applied && !obs.Approved
 	}
 
-	evidence := captureEvidence(verdict.Evidence, found)
+	evidence := captureEvidence(verdict.Evidence, found, hash)
 
 	explained := explain(verdict, found, datasets, fingerprints)
 	explained.topics = coachingTopics(explained, obs, len(datasets) > 0)
@@ -862,9 +910,11 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 				Process: obs.Actor.Process,
 			},
 			Object: protocol.Object{
-				Path:   obs.Object.Path,
-				Size:   obs.Object.Size,
-				SHA256: hash,
+				Path:      obs.Object.Path,
+				Size:      obs.Object.Size,
+				SHA256:    hash,
+				TrueType:  obs.Object.TrueType,
+				Disguised: obs.Object.Disguised != nil && *obs.Object.Disguised,
 			},
 			Destination: protocol.Destination{
 				Kind: obs.Destination.Kind,

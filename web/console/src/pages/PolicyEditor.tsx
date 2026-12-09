@@ -88,6 +88,8 @@ import {
   policyLabelOptions,
   MAX_REASONS,
   POLICY_CHANNELS,
+  TRUE_TYPES,
+  TRUE_TYPE_LABELS,
   POLICY_VERDICTS,
   REDACT_SAFE_CHANNELS,
   SANITIZE_SAFE_CHANNELS,
@@ -468,6 +470,11 @@ function whatSummary(
     parts.push(
       `downloaded from ${plural(state.sourceDomains.length, "site", "sites")}`,
     );
+  if (state.trueTypes.length)
+    parts.push(
+      `really ${state.trueTypes.map((t) => TRUE_TYPE_LABELS[t] ?? t).join(" or ")}`,
+    );
+  if (state.disguisedOnly) parts.push("disguised files only");
   return parts.length ? parts.join(" · ") : "Any content";
 }
 
@@ -1609,7 +1616,63 @@ function WhatStep({
         placeholder="crm.example.com, *.sharepoint.com"
         hint="Matched against where Windows and macOS record a file was downloaded from. Linux records no source, so there this never matches."
       />
+      <FileTypeControl state={state} set={set} />
     </StepCard>
+  );
+}
+
+/**
+ * What a file really is (PRD 37): the type the endpoint reads from its bytes,
+ * whatever it is called, and "only files whose name hides that type". The
+ * second is the renamed spreadsheet -- customers.xlsx sent as holiday.jpg.
+ */
+export function FileTypeControl({
+  state,
+  set,
+}: {
+  state: EditorState;
+  set: SetField;
+}) {
+  return (
+    <div className={FIELD}>
+      <span id="ptruetype-label" className={LABEL}>
+        Real file type (optional)
+      </span>
+      <div
+        className="flex flex-wrap gap-1.5"
+        role="group"
+        aria-labelledby="ptruetype-label"
+      >
+        {TRUE_TYPES.map((t) => (
+          <button
+            key={t}
+            type="button"
+            className={filterChipClass}
+            aria-pressed={state.trueTypes.includes(t)}
+            title={t}
+            onClick={() => set("trueTypes", toggle(state.trueTypes, t))}
+          >
+            {TRUE_TYPE_LABELS[t] ?? t}
+          </button>
+        ))}
+      </div>
+      <label className="mt-2 flex items-start gap-2 text-[13px]">
+        <input
+          type="checkbox"
+          checked={state.disguisedOnly}
+          onChange={(e) => set("disguisedOnly", e.target.checked)}
+        />
+        <span>
+          Only disguised files: the name says one type and the content is
+          another
+        </span>
+      </label>
+      <p className={NOTE}>
+        {state.trueTypes.length === 0 && !state.disguisedOnly
+          ? "Leave empty to match every file. The type is read from the file's first bytes on the device, so renaming a file does not change it."
+          : "Read from the file's first bytes on the device. A file whose type cannot be told matches neither choice, and devices on an agent that predates file types do not match it at all."}
+      </p>
+    </div>
   );
 }
 
@@ -2770,16 +2833,24 @@ function ThenStep({
           </label>
           <Segmented
             label="Evidence capture"
-            value={state.captureEvidence === "redacted" ? "redacted" : "none"}
+            value={
+              state.captureEvidence === "redacted" ||
+              state.captureEvidence === "hash"
+                ? state.captureEvidence
+                : "none"
+            }
             onChange={(v) => set("captureEvidence", v)}
             options={[
               { value: "none", label: "None" },
+              { value: "hash", label: "Hash only" },
               { value: "redacted", label: "Redacted" },
             ]}
           />
           <p className={NOTE}>
-            Redacted keeps masked values only. Full capture is not available: it
-            would store regulated identifiers in plaintext.
+            Hash only keeps which data types matched, how often, and a hash of
+            the file -- no part of any value. Redacted keeps masked values
+            only. Full capture is not available: it would store regulated
+            identifiers in plaintext.
           </p>
         </div>
       </StepCard>

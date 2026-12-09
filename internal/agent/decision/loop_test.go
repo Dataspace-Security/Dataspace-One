@@ -854,6 +854,42 @@ func TestCapturedEvidenceIsMaskedNotTheIdentifier(t *testing.T) {
 	}
 }
 
+// TestHashOnlyEvidenceKeepsNoPartOfAnyValue: the hash level (PRD 38) keeps
+// which detectors matched, how often, and the hash of the content -- and
+// not a mask, a suffix or any other fragment of what was found.
+func TestHashOnlyEvidenceKeepsNoPartOfAnyValue(t *testing.T) {
+	aadhaar := synthAadhaar(t)
+	loop := newLoop(captureBundle(policy.EvidenceHash))
+	path, size := writeFile(t, "customers.csv", "aadhaar: "+aadhaar)
+
+	got, err := loop.Evaluate(usbCopy(path, size))
+	if err != nil {
+		t.Fatal(err)
+	}
+	blob := string(got.Event.Evidence)
+	if blob == "" {
+		t.Fatal("a policy asked for hash evidence and none was captured")
+	}
+	if strings.Contains(blob, aadhaar[len(aadhaar)-4:]) || strings.Contains(blob, "XXXX") ||
+		strings.Contains(blob, "redacted") {
+		t.Fatalf("hash-only evidence carries part of a value: %s", blob)
+	}
+	var items []struct {
+		Detector      string `json:"detector"`
+		Count         int    `json:"count"`
+		ContentSHA256 string `json:"content_sha256"`
+	}
+	if err := json.Unmarshal(got.Event.Evidence, &items); err != nil {
+		t.Fatalf("evidence is not the documented shape: %v (%s)", err, blob)
+	}
+	if len(items) == 0 || items[0].Detector != "aadhaar" || items[0].Count != 1 {
+		t.Fatalf("evidence = %+v, want one aadhaar match", items)
+	}
+	if items[0].ContentSHA256 == "" || items[0].ContentSHA256 != got.Event.Object.SHA256 {
+		t.Errorf("content hash = %q, want the event's own %q", items[0].ContentSHA256, got.Event.Object.SHA256)
+	}
+}
+
 // TestEvidenceIsBoundedAndStable. A bulk export must not put four hundred masks
 // on the uplink, and the same file must produce the same bytes twice or the
 // server's deduplication stops working across a retry.

@@ -102,6 +102,38 @@ func (b *Bundle) Names(c Channel) bool {
 	return false
 }
 
+// NamesFile reports whether an enabled policy in b has a file condition
+// anywhere in its match. The agent reads the first bytes of a file it would
+// otherwise skip unread (a program, a video) only then.
+func (b *Bundle) NamesFile() bool {
+	if b == nil {
+		return false
+	}
+	var walk func(c Condition) bool
+	walk = func(c Condition) bool {
+		if c.File != nil {
+			return true
+		}
+		for _, sub := range c.All {
+			if walk(sub) {
+				return true
+			}
+		}
+		for _, sub := range c.Any {
+			if walk(sub) {
+				return true
+			}
+		}
+		return c.Not != nil && walk(*c.Not)
+	}
+	for _, p := range b.Policies {
+		if p.Enabled && walk(p.Match) {
+			return true
+		}
+	}
+	return false
+}
+
 // EvidenceMode controls how much of a match leaves the endpoint. Tenant-gated,
 // and surfaced in the console rather than hidden in a config file, because it is
 // the first thing a privacy reviewer asks about.
@@ -111,6 +143,16 @@ const (
 	EvidenceNone     EvidenceMode = "none"
 	EvidenceRedacted EvidenceMode = "redacted"
 	EvidenceFull     EvidenceMode = "full"
+	// EvidenceHash keeps what matched and how often, tied to the SHA-256 of
+	// the content that was inspected, and no part of any value -- not even
+	// a mask (PRD 38). It answers "which exact file, and what was in it" for
+	// a workspace that may not keep any fragment of an employee's data.
+	//
+	// The hash is of the whole inspected content, not of each matched
+	// value: an unkeyed hash of a twelve-digit identifier is undone by
+	// trying every twelve-digit number, so a per-value hash would be the
+	// identifier under another name.
+	EvidenceHash EvidenceMode = "hash"
 )
 
 // Policy is one rule. Policies are immutable once published: editing writes a
@@ -283,6 +325,31 @@ type Condition struct {
 	// for an Allow -- it exempts nothing -- and is why the field is a match
 	// node rather than a bundle-level setting such an agent would ignore.
 	Before *time.Time `json:"before,omitempty"`
+
+	// File matches what a file really is, read from its content on the
+	// endpoint rather than from its name (PRD 37). See FileSel.
+	File *FileSel `json:"file,omitempty"`
+}
+
+// FileSel matches the type the endpoint detected from a file's bytes
+// (internal/extract.TrueType), and whether the file's name claims a
+// different type -- a spreadsheet renamed to holiday.jpg.
+//
+// Both fields must hold when both are given. A file whose type the endpoint
+// could not establish (unread, or bytes no known format starts with) matches
+// neither a true_type list nor disguised: true or false, the same stance
+// ApplicationSel.Signed takes on an unverified claim. An agent built before
+// this field existed decodes the node as an empty condition, which matches
+// nothing (see Condition.Before for why that is the usual way a new
+// selector arrives).
+type FileSel struct {
+	// TrueTypes is a list of extract.TrueTypes values ("xlsx", "pdf",
+	// "exe", ...). The file's detected type must be one of them.
+	TrueTypes []string `json:"true_type,omitempty"`
+	// Disguised, when set, matches only a file whose extension names a
+	// different type from its content (true), or only one whose extension
+	// agrees or makes no claim (false).
+	Disguised *bool `json:"disguised,omitempty"`
 }
 
 // DataCondition matches on what the detection engine found.
@@ -631,6 +698,13 @@ type Bundle struct {
 	// byte-identical to before this existed. The agent passes on only an
 	// https URL (or http to the local machine, for development).
 	NoticeURL string `json:"notice_url,omitempty"`
+	// MonitoringExclusions is what the workspace told its agents not to
+	// watch at all -- folders, sites, weekly windows (PRD 38; see
+	// MonitoringScope). Today's, whatever the policy content: a publish or
+	// a restore must not wind back a privacy promise. Nil (omitted) when
+	// the workspace excludes nothing, so such a bundle is byte-identical to
+	// one cut before this field existed.
+	MonitoringExclusions *MonitoringScope `json:"monitoring_exclusions,omitempty"`
 }
 
 // CoachingSettings is Bundle.Coaching.

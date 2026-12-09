@@ -13,8 +13,8 @@
  * to removable media") could only be edited over the API.
  *
  * Now the form renders every selector the evaluator can act on (see
- * internal/policy/model.go: channel, operation, data, destination, subject,
- * device, application, and the action's modifiers), and anything else it
+ * internal/policy/model.go: channel, operation, data, file, destination,
+ * subject, device, application, and the action's modifiers), and anything else it
  * finds in a stored document -- a `not` wrapped around something other than
  * a destination, a `data` clause combining selectors, a selector the API has
  * since stopped accepting, an `exceptions` list, an action key this build
@@ -52,6 +52,95 @@ export const POLICY_CHANNELS = [
   "bluetooth",
   "messaging",
 ] as const;
+
+/**
+ * Every type the agent names from a file's bytes (internal/extract.TrueTypes),
+ * in its order. The server refuses any other word in file.true_type.
+ */
+export const TRUE_TYPES = [
+  "pdf",
+  "docx",
+  "xlsx",
+  "pptx",
+  "odf",
+  "zip",
+  "jar",
+  "apk",
+  "doc",
+  "xls",
+  "ppt",
+  "msi",
+  "ole",
+  "exe",
+  "dll",
+  "elf",
+  "macho",
+  "script",
+  "png",
+  "jpg",
+  "gif",
+  "bmp",
+  "tif",
+  "webp",
+  "gzip",
+  "7z",
+  "rar",
+  "bzip2",
+  "xz",
+  "tar",
+  "sqlite",
+  "mp3",
+  "mp4",
+  "text",
+] as const;
+
+export const TRUE_TYPE_LABELS: Record<string, string> = {
+  pdf: "PDF",
+  docx: "Word (.docx)",
+  xlsx: "Excel (.xlsx)",
+  pptx: "PowerPoint (.pptx)",
+  odf: "OpenDocument",
+  zip: "ZIP archive",
+  jar: "Java archive",
+  apk: "Android app",
+  doc: "Word 97 (.doc)",
+  xls: "Excel 97 (.xls)",
+  ppt: "PowerPoint 97 (.ppt)",
+  msi: "Windows installer",
+  ole: "Other Office (encrypted)",
+  exe: "Windows program",
+  dll: "Windows library",
+  elf: "Linux program",
+  macho: "macOS program",
+  script: "Script",
+  png: "PNG image",
+  jpg: "JPEG image",
+  gif: "GIF image",
+  bmp: "Bitmap image",
+  tif: "TIFF image",
+  webp: "WebP image",
+  gzip: "gzip",
+  "7z": "7-Zip",
+  rar: "RAR",
+  bzip2: "bzip2",
+  xz: "xz",
+  tar: "tar",
+  sqlite: "SQLite database",
+  mp3: "MP3 audio",
+  mp4: "MP4 video",
+  text: "Plain text",
+};
+
+/**
+ * "Excel (.xlsx) -- disguised: its name says another type." What the file's
+ * bytes showed on the device (PRD 37), and whether its name hid that.
+ */
+export function trueTypeSentence(trueType: string, disguised?: boolean): string {
+  const label = TRUE_TYPE_LABELS[trueType] ?? trueType;
+  return disguised
+    ? `${label} — disguised: its name says another type.`
+    : label;
+}
 
 export const CHANNEL_LABELS: Record<string, string> = {
   usb: "USB",
@@ -348,6 +437,10 @@ export interface EditorState {
   destinationAccount: "" | "personal" | "corporate";
   /** Where a file came from (Mark-of-the-Web / macOS download source). */
   sourceDomains: string[];
+  /** file.true_type: what the file's bytes show it to be (PRD 37). */
+  trueTypes: string[];
+  /** file.disguised: only files whose name claims a different type. */
+  disguisedOnly: boolean;
   /** The message in other languages, by language tag (gaps-p5 GA24). */
   translations: Record<string, string>;
   /** https link to the organisation's data-handling policy (GA24). */
@@ -456,6 +549,8 @@ export function emptyEditorState(): EditorState {
     approvedAITool: "",
     destinationAccount: "",
     sourceDomains: [],
+    trueTypes: [],
+    disguisedOnly: false,
     translations: {},
     policyLink: "",
     passthrough: emptyPassthrough(),
@@ -594,6 +689,15 @@ function formClauses(state: EditorState): Array<[string, Raw]> {
 
   if (state.sourceDomains.length) {
     out.push(["source", { data: { source_domains: state.sourceDomains } }]);
+  }
+
+  // Two clauses, not one selector with both fields: each is its own row in
+  // the form, and the evaluator ANDs them under the all either way.
+  if (state.trueTypes.length) {
+    out.push(["true_type", { file: { true_type: state.trueTypes } }]);
+  }
+  if (state.disguisedOnly) {
+    out.push(["disguised", { file: { disguised: true } }]);
   }
 
   const destination = destinationSelector(state);
@@ -974,6 +1078,27 @@ function absorb(
       state.deviceGroups = groups;
       return "device";
     }
+    case "file": {
+      if (!isObject(v)) return undefined;
+      if (keysWithin(v, ["true_type"])) {
+        const types = strings(v.true_type);
+        if (!types || types.length === 0 || used.has("true_type")) {
+          return undefined;
+        }
+        used.add("true_type");
+        state.trueTypes = types;
+        return "true_type";
+      }
+      // Only "disguised: true" has a control; "disguised: false" (honest
+      // names only) passes through unchanged.
+      if (keysWithin(v, ["disguised"]) && v.disguised === true) {
+        if (used.has("disguised")) return undefined;
+        used.add("disguised");
+        state.disguisedOnly = true;
+        return "disguised";
+      }
+      return undefined;
+    }
     case "application": {
       if (!isObject(v) || !keysWithin(v, ["processes", "agent"]) || used.has("application")) {
         return undefined;
@@ -1352,10 +1477,10 @@ export function stepProblems(
       "then",
       "Full evidence capture is not available yet: it would store regulated identifiers in plaintext. Use redacted, which keeps masked values only.",
     );
-  } else if (!["", "none", "redacted"].includes(state.captureEvidence)) {
+  } else if (!["", "none", "hash", "redacted"].includes(state.captureEvidence)) {
     add(
       "then",
-      `Evidence capture must be none or redacted, not "${state.captureEvidence}".`,
+      `Evidence capture must be none, hash or redacted, not "${state.captureEvidence}".`,
     );
   }
   if (

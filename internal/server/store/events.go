@@ -34,6 +34,10 @@ type IncomingEvent struct {
 	ObjectSize   int64
 	ObjectSHA256 string
 	DetectedType string
+	// TrueType and Disguised: what the file's bytes show it to be, and
+	// whether its name claims otherwise (PRD 37, 0440).
+	TrueType  string
+	Disguised bool
 
 	DestinationKind   string
 	DestinationDetail string
@@ -212,7 +216,8 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 				destination_vid, destination_pid, approved, user_applied, fingerprints,
 				redacted, sanitized, bundle_version, unverified_mailbox, destination_account,
 				answered_by_timeout, print_stamped, quarantine_id, quarantine_error, encrypted_as, encrypt_error,
-				envelope_schema, correlation_id, severity, source_component, os, os_version, provenance)
+				envelope_schema, correlation_id, severity, source_component, os, os_version, provenance,
+				true_type, disguised)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
 			        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32,
 			        $33, $34,
@@ -222,7 +227,8 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			        $44, $45, $46, $47,
 			        coalesce($48::text, (select nullif(os, '') from devices where id = $4)),
 			        coalesce($49::text, (select nullif(os_version, '') from devices where id = $4)),
-			        coalesce($50::text, 'observed'))
+			        coalesce($50::text, 'observed'),
+			        $51, $52)
 			on conflict (tenant_id, event_id, occurred_at) do nothing
 			returning id, coalesce(bundle_version, 0)`,
 			eventUUID, tenantID, ev.EventID, ev.DeviceID, ev.OccurredAt, ev.Channel, ev.Operation,
@@ -240,6 +246,7 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			int16(min(max(ev.EnvelopeSchema, 0), 32767)), nullable(ev.CorrelationID),
 			nullable(ev.Severity), nullable(ev.SourceComponent),
 			nullable(ev.OS), nullable(ev.OSVersion), nullable(ev.Provenance),
+			nullable(ev.TrueType), ev.Disguised,
 		).Scan(&res.EventUUID, &ev.BundleVersion)
 
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -464,6 +471,10 @@ type Event struct {
 	// DetectedType is set when the file was not read. The only value the
 	// agent writes is extract.ImageNotRead. Empty for a file that was read.
 	DetectedType string `json:"detected_type,omitempty"`
+	// TrueType is what the file's bytes show it to be, whatever its name;
+	// Disguised says the name claims a different type (PRD 37).
+	TrueType  string `json:"true_type,omitempty"`
+	Disguised bool   `json:"disguised,omitempty"`
 	// Redacted and Sanitized say whether a redact_content or
 	// sanitize_attachment action actually rewrote the content that left the
 	// endpoint, not merely that the policy asked for it -- see
@@ -631,7 +642,8 @@ const eventColumns = `id, event_id, device_id, incident_id, occurred_at, receive
 	       coalesce(source_component, ''), coalesce(os, ''), coalesce(os_version, ''),
 	       provenance, coalesce(agent_version, ''),
 	       case when correlation_id is null then 0
-	            else (select count(*) from events c where c.correlation_id = events.correlation_id) end`
+	            else (select count(*) from events c where c.correlation_id = events.correlation_id) end,
+	       coalesce(true_type, ''), disguised`
 
 func scanEvent(rows pgx.Row) (Event, error) {
 	var e Event
@@ -646,7 +658,7 @@ func scanEvent(rows pgx.Row) (Event, error) {
 		&e.AnsweredByTimeout, &e.DetectedType, &e.PrintStamped, &e.QuarantineID, &e.QuarantineError,
 		&e.EncryptedAs, &e.EncryptError,
 		&e.EnvelopeSchema, &e.CorrelationID, &e.Severity, &e.SourceComponent, &e.OS, &e.OSVersion,
-		&e.Provenance, &e.AgentVersion, &e.CorrelatedCount)
+		&e.Provenance, &e.AgentVersion, &e.CorrelatedCount, &e.TrueType, &e.Disguised)
 	return e, err
 }
 

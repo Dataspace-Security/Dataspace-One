@@ -272,12 +272,23 @@ func findSubjectExtrasTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, ide
 	}
 	capped(len(rec.IncidentTags), "incident_tags")
 
+	// Both kinds of reveal: one analyst opening a case (0104), and a
+	// four-eyes reveal approved by a second person (0441), dated when it
+	// was approved and attributed to the approver.
 	rows, err = tx.Query(ctx, `
-		select i.id, i.identity_revealed_at, coalesce(u.email, '')
-		from incidents i
-		left join users u on u.id = i.identity_revealed_by
-		where i.user_ref = $1 and i.identity_revealed_at is not null
-		order by i.identity_revealed_at desc
+		select id, revealed_at, email from (
+			select i.id, i.identity_revealed_at as revealed_at, coalesce(u.email, '') as email
+			from incidents i
+			left join users u on u.id = i.identity_revealed_by
+			where i.user_ref = $1 and i.identity_revealed_at is not null
+			union all
+			select i.id, r.decided_at, coalesce(u.email, '')
+			from identity_reveal_requests r
+			join incidents i on i.tenant_id = r.tenant_id and i.id = r.incident_id
+			left join users u on u.id = r.decided_by
+			where i.user_ref = $1 and r.status = 'approved'
+		) reveals
+		order by revealed_at desc
 		limit $2`, identifier, subjectPageSize)
 	if err != nil {
 		return fmt.Errorf("find pseudonym reveals: %w", err)
