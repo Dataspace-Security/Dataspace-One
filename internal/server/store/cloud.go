@@ -74,23 +74,22 @@ func (db *DB) DeleteCloudSource(ctx context.Context, tenantID uuid.UUID) error {
 	})
 }
 
-// ReplaceCloudNames stores a successful read.
-func (db *DB) ReplaceCloudNames(ctx context.Context, tenantID uuid.UUID, at time.Time, names []string) error {
+// ReplaceCloudNames stores a successful read. The previous ones are removed.
+// connectedAt is the connection the read was made on: a source disconnected
+// or replaced while the read ran (a paged read can take a while) refuses the
+// write with ErrNamesConnectionChanged, so nothing outlives its connection.
+func (db *DB) ReplaceCloudNames(ctx context.Context, tenantID uuid.UUID, connectedAt, at time.Time, names []string) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `delete from cloud_names where tenant_id = $1`, tenantID); err != nil {
+		tag, err := tx.Exec(ctx, `
+			update cloud_source set last_read_at = $3, last_error = '', read_count = $4
+			where tenant_id = $1 and connected_at = $2`, tenantID, connectedAt, at, len(names))
+		if err != nil {
 			return err
 		}
-		for _, name := range names {
-			if _, err := tx.Exec(ctx, `
-				insert into cloud_names (tenant_id, name, read_at) values ($1, $2, $3)`,
-				tenantID, name, at); err != nil {
-				return err
-			}
+		if tag.RowsAffected() == 0 {
+			return ErrNamesConnectionChanged
 		}
-		_, err := tx.Exec(ctx, `
-			update cloud_source set last_read_at = $2, last_error = '', read_count = $3
-			where tenant_id = $1`, tenantID, at, len(names))
-		return err
+		return replaceNames(ctx, tx, "cloud_names", tenantID, at, names)
 	})
 }
 

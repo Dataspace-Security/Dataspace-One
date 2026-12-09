@@ -73,7 +73,37 @@ const (
 	// within minutes, long before GapSilent: an agent killed, uninstalled
 	// without the code, or cut off from the server (0405).
 	GapMissedCheckins = "missed_checkins"
+	// The device's decisions where someone waits -- a file write the shim
+	// holds, a browser upload -- are slow: the 95th percentile is over the
+	// PRD's 100 ms (info) or over half a second, which people feel (warning).
+	GapSlowDecisions = "slow_decisions"
 )
+
+// Decision-latency thresholds for GapSlowDecisions, and the fewest samples
+// a percentile is trusted on.
+const (
+	DecisionTargetMs  = 100
+	DecisionSlowMs    = 500
+	decisionMinSample = 50
+)
+
+// slowDecisionsGap is GapSlowDecisions for a device's reported p95, or nil.
+func slowDecisionsGap(d store.DeviceCoverage) *Gap {
+	if d.DecisionSamples < decisionMinSample || d.DecisionP95Ms <= DecisionTargetMs {
+		return nil
+	}
+	g := Gap{
+		Kind: GapSlowDecisions, Severity: SeverityInfo,
+		Title:  fmt.Sprintf("Blocking decisions take %d ms (95th percentile)", d.DecisionP95Ms),
+		Detail: fmt.Sprintf("Over the last %d decisions someone waited on, 1 in 20 took longer than %d ms; the target is under %d ms.", d.DecisionSamples, d.DecisionP95Ms, DecisionTargetMs),
+		Fix:    "Usually large files, many detectors or a slow disk. Check the machine's load, and whether a policy inspects channels it does not need to.",
+	}
+	if d.DecisionP95Ms > DecisionSlowMs {
+		g.Severity = "warning"
+		g.Detail += " At this speed people notice the wait when saving or uploading."
+	}
+	return &g
+}
 
 // MissedBeats is how many check-ins a device may miss before
 // GapMissedCheckins, and missedGrace the allowance on top for a slow network
@@ -138,7 +168,7 @@ const SeverityInfo = "info"
 // Kinds lists every gap kind in the order they are shown.
 var Kinds = []string{
 	GapSilent, GapMissedCheckins, GapIdentityCopied, GapNoPolicies, GapCannotBlock, GapPlatformCannotBlock,
-	GapInsecure, GapContentRejected, GapUncheckedActivity, GapExtension, GapUserMode, GapOCRUnavailable,
+	GapInsecure, GapContentRejected, GapUncheckedActivity, GapSlowDecisions, GapExtension, GapUserMode, GapOCRUnavailable,
 }
 
 // Actionable is the gaps that are problems, without the informational ones.
@@ -335,6 +365,9 @@ func Derive(d store.DeviceCoverage, now time.Time, opt Options) []Gap {
 	if g, ok := uncheckedGap(d); ok {
 		gaps = append(gaps, g)
 	}
+	if g := slowDecisionsGap(d); g != nil {
+		gaps = append(gaps, *g)
+	}
 	if !d.ExtensionOK {
 		if g, ok := extensionGap(d); ok {
 			gaps = append(gaps, g)
@@ -523,6 +556,8 @@ func Label(kind string) string {
 		return "identity copied to another machine"
 	case GapMissedCheckins:
 		return "missed check-ins"
+	case GapSlowDecisions:
+		return "slow blocking decisions"
 	}
 	return kind
 }

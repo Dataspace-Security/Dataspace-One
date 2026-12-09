@@ -132,19 +132,19 @@ func (s *Server) handleReadIndexed(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
-	body, err := (&indexed.Client{Reach: s.siemReach}).Get(r.Context(), rawURL, string(token))
+	// Every page, up to namepage.MaxNames entries; a failed page fails the
+	// read and what was stored stays as it was.
+	names, err := (&indexed.Client{Reach: s.siemReach}).ReadAll(r.Context(), rawURL, string(token))
 	if err != nil {
-		_ = s.db.NoteIndexedRead(r.Context(), p.TenantID, "the read failed")
-		writeError(w, r, http.StatusBadGateway, "the read failed")
+		msg := readFailure(err)
+		_ = s.db.NoteIndexedRead(r.Context(), p.TenantID, msg)
+		writeError(w, r, http.StatusBadGateway, msg)
 		return
 	}
-	names, err := indexed.ParseNames(body)
-	if err != nil {
-		_ = s.db.NoteIndexedRead(r.Context(), p.TenantID, err.Error())
-		writeError(w, r, http.StatusBadGateway, err.Error())
+	if err := s.db.ReplaceIndexedNames(r.Context(), p.TenantID, conn.ConnectedAt, time.Now().UTC(), names); errors.Is(err, store.ErrNamesConnectionChanged) {
+		writeError(w, r, http.StatusConflict, "the indexed-repository connection changed during the read; try again")
 		return
-	}
-	if err := s.db.ReplaceIndexedNames(r.Context(), p.TenantID, time.Now().UTC(), names); err != nil {
+	} else if err != nil {
 		s.fail(w, r, err)
 		return
 	}

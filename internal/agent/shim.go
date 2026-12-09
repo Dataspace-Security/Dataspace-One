@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/browser"
 	"github.com/dataspace-security/dssone/internal/agent/collector"
@@ -83,7 +84,9 @@ func (d shimDecider) Evaluate(ctx context.Context, obs collector.Observation) (v
 // Spooling failure is logged and swallowed. Failing to record a block is bad;
 // failing to answer the thing that is holding a user's click is worse.
 func (a *Agent) decideAndRecord(ctx context.Context, obs collector.Observation, what string) (decision.Result, error) {
+	started := time.Now()
 	result, err := a.loop.Evaluate(obs)
+	a.decideTimes.add(time.Since(started))
 	if err != nil {
 		return decision.Result{}, err
 	}
@@ -128,7 +131,9 @@ type browserDecider struct{ a *Agent }
 // reaches here, if it has been resolved at all. Either way: one operation,
 // one event, whichever way it was decided, and none while it still is not.
 func (d browserDecider) Evaluate(ctx context.Context, obs collector.Observation) (browser.Result, error) {
+	started := time.Now()
 	result, err := d.a.loop.Evaluate(obs)
+	d.a.decideTimes.add(time.Since(started))
 	if err != nil {
 		return browser.Result{}, err
 	}

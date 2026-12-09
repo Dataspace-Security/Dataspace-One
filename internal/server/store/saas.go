@@ -74,17 +74,7 @@ func (db *DB) ReplaceSaaSNames(ctx context.Context, tenantID uuid.UUID, connecte
 		if tag.RowsAffected() == 0 {
 			return ErrNamesConnectionChanged
 		}
-		if _, err := tx.Exec(ctx, `delete from saas_names where tenant_id = $1`, tenantID); err != nil {
-			return err
-		}
-		for _, name := range names {
-			if _, err := tx.Exec(ctx, `
-				insert into saas_names (tenant_id, name, read_at) values ($1, $2, $3)`,
-				tenantID, name, at); err != nil {
-				return err
-			}
-		}
-		return nil
+		return replaceNames(ctx, tx, "saas_names", tenantID, at, names)
 	})
 }
 

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"runtime"
 	"strings"
@@ -114,10 +115,19 @@ func (a *Agent) sayGoodbye(reason string) {
 	defer cancel()
 	beat := a.heartbeat()
 	beat.Departing = reason
+	// EventsDropped is a delta the server adds up, cleared here only once a
+	// beat carrying it is acknowledged. Before a sleep the agent keeps
+	// running, and the first beat after waking reports the same delta -- so
+	// a sleep goodbye carries none. When the process is ending (shutdown,
+	// stop) this is the last chance to report it, and it is committed below.
+	if reason == protocol.DepartSleep {
+		beat.Health.EventsDropped = 0
+	}
 	if _, err := a.api().Heartbeat(ctx, beat); err != nil {
 		a.log.Debug("goodbye heartbeat not delivered", "reason", reason, "err", err)
 		return
 	}
+	a.spool.CommitOverflow(beat.Health.EventsDropped)
 	a.log.Info("told the control plane this machine is going quiet", "reason", reason)
 }
 
@@ -191,12 +201,25 @@ func announcesDeparture(powerEvents bool, userMode bool) bool {
 	case "windows":
 		return powerEvents
 	case "linux":
+		// Without systemd a shutdown cannot be told from a stop (stopReason),
+		// so this machine cannot promise a goodbye: a container, or a
+		// minimal VM, stays on the silent threshold.
+		if !systemdRunning() {
+			return false
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		return !patchengine.HasBattery(ctx)
 	default:
 		return false
 	}
+}
+
+// systemdRunning reports whether systemd is the init system: it creates
+// /run/systemd/system at boot (sd_booted(3)).
+func systemdRunning() bool {
+	fi, err := os.Stat("/run/systemd/system")
+	return err == nil && fi.IsDir()
 }
 
 // stopReason is why the agent is stopping when the service manager did not
@@ -206,6 +229,12 @@ func announcesDeparture(powerEvents bool, userMode bool) bool {
 func stopReason() string {
 	switch runtime.GOOS {
 	case "linux":
+		if !systemdRunning() {
+			// A container being deleted, or an init that cannot say: a
+			// wrong "stopped" would raise a critical gap for a machine that
+			// simply went away.
+			return ""
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 		out, _ := exec.CommandContext(ctx, "systemctl", "is-system-running").Output()

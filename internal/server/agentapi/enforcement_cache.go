@@ -54,3 +54,20 @@ func (s *Server) enforcementSwitch(ctx context.Context, tenantID uuid.UUID) *pro
 	c.mu.Unlock()
 	return &sw
 }
+
+// SetHeartbeatInterval sets the check-in interval sent to agents on every
+// heartbeat answer. Zero restores HeartbeatInterval; a negative value sends
+// none, leaving each agent on its own configured interval (tests that drive
+// agents at sub-second beats, or a deployment that manages it locally).
+func (s *Server) SetHeartbeatInterval(d time.Duration) { s.heartbeatEvery = d }
+
+func (s *Server) heartbeatSeconds() int {
+	switch {
+	case s.heartbeatEvery < 0:
+		return 0
+	case s.heartbeatEvery > 0:
+		return int(s.heartbeatEvery / time.Second)
+	default:
+		return int(HeartbeatInterval / time.Second)
+	}
+}

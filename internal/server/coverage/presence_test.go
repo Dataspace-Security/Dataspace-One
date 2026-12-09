@@ -70,3 +70,37 @@ func TestMissedCheckinsTellsAKilledAgentFromAClosedLaptop(t *testing.T) {
 		t.Fatalf("silent device: %+v", gaps)
 	}
 }
+
+// The PRD's p95 target: over 100 ms is shown (info, never alerted), over
+// 500 ms is a warning; too few samples say nothing.
+func TestSlowDecisionsFollowsTheTarget(t *testing.T) {
+	now := time.Now()
+	seen := now.Add(-time.Minute)
+	base := store.DeviceCoverage{LastSeenAt: &seen, HealthReportedAt: &seen, ExtensionOK: true,
+		EnrolledAt: now.Add(-time.Hour), DecisionSamples: 200}
+	gapOf := func(d store.DeviceCoverage) *Gap {
+		for _, g := range Derive(d, now, Options{}) {
+			if g.Kind == GapSlowDecisions {
+				return &g
+			}
+		}
+		return nil
+	}
+	d := base
+	d.DecisionP95Ms = 40
+	if g := gapOf(d); g != nil {
+		t.Fatalf("40 ms: %+v", g)
+	}
+	d.DecisionP95Ms = 180
+	if g := gapOf(d); g == nil || g.Severity != SeverityInfo || len(Actionable([]Gap{*g})) != 0 {
+		t.Fatalf("180 ms: %+v", g)
+	}
+	d.DecisionP95Ms = 900
+	if g := gapOf(d); g == nil || g.Severity != "warning" {
+		t.Fatalf("900 ms: %+v", g)
+	}
+	d.DecisionSamples = 10
+	if g := gapOf(d); g != nil {
+		t.Fatalf("10 samples: %+v", g)
+	}
+}

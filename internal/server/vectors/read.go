@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/namepage"
 	"github.com/dataspace-security/dssone/internal/server/siem"
 )
 
@@ -46,7 +47,7 @@ func Allow(raw string) error {
 	if strings.Contains(lower, "embed") || strings.Contains(lower, "query") || strings.Contains(lower, "delete") || strings.Contains(lower, "content") {
 		return errors.New("vectors: not an index-name read")
 	}
-	if u.Path == "/v1/vector-indexes" && u.RawQuery == "limit=100" {
+	if u.Path == "/v1/vector-indexes" && pagedQuery(u.RawQuery) {
 		return nil
 	}
 	return errors.New("vectors: not an index-name read")
@@ -107,29 +108,68 @@ func (c *Client) Get(ctx context.Context, rawURL, token string) ([]byte, error) 
 	return body, nil
 }
 
-// ParseNames reads index names. A vector is not a field, so it is not kept.
-func ParseNames(body []byte) ([]string, error) {
+// pagedQuery is the first page's query, or a later page's: limit=100 and,
+// after the first, one cursor the previous page returned.
+func pagedQuery(raw string) bool {
+	if raw == "limit=100" {
+		return true
+	}
+	q, err := url.ParseQuery(raw)
+	if err != nil || len(q) != 2 || q.Get("limit") != "100" || len(q["limit"]) != 1 || len(q["cursor"]) != 1 {
+		return false
+	}
+	return namepage.CleanCursor(q.Get("cursor"))
+}
+
+// pageURL is the first-page URL with a cursor. Same host, same path: the
+// remote chooses only the cursor, never where the next request goes.
+func pageURL(first, cursor string) (string, error) {
+	u, err := url.Parse(first)
+	if err != nil {
+		return "", err
+	}
+	if cursor != "" {
+		u.RawQuery = url.Values{"limit": {"100"}, "cursor": {cursor}}.Encode()
+	}
+	return u.String(), nil
+}
+
+// ParsePage reads one page: its names and the cursor for the next ("" at
+// the end). Only those two fields are read.
+func ParsePage(body []byte) ([]string, string, error) {
 	var page struct {
 		Names []string `json:"names"`
+		Next  string   `json:"next"`
 	}
 	if err := json.Unmarshal(body, &page); err != nil || page.Names == nil {
-		return nil, errors.New("vectors: the response was not a name list")
+		return nil, "", errors.New("vectors: the response was not a name list")
 	}
-	seen := map[string]struct{}{}
-	out := make([]string, 0, len(page.Names))
-	for _, n := range page.Names {
-		n = strings.TrimSpace(n)
-		if n == "" || len(n) > 200 || strings.ContainsAny(n, "\r\n\x00") {
-			continue
-		}
-		if _, ok := seen[n]; ok {
-			continue
-		}
-		seen[n] = struct{}{}
-		out = append(out, n)
-		if len(out) == 100 {
-			break
-		}
+	return page.Names, strings.TrimSpace(page.Next), nil
+}
+
+// ParseNames reads one page's names, cleaned.
+func ParseNames(body []byte) ([]string, error) {
+	names, _, err := ParsePage(body)
+	if err != nil {
+		return nil, err
 	}
-	return out, nil
+	return namepage.Collect(context.Background(), func(context.Context, string) ([]string, string, error) {
+		return names, "", nil
+	})
+}
+
+// ReadAll reads every page from first (ReadURL's address), up to
+// namepage.MaxNames names. Any page failing fails the read.
+func (c *Client) ReadAll(ctx context.Context, first, token string) ([]string, error) {
+	return namepage.Collect(ctx, func(ctx context.Context, cursor string) ([]string, string, error) {
+		raw, err := pageURL(first, cursor)
+		if err != nil {
+			return nil, "", err
+		}
+		body, err := c.Get(ctx, raw, token)
+		if err != nil {
+			return nil, "", err
+		}
+		return ParsePage(body)
+	})
 }

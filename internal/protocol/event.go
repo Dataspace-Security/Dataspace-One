@@ -368,6 +368,13 @@ type Health struct {
 	// minutes rather than after the tenant's silent threshold -- an agent
 	// killed or blocked from the network, not a closed laptop.
 	AnnouncesDeparture bool `json:"announces_departure,omitempty"`
+
+	// DecisionP95Ms is the 95th-percentile time of the last DecisionSamples
+	// synchronous decisions (the kernel shim and the browser, where someone
+	// waits), in milliseconds. The PRD target is under 100. Zero samples
+	// from an agent that has decided nothing since it started.
+	DecisionP95Ms   int64 `json:"decision_p95_ms,omitempty"`
+	DecisionSamples int   `json:"decision_samples,omitempty"`
 }
 
 // Departure reasons a goodbye heartbeat carries (Heartbeat.Departing).

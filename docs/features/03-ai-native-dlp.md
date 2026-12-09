@@ -99,7 +99,7 @@ remains unbuilt.
 ### Indexed repositories
 `internal/server/indexed`, migration `0385_indexed_repos.sql`, Settings → Indexed repositories.
 The workspace names a host. The only read is `GET /v1/indexed-repos?limit=100`,
-which returns `{"names":[...]}`. Up to 100 repository names are kept. File
+which returns `{"names":[...],"next":"<cursor>"}`. While `next` is set the read asks again with `&cursor=<next>` on the same path, up to 10,000 repository names; a failed page fails the whole read. File
 bytes and embeddings are not fields of that response, so they are not stored.
 A failed read keeps the previous names. This is not a Copilot or Cursor client.
 
@@ -161,7 +161,7 @@ the agent did not already record.
 ### Vector index names
 `internal/server/vectors`, migration `0389_vector_names.sql`, Settings → Vector indexes.
 The workspace names a host. The only read is `GET /v1/vector-indexes?limit=100`,
-which returns `{"names":[...]}`. Up to 100 names are kept. A vector is not a
+which returns `{"names":[...],"next":"<cursor>"}`. While `next` is set the read asks again with `&cursor=<next>` on the same path, up to 10,000 names; a failed page fails the whole read. A vector is not a
 field of that response, so it is not stored. The embedded text is not stored.
 A failed read keeps the previous names. Scanning what is inside an index is
 still not built.

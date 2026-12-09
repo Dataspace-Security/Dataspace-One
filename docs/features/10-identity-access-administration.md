@@ -568,7 +568,7 @@ switch is a 404 that changes nothing.
 ### People who are leaving
 `internal/server/hr`, migration `0382_hr_leavers.sql`, Settings → People leaving.
 The workspace names a host. The only read is `GET /v1/leavers?limit=100`, which
-returns `{"emails":[...]}`. Up to 100 addresses are kept. A failed read keeps
+returns `{"emails":[...],"next":"<cursor>"}`. While `next` is set the read asks again with `&cursor=<next>` on the same path, up to 10,000 addresses; a failed page fails the whole read. A failed read keeps
 the previous list. The token is sealed and is not returned.
 
 When an event's actor is that exact address, the risk score adds a `leaving`

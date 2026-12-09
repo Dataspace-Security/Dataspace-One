@@ -26,7 +26,8 @@ export type GapKind =
   | "ocr_unavailable"
   | "unchecked_activity"
   | "identity_copied"
-  | "missed_checkins";
+  | "missed_checkins"
+  | "slow_decisions";
 
 export interface CoverageGap {
   kind: GapKind;
@@ -192,6 +193,7 @@ const GAP_LABELS: Record<GapKind, string> = {
   unchecked_activity: "unchecked activity",
   identity_copied: "identity copied",
   missed_checkins: "missed check-ins",
+  slow_decisions: "slow decisions",
 };
 
 /** A gap kind in two or three words, for a chip or a count. */

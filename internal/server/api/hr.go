@@ -132,19 +132,19 @@ func (s *Server) handleReadHR(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, err.Error())
 		return
 	}
-	body, err := (&hr.Client{Reach: s.siemReach}).Get(r.Context(), rawURL, string(token))
+	// Every page, up to namepage.MaxNames entries; a failed page fails the
+	// read and what was stored stays as it was.
+	emails, err := (&hr.Client{Reach: s.siemReach}).ReadAll(r.Context(), rawURL, string(token))
 	if err != nil {
-		_ = s.db.NoteHRRead(r.Context(), p.TenantID, "the read failed")
-		writeError(w, r, http.StatusBadGateway, "the read failed")
+		msg := readFailure(err)
+		_ = s.db.NoteHRRead(r.Context(), p.TenantID, msg)
+		writeError(w, r, http.StatusBadGateway, msg)
 		return
 	}
-	emails, err := hr.ParseEmails(body)
-	if err != nil {
-		_ = s.db.NoteHRRead(r.Context(), p.TenantID, err.Error())
-		writeError(w, r, http.StatusBadGateway, err.Error())
+	if err := s.db.ReplaceHREmails(r.Context(), p.TenantID, conn.ConnectedAt, time.Now().UTC(), emails); errors.Is(err, store.ErrNamesConnectionChanged) {
+		writeError(w, r, http.StatusConflict, "the HR connection changed during the read; try again")
 		return
-	}
-	if err := s.db.ReplaceHREmails(r.Context(), p.TenantID, time.Now().UTC(), emails); err != nil {
+	} else if err != nil {
 		s.fail(w, r, err)
 		return
 	}

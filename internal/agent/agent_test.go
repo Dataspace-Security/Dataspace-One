@@ -124,6 +124,9 @@ func startHarnessAt(t *testing.T, grouped bool, now func() time.Time) *harness {
 	cmds := commands.New(env.DB, time.Now)
 
 	server := agentapi.New(enroll, bundles, events, cmds, env.DB, slog.New(slog.DiscardHandler), metrics.New())
+	// The agents here beat every half second; the production interval the
+	// server would hand them is three minutes.
+	server.SetHeartbeatInterval(-1)
 	excSvc := exceptions.New(env.DB, sealer, bundles, slog.New(slog.DiscardHandler))
 	server.SetExceptions(excSvc)
 

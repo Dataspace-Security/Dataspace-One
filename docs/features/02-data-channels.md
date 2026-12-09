@@ -190,14 +190,14 @@ do not see print jobs.
 ### Secret names
 `internal/server/secrets`, migration `0384_secret_names.sql`, Settings → Secret names.
 The workspace names a host. The only read is `GET /v1/secret-names?limit=100`,
-which returns `{"names":[...]}`. Up to 100 names are kept. A value is not a
+which returns `{"names":[...],"next":"<cursor>"}`. While `next` is set the read asks again with `&cursor=<next>` on the same path, up to 10,000 names; a failed page fails the whole read. A value is not a
 field of that response, so it is not stored. A failed read keeps the previous
 names. The token is sealed and is not returned. Nothing is rotated.
 
 ### Cloud location names
 `internal/server/saasloc`, migration `0390_saas_locations.sql`, Settings → Cloud locations.
 The workspace names a host. The only read is `GET /v1/saas-locations?limit=100`,
-which returns `{"names":[...]}`. Up to 100 names are kept. A file is not a
+which returns `{"names":[...],"next":"<cursor>"}`. While `next` is set the read asks again with `&cursor=<next>` on the same path, up to 10,000 names; a failed page fails the whole read. A file is not a
 field of that response, so it is not stored. A failed read keeps the previous
 names. This is not Drive, SharePoint, Salesforce, or Slack, and it does not
 read the files in a location.

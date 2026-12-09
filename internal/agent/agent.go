@@ -73,6 +73,8 @@ type Agent struct {
 	hbInterval atomic.Int64
 	beatNow    chan struct{}
 	departedAt atomic.Int64
+	// decideTimes is how long synchronous decisions took (latency.go).
+	decideTimes decisionWindow
 	// enforcementMu orders kill-switch readings (applyEnforcement).
 	enforcementMu   sync.Mutex
 	enforcementAsOf time.Time
@@ -1085,6 +1087,8 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 		update = a.updater.Status()
 	}
 
+	decisionP95, decisionSamples := a.decideTimes.p95()
+
 	hb := protocol.Heartbeat{
 		Update:        update,
 		DeviceID:      a.id.DeviceID,
@@ -1146,6 +1150,8 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 			BrowserMissed:      web.Missed,
 			IdentityCopied:     a.identityCopied,
 			HeartbeatSeconds:   int(a.heartbeatEvery() / time.Second),
+			DecisionP95Ms:      decisionP95,
+			DecisionSamples:    decisionSamples,
 			AnnouncesDeparture: a.announces,
 		},
 	}
