@@ -360,8 +360,8 @@ export function Members({
     {
       id: "auth",
       label: "Sign-in method",
-      counts: countBy(authOf, ["sso", "email_code", "invited"]),
-      valueLabels: { ...AUTH_LABEL, invited: "Not signed in yet" },
+      counts: countBy(authOf, ["sso", "email_code", "partner", "invited"]),
+      valueLabels: { ...AUTH_LABEL, partner: "Through partner", invited: "Not signed in yet" },
       appliedValues: authF,
       onToggle: toggle(setAuthF),
       onClear: () => setAuthF([]),
@@ -1342,7 +1342,9 @@ function authOf(row: MemberRow): string {
     ? "invited"
     : row.auth === "sso"
       ? "sso"
-      : "email_code";
+      : row.auth === "partner"
+        ? "partner"
+        : "email_code";
 }
 
 function Avatar({ row }: { row: MemberRow }) {
@@ -1393,6 +1395,14 @@ function MemberCell({
           {row.isYou ? (
             <span className="inline-flex h-[18px] items-center rounded-[5px] bg-muted px-1.5 text-[11px] font-medium text-foreground-secondary">
               you
+            </span>
+          ) : null}
+          {row.auth === "partner" ? (
+            <span
+              className="inline-flex h-[18px] items-center rounded-[5px] bg-muted px-1.5 text-[11px] font-medium text-foreground-secondary"
+              title="Signed in through your managed service provider. Manage or revoke under Settings, Partner access."
+            >
+              partner
             </span>
           ) : null}
         </span>
@@ -1560,7 +1570,7 @@ function AuthCell({
       ) : (
         <Mail className="size-4" aria-hidden="true" />
       )}
-      {row.auth === "sso" ? "SSO" : "Email code"}
+      {row.auth === "sso" ? "SSO" : row.auth === "partner" ? "Through partner" : "Email code"}
       {twoStep ? (
         <span
           title={twoStep.detail}
@@ -2143,7 +2153,9 @@ export function membersCsv(
         ? "Not signed in yet"
         : r.auth === "sso"
           ? "SSO"
-          : "Email code",
+          : r.auth === "partner"
+            ? "Through partner"
+            : "Email code",
       ...(twoStep
         ? [
             r.kind === "invited"

@@ -2,8 +2,8 @@
 
 Status: accepted, core delivered (migration 0411) with its console: Settings
 → Partner access for the customer, Settings → Partner customers for the
-partner. Policy templates delivered in 0412. Branding and billing metering are
-designed below and not built yet.
+partner. Policy templates delivered in 0412; branding and billing metering in
+0413.
 
 ## Context
 
@@ -77,13 +77,8 @@ context. Nothing is aggregated across customers in one query or report.
 
 - ~~Templates~~ **delivered (0412)**, see "Templates" below. Workflow
   templates (automation rules) are not: only `kind = 'policies'` exists.
-- **Branding.** Partner name and logo shown to the customer's users ("managed
-  by …"), from the partner tenant's settings.
-- **Metering for partner billing.** A daily per-customer snapshot (live
-  devices, by module) written by a sweep, exported per partner per month.
-- **Console polish.** A "managed by" banner while a partner user is signed
-  in to a customer, and a partner badge on the customer's Members page
-  (partner users show there today with "(Partner name)" in their name).
+- ~~Branding, metering, console polish~~ **delivered (0413)**, see
+  "Branding and metering" below.
 - Platform → partner → customer → *workspace*: a customer organisation with
   several workspaces maps onto device groups today; first-class workspaces
   under one customer are a separate change.
@@ -116,6 +111,27 @@ API: `/api/v1/partner/templates` (partner), `/api/v1/partner-templates`
 (customer; `/api/v1/policy-templates` is the built-in template library).
 Console: Settings → Partner customers → Policy templates (partner), and
 Settings → Partner access → Templates from your partners (customer).
+
+## Branding and metering (0413)
+
+**Branding.** A partner admin sets the name customers see, support email,
+an https support page and a phone number, and a logo. The logo is uploaded
+and served by this server: PNG or JPEG by magic bytes (never SVG, never a file
+name's say-so), at most 64 KB, served with its stored type, `nosniff` and a
+`sandbox` CSP, and only to the partner and its actively linked customers. A
+customer's browser therefore never fetches anything from the partner's hosts.
+Customers see a "Managed by" line with the support contacts; a partner's
+staff working in a customer see a banner saying so (the session reports
+`partner`), and the customer's Members page badges partner users and lists
+their sign-in as "Through partner".
+
+**Metering.** An hourly sweep reads every active link and keeps each day's
+peak per customer (devices, reporting, patch endpoints) in
+`partner_usage_daily`: a restart, or a fleet that grows in the afternoon, is
+still counted, and a reading never lowers the day. The partner's admins get a
+month per customer -- days metered, peak and average devices, device-days,
+peak patch endpoints -- as JSON or CSV; the customer's admins see the same
+figures about themselves. Revoking a link stops metering it.
 
 ## Alternatives rejected
 

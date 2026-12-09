@@ -42,6 +42,9 @@ type sessionResponse struct {
 	AccountState *tenancy.State `json:"account_state,omitempty"`
 	// BreakGlass marks a session issued through the SSO recovery code.
 	BreakGlass bool `json:"break_glass,omitempty"`
+	// Partner marks a partner user's session (PRD 45): the console shows a
+	// banner naming the partner while its staff work in this workspace.
+	Partner bool `json:"partner,omitempty"`
 	// RecoveryCodeConsumed and Next are set by POST /api/v1/auth/recovery
 	// only: the code that just signed this person in is spent, and Next
 	// says what mints another.
@@ -196,7 +199,7 @@ func (s *Server) handleGetSession(w http.ResponseWriter, r *http.Request) {
 	resp := sessionResponse{
 		UserID: p.UserID.String(), TenantID: p.TenantID.String(),
 		Email: p.Email, Role: p.Role, MayViewEvidence: p.MayViewEvidence,
-		BreakGlass: p.BreakGlass, ExpiresAt: p.SessionExpiresAt,
+		BreakGlass: p.BreakGlass, Partner: p.Partner, ExpiresAt: p.SessionExpiresAt,
 	}
 	if state, ok := tenancy.AccountStateFromContext(r.Context()); ok {
 		resp.AccountState = &state

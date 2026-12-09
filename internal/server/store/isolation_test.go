@@ -703,7 +703,7 @@ func seedTenant(t *testing.T, tenant store.Tenant, prefix string) store.Device {
 // them; they must force row-level security with a policy all the same.
 func TestPartnerTablesForceRLS(t *testing.T) {
 	conn := adminConn(t)
-	for _, name := range []string{"partner_customers", "partner_staff", "partner_staff_customers", "partner_link_codes", "partner_templates", "partner_template_versions", "customer_template_adoptions"} {
+	for _, name := range []string{"partner_customers", "partner_staff", "partner_staff_customers", "partner_link_codes", "partner_templates", "partner_template_versions", "customer_template_adoptions", "partner_branding", "partner_usage_daily"} {
 		var enabled, forced bool
 		var policies int
 		if err := conn.QueryRow(context.Background(), `

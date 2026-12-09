@@ -21,17 +21,21 @@ type Member struct {
 	// sessions count: the question is when the person was last here, not
 	// whether they still are.
 	LastSeenAt *time.Time
+	// Partner marks a partner user (0411): a partner's staff member acting
+	// inside this workspace, shown with a badge on the Members page.
+	Partner bool
 }
 
 const memberColumns = `
 	u.id, u.tenant_id, u.email, coalesce(u.display_name, ''), u.role,
 	u.may_view_evidence, u.disabled, u.is_service_account, u.removed_at,
-	(select max(s.last_seen_at) from sessions s where s.tenant_id = u.tenant_id and s.user_id = u.id)`
+	(select max(s.last_seen_at) from sessions s where s.tenant_id = u.tenant_id and s.user_id = u.id),
+	u.partner_tenant_id is not null`
 
 func scanMember(row pgx.Row) (Member, error) {
 	var m Member
 	err := row.Scan(&m.ID, &m.TenantID, &m.Email, &m.DisplayName, &m.Role,
-		&m.MayViewEvidence, &m.Disabled, &m.IsServiceAccount, &m.RemovedAt, &m.LastSeenAt)
+		&m.MayViewEvidence, &m.Disabled, &m.IsServiceAccount, &m.RemovedAt, &m.LastSeenAt, &m.Partner)
 	return m, err
 }
 

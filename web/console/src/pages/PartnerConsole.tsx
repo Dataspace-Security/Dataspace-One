@@ -12,6 +12,7 @@ import { PageHeader } from "../components/PageHeader";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
 import { PartnerTemplates } from "./PartnerTemplates";
+import { PartnerBrandingSection, PartnerUsageSection } from "./PartnerBrandingUsage";
 
 const ROLE_LABEL: Record<PartnerRole, string> = {
   partner_admin: "Partner admin",
@@ -222,6 +223,9 @@ export function PartnerConsole({
       {isStaff && (
         <PartnerTemplates canEdit={partnerAdmin} onUnauthenticated={onUnauthenticated} />
       )}
+
+      {partnerAdmin && <PartnerUsageSection onUnauthenticated={onUnauthenticated} />}
+      {partnerAdmin && <PartnerBrandingSection onUnauthenticated={onUnauthenticated} />}
 
       {isWorkspaceAdmin && <StaffSection customers={rows} onUnauthenticated={onUnauthenticated} />}
     </div>

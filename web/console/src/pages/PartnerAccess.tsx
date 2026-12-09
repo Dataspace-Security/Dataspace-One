@@ -1,5 +1,12 @@
 import { useState } from "react";
-import { api, ApiError, type PartnerLink, type PartnerMaxRole } from "../lib/api";
+import {
+  api,
+  ApiError,
+  thisMonth,
+  type PartnerLink,
+  type PartnerMaxRole,
+  type PartnerUsageMonth,
+} from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { PageHeader } from "../components/PageHeader";
 import { Notice } from "../components/ui";
@@ -31,6 +38,13 @@ export function PartnerAccess({
   const [code, setCode] = useState<{ code: string; expires_at: string } | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
+  const [usage, setUsage] = useState<{ partner: string; rows: PartnerUsageMonth[] }>();
+
+  const showUsage = (p: PartnerLink) =>
+    void api
+      .customerUsage(p.partner_id, thisMonth())
+      .then((r) => setUsage({ partner: p.partner_name, rows: r.usage }))
+      .catch((err) => setError(err instanceof ApiError ? err.message : "Could not read usage."));
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -119,7 +133,10 @@ export function PartnerAccess({
                   <td>{new Date(p.linked_at).toLocaleDateString()}</td>
                   <td>{p.linked_by}</td>
                   {canEdit && (
-                    <td className="text-right">
+                    <td className="space-x-2 text-right">
+                      <Button size="sm" variant="ghost" onClick={() => showUsage(p)}>
+                        What they meter
+                      </Button>
                       <Button size="sm" variant="outline" disabled={busy} onClick={() => revoke(p)}>
                         Revoke
                       </Button>
@@ -129,6 +146,13 @@ export function PartnerAccess({
               ))}
             </tbody>
           </table>
+        )}
+        {usage && (
+          <p className="text-sm" role="status">
+            {usage.rows[0]
+              ? `${usage.partner}, this month: ${usage.rows[0].days_metered} days metered, peak ${usage.rows[0].peak_devices} devices, ${usage.rows[0].device_days} device-days.`
+              : `${usage.partner} has metered nothing for this workspace this month.`}
+          </p>
         )}
         <p className="text-xs text-muted-foreground">
           Whatever you allow, a partner cannot invite people, create API keys, change sign-in or

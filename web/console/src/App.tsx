@@ -18,6 +18,7 @@ import { shouldOfferWelcome, welcomeOfferedKey } from "./lib/onboarding";
 import { PlanContext } from "./components/PlanNotice";
 import { RouteTransition } from "./components/RouteTransition";
 import { LicenseBanner } from "./components/LicenseBanner";
+import { ManagedByBanner } from "./components/ManagedByBanner";
 import { EmergencyBanner } from "./components/EmergencyStop";
 import {
   AccountBanner,
@@ -428,6 +429,7 @@ function Shell({
           <AccountBanner account={account} />
           <LicenseBanner />
           <EmergencyBanner onUnauthenticated={onSignedOut} />
+          <ManagedByBanner partnerSession={!!session.partner} />
 
           {/* A sibling that hides the page rather than a wrapper around it,
             so the route list below keeps its shape. */}

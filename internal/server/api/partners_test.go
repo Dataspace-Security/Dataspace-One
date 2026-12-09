@@ -110,6 +110,13 @@ func TestPartnerLinkEnterAndRevoke(t *testing.T) {
 	if rec := f.cookieReq(t, http.MethodGet, "/api/v1/devices", inA, ""); rec.Code != http.StatusOK {
 		t.Fatalf("partner read devices = %d %s", rec.Code, rec.Body)
 	}
+	if rec := f.cookieReq(t, http.MethodGet, "/api/v1/session", inA, ""); !strings.Contains(rec.Body.String(), `"partner":true`) {
+		t.Fatalf("the partner session does not say so: %s", rec.Body)
+	}
+	if rec := f.do(t, http.MethodGet, "/api/v1/users", "token-a"); !strings.Contains(rec.Body.String(), `"partner":true`) ||
+		!strings.Contains(rec.Body.String(), `"auth":"partner"`) {
+		t.Fatalf("the member list does not mark the partner user: %s", rec.Body)
+	}
 	if rec := f.cookieReq(t, http.MethodPost, "/api/v1/invitations", inA, `{"emails":["x@alpha.example"]}`); rec.Code != http.StatusForbidden {
 		t.Fatalf("partner invitation = %d", rec.Code)
 	}
