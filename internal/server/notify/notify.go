@@ -62,6 +62,10 @@ const (
 	// extension gone quiet, set to enforce with nothing to block with, silent
 	// past the tenant's limit (0098 widens the preference check).
 	DeviceCoverageGap Kind = "device.coverage_gap"
+	// DeviceUnmanagedFound is machines a discovery source named that have no
+	// agent and that nobody has seen before (PRD 33, 0409): a directory
+	// import, an MDM or cloud read, an agent's view of its network.
+	DeviceUnmanagedFound Kind = "device.unmanaged_found"
 	// AgentTamper tells administrators a device reported tampering: its
 	// config edited, its service hardening removed, or an uninstall tried
 	// without the code (0097 widens the preference check).
@@ -211,6 +215,10 @@ var Catalog = []Definition{
 	// fleet-wide one (an extension update that broke) is one email, not one
 	// per device. The console feed still gets it as it happens.
 	{Kind: DeviceCoverageGap, Label: "Device coverage gap", Note: "A device stopped being fully protected",
+		DefaultEmail: true, DefaultTiming: TimingDaily},
+	// Daily: a directory import can name hundreds at once, and the work it
+	// starts (putting the agent on them) is planned, not paged.
+	{Kind: DeviceUnmanagedFound, Label: "Machines without the agent found", Note: "A discovery source named machines that have no agent",
 		DefaultEmail: true, DefaultTiming: TimingDaily},
 	// Critical: someone interfering with the agent is a security event.
 	{Kind: AgentTamper, Label: "Agent tampering", Note: "A device's agent was altered, or someone tried to remove it without the code",

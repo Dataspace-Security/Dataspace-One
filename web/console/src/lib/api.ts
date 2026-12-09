@@ -2677,6 +2677,32 @@ export const api = {
       `/api/v1/devices/${deviceID}/mdm`,
     ),
 
+  // PRD 33: unmanaged device discovery and coverage.
+  discoveryEstate: () => request<EstateSummary>("/api/v1/discovery/estate"),
+
+  discoveredAssets: (opts: { unmanaged?: boolean; source?: string; state?: string } = {}) => {
+    const q = new URLSearchParams();
+    if (opts.unmanaged) q.set("unmanaged", "1");
+    if (opts.source) q.set("source", opts.source);
+    if (opts.state) q.set("state", opts.state);
+    const qs = q.toString();
+    return request<{ assets: DiscoveredAsset[] }>(
+      "/api/v1/discovery/assets" + (qs ? "?" + qs : ""),
+    );
+  },
+
+  importDiscovery: (csv: string, replace: boolean) =>
+    request<{ imported: number; skipped: number; new_without_agent: number }>(
+      "/api/v1/discovery/import" + (replace ? "?replace=1" : ""),
+      { method: "POST", body: csv, headers: { "Content-Type": "text/csv" } },
+    ),
+
+  setDiscoveredState: (id: string, state: DiscoveredState, reason = "") =>
+    request<{ updated: number }>(
+      `/api/v1/discovery/assets/${encodeURIComponent(id)}/state`,
+      { method: "POST", body: JSON.stringify({ state, reason }) },
+    ),
+
   mdmConnection: () =>
     request<{
       connected: boolean;
@@ -5953,4 +5979,47 @@ export interface WebhookAttemptResponse {
   status: number;
   error?: string;
   delivery: WebhookDelivery;
+}
+
+/* --- PRD 33: discovery (internal/server/discovery, store/discovered.go) --- */
+
+export type DiscoveredState = "new" | "deploy_requested" | "dismissed";
+
+export interface EstateCounts {
+  known: number;
+  protected: number;
+  unhealthy: number;
+  no_agent: number;
+  deploy_requested: number;
+  coverage_percent: number;
+  protected_percent: number;
+}
+
+export interface EstateSlice extends EstateCounts {
+  name: string;
+}
+
+export interface EstateSummary {
+  total: EstateCounts;
+  by_os: EstateSlice[];
+  by_department: EstateSlice[];
+  by_location: EstateSlice[];
+}
+
+export interface DiscoveredAsset {
+  id: string;
+  source: string;
+  source_ref: string;
+  hostname: string;
+  host_key: string;
+  os: string;
+  ip_address?: string;
+  mac_address?: string;
+  department?: string;
+  location?: string;
+  first_seen_at: string;
+  last_seen_at: string;
+  state: DiscoveredState;
+  state_reason?: string;
+  matched_device_id?: string;
 }

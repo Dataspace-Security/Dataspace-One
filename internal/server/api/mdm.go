@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"github.com/dataspace-security/dssone/internal/server/discovery"
 	"net/http"
 	"strings"
 	"time"
@@ -193,6 +194,13 @@ func (s *Server) handleReadMDM(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// PRD 33: every host the MDM named joins the estate, matched or not, so
+	// the coverage figures count the MDM's machines once with the others.
+	found := make([]discovery.Asset, 0, len(postures))
+	for _, post := range postures {
+		found = append(found, discovery.Asset{Hostname: post.Hostname, OS: post.OSVersion})
+	}
+	s.recordDiscovered(r, p.TenantID, conn.Kind, found, true)
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"read": len(postures), "matched": len(matches), "unmanaged": len(unmanaged),
 	})
