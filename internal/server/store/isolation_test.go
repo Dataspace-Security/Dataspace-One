@@ -162,6 +162,7 @@ var tenantScopedTables = []string{
 	// central object store.
 	"patch_distribution_points",
 	"patch_relays",
+	"patch_peer_sharing",
 	// The one workspace halt for new patch installs (0372).
 	"patch_install_halt",
 	// Check-in history (0373). Kept for the tenant's event window.

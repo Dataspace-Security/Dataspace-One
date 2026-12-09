@@ -118,6 +118,9 @@ type RelaySettings struct {
 	Gateway bool `json:"gateway,omitempty"`
 	// CacheMB bounds the bytes kept; the oldest objects go first.
 	CacheMB int `json:"cache_mb"`
+	// Peer: this is device-to-device sharing at the device's site (0429),
+	// not a designated relay. The device serves what it has downloaded.
+	Peer bool `json:"peer,omitempty"`
 }
 
 // App-control modes.

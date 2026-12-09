@@ -329,6 +329,9 @@ gosec -quiet -severity medium -confidence high -exclude=G304 -exclude-dir=e2e -e
    through the gateway.
 4. Remove the relay: its cache folder is deleted and devices go back to the
    server.
+5. Turn on device-to-device sharing for the site instead. Deploy to ten
+   devices there: after the first downloads, the others fetch from
+   neighbours (their logs name a peer). Turn it off: the port closes.
 - Tests: `go test ./internal/agent/patch/ -run 'Relay|Gateway|Evicts|PrefersTheSiteRelay'`,
   `go test ./internal/server/patch/ -run TestRelaysAreOffered` (with a database).
   Not yet run between real machines.

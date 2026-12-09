@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as apiModule from "../../lib/api";
 import { patchLiveApi } from "../../lib/patchLive";
-import { RelaysCard } from "./Relays";
+import { PeerSharingCard, RelaysCard } from "./Relays";
 
 afterEach(() => {
   cleanup();
@@ -42,5 +42,23 @@ describe("RelaysCard", () => {
     render(<RelaysCard isAdmin={false} onUnauthenticated={() => {}} />);
     expect(await screen.findByText(/No patch relays/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Make relay" })).toBeNull();
+  });
+});
+
+describe("PeerSharingCard", () => {
+  it("lists sites and turns sharing on and off", async () => {
+    vi.spyOn(patchLiveApi, "peerSharing").mockResolvedValue({
+      sites: [{ site: "bangalore", port: 8743, cache_mb: 4096, devices: 42 }],
+    });
+    const on = vi.spyOn(patchLiveApi, "setPeerSharing").mockResolvedValue({ site: "pune" });
+    const off = vi.spyOn(patchLiveApi, "removePeerSharing").mockResolvedValue(undefined);
+    render(<PeerSharingCard isAdmin onUnauthenticated={() => {}} />);
+    expect(await screen.findByText("bangalore")).toBeTruthy();
+    expect(screen.getByText("42")).toBeTruthy();
+    fireEvent.change(screen.getByLabelText("Site name"), { target: { value: " pune " } });
+    fireEvent.click(screen.getByRole("button", { name: "Turn on for this site" }));
+    await waitFor(() => expect(on).toHaveBeenCalledWith("pune", {}));
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    await waitFor(() => expect(off).toHaveBeenCalledWith("bangalore"));
   });
 });

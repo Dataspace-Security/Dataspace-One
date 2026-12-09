@@ -87,3 +87,51 @@ func TestRelaysAreOfferedAndAGatewayFetchesOnlyItsSitesPackages(t *testing.T) {
 		t.Fatal("a removed relay is still offered")
 	}
 }
+
+// With sharing on for the site, a device that already holds the package is
+// offered to the others; one still downloading is not, nor is anything when
+// sharing is off. The ops document of every device at the site says serve.
+func TestPeersThatHoldThePackageAreOfferedWhenSharingIsOn(t *testing.T) {
+	f := newDLFixture(t, newFS(t), "")
+	ctx := context.Background()
+	addPeer := func(name, state, ip string) uuid.UUID {
+		id := uuid.New()
+		f.exec(t, `insert into devices (id, tenant_id, machine_id, hostname, os) values ($1, $2, $3, $4, 'windows')`, id, f.tenant, "m-"+id.String(), name)
+		f.exec(t, `insert into patch_endpoints (id, tenant_id, endpoint_id, hostname, os, os_version, build, arch,
+				groups, site, last_seen, agent_version, enrolled_at, secret_hash)
+			values ($1,$2,$3,$4,'windows','Windows 11 (26100.1)',26100,'x64','["all"]','site','now','1.0','now',$5)`,
+			uuid.New(), f.tenant, id.String(), name, "s-"+name)
+		f.exec(t, `insert into patch_targets (tenant_id, deployment_id, endpoint_id, package_id, ring, state, updated_at)
+			values ($1,$2,$3,$4,0,$5,'now')`, f.tenant, f.depID, id.String(), f.packageI, state)
+		f.exec(t, `insert into device_facts (tenant_id, device_id, ip_address) values ($1, $2, $3)`, f.tenant, id, ip)
+		return id
+	}
+	holder := addPeer("HOLDER", "installed", "10.1.0.7")
+	addPeer("FETCHING", "downloading", "10.1.0.8")
+
+	g, err := f.s.AuthorizeDownload(ctx, f.tenant, f.device, f.depID, f.packageI)
+	if err != nil || len(g.Relays) != 0 {
+		t.Fatalf("sharing off: %+v %v", g.Relays, err)
+	}
+	if err := f.s.db.SetPeerSharing(ctx, f.tenant, "site", 9000, 2048, "test"); err != nil {
+		t.Fatal(err)
+	}
+	g, err = f.s.AuthorizeDownload(ctx, f.tenant, f.device, f.depID, f.packageI)
+	if err != nil || len(g.Relays) != 1 || g.Relays[0].DeviceID != holder.String() || g.Relays[0].URL != "https://10.1.0.7:9000" {
+		t.Fatalf("sharing on: %+v %v", g.Relays, err)
+	}
+	share, err := f.s.db.PeerSharingFor(ctx, f.tenant, f.device)
+	if err != nil || share == nil || share.Port != 9000 || share.CacheMB != 2048 {
+		t.Fatalf("device's sharing setting %+v %v", share, err)
+	}
+	sites, err := f.s.db.PeerSharingSites(ctx, f.tenant)
+	if err != nil || len(sites) != 1 || sites[0].Devices != 3 {
+		t.Fatalf("sites %+v %v", sites, err)
+	}
+	if ok, err := f.s.db.RemovePeerSharing(ctx, f.tenant, "site"); !ok || err != nil {
+		t.Fatal("not removed")
+	}
+	if share, _ := f.s.db.PeerSharingFor(ctx, f.tenant, f.device); share != nil {
+		t.Fatal("still sharing after it was turned off")
+	}
+}

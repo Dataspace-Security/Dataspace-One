@@ -173,6 +173,12 @@ func (s *Service) Document(ctx context.Context, tenantID, deviceID uuid.UUID) (p
 		return protocol.SignedOpsSettings{}, err
 	} else if relay != nil {
 		doc.Relay = &protocol.RelaySettings{Port: relay.Port, Gateway: relay.Gateway, CacheMB: relay.CacheMB}
+	} else if share, err := s.db.PeerSharingFor(ctx, tenantID, deviceID); err != nil {
+		return protocol.SignedOpsSettings{}, err
+	} else if share != nil {
+		// Device-to-device sharing at its site (0429): every device serves
+		// what it has downloaded, on the site's port.
+		doc.Relay = &protocol.RelaySettings{Port: share.Port, CacheMB: share.CacheMB, Peer: true}
 	}
 	if doc.Capabilities.FIM {
 		doc.FIM = protocol.FIMSettings{Enabled: true,

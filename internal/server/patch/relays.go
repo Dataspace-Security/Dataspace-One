@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"math/rand/v2"
 	"net"
 	"strconv"
 
@@ -124,4 +125,50 @@ func (s *Service) RelayObject(ctx context.Context, tenantID, relayID uuid.UUID, 
 		return p.SourceURL, nil, info, nil
 	}
 	return "", nil, info, errf(ErrNotFound, "package content is not in the repository")
+}
+
+// sitePeers are other devices at deviceID's site that already hold the
+// package (device-to-device sharing, 0429): sharing is on for the site, their
+// assignment for the package is past the download, and they have reported an
+// address. A random four, so a site's first downloaders are not asked by
+// everyone; a peer that has since evicted the package answers 404 and the
+// next source is used.
+func sitePeers(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID, packageID string) []protocol.RelayEndpoint {
+	rows, err := tx.Query(ctx, `
+		select distinct on (r.endpoint_id) r.endpoint_id, s.port, coalesce(f.ip_address, '')
+		from patch_endpoints e
+		join patch_peer_sharing s on s.tenant_id = e.tenant_id and s.site = e.site
+		join patch_endpoints r on r.tenant_id = e.tenant_id and r.site = e.site and r.endpoint_id <> e.endpoint_id
+		join patch_targets t on t.tenant_id = r.tenant_id and t.endpoint_id = r.endpoint_id and t.package_id = $2
+		left join device_facts f on f.tenant_id = r.tenant_id and f.device_id::text = r.endpoint_id
+		left join patch_relays pr on pr.tenant_id = r.tenant_id and pr.device_id::text = r.endpoint_id
+		where e.endpoint_id = $1 and pr.device_id is null
+		  and t.state in ('downloaded', 'staged', 'deferred', 'installing', 'installed', 'verified', 'pending_reboot')`,
+		deviceID.String(), packageID)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []protocol.RelayEndpoint
+	for rows.Next() {
+		var id string
+		var port int
+		var ip string
+		if rows.Scan(&id, &port, &ip) != nil {
+			continue
+		}
+		addr := net.ParseIP(ip)
+		if addr == nil || addr.IsLoopback() || addr.IsUnspecified() {
+			continue
+		}
+		out = append(out, protocol.RelayEndpoint{
+			URL:      "https://" + net.JoinHostPort(addr.String(), strconv.Itoa(port)),
+			DeviceID: id,
+		})
+	}
+	rand.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] }) // #nosec G404 -- spreads load across peers; nothing secret depends on it
+	if len(out) > 4 {
+		out = out[:4]
+	}
+	return out
 }

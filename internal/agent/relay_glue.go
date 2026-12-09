@@ -70,7 +70,7 @@ func (a *Agent) relayLoop(ctx context.Context) {
 			}
 			if want == nil && current != nil {
 				_ = os.RemoveAll(a.relayDir())
-				a.log.Info("no longer a patch relay; its cache was removed")
+				a.log.Info("no longer serving packages to the site; the cache was removed")
 			}
 			current = nil
 			if want != nil {
@@ -88,7 +88,8 @@ func (a *Agent) relayLoop(ctx context.Context) {
 				a.relaySrv.Store(srv)
 				go func() {
 					addr := ":" + strconv.Itoa(w.Port)
-					a.log.Info("patch relay listening", "addr", addr, "gateway", w.Gateway, "cache_mb", w.CacheMB)
+					a.log.Info("patch relay listening", "addr", addr, "gateway", w.Gateway, "cache_mb", w.CacheMB,
+						"sharing_with_peers", w.Peer)
 					if err := srv.Serve(rctx, addr); err != nil && rctx.Err() == nil {
 						a.log.Warn("patch relay stopped", "err", err)
 					}

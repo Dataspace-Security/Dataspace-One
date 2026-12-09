@@ -7,7 +7,7 @@ import {
 } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
 import { RepoUpdatesPanel } from "./RepoUpdates";
-import { RelaysCard } from "./Relays";
+import { PeerSharingCard, RelaysCard } from "./Relays";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -838,6 +838,7 @@ export function WindowsPanel({ session, onUnauthenticated }: PatchPageProps) {
         )}
       </div>
       <RelaysCard isAdmin={isAdmin} onUnauthenticated={onUnauthenticated} />
+      <PeerSharingCard isAdmin={isAdmin} onUnauthenticated={onUnauthenticated} />
     </section>
   );
 }

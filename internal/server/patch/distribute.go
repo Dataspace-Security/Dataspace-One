@@ -79,7 +79,7 @@ func PeerCache(fetches int64) (measured, enabled bool, reason string) {
 	if fetches < 1 {
 		return false, false, "this site has not been fetched from yet"
 	}
-	return true, false, "the site has been measured; devices do not share packages with each other directly: choose a patch relay for the site to serve them from one machine"
+	return true, false, "the site has been measured; device-to-device sharing is off for it (turn it on under Patching, or choose a patch relay)"
 }
 
 // DistributionFetches is how many times devices were sent to this site's origin.

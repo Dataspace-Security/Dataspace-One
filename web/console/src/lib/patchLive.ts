@@ -1,5 +1,15 @@
 import { request } from "./api";
 
+/** A site whose devices share downloaded packages with each other. */
+export interface PeerSharingSite {
+  site: string;
+  port: number;
+  cache_mb: number;
+  devices: number;
+  updated_at?: string;
+  updated_by?: string;
+}
+
 /** A device serving package bytes to the other devices at its site. */
 export interface PatchRelay {
   device_id: string;
@@ -451,6 +461,16 @@ export const patchLiveApi = {
       method: "PUT",
       body: JSON.stringify(body),
     }),
+  /** Device-to-device sharing, per site (0429). */
+  peerSharing: () =>
+    request<{ sites: PeerSharingSite[] }>("/api/v1/patch/peer-sharing"),
+  setPeerSharing: (site: string, body: { port?: number; cache_mb?: number }) =>
+    request<{ site: string }>(`/api/v1/patch/peer-sharing/${enc(site)}`, {
+      method: "PUT",
+      body: JSON.stringify(body),
+    }),
+  removePeerSharing: (site: string) =>
+    request<void>(`/api/v1/patch/peer-sharing/${enc(site)}`, { method: "DELETE" }),
   removeRelay: (deviceID: string) =>
     request<void>(`/api/v1/patch/relays/${enc(deviceID)}`, { method: "DELETE" }),
   deleteDistributionPoint: (site: string) =>

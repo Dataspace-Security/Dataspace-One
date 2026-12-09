@@ -159,3 +159,103 @@ export function RelaysCard({
     </div>
   );
 }
+
+/**
+ * Device-to-device sharing (0429): at a site where it is on, every device
+ * serves the packages it has downloaded to the others, so the site's first
+ * download is the only one over the internet link. The same checks as a
+ * relay: certificates both ways, and every package against its signed hash.
+ */
+export function PeerSharingCard({
+  isAdmin,
+  onUnauthenticated,
+}: {
+  isAdmin: boolean;
+  onUnauthenticated: () => void;
+}) {
+  const sharing = useAsync(() => patchLiveApi.peerSharing(), [], { onUnauthenticated });
+  const [site, setSite] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+
+  const turnOn = async () => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await patchLiveApi.setPeerSharing(site.trim(), {});
+      setSite("");
+      sharing.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not turn sharing on");
+    } finally {
+      setBusy(false);
+    }
+  };
+  const turnOff = async (s: string) => {
+    setError(undefined);
+    try {
+      await patchLiveApi.removePeerSharing(s);
+      sharing.reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not turn sharing off");
+    }
+  };
+
+  const rows = sharing.data?.sites ?? [];
+  return (
+    <div className="flex flex-col gap-3" aria-label="Device-to-device sharing">
+      {error ? <Notice>{error}</Notice> : null}
+      {isAdmin ? (
+        <div className={CARD}>
+          <CardHead
+            title="Share packages between devices"
+            description="At a site where this is on, every device passes on the updates it has downloaded to the other devices there, so each update crosses the site's internet link about once. Each device keeps up to 4 GB for its neighbours. Every package is still checked against its signed hash."
+          />
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="field min-w-48">
+              <Label htmlFor="share-site">Site name</Label>
+              <Input id="share-site" placeholder="bangalore" value={site} onChange={(e) => setSite(e.target.value)} />
+            </div>
+            <Button type="button" intent="approve" disabled={busy || !site.trim()} onClick={() => void turnOn()}>
+              Turn on for this site
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      <div className={TABLE_CARD}>
+        {rows.length === 0 ? (
+          <EmptyState>Devices do not share packages with each other at any site.</EmptyState>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="text-left">
+                <th>Site</th>
+                <th>Devices</th>
+                <th>Port</th>
+                <th>Kept per device</th>
+                {isAdmin ? <th /> : null}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.site} className="border-t">
+                  <td>{r.site}</td>
+                  <td>{r.devices}</td>
+                  <td>{r.port}</td>
+                  <td>{Math.round(r.cache_mb / 1024)} GB</td>
+                  {isAdmin ? (
+                    <td className="text-right">
+                      <Button size="sm" variant="outline" type="button" onClick={() => void turnOff(r.site)}>
+                        Turn off
+                      </Button>
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
