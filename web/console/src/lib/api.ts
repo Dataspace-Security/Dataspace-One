@@ -26,6 +26,19 @@ function announceCounts(path: string, method: string | undefined): void {
 export const NETWORK_ERROR =
   "Can't reach the server. Check your connection and try again.";
 
+/** The server answers every patch route 503 with this while the deployment
+ *  has no package storage (patch control plane off). */
+export const PATCH_NOT_CONFIGURED_RAW = "patch control plane not configured";
+
+/** What a person is told instead. */
+export const PATCH_NOT_CONFIGURED =
+  "Patch management is not set up on this deployment yet: the server needs package storage before patching can run. The platform operator turns it on; nothing on this page can.";
+
+/** Server phrases written for operators, said as a person would read them. */
+export function friendlyServerMessage(raw: string): string {
+  return raw === PATCH_NOT_CONFIGURED_RAW ? PATCH_NOT_CONFIGURED : raw;
+}
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -166,10 +179,11 @@ async function send<T>(
     // "error" -- a refusal the person must read, such as the 403 that says
     // which role the key cannot hand out, would otherwise be hidden behind
     // "403 Forbidden".
-    const message =
+    const raw =
       (body as { error?: string; detail?: string } | undefined)?.error ??
       (body as { detail?: string } | undefined)?.detail ??
       `${response.status} ${response.statusText}`;
+    const message = friendlyServerMessage(raw);
     const code = (body as { code?: unknown } | undefined)?.code;
     throw new ApiError(
       response.status,
@@ -1513,7 +1527,12 @@ export interface TenantLabel {
 
 /** What an upload produced. Counts, never content. */
 export type SIEMKind =
-  "syslog_tcp" | "syslog_tls" | "webhook" | "splunk_hec" | "logscale_hec" | "sentinel";
+  | "syslog_tcp"
+  | "syslog_tls"
+  | "webhook"
+  | "splunk_hec"
+  | "logscale_hec"
+  | "sentinel";
 
 /**
  * A SIEM forwarding destination.
@@ -2679,26 +2698,35 @@ export const api = {
 
   /** Check-in history: time, agent version, policy version. Newest first. */
   deviceCheckins: (deviceID: string) =>
-    request<{ checkins: { seen_at: string; agent_version: string; bundle_version: number }[] | null }>(
-      `/api/v1/devices/${deviceID}/checkins`,
-    ).then((r) => r.checkins ?? []),
+    request<{
+      checkins:
+        | { seen_at: string; agent_version: string; bundle_version: number }[]
+        | null;
+    }>(`/api/v1/devices/${deviceID}/checkins`).then((r) => r.checkins ?? []),
 
   deviceMdm: (deviceID: string) =>
-    request<{ connected: boolean; line: string; kind?: string; state?: string }>(
-      `/api/v1/devices/${deviceID}/mdm`,
-    ),
+    request<{
+      connected: boolean;
+      line: string;
+      kind?: string;
+      state?: string;
+    }>(`/api/v1/devices/${deviceID}/mdm`),
 
   // PRD 45: partners (internal/server/api/partners.go).
-  partnerSelf: () => request<{ partner: boolean; role: PartnerRole | "" }>("/api/v1/partner"),
+  partnerSelf: () =>
+    request<{ partner: boolean; role: PartnerRole | "" }>("/api/v1/partner"),
 
   partnerCustomers: () =>
     request<{ customers: PartnerCustomer[] }>("/api/v1/partner/customers"),
 
   provisionCustomer: (body: { slug: string; name: string }) =>
-    request<{ id: string; slug: string; name: string }>("/api/v1/partner/customers", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
+    request<{ id: string; slug: string; name: string }>(
+      "/api/v1/partner/customers",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    ),
 
   redeemPartnerCode: (code: string) =>
     request<PartnerLink>("/api/v1/partner/links", {
@@ -2712,23 +2740,31 @@ export const api = {
       { method: "POST" },
     ),
 
-  partnerStaff: () => request<{ staff: PartnerStaff[] }>("/api/v1/partner/staff"),
+  partnerStaff: () =>
+    request<{ staff: PartnerStaff[] }>("/api/v1/partner/staff"),
 
   setPartnerStaff: (
     userID: string,
     body: { role: PartnerRole; all_customers: boolean; customers: string[] },
   ) =>
-    request<{ role: string }>(`/api/v1/partner/staff/${encodeURIComponent(userID)}`, {
-      method: "PUT",
-      body: JSON.stringify(body),
-    }),
+    request<{ role: string }>(
+      `/api/v1/partner/staff/${encodeURIComponent(userID)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify(body),
+      },
+    ),
 
   removePartnerStaff: (userID: string) =>
-    request<{ removed: boolean }>(`/api/v1/partner/staff/${encodeURIComponent(userID)}`, {
-      method: "DELETE",
-    }),
+    request<{ removed: boolean }>(
+      `/api/v1/partner/staff/${encodeURIComponent(userID)}`,
+      {
+        method: "DELETE",
+      },
+    ),
 
-  partnerAccess: () => request<{ partners: PartnerLink[] }>("/api/v1/partner-access"),
+  partnerAccess: () =>
+    request<{ partners: PartnerLink[] }>("/api/v1/partner-access"),
 
   createPartnerCode: (maxRole: PartnerMaxRole, hours: number) =>
     request<{ code: string; expires_at: string; max_role: string }>(
@@ -2737,20 +2773,31 @@ export const api = {
     ),
 
   setPartnerMaxRole: (partnerID: string, maxRole: PartnerMaxRole) =>
-    request<{ max_role: string }>(`/api/v1/partner-access/${encodeURIComponent(partnerID)}`, {
-      method: "PUT",
-      body: JSON.stringify({ max_role: maxRole }),
-    }),
+    request<{ max_role: string }>(
+      `/api/v1/partner-access/${encodeURIComponent(partnerID)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ max_role: maxRole }),
+      },
+    ),
 
   revokePartner: (partnerID: string) =>
-    request<{ revoked: boolean }>(`/api/v1/partner-access/${encodeURIComponent(partnerID)}`, {
-      method: "DELETE",
-    }),
+    request<{ revoked: boolean }>(
+      `/api/v1/partner-access/${encodeURIComponent(partnerID)}`,
+      {
+        method: "DELETE",
+      },
+    ),
 
   // PRD 45 templates: a partner's side, then the customer's.
-  partnerTemplates: () => request<{ templates: PartnerTemplate[] }>("/api/v1/partner/templates"),
+  partnerTemplates: () =>
+    request<{ templates: PartnerTemplate[] }>("/api/v1/partner/templates"),
 
-  createPartnerTemplate: (body: { name: string; description: string; kind?: "policies" | "playbooks" }) =>
+  createPartnerTemplate: (body: {
+    name: string;
+    description: string;
+    kind?: "policies" | "playbooks";
+  }) =>
     request<PartnerTemplate>("/api/v1/partner/templates", {
       method: "POST",
       body: JSON.stringify(body),
@@ -2760,17 +2807,24 @@ export const api = {
     id: string,
     body: { document: unknown; overridable: TemplateField[]; notes: string },
   ) =>
-    request<{ version: number }>(`/api/v1/partner/templates/${encodeURIComponent(id)}/versions`, {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
+    request<{ version: number }>(
+      `/api/v1/partner/templates/${encodeURIComponent(id)}/versions`,
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    ),
 
   archivePartnerTemplate: (id: string) =>
-    request<{ archived: boolean }>(`/api/v1/partner/templates/${encodeURIComponent(id)}`, {
-      method: "DELETE",
-    }),
+    request<{ archived: boolean }>(
+      `/api/v1/partner/templates/${encodeURIComponent(id)}`,
+      {
+        method: "DELETE",
+      },
+    ),
 
-  offeredTemplates: () => request<{ templates: PartnerTemplate[] }>("/api/v1/partner-templates"),
+  offeredTemplates: () =>
+    request<{ templates: PartnerTemplate[] }>("/api/v1/partner-templates"),
 
   offeredTemplateVersion: (id: string, version = 0) =>
     request<{ version: TemplateVersion; adoption: TemplateAdoption | null }>(
@@ -2780,7 +2834,10 @@ export const api = {
   adoptTemplate: (
     id: string,
     mode: "plan" | "apply",
-    body: { version: number; overrides?: Record<string, Record<string, unknown>> },
+    body: {
+      version: number;
+      overrides?: Record<string, Record<string, unknown>>;
+    },
   ) =>
     request<TemplateAdoptResult>(
       `/api/v1/partner-templates/${encodeURIComponent(id)}/adopt?mode=${mode}`,
@@ -2815,9 +2872,12 @@ export const api = {
     }),
 
   removePartnerLogo: () =>
-    request<{ has_logo: boolean }>("/api/v1/partner/branding/logo", { method: "DELETE" }),
+    request<{ has_logo: boolean }>("/api/v1/partner/branding/logo", {
+      method: "DELETE",
+    }),
 
-  managedBy: () => request<{ partners: PartnerBranding[] }>("/api/v1/managed-by"),
+  managedBy: () =>
+    request<{ partners: PartnerBranding[] }>("/api/v1/managed-by"),
 
   partnerUsage: (month: string) =>
     request<{ month: string; customers: PartnerUsageMonth[] }>(
@@ -2830,33 +2890,49 @@ export const api = {
     ),
 
   // PRD 33 discovery sources (Entra, Azure, AWS, GCP, LDAP) and network observers.
-  discoverySources: () => request<{ sources: DiscoverySourceRow[] }>("/api/v1/discovery/sources"),
-  putDiscoverySource: (kind: DiscoveryKind, config: Record<string, unknown>, secret: string) =>
+  discoverySources: () =>
+    request<{ sources: DiscoverySourceRow[] }>("/api/v1/discovery/sources"),
+  putDiscoverySource: (
+    kind: DiscoveryKind,
+    config: Record<string, unknown>,
+    secret: string,
+  ) =>
     request<unknown>(`/api/v1/discovery/sources/${kind}`, {
       method: "PUT",
       body: JSON.stringify({ config, secret }),
     }),
   readDiscoverySource: (kind: DiscoveryKind) =>
-    request<{ read: number; new_without_agent: number; groups?: number; memberships?: number; group_error?: string }>(
-      `/api/v1/discovery/sources/${kind}/read`,
-      { method: "POST" },
-    ),
+    request<{
+      read: number;
+      new_without_agent: number;
+      groups?: number;
+      memberships?: number;
+      group_error?: string;
+    }>(`/api/v1/discovery/sources/${kind}/read`, { method: "POST" }),
   deleteDiscoverySource: (kind: DiscoveryKind) =>
     request<void>(`/api/v1/discovery/sources/${kind}`, { method: "DELETE" }),
   networkObservers: () =>
-    request<{ observers: { device_id: string; hostname: string }[] }>("/api/v1/discovery/network-observers"),
+    request<{ observers: { device_id: string; hostname: string }[] }>(
+      "/api/v1/discovery/network-observers",
+    ),
   setNetworkObserver: (deviceID: string, on: boolean) =>
-    request<{ network_observer: boolean }>(`/api/v1/devices/${encodeURIComponent(deviceID)}/network-observer`, {
-      method: "PUT",
-      body: JSON.stringify({ on }),
-    }),
+    request<{ network_observer: boolean }>(
+      `/api/v1/devices/${encodeURIComponent(deviceID)}/network-observer`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ on }),
+      },
+    ),
 
   // Install the agent over SSH (self-hosted servers started with -agent-push).
   agentPushProbe: (host: string, port: number) =>
-    request<{ host_key_sha256: string; key_type: string }>("/api/v1/devices/push/probe", {
-      method: "POST",
-      body: JSON.stringify({ host, port }),
-    }),
+    request<{ host_key_sha256: string; key_type: string }>(
+      "/api/v1/devices/push/probe",
+      {
+        method: "POST",
+        body: JSON.stringify({ host, port }),
+      },
+    ),
   agentPush: (body: {
     host: string;
     port: number;
@@ -2875,26 +2951,52 @@ export const api = {
 
   // Encrypt verdict: workspace file keys and an owner's recovery.
   fileKeys: () =>
-    request<{ keys: { id: string; created_at: string; created_by?: string; current: boolean }[] }>("/api/v1/file-keys"),
-  rotateFileKey: () => request<{ id: string }>("/api/v1/file-keys/rotate", { method: "POST" }),
+    request<{
+      keys: {
+        id: string;
+        created_at: string;
+        created_by?: string;
+        current: boolean;
+      }[];
+    }>("/api/v1/file-keys"),
+  rotateFileKey: () =>
+    request<{ id: string }>("/api/v1/file-keys/rotate", { method: "POST" }),
 
   // Customer organisations (0421): several workspaces grouped.
   organization: () => request<OrganizationView>("/api/v1/organization"),
   createOrganization: (name: string) =>
-    request<Organization>("/api/v1/organization", { method: "POST", body: JSON.stringify({ name }) }),
+    request<Organization>("/api/v1/organization", {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    }),
   renameOrganization: (name: string) =>
-    request<Organization>("/api/v1/organization", { method: "PUT", body: JSON.stringify({ name }) }),
+    request<Organization>("/api/v1/organization", {
+      method: "PUT",
+      body: JSON.stringify({ name }),
+    }),
   attachWorkspace: (slug: string) =>
-    request<{ attached: string }>("/api/v1/organization/workspaces", { method: "POST", body: JSON.stringify({ slug }) }),
+    request<{ attached: string }>("/api/v1/organization/workspaces", {
+      method: "POST",
+      body: JSON.stringify({ slug }),
+    }),
   detachWorkspace: (slug: string) =>
-    request<void>(`/api/v1/organization/workspaces/${encodeURIComponent(slug)}`, { method: "DELETE" }),
+    request<void>(
+      `/api/v1/organization/workspaces/${encodeURIComponent(slug)}`,
+      { method: "DELETE" },
+    ),
 
   // App control (0420): applications stopped or recorded when they start.
-  appRules: () => request<{ rules: AppRule[]; max: number }>("/api/v1/app-control/rules"),
+  appRules: () =>
+    request<{ rules: AppRule[]; max: number }>("/api/v1/app-control/rules"),
   addAppRule: (rule: { match: AppRuleMatch; value: string; note: string }) =>
-    request<AppRule>("/api/v1/app-control/rules", { method: "POST", body: JSON.stringify(rule) }),
+    request<AppRule>("/api/v1/app-control/rules", {
+      method: "POST",
+      body: JSON.stringify(rule),
+    }),
   deleteAppRule: (id: string) =>
-    request<void>(`/api/v1/app-control/rules/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    request<void>(`/api/v1/app-control/rules/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
 
   // Percentage rollout (0415).
   ringSizes: () =>
@@ -2902,7 +3004,11 @@ export const api = {
       sizes: { canary_pct: number; early_pct: number; broad_pct: number };
       defaults: { canary_pct: number; early_pct: number; broad_pct: number };
     }>("/api/v1/rollout/ring-sizes"),
-  setRingSizes: (sizes: { canary_pct: number; early_pct: number; broad_pct: number }) =>
+  setRingSizes: (sizes: {
+    canary_pct: number;
+    early_pct: number;
+    broad_pct: number;
+  }) =>
     request<{ devices_moved: number }>("/api/v1/rollout/ring-sizes", {
       method: "PUT",
       body: JSON.stringify(sizes),
@@ -2910,21 +3016,35 @@ export const api = {
 
   // Dead-letter store (0414): events the control plane refused.
   deadLetters: (reason = "") =>
-    request<{ dead_letters: DeadLetter[]; by_reason: Record<string, number>; retention_days: number }>(
-      "/api/v1/dead-letters" + (reason ? `?reason=${encodeURIComponent(reason)}` : ""),
+    request<{
+      dead_letters: DeadLetter[];
+      by_reason: Record<string, number>;
+      retention_days: number;
+    }>(
+      "/api/v1/dead-letters" +
+        (reason ? `?reason=${encodeURIComponent(reason)}` : ""),
     ),
-  deadLetter: (id: string) => request<DeadLetter>(`/api/v1/dead-letters/${encodeURIComponent(id)}`),
+  deadLetter: (id: string) =>
+    request<DeadLetter>(`/api/v1/dead-letters/${encodeURIComponent(id)}`),
   replayDeadLetter: (id: string) =>
-    request<{ outcome: string; reason?: string }>(`/api/v1/dead-letters/${encodeURIComponent(id)}/replay`, {
-      method: "POST",
-    }),
+    request<{ outcome: string; reason?: string }>(
+      `/api/v1/dead-letters/${encodeURIComponent(id)}/replay`,
+      {
+        method: "POST",
+      },
+    ),
   deleteDeadLetter: (id: string) =>
-    request<{ deleted: boolean }>(`/api/v1/dead-letters/${encodeURIComponent(id)}`, { method: "DELETE" }),
+    request<{ deleted: boolean }>(
+      `/api/v1/dead-letters/${encodeURIComponent(id)}`,
+      { method: "DELETE" },
+    ),
 
   // PRD 33: unmanaged device discovery and coverage.
   discoveryEstate: () => request<EstateSummary>("/api/v1/discovery/estate"),
 
-  discoveredAssets: (opts: { unmanaged?: boolean; source?: string; state?: string } = {}) => {
+  discoveredAssets: (
+    opts: { unmanaged?: boolean; source?: string; state?: string } = {},
+  ) => {
     const q = new URLSearchParams();
     if (opts.unmanaged) q.set("unmanaged", "1");
     if (opts.source) q.set("source", opts.source);
@@ -3040,7 +3160,8 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  readHR: () => request<{ read: number }>("/api/v1/hr/read", { method: "POST" }),
+  readHR: () =>
+    request<{ read: number }>("/api/v1/hr/read", { method: "POST" }),
 
   secretSource: () =>
     request<{
@@ -3061,15 +3182,20 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  readSecrets: () => request<{ read: number }>("/api/v1/secrets/read", { method: "POST" }),
+  readSecrets: () =>
+    request<{ read: number }>("/api/v1/secrets/read", { method: "POST" }),
 
   secretFindings: () =>
-    request<{ liveness: string; findings: { detector: string; events: number }[] }>(
-      "/api/v1/secret-findings",
-    ),
+    request<{
+      liveness: string;
+      findings: { detector: string; events: number }[];
+    }>("/api/v1/secret-findings"),
 
   printersSeen: () =>
-    request<{ stamped: boolean; printers: { printer: string; jobs: number }[] }>("/api/v1/printers-seen"),
+    request<{
+      stamped: boolean;
+      printers: { printer: string; jobs: number }[];
+    }>("/api/v1/printers-seen"),
 
   indexedSource: () =>
     request<{
@@ -3090,28 +3216,40 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  readIndexed: () => request<{ read: number }>("/api/v1/indexed/read", { method: "POST" }),
+  readIndexed: () =>
+    request<{ read: number }>("/api/v1/indexed/read", { method: "POST" }),
 
   aiHostTiers: () =>
-    request<{ hosts: { host: string; tier: "enterprise" | "consumer" }[] }>("/api/v1/ai-host-tiers"),
+    request<{ hosts: { host: string; tier: "enterprise" | "consumer" }[] }>(
+      "/api/v1/ai-host-tiers",
+    ),
 
   saveAIHostTiers: (hosts: { host: string; tier: string }[]) =>
-    request<{ hosts: { host: string; tier: string }[] } | PendingChange>("/api/v1/ai-host-tiers", {
-      method: "PUT",
-      body: JSON.stringify({ hosts }),
-    }),
+    request<{ hosts: { host: string; tier: string }[] } | PendingChange>(
+      "/api/v1/ai-host-tiers",
+      {
+        method: "PUT",
+        body: JSON.stringify({ hosts }),
+      },
+    ),
 
   readAIHostTiers: (body: { base_url: string; token: string }) =>
-    request<{ read: number; hosts: { host: string; tier: string }[] } | PendingChange>("/api/v1/ai-host-tiers/read", {
+    request<
+      { read: number; hosts: { host: string; tier: string }[] } | PendingChange
+    >("/api/v1/ai-host-tiers/read", {
       method: "POST",
       body: JSON.stringify(body),
     }),
 
   seenAIHosts: () =>
-    request<{ hosts: { host: string; prompts: number }[] }>("/api/v1/ai-hosts-seen"),
+    request<{ hosts: { host: string; prompts: number }[] }>(
+      "/api/v1/ai-hosts-seen",
+    ),
 
   aiGovernance: () =>
-    request<{ hosts: { host: string; prompts: number; tier?: string }[] }>("/api/v1/ai-governance"),
+    request<{ hosts: { host: string; prompts: number; tier?: string }[] }>(
+      "/api/v1/ai-governance",
+    ),
 
   aiTranscript: () => request<{ enabled: boolean }>("/api/v1/ai-transcript"),
 
@@ -3140,10 +3278,13 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  readVectors: () => request<{ read: number }>("/api/v1/vectors/read", { method: "POST" }),
+  readVectors: () =>
+    request<{ read: number }>("/api/v1/vectors/read", { method: "POST" }),
 
   disconnectVectorSource: () =>
-    request<{ connected: false } | PendingChange>("/api/v1/vectors", { method: "DELETE" }),
+    request<{ connected: false } | PendingChange>("/api/v1/vectors", {
+      method: "DELETE",
+    }),
 
   saasSource: () =>
     request<{
@@ -3164,16 +3305,21 @@ export const api = {
       body: JSON.stringify(body),
     }),
 
-  readSaaS: () => request<{ read: number }>("/api/v1/saas/read", { method: "POST" }),
+  readSaaS: () =>
+    request<{ read: number }>("/api/v1/saas/read", { method: "POST" }),
 
   disconnectSaaSSource: () =>
-    request<{ connected: false } | PendingChange>("/api/v1/saas", { method: "DELETE" }),
+    request<{ connected: false } | PendingChange>("/api/v1/saas", {
+      method: "DELETE",
+    }),
 
   screenSample: (text: string) =>
-    request<{ label: string; counts: Record<string, number>; match_count: number; truncated: boolean }>(
-      "/api/v1/screen",
-      { method: "POST", body: JSON.stringify({ text }) },
-    ),
+    request<{
+      label: string;
+      counts: Record<string, number>;
+      match_count: number;
+      truncated: boolean;
+    }>("/api/v1/screen", { method: "POST", body: JSON.stringify({ text }) }),
 
   mcpProcesses: () => request<{ names: string[] }>("/api/v1/mcp-processes"),
 
@@ -3610,7 +3756,12 @@ export const api = {
    * until the device checks in. This does not revoke certificates.
    */
   /** Releases (puts back) or deletes one file in a device's quarantine vault. */
-  quarantineAction: (deviceID: string, quarantineID: string, action: "release" | "delete", reason: string) =>
+  quarantineAction: (
+    deviceID: string,
+    quarantineID: string,
+    action: "release" | "delete",
+    reason: string,
+  ) =>
     request<{ command_id: string; status: string }>(
       `/api/v1/devices/${encodeURIComponent(deviceID)}/quarantine/${encodeURIComponent(quarantineID)}/${action}`,
       { method: "POST", body: JSON.stringify({ reason }) },
@@ -4159,15 +4310,24 @@ export const api = {
     }),
 
   incidentSLA: () =>
-    request<{ high_hours: number; medium_hours: number; low_hours: number; custom: boolean }>(
-      "/api/v1/incident-sla",
-    ),
+    request<{
+      high_hours: number;
+      medium_hours: number;
+      low_hours: number;
+      custom: boolean;
+    }>("/api/v1/incident-sla"),
 
-  setIncidentSLA: (body: { high_hours: number; medium_hours: number; low_hours: number }) =>
-    request<{ high_hours: number; medium_hours: number; low_hours: number; custom: boolean }>(
-      "/api/v1/incident-sla",
-      { method: "PUT", body: JSON.stringify(body) },
-    ),
+  setIncidentSLA: (body: {
+    high_hours: number;
+    medium_hours: number;
+    low_hours: number;
+  }) =>
+    request<{
+      high_hours: number;
+      medium_hours: number;
+      low_hours: number;
+      custom: boolean;
+    }>("/api/v1/incident-sla", { method: "PUT", body: JSON.stringify(body) }),
 
   /**
    * The risk-score-crossing-a-threshold trigger's own setting -- the SOAR
@@ -4561,10 +4721,13 @@ export const api = {
 
   // POST /api/v1/notification-routes (admin)
   updateNotificationRouteEvents: (id: string, events: string[]) =>
-    request<NotificationRoute>(`/api/v1/notification-routes/${encodeURIComponent(id)}`, {
-      method: "PUT",
-      body: JSON.stringify({ events }),
-    }),
+    request<NotificationRoute>(
+      `/api/v1/notification-routes/${encodeURIComponent(id)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ events }),
+      },
+    ),
 
   createNotificationRoute: (input: NotificationRouteInput) =>
     request<NotificationRoute>("/api/v1/notification-routes", {
@@ -6280,7 +6443,8 @@ export interface DiscoveredAsset {
 
 /* --- PRD 45: partners (store/partners.go) --- */
 
-export type PartnerRole = "partner_admin" | "partner_analyst" | "partner_readonly";
+export type PartnerRole =
+  "partner_admin" | "partner_analyst" | "partner_readonly";
 export type PartnerMaxRole = "admin" | "analyst" | "auditor";
 
 export interface PartnerLink {
@@ -6328,12 +6492,7 @@ export interface PartnerStaff {
 /* --- PRD 45 templates (store/templates.go, api/templates.go) --- */
 
 export type TemplateField =
-  | "enabled"
-  | "severity"
-  | "stage"
-  | "eval_order"
-  | "min_severity"
-  | "min_risk";
+  "enabled" | "severity" | "stage" | "eval_order" | "min_severity" | "min_risk";
 
 export interface PartnerTemplate {
   id: string;
@@ -6364,14 +6523,23 @@ export interface TemplatePlaybook {
   triggers: string[];
   min_severity?: string;
   min_risk?: number;
-  steps: { type: string; route_kind?: string; destination?: string; tag?: string }[];
+  steps: {
+    type: string;
+    route_kind?: string;
+    destination?: string;
+    tag?: string;
+  }[];
 }
 
 export interface TemplateVersion {
   template_id: string;
   kind?: "policies" | "playbooks";
   version: number;
-  document: { kind: string; policies?: TemplatePolicy[]; playbooks?: TemplatePlaybook[] };
+  document: {
+    kind: string;
+    policies?: TemplatePolicy[];
+    playbooks?: TemplatePlaybook[];
+  };
   overridable: TemplateField[];
   notes: string;
   published_at: string;
@@ -6395,7 +6563,13 @@ export interface TemplateAdoptResult {
     valid: boolean;
     applied?: boolean;
     summary: Record<string, number>;
-    changes: { name: string; action: string; fields?: string[]; error?: string; uses?: string[] }[];
+    changes: {
+      name: string;
+      action: string;
+      fields?: string[];
+      error?: string;
+      uses?: string[];
+    }[];
   };
 }
 
@@ -6489,7 +6663,12 @@ async function sendForBlob(
 ): Promise<{ blob: Blob; name: string }> {
   let response: Response;
   try {
-    response = await fetch(path, { method: "POST", body: form, credentials: "same-origin", headers: extraHeaders });
+    response = await fetch(path, {
+      method: "POST",
+      body: form,
+      credentials: "same-origin",
+      headers: extraHeaders,
+    });
   } catch {
     throw new ApiError(0, NETWORK_ERROR);
   }
@@ -6519,7 +6698,10 @@ async function sendForBlob(
  * sent with a reason, answered with the original file. Goes through the same
  * hooks as every request, so a step-up is asked for and the call retried.
  */
-export async function recoverEncryptedFile(file: Blob, reason: string): Promise<{ blob: Blob; name: string }> {
+export async function recoverEncryptedFile(
+  file: Blob,
+  reason: string,
+): Promise<{ blob: Blob; name: string }> {
   const form = new FormData();
   form.append("reason", reason);
   form.append("file", file, "file.dssenc");
@@ -6529,7 +6711,9 @@ export async function recoverEncryptedFile(file: Blob, reason: string): Promise<
   } catch (err) {
     if (!(err instanceof ApiError)) throw err;
     for (const hook of requestHooks) {
-      const recovered = hook.recover?.(err, (extra) => sendForBlob(path, form, { ...hookHeaders(), ...extra }));
+      const recovered = hook.recover?.(err, (extra) =>
+        sendForBlob(path, form, { ...hookHeaders(), ...extra }),
+      );
       if (recovered) return (await recovered) as { blob: Blob; name: string };
     }
     throw err;

@@ -74,7 +74,7 @@ func (s *Server) handlePlatformExtendTrial(w http.ResponseWriter, r *http.Reques
 	}
 	id := t.ID
 	s.auditPlatformAct(r, "platform.trial.extended", "tenant", t.Slug, &id, map[string]any{
-		"days": body.Days, "trial_ends_at": end, "was": was, "reason": reason,
+		"tenant": t.Slug, "days": body.Days, "trial_ends_at": end, "was": was, "reason": reason,
 	})
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"slug": t.Slug, "plan": "trial", "trial_ends_at": end, "days": body.Days,

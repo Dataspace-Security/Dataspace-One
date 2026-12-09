@@ -12,7 +12,10 @@ import { PageHeader } from "../components/PageHeader";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
 import { PartnerTemplates } from "./PartnerTemplates";
-import { PartnerBrandingSection, PartnerUsageSection } from "./PartnerBrandingUsage";
+import {
+  PartnerBrandingSection,
+  PartnerUsageSection,
+} from "./PartnerBrandingUsage";
 
 const ROLE_LABEL: Record<PartnerRole, string> = {
   partner_admin: "Partner admin",
@@ -37,7 +40,10 @@ export function PartnerConsole({
   const self = useAsync(() => api.partnerSelf(), [], { onUnauthenticated });
   const isStaff = !!self.data?.role;
   const customers = useAsync(
-    () => (isStaff ? api.partnerCustomers() : Promise.resolve({ customers: [] as PartnerCustomer[] })),
+    () =>
+      isStaff
+        ? api.partnerCustomers()
+        : Promise.resolve({ customers: [] as PartnerCustomer[] }),
     [isStaff],
     { onUnauthenticated },
   );
@@ -71,7 +77,9 @@ export function PartnerConsole({
       // The session is now the customer's: load its console from the top.
       window.location.assign("/");
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not open that customer.");
+      setError(
+        err instanceof ApiError ? err.message : "Could not open that customer.",
+      );
       setBusy(false);
     }
   };
@@ -81,8 +89,9 @@ export function PartnerConsole({
       <div className="space-y-4">
         <PageHeader title="Partner customers" />
         <p className="text-sm text-muted-foreground">
-          This workspace is not a partner. A managed service provider's workspace is made a partner
-          by Dataspace; its people can then work in the customers that give them access.
+          This workspace is not a partner. A managed service provider's
+          workspace is made a partner by Dataspace; its people can then work in
+          the customers that give them access.
         </p>
       </div>
     );
@@ -130,7 +139,9 @@ export function PartnerConsole({
                     <td>
                       {c.name}
                       {c.organization && c.organization !== c.name && (
-                        <div className="text-xs text-muted-foreground">{c.organization}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {c.organization}
+                        </div>
                       )}
                     </td>
                     {c.unavailable ? (
@@ -144,13 +155,19 @@ export function PartnerConsole({
                         <td className="text-right">{c.open_incidents}</td>
                         <td className="text-right">{c.overdue_incidents}</td>
                         <td className="text-right">
-                          {c.patch_compliance_percent == null ? "–" : `${c.patch_compliance_percent}%`}
+                          {c.patch_compliance_percent == null
+                            ? "–"
+                            : `${c.patch_compliance_percent}%`}
                         </td>
                       </>
                     )}
                     <td>{c.acts_as}</td>
                     <td className="text-right">
-                      <Button size="sm" disabled={busy} onClick={() => void open(c)}>
+                      <Button
+                        size="sm"
+                        disabled={busy}
+                        onClick={() => void open(c)}
+                      >
                         Open
                       </Button>
                     </td>
@@ -160,8 +177,9 @@ export function PartnerConsole({
             </table>
           )}
           <p className="text-xs text-muted-foreground">
-            Opening a customer needs a sign-in with a second factor. You leave this workspace and
-            everything you do there is in the customer's audit log.
+            Opening a customer needs a sign-in with a second factor. You leave
+            this workspace and everything you do there is in the customer's
+            audit log.
           </p>
         </section>
       )}
@@ -169,7 +187,9 @@ export function PartnerConsole({
       {partnerAdmin && (
         <section className="grid gap-6 md:grid-cols-2">
           <div className="space-y-2">
-            <h2 className="text-base font-semibold">Add a customer with a code</h2>
+            <h2 className="text-base font-semibold">
+              Add a customer with a code
+            </h2>
             <p className="text-sm text-muted-foreground">
               The customer creates it under Settings → Partner access.
             </p>
@@ -194,7 +214,9 @@ export function PartnerConsole({
             </Button>
           </div>
           <div className="space-y-2">
-            <h2 className="text-base font-semibold">Create a customer workspace</h2>
+            <h2 className="text-base font-semibold">
+              Create a customer workspace
+            </h2>
             <input
               aria-label="Customer name"
               className="w-full rounded border px-2 py-1 text-sm"
@@ -213,7 +235,10 @@ export function PartnerConsole({
               disabled={busy || !slug.trim() || !name.trim()}
               onClick={() =>
                 void run(async () => {
-                  await api.provisionCustomer({ slug: slug.trim(), name: name.trim() });
+                  await api.provisionCustomer({
+                    slug: slug.trim(),
+                    name: name.trim(),
+                  });
                   setSlug("");
                   setName("");
                 }, "Customer workspace created. Open it to invite the customer's own administrators.")
@@ -226,13 +251,22 @@ export function PartnerConsole({
       )}
 
       {isStaff && (
-        <PartnerTemplates canEdit={partnerAdmin} onUnauthenticated={onUnauthenticated} />
+        <PartnerTemplates
+          canEdit={partnerAdmin}
+          onUnauthenticated={onUnauthenticated}
+        />
       )}
 
-      {partnerAdmin && <PartnerUsageSection onUnauthenticated={onUnauthenticated} />}
-      {partnerAdmin && <PartnerBrandingSection onUnauthenticated={onUnauthenticated} />}
+      {partnerAdmin && (
+        <PartnerUsageSection onUnauthenticated={onUnauthenticated} />
+      )}
+      {partnerAdmin && (
+        <PartnerBrandingSection onUnauthenticated={onUnauthenticated} />
+      )}
 
-      {isWorkspaceAdmin && <StaffSection customers={rows} onUnauthenticated={onUnauthenticated} />}
+      {isWorkspaceAdmin && self.data?.partner && (
+        <StaffSection customers={rows} onUnauthenticated={onUnauthenticated} />
+      )}
     </div>
   );
 }
@@ -255,7 +289,9 @@ function StaffSection({
     picked: string[];
   }>();
 
-  const byID = new Map((staff.data?.staff ?? []).map((s: PartnerStaff) => [s.user_id, s]));
+  const byID = new Map(
+    (staff.data?.staff ?? []).map((s: PartnerStaff) => [s.user_id, s]),
+  );
   const save = async () => {
     if (!editing) return;
     setError(undefined);
@@ -276,8 +312,8 @@ function StaffSection({
     <section className="space-y-2">
       <h2 className="text-base font-semibold">Partner staff</h2>
       <p className="text-sm text-muted-foreground">
-        Who in this workspace works in customers, with which role, and in which customers. A change
-        signs the person out of customers at once.
+        Who in this workspace works in customers, with which role, and in which
+        customers. A change signs the person out of customers at once.
       </p>
       {error && <Notice>{error}</Notice>}
       <table className="w-full text-sm">
@@ -298,7 +334,13 @@ function StaffSection({
                 <tr key={u.id} className="border-t">
                   <td>{u.email}</td>
                   <td>{s ? ROLE_LABEL[s.role] : "–"}</td>
-                  <td>{!s ? "" : s.all_customers ? "All" : `${s.customers.length} selected`}</td>
+                  <td>
+                    {!s
+                      ? ""
+                      : s.all_customers
+                        ? "All"
+                        : `${s.customers.length} selected`}
+                  </td>
                   <td className="space-x-2 text-right">
                     <Button
                       size="sm"
@@ -320,7 +362,9 @@ function StaffSection({
                         size="sm"
                         variant="ghost"
                         onClick={() =>
-                          void api.removePartnerStaff(u.id).then(() => staff.reload())
+                          void api
+                            .removePartnerStaff(u.id)
+                            .then(() => staff.reload())
                         }
                       >
                         Remove
@@ -334,13 +378,18 @@ function StaffSection({
       </table>
 
       {editing && (
-        <div className="space-y-2 rounded border p-3 text-sm" aria-label="Edit partner staff">
+        <div
+          className="space-y-2 rounded border p-3 text-sm"
+          aria-label="Edit partner staff"
+        >
           <div className="font-medium">{editing.email}</div>
           <label className="flex items-center gap-2">
             Role
             <select
               value={editing.role}
-              onChange={(e) => setEditing({ ...editing, role: e.target.value as PartnerRole })}
+              onChange={(e) =>
+                setEditing({ ...editing, role: e.target.value as PartnerRole })
+              }
             >
               {(Object.keys(ROLE_LABEL) as PartnerRole[]).map((r) => (
                 <option key={r} value={r}>
@@ -353,7 +402,9 @@ function StaffSection({
             <input
               type="checkbox"
               checked={editing.all}
-              onChange={(e) => setEditing({ ...editing, all: e.target.checked })}
+              onChange={(e) =>
+                setEditing({ ...editing, all: e.target.checked })
+              }
             />
             Every customer, including ones added later
           </label>
@@ -382,7 +433,11 @@ function StaffSection({
             <Button size="sm" onClick={() => void save()}>
               Save
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => setEditing(undefined)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setEditing(undefined)}
+            >
               Cancel
             </Button>
           </div>

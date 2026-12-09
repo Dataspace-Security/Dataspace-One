@@ -746,12 +746,22 @@ func (s *Service) auditBy(ctx context.Context, tenantID uuid.UUID, actorID *uuid
 		ActorID:    actorID,
 		ActorEmail: actorEmail,
 		Action:     action,
-		TargetType: "device",
+		TargetType: auditTargetType(action),
 		TargetID:   targetID,
 		Detail:     body,
 	}); err != nil {
 		_ = err
 	}
+}
+
+// auditTargetType names what an action is about: a token's own acts are about
+// the token, not a device (the console links "device" targets to a device
+// page, which a token id is not).
+func auditTargetType(action string) string {
+	if strings.HasPrefix(action, "enrollment_token.") {
+		return "enrollment_token"
+	}
+	return "device"
 }
 
 func (s *Service) auditRejection(ctx context.Context, tenantID uuid.UUID, req Request, cause error) {

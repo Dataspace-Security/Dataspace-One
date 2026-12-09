@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { Hint } from "@/components/ui/hint";
 import type { ActivityBucket, ChannelKey } from "@/lib/activityChart";
@@ -46,13 +47,15 @@ export function ActivityLegend({
         side="top"
       >
         {reportHref ? (
-          <a
-            href={reportHref}
+          // A router link: a bare href skips the /app base path and lands on
+          // the server's 404.
+          <Link
+            to={reportHref}
             className="text-[13px] font-medium text-primary hover:underline"
             onClick={onOpenReport}
           >
             {reportLabel} <span aria-hidden>→</span>
-          </a>
+          </Link>
         ) : (
           <button
             type="button"
