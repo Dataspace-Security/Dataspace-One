@@ -7,6 +7,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
 )
@@ -52,7 +53,7 @@ func normaliseAppRule(req appRuleRequest) (store.AppRule, string) {
 }
 
 func (s *Server) handleListAppRules(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adminOr403(w, r)
+	p, ok := s.require(w, r, rbac.AppControlManage)
 	if !ok {
 		return
 	}
@@ -65,7 +66,7 @@ func (s *Server) handleListAppRules(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleAddAppRule(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adminOr403(w, r)
+	p, ok := s.require(w, r, rbac.AppControlManage)
 	if !ok {
 		return
 	}
@@ -99,7 +100,7 @@ func (s *Server) handleAddAppRule(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteAppRule(w http.ResponseWriter, r *http.Request) {
-	p, ok := s.adminOr403(w, r)
+	p, ok := s.require(w, r, rbac.AppControlManage)
 	if !ok {
 		return
 	}

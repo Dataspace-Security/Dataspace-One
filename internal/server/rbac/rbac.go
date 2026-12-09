@@ -66,6 +66,8 @@ const (
 	RemoteShell   Permission = "remote.shell"
 	ScriptRun     Permission = "script.run"
 	FIMView       Permission = "fim.view"
+	// AppControlManage lists applications app control blocks (0420).
+	AppControlManage Permission = "app_control.manage"
 )
 
 const (
@@ -113,6 +115,7 @@ var catalogue = []Info{
 	{RemoteShell, "Open a command shell on a device in a remote session", "operations"},
 	{ScriptRun, "Run a script from the library on devices", "operations"},
 	{FIMView, "See file-integrity changes on devices", "operations"},
+	{AppControlManage, "List the applications app control blocks or records", "operations"},
 }
 
 // Operations is every IT-operations permission (Phase 8): the owner's by
@@ -120,7 +123,7 @@ var catalogue = []Info{
 var Operations = []Permission{
 	DeviceIsolate, DeviceRelease, FileRetrieve,
 	RemoteView, RemoteControl, RemoteFiles, RemoteShell,
-	ScriptRun, FIMView,
+	ScriptRun, FIMView, AppControlManage,
 }
 
 // Catalogue returns every permission the product knows, in a stable order.
