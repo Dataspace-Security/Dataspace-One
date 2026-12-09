@@ -194,7 +194,7 @@ protection off for the tenant (`PUT /api/v1/security/agent`
 `{"tamper_protection": false}`), wait a heartbeat (within about three minutes), then
 uninstall, then turn it back on if machines keep the agent.
 
-The enrolled identity in `C:\ProgramData\Dataspace\DLP` is kept, so a
+The enrolled identity in `C:\ProgramData\DSSONE` is kept, so a
 reinstalled machine comes back as the same device. Retire devices in the
 console.
 

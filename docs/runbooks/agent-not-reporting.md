@@ -111,8 +111,8 @@ Quarantine (60 days of silence, `internal/server/maintenance/quarantine.go`) is 
   It does not test the connection.
 - Service: Windows `sc query DataspaceDLPAgent`; Linux `systemctl status DataspaceDLPAgent` and
   `journalctl -u DataspaceDLPAgent`; macOS `sudo launchctl print system/com.dataspace.dlp.agent`.
-- Data directory: `C:\ProgramData\Dataspace\DLP`, `/Library/Application Support/Dataspace/DLP`,
-  `/var/lib/dataspace-dlp` (per-user installs use the user's profile).
+- Data directory: `C:\ProgramData\DSSONE`, `/Library/Application Support/DSSONE`,
+  `/var/lib/dssone` (per-user installs use the user's profile).
 - Logs: `agent.log` in the data directory on macOS and for per-user installs on Windows; the
   journal on Linux. **The Windows system service writes no log file**: its stderr is discarded.
 - The agent logs at Info. A failed heartbeat, upload or policy poll is logged at Debug and so

@@ -4,7 +4,7 @@
 # postinstall runs once it has a TOKEN, writes this same text to
 # /etc/systemd/system/, enables it and starts it. Everything below these
 # comments must equal what internal/agent/service/service.go renders for
-# /usr/bin/dssone-agent and /var/lib/dataspace-dlp, and
+# /usr/bin/dssone-agent and /var/lib/dssone, and
 # deploy/linux_package_test.go fails the build if the two drift apart.
 #
 # The agent logs to stderr, so read its log with: journalctl -u DataspaceDLPAgent
@@ -14,12 +14,12 @@ After=network.target
 
 [Service]
 Type=simple
-ExecStart=/usr/bin/dssone-agent run -data-dir /var/lib/dataspace-dlp
+ExecStart=/usr/bin/dssone-agent run -data-dir /var/lib/dssone
 Restart=always
 RestartSec=10
 NoNewPrivileges=true
 ProtectSystem=strict
-ReadWritePaths=/var/lib/dataspace-dlp
+ReadWritePaths=/var/lib/dssone
 RuntimeDirectory=dssone
 RuntimeDirectoryMode=0755
 

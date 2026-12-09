@@ -36,7 +36,7 @@ const maxSocketPath = 100
 // # Where the socket lives
 //
 // A system agent runs as root and keeps its state in a directory only root can
-// enter: /var/lib/dataspace-dlp, or /Library/Application Support/Dataspace/DLP.
+// enter: /var/lib/dssone, or /Library/Application Support/DSSONE.
 // The browser's host process runs as the signed-in user. A socket inside the
 // state directory is therefore one no user can reach, whatever its own mode,
 // and every check the extension made failed open while the console said

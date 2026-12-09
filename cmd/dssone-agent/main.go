@@ -11,10 +11,12 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -34,6 +36,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/service"
 	"github.com/dataspace-security/dssone/internal/doctor"
 	"github.com/dataspace-security/dssone/internal/enrolcode"
+	"github.com/dataspace-security/dssone/internal/installtag"
 )
 
 // Stamped at link time by scripts/build-release.sh. A binary that cannot say
@@ -50,6 +53,16 @@ func main() {
 		usage()
 		os.Exit(2)
 	}
+
+	// The agent's folder is DSSONE (C:\ProgramData\DSSONE and the
+	// equivalents). An agent installed before keeps its state in the legacy
+	// folder until this moves it -- at install, upgrade or service start,
+	// whichever runs first with the rights to -- and a service registered
+	// then, which names the legacy folder, is pointed at the new one.
+	for from, to := range config.MigrateDataDirs() {
+		log.Info("moved the agent's folder", "from", from, "to", to)
+	}
+	os.Args = canonicalDataDirArgs(os.Args)
 
 	var err error
 	switch os.Args[1] {
@@ -82,6 +95,10 @@ func main() {
 		err = runOpen(os.Args[2:])
 	case "find-download-code":
 		err = runFindDownloadCode(os.Args[2:])
+	case "prompt-organisation-link":
+		err = runPromptOrganisationLink(os.Args[2:])
+	case "connect":
+		err = runConnect(os.Args[2:])
 	case "version":
 		// Exactly the version and nothing else: self-update runs a new
 		// binary with this to prove it runs here and is what it claims.
@@ -169,6 +186,25 @@ nothing. Enforcement arrives with the kernel filter in M2.
 // defaultDataDir delegates so that this binary and dssone-browser-host cannot
 // disagree about where the agent keeps its socket.
 func defaultDataDir() string { return config.DefaultDataDir() }
+
+// canonicalDataDirArgs maps a legacy folder given as -data-dir to the one
+// in use now.
+func canonicalDataDirArgs(args []string) []string {
+	out := append([]string(nil), args...)
+	for i := 1; i < len(out); i++ {
+		a := out[i]
+		switch {
+		case a == "-data-dir" || a == "--data-dir":
+			if i+1 < len(out) {
+				out[i+1] = config.CanonicalDataDir(out[i+1])
+			}
+		case strings.HasPrefix(a, "-data-dir="), strings.HasPrefix(a, "--data-dir="):
+			k, v, _ := strings.Cut(a, "=")
+			out[i] = k + "=" + config.CanonicalDataDir(v)
+		}
+	}
+	return out
+}
 
 // tokenArg lets the enrolment code or token follow the command directly:
 // `dssone-agent install dsone1.…`. A flag is still accepted (-token), which is
@@ -619,6 +655,7 @@ func runInstall(args []string, log *slog.Logger) error {
 	vdiPool := fs.String("vdi-pool", "", vdiPoolUsage)
 	nonPersistent := fs.Bool("non-persistent", false, nonPersistentUsage)
 	golden := fs.Bool("golden-image", false, "prepare a template for imaging: install without enrolling; each copy enrols on its first start (PRD 32)")
+	tokenStdin := fs.Bool("token-stdin", false, "read the enrolment code (or link) from standard input, never the command line (the Linux connect window)")
 	positional, args := tokenArg(args)
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -634,6 +671,13 @@ func runInstall(args []string, log *slog.Logger) error {
 	}
 	if *token == "" {
 		*token = os.Getenv("DLP_ENROLLMENT_TOKEN")
+	}
+	if *tokenStdin && *token == "" {
+		line, _ := bufio.NewReader(io.LimitReader(os.Stdin, 4096)).ReadString('\n')
+		*token = installtag.CodeIn([]byte(line))
+		if *token == "" {
+			return errors.New("install: standard input held no enrolment code or link")
+		}
 	}
 	// An enrolment code supplies the address as well; a blank -server (an MSI
 	// installed without SERVER passes one) then falls through to it.

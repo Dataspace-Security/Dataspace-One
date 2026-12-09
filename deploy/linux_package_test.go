@@ -46,9 +46,9 @@ func TestPackagedUnitIsWhatTheAgentWrites(t *testing.T) {
 		body = append(body, line)
 	}
 
-	// /var/lib/dataspace-dlp is config.SystemDataDir() on Linux; spelled out
+	// /var/lib/dssone is config.SystemDataDir() on Linux; spelled out
 	// because this test also runs on a developer's Mac or Windows machine.
-	want, err := service.Definition{Executable: packagedBinary, DataDir: "/var/lib/dataspace-dlp"}.SystemdUnit()
+	want, err := service.Definition{Executable: packagedBinary, DataDir: "/var/lib/dssone"}.SystemdUnit()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestPackagedUnitIsWhatTheAgentWrites(t *testing.T) {
 		t.Errorf("%s has drifted from internal/agent/service.SystemdUnit.\n--- packaged\n%s\n--- agent renders\n%s",
 			packagedUnit, got, want)
 	}
-	if runtime.GOOS == "linux" && config.SystemDataDir() != "/var/lib/dataspace-dlp" {
+	if runtime.GOOS == "linux" && config.SystemDataDir() != "/var/lib/dssone" {
 		t.Errorf("the system data directory moved to %s; update the packaged unit and docs/deploy/linux.md",
 			config.SystemDataDir())
 	}
@@ -139,6 +139,7 @@ case "$1" in
   status) ` + status + ` ;;
   install) echo "fake install"; exit ` + installRC + ` ;;
   find-download-code) [ -n "${FAKE_DOWNLOAD_CODE:-}" ] && echo "$FAKE_DOWNLOAD_CODE" && exit 0; exit 1 ;;
+  prompt-organisation-link) [ -n "${FAKE_PROMPT_CODE:-}" ] && echo "$FAKE_PROMPT_CODE" && exit 0; exit 1 ;;
   uninstall) echo "${FAKE_UNINSTALL_OUT:-fake uninstall}"; exit "${FAKE_UNINSTALL_RC:-0}" ;;
 esac
 `
@@ -191,7 +192,15 @@ func TestPostinstallDecisions(t *testing.T) {
 		downloaded bool
 		// codeInPackage: the .deb carried the code inside it.
 		codeInPackage bool
+		// prompted: nothing came with the file; the person entered the link.
+		prompted bool
 	}{
+		{
+			name: "nothing came with the file: the person is asked for the link", systemd: true, args: []string{"configure"},
+			prompted:   true,
+			wantCall:   "argv: [install]\n", wantToken: true,
+			wantOutput: "the organisation link the person entered",
+		},
 		{
 			name: "a stamped .deb: the code inside the package, then emptied", systemd: true, args: []string{"configure"},
 			codeInPackage: true,
@@ -281,9 +290,14 @@ func TestPostinstallDecisions(t *testing.T) {
 				"DSSONE_SYSTEMD_DIR": systemdDir,
 				"DSSONE_SYSTEMCTL":   "true",
 				"CALLS_FILE":         calls,
+				"DSSONE_NO_PROMPT":   "1",
 			}
 			if tc.downloaded {
 				env["FAKE_DOWNLOAD_CODE"] = secret
+			}
+			if tc.prompted {
+				env["FAKE_PROMPT_CODE"] = secret
+				delete(env, "DSSONE_NO_PROMPT")
 			}
 			codeFile := filepath.Join(dir, "enrolment-code")
 			env["DSSONE_CODE_FILE"] = codeFile
@@ -442,7 +456,7 @@ func preremoveFor(t *testing.T, dir, agent, dataDir string) string {
 	body := string(raw)
 	for from, to := range map[string]string{
 		"\nAGENT=/usr/bin/dssone-agent\n":     "\nAGENT=" + agent + "\n",
-		"\nDATA_DIR=/var/lib/dataspace-dlp\n": "\nDATA_DIR=" + dataDir + "\n",
+		"\nDATA_DIR=/var/lib/dssone\n": "\nDATA_DIR=" + dataDir + "\n",
 	} {
 		if !strings.Contains(body, from) {
 			t.Fatalf("linux/preremove.sh no longer has the line %q", strings.TrimSpace(from))

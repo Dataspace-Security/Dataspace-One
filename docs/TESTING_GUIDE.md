@@ -39,7 +39,7 @@ msiexec /i DataspaceOneAgent-x64.msi TOKEN=dsone1.<code>
 
 Without a token the installer now stops with a plain message instead of
 error 1722, and the agent writes the reason to
-`C:\ProgramData\Dataspace\DLP\install-error.txt` and the Application event
+`C:\ProgramData\DSSONE\install-error.txt` and the Application event
 log. If the console cannot create a token it now says why ("Not copied:
 …") instead of "Copy failed". The MSI changes need a rebuild with WiX and a
 real Windows run; they were not run here.
@@ -348,7 +348,14 @@ gosec -quiet -severity medium -confidence high -exclude=G304 -exclude-dir=e2e -e
    password. The Mac enrols into the group. Linux: download the .deb, open it
    in the software centre and install. The machine enrols.
    `/usr/share/dssone-agent/enrolment-code` is empty afterwards.
-4. "Copy download link", then open the link on another computer: same result.
+4. Rename a downloaded .dmg or .rpm and copy it through a file share, then
+   install it. A window asks for the organisation link: paste the link and the
+   machine enrols. On Linux, cancel instead: at the next sign-in "Connect to
+   your organisation" opens and does the same, after the admin password.
+   The agent's folder is `C:\ProgramData\DSSONE`, `/Library/Application
+   Support/DSSONE` or `/var/lib/dssone`, with downloaded patches in
+   `Patches`. An upgraded machine's old folder has moved there.
+5. "Copy download link", then open the link on another computer: same result.
    Revoke the code and try again: the install says it could not enrol.
 - Tests: `go test ./internal/installtag/` (including a real `dpkg-deb`), and
   `go test ./internal/server/api/ -run TestPersonalDownloads`. Not yet run on

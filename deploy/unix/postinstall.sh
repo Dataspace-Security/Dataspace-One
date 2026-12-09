@@ -217,6 +217,17 @@ if [ -z "$TOKEN" ]; then
     fi
 fi
 
+# Nothing came with the file (renamed and copied on, say): ask the person at
+# the screen for their organisation's link. On Linux, if nobody can be asked
+# now, the "Connect to your organisation" window opens at their next sign-in.
+if [ -z "$TOKEN" ] && [ -z "${DSSONE_NO_PROMPT:-}" ]; then
+    found=$("$AGENT" prompt-organisation-link 2>/dev/null) || found=
+    if [ -n "$found" ]; then
+        TOKEN=$found
+        say "using the organisation link the person entered"
+    fi
+fi
+
 if [ -z "$TOKEN" ]; then
     say "installed, not enrolled: no TOKEN in $ENV_FILE."
     say "to enrol this machine, either run:   sudo $AGENT install 'dsone1....'"

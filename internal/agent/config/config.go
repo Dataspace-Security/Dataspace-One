@@ -450,7 +450,31 @@ func DefaultDataDir() string {
 // location under it put the root daemon's state inside that user's Library --
 // the very folder a per-user install uses, so the two collided and shared one
 // identity.
-func SystemDataDir() string {
+//
+// The folder is named DSSONE: C:\ProgramData\DSSONE, /Library/Application
+// Support/DSSONE, /var/lib/dssone. Agents installed before it was renamed
+// kept their state in the legacy location (LegacySystemDataDir); until
+// MigrateDataDirs has moved that, it is what this returns, so an upgrade
+// never enrols a machine again as a new device.
+func SystemDataDir() string { return current(systemDataDir(), LegacySystemDataDir()) }
+
+func systemDataDir() string {
+	switch runtime.GOOS {
+	case "windows":
+		if base := os.Getenv("ProgramData"); base != "" {
+			return filepath.Join(base, "DSSONE")
+		}
+		return `C:\ProgramData\DSSONE`
+	case "darwin":
+		return "/Library/Application Support/DSSONE"
+	default:
+		return "/var/lib/dssone"
+	}
+}
+
+// LegacySystemDataDir is where agents before the DSSONE folder kept their
+// state.
+func LegacySystemDataDir() string {
 	switch runtime.GOOS {
 	case "windows":
 		if base := os.Getenv("ProgramData"); base != "" {
@@ -464,12 +488,93 @@ func SystemDataDir() string {
 	}
 }
 
+// current is dir, unless only the legacy folder exists yet.
+func current(dir, legacy string) string {
+	if dir == "" || legacy == "" {
+		return dir
+	}
+	if _, err := os.Stat(dir); err == nil {
+		return dir
+	}
+	if _, err := os.Stat(legacy); err == nil {
+		return legacy
+	}
+	return dir
+}
+
+// MigrateDataDirs moves a legacy system or per-user folder to its DSSONE
+// name, where the new one does not exist yet and this process may (an
+// install or the service; a person's status check cannot, and changes
+// nothing). It returns the moves made, as old -> new.
+func MigrateDataDirs() map[string]string {
+	moved := map[string]string{}
+	for _, p := range [][2]string{
+		{LegacySystemDataDir(), systemDataDir()},
+		{legacyUserDataDir(), userDataDir()},
+	} {
+		if moveDir(p[0], p[1]) {
+			moved[p[0]] = p[1]
+		}
+	}
+	return moved
+}
+
+// moveDir renames legacy to dir when dir does not exist and legacy is a
+// folder; false when there was nothing to do or it could not.
+func moveDir(legacy, dir string) bool {
+	if legacy == "" || dir == "" || legacy == dir {
+		return false
+	}
+	if _, err := os.Stat(dir); err == nil {
+		return false
+	}
+	if fi, err := os.Stat(legacy); err != nil || !fi.IsDir() {
+		return false
+	}
+	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil { // #nosec G301 -- the parent (ProgramData, Application Support, /var/lib)
+		return false
+	}
+	return os.Rename(legacy, dir) == nil
+}
+
+// CanonicalDataDir maps a legacy folder named explicitly (a service
+// registered before the rename passes -data-dir with it) to the folder in
+// use now.
+func CanonicalDataDir(dir string) string {
+	clean := filepath.Clean(dir)
+	switch clean {
+	case filepath.Clean(LegacySystemDataDir()):
+		return SystemDataDir()
+	case filepath.Clean(legacyUserDataDir()):
+		return UserDataDir()
+	}
+	return dir
+}
+
 // UserDataDir is where a per-user install keeps its state: inside the user's
 // profile, which they can write without administrator rights. Empty when the
 // profile cannot be found (HOME or LOCALAPPDATA unset): there is no safe
 // fallback, because a shared directory such as /tmp is one another user can
 // create first and so own the folder holding this device's private key.
-func UserDataDir() string {
+func UserDataDir() string { return current(userDataDir(), legacyUserDataDir()) }
+
+func userDataDir() string {
+	if runtime.GOOS == "windows" {
+		if base := os.Getenv("LOCALAPPDATA"); base != "" {
+			return filepath.Join(base, "DSSONE")
+		}
+		return ""
+	}
+	if base, err := os.UserConfigDir(); err == nil && base != "" {
+		if runtime.GOOS == "darwin" {
+			return filepath.Join(base, "DSSONE")
+		}
+		return filepath.Join(base, "dssone")
+	}
+	return ""
+}
+
+func legacyUserDataDir() string {
 	if runtime.GOOS == "windows" {
 		if base := os.Getenv("LOCALAPPDATA"); base != "" {
 			return filepath.Join(base, "Dataspace", "DLP")

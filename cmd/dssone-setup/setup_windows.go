@@ -37,14 +37,25 @@ func run() error {
 	}
 	code := findCode(self)
 	if code == "" {
-		return errors.New("This installer does not say which organisation to join.\n\n" +
-			"Download it again from the link your IT team sent, or from your organisation's " +
-			"DSS ONE console (Devices → Add devices), and run that file.")
+		code = codeFromFile() // handed over by the copy that asked
+	}
+	if code == "" {
+		// Nothing came with the file: ask the person for their link, the
+		// one place anything is ever typed.
+		var err error
+		if code, err = askLink(); err != nil {
+			return err
+		}
+		if code == "" {
+			return nil // cancelled
+		}
 	}
 	if !windows.GetCurrentProcessToken().IsElevated() {
 		// Ask Windows for administrator rights: run this same file again,
-		// elevated. It finds the same code in itself.
-		return elevate(self)
+		// elevated. A stamped file finds the same code in itself; an entered
+		// one is handed over in a private temporary file, never on a
+		// command line.
+		return elevate(self, code)
 	}
 	server, _, err := enrolcode.Decode(code)
 	if err != nil {
@@ -120,14 +131,74 @@ func findCode(path string) string {
 	return installtag.CodeIn([]byte(filepath.Base(path)))
 }
 
-func elevate(self string) error {
+func elevate(self, code string) error {
 	verb, _ := windows.UTF16PtrFromString("runas")
 	file, _ := windows.UTF16PtrFromString(self)
-	err := windows.ShellExecute(0, verb, file, nil, nil, windows.SW_SHOWNORMAL)
+	var params *uint16
+	if findCode(self) != code {
+		f, err := os.CreateTemp("", "DSSOneSetup-code-*.txt")
+		if err != nil {
+			return err
+		}
+		_, _ = f.WriteString(code)
+		_ = f.Close()
+		params, _ = windows.UTF16PtrFromString(`-code-file="` + f.Name() + `"`)
+	}
+	err := windows.ShellExecute(0, verb, file, params, nil, windows.SW_SHOWNORMAL)
 	if errors.Is(err, windows.ERROR_CANCELLED) {
 		return errors.New("DSS ONE needs administrator permission to install. Run the file again and choose Yes.")
 	}
 	return err
+}
+
+// codeFromFile reads (and deletes) the code an unelevated copy handed over.
+func codeFromFile() string {
+	for _, a := range os.Args[1:] {
+		if p, ok := strings.CutPrefix(a, "-code-file="); ok {
+			p = strings.Trim(p, `"`)
+			if !strings.HasPrefix(filepath.Base(p), "DSSOneSetup-code-") {
+				return ""
+			}
+			b, err := os.ReadFile(p) // #nosec G304 -- the file this setup's own unelevated copy wrote
+			_ = os.Remove(p)
+			if err == nil {
+				return installtag.CodeIn(b)
+			}
+		}
+	}
+	return ""
+}
+
+// askLink shows a box for the organisation link (Windows' own input box,
+// through PowerShell with no window of its own) until a valid one is entered
+// or the person cancels ("" and nil).
+func askLink() (string, error) {
+	prompt := "This installer does not say which organisation to join.\n\n" +
+		"Paste the DSS ONE link your IT team sent you (or the code in it):"
+	ps := filepath.Join(os.Getenv("SystemRoot"), "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+	for attempt := 0; attempt < 3; attempt++ {
+		script := "Add-Type -AssemblyName Microsoft.VisualBasic; " +
+			"[Microsoft.VisualBasic.Interaction]::InputBox($env:DSSONE_PROMPT, 'Connect this computer - DSS ONE', '')"
+		cmd := exec.Command(ps, "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script) // #nosec G204 -- a fixed script; the prompt goes in the environment
+		cmd.Env = append(os.Environ(), "DSSONE_PROMPT="+strings.ReplaceAll(prompt, "\n", "\r\n"))
+		cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+		out, err := cmd.Output()
+		if err != nil {
+			return "", errors.New("the box for your organisation's link could not be shown; download the installer again from the link your IT team sent")
+		}
+		text := strings.TrimSpace(string(out))
+		if text == "" {
+			return "", nil
+		}
+		code := installtag.CodeIn([]byte(text))
+		if code != "" {
+			if _, _, err := enrolcode.Decode(code); err == nil {
+				return code, nil
+			}
+		}
+		message("That is not a DSS ONE link. Copy the whole link your IT team sent and try again.", windows.MB_ICONWARNING)
+	}
+	return "", nil
 }
 
 // extractMSI writes the embedded MSI to a new private folder.
