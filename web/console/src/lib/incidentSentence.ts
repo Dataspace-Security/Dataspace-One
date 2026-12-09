@@ -146,6 +146,12 @@ export function incidentSentence(
     case "screenshot":
       sentence = `Took a screenshot showing ${what || "sensitive data"}`;
       break;
+    case "bluetooth":
+      sentence = `Sent ${object} over Bluetooth`;
+      break;
+    case "messaging":
+      sentence = `Sent ${object} through a messaging app`;
+      break;
     case "archive":
       sentence = `Put ${object} into an archive`;
       break;

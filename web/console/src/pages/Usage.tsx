@@ -72,6 +72,8 @@ const CHANNEL_LABELS: Record<string, string> = {
   print: "Print",
   removable: "Removable",
   screenshot: "Screenshot",
+  bluetooth: "Bluetooth",
+  messaging: "Messaging apps",
   usb: "USB",
 };
 

@@ -49,6 +49,8 @@ export const POLICY_CHANNELS = [
   "fim",
   "file",
   "code_push",
+  "bluetooth",
+  "messaging",
 ] as const;
 
 export const CHANNEL_LABELS: Record<string, string> = {
@@ -66,6 +68,8 @@ export const CHANNEL_LABELS: Record<string, string> = {
   fim: "File integrity",
   file: "File write",
   code_push: "Code push",
+  bluetooth: "Bluetooth",
+  messaging: "Messaging apps",
 };
 
 /**

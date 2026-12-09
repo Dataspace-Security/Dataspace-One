@@ -144,6 +144,10 @@ export function eventSentence(event: EventRow): string {
       return `You ${done ? "copied" : "started copying"} ${thing} to a network share`;
     case "screenshot":
       return "You took a screenshot";
+    case "bluetooth":
+      return `You ${done ? "sent" : "started sending"} ${thing} over Bluetooth`;
+    case "messaging":
+      return `You ${done ? "sent" : "started sending"} ${thing} through a messaging app`;
     default:
       return file ? `${event.operation}: ${file}` : event.operation;
   }

@@ -124,6 +124,10 @@ func startHarnessAt(t *testing.T, grouped bool, now func() time.Time) *harness {
 	cmds := commands.New(env.DB, time.Now)
 
 	server := agentapi.New(enroll, bundles, events, cmds, env.DB, slog.New(slog.DiscardHandler), metrics.New())
+	// Every test here enrols from 127.0.0.1 against one database, so the
+	// per-address enrolment limit (a fixed window in the database) would be
+	// reached by the suite as a whole; it is tested in agentapi.
+	server.SetEnrollRateLimit(5*time.Minute, 10000)
 	// The agents here beat every half second; the production interval the
 	// server would hand them is three minutes.
 	server.SetHeartbeatInterval(-1)

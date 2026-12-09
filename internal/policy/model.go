@@ -72,7 +72,35 @@ const (
 	// checked by the system-wide pre-push hook the agent installs. The
 	// destination is the remote's host. See internal/agent/githook.
 	CodePush Channel = "code_push"
+	// Bluetooth is a file sent to a nearby device over Bluetooth (OBEX):
+	// obexd, bluetooth-sendto, blueman opening the file to send it.
+	Bluetooth Channel = "bluetooth"
+	// Messaging is a file a desktop messaging app (Slack, Teams, Discord,
+	// Signal, Telegram, WhatsApp, Zoom...) opens to upload. The destination
+	// is the app's service, by name.
+	Messaging Channel = "messaging"
 )
+
+// Names reports whether an enabled policy in b names channel c explicitly.
+// The agent starts a channel's sensor only then: a policy with no channel
+// list applies to that channel's events, but does not by itself make the
+// agent watch for them.
+func (b *Bundle) Names(c Channel) bool {
+	if b == nil {
+		return false
+	}
+	for _, p := range b.Policies {
+		if !p.Enabled {
+			continue
+		}
+		for _, ch := range p.Match.Channel {
+			if ch == c {
+				return true
+			}
+		}
+	}
+	return false
+}
 
 // EvidenceMode controls how much of a match leaves the endpoint. Tenant-gated,
 // and surfaced in the console rather than hidden in a config file, because it is

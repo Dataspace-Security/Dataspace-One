@@ -116,6 +116,10 @@ type Request struct {
 	DestKind   string
 	DestVolume string
 	DestSerial string
+	// DestDomain names the service a file is going to when that is known
+	// from the process (the messaging app). Not on the wire: filled
+	// in-process by the Linux app gate.
+	DestDomain string
 
 	// DestVID, DestPID and DestEncrypted are the device behind the
 	// destination volume: its USB vendor and product and whether the volume

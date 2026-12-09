@@ -159,7 +159,11 @@ var channelPoints = map[string]int{
 	"ai_response": 16,
 	// code_push weighs like an upload: source code published to a remote is
 	// as hard to call back as a file sent to a website.
-	"code_push":     16,
+	"code_push": 16,
+	// A file sent over Bluetooth or uploaded by a messaging app is out of
+	// reach once sent, like an upload.
+	"bluetooth":     16,
+	"messaging":     16,
 	"print":         12,
 	"archive":       10,
 	"network_share": 8,
@@ -196,6 +200,8 @@ var channelNames = map[string]string{
 	"clipboard":      "clipboard",
 	"cloud_sync":     "cloud sync",
 	"code_push":      "code push",
+	"bluetooth":      "Bluetooth",
+	"messaging":      "messaging app",
 	"email":          "email",
 	"file":           "file write",
 	"fim":            "file integrity",
@@ -349,7 +355,7 @@ func CountsAsFirstChannel(channel string) bool {
 	switch strings.ToLower(channel) {
 	case "usb", "removable", "cloud_sync", "browser_upload", "email",
 		"ai_prompt", "ai_response", "code_push", "print", "clipboard",
-		"network_share", "screenshot", "archive":
+		"network_share", "screenshot", "archive", "bluetooth", "messaging":
 		return true
 	default:
 		return false
