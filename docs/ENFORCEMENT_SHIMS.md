@@ -1,7 +1,11 @@
 # Enforcement shims
 
-Status: the Windows minifilter and the macOS Endpoint Security extension are
-**source written, never compiled, never signed, never loaded**. Their
+Status (2026-12-09): the macOS shim's Swift core is compiled and its tests
+pass (byte-identical with the Go agent). The Windows minifilter and the
+macOS extension compile in CI (`.github/workflows/shims.yml`, not yet run),
+and the MSI and macOS package take the signed files when a build has them.
+They are **still never signed and never loaded**; that needs Microsoft and
+Apple (below). Their
 user-mode halves are Go, built and tested on every change. Linux enforcement
 (fanotify, in user mode) needs no shim.
 
@@ -56,3 +60,32 @@ compliance `enforcement_capable` probe.
 
 Before a signed driver or extension exists, Windows and macOS devices in
 enforce mode report false and the console says they cannot block.
+
+## What you need to obtain (2026-12-09)
+
+These are accounts and approvals only the company can hold. Everything else
+is in this repository and builds.
+
+**Windows**
+1. Request a minifilter altitude from Microsoft (the "Minifilter altitude
+   request" form). Put it in `dssonefilter.inf` (`Instance1.Altitude`,
+   currently a placeholder).
+2. Buy an EV code-signing certificate, and register it in a Microsoft
+   Partner Center hardware dashboard account.
+3. Take the `dssonefilter-unsigned` artifact from the CI run, submit it for
+   attestation signing in Partner Center, and put the signed `.sys` and
+   `.cat`, with the `.inf`, in `dist/driver/`. The next MSI carries them.
+
+**macOS**
+1. Join the Apple Developer Program, and create a Developer ID Application
+   certificate.
+2. Request the Endpoint Security entitlement
+   (`com.apple.developer.endpoint-security.client`) from Apple. Expect weeks.
+3. Create Developer ID provisioning profiles for the host app and the
+   extension. Put their names in `project.yml` (`REPLACE_WITH_*`), then build,
+   sign and notarize the app.
+4. Put `DSS ONE Shim.app` in `dist/macos/` and build the package. Deploy the
+   MDM profiles (system extension approval, full disk access) with your Team
+   ID.
+
+Then follow `deploy/shims/*/BUILD.md` on a lab machine before rollout.

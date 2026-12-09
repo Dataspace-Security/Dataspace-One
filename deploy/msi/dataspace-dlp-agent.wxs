@@ -205,6 +205,20 @@
           <Component Id="SessionAtSignIn" Guid="9B3E61D2-4A7C-4F08-8E15-6C2D0A93B7E1">
             <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="DataspaceOneSession" Type="string" Value="&quot;[INSTALLFOLDER]dssone-session.exe&quot;" KeyPath="yes" />
           </Component>
+          <?if $(var.WithDriver) = 1 ?>
+          <!-- The enforcement minifilter, in builds that carry the signed
+               driver (scripts/build-msi.sh sets WithDriver when
+               dist/driver holds dssonefilter.sys, .inf and .cat). `install`
+               adds it to the driver store (pnputil); the agent loads it in
+               enforce mode. Without it Windows monitors only. -->
+          <Directory Id="DRIVERFOLDER" Name="driver">
+            <Component Id="EnforcementDriver" Guid="2C6A9E41-7B3D-4F58-A0C2-5E8D1B7F3A96">
+              <File Id="dssonefilter.sys" Source="driver/dssonefilter.sys" KeyPath="yes" />
+              <File Id="dssonefilter.inf" Source="driver/dssonefilter.inf" />
+              <File Id="dssonefilter.cat" Source="driver/dssonefilter.cat" />
+            </Component>
+          </Directory>
+          <?endif?>
           <!-- The .dssenc file type: a double-click on a file the encrypt
                verdict made runs `dssone-session open` (no console window),
                which opens it
@@ -228,6 +242,9 @@
       <ComponentRef Id="SessionExe" />
       <ComponentRef Id="SessionAtSignIn" />
       <ComponentRef Id="EncryptedFileType" />
+      <?if $(var.WithDriver) = 1 ?>
+      <ComponentRef Id="EnforcementDriver" />
+      <?endif?>
     </Feature>
 
     <!-- Run the agent's own installer.

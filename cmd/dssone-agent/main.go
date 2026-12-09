@@ -768,6 +768,7 @@ func runInstall(args []string, log *slog.Logger) error {
 		markEnrolled(id.DeviceID, log)
 	}
 	registerSessionHelper(exe, log)
+	installEnforcementDriver(exe, log)
 	log.Info("installed", "service", service.Name, "executable", exe, "data_dir", absData)
 	return nil
 }
@@ -896,6 +897,7 @@ func runUninstall(args []string, log *slog.Logger) error {
 		if !*upgrade {
 			clearEnrolled()
 			unregisterSessionHelper()
+			removeEnforcementDriver(log)
 		}
 		// With the agent gone nothing would end an isolation on time, so its
 		// rules go with it. An upgrade keeps them: the new agent takes over.

@@ -18,12 +18,12 @@ failure on the shim side means ALLOW, after at most 5 s
 | Path | Contents | Compiled? | Tested? |
 | --- | --- | --- | --- |
 | `include/dssone_verdict.h` | C mirror of `internal/agent/verdict/protocol.go` | Yes, by the C test below | Constants: `header_test.go` |
-| `windows/minifilter/` | `dssonefilter.sys` source, INF, vcxproj | **No** (WDK) | No |
+| `windows/minifilter/` | `dssonefilter.sys` source, INF, vcxproj | In CI on GitHub's Windows image with the WDK (`.github/workflows/shims.yml`), unsigned; not yet run | No |
 | `windows/minifilter/dsvr_frame.c` | The driver's frame codec, plain C99 | Yes, gcc on Linux | Yes: byte-identical to Go, fail-open replies (`shims_test.go`) |
 | `windows/minifilter/dssone_port.h` | Port name, control message | -- | Constants: `fltport_header_test.go` |
 | `windows/wfp/` | WFP callout skeleton (SMB 445 connects) | **No** | No; the agent permits everything it asks |
-| `macos/Extension/`, `macos/HostApp/` | ES system extension + activating host app (Swift) | **No** (Xcode) | No |
-| `macos/Sources/DSSOneShimCore/` | Codec, deadline maths, volume rules, response table (pure Swift) | **No** (no Swift toolchain here) | Tests written (`swift test`), never run; constants: `swift_protocol_test.go` |
+| `macos/Extension/`, `macos/HostApp/` | ES system extension + activating host app (Swift) | In CI with Xcode on GitHub's macOS image (`shims.yml`), unsigned; not yet run | No |
+| `macos/Sources/DSSOneShimCore/` | Codec, deadline maths, volume rules, response table (pure Swift) | **Yes**: Swift 5.10 on Linux (2026-12-09, `swift:5.10` container) and macOS in CI | **Yes**: all 12 tests pass, including the golden bytes Go writes (byte-identical); constants: `swift_protocol_test.go` |
 | `macos/project.yml`, `Package.swift` | XcodeGen spec, SwiftPM manifest | **No** | -- |
 | `testdata/` | Golden request/response bytes written by Go | -- | Go, C and Swift tests all compare against them |
 
@@ -43,6 +43,20 @@ The user-mode halves are Go, built and tested on every change:
   driver or extension connection is live.
 
 Linux uses user-mode fanotify and needs no shim.
+
+## Packaging, ready for the signed files
+
+- **Windows:** put the attestation-signed `dssonefilter.sys`, its `.inf` and
+  `.cat` in `dist/driver/` before `scripts/build-msi.sh`. The MSI then
+  carries them in `<install>\driver`, `dssone-agent install` adds the
+  driver to the driver store (`pnputil /add-driver … /install`), the agent
+  loads it in enforce mode, and `uninstall` unloads and removes it.
+- **macOS:** put the signed, notarized `DSS ONE Shim.app` in `dist/macos/`
+  before `scripts/build-macos-pkg.sh`. The package installs it in
+  /Applications and its install step asks macOS to activate the extension
+  as the person at the screen (an MDM profile approves it silently).
+- **Without the files,** the installers are exactly as before and the
+  endpoint monitors.
 
 ## What blocks each platform
 

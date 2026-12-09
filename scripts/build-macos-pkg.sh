@@ -88,6 +88,16 @@ if [[ -n "${CODESIGN_IDENTITY:-}" ]]; then
     echo "build-macos-pkg: binaries signed by $CODESIGN_IDENTITY"
 fi
 
+# The signed Endpoint Security host app, when this build has one
+# (deploy/shims/macos, Developer ID-signed with the ES entitlement and
+# notarized): dist/macos/DSS ONE Shim.app. The postinstall asks macOS to
+# activate its system extension. Without it the Mac monitors only.
+if [[ -d "dist/macos/DSS ONE Shim.app" ]]; then
+    mkdir -p "$work/root/Applications"
+    cp -R "dist/macos/DSS ONE Shim.app" "$work/root/Applications/"
+    echo "build-macos-pkg: including the enforcement extension"
+fi
+
 # The session helper's LaunchAgent: started in every person's session at
 # sign-in, where the clipboard is (ADR 0021).
 mkdir -p "$work/root/Library/LaunchAgents"
