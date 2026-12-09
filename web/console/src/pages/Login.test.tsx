@@ -17,6 +17,7 @@ vi.mock("../lib/api", async () => {
     api: {
       authMethods: vi.fn(),
       requestOTP: vi.fn(),
+      verifyOTP: vi.fn(),
     },
   };
 });
@@ -34,6 +35,7 @@ import { Login } from "./Login";
 const mocked = api as unknown as {
   authMethods: ReturnType<typeof vi.fn>;
   requestOTP: ReturnType<typeof vi.fn>;
+  verifyOTP: ReturnType<typeof vi.fn>;
 };
 
 describe("the email-code tab", () => {
@@ -45,7 +47,9 @@ describe("the email-code tab", () => {
       signup: false,
     });
     mocked.requestOTP.mockResolvedValue({ sent: true });
-    // No workspace verified the address's domain: the page asks for it.
+    mocked.verifyOTP.mockResolvedValue({ email: "aadesh@dataspacesecurity.com" });
+    // No workspace verified the address's domain: the person's own account
+    // decides, by email.
     vi.mocked(discoverMethods).mockImplementation(async (email: string) => ({
       oidc: false,
       email_otp: true,
@@ -54,15 +58,12 @@ describe("the email-code tab", () => {
     }));
   });
 
-  const unmatchedThenOrg = async (org: string, email: string) => {
+  // An address whose domain no workspace owns: the page sends a code for the
+  // person's own workspace without asking which it is.
+  const emailFirst = async (email: string) => {
     fireEvent.change(await screen.findByLabelText("Work email"), {
       target: { value: email },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Continue/ }));
-    fireEvent.change(await screen.findByLabelText("Organisation"), {
-      target: { value: org },
-    });
-    expect(screen.getByText(/couldn.t match .* to a workspace/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: /Continue/ }));
   };
   afterEach(() => {
@@ -83,7 +84,7 @@ describe("the email-code tab", () => {
       </MemoryRouter>,
     );
 
-    await unmatchedThenOrg("acme-india", "meera.admin@acme.in");
+    await emailFirst("meera.admin@acme.in");
     const codeField = await screen.findByLabelText("6-digit code");
     const codeForm = codeField.closest("form");
     expect(mocked.requestOTP).toHaveBeenCalledTimes(1);
@@ -106,36 +107,32 @@ describe("the email-code tab", () => {
     );
     expect(codeForm?.isConnected).toBe(false);
   });
-  // The server answers the same whether or not a code went out, so the page
-  // must not claim one was sent. It names the workspace the code was asked
-  // for, and says to check it first: a code requested under a workspace the
-  // address does not belong to never arrives, and the old message only
-  // pointed at the spam folder.
-  it("names the organisation and says to check it when no code arrives", async () => {
+  // No workspace owns the domain: the page goes straight to the code, never
+  // asks which workspace, and never claims a code was sent (the server
+  // answers the same for every address). The code is checked without a
+  // workspace name; the server finds it.
+  it("sends a code for the person's own workspace without asking which", async () => {
+    const onSignedIn = vi.fn();
     render(
       <MemoryRouter>
-        <Login onSignedIn={() => {}} />
+        <Login onSignedIn={onSignedIn} />
       </MemoryRouter>,
     );
 
-    await unmatchedThenOrg(
-      "  QA Operator Demo ",
-      "aadesh@dataspacesecurity.com",
-    );
-    await screen.findByLabelText("6-digit code");
+    await emailFirst("aadesh@dataspacesecurity.com");
+    const codeField = await screen.findByLabelText("6-digit code");
 
-    expect(mocked.requestOTP).toHaveBeenCalledWith(
-      "QA Operator Demo",
-      "aadesh@dataspacesecurity.com",
-    );
+    expect(mocked.requestOTP).toHaveBeenCalledWith("", "aadesh@dataspacesecurity.com");
+    expect(screen.queryByLabelText("Organisation")).toBeNull();
     const note = screen.getByText(/a sign-in code is on its way/);
-    expect(note.textContent).toContain(
-      "If aadesh@dataspacesecurity.com has an account in QA Operator Demo",
-    );
-    expect(note.textContent).toMatch(
-      /Check that the organisation is your workspace/,
-    );
+    expect(note.textContent).toContain("If aadesh@dataspacesecurity.com has a DSS ONE account");
     expect(note.textContent).not.toMatch(/a sign-in code was sent/);
+
+    fireEvent.change(codeField, { target: { value: "123456" } });
+    fireEvent.submit(codeField.closest("form")!);
+    await waitFor(() =>
+      expect(mocked.verifyOTP).toHaveBeenCalledWith("", "aadesh@dataspacesecurity.com", "123456"),
+    );
   });
 });
 

@@ -1118,7 +1118,7 @@ function EmailFirst({
   const [unmatched, setUnmatched] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
   const [codeStep, setCodeStep] = useState<
-    { email: string; note: string } | undefined
+    { email: string; note: string; slug?: string } | undefined
   >();
   const [lastAsked, setLastAsked] = useState("");
 
@@ -1210,7 +1210,20 @@ function EmailFirst({
         m = await api.authMethods(organisation.trim());
       const slug = m?.tenant || organisation.trim();
       if (!m || !slug) {
-        if (!unmatched) setUnmatched(address.split("@")[1]);
+        // No workspace owns the domain and none was typed: the person's own
+        // account decides. The server emails a code for their workspace (or
+        // a sign-in link where it uses SSO, or a choice when there are
+        // several) and answers the same for every address, so the page goes
+        // straight to the code.
+        await api.requestOTP("", address);
+        setCodeStep({
+          email: address,
+          slug: "",
+          note:
+            `If ${address} has a DSS ONE account, a sign-in code is on its way (or a sign-in link, ` +
+            `if your organisation uses single sign-on). It expires in 10 minutes. ` +
+            `Nothing after a minute? Check your spam folder.`,
+        });
         setBusy(false);
         return;
       }
@@ -1235,7 +1248,7 @@ function EmailFirst({
     return (
       <OTPTab
         knownTenant
-        organisation={tenant}
+        organisation={codeStep.slug ?? tenant}
         setOrganisation={setOrganisation}
         onSignedIn={onSignedIn}
         startEmail={codeStep.email}

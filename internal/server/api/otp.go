@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -51,6 +52,18 @@ type otpRequestBody struct {
 // endpoints, not these. The code is what people use when SSO is down, so
 // the setting that closes it must not close the escape hatch.
 func (s *Server) ssoRequiredRefused(ctx context.Context, w http.ResponseWriter, r *http.Request, slug string) bool {
+	if !s.ssoRequired(ctx, slug) {
+		return false
+	}
+	writeErrorCode(w, r, http.StatusForbidden, "sso_required",
+		"Email-code sign-in is turned off for this workspace. Sign in with single sign-on, or use the owner recovery code.",
+		nil)
+	return true
+}
+
+// ssoRequired reports whether a workspace accepts only single sign-on now
+// (its break-glass code window, when open, lets codes through).
+func (s *Server) ssoRequired(ctx context.Context, slug string) bool {
 	if slug == "" {
 		return false
 	}
@@ -62,9 +75,6 @@ func (s *Server) ssoRequiredRefused(ctx context.Context, w http.ResponseWriter, 
 			// the whole workspace signs in while SSO is down.
 			return false
 		}
-		writeErrorCode(w, r, http.StatusForbidden, "sso_required",
-			"Email-code sign-in is turned off for this workspace. Sign in with single sign-on, or use the owner recovery code.",
-			nil)
 		return true
 	}
 	return false
@@ -93,6 +103,16 @@ func (s *Server) handleRequestOTP(w http.ResponseWriter, r *http.Request) {
 	}
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	slug := s.signInSlug(r.Context(), req.Tenant)
+	if email != "" && slug == "" && strings.TrimSpace(req.Tenant) == "" {
+		// Email-first, with no workspace named and the domain verified to
+		// none: the person's own account decides, and what to do is sent to
+		// their mailbox, never shown here. Done after answering, so the
+		// answer and its timing are the same for every address.
+		base := s.consoleURL(r)
+		go s.emailFirstSignIn(context.WithoutCancel(r.Context()), email, base)
+		writeJSON(w, r, http.StatusOK, map[string]any{"sent": true})
+		return
+	}
 	if email == "" || slug == "" {
 		writeError(w, r, http.StatusBadRequest, "tenant and email are required")
 		return
@@ -107,6 +127,51 @@ func (s *Server) handleRequestOTP(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"sent": true,
 	})
+}
+
+// emailFirstSignIn finds the workspaces an address belongs to and emails it
+// what it needs (sign-in without naming a workspace):
+//   - one workspace that takes email codes: a code, checked later without a
+//     workspace name (handleVerifyOTP finds it);
+//   - one workspace that requires single sign-on: a link that opens its sign-in;
+//   - several: a link to each;
+//   - none: nothing (logged).
+//
+// Nothing here reaches the caller, so the sign-in page cannot be used to
+// learn whether an address has an account, or where.
+func (s *Server) emailFirstSignIn(ctx context.Context, email, base string) {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	found, err := s.db.SignInWorkspacesForEmail(ctx, email, time.Now())
+	if err != nil {
+		s.log.Warn("email-first sign-in: workspace look-up failed", "err", err)
+		return
+	}
+	link := func(slug string) string {
+		return base + "?org=" + url.QueryEscape(slug) + "&email=" + url.QueryEscape(email)
+	}
+	switch {
+	case len(found) == 0:
+		s.log.Info("email-first sign-in for an address with no workspace", "email", email)
+	case len(found) == 1 && !s.ssoRequired(ctx, found[0].Slug):
+		s.sendOTPIfEligible(ctx, found[0].Slug, email)
+	case len(found) == 1:
+		body := fmt.Sprintf("Sign in to %s on DSS ONE with your organisation's single sign-on:\n\n%s\n\n"+
+			"If you did not ask to sign in, you can ignore this email.", found[0].Name, link(found[0].Slug))
+		if err := s.mailer.Send(ctx, email, "Sign in to DSS ONE", body); err != nil {
+			s.log.Warn("could not send a sign-in link", "err", err, "email", email)
+		}
+	default:
+		var b strings.Builder
+		b.WriteString("This address belongs to more than one DSS ONE workspace. Choose the one to sign in to:\n\n")
+		for _, w := range found {
+			fmt.Fprintf(&b, "%s\n%s\n\n", w.Name, link(w.Slug))
+		}
+		b.WriteString("If you did not ask to sign in, you can ignore this email.")
+		if err := s.mailer.Send(ctx, email, "Choose your DSS ONE workspace", b.String()); err != nil {
+			s.log.Warn("could not send workspace links", "err", err, "email", email)
+		}
+	}
 }
 
 // sendOTPIfEligible looks the address up and, only if it resolves to a real,
@@ -191,6 +256,17 @@ func (s *Server) handleVerifyOTP(w http.ResponseWriter, r *http.Request) {
 	email := strings.ToLower(strings.TrimSpace(req.Email))
 	slug := s.signInSlug(r.Context(), req.Tenant)
 	code := strings.TrimSpace(req.Code)
+	if slug == "" && strings.TrimSpace(req.Tenant) == "" && email != "" {
+		// A code requested without naming a workspace (emailFirstSignIn):
+		// the workspace is the one the newest pending code for this address
+		// was issued in. No pending code answers like a wrong one.
+		pending, err := s.db.PendingCodeWorkspace(r.Context(), email, time.Now())
+		if err != nil {
+			writeError(w, r, http.StatusUnauthorized, "invalid code")
+			return
+		}
+		slug = pending
+	}
 	if email == "" || slug == "" || code == "" {
 		writeError(w, r, http.StatusBadRequest, "tenant, email and code are required")
 		return
