@@ -35,11 +35,7 @@ export interface PrivacySettings {
 }
 
 export type RevealStatus =
-  | "pending"
-  | "approved"
-  | "denied"
-  | "cancelled"
-  | "expired";
+  "pending" | "approved" | "denied" | "cancelled" | "expired";
 
 export interface RevealRequest {
   id: string;

@@ -28,7 +28,11 @@ describe("Records of processing", () => {
         managed_devices: 40,
         data_categories: [],
       },
-      evidence: { modes: { hash: 2 }, ai_transcripts: false, evidence_viewers: [] },
+      evidence: {
+        modes: { hash: 2 },
+        ai_transcripts: false,
+        evidence_viewers: [],
+      },
       retention: {
         event_days: 90,
         evidence_days: 30,

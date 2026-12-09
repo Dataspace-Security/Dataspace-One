@@ -71,7 +71,9 @@ describe("RevealButton under four-eyes", () => {
     m.requestReveal.mockResolvedValue(request({ mine: true }));
     render(<RevealButton incident={incident} />);
 
-    const button = await screen.findByRole("button", { name: "Request reveal" });
+    const button = await screen.findByRole("button", {
+      name: "Request reveal",
+    });
     expect((button as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(
       screen.getByRole("textbox", { name: "Why you need to see who this is" }),
