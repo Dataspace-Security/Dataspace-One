@@ -65,6 +65,12 @@ func (c *Client) PostFIM(ctx context.Context, r protocol.FIMReport) error {
 	return c.postJSON(ctx, protocol.FIMReportPath, r, nil, shortTimeout)
 }
 
+// PostHostReport sends the periodic host report: local administrators,
+// launches, and (on a server) listening ports and connections.
+func (c *Client) PostHostReport(ctx context.Context, r protocol.HostReport) error {
+	return c.postJSON(ctx, protocol.HostReportPath, r, nil, shortTimeout)
+}
+
 // UploadRetrieval sends a retrieved file's bytes for one retrieval. size is
 // the exact length of body and sum its hex SHA-256, which the server checks.
 func (c *Client) UploadRetrieval(ctx context.Context, retrievalID string, body io.Reader, size int64, sum string) error {
