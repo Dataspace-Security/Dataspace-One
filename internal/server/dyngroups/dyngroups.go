@@ -149,12 +149,12 @@ func (r *Rule) Validate() error {
 
 // Facts are what the server knows about one device.
 type Facts struct {
-	OS, OSVersion, Hostname, AgentVersion, Mode string
-	Tag, Site, Department, Location, Criticality  string
-	Ring                                          string
-	Manufacturer, Model                           string
-	MemoryGB                                      float64
-	CPUCores                                      float64
+	OS, OSVersion, Hostname, AgentVersion, Mode  string
+	Tag, Site, Department, Location, Criticality string
+	Ring                                         string
+	Manufacturer, Model                          string
+	MemoryGB                                     float64
+	CPUCores                                     float64
 	// Software are installed application names, lower case.
 	Software []string
 	// Gaps are open coverage gaps; none means healthy.
