@@ -28,7 +28,7 @@ var tenantScopedTables = []string{
 	"policies", "policy_versions", "incidents", "audit_log",
 	"tenant_cas", "enrollment_tokens", "device_certificates",
 	"tenant_signing_keys", "policy_bundles", "events", "sessions", "tenant_oidc",
-	"policy_rollouts", "incident_notes", "edm_datasets", "discovery_findings",
+	"policy_rollouts", "incident_notes", "identity_reveal_requests", "edm_datasets", "discovery_findings",
 	"siem_destinations", "compliance_snapshots", "retention_settings",
 	// Archived protected events (0133): the tenant-scoped copy of events'
 	// held and open-case rows that a partition drop archives before dropping.

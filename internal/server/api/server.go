@@ -797,6 +797,13 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/coaching", s.authenticated(s.handleGetCoaching))
 	s.mux.Handle("PUT /api/v1/coaching/{topic}", s.authenticated(s.handleSetCoachingOverride))
 	s.mux.Handle("POST /api/v1/incidents/{id}/reveal", s.authenticated(s.handleRevealIncident))
+	// Four-eyes reveal (PRD 38): one asks, a different person approves.
+	s.mux.Handle("GET /api/v1/incidents/{id}/reveal-requests", s.authenticated(s.handleListIncidentRevealRequests))
+	s.mux.Handle("POST /api/v1/incidents/{id}/reveal-requests", s.authenticated(s.handleCreateRevealRequest))
+	s.mux.Handle("GET /api/v1/reveal-requests", s.authenticated(s.handleListPendingRevealRequests))
+	s.mux.Handle("POST /api/v1/reveal-requests/{id}/approve", s.authenticated(s.handleDecideRevealRequest(true)))
+	s.mux.Handle("POST /api/v1/reveal-requests/{id}/deny", s.authenticated(s.handleDecideRevealRequest(false)))
+	s.mux.Handle("POST /api/v1/reveal-requests/{id}/cancel", s.authenticated(s.handleCancelRevealRequest))
 	s.mux.Handle("GET /api/v1/false-positive-reports/summary", s.authenticated(s.handleEmployeeReportSummary))
 	s.mux.Handle("GET /api/v1/members/{id}/policies", s.authenticated(s.handleMemberPolicies))
 

@@ -15,20 +15,37 @@ import (
 // pseudonym in place of the user until a case is opened. No row is the
 // defaults: coaching on, pseudonyms off.
 type PrivacySettings struct {
-	CoachingEnabled   bool       `json:"coaching_enabled"`
-	PseudonymiseUsers bool       `json:"pseudonymise_users"`
-	UpdatedAt         *time.Time `json:"updated_at,omitempty"`
+	CoachingEnabled   bool `json:"coaching_enabled"`
+	PseudonymiseUsers bool `json:"pseudonymise_users"`
+	// RevealRequiresApproval is four-eyes reveal (PRD 38, 0441): while
+	// pseudonyms are on, a case's real user is shown only after one member
+	// asks and a different one approves, for RevealWindowHours. On unless
+	// an owner switched it off.
+	RevealRequiresApproval bool       `json:"reveal_requires_approval"`
+	RevealWindowHours      int        `json:"reveal_window_hours"`
+	UpdatedAt              *time.Time `json:"updated_at,omitempty"`
+}
+
+// DefaultRevealWindowHours is how long an approved reveal shows a name when
+// the workspace has not chosen.
+const DefaultRevealWindowHours = 24
+
+// FourEyes reports whether a reveal needs a second person right now: only
+// while pseudonyms are on is there anything to reveal.
+func (s PrivacySettings) FourEyes() bool {
+	return s.PseudonymiseUsers && s.RevealRequiresApproval
 }
 
 // PrivacySettings returns the tenant's settings, or the defaults.
 func (db *DB) PrivacySettings(ctx context.Context, tenantID uuid.UUID) (PrivacySettings, error) {
-	s := PrivacySettings{CoachingEnabled: true}
+	s := PrivacySettings{CoachingEnabled: true, RevealRequiresApproval: true, RevealWindowHours: DefaultRevealWindowHours}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var at time.Time
 		err := tx.QueryRow(ctx, `
-			select coaching_enabled, pseudonymise_users, updated_at
+			select coaching_enabled, pseudonymise_users, coalesce(reveal_four_eyes, true),
+			       reveal_window_hours, updated_at
 			from tenant_privacy_settings where tenant_id = $1`, tenantID,
-		).Scan(&s.CoachingEnabled, &s.PseudonymiseUsers, &at)
+		).Scan(&s.CoachingEnabled, &s.PseudonymiseUsers, &s.RevealRequiresApproval, &s.RevealWindowHours, &at)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil
 		}
@@ -84,6 +101,30 @@ func (db *DB) SetPrivacySettings(ctx context.Context, tenantID uuid.UUID, s Priv
 	})
 	if err != nil {
 		return fmt.Errorf("store: set privacy settings: %w", err)
+	}
+	return nil
+}
+
+// SetRevealSettings stores who may reveal a name and for how long (0441).
+// Separate from SetPrivacySettings on purpose: a caller that builds a
+// PrivacySettings literal for the other switches must not turn four-eyes
+// off by leaving a bool at its zero value.
+func (db *DB) SetRevealSettings(ctx context.Context, tenantID uuid.UUID, requireApproval bool, windowHours int, by *uuid.UUID, now time.Time) error {
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			insert into tenant_privacy_settings
+				(tenant_id, reveal_four_eyes, reveal_window_hours, updated_by, updated_at)
+			values ($1, $2, $3, $4, $5)
+			on conflict (tenant_id) do update
+			set reveal_four_eyes = excluded.reveal_four_eyes,
+			    reveal_window_hours = excluded.reveal_window_hours,
+			    updated_by = excluded.updated_by,
+			    updated_at = excluded.updated_at`,
+			tenantID, requireApproval, revealWindow(windowHours), by, now)
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("store: set reveal settings: %w", err)
 	}
 	return nil
 }
@@ -182,8 +223,14 @@ func (db *DB) RevealIncidentIdentity(ctx context.Context, tenantID, incidentID, 
 	return userRef, first, nil
 }
 
-// RevealedIncidents reports which of the given incidents have had their
-// user revealed.
+// RevealedIncidents reports which of the given incidents show their user's
+// real name now.
+//
+// Under four-eyes (PrivacySettings.FourEyes) that is a case with an approved
+// reveal request whose window has not ended; an older one-person reveal
+// (identity_revealed_at) does not count, because the rule now is that
+// seeing a name takes two people and lasts a while, not for good. With
+// four-eyes off it is the 0104 rule: opened once, shown since.
 func (db *DB) RevealedIncidents(ctx context.Context, tenantID uuid.UUID, ids []uuid.UUID) (map[uuid.UUID]bool, error) {
 	out := map[uuid.UUID]bool{}
 	if len(ids) == 0 {
@@ -191,8 +238,16 @@ func (db *DB) RevealedIncidents(ctx context.Context, tenantID uuid.UUID, ids []u
 	}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select id from incidents
-			where id = any($1) and identity_revealed_at is not null`, ids)
+			select i.id from incidents i
+			left join tenant_privacy_settings s on s.tenant_id = i.tenant_id
+			where i.id = any($1) and (
+				case when coalesce(s.pseudonymise_users, false) and coalesce(s.reveal_four_eyes, true)
+				then exists (
+					select 1 from identity_reveal_requests r
+					where r.tenant_id = i.tenant_id and r.incident_id = i.id
+					  and r.status = 'approved' and r.reveal_until > now())
+				else i.identity_revealed_at is not null
+				end)`, ids)
 		if err != nil {
 			return err
 		}
@@ -210,4 +265,16 @@ func (db *DB) RevealedIncidents(ctx context.Context, tenantID uuid.UUID, ids []u
 		return nil, fmt.Errorf("store: revealed incidents: %w", err)
 	}
 	return out, nil
+}
+
+// revealWindow keeps a stored window inside the 0441 CHECK; zero (a
+// settings value built before the field existed) is the default.
+func revealWindow(hours int) int {
+	switch {
+	case hours <= 0:
+		return DefaultRevealWindowHours
+	case hours > 168:
+		return 168
+	}
+	return hours
 }

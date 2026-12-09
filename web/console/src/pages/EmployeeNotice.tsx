@@ -98,7 +98,13 @@ export function PrivacySection({ session }: { session: SessionInfo }) {
 
   const change = async (
     patch: Partial<
-      Pick<PrivacySettings, "coaching_enabled" | "pseudonymise_users">
+      Pick<
+        PrivacySettings,
+        | "coaching_enabled"
+        | "pseudonymise_users"
+        | "reveal_requires_approval"
+        | "reveal_window_hours"
+      >
     >,
     done: string,
   ) => {
@@ -149,7 +155,9 @@ export function PrivacySection({ session }: { session: SessionInfo }) {
                 void change(
                   { pseudonymise_users: checked },
                   checked
-                    ? "Lists now show pseudonyms. A name appears when someone opens or assigns the case, and that is recorded in the audit log."
+                    ? s.reveal_requires_approval
+                      ? "Lists now show pseudonyms. A name appears only when one member asks and another approves, and both are recorded in the audit log."
+                      : "Lists now show pseudonyms. A name appears when someone opens or assigns the case, and that is recorded in the audit log."
                     : "Lists show recorded user names again.",
                 )
               }
@@ -157,12 +165,66 @@ export function PrivacySection({ session }: { session: SessionInfo }) {
             />
             <p className="mt-1.5 text-[12px] text-foreground-secondary">
               {s.pseudonyms_available
-                ? "Lists, exports, the SIEM feed, webhooks and notifications show “User 7F3A2C” in place of the person. Opening or assigning a case shows its name and is audited as a reveal."
+                ? "Lists, exports, the SIEM feed, webhooks and notifications show “User 7F3A2C” in place of the person."
                 : "Needs a key-encryption key on this deployment, which seals the pseudonym key."}
-              {s.may_identify && s.pseudonymise_users
+              {s.may_identify &&
+              s.pseudonymise_users &&
+              !s.reveal_requires_approval
                 ? " Your role sees real names regardless."
                 : ""}
             </p>
+            <div className="mt-3">
+              <Switch
+                checked={s.reveal_requires_approval}
+                disabled={busy || !isOwner || !s.pseudonymise_users}
+                onChange={(checked) =>
+                  void change(
+                    { reveal_requires_approval: checked },
+                    checked
+                      ? "A name is now shown only when one member asks and a different member approves."
+                      : "Opening or assigning a case now shows its name. Each reveal is still audited.",
+                  )
+                }
+                label="Revealing a name needs a second person"
+                title={
+                  isOwner
+                    ? undefined
+                    : "Only an owner can change who may reveal a name"
+                }
+              />
+              <p className="mt-1.5 text-[12px] text-foreground-secondary">
+                One member asks, saying why; a different member approves. The
+                name is then shown for the window below, and both acts are in
+                the audit log. Not even an owner sees names without it.
+              </p>
+              <label className="mt-2 flex items-center gap-2 text-[12.5px] text-foreground-secondary">
+                Show an approved name for
+                <select
+                  aria-label="Reveal window"
+                  className="rounded-md border border-border bg-background px-2 py-1 text-[12.5px]"
+                  value={s.reveal_window_hours}
+                  disabled={busy || !isOwner || !s.reveal_requires_approval}
+                  onChange={(e) =>
+                    void change(
+                      { reveal_window_hours: Number(e.target.value) },
+                      "Saved. New approvals use the new window.",
+                    )
+                  }
+                >
+                  {Array.from(
+                    new Set([1, 4, 8, 24, 72, 168, s.reveal_window_hours]),
+                  )
+                    .sort((a, b) => a - b)
+                    .map((h) => (
+                      <option key={h} value={h}>
+                        {h < 24
+                          ? `${h} hour${h === 1 ? "" : "s"}`
+                          : `${h / 24} day${h === 24 ? "" : "s"}`}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            </div>
           </div>
           <div>
             <Switch

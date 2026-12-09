@@ -29,6 +29,11 @@ import (
 // tenant does not pseudonymise or the caller holds people.identify, as
 // pseudonyms otherwise. Every list that shows a user asks this. A failure
 // to work it out hides every user rather than showing real names.
+//
+// Under four-eyes reveal (PRD 38) people.identify no longer shows names:
+// a standing permission to see every name is exactly the one-person reveal
+// the rule exists to remove. Owners then see names the way everyone else
+// does -- through an approved request.
 func (s *Server) peopleView(r *http.Request) people.View {
 	p, err := tenancy.FromContext(r.Context())
 	if err != nil {
@@ -47,7 +52,13 @@ func (s *Server) peopleView(r *http.Request) people.View {
 		return people.Opaque()
 	}
 	if set.Has(rbac.PeopleIdentify) {
-		return people.Plain()
+		settings, err := s.db.PrivacySettings(r.Context(), p.TenantID)
+		if err != nil {
+			return people.Opaque()
+		}
+		if !settings.FourEyes() {
+			return people.Plain()
+		}
 	}
 	return view
 }
@@ -210,6 +221,11 @@ func (s *Server) revealOnOpen(r *http.Request, p tenancy.Principal, incidentID u
 	if err != nil || !view.Pseudonymous() {
 		return
 	}
+	// Under four-eyes, assigning or opening a case reveals nothing: a name
+	// is shown only after a second person approves a request.
+	if on, _, err := s.fourEyesOn(r, p.TenantID); err != nil || on {
+		return
+	}
 	_, first, err := s.db.RevealIncidentIdentity(r.Context(), p.TenantID, incidentID, p.UserID, time.Now())
 	if err != nil {
 		s.log.Warn("could not record an identity reveal", "incident_id", incidentID, "err", err)
@@ -240,6 +256,18 @@ func (s *Server) handleRevealIncident(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, r, http.StatusOK, map[string]any{"user_ref": inc.UserRef, "identity_revealed": true})
+		return
+	}
+	if on, _, err := s.fourEyesOn(r, p.TenantID); err != nil {
+		s.fail(w, r, err)
+		return
+	} else if on {
+		s.auditOn(r, p, "incident.identity_reveal_refused", "incident", incidentID.String(),
+			map[string]any{"why": "four_eyes"})
+		writeJSON(w, r, http.StatusConflict, map[string]any{
+			"error":             "seeing who this case is about needs a second person: request a reveal, and another member approves it",
+			"requires_approval": true,
+		})
 		return
 	}
 	ref, first, err := s.db.RevealIncidentIdentity(r.Context(), p.TenantID, incidentID, p.UserID, time.Now())
@@ -354,8 +382,10 @@ func (s *Server) handleSetPrivacy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		CoachingEnabled   *bool `json:"coaching_enabled"`
-		PseudonymiseUsers *bool `json:"pseudonymise_users"`
+		CoachingEnabled        *bool `json:"coaching_enabled"`
+		PseudonymiseUsers      *bool `json:"pseudonymise_users"`
+		RevealRequiresApproval *bool `json:"reveal_requires_approval"`
+		RevealWindowHours      *int  `json:"reveal_window_hours"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed body")
@@ -393,14 +423,43 @@ func (s *Server) handleSetPrivacy(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	// Who may see names, and for how long: governance, like the pseudonym
+	// switch itself. Turning four-eyes off lets one analyst see a name.
+	if (req.RevealRequiresApproval != nil && *req.RevealRequiresApproval != before.RevealRequiresApproval) ||
+		(req.RevealWindowHours != nil && *req.RevealWindowHours != before.RevealWindowHours) {
+		if p, ok = s.requireWith(w, r, rbac.RBACManage,
+			"only an owner can change who may reveal a name and for how long"); !ok {
+			return
+		}
+		if req.RevealRequiresApproval != nil {
+			after.RevealRequiresApproval = *req.RevealRequiresApproval
+		}
+		if req.RevealWindowHours != nil {
+			if *req.RevealWindowHours < 1 || *req.RevealWindowHours > 168 {
+				writeError(w, r, http.StatusBadRequest, "the reveal window is between 1 and 168 hours")
+				return
+			}
+			after.RevealWindowHours = *req.RevealWindowHours
+		}
+	}
 	by := p.UserID
 	if err := s.db.SetPrivacySettings(r.Context(), p.TenantID, after, sealedKey, &by, time.Now()); err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	if after.RevealRequiresApproval != before.RevealRequiresApproval || after.RevealWindowHours != before.RevealWindowHours {
+		if err := s.db.SetRevealSettings(r.Context(), p.TenantID, after.RevealRequiresApproval,
+			after.RevealWindowHours, &by, time.Now()); err != nil {
+			s.fail(w, r, err)
+			return
+		}
+	}
 	s.auditOn(r, p, "privacy.update", "tenant", p.TenantID.String(), map[string]any{
 		"coaching_enabled":   map[string]bool{"from": before.CoachingEnabled, "to": after.CoachingEnabled},
 		"pseudonymise_users": map[string]bool{"from": before.PseudonymiseUsers, "to": after.PseudonymiseUsers},
+		"reveal_requires_approval": map[string]bool{
+			"from": before.RevealRequiresApproval, "to": after.RevealRequiresApproval},
+		"reveal_window_hours": map[string]int{"from": before.RevealWindowHours, "to": after.RevealWindowHours},
 	})
 	resp, err := s.privacyResponse(r, p)
 	if err != nil {

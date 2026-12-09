@@ -48,9 +48,22 @@ func (f *fixture) eventRow(t *testing.T, token, query string) map[string]any {
 	return events[0].(map[string]any)
 }
 
+// pseudonymsOn switches pseudonyms on with the default four-eyes reveal.
 func (f *fixture) pseudonymsOn(t *testing.T) {
 	t.Helper()
 	rec := f.sendJSON(t, http.MethodPut, "/api/v1/privacy", "token-a-owner", map[string]any{"pseudonymise_users": true})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("owner PUT privacy = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// pseudonymsOnOnePerson switches pseudonyms on with four-eyes reveal off:
+// the 0104 rule, where opening a case or holding people.identify shows a
+// name. The tests of that rule use it.
+func (f *fixture) pseudonymsOnOnePerson(t *testing.T) {
+	t.Helper()
+	rec := f.sendJSON(t, http.MethodPut, "/api/v1/privacy", "token-a-owner",
+		map[string]any{"pseudonymise_users": true, "reveal_requires_approval": false})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("owner PUT privacy = %d %s", rec.Code, rec.Body)
 	}
@@ -89,7 +102,7 @@ func TestPseudonymsAreOffByDefaultAndTheOwnersToSwitch(t *testing.T) {
 func TestListsShowAStablePseudonymUntilACaseIsOpened(t *testing.T) {
 	f := adaptiveFixture(t)
 	incidentID, _ := seedIncident(t, f, f.tenantA, nil)
-	f.pseudonymsOn(t)
+	f.pseudonymsOnOnePerson(t)
 
 	row := f.incidentRow(t, "token-a-analyst", incidentID)
 	pseudonym, _ := row["user_ref"].(string)
@@ -137,7 +150,7 @@ func TestOpeningACaseRevealsItsUserAndIsAuditedOnce(t *testing.T) {
 	assigned, _ := seedIncident(t, f, f.tenantA, nil)
 	opened, _ := seedIncident(t, f, f.tenantA, nil)
 	untouched, _ := seedIncident(t, f, f.tenantA, nil)
-	f.pseudonymsOn(t)
+	f.pseudonymsOnOnePerson(t)
 
 	analyst, err := f.env.DB.UserByEmail(t.Context(), f.tenantA.ID, "analyst@alpha.example")
 	if err != nil {

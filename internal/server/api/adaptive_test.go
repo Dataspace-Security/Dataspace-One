@@ -313,7 +313,7 @@ func TestEscalationsFollowThePseudonymRule(t *testing.T) {
 		map[string]any{"strict_repeat_enabled": true}); rec.Code != http.StatusOK {
 		t.Fatal(rec.Body)
 	}
-	f.pseudonymsOn(t)
+	f.pseudonymsOnOnePerson(t)
 
 	listed := func(token string) []string {
 		t.Helper()
