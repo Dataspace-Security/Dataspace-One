@@ -154,6 +154,7 @@ jobs:
           subject-path: |
             dist/dssone-agent-*
             dist/dssone-browser-host-*
+            dist/dssone-session-*
             dist/dssone-server-*
             dist/dssonectl-*
             dist/console-*.tar.gz

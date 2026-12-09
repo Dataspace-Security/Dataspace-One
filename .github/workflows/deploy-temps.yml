@@ -112,6 +112,9 @@ jobs:
           mkdir -p stage/msi-input
           GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$ldflags" \
             -o stage/msi-input/dssone-browser-host-windows-amd64.exe ./cmd/dssone-browser-host
+          # And the per-session helper (clipboard, .dssenc double-click).
+          GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$ldflags -H windowsgui" \
+            -o stage/msi-input/dssone-session-windows-amd64.exe ./cmd/dssone-session
 
       - name: Build the agent MSI
         # For administrators deploying through Intune, Configuration Manager or
@@ -128,6 +131,7 @@ jobs:
           mkdir -p dist
           cp stage/agent/dssone-agent-windows-amd64.exe dist/
           cp stage/msi-input/dssone-browser-host-windows-amd64.exe dist/
+          cp stage/msi-input/dssone-session-windows-amd64.exe dist/
           OUT=dist/msi bash scripts/build-msi.sh
           cp dist/msi/DataspaceOneAgent.msi stage/agent/DataspaceOneAgent-x64.msi
           rm -rf stage/msi-input dist

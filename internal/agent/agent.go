@@ -598,6 +598,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("app-control", func() { a.appControlLoop(ctx) })
 	start("file-keys", func() { a.fileKeysLoop(ctx) })
 	start("open-socket", func() { a.openSocketLoop(ctx) })
+	start("session", func() { a.sessionLoop(ctx) })
 	if a.powerEvents != nil {
 		start("power", func() { a.powerLoop(ctx, a.powerEvents) })
 	}

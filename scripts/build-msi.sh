@@ -29,7 +29,7 @@ SRC="deploy/msi/dataspace-dlp-agent.wxs"
 # The MSI carries binaries rather than building them, so that what ships is what
 # `make release` produced and verified reproducible -- not a second build with
 # its own timestamps.
-need=(dist/dssone-agent-windows-amd64.exe dist/dssone-browser-host-windows-amd64.exe)
+need=(dist/dssone-agent-windows-amd64.exe dist/dssone-browser-host-windows-amd64.exe dist/dssone-session-windows-amd64.exe)
 for f in "${need[@]}"; do
     if [[ ! -f "$f" ]]; then
         echo "build-msi: missing $f; run 'make release' first" >&2
@@ -58,6 +58,7 @@ staging="$OUT/staging"
 mkdir -p "$staging"
 cp "${need[0]}" "$staging/dssone-agent.exe"
 cp "${need[1]}" "$staging/dssone-browser-host.exe"
+cp "${need[2]}" "$staging/dssone-session.exe"
 cp "$SRC" "$staging/"
 
 # -a x64: the package installs a 64-bit binary into ProgramFiles64Folder, and a
@@ -144,8 +145,14 @@ if command -v msiinfo >/dev/null 2>&1; then
     # The .dssenc association: without it a double-click on an encrypted
     # file asks which program to use.
     registry=$(msiinfo export "$OUT/DataspaceOneAgent.msi" Registry 2>/dev/null | tr -d '\r' || true)
-    if ! grep -q 'shell\\open\\command.*dssone-agent.exe" open -launch "%1"' <<<"$registry"; then
-        echo "build-msi: the .dssenc file type is not registered to dssone-agent open" >&2
+    if ! grep -q 'shell\\open\\command.*dssone-session.exe" open "%1"' <<<"$registry"; then
+        echo "build-msi: the .dssenc file type is not registered to dssone-session open" >&2
+        exit 1
+    fi
+    # The session helper starts for every person at sign-in; without it a
+    # Windows machine has no clipboard protection at all.
+    if ! grep -q 'CurrentVersion\\Run.DataspaceOneSession.*dssone-session.exe' <<<"$registry"; then
+        echo "build-msi: dssone-session is not started at sign-in, so the clipboard is not protected" >&2
         exit 1
     fi
     # The enrolled-machine search behind the launch condition. Without it a
@@ -155,5 +162,5 @@ if command -v msiinfo >/dev/null 2>&1; then
         echo "build-msi: AGENT_IDENTITY has no registry search, so an enrolled machine is not recognised" >&2
         exit 1
     fi
-    echo "build-msi: package checks passed (self-contained custom actions, token hidden, x64, version $VERSION, actions in sequence, .dssenc association, enrolled-machine search)"
+    echo "build-msi: package checks passed (self-contained custom actions, token hidden, x64, version $VERSION, actions in sequence, .dssenc association, session helper at sign-in, enrolled-machine search)"
 fi

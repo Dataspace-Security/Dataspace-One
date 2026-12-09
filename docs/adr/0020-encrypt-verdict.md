@@ -48,7 +48,7 @@ Status: accepted, 2026-12-09.
   one of the same workspace); not yet on macOS.
 - A double-click opens: the Linux packages register `application/x-dssone-encrypted`
   (`*.dssenc` and the `DSSENC1` magic) with a desktop entry, and the MSI
-  registers `.dssenc`, both running `dssone-agent open -launch`, which writes
+  registers `.dssenc` to `dssone-session open` (a GUI program, so no console; ADR 0021), both running the same opener as `dssone-agent open -launch`, which writes
   the original beside the file (numbered if the name is taken) and opens it
   in its usual application; errors appear in a dialog. It is not
   transparent: the original is a separate file on disk.

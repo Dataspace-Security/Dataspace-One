@@ -51,7 +51,7 @@ import (
 // dssone-browser-host, the native messaging host the browser extension talks
 // to the agent through, and the MSI an administrator deploys through Intune,
 // Configuration Manager or Group Policy.
-var agentFileRe = regexp.MustCompile(`^(dssone-agent-(windows|darwin|linux)-(amd64|arm64|386)(\.exe)?|dssone-agentw-windows-(amd64|arm64|386)\.exe|dssone-browser-host-(windows|darwin|linux)-(amd64|arm64|386)(\.exe)?|DataspaceOneAgent-x64\.msi)$`)
+var agentFileRe = regexp.MustCompile(`^(dssone-agent-(windows|darwin|linux)-(amd64|arm64|386)(\.exe)?|dssone-agentw-windows-(amd64|arm64|386)\.exe|dssone-browser-host-(windows|darwin|linux)-(amd64|arm64|386)(\.exe)?|dssone-session-windows-(amd64|arm64|386)\.exe|DataspaceOneAgent-x64\.msi)$`)
 
 // originRe is what the scripts will accept as the console's origin. It is
 // written into a script, inside quotes, so it must not be able to close them.
@@ -419,6 +419,18 @@ try {
   if ($h) {
     try { Copy-Item -Path $h -Destination (Join-Path $dir 'dssone-browser-host.exe') -Force }
     catch { Write-Warning 'dssone-browser-host.exe is in use by an open browser; the previous copy stays until the next install.' }
+  }
+
+  # dssone-session: watches each signed-in person's clipboard for the agent
+  # (a service cannot see it) and opens .dssenc files. install starts it at
+  # sign-in when it is here. Optional: without it the clipboard is not
+  # protected. A running copy holds the old file until the next sign-in.
+  if ($admin) {
+    $s = Get-Verified "dssone-session-windows-$arch.exe"
+    if ($s) {
+      try { Copy-Item -Path $s -Destination (Join-Path $dir 'dssone-session.exe') -Force }
+      catch { Write-Warning 'dssone-session.exe is running; the previous copy stays until the next sign-in.' }
+    }
   }
 
   if ($admin) {

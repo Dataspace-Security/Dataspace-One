@@ -193,8 +193,21 @@
           <Component Id="BrowserHostExe" Guid="*">
             <File Id="dssone_browser_host.exe" Source="dssone-browser-host.exe" KeyPath="yes" />
           </Component>
+          <!-- dssone-session: started in every person's session at sign-in
+               (HKLM Run, all users). The agent is a service in session 0 and
+               cannot see a person's clipboard; this watches it and asks the
+               agent about each copy (internal/sessionipc). A GUI program, so
+               no console window appears. It starts at the next sign-in after
+               install. -->
+          <Component Id="SessionExe" Guid="*">
+            <File Id="dssone_session.exe" Source="dssone-session.exe" KeyPath="yes" />
+          </Component>
+          <Component Id="SessionAtSignIn" Guid="9B3E61D2-4A7C-4F08-8E15-6C2D0A93B7E1">
+            <RegistryValue Root="HKLM" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="DataspaceOneSession" Type="string" Value="&quot;[INSTALLFOLDER]dssone-session.exe&quot;" KeyPath="yes" />
+          </Component>
           <!-- The .dssenc file type: a double-click on a file the encrypt
-               verdict made runs `dssone-agent open -launch`, which opens it
+               verdict made runs `dssone-session open` (no console window),
+               which opens it
                through the agent and then in its usual application (ADR 0020).
                Plain registry values rather than ProgId/Extension/Verb, which
                wixl does not handle reliably; removed with the product. -->
@@ -202,8 +215,8 @@
             <RegistryValue Root="HKLM" Key="Software\Classes\.dssenc" Type="string" Value="DataspaceOne.EncryptedFile" KeyPath="yes" />
             <RegistryValue Root="HKLM" Key="Software\Classes\.dssenc" Name="Content Type" Type="string" Value="application/x-dssone-encrypted" />
             <RegistryValue Root="HKLM" Key="Software\Classes\DataspaceOne.EncryptedFile" Type="string" Value="DSS ONE encrypted file" />
-            <RegistryValue Root="HKLM" Key="Software\Classes\DataspaceOne.EncryptedFile\DefaultIcon" Type="string" Value="[INSTALLFOLDER]dssone-agent.exe,0" />
-            <RegistryValue Root="HKLM" Key="Software\Classes\DataspaceOne.EncryptedFile\shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]dssone-agent.exe&quot; open -launch &quot;%1&quot;" />
+            <RegistryValue Root="HKLM" Key="Software\Classes\DataspaceOne.EncryptedFile\DefaultIcon" Type="string" Value="[INSTALLFOLDER]dssone-session.exe,0" />
+            <RegistryValue Root="HKLM" Key="Software\Classes\DataspaceOne.EncryptedFile\shell\open\command" Type="string" Value="&quot;[INSTALLFOLDER]dssone-session.exe&quot; open &quot;%1&quot;" />
           </Component>
         </Directory>
       </Directory>
@@ -212,6 +225,8 @@
     <Feature Id="Agent" Title="Dataspace One Agent" Level="1">
       <ComponentRef Id="AgentExe" />
       <ComponentRef Id="BrowserHostExe" />
+      <ComponentRef Id="SessionExe" />
+      <ComponentRef Id="SessionAtSignIn" />
       <ComponentRef Id="EncryptedFileType" />
     </Feature>
 

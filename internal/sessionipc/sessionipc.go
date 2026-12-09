@@ -1,0 +1,118 @@
+// Package sessionipc is the channel between the agent, a service, and
+// dssone-session, which runs in each signed-in person's own session.
+//
+// Why: on Windows the agent runs in session 0, and a person's clipboard lives
+// in their own session, so the service cannot see or clear it. dssone-session
+// is started for every person at sign-in, watches their clipboard, and asks
+// the agent about each copy. The agent decides as it does for every channel
+// (the person is named by the kernel from the pipe client's token, never by
+// the helper), records the event, and answers. On a block the helper clears
+// the clipboard, unless something newer was copied meanwhile.
+//
+// Framing is one JSON object per line, at most MaxMessage bytes.
+package sessionipc
+
+import (
+	"bufio"
+	"encoding/json"
+	"errors"
+	"io"
+)
+
+// PipeName is the channel on Windows.
+const PipeName = `\\.\pipe\dataspace-dlp-session`
+
+// MaxText bounds the clipboard text sent for inspection (as the in-service
+// collector did); MaxMessage leaves room for JSON escaping.
+const (
+	MaxText    = 1 << 20
+	MaxMessage = 8 << 20
+)
+
+// Message types.
+const (
+	TypeCopy    = "copy"    // helper -> agent
+	TypeVerdict = "verdict" // agent -> helper
+)
+
+// Message is one line either way.
+type Message struct {
+	Type string `json:"type"`
+	// Seq is the clipboard sequence number the copy was read at; the
+	// verdict carries it back so the helper clears only that copy.
+	Seq uint32 `json:"seq"`
+
+	// copy
+	Text string `json:"text,omitempty"`
+	// Foreground is the executable that had input focus when the copy was
+	// noticed: a desktop AI client makes it an ai_prompt observation.
+	Foreground string `json:"foreground,omitempty"`
+
+	// verdict
+	Block bool `json:"block,omitempty"`
+	// Notice is what to tell the person on a block: the policy author's
+	// message when there is one.
+	Notice string `json:"notice,omitempty"`
+}
+
+// Conn reads and writes messages on one connection.
+type Conn struct {
+	r *bufio.Reader
+	w io.Writer
+}
+
+// NewConn wraps rw.
+func NewConn(rw io.ReadWriter) *Conn {
+	return &Conn{r: bufio.NewReaderSize(rw, 64<<10), w: rw}
+}
+
+// ErrTooLarge is a line over MaxMessage.
+var ErrTooLarge = errors.New("sessionipc: message too large")
+
+// Read returns the next message.
+func (c *Conn) Read() (Message, error) {
+	var line []byte
+	for {
+		part, isPrefix, err := c.r.ReadLine()
+		if err != nil {
+			return Message{}, err
+		}
+		line = append(line, part...)
+		if len(line) > MaxMessage {
+			return Message{}, ErrTooLarge
+		}
+		if !isPrefix {
+			break
+		}
+	}
+	var m Message
+	if err := json.Unmarshal(line, &m); err != nil {
+		return Message{}, err
+	}
+	return m, nil
+}
+
+// Write sends one message.
+func (c *Conn) Write(m Message) error {
+	b, err := json.Marshal(m)
+	if err != nil {
+		return err
+	}
+	if len(b) > MaxMessage {
+		return ErrTooLarge
+	}
+	_, err = c.w.Write(append(b, '\n'))
+	return err
+}
+
+// Clip trims text to MaxText bytes on a rune boundary.
+func Clip(text string) string {
+	if len(text) <= MaxText {
+		return text
+	}
+	cut := MaxText
+	for cut > 0 && text[cut]&0xC0 == 0x80 {
+		cut--
+	}
+	return text[:cut]
+}

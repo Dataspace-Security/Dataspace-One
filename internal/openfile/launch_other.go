@@ -1,6 +1,6 @@
 //go:build !windows
 
-package main
+package openfile
 
 import (
 	"fmt"
@@ -9,9 +9,9 @@ import (
 	"runtime"
 )
 
-// launchFile opens path in its usual application: xdg-open on Linux, open
+// Launch opens path in its usual application: xdg-open on Linux, open
 // on macOS.
-func launchFile(path string) error {
+func Launch(path string) error {
 	tool := "xdg-open"
 	if runtime.GOOS == "darwin" {
 		tool = "open"
@@ -19,10 +19,10 @@ func launchFile(path string) error {
 	return exec.Command(tool, path).Start() // #nosec G204 -- a fixed opener and the file just written
 }
 
-// showOpenError shows the reason where a double-click can see it: a desktop
+// ShowError shows the reason where a double-click can see it: a desktop
 // dialog when zenity or kdialog is installed, else a notification, and
 // always on standard error.
-func showOpenError(err error) {
+func ShowError(err error) {
 	msg := err.Error()
 	fmt.Fprintln(os.Stderr, "dssone-agent open:", msg)
 	for _, c := range [][]string{

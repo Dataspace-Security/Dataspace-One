@@ -299,6 +299,23 @@ gosec -quiet -severity medium -confidence high -exclude=G304 -exclude-dir=e2e -e
   `go test ./internal/server/agentapi/ -run FileKeys`, `go test ./internal/server/api/ -run TestOwnerRecovers`,
   console `FileEncryption.test.tsx`.
 
+## 16a. Clipboard blocking on Windows (new)
+
+1. Install with the MSI as an administrator, then sign out and back in.
+   Task Manager shows `dssone-session.exe` running as you, and
+   `%LOCALAPPDATA%\Dataspace\DLP\session.log` says it is watching.
+2. With a Block policy on a detector in enforce mode, copy matching text in
+   Notepad. Within a second the clipboard is empty, a "Copy blocked by
+   DSS ONE" dialog shows the policy's message, and the console shows a
+   clipboard event under your Windows account (`DOMAIN\user`).
+3. Copy ordinary text: nothing happens. Copy matching text, then something
+   else at once: the newer copy stays.
+4. Stop the agent service and copy matching text: nothing is blocked. Start
+   it again; within 5 seconds blocking resumes.
+- Tests: `go test ./internal/sessionhelper/ ./internal/sessionipc/`, and
+  `go test ./internal/agent/ -run TestSessionClipboard` (with a database).
+  Not yet run on real Windows.
+
 ## 17. Threat model
 
 `docs/THREAT_MODEL.md` (PRD 52). Review it when adding a component,
