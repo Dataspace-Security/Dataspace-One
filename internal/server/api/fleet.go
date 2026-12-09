@@ -220,6 +220,9 @@ func (s *Server) handleSetDeviceGroup(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(err, store.ErrConflictFleet):
 		writeError(w, r, http.StatusConflict, "a retired device cannot change group; reinstate it first")
 		return
+	case errors.Is(err, store.ErrGroupIsDynamic):
+		writeError(w, r, http.StatusConflict, "that is a dynamic group: its rule decides which devices are in it")
+		return
 	case err != nil:
 		s.fail(w, r, err)
 		return
