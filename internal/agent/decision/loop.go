@@ -368,8 +368,11 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 		// video) is exactly what a true-type rule is about: "no programs to
 		// USB" must see the program. When a policy asks, the first bytes are
 		// read -- the type, never the content -- and policy decides on that.
-		if bundle.NamesFile() && obs.Object.Path != "" && obs.Operation != collector.OpDelete &&
-			obs.Operation != collector.OpWrite && len(obs.Inline) == 0 {
+		// Only a skip for the extension: an empty file has no type, and the
+		// agent's own state is never read, whatever a policy says.
+		if bundle.NamesFile() && obs.Object.Path != "" && obs.Object.Size > 0 &&
+			obs.Operation != collector.OpDelete && obs.Operation != collector.OpWrite &&
+			len(obs.Inline) == 0 && !l.ownState(obs.Object.Path) {
 			if head, ok := readHead(obs.Object.Path); ok {
 				obs = withFileType(obs, head)
 				obs = enrich(bundle, obs)
@@ -655,7 +658,12 @@ func (l *Loop) shouldSkip(obs collector.Observation) bool {
 	}
 
 	// Never inspect our own state.
-	path := filepath.ToSlash(obs.Object.Path)
+	return l.ownState(obs.Object.Path)
+}
+
+// ownState reports whether path is inside the agent's own directories.
+func (l *Loop) ownState(path string) bool {
+	path = filepath.ToSlash(path)
 	for _, dir := range l.skipDirs {
 		if strings.Contains(path, "/"+dir+"/") {
 			return true
