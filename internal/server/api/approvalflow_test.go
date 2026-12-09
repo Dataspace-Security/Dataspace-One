@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/dataspace-security/dssone/internal/server/api"
+	"github.com/dataspace-security/dssone/internal/server/approvalflow"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
@@ -83,6 +84,15 @@ func (ff *flowFixture) eventKinds(t *testing.T, requestID uuid.UUID) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+func approvalflowOpen(author, triggerer uuid.UUID) approvalflow.Open {
+	return approvalflow.Open{
+		RequestType: approvalflow.TypeAutomationAction, Title: "Isolate 3 devices",
+		RequestedBy: &author, ExcludedDeciders: []uuid.UUID{author, triggerer},
+		RiskLevel: "R4", RecoveryPlan: "release the isolation from the device page",
+		SourceKind: store.FlowSourceAutomation,
+	}
 }
 
 func has(list []string, want string) bool {
@@ -446,6 +456,38 @@ func TestEndpointRequestNeedsEveryApprovalThePolicyAsks(t *testing.T) {
 	_, status, _, _, _ := ff.flowRow(t, store.FlowSourceEndpoint, req.ID.String())
 	if status != store.FlowApproved {
 		t.Errorf("engine row = %s, want approved", status)
+	}
+}
+
+// An automation action waiting for approval (PRD 18 through PRD 17): the
+// workflow's author and the run's triggerer may not decide it, and it is
+// decided in the inbox like a native request.
+func TestAutomationApprovalKeepsSeparationOfDuties(t *testing.T) {
+	ff := newFlowFixture(t)
+	author := ff.ids["admin2"]
+	var admin uuid.UUID
+	if err := ff.env.AdminConn(t).QueryRow(t.Context(),
+		`select id from users where tenant_id = $1 and email = 'admin@alpha.example'`, ff.tenantA.ID).Scan(&admin); err != nil {
+		t.Fatal(err)
+	}
+	r, err := ff.server.Flow().SubmitSystem(t.Context(), ff.tenantA.ID, approvalflowOpen(author, admin))
+	if err != nil {
+		t.Fatalf("submit: %v", err)
+	}
+	id := r.ID.String()
+	for _, tok := range []string{"token-a-admin2", "token-a"} {
+		rec := ff.sendJSON(t, http.MethodPost, "/api/v1/approval-requests/"+id+"/decide", tok, map[string]any{"approve": true})
+		if rec.Code != http.StatusForbidden {
+			t.Errorf("%s (author or triggerer) = %d, want 403: %s", tok, rec.Code, rec.Body)
+		}
+	}
+	rec := ff.sendJSON(t, http.MethodPost, "/api/v1/approval-requests/"+id+"/decide", "token-a-owner", map[string]any{"approve": true})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("owner = %d: %s", rec.Code, rec.Body)
+	}
+	body := decode(t, ff.do(t, http.MethodGet, "/api/v1/approval-inbox/"+id, "token-a-owner").Body)
+	if body["recovery_plan"] != "release the isolation from the device page" || body["risk_level"] != "R4" {
+		t.Errorf("recovery plan and risk not on the request: %v %v", body["recovery_plan"], body["risk_level"])
 	}
 }
 
