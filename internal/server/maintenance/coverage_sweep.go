@@ -16,14 +16,16 @@ import (
 )
 
 // CoverageSweepInterval is how often device coverage is re-derived for the
-// alert. Agents heartbeat every thirty seconds; a gap is worth hearing about
-// within the hour, not within the minute.
-const CoverageSweepInterval = 15 * time.Minute
+// alert. Agents beat every three minutes and a device that misses three of
+// them without a goodbye is a gap (coverage.GapMissedCheckins), so the sweep
+// runs often enough that an administrator hears within about twenty minutes
+// of an agent being killed. One indexed query per tenant every five minutes.
+const CoverageSweepInterval = 5 * time.Minute
 
-// CoverageSettleFor is how long a gap must have lasted before anyone is told.
-// One sweep interval: an extension that restarts, or a laptop between Wi-Fi
-// networks, is not news.
-const CoverageSettleFor = CoverageSweepInterval
+// CoverageSettleFor is how long a gap must have lasted before anyone is told:
+// an extension that restarts, or a laptop between Wi-Fi networks, is not news.
+// Missed check-ins already include their own three beats of patience.
+const CoverageSettleFor = 10 * time.Minute
 
 // CoverageQuietFor is how long after telling a tenant about a device the sweep
 // stays quiet about it, whatever it does meanwhile. A device that flaps between

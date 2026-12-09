@@ -48,6 +48,9 @@ func (a *Agent) commandLoop(ctx context.Context) {
 		}
 		backoff.reset()
 		cursor = batch.Cursor
+		if e := batch.Enforcement; e != nil {
+			a.applyEnforcement(e.Disabled, e.Reason, e.AsOf)
+		}
 
 		for _, cmd := range batch.Commands {
 			a.answerCommand(ctx, cmd)

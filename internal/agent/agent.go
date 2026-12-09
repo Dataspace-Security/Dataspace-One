@@ -66,7 +66,19 @@ type Agent struct {
 	id  config.Identity
 	// identityCopied: see Options.IdentityCopied.
 	identityCopied bool
-	log            *slog.Logger
+	// Presence (presence.go). hbInterval is the server-requested interval in
+	// nanoseconds, zero until one is asked for; beatNow wakes the heartbeat
+	// loop early; departedAt is when a goodbye was sent (unix nanoseconds),
+	// zero once the machine is back; announces is Health.AnnouncesDeparture.
+	hbInterval atomic.Int64
+	beatNow    chan struct{}
+	departedAt atomic.Int64
+	// enforcementMu orders kill-switch readings (applyEnforcement).
+	enforcementMu   sync.Mutex
+	enforcementAsOf time.Time
+	announces       bool
+	powerEvents     <-chan PowerEvent
+	log             *slog.Logger
 	// user is the account the agent attributes activity to when a
 	// collector cannot say -- also what an approval request names as the
 	// person waiting on it.
@@ -176,8 +188,11 @@ type Options struct {
 	// IdentityCopied: Identity was enrolled on another machine (PRD 32).
 	// Reported on every heartbeat so the console flags the clone.
 	IdentityCopied bool
-	Version        string
-	Log            *slog.Logger
+	// PowerEvents carries the service manager's suspend, shutdown and resume
+	// notices (Windows); nil where there is none.
+	PowerEvents <-chan PowerEvent
+	Version     string
+	Log         *slog.Logger
 
 	// Collectors overrides the default set. Empty means every channel this
 	// platform supports.
@@ -332,6 +347,9 @@ func New(opt Options) (*Agent, error) {
 		cfg:            opt.Config,
 		id:             opt.Identity,
 		identityCopied: opt.IdentityCopied,
+		beatNow:        make(chan struct{}, 1),
+		announces:      announcesDeparture(opt.PowerEvents != nil, opt.Config.UserMode),
+		powerEvents:    opt.PowerEvents,
 		log:            opt.Log,
 		user:           user,
 		spool:          queue,
@@ -561,6 +579,10 @@ func (a *Agent) Run(ctx context.Context) error {
 
 	start("upload", func() { a.uploadLoop(ctx) })
 	start("heartbeat", func() { a.heartbeatLoop(ctx) })
+	start("wake-watch", func() { a.wakeWatch(ctx) })
+	if a.powerEvents != nil {
+		start("power", func() { a.powerLoop(ctx, a.powerEvents) })
+	}
 	start("policy", func() { a.policyLoop(ctx) })
 	start("commands", func() { a.commandLoop(ctx) })
 	start("shim", func() { a.shimLoop(ctx) })
@@ -898,14 +920,23 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 	renewSoon := false
 	// Jitter the first beat so a fleet restarted together does not arrive in
 	// lockstep for the rest of its life.
-	timer := time.NewTimer(jitter(a.cfg.HeartbeatInterval))
+	timer := time.NewTimer(jitter(a.heartbeatEvery()))
 	defer timer.Stop()
 
 	for {
 		select {
 		case <-ctx.Done():
+			// The machine is shutting down or the agent is being stopped:
+			// say so, unless a power notice already did, so the silence that
+			// follows is not reported as a lost device.
+			a.sayGoodbye(stopReason())
 			return
 		case <-timer.C:
+		case <-a.beatNow:
+		}
+		if a.holdingBeats(time.Now()) {
+			timer.Reset(goodbyeHold)
+			continue
 		}
 
 		// A certificate that has already expired cannot reach the control plane
@@ -963,6 +994,9 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 			continue
 		}
 		backoff.reset()
+		// Heard from as an ordinary beat: any goodbye before it is over.
+		a.departedAt.Store(0)
+		a.adoptServerInterval(resp.HeartbeatSeconds)
 
 		// Only now is the discard count safe to clear. A spool overflows
 		// because the uplink is down, which is exactly when a heartbeat fails
@@ -984,7 +1018,9 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 			}
 		}
 
-		a.setEnforcementSuppressed(resp.EnforcementDisabled, resp.EnforcementReason)
+		if !resp.EnforcementUnknown {
+			a.applyEnforcement(resp.EnforcementDisabled, resp.EnforcementReason, resp.ServerTime)
+		}
 		a.afterBeat(resp)
 
 		if a.updater != nil {
@@ -994,7 +1030,7 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 			}
 		}
 
-		timer.Reset(jitter(a.cfg.HeartbeatInterval))
+		timer.Reset(jitter(a.heartbeatEvery()))
 	}
 }
 
@@ -1109,6 +1145,8 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 			VerdictFailOpen:    shim.FailOpen,
 			BrowserMissed:      web.Missed,
 			IdentityCopied:     a.identityCopied,
+			HeartbeatSeconds:   int(a.heartbeatEvery() / time.Second),
+			AnnouncesDeparture: a.announces,
 		},
 	}
 	a.tamperHealth(&hb)
@@ -1353,6 +1391,22 @@ func jitter(d time.Duration) time.Duration {
 // ADR-0004 §4 also calls for a path that works when the user-mode service is
 // unhealthy. That belongs with the kernel shim in M2; this is the half that can
 // exist while the agent is the only thing applying anything.
+// applyEnforcement applies the switch from either path that carries it -- the
+// heartbeat and the command long-poll -- keeping the most recent reading: a
+// poll answered from a few-seconds-old cache must not undo what a heartbeat
+// read a moment later.
+func (a *Agent) applyEnforcement(disabled bool, reason string, asOf time.Time) {
+	a.enforcementMu.Lock()
+	defer a.enforcementMu.Unlock()
+	if !asOf.IsZero() {
+		if asOf.Before(a.enforcementAsOf) {
+			return
+		}
+		a.enforcementAsOf = asOf
+	}
+	a.setEnforcementSuppressed(disabled, reason)
+}
+
 func (a *Agent) setEnforcementSuppressed(disabled bool, reason string) {
 	if a.suppressed.Swap(disabled) == disabled {
 		return

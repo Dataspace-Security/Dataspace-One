@@ -13,7 +13,7 @@ import (
 // whether they are checking in.
 //
 // The two come apart and the gap between them is invisible from every other
-// signal. An agent heartbeats every thirty seconds over a connection that works;
+// signal. An agent heartbeats every few minutes over a connection that works;
 // its spool overflows because the *event upload* is failing, or because it spent
 // a fortnight offline and came back; it discards the oldest telemetry to make
 // room. The device is green in the console, its last_seen_at is a minute old,

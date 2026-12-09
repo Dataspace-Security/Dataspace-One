@@ -36,7 +36,7 @@ deployment with no key encryption key configured: the API answers 503, and
 `GET /api/v1/security/agent` reports `"available": false`.
 
 The change reaches each device as a new signed settings document on its next
-heartbeat (about a minute). A device that is off, offline or retired does not
+heartbeat (within about three minutes). A device that is off, offline or retired does not
 get it until it checks in, and a retired device never does.
 
 ## What it does on each platform

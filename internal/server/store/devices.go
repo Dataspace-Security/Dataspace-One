@@ -281,6 +281,13 @@ type DeviceHealth struct {
 	// IdentityCopied: the heartbeat came from a machine other than the one
 	// this identity was enrolled on (PRD 32). Recorded as a time.
 	IdentityCopied bool
+
+	// Presence (0405): the agent's interval in seconds (zero: not reported),
+	// whether it says goodbye before going quiet, and the goodbye on this
+	// beat ("" on an ordinary one, which clears the last).
+	HeartbeatSeconds   int
+	AnnouncesDeparture bool
+	Departing          string
 }
 
 // BrowserInstall mirrors protocol.BrowserInstall: which browsers have a
@@ -396,6 +403,10 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			    health_verdict_fail_open = greatest($28::bigint, 0),
 			    health_browser_missed = greatest($29::bigint, 0),
 			    identity_copy_reported_at = case when $30::boolean then $2 else identity_copy_reported_at end,
+			    heartbeat_seconds = case when $31::int > 0 then $31::int else heartbeat_seconds end,
+			    announces_departure = $32::boolean,
+			    departure_reason = case when $33::text in ('sleep', 'shutdown', 'stopped') then $33::text end,
+			    departed_at = case when $33::text in ('sleep', 'shutdown', 'stopped') then $2 end,
 			    health_insecure_transport = $16,
 			    health_user_mode = $17,
 			    mode = case when $18::text in ('monitor', 'enforce') then $18::text else mode end,
@@ -425,7 +436,8 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			customRejectedJSON(health.CustomRejected),
 			health.VerdictOverloads, health.SpoolBlocked,
 			health.EvalErrors, health.SpoolWriteFailures, health.WatchOverflows,
-			health.VerdictFailOpen, health.BrowserMissed, health.IdentityCopied)
+			health.VerdictFailOpen, health.BrowserMissed, health.IdentityCopied,
+			health.HeartbeatSeconds, health.AnnouncesDeparture, health.Departing)
 		if err != nil {
 			return err
 		}

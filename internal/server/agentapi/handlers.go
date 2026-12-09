@@ -190,13 +190,26 @@ type heartbeatResponse struct {
 	// incident caused the switch to be thrown.
 	EnforcementDisabled bool   `json:"enforcement_disabled"`
 	EnforcementReason   string `json:"enforcement_reason,omitempty"`
+	// EnforcementUnknown says the switch could not be read for this answer:
+	// the agent keeps its current stance instead of taking the zero value
+	// above as "enforcement on".
+	EnforcementUnknown bool `json:"enforcement_unknown,omitempty"`
 	// AgentUpdate is the agent version this device's ring has been offered,
 	// when it is not the one the device runs; see agentupdate.go.
 	AgentUpdate *protocol.AgentUpdate `json:"agent_update,omitempty"`
 	// Settings is a new signed agent settings document, sent only when the
 	// one the agent reported holding is out of date (tamper.go).
 	Settings *protocol.SignedAgentSettings `json:"settings,omitempty"`
+	// HeartbeatSeconds is the interval the agent is asked to beat at
+	// (HeartbeatInterval). Sent on every answer so a fleet installed with an
+	// older default moves to this one without being reconfigured.
+	HeartbeatSeconds int `json:"heartbeat_seconds,omitempty"`
 }
+
+// HeartbeatInterval is the check-in interval agents are asked to use. Three
+// minutes: about 560 check-ins a second at 100,000 endpoints, and three missed
+// beats (coverage.GapMissedCheckins) are noticed within about ten minutes.
+const HeartbeatInterval = 3 * time.Minute
 
 func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	device, err := tenancy.DeviceFromContext(r.Context())
@@ -270,6 +283,9 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 			VerdictFailOpen:    hb.Health.VerdictFailOpen,
 			BrowserMissed:      hb.Health.BrowserMissed,
 			IdentityCopied:     hb.Health.IdentityCopied, // PRD 32
+			HeartbeatSeconds:   hb.Health.HeartbeatSeconds,
+			AnnouncesDeparture: hb.Health.AnnouncesDeparture,
+			Departing:          hb.Departing,
 		}); err != nil {
 		s.log.Error("heartbeat failed", "err", err, "device_id", device.DeviceID)
 		writeError(w, http.StatusInternalServerError, "internal error")
@@ -307,11 +323,13 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		ServerTime:       now,
 		RenewCertificate: shouldRenew(device, now),
 		CertNotAfter:     device.CertNotAfter,
+		HeartbeatSeconds: int(HeartbeatInterval / time.Second),
 	}
 	if state, err := s.db.Enforcement(r.Context(), device.TenantID); err == nil {
 		response.EnforcementDisabled = state.Disabled
 		response.EnforcementReason = state.Reason
 	} else {
+		response.EnforcementUnknown = true
 		s.log.Warn("could not read the enforcement switch", "err", err)
 	}
 	response.AgentUpdate = s.agentUpdateFor(r.Context(), device, hb)
