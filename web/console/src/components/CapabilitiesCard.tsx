@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import {
+  Ban,
   FileDown,
   FileSearch,
   MonitorSmartphone,
@@ -109,6 +110,7 @@ const CAP_TILE: Record<string, { tone: ToneTileTone; icon: ReactNode }> = {
   remote_connect: { tone: "primary", icon: <MonitorSmartphone /> },
   device_isolation: { tone: "violet", icon: <Unplug /> },
   fim: { tone: "indigo", icon: <FileSearch /> },
+  app_control: { tone: "danger", icon: <Ban /> },
 };
 
 function CapabilityRow({
@@ -269,6 +271,11 @@ function OptionsSummary({ cap }: { cap: Capability }) {
   } else if (cap.name === "file_retrieval") {
     const o = retrievalOptions(cap.options);
     text = `Up to ${o.max_mb} MB, kept ${o.keep_days} days. ${o.notify_employee ? "Asked to show a notice: on Windows one is shown on the device, elsewhere none yet (no desktop notifier)." : "No notice is shown on the device."}`;
+  } else if (cap.name === "app_control") {
+    text =
+      (cap.options as { mode?: string } | undefined)?.mode === "enforce"
+        ? "Enforce: listed applications are stopped when they start (Linux). Rules are under Settings → App control."
+        : "Audit: listed applications are recorded when they start, not stopped. Rules are under Settings → App control.";
   } else if (cap.name === "fim") {
     const o = fimOptions(cap.options);
     text = o.extra_paths.length
@@ -301,15 +308,22 @@ function OptionsEditor({
     fimOptions(cap.options).extra_paths.join("\n"),
   );
   const fim: FimOptions = { extra_paths: lines(fimText) };
+  const [appMode, setAppMode] = useState<string>(
+    () => ((cap.options as { mode?: string } | undefined)?.mode === "enforce" ? "enforce" : "audit"),
+  );
 
   const problem =
-    cap.name === "device_isolation"
+    cap.name === "app_control"
+      ? undefined
+      : cap.name === "device_isolation"
       ? isolationProblem(iso)
       : cap.name === "file_retrieval"
         ? retrievalProblem(ret)
         : fimProblem(fim);
   const value: Record<string, unknown> =
-    cap.name === "device_isolation"
+    cap.name === "app_control"
+      ? { mode: appMode }
+      : cap.name === "device_isolation"
       ? { ...iso }
       : cap.name === "file_retrieval"
         ? { ...ret }
@@ -426,6 +440,14 @@ function OptionsEditor({
             />
           </label>
         </>
+      ) : cap.name === "app_control" ? (
+        <label>
+          Mode{" "}
+          <select aria-label="App control mode" value={appMode} onChange={(e) => setAppMode(e.target.value)}>
+            <option value="audit">Audit: record only</option>
+            <option value="enforce">Enforce: stop listed applications</option>
+          </select>
+        </label>
       ) : cap.name === "file_retrieval" ? (
         <>
           <Switch

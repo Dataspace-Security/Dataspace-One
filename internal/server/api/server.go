@@ -801,6 +801,9 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/devices/{id}/retire", s.authenticated(s.handleRetireDevice))
 	s.mux.Handle("POST /api/v1/devices/{id}/remove-agent", s.authenticated(s.handleRemoveAgent))
 	s.mux.Handle("POST /api/v1/devices/{id}/quarantine/{qid}/{action}", s.authenticated(s.handleQuarantineAction))
+	s.mux.Handle("GET /api/v1/app-control/rules", s.authenticated(s.handleListAppRules))
+	s.mux.Handle("POST /api/v1/app-control/rules", s.authenticated(s.handleAddAppRule))
+	s.mux.Handle("DELETE /api/v1/app-control/rules/{id}", s.authenticated(s.handleDeleteAppRule))
 	s.mux.Handle("POST /api/v1/devices/{id}/reinstate", s.authenticated(s.handleReinstateDevice))
 	s.mux.Handle("POST /api/v1/devices/{id}/revoke-certificates", s.authenticated(s.handleRevokeDeviceCertificates))
 

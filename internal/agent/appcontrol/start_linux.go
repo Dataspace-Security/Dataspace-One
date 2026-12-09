@@ -1,0 +1,196 @@
+//go:build linux
+
+package appcontrol
+
+import (
+	"bufio"
+	"context"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+)
+
+// ErrUnsupported: the kernel or privileges do not allow the exec gate.
+var ErrUnsupported = errors.New("appcontrol: fanotify exec permission events are not available")
+
+const (
+	fanAllow = 0x01
+	fanDeny  = 0x02
+	metaLen  = 24 // struct fanotify_event_metadata
+)
+
+// skipFS are pseudo filesystems no program is started from.
+var skipFS = map[string]bool{
+	"proc": true, "sysfs": true, "cgroup": true, "cgroup2": true, "devpts": true, "securityfs": true,
+	"debugfs": true, "tracefs": true, "pstore": true, "bpf": true, "mqueue": true, "hugetlbfs": true,
+	"configfs": true, "fusectl": true, "binfmt_misc": true, "autofs": true, "rpc_pipefs": true, "nsfs": true,
+}
+
+// Start gates every exec on the host's real filesystems until ctx ends. A
+// gate that cannot answer in time lets the program run: the kernel waits on
+// us, so every path below answers.
+func Start(ctx context.Context, opt Options, log *slog.Logger) error {
+	fd, err := unix.FanotifyInit(unix.FAN_CLASS_CONTENT|unix.FAN_CLOEXEC|unix.FAN_NONBLOCK,
+		unix.O_RDONLY|unix.O_LARGEFILE|unix.O_CLOEXEC)
+	if err != nil {
+		return fmt.Errorf("%w: %v", ErrUnsupported, err)
+	}
+	defer unix.Close(fd)
+	marked := map[string]bool{}
+	mark := func() int {
+		n := 0
+		for _, mp := range mounts() {
+			if marked[mp] {
+				continue
+			}
+			if err := unix.FanotifyMark(fd, unix.FAN_MARK_ADD|unix.FAN_MARK_MOUNT, unix.FAN_OPEN_EXEC_PERM, unix.AT_FDCWD, mp); err == nil {
+				marked[mp] = true
+				n++
+			}
+		}
+		return n
+	}
+	if mark() == 0 {
+		return fmt.Errorf("%w: no mount could be marked", ErrUnsupported)
+	}
+	log.Info("app control exec gate active", "mounts", len(marked))
+	cache := &HashCache{}
+	rescan := time.NewTicker(time.Minute)
+	defer rescan.Stop()
+	buf := make([]byte, 32<<10)
+	for ctx.Err() == nil {
+		select {
+		case <-rescan.C:
+			mark()
+		default:
+		}
+		fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+		if _, err := unix.Poll(fds, 500); err != nil {
+			if errors.Is(err, unix.EINTR) {
+				continue
+			}
+			return err
+		}
+		if fds[0].Revents&unix.POLLIN == 0 {
+			continue
+		}
+		n, err := unix.Read(fd, buf)
+		if err != nil {
+			if errors.Is(err, unix.EAGAIN) || errors.Is(err, unix.EINTR) {
+				continue
+			}
+			return err
+		}
+		for off := 0; off+metaLen <= n; {
+			evLen := int(binary.NativeEndian.Uint32(buf[off:]))
+			mask := binary.NativeEndian.Uint64(buf[off+8:])
+			evFD := int32(binary.NativeEndian.Uint32(buf[off+16:]))
+			pid := int32(binary.NativeEndian.Uint32(buf[off+20:]))
+			if evLen < metaLen {
+				break
+			}
+			if evFD >= 0 {
+				allow := true
+				if mask&unix.FAN_OPEN_EXEC_PERM != 0 && pid != opt.OwnPID {
+					allow = decide(opt, cache, evFD, pid)
+				}
+				respond(fd, evFD, allow)
+				unix.Close(int(evFD))
+			}
+			off += evLen
+		}
+	}
+	return nil
+}
+
+func decide(opt Options, cache *HashCache, evFD, pid int32) (allow bool) {
+	defer func() {
+		if recover() != nil {
+			allow = true
+		}
+	}()
+	m := opt.Current()
+	if m == nil {
+		return true
+	}
+	exe, err := os.Readlink(fmt.Sprintf("/proc/self/fd/%d", evFD))
+	if err != nil {
+		return true
+	}
+	open := func() (io.ReadSeeker, int64, error) {
+		var st unix.Stat_t
+		if err := unix.Fstat(int(evFD), &st); err != nil {
+			return nil, 0, err
+		}
+		return io.NewSectionReader(fdReader(evFD), 0, st.Size), st.Size, nil
+	}
+	h, hit := m.Match(exe, open, cache)
+	if !hit {
+		return true
+	}
+	blocked := m.Mode == "enforce"
+	if opt.Record != nil {
+		opt.Record(h, pid, blocked)
+	}
+	return !blocked
+}
+
+// fdReader reads at offsets without moving the shared file position.
+type fdReader int32
+
+func (f fdReader) ReadAt(p []byte, off int64) (int, error) {
+	n, err := unix.Pread(int(f), p, off)
+	if err == nil && n == 0 && len(p) > 0 {
+		return 0, io.EOF
+	}
+	return n, err
+}
+
+func respond(group int, evFD int32, allow bool) {
+	v := uint32(fanDeny)
+	if allow {
+		v = fanAllow
+	}
+	var b [8]byte
+	binary.NativeEndian.PutUint32(b[0:4], uint32(evFD))
+	binary.NativeEndian.PutUint32(b[4:8], v)
+	_, _ = unix.Write(group, b[:])
+}
+
+// mounts lists mount points of real filesystems from /proc/self/mountinfo.
+func mounts() []string {
+	f, err := os.Open("/proc/self/mountinfo")
+	if err != nil {
+		return []string{"/"}
+	}
+	defer f.Close()
+	return parseMountinfo(f)
+}
+
+func parseMountinfo(r io.Reader) []string {
+	var out []string
+	sc := bufio.NewScanner(r)
+	for sc.Scan() {
+		left, right, ok := strings.Cut(sc.Text(), " - ")
+		if !ok {
+			continue
+		}
+		lf, rf := strings.Fields(left), strings.Fields(right)
+		if len(lf) < 5 || len(rf) < 1 || skipFS[rf[0]] {
+			continue
+		}
+		out = append(out, unescapeMount(lf[4]))
+	}
+	return out
+}
+
+func unescapeMount(s string) string {
+	return strings.NewReplacer(`\040`, " ", `\011`, "\t", `\012`, "\n", `\134`, `\`).Replace(s)
+}

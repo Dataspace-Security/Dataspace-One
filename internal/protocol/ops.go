@@ -66,6 +66,7 @@ const (
 	CapabilityRemoteConnect   = "remote_connect"
 	CapabilityScriptExecution = "script.run"
 	CapabilityFIM             = "fim"
+	CapabilityAppControl      = "app_control"
 )
 
 // MaxIsolation is the longest an isolation may run. The agent also holds an
@@ -100,6 +101,29 @@ type OpsSettings struct {
 	// the same key the exceptions document carries, so a device that has
 	// never fetched that document can still check a release code.
 	CodeKey []byte `json:"code_key,omitempty"`
+	// AppControl is the applications to stop (or, in audit mode, only
+	// record) when they start; nil while the capability is off.
+	AppControl *AppControlSettings `json:"app_control,omitempty"`
+}
+
+// App-control modes.
+const (
+	AppControlAudit   = "audit"
+	AppControlEnforce = "enforce"
+)
+
+// AppControlSettings is the tenant's app-control list as one device holds it.
+type AppControlSettings struct {
+	Mode  string    `json:"mode"` // audit | enforce
+	Rules []AppRule `json:"rules"`
+}
+
+// AppRule matches an executable by SHA-256 (lower-case hex), full path (a
+// path.Match glob) or file name (case-insensitive).
+type AppRule struct {
+	ID    string `json:"id"`
+	Match string `json:"match"`
+	Value string `json:"value"`
 }
 
 // OpsCapabilities mirrors the tenant's Security controls switches.
@@ -109,6 +133,7 @@ type OpsCapabilities struct {
 	RemoteConnect   bool `json:"remote_connect"`
 	ScriptExecution bool `json:"script_run"`
 	FIM             bool `json:"fim"`
+	AppControl      bool `json:"app_control,omitempty"`
 }
 
 // IsolationOrder cuts a device off from everything but the control plane and

@@ -77,6 +77,8 @@ type Agent struct {
 	// vault is the quarantine vault (quarantine_glue.go); nil when it could
 	// not be opened, in which case a quarantine verdict still blocks.
 	vault *quarantine.Vault
+	// appCtl is the compiled app-control list (appcontrol_glue.go).
+	appCtl appControlState
 	// networkObserver mirrors the heartbeat answer's designation (network.go).
 	networkObserver atomic.Bool
 	// decideTimes is how long synchronous decisions took (latency.go).
@@ -590,6 +592,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("heartbeat", func() { a.heartbeatLoop(ctx) })
 	start("wake-watch", func() { a.wakeWatch(ctx) })
 	start("network", func() { a.networkLoop(ctx) })
+	start("app-control", func() { a.appControlLoop(ctx) })
 	if a.powerEvents != nil {
 		start("power", func() { a.powerLoop(ctx, a.powerEvents) })
 	}
