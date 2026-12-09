@@ -88,6 +88,12 @@ if [[ -n "${CODESIGN_IDENTITY:-}" ]]; then
     echo "build-macos-pkg: binaries signed by $CODESIGN_IDENTITY"
 fi
 
+# The session helper's LaunchAgent: started in every person's session at
+# sign-in, where the clipboard is (ADR 0021).
+mkdir -p "$work/root/Library/LaunchAgents"
+install -m 0644 deploy/macos/launchagents/com.dataspace.dssone.session.plist \
+    "$work/root/Library/LaunchAgents/com.dataspace.dssone.session.plist"
+
 # installer(8) runs scripts named exactly preinstall and postinstall.
 install -m 0755 deploy/macos/scripts/preinstall "$work/scripts/preinstall"
 install -m 0755 deploy/unix/postinstall.sh "$work/scripts/postinstall"

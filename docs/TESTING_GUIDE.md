@@ -361,6 +361,20 @@ gosec -quiet -severity medium -confidence high -exclude=G304 -exclude-dir=e2e -e
   `go test ./internal/server/api/ -run TestPersonalDownloads`. Not yet run on
   Windows or a Mac.
 
+## 16e. Clipboard blocking on Linux and macOS (new)
+
+1. Install the package and sign out and in. `dssone-agent session` runs as
+   you (Linux: from `/etc/xdg/autostart`, and xclip or wl-clipboard
+   installed; macOS: the LaunchAgent `com.dataspace.dssone.session`).
+2. With a Block policy on a detector, copy matching text in a text editor.
+   Within about a second the clipboard is empty, a notification says why,
+   and the console shows a clipboard event under your account.
+3. Ordinary text stays. On GNOME on Wayland, no window flickers while the
+   helper runs.
+- Tests: `go test ./internal/sessionhelper/`, and
+  `go test ./internal/agent/ -run TestTheSessionSocketBlocks` (a real socket
+  with the kernel naming the caller; needs a database).
+
 ## 16a. Clipboard blocking on Windows (new)
 
 1. Install with the MSI as an administrator, then sign out and back in.

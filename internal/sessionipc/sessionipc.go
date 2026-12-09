@@ -1,8 +1,9 @@
 // Package sessionipc is the channel between the agent, a service, and
 // dssone-session, which runs in each signed-in person's own session.
 //
-// Why: on Windows the agent runs in session 0, and a person's clipboard lives
-// in their own session, so the service cannot see or clear it. dssone-session
+// Why: the agent runs as a system service -- in session 0 on Windows, as
+// root with no display on Linux and macOS -- and a person's clipboard lives
+// in their own desktop session, so the service cannot see or clear it. dssone-session
 // is started for every person at sign-in, watches their clipboard, and asks
 // the agent about each copy. The agent decides as it does for every channel
 // (the person is named by the kernel from the pipe client's token, never by
@@ -21,6 +22,10 @@ import (
 
 // PipeName is the channel on Windows.
 const PipeName = `\\.\pipe\dataspace-dlp-session`
+
+// SocketName is the channel's socket on Linux and macOS, beside the browser
+// channel's.
+const SocketName = "session.sock"
 
 // MaxText bounds the clipboard text sent for inspection (as the in-service
 // collector did); MaxMessage leaves room for JSON escaping.

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The DSS ONE session helper, started for every person who signs in to the
+     Mac (a LaunchAgent: it runs in their own session, where the clipboard is).
+     It asks the agent about each copy and clears one the agent blocks. Kept
+     running: launchd starts it again if it ends. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.dataspace.dssone.session</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/local/bin/dssone-agent</string>
+    <string>session</string>
+  </array>
+  <key>LimitLoadToSessionType</key>
+  <string>Aqua</string>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>ProcessType</key>
+  <string>Background</string>
+</dict>
+</plist>

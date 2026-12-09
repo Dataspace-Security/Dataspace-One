@@ -178,3 +178,7 @@ func TestOneNoticeAtATime(t *testing.T) {
 		t.Fatalf("shown %d", shown)
 	}
 }
+
+func dialTCP(addr string) func() (net.Conn, error) {
+	return func() (net.Conn, error) { return net.Dial("tcp", addr) }
+}

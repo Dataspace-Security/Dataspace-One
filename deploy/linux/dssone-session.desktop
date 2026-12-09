@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=DSS ONE session helper
+Comment=Checks copies to the clipboard with your organisation's DSS ONE policies
+Exec=/usr/bin/dssone-agent session
+NoDisplay=true
+Terminal=false
+X-GNOME-Autostart-enabled=true

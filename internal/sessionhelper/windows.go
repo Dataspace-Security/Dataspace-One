@@ -14,6 +14,9 @@ import (
 	"github.com/dataspace-security/dssone/internal/sessionipc"
 )
 
+// ErrUnsupportedText: New never returns nil on Windows.
+const ErrUnsupportedText = ""
+
 type winClip struct{}
 
 func (winClip) Seq() uint32             { return collectors.ClipboardSequence() }
