@@ -3,7 +3,7 @@
 Status: first issue, 2026-12-09. Owner: engineering. Review it whenever a new
 component, integration or trust boundary is added (see "When to review").
 
-This model covers the shipped code on `docs/dss-patcher`. The server ships
+This model covers the shipped code on `main`. The server ships
 this file and shows it read-only in the console (Settings → Threat model) to
 owners, administrators and auditors, so what they read is what the build
 contains. Each mitigation
@@ -46,7 +46,7 @@ packages, KEV, intel) ↔ control plane.
 
 | Threat | Mitigation | Residual |
 |---|---|---|
-| Bypass by a process the sensor does not see | Linux gates opens and execs on every real mount; coverage page reports hook health (`server/coverage/gaps.go`) | Windows minifilter and macOS ES shim are not built or signed; those platforms monitor only |
+| Bypass by a process the sensor does not see | Linux gates opens and execs on every real mount; coverage page reports hook health (`server/coverage/gaps.go`) | The Windows minifilter and macOS Endpoint Security shim are built and tested in CI and packaged for signing, but not yet signed; until a signed build is installed, those platforms monitor only |
 | Sensor deadlock (the agent waits on itself) | Own PID never gated; hashing reads through the event descriptor (no re-entry) | Large executables (>256 MB) matched by path and name only |
 | Clipboard out of the service's sight (Windows, Linux, macOS) | A session helper (`dssone-session` on Windows, `dssone-agent session` on Linux and macOS) in each person's session asks the agent about every copy over a first-instance pipe; the agent names the person from the client's token and decides; a block is cleared only if no newer copy exists (ADR 0021) | A paste in the gap before the answer gets through (reported); a person can end their own helper, which the service reports as tampering (`session_helper_missing`) and restarts within about a minute on all three systems, copies in between unchecked; on a Wayland desktop with no X display a copy into an AI app is recorded as a clipboard copy |
 | Bluetooth, messaging-app and screenshot exfiltration (Linux) | A home-filesystem gate decides each document a Bluetooth sender or messaging app opens, with a prefilter that lets every other process through; screenshots are read with OCR once saved, and Block moves them to the vault. Both run only while a policy names the channel (ADR 0022) | Linux only; text typed or pasted into an app and clipboard-only screenshots are not seen; an unlisted sender is not seen |
