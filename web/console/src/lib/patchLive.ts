@@ -339,10 +339,95 @@ export interface RepoUpdate {
   devices: number;
   hostnames: string[];
   in_catalog: boolean;
+  /** The Windows Update update id (windows_update rows). */
+  ref?: string;
+  /** A display name when it differs from package (an fwupd device). */
+  name?: string;
+}
+
+/**
+ * A native-source package request (server patch/native.go): installed on
+ * the endpoint by the OS's own tool from the vendor's source, pinned to an
+ * exact version.
+ */
+export interface NativePackageInput {
+  source: string;
+  name: string;
+  version?: string;
+  kb?: string;
+  severity: string;
+  channel?: string;
+  remote?: string;
+  vendor_recovery?: boolean;
+}
+
+/** The sources a native package can come from. */
+export const NATIVE_SOURCES = [
+  "apt",
+  "dnf",
+  "yum",
+  "zypper",
+  "snap",
+  "flatpak",
+  "windows_update",
+  "fwupd",
+] as const;
+
+/**
+ * The native package that brings a repository-update row in, pinned to
+ * what the machines were offered; undefined when the source cannot be
+ * installed natively (apk, pacman, macOS softwareupdate) or the row lacks
+ * what it needs (a Windows Update row without its update id).
+ */
+export function nativeFromRepoUpdate(
+  u: RepoUpdate,
+): NativePackageInput | undefined {
+  switch (u.manager) {
+    case "apt":
+    case "dnf":
+    case "yum":
+    case "zypper":
+      return { source: u.manager, name: u.package, version: u.candidate, severity: "moderate" };
+    case "fwupd":
+      return { source: "fwupd", name: u.package, version: u.candidate, severity: "moderate" };
+    case "windows_update":
+      if (!u.ref || !/^KB\d+$/i.test(u.candidate)) return undefined;
+      return { source: "windows_update", name: u.ref, kb: u.candidate, severity: "important" };
+  }
+  return undefined;
+}
+
+/** Windows Update for Business deferrals for one fleet ring. */
+export interface WUfBRing {
+  quality_days: number;
+  feature_days: number;
+}
+
+/** The tenant's Windows channel settings (server patch/windows_channels.go). */
+export interface WindowsChannels {
+  wufb_enabled: boolean;
+  rings: WUfBRing[];
+  configmgr_defer_os: boolean;
+  updated_by?: string;
+  updated_at?: string;
 }
 
 export const patchLiveApi = {
   repoUpdates: () => request<{ updates: RepoUpdate[] }>("/api/v1/patch/repo-updates"),
+  createNative: (n: NativePackageInput) =>
+    request<{ package_id: string; title: string; state: string }>(
+      "/api/v1/patch/native-packages",
+      { method: "POST", body: JSON.stringify(n) },
+    ),
+  windowsChannels: () =>
+    request<{ settings: WindowsChannels; ring_names: string[] }>(
+      "/api/v1/patch/settings/windows-channels",
+    ),
+  setWindowsChannels: (s: WindowsChannels) =>
+    request<{ settings: WindowsChannels; ring_names: string[] }>(
+      "/api/v1/patch/settings/windows-channels",
+      { method: "PUT", body: JSON.stringify(s) },
+    ),
   compliance: (group?: string) =>
     request<PatchCompliance>(`/api/v1/patch/compliance${groupQuery(group)}`),
   updates: (group?: string) =>
