@@ -79,6 +79,42 @@ export interface MonitoringScope {
   bundle_published?: boolean;
 }
 
+/** The DPDP employee-monitoring record, generated from the settings. */
+export interface RecordOfProcessing {
+  generated_at: string;
+  workspace: string;
+  purpose: string;
+  data_subjects: string;
+  monitoring: {
+    channels: string[];
+    every_channel: boolean;
+    enabled_policies: number;
+    managed_devices: number;
+    data_categories: string[];
+  };
+  evidence: {
+    modes: Record<string, number>;
+    ai_transcripts: boolean;
+    evidence_viewers: string[];
+  };
+  retention: {
+    event_days: number;
+    evidence_days: number;
+    incident_days: number;
+    lake_days: number;
+    is_default: boolean;
+  };
+  identity: {
+    pseudonymised: boolean;
+    reveal_needs_two_people: boolean;
+    reveal_window_hours?: number;
+    who_can_reveal: string[];
+    see_names_directly: string[];
+  };
+  exclusions: { paths: string[]; hosts: string[]; windows: MonitoringWindow[] };
+  transparency: { notice_published: boolean; contact?: string };
+}
+
 export interface IncidentReveals {
   requires_approval: boolean;
   reveal_window_hours: number;
@@ -183,6 +219,8 @@ export const privacyApi = {
       method: "PUT",
       body: JSON.stringify(scope),
     }),
+  recordsOfProcessing: () =>
+    request<RecordOfProcessing>("/api/v1/privacy/records-of-processing"),
   employeeReports: (days = 30) =>
     request<{ since: string; days: number; policies: PolicyEmployeeReports[] }>(
       `/api/v1/false-positive-reports/summary?days=${days}`,

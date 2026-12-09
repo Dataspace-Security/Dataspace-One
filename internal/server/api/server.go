@@ -796,6 +796,7 @@ func (s *Server) routes() {
 	s.mux.Handle("PUT /api/v1/privacy", s.authenticated(s.handleSetPrivacy))
 	s.mux.Handle("GET /api/v1/privacy/monitoring-exclusions", s.authenticated(s.handleGetMonitoringExclusions))
 	s.mux.Handle("PUT /api/v1/privacy/monitoring-exclusions", s.authenticated(s.handlePutMonitoringExclusions))
+	s.mux.Handle("GET /api/v1/privacy/records-of-processing", s.authenticated(s.handleRecordsOfProcessing))
 	s.mux.Handle("GET /api/v1/coaching", s.authenticated(s.handleGetCoaching))
 	s.mux.Handle("PUT /api/v1/coaching/{topic}", s.authenticated(s.handleSetCoachingOverride))
 	s.mux.Handle("POST /api/v1/incidents/{id}/reveal", s.authenticated(s.handleRevealIncident))
