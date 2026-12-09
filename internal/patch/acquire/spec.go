@@ -246,12 +246,17 @@ func kindFromName(name string) (string, error) {
 		return "deb", nil
 	case ".rpm":
 		return "rpm", nil
+	case ".apk":
+		return manifest.KindApk, nil
 	case ".pkg":
 		return "pkg", nil
 	case ".msix", ".appx", ".msixbundle", ".appxbundle":
 		return manifest.KindMsix, nil
 	}
-	return "", fmt.Errorf("%s: cannot infer kind from extension; pass -kind (msu|msi|exe|deb|rpm|pkg|agent)", name)
+	if n := strings.ToLower(name); strings.HasSuffix(n, ".pkg.tar.zst") || strings.HasSuffix(n, ".pkg.tar.xz") {
+		return manifest.KindPacman, nil
+	}
+	return "", fmt.Errorf("%s: cannot infer kind from extension; pass -kind (msu|msi|exe|deb|rpm|apk|pacman|pkg|agent)", name)
 }
 
 // osForKind maps a package kind to applicability.os (agent: caller decides).
@@ -260,7 +265,7 @@ func osForKind(kind, override string) string {
 		return override
 	}
 	switch kind {
-	case "deb", "rpm":
+	case "deb", "rpm", "apk", "pacman":
 		return "linux"
 	case "pkg":
 		return "macos"

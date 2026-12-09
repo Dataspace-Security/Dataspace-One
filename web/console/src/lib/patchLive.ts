@@ -266,7 +266,19 @@ const enc = encodeURIComponent;
 const groupQuery = (group?: string) =>
   group ? `?group=${encodeURIComponent(group)}` : "";
 
+/** An update a Linux machine's own package repository offers (local cache). */
+export interface RepoUpdate {
+  package: string;
+  manager: string;
+  candidate: string;
+  installed?: string;
+  devices: number;
+  hostnames: string[];
+  in_catalog: boolean;
+}
+
 export const patchLiveApi = {
+  repoUpdates: () => request<{ updates: RepoUpdate[] }>("/api/v1/patch/repo-updates"),
   compliance: (group?: string) =>
     request<PatchCompliance>(`/api/v1/patch/compliance${groupQuery(group)}`),
   updates: (group?: string) =>

@@ -87,7 +87,7 @@ func RollbackUnsupported(p Package) string {
 		if p.ProductCode == "" {
 			return "the package has no MSI product code"
 		}
-	case "deb", "rpm":
+	case "deb", "rpm", manifest.KindApk, manifest.KindPacman:
 		if p.PackageName == "" {
 			return "the package has no package name"
 		}
@@ -159,7 +159,7 @@ func presentOn(inv []InventoryItem, os OSFacts, p Package, sup map[string]bool) 
 			return true, "agent version " + it.Version, evidenceLine(it)
 		case p.Kind == "pkg" && it.Kind == "app" && it.ID == p.PackageName && VersionAtLeast(it.Version, p.Version):
 			return true, "inventory shows app " + it.Name + " " + it.Version, evidenceLine(it)
-		case (p.Kind == "deb" || p.Kind == "rpm" || p.Kind == "pkg") && it.Kind == "pkg" && it.ID == p.PackageName && VersionAtLeast(it.Version, p.Version):
+		case (manifest.IsLinuxPackage(p.Kind) || p.Kind == "pkg") && it.Kind == "pkg" && it.ID == p.PackageName && VersionAtLeast(it.Version, p.Version):
 			return true, "inventory shows " + p.PackageName + " " + it.Version, evidenceLine(it)
 		case it.Kind == "kb" && p.KB != "" && strings.EqualFold(it.ID, p.KB):
 			return true, "inventory shows " + p.KB, evidenceLine(it)

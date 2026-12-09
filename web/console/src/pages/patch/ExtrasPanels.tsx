@@ -6,6 +6,7 @@ import {
   type CreatePatchExceptionInput,
 } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
+import { RepoUpdatesPanel } from "./RepoUpdates";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -107,6 +108,7 @@ export function LibraryPanel({ onUnauthenticated }: PatchPageProps) {
           </table>
         </div>
       ) : null}
+      <RepoUpdatesPanel onUnauthenticated={onUnauthenticated} />
     </section>
   );
 }

@@ -49,6 +49,7 @@ import (
 func (s *Server) patchLiveRoutes() {
 	s.mux.Handle("GET /api/v1/patch/compliance", s.authenticated(s.handlePatchCompliance))
 	s.mux.Handle("GET /api/v1/patch/updates", s.authenticated(s.handlePatchUpdates))
+	s.mux.Handle("GET /api/v1/patch/repo-updates", s.authenticated(s.handlePatchRepoUpdates))
 	s.mux.Handle("PUT /api/v1/patch/packages/{id}/meta", s.authenticated(s.handlePatchPackageMeta))
 	s.mux.Handle("POST /api/v1/patch/packages/{id}/defer", s.authenticated(s.handlePatchDefer))
 	s.mux.Handle("POST /api/v1/patch/packages/{id}/expedite", s.authenticated(s.handlePatchExpedite))
@@ -152,6 +153,22 @@ func (s *Server) handlePatchUpdates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, r, http.StatusOK, patchUpdatesResponse{PatchState: st, KEV: imp})
+}
+
+// handlePatchRepoUpdates lists the updates the Linux machines' own package
+// repositories offer, read from their local caches: what may be worth
+// bringing into the internal repository.
+func (s *Server) handlePatchRepoUpdates(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := s.patchReader(w, r)
+	if !ok {
+		return
+	}
+	ups, err := s.patch.RepoUpdates(r.Context(), tenantID)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"updates": ups})
 }
 
 func (s *Server) handlePatchPackageMeta(w http.ResponseWriter, r *http.Request) {

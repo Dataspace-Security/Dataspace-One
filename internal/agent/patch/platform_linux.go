@@ -19,8 +19,8 @@ import (
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
-// Linux installs .deb (dpkg) and .rpm (rpm) packages from the internal
-// repository only. It never calls apt/dnf against network repositories, so
+// Linux installs .deb (dpkg), .rpm (rpm; also SUSE), .apk (Alpine) and
+// pacman (Arch) packages from the internal repository only. It never calls apt/dnf against network repositories, so
 // dependencies must already be present (or shipped as prerequisites).
 type Linux struct{ LogDir string }
 
@@ -72,28 +72,123 @@ func have(cmd string) bool { _, err := exec.LookPath(cmd); return err == nil }
 func (l *Linux) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
-	var out []byte
+	var items []patchtypes.InventoryItem
 	var err error
 	switch {
 	case have("dpkg-query"):
-		out, err = exec.CommandContext(ctx, "dpkg-query", "-W", "-f=${db:Status-Abbrev}\t${Package}\t${Version}\n").Output()
+		items, err = runInventory(ctx, parseTabbed, "dpkg-query", "-W", "-f=${db:Status-Abbrev}\t${Package}\t${Version}\n")
 	case have("rpm"):
-		out, err = exec.CommandContext(ctx, "rpm", "-qa", "--qf", "ii \t%{NAME}\t%{VERSION}-%{RELEASE}\n").Output()
+		// RHEL, Fedora and SUSE (zypper installs through rpm).
+		items, err = runInventory(ctx, parseTabbed, "rpm", "-qa", "--qf", "ii \t%{NAME}\t%{VERSION}-%{RELEASE}\n")
+	case have("apk"):
+		items, err = runInventory(ctx, parseApk, "apk", "info", "-v")
+	case have("pacman"):
+		items, err = runInventory(ctx, parsePacman, "pacman", "-Q")
 	default:
-		return nil, false, errors.New("neither dpkg nor rpm found")
+		return nil, false, errors.New("no supported package manager (dpkg, rpm, apk or pacman) found")
 	}
 	if err != nil {
-		return nil, false, fmt.Errorf("package inventory: %w", err)
+		return nil, false, err
 	}
+	// Snaps and flatpaks sit beside the system packages; their own kinds so
+	// a name never collides with a system package's.
+	if have("snap") {
+		if more, err := runInventory(ctx, parseSnap, "snap", "list"); err == nil {
+			items = append(items, more...)
+		}
+	}
+	if have("flatpak") {
+		if more, err := runInventory(ctx, parseFlatpak, "flatpak", "list", "--app", "--columns=application,version"); err == nil {
+			items = append(items, more...)
+		}
+	}
+	// Updates the machine's own repositories offer, read from their local
+	// cache (no refresh, nothing installed): what an operator may want to
+	// bring into the internal repository.
+	items = append(items, availableUpdates(ctx)...)
+	return items, rebootRequired(ctx), nil
+}
+
+func runInventory(ctx context.Context, parse func(string) []patchtypes.InventoryItem, name string, args ...string) ([]patchtypes.InventoryItem, error) {
+	out, err := exec.CommandContext(ctx, name, args...).Output()
+	if err != nil {
+		return nil, fmt.Errorf("package inventory (%s): %w", name, err)
+	}
+	return parse(string(out)), nil
+}
+
+func pkgItem(name, version string) patchtypes.InventoryItem {
+	return patchtypes.InventoryItem{Kind: "pkg", ID: name, Name: name, Version: version}
+}
+
+// parseTabbed reads "<status>\t<name>\t<version>" lines (dpkg-query, rpm);
+// only fully installed packages ("ii") count.
+func parseTabbed(out string) []patchtypes.InventoryItem {
 	items := []patchtypes.InventoryItem{}
-	for _, line := range strings.Split(string(out), "\n") {
+	for _, line := range strings.Split(out, "\n") {
 		f := strings.Split(line, "\t")
 		if len(f) != 3 || !strings.HasPrefix(f[0], "ii") {
-			continue // only fully installed packages
+			continue
 		}
-		items = append(items, patchtypes.InventoryItem{Kind: "pkg", ID: f[1], Name: f[1], Version: f[2]})
+		items = append(items, pkgItem(f[1], f[2]))
 	}
-	return items, rebootRequired(ctx), nil
+	return items
+}
+
+// apkVersion splits an "apk info -v" entry, "musl-1.2.4-r2": the version is
+// the last two dash-separated fields.
+var apkEntry = regexp.MustCompile(`^(.+)-([0-9][^-]*-r[0-9]+)$`)
+
+func parseApk(out string) []patchtypes.InventoryItem {
+	items := []patchtypes.InventoryItem{}
+	for _, line := range strings.Split(out, "\n") {
+		if m := apkEntry.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
+			items = append(items, pkgItem(m[1], m[2]))
+		}
+	}
+	return items
+}
+
+// parsePacman reads "name version" lines (pacman -Q).
+func parsePacman(out string) []patchtypes.InventoryItem {
+	items := []patchtypes.InventoryItem{}
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if len(f) == 2 {
+			items = append(items, pkgItem(f[0], f[1]))
+		}
+	}
+	return items
+}
+
+// parseSnap reads "snap list": a header, then "Name Version Rev ...".
+func parseSnap(out string) []patchtypes.InventoryItem {
+	items := []patchtypes.InventoryItem{}
+	for i, line := range strings.Split(out, "\n") {
+		f := strings.Fields(line)
+		if i == 0 || len(f) < 2 {
+			continue
+		}
+		items = append(items, patchtypes.InventoryItem{Kind: "snap", ID: f[0], Name: f[0], Version: f[1], Source: "snap"})
+	}
+	return items
+}
+
+// parseFlatpak reads "application<TAB>version" lines.
+func parseFlatpak(out string) []patchtypes.InventoryItem {
+	items := []patchtypes.InventoryItem{}
+	for _, line := range strings.Split(out, "\n") {
+		f := strings.Split(strings.TrimSpace(line), "\t")
+		if len(f) == 0 || f[0] == "" {
+			continue
+		}
+		v := ""
+		if len(f) > 1 {
+			v = strings.TrimSpace(f[1])
+		}
+		items = append(items, patchtypes.InventoryItem{Kind: "flatpak", ID: f[0], Name: f[0], Version: v, Source: "flatpak"})
+	}
+	return items
 }
 
 func rebootRequired(ctx context.Context) bool {
@@ -119,6 +214,12 @@ func (l *Linux) Install(ctx context.Context, p manifest.Package, file string) Re
 		cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
 	case "rpm":
 		cmd = exec.CommandContext(ctx, "rpm", "-U", "--replacepkgs", file)
+	case manifest.KindApk:
+		// The file's hash was proven against the signed ticket; apk's own key
+		// check is for repository indexes, which this install never reads.
+		cmd = exec.CommandContext(ctx, "apk", "add", "--no-network", "--allow-untrusted", file)
+	case manifest.KindPacman:
+		cmd = exec.CommandContext(ctx, "pacman", "-U", "--noconfirm", "--needed", file)
 	default:
 		return Result{State: "not_applicable", Detail: "kind " + p.Kind + " is not installable on Linux"}
 	}
@@ -181,6 +282,10 @@ func (l *Linux) Uninstall(ctx context.Context, p manifest.Package) Result {
 		cmd.Env = append(os.Environ(), "DEBIAN_FRONTEND=noninteractive")
 	case "rpm":
 		cmd = exec.CommandContext(ctx, "rpm", "-e", p.PackageName)
+	case manifest.KindApk:
+		cmd = exec.CommandContext(ctx, "apk", "del", "--no-network", p.PackageName)
+	case manifest.KindPacman:
+		cmd = exec.CommandContext(ctx, "pacman", "-R", "--noconfirm", p.PackageName)
 	default:
 		return Result{State: "failed", ExitCode: -1, Detail: "rollback is not supported for kind " + p.Kind + " on Linux"}
 	}

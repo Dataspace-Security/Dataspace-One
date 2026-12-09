@@ -378,7 +378,7 @@ func (m *Manager) confirmInterruptedInstall(ctx context.Context, tk protocol.Pat
 		case "msi":
 			proven = pkg.ProductCode != "" && it.Kind == "product" && it.Scope != "user" &&
 				strings.EqualFold(pkg.ProductCode, it.ID) && pkg.Version != "" && pkg.Version == it.Version
-		case "deb", "rpm", "pkg":
+		case "deb", "rpm", "pkg", manifest.KindApk, manifest.KindPacman:
 			kindMatches := it.Kind == "pkg" || (pkg.Kind == "pkg" && it.Kind == "app")
 			proven = pkg.PackageName != "" && kindMatches && pkg.PackageName == it.ID &&
 				pkg.Version != "" && pkg.Version == it.Version
@@ -513,7 +513,7 @@ func copyAtVersion(pkg manifest.Package, it patchtypes.InventoryItem) bool {
 	case "msi":
 		return pkg.ProductCode != "" && it.Kind == "product" && strings.EqualFold(it.ID, pkg.ProductCode) &&
 			versionAtLeastKnown(it.Version, pkg.Version)
-	case "deb", "rpm", "pkg":
+	case "deb", "rpm", "pkg", manifest.KindApk, manifest.KindPacman:
 		return pkg.PackageName != "" && (it.Kind == "pkg" || (pkg.Kind == "pkg" && it.Kind == "app")) &&
 			it.ID == pkg.PackageName && versionAtLeastKnown(it.Version, pkg.Version)
 	case manifest.KindDriver, manifest.KindFirmware, manifest.KindFeature:
