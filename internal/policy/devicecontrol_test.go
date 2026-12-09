@@ -299,7 +299,7 @@ func TestDeviceRuleValidation(t *testing.T) {
 		{DeviceRule{Match: anyRemovable, Action: "erase"}, "not an action"},
 		{DeviceRule{Action: DeviceBlock}, "kind is required"},
 		{DeviceRule{Match: DeviceMatch{Kind: DeviceMatchClass, Class: DeviceClassPhone}, Action: DeviceBlock}, "MTP"},
-		{DeviceRule{Match: DeviceMatch{Kind: DeviceMatchClass, Class: DeviceClassBluetooth}, Action: DeviceBlock}, "Bluetooth"},
+		{DeviceRule{Match: DeviceMatch{Kind: DeviceMatchClass, Class: DeviceClassBluetooth}, Action: DeviceReadOnly}, "Bluetooth"},
 		{DeviceRule{Match: DeviceMatch{Kind: DeviceMatchClass, Class: DeviceClassPrinter}, Action: DeviceReadOnly}, "printer"},
 		{DeviceRule{Match: DeviceMatch{Kind: DeviceMatchVIDPID, VID: "SanDisk"}, Action: DeviceBlock}, "vendor id"},
 		{DeviceRule{Match: DeviceMatch{Kind: DeviceMatchVIDPID, VID: "0781", PID: "55"}, Action: DeviceBlock}, "product id"},

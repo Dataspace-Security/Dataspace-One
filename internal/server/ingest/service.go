@@ -744,6 +744,8 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		EncryptedAs:       truncate(ev.Verdict.EncryptedAs, 1024),
 		EncryptError:      truncate(ev.Verdict.EncryptError, 500),
 		PrintStamped:      ev.PrintStamped && channel == "print", // R9: only a print can be stamped
+		PrintPages:        printPages(channel, ev.PrintPages),
+		PrintVirtual:      ev.PrintVirtual && channel == "print",
 		AgentVersion:      truncate(ev.Agent.Version, 64),
 		BundleVersion:     max(0, ev.Agent.BundleVersion),
 		Evidence:          ev.Evidence,
@@ -1185,6 +1187,15 @@ func destinationAccount(raw string) string {
 		return a
 	}
 	return ""
+}
+
+// printPages keeps a page count on a print event, within the column's
+// range; any other channel has no pages.
+func printPages(channel string, pages int) int {
+	if channel != "print" || pages <= 0 {
+		return 0
+	}
+	return min(pages, 1000000)
 }
 
 // trueType keeps only a type from the agent's closed vocabulary

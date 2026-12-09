@@ -171,6 +171,21 @@ func (s *Server) fileApproval(filing ApprovalFiling) filingOutcome {
 	}
 }
 
+// AskApproval is fileApproval for a channel outside the browser that holds
+// its operation itself while it waits -- the print gate, which keeps a job
+// held in the queue. It files the request once (the same queue, cache and
+// background loop as a browser approval, so the control plane and the
+// approver see one kind of request) and reports what is known now:
+// "pending", "approved" or "denied", with the approver's note once decided.
+// Never waits on the network.
+func (s *Server) AskApproval(filing ApprovalFiling) (status, note string) {
+	if st, ok := s.approvalStateFor(filing.DedupeKey); ok {
+		return st.status, st.note
+	}
+	s.fileApproval(filing)
+	return approvalStatusPending, ""
+}
+
 // ApprovalFilings is what the agent's background loop drains to actually
 // call the control plane. Exported because that loop, and every network
 // call this feature makes, lives in internal/agent/agent.go, not here --

@@ -105,6 +105,14 @@ func (in Input) CacheFingerprint() string {
 		write("disguised:" + strconv.FormatBool(*in.Disguised))
 	}
 
+	// The same document sent to two printers, or printed as the person's
+	// first and their five-hundredth page of the day, can be decided
+	// differently (PrintSel).
+	write(in.Print.Printer)
+	write("virtual:" + strconv.FormatBool(in.Print.Virtual))
+	write(strconv.Itoa(in.Print.Pages))
+	write(strconv.Itoa(in.Print.PagesToday))
+
 	return hex.EncodeToString(h.Sum(nil))
 }
 
@@ -120,6 +128,7 @@ var (
 		"Process", "Publisher", "Signed",
 		"SourceDomains",
 		"TrueType", "Disguised",
+		"Print",
 	}
 	contentDerivedFields = []string{
 		"Label", "LabelRank", "Counts", "Confidence", "Datasets", "Fingerprints",

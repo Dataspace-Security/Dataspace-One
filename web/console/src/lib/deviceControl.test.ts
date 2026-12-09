@@ -93,7 +93,12 @@ describe("validateForm", () => {
       /not seen/i,
     );
     expect(
-      validateForm(form({ kind: "class", cls: "bluetooth" })).cls,
+      validateForm(form({ kind: "class", cls: "bluetooth", action: "block" })),
+    ).toEqual({});
+    expect(
+      validateForm(
+        form({ kind: "class", cls: "bluetooth", action: "read_only" }),
+      ).action,
     ).toBeTruthy();
     expect(
       validateForm(form({ kind: "class", cls: "printer", action: "read_only" }))

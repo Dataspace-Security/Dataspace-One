@@ -84,10 +84,24 @@ type Input struct {
 	TrueType  string
 	Disguised *bool
 
+	// Print is the print job, on the print channel: the queue, whether it
+	// writes a file, its pages and the person's pages today. Filled by the
+	// decision loop from the print gate's observation; zero elsewhere.
+	Print PrintFacts
+
 	// identityDomains is the bundle's IdentityDomains, set by Evaluate so a
 	// subject compares the reported user under the workspace's mapping
 	// (IdentityMatches). Unexported: the bundle decides it, not the caller.
 	identityDomains IdentityDomains
+}
+
+// PrintFacts is a print job as PrintSel reads it. Pages and PagesToday are
+// 0 when the endpoint could not count them.
+type PrintFacts struct {
+	Printer    string
+	Virtual    bool
+	Pages      int
+	PagesToday int
 }
 
 // DatasetHit is what an exact-match scan found for one dataset.
@@ -138,6 +152,10 @@ type Decision struct {
 	NotifyUser    bool
 	// RedactContent mirrors Action.RedactContent on the policy that matched.
 	RedactContent bool
+	// Watermark is set when any matching policy asks for a watermark
+	// (Action.Watermark), whichever policy decided the verdict: marking a
+	// page does not compete with blocking it.
+	Watermark bool
 	// SanitizeAttachment mirrors Action.SanitizeAttachment on the policy that matched.
 	SanitizeAttachment bool
 	// Reasons mirrors Action.Reasons: the choices a Justify prompt offers.
@@ -209,6 +227,7 @@ func Evaluate(b *Bundle, in Input) Decision {
 	var (
 		winner     *Policy
 		incident   bool
+		watermark  bool
 		severity   string
 		suppressed *Policy
 		ticket     string
@@ -243,6 +262,9 @@ func Evaluate(b *Bundle, in Input) Decision {
 		}
 		if p.Action.CreateIncident {
 			incident = true
+		}
+		if p.Action.Watermark {
+			watermark = true
 		}
 		if severityRank(p.Severity) > severityRank(severity) {
 			severity = p.Severity
@@ -279,6 +301,7 @@ func Evaluate(b *Bundle, in Input) Decision {
 		Incident:           incident,
 		NotifyUser:         winner.Action.NotifyUser,
 		RedactContent:      winner.Action.RedactContent,
+		Watermark:          watermark,
 		SanitizeAttachment: winner.Action.SanitizeAttachment,
 		Reasons:            winner.Action.Reasons,
 		Matched:            true,
@@ -431,6 +454,8 @@ func (c Condition) eval(in Input) bool {
 		return !in.At.IsZero() && in.At.Before(*c.Before)
 	case c.File != nil:
 		return c.File.matches(in)
+	case c.Print != nil:
+		return c.Print.matches(in)
 	}
 	// An empty condition matches nothing. The alternative — matching
 	// everything — turns a malformed policy into a fleet-wide block.

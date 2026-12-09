@@ -7,6 +7,7 @@
 package policy
 
 import (
+	"strings"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/coaching"
@@ -93,18 +94,38 @@ const (
 // The agent starts a channel's sensor only then: a policy with no channel
 // list applies to that channel's events, but does not by itself make the
 // agent watch for them.
+//
+// The channel is looked for through all and any, not only at the top: the
+// API stores one clause per node, so a real rule reads
+// all: [{channel: [print]}, {data: ...}], and a check of the top node alone
+// never started a sensor for any rule written through it. A channel under a
+// not is not named: "not print" is a rule about everything else.
 func (b *Bundle) Names(c Channel) bool {
 	if b == nil {
 		return false
 	}
-	for _, p := range b.Policies {
-		if !p.Enabled {
-			continue
-		}
-		for _, ch := range p.Match.Channel {
+	var walk func(m Condition) bool
+	walk = func(m Condition) bool {
+		for _, ch := range m.Channel {
 			if ch == c {
 				return true
 			}
+		}
+		for _, sub := range m.All {
+			if walk(sub) {
+				return true
+			}
+		}
+		for _, sub := range m.Any {
+			if walk(sub) {
+				return true
+			}
+		}
+		return false
+	}
+	for _, p := range b.Policies {
+		if p.Enabled && walk(p.Match) {
+			return true
 		}
 	}
 	return false
@@ -250,6 +271,16 @@ type Action struct {
 	// kill switch, all of which still allow.
 	FailClosed bool `json:"fail_closed,omitempty"`
 
+	// Watermark asks the endpoint to mark what the person produces with who
+	// they are: on the print channel, a line naming the person, the device
+	// and the time on every page where the endpoint can draw it (a CUPS
+	// PostScript or plain-text job; the event's print_stamped says whether it
+	// did); on the screenshot channel, the same line shown across the screen
+	// by the session helper for as long as the policy applies. It does not
+	// change the verdict: a log policy can watermark. Refused at publish time
+	// on any other channel, where nothing would draw it.
+	Watermark bool `json:"watermark,omitempty"`
+
 	// Reasons are the business reasons a Justify prompt offers the user to
 	// choose from, in the order the author listed them. The user may still
 	// write their own, and the one they pick (with anything they add) is what
@@ -337,6 +368,92 @@ type Condition struct {
 	// File matches what a file really is, read from its content on the
 	// endpoint rather than from its name (PRD 37). See FileSel.
 	File *FileSel `json:"file,omitempty"`
+
+	// Print matches a print job: which printer, whether the queue writes a
+	// file (print to PDF or XPS), and how many pages. See PrintSel.
+	Print *PrintSel `json:"print,omitempty"`
+}
+
+// PrintSel matches a print job as the endpoint's print gate saw it (PRD
+// 2.4). Every field given must hold. A job off the print channel matches
+// nothing, and a page count the endpoint could not establish (a spool
+// format it does not count) matches neither min_pages nor
+// min_pages_today: "more than 50 pages" is not claimed for a job nobody
+// counted. An agent built before this field existed decodes the node as an
+// empty condition, which matches nothing (see Condition.Before).
+//
+// Allow and block lists are written with it: "block every printer but
+// these" is a block whose match is not{print: {printers: [...]}}, and "only
+// Finance may print to the cheque printer" is a block on that printer with
+// not{subject: ...}.
+type PrintSel struct {
+	// Printers are queue names, compared case-insensitively; "*" matches
+	// any run of characters ("Finance-*", "*PDF*").
+	Printers []string `json:"printers,omitempty"`
+	// Virtual true matches a queue that writes a file instead of paper
+	// (Microsoft Print to PDF, the XPS writer, CUPS-PDF, a FILE: port);
+	// false matches a real printer.
+	Virtual *bool `json:"virtual,omitempty"`
+	// MinPages matches a job of at least this many pages (pages times
+	// copies).
+	MinPages int `json:"min_pages,omitempty"`
+	// MinPagesToday matches when the person's pages printed today on this
+	// device, this job included, reach this many: a daily quota.
+	MinPagesToday int `json:"min_pages_today,omitempty"`
+}
+
+func (p *PrintSel) empty() bool {
+	return p == nil || (len(p.Printers) == 0 && p.Virtual == nil && p.MinPages == 0 && p.MinPagesToday == 0)
+}
+
+func (p *PrintSel) matches(in Input) bool {
+	if p.empty() || in.Channel != Print || in.Print.Printer == "" {
+		return false
+	}
+	if len(p.Printers) > 0 {
+		hit := false
+		for _, pat := range p.Printers {
+			if globFold(pat, in.Print.Printer) {
+				hit = true
+				break
+			}
+		}
+		if !hit {
+			return false
+		}
+	}
+	if p.Virtual != nil && *p.Virtual != in.Print.Virtual {
+		return false
+	}
+	if p.MinPages > 0 && (in.Print.Pages <= 0 || in.Print.Pages < p.MinPages) {
+		return false
+	}
+	if p.MinPagesToday > 0 && (in.Print.PagesToday <= 0 || in.Print.PagesToday < p.MinPagesToday) {
+		return false
+	}
+	return true
+}
+
+// globFold matches s against pattern case-insensitively, where "*" is any
+// run of characters and everything else is literal.
+func globFold(pattern, s string) bool {
+	p, t := strings.ToLower(pattern), strings.ToLower(s)
+	parts := strings.Split(p, "*")
+	if len(parts) == 1 {
+		return p == t
+	}
+	if !strings.HasPrefix(t, parts[0]) {
+		return false
+	}
+	t = t[len(parts[0]):]
+	for _, mid := range parts[1 : len(parts)-1] {
+		i := strings.Index(t, mid)
+		if i < 0 {
+			return false
+		}
+		t = t[i+len(mid):]
+	}
+	return strings.HasSuffix(t, parts[len(parts)-1])
 }
 
 // FileSel matches the type the endpoint detected from a file's bytes

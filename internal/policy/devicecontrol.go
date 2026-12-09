@@ -121,7 +121,9 @@ const (
 	// it is not a mounted volume on Windows (WPD) or Linux (gvfs/FUSE), and
 	// there is no macOS agent. Refused rather than stored to never fire.
 	DeviceClassPhone DeviceClass = "phone"
-	// DeviceClassBluetooth is a Bluetooth file transfer. No agent sees it.
+	// DeviceClassBluetooth is a Bluetooth file transfer, the bluetooth
+	// channel: blocked before the file is read on Linux, recorded on Windows
+	// and macOS (internal/agent/appsample). Allow or block only.
 	DeviceClassBluetooth DeviceClass = "bluetooth"
 )
 
@@ -182,13 +184,15 @@ func (r DeviceRule) Validate() error {
 				"seen by the agent on any system yet -- they do not mount as a volume -- so the " +
 				"rule could never fire")
 		case DeviceClassBluetooth:
-			return errors.New("device_control.match.class: Bluetooth transfers are not seen by the " +
-				"agent on any system yet, so the rule could never fire")
+			if r.Action == DeviceReadOnly || r.Action == DeviceEncryptedOnly {
+				return errors.New("device_control: a Bluetooth transfer has no volume to read or " +
+					"encrypt, so read_only and encrypted_only mean nothing for it; use allow or block")
+			}
 		case "":
 			return errors.New("device_control.match.class is required for a class match")
 		default:
 			return fmt.Errorf("device_control.match.class: %q is not a device class; use "+
-				"mass_storage or printer", m.Class)
+				"mass_storage, printer or bluetooth", m.Class)
 		}
 	case DeviceMatchVIDPID:
 		if NormaliseUSBID(m.VID) == "" {
@@ -288,6 +292,8 @@ func (r DeviceRule) Scope() Condition {
 	m := r.Match
 	if m.Kind == DeviceMatchClass && m.Class == DeviceClassPrinter {
 		all = append(all, Condition{Channel: []Channel{Print}})
+	} else if m.Kind == DeviceMatchClass && m.Class == DeviceClassBluetooth {
+		all = append(all, Condition{Channel: []Channel{Bluetooth}})
 	} else {
 		all = append(all, Condition{Channel: []Channel{USB}})
 		switch m.Kind {

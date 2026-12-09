@@ -126,6 +126,11 @@ type Event struct {
 	// the MarkPrint line was drawn on the page. False (or omitted) means the
 	// page was not stamped — job observation alone never sets this.
 	PrintStamped bool `json:"print_stamped,omitempty"`
+	// PrintPages is a print job's pages times copies, as the print gate
+	// counted them; 0 when it could not. PrintVirtual is a queue that
+	// writes a file instead of paper (print to PDF or XPS).
+	PrintPages   int  `json:"print_pages,omitempty"`
+	PrintVirtual bool `json:"print_virtual,omitempty"`
 }
 
 type Actor struct {
