@@ -3,6 +3,7 @@ package detection
 import (
 	"regexp"
 	"strings"
+	"sync"
 )
 
 // pattern is the standard three-part detector from docs/DETECTION.md §2a: a
@@ -57,11 +58,21 @@ type pattern struct {
 	minCluster int
 	// redact produces the masked form retained as evidence.
 	redact func(raw string) string
+
+	// lit is a literal every candidate match must contain, found once from
+	// the regex's syntax tree (requiredLiteral). Text without it cannot
+	// match, so the regex is not run: the result is identical, only faster.
+	litOnce sync.Once
+	lit     string
 }
 
 func (p *pattern) ID() string { return p.id }
 
 func (p *pattern) Find(text string) []Match {
+	p.litOnce.Do(func() { p.lit = requiredLiteral(p.candidate) })
+	if p.lit != "" && !strings.Contains(text, p.lit) {
+		return nil
+	}
 	locs := p.candidate.FindAllStringIndex(text, -1)
 	if locs == nil {
 		return nil

@@ -64,6 +64,12 @@ jobs:
       - name: Test
         run: make test-ci
 
+      # Rule 21: the decision path's inspection throughput, latency and
+      # retained heap (internal/agent/decision/budget_test.go). Without the
+      # race detector, which would distort the timings.
+      - name: Agent budget gate (Rule 21)
+        run: go test -count=1 -run TestAgentDecisionBudget -v ./internal/agent/decision/
+
   # Race detector on the packages where it matters most: the store layer
   # (concurrency proofs) and the ingest layer (concurrent event handling).
   # Full-package race is slow; these two cover every concurrent database
