@@ -88,22 +88,34 @@ func (db *DB) EnrollDevice(ctx context.Context, d Device) (Device, error) {
 	err := db.InTenant(ctx, d.TenantID, func(ctx context.Context, tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `
 			insert into devices (id, tenant_id, device_group_id, machine_id, hostname,
-			                     os, os_version, agent_version, mode)
-			values ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			                     os, os_version, agent_version, mode,
+			                     instance_kind, instance_pool, non_persistent)
+			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 			on conflict (tenant_id, machine_id) do update
 			set hostname      = excluded.hostname,
 			    os            = excluded.os,
 			    os_version    = excluded.os_version,
 			    agent_version = excluded.agent_version,
+			    instance_kind  = excluded.instance_kind,
+			    instance_pool  = excluded.instance_pool,
+			    non_persistent = excluded.non_persistent,
 			    -- A machine that re-enrolls is back; clear any quarantine,
 			    -- and any uninstall tombstone (0122).
 			    quarantined_at    = null,
 			    quarantine_reason = null,
-			    uninstalled_at    = null
-			where devices.retired_at is null
+			    uninstalled_at    = null,
+			    -- A VDI slot or cloud instance the stale sweep retired (0408)
+			    -- is back too. One an administrator retired is not: that row
+			    -- is skipped below and the enrolment refused.
+			    retired_at        = null,
+			    retirement_reason = case when devices.auto_retired then null else devices.retirement_reason end,
+			    retired_by        = case when devices.auto_retired then null else devices.retired_by end,
+			    auto_retired      = false
+			where devices.retired_at is null or devices.auto_retired
 			returning id, enrolled_at, bundle_version`,
 			NewID(), d.TenantID, d.DeviceGroupID, d.MachineID, d.Hostname,
 			d.OS, d.OSVersion, d.AgentVersion, d.Mode,
+			d.InstanceKind, d.InstancePool, d.NonPersistent,
 		).Scan(&d.ID, &d.EnrolledAt, &d.BundleVersion)
 		if errors.Is(err, pgx.ErrNoRows) {
 			// An insert-or-update returns a row in every other case. No row means
@@ -123,9 +135,17 @@ func (db *DB) EnrollDevice(ctx context.Context, d Device) (Device, error) {
 		// who nominated their own laptop as a pilot machine does not lose that
 		// because the agent was reinstalled.
 		d.RolloutRing = RingFor(d.ID)
-		_, err = tx.Exec(ctx, `
+		if _, err = tx.Exec(ctx, `
 			update devices set rollout_ring = $2 where id = $1 and not ring_pinned`,
-			d.ID, d.RolloutRing)
+			d.ID, d.RolloutRing); err != nil {
+			return err
+		}
+		// A slot the stale sweep retired left patch scope with it; back, it
+		// is a patch endpoint again. Nothing for any other device.
+		_, err = tx.Exec(ctx, `
+			update patch_endpoints set retired_at = '', retired_reason = ''
+			where tenant_id = $1 and endpoint_id = $2 and retired_at <> ''
+			  and retired_reason like 'stale %'`, d.TenantID, d.ID.String())
 		return err
 	})
 	if errors.Is(err, ErrDeviceRetired) {

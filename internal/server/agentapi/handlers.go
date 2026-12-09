@@ -61,6 +61,7 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		OSVersion:    req.OSVersion,
 		AgentVersion: req.AgentVersion,
 		CSR:          req.CSR,
+		Instance:     req.Instance,
 	})
 	if err != nil {
 		if errors.Is(err, enrollment.ErrRejected) {
@@ -75,6 +76,52 @@ func (s *Server) handleEnroll(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	writeJSON(w, http.StatusCreated, protocol.EnrollResponse{
+		DeviceID:         result.DeviceID.String(),
+		Certificate:      result.CertificateDER,
+		CAChain:          result.CACertDER,
+		SigningPublicKey: result.SigningPublicKey,
+		PatchSigningKeys: result.PatchSigningKeys,
+		PatchKeySeq:      result.PatchKeySeq,
+		ServerTime:       result.ServerTime,
+		BundleVersion:    result.BundleVersion,
+	})
+}
+
+// handleReidentify gives a cloned machine its own device (PRD 32). The caller
+// authenticated with the certificate it copied; the body describes the copy.
+// Rate-limited with enrolment: each answer mints a device.
+func (s *Server) handleReidentify(w http.ResponseWriter, r *http.Request) {
+	device, err := tenancy.DeviceFromContext(r.Context())
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "client certificate required")
+		return
+	}
+	if !s.checkEnrollRateLimit(w, r) {
+		return
+	}
+	var req protocol.EnrollRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "malformed request")
+		return
+	}
+	result, err := s.svc.Reidentify(r.Context(), device, enrollment.Request{
+		MachineID:    req.MachineID,
+		Hostname:     req.Hostname,
+		OS:           req.OS,
+		OSVersion:    req.OSVersion,
+		AgentVersion: req.AgentVersion,
+		CSR:          req.CSR,
+	})
+	if err != nil {
+		if errors.Is(err, enrollment.ErrRejected) {
+			writeError(w, http.StatusForbidden, "re-identification rejected")
+			return
+		}
+		s.log.Error("re-identification failed", "err", err, "device_id", device.DeviceID)
+		writeError(w, http.StatusInternalServerError, "internal error")
+		return
+	}
 	writeJSON(w, http.StatusCreated, protocol.EnrollResponse{
 		DeviceID:         result.DeviceID.String(),
 		Certificate:      result.CertificateDER,

@@ -424,6 +424,25 @@ type EnrollRequest struct {
 	OSVersion       string `json:"os_version"`
 	AgentVersion    string `json:"agent_version"`
 	CSR             []byte `json:"csr"`
+	// Instance says what the machine is, when it is not a machine of its own
+	// (PRD 32): a VDI desktop in a pool, or a cloud instance. Nil from an
+	// agent that predates it, or on an ordinary machine.
+	Instance *Instance `json:"instance,omitempty"`
+}
+
+// Instance kinds.
+const (
+	InstanceVDI   = "vdi"
+	InstanceCloud = "cloud"
+)
+
+// Instance describes a VDI desktop or a cloud instance.
+type Instance struct {
+	Kind string `json:"kind"`
+	// Pool is the VDI pool; a desktop's identity is its pool and slot.
+	Pool string `json:"pool,omitempty"`
+	// NonPersistent: the desktop is reset each session.
+	NonPersistent bool `json:"non_persistent,omitempty"`
 }
 
 type EnrollResponse struct {

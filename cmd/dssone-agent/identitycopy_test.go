@@ -18,18 +18,18 @@ func TestIdentityCopiedOnlyOnAnotherMachine(t *testing.T) {
 	dir := t.TempDir()
 	for name, stored := range map[string]string{"unrecorded": "", "current": current} {
 		id := config.Identity{DeviceID: "d1", MachineID: stored}
-		if checkIdentityMachine(dir, &id, log) || id.MachineID != current {
+		if checkIdentityMachine(dir, nil, &id, log) || id.MachineID != current {
 			t.Fatalf("%s: flagged or not adopted: %+v", name, id)
 		}
 	}
 	for _, legacy := range collectors.LegacyMachineIDs() {
 		id := config.Identity{DeviceID: "d1", MachineID: legacy}
-		if checkIdentityMachine(dir, &id, log) || id.MachineID != current {
+		if checkIdentityMachine(dir, nil, &id, log) || id.MachineID != current {
 			t.Fatal("an id from an earlier agent on this machine was taken for a copy")
 		}
 	}
 	other := config.Identity{DeviceID: "d1", MachineID: "0000aaaa"}
-	if !checkIdentityMachine(dir, &other, log) {
+	if !checkIdentityMachine(dir, nil, &other, log) {
 		t.Fatal("an identity from another machine was not reported")
 	}
 }

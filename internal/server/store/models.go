@@ -40,6 +40,11 @@ type Device struct {
 	ID            uuid.UUID
 	TenantID      uuid.UUID
 	DeviceGroupID *uuid.UUID
+	// Instance (0408): "", "vdi" or "cloud"; the VDI pool; whether the
+	// desktop is reset each session. Set at enrolment.
+	InstanceKind  string
+	InstancePool  string
+	NonPersistent bool
 	MachineID     string
 	Hostname      string
 	OS            string

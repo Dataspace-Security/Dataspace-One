@@ -957,6 +957,7 @@ func run(cfg config, log *slog.Logger) error {
 		// Coverage gaps: a notice when a device newly stops being fully
 		// protected. Claims each notice atomically, so safe on every replica.
 		go maintenance.RunCoverageSweep(ctx, db, notifySvc, log, reg)
+		go maintenance.RunInstanceSweep(ctx, db, log, reg)
 		// --- gaps-p3 --- exception requests expire (GA10).
 		go maintenance.RunRequestExpirySweep(ctx, db, log, reg)
 		// Stricter-on-repeat: opens a 24-hour block when one user's justified
