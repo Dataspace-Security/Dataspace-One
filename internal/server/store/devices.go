@@ -134,7 +134,7 @@ func (db *DB) EnrollDevice(ctx context.Context, d Device) (Device, error) {
 		// `not ring_pinned` protects the hand-picked internal ring: an operator
 		// who nominated their own laptop as a pilot machine does not lose that
 		// because the agent was reinstalled.
-		d.RolloutRing = RingFor(d.ID)
+		d.RolloutRing = RingForSizes(d.ID, ringSizesTx(ctx, tx, d.TenantID))
 		if _, err = tx.Exec(ctx, `
 			update devices set rollout_ring = $2 where id = $1 and not ring_pinned`,
 			d.ID, d.RolloutRing); err != nil {

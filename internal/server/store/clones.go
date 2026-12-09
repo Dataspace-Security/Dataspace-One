@@ -86,7 +86,7 @@ func (db *DB) CloneDevice(ctx context.Context, tenantID, originalID uuid.UUID, r
 			req.AgentVersion, mode, originalID, now).Scan(&d.ID, &d.EnrolledAt, &d.BundleVersion); err != nil {
 			return err
 		}
-		d.RolloutRing = RingFor(d.ID)
+		d.RolloutRing = RingForSizes(d.ID, ringSizesTx(ctx, tx, tenantID))
 		_, err = tx.Exec(ctx, `update devices set rollout_ring = $2 where id = $1`, d.ID, d.RolloutRing)
 		return err
 	})
