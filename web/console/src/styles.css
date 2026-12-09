@@ -7337,6 +7337,16 @@ table[data-compact="true"] .col-opt {
   }
 }
 
+/* Below 1024 px the navigation is the off-canvas Sheet (SHEET_MAX in
+   lib/shellLayout.ts), so there is no sidebar column at all. Without this,
+   900-1023 px kept the tablet rule's empty 72px column and the page was
+   placed in it, a few characters wide. */
+@media (max-width: 1023.98px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* Phone. */
 @media (max-width: 899.98px) {
   .shell {

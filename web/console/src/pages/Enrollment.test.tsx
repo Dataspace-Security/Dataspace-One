@@ -29,7 +29,17 @@ vi.mock("../lib/api", async () => {
   };
 });
 
+vi.mock("../lib/api-p10", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/api-p10")>("../lib/api-p10");
+  return {
+    ...actual,
+    agentInstallers: vi.fn(() => Promise.reject(new Error("not hosted"))),
+  };
+});
+
 import { api, type EnrollmentToken } from "../lib/api";
+import { agentInstallers } from "../lib/api-p10";
 import { Enrollment } from "./Enrollment";
 import { JOIN_POLL_MS, NON_ADMIN_REASON } from "../components/OneDeviceEnrol";
 
@@ -168,6 +178,34 @@ describe("Add devices: one device", () => {
     ).toBeTruthy();
     // Until it is copied, the code is a placeholder.
     expect(commandText(container)).toContain("dsone1.…");
+  });
+
+  it("offers only the stamped installer, no command, when the server hosts one", async () => {
+    vi.mocked(agentInstallers).mockResolvedValueOnce({
+      schema: 1,
+      version: "1.0.0",
+      installers: [
+        {
+          file: "DSSOneSetup-x64.exe",
+          kind: "exe",
+          os: "windows",
+          arch: "amd64",
+          version: "1.0.0",
+          size: 1,
+          sha256: "b",
+          signature: { signed: false },
+        },
+      ],
+    } as never);
+    renderPage();
+    await screen.findByText("Choose the system");
+    fireEvent.click(osTile("Windows"));
+    expect(
+      await screen.findByRole("button", { name: "Copy download link" }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/For IT staff|Or run this/)).toBeNull();
+    expect(screen.queryByText(/windows\.ps1/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Copy command" })).toBeNull();
   });
 
   it("mints exactly one single-use code on Copy, and copies the real command", async () => {
@@ -456,6 +494,11 @@ describe("Add devices: many devices and the token list", () => {
       token({ id: "f", label: "One device · Windows", max_uses: 1, uses: 0 }),
     ]);
     renderPage();
+    // Only tokens that can still enroll are listed at first.
+    await screen.findByText("Active one");
+    expect(screen.queryByText("Pilot")).toBeNull();
+    expect(screen.getByRole("radio", { name: "In use (2)" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "All (5)" }));
     const tone = async (label: string) => {
       const row = (await screen.findByText(label)).closest("tr")!;
       return row.querySelector("[data-slot=status-chip]")!;
@@ -478,6 +521,20 @@ describe("Add devices: many devices and the token list", () => {
       ),
     ).toBeTruthy();
     expect(screen.getByText("88 / ∞ used")).toBeTruthy();
+    expect(
+      within(screen.getByText("Leaked").closest("tr")!).getByText(/^revoked /),
+    ).toBeTruthy();
+    expect(
+      within(screen.getByText("Pilot").closest("tr")!).getByText(
+        "all uses taken",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("radio", { name: "Revoked, spent or expired (3)" }),
+    );
+    expect(screen.queryByText("Active one")).toBeNull();
+    expect(screen.getByText("Leaked")).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: "All (5)" }));
 
     // The single-use code is behind the switch.
     expect(screen.queryByText("One device · Windows")).toBeNull();

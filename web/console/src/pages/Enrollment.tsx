@@ -66,6 +66,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { StatusChip } from "@/components/ui/status-chip";
 import { Switch } from "@/components/ui/switch";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 export type AddMode = "one" | "fleet";
 
@@ -776,6 +777,18 @@ function FleetToken({
   );
 }
 
+type TokenFilter = "live" | "ended" | "all";
+
+/** In use: a token that can still enroll a device. Ended: revoked, spent or
+ *  expired, kept for the record. */
+function tokenFilterOf(token: EnrollmentToken): "live" | "ended" {
+  const { label } = tokenStatus(token);
+  return label === "Active" || label === "Unlimited" ? "live" : "ended";
+}
+
+const SEGMENT_ITEM =
+  "h-7 !rounded-[6px] border-0 px-3 text-[13px] font-medium text-foreground-secondary shadow-none hover:bg-[color-mix(in_srgb,var(--primary)_10%,transparent)] hover:text-foreground data-[state=on]:bg-primary data-[state=on]:font-semibold data-[state=on]:text-primary-foreground data-[state=on]:shadow-[0_1px_3px_color-mix(in_srgb,var(--primary)_40%,transparent)]";
+
 function TokenList({
   sectionRef,
   tokens,
@@ -801,9 +814,22 @@ function TokenList({
   const switchId = useId();
   const headingId = useId();
 
+  const [statusFilter, setStatusFilter] = useState<TokenFilter>("live");
+
   const all = tokens ?? [];
-  const rows = showSingleUse ? all : all.filter((t) => !isSingleUse(t));
-  const hidden = all.length - rows.length;
+  const listed = showSingleUse ? all : all.filter((t) => !isSingleUse(t));
+  const hidden = all.length - listed.length;
+  // Revoked, spent and expired tokens enroll nothing more; they stay one
+  // click away for the record instead of crowding the ones still in use.
+  const counts = {
+    live: listed.filter((t) => tokenFilterOf(t) === "live").length,
+    ended: listed.filter((t) => tokenFilterOf(t) === "ended").length,
+    all: listed.length,
+  };
+  const rows =
+    statusFilter === "all"
+      ? listed
+      : listed.filter((t) => tokenFilterOf(t) === statusFilter);
 
   const revoke = async (token: EnrollmentToken) => {
     setRevokeError(undefined);
@@ -832,6 +858,24 @@ function TokenList({
         >
           Enrollment tokens
         </h2>
+        <ToggleGroup
+          type="single"
+          size="sm"
+          value={statusFilter}
+          onValueChange={(v) => setStatusFilter((v as TokenFilter) || "live")}
+          aria-label="Filter tokens by status"
+          className="gap-0.5 rounded-md border border-border bg-muted p-[3px]"
+        >
+          <ToggleGroupItem value="live" className={SEGMENT_ITEM}>
+            In use ({counts.live})
+          </ToggleGroupItem>
+          <ToggleGroupItem value="ended" className={SEGMENT_ITEM}>
+            Revoked, spent or expired ({counts.ended})
+          </ToggleGroupItem>
+          <ToggleGroupItem value="all" className={SEGMENT_ITEM}>
+            All ({counts.all})
+          </ToggleGroupItem>
+        </ToggleGroup>
         <div className="flex items-center gap-2">
           {/* The tooltip sits on a wrapper: as the trigger itself it would
               stamp its own data-state over the switch's checked state. */}
@@ -875,7 +919,11 @@ function TokenList({
           <EmptyState>
             {all.length === 0
               ? "No enrollment tokens yet."
-              : `No fleet tokens. ${hidden} single-use code${hidden === 1 ? " is" : "s are"} hidden.`}
+              : listed.length === 0
+                ? `No fleet tokens. ${hidden} single-use code${hidden === 1 ? " is" : "s are"} hidden.`
+                : statusFilter === "live"
+                  ? `No token can enroll a device right now. ${counts.ended} revoked, spent or expired token${counts.ended === 1 ? " is" : "s are"} listed under "Revoked, spent or expired".`
+                  : "No tokens here."}
           </EmptyState>
         </div>
       ) : (
@@ -935,13 +983,15 @@ function TokenList({
                     <td
                       data-label="Expires"
                       className="whitespace-nowrap text-foreground-secondary"
-                      title={absoluteTime(token.expires_at)}
+                      title={absoluteTime(token.revoked_at || token.expires_at)}
                     >
-                      {status.label === "Spent" || status.label === "Revoked"
-                        ? "—"
-                        : status.label === "Expired"
-                          ? `expired ${relativeTime(token.expires_at)}`
-                          : `expires ${relativeTime(token.expires_at)}`}
+                      {status.label === "Revoked" && token.revoked_at
+                        ? `revoked ${relativeTime(token.revoked_at)}`
+                        : status.label === "Spent"
+                          ? "all uses taken"
+                          : status.label === "Expired"
+                            ? `expired ${relativeTime(token.expires_at)}`
+                            : `expires ${relativeTime(token.expires_at)}`}
                     </td>
                     {isAdmin ? (
                       token.revoked_at ? (
