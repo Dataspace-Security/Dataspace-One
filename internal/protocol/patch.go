@@ -102,6 +102,10 @@ type PatchTicket struct {
 	KeepAppsOpen bool `json:"keep_apps_open,omitempty"`
 	// HealthChecks are fixed post-install checks. Older agents ignore this field.
 	HealthChecks []HealthCheck `json:"health_checks,omitempty"`
+	// PreScript and PostScript run before and after the installer
+	// (patchops.go). A failing pre-script stops this device's install.
+	PreScript  *PatchScript `json:"pre_script,omitempty"`
+	PostScript *PatchScript `json:"post_script,omitempty"`
 }
 
 // SignedPatchTicket is the wire form: the exact signed bytes, never a

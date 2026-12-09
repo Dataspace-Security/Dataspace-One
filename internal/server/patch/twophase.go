@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/patch/failclass"
 	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
@@ -60,6 +61,11 @@ type ReportTarget struct {
 	BytesTotal int64  `json:"bytes_total,omitempty"`
 	// TicketID is the ticket the device holds for this assignment.
 	TicketID string `json:"ticket_id,omitempty"`
+	// FailureClass is the agent's own failclass.Class for a failed report;
+	// older agents leave it out and the server classifies the detail.
+	FailureClass string `json:"failure_class,omitempty"`
+	// Scripts are the pre/post-install script outcomes (prepost.go).
+	Scripts []protocol.PatchScriptOutcome `json:"scripts,omitempty"`
 }
 
 // SyncRequest is a device's periodic patch check-in.
@@ -83,6 +89,10 @@ type SyncRequest struct {
 	// not know. Older agents omit it. The version string is not a substitute:
 	// a 1.x build from main still decodes tickets strictly.
 	LenientTickets bool `json:"lenient_tickets,omitempty"`
+	// NICs and Source: Wake-on-LAN addresses and the nearest-source
+	// measurement (distribution.go).
+	NICs   []protocol.PatchNIC           `json:"nics,omitempty"`
+	Source *protocol.PatchSourceMeasure `json:"source,omitempty"`
 }
 
 // SyncResponse tells the device what to do next.
@@ -146,6 +156,11 @@ func (s *Service) Sync(ctx context.Context, tenantID, deviceID uuid.UUID, req Sy
 	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		resp = SyncResponse{Cancel: []string{}, Tickets: []protocol.SignedPatchTicket{}, Reject: map[string]string{}}
 		if err := s.upsertEndpoint(ctx, tx, tenantID, deviceID, req); err != nil {
+			return err
+		}
+		// Wake-on-LAN addresses and the nearest-source measurement
+		// (distribution.go).
+		if err := s.recordDistribution(ctx, tx, tenantID, deviceID, req); err != nil {
 			return err
 		}
 		// The device is here, so it is not lost. Clear that mark before reports
@@ -444,6 +459,8 @@ func (s *Service) applyReport(ctx context.Context, tx pgx.Tx, tenantID, deviceID
 	ticketID := cur.ticketID
 	requeued, exhausted := false, false
 	retryHeld := to == StateFailed && (r.Interrupted || r.Detail == protocol.PatchInterruptedDetail)
+	var class failclass.Class
+	var nextAttempt, deadLettered *time.Time
 
 	switch to {
 	case StateDownloading:
@@ -472,11 +489,21 @@ func (s *Service) applyReport(ctx context.Context, tx pgx.Tx, tenantID, deviceID
 		installedAt = now
 	case StateFailed:
 		attempts++
-		if !retryHeld && attempts <= d.MaxRetries {
-			// Same rule evaluate() uses: retry while attempts <= max_retries.
+		class = failclass.Classify(r.FailureClass, r.Detail, r.ExitCode)
+		if retryHeld {
+			class = failclass.Interrupted
+		}
+		if class.Retryable() && attempts <= d.MaxRetries {
+			// Same rule evaluate() uses: retry while attempts <= max_retries,
+			// after an exponential backoff (failures.go).
 			newState, requeued = StatePending, true
+			at := nowT.Add(retryBackoff(attempts))
+			nextAttempt = &at
 		} else {
+			// Out of retries, or a failure that would only fail again:
+			// into the dead-letter queue for a person.
 			exhausted = true
+			deadLettered = &nowT
 		}
 	}
 	if r.TicketID != "" {
@@ -490,11 +517,18 @@ func (s *Service) applyReport(ctx context.Context, tx pgx.Tx, tenantID, deviceID
 	if _, err := tx.Exec(ctx, `
 		update patch_targets set state = $3, detail = $4, exit_code = $5, updated_at = $6, attempts = $7,
 			staged_at = $8, installing_at = $9, installed_at = $10, deferred_until = $11, defer_count = $12,
-			trigger = $13, bytes_done = $14, bytes_total = $15, ticket_id = $16, retry_held = $17
+			trigger = $13, bytes_done = $14, bytes_total = $15, ticket_id = $16, retry_held = $17,
+			failure_class = $18, next_attempt_at = $19, dead_lettered_at = $20, abandoned_at = null, abandoned_by = ''
 		where deployment_id = $1 and endpoint_id = $2`,
 		r.DeploymentID, epID, newState, truncate(r.Detail, maxDetailLen), r.ExitCode, now, attempts,
-		stagedAt, installingAt, installedAt, deferredUntil, deferCount, trigger, bytesDone, bytesTotal, ticketID, retryHeld); err != nil {
+		stagedAt, installingAt, installedAt, deferredUntil, deferCount, trigger, bytesDone, bytesTotal, ticketID, retryHeld,
+		string(class), nextAttempt, deadLettered); err != nil {
 		return "", err
+	}
+	if len(r.Scripts) > 0 {
+		if err := recordScriptOutcomes(ctx, tx, r.DeploymentID, epID, r.Scripts); err != nil {
+			return "", err
+		}
 	}
 	if requeued {
 		if _, err := tx.Exec(ctx, `
@@ -515,6 +549,13 @@ func (s *Service) applyReport(ctx context.Context, tx pgx.Tx, tenantID, deviceID
 	case StateFailed:
 		details["exit_code"] = r.ExitCode
 		details["requeued"] = requeued
+		details["failure_class"] = string(class)
+		if nextAttempt != nil {
+			details["next_attempt_at"] = nextAttempt.Format(time.RFC3339)
+		}
+		if deadLettered != nil {
+			details["dead_lettered"] = true
+		}
 		if retryHeld {
 			details["retry_held"] = true
 		}
@@ -831,6 +872,9 @@ func (s *Service) ticketFor(ctx context.Context, tx pgx.Tx, tenantID, deviceID u
 		return protocol.SignedPatchTicket{}, errf(ErrForbidden, "package %s is blocked", packageID)
 	}
 	if err := s.fillApprovals(ctx, tx, &d); err != nil {
+		return protocol.SignedPatchTicket{}, err
+	}
+	if err := fillTicketScripts(ctx, tx, &d); err != nil {
 		return protocol.SignedPatchTicket{}, err
 	}
 	// G-51: apply the effective network bandwidth cap and per-site speed limit
