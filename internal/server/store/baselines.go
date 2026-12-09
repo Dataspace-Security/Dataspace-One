@@ -489,7 +489,7 @@ func (db *DB) ApproveRemediation(ctx context.Context, tenantID uuid.UUID, actor,
 				values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id, tenantID, dev, c.ID, action, value, actor, reason, rollsBack); err != nil {
 				return err
 			}
-			r, err := scanRemediation(tx.QueryRow(ctx, `select `+remediationCols+remediationFrom+` where r.id = $1`, id))
+			r, err := scanBaselineRemediation(tx.QueryRow(ctx, `select `+baselineRemediationCols+baselineRemediationFrom+` where r.id = $1`, id))
 			if err != nil {
 				return err
 			}
@@ -500,11 +500,11 @@ func (db *DB) ApproveRemediation(ctx context.Context, tenantID uuid.UUID, actor,
 	return out, err
 }
 
-const remediationCols = `r.id, r.device_id, coalesce(d.hostname, ''), r.rule_id, r.action, r.value, r.state, r.approved_by,
+const baselineRemediationCols = `r.id, r.device_id, coalesce(d.hostname, ''), r.rule_id, r.action, r.value, r.state, r.approved_by,
 	r.approved_at, r.reason, r.rolls_back, r.detail, r.previous, r.done_at`
-const remediationFrom = ` from config_remediations r left join devices d on d.tenant_id = r.tenant_id and d.id = r.device_id`
+const baselineRemediationFrom = ` from config_remediations r left join devices d on d.tenant_id = r.tenant_id and d.id = r.device_id`
 
-func scanRemediation(sc interface{ Scan(...any) error }) (Remediation, error) {
+func scanBaselineRemediation(sc interface{ Scan(...any) error }) (Remediation, error) {
 	var r Remediation
 	err := sc.Scan(&r.ID, &r.DeviceID, &r.Hostname, &r.RuleID, &r.Action, &r.Value, &r.State, &r.ApprovedBy,
 		&r.ApprovedAt, &r.Reason, &r.RollsBack, &r.Detail, &r.Previous, &r.DoneAt)
@@ -518,13 +518,13 @@ func (db *DB) ListRemediations(ctx context.Context, tenantID uuid.UUID, limit in
 	}
 	out := []Remediation{}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select `+remediationCols+remediationFrom+` order by r.approved_at desc limit $1`, limit)
+		rows, err := tx.Query(ctx, `select `+baselineRemediationCols+baselineRemediationFrom+` order by r.approved_at desc limit $1`, limit)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 		for rows.Next() {
-			r, err := scanRemediation(rows)
+			r, err := scanBaselineRemediation(rows)
 			if err != nil {
 				return err
 			}

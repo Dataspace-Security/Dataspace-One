@@ -111,6 +111,9 @@ export interface PersonRisk {
   score: number;
   events: number;
   incidents: number;
+  /** PRD 4/5: over the repeat-incident threshold. An indicator to review
+   *  (Rule 23), not a finding. */
+  repeat_offender?: boolean;
 }
 
 export interface PeopleRisk {

@@ -1953,6 +1953,9 @@ function PeopleWithMostRisk({
                       {p.dept ? `${p.dept} · ` : ""}
                       {p.incidents} {pluralize(p.incidents, "incident")} ·{" "}
                       {p.events} {pluralize(p.events, "event")}
+                      {p.repeat_offender
+                        ? " · repeat incidents (to review)"
+                        : ""}
                     </span>
                   </span>
                   <span

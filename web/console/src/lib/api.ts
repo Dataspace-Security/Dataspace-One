@@ -491,6 +491,10 @@ export interface Incident {
   user_pseudonymous?: boolean;
   /** Someone opened or assigned the case, so its user is shown as recorded. */
   identity_revealed?: boolean;
+  /** PRD 4/5: the person reached the workspace's repeat-incident threshold.
+   *  An indicator for the reviewer (Rule 23), never a verdict. */
+  repeat_offender?: boolean;
+  repeat_incidents?: number;
   /** Events in this incident the employee reported as a false positive from
    *  the block or warn message. Counts towards tuning. */
   employee_fp_reports?: number;

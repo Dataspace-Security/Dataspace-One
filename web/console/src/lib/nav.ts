@@ -178,6 +178,23 @@ export const SECTIONS: readonly NavSection[] = [
       // device requests, automation and people's own requests, with their
       // stage progress. Every role: anyone may ask, and sees their own.
       { to: "/approval-inbox", label: "Approvals", icon: Inbox },
+      {
+        // PRD 40: what people asked for in the self-service portal.
+        to: "/service-requests",
+        label: "Self-service",
+        title: "Self-service requests",
+        icon: Ticket,
+        roles: ["owner", "admin", "analyst", "auditor"],
+      },
+      {
+        // PRD 4/5: indicators for review (Rule 23), and the timelines
+        // they open.
+        to: "/insider-risk",
+        label: "Insider risk",
+        icon: UsersRound,
+        roles: ["owner", "admin", "analyst", "auditor"],
+        also: ["/timeline"],
+      },
     ],
   },
   {
@@ -281,6 +298,13 @@ export const SECTIONS: readonly NavSection[] = [
         roles: ["owner", "admin", "auditor"],
       },
       { to: "/inventory", label: "Data at rest", icon: Database },
+      // PRD 39: act on what discovery found; preview, run, history, undo.
+      {
+        to: "/remediation",
+        label: "Remediation",
+        icon: Lock,
+        roles: ["owner", "admin", "analyst", "auditor"],
+      },
       // Quiet file-integrity monitoring: a daily summary of changes to the
       // system files devices watch, once the owner switches it on (the
       // server answers 403 without fim.view, and the page says so).
@@ -913,6 +937,7 @@ const UNLISTED_TITLES: Readonly<Record<string, string>> = {
   "/settings": "Settings",
   "/devices/add": "Add devices",
   "/my-activity": "My activity",
+  "/my-requests": "My requests",
   "/workspaces": "Workspaces",
   "/signup": "Create a workspace",
   "/status": "Status",

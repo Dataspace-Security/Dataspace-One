@@ -64,6 +64,7 @@ import {
 } from "../lib/inbox";
 import { displayUser, userContext } from "../lib/people";
 import { UserName } from "../components/UserName";
+import { RepeatBadge } from "../components/RepeatBadge";
 import { AttributedUnverifiedMailbox } from "../components/UnverifiedMailbox";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -1252,6 +1253,10 @@ function IncidentRow({
               user={incident.user_ref}
               pseudonymous={incident.user_pseudonymous}
               max={28}
+            />
+            <RepeatBadge
+              repeat={incident.repeat_offender}
+              count={incident.repeat_incidents}
             />
             <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground max-[1279.98px]:min-[900px]:hidden">
               <span className="truncate" title={incident.device_id}>

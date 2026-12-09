@@ -188,6 +188,15 @@ describe("MyActivity", () => {
     expect(screen.getByText("Nothing to do right now.")).toBeTruthy();
   });
 
+  it("meets the portal's WCAG checks (PRD 40)", async () => {
+    const { container } = renderPage(employeeSession, true);
+    await screen.findByText("Waiting for approval");
+    container.setAttribute("lang", "en");
+    const { checkA11y, formatIssues } = await import("../lib/a11y");
+    const issues = checkA11y(container);
+    expect(issues, formatIssues(issues)).toEqual([]);
+  });
+
   it("counts the strip from the 30-day events and the person's own requests", async () => {
     stub({
       events: [

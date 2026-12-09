@@ -27,6 +27,11 @@ var tenantScopedTables = []string{
 	"tenants", "users", "device_groups", "devices",
 	// PRD 33 active network discovery (0480): each scanner's runs.
 	"network_scans",
+	// PRD 39 discovery remediation (0550), PRD 40 self-service (0551),
+	// PRD 4/5 insider-risk indicators (0552).
+	"remediation_settings", "remediation_batches", "remediation_actions",
+	"self_service_requests", "self_service_settings",
+	"insider_risk_settings", "risk_anomalies",
 	"policies", "policy_versions", "incidents", "audit_log",
 	"tenant_cas", "enrollment_tokens", "device_certificates",
 	"tenant_signing_keys", "policy_bundles", "events", "sessions", "tenant_oidc",

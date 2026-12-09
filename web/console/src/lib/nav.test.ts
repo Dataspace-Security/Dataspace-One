@@ -174,6 +174,7 @@ describe("entitlements", () => {
       "/vulnerabilities",
       "/scripts",
       "/inventory",
+      "/remediation",
       "/fim",
       "/baselines",
       "/remote",

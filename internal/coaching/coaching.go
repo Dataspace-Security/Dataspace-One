@@ -62,6 +62,9 @@ type Note struct {
 	Topic string `json:"topic"`
 	EN    Text   `json:"en"`
 	HI    Text   `json:"hi"`
+	// More is the note in the regional languages (i18n.go), keyed by base
+	// language tag. Omitted by an agent that predates them.
+	More map[string]Text `json:"i18n,omitempty"`
 }
 
 // Kind says whether a topic is about a kind of data or a situation.
@@ -215,6 +218,23 @@ var catalogue = []Info{
 func Catalogue() []Info {
 	out := make([]Info, len(catalogue))
 	copy(out, catalogue)
+	for i := range out {
+		out[i].More = regionalFor(out[i].Topic)
+	}
+	return out
+}
+
+// regionalFor is a fresh copy of a topic's regional texts, so a caller that
+// edits a note (Resolve applies overrides) never edits the catalogue.
+func regionalFor(topic string) map[string]Text {
+	src := regional[topic]
+	if len(src) == 0 {
+		return nil
+	}
+	out := make(map[string]Text, len(src))
+	for k, v := range src {
+		out[k] = v
+	}
 	return out
 }
 
@@ -227,7 +247,9 @@ func Known(topic string) bool {
 func lookup(topic string) (Note, bool) {
 	for _, i := range catalogue {
 		if i.Topic == topic {
-			return i.Note, true
+			n := i.Note
+			n.More = regionalFor(topic)
+			return n, true
 		}
 	}
 	return Note{}, false

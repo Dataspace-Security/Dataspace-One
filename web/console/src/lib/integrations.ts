@@ -67,7 +67,7 @@ export interface PlaybookRun {
 }
 
 export type CleanupAction = "delete" | "move" | "encrypt";
-export type CleanupStatus = "open" | "done" | "dismissed";
+export type CleanupStatus = "open" | "done" | "dismissed" | "kept";
 
 export interface CleanupTask {
   id: string;
@@ -176,6 +176,18 @@ export const integrationsApi = {
     request<CleanupOwnerView>("/api/v1/cleanup/confirm", {
       method: "POST",
       body: JSON.stringify({ token, note }),
+    }),
+  // PRD 39: the owner keeps the file and says why, or asks security to
+  // secure it for them.
+  cleanupKeep: (token: string, justification: string) =>
+    request<CleanupOwnerView>("/api/v1/cleanup/keep", {
+      method: "POST",
+      body: JSON.stringify({ token, justification }),
+    }),
+  cleanupAskRemediation: (token: string) =>
+    request<CleanupOwnerView>("/api/v1/cleanup/ask-remediation", {
+      method: "POST",
+      body: JSON.stringify({ token }),
     }),
 };
 

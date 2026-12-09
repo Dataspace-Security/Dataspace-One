@@ -83,6 +83,9 @@
     return {
       title,
       why,
+      messageLang:
+        (pickTranslation(answer.translations, browserLanguages()) || {}).tag ||
+        "",
       message:
         translatedMessage(answer.translations, browserLanguages()) ||
         answer.message ||
@@ -96,6 +99,8 @@
       notice: noticeLink(answer.notice_url),
       // The workspace's own product name and colour (PRD 15), when set.
       brand: brandOf(answer),
+      // PRD 40: the self-service portal, on the same console as the notice.
+      portal: portalLink(answer.notice_url, answer.policy_name),
       token: answer.exception_token || "",
       persistent: !!answer.exception_token || !!answer.report_token,
       // "Report as false positive" and the coaching note (report.js).
@@ -152,12 +157,38 @@
   }
 
   /**
+   * portalLink is the self-service portal's request page on the console that
+   * publishes the employee notice (PRD 40), filled in with what the prompt
+   * knows: an exception to the rule that stopped the person, named by the
+   * policy's name. The link carries no event, user or content -- only the
+   * rule's name, which the person was just shown. Empty without a notice
+   * URL that noticeLink accepts.
+   */
+  function portalLink(noticeRaw, policyName) {
+    const notice = noticeLink(noticeRaw);
+    if (!notice) return "";
+    const u = new URL("/my-requests", new URL(notice).origin);
+    u.searchParams.set("kind", "dlp_exception");
+    if (typeof policyName === "string" && policyName.trim()) {
+      u.searchParams.set("subject", policyName.trim().slice(0, 200));
+    }
+    return u.href;
+  }
+
+  /**
    * translatedMessage picks the administrator's own translation of the
    * policy message for the first of the browser's languages that has one:
    * an exact tag ("pt-BR"), then its base language ("pt"). Null when none
    * fits, so the English message shows. Never machine-translated.
    */
   function translatedMessage(translations, languages) {
+    const picked = pickTranslation(translations, languages);
+    return picked ? picked.text : null;
+  }
+
+  /** pickTranslation is translatedMessage with the tag it chose, so the
+   *  message can carry its own lang attribute (WCAG 3.1.2). */
+  function pickTranslation(translations, languages) {
     if (!translations || typeof translations !== "object") return null;
     const byTag = {};
     for (const [tag, text] of Object.entries(translations)) {
@@ -167,10 +198,10 @@
     for (const raw of languages || []) {
       if (typeof raw !== "string" || !raw) continue;
       const tag = raw.toLowerCase();
-      if (byTag[tag]) return byTag[tag];
+      if (byTag[tag]) return { tag, text: byTag[tag] };
       const base = tag.split("-")[0];
       if (base === "en") return null;
-      if (byTag[base]) return byTag[base];
+      if (byTag[base]) return { tag: base, text: byTag[base] };
     }
     return null;
   }
@@ -250,7 +281,7 @@
         .status { margin-top:8px; color:#0f172a; }
         [hidden] { display:none !important; }
       </style>
-      <div class="card" role="alertdialog" aria-labelledby="t" aria-describedby="w">
+      <div class="card" lang="en" role="alertdialog" aria-labelledby="t" aria-describedby="w">
         <p id="brand" class="brand"></p>
         <h2 id="t"></h2>
         <p id="w"></p>
@@ -280,6 +311,7 @@
           </div>
         </form>
         <p id="status" class="status" role="status" hidden></p>
+        <a id="portal" class="notice" target="_blank" rel="noopener noreferrer">Ask for access in the self-service portal</a>
         <a id="notice" class="notice" target="_blank" rel="noopener noreferrer">What DSS ONE records on this device</a>
       </div>`;
 
@@ -288,6 +320,7 @@
     $("w").textContent = model.why;
     if (model.message && model.message !== model.why) {
       $("m").textContent = model.message;
+      if (model.messageLang) $("m").lang = model.messageLang;
     } else {
       $("m").hidden = true;
     }
@@ -322,6 +355,11 @@
     }
     if (brand.color) {
       root.querySelector(".card").style.borderLeftColor = brand.color;
+    }
+    if (model.portal) {
+      $("portal").href = model.portal;
+    } else {
+      $("portal").hidden = true;
     }
     if (!model.token || typeof ask !== "function") $("ask").hidden = true;
 
@@ -395,6 +433,7 @@
     explanationOf,
     exceptionPayload,
     noticeLink,
+    portalLink,
     renderPanel,
     translatedMessage,
     validReason,
