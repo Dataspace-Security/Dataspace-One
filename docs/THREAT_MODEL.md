@@ -81,6 +81,7 @@ packages, KEV, intel) ↔ control plane.
 
 | Threat | Mitigation | Residual |
 |---|---|---|
+| Guessable recovery codes | Codes come from `crypto/rand` (they were clock-seeded `math/rand` until 1d4af050) and are 16 symbols (80 bits) since this change, stored hashed; failed tries count towards lockout | Codes issued before 2026-12-09 are 8 symbols (40 bits) under a fast hash: users should mint new ones |
 | **Stolen admin sessions** | HttpOnly, SameSite=Lax, Secure cookies; `Sec-Fetch-Site` check on cookie writes; MFA (TOTP, passkeys); step-up for sensitive acts; sessions re-validated server-side every request; break-glass needs two people | A session stolen from an unlocked browser is usable until it expires or is revoked |
 | XSS | React escaping; the one raw-HTML use is the chart component's generated CSS (`components/ui/chart.tsx`), not data | — |
 | Clickjacking | Frame-ancestors headers | — |
@@ -102,7 +103,7 @@ packages, KEV, intel) ↔ control plane.
 |---|---|---|
 | Design review | ADRs in `docs/adr/` for each trust change | In place |
 | Code review | Pull requests | In place |
-| SAST | `go vet`, gosec and Semgrep (`.github/workflows/security.yml`) | Report-only: the first gosec run found 724 findings (mostly G304 variable file paths and file permissions; also 3 InsecureSkipVerify, 3 SQL concatenations, command-injection taint hits) to triage before the jobs block |
+| SAST | `go vet`, gosec and Semgrep (`.github/workflows/security.yml`). gosec's high-risk rules block the build and are clean: each finding was fixed or carries `#nosec <rule> -- reason`. The full gosec scan and Semgrep are report-only | Triage found and fixed clock-seeded recovery codes (1d4af050). About 230 low-risk file-path and permission findings remain report-only |
 | DAST | OWASP ZAP baseline against staging when `STAGING_URL` is set (`.zap/baseline.conf` fails on missing security headers and cookie flags) | Unauthenticated baseline only; an authenticated scan is still to do |
 | Dependency scanning | `.github/workflows/vulnerabilities.yml` (govulncheck, npm audit) | In place |
 | Fuzzing of file parsers | CI fuzzes the manifest, safe extraction, signature verify and event intake | Partial: add extractors (Office, PDF, archives) |

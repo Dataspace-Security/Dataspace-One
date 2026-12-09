@@ -14,12 +14,22 @@ func TestRecoveryCodesAreRandomNotClockSeeded(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(c) != 8 || strings.Trim(c, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789") != "" {
+		if len(c) != 19 || strings.Trim(strings.ReplaceAll(c, "-", ""), "ABCDEFGHJKLMNPQRSTUVWXYZ23456789") != "" {
 			t.Fatalf("code %q", c)
 		}
 		if seen[c] {
 			t.Fatalf("code %q repeated within 2000 draws", c)
 		}
 		seen[c] = true
+	}
+}
+
+func TestRecoveryCodesAreReadAsTyped(t *testing.T) {
+	if normalizeRecoveryCode(" abcd-efgh jklm-npqr ") != "ABCDEFGHJKLMNPQR" {
+		t.Fatal("not normalised")
+	}
+	// Codes issued before the change (8 symbols, no hyphen) hash the same.
+	if normalizeRecoveryCode("ABCD2345") != "ABCD2345" {
+		t.Fatal("old code changed")
 	}
 }
