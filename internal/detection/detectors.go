@@ -64,16 +64,27 @@ type pattern struct {
 	// match, so the regex is not run: the result is identical, only faster.
 	litOnce sync.Once
 	lit     string
+	// win lets a long text be searched only where a match could be
+	// (findWindowed); found once with lit.
+	win window
 }
 
 func (p *pattern) ID() string { return p.id }
 
 func (p *pattern) Find(text string) []Match {
-	p.litOnce.Do(func() { p.lit = requiredLiteral(p.candidate) })
+	p.litOnce.Do(func() {
+		p.lit = requiredLiteral(p.candidate)
+		p.win = windowOf(p.candidate)
+	})
 	if p.lit != "" && !strings.Contains(text, p.lit) {
 		return nil
 	}
-	locs := p.candidate.FindAllStringIndex(text, -1)
+	var locs [][]int
+	if p.win.ok && len(text) >= windowedMinBytes {
+		locs = findWindowed(p.candidate, p.win, text)
+	} else {
+		locs = p.candidate.FindAllStringIndex(text, -1)
+	}
 	if locs == nil {
 		return nil
 	}
