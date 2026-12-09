@@ -254,12 +254,22 @@ type heartbeatResponse struct {
 	// NetworkObserver: an administrator designated this device to report
 	// its neighbours (0418).
 	NetworkObserver bool `json:"network_observer,omitempty"`
+	// UpdateRequired: the agent's version is below the minimum supported one
+	// (minversion.go).
+	UpdateRequired *protocol.UpdateRequired `json:"update_required,omitempty"`
 }
 
-// HeartbeatInterval is the check-in interval agents are asked to use. Three
-// minutes: about 560 check-ins a second at 100,000 endpoints, and three missed
-// beats (coverage.GapMissedCheckins) are noticed within about ten minutes.
-const HeartbeatInterval = 3 * time.Minute
+// HeartbeatInterval is the check-in interval agents are asked to use. Five
+// minutes, the PRD's Part L figure: about 330 check-ins a second at 100,000
+// endpoints, each jittered by +/-20% on the agent so a fleet restarted
+// together does not stay in step. Three missed beats
+// (coverage.GapMissedCheckins) are still noticed within about twenty minutes.
+//
+// The heartbeat no longer carries anything that has to arrive faster than
+// this: policy comes on the /policy long-poll and the kill switch on the
+// /commands long-poll as well as here, so lengthening the beat costs only how
+// soon a silent machine is noticed (docs/SLO.md).
+const HeartbeatInterval = 5 * time.Minute
 
 func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	device, err := tenancy.DeviceFromContext(r.Context())
@@ -365,6 +375,15 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 			"Events discarded by endpoints because their spool was full.",
 			nil, float64(dropped))
 	}
+	// The record behind the count (0470): why, how important and when. Not
+	// fatal: the count above is already stored, and the agent keeps the
+	// report only until this answer reaches it.
+	if d := hb.Health.Drops; d != nil && d.Count > 0 {
+		if err := s.db.RecordEventDrops(r.Context(), device.TenantID, device.DeviceID, now,
+			store.EventDropFrom(d.Count, d.ByReason, d.ByPriority, d.OldestAt, d.NewestAt, d.Since)); err != nil {
+			s.log.Warn("could not record the device's dropped-events report", "err", err, "device_id", device.DeviceID)
+		}
+	}
 
 	// The kill switch rides on the heartbeat because that is the one exchange
 	// that still happens when policy distribution is the thing that has gone
@@ -388,6 +407,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 		s.log.Warn("could not read the enforcement switch", "err", err)
 	}
 	response.AgentUpdate = s.agentUpdateFor(r.Context(), device, hb)
+	response.UpdateRequired = s.updateRequired(r.Context(), device.TenantID, hb.AgentVersion)
 	s.answerTamper(r.Context(), device, hb, &response)
 
 	writeJSON(w, http.StatusOK, response)

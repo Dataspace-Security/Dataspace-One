@@ -46,6 +46,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/software"
 	"github.com/dataspace-security/dssone/internal/agent/spool"
 	"github.com/dataspace-security/dssone/internal/agent/tamper"
+	"github.com/dataspace-security/dssone/internal/agent/throttle"
 	"github.com/dataspace-security/dssone/internal/agent/verdict"
 	"github.com/dataspace-security/dssone/internal/extract"
 	"github.com/dataspace-security/dssone/internal/protocol"
@@ -163,8 +164,11 @@ type Agent struct {
 	// reported on the heartbeat; neither used to be read by anything.
 	dropped    atomic.Int64
 	evalErrors atomic.Int64
-	inspects   atomic.Int64
-	verdicts   atomic.Int64
+	// updateRequired: the control plane last said this version is below
+	// its minimum supported one.
+	updateRequired atomic.Bool
+	inspects       atomic.Int64
+	verdicts       atomic.Int64
 
 	// guard is tamper protection: the signed settings, the pinned fields,
 	// the uninstall code and service hardening (tamper_hooks.go).
@@ -440,8 +444,17 @@ func New(opt Options) (*Agent, error) {
 		Publisher: findingPublisher{a},
 		Log:       opt.Log,
 		Interval:  opt.Config.ScanInterval,
-		// Rule 21: the background scan waits while the laptop is on battery.
-		Busy: onBatteryCached(time.Minute),
+		// Rule 21 / PRD Part L: the background scan waits while the laptop
+		// is on battery, and while someone is using the machine (for at most
+		// four hours at a stretch, so a machine in use all day is still
+		// scanned); it holds the agent to a tenth of a core while it runs, on
+		// a thread at the OS's background CPU and I/O priority.
+		Busy: (&throttle.Gate{
+			OnBattery: onBatteryCached(time.Minute),
+			IdleFor:   throttle.IdleFor,
+		}).Busy,
+		Pace:       throttle.NewLimiter(throttle.DefaultScanShare).Pace,
+		Background: throttle.RunInBackground,
 	})
 	a.software = software.New(software.Options{
 		Lister:    software.DefaultLister(),
@@ -491,6 +504,8 @@ func New(opt Options) (*Agent, error) {
 			Prompter:     patchengine.NewPrompter(),
 			Log:          opt.Log,
 			AgentVersion: opt.Version,
+			// PRD Part L: large payloads wait for an unmetered network.
+			Metered: throttle.Metered,
 			// A presigned URL must be https unless the control plane itself
 			// is plain http (the lab/insecure-transport setup).
 			AllowHTTP: api.BaseIsHTTP(),
@@ -523,6 +538,9 @@ func New(opt Options) (*Agent, error) {
 				return a.api().AgentUpdateFile(ctx, version, file)
 			},
 			Restart: a.restartForUpdate,
+			// PRD Part L: tens of megabytes wait for an unmetered network,
+			// unless the server says this version is no longer supported.
+			Metered: throttle.Metered,
 			Log:     opt.Log,
 		})
 		if err != nil {
@@ -1073,7 +1091,7 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 		// acknowledged would lose the number in the one situation it exists to
 		// report. Committed rather than zeroed, so events discarded while this
 		// beat was in flight are still counted.
-		a.spool.CommitOverflow(beat.Health.EventsDropped)
+		a.spool.CommitDrops(beat.Health.Drops)
 
 		// Rules are never judged at a time earlier than this: a clock set
 		// back must not keep an expired allow alive.
@@ -1092,7 +1110,14 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 		}
 		a.afterBeat(resp)
 
+		if resp.UpdateRequired != nil && !a.updateRequired.Swap(true) {
+			a.log.Warn("this agent version is no longer supported by the control plane; updating as soon as an update is offered",
+				"running", resp.UpdateRequired.RunningVersion, "minimum", resp.UpdateRequired.MinimumVersion)
+		} else if resp.UpdateRequired == nil {
+			a.updateRequired.Store(false)
+		}
 		if a.updater != nil {
+			a.updater.SetRequired(resp.UpdateRequired != nil)
 			a.updater.CheckedIn()
 			if resp.AgentUpdate != nil {
 				a.updater.Offer(*resp.AgentUpdate)
@@ -1156,6 +1181,15 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 
 	decisionP95, decisionSamples := a.decideTimes.p95()
 
+	// Everything the spool has lost since the last acknowledged beat: the
+	// count, and why, how important and when (spool/ledger.go). Read from a
+	// ledger on disk, so a restart while the uplink was down does not erase it.
+	drops := a.spool.DropReport()
+	dropped := 0
+	if drops != nil {
+		dropped = drops.Count
+	}
+
 	hb := protocol.Heartbeat{
 		Update:        update,
 		DeviceID:      a.id.DeviceID,
@@ -1174,7 +1208,8 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 			// the function that read it had no caller outside its own tests, so
 			// a device silently lost telemetry and the console showed a healthy
 			// green row.
-			EventsDropped: a.spool.OverflowCount(),
+			EventsDropped: dropped,
+			Drops:         drops,
 			SpoolBlocked:  a.spool.Blocked(),
 			Crashes:       a.crashes.Load(),
 			// Both of these gate staged-rollout promotion (ADR-0004 §3). A
@@ -1257,7 +1292,12 @@ func (a *Agent) policyLoop(ctx context.Context) {
 			}
 			continue
 		case err != nil:
-			wait := backoff.next()
+			// Capped well below the shared backoff's five minutes. The PRD
+			// gives a published policy five minutes (p95) to reach an online
+			// device, and the common failure here is not an outage but a
+			// proxy or load balancer cutting a held poll: waiting five
+			// minutes after each cut would spend the whole budget idle.
+			wait := min(backoff.next(), policyRetryMax)
 			a.log.Debug("policy poll failed", "err", err, "retry_in", wait)
 			select {
 			case <-ctx.Done():
@@ -1280,6 +1320,13 @@ func (a *Agent) policyLoop(ctx context.Context) {
 			"version", bundle.Version, "policies", len(bundle.Policies))
 	}
 }
+
+// policyRetryMax bounds the wait between failed policy polls. A minute, still
+// jittered by the backoff below it: one small request a minute from a device
+// that cannot hold a poll open costs nothing, and together with the server's
+// 30-second recheck of held polls (agentapi.policyRecheck) it keeps the worst
+// case for an online device inside the PRD's five-minute propagation target.
+const policyRetryMax = time.Minute
 
 // rejectedRetry is how long a sync loop waits after the control plane rejects
 // its certificate, and recoveryRefusedRetry after a refused recovery.

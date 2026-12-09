@@ -38,6 +38,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agentversion"
 	"github.com/dataspace-security/dssone/internal/detection"
 	"github.com/dataspace-security/dssone/internal/detection/content"
 	"github.com/dataspace-security/dssone/internal/license"
@@ -109,8 +110,13 @@ type config struct {
 	// lists them. When set, the console origin also serves the one-line agent
 	// installer (internal/server/api/agentdist.go) and the Enrollment page shows it.
 	agentDistDir string
-	agentCert    string
-	agentKey     string
+	// minAgentVersion is the platform-wide minimum supported agent version:
+	// agents below it are told to update on every heartbeat and shown as
+	// unsupported in every tenant's coverage. A tenant may require a newer
+	// one, never an older one (internal/agentversion).
+	minAgentVersion string
+	agentCert       string
+	agentKey        string
 	// agentCertPEM and agentKeyPEM are the same pair as PEM text, for a host
 	// with no filesystem to mount (Temps). Environment only, never flags: a
 	// private key must not sit on a command line. See agentlistener.go.
@@ -365,6 +371,8 @@ func main() {
 		"public URL of the agent listener, shown in the console's install command (or set DLP_AGENT_URL)")
 	flag.StringVar(&cfg.agentDistDir, "agent-dist-dir", os.Getenv("DLP_AGENT_DIST_DIR"),
 		"directory of agent binaries and their SHA256SUMS; serves the one-line agent installer from the console origin (or set DLP_AGENT_DIST_DIR)")
+	flag.StringVar(&cfg.minAgentVersion, "min-agent-version", os.Getenv("DLP_MIN_AGENT_VERSION"),
+		"platform-wide minimum supported agent version, e.g. 1.4.0; older agents are told to update and shown as unsupported (or set DLP_MIN_AGENT_VERSION)")
 	flag.StringVar(&cfg.agentCert, "agent-cert", os.Getenv("DLP_AGENT_CERT"),
 		"PEM certificate file for the agent listener (or set DLP_AGENT_CERT, or DLP_AGENT_CERT_PEM for the text)")
 	flag.StringVar(&cfg.agentKey, "agent-key", os.Getenv("DLP_AGENT_KEY"),
@@ -1080,6 +1088,12 @@ func run(cfg config, log *slog.Logger) error {
 	var agentSigner agentupdate.Signer
 	if bundleSvc != nil {
 		agentSigner = bundleSvc
+	}
+	if err := agentversion.SetPlatformMinimum(cfg.minAgentVersion); err != nil {
+		return fmt.Errorf("-min-agent-version %q: %w", cfg.minAgentVersion, err)
+	}
+	if cfg.minAgentVersion != "" {
+		log.Info("minimum supported agent version", "version", cfg.minAgentVersion)
 	}
 	agentUpdateSvc := agentupdate.New(db, agentupdate.NewCatalog(cfg.agentDistDir), agentSigner, time.Now).
 		WithNotifier(notifySvc)

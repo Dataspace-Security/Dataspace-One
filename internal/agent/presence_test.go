@@ -32,8 +32,8 @@ func TestServerIntervalIsClampedAndOverridesConfig(t *testing.T) {
 	}
 }
 
-func TestDefaultHeartbeatIsThreeMinutes(t *testing.T) {
-	if d := config.Default().HeartbeatInterval; d != 3*time.Minute {
+func TestDefaultHeartbeatIsFiveMinutes(t *testing.T) {
+	if d := config.Default().HeartbeatInterval; d != 5*time.Minute {
 		t.Fatalf("default = %v", d)
 	}
 }

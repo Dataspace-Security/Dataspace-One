@@ -15,7 +15,7 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
      - Apple: ES entitlement, Developer ID, notarization.
      - See `docs/ENFORCEMENT_SHIMS.md`.
 2. **macOS OS patching through MDM is missing** (P0 decision Q-01 says discovery in P0, install in P1). Discovery works; install does not.
-3. **Performance and scale targets are not gated.** No CI gate on CPU% or RSS. The heartbeat is 3 min (PRD: 5). The policy SLO is 15 min (PRD: 5). Availability is 99.5% (PRD: 99.9%). The DLP latency gate is 400 ms (PRD: 100 ms). No 100k simulation, soak or chaos tests. No RPO/RTO.
+3. **Performance and scale targets are partly gated.** ~~No CI gate on CPU% or RSS. The heartbeat is 3 min (PRD: 5). The policy SLO is 15 min (PRD: 5). Availability is 99.5% (PRD: 99.9%). The DLP latency gate is 400 ms (PRD: 100 ms). No RPO/RTO.~~ Closed 2026-12-09 (see "Closed" below): CPU/RSS gate in CI, 5-minute heartbeat, 5-minute policy SLO, 99.9%, 100 ms inline gate per channel, RPO 15 min / RTO 4 h stated. Still open: no 100k simulation, soak or chaos tests; the 100 ms inline target is not met for a large file that is nothing but identifiers (about 100 ms at p95 on two cores for 256 KB; gated at 200 ms, cause written down in `internal/agent/decision/inline_budget_test.go`); RPO/RTO are targets until a drill measures them.
 
 ## P0 gaps (foundation)
 
@@ -28,9 +28,9 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 | 33 Coverage | No active network discovery scan (passive ARP only); SCCM and DHCP only through CSV |
 | ~~34 Mass rollout~~ | ~~No PAC proxy support; no Ansible~~ Closed (7123aeb1, 75dd5ec7): see Closed below |
 | ~~50 Event envelope~~ | ~~Missing correlation ID, severity, source component, OS, provenance~~ Closed: see below |
-| Rule 21 / Part L | CPU and RSS budgets not gated in CI; NFR constants differ from Part L |
+| ~~Rule 21 / Part L~~ | ~~CPU and RSS budgets not gated in CI; NFR constants differ from Part L~~ Closed, see below |
 | Rule 22 | AV/EDR coexistence not tested automatically; no published exclusion lists |
-| Rule 3 | Offline buffer is 500 MB but has no 7-day guarantee; low-priority events can be dropped when full |
+| ~~Rule 3~~ | ~~Offline buffer is 500 MB but has no 7-day guarantee; low-priority events can be dropped when full~~ Closed, see below |
 
 ### Closed
 
@@ -84,7 +84,19 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 - 23, 24: no circuit breakers, Idempotency-Key, feature flags, job leases, priorities, per-tenant fairness, or queue-depth alerts for patch jobs.
 - 25, 28: PITR, replication and HA exist only as untested docs; no region failover.
 - 26, 31: no two-person release approval, HSM, release channels or migration approval; DAST is unauthenticated and non-blocking; no pen test.
-- 21: no minimum agent version enforced; no CPU priority; no metered-network or idle awareness; no macOS agent CI.
+- 21: ~~no minimum agent version enforced; no CPU priority; no metered-network or idle awareness;~~ (closed, see below) no macOS agent CI.
+
+## Closed
+
+Agent reliability, Parts L / I / E and Rules 3 and 21 (2026-12-09; commits ec2bea4e, 28723138, 885dc519, b4d57f51, 390769e5 and the docs commit after them):
+
+- **Heartbeat 5 min with jitter** (`agentapi.HeartbeatInterval`, `config.DefaultHeartbeatInterval`), +/-20% per beat. The missed-check-ins alert still fires after **3 missed beats**; its allowance now includes the jitter of those beats (19 min at the default, `coverage.MissedAfter`).
+- **Policy propagation p95 under 5 min**: delivery was already a long-poll woken on promotion (30 s recheck across replicas); a failed poll now retries within a minute instead of backing off to five (`policyRetryMax`). `docs/SLO.md` targets 5 min.
+- **Availability 99.9%, RPO 15 min, RTO 4 h** stated in `docs/SLO.md`, with how each is met and what is not yet measured.
+- **CI performance gates** (the "Agent budget gate" step): inline decision p95 under 100 ms per inline channel (`TestAgentInlineDecisionBudget`); the dense worst case tightened from 400 to 200 ms (`TestAgentDecisionBudget`); process CPU under 2% steady and under 15% of a core while scanning, RSS under 200 MB (`internal/agent/budgetgate`); the duty cycle on real CPU (`internal/agent/throttle`). Hot-path work behind them: linear overlap resolution and chunked dense-text matching in `internal/detection` (dense p95 175 -> about 100 ms).
+- **CPU throttling and awareness** (`internal/agent/throttle`): below-normal process priority; scans on a background-mode thread (CPU and I/O); a duty-cycle limiter at 10% of a core; pause on battery and while the user is active (logind / WTS / HIDIdleTime; capped at 4 h); metered networks hold patch payloads of 5 MB or more and agent updates (NetworkManager, INetworkCostManager; macOS sees only tethered phones -- Wi-Fi Personal Hotspot and Low Data Mode need Network.framework through cgo, which the agent does not use).
+- **Offline buffer**: at least 7 days or 500 MB, whichever first; nothing expires by age; lowest value evicted first (telemetry with nothing found, then logged findings, then warnings; block and quarantine never); every loss -- evicted, refused, unreadable, unwritable -- counted in a ledger on disk that survives restarts and reaches the server as a record (`device_event_drops`, 0470; `GET /api/v1/devices/{id}/event-drops`).
+- **Minimum supported agent version**, platform-wide (`-min-agent-version`) and per tenant (coverage settings, 0471): agents below it are told to update on every heartbeat (and update even on a metered network) and are shown with the critical `unsupported_agent` coverage gap.
 
 ## Built and solid (for balance)
 

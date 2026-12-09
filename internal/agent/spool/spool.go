@@ -3,6 +3,15 @@
 // It exists so that enforcement and reporting are decoupled: the decision loop
 // never waits on the network, and a laptop that spends a week off the corporate
 // network still delivers everything it saw. See docs/AGENT_PROTOCOL.md §4.
+//
+// The guarantee (PRD Rule 3 and Part L): at least seven days of events or
+// 500 MB, whichever comes first, and nothing lost without a record. Nothing
+// here expires an event by age -- an event a month old is delivered like one a
+// minute old, and the server accepts events up to 400 days old -- so the only
+// limit is size. When the cap is reached the least valuable events go first
+// (PriorityLow, then Normal, then High; Critical never), and every event lost
+// for any reason is counted in a ledger on disk (ledger.go) that survives
+// restarts and is reported on the heartbeat until the server acknowledges it.
 package spool
 
 import (
@@ -19,6 +28,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
@@ -41,19 +51,26 @@ type Priority int
 const (
 	PriorityCritical Priority = 0 // block, quarantine -- never dropped
 	PriorityHigh     Priority = 1 // warn, justify, approve, encrypt
-	PriorityNormal   Priority = 2 // log, allow
+	PriorityNormal   Priority = 2 // log, allow, with something found in it
+	// PriorityLow is pure telemetry: allowed or logged, with no detector
+	// match, label, dataset or fingerprint hit. It is the first to go.
+	PriorityLow Priority = 3
 )
 
-// PriorityOf classifies an event by its verdict.
+// PriorityOf classifies an event by its verdict, and an allowed or logged one
+// by whether anything sensitive was found in it.
 func PriorityOf(ev protocol.Event) Priority {
 	switch strings.ToLower(ev.Verdict.Action) {
 	case "block", "quarantine":
 		return PriorityCritical
 	case "warn", "justify", "approve", "encrypt":
 		return PriorityHigh
-	default:
-		return PriorityNormal
 	}
+	if len(ev.Matches) == 0 && len(ev.Datasets) == 0 && len(ev.Fingerprints) == 0 &&
+		ev.Classification.Label == "" {
+		return PriorityLow
+	}
+	return PriorityNormal
 }
 
 var (
@@ -112,6 +129,8 @@ type Options struct {
 	Dir      string
 	MaxBytes int64
 	Cipher   Cipher
+	// Now stamps the drop ledger; nil is time.Now.
+	Now func() time.Time
 }
 
 // Spool is a bounded, encrypted, disk-backed FIFO.
@@ -125,10 +144,14 @@ type Spool struct {
 	maxBytes int64
 	cipher   Cipher
 
-	mu       sync.Mutex
-	bytes    int64
-	closed   bool
-	overflow int // events discarded since the last report
+	now func() time.Time
+
+	mu     sync.Mutex
+	bytes  int64
+	closed bool
+	// drops is every event lost since the last acknowledged report; see
+	// ledger.go.
+	drops ledger
 	// blocked is set when the last append was refused because the spool was
 	// full of events that must not be dropped. A later append that fits
 	// clears it. Events are never deleted to clear this flag.
@@ -151,10 +174,14 @@ func Open(opt Options) (*Spool, error) {
 		return nil, fmt.Errorf("spool: create directory: %w", err)
 	}
 
-	s := &Spool{dir: opt.Dir, maxBytes: opt.MaxBytes, cipher: opt.Cipher}
+	if opt.Now == nil {
+		opt.Now = time.Now
+	}
+	s := &Spool{dir: opt.Dir, maxBytes: opt.MaxBytes, cipher: opt.Cipher, now: opt.Now}
 	if err := s.recover(); err != nil {
 		return nil, err
 	}
+	s.loadLedger()
 	return s, nil
 }
 
@@ -204,7 +231,7 @@ func parseEntry(name string) (Priority, string, bool) {
 		return 0, "", false
 	}
 	p := Priority(trimmed[1] - '0')
-	if p < PriorityCritical || p > PriorityNormal {
+	if p < PriorityCritical || p > PriorityLow {
 		return 0, "", false
 	}
 	return p, trimmed[3:], true
@@ -217,20 +244,25 @@ func (s *Spool) Append(ev protocol.Event) error {
 	if s.closed {
 		return ErrClosed
 	}
+	// Whatever happens below, the ledger is written once at the end.
+	defer s.saveLedger()
 
+	priority := PriorityOf(ev)
 	body, err := json.Marshal(ev)
 	if err != nil {
+		s.noteDrop(DropWriteFailed, priority, ev.OccurredAt)
 		return fmt.Errorf("spool: encode event: %w", err)
 	}
 	sealed, err := s.cipher.Seal(body)
 	if err != nil {
+		s.noteDrop(DropWriteFailed, priority, ev.OccurredAt)
 		return fmt.Errorf("spool: seal event: %w", err)
 	}
 
-	priority := PriorityOf(ev)
 	if err := s.makeRoom(int64(len(sealed)), priority); err != nil {
 		if errors.Is(err, ErrFull) {
 			s.blocked = true
+			s.noteDrop(DropRefused, priority, ev.OccurredAt)
 		}
 		return err
 	}
@@ -243,11 +275,14 @@ func (s *Spool) Append(ev protocol.Event) error {
 	temp := final + tempExt
 
 	if err := os.WriteFile(temp, sealed, 0o600); err != nil {
+		_ = os.Remove(temp)
+		s.noteDrop(DropWriteFailed, priority, ev.OccurredAt)
 		return fmt.Errorf("spool: write entry: %w", err)
 	}
 	// Rename is atomic, so a reader never sees a partial entry.
 	if err := os.Rename(temp, final); err != nil {
 		_ = os.Remove(temp)
+		s.noteDrop(DropWriteFailed, priority, ev.OccurredAt)
 		return fmt.Errorf("spool: commit entry: %w", err)
 	}
 
@@ -297,7 +332,7 @@ func (s *Spool) makeRoom(incoming int64, priority Priority) error {
 			continue
 		}
 		s.bytes -= v.size
-		s.overflow++
+		s.noteDrop(DropEvicted, v.priority, eventTime(v.seq))
 	}
 
 	if s.bytes+incoming > s.maxBytes {
@@ -357,6 +392,7 @@ func (s *Spool) Peek(n int) ([]Entry, error) {
 	if n <= 0 {
 		return nil, nil
 	}
+	defer s.saveLedger()
 
 	candidates, err := s.candidates()
 	if err != nil {
@@ -384,7 +420,7 @@ func (s *Spool) Peek(n int) ([]Entry, error) {
 			// Drop it rather than blocking the queue behind it forever.
 			_ = os.Remove(path)
 			s.bytes -= c.size
-			s.overflow++
+			s.noteDrop(DropUnreadable, c.priority, eventTime(c.seq))
 			continue
 		}
 
@@ -392,7 +428,7 @@ func (s *Spool) Peek(n int) ([]Entry, error) {
 		if err := json.Unmarshal(body, &ev); err != nil {
 			_ = os.Remove(path)
 			s.bytes -= c.size
-			s.overflow++
+			s.noteDrop(DropUnreadable, c.priority, eventTime(c.seq))
 			continue
 		}
 		out = append(out, Entry{Name: c.name, Event: ev})
@@ -469,7 +505,7 @@ func (s *Spool) Blocked() bool {
 func (s *Spool) OverflowCount() int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.overflow
+	return s.drops.Count
 }
 
 // CommitOverflow subtracts a reported count once it has been acknowledged.
@@ -478,16 +514,11 @@ func (s *Spool) OverflowCount() int {
 // report that carried the earlier figure was in flight, and zeroing would drop
 // them from the tally with no trace. Clamped at zero so a double-commit cannot
 // drive the counter negative and make a later report look like a credit.
+//
+// A count alone: the agent commits the full report with CommitDrops, which
+// also subtracts the breakdown it carried.
 func (s *Spool) CommitOverflow(reported int) {
-	if reported <= 0 {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if s.overflow -= reported; s.overflow < 0 {
-		s.overflow = 0
-	}
+	s.CommitDrops(&protocol.DropReport{Count: reported})
 }
 
 func (s *Spool) Close() error {

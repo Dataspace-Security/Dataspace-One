@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -836,6 +837,36 @@ func TestPreflightFailureDefersInsteadOfFailing(t *testing.T) {
 	got := e.item(name)
 	if got.State.State != TargetStaged || !got.State.RetryAfter.After(tkNow) {
 		t.Errorf("state = %+v, want staged and held back, not failed", got.State)
+	}
+}
+
+// PRD Part L: a large download waits for an unmetered connection, without
+// counting as a failed attempt; once the network is unmetered it proceeds.
+func TestMeteredConnectionHoldsALargeDownload(t *testing.T) {
+	old := MeteredHoldBytes
+	MeteredHoldBytes = 1024 // the test payload is 4 KB
+	defer func() { MeteredHoldBytes = old }()
+
+	var meteredNow atomic.Bool
+	meteredNow.Store(true)
+	e := newTPEnv(t, func(o *ManagerOptions) { o.Metered = meteredNow.Load })
+	ctx := context.Background()
+	if rep, err := e.engine.Stage(ctx, tpAssignment, e.signed(nil)); err != nil || rep.State != TargetAssigned {
+		t.Fatalf("Stage: %+v %v", rep, err)
+	}
+	it, _ := e.m.store.Find("d-1", "pkg-1")
+	e.m.fetchOne(ctx, it)
+	got := e.item(it.Name())
+	if got.State.State == TargetStaged || got.State.Attempts != 0 || !got.State.RetryAfter.After(tkNow) ||
+		!strings.Contains(got.State.LastError, "unmetered") {
+		t.Fatalf("on a metered network: state %+v, want held with no attempt counted", got.State)
+	}
+
+	meteredNow.Store(false)
+	e.clk.Set(got.State.RetryAfter.Add(time.Second))
+	e.m.fetchOne(ctx, e.item(it.Name()))
+	if got := e.item(it.Name()); got.State.State != TargetStaged {
+		t.Fatalf("on an unmetered network: state %+v, want staged", got.State)
 	}
 }
 
