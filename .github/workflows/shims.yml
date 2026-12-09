@@ -45,6 +45,10 @@ jobs:
           if (-not (Test-Path "$kits\Include\*\km\fltKernel.h")) {
             Write-Error "The Windows Driver Kit is not on this runner image; install it (winget install Microsoft.WindowsWDK.10.0.22621) before msbuild."
           }
+      # WDK 10.0.26100 ships InfVerif only for x64 and arm64, while its build
+      # targets still load x86\InfVerif.dll: the build logs "INF verification
+      # exception" and carries on. The step below checks the INF with the x64
+      # infverif.exe instead.
       - name: Build (Release x64, unsigned)
         run: msbuild deploy\shims\windows\minifilter\dssonefilter.vcxproj /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off /m
       - name: Check the INF
@@ -67,7 +71,9 @@ jobs:
   # unsigned (no entitlement or profile is needed to compile).
   macos-extension:
     name: macOS Endpoint Security extension (xcodebuild)
-    runs-on: macos-14
+    # macos-14 is no longer offered to this repository ("configuration
+    # macos-14-arm64-us-xl is not supported"); the job never started.
+    runs-on: macos-15
     steps:
       - uses: actions/checkout@v7
       - name: Core tests on macOS
