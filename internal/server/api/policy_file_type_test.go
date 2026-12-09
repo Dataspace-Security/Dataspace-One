@@ -75,7 +75,7 @@ func TestAFileTypeConditionTheAgentCannotFillIsRefused(t *testing.T) {
 	}})
 	allow["document"].(map[string]any)["action"] = map[string]any{"verdict": "allow"}
 	if rec := f.postJSON(t, "/api/v1/policies", "token-a", allow); rec.Code != http.StatusBadRequest ||
-		!strings.Contains(rec.Body.String(), "too old to read file conditions") {
+		!strings.Contains(rec.Body.String(), "too old to read file or print conditions") {
 		t.Errorf("allow on not-file = %d %s, want 400", rec.Code, rec.Body)
 	}
 }

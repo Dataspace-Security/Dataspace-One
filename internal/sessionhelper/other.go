@@ -2,14 +2,7 @@
 
 package sessionhelper
 
-import (
-	"errors"
-	"log/slog"
-)
-
-// ErrUnsupported: only Windows separates the agent from the person's
-// clipboard this way, and Linux and macOS clipboard watching is not built.
-var ErrUnsupported = errors.New(ErrUnsupportedText)
+import "log/slog"
 
 // ErrUnsupportedText is why New returns nil here.
 const ErrUnsupportedText = "the session helper does not run on this system"
