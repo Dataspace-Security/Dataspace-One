@@ -55,6 +55,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/commands"
 	"github.com/dataspace-security/dssone/internal/server/compliance"
+	"github.com/dataspace-security/dssone/internal/server/connectors"
 	"github.com/dataspace-security/dssone/internal/server/dataset"
 	"github.com/dataspace-security/dssone/internal/server/deploykey"
 	"github.com/dataspace-security/dssone/internal/server/edition"
@@ -1347,6 +1348,18 @@ func run(cfg config, log *slog.Logger) error {
 		go forwarder.Run(ctx, log)
 	}
 
+	// Cloud and database connectors (PRD 2.7, 1.1). The same address policy
+	// as SIEM: provider answers and database hosts are outbound to places a
+	// tenant chose. Safe on every replica: a sync takes the connector's
+	// lease first. Console-configured, so api/combined only, like SIEM.
+	connectorSvc := &connectors.Service{DB: db, Sealer: sealer, Mail: mailSvc,
+		Env: &connectors.Env{Reach: siemReach}}
+	if r.ServesConsole() {
+		connectorWorker := connectors.NewWorker(connectorSvc, "")
+		connectorWorker.Log = log
+		go connectorWorker.Run(ctx)
+	}
+
 	// The public status page's probes and its five-minute sampling tick. Safe
 	// on every replica: a sample is keyed by the minute, so replicas agree
 	// rather than duplicate. The same instance serves GET /api/v1/status, so
@@ -1408,6 +1421,7 @@ func run(cfg config, log *slog.Logger) error {
 			Content:            contentInfo,
 			SIEMReach:          siemReach,
 			SIEMHost:           siemHost,
+			Connectors:         connectorSvc,
 			AgentURL:           cfg.agentURL,
 			InstallerURL:       installerOrigin,
 			DevTokenEnabled:    cfg.devPrincipal != "",
