@@ -707,6 +707,10 @@ func (s *Server) handlePutChangeSettings(w http.ResponseWriter, r *http.Request)
 		writeError(w, r, http.StatusBadRequest, "a high-tier script always needs a second person; there is no mode to set")
 		return
 	}
+	if body.Action == store.ChangeActionDiscoveryDelete {
+		writeError(w, r, http.StatusBadRequest, "deleting discovered files always needs a second person; there is no mode to set")
+		return
+	}
 	if body.Action == store.ChangeActionRemoteUnattended {
 		// Not a tenant's choice: nobody is at the device to say no (remote.go).
 		writeError(w, r, http.StatusBadRequest, "an unattended remote session always needs a second person")
@@ -838,6 +842,10 @@ func gatedPermission(action string) (rbac.Permission, bool) {
 		// active human member approves an Owner/Admin grant
 		// (role_grant_authority.go), which applies with the requester's
 		// authority, checked again then. Listed for what other callers read.
+		return rbac.ApprovalConfigure, true
+	case store.ChangeActionDiscoveryDelete:
+		// PRD 39: deleting discovered files. The one who asks is an
+		// administrator (remediation.go); so is the one who approves.
 		return rbac.ApprovalConfigure, true
 	case store.ChangeActionBreakGlassActivate:
 		// The one who asks for the elevation is the analyst (breakglass.request);

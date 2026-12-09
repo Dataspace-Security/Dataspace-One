@@ -65,11 +65,14 @@ func employeeAllowed(method, path string) bool {
 	switch method {
 	case http.MethodGet:
 		switch path {
-		case "/api/v1/me/events", "/api/v1/me/summary", "/api/v1/me/policies", "/api/v1/me/notice":
+		case "/api/v1/me/events", "/api/v1/me/summary", "/api/v1/me/policies", "/api/v1/me/notice",
+			// PRD 40: the self-service portal's own requests and settings.
+			"/api/v1/me/portal", "/api/v1/me/service-requests":
 			return true
 		}
 	case http.MethodPost:
-		return myRequestActionRE.MatchString(path)
+		return myRequestActionRE.MatchString(path) || path == "/api/v1/me/service-requests" ||
+			serviceRequestWithdrawRE.MatchString(path)
 	}
 	return false
 }
@@ -191,6 +194,12 @@ const requesterActor = "requester"
 // stays on the row for the record, the way approvals.go keeps decided_by
 // on a withdrawn request but does not show it.
 func (s *Server) auditAsRequester(r *http.Request, p tenancy.Principal, action string, requestID uuid.UUID, detail map[string]any) {
+	s.auditAsRequesterTarget(r, p, action, "approval_request", requestID, detail)
+}
+
+// auditAsRequesterTarget is auditAsRequester for any kind of request the
+// person filed themselves (a portal request is "service_request").
+func (s *Server) auditAsRequesterTarget(r *http.Request, p tenancy.Principal, action, targetType string, requestID uuid.UUID, detail map[string]any) {
 	body, err := json.Marshal(detail)
 	if err != nil {
 		body = []byte("{}")
@@ -198,7 +207,7 @@ func (s *Server) auditAsRequester(r *http.Request, p tenancy.Principal, action s
 	ctx := store.WithAuditContext(r.Context(), store.AuditContext{ActorRole: p.Role})
 	if _, err := s.db.AppendAudit(ctx, store.AuditEntry{
 		TenantID: p.TenantID, ActorID: &p.UserID, ActorEmail: requesterActor,
-		Action: action, TargetType: "approval_request", TargetID: requestID.String(), Detail: body,
+		Action: action, TargetType: targetType, TargetID: requestID.String(), Detail: body,
 	}); err != nil {
 		s.log.Error("audit entry lost: the change was made but its audit row was not written",
 			"action", action, "tenant", p.TenantID, "request_id", RequestIDFrom(r.Context()), "err", err)

@@ -131,6 +131,24 @@ func (s *Service) QuarantineGrant(ctx context.Context, tenantID, deviceID uuid.U
 	}, signer.Sign)
 }
 
+// RemediationGrant signs the grant one discovery-remediation command carries
+// (PRD 39), under the same tenant key as a quarantine grant. The caller fills
+// in the action; this stamps the device, the issue time and the expiry.
+// protocol.SignRemediationGrant refuses a delete without an approval id, so no
+// path through here can produce one.
+func (s *Service) RemediationGrant(ctx context.Context, tenantID, deviceID uuid.UUID, g protocol.RemediationGrant) (protocol.SignedRemediationGrant, error) {
+	if !s.Ready() {
+		return protocol.SignedRemediationGrant{}, ErrNotConfigured
+	}
+	signer, err := s.signer(ctx, tenantID)
+	if err != nil {
+		return protocol.SignedRemediationGrant{}, err
+	}
+	now := s.now().UTC()
+	g.DeviceID, g.IssuedAt, g.ExpiresAt = deviceID.String(), now, now.Add(protocol.RemediationGrantTTL)
+	return protocol.SignRemediationGrant(g, signer.Sign)
+}
+
 // Document builds and signs one device's ops document.
 func (s *Service) Document(ctx context.Context, tenantID, deviceID uuid.UUID) (protocol.SignedOpsSettings, error) {
 	if !s.Ready() {

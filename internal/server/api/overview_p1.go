@@ -369,6 +369,9 @@ type personRiskRow struct {
 	Score     int    `json:"score"`
 	Events    int    `json:"events"`
 	Incidents int    `json:"incidents"`
+	// RepeatOffender: over the workspace's repeat-offender threshold (PRD
+	// 4/5). An indicator for review (Rule 23).
+	RepeatOffender bool `json:"repeat_offender,omitempty"`
 }
 
 // handlePeopleRisk is G4, "People with the most risk" on the Overview
@@ -410,12 +413,26 @@ func (s *Server) handlePeopleRisk(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	refs := make([]string, 0, len(ranked))
+	for _, pr := range ranked {
+		refs = append(refs, pr.UserRef)
+	}
+	irs, err := s.db.GetInsiderRiskSettings(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	repeat, err := s.db.RepeatOffenderSet(r.Context(), p.TenantID, refs, now.AddDate(0, 0, -irs.RepeatWindowDays), irs.RepeatThreshold)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	view := s.peopleView(r)
 	rows := make([]personRiskRow, 0, len(ranked))
 	for _, pr := range ranked {
 		ref, pseudo := view.User(pr.UserRef, false)
 		rows = append(rows, personRiskRow{UserRef: ref, Display: ref, UserPseudonymous: pseudo,
-			Score: pr.Score, Events: pr.Events, Incidents: pr.Incidents})
+			Score: pr.Score, Events: pr.Events, Incidents: pr.Incidents, RepeatOffender: repeat[pr.UserRef] > 0})
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"range": rng, "people": rows, "pseudonymous": view.Pseudonymous(), "formula": PeopleRiskFormula,

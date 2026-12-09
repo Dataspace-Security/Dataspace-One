@@ -80,6 +80,12 @@ type incidentRow struct {
 	// Summary is the incident's top event in brief -- file, matches,
 	// destination -- for the queue's plain "What happened" sentence.
 	Summary *store.IncidentSummary `json:"summary,omitempty"`
+	// RepeatOffender says the person on this incident reached the
+	// workspace's repeat-offender threshold (PRD 4/5): an indicator for the
+	// reviewer, never a verdict (Rule 23). RepeatIncidents is their count
+	// over the window.
+	RepeatOffender  bool `json:"repeat_offender,omitempty"`
+	RepeatIncidents int  `json:"repeat_incidents,omitempty"`
 }
 
 // incidentRows shows incidents under the caller's view, with the employee
@@ -109,11 +115,18 @@ func (s *Server) incidentRows(r *http.Request, incidents []store.Incident) ([]in
 	if err != nil {
 		return nil, err
 	}
+	repeat, err := s.repeatCounts(r, tenantID, incidents)
+	if err != nil {
+		return nil, err
+	}
 	view := s.peopleView(r)
 	out := make([]incidentRow, len(incidents))
 	for i, inc := range incidents {
 		row := incidentRow{Incident: inc, IdentityRevealed: revealed[inc.ID], EmployeeFPReports: reports[inc.ID],
 			Tickets: tickets[inc.ID]}
+		if n := repeat[inc.UserRef]; n > 0 && inc.UserRef != "" {
+			row.RepeatOffender, row.RepeatIncidents = true, n
+		}
 
 		row.UserRef, row.UserPseudonymous = view.User(inc.UserRef, row.IdentityRevealed)
 		if sum, ok := summaries[inc.ID]; ok {
