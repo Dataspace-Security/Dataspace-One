@@ -486,7 +486,40 @@ type Health struct {
 	// from an agent that has decided nothing since it started.
 	DecisionP95Ms   int64 `json:"decision_p95_ms,omitempty"`
 	DecisionSamples int   `json:"decision_samples,omitempty"`
+
+	// SecurityProducts are the antivirus and EDR products the agent found
+	// on the machine (Rule 22), with whether each excludes DSS One where the
+	// agent can tell. Nil: not looked yet (or an agent that predates it),
+	// which leaves the server's record as it was; empty: looked, found none.
+	SecurityProducts []SecurityProduct `json:"security_products"`
 }
+
+// SecurityProduct is one antivirus or EDR product on the device. The agent
+// only reads: it never changes another product's settings.
+type SecurityProduct struct {
+	// ID is the agent's short name for a product it knows (defender,
+	// defender_endpoint, crowdstrike, sentinelone, sophos, trendmicro,
+	// symantec), or "other" for one only Windows Security Center named.
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	// Running: its service or daemon is running (false when it is
+	// installed but stopped, or the agent cannot tell).
+	Running bool `json:"running,omitempty"`
+	// Exclusions is ExclusionsOK, ExclusionsMissing or ExclusionsUnknown.
+	Exclusions string `json:"exclusions"`
+	// Missing names the DSS One folders the product does not exclude, when
+	// Exclusions is ExclusionsMissing.
+	Missing []string `json:"missing,omitempty"`
+}
+
+// Values of SecurityProduct.Exclusions.
+const (
+	ExclusionsOK      = "ok"
+	ExclusionsMissing = "missing"
+	// ExclusionsUnknown: the product's exclusions cannot be read from the
+	// device (every product but Microsoft Defender on Windows today).
+	ExclusionsUnknown = "unknown"
+)
 
 // Departure reasons a goodbye heartbeat carries (Heartbeat.Departing).
 const (

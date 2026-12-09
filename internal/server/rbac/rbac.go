@@ -68,6 +68,9 @@ const (
 	FIMView       Permission = "fim.view"
 	// AppControlManage lists applications app control blocks (0420).
 	AppControlManage Permission = "app_control.manage"
+	// NetworkScanManage designates the devices that actively scan their
+	// local subnets for machines without the agent (PRD 33, 0480).
+	NetworkScanManage Permission = "network_scan.manage"
 )
 
 const (
@@ -116,6 +119,7 @@ var catalogue = []Info{
 	{ScriptRun, "Run a script from the library on devices", "operations"},
 	{FIMView, "See file-integrity changes on devices", "operations"},
 	{AppControlManage, "List the applications app control blocks or records", "operations"},
+	{NetworkScanManage, "Choose the devices that scan their local network for machines without the agent", "operations"},
 }
 
 // Operations is every IT-operations permission (Phase 8): the owner's by
@@ -123,7 +127,7 @@ var catalogue = []Info{
 var Operations = []Permission{
 	DeviceIsolate, DeviceRelease, FileRetrieve,
 	RemoteView, RemoteControl, RemoteFiles, RemoteShell,
-	ScriptRun, FIMView, AppControlManage,
+	ScriptRun, FIMView, AppControlManage, NetworkScanManage,
 }
 
 // Catalogue returns every permission the product knows, in a stable order.

@@ -25,11 +25,11 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 | ~~37 True file type~~ | Closed: `file: {true_type, disguised}` policy condition, evaluated on the endpoint and shown on events and incidents (see Closed below) |
 | ~~38 Privacy~~ | Closed: four-eyes reveal, monitoring-scope exclusions, hash-only evidence, records of processing, evidence views audited (see Closed below) |
 | ~~6 Patch record~~ | ~~CVEs, reboot requirement and declared recovery method are not in the signed package record~~ Closed (c1ba691b): see Closed below |
-| 33 Coverage | No active network discovery scan (passive ARP only); SCCM and DHCP only through CSV |
+| ~~33 Coverage~~ | ~~No active network discovery scan (passive ARP only); SCCM and DHCP only through CSV~~ Closed, see "Closed since the audit" |
 | ~~34 Mass rollout~~ | ~~No PAC proxy support; no Ansible~~ Closed (7123aeb1, 75dd5ec7): see Closed below |
 | ~~50 Event envelope~~ | ~~Missing correlation ID, severity, source component, OS, provenance~~ Closed: see below |
 | ~~Rule 21 / Part L~~ | ~~CPU and RSS budgets not gated in CI; NFR constants differ from Part L~~ Closed, see below |
-| Rule 22 | AV/EDR coexistence not tested automatically; no published exclusion lists |
+| ~~Rule 22~~ | ~~AV/EDR coexistence not tested automatically; no published exclusion lists~~ Closed, see "Closed since the audit" |
 | ~~Rule 3~~ | ~~Offline buffer is 500 MB but has no 7-day guarantee; low-priority events can be dropped when full~~ Closed, see below |
 
 ### Closed
@@ -97,6 +97,11 @@ Agent reliability, Parts L / I / E and Rules 3 and 21 (2026-12-09; commits ec2be
 - **CPU throttling and awareness** (`internal/agent/throttle`): below-normal process priority; scans on a background-mode thread (CPU and I/O); a duty-cycle limiter at 10% of a core; pause on battery and while the user is active (logind / WTS / HIDIdleTime; capped at 4 h); metered networks hold patch payloads of 5 MB or more and agent updates (NetworkManager, INetworkCostManager; macOS sees only tethered phones -- Wi-Fi Personal Hotspot and Low Data Mode need Network.framework through cgo, which the agent does not use).
 - **Offline buffer**: at least 7 days or 500 MB, whichever first; nothing expires by age; lowest value evicted first (telemetry with nothing found, then logged findings, then warnings; block and quarantine never); every loss -- evicted, refused, unreadable, unwritable -- counted in a ledger on disk that survives restarts and reaches the server as a record (`device_event_drops`, 0470; `GET /api/v1/devices/{id}/event-drops`).
 - **Minimum supported agent version**, platform-wide (`-min-agent-version`) and per tenant (coverage settings, 0471): agents below it are told to update on every heartbeat (and update even on a metered network) and are shown with the critical `unsupported_agent` coverage gap.
+
+## Closed since the audit
+
+- **33 Coverage** (commit 0ca7cb64, migration 0480). Opt-in active network discovery from designated agents: the owner's `network_scan` capability plus a `network_scan.manage` designation, both carried only in the signed ops document; private subnets the device is on only, at most a /22 per subnet and 1024 addresses per run, ICMP echo plus a bare TCP connect to 22/135/445/548/3389/5985, rate-limited (max 50/s), then the ARP table; results as source `network_scan` ("Found on the network, no agent"), last scan per scanner in Coverage. DHCP lease import (ISC dhcpd.leases, Windows Export-DhcpServer XML, lease CSV) as source `dhcp`; SCCM administration-service connector (HTTPS, NTLM/Negotiate) as source `sccm`. Not yet run against a live network, Windows DHCP export or SCCM site: tested with a fake network and stand-in servers.
+- **Rule 22 AV/EDR coexistence** (commit 123e6e5c, migration 0481). Published, versioned exclusion lists per OS (`docs/AV_EXCLUSIONS.md`, `docs/av-exclusions/*.json`, served under Add devices) in Defender, CrowdStrike, SentinelOne, Sophos, Trend Micro and Symantec shapes, kept equal to the installers by a test; a Windows CI job (`av-coexistence`) with Defender real-time protection on and no exclusion, plus the MSI install with Defender on (install-matrix); the agent reports AV/EDR products in its health and Defender's missing exclusions as the `av_exclusion_missing` coverage gap. Not covered: exclusions of products other than Defender cannot be read on the device (reported as unknown); no CI run with a third-party EDR; the CI job has not run yet (written without a Windows machine).
 
 ## Built and solid (for balance)
 

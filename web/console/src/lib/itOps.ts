@@ -348,6 +348,8 @@ export function enableConsequence(name: string): string {
       return "People holding script.run can run approved scripts on devices.";
     case "fim":
       return "Devices watch a small set of system files (hosts, sudoers, cron, services, start-up items) and send one daily summary of what changed.";
+    case "network_scan":
+      return "Devices that people holding network_scan.manage choose as scanners (under Devices, Coverage) send an echo request and a connection attempt to a few management ports to each address on their own private subnets, rate-limited, at most a /22 per run. Nothing else is sent to the machines found.";
   }
   return "People holding its permissions can use it on devices.";
 }
@@ -371,8 +373,27 @@ export function heldLine(c: Capability): string {
 /** Whether a capability has settings this console edits. */
 export function hasOptions(name: string): boolean {
   return (
-    name === "device_isolation" || name === "file_retrieval" || name === "fim"
+    name === "device_isolation" || name === "file_retrieval" || name === "fim" ||
+    name === "network_scan"
   );
+}
+
+/** Network discovery scan's settings (0480). */
+export type NetworkScanOptions = { interval_hours: number; rate_per_second: number };
+
+export function networkScanOptions(o: Record<string, unknown>): NetworkScanOptions {
+  return {
+    interval_hours: num(o.interval_hours, 24),
+    rate_per_second: num(o.rate_per_second, 10),
+  };
+}
+
+export function networkScanProblem(o: NetworkScanOptions): string | undefined {
+  if (!Number.isInteger(o.interval_hours) || o.interval_hours < 6 || o.interval_hours > 720)
+    return "Scan every 6 to 720 hours.";
+  if (!Number.isInteger(o.rate_per_second) || o.rate_per_second < 1 || o.rate_per_second > 50)
+    return "The rate is 1 to 50 probes a second.";
+  return undefined;
 }
 
 const num = (v: unknown, d: number) =>

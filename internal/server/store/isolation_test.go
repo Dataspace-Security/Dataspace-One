@@ -25,6 +25,8 @@ import (
 // is the point: the test discovers the omission, not a customer.
 var tenantScopedTables = []string{
 	"tenants", "users", "device_groups", "devices",
+	// PRD 33 active network discovery (0480): each scanner's runs.
+	"network_scans",
 	"policies", "policy_versions", "incidents", "audit_log",
 	"tenant_cas", "enrollment_tokens", "device_certificates",
 	"tenant_signing_keys", "policy_bundles", "events", "sessions", "tenant_oidc",

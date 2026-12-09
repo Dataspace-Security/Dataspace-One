@@ -1,0 +1,302 @@
+{
+  "os": "linux",
+  "version": 1,
+  "folders": [
+    {
+      "path": "/var/lib/dssone",
+      "why": "The agent's state: encrypted event spool, policy cache, quarantine vault, logs."
+    },
+    {
+      "path": "/var/lib/dataspace-dlp",
+      "why": "The state folder of agents installed before it was renamed."
+    },
+    {
+      "path": "/etc/dssone",
+      "why": "The agent's enrolment settings (agent.env)."
+    }
+  ],
+  "binaries": [
+    {
+      "path": "/usr/bin/dssone-agent",
+      "why": "The agent service, and the per-user session helper (dssone-agent session)."
+    },
+    {
+      "path": "/usr/bin/dssone-browser-host",
+      "why": "The browser extension's native host."
+    },
+    {
+      "path": "/usr/bin/dssone-remote-helper",
+      "why": "Remote connect's desktop-session helper."
+    },
+    {
+      "path": "/usr/local/bin/dssone-agent",
+      "why": "The agent, where the one-line installer puts it (rather than the deb or rpm)."
+    },
+    {
+      "path": "/usr/local/bin/dssone-browser-host",
+      "why": "The native host, where the one-line installer puts it."
+    }
+  ],
+  "processes": [
+    {
+      "path": "dssone-agent",
+      "why": "Holds the fanotify gate: an AV that also scans on open must not scan the agent's own reads, or each waits for the other."
+    },
+    {
+      "path": "dssone-browser-host",
+      "why": "Passes browser uploads and pastes to the agent."
+    },
+    {
+      "path": "dssone-remote-helper",
+      "why": "Shows the remote-session consent prompt and banner."
+    }
+  ],
+  "services": [
+    {
+      "path": "DataspaceDLPAgent.service",
+      "why": "The agent's systemd unit."
+    }
+  ],
+  "vendors": [
+    {
+      "id": "defender",
+      "name": "Microsoft Defender Antivirus / Defender for Endpoint",
+      "where": "Microsoft Defender for Endpoint on Linux: the managed configuration (exclusions), or mdatp on the device.",
+      "entries": [
+        {
+          "kind": "mdatp",
+          "value": "mdatp exclusion folder add --path '/var/lib/dssone/' --scope global"
+        },
+        {
+          "kind": "mdatp",
+          "value": "mdatp exclusion folder add --path '/var/lib/dataspace-dlp/' --scope global"
+        },
+        {
+          "kind": "mdatp",
+          "value": "mdatp exclusion folder add --path '/etc/dssone/' --scope global"
+        },
+        {
+          "kind": "mdatp",
+          "value": "mdatp exclusion process add --path '/usr/bin/dssone-agent'"
+        },
+        {
+          "kind": "mdatp",
+          "value": "mdatp exclusion process add --path '/usr/bin/dssone-browser-host'"
+        },
+        {
+          "kind": "mdatp",
+          "value": "mdatp exclusion process add --path '/usr/bin/dssone-remote-helper'"
+        },
+        {
+          "kind": "mdatp",
+          "value": "mdatp exclusion process add --path '/usr/local/bin/dssone-agent'"
+        },
+        {
+          "kind": "mdatp",
+          "value": "mdatp exclusion process add --path '/usr/local/bin/dssone-browser-host'"
+        }
+      ]
+    },
+    {
+      "id": "crowdstrike",
+      "name": "CrowdStrike Falcon",
+      "where": "Falcon console: Endpoint security \u003e Exclusions \u003e Machine learning exclusions (and, only if Falcon support asks, Sensor visibility exclusions), applied to the host group with DSS One.",
+      "entries": [
+        {
+          "kind": "ml_exclusion",
+          "value": "/var/lib/dssone/**"
+        },
+        {
+          "kind": "ml_exclusion",
+          "value": "/var/lib/dataspace-dlp/**"
+        },
+        {
+          "kind": "ml_exclusion",
+          "value": "/etc/dssone/**"
+        },
+        {
+          "kind": "ml_exclusion",
+          "value": "/usr/bin/dssone-agent"
+        },
+        {
+          "kind": "ml_exclusion",
+          "value": "/usr/bin/dssone-browser-host"
+        },
+        {
+          "kind": "ml_exclusion",
+          "value": "/usr/bin/dssone-remote-helper"
+        },
+        {
+          "kind": "ml_exclusion",
+          "value": "/usr/local/bin/dssone-agent"
+        },
+        {
+          "kind": "ml_exclusion",
+          "value": "/usr/local/bin/dssone-browser-host"
+        }
+      ],
+      "notes": "Falcon patterns are globs; Windows patterns leave out the drive letter."
+    },
+    {
+      "id": "sentinelone",
+      "name": "SentinelOne Singularity",
+      "where": "Management console: Sentinels \u003e Exclusions \u003e New exclusion \u003e Path, scoped to the site or group with DSS One.",
+      "entries": [
+        {
+          "kind": "path_folder_include_subfolders",
+          "value": "/var/lib/dssone/"
+        },
+        {
+          "kind": "path_folder_include_subfolders",
+          "value": "/var/lib/dataspace-dlp/"
+        },
+        {
+          "kind": "path_folder_include_subfolders",
+          "value": "/etc/dssone/"
+        },
+        {
+          "kind": "path_file_interoperability",
+          "value": "/usr/bin/dssone-agent"
+        },
+        {
+          "kind": "path_file_interoperability",
+          "value": "/usr/bin/dssone-browser-host"
+        },
+        {
+          "kind": "path_file_interoperability",
+          "value": "/usr/bin/dssone-remote-helper"
+        },
+        {
+          "kind": "path_file_interoperability",
+          "value": "/usr/local/bin/dssone-agent"
+        },
+        {
+          "kind": "path_file_interoperability",
+          "value": "/usr/local/bin/dssone-browser-host"
+        }
+      ],
+      "notes": "Use mode \"Interoperability\" for the agent's programs (DSS One reads files other programs write, which looks like what S1 watches for); folders as \"Suppress alerts\" with subfolders included."
+    },
+    {
+      "id": "sophos",
+      "name": "Sophos Central Endpoint / Intercept X",
+      "where": "Sophos Central: Global settings \u003e Global exclusions (or the threat protection policy) \u003e Add exclusion.",
+      "entries": [
+        {
+          "kind": "file_or_folder",
+          "value": "/var/lib/dssone/"
+        },
+        {
+          "kind": "file_or_folder",
+          "value": "/var/lib/dataspace-dlp/"
+        },
+        {
+          "kind": "file_or_folder",
+          "value": "/etc/dssone/"
+        },
+        {
+          "kind": "process",
+          "value": "/usr/bin/dssone-agent"
+        },
+        {
+          "kind": "process",
+          "value": "/usr/bin/dssone-browser-host"
+        },
+        {
+          "kind": "process",
+          "value": "/usr/bin/dssone-remote-helper"
+        },
+        {
+          "kind": "process",
+          "value": "/usr/local/bin/dssone-agent"
+        },
+        {
+          "kind": "process",
+          "value": "/usr/local/bin/dssone-browser-host"
+        }
+      ],
+      "notes": "Folder exclusions end with a separator so everything below is included. Process exclusions stop Sophos from treating the agent's file reads as suspicious; exploit mitigation exclusions are not needed."
+    },
+    {
+      "id": "trendmicro",
+      "name": "Trend Micro Apex One / Vision One Endpoint Security",
+      "where": "Policy \u003e Real-time scan settings \u003e Scan exclusion (directories and files), and Behavior monitoring \u003e Trusted programs.",
+      "entries": [
+        {
+          "kind": "scan_exclusion_directory",
+          "value": "/var/lib/dssone"
+        },
+        {
+          "kind": "scan_exclusion_directory",
+          "value": "/var/lib/dataspace-dlp"
+        },
+        {
+          "kind": "scan_exclusion_directory",
+          "value": "/etc/dssone"
+        },
+        {
+          "kind": "trusted_program",
+          "value": "/usr/bin/dssone-agent"
+        },
+        {
+          "kind": "trusted_program",
+          "value": "/usr/bin/dssone-browser-host"
+        },
+        {
+          "kind": "trusted_program",
+          "value": "/usr/bin/dssone-remote-helper"
+        },
+        {
+          "kind": "trusted_program",
+          "value": "/usr/local/bin/dssone-agent"
+        },
+        {
+          "kind": "trusted_program",
+          "value": "/usr/local/bin/dssone-browser-host"
+        }
+      ],
+      "notes": "Trusted programs take the full path of each executable."
+    },
+    {
+      "id": "symantec",
+      "name": "Symantec Endpoint Protection / Broadcom Endpoint Security",
+      "where": "Exceptions policy \u003e Add \u003e Windows (or Mac/Linux) exceptions \u003e Folder, and Application to monitor/exclude.",
+      "entries": [
+        {
+          "kind": "folder_include_subfolders",
+          "value": "/var/lib/dssone"
+        },
+        {
+          "kind": "folder_include_subfolders",
+          "value": "/var/lib/dataspace-dlp"
+        },
+        {
+          "kind": "folder_include_subfolders",
+          "value": "/etc/dssone"
+        },
+        {
+          "kind": "application",
+          "value": "/usr/bin/dssone-agent"
+        },
+        {
+          "kind": "application",
+          "value": "/usr/bin/dssone-browser-host"
+        },
+        {
+          "kind": "application",
+          "value": "/usr/bin/dssone-remote-helper"
+        },
+        {
+          "kind": "application",
+          "value": "/usr/local/bin/dssone-agent"
+        },
+        {
+          "kind": "application",
+          "value": "/usr/local/bin/dssone-browser-host"
+        }
+      ],
+      "notes": "Folder exceptions with \"Include subfolders\" and Security Risk plus SONAR scan types; Windows paths use the [PROGRAM_FILES] and [COMMON_APPDATA] prefix variables."
+    }
+  ],
+  "sha256": "740617620b86e45a749f12a625ec12ea24bd7ffec90fb493d6bd196ebb8f4a4b"
+}

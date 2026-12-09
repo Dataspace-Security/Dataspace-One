@@ -1,0 +1,224 @@
+{
+  "os": "darwin",
+  "version": 1,
+  "folders": [
+    {
+      "path": "/Library/Application Support/DSSONE",
+      "why": "The agent's state: encrypted event spool, policy cache, quarantine vault, logs."
+    },
+    {
+      "path": "/Library/Application Support/Dataspace/DLP",
+      "why": "The state folder of agents installed before it was renamed DSSONE."
+    },
+    {
+      "path": "/Applications/DSS ONE Shim.app",
+      "why": "The Endpoint Security system extension's host app (when installed)."
+    }
+  ],
+  "binaries": [
+    {
+      "path": "/usr/local/bin/dssone-agent",
+      "why": "The agent daemon, and the per-user session helper (dssone-agent session)."
+    },
+    {
+      "path": "/usr/local/bin/dssone-browser-host",
+      "why": "The browser extension's native host."
+    }
+  ],
+  "processes": [
+    {
+      "path": "dssone-agent",
+      "why": "Reads files as they are written, copied or uploaded, to check them for sensitive data."
+    },
+    {
+      "path": "dssone-browser-host",
+      "why": "Passes browser uploads and pastes to the agent."
+    }
+  ],
+  "services": [
+    {
+      "path": "com.dataspace.dlp.agent",
+      "why": "The agent's LaunchDaemon."
+    },
+    {
+      "path": "com.dataspace.dssone.session",
+      "why": "The session helper's LaunchAgent."
+    }
+  ],
+  "drivers": [
+    {
+      "path": "DSS ONE Shim.app (Endpoint Security extension)",
+      "why": "Enforcement on macOS (when installed)."
+    }
+  ],
+  "vendors": [
+    {
+      "id": "defender",
+      "name": "Microsoft Defender Antivirus / Defender for Endpoint",
+      "where": "Microsoft Defender for Endpoint on macOS: the managed configuration (exclusions), or mdatp on the device.",
+      "entries": [
+        {
+          "kind": "mdatp",
+          "value": "mdatp exclusion folder add --path '/Library/Application Support/DSSONE/' --scope global"
+        },
+        {
+          "kind": "mdatp",
+          "value": "mdatp exclusion folder add --path '/Library/Application Support/Dataspace/DLP/' --scope global"
+        },
+        {
+          "kind": "mdatp",
+          "value": "mdatp exclusion folder add --path '/Applications/DSS ONE Shim.app/' --scope global"
+        },
+        {
+          "kind": "mdatp",
+          "value": "mdatp exclusion process add --path '/usr/local/bin/dssone-agent'"
+        },
+        {
+          "kind": "mdatp",
+          "value": "mdatp exclusion process add --path '/usr/local/bin/dssone-browser-host'"
+        }
+      ]
+    },
+    {
+      "id": "crowdstrike",
+      "name": "CrowdStrike Falcon",
+      "where": "Falcon console: Endpoint security \u003e Exclusions \u003e Machine learning exclusions (and, only if Falcon support asks, Sensor visibility exclusions), applied to the host group with DSS One.",
+      "entries": [
+        {
+          "kind": "ml_exclusion",
+          "value": "/Library/Application Support/DSSONE/**"
+        },
+        {
+          "kind": "ml_exclusion",
+          "value": "/Library/Application Support/Dataspace/DLP/**"
+        },
+        {
+          "kind": "ml_exclusion",
+          "value": "/Applications/DSS ONE Shim.app/**"
+        },
+        {
+          "kind": "ml_exclusion",
+          "value": "/usr/local/bin/dssone-agent"
+        },
+        {
+          "kind": "ml_exclusion",
+          "value": "/usr/local/bin/dssone-browser-host"
+        }
+      ],
+      "notes": "Falcon patterns are globs; Windows patterns leave out the drive letter."
+    },
+    {
+      "id": "sentinelone",
+      "name": "SentinelOne Singularity",
+      "where": "Management console: Sentinels \u003e Exclusions \u003e New exclusion \u003e Path, scoped to the site or group with DSS One.",
+      "entries": [
+        {
+          "kind": "path_folder_include_subfolders",
+          "value": "/Library/Application Support/DSSONE/"
+        },
+        {
+          "kind": "path_folder_include_subfolders",
+          "value": "/Library/Application Support/Dataspace/DLP/"
+        },
+        {
+          "kind": "path_folder_include_subfolders",
+          "value": "/Applications/DSS ONE Shim.app/"
+        },
+        {
+          "kind": "path_file_interoperability",
+          "value": "/usr/local/bin/dssone-agent"
+        },
+        {
+          "kind": "path_file_interoperability",
+          "value": "/usr/local/bin/dssone-browser-host"
+        }
+      ],
+      "notes": "Use mode \"Interoperability\" for the agent's programs (DSS One reads files other programs write, which looks like what S1 watches for); folders as \"Suppress alerts\" with subfolders included."
+    },
+    {
+      "id": "sophos",
+      "name": "Sophos Central Endpoint / Intercept X",
+      "where": "Sophos Central: Global settings \u003e Global exclusions (or the threat protection policy) \u003e Add exclusion.",
+      "entries": [
+        {
+          "kind": "file_or_folder",
+          "value": "/Library/Application Support/DSSONE/"
+        },
+        {
+          "kind": "file_or_folder",
+          "value": "/Library/Application Support/Dataspace/DLP/"
+        },
+        {
+          "kind": "file_or_folder",
+          "value": "/Applications/DSS ONE Shim.app/"
+        },
+        {
+          "kind": "process",
+          "value": "/usr/local/bin/dssone-agent"
+        },
+        {
+          "kind": "process",
+          "value": "/usr/local/bin/dssone-browser-host"
+        }
+      ],
+      "notes": "Folder exclusions end with a separator so everything below is included. Process exclusions stop Sophos from treating the agent's file reads as suspicious; exploit mitigation exclusions are not needed."
+    },
+    {
+      "id": "trendmicro",
+      "name": "Trend Micro Apex One / Vision One Endpoint Security",
+      "where": "Policy \u003e Real-time scan settings \u003e Scan exclusion (directories and files), and Behavior monitoring \u003e Trusted programs.",
+      "entries": [
+        {
+          "kind": "scan_exclusion_directory",
+          "value": "/Library/Application Support/DSSONE"
+        },
+        {
+          "kind": "scan_exclusion_directory",
+          "value": "/Library/Application Support/Dataspace/DLP"
+        },
+        {
+          "kind": "scan_exclusion_directory",
+          "value": "/Applications/DSS ONE Shim.app"
+        },
+        {
+          "kind": "trusted_program",
+          "value": "/usr/local/bin/dssone-agent"
+        },
+        {
+          "kind": "trusted_program",
+          "value": "/usr/local/bin/dssone-browser-host"
+        }
+      ],
+      "notes": "Trusted programs take the full path of each executable."
+    },
+    {
+      "id": "symantec",
+      "name": "Symantec Endpoint Protection / Broadcom Endpoint Security",
+      "where": "Exceptions policy \u003e Add \u003e Windows (or Mac/Linux) exceptions \u003e Folder, and Application to monitor/exclude.",
+      "entries": [
+        {
+          "kind": "folder_include_subfolders",
+          "value": "/Library/Application Support/DSSONE"
+        },
+        {
+          "kind": "folder_include_subfolders",
+          "value": "/Library/Application Support/Dataspace/DLP"
+        },
+        {
+          "kind": "folder_include_subfolders",
+          "value": "/Applications/DSS ONE Shim.app"
+        },
+        {
+          "kind": "application",
+          "value": "/usr/local/bin/dssone-agent"
+        },
+        {
+          "kind": "application",
+          "value": "/usr/local/bin/dssone-browser-host"
+        }
+      ],
+      "notes": "Folder exceptions with \"Include subfolders\" and Security Risk plus SONAR scan types; Windows paths use the [PROGRAM_FILES] and [COMMON_APPDATA] prefix variables."
+    }
+  ],
+  "sha256": "848942e31cd17e712649ae1c84a0d18088efd93b290fb568e87ed10dd91b5b04"
+}

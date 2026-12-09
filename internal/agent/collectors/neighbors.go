@@ -20,6 +20,18 @@ import (
 // themselves, so it cannot trip an intrusion sensor or be mistaken for a
 // scan (PRD 33, network discovery from a designated agent).
 func Neighbors(ctx context.Context) ([]protocol.Neighbor, error) {
+	out, err := NeighborTable(ctx)
+	if err != nil {
+		return nil, err
+	}
+	nameNeighbors(ctx, out)
+	return out, nil
+}
+
+// NeighborTable is the operating system's IPv4 neighbour table, unnamed: the
+// active scanner (internal/agent/netscan) reads it after its sweep, when
+// every address it probed has been ARP-resolved, and names only what it keeps.
+func NeighborTable(ctx context.Context) ([]protocol.Neighbor, error) {
 	var out []protocol.Neighbor
 	switch runtime.GOOS {
 	case "linux":
@@ -42,7 +54,6 @@ func Neighbors(ctx context.Context) ([]protocol.Neighbor, error) {
 		}
 		out = ParseBSDARP(raw)
 	}
-	nameNeighbors(ctx, out)
 	return out, nil
 }
 

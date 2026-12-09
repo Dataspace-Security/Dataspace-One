@@ -38,6 +38,7 @@ import {
 } from "../lib/agentInstall";
 import { EmptyState, Loading, Notice } from "../components/ui";
 import { PageHeader } from "../components/PageHeader";
+import { AVExclusionsCard } from "../components/AVExclusionsCard";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { FleetInstall } from "../components/AgentInstall";
 import { GroupPicker } from "../components/GroupPicker";
@@ -236,6 +237,7 @@ export function Enrollment({
           }, 0);
         }}
       />
+      <AVExclusionsCard onUnauthenticated={onUnauthenticated} />
     </>
   );
 }
