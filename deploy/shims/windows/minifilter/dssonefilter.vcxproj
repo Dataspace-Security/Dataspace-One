@@ -56,6 +56,10 @@
     <TargetName>dssonefilter</TargetName>
     <EnableInf2cat>true</EnableInf2cat>
     <!-- Code analysis with the driver rule set on every build. -->
+    <!-- WDK 10.0.26100's build-time package verifier loads x86\InfVerif.dll,
+         which that kit does not ship, and fails the build. The workflow checks
+         the stamped INF with the x64 infverif.exe instead. -->
+    <SkipPackageVerification>true</SkipPackageVerification>
     <RunCodeAnalysis>true</RunCodeAnalysis>
     <!-- The WDK keeps its rule sets under CodeAnalysis; a bare name is looked for beside the project. -->
     <CodeAnalysisRuleSet>$(WDKContentRoot)CodeAnalysis\DriverMinimumRules.ruleset</CodeAnalysisRuleSet>
@@ -111,9 +115,4 @@
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 
-  <!-- WDK 10.0.26100 ships InfVerif only for x64 and arm64, but its InfVerif
-       target loads x86\InfVerif.dll and fails the build when it cannot. This
-       empty target, defined after the WDK's, replaces it; the stamped INF is
-       checked with the x64 infverif.exe instead (.github/workflows/shims.yml). -->
-  <Target Name="InfVerif" />
 </Project>
