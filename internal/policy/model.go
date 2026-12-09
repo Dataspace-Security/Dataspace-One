@@ -143,6 +143,16 @@ const (
 	EvidenceNone     EvidenceMode = "none"
 	EvidenceRedacted EvidenceMode = "redacted"
 	EvidenceFull     EvidenceMode = "full"
+	// EvidenceHash keeps what matched and how often, tied to the SHA-256 of
+	// the content that was inspected, and no part of any value -- not even
+	// a mask (PRD 38). It answers "which exact file, and what was in it" for
+	// a workspace that may not keep any fragment of an employee's data.
+	//
+	// The hash is of the whole inspected content, not of each matched
+	// value: an unkeyed hash of a twelve-digit identifier is undone by
+	// trying every twelve-digit number, so a per-value hash would be the
+	// identifier under another name.
+	EvidenceHash EvidenceMode = "hash"
 )
 
 // Policy is one rule. Policies are immutable once published: editing writes a

@@ -506,11 +506,15 @@ export interface IncidentNote {
   created_at: string;
 }
 
-/** One masked match. Never the identifier itself. */
+/**
+ * One masked match. Never the identifier itself. Under hash-only evidence
+ * there is no mask at all: only the count and the hash of the content.
+ */
 export interface EvidenceItem {
   detector: string;
-  redacted: string;
+  redacted?: string;
   count: number;
+  content_sha256?: string;
 }
 
 export interface EventRow {

@@ -6,6 +6,7 @@ import {
   TRUE_TYPES,
   buildDocument,
   canonical,
+  documentProblems,
   emptyEditorState,
   stateFromDetail,
   trueTypeSentence,
@@ -126,6 +127,25 @@ describe("a file-type rule round-trips through the form", () => {
     expect(state.disguisedOnly).toBe(false);
     expect(state.passthrough.kept.length).toBe(1);
     expect(canonical(buildDocument(state).match)).toBe(canonical(match));
+  });
+});
+
+describe("hash-only evidence", () => {
+  it("is an evidence level the form accepts", () => {
+    const state: EditorState = {
+      ...emptyEditorState(),
+      channels: ["usb"],
+      captureEvidence: "hash",
+    };
+    expect(
+      documentProblems(state).filter((p) => p.includes("Evidence")),
+    ).toEqual([]);
+    expect(buildDocument(state).action.capture_evidence).toBe("hash");
+    expect(
+      documentProblems({ ...state, captureEvidence: "everything" }).some((p) =>
+        p.includes("none, hash or redacted"),
+      ),
+    ).toBe(true);
   });
 });
 

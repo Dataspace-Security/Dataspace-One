@@ -82,7 +82,7 @@ func (r policyRequest) validate() error {
 		return err
 	}
 	switch r.Document.Action.CaptureEvidence {
-	case "", policy.EvidenceNone, policy.EvidenceRedacted:
+	case "", policy.EvidenceNone, policy.EvidenceRedacted, policy.EvidenceHash:
 	case policy.EvidenceFull:
 		// Full capture means regulated identifiers in plaintext in this
 		// database. That needs the client-side encryption described in
@@ -90,9 +90,9 @@ func (r policyRequest) validate() error {
 		// difference between a feature we have not shipped and a setting that
 		// silently does something other than what it says.
 		return errors.New("capture_evidence: full is not available yet; " +
-			"use redacted, which sends masked values only")
+			"use redacted, which sends masked values only, or hash, which sends none")
 	default:
-		return errors.New("capture_evidence must be none or redacted")
+		return errors.New("capture_evidence must be none, hash or redacted")
 	}
 	if err := conditionIsFeedable(r.Document.Match); err != nil {
 		return err

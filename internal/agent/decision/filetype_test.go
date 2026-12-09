@@ -41,7 +41,7 @@ func xlsxBytes(t *testing.T) []byte {
 	return buf.Bytes()
 }
 
-func writeFile(t *testing.T, name string, data []byte) collector.Observation {
+func fileOnUSB(t *testing.T, name string, data []byte) collector.Observation {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), name)
 	if err := os.WriteFile(path, data, 0o600); err != nil {
@@ -57,7 +57,7 @@ func TestASpreadsheetRenamedToAPhotoIsCaughtAsDisguised(t *testing.T) {
 	loop := New(staticBundle{fileTypeBundle(policy.FileSel{Disguised: &disguised})},
 		Options{DeviceID: "d", Enforce: true})
 
-	got, err := loop.Evaluate(writeFile(t, "holiday.jpg", xlsxBytes(t)))
+	got, err := loop.Evaluate(fileOnUSB(t, "holiday.jpg", xlsxBytes(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestASpreadsheetRenamedToAPhotoIsCaughtAsDisguised(t *testing.T) {
 		t.Errorf("event object = %+v, want true_type xlsx, disguised", got.Event.Object)
 	}
 
-	honest, err := loop.Evaluate(writeFile(t, "budget.xlsx", xlsxBytes(t)))
+	honest, err := loop.Evaluate(fileOnUSB(t, "budget.xlsx", xlsxBytes(t)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestAProgramIsSeenByItsTypeEvenThoughItsContentIsSkipped(t *testing.T) {
 
 	// Named as a program and named as a document: blocked either way.
 	for _, name := range []string{"setup.exe", "notes.txt"} {
-		got, err := loop.Evaluate(writeFile(t, name, exe))
+		got, err := loop.Evaluate(fileOnUSB(t, name, exe))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -105,7 +105,7 @@ func TestAProgramIsSeenByItsTypeEvenThoughItsContentIsSkipped(t *testing.T) {
 
 	// With no rule on file type, a skipped file stays unread and allowed.
 	plain := New(staticBundle{&policy.Bundle{Version: 1, DefaultVerdict: policy.Log}}, Options{DeviceID: "d"})
-	got, err := plain.Evaluate(writeFile(t, "setup.exe", exe))
+	got, err := plain.Evaluate(fileOnUSB(t, "setup.exe", exe))
 	if err != nil {
 		t.Fatal(err)
 	}

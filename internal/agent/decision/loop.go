@@ -803,7 +803,7 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 		applied = applied && !obs.Approved
 	}
 
-	evidence := captureEvidence(verdict.Evidence, found)
+	evidence := captureEvidence(verdict.Evidence, found, hash)
 
 	explained := explain(verdict, found, datasets, fingerprints)
 	explained.topics = coachingTopics(explained, obs, len(datasets) > 0)

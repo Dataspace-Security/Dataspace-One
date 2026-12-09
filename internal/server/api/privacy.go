@@ -260,24 +260,44 @@ func (s *Server) handleRevealIncident(w http.ResponseWriter, r *http.Request) {
 // maskedEvidence holds stored match evidence -- a JSON array of
 // {detector, redacted, count} -- to masked match text only: each "redacted"
 // value passes detection.EnsureMasked, and every field but those three is
-// dropped. An error means the bytes are not that array, and nothing is
-// shown.
+// dropped. Hash-only evidence (policy.EvidenceHash) has no "redacted" and a
+// content_sha256 instead, which is kept only when it is a SHA-256 in hex.
+// An error means the bytes are not that array, and nothing is shown.
 func maskedEvidence(raw []byte) ([]byte, error) {
 	var items []struct {
-		Detector string `json:"detector"`
-		Redacted string `json:"redacted"`
-		Count    int    `json:"count"`
+		Detector      string `json:"detector"`
+		Redacted      string `json:"redacted,omitempty"`
+		Count         int    `json:"count"`
+		ContentSHA256 string `json:"content_sha256,omitempty"`
 	}
 	if err := json.Unmarshal(raw, &items); err != nil {
 		return nil, err
 	}
 	for i := range items {
-		items[i].Redacted = detection.EnsureMasked(items[i].Redacted)
+		if items[i].Redacted != "" {
+			items[i].Redacted = detection.EnsureMasked(items[i].Redacted)
+		}
+		if !isSHA256Hex(items[i].ContentSHA256) {
+			items[i].ContentSHA256 = ""
+		}
 	}
 	if items == nil {
 		return []byte("[]"), nil
 	}
 	return json.Marshal(items)
+}
+
+// isSHA256Hex reports whether s is 64 lowercase hexadecimal characters.
+func isSHA256Hex(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	for _, c := range s {
+		if (c < '0' || c > '9') && (c < 'a' || c > 'f') {
+			return false
+		}
+	}
+	return true
 }
 
 // --- Settings ----------------------------------------------------------------
