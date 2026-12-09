@@ -483,7 +483,7 @@ function KEVCard({ onChanged }: { onChanged: () => void }) {
       </h3>
       <p className="mt-0.5 mb-3 text-[13px] text-foreground-secondary">
         {imp
-          ? `${imp.entries} CVEs from catalogue ${imp.catalog_version || "unversioned"}, imported by ${imp.imported_by} `
+          ? `${imp.entries} CVEs from catalogue ${imp.catalog_version || "unversioned"}, ${imp.source === "cisa" ? "fetched from cisa.gov" : "uploaded"} by ${imp.imported_by} `
           : "No list imported yet. "}
         {imp ? (
           <span title={absoluteTime(imp.imported_at)}>
@@ -507,6 +507,28 @@ function KEVCard({ onChanged }: { onChanged: () => void }) {
         />
         <Button type="submit" intent="approve" disabled={busy || !file}>
           {busy ? "Importing…" : "Import"}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          disabled={busy}
+          title="The server downloads the catalogue from cisa.gov over verified TLS. Not for air-gapped deployments."
+          onClick={() => {
+            setBusy(true);
+            setError(undefined);
+            setNotice(undefined);
+            patchLiveApi
+              .fetchKEV()
+              .then((res) => {
+                setNotice(`Fetched ${res.entries} known-exploited CVEs from CISA (catalogue ${res.catalog_version || "unversioned"}).`);
+                kev.reload();
+                onChanged();
+              })
+              .catch((err) => setError(err instanceof Error ? err.message : "Fetch failed"))
+              .finally(() => setBusy(false));
+          }}
+        >
+          Fetch from CISA
         </Button>
       </div>
     </form>

@@ -76,6 +76,8 @@ type KEVImport struct {
 	SHA256         string    `json:"sha256"`
 	ImportedBy     string    `json:"imported_by"`
 	ImportedAt     time.Time `json:"imported_at"`
+	// Source is "upload" or "cisa" (fetched by the server).
+	Source string `json:"source"`
 }
 
 func kevDate(s string) *time.Time {
@@ -92,6 +94,26 @@ func clip(s string, n int) string { return truncate(strings.TrimSpace(s), n) }
 // that is not the CISA format, or carries no valid entry, is refused and the
 // catalogue already there is kept.
 func (s *Service) ImportKEV(ctx context.Context, tenantID uuid.UUID, actor string, raw []byte) (KEVImport, error) {
+	return s.ImportKEVFrom(ctx, tenantID, actor, raw, KEVSourceUpload, false)
+}
+
+// KEV catalogue sources.
+const (
+	KEVSourceUpload = "upload"
+	KEVSourceCISA   = "cisa"
+)
+
+// kevShrinkFloor: a catalogue under half the size of the last one, when the
+// last had at least this many entries, is refused unless forced. CISA only
+// ever adds to the list; a sudden drop is a truncated or doctored file.
+const kevShrinkFloor = 100
+
+// ImportKEVFrom is ImportKEV with the catalogue's source recorded, and
+// allowShrink to accept a catalogue much smaller than the last.
+func (s *Service) ImportKEVFrom(ctx context.Context, tenantID uuid.UUID, actor string, raw []byte, source string, allowShrink bool) (KEVImport, error) {
+	if source != KEVSourceCISA {
+		source = KEVSourceUpload
+	}
 	if len(raw) == 0 {
 		return KEVImport{}, errf(ErrInvalid, "the KEV file is empty")
 	}
@@ -130,8 +152,16 @@ func (s *Service) ImportKEV(ctx context.Context, tenantID uuid.UUID, actor strin
 	if len(cves) == 0 {
 		return KEVImport{}, errf(ErrInvalid, "the file has no vulnerabilities with a valid cveID; is it the CISA KEV catalogue?")
 	}
+	if !allowShrink {
+		if last, err := s.LatestKEVImport(ctx, tenantID); err == nil && last != nil &&
+			last.Entries >= kevShrinkFloor && len(cves)*2 < last.Entries {
+			return KEVImport{}, errf(ErrInvalid,
+				"this catalogue has %d entries, under half the %d of the last one; CISA only adds to the list, so this looks truncated or altered (import again with force to accept it)",
+				len(cves), last.Entries)
+		}
+	}
 	sum := sha256.Sum256(raw)
-	imp := KEVImport{
+	imp := KEVImport{Source: source,
 		ID: store.NewID(), CatalogVersion: clip(f.CatalogVersion, 64), DateReleased: clip(f.DateReleased, 64),
 		Entries: len(cves), Skipped: skipped, SHA256: hex.EncodeToString(sum[:]),
 		ImportedBy: strings.TrimPrefix(actor, "user:"), ImportedAt: s.now().UTC(),
@@ -151,14 +181,14 @@ func (s *Service) ImportKEV(ctx context.Context, tenantID uuid.UUID, actor strin
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
-			insert into patch_kev_imports (id, tenant_id, catalog_version, date_released, entries, sha256, imported_by, imported_at)
-			values ($1,$2,$3,$4,$5,$6,$7,$8)`,
-			imp.ID, tenantID, imp.CatalogVersion, imp.DateReleased, imp.Entries, imp.SHA256, imp.ImportedBy, imp.ImportedAt); err != nil {
+			insert into patch_kev_imports (id, tenant_id, catalog_version, date_released, entries, sha256, imported_by, imported_at, source)
+			values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+			imp.ID, tenantID, imp.CatalogVersion, imp.DateReleased, imp.Entries, imp.SHA256, imp.ImportedBy, imp.ImportedAt, imp.Source); err != nil {
 			return err
 		}
 		return s.audit(ctx, tx, tenantID, ev{Actor: actor, Action: "patch.kev_imported", ObjectType: "kev_catalog", ObjectID: imp.ID.String(),
 			Details: map[string]any{"catalog_version": imp.CatalogVersion, "date_released": imp.DateReleased,
-				"entries": imp.Entries, "skipped": skipped, "sha256": imp.SHA256}})
+				"entries": imp.Entries, "skipped": skipped, "sha256": imp.SHA256, "source": imp.Source}})
 	})
 	if err != nil {
 		return KEVImport{}, err
@@ -172,9 +202,9 @@ func (s *Service) LatestKEVImport(ctx context.Context, tenantID uuid.UUID) (*KEV
 	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var k KEVImport
 		err := tx.QueryRow(ctx, `
-			select id, catalog_version, date_released, entries, sha256, imported_by, imported_at
+			select id, catalog_version, date_released, entries, sha256, imported_by, imported_at, source
 			from patch_kev_imports order by imported_at desc limit 1`).Scan(&k.ID, &k.CatalogVersion,
-			&k.DateReleased, &k.Entries, &k.SHA256, &k.ImportedBy, &k.ImportedAt)
+			&k.DateReleased, &k.Entries, &k.SHA256, &k.ImportedBy, &k.ImportedAt, &k.Source)
 		if noRows(err) {
 			return nil
 		}
