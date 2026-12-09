@@ -117,6 +117,15 @@ type DeviceState struct {
 	// always need a restart (signed reboot requirement "always") while a
 	// restart is pending: installed, but not yet in effect.
 	AwaitingRestart []string `json:"awaiting_restart,omitempty"`
+	// Livepatched is approved packages this device misses whose CVEs a
+	// kernel live patch applied to the running kernel fixes (among Excepted).
+	Livepatched []string `json:"livepatched,omitempty"`
+	// Livepatch is the device's live patching state ("canonical-livepatch:
+	// applied", "kpatch: none"), empty when it reports none.
+	Livepatch string `json:"livepatch,omitempty"`
+	// ManagedBy is "configmgr" when a ConfigMgr client manages updates on
+	// this Windows device; DSS One does not install what ConfigMgr deploys.
+	ManagedBy string `json:"managed_by,omitempty"`
 }
 
 // DeploymentRef is the deployment an update row points at.
@@ -345,6 +354,10 @@ func computeState(in stateInput) PatchState {
 			FleetRing: e.FleetRing, Missing: []string{}, Excepted: []string{}, InventoryAt: e.InventoryAt,
 			LastSeen: e.LastSeen, RebootPending: e.RebootPending, RebootPendingSince: e.RebootPendingSince,
 			RebootDeferrals: e.RebootDeferrals, RebootForcedAt: e.RebootForcedAt}
+		ds.Livepatch = livepatchState(e)
+		if configMgrClient(e) {
+			ds.ManagedBy = "configmgr"
+		}
 		invAt, hasInv := parseStamp(e.InventoryAt)
 		fresh := hasInv && in.now.Sub(invAt) <= FreshnessWindow
 		osF := osFacts(e.OSVersion, e.Build)
@@ -389,6 +402,18 @@ func computeState(in stateInput) PatchState {
 				r.Excepted++
 				if p.State == "approved" {
 					ds.Excepted = append(ds.Excepted, p.PackageID)
+				}
+				continue
+			}
+			// A kernel live patch that fixes every CVE of the package on the
+			// running kernel stands in for it until the next reboot into a
+			// patched kernel (livepatch.go): the device is protected, and
+			// the row still shows the package as not installed.
+			if livepatchCovers(e, in.cves[p.PackageID]) {
+				r.Excepted++
+				if p.State == "approved" {
+					ds.Excepted = append(ds.Excepted, p.PackageID)
+					ds.Livepatched = append(ds.Livepatched, p.PackageID)
 				}
 				continue
 			}
