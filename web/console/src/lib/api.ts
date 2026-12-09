@@ -1103,7 +1103,9 @@ export type ChangeAction =
   /** gaps-p8 (GC6): making someone an Owner or Admin. */
   | "role.grant_admin"
   /** gaps-p8 (GC6): saving or removing a SIEM, ticketing or playbook. */
-  | "integration.change";
+  | "integration.change"
+  /** PRD 1.4: lowering a file's label by hand. */
+  | "label.downgrade";
 
 export type ChangeApprovalMode = "direct" | "two_person";
 

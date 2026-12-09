@@ -16,6 +16,7 @@ import {
   LogOut,
   Mail,
   Network,
+  Layers,
   Radio,
   Receipt,
   Search,
@@ -216,6 +217,16 @@ const TILE_OVERLAYS: Record<string, TileOverlay> = {
           ? { tone: "danger", text: "On" }
           : { tone: "neutral", text: "Off" },
     chipLoading: (f) => f.hold === undefined && f.holdLoading,
+  },
+  "/settings/policy-context": {
+    description: "Business hours, corporate network and sites for policy conditions",
+    tone: "indigo",
+    icon: Network,
+  },
+  "/settings/classification": {
+    description: "Label by writer, inheritance, review and label history",
+    tone: "violet",
+    icon: Layers,
   },
   "/settings/employee-notice": {
     // The one home for the employee-facing settings (the notice text and

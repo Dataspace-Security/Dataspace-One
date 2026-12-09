@@ -96,6 +96,8 @@ var tenantScopedTables = []string{
 	"tenant_account_settings",
 	// Triage inbox: incident tags and trusted activity (0103).
 	"incident_tags", "trusted_activity", "incident_status_history",
+	// Policy context and the classification lifecycle (0490, 0491).
+	"policy_context_settings", "classification_rules", "classification_settings", "file_labels", "label_history",
 	// Employee false-positive reports, privacy settings and coaching notes (0104).
 	"false_positive_reports", "tenant_privacy_settings", "coaching_overrides",
 	// Approved exceptions on the device, offline codes, and the per-device

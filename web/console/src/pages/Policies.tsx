@@ -161,6 +161,12 @@ import {
   RollBackDialog,
 } from "./Rollout";
 import { resultTone } from "../lib/api-p8";
+import {
+  SCHEDULE_STATE_LABEL,
+  contextApi,
+  findingsFor,
+  type PolicyAnalysis,
+} from "../lib/policyContext";
 
 /**
  * Every version a policy has ever saved, newest first. Saving writes a
@@ -1736,6 +1742,10 @@ export function Policies({
   const dirGroups = useAsync(() => directoryGroups(), [], {
     onUnauthenticated,
   });
+  // Shadowed and contradictory rules, and schedules (PRD 3.1).
+  const analysis = useAsync(() => contextApi.analysis(), [versionKey], {
+    onUnauthenticated,
+  });
   const scopeNames: ScopeNames = {
     directory: new Map(
       (dirGroups.data ?? []).map((g: DirectoryGroup) => [g.id, g.name]),
@@ -2287,6 +2297,7 @@ export function Policies({
                   {p.Name}
                 </button>
                 <PolicyTags policy={p} status={pending.data?.policies[p.ID]} />
+                <AnalysisTags id={p.ID} analysis={analysis.data} />
               </div>
               {/* The plain line under the name (policies.md §4.4, GA20):
                   the policy's own description; below 1440 the scope leads
@@ -3113,6 +3124,7 @@ export function Policies({
                           <div className="break-words font-semibold">
                             {policy.Name}
                           </div>
+                          <AnalysisTags id={policy.ID} analysis={analysis.data} />
                           {summaryFor.get(policy.ID)?.description ? (
                             <div className="text-[12.5px] text-muted-foreground">
                               {summaryFor.get(policy.ID)?.description}
@@ -3591,5 +3603,53 @@ function PolicyRowActions({
         consequence={consequence}
       />
     </div>
+  );
+}
+
+/* --- Schedule and conflict tags (PRD 3.1) ---------------------------------- */
+
+/**
+ * A scheduled policy's state, and a warning when another rule shadows or
+ * contradicts it. The findings are advice from GET /api/v1/policies/analysis;
+ * the full sentence is the tag's title.
+ */
+function AnalysisTags({
+  id,
+  analysis,
+}: {
+  id: string;
+  analysis?: PolicyAnalysis;
+}) {
+  if (!analysis) return null;
+  const schedule = analysis.schedules[id];
+  const findings = findingsFor(analysis.findings, id).filter(
+    (f) => f.policy_id === id,
+  );
+  return (
+    <>
+      {schedule ? (
+        <StatusChip
+          variant="tint"
+          tone={schedule.state === "expired" ? "neutral" : "info"}
+          title={[
+            schedule.active_from ? `Starts ${new Date(schedule.active_from).toLocaleString()}` : "",
+            schedule.active_until ? `Ends ${new Date(schedule.active_until).toLocaleString()}` : "",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        >
+          {SCHEDULE_STATE_LABEL[schedule.state]}
+        </StatusChip>
+      ) : null}
+      {findings.length > 0 ? (
+        <StatusChip
+          variant="tint"
+          tone="warning"
+          title={findings.map((f) => f.message).join(" ")}
+        >
+          {findings[0]!.kind === "contradictory" ? "Contradicts a rule" : "Never decides"}
+        </StatusChip>
+      ) : null}
+    </>
   );
 }

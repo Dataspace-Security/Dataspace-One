@@ -120,6 +120,12 @@ type OpsSettings struct {
 	// the remediations an administrator approved (osconfig.go); nil when no
 	// baseline applies.
 	Baseline *BaselineSettings `json:"baseline,omitempty"`
+
+	// Context is what the server knows about this device and its users for
+	// the policy context conditions (PRD 3.2): site, users' risk bands,
+	// compliance flags. Nil from a server that predates them; the agent then
+	// treats every such fact as unknown.
+	Context *DeviceContext `json:"context,omitempty"`
 }
 
 // RelaySettings is one device's relay assignment.

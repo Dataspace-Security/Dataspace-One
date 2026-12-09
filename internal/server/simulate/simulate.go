@@ -178,6 +178,7 @@ func (s *Service) RunBundle(ctx context.Context, tenantID uuid.UUID, window time
 			ID: p.ID.String(), Version: p.Version, Name: p.Name, Enabled: true,
 			Severity: p.Severity, Order: p.Order,
 			Match: doc.Match, Action: doc.Action, Exceptions: doc.Exceptions,
+			ActiveFrom: doc.ActiveFrom, ActiveUntil: doc.ActiveUntil,
 		}, policy.Stage(p.Stage)))
 	}
 	// Device-control precedence and device groups, exactly as a publish
@@ -211,6 +212,15 @@ func (s *Service) run(ctx context.Context, tenantID uuid.UUID, bundle *policy.Bu
 			return Result{}, fmt.Errorf("simulate: identity domains: %w", err)
 		}
 		bundle.IdentityDomains = domains
+	}
+	// Business hours, as a publish carries them (PRD 3.2). The network,
+	// risk and compliance facts come from each stored event's own context.
+	if bundle.BusinessHours == nil {
+		pc, err := s.db.PolicyContextSettings(ctx, tenantID)
+		if err != nil {
+			return Result{}, fmt.Errorf("simulate: policy context: %w", err)
+		}
+		bundle.BusinessHours = pc.BusinessHours()
 	}
 
 	available, err := s.db.CountEventsSince(ctx, tenantID, since)

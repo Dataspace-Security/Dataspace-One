@@ -91,6 +91,8 @@ type Options struct {
 	// event is about -- the server's mail add-in check -- so the server fills
 	// it in from the device record instead of reporting its own OS.
 	OS string
+	// Zone is the device's time zone for time conditions; nil is time.Local.
+	Zone *time.Location
 }
 
 // SingleUseGrants is the agent's store of approved exceptions, seen from the
@@ -170,6 +172,8 @@ type Loop struct {
 	deadlines deadlineIndex
 	// corr gives the events of one user action one correlation id.
 	corr *Correlator
+	// ctx is the policy context source and the label tracker (context.go).
+	ctx contextState
 }
 
 func New(bundles BundleSource, opt Options) *Loop {
@@ -385,8 +389,8 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 				obs = withFileType(obs, head)
 				obs = enrich(bundle, obs)
 				found := detection.Result{Label: detection.Internal}
-				d, claims := l.evaluate(bundle, obs, found, nil, nil)
-				return l.result(obs, found, d, "", false, nil, nil, false).holding(claims), nil
+				d, claims, in := l.evaluate(bundle, obs, found, nil, nil)
+				return l.result(obs, found, d, "", false, nil, nil, false).holding(claims).withContext(in), nil
 			}
 		}
 		return l.result(obs, detection.Result{Label: detection.Internal},
@@ -403,8 +407,8 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 	// channel, and the hard-coded Allow above would make that unreachable.
 	if obs.Channel == collector.ChannelFIM {
 		found := detection.Result{Label: detection.Internal}
-		d, claims := l.evaluate(bundle, obs, found, nil, nil)
-		return l.result(obs, found, d, "", false, nil, nil, false).holding(claims), nil
+		d, claims, in := l.evaluate(bundle, obs, found, nil, nil)
+		return l.result(obs, found, d, "", false, nil, nil, false).holding(claims).withContext(in), nil
 	}
 
 	// 2. Content, either inline or from the file.
@@ -415,9 +419,9 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 		// Record the metadata rather than dropping the observation: knowing a
 		// restricted-looking path went to a USB stick is worth something even
 		// when the bytes could not be read.
-		d, claims := l.evaluate(bundle, obs, detection.Result{Label: detection.Internal}, nil, nil)
+		d, claims, in := l.evaluate(bundle, obs, detection.Result{Label: detection.Internal}, nil, nil)
 		return l.result(obs, detection.Result{Label: detection.Internal},
-			d, "", false, nil, nil, false).holding(claims), nil
+			d, "", false, nil, nil, false).holding(claims).withContext(in), nil
 	}
 
 	// 2-. What the bytes are, before extraction turns a document into its
@@ -533,6 +537,10 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 		}
 	}
 
+	// 4c. Classification by who or what wrote the file, and the label of the
+	// file it is a copy of (PRD 1.4; context.go).
+	origin := l.classifyLifecycle(bundle, obs, hash, &found, userFloored)
+
 	// 5. Policy, with a cache keyed on what actually determines the verdict:
 	// the content hash, the bundle, and a fingerprint of everything else the
 	// evaluator is about to look at. The fingerprint is taken from the very
@@ -540,7 +548,10 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 	// matchers the way a hand-picked field list did.
 	in := l.input(bundle, obs, found, datasets, fingerprints)
 	verdict, claims := l.decide(bundle, in, hash)
-	res := l.result(obs, found, verdict, hash, true, datasets, fingerprints, userFloored).holding(claims)
+	res := l.result(obs, found, verdict, hash, true, datasets, fingerprints, userFloored).holding(claims).withContext(in)
+	res.Event.Classification.Source = origin.source
+	res.Event.Classification.RuleID = origin.ruleID
+	res.Event.Classification.InheritedFrom = origin.inheritedFrom
 	if x.NotRead {
 		res.Event.Object.DetectedType = extract.ImageNotRead
 	}
@@ -587,6 +598,10 @@ func (l *Loop) cachedDecision(bundle *policy.Bundle, in policy.Input, hash strin
 		// So does an expiring rule or policy exception.
 		if n := l.deadlines.passed(bundle, in.At); n > 0 {
 			key.overrides += "|passed:" + strconv.Itoa(n)
+		}
+		// And a time-of-day condition changes with the clock (PRD 3.2).
+		if te := bundle.TimeEpoch(in); te != "" {
+			key.overrides += "|time:" + te
 		}
 		if cached, ok := l.cache.get(key); ok {
 			return cached
@@ -733,12 +748,20 @@ func (l *Loop) read(obs collector.Observation) (content, hash string, truncated 
 // policy must not invent one, and it must not block: an agent that fails closed
 // on first boot bricks the machine it was installed to protect.
 func (l *Loop) evaluate(bundle *policy.Bundle, obs collector.Observation, found detection.Result,
-	datasets map[string]policy.DatasetHit, fingerprints map[string]policy.FingerprintHit) (policy.Decision, []string) {
+	datasets map[string]policy.DatasetHit, fingerprints map[string]policy.FingerprintHit) (policy.Decision, []string, policy.Input) {
+	in := l.input(bundle, obs, found, datasets, fingerprints)
 	if bundle == nil {
-		return policy.Decision{Verdict: policy.Log}, nil
+		return policy.Decision{Verdict: policy.Log}, nil, in
 	}
-	d, claims := l.decide(bundle, l.input(bundle, obs, found, datasets, fingerprints), "")
-	return d, claims
+	d, claims := l.decide(bundle, in, "")
+	return d, claims, in
+}
+
+// withContext records on the event the policy context the verdict was
+// decided in (PRD 3.2), for the simulator's replay.
+func (r Result) withContext(in policy.Input) Result {
+	r.Event.Context = eventContext(in)
+	return r
 }
 
 // input assembles what the evaluator sees.
@@ -755,7 +778,7 @@ func (l *Loop) input(bundle *policy.Bundle, obs collector.Observation, found det
 		user = l.opt.DefaultUser
 	}
 
-	return policy.Input{
+	in := policy.Input{
 		// Never earlier than the control plane has vouched for: a clock set
 		// back must not revive an expired allow (clock.go).
 		At:         l.decisionTime(bundle),
@@ -793,6 +816,8 @@ func (l *Loop) input(bundle *policy.Bundle, obs collector.Observation, found det
 		TrueType:      obs.Object.TrueType,
 		Disguised:     obs.Object.Disguised,
 	}
+	l.fillContext(bundle, obs, &in)
+	return in
 }
 
 // result assembles the event that goes to the spool.
