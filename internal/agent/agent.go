@@ -79,6 +79,8 @@ type Agent struct {
 	vault *quarantine.Vault
 	// appCtl is the compiled app-control list (appcontrol_glue.go).
 	appCtl appControlState
+	// fileKeys are the workspace's file keys (encrypt verdict, filekeys.go).
+	fileKeys *fileKeyStore
 	// networkObserver mirrors the heartbeat answer's designation (network.go).
 	networkObserver atomic.Bool
 	// decideTimes is how long synchronous decisions took (latency.go).
@@ -364,6 +366,7 @@ func New(opt Options) (*Agent, error) {
 		user:           user,
 		spool:          queue,
 		vault:          openVaultOrNil(opt.Config.DataDir, opt.Log),
+		fileKeys:       openFileKeysOrNil(opt.Config.DataDir, opt.Log),
 		cache:          cache,
 		ocr:            ocr.Available(),
 		// The device's approved exceptions are laid over the verified bundle
@@ -593,6 +596,8 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("wake-watch", func() { a.wakeWatch(ctx) })
 	start("network", func() { a.networkLoop(ctx) })
 	start("app-control", func() { a.appControlLoop(ctx) })
+	start("file-keys", func() { a.fileKeysLoop(ctx) })
+	start("open-socket", func() { a.openSocketLoop(ctx) })
 	if a.powerEvents != nil {
 		start("power", func() { a.powerLoop(ctx, a.powerEvents) })
 	}
@@ -726,6 +731,10 @@ func (a *Agent) handle(obs collector.Observation) {
 	// nothing happened, and the 100 MB/day uplink budget is gone.
 	if a.shouldQuarantine(result) {
 		go a.quarantineAndRecord(result, "collector")
+		return
+	}
+	if a.shouldEncrypt(result) {
+		go a.encryptAndRecord(result, "collector")
 		return
 	}
 	if !worthReporting(result) {

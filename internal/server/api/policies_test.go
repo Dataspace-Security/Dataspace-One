@@ -405,16 +405,13 @@ func listHas(list []string, v string) bool {
 	return false
 }
 
-// Encrypt is refused at save: nothing on the endpoint can encrypt a file
-// yet, and a rule promising it would read as protection that is not there.
-func TestAnEncryptVerdictIsRefused(t *testing.T) {
+// Encrypt is accepted now that the agent encrypts files with the workspace
+// key (internal/filecrypt).
+func TestAnEncryptVerdictIsAccepted(t *testing.T) {
 	f := newFixture(t)
 	rec := f.postJSON(t, "/api/v1/policies", "token-a",
 		policyWithVerdict(map[string]any{"channel": []string{"usb"}}, "encrypt"))
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("create = %d, want 400 for encrypt (body %s)", rec.Code, rec.Body)
-	}
-	if !strings.Contains(rec.Body.String(), "cannot encrypt") {
-		t.Errorf("the refusal should say why: %s", rec.Body)
+	if rec.Code != http.StatusCreated && rec.Code != http.StatusOK {
+		t.Fatalf("create = %d, want it accepted (body %s)", rec.Code, rec.Body)
 	}
 }

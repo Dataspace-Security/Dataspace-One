@@ -112,6 +112,10 @@ func (a *Agent) record(result decision.Result, what string) {
 		go a.quarantineAndRecord(result, what)
 		return
 	}
+	if a.shouldEncrypt(result) {
+		go a.encryptAndRecord(result, what)
+		return
+	}
 	if worthReporting(result) {
 		if err := a.spool.Append(result.Event); err != nil {
 			a.dropped.Add(1)

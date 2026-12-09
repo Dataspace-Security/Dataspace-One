@@ -573,6 +573,9 @@ export interface EventRow {
    *  under this id; quarantine_error says why it could not (still blocked). */
   quarantine_id?: string;
   quarantine_error?: string;
+  /** An encrypt verdict left the file at this path (".dssenc"), or could not. */
+  encrypted_as?: string;
+  encrypt_error?: string;
   risk_score: number;
   /** The arithmetic behind risk_score. A score an analyst cannot interrogate is
    *  a score they learn to ignore. */
@@ -2869,6 +2872,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify(body),
     }),
+
+  // Encrypt verdict: workspace file keys and an owner's recovery.
+  fileKeys: () =>
+    request<{ keys: { id: string; created_at: string; created_by?: string; current: boolean }[] }>("/api/v1/file-keys"),
+  rotateFileKey: () => request<{ id: string }>("/api/v1/file-keys/rotate", { method: "POST" }),
 
   // Customer organisations (0421): several workspaces grouped.
   organization: () => request<OrganizationView>("/api/v1/organization"),
@@ -6470,4 +6478,58 @@ export interface DiscoverySourceRow {
   last_read_at?: string;
   last_error?: string;
   read_count: number;
+}
+
+async function sendForBlob(
+  path: string,
+  form: FormData,
+  extraHeaders: Record<string, string>,
+): Promise<{ blob: Blob; name: string }> {
+  let response: Response;
+  try {
+    response = await fetch(path, { method: "POST", body: form, credentials: "same-origin", headers: extraHeaders });
+  } catch {
+    throw new ApiError(0, NETWORK_ERROR);
+  }
+  if (!response.ok) {
+    const text = await response.text();
+    let body: unknown;
+    try {
+      body = text ? JSON.parse(text) : undefined;
+    } catch {
+      body = undefined;
+    }
+    const b = body as { error?: string; code?: unknown } | undefined;
+    throw new ApiError(
+      response.status,
+      b?.error ?? `${response.status} ${response.statusText}`,
+      typeof b?.code === "string" ? b.code : undefined,
+      body,
+    );
+  }
+  const cd = response.headers.get("Content-Disposition") ?? "";
+  const m = /filename="?([^";]+)"?/.exec(cd);
+  return { blob: await response.blob(), name: m?.[1] ?? "recovered" };
+}
+
+/**
+ * An owner's recovery of a file the encrypt verdict encrypted (".dssenc"):
+ * sent with a reason, answered with the original file. Goes through the same
+ * hooks as every request, so a step-up is asked for and the call retried.
+ */
+export async function recoverEncryptedFile(file: Blob, reason: string): Promise<{ blob: Blob; name: string }> {
+  const form = new FormData();
+  form.append("reason", reason);
+  form.append("file", file, "file.dssenc");
+  const path = "/api/v1/encrypted-files/open";
+  try {
+    return await sendForBlob(path, form, hookHeaders());
+  } catch (err) {
+    if (!(err instanceof ApiError)) throw err;
+    for (const hook of requestHooks) {
+      const recovered = hook.recover?.(err, (extra) => sendForBlob(path, form, { ...hookHeaders(), ...extra }));
+      if (recovered) return (await recovered) as { blob: Blob; name: string };
+    }
+    throw err;
+  }
 }

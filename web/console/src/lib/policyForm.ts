@@ -82,11 +82,13 @@ export const POLICY_VERDICTS = [
   { value: "justify", label: "Justify" },
   { value: "approve", label: "Approve" },
   { value: "block", label: "Block" },
-  // Blocks like Block. No copy of the file is kept -- the endpoint stops the
-  // operation and records it, and nothing is moved to a folder. The label
-  // says that plainly rather than promise a quarantine copy.
-  { value: "quarantine", label: "Quarantine (blocks; no copy kept yet)" },
-  // No "encrypt": the agent cannot encrypt files, and the server refuses it.
+  // Blocks, then moves a local file into the device's encrypted vault, where
+  // an administrator can release or delete it (Linux; elsewhere it blocks).
+  { value: "quarantine", label: "Quarantine (blocks; on Linux also moves the file to the device vault)" },
+  // Blocks, then encrypts a local file where it is with the workspace key, so
+  // only managed devices open it (Linux; elsewhere, and for uploads, email
+  // and print, it blocks).
+  { value: "encrypt", label: "Encrypt (blocks; on Linux also encrypts the file for our devices only)" },
 ] as const;
 
 export const DETECTORS = [

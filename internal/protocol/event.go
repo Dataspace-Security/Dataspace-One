@@ -215,6 +215,10 @@ type VerdictSummary struct {
 	// not move the file (it was still blocked).
 	QuarantineID    string `json:"quarantine_id,omitempty"`
 	QuarantineError string `json:"quarantine_error,omitempty"`
+	// EncryptedAs is the path an encrypt verdict left the file at
+	// ("<name>.dssenc"); EncryptError why it could not (it was still stopped).
+	EncryptedAs  string `json:"encrypted_as,omitempty"`
+	EncryptError string `json:"encrypt_error,omitempty"`
 }
 
 type AgentInfo struct {

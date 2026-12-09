@@ -977,24 +977,19 @@ describe("the stored policy's own envelope is not reported as unsupported", () =
 // records it, and keeps no copy of the file. The editor label must keep saying
 // that. This is what stops the copy drifting back to "quarantined to a vault"
 // the way docs/AGENT_PROTOCOL.md and a stale code comment once promised.
-describe("the quarantine verdict label stays honest", () => {
+describe("the quarantine and encrypt labels stay honest", () => {
   const quarantine = POLICY_VERDICTS.find((v) => v.value === "quarantine");
+  const encrypt = POLICY_VERDICTS.find((v) => v.value === "encrypt");
 
-  it("states it blocks and keeps no copy", () => {
-    expect(
-      quarantine,
-      "the quarantine verdict must still be offered",
-    ).toBeDefined();
-    const label = quarantine!.label.toLowerCase();
-    expect(label).toContain("block");
-    expect(label).toContain("no copy");
-  });
-
-  it("does not promise a kept copy, move, or vault", () => {
-    const label = quarantine!.label.toLowerCase();
-    for (const marker of ["vault", "moved", "move the", "folder", "relocat"]) {
-      expect(label).not.toContain(marker);
+  it("say they block, and that the file is acted on only on Linux", () => {
+    for (const v of [quarantine, encrypt]) {
+      expect(v, "both verdicts must be offered").toBeDefined();
+      const label = v!.label.toLowerCase();
+      expect(label).toContain("block");
+      expect(label).toContain("on linux");
     }
+    expect(quarantine!.label.toLowerCase()).toContain("vault");
+    expect(encrypt!.label.toLowerCase()).toContain("encrypts");
   });
 });
 

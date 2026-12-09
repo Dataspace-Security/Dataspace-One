@@ -723,6 +723,8 @@ func (s *Service) validate(device tenancy.Device, ev protocol.Event, now time.Ti
 		Sanitized:         ev.Verdict.Sanitized,
 		QuarantineID:      quarantineID(ev.Verdict.QuarantineID),
 		QuarantineError:   truncate(ev.Verdict.QuarantineError, 500),
+		EncryptedAs:       truncate(ev.Verdict.EncryptedAs, 1024),
+		EncryptError:      truncate(ev.Verdict.EncryptError, 500),
 		PrintStamped:      ev.PrintStamped && channel == "print", // R9: only a print can be stamped
 		AgentVersion:      truncate(ev.Agent.Version, 64),
 		BundleVersion:     max(0, ev.Agent.BundleVersion),
