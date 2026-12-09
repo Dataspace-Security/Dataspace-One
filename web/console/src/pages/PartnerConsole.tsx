@@ -127,7 +127,12 @@ export function PartnerConsole({
               <tbody>
                 {rows.map((c) => (
                   <tr key={c.id} className="border-t">
-                    <td>{c.name}</td>
+                    <td>
+                      {c.name}
+                      {c.organization && c.organization !== c.name && (
+                        <div className="text-xs text-muted-foreground">{c.organization}</div>
+                      )}
+                    </td>
                     {c.unavailable ? (
                       <td colSpan={5} className="text-muted-foreground">
                         Numbers unavailable right now

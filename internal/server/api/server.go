@@ -943,6 +943,11 @@ func (s *Server) routes() {
 	// Any role: it is a fact about the person, resolved by email, and every
 	// number on it is computed inside the tenant it describes.
 	s.mux.Handle("GET /api/v1/workspaces", s.authenticated(s.handleListWorkspaces))
+	s.mux.Handle("GET /api/v1/organization", s.authenticated(s.handleGetOrganization))
+	s.mux.Handle("POST /api/v1/organization", s.authenticated(s.handleCreateOrganization))
+	s.mux.Handle("PUT /api/v1/organization", s.authenticated(s.handleRenameOrganization))
+	s.mux.Handle("POST /api/v1/organization/workspaces", s.authenticated(s.handleAttachWorkspace))
+	s.mux.Handle("DELETE /api/v1/organization/workspaces/{slug}", s.authenticated(s.handleDetachWorkspace))
 	s.mux.Handle("POST /api/v1/workspaces/{slug}/switch", s.authenticated(s.handleSwitchWorkspace))
 	s.mux.Handle("PUT /api/v1/devices/{id}/ring", s.authenticated(s.handlePinDeviceRing))
 	s.mux.Handle("DELETE /api/v1/devices/{id}/ring", s.authenticated(s.handleUnpinDeviceRing))
