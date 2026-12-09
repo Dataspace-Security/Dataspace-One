@@ -100,6 +100,8 @@ func (s *Server) patchFail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, r, http.StatusBadRequest, patchErrText(err))
 	case errors.Is(err, patchsvc.ErrForbidden):
 		writeError(w, r, http.StatusForbidden, patchErrText(err))
+	case errors.Is(err, patchsvc.ErrUnavailable):
+		writeError(w, r, http.StatusBadGateway, patchErrText(err))
 	case errors.Is(err, patchsvc.ErrObjectsNotConfigured):
 		writeError(w, r, http.StatusServiceUnavailable, "patch content store not configured")
 	case errors.Is(err, objstore.ErrUnknownRegion):

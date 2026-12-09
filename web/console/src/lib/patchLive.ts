@@ -144,6 +144,8 @@ export interface KEVImport {
   sha256: string;
   imported_by: string;
   imported_at: string;
+  /** "upload" (a file an administrator gave) or "cisa" (fetched from cisa.gov). */
+  source?: "upload" | "cisa";
 }
 
 export interface PatchUpdates {
@@ -316,6 +318,7 @@ export const patchLiveApi = {
         body: text,
       }),
     ),
+  fetchKEV: () => request<KEVImport>("/api/v1/patch/kev/fetch", { method: "POST" }),
   importKEV: (file: Blob) =>
     file
       .text()

@@ -28,6 +28,8 @@ var (
 	ErrConflict  = errors.New("patch: conflict")
 	ErrInvalid   = errors.New("patch: invalid")
 	ErrForbidden = errors.New("patch: forbidden")
+	// ErrUnavailable: an outside source (CISA) could not be reached.
+	ErrUnavailable = errors.New("patch: unavailable")
 )
 
 // errf wraps a sentinel with detail so callers can errors.Is() it.

@@ -56,6 +56,7 @@ func (s *Server) patchLiveRoutes() {
 	s.mux.Handle("POST /api/v1/patch/deployments/{id}/pull", s.authenticated(s.handlePatchPull))
 	s.mux.Handle("GET /api/v1/patch/kev", s.authenticated(s.handleGetPatchKEV))
 	s.mux.Handle("POST /api/v1/patch/kev", s.authenticated(s.handleImportPatchKEV))
+	s.mux.Handle("POST /api/v1/patch/kev/fetch", s.authenticated(s.handleFetchPatchKEV))
 	s.mux.Handle("POST /api/v1/patch/cve-scores", s.authenticated(s.handleImportCVEScores))
 	s.mux.Handle("GET /api/v1/patch/rules", s.authenticated(s.handleListPatchRules))
 	s.mux.Handle("POST /api/v1/patch/rules", s.authenticated(s.handleCreatePatchRule))
@@ -383,7 +384,24 @@ func (s *Server) handleImportPatchKEV(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "reading the KEV file failed")
 		return
 	}
-	imp, err := s.patch.ImportKEV(r.Context(), p.TenantID, patchActor(p.Email), raw)
+	imp, err := s.patch.ImportKEVFrom(r.Context(), p.TenantID, patchActor(p.Email), raw,
+		patchsvc.KEVSourceUpload, r.URL.Query().Get("force") == "1")
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusCreated, imp)
+}
+
+// handleFetchPatchKEV has the server fetch the KEV catalogue from cisa.gov
+// over verified TLS and import it, recording the source. ?force=1 accepts a
+// catalogue much smaller than the last.
+func (s *Server) handleFetchPatchKEV(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.patchWriter(w, r, rbac.PatchIntake)
+	if !ok {
+		return
+	}
+	imp, err := s.patch.FetchKEV(r.Context(), p.TenantID, patchActor(p.Email), r.URL.Query().Get("force") == "1")
 	if err != nil {
 		s.patchFail(w, r, err)
 		return
