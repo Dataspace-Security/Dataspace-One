@@ -60,6 +60,13 @@ const EMPTY_RULE: RuleInput = {
   speed: "standard",
 };
 
+function splitList(v: string): string[] {
+  return v
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s, i, all) => s !== "" || i === all.length - 1);
+}
+
 function toggle(list: string[], v: string): string[] {
   return list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
 }
@@ -205,6 +212,84 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
               }
             />
             Only patches that fix a known-exploited (KEV) CVE
+          </label>
+          <div className="field">
+            <label htmlFor="rule-vendors">Vendors (comma separated, empty for any)</label>
+            <Input
+              id="rule-vendors"
+              value={(draft.vendors ?? []).join(", ")}
+              onChange={(e) =>
+                setDraft({ ...draft, vendors: splitList(e.target.value) })
+              }
+            />
+          </div>
+          <div className="field">
+            <label htmlFor="rule-products">Products, as in the patch title (comma separated)</label>
+            <Input
+              id="rule-products"
+              value={(draft.products ?? []).join(", ")}
+              onChange={(e) =>
+                setDraft({ ...draft, products: splitList(e.target.value) })
+              }
+            />
+          </div>
+          <div className="flex flex-wrap gap-3">
+            <div className="field">
+              <label htmlFor="rule-vmin">Lowest version</label>
+              <Input
+                id="rule-vmin"
+                value={draft.version_min ?? ""}
+                onChange={(e) => setDraft({ ...draft, version_min: e.target.value })}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="rule-vmax">Highest version</label>
+              <Input
+                id="rule-vmax"
+                value={draft.version_max ?? ""}
+                onChange={(e) => setDraft({ ...draft, version_max: e.target.value })}
+              />
+            </div>
+          </div>
+          <div className="field">
+            <label htmlFor="rule-trigger">When</label>
+            <select
+              id="rule-trigger"
+              className="h-9 rounded-md border border-border bg-background px-2"
+              value={draft.trigger ?? "arrival"}
+              onChange={(e) =>
+                setDraft({ ...draft, trigger: e.target.value as "arrival" | "patch_tuesday" })
+              }
+            >
+              <option value="arrival">A set time after the patch arrives</option>
+              <option value="patch_tuesday">On Patch Tuesday (the second Tuesday), plus days</option>
+            </select>
+          </div>
+          {draft.trigger === "patch_tuesday" ? (
+            <div className="field">
+              <label htmlFor="rule-pt-offset">Days after Patch Tuesday</label>
+              <Input
+                id="rule-pt-offset"
+                type="number"
+                className={NUM}
+                min={0}
+                max={27}
+                value={draft.patch_tuesday_offset_days ?? 0}
+                onChange={(e) =>
+                  setDraft({ ...draft, patch_tuesday_offset_days: Number(e.target.value) })
+                }
+              />
+            </div>
+          ) : null}
+          <label className="checkbox">
+            <input
+              type="checkbox"
+              checked={draft.kev_fast_track ?? false}
+              onChange={(e) =>
+                setDraft({ ...draft, kev_fast_track: e.target.checked })
+              }
+            />
+            Fast-track known-exploited fixes: no wait, emergency speed
           </label>
           <div className="field">
             <label htmlFor="rule-delay">
