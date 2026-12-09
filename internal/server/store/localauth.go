@@ -7,7 +7,9 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -201,7 +203,7 @@ func (db *DB) CreateRecoveryCodes(ctx context.Context, tenantID, userID uuid.UUI
 			return nil, fmt.Errorf("store: generate recovery code: %w", err)
 		}
 		codes[i] = code
-		hash := sha256.Sum256([]byte(code))
+		hash := sha256.Sum256([]byte(normalizeRecoveryCode(code)))
 		hashes[i] = hash[:]
 	}
 
@@ -227,7 +229,7 @@ func (db *DB) CreateRecoveryCodes(ctx context.Context, tenantID, userID uuid.UUI
 
 // VerifyRecoveryCode checks a recovery code and marks it used if valid.
 func (db *DB) VerifyRecoveryCode(ctx context.Context, tenantID, userID uuid.UUID, code string) (bool, error) {
-	hash := sha256.Sum256([]byte(code))
+	hash := sha256.Sum256([]byte(normalizeRecoveryCode(code)))
 	found := false
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var id uuid.UUID
@@ -271,21 +273,41 @@ func (db *DB) HasRecoveryCode(ctx context.Context, tenantID, userID uuid.UUID) (
 	return exists, nil
 }
 
-// generateRecoveryCode returns an 8-character alphanumeric code (no ambiguous
-// chars) from the operating system's secure random source. It was drawn from
-// math/rand seeded with the clock, so anyone who knew roughly when codes were
-// made could reproduce them. 32 symbols divide 256 evenly, so taking each byte
-// modulo 32 is unbiased.
+// recoveryCodeLen is 16 symbols from a 32-symbol alphabet: 80 bits, beyond
+// offline brute force even of the fast hash they are stored under. (Codes were
+// 8 symbols, 40 bits, until 2026-12-09; those still verify.)
+const recoveryCodeLen = 16
+
+// generateRecoveryCode returns a code from the operating system's secure
+// random source, grouped in fours for reading: "ABCD-EFGH-JKLM-NPQR". It was
+// drawn from math/rand seeded with the clock, so anyone who knew roughly when
+// codes were made could reproduce them. 32 symbols divide 256 evenly, so
+// taking each byte modulo 32 is unbiased.
 func generateRecoveryCode() (string, error) {
 	const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-	b := make([]byte, 8)
+	b := make([]byte, recoveryCodeLen)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
+	var out strings.Builder
 	for i := range b {
-		b[i] = chars[int(b[i])%len(chars)]
+		if i > 0 && i%4 == 0 {
+			out.WriteByte('-')
+		}
+		out.WriteByte(chars[int(b[i])%len(chars)])
 	}
-	return string(b), nil
+	return out.String(), nil
+}
+
+// normalizeRecoveryCode is the form a code is hashed in: upper case, without
+// the spaces and hyphens people type or paste with it.
+func normalizeRecoveryCode(code string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '-' || r == ' ' || r == '\t' {
+			return -1
+		}
+		return unicode.ToUpper(r)
+	}, strings.TrimSpace(code))
 }
 
 // HashRecoveryCode returns the SHA-256 hash of a recovery code.
