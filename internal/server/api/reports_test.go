@@ -513,3 +513,18 @@ func TestDueReportScheduleRunsOnceOnThePass(t *testing.T) {
 		t.Errorf("files = %d, next run %v, last error %q; want one file and a future run", files, next, lastErr)
 	}
 }
+
+// A report link served beside the console reaches the API, not the page
+// shell (console.go's apiPrefixes).
+func TestReportLinksReachTheAPIBesideTheConsole(t *testing.T) {
+	console, err := api.ConsoleHandler(consoleDir(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	apiHit := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusTeapot) })
+	rec := httptest.NewRecorder()
+	api.WithConsole(apiHit, console).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/public/reports/abc", nil))
+	if rec.Code != http.StatusTeapot {
+		t.Errorf("a report link went to the console (%d), not the API", rec.Code)
+	}
+}
