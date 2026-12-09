@@ -501,6 +501,16 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "Read vector index names. Does not read vectors or embedded text.",
       },
       {
+        // PRD 2.7 and 1.1. Every role: the findings are inventory, readable
+        // like the data map; adding connectors and acting is Owner/Admin
+        // on the page itself.
+        to: "/settings/connectors",
+        label: "Cloud and database connectors",
+        icon: Cloud,
+        group: "Integrations",
+        hint: "Inspect Microsoft 365, Google Drive, Dropbox, Box and database tables for sensitive data, after the fact.",
+      },
+      {
         to: "/settings/saas",
         label: "Cloud locations",
         icon: Cloud,

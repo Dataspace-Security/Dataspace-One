@@ -42,6 +42,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/remote"
 
+	"github.com/dataspace-security/dssone/internal/server/connectors"
 	"github.com/dataspace-security/dssone/internal/server/oidc"
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
 	"github.com/dataspace-security/dssone/internal/server/people"
@@ -125,6 +126,10 @@ type Server struct {
 	// workspace routes. Never nil: New builds one from the store and the
 	// mailer when none is given, so handlers call it unguarded.
 	notify *notify.Service
+	// connectors is the cloud and database connector service (PRD 2.7,
+	// 1.1): connector records, tests and remediation. Its worker runs from
+	// main.go.
+	connectors *connectors.Service
 	// cloudReader reads discovery sources (PRD 33); nil uses the providers'
 	// real hosts. Tests set it through SetCloudReader.
 	cloudReader *cloud.Reader
@@ -345,6 +350,10 @@ type Options struct {
 	// allowed private addresses would turn a forgotten wire-up into an SSRF.
 	SIEMReach siem.Reach
 	SIEMHost  string
+	// Connectors is the cloud and database connector service; nil builds
+	// one over the same store, sealer and mailer with SIEMReach as its
+	// address policy. main.go passes the one its worker uses.
+	Connectors *connectors.Service
 	// AgentURL is the address endpoints are told to reach -- the public name of
 	// the agent mTLS listener, which is not derivable from its bind address
 	// behind NAT, a load balancer, or a split-horizon DNS.
@@ -518,6 +527,11 @@ func New(db *store.DB, opt Options) *Server {
 			DB: db, Sealer: opt.Sealer, Reach: opt.SIEMReach, Notify: s.notify, Webhooks: opt.Webhooks,
 			Mailer: opt.Mailer, BaseURL: opt.ConsoleURL, Log: log,
 		})
+	}
+	s.connectors = opt.Connectors
+	if s.connectors == nil {
+		s.connectors = &connectors.Service{DB: db, Sealer: opt.Sealer, Mail: opt.Mailer,
+			Env: &connectors.Env{Reach: opt.SIEMReach}}
 	}
 	s.changes = changeapproval.New(db, changeapproval.Options{Webhooks: opt.Webhooks, Log: log})
 	s.registerChangeExecutors()
@@ -778,6 +792,16 @@ func (s *Server) routes() {
 	s.mux.Handle("PUT /api/v1/vectors", s.authenticated(s.handlePutVectors))
 	s.mux.Handle("DELETE /api/v1/vectors", s.authenticated(s.handleDeleteVectors))
 	s.mux.Handle("POST /api/v1/vectors/read", s.authenticated(s.handleReadVectors))
+	// Cloud and database connectors (PRD 2.7 and 1.1), connectors.go.
+	s.mux.Handle("GET /api/v1/connectors", s.authenticated(s.handleListConnectors))
+	s.mux.Handle("POST /api/v1/connectors", s.authenticated(s.handleCreateConnector))
+	s.mux.Handle("PUT /api/v1/connectors/{id}", s.authenticated(s.handleUpdateConnector))
+	s.mux.Handle("DELETE /api/v1/connectors/{id}", s.authenticated(s.handleDeleteConnector))
+	s.mux.Handle("POST /api/v1/connectors/{id}/test", s.authenticated(s.handleTestConnector))
+	s.mux.Handle("POST /api/v1/connectors/{id}/sync", s.authenticated(s.handleSyncConnector))
+	s.mux.Handle("GET /api/v1/connectors/{id}/actions", s.authenticated(s.handleConnectorActions))
+	s.mux.Handle("GET /api/v1/connectors/findings", s.authenticated(s.handleConnectorFindings))
+	s.mux.Handle("POST /api/v1/connectors/findings/{id}/actions", s.authenticated(s.handleConnectorRemediate))
 	s.mux.Handle("GET /api/v1/saas", s.authenticated(s.handleGetSaaS))
 	s.mux.Handle("PUT /api/v1/saas", s.authenticated(s.handlePutSaaS))
 	s.mux.Handle("DELETE /api/v1/saas", s.authenticated(s.handleDeleteSaaS))

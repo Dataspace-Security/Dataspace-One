@@ -388,6 +388,13 @@ func (s *Server) handleCreateCleanupTasks(w http.ResponseWriter, r *http.Request
 	var tasks []store.CleanupTask
 	created, notified, unmatched := 0, 0, 0
 	for _, f := range findings {
+		// A clean-up task is carried out by an endpoint agent on its own
+		// disk. A connector's finding is remediated through its provider
+		// instead (/api/v1/connectors/findings/{id}/actions).
+		if f.Source == "connector" {
+			writeError(w, r, http.StatusBadRequest, "a cloud or database finding is remediated from its connector, not by a clean-up task")
+			return
+		}
 		t, isNew, err := s.automation.CreateCleanupTask(r.Context(), p.TenantID, f, req.Action, &p.UserID, req.Notify)
 		if err != nil {
 			s.fail(w, r, err)

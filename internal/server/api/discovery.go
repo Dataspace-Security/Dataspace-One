@@ -43,6 +43,13 @@ func (s *Server) handleListFindings(w http.ResponseWriter, r *http.Request) {
 	filter := store.FindingFilter{
 		Label:   r.URL.Query().Get("label"),
 		Dataset: r.URL.Query().Get("dataset"),
+		// endpoint (agents' scans) or connector (cloud and database
+		// connectors); empty is both.
+		Source: r.URL.Query().Get("source"),
+	}
+	if filter.Source != "" && filter.Source != "endpoint" && filter.Source != "connector" {
+		writeError(w, r, http.StatusBadRequest, "source must be endpoint or connector")
+		return
 	}
 	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil {
 		filter.Limit = n
