@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { trueTypeSentence } from "../lib/policyForm";
 import {
   Link,
   useLocation,
@@ -1404,6 +1405,20 @@ function RawEvents({ incidentId }: { incidentId: string }) {
                 title={e.object_path}
               >
                 {e.object_path ? shortPath(e.object_path, 60) : "—"}
+                {e.true_type ? (
+                  <span
+                    className={
+                      e.disguised
+                        ? "text-tone-danger-fg"
+                        : "text-muted-foreground"
+                    }
+                    title={trueTypeSentence(e.true_type, e.disguised)}
+                  >
+                    {" "}
+                    · {e.disguised ? "disguised " : ""}
+                    {e.true_type}
+                  </span>
+                ) : null}
                 {e.object_size ? (
                   <span className="text-muted-foreground">
                     {" "}

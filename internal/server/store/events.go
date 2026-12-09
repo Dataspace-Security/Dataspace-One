@@ -34,6 +34,10 @@ type IncomingEvent struct {
 	ObjectSize   int64
 	ObjectSHA256 string
 	DetectedType string
+	// TrueType and Disguised: what the file's bytes show it to be, and
+	// whether its name claims otherwise (PRD 37, 0440).
+	TrueType  string
+	Disguised bool
 
 	DestinationKind   string
 	DestinationDetail string
@@ -194,13 +198,14 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 				datasets, justification, justification_declined,
 				destination_vid, destination_pid, approved, user_applied, fingerprints,
 				redacted, sanitized, bundle_version, unverified_mailbox, destination_account,
-				answered_by_timeout, print_stamped, quarantine_id, quarantine_error, encrypted_as, encrypt_error)
+				answered_by_timeout, print_stamped, quarantine_id, quarantine_error, encrypted_as, encrypt_error,
+				true_type, disguised)
 			values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
 			        $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31, $32,
 			        $33, $34,
 			        coalesce(nullif($35::bigint, 0),
 			                 (select nullif(bundle_version, 0) from devices where id = $4)),
-			        $36, $37, $38, $39, $40, $41, $42, $43)
+			        $36, $37, $38, $39, $40, $41, $42, $43, $44, $45)
 			on conflict (tenant_id, event_id, occurred_at) do nothing
 			returning id, coalesce(bundle_version, 0)`,
 			eventUUID, tenantID, ev.EventID, ev.DeviceID, ev.OccurredAt, ev.Channel, ev.Operation,
@@ -215,6 +220,7 @@ func (db *DB) IngestEvent(ctx context.Context, tenantID uuid.UUID, ev IncomingEv
 			nullable(ev.UnverifiedMailbox), nullable(ev.DestinationAccount),
 			ev.AnsweredByTimeout, ev.PrintStamped, nullable(ev.QuarantineID), nullable(ev.QuarantineError),
 			nullable(ev.EncryptedAs), nullable(ev.EncryptError),
+			nullable(ev.TrueType), ev.Disguised,
 		).Scan(&res.EventUUID, &ev.BundleVersion)
 
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -430,6 +436,10 @@ type Event struct {
 	// DetectedType is set when the file was not read. The only value the
 	// agent writes is extract.ImageNotRead. Empty for a file that was read.
 	DetectedType string `json:"detected_type,omitempty"`
+	// TrueType is what the file's bytes show it to be, whatever its name;
+	// Disguised says the name claims a different type (PRD 37).
+	TrueType  string `json:"true_type,omitempty"`
+	Disguised bool   `json:"disguised,omitempty"`
 	// Redacted and Sanitized say whether a redact_content or
 	// sanitize_attachment action actually rewrote the content that left the
 	// endpoint, not merely that the policy asked for it -- see
@@ -575,7 +585,8 @@ const eventColumns = `id, event_id, device_id, incident_id, occurred_at, receive
 	       coalesce(object_size, 0), policy_version,
 	       answered_by_timeout, coalesce(detected_type, ''), print_stamped,
 	       coalesce(quarantine_id, ''), coalesce(quarantine_error, ''),
-	       coalesce(encrypted_as, ''), coalesce(encrypt_error, '')`
+	       coalesce(encrypted_as, ''), coalesce(encrypt_error, ''),
+	       coalesce(true_type, ''), disguised`
 
 func scanEvent(rows pgx.Row) (Event, error) {
 	var e Event
@@ -588,7 +599,7 @@ func scanEvent(rows pgx.Row) (Event, error) {
 		&e.Fingerprints, &e.Redacted, &e.Sanitized, &e.PolicyID,
 		&e.DeviceGroupID, &e.UnverifiedMailbox, &e.DestinationAccount, &e.ObjectSize, &e.PolicyVersion,
 		&e.AnsweredByTimeout, &e.DetectedType, &e.PrintStamped, &e.QuarantineID, &e.QuarantineError,
-		&e.EncryptedAs, &e.EncryptError)
+		&e.EncryptedAs, &e.EncryptError, &e.TrueType, &e.Disguised)
 	return e, err
 }
 

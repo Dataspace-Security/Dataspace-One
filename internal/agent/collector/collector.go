@@ -132,6 +132,13 @@ type Object struct {
 	// operating system recorded them (internal/agent/origin). Filled by the
 	// decision loop when it evaluates a file on disk.
 	SourceDomains []string
+	// TrueType is what the file's bytes show it to be (extract.TrueType),
+	// and Disguised whether its name claims something else; nil when that
+	// could not be decided. Filled by the decision loop from the bytes it
+	// reads, never by a collector: a collector's word about a file's type
+	// would be the name again.
+	TrueType  string
+	Disguised *bool
 }
 
 type Destination struct {

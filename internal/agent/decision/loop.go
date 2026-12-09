@@ -344,6 +344,20 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (Result, error) {
 	// 1. Cheap filters, before anything is read from disk.
 	if l.shouldSkip(obs) {
+		// A file skipped for having nothing worth reading (an .exe, a
+		// video) is exactly what a true-type rule is about: "no programs to
+		// USB" must see the program. When a policy asks, the first bytes are
+		// read -- the type, never the content -- and policy decides on that.
+		if bundle.NamesFile() && obs.Object.Path != "" && obs.Operation != collector.OpDelete &&
+			obs.Operation != collector.OpWrite && len(obs.Inline) == 0 {
+			if head, ok := readHead(obs.Object.Path); ok {
+				obs = withFileType(obs, head)
+				obs = enrich(bundle, obs)
+				found := detection.Result{Label: detection.Internal}
+				d, claims := l.evaluate(bundle, obs, found, nil, nil)
+				return l.result(obs, found, d, "", false, nil, nil, false).holding(claims), nil
+			}
+		}
 		return l.result(obs, detection.Result{Label: detection.Internal},
 			policy.Decision{Verdict: policy.Allow}, "", false, nil, nil, false), nil
 	}
@@ -374,6 +388,10 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 		return l.result(obs, detection.Result{Label: detection.Internal},
 			d, "", false, nil, nil, false).holding(claims), nil
 	}
+
+	// 2-. What the bytes are, before extraction turns a document into its
+	// text: the true type and whether the name disguises it (PRD 37).
+	obs = withFileType(obs, []byte(content))
 
 	// 2a. A document or an archive is read for its text: a spreadsheet is
 	// deflated XML, and scanned as bytes it hides every number in it.
@@ -736,6 +754,8 @@ func (l *Loop) input(bundle *policy.Bundle, obs collector.Observation, found det
 		Datasets:      datasets,
 		Fingerprints:  fingerprints,
 		SourceDomains: obs.Object.SourceDomains,
+		TrueType:      obs.Object.TrueType,
+		Disguised:     obs.Object.Disguised,
 	}
 }
 
@@ -847,9 +867,11 @@ func (l *Loop) result(obs collector.Observation, found detection.Result,
 				Process: obs.Actor.Process,
 			},
 			Object: protocol.Object{
-				Path:   obs.Object.Path,
-				Size:   obs.Object.Size,
-				SHA256: hash,
+				Path:      obs.Object.Path,
+				Size:      obs.Object.Size,
+				SHA256:    hash,
+				TrueType:  obs.Object.TrueType,
+				Disguised: obs.Object.Disguised != nil && *obs.Object.Disguised,
 			},
 			Destination: protocol.Destination{
 				Kind: obs.Destination.Kind,

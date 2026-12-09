@@ -64,7 +64,7 @@ func (db *DB) ReplayEvents(ctx context.Context, tenantID uuid.UUID, since time.T
 			       coalesce(e.destination_detail, ''), e.verdict,
 			       coalesce(e.actor_process, ''),
 			       coalesce(e.destination_vid, ''), coalesce(e.destination_pid, ''),
-			       coalesce(d.os, '')
+			       coalesce(d.os, ''), coalesce(e.true_type, ''), e.disguised
 			from events e
 			join devices d on d.tenant_id = e.tenant_id and d.id = e.device_id
 			where e.occurred_at >= $1
@@ -89,10 +89,12 @@ func (db *DB) ReplayEvents(ctx context.Context, tenantID uuid.UUID, since time.T
 				destVID    string
 				destPID    string
 				deviceOS   string
+				trueType   string
+				disguised  bool
 			)
 			if err := rows.Scan(&ev.EventID, &ev.OccurredAt, &ev.DeviceID, &ev.ObjectPath,
 				&user, &channel, &operation, &label, &rawMatches, &destKind, &destDetail,
-				&ev.Actual, &process, &destVID, &destPID, &deviceOS); err != nil {
+				&ev.Actual, &process, &destVID, &destPID, &deviceOS, &trueType, &disguised); err != nil {
 				return err
 			}
 
@@ -127,6 +129,8 @@ func (db *DB) ReplayEvents(ctx context.Context, tenantID uuid.UUID, since time.T
 				// worse than none: it is the tool an administrator uses to
 				// decide whether a blocking rule is safe to turn on.
 				Destination: destinationFor(destKind, destDetail, destVID, destPID),
+				TrueType:    trueType,
+				Disguised:   replayDisguised(trueType, disguised),
 			}
 			out = append(out, ev)
 		}
@@ -136,6 +140,16 @@ func (db *DB) ReplayEvents(ctx context.Context, tenantID uuid.UUID, since time.T
 		return nil, fmt.Errorf("store: replay events: %w", err)
 	}
 	return out, nil
+}
+
+// replayDisguised is the stored disguised flag as evaluator input. The agent
+// decides it only once it has named a type, so a row with no type was never
+// decided -- nil, as on the endpoint -- and a row with one says yes or no.
+func replayDisguised(trueType string, disguised bool) *bool {
+	if trueType == "" {
+		return nil
+	}
+	return &disguised
 }
 
 // destinationFor reconstitutes a stored destination into evaluator input.

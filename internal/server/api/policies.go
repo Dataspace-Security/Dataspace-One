@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/collector"
+	"github.com/dataspace-security/dssone/internal/extract"
 	"github.com/dataspace-security/dssone/internal/policy"
 	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/simulate"
@@ -75,6 +76,9 @@ func (r policyRequest) validate() error {
 		return errors.New("the match condition is empty, so this policy could never fire")
 	}
 	if err := conditionBeforeFailsSafe(r.Document.Match, r.Document.Action.Verdict); err != nil {
+		return err
+	}
+	if err := conditionFileFailsSafe(r.Document.Match, r.Document.Action.Verdict); err != nil {
 		return err
 	}
 	switch r.Document.Action.CaptureEvidence {
@@ -495,7 +499,47 @@ func conditionIsEmpty(c policy.Condition) bool {
 	return len(c.Channel) == 0 && len(c.Operation) == 0 &&
 		conditionDataEmpty(c.Data) && conditionSubjectEmpty(c.Subject) &&
 		conditionDeviceEmpty(c.Device) && conditionDestinationEmpty(c.Destination) &&
-		conditionApplicationEmpty(c.Application) && conditionBeforeEmpty(c.Before)
+		conditionApplicationEmpty(c.Application) && conditionBeforeEmpty(c.Before) &&
+		conditionFileEmpty(c.File)
+}
+
+// conditionFileEmpty: a file selector with no type and no disguised flag
+// matches nothing (policy.FileSel.matches).
+func conditionFileEmpty(f *policy.FileSel) bool {
+	return f == nil || (len(f.TrueTypes) == 0 && f.Disguised == nil)
+}
+
+// conditionFileFailsSafe refuses a file selector that an agent predating it
+// would turn into a hole. Such an agent decodes file:{...} as an empty
+// condition, which matches nothing: harmless for a restricting rule that
+// needs it (the rule waits for the upgrade), but under an odd number of nots
+// in an allow it reads as "matches everything", and the allow then waives
+// every stricter rule on those devices. The same reasoning as "before", and
+// only the one direction that fails open is refused.
+func conditionFileFailsSafe(c policy.Condition, verdict policy.Verdict) error {
+	if verdict != policy.Allow || !fileUnderNot(c, true) {
+		return nil
+	}
+	return errors.New("match: this allow depends on a file condition being false (it sits under " +
+		"a not). An agent too old to read file conditions treats it as matching nothing, so there " +
+		"the allow would apply to every file. Name the file types the allow is for instead")
+}
+
+func fileUnderNot(c policy.Condition, positive bool) bool {
+	if c.File != nil && !positive {
+		return true
+	}
+	for _, sub := range c.All {
+		if fileUnderNot(sub, positive) {
+			return true
+		}
+	}
+	for _, sub := range c.Any {
+		if fileUnderNot(sub, positive) {
+			return true
+		}
+	}
+	return c.Not != nil && fileUnderNot(*c.Not, !positive)
 }
 
 // conditionBeforeFailsSafe refuses a "before" that an agent predating it
@@ -643,6 +687,9 @@ func conditionSingleFieldPerNode(c policy.Condition) error {
 	if !conditionBeforeEmpty(c.Before) {
 		set++
 	}
+	if !conditionFileEmpty(c.File) {
+		set++
+	}
 	if set > 1 {
 		var names []string
 		if len(c.All) > 0 {
@@ -677,6 +724,9 @@ func conditionSingleFieldPerNode(c policy.Condition) error {
 		}
 		if !conditionBeforeEmpty(c.Before) {
 			names = append(names, "before")
+		}
+		if !conditionFileEmpty(c.File) {
+			names = append(names, "file")
 		}
 		return fmt.Errorf("match: one condition node says one thing, but this one says %s at "+
 			"the same time -- only %s would be enforced and the rest silently dropped. Say each "+
@@ -739,6 +789,10 @@ func conditionNoEmptyLeaves(c policy.Condition) error {
 	if c.Before != nil && conditionBeforeEmpty(c.Before) {
 		return fmt.Errorf("match: before names no time, so it matches nothing; give an " +
 			"RFC 3339 time, or leave it out")
+	}
+	if c.File != nil && conditionFileEmpty(c.File) {
+		return fmt.Errorf("match: file names no type and does not say disguised, so it matches " +
+			"nothing; name the types in file.true_type or set file.disguised")
 	}
 	if c.Data != nil && conditionDataEmpty(c.Data) {
 		return fmt.Errorf("match: data names no detector, label, dataset or fingerprint, so it " +
@@ -1433,6 +1487,17 @@ func conditionNamesKnownVocabulary(c policy.Condition) error {
 			return fmt.Errorf("operation: %q is not an operation the collector reports, so "+
 				"the rule could never fire; the operations are %s",
 				op, strings.Join(operationNames(), ", "))
+		}
+	}
+	if c.File != nil {
+		for _, t := range c.File.TrueTypes {
+			// Lower-case only, the way the agent names them: containsFold
+			// would forgive "XLSX", but the stored rule should read the
+			// same as the incident it produces.
+			if !extract.KnownTrueType(t) {
+				return fmt.Errorf("file.true_type: %q is not a type the agent recognises, so the "+
+					"rule could never fire; the types are %s", t, strings.Join(extract.TrueTypes, ", "))
+			}
 		}
 	}
 	if c.Destination != nil {
