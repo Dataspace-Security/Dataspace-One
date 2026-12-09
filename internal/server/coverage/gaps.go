@@ -23,6 +23,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agentversion"
 	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
@@ -81,6 +82,11 @@ const (
 	// identity (0407, PRD 32). Informational, for a week: worth knowing when
 	// a fleet grows by a pool overnight, not a problem.
 	GapCloned = "cloned"
+	// The agent is older than the minimum supported version -- the
+	// platform's or the tenant's, whichever is newer (0471). It is told on
+	// every heartbeat to update; until it does it may lack fixes the
+	// rest of the fleet has.
+	GapUnsupportedAgent = "unsupported_agent"
 )
 
 // clonedWindow is how long GapCloned is shown after the split.
@@ -183,7 +189,7 @@ const SeverityInfo = "info"
 
 // Kinds lists every gap kind in the order they are shown.
 var Kinds = []string{
-	GapSilent, GapMissedCheckins, GapIdentityCopied, GapNoPolicies, GapCannotBlock, GapPlatformCannotBlock,
+	GapSilent, GapMissedCheckins, GapUnsupportedAgent, GapIdentityCopied, GapNoPolicies, GapCannotBlock, GapPlatformCannotBlock,
 	GapInsecure, GapContentRejected, GapUncheckedActivity, GapSlowDecisions, GapExtension, GapUserMode, GapOCRUnavailable, GapCloned,
 }
 
@@ -221,6 +227,9 @@ type Options struct {
 	// GapNoPolicies gap. Left nil (the gap tests, the sweep's old callers)
 	// the fact is not derived, so no policy-based gap is invented.
 	HasPolicy func(d store.DeviceCoverage) bool
+	// MinAgentVersion is the minimum supported agent version in effect for
+	// the tenant (agentversion.EffectiveMinimum); "" for none.
+	MinAgentVersion string
 }
 
 // DefaultOptions is the derivation for a tenant that has not chosen.
@@ -234,7 +243,26 @@ func OptionsFor(s store.CoverageSettings) Options {
 	if h <= 0 {
 		h = store.DefaultSilentHours
 	}
-	return Options{SilentAfter: time.Duration(h) * time.Hour}
+	return Options{SilentAfter: time.Duration(h) * time.Hour,
+		MinAgentVersion: agentversion.EffectiveMinimum(agentversion.PlatformMinimum(), s.MinAgentVersion)}
+}
+
+// unsupportedAgentGap is GapUnsupportedAgent for a device below the minimum,
+// or nil.
+func unsupportedAgentGap(d store.DeviceCoverage, minimum string) *Gap {
+	if !agentversion.Unsupported(d.AgentVersion, minimum) {
+		return nil
+	}
+	running := d.AgentVersion
+	if running == "" {
+		running = "an unreported version"
+	}
+	return &Gap{
+		Kind: GapUnsupportedAgent, Severity: "critical",
+		Title:  fmt.Sprintf("Unsupported agent (%s, minimum %s)", running, minimum),
+		Detail: "This agent is older than the minimum supported version. It keeps enforcing its policy, but it may be missing fixes and protections the rest of the fleet has, and it is being told to update on every check-in.",
+		Fix:    "Make sure an agent update at or above the minimum is released to this device's ring (Settings > Agent updates). If it has been offered and not taken, check the device's update status for the reason; a deb or rpm install is updated by its package manager.",
+	}
 }
 
 // Platform names as agents report them (Go's runtime.GOOS).
@@ -323,6 +351,11 @@ func Derive(d store.DeviceCoverage, now time.Time, opt Options) []Gap {
 	// short-range alarm. Ahead of everything else -- the rest is minutes old
 	// and the machine may no longer be protected at all.
 	if g := missedCheckinsGap(d, now.Sub(*last)); g != nil {
+		gaps = append(gaps, *g)
+	}
+	// Read from the check-in itself, not the health report, so an agent too
+	// old to report health is still called unsupported.
+	if g := unsupportedAgentGap(d, opt.MinAgentVersion); g != nil {
 		gaps = append(gaps, *g)
 	}
 	if !hasPolicy {
@@ -588,6 +621,8 @@ func Label(kind string) string {
 		return "slow blocking decisions"
 	case GapCloned:
 		return "cloned from another device"
+	case GapUnsupportedAgent:
+		return "unsupported agent version"
 	}
 	return kind
 }
