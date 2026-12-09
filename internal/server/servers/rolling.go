@@ -53,6 +53,7 @@ type Patcher interface {
 	CreateDeployment(ctx context.Context, tenantID uuid.UUID, actor string, n patch.NewDeployment) (patch.Deployment, error)
 	GetDeployment(ctx context.Context, tenantID uuid.UUID, id string) (patch.Deployment, []patch.Target, error)
 	DeploymentAction(ctx context.Context, tenantID uuid.UUID, actor, id, action, reason string) (patch.Deployment, error)
+	RetryFailed(ctx context.Context, tenantID uuid.UUID, actor, id string) (int, error)
 }
 
 // Hooks runs drain and undrain scripts.
@@ -249,6 +250,16 @@ func (s *Service) Retry(ctx context.Context, tenantID, runID uuid.UUID) error {
 	}
 	if run.State != store.RunPaused {
 		return fmt.Errorf("servers: only a paused run can be retried (this one is %s)", run.State)
+	}
+	// A failed install pauses the deployment itself (its failure threshold
+	// is zero); retrying the member resumes it.
+	if _, err := s.patch.RetryFailed(ctx, tenantID, Actor, run.DeploymentID); err != nil {
+		s.log.Warn("rolling run: retry failed targets", "err", err, "run", runID)
+	}
+	if dep, _, err := s.patch.GetDeployment(ctx, tenantID, run.DeploymentID); err == nil && dep.State == "paused" {
+		if _, err := s.patch.DeploymentAction(ctx, tenantID, Actor, run.DeploymentID, "resume", "Rolling run retried"); err != nil {
+			return err
+		}
 	}
 	if run.CurrentIndex < len(run.Steps) {
 		if err := s.db.SetRollingStep(ctx, tenantID, runID, run.CurrentIndex, store.StepUpdate{State: store.StepPending}); err != nil {

@@ -94,6 +94,17 @@ func (p *fakePatch) GetDeployment(context.Context, uuid.UUID, string) (patch.Dep
 	}
 	return p.dep, ts, nil
 }
+func (p *fakePatch) RetryFailed(context.Context, uuid.UUID, string, string) (int, error) {
+	n := 0
+	for _, t := range p.targets {
+		if t.State == patch.StateFailed {
+			t.State, t.Detail = patch.StateAssigned, ""
+			n++
+		}
+	}
+	return n, nil
+}
+
 func (p *fakePatch) DeploymentAction(_ context.Context, _ uuid.UUID, _, _, action, _ string) (patch.Deployment, error) {
 	switch action {
 	case "advance":
@@ -260,6 +271,18 @@ func TestRollingRunPausesOnFailure(t *testing.T) {
 	drive(t, s, run.ID)
 	if r.State != store.RunPaused || r.Steps[0].State != store.StepFailed || r.CurrentIndex != 0 {
 		t.Fatalf("health failure: %+v", r)
+	}
+	// Retrying after an install failure puts the member's target back in
+	// the queue and starts the member again from its drain.
+	if err := s.Retry(context.Background(), uuid.Nil, run.ID); err != nil {
+		t.Fatal(err)
+	}
+	if fp.targets[dev(1).String()].State != patch.StateAssigned {
+		t.Fatalf("target not requeued: %+v", fp.targets[dev(1).String()])
+	}
+	drive(t, s, run.ID)
+	if r.State != store.RunRunning || r.Steps[0].State != store.StepDraining {
+		t.Fatalf("after retry: %+v", r)
 	}
 	if err := s.Cancel(context.Background(), uuid.Nil, run.ID, "admin", "rolled back by hand"); err != nil {
 		t.Fatal(err)

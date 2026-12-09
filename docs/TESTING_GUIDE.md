@@ -184,7 +184,20 @@ customers; a customer workspace → Settings → Partner access.
 4. Switch the mode to **Enforce**: within the ops refresh the program is
    refused ("Operation not permitted") and the event says block.
 5. Remove all rules or switch it off: the exec hook is removed.
-- Windows and macOS do not act on the list yet.
+- Windows and macOS: the program starts and is terminated within about a
+  second (event detail "terminated after launch"). With Security controls,
+  Windows policy set to Automatic, Settings → App control → Enforcement by
+  device shows the AppLocker or WDAC policy state and the rules it could not
+  carry; on Windows, Event Viewer → AppLocker (or CodeIntegrity) logs what
+  the policy audits.
+6. Learning: set the mode to **Learning**, use the device for a while, then
+   Settings → App control → Learning results lists every program run, with
+   "Allow publisher" / "Allow this file". Set the list to **Allow list**, then
+   Audit, then Enforce.
+7. Local administrators: add a user to sudo (Linux), admin (macOS) or
+   Administrators (Windows); within 15 minutes the change shows under Local
+   administrators. Run a program from ~/Downloads: it shows under Privileged
+   and portable, with "Allow for a day" for a blocked one.
 - Real enforcement test (needs root):
 
 ```bash
