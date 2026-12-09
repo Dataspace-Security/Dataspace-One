@@ -93,7 +93,14 @@ type Service struct {
 	now      func() time.Time
 	people   *people.Resolver
 	allows   func(context.Context, uuid.UUID) bool
+	// workflows receives the incident triggers (PRD 18); nil sends none.
+	workflows *Workflows
 }
+
+// SetWorkflows connects the workflow engine, so each incident the outbox
+// hands this worker also fires incident_created or incident_changed. Call
+// before Run.
+func (s *Service) SetWorkflows(w *Workflows) { s.workflows = w }
 
 // New builds a Service.
 func New(o Options) *Service {
@@ -219,8 +226,41 @@ func (s *Service) handle(ctx context.Context, job store.AutomationJob) error {
 	if err := s.autoCreate(ctx, job.TenantID, inc, job.Trigger); err != nil {
 		return err
 	}
-	return s.runPlaybooks(ctx, job, inc)
+	if err := s.runPlaybooks(ctx, job, inc); err != nil {
+		return err
+	}
+	// Workflows last, and only once playbooks succeeded: a retried job
+	// fires again with the same event id, which starts nothing twice.
+	s.fireIncident(ctx, job, inc)
+	return nil
+}
 
+// fireIncident starts the incident workflows for one outbox job: an
+// incident opened (or reopened) is incident_created, an escalation is
+// incident_changed.
+func (s *Service) fireIncident(ctx context.Context, job store.AutomationJob, inc store.Incident) {
+	if s.workflows == nil {
+		return
+	}
+	trigger, change := TriggerIncidentCreated, ""
+	if job.Trigger == store.TriggerEscalated {
+		trigger, change = TriggerIncidentChanged, "escalated"
+	}
+	fields := map[string]any{
+		"event_id":    "incident:" + inc.ID.String() + ":" + job.Trigger + ":" + job.TriggerKey,
+		"incident_id": inc.ID.String(), "severity": inc.Severity, "risk_score": inc.RiskScore,
+		"channel": inc.Channel, "hostname": inc.Hostname, "status": inc.Status,
+	}
+	if inc.PolicyID != nil {
+		fields["policy_id"] = inc.PolicyID.String()
+	}
+	if inc.DeviceID != nil {
+		fields["device_id"] = inc.DeviceID.String()
+	}
+	if change != "" {
+		fields["change"] = change
+	}
+	s.workflows.Fire(ctx, job.TenantID, trigger, fields)
 }
 
 // shownUser is how an automatic notice names the incident's user: as

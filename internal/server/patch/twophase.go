@@ -528,6 +528,14 @@ func (s *Service) applyReport(ctx context.Context, tx pgx.Tx, tenantID, deviceID
 			s.emitAlert(ctx, tenantID, kind, title,
 				fmt.Sprintf("Device %s failed %s on deployment %s: %s", epID, cur.packageID, r.DeploymentID, truncate(r.Detail, 200)),
 				"/patches/deployments")
+			// A failure that will not be retried starts the tenant's
+			// patch_failed workflows, once per attempt (the event id).
+			s.emitEvent(ctx, tenantID, "patch_failed", map[string]any{
+				"event_id":      fmt.Sprintf("patch_failed:%s:%s:%d", r.DeploymentID, epID, attempts),
+				"deployment_id": r.DeploymentID, "device_id": epID, "package_id": cur.packageID,
+				"exit_code": r.ExitCode, "health_check": kind == "patch.health_check_failure",
+				"attempts": attempts,
+			})
 		}
 	case StateDeferred:
 		details["deferred_until"] = deferredUntil
