@@ -203,6 +203,11 @@ type Result struct {
 	Applied bool
 	// Inspected is false when cheap filters skipped content inspection.
 	Inspected bool
+	// Excluded is true when the operation is outside what the workspace
+	// lets the agent watch (policy.MonitoringScope): nothing was read or
+	// decided, the verdict is Allow, and Event is empty. Nothing about it
+	// may be recorded or sent.
+	Excluded bool
 
 	// Message is what the policy author wrote for the user, and NotifyUser is
 	// whether they asked for it to be shown.
@@ -342,6 +347,21 @@ func (l *Loop) Evaluate(obs collector.Observation) (Result, error) {
 }
 
 func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (Result, error) {
+	// 0. Outside the monitoring scope (PRD 38): a person's own folder, their
+	// bank, their lunch break. Checked before anything else, so the file is
+	// not opened, nothing is classified, and the result carries no event --
+	// not observed, rather than observed and then not uploaded.
+	if bundle != nil && !bundle.MonitoringExclusions.Empty() {
+		at := obs.OccurredAt
+		if at.IsZero() {
+			at = l.opt.Now()
+		}
+		paths := []string{obs.Object.Path, obs.Destination.Path}
+		if excluded, _ := bundle.MonitoringExclusions.Excludes(paths, obs.Destination.Domain, at.Local()); excluded {
+			return Result{Verdict: policy.Allow, Excluded: true}, nil
+		}
+	}
+
 	// 1. Cheap filters, before anything is read from disk.
 	if l.shouldSkip(obs) {
 		// A file skipped for having nothing worth reading (an .exe, a

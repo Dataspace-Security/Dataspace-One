@@ -17,6 +17,7 @@ import { StatusChip } from "@/components/ui/status-chip";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { looksLikeEmail } from "../lib/signup";
 import { NoticeTranslations } from "../components/NoticeTranslations";
+import { MonitoringExclusions } from "../components/MonitoringExclusions";
 import { retentionExtrasApi } from "../lib/api-p8";
 import {
   overrideState,
@@ -68,6 +69,11 @@ export function EmployeeNotice({
       </motion.div>
       <motion.div variants={StaggerChildVariants}>
         <PrivacySection session={session} />
+      </motion.div>
+      <motion.div variants={StaggerChildVariants}>
+        <MonitoringExclusions
+          canEdit={session.role === "owner" || session.role === "admin"}
+        />
       </motion.div>
     </motion.div>
   );

@@ -538,6 +538,17 @@ func (s *Service) signAndRoll(ctx context.Context, tenantID uuid.UUID, groupID, 
 	if b.NoticeURL, err = s.noticeURLFor(ctx, tenantID); err != nil {
 		return store.Bundle{}, err
 	}
+	// What the agents must not watch (PRD 38): today's, like the notice, so
+	// neither a publish of old content nor a restore can bring back
+	// monitoring the workspace has promised its people it stopped.
+	scope, err := s.db.MonitoringExclusions(ctx, tenantID)
+	if err != nil {
+		return store.Bundle{}, fmt.Errorf("bundle: monitoring exclusions: %w", err)
+	}
+	b.MonitoringExclusions = nil
+	if !scope.Empty() {
+		b.MonitoringExclusions = &scope
+	}
 
 	manifestDoc := ManifestOf(b)
 	if missing := droppedDatasetNames(b.Policies, b.Datasets); len(missing) > 0 {

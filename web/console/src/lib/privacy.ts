@@ -61,6 +61,24 @@ export interface RevealRequest {
   can_decide: boolean;
 }
 
+/** One weekly period the agents do not watch, in device-local time. */
+export interface MonitoringWindow {
+  /** "mon".."sun"; none means every day. */
+  days?: string[];
+  /** "HH:MM", 24-hour. */
+  start: string;
+  end: string;
+}
+
+/** What the workspace's agents must not watch at all (PRD 38). */
+export interface MonitoringScope {
+  paths?: string[];
+  hosts?: string[];
+  windows?: MonitoringWindow[];
+  /** Set on save: whether the change went out in a new bundle. */
+  bundle_published?: boolean;
+}
+
 export interface IncidentReveals {
   requires_approval: boolean;
   reveal_window_hours: number;
@@ -158,6 +176,13 @@ export const privacyApi = {
       `/api/v1/reveal-requests/${encodeURIComponent(id)}/cancel`,
       { method: "POST", body: "{}" },
     ),
+  monitoringExclusions: () =>
+    request<MonitoringScope>("/api/v1/privacy/monitoring-exclusions"),
+  setMonitoringExclusions: (scope: MonitoringScope) =>
+    request<MonitoringScope>("/api/v1/privacy/monitoring-exclusions", {
+      method: "PUT",
+      body: JSON.stringify(scope),
+    }),
   employeeReports: (days = 30) =>
     request<{ since: string; days: number; policies: PolicyEmployeeReports[] }>(
       `/api/v1/false-positive-reports/summary?days=${days}`,
