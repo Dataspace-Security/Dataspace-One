@@ -12,13 +12,25 @@ func TestSendersAreKnownByExecutable(t *testing.T) {
 		"/snap/signal-desktop/1/opt/Signal/signal-desktop": "messaging",
 		"/usr/bin/Telegram":                                "messaging",
 		"/usr/lib/zoom/zoom (deleted)":                     "messaging",
+		// The same table on Windows and macOS (the samplers).
+		`C:\Windows\System32\fsquirt.exe`:                                                      "bluetooth",
+		`C:\Users\p\AppData\Local\Microsoft\Teams\current\Teams.exe`:                           "messaging",
+		"/Applications/Slack.app/Contents/MacOS/Slack Helper (Renderer)":                       "messaging",
+		"/System/Applications/Utilities/Bluetooth File Exchange.app/x/Bluetooth File Exchange": "bluetooth",
+		// Remote Desktop and file-transfer clients.
+		`C:\Windows\System32\mstsc.exe`:      "rdp",
+		"/usr/bin/xfreerdp":                  "rdp",
+		`C:\Program Files\WinSCP\WinSCP.exe`: "file_transfer",
+		"/usr/bin/sftp":                      "file_transfer",
+		"/usr/bin/scp":                       "file_transfer",
+		"/usr/bin/filezilla":                 "file_transfer",
 	} {
 		s, ok := senderOf(exe)
 		if !ok || s.Channel != want {
 			t.Errorf("%s: %+v %v", exe, s, ok)
 		}
 	}
-	for _, exe := range []string{"/usr/bin/bash", "/usr/lib/firefox/firefox", "/usr/bin/nautilus", ""} {
+	for _, exe := range []string{"/usr/bin/bash", "/usr/lib/firefox/firefox", "/usr/bin/nautilus", "", "/usr/bin/rsync", `C:\Windows\explorer.exe`} {
 		if _, ok := senderOf(exe); ok {
 			t.Errorf("%s watched", exe)
 		}

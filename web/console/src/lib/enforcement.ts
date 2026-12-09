@@ -177,18 +177,34 @@ export const ENFORCEMENT: readonly ChannelEnforcement[] = [
   {
     channel: "bluetooth",
     what: "Bluetooth file transfer",
-    windows: NONE,
-    macos: NONE,
+    windows: RECORDS,
+    macos: RECORDS,
     linux: STOPS,
-    note: "On Linux, a file a Bluetooth sender (obexd, the GNOME and blueman send dialogs) opens to send is checked before it is read; Block stops the transfer. Runs when a policy names this channel.",
+    note: "On Linux, a file a Bluetooth sender (obexd, the GNOME and blueman send dialogs) opens to send is checked before it is read; Block stops the transfer. On Windows (the Bluetooth File Transfer wizard) and macOS (Bluetooth File Exchange, AirDrop) the file the sender holds open is sampled every two seconds and recorded; a Block is recorded and the transfer goes ahead, and a very quick send can be missed. Runs when a policy names this channel.",
   },
   {
     channel: "messaging",
     what: "Messaging apps",
-    windows: NONE,
-    macos: NONE,
+    windows: RECORDS,
+    macos: RECORDS,
     linux: STOPS,
-    note: "On Linux, a file Slack, Teams, Discord, Signal, Telegram, WhatsApp, Zoom and similar desktop apps open to upload is checked before it is read; Block stops the upload. Text typed or pasted into them is not seen. Runs when a policy names this channel.",
+    note: "On Linux, a file Slack, Teams, Discord, Signal, Telegram, WhatsApp, Zoom and similar desktop apps open to upload is checked before it is read; Block stops the upload. On Windows and macOS the files those apps hold open are sampled every two seconds and recorded; a Block is recorded and the upload goes ahead, and a very quick read can be missed. Text typed or pasted into them is not seen. Runs when a policy names this channel.",
+  },
+  {
+    channel: "rdp",
+    what: "Remote Desktop",
+    windows: RECORDS,
+    macos: RECORDS,
+    linux: STOPS,
+    note: "A local file a Remote Desktop client (mstsc, the Windows App, FreeRDP, Remmina) reads for the remote session -- a redirected drive or a pasted file -- is checked before it is read on Linux, where Block stops it, and sampled and recorded on Windows and macOS. On a Windows host, a copy to \\\\tsclient is sampled and recorded. Runs when a policy names this channel.",
+  },
+  {
+    channel: "file_transfer",
+    what: "File transfer (FTP/SFTP)",
+    windows: RECORDS,
+    macos: RECORDS,
+    linux: STOPS,
+    note: "A file FileZilla, WinSCP, sftp, scp, lftp, Cyberduck and similar clients open to send is checked before it is read on Linux, where Block stops the transfer, and sampled and recorded on Windows and macOS. Runs when a policy names this channel.",
   },
 ];
 
@@ -211,8 +227,7 @@ export function printMark(
 ): { line: string; stamped: boolean } {
   const who = user.trim();
   const what = classification.trim();
-  const line =
-    who && what ? `${who} · ${what}` : who || what || "unidentified";
+  const line = who && what ? `${who} · ${what}` : who || what || "unidentified";
   return { line, stamped: Boolean(stamped) };
 }
 

@@ -665,6 +665,8 @@ const CHANNEL_WORDS: Record<string, string> = {
   screenshot: "screenshot",
   bluetooth: "Bluetooth",
   messaging: "messaging app",
+  rdp: "Remote Desktop",
+  file_transfer: "file transfer",
   ai_prompt: "AI prompt",
   ai_response: "AI response",
   fim: "file integrity",
