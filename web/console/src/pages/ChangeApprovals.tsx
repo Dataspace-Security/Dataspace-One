@@ -1284,6 +1284,7 @@ const SETTINGS_ORDER: readonly (ChangeAction | "lock")[] = [
   "integration.change",
   "billing.change",
   "patch.expedite",
+  "label.downgrade",
 ];
 
 /** gaps-p8 (GC6): rows in the mockup's words where an action maps to one. */
@@ -1291,6 +1292,7 @@ const SETTING_TITLE: Partial<Record<ChangeAction, string>> = {
   "role.grant_admin": "Making someone Owner or Admin",
   "retention.change": "Data retention",
   "integration.change": "Integrations",
+  "label.downgrade": "Lowering a file's label",
 };
 const SETTING_SUB: Partial<Record<ChangeAction, string>> = {
   "role.grant_admin":
@@ -1320,6 +1322,8 @@ const LOWER_EXPOSES: Record<ChangeAction, string> = {
     "One person alone can make anyone an Owner or Admin: on Members, by invitation, through SSO, SAML or SCIM mappings, and with Admin-level API keys and service accounts.",
   "integration.change":
     "One person alone can change where incidents and evidence are sent (SIEM, ticketing and playbooks).",
+  "label.downgrade":
+    "One person alone can lower a file's label, with a justification, and so take it out of the rules that protect its old label.",
 };
 
 /** A lowering waiting for its confirm. */

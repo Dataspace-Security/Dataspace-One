@@ -173,6 +173,8 @@ const SecretsSettings = lazyPage(() => import("./pages/SecretsSettings"), "Secre
 const IndexedSettings = lazyPage(() => import("./pages/IndexedSettings"), "IndexedSettings");
 const AIHostTiers = lazyPage(() => import("./pages/AIHostTiers"), "AIHostTiers");
 const MCPProcesses = lazyPage(() => import("./pages/MCPProcesses"), "MCPProcesses");
+const PolicyContextSettings = lazyPage(() => import("./pages/PolicyContextSettings"), "PolicyContextSettings");
+const Classification = lazyPage(() => import("./pages/Classification"), "Classification");
 const ScreenSample = lazyPage(() => import("./pages/ScreenSample"), "ScreenSample");
 const NamesConnectorSettings = lazyPage(() => import("./pages/NamesConnectorSettings"), "NamesConnectorSettings");
 const Vulnerabilities = lazyPage(() => import("./pages/Vulnerabilities"), "Vulnerabilities");
@@ -898,6 +900,28 @@ function Shell({
                     path="/settings/screen"
                     element={
                       <ScreenSample
+                        canEdit={
+                          session.role === "owner" || session.role === "admin"
+                        }
+                        onUnauthenticated={onSignedOut}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/settings/policy-context"
+                    element={
+                      <PolicyContextSettings
+                        canEdit={
+                          session.role === "owner" || session.role === "admin"
+                        }
+                        onUnauthenticated={onSignedOut}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/settings/classification"
+                    element={
+                      <Classification
                         canEdit={
                           session.role === "owner" || session.role === "admin"
                         }

@@ -30,6 +30,16 @@ import {
   type PolicyDocument,
   type PolicyInput,
 } from "./api";
+import {
+  absorbContext,
+  contextClauses,
+  contextProblems,
+  emptyContextState,
+  readSchedule,
+  SCHEDULE_KEYS,
+  scheduleKeys,
+  type ContextState,
+} from "./policyContext";
 
 type Raw = Record<string, unknown>;
 
@@ -273,8 +283,12 @@ export interface Passthrough {
   kept: string[];
 }
 
-/** The guided form's state. The document is derived from it on save. */
-export interface EditorState {
+/**
+ * The guided form's state. The document is derived from it on save. The
+ * context conditions and the schedule (PRD 3.2, 3.1) are in ContextState
+ * (policyContext.ts).
+ */
+export interface EditorState extends ContextState {
   name: string;
   /** The plain line the Policies list shows under the name (GA20). */
   description: string;
@@ -459,6 +473,7 @@ export function emptyEditorState(): EditorState {
     translations: {},
     policyLink: "",
     passthrough: emptyPassthrough(),
+    ...emptyContextState(),
   };
 }
 
@@ -636,6 +651,9 @@ function formClauses(state: EditorState): Array<[string, Raw]> {
     out.push(["application", { application }]);
   }
 
+  // Time, network, location, risk, compliance, owner (policyContext.ts).
+  out.push(...contextClauses(state));
+
   return out;
 }
 
@@ -700,6 +718,8 @@ export function buildDocument(state: EditorState): PolicyDocument {
     match: buildMatch(state),
     action,
     ...state.passthrough.document,
+    // Scheduled activation (omitempty on the server).
+    ...scheduleKeys(state),
   };
   // api.ts's Condition type names the common selectors; the document built
   // here is the full schema, so it is typed as the raw object it is.
@@ -803,6 +823,10 @@ function absorb(
   if (keys.length !== 1) return undefined;
   const key = keys[0]!;
   const v = c[key];
+
+  // A context clause, or a not{network}: policyContext.ts reads those.
+  const context = absorbContext(c, state, used);
+  if (context !== null) return context;
 
   switch (key) {
     case "channel": {
@@ -1102,9 +1126,13 @@ export function stateFromDetail(detail: PolicyDetail): EditorState {
     }
   }
 
+  // The schedule has controls of its own.
+  readSchedule(doc, state);
+
   // Everything else on the document.
   for (const key of Object.keys(doc)) {
     if (key === "match" || key === "action") continue;
+    if ((SCHEDULE_KEYS as readonly string[]).includes(key)) continue;
     if (!isSet(doc[key])) continue;
     state.passthrough.document[key] = doc[key];
     // The envelope is the stored policy's own id, name, order, enabled,
@@ -1347,6 +1375,7 @@ export function stepProblems(
   if (!POLICY_VERDICTS.some((v) => v.value === state.verdict)) {
     add("then", `"${state.verdict}" is not a verdict the server accepts.`);
   }
+  for (const message of contextProblems(state)) add("where", message);
   if (state.captureEvidence === "full") {
     add(
       "then",
