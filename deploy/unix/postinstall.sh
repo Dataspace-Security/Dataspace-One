@@ -80,6 +80,23 @@ if [ "$os" = Darwin ]; then
         say "installed onto ${3}, not the running system; not enrolling"
         exit 0
     fi
+    # The Endpoint Security extension, in packages that carry the signed
+    # host app: ask macOS to activate it, as the person at the screen (the
+    # request comes from the app, and an MDM profile or the person approves
+    # it in System Settings). Until it runs the Mac monitors but cannot
+    # block file operations.
+    SHIM_APP="${DSSONE_SHIM_APP:-/Applications/DSS ONE Shim.app}"
+    if [ -x "$SHIM_APP/Contents/MacOS/DSS ONE Shim" ]; then
+        console=$(stat -f%Su /dev/console 2>/dev/null || true)
+        if [ -n "$console" ] && [ "$console" != root ] && [ "$console" != loginwindow ]; then
+            uid=$(id -u "$console")
+            if launchctl asuser "$uid" sudo -u "$console" "$SHIM_APP/Contents/MacOS/DSS ONE Shim" --activate >>"$LOG" 2>&1; then
+                say "asked macOS to activate the enforcement extension; approve it in System Settings if your organisation's profile has not"
+            else
+                say "the enforcement extension was not activated yet (see $LOG); this Mac monitors but cannot block until it is"
+            fi
+        fi
+    fi
 else
     # deb: configure <old-version> | abort-upgrade | abort-remove | ...
     # rpm: 1 on a first install, 2 on an upgrade

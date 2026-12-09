@@ -1,0 +1,92 @@
+# The Windows and macOS enforcement shims (deploy/shims): compiled on every
+# change that touches them, so the day signing is in place they are known to
+# build. Nothing here signs or loads anything: a minifilter needs Microsoft's
+# altitude and attestation signing to load, and the Endpoint Security
+# extension needs Apple's entitlement and notarization to run
+# (deploy/shims/*/SIGNING_CHECKLIST.md). The outputs are kept as artifacts.
+name: Enforcement shims
+
+on:
+  push:
+    branches: [main]
+    paths: ["deploy/shims/**", "internal/agent/verdict/**", ".github/workflows/shims.yml"]
+  pull_request:
+    paths: ["deploy/shims/**", "internal/agent/verdict/**", ".github/workflows/shims.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # The pure Swift core (codec, deadlines, volume rules, response table) and
+  # its golden-byte tests against the Go encoder, on Linux.
+  macos-core:
+    name: macOS shim core (swift test, Linux)
+    runs-on: ubuntu-latest
+    container: swift:5.10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Test
+        working-directory: deploy/shims/macos
+        run: swift test
+
+  # dssonefilter.sys with Visual Studio 2022 and the WDK on GitHub's Windows
+  # image, unsigned (/W4 /WX and Code Analysis as the project sets them).
+  windows-minifilter:
+    name: Windows minifilter (msbuild, WDK)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v7
+      - uses: microsoft/setup-msbuild@v2
+      - name: The WDK is present
+        shell: pwsh
+        run: |
+          $kits = "${env:ProgramFiles(x86)}\Windows Kits\10"
+          if (-not (Test-Path "$kits\Include\*\km\fltKernel.h")) {
+            Write-Error "The Windows Driver Kit is not on this runner image; install it (winget install Microsoft.WindowsWDK.10.0.22621) before msbuild."
+          }
+      - name: Build (Release x64, unsigned)
+        run: msbuild deploy\shims\windows\minifilter\dssonefilter.vcxproj /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off /m
+      - name: Check the INF
+        shell: pwsh
+        run: |
+          $iv = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\Tools" -Recurse -Filter infverif.exe -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } | Select-Object -First 1
+          if ($iv) { & $iv.FullName /w /v deploy\shims\windows\minifilter\dssonefilter.inf } else { Write-Warning "infverif not found" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dssonefilter-unsigned
+          path: |
+            deploy/shims/windows/minifilter/**/*.sys
+            deploy/shims/windows/minifilter/**/*.inf
+            deploy/shims/windows/minifilter/**/*.pdb
+          if-no-files-found: warn
+
+  # The host app and the Endpoint Security system extension with Xcode,
+  # unsigned (no entitlement or profile is needed to compile).
+  macos-extension:
+    name: macOS Endpoint Security extension (xcodebuild)
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v7
+      - name: Core tests on macOS
+        working-directory: deploy/shims/macos
+        run: swift test
+      - name: Generate the Xcode project
+        working-directory: deploy/shims/macos
+        run: |
+          brew install xcodegen
+          xcodegen generate
+      - name: Build (Release, unsigned)
+        working-directory: deploy/shims/macos
+        run: |
+          xcodebuild -project DSSOneShim.xcodeproj -scheme DSSOneShimHost -configuration Release \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE_SPECIFIER="" build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dssone-shim-host-unsigned
+          path: deploy/shims/macos/build/Build/Products/Release/*.app
+          if-no-files-found: warn

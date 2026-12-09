@@ -59,12 +59,23 @@ mkdir -p "$staging"
 cp "${need[0]}" "$staging/dssone-agent.exe"
 cp "${need[1]}" "$staging/dssone-browser-host.exe"
 cp "${need[2]}" "$staging/dssone-session.exe"
+
+# The signed enforcement minifilter, when this build has one (Microsoft
+# attestation-signed .sys and .cat, with the INF): dist/driver/. Without it
+# the MSI installs a monitor-only agent on Windows.
+with_driver=0
+if [[ -f dist/driver/dssonefilter.sys && -f dist/driver/dssonefilter.inf && -f dist/driver/dssonefilter.cat ]]; then
+    mkdir -p "$staging/driver"
+    cp dist/driver/dssonefilter.sys dist/driver/dssonefilter.inf dist/driver/dssonefilter.cat "$staging/driver/"
+    with_driver=1
+    echo "build-msi: including the enforcement driver from dist/driver"
+fi
 cp "$SRC" "$staging/"
 
 # -a x64: the package installs a 64-bit binary into ProgramFiles64Folder, and a
 # 32-bit MSI doing that is redirected to Program Files (x86) by the installer.
 # The default template is Intel, which msiinfo reports and nothing else would.
-( cd "$staging" && wixl -a x64 -D Version="$VERSION" -o "../DataspaceOneAgent.msi" \
+( cd "$staging" && wixl -a x64 -D Version="$VERSION" -D WithDriver="$with_driver" -o "../DataspaceOneAgent.msi" \
     "$(basename "$SRC")" )
 
 echo "build-msi: wrote $OUT/DataspaceOneAgent.msi"
