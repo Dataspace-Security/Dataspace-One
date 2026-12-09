@@ -73,15 +73,21 @@ final class VolumeWatcher {
 
         let count = getfsstat(nil, 0, MNT_NOWAIT)
         guard count > 0 else { return }
-        var buf = [statfs](repeating: statfs(), count: Int(count) + 8)
-        let n = buf.withUnsafeMutableBufferPointer { p in
-            getfsstat(p.baseAddress, Int32(p.count * MemoryLayout<statfs>.stride), MNT_NOWAIT)
-        }
+        // statfs is both a struct and a function in Darwin, and in an
+        // expression ([statfs](repeating: statfs(), ...)) Swift picks the
+        // function. A raw, zeroed buffer bound to the struct type avoids it.
+        let capacity = Int(count) + 8
+        let bytes = capacity * MemoryLayout<statfs>.stride
+        let raw = UnsafeMutableRawPointer.allocate(byteCount: bytes, alignment: MemoryLayout<statfs>.alignment)
+        defer { raw.deallocate() }
+        raw.initializeMemory(as: UInt8.self, repeating: 0, count: bytes)
+        let mounts = raw.bindMemory(to: statfs.self, capacity: capacity)
+        let n = getfsstat(mounts, Int32(bytes), MNT_NOWAIT)
         guard n > 0 else { return }
 
         var entries: [MountEntry] = []
         var seen = Set<String>()
-        for st in buf.prefix(Int(n)) {
+        for st in UnsafeBufferPointer(start: mounts, count: Int(n)) {
             let on = Self.cString(st.f_mntonname)
             let from = Self.cString(st.f_mntfromname)
             let type = Self.cString(st.f_fstypename)

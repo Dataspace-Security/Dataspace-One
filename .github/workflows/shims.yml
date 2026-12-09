@@ -50,7 +50,14 @@ jobs:
       # exception" and carries on. The step below checks the INF with the x64
       # infverif.exe instead.
       - name: Build (Release x64, unsigned)
-        run: msbuild deploy\shims\windows\minifilter\dssonefilter.vcxproj /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off /m
+        shell: pwsh
+        run: |
+          # The driver rule set lives under the WDK's CodeAnalysis folder.
+          $rs = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10" -Recurse -Filter DriverMinimumRules.ruleset -ErrorAction SilentlyContinue | Select-Object -First 1
+          $extra = @()
+          if ($rs) { $extra += "/p:CodeAnalysisRuleSet=$($rs.FullName)" } else { Write-Warning "DriverMinimumRules.ruleset not found" }
+          msbuild deploy\shims\windows\minifilter\dssonefilter.vcxproj /p:Configuration=Release /p:Platform=x64 /p:SignMode=Off /m @extra
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Check the INF
         shell: pwsh
         run: |
