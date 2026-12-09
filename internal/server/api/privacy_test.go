@@ -209,6 +209,37 @@ func TestEvidenceIsAlwaysMaskedWhenShown(t *testing.T) {
 	}
 }
 
+// Hash-only evidence (PRD 38) is shown as it came: detector, count, content
+// hash. A hash that is not one is dropped rather than shown, and the
+// evidence level is accepted on a policy end to end.
+func TestHashOnlyEvidenceIsShownWithoutAnyValue(t *testing.T) {
+	f := newFixture(t)
+	sum := strings.Repeat("ab", 32)
+	_, eventID := seedIncident(t, f, f.tenantA,
+		[]byte(`[{"detector":"aadhaar","count":3,"content_sha256":"`+sum+`"},`+
+			`{"detector":"pan","count":1,"content_sha256":"not a hash 234567890124"}]`))
+	rec := f.do(t, http.MethodGet, "/api/v1/events/"+eventID.String()+"/evidence", "token-a-evidence")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("evidence = %d %s", rec.Code, rec.Body)
+	}
+	var items []map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &items); err != nil {
+		t.Fatal(err)
+	}
+	if items[0]["content_sha256"] != sum || items[0]["redacted"] != nil || items[0]["count"] != float64(3) {
+		t.Errorf("hash item = %v", items[0])
+	}
+	if _, ok := items[1]["content_sha256"]; ok || strings.Contains(rec.Body.String(), "234567890124") {
+		t.Errorf("a malformed hash was shown: %s", rec.Body)
+	}
+
+	body := policyWith(map[string]any{"channel": []string{"usb"}})
+	body["document"].(map[string]any)["action"] = map[string]any{"verdict": "block", "capture_evidence": "hash"}
+	if rec := f.postJSON(t, "/api/v1/policies", "token-a", body); rec.Code != http.StatusCreated {
+		t.Errorf("a policy with hash evidence = %d %s", rec.Code, rec.Body)
+	}
+}
+
 func TestCoachingNotesOverridesAndTheSwitchReachTheBundle(t *testing.T) {
 	f := newFixture(t)
 

@@ -1477,10 +1477,10 @@ export function stepProblems(
       "then",
       "Full evidence capture is not available yet: it would store regulated identifiers in plaintext. Use redacted, which keeps masked values only.",
     );
-  } else if (!["", "none", "redacted"].includes(state.captureEvidence)) {
+  } else if (!["", "none", "hash", "redacted"].includes(state.captureEvidence)) {
     add(
       "then",
-      `Evidence capture must be none or redacted, not "${state.captureEvidence}".`,
+      `Evidence capture must be none, hash or redacted, not "${state.captureEvidence}".`,
     );
   }
   if (

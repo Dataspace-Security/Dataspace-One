@@ -2833,16 +2833,24 @@ function ThenStep({
           </label>
           <Segmented
             label="Evidence capture"
-            value={state.captureEvidence === "redacted" ? "redacted" : "none"}
+            value={
+              state.captureEvidence === "redacted" ||
+              state.captureEvidence === "hash"
+                ? state.captureEvidence
+                : "none"
+            }
             onChange={(v) => set("captureEvidence", v)}
             options={[
               { value: "none", label: "None" },
+              { value: "hash", label: "Hash only" },
               { value: "redacted", label: "Redacted" },
             ]}
           />
           <p className={NOTE}>
-            Redacted keeps masked values only. Full capture is not available: it
-            would store regulated identifiers in plaintext.
+            Hash only keeps which data types matched, how often, and a hash of
+            the file -- no part of any value. Redacted keeps masked values
+            only. Full capture is not available: it would store regulated
+            identifiers in plaintext.
           </p>
         </div>
       </StepCard>
