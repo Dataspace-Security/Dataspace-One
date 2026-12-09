@@ -110,4 +110,10 @@
   </ItemGroup>
 
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+
+  <!-- WDK 10.0.26100 ships InfVerif only for x64 and arm64, but its InfVerif
+       target loads x86\InfVerif.dll and fails the build when it cannot. This
+       empty target, defined after the WDK's, replaces it; the stamped INF is
+       checked with the x64 infverif.exe instead (.github/workflows/shims.yml). -->
+  <Target Name="InfVerif" />
 </Project>
