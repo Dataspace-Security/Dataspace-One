@@ -1,3 +1,4 @@
+import { DiscoverySourcesCard, NetworkObserversCard } from "../components/DiscoverySourcesCard";
 import { useState } from "react";
 import {
   api,
@@ -126,6 +127,9 @@ export function EstateCoverage({
           />
         </section>
       )}
+
+      {isAdmin && <DiscoverySourcesCard onUnauthenticated={onUnauthenticated} />}
+      {isAdmin && <NetworkObserversCard onUnauthenticated={onUnauthenticated} />}
 
       <section className="space-y-2">
         <h2 className="text-base font-semibold">Machines without the agent</h2>

@@ -61,3 +61,31 @@ func (db *DB) EnrolledAddresses(ctx context.Context, tenantID uuid.UUID) (ips ma
 	})
 	return ips, names, err
 }
+
+// NetworkObserver is a device designated to report its local network.
+type NetworkObserver struct {
+	DeviceID uuid.UUID `json:"device_id"`
+	Hostname string    `json:"hostname"`
+}
+
+// ListNetworkObservers returns the tenant's observer devices by hostname.
+func (db *DB) ListNetworkObservers(ctx context.Context, tenantID uuid.UUID) ([]NetworkObserver, error) {
+	out := []NetworkObserver{}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select id, hostname from devices
+			where tenant_id = $1 and network_observer and retired_at is null order by lower(hostname)`, tenantID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var o NetworkObserver
+			if err := rows.Scan(&o.DeviceID, &o.Hostname); err != nil {
+				return err
+			}
+			out = append(out, o)
+		}
+		return rows.Err()
+	})
+	return out, err
+}

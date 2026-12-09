@@ -724,6 +724,7 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/partner/usage", s.authenticated(s.handlePartnerUsage))
 	s.mux.Handle("GET /api/v1/partner-access/usage", s.authenticated(s.handleCustomerUsage))
 	s.mux.Handle("PUT /api/v1/devices/{id}/network-observer", s.authenticated(s.handleSetNetworkObserver))
+	s.mux.Handle("GET /api/v1/discovery/network-observers", s.authenticated(s.handleListNetworkObservers))
 	s.mux.Handle("GET /api/v1/rollout/ring-sizes", s.authenticated(s.handleGetRingSizes))
 	s.mux.Handle("PUT /api/v1/rollout/ring-sizes", s.authenticated(s.handlePutRingSizes))
 	s.mux.Handle("GET /api/v1/dead-letters", s.authenticated(s.handleListDeadLetters))

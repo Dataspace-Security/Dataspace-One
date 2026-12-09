@@ -2826,6 +2826,28 @@ export const api = {
       `/api/v1/partner-access/usage?partner=${encodeURIComponent(partnerID)}&month=${encodeURIComponent(month)}`,
     ),
 
+  // PRD 33 discovery sources (Entra, Azure, AWS, GCP, LDAP) and network observers.
+  discoverySources: () => request<{ sources: DiscoverySourceRow[] }>("/api/v1/discovery/sources"),
+  putDiscoverySource: (kind: DiscoveryKind, config: Record<string, unknown>, secret: string) =>
+    request<unknown>(`/api/v1/discovery/sources/${kind}`, {
+      method: "PUT",
+      body: JSON.stringify({ config, secret }),
+    }),
+  readDiscoverySource: (kind: DiscoveryKind) =>
+    request<{ read: number; new_without_agent: number; groups?: number; memberships?: number; group_error?: string }>(
+      `/api/v1/discovery/sources/${kind}/read`,
+      { method: "POST" },
+    ),
+  deleteDiscoverySource: (kind: DiscoveryKind) =>
+    request<void>(`/api/v1/discovery/sources/${kind}`, { method: "DELETE" }),
+  networkObservers: () =>
+    request<{ observers: { device_id: string; hostname: string }[] }>("/api/v1/discovery/network-observers"),
+  setNetworkObserver: (deviceID: string, on: boolean) =>
+    request<{ network_observer: boolean }>(`/api/v1/devices/${encodeURIComponent(deviceID)}/network-observer`, {
+      method: "PUT",
+      body: JSON.stringify({ on }),
+    }),
+
   // Customer organisations (0421): several workspaces grouped.
   organization: () => request<OrganizationView>("/api/v1/organization"),
   createOrganization: (name: string) =>
@@ -6415,4 +6437,14 @@ export interface OrganizationView {
     open_incidents?: number;
   }[];
   attachable: { slug: string; name: string }[];
+}
+
+export type DiscoveryKind = "entra" | "azure" | "aws" | "gcp" | "ldap";
+export interface DiscoverySourceRow {
+  kind: DiscoveryKind;
+  config: Record<string, unknown>;
+  connected_at: string;
+  last_read_at?: string;
+  last_error?: string;
+  read_count: number;
 }
