@@ -4,6 +4,7 @@ import { useAsync } from "../lib/useAsync";
 import { PageHeader } from "../components/PageHeader";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
+import { OfferedTemplates } from "./OfferedTemplates";
 
 const ROLE_LABEL: Record<PartnerMaxRole, string> = {
   admin: "Admin (change settings and policies)",
@@ -177,6 +178,8 @@ export function PartnerAccess({
           )}
         </section>
       )}
+
+      <OfferedTemplates canEdit={canEdit} onUnauthenticated={onUnauthenticated} />
 
       {revoked.length > 0 && (
         <section className="space-y-2">
