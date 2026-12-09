@@ -149,6 +149,35 @@ func (s *Server) handleImportDiscovery(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// handleImportDHCP stores a DHCP server's leases as the source "dhcp": an ISC
+// dhcpd.leases file, a Windows Export-DhcpServer -Leases XML, or a
+// Get-DhcpServerv4Lease CSV (discovery.ParseDHCP tells which). ?replace=1
+// makes the file the DHCP source's whole list.
+func (s *Server) handleImportDHCP(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	body := http.MaxBytesReader(w, r.Body, discovery.MaxDHCPBytes)
+	assets, skipped, format, err := discovery.ParseDHCP(body)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	replace := r.URL.Query().Get("replace") == "1" || r.URL.Query().Get("replace") == "true"
+	added, err := s.recordDiscovered(r, p.TenantID, store.SourceDHCP, assets, replace)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "discovery.import_dhcp", "discovery", p.TenantID.String(), map[string]any{
+		"machines": len(assets), "skipped": skipped, "new_without_agent": len(added), "replace": replace, "format": format,
+	})
+	writeJSON(w, r, http.StatusOK, map[string]any{
+		"imported": len(assets), "skipped": skipped, "new_without_agent": len(added), "format": format,
+	})
+}
+
 func (s *Server) handleSetDiscoveredState(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.adminOr403(w, r)
 	if !ok {

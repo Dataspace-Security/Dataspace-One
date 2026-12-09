@@ -1,0 +1,289 @@
+{
+  "os": "windows",
+  "version": 1,
+  "folders": [
+    {
+      "path": "C:\\Program Files\\Dataspace One",
+      "why": "The agent's programs (MSI and one-line installer). Self-update renames the running program aside here."
+    },
+    {
+      "path": "C:\\ProgramData\\DSSONE",
+      "why": "The agent's state: encrypted event spool, policy cache, quarantine vault, logs."
+    },
+    {
+      "path": "C:\\ProgramData\\Dataspace\\DLP",
+      "why": "The state folder of agents installed before it was renamed DSSONE; kept until the agent migrates it."
+    },
+    {
+      "path": "C:\\Users\\*\\AppData\\Local\\Programs\\Dataspace One",
+      "why": "Only for agents installed for one user without administrator rights (the one-line installer's per-user mode)."
+    }
+  ],
+  "binaries": [
+    {
+      "path": "C:\\Program Files\\Dataspace One\\dssone-agent.exe",
+      "why": "The agent service."
+    },
+    {
+      "path": "C:\\Program Files\\Dataspace One\\dssone-browser-host.exe",
+      "why": "The browser extension's native host, started by Chrome and Edge."
+    },
+    {
+      "path": "C:\\Program Files\\Dataspace One\\dssone-session.exe",
+      "why": "The per-user session helper (clipboard, notices, opening encrypted files)."
+    },
+    {
+      "path": "C:\\Program Files\\Dataspace One\\driver\\dssonefilter.sys",
+      "why": "The enforcement minifilter, in builds that carry the signed driver."
+    }
+  ],
+  "processes": [
+    {
+      "path": "dssone-agent.exe",
+      "why": "Reads files as they are written, copied or uploaded, to check them for sensitive data."
+    },
+    {
+      "path": "dssone-browser-host.exe",
+      "why": "Passes browser uploads and pastes to the agent."
+    },
+    {
+      "path": "dssone-session.exe",
+      "why": "Watches the clipboard in each person's session."
+    }
+  ],
+  "services": [
+    {
+      "path": "DataspaceDLPAgent",
+      "why": "The agent's Windows service."
+    }
+  ],
+  "drivers": [
+    {
+      "path": "dssonefilter",
+      "why": "The file-system minifilter (when installed)."
+    }
+  ],
+  "vendors": [
+    {
+      "id": "defender",
+      "name": "Microsoft Defender Antivirus / Defender for Endpoint",
+      "where": "Intune: Endpoint security \u003e Antivirus \u003e Microsoft Defender Antivirus exclusions; Group Policy: Windows Defender Antivirus \u003e Exclusions; or PowerShell as administrator.",
+      "entries": [
+        {
+          "kind": "powershell",
+          "value": "Add-MpPreference -ExclusionPath 'C:\\Program Files\\Dataspace One'"
+        },
+        {
+          "kind": "powershell",
+          "value": "Add-MpPreference -ExclusionPath 'C:\\ProgramData\\DSSONE'"
+        },
+        {
+          "kind": "powershell",
+          "value": "Add-MpPreference -ExclusionPath 'C:\\ProgramData\\Dataspace\\DLP'"
+        },
+        {
+          "kind": "powershell",
+          "value": "Add-MpPreference -ExclusionPath 'C:\\Users\\*\\AppData\\Local\\Programs\\Dataspace One'"
+        },
+        {
+          "kind": "powershell",
+          "value": "Add-MpPreference -ExclusionProcess 'C:\\Program Files\\Dataspace One\\dssone-agent.exe'"
+        },
+        {
+          "kind": "powershell",
+          "value": "Add-MpPreference -ExclusionProcess 'C:\\Program Files\\Dataspace One\\dssone-browser-host.exe'"
+        },
+        {
+          "kind": "powershell",
+          "value": "Add-MpPreference -ExclusionProcess 'C:\\Program Files\\Dataspace One\\dssone-session.exe'"
+        }
+      ],
+      "notes": "Process exclusions take the full path, so a renamed copy elsewhere is still scanned. The DSS One agent checks these with Get-MpPreference and reports a device whose Defender lacks them as a coverage gap."
+    },
+    {
+      "id": "crowdstrike",
+      "name": "CrowdStrike Falcon",
+      "where": "Falcon console: Endpoint security \u003e Exclusions \u003e Machine learning exclusions (and, only if Falcon support asks, Sensor visibility exclusions), applied to the host group with DSS One.",
+      "entries": [
+        {
+          "kind": "ml_exclusion",
+          "value": "\\Program Files\\Dataspace One\\**"
+        },
+        {
+          "kind": "ml_exclusion",
+          "value": "\\ProgramData\\DSSONE\\**"
+        },
+        {
+          "kind": "ml_exclusion",
+          "value": "\\ProgramData\\Dataspace\\DLP\\**"
+        },
+        {
+          "kind": "ml_exclusion",
+          "value": "\\Users\\*\\AppData\\Local\\Programs\\Dataspace One\\**"
+        },
+        {
+          "kind": "ml_exclusion",
+          "value": "\\Program Files\\Dataspace One\\dssone-agent.exe"
+        },
+        {
+          "kind": "ml_exclusion",
+          "value": "\\Program Files\\Dataspace One\\dssone-browser-host.exe"
+        },
+        {
+          "kind": "ml_exclusion",
+          "value": "\\Program Files\\Dataspace One\\dssone-session.exe"
+        },
+        {
+          "kind": "ml_exclusion",
+          "value": "\\Program Files\\Dataspace One\\driver\\dssonefilter.sys"
+        }
+      ],
+      "notes": "Falcon patterns are globs; Windows patterns leave out the drive letter."
+    },
+    {
+      "id": "sentinelone",
+      "name": "SentinelOne Singularity",
+      "where": "Management console: Sentinels \u003e Exclusions \u003e New exclusion \u003e Path, scoped to the site or group with DSS One.",
+      "entries": [
+        {
+          "kind": "path_folder_include_subfolders",
+          "value": "C:\\Program Files\\Dataspace One\\"
+        },
+        {
+          "kind": "path_folder_include_subfolders",
+          "value": "C:\\ProgramData\\DSSONE\\"
+        },
+        {
+          "kind": "path_folder_include_subfolders",
+          "value": "C:\\ProgramData\\Dataspace\\DLP\\"
+        },
+        {
+          "kind": "path_folder_include_subfolders",
+          "value": "C:\\Users\\*\\AppData\\Local\\Programs\\Dataspace One\\"
+        },
+        {
+          "kind": "path_file_interoperability",
+          "value": "C:\\Program Files\\Dataspace One\\dssone-agent.exe"
+        },
+        {
+          "kind": "path_file_interoperability",
+          "value": "C:\\Program Files\\Dataspace One\\dssone-browser-host.exe"
+        },
+        {
+          "kind": "path_file_interoperability",
+          "value": "C:\\Program Files\\Dataspace One\\dssone-session.exe"
+        }
+      ],
+      "notes": "Use mode \"Interoperability\" for the agent's programs (DSS One reads files other programs write, which looks like what S1 watches for); folders as \"Suppress alerts\" with subfolders included."
+    },
+    {
+      "id": "sophos",
+      "name": "Sophos Central Endpoint / Intercept X",
+      "where": "Sophos Central: Global settings \u003e Global exclusions (or the threat protection policy) \u003e Add exclusion.",
+      "entries": [
+        {
+          "kind": "file_or_folder",
+          "value": "C:\\Program Files\\Dataspace One\\"
+        },
+        {
+          "kind": "file_or_folder",
+          "value": "C:\\ProgramData\\DSSONE\\"
+        },
+        {
+          "kind": "file_or_folder",
+          "value": "C:\\ProgramData\\Dataspace\\DLP\\"
+        },
+        {
+          "kind": "file_or_folder",
+          "value": "C:\\Users\\*\\AppData\\Local\\Programs\\Dataspace One\\"
+        },
+        {
+          "kind": "process",
+          "value": "C:\\Program Files\\Dataspace One\\dssone-agent.exe"
+        },
+        {
+          "kind": "process",
+          "value": "C:\\Program Files\\Dataspace One\\dssone-browser-host.exe"
+        },
+        {
+          "kind": "process",
+          "value": "C:\\Program Files\\Dataspace One\\dssone-session.exe"
+        }
+      ],
+      "notes": "Folder exclusions end with a separator so everything below is included. Process exclusions stop Sophos from treating the agent's file reads as suspicious; exploit mitigation exclusions are not needed."
+    },
+    {
+      "id": "trendmicro",
+      "name": "Trend Micro Apex One / Vision One Endpoint Security",
+      "where": "Policy \u003e Real-time scan settings \u003e Scan exclusion (directories and files), and Behavior monitoring \u003e Trusted programs.",
+      "entries": [
+        {
+          "kind": "scan_exclusion_directory",
+          "value": "C:\\Program Files\\Dataspace One"
+        },
+        {
+          "kind": "scan_exclusion_directory",
+          "value": "C:\\ProgramData\\DSSONE"
+        },
+        {
+          "kind": "scan_exclusion_directory",
+          "value": "C:\\ProgramData\\Dataspace\\DLP"
+        },
+        {
+          "kind": "scan_exclusion_directory",
+          "value": "C:\\Users\\*\\AppData\\Local\\Programs\\Dataspace One"
+        },
+        {
+          "kind": "trusted_program",
+          "value": "C:\\Program Files\\Dataspace One\\dssone-agent.exe"
+        },
+        {
+          "kind": "trusted_program",
+          "value": "C:\\Program Files\\Dataspace One\\dssone-browser-host.exe"
+        },
+        {
+          "kind": "trusted_program",
+          "value": "C:\\Program Files\\Dataspace One\\dssone-session.exe"
+        }
+      ],
+      "notes": "Trusted programs take the full path of each executable."
+    },
+    {
+      "id": "symantec",
+      "name": "Symantec Endpoint Protection / Broadcom Endpoint Security",
+      "where": "Exceptions policy \u003e Add \u003e Windows (or Mac/Linux) exceptions \u003e Folder, and Application to monitor/exclude.",
+      "entries": [
+        {
+          "kind": "folder_include_subfolders",
+          "value": "[PROGRAM_FILES]\\Dataspace One"
+        },
+        {
+          "kind": "folder_include_subfolders",
+          "value": "[COMMON_APPDATA]\\DSSONE"
+        },
+        {
+          "kind": "folder_include_subfolders",
+          "value": "[COMMON_APPDATA]\\Dataspace\\DLP"
+        },
+        {
+          "kind": "folder_include_subfolders",
+          "value": "C:\\Users\\*\\AppData\\Local\\Programs\\Dataspace One"
+        },
+        {
+          "kind": "application",
+          "value": "[PROGRAM_FILES]\\Dataspace One\\dssone-agent.exe"
+        },
+        {
+          "kind": "application",
+          "value": "[PROGRAM_FILES]\\Dataspace One\\dssone-browser-host.exe"
+        },
+        {
+          "kind": "application",
+          "value": "[PROGRAM_FILES]\\Dataspace One\\dssone-session.exe"
+        }
+      ],
+      "notes": "Folder exceptions with \"Include subfolders\" and Security Risk plus SONAR scan types; Windows paths use the [PROGRAM_FILES] and [COMMON_APPDATA] prefix variables."
+    }
+  ],
+  "sha256": "4c96bec0a85b11ceab3241c9f5d9ccd1d76aa5b877ad70f149bfc85ed2c57257"
+}

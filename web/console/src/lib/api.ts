@@ -3031,6 +3031,14 @@ export const api = {
     request<{ observers: { device_id: string; hostname: string }[] }>(
       "/api/v1/discovery/network-observers",
     ),
+  networkScanners: () => request<NetworkScanners>("/api/v1/discovery/network-scanners"),
+  avExclusions: () =>
+    request<{ version: number; lists: AVExclusionList[] }>("/api/v1/agent/av-exclusions"),
+  setNetworkScanner: (deviceID: string, on: boolean) =>
+    request<{ network_scanner: boolean }>(
+      `/api/v1/devices/${encodeURIComponent(deviceID)}/network-scanner`,
+      { method: "PUT", body: JSON.stringify({ on }) },
+    ),
   setNetworkObserver: (deviceID: string, on: boolean) =>
     request<{ network_observer: boolean }>(
       `/api/v1/devices/${encodeURIComponent(deviceID)}/network-observer`,
@@ -3170,6 +3178,12 @@ export const api = {
       "/api/v1/discovery/assets" + (qs ? "?" + qs : ""),
     );
   },
+
+  importDHCP: (body: Blob | string, replace: boolean) =>
+    request<{ imported: number; skipped: number; new_without_agent: number; format: string }>(
+      "/api/v1/discovery/import/dhcp" + (replace ? "?replace=1" : ""),
+      { method: "POST", body, headers: { "Content-Type": "text/plain" } },
+    ),
 
   importDiscovery: (csv: string, replace: boolean) =>
     request<{ imported: number; skipped: number; new_without_agent: number }>(
@@ -6762,7 +6776,55 @@ export interface OrganizationView {
   attachable: { slug: string; name: string }[];
 }
 
-export type DiscoveryKind = "entra" | "azure" | "aws" | "gcp" | "ldap";
+export type DiscoveryKind = "entra" | "azure" | "aws" | "gcp" | "ldap" | "sccm";
+
+/** One item of the antivirus/EDR exclusion list (Rule 22). */
+export type AVExclusionItem = { path: string; why: string };
+
+/** One operating system's antivirus/EDR exclusions, generic and per product. */
+export type AVExclusionList = {
+  os: "windows" | "darwin" | "linux";
+  version: number;
+  folders: AVExclusionItem[];
+  binaries: AVExclusionItem[];
+  processes: AVExclusionItem[];
+  services: AVExclusionItem[];
+  drivers?: AVExclusionItem[];
+  sha256: string;
+  vendors: {
+    id: string;
+    name: string;
+    where: string;
+    notes?: string;
+    entries: { kind: string; value: string }[];
+  }[];
+};
+
+/** One run a network scanner reported (PRD 33, 0480). */
+export type NetworkScanRun = {
+  id: string;
+  device_id: string;
+  started_at: string;
+  finished_at: string;
+  received_at: string;
+  subnets: string[];
+  probed: number;
+  found: number;
+  new_without_agent: number;
+  icmp: boolean;
+  error?: string;
+};
+
+/** The workspace's active network scanning: the switch, its options and the scanners. */
+export type NetworkScanners = {
+  enabled: boolean;
+  interval_hours: number;
+  rate_per_second: number;
+  ports: number[];
+  max_prefix: number;
+  can_designate: boolean;
+  scanners: { device_id: string; hostname: string; os: string; last_scan?: NetworkScanRun }[];
+};
 export interface DiscoverySourceRow {
   kind: DiscoveryKind;
   config: Record<string, unknown>;

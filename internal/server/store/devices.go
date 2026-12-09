@@ -272,6 +272,11 @@ type DeviceHealth struct {
 	// does not report it, which stores null. See 0107_mail_addin_and_ocr.sql.
 	OCR string
 
+	// SecurityProducts is the JSON array of antivirus and EDR products the
+	// agent found (0481), already checked and bounded; nil leaves the stored
+	// list as it was (an agent that did not say).
+	SecurityProducts []byte
+
 	// Mode is the stance the agent is configured to take: "monitor" or
 	// "enforce". Empty (an agent too old to say) leaves the stored mode alone,
 	// as does anything else, so a malformed beat cannot flip a device's
@@ -435,6 +440,7 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			    departed_at = case when $33::text in ('sleep', 'shutdown', 'stopped') then $2 end,
 			    health_decision_p95_ms = case when $35::int > 0 then least(greatest($34::bigint, 0), 2147483647)::int end,
 			    health_decision_samples = case when $35::int > 0 then $35::int end,
+			    health_security_products = case when $36::jsonb is not null then $36::jsonb else health_security_products end,
 			    health_insecure_transport = $16,
 			    health_user_mode = $17,
 			    mode = case when $18::text in ('monitor', 'enforce') then $18::text else mode end,
@@ -466,7 +472,7 @@ func (db *DB) Heartbeat(ctx context.Context, tenantID, deviceID uuid.UUID, at ti
 			health.EvalErrors, health.SpoolWriteFailures, health.WatchOverflows,
 			health.VerdictFailOpen, health.BrowserMissed, health.IdentityCopied,
 			health.HeartbeatSeconds, health.AnnouncesDeparture, health.Departing,
-			health.DecisionP95Ms, health.DecisionSamples)
+			health.DecisionP95Ms, health.DecisionSamples, health.SecurityProducts)
 		if err != nil {
 			return err
 		}

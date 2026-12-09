@@ -1,5 +1,6 @@
 import { PushAgentCard } from "../components/PushAgentCard";
 import { DiscoverySourcesCard, NetworkObserversCard } from "../components/DiscoverySourcesCard";
+import { NetworkScannersCard, sourceLabel } from "../components/NetworkScannersCard";
 import { useState } from "react";
 import {
   api,
@@ -49,6 +50,24 @@ export function EstateCoverage({
       const out = await api.importDiscovery(await file.text(), replace);
       setNote(
         `Imported ${out.imported} machines (${out.skipped} rows skipped); ` +
+          `${out.new_without_agent} new without the agent.`,
+      );
+      reload();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "The import failed.");
+    }
+  };
+
+  const onDHCP = async (file: File | undefined) => {
+    if (!file) return;
+    setError(undefined);
+    setNote(undefined);
+    try {
+      // The file is sent as its bytes: a Windows export may be UTF-16,
+      // which the server decodes.
+      const out = await api.importDHCP(file, replace);
+      setNote(
+        `Imported ${out.imported} active leases (${out.skipped} skipped); ` +
           `${out.new_without_agent} new without the agent.`,
       );
       reload();
@@ -126,11 +145,23 @@ export function EstateCoverage({
             aria-label="Inventory CSV"
             onChange={(e) => void onFile(e.target.files?.[0])}
           />
+          <h3 className="pt-2 text-sm font-semibold">DHCP leases</h3>
+          <p className="text-sm text-muted-foreground">
+            The DHCP server's leases: ISC dhcpd's dhcpd.leases file, Windows DHCP Server's
+            Export-DhcpServer -Leases XML, or Get-DhcpServerv4Lease | Export-Csv. Active leases only.
+          </p>
+          <input
+            type="file"
+            accept=".leases,.xml,.csv,.txt"
+            aria-label="DHCP leases file"
+            onChange={(e) => void onDHCP(e.target.files?.[0])}
+          />
         </section>
       )}
 
       {isAdmin && <DiscoverySourcesCard onUnauthenticated={onUnauthenticated} />}
       {isAdmin && <NetworkObserversCard onUnauthenticated={onUnauthenticated} />}
+      {isAdmin && <NetworkScannersCard onUnauthenticated={onUnauthenticated} />}
       {isAdmin && <PushAgentCard />}
 
       <section className="space-y-2">
@@ -160,7 +191,7 @@ export function EstateCoverage({
                   <td>{a.os}</td>
                   <td>{a.department}</td>
                   <td>{a.location}</td>
-                  <td>{a.source}</td>
+                  <td>{sourceLabel(a.source)}</td>
                   <td>{a.state === "deploy_requested" ? "Deploying" : "New"}</td>
                   {isAdmin && (
                     <td className="space-x-2 text-right">

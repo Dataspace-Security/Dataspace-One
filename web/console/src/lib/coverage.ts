@@ -29,7 +29,8 @@ export type GapKind =
   | "missed_checkins"
   | "unsupported_agent"
   | "slow_decisions"
-  | "cloned";
+  | "cloned"
+  | "av_exclusion_missing";
 
 export interface CoverageGap {
   kind: GapKind;
@@ -125,6 +126,15 @@ export interface DeviceProtection {
     /** Whether tesseract was found to read scanned images and image-only
      *  PDFs; absent from agents that do not report it. */
     ocr?: "available" | "unavailable";
+    /** Antivirus and EDR products the agent found (Rule 22), with whether
+     *  each excludes DSS One where the agent can tell. */
+    security_products?: {
+      id: string;
+      name: string;
+      running?: boolean;
+      exclusions: "ok" | "missing" | "unknown";
+      missing?: string[];
+    }[];
   };
   gaps: CoverageGap[];
   silent_hours: number;
@@ -205,6 +215,7 @@ const GAP_LABELS: Record<GapKind, string> = {
   unsupported_agent: "unsupported agent",
   slow_decisions: "slow decisions",
   cloned: "cloned",
+  av_exclusion_missing: "antivirus not excluding DSS One",
 };
 
 /** A gap kind in two or three words, for a chip or a count. */
@@ -612,6 +623,48 @@ export function protectionItems(
     stabilityItem(p),
     installItem(p),
     ...ocrItem(p),
+    ...securityProductsItem(p),
+  ];
+}
+
+/** Antivirus and EDR on the device (Rule 22): shown only once the agent says. */
+function securityProductsItem(p: DeviceProtection): ProtectionItem[] {
+  const list = p.health.security_products;
+  if (!list) return [];
+  if (list.length === 0)
+    return [
+      {
+        key: "security_products",
+        label: "Antivirus and EDR",
+        value: "None found",
+        tone: "neutral",
+        note: "The agent found no antivirus or EDR product it knows on this device.",
+      },
+    ];
+  const missing = list.find((s) => s.exclusions === "missing");
+  const names = list.map((s) => s.name + (s.running ? "" : " (not running)")).join(", ");
+  if (missing)
+    return [
+      {
+        key: "security_products",
+        label: "Antivirus and EDR",
+        value: `${missing.name} does not exclude DSS One`,
+        tone: "warning",
+        note: `Found: ${names}. Not excluded: ${(missing.missing ?? []).join(", ") || "the agent's folders"}.`,
+        fix: gapFix(p, "av_exclusion_missing"),
+      },
+    ];
+  const ok = list.some((s) => s.exclusions === "ok");
+  return [
+    {
+      key: "security_products",
+      label: "Antivirus and EDR",
+      value: names,
+      tone: ok ? "good" : "neutral",
+      note: ok
+        ? "Microsoft Defender excludes the agent's folders."
+        : "Their exclusions cannot be read from the device; the list to add is under Add devices, Antivirus and EDR exclusions.",
+    },
   ];
 }
 

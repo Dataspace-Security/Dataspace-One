@@ -88,6 +88,36 @@ var Catalogue = []Info{
 			"Windows and macOS do not act on the list yet.",
 		Permissions: []rbac.Permission{rbac.AppControlManage},
 	},
+	{
+		Name: protocol.CapabilityNetworkScan, Label: "Network discovery scan",
+		Description: "Let the devices you choose as scanners look for machines without the agent on the subnets " +
+			"they are on: an echo request and a connection attempt to a few management ports (SSH, SMB, RDP, " +
+			"WinRM, AFP) per address, rate-limited, private ranges only, never more than a /22 per run. " +
+			"Your network's intrusion detection may notice it; tell the network team first.",
+		Permissions: []rbac.Permission{rbac.NetworkScanManage},
+	},
+}
+
+// NetworkScanOptions are the network scan switch's options.
+type NetworkScanOptions struct {
+	// IntervalHours is how often each scanner runs.
+	IntervalHours int `json:"interval_hours"`
+	// RatePerSecond is the most probes each scanner sends a second.
+	RatePerSecond int `json:"rate_per_second"`
+}
+
+// NetworkScanOptionsOf decodes stored options, with defaults for anything
+// unreadable or out of range.
+func NetworkScanOptionsOf(raw []byte) NetworkScanOptions {
+	var o NetworkScanOptions
+	_ = json.Unmarshal(raw, &o)
+	if o.IntervalHours < protocol.NetworkScanMinIntervalHours || o.IntervalHours > protocol.NetworkScanMaxIntervalHours {
+		o.IntervalHours = protocol.NetworkScanDefaultIntervalHours
+	}
+	if o.RatePerSecond < 1 || o.RatePerSecond > protocol.NetworkScanMaxRate {
+		o.RatePerSecond = protocol.NetworkScanDefaultRate
+	}
+	return o
 }
 
 // AppControlOptions are the app-control switch's options.
@@ -272,6 +302,24 @@ func Normalize(name string, raw json.RawMessage) (json.RawMessage, error) {
 		case protocol.AppControlAudit, protocol.AppControlEnforce:
 		default:
 			return nil, invalid("mode must be audit or enforce")
+		}
+		return json.Marshal(o)
+	case protocol.CapabilityNetworkScan:
+		var o NetworkScanOptions
+		if err := strict(&o); err != nil {
+			return nil, err
+		}
+		if o.IntervalHours == 0 {
+			o.IntervalHours = protocol.NetworkScanDefaultIntervalHours
+		}
+		if o.RatePerSecond == 0 {
+			o.RatePerSecond = protocol.NetworkScanDefaultRate
+		}
+		if o.IntervalHours < protocol.NetworkScanMinIntervalHours || o.IntervalHours > protocol.NetworkScanMaxIntervalHours {
+			return nil, invalid("interval_hours must be between %d and %d", protocol.NetworkScanMinIntervalHours, protocol.NetworkScanMaxIntervalHours)
+		}
+		if o.RatePerSecond < 1 || o.RatePerSecond > protocol.NetworkScanMaxRate {
+			return nil, invalid("rate_per_second must be between 1 and %d", protocol.NetworkScanMaxRate)
 		}
 		return json.Marshal(o)
 	case protocol.CapabilityRemoteConnect, protocol.CapabilityScriptExecution:

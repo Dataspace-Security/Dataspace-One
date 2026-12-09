@@ -4,6 +4,7 @@ import {
   FileDown,
   FileSearch,
   MonitorSmartphone,
+  Radar,
   SquareTerminal,
   Unplug,
 } from "lucide-react";
@@ -17,11 +18,14 @@ import {
   isolationProblem,
   itOpsApi,
   lines,
+  networkScanOptions,
+  networkScanProblem,
   retrievalOptions,
   retrievalProblem,
   type Capability,
   type FimOptions,
   type IsolationOptions,
+  type NetworkScanOptions,
   type RetrievalOptions,
 } from "../lib/itOps";
 import { relativeTime, absoluteTime } from "../lib/format";
@@ -111,6 +115,7 @@ const CAP_TILE: Record<string, { tone: ToneTileTone; icon: ReactNode }> = {
   device_isolation: { tone: "violet", icon: <Unplug /> },
   fim: { tone: "indigo", icon: <FileSearch /> },
   app_control: { tone: "danger", icon: <Ban /> },
+  network_scan: { tone: "warn", icon: <Radar /> },
 };
 
 function CapabilityRow({
@@ -276,6 +281,9 @@ function OptionsSummary({ cap }: { cap: Capability }) {
       (cap.options as { mode?: string } | undefined)?.mode === "enforce"
         ? "Enforce: listed applications are stopped when they start (Linux). Rules are under Settings → App control."
         : "Audit: listed applications are recorded when they start, not stopped. Rules are under Settings → App control.";
+  } else if (cap.name === "network_scan") {
+    const o = networkScanOptions(cap.options);
+    text = `Each scanner runs every ${o.interval_hours} hours at up to ${o.rate_per_second} probes a second. Scanner devices are chosen under Devices, Coverage.`;
   } else if (cap.name === "fim") {
     const o = fimOptions(cap.options);
     text = o.extra_paths.length
@@ -312,9 +320,15 @@ function OptionsEditor({
     () => ((cap.options as { mode?: string } | undefined)?.mode === "enforce" ? "enforce" : "audit"),
   );
 
+  const [scan, setScan] = useState<NetworkScanOptions>(() =>
+    networkScanOptions(cap.options),
+  );
+
   const problem =
     cap.name === "app_control"
       ? undefined
+      : cap.name === "network_scan"
+      ? networkScanProblem(scan)
       : cap.name === "device_isolation"
       ? isolationProblem(iso)
       : cap.name === "file_retrieval"
@@ -323,6 +337,8 @@ function OptionsEditor({
   const value: Record<string, unknown> =
     cap.name === "app_control"
       ? { mode: appMode }
+      : cap.name === "network_scan"
+      ? { ...scan }
       : cap.name === "device_isolation"
       ? { ...iso }
       : cap.name === "file_retrieval"
@@ -437,6 +453,31 @@ function OptionsEditor({
               onChange={(e) =>
                 setIso({ ...iso, max_hours: Number(e.target.value) })
               }
+            />
+          </label>
+        </>
+      ) : cap.name === "network_scan" ? (
+        <>
+          <label>
+            Scan every, in hours (6 to 720){" "}
+            <Input
+              type="number"
+              min={6}
+              max={720}
+              style={{ width: 90 }}
+              value={scan.interval_hours}
+              onChange={(e) => setScan({ ...scan, interval_hours: Number(e.target.value) })}
+            />
+          </label>
+          <label>
+            Probes a second per scanner (1 to 50){" "}
+            <Input
+              type="number"
+              min={1}
+              max={50}
+              style={{ width: 90 }}
+              value={scan.rate_per_second}
+              onChange={(e) => setScan({ ...scan, rate_per_second: Number(e.target.value) })}
             />
           </label>
         </>

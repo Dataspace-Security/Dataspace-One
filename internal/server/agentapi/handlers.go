@@ -336,6 +336,7 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 			Mode:              hb.Mode,
 			BrowserInstall:    browserInstall(hb.Health.BrowserInstall),
 			OCR:               hb.Health.OCR,
+			SecurityProducts:  securityProducts(hb.Health.SecurityProducts),
 			// Loss counters (0403): cumulative since the agent started.
 			EvalErrors:         hb.Health.EvalErrors,
 			SpoolWriteFailures: hb.Health.SpoolWriteFailures,

@@ -52,6 +52,15 @@ const KINDS: Record<DiscoveryKind, { label: string; secret: string; fields: Fiel
       { key: "group_prefix", label: "Only groups starting with (optional)" },
     ],
   },
+  sccm: {
+    label: "Configuration Manager (SCCM)",
+    secret: "Account password",
+    fields: [
+      { key: "sccm_url", label: "Administration service", placeholder: "https://sms01.corp.example/AdminService" },
+      { key: "sccm_user", label: "Read-only account", placeholder: "CORP\\svc-dssone" },
+      { key: "ca_pem", label: "CA certificate, PEM (optional)", multiline: true },
+    ],
+  },
 };
 
 /**
