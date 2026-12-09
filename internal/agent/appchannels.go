@@ -21,6 +21,12 @@ func (a *Agent) appChannels() map[string]bool {
 	if b.Names(policy.Messaging) {
 		out[collector.ChannelMessaging] = true
 	}
+	if b.Names(policy.RDP) {
+		out[collector.ChannelRDP] = true
+	}
+	if b.Names(policy.FileTransfer) {
+		out[collector.ChannelFileTransfer] = true
+	}
 	return out
 }
 
@@ -59,23 +65,23 @@ func (a *Agent) appChannelsLoop(ctx context.Context) {
 			done = make(chan struct{})
 			go func(finished chan struct{}) {
 				defer close(finished)
-				err := startAppGate(gctx, a.shim, a.log, verdict.AppGateOptions{
+				err := a.runAppChannels(gctx, verdict.AppGateOptions{
 					Channels: func() map[string]bool { return current.Load().(map[string]bool) },
 				})
 				switch {
 				case err == nil || gctx.Err() != nil:
 				case errors.Is(err, verdict.ErrNoShim):
 					failedAt.Store(time.Now().Add(100 * 365 * 24 * time.Hour).Unix())
-					a.log.Info("Bluetooth and messaging-app gate not available on this platform")
+					a.log.Info("app-channel sensor (Bluetooth, messaging, RDP, file transfer) not available on this platform")
 				default:
 					failedAt.Store(time.Now().Unix())
-					a.log.Warn("Bluetooth and messaging-app gate unavailable; those channels are not seen", "err", err, "retry_in", appGateRetry)
+					a.log.Warn("app-channel sensor unavailable; Bluetooth, messaging, RDP and file-transfer reads are not seen", "err", err, "retry_in", appGateRetry)
 				}
 			}(done)
 		case len(want) == 0 && running:
 			stop()
 			stop = nil
-			a.log.Info("Bluetooth and messaging-app gate lifted: no policy names those channels")
+			a.log.Info("app-channel sensor lifted: no policy names those channels")
 		}
 		select {
 		case <-ctx.Done():

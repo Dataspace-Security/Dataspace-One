@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/config"
+	"github.com/dataspace-security/dssone/internal/agent/printgate"
 	"github.com/dataspace-security/dssone/internal/agent/verdict"
 )
 
@@ -26,6 +27,13 @@ func ShortenRetries(d time.Duration) (restore func()) {
 // ExceptionSeq is the sequence number of the exceptions document the agent
 // holds, 0 for none.
 func (a *Agent) ExceptionSeq() int64 { return a.exceptions.Seq() }
+
+// ReplacePrintSpooler makes the print gate use sp until restore is called.
+func ReplacePrintSpooler(sp printgate.Spooler) (restore func()) {
+	old := printSpooler
+	printSpooler = func(string) (printgate.Spooler, error) { return sp, nil }
+	return func() { printSpooler = old }
+}
 
 // ReplaceAppGate swaps the Linux app gate for fn until restore is called.
 func ReplaceAppGate(fn func(ctx context.Context, srv *verdict.Server, opt verdict.AppGateOptions) error) (restore func()) {

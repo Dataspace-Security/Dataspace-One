@@ -19,6 +19,11 @@ func (a *Agent) shouldEncrypt(result decision.Result) bool {
 	if result.Verdict != policy.Encrypt || !result.Applied {
 		return false
 	}
+	// A print job's path is its document name (see shouldQuarantine): the
+	// job is cancelled, the printed-from file left alone.
+	if result.Event.Channel == "print" {
+		return false
+	}
 	p := result.Event.Object.Path
 	if p == "" || !filepath.IsAbs(p) || filepath.Ext(p) == filecrypt.Extension {
 		return false

@@ -162,8 +162,12 @@ var channelPoints = map[string]int{
 	"code_push": 16,
 	// A file sent over Bluetooth or uploaded by a messaging app is out of
 	// reach once sent, like an upload.
-	"bluetooth":     16,
-	"messaging":     16,
+	"bluetooth": 16,
+	"messaging": 16,
+	// A file pulled into a remote desktop or pushed to an FTP/SFTP server
+	// has left the machine just as surely.
+	"rdp":           16,
+	"file_transfer": 16,
 	"print":         12,
 	"archive":       10,
 	"network_share": 8,
@@ -202,6 +206,8 @@ var channelNames = map[string]string{
 	"code_push":      "code push",
 	"bluetooth":      "Bluetooth",
 	"messaging":      "messaging app",
+	"rdp":            "Remote Desktop",
+	"file_transfer":  "file transfer",
 	"email":          "email",
 	"file":           "file write",
 	"fim":            "file integrity",
@@ -355,7 +361,8 @@ func CountsAsFirstChannel(channel string) bool {
 	switch strings.ToLower(channel) {
 	case "usb", "removable", "cloud_sync", "browser_upload", "email",
 		"ai_prompt", "ai_response", "code_push", "print", "clipboard",
-		"network_share", "screenshot", "archive", "bluetooth", "messaging":
+		"network_share", "screenshot", "archive", "bluetooth", "messaging",
+		"rdp", "file_transfer":
 		return true
 	default:
 		return false

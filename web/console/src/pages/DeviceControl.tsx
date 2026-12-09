@@ -1694,7 +1694,9 @@ function RuleForm({
         {errors[k]}
       </FieldNote>
     ) : null;
-  const printer = form.kind === "class" && form.cls === "printer";
+  const printer =
+    form.kind === "class" &&
+    (form.cls === "printer" || form.cls === "bluetooth");
   const on = enforcedOn(toRule(form));
 
   return (

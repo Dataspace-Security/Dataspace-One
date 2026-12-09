@@ -36,7 +36,6 @@ func policyWithVerdict(match map[string]any, verdict string) map[string]any {
 func TestApproveVerdictIsRefusedOnChannelsItCannotHold(t *testing.T) {
 	for name, match := range map[string]map[string]any{
 		"usb":        {"channel": []string{"usb"}},
-		"print":      {"channel": []string{"print"}},
 		"email":      {"channel": []string{"email"}},
 		"cloud sync": {"channel": []string{"cloud_sync"}},
 		"no channel at all (matches every channel)": {"data": map[string]any{"label": "RESTRICTED"}},
@@ -68,9 +67,10 @@ func TestApproveVerdictIsRefusedOnChannelsItCannotHold(t *testing.T) {
 
 func TestApproveVerdictIsAcceptedWhenConfinedToASafeChannel(t *testing.T) {
 	for name, match := range map[string]map[string]any{
-		"browser upload alone": {"channel": []string{"browser_upload"}},
-		"ai prompt alone":      {"channel": []string{"ai_prompt"}},
-		"either safe channel":  {"channel": []string{"browser_upload", "ai_prompt"}},
+		"browser upload alone":     {"channel": []string{"browser_upload"}},
+		"ai prompt alone":          {"channel": []string{"ai_prompt"}},
+		"print, held in the queue": {"channel": []string{"print"}},
+		"either safe channel":      {"channel": []string{"browser_upload", "ai_prompt"}},
 		"both branches safe": {"any": []any{
 			map[string]any{"channel": []string{"browser_upload"}},
 			map[string]any{"channel": []string{"ai_prompt"}},

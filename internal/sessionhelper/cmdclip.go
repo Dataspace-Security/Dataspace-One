@@ -33,12 +33,16 @@ type cmdClipboard struct {
 	clear []string
 	// clearIn is what the clear command reads (pbcopy, xclip -i), or nil.
 	clearIn []byte
-	run     func(ctx context.Context, argv []string, stdin []byte) ([]byte, error)
+	// types lists the clipboard's formats (to tell an image is on it), or
+	// nil where the desktop has no way to.
+	types []string
+	run   func(ctx context.Context, argv []string, stdin []byte) ([]byte, error)
 
-	mu   sync.Mutex
-	seq  uint32
-	hash [32]byte
-	text []byte
+	mu    sync.Mutex
+	seq   uint32
+	hash  [32]byte
+	text  []byte
+	image bool
 }
 
 // errNoClipboardTool: no clipboard program for this desktop is installed.
@@ -51,13 +55,16 @@ func newCmdClipboard() (*cmdClipboard, error) {
 	switch {
 	case runtime.GOOS == "darwin":
 		c.read, c.clear, c.clearIn = []string{"pbpaste", "-Prefer", "txt"}, []string{"pbcopy"}, []byte{}
+		c.types = []string{"/usr/bin/osascript", "-e", "clipboard info"}
 	case os.Getenv("DISPLAY") != "" && have("xclip"):
 		c.read = []string{"xclip", "-selection", "clipboard", "-o", "-t", "UTF8_STRING"}
 		c.clear, c.clearIn = []string{"xclip", "-selection", "clipboard", "-i"}, []byte{}
+		c.types = []string{"xclip", "-selection", "clipboard", "-o", "-t", "TARGETS"}
 	case os.Getenv("DISPLAY") != "" && have("xsel"):
 		c.read, c.clear = []string{"xsel", "--clipboard", "--output"}, []string{"xsel", "--clipboard", "--clear"}
 	case os.Getenv("WAYLAND_DISPLAY") != "" && have("wl-paste") && have("wl-copy"):
 		c.read, c.clear = []string{"wl-paste", "--no-newline", "--type", "text"}, []string{"wl-copy", "--clear"}
+		c.types = []string{"wl-paste", "--list-types"}
 	default:
 		return nil, errNoClipboardTool
 	}
@@ -86,16 +93,33 @@ func (c *cmdClipboard) Seq() uint32 {
 		out = nil // the tools fail on an empty or non-text clipboard
 	}
 	h := sha256.Sum256(out)
+	image := false
+	if len(out) == 0 && c.types != nil {
+		// No text: is it an image? Only asked then, so a text clipboard
+		// costs one process per poll, as before. Two images copied one
+		// after the other with the same formats read as one change.
+		if types, err := c.run(context.Background(), c.types, nil); err == nil && imageTypes(types) {
+			image = true
+			h = sha256.Sum256(append([]byte("image\x00"), types...))
+		}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if h != c.hash {
-		c.hash, c.text = h, out
+		c.hash, c.text, c.image = h, out, image
 		c.seq++
 		if c.seq == 0 {
 			c.seq = 1
 		}
 	}
 	return c.seq
+}
+
+// HasImage reports that the clipboard's last change was an image.
+func (c *cmdClipboard) HasImage() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.image
 }
 
 func (c *cmdClipboard) Text() ([]byte, bool) {

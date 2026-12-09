@@ -40,13 +40,14 @@ exceptions:
 
 | Dimension | Examples |
 | --- | --- |
-| `channel` | usb, print, clipboard, browser_upload, email, cloud_sync, network_share, archive, screenshot, ai_prompt, ai_response, fim |
+| `channel` | usb, print, clipboard, browser_upload, email, cloud_sync, network_share, archive, screenshot, ai_prompt, ai_response, fim, file, code_push, bluetooth, messaging, rdp, file_transfer |
 | `operation` | create, modify, file_copy, rename, delete, read, clipboard_copy, print_job, volume_mount, upload, prompt, paste_out, response, integrity_changed, integrity_deleted |
 | `data` | detector id, label, min count, min confidence, exact-match set, fingerprint id, min similarity |
 | `subject` | user, group (from AD/IdP), department, risk tier |
 | `device` | device id, tag, OS, posture (encrypted, compliant), on/off corporate network |
 | `application` | process name, publisher, signature, browser + tab origin |
 | `destination` | USB VID/PID, printer, domain, mail recipient domain, share UNC path |
+| `print` | printer name patterns, print-to-file queue, pages in the job, the person's pages today |
 | `context` | time of day, volume in window ("> 50 files in 5 min"), user tenure |
 
 That table is the model. What an endpoint can actually answer today is smaller, and
@@ -92,6 +93,22 @@ that they were part of the same silent set. A fingerprint condition fails open
 the same way a dataset condition does: a name absent from the bundle's scan
 results (deleted, or not yet reached this device) does not match, rather than
 erroring.
+
+`print` matches a print job as the print gate saw it (PRD 2.4): `printers`
+(queue names, case-insensitive, `*` wildcards), `virtual` (a queue that writes a
+file: Print to PDF, XPS, CUPS-PDF), `min_pages` (pages times copies) and
+`min_pages_today` (the person's printed pages today on this device, this job
+included). Every field given must hold. A job whose pages could not be counted
+(a PDF with compressed object streams, an EMF spool file the spooler did not
+count) matches neither page threshold. An allow list is a block on
+`not: {print: {printers: [...]}}`; an allow whose match needs a print condition
+to be false is refused, because an agent older than the selector would read it as
+matching everything. `action.watermark: true` on the print channel stamps the
+person, device and time on CUPS PostScript and plain-text jobs; on the screenshot
+channel it puts the same line across the person's screen while the policy
+applies. It does not change the verdict, is refused on other channels, and a
+simulated policy draws nothing. What each system can do is in
+[SUPPORT_MATRIX.md](SUPPORT_MATRIX.md).
 
 The browser tab origin under `application` is still aspirational: it is not a
 field of `policy.Condition`, so no rule can name it.
@@ -179,8 +196,14 @@ time a retry happens. A decision is remembered for `ApprovalCacheTTL` (five minu
 after that a fresh attempt files a fresh request rather than trusting a stale grant
 forever.
 
-Implemented on the browser/AI-prompt channel only (`ai_prompt`, `browser_upload`) —
-the one channel with a caller on the other end who can plausibly retry. USB, print,
+**Print is the exception that can hold.** The print gate keeps the job itself
+held in the queue (paused through the Windows spooler, held in CUPS), so an
+`approve` on the print channel files the request and keeps the job waiting:
+approved releases it, refused or unanswered for an hour cancels it. A second
+event for the same action records how it ended.
+
+Otherwise implemented on the browser/AI-prompt channel only (`ai_prompt`, `browser_upload`) —
+the one channel with a caller on the other end who can plausibly retry. USB,
 email, cloud_sync and the kernel-mediated file channel have no such caller and no
 safe way to ask one mid-operation. A policy that sets `approve` on any of them
 compiles and is accepted, but resolves to **`allow`**, not `block`: `Verdict.Blocks()`

@@ -24,6 +24,29 @@ func (winClip) Text() ([]byte, bool)    { return collectors.ReadClipboardText() 
 func (winClip) Foreground() string      { return collectors.ForegroundProcess() }
 func (winClip) ClearIf(seq uint32) bool { return collectors.ClearClipboardIf(seq) }
 
+var (
+	user32                         = windows.NewLazySystemDLL("user32.dll")
+	procIsClipboardFormatAvailable = user32.NewProc("IsClipboardFormatAvailable")
+	procGetSystemMetrics           = user32.NewProc("GetSystemMetrics")
+)
+
+// HasImage: a bitmap on the clipboard (CF_DIB, CF_DIBV5, CF_BITMAP), which
+// is what Print Screen and the Snipping Tool put there.
+func (winClip) HasImage() bool {
+	for _, f := range []uintptr{8, 17, 2} {
+		if r, _, _ := procIsClipboardFormatAvailable.Call(f); r != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// Remote: this session is a Remote Desktop session (SM_REMOTESESSION).
+func (winClip) Remote() bool {
+	r, _, _ := procGetSystemMetrics.Call(0x1000)
+	return r != 0
+}
+
 // New is the helper for this Windows session: the real clipboard, the
 // agent's session pipe (refused unless owned by SYSTEM, Administrators or
 // this user), and a message box for a block.
@@ -36,8 +59,9 @@ func New(log *slog.Logger) *Helper {
 		Dial: func() (net.Conn, error) {
 			return browser.DialTrustedPipe(sessionipc.PipeName, 5*time.Second)
 		},
-		Notify: OneAtATime(notify),
-		Log:    log,
+		Notify:  OneAtATime(notify),
+		Overlay: newOverlay(),
+		Log:     log,
 	}
 }
 

@@ -93,7 +93,12 @@ describe("validateForm", () => {
       /not seen/i,
     );
     expect(
-      validateForm(form({ kind: "class", cls: "bluetooth" })).cls,
+      validateForm(form({ kind: "class", cls: "bluetooth", action: "block" })),
+    ).toEqual({});
+    expect(
+      validateForm(
+        form({ kind: "class", cls: "bluetooth", action: "read_only" }),
+      ).action,
     ).toBeTruthy();
     expect(
       validateForm(form({ kind: "class", cls: "printer", action: "read_only" }))
@@ -257,8 +262,9 @@ describe("enforcedOn", () => {
       match: { kind: "class", class: "printer" },
       action: "block",
     });
-    expect(on.windows.outcome).toBe("recorded");
-    expect(on.linux.outcome).toBe("none");
+    expect(on.windows.outcome).toBe("enforced");
+    expect(on.macos.outcome).toBe("enforced");
+    expect(on.linux.outcome).toBe("enforced");
   });
 });
 

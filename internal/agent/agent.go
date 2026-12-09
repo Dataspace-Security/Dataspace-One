@@ -638,6 +638,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("session", func() { a.sessionLoop(ctx) })
 	start("app-channels", func() { a.appChannelsLoop(ctx) })
 	start("screen-capture", func() { a.screenCaptureLoop(ctx) })
+	start("print-gate", func() { a.printGateLoop(ctx) })
 	start("patch-relay", func() { a.relayLoop(ctx) })
 	if a.powerEvents != nil {
 		start("power", func() { a.powerLoop(ctx, a.powerEvents) })

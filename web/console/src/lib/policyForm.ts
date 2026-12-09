@@ -61,6 +61,8 @@ export const POLICY_CHANNELS = [
   "code_push",
   "bluetooth",
   "messaging",
+  "rdp",
+  "file_transfer",
 ] as const;
 
 /**
@@ -145,7 +147,10 @@ export const TRUE_TYPE_LABELS: Record<string, string> = {
  * "Excel (.xlsx) -- disguised: its name says another type." What the file's
  * bytes showed on the device (PRD 37), and whether its name hid that.
  */
-export function trueTypeSentence(trueType: string, disguised?: boolean): string {
+export function trueTypeSentence(
+  trueType: string,
+  disguised?: boolean,
+): string {
   const label = TRUE_TYPE_LABELS[trueType] ?? trueType;
   return disguised
     ? `${label} — disguised: its name says another type.`
@@ -169,6 +174,8 @@ export const CHANNEL_LABELS: Record<string, string> = {
   code_push: "Code push",
   bluetooth: "Bluetooth",
   messaging: "Messaging apps",
+  rdp: "Remote Desktop",
+  file_transfer: "File transfer (FTP/SFTP)",
 };
 
 /**
@@ -187,11 +194,19 @@ export const POLICY_VERDICTS = [
   { value: "block", label: "Block" },
   // Blocks, then moves a local file into the device's encrypted vault, where
   // an administrator can release or delete it (Linux; elsewhere it blocks).
-  { value: "quarantine", label: "Quarantine (blocks; on Linux also moves the file to the device vault)" },
+  {
+    value: "quarantine",
+    label:
+      "Quarantine (blocks; on Linux also moves the file to the device vault)",
+  },
   // Blocks, then encrypts a local file where it is with the workspace key, so
   // only managed devices open it (Linux; elsewhere, and for uploads, email
   // and print, it blocks).
-  { value: "encrypt", label: "Encrypt (blocks; on Linux also encrypts the file for our devices only)" },
+  {
+    value: "encrypt",
+    label:
+      "Encrypt (blocks; on Linux also encrypts the file for our devices only)",
+  },
 ] as const;
 
 export const DETECTORS = [
@@ -324,7 +339,11 @@ export const DESTINATION_KIND_LABELS: Record<string, string> = {
  */
 export const REDACT_SAFE_CHANNELS = ["ai_prompt", "browser_upload"] as const;
 export const SANITIZE_SAFE_CHANNELS = ["browser_upload"] as const;
-export const APPROVE_SAFE_CHANNELS = ["browser_upload", "ai_prompt"] as const;
+export const APPROVE_SAFE_CHANNELS = [
+  "browser_upload",
+  "ai_prompt",
+  "print",
+] as const;
 /** Where a Warn notice or a Justify prompt can be shown (the server's
  *  promptSafeChannels): the browser host and the webmail add-in. */
 export const PROMPT_SAFE_CHANNELS = [
@@ -1124,7 +1143,11 @@ function absorb(
       return undefined;
     }
     case "application": {
-      if (!isObject(v) || !keysWithin(v, ["processes", "agent"]) || used.has("application")) {
+      if (
+        !isObject(v) ||
+        !keysWithin(v, ["processes", "agent"]) ||
+        used.has("application")
+      ) {
         return undefined;
       }
       const processes = strings(v.processes) ?? [];
@@ -1506,7 +1529,9 @@ export function stepProblems(
       "then",
       "Full evidence capture is not available yet: it would store regulated identifiers in plaintext. Use redacted, which keeps masked values only.",
     );
-  } else if (!["", "none", "hash", "redacted"].includes(state.captureEvidence)) {
+  } else if (
+    !["", "none", "hash", "redacted"].includes(state.captureEvidence)
+  ) {
     add(
       "then",
       `Evidence capture must be none, hash or redacted, not "${state.captureEvidence}".`,
@@ -1527,7 +1552,7 @@ export function stepProblems(
   ) {
     add(
       "then",
-      "Approve only has approval machinery on the browser_upload and ai_prompt channels; elsewhere it silently resolves to allow. Scope the channels to those or pick another verdict.",
+      "Approve only has approval machinery on the browser_upload, ai_prompt and print channels (a print job is held in the queue); elsewhere it silently resolves to allow. Scope the channels to those or pick another verdict.",
     );
   }
   if (

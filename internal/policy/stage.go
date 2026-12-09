@@ -59,6 +59,11 @@ func ApplyStage(p Policy, stage Stage) Policy {
 		return p
 	}
 	p.Stage = stage
+	if stage == StageSimulate {
+		// A watermark is something people see; a simulated policy shows
+		// nothing, whatever its verdict.
+		p.Action.Watermark = false
+	}
 	ceiling := Log
 	if stage == StageNotify {
 		ceiling = Warn

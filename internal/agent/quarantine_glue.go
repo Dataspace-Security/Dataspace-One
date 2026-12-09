@@ -49,6 +49,12 @@ func (a *Agent) shouldQuarantine(result decision.Result) bool {
 	if result.Verdict != policy.Quarantine && !blockedCapture {
 		return false
 	}
+	// A print job's path is its document name, which on Windows can be the
+	// printed file's full path. Quarantine on print cancels the job; it does
+	// not take away the document the person printed from.
+	if result.Event.Channel == "print" {
+		return false
+	}
 	p := result.Event.Object.Path
 	if p == "" || !filepath.IsAbs(p) {
 		return false

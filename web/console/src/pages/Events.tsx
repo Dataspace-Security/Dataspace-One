@@ -59,7 +59,7 @@ import {
 } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { policyEditorLink } from "../lib/inbox";
-import { printMark, printPageNote, printStampChip } from "../lib/enforcement";
+import { printJobChip, printMark, printPageNote } from "../lib/enforcement";
 import { UserName } from "../components/UserName";
 import { EmployeeReportNote } from "../components/EmployeeReport";
 import { useLayout } from "../lib/useMediaQuery";
@@ -1211,7 +1211,7 @@ function EventLine({
               className="mt-1 text-xs text-muted-foreground"
               title={printPageNote(event.print_stamped === true)}
             >
-              {printStampChip(event.print_stamped === true)}
+              {printJobChip(event)}
             </div>
           ) : null}
           <Justification event={event} />

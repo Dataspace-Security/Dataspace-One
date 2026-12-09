@@ -56,6 +56,9 @@ func (c Condition) canReachChannel(ch Channel) bool {
 	case len(c.Operation) > 0, c.Data != nil, c.Subject != nil,
 		c.Device != nil, c.Destination != nil, c.Application != nil, c.Before != nil, c.File != nil:
 		return true
+	case c.Print != nil:
+		// A print selector only ever matches a print job.
+		return ch == Print
 	case c.hasContext():
 		// Time, network, location, risk, compliance and owner say nothing
 		// about the channel.
