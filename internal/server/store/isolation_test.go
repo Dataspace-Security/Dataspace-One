@@ -174,6 +174,8 @@ var tenantScopedTables = []string{
 	"mdm_connection", "mdm_posture", "mdm_unmanaged", "discovered_assets", "dead_letter_events", "tenant_ring_sizes", "app_control_rules", "tenant_file_keys", "directory_sync_groups", "directory_sync_members", "discovery_sources", "label_vendor_map",
 	// A registry catalogue or a Kubernetes pod list (0379). Names only.
 	"image_source", "image_names",
+	// Endpoint reports of events their spool lost (0470).
+	"device_event_drops",
 	// Managed database and managed Kubernetes names (0380). Not a package install.
 	"cloud_source", "cloud_names",
 	// Email addresses of people who are leaving (0382). Not a user directory.

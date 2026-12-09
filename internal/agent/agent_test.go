@@ -1294,7 +1294,7 @@ func TestRenewalBuildsTheClientBeforeItWritesToDisk(t *testing.T) {
 //
 // Asserted by reading the source for the same reason as the renewal ordering
 // above: what can regress is a line moving. The behavioural half, that
-// CommitOverflow subtracts rather than zeroes, is covered in the spool package.
+// CommitDrops subtracts rather than zeroes, is covered in the spool package.
 func TestTheDiscardCountIsCommittedOnlyAfterASuccessfulHeartbeat(t *testing.T) {
 	source, err := os.ReadFile("agent.go")
 	if err != nil {
@@ -1320,12 +1320,12 @@ func TestTheDiscardCountIsCommittedOnlyAfterASuccessfulHeartbeat(t *testing.T) {
 	if end := strings.Index(beat, "\nfunc "); end > 0 {
 		beat = beat[:end]
 	}
-	if !strings.Contains(beat, "OverflowCount()") {
+	if !strings.Contains(beat, "a.spool.DropReport()") {
 		t.Fatal("the heartbeat does not report the spool's discard count, so the " +
 			"server never learns this device lost events")
 	}
 
-	commit := strings.Index(loop, "CommitOverflow(")
+	commit := strings.Index(loop, "CommitDrops(")
 	if commit < 0 {
 		t.Fatal("the heartbeat loop never commits the discard count, so the spool's " +
 			"counter grows without bound and the same events are reported forever")

@@ -1077,7 +1077,7 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 		// acknowledged would lose the number in the one situation it exists to
 		// report. Committed rather than zeroed, so events discarded while this
 		// beat was in flight are still counted.
-		a.spool.CommitOverflow(beat.Health.EventsDropped)
+		a.spool.CommitDrops(beat.Health.Drops)
 
 		// Rules are never judged at a time earlier than this: a clock set
 		// back must not keep an expired allow alive.
@@ -1160,6 +1160,15 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 
 	decisionP95, decisionSamples := a.decideTimes.p95()
 
+	// Everything the spool has lost since the last acknowledged beat: the
+	// count, and why, how important and when (spool/ledger.go). Read from a
+	// ledger on disk, so a restart while the uplink was down does not erase it.
+	drops := a.spool.DropReport()
+	dropped := 0
+	if drops != nil {
+		dropped = drops.Count
+	}
+
 	hb := protocol.Heartbeat{
 		Update:        update,
 		DeviceID:      a.id.DeviceID,
@@ -1178,7 +1187,8 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 			// the function that read it had no caller outside its own tests, so
 			// a device silently lost telemetry and the console showed a healthy
 			// green row.
-			EventsDropped: a.spool.OverflowCount(),
+			EventsDropped: dropped,
+			Drops:         drops,
 			SpoolBlocked:  a.spool.Blocked(),
 			Crashes:       a.crashes.Load(),
 			// Both of these gate staged-rollout promotion (ADR-0004 §3). A
