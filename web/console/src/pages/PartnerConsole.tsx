@@ -11,6 +11,7 @@ import { useAsync } from "../lib/useAsync";
 import { PageHeader } from "../components/PageHeader";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
+import { PartnerTemplates } from "./PartnerTemplates";
 
 const ROLE_LABEL: Record<PartnerRole, string> = {
   partner_admin: "Partner admin",
@@ -216,6 +217,10 @@ export function PartnerConsole({
             </Button>
           </div>
         </section>
+      )}
+
+      {isStaff && (
+        <PartnerTemplates canEdit={partnerAdmin} onUnauthenticated={onUnauthenticated} />
       )}
 
       {isWorkspaceAdmin && <StaffSection customers={rows} onUnauthenticated={onUnauthenticated} />}

@@ -2,8 +2,8 @@
 
 Status: accepted, core delivered (migration 0411) with its console: Settings
 → Partner access for the customer, Settings → Partner customers for the
-partner. Templates, branding and billing metering are designed below and not
-built yet.
+partner. Policy templates delivered in 0412. Branding and billing metering are
+designed below and not built yet.
 
 ## Context
 
@@ -75,12 +75,8 @@ context. Nothing is aggregated across customers in one query or report.
 
 ## Not built yet (P1 delivery)
 
-- **Templates.** A partner publishes policy and workflow templates; a
-  customer adopts a version and may override fields the template marks
-  overridable. Design: `partner_templates (partner, kind, version, body,
-  overridable[])` and `customer_template_adoptions (customer, template,
-  version, overrides)`, applied through the existing policy import path, so
-  the customer's policy store stays the single source of truth.
+- ~~Templates~~ **delivered (0412)**, see "Templates" below. Workflow
+  templates (automation rules) are not: only `kind = 'policies'` exists.
 - **Branding.** Partner name and logo shown to the customer's users ("managed
   by …"), from the partner tenant's settings.
 - **Metering for partner billing.** A daily per-customer snapshot (live
@@ -91,6 +87,35 @@ context. Nothing is aggregated across customers in one query or report.
 - Platform → partner → customer → *workspace*: a customer organisation with
   several workspaces maps onto device groups today; first-class workspaces
   under one customer are a separate change.
+
+## Templates (0412)
+
+A partner admin creates a template and publishes **immutable, numbered
+versions**. A version is a policies document in the `dssone.policies/v1`
+format Policies → Export writes, plus the fields customers may set
+themselves: `enabled`, `severity`, `stage`, `eval_order`. It is validated when
+published (shape, device-control compile, stage); references to datasets are
+checked when a customer adopts it, against that customer's own.
+
+A customer sees the live templates of every partner it is actively linked
+to (revoking the partner withdraws them). Adopting a version goes through
+the policy import path (`planPolicies`, `applyPolicies`): the same validation,
+and step-up when the apply weakens a policy that is on. Plan first, then
+apply, like an import. The adoption row records the version, the customer's
+overrides and the policy names the template manages. Then:
+
+- An override for a field the version does not allow is refused.
+- Upgrading keeps the customer's overrides where the new version still
+  allows them.
+- A policy a newer version drops is kept, turned off, never deleted.
+- A template never takes over a policy the customer wrote, or one another
+  template manages: the plan is invalid and names the clash.
+- Stopping following leaves the policies as the customer's own.
+
+API: `/api/v1/partner/templates` (partner), `/api/v1/partner-templates`
+(customer; `/api/v1/policy-templates` is the built-in template library).
+Console: Settings → Partner customers → Policy templates (partner), and
+Settings → Partner access → Templates from your partners (customer).
 
 ## Alternatives rejected
 

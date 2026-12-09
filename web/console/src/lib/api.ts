@@ -2736,6 +2736,52 @@ export const api = {
       method: "DELETE",
     }),
 
+  // PRD 45 templates: a partner's side, then the customer's.
+  partnerTemplates: () => request<{ templates: PartnerTemplate[] }>("/api/v1/partner/templates"),
+
+  createPartnerTemplate: (body: { name: string; description: string }) =>
+    request<PartnerTemplate>("/api/v1/partner/templates", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  publishTemplateVersion: (
+    id: string,
+    body: { document: unknown; overridable: TemplateField[]; notes: string },
+  ) =>
+    request<{ version: number }>(`/api/v1/partner/templates/${encodeURIComponent(id)}/versions`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  archivePartnerTemplate: (id: string) =>
+    request<{ archived: boolean }>(`/api/v1/partner/templates/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
+
+  offeredTemplates: () => request<{ templates: PartnerTemplate[] }>("/api/v1/partner-templates"),
+
+  offeredTemplateVersion: (id: string, version = 0) =>
+    request<{ version: TemplateVersion; adoption: TemplateAdoption | null }>(
+      `/api/v1/partner-templates/${encodeURIComponent(id)}${version ? `?version=${version}` : ""}`,
+    ),
+
+  adoptTemplate: (
+    id: string,
+    mode: "plan" | "apply",
+    body: { version: number; overrides?: Record<string, Record<string, unknown>> },
+  ) =>
+    request<TemplateAdoptResult>(
+      `/api/v1/partner-templates/${encodeURIComponent(id)}/adopt?mode=${mode}`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
+  stopFollowingTemplate: (id: string) =>
+    request<{ following: boolean }>(
+      `/api/v1/partner-templates/${encodeURIComponent(id)}/adoption`,
+      { method: "DELETE" },
+    ),
+
   // PRD 33: unmanaged device discovery and coverage.
   discoveryEstate: () => request<EstateSummary>("/api/v1/discovery/estate"),
 
@@ -6126,4 +6172,62 @@ export interface PartnerStaff {
   role: PartnerRole;
   all_customers: boolean;
   customers: string[];
+}
+
+/* --- PRD 45 templates (store/templates.go, api/templates.go) --- */
+
+export type TemplateField = "enabled" | "severity" | "stage" | "eval_order";
+
+export interface PartnerTemplate {
+  id: string;
+  partner_id: string;
+  partner_name?: string;
+  kind: string;
+  name: string;
+  description: string;
+  created_at: string;
+  latest_version: number;
+  overridable: TemplateField[];
+  latest_notes?: string;
+  adoptions: number;
+  adopted_version?: number;
+}
+
+export interface TemplatePolicy {
+  name: string;
+  severity: string;
+  eval_order: number;
+  enabled: boolean;
+  stage?: string;
+}
+
+export interface TemplateVersion {
+  template_id: string;
+  version: number;
+  document: { kind: string; policies: TemplatePolicy[] };
+  overridable: TemplateField[];
+  notes: string;
+  published_at: string;
+  published_by: string;
+}
+
+export interface TemplateAdoption {
+  template_id: string;
+  version: number;
+  overrides: Record<string, Record<string, unknown>>;
+  policy_names: string[];
+  adopted_at: string;
+  adopted_by: string;
+}
+
+export interface TemplateAdoptResult {
+  version: number;
+  overrides: Record<string, Record<string, unknown>>;
+  dropped: string[] | null;
+  plan: {
+    valid: boolean;
+    applied?: boolean;
+    summary: Record<string, number>;
+    changes: { name: string; action: string; fields?: string[]; error?: string }[];
+  };
 }
