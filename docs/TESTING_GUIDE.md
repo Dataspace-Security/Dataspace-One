@@ -222,7 +222,7 @@ sudo -E go test -run TestLiveExecGate ./internal/agent/appcontrol/
 ## 12. Security scans and the performance gate (new)
 
 - `.github/workflows/security.yml`: gosec and Semgrep on every change
-  (report-only for now; the SARIF files are build artifacts), and an OWASP ZAP
+  (gosec blocks; Semgrep is report-only; SARIF reports are build artifacts), and an OWASP ZAP
   baseline scan of staging when the repository variable `STAGING_URL` is set.
 - Agent performance gate (Rule 21), its own CI step:
 
@@ -237,7 +237,37 @@ go test -count=1 -run TestAgentDecisionBudget -v ./internal/agent/decision/
   two cores for inputs of 64 KB and more. Detection results are unchanged
   (corpus and accuracy tests).
 
-## 13. Threat model
+## 13. Install the agent over SSH (new)
+
+Self-hosted only: start the server with `-agent-push`.
+
+1. Devices → Coverage → **Install the agent over SSH**. Enter a Linux
+   machine's address, press **Check host key**, and compare the fingerprint
+   with `ssh-keyscan -t ed25519 <host> | ssh-keygen -lf -`.
+2. Tick that it matches, enter root (or a passwordless-sudo account) and its
+   password or key, a reason, and install. Expect "Installed" and the
+   machine under Devices after its first check-in.
+3. Try `127.0.0.1` or `169.254.169.254`: refused. Change the machine's host
+   key and push again: refused before any credential is sent.
+4. The audit log shows `device.push` with host, account name, key and result,
+   never the password.
+- Tests: `go test ./internal/server/agentpush/`, `go test ./internal/server/api/ -run TestAgentPush`,
+  console `PushAgentCard.test.tsx`.
+
+## 14. Faster detection and the gosec gate (new)
+
+- Detection on large inputs runs only where a match could be (windowed
+  matching): the budget gate reports about 4.9 MB/s. A randomised test proves
+  windowed and whole-text results identical:
+  `go test ./internal/detection/ -run TestWindowedMatchingEqualsWholeText`.
+- gosec in CI fails on any new medium-severity, high-confidence finding.
+  Locally:
+
+```bash
+gosec -quiet -severity medium -confidence high -exclude=G304 -exclude-dir=e2e -exclude-dir=pilot ./...
+```
+
+## 15. Threat model
 
 `docs/THREAT_MODEL.md` (PRD 52). Review it when adding a component,
 integration, signed document, agent command or table.
@@ -248,5 +278,5 @@ integration, signed document, agent command or table.
   built or signed), so quarantine and app control act on Linux only.
 - The MSI changes (need WiX and Windows).
 - Encrypt verdict: still behaves as block; needs a key-management decision.
-- gosec's 724 findings are not triaged yet, so the scan does not block.
+- Semgrep findings are not triaged yet, so it does not block.
 - Installing from a host's live repositories (by design, see section 8).
