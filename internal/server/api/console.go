@@ -59,7 +59,9 @@ func (s *Server) handleSummary(w http.ResponseWriter, r *http.Request) {
 // a 200 -- which a script reads as success.
 var apiPrefixes = []string{"/api/", "/scim/", "/healthz", "/readyz", "/public/status", "/public/trust", "/public/trust/", "/notice/",
 	// gaps-p8 (GC3): emailed report-pack links.
-	"/public/report-packs/"}
+	"/public/report-packs/",
+	// Reports (PRD 19): emailed and shared report links.
+	"/public/reports/"}
 
 // WithConsole puts the API and the built console on one origin.
 func WithConsole(apiHandler, console http.Handler) http.Handler {

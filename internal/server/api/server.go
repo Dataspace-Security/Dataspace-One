@@ -47,6 +47,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/people"
 	"github.com/dataspace-security/dssone/internal/server/pki"
 	"github.com/dataspace-security/dssone/internal/server/reportpack"
+	"github.com/dataspace-security/dssone/internal/server/reports"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
 	samlsp "github.com/dataspace-security/dssone/internal/server/saml"
 	"github.com/dataspace-security/dssone/internal/server/siem"
@@ -171,6 +172,9 @@ type Server struct {
 	// reportPacks produces compliance report packs on demand and keeps the
 	// schedules; nil when not configured (the endpoints answer 503).
 	reportPacks *reportpack.Service
+	// reports runs the Reports area (PRD 19): built-in and custom reports,
+	// exports, saved reports, their schedules and share links.
+	reports *reports.Service
 	// licensing may be nil, which is the unlicensed deployment; its methods are
 	// nil-safe and report exactly that.
 	licensing *licensing.Service
@@ -412,6 +416,10 @@ type Options struct {
 	// repository directory is configured; the patch role is then structurally
 	// absent and the api role answers 503 on the /api/v1/patch routes.
 	Patch *patchsvc.Service
+	// Reports runs the Reports area (PRD 19). main builds it so the same
+	// instance runs the schedule pass; nil builds one here (tests), which
+	// runs reports and produces files but delivers no schedule on its own.
+	Reports *reports.Service
 	// BreakGlass is the elevation service. main builds it so the same
 	// instance also runs the expiry sweep; nil builds one here (tests).
 	BreakGlass *breakglass.Service
@@ -571,6 +579,17 @@ func New(db *store.DB, opt Options) *Server {
 		s.paymentProvider = billing.Manual{}
 	}
 	s.setupWorkflows(opt.Workflows)
+	s.reports = opt.Reports
+	if s.reports == nil {
+		ropt := reports.Options{Mail: opt.Mailer, ConsoleURL: opt.ConsoleURL, Log: log, Metrics: opt.Metrics}
+		if opt.ReportPacks != nil {
+			ropt.Signer = opt.ReportPacks
+		}
+		s.reports = reports.New(db, ropt)
+	}
+	if opt.Patch != nil {
+		s.reports.SetPatch(opt.Patch)
+	}
 	s.routes()
 
 	// Outermost first: a panic in authentication should still produce a 500
@@ -1194,6 +1213,34 @@ func (s *Server) routes() {
 	s.mux.Handle("PUT /api/v1/report-schedules/{id}", s.authenticated(s.handleUpdateReportSchedule))
 	s.mux.Handle("DELETE /api/v1/report-schedules/{id}", s.authenticated(s.handleDeleteReportSchedule))
 	s.mux.Handle("POST /api/v1/report-schedules/{id}/run", s.authenticated(s.handleRunReportSchedule))
+
+	// Reports (PRD 19): see reports.go. Reading, running and exporting
+	// reports, and saving one's own, need export.read (owner, admin,
+	// auditor); schedules, share links and revoking them, which send a
+	// report out of the product, are owners' and admins' too. The public
+	// link path is redeemed without a session: the token is the credential.
+	s.mux.Handle("GET /api/v1/reports/catalog", s.authenticated(s.handleReportsCatalog))
+	s.mux.Handle("POST /api/v1/reports/run", s.authenticated(s.handleRunReport))
+	s.mux.Handle("POST /api/v1/reports/export", s.authenticated(s.handleExportReport))
+	s.mux.Handle("GET /api/v1/reports/builtin/{id}/export", s.authenticated(s.handleExportBuiltinReport))
+	s.mux.Handle("GET /api/v1/reports/saved", s.authenticated(s.handleListSavedReports))
+	s.mux.Handle("POST /api/v1/reports/saved", s.authenticated(s.handleCreateSavedReport))
+	s.mux.Handle("GET /api/v1/reports/saved/{id}", s.authenticated(s.handleGetSavedReport))
+	s.mux.Handle("PUT /api/v1/reports/saved/{id}", s.authenticated(s.handleUpdateSavedReport))
+	s.mux.Handle("DELETE /api/v1/reports/saved/{id}", s.authenticated(s.handleDeleteSavedReport))
+	s.mux.Handle("POST /api/v1/reports/saved/{id}/run", s.authenticated(s.handleRunSavedReport))
+	s.mux.Handle("GET /api/v1/reports/saved/{id}/export", s.authenticated(s.handleExportSavedReport))
+	s.mux.Handle("POST /api/v1/reports/saved/{id}/share", s.authenticated(s.handleShareSavedReport))
+	s.mux.Handle("GET /api/v1/reports/files", s.authenticated(s.handleListReportFiles))
+	s.mux.Handle("GET /api/v1/reports/files/{id}", s.authenticated(s.handleDownloadReportFile))
+	s.mux.Handle("GET /api/v1/reports/links", s.authenticated(s.handleListReportLinks))
+	s.mux.Handle("POST /api/v1/reports/links/{id}/revoke", s.authenticated(s.handleRevokeReportLink))
+	s.mux.Handle("GET /api/v1/reports/schedules", s.authenticated(s.handleListSavedReportSchedules))
+	s.mux.Handle("POST /api/v1/reports/schedules", s.authenticated(s.handleCreateSavedReportSchedule))
+	s.mux.Handle("PUT /api/v1/reports/schedules/{id}", s.authenticated(s.handleUpdateSavedReportSchedule))
+	s.mux.Handle("DELETE /api/v1/reports/schedules/{id}", s.authenticated(s.handleDeleteSavedReportSchedule))
+	s.mux.Handle("POST /api/v1/reports/schedules/{id}/run", s.authenticated(s.handleRunSavedReportSchedule))
+	s.mux.HandleFunc("GET "+reports.LinkPath+"{token}", s.handleRedeemReportLink)
 
 	// The employee transparency notice (notice.go). The settings are an
 	// administrator's; the page itself is public, by workspace slug, with no
