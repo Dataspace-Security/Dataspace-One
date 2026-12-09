@@ -64,11 +64,21 @@ jobs:
       - name: Test
         run: make test-ci
 
-      # Rule 21: the decision path's inspection throughput, latency and
-      # retained heap (internal/agent/decision/budget_test.go). Without the
-      # race detector, which would distort the timings.
+      # Rule 21 / PRD Part L. Without the race detector, which would distort
+      # the timings:
+      #   - inline decision latency, p95 under 100 ms per inline channel
+      #     (TestAgentInlineDecisionBudget), and the dense worst case's
+      #     throughput, latency and retained heap (TestAgentDecisionBudget),
+      #     internal/agent/decision;
+      #   - the agent's CPU in steady state (under 2% of a core) and while
+      #     scanning (under 15%), and resident memory (under 200 MB),
+      #     internal/agent/budgetgate;
+      #   - the scan duty cycle on real CPU, internal/agent/throttle.
       - name: Agent budget gate (Rule 21)
-        run: go test -count=1 -run TestAgentDecisionBudget -v ./internal/agent/decision/
+        run: |
+          go test -count=1 -run 'TestAgentDecisionBudget|TestAgentInlineDecisionBudget' -v ./internal/agent/decision/
+          go test -count=1 -run TestAgentResourceBudget -v ./internal/agent/budgetgate/
+          go test -count=1 -run TestLimiterOnRealCPU -v ./internal/agent/throttle/
 
   # Race detector on the packages where it matters most: the store layer
   # (concurrency proofs) and the ingest layer (concurrent event handling).

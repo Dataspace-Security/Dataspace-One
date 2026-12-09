@@ -46,6 +46,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/software"
 	"github.com/dataspace-security/dssone/internal/agent/spool"
 	"github.com/dataspace-security/dssone/internal/agent/tamper"
+	"github.com/dataspace-security/dssone/internal/agent/throttle"
 	"github.com/dataspace-security/dssone/internal/agent/verdict"
 	"github.com/dataspace-security/dssone/internal/extract"
 	"github.com/dataspace-security/dssone/internal/protocol"
@@ -439,8 +440,17 @@ func New(opt Options) (*Agent, error) {
 		Publisher: findingPublisher{a},
 		Log:       opt.Log,
 		Interval:  opt.Config.ScanInterval,
-		// Rule 21: the background scan waits while the laptop is on battery.
-		Busy: onBatteryCached(time.Minute),
+		// Rule 21 / PRD Part L: the background scan waits while the laptop
+		// is on battery, and while someone is using the machine (for at most
+		// four hours at a stretch, so a machine in use all day is still
+		// scanned); it holds the agent to a tenth of a core while it runs, on
+		// a thread at the OS's background CPU and I/O priority.
+		Busy: (&throttle.Gate{
+			OnBattery: onBatteryCached(time.Minute),
+			IdleFor:   throttle.IdleFor,
+		}).Busy,
+		Pace:       throttle.NewLimiter(throttle.DefaultScanShare).Pace,
+		Background: throttle.RunInBackground,
 	})
 	a.software = software.New(software.Options{
 		Lister:    software.DefaultLister(),
@@ -490,6 +500,8 @@ func New(opt Options) (*Agent, error) {
 			Prompter:     patchengine.NewPrompter(),
 			Log:          opt.Log,
 			AgentVersion: opt.Version,
+			// PRD Part L: large payloads wait for an unmetered network.
+			Metered: throttle.Metered,
 			// A presigned URL must be https unless the control plane itself
 			// is plain http (the lab/insecure-transport setup).
 			AllowHTTP: api.BaseIsHTTP(),
@@ -522,6 +534,9 @@ func New(opt Options) (*Agent, error) {
 				return a.api().AgentUpdateFile(ctx, version, file)
 			},
 			Restart: a.restartForUpdate,
+			// PRD Part L: tens of megabytes wait for an unmetered network,
+			// unless the server says this version is no longer supported.
+			Metered: throttle.Metered,
 			Log:     opt.Log,
 		})
 		if err != nil {
@@ -1246,7 +1261,12 @@ func (a *Agent) policyLoop(ctx context.Context) {
 			}
 			continue
 		case err != nil:
-			wait := backoff.next()
+			// Capped well below the shared backoff's five minutes. The PRD
+			// gives a published policy five minutes (p95) to reach an online
+			// device, and the common failure here is not an outage but a
+			// proxy or load balancer cutting a held poll: waiting five
+			// minutes after each cut would spend the whole budget idle.
+			wait := min(backoff.next(), policyRetryMax)
 			a.log.Debug("policy poll failed", "err", err, "retry_in", wait)
 			select {
 			case <-ctx.Done():
@@ -1269,6 +1289,13 @@ func (a *Agent) policyLoop(ctx context.Context) {
 			"version", bundle.Version, "policies", len(bundle.Policies))
 	}
 }
+
+// policyRetryMax bounds the wait between failed policy polls. A minute, still
+// jittered by the backoff below it: one small request a minute from a device
+// that cannot hold a poll open costs nothing, and together with the server's
+// 30-second recheck of held polls (agentapi.policyRecheck) it keeps the worst
+// case for an online device inside the PRD's five-minute propagation target.
+const policyRetryMax = time.Minute
 
 // rejectedRetry is how long a sync loop waits after the control plane rejects
 // its certificate, and recoveryRefusedRetry after a refused recovery.
