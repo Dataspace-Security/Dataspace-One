@@ -698,6 +698,13 @@ type Bundle struct {
 	// byte-identical to before this existed. The agent passes on only an
 	// https URL (or http to the local machine, for development).
 	NoticeURL string `json:"notice_url,omitempty"`
+	// MonitoringExclusions is what the workspace told its agents not to
+	// watch at all -- folders, sites, weekly windows (PRD 38; see
+	// MonitoringScope). Today's, whatever the policy content: a publish or
+	// a restore must not wind back a privacy promise. Nil (omitted) when
+	// the workspace excludes nothing, so such a bundle is byte-identical to
+	// one cut before this field existed.
+	MonitoringExclusions *MonitoringScope `json:"monitoring_exclusions,omitempty"`
 }
 
 // CoachingSettings is Bundle.Coaching.

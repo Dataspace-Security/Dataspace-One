@@ -138,7 +138,7 @@ export const TRUE_TYPE_LABELS: Record<string, string> = {
 export function trueTypeSentence(trueType: string, disguised?: boolean): string {
   const label = TRUE_TYPE_LABELS[trueType] ?? trueType;
   return disguised
-    ? `${label} -- disguised: its name says another type.`
+    ? `${label} — disguised: its name says another type.`
     : label;
 }
 

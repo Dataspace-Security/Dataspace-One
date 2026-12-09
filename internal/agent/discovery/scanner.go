@@ -410,6 +410,11 @@ func (s *Scanner) exclusionRules() []string {
 	if s.opt.Bundles != nil {
 		if b := s.opt.Bundles.Bundle(); b != nil {
 			rules = append(rules, b.DiscoveryExclusions...)
+			// Folders the workspace does not monitor at all (PRD 38) are
+			// not scanned at rest either.
+			if b.MonitoringExclusions != nil {
+				rules = append(rules, b.MonitoringExclusions.Paths...)
+			}
 		}
 	}
 	return rules

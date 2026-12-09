@@ -773,6 +773,11 @@ func (a *Agent) evalFailed(obs collector.Observation, err error) {
 
 // worthReporting decides what leaves the endpoint.
 func worthReporting(r decision.Result) bool {
+	if r.Excluded {
+		// Outside the monitoring scope: there is nothing to report, and the
+		// empty event must not be spooled as if there were.
+		return false
+	}
 	switch r.Verdict {
 	case "", "allow":
 		// Still report an allowed operation when sensitive data was involved:

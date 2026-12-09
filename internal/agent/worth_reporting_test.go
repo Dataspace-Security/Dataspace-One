@@ -30,3 +30,12 @@ func TestWorthReportingKeepsEverySensitiveLabel(t *testing.T) {
 		t.Fatal("a block was dropped")
 	}
 }
+
+// An operation outside the monitoring scope (PRD 38) is never reported,
+// whatever else the result says.
+func TestAnExcludedOperationIsNeverReported(t *testing.T) {
+	if worthReporting(decision.Result{Verdict: "allow", Excluded: true,
+		Event: protocol.Event{Classification: protocol.Classification{Label: "RESTRICTED"}}}) {
+		t.Fatal("an excluded operation was reported")
+	}
+}
