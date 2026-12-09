@@ -8,8 +8,8 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
    - The Windows minifilter and the macOS Endpoint Security extension now **build in CI** (shims.yml, green on 2026-12-09):
      - the WDK build with code analysis and /WX produces `dssonefilter.sys` and a stamped INF, which passes the x64 `infverif`;
      - the macOS host app and extension build with Xcode.
-   - Neither is signed or loaded. Until they are, file, USB, Bluetooth, print-block and app control are monitor-only (or absent) on Windows and macOS, and only Linux (fanotify) enforces.
-   - This contradicts the "Full" cells in Part M.
+   - Neither is signed or loaded. Until they are, file, USB, Bluetooth, messaging-app and app control are monitor-only (or absent) on Windows and macOS, and only Linux (fanotify) enforces them. Print, the clipboard and a paste into a Remote Desktop session are enforced in user mode on all three (see Closed below).
+   - ~~This contradicts the "Full" cells in Part M.~~ `docs/SUPPORT_MATRIX.md` now states one cell per capability and system (enforce / monitor / absent), generated from `internal/capabilities`, and the console reads the same table.
    - The remaining steps are a person's:
      - Microsoft: filter altitude, EV certificate, attestation signing;
      - Apple: ES entitlement, Developer ID, notarization.
@@ -21,7 +21,7 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 
 | Area | Gap |
 |---|---|
-| Part M / Rule 15 | Inline enforcement on Windows and macOS (shims built, signed, loaded); Part M matrix should say "monitor" until then |
+| Part M / Rule 15 | Inline enforcement on Windows and macOS (shims built, signed, loaded). ~~Part M matrix should say "monitor" until then~~ done: `docs/SUPPORT_MATRIX.md`, generated from `internal/capabilities` |
 | ~~37 True file type~~ | Closed: `file: {true_type, disguised}` policy condition, evaluated on the endpoint and shown on events and incidents (see Closed below) |
 | ~~38 Privacy~~ | Closed: four-eyes reveal, monitoring-scope exclusions, hash-only evidence, records of processing, evidence views audited (see Closed below) |
 | ~~6 Patch record~~ | ~~CVEs, reboot requirement and declared recovery method are not in the signed package record~~ Closed (c1ba691b): see Closed below |
@@ -43,8 +43,8 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 **DLP (Parts A, S)**
 - 2.7 Cloud/SaaS DLP: **missing** (no Graph, Google Drive, Dropbox or Box connectors).
 - 1.1 Discovery: endpoint-only. No cloud, DB, repository or email connectors; no ownership, access history, exposure, or stale/duplicate data detection; rescans are full rewalks.
-- 2.4 Print: observe-only on Windows; nothing on Linux or macOS; the watermark depends on the unbuilt driver.
-- 2.9 and 37: screen capture, Bluetooth and messaging apps are Linux only. No RDP clipboard, FTP/SFTP or VDI controls. No print-to-PDF handling.
+- ~~2.4 Print: observe-only on Windows; nothing on Linux or macOS; the watermark depends on the unbuilt driver.~~ Closed (see "Per-OS DLP channels" below). Left: the Windows page watermark (plugin unbuilt), PDF stamping, per-department rules (no department source).
+- ~~2.9 and 37: screen capture, Bluetooth and messaging apps are Linux only. No RDP clipboard, FTP/SFTP or VDI controls. No print-to-PDF handling.~~ Closed except VDI (see below). Windows and macOS are monitor-only for Bluetooth, messaging, FTP/SFTP and RDP drive redirection until the kernel shims are signed; no system prevents a screen capture.
 - 3.1 and 3.2 Policy: no conflict detection or scheduled activation. No time, business-hours, network, location, risk or device-compliance conditions.
 - 1.4 Classification: no inheritance, propagation, review or approval, expiry or history.
 - 4 and 5 Incidents and insider risk: no repeat-offender tracking or cross-channel correlation. ~~Lifecycle lacks triaged, escalated, closed and reopened.~~ (closed, see below)
@@ -98,6 +98,13 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 - Patch tests: duplicate and interrupted-install tests.
 
 ## Closed since this audit
+
+- **Per-OS DLP channels: 2.3, 2.4, 2.9, 37, Part M** (branch `worktree-agent-a18e820081c8f3b4c`: 926dcfb6, b8ba7952, fa677b4c and the support-matrix commit). User mode on Windows and macOS, since the shims are unsigned; the matrix says which cell is which.
+  - Print (2.4): a print gate holds every job until decided -- Windows spooler pause/resume/cancel after its add-job notification, CUPS queue holds released or cancelled over IPP on Linux and macOS. Policy selector `print: {printers, virtual, min_pages, min_pages_today}` for allow/block lists and page quotas (per-device day count), approve holds the job for an approver, `action.watermark` stamps CUPS PostScript and text jobs, print to PDF/XPS queues detected and the file they write decided as a file. Events carry `print_pages`, `print_virtual` (migration 0540). Left: Windows page stamping (plugin unbuilt), PDF stamping, departments.
+  - Screen capture (37): Windows and macOS saved captures read with OCR and vaulted on Block, capture tools recorded, macOS screen-recording permission holders read from TCC; a clipboard image (Print Screen) cleared on Block on all three; a screen watermark overlay drawn by the session helper on all three (Linux needs X). Left: preventing a capture; WDA_EXCLUDEFROMCAPTURE has nothing of the agent's own to protect.
+  - Bluetooth (2.9) and messaging apps (37) on Windows and macOS: files the senders hold open sampled every two seconds (handle table / lsof) and recorded, monitor-only (`MonitorOnly` observations are never recorded as enforced).
+  - RDP (2.3/2.9): a paste into a remote session decided when focus moves to the client and cleared on Block (all three); copies inside a hosted session (Windows); redirected-drive reads by RDP clients (Linux blocks, Windows/macOS record); copies to `\\tsclient` on a Windows host recorded. FTP/SFTP/SCP clients attributed as the new `file_transfer` channel (Linux blocks, Windows/macOS record). Left: VDI.
+  - Also fixed: `Bundle.Names` only looked at a policy's top node, so the app-channel and screenshot sensors never started for a rule written through the API (one clause per node). Device control's Bluetooth class is accepted.
 
 - **50 Event envelope** (branch `worktree-agent-af5b5d1809ee1abec`). Protocol schema 2 adds `correlation_id`, `severity`, `source_component`, `os`, `os_version` and `provenance` to `protocol.Event`. The agent sets one correlation id per user action (`agent/decision/correlate.go`: same channel, operation, user, process and destination within a 10 s idle gap and 5 min span, or the producer's own id), stamps the collector or channel as the source, and its OS. Ingest keeps schema 0/1 events working, derives severity from verdict and label (raised to the risk band; a policy's configured severity wins), refuses an agent's `admin_entered`, and fills the OS from the device record (migration 0450, indexed correlation id). Carried to the console (event detail, "one of N events in this action" on the event and incident views, `GET /api/v1/correlations/{id}/events`), CEF, Sentinel (new columns in `deploy/sentinel`), Splunk, LogScale and the webhook sink, the log lake, and the `incident.created` webhook.
 - **51 Incident lifecycle** (same branch). Statuses `triaged`, `escalated` and `closed` added beside `new`, `investigating`, `waiting` and `resolved` (migration 0451). Assigned stays a field (`assigned_to`), not a status: assigning a new or triaged incident moves it to investigating. One server-side transition table (`store/incident_lifecycle.go`) governs the console, bulk, SIEM inbound and ticket paths; a refused move is 409 `invalid_transition` with the allowed moves. Reopening (resolved or closed back to an open status, by an analyst, a new event or a SIEM alert) increments `reopen_count` and is marked on the history row. `incident_status_history` records every transition with actor and reason (trigger, append-only). A closed false positive keeps its resolution and tuning note (`fp_detector`, `fp_cause`) and still feeds the tuning view. Console: new status tabs and filters, a status menu driven by the server's allowed moves, and a status history card.

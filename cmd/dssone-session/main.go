@@ -1,6 +1,7 @@
 // Command dssone-session runs in each signed-in person's own Windows session.
 //
-//	dssone-session              watch this session's clipboard for the agent
+//	dssone-session              watch this session's clipboard for the agent, and draw
+//	                            the screen watermark when a policy asks
 //	dssone-session open FILE    open an encrypted (.dssenc) file and show it
 //
 // The MSI starts the first form for every person at sign-in (HKLM Run) and

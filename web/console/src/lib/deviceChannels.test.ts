@@ -42,14 +42,16 @@ describe("channels on this PC", () => {
     expect(osKey("plan9")).toBeUndefined();
   });
 
-  it("reads Windows in enforce: the browser blocks, file channels record", () => {
+  it("reads Windows in enforce: the browser and the print gate block, file channels record", () => {
     expect(chips(prot({}))).toEqual({
       browser: "Can block",
       email: "Can block",
       cloud: "Records only",
       usb: "Records only",
-      print: "Records only",
+      print: "Can block",
     });
+    // The print gate is user mode: it holds jobs without the kernel hook.
+    expect(chips(prot({ can_block: false })).print).toBe("Can block");
   });
 
   it("lets Linux block USB only with the hook attached", () => {
@@ -57,7 +59,7 @@ describe("channels on this PC", () => {
     expect(chips(prot({ os: "linux", can_block: false })).usb).toBe(
       "Records only",
     );
-    expect(chips(prot({ os: "linux" })).print).toBe("Not available");
+    expect(chips(prot({ os: "linux" })).print).toBe("Can block");
   });
 
   it("blocks nothing in monitor mode or under the emergency stop", () => {
