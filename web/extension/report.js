@@ -22,7 +22,45 @@
   const LABELS = {
     en: { learn: "Why this matters", hide: "Hide" },
     hi: { learn: "यह क्यों ज़रूरी है", hide: "छिपाएँ" },
+    // PRD 40: the regional languages a newer agent sends under note.i18n.
+    mr: { learn: "हे का महत्त्वाचे आहे", hide: "लपवा" },
+    ta: { learn: "இது ஏன் முக்கியம்", hide: "மறை" },
+    te: { learn: "ఇది ఎందుకు ముఖ్యం", hide: "దాచు" },
+    bn: { learn: "এটি কেন জরুরি", hide: "লুকান" },
+    kn: { learn: "ಇದು ಏಕೆ ಮುಖ್ಯ", hide: "ಮರೆಮಾಡಿ" },
+    gu: { learn: "આ કેમ જરૂરી છે", hide: "છુપાવો" },
   };
+  // Each language in its own script, in the order the buttons are shown.
+  const LANG_NAMES = [
+    ["en", "English"],
+    ["hi", "हिन्दी"],
+    ["mr", "मराठी"],
+    ["ta", "தமிழ்"],
+    ["te", "తెలుగు"],
+    ["bn", "বাংলা"],
+    ["kn", "ಕನ್ನಡ"],
+    ["gu", "ગુજરાતી"],
+  ];
+  // Right-to-left languages: none ships yet, but a note in one is laid out
+  // right to left (dir="rtl") the day one does.
+  const RTL = new Set(["ar", "he", "fa", "ur"]);
+
+  /** textOf is a note in lang: en and hi are fields, the rest under i18n. */
+  function textOf(note, lang) {
+    if (lang === "en" || lang === "hi") return note[lang];
+    const t = note.i18n && note.i18n[lang];
+    return validText(t) ? t : note.en;
+  }
+
+  /** languagesOf is the languages every note of a message is available in. */
+  function languagesOf(coaching) {
+    return LANG_NAMES.filter(
+      ([code]) =>
+        code === "en" ||
+        code === "hi" ||
+        coaching.every((n) => n.i18n && validText(n.i18n[code])),
+    );
+  }
 
   function validText(t) {
     return (
@@ -67,10 +105,23 @@
     return { kind: "false_positive", reportToken: token, comment: c };
   }
 
-  /** preferredLang starts in Hindi for a browser set to Hindi. */
-  function preferredLang(nav) {
-    const lang = (nav && nav.language) || "";
-    return /^hi\b/i.test(lang) ? "hi" : "en";
+  /**
+   * preferredLang is the first of the browser's languages a note can be
+   * shown in -- the exact tag's base language ("mr-IN" -> "mr") -- or
+   * English: the same fallback chain the agent and the portal use.
+   */
+  function preferredLang(nav, available) {
+    const codes = available || LANG_NAMES.map(([c]) => c);
+    const wanted = [];
+    if (nav && Array.isArray(nav.languages)) wanted.push(...nav.languages);
+    if (nav && nav.language) wanted.push(nav.language);
+    for (const raw of wanted) {
+      const base = String(raw || "")
+        .toLowerCase()
+        .split("-")[0];
+      if (codes.includes(base)) return base;
+    }
+    return "en";
   }
 
   /**
@@ -100,7 +151,11 @@
 
     const wrap = doc.createElement("div");
     wrap.className = "dlp-extra";
-    let current = lang === "hi" ? "hi" : "en";
+    const offered =
+      extras.coaching && extras.coaching.length
+        ? languagesOf(extras.coaching)
+        : LANG_NAMES.slice(0, 2);
+    let current = offered.some(([c]) => c === lang) ? lang : "en";
 
     if (extras.coaching && extras.coaching.length) {
       const learn = doc.createElement("button");
@@ -114,10 +169,7 @@
       langs.className = "langs";
       langs.setAttribute("role", "group");
       langs.setAttribute("aria-label", "Language / भाषा");
-      const langButtons = [
-        ["en", "English"],
-        ["hi", "हिन्दी"],
-      ].map(([code, name]) => {
+      const langButtons = offered.map(([code, name]) => {
         const b = doc.createElement("button");
         b.type = "button";
         b.dataset.lang = code;
@@ -136,12 +188,13 @@
           ? LABELS[current].learn
           : LABELS[current].hide;
         learn.lang = current;
+        notes.dir = RTL.has(current) ? "rtl" : "ltr";
         langButtons.forEach((b) =>
           b.setAttribute("aria-pressed", String(b.dataset.lang === current)),
         );
         notes.replaceChildren(
           ...extras.coaching.map((n) => {
-            const t = n[current];
+            const t = textOf(n, current);
             const p = doc.createElement("p");
             p.className = "note";
             p.lang = current;
@@ -253,7 +306,9 @@
     MAX_COMMENT,
     attach,
     extrasOf,
+    languagesOf,
     preferredLang,
+    textOf,
     reportPayload,
   };
 })();
