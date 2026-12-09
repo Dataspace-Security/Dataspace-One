@@ -24,12 +24,17 @@ func req(t *testing.T, raw string) *http.Request {
 // and no system proxy, and puts everything back afterwards.
 func withProxyState(t *testing.T, env func(*http.Request) (*url.URL, error), system func(*url.URL) (*url.URL, error)) {
 	t.Helper()
-	oldEnv, oldSys, oldExplicit := envProxy, systemProxyFor, ProxySetting()
+	oldEnv, oldSys, oldPAC, oldExplicit := envProxy, systemProxyFor, systemPAC, ProxySetting()
+	oldFetch, oldProbe := pacFetch, probe
 	envProxy = env
 	systemProxyFor = system
+	systemPAC = nil
+	resetPACState()
 	_ = SetProxy("")
 	t.Cleanup(func() {
-		envProxy, systemProxyFor = oldEnv, oldSys
+		envProxy, systemProxyFor, systemPAC = oldEnv, oldSys, oldPAC
+		pacFetch, probe = oldFetch, oldProbe
+		resetPACState()
 		_ = SetProxy(oldExplicit)
 	})
 }

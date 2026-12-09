@@ -814,7 +814,7 @@ func recordUserMode(dataDir string, user bool) error {
 	return nil
 }
 
-const proxyUsage = `HTTP(S) proxy to the control plane, "host:port" or a URL; "none" to connect directly (default: DSSONE_PROXY, then HTTPS_PROXY, then the system proxy)`
+const proxyUsage = `HTTP(S) proxy to the control plane, "host:port" or a URL; "pac:<url>" for a proxy auto-config file; "wpad" to discover one; "none" to connect directly (default: DSSONE_PROXY, then HTTPS_PROXY, then the system proxy or its PAC)`
 
 // proxyOr is the explicit proxy: the flag or saved setting, else DSSONE_PROXY.
 func proxyOr(s string) string {
