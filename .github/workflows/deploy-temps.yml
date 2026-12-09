@@ -30,9 +30,17 @@ name: Deploy to Temps
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "docs/**"
-      - "**.md"
+    # Docs-only pushes do not deploy, except the files the server embeds
+    # (docs/embed.go): the release notes, the trust centre data and the
+    # threat model, which the console shows from the running build.
+    paths:
+      - "**"
+      - "!docs/**"
+      - "!**.md"
+      - "docs/embed.go"
+      - "docs/RELEASES.md"
+      - "docs/THREAT_MODEL.md"
+      - "docs/trust/**"
   workflow_dispatch:
 
 concurrency:
