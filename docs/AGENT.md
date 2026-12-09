@@ -205,6 +205,28 @@ again with one third-party antivirus/firewall installed:
    `Invoke-WebRequest` through the proxy succeeds. Repeat with the agent running, and with
    an uninstall.
 
+## Antivirus and EDR coexistence (Rule 22)
+
+- **What to exclude**: `docs/AV_EXCLUSIONS.md` and `docs/av-exclusions/*.json`, generated
+  from `internal/avexclusions` (the console serves the same under Add devices, Antivirus
+  and EDR exclusions). The list names DSS One's own programs, folders, processes, services
+  and drivers per OS, in Defender, CrowdStrike, SentinelOne, Sophos, Trend Micro and
+  Symantec shapes. `internal/avexclusions/sync_test.go` reads the MSI, nfpm, systemd and
+  macOS package definitions and the agent's data folders, and fails if something installed
+  is not on the list; the list carries a version that must rise with its content.
+- **What the agent reports**: `internal/agent/avinventory` looks every six hours for the
+  known products (service, install folder, daemon) and, on Windows, Security Center's list
+  and Microsoft Defender's own exclusions and mode. A Defender in normal mode that does not
+  exclude the agent's program or data folder is the coverage gap `av_exclusion_missing`.
+  Other products' exclusions live in their consoles and are reported as unknown. The agent
+  only reads: it never adds an exclusion or changes another product's settings.
+- **What CI proves**: the `av-coexistence` job (`.github/workflows/ci.yml`,
+  `scripts/test-av-coexistence.ps1`) switches Defender's real-time protection on with no
+  exclusion for DSS One, lays the binaries down where the MSI puts them, runs the agent,
+  the verdict server's tests and the AV inventory from there, and fails on any Defender
+  detection, a changed or missing binary, or the agent no longer running. The MSI install
+  is run with Defender on in `install-matrix.yml`. Other products are not tested in CI.
+
 ## Windows implementation
 
 | Channel | API | Notes |

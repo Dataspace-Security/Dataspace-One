@@ -2916,6 +2916,8 @@ export const api = {
       "/api/v1/discovery/network-observers",
     ),
   networkScanners: () => request<NetworkScanners>("/api/v1/discovery/network-scanners"),
+  avExclusions: () =>
+    request<{ version: number; lists: AVExclusionList[] }>("/api/v1/agent/av-exclusions"),
   setNetworkScanner: (deviceID: string, on: boolean) =>
     request<{ network_scanner: boolean }>(
       `/api/v1/devices/${encodeURIComponent(deviceID)}/network-scanner`,
@@ -6659,6 +6661,28 @@ export interface OrganizationView {
 }
 
 export type DiscoveryKind = "entra" | "azure" | "aws" | "gcp" | "ldap" | "sccm";
+
+/** One item of the antivirus/EDR exclusion list (Rule 22). */
+export type AVExclusionItem = { path: string; why: string };
+
+/** One operating system's antivirus/EDR exclusions, generic and per product. */
+export type AVExclusionList = {
+  os: "windows" | "darwin" | "linux";
+  version: number;
+  folders: AVExclusionItem[];
+  binaries: AVExclusionItem[];
+  processes: AVExclusionItem[];
+  services: AVExclusionItem[];
+  drivers?: AVExclusionItem[];
+  sha256: string;
+  vendors: {
+    id: string;
+    name: string;
+    where: string;
+    notes?: string;
+    entries: { kind: string; value: string }[];
+  }[];
+};
 
 /** One run a network scanner reported (PRD 33, 0480). */
 export type NetworkScanRun = {

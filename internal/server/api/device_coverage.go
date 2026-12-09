@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/bundle"
 	"github.com/dataspace-security/dssone/internal/server/coverage"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
@@ -111,6 +112,9 @@ type protectionHealth struct {
 	// OCR is "available", "unavailable", or empty when the agent does not
 	// report it.
 	OCR string `json:"ocr,omitempty"`
+	// SecurityProducts are the antivirus and EDR products the agent found
+	// (Rule 22); absent until an agent that looks has reported.
+	SecurityProducts []protocol.SecurityProduct `json:"security_products,omitempty"`
 }
 
 type protectionApplies struct {
@@ -214,7 +218,7 @@ func (s *Server) handleDeviceProtection(w http.ResponseWriter, r *http.Request) 
 			WatchOverflows: d.WatchOverflows, VerdictFailOpen: d.VerdictFailOpen,
 			BrowserMissed: d.BrowserMissed,
 			UserMode:      d.UserMode, InsecureTransport: d.InsecureTransport,
-			OCR: d.OCR,
+			OCR: d.OCR, SecurityProducts: d.SecurityProducts,
 		},
 		Gaps:        coverage.Derive(d, time.Now(), coverage.OptionsFor(settings)),
 		SilentHours: settings.SilentHours,

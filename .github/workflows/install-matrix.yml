@@ -183,11 +183,24 @@ jobs:
         with:
           name: msi
           path: dist
+      # Rule 22: the MSI installs, registers and removes the agent with
+      # Microsoft Defender's real-time protection on and no exclusion for
+      # DSS One, and Defender detects nothing of it.
+      - name: Switch Defender on
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts\test-av-coexistence.ps1 -EnableOnly
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install, check and remove
         shell: pwsh
         run: |
           powershell -ExecutionPolicy Bypass -File scripts\test-msi.ps1 `
             -Msi dist\msi\DataspaceOneAgent.msi -FakeIdentity dist\fake-identity
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Defender left DSS One alone
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts\test-av-coexistence.ps1 -CheckOnly
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Installer logs

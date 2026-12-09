@@ -25,6 +25,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agent/avinventory"
 	"github.com/dataspace-security/dssone/internal/agent/browser"
 	"github.com/dataspace-security/dssone/internal/agent/client"
 	"github.com/dataspace-security/dssone/internal/agent/collector"
@@ -85,6 +86,9 @@ type Agent struct {
 	fileKeys *fileKeyStore
 	// networkObserver mirrors the heartbeat answer's designation (network.go).
 	networkObserver atomic.Bool
+	// avProducts is the last look at the antivirus and EDR products here
+	// (Rule 22, avscan.go).
+	avProducts avinventory.Cache
 	// decideTimes is how long synchronous decisions took (latency.go).
 	decideTimes decisionWindow
 	// enforcementMu orders kill-switch readings (applyEnforcement).
@@ -602,6 +606,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("wake-watch", func() { a.wakeWatch(ctx) })
 	start("network", func() { a.networkLoop(ctx) })
 	start("network-scan", func() { a.networkScanLoop(ctx) })
+	start("av-inventory", func() { a.avInventoryLoop(ctx) })
 	start("app-control", func() { a.appControlLoop(ctx) })
 	start("file-keys", func() { a.fileKeysLoop(ctx) })
 	start("open-socket", func() { a.openSocketLoop(ctx) })
@@ -1222,6 +1227,7 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 	if a.ocr {
 		hb.Health.OCR = protocol.OCRAvailable
 	}
+	hb.Health.SecurityProducts = a.avProducts.Products()
 	return hb
 }
 

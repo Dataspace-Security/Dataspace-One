@@ -168,6 +168,46 @@ jobs:
         # The runner image ships mingw-w64's gcc, which targets Windows.
         run: make -C deploy/shims/windows/printstamp CC=gcc
 
+  # PRD Rule 22: DSS One beside an active antivirus. Microsoft Defender is
+  # switched on (the runner image turns real-time protection off and
+  # excludes whole drives; the script undoes both on this throwaway VM, and
+  # adds no exclusion for DSS One), the binaries are laid down where the MSI
+  # puts them, the agent runs, the decision path's tests run from there with
+  # Defender scanning every file they write, and the agent's AV inventory
+  # reads this real Defender. Fails if Defender detects, blocks or
+  # quarantines anything of DSS One's, or a binary changes or disappears.
+  # The MSI install with Defender on is checked in install-matrix.yml.
+  av-coexistence:
+    name: Antivirus coexistence (Microsoft Defender on)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          check-latest: false
+      - name: Build the agent and the test binaries
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'dssone-build'
+          New-Item -ItemType Directory -Force -Path $out | Out-Null
+          go build -o "$out\dssone-agent.exe" ./cmd/dssone-agent
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go build -o "$out\dssone-browser-host.exe" ./cmd/dssone-browser-host
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go build -ldflags "-H windowsgui" -o "$out\dssone-session.exe" ./cmd/dssone-session
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -c -o "$out\verdict.test.exe" ./internal/agent/verdict/
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test -c -o "$out\avinventory.test.exe" ./internal/agent/avinventory/
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Defender on, install, exercise, check
+        shell: pwsh
+        run: |
+          powershell -ExecutionPolicy Bypass -File scripts\test-av-coexistence.ps1 -BuildDir "$env:RUNNER_TEMP\dssone-build"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
   # Phase Z removed the SQLite patch server. This job still calls
   # make build-legacy, which now builds the default tree.
   build-legacy:
