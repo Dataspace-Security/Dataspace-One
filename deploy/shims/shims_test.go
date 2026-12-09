@@ -167,9 +167,9 @@ func mustEncodeDeny(t *testing.T) []byte {
 	return b.Bytes()
 }
 
-// Every README for Windows says, in so many words, that the code is unbuilt
-// and unsigned. A shim that reads as shippable when it has never been
-// compiled is the failure this guards against.
+// Every README for Windows says, in so many words, that the code is
+// unsigned and never loaded, and whether CI builds it. A shim that reads as
+// shippable when it has never run is the failure this guards against.
 func TestWindowsDocsSayTheCodeIsUnbuilt(t *testing.T) {
 	checkBanner(t,
 		filepath.Join("windows", "README.md"),
@@ -192,10 +192,15 @@ func checkBanner(t *testing.T, paths ...string) {
 		if len(head) > 600 {
 			head = head[:600]
 		}
-		for _, phrase := range []string{"NOT FUNCTIONAL", "NEVER COMPILED", "NEVER SIGNED", "NEVER LOADED"} {
+		for _, phrase := range []string{"NOT FUNCTIONAL", "NEVER SIGNED", "NEVER LOADED"} {
 			if !strings.Contains(head, phrase) {
 				t.Errorf("%s: banner does not say %q", path, phrase)
 			}
+		}
+		// Built in CI or not built at all, the banner says which: a
+		// shim that compiles is still not a shim that runs.
+		if !strings.Contains(head, "NEVER COMPILED") && !strings.Contains(head, "BUILT UNSIGNED IN CI") {
+			t.Errorf("%s: banner says neither NEVER COMPILED nor BUILT UNSIGNED IN CI", path)
 		}
 	}
 }

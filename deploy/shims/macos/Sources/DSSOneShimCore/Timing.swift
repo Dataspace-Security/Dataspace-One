@@ -1,6 +1,6 @@
 // Timing.swift -- how long the extension may wait for the agent.
 //
-// SOURCE WRITTEN, NEVER COMPILED, NEVER RUN.
+// SOURCE BUILT UNSIGNED IN CI (shims.yml), NEVER RUN.
 //
 // Endpoint Security gives every AUTH message a deadline (es_message_t.deadline,
 // in mach absolute time). Missing it gets the client killed, which takes

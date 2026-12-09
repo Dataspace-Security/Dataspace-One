@@ -1,7 +1,7 @@
 /*
  * instance.c -- which volumes the driver attaches to.
  *
- * SOURCE WRITTEN, NEVER COMPILED WITH THE WDK, NEVER SIGNED, NEVER LOADED.
+ * SOURCE BUILT UNSIGNED WITH THE WDK IN CI (shims.yml), NEVER SIGNED, NEVER LOADED.
  *
  * Attaching is the scope decision. The driver attaches only to:
  *   - network volumes behind MUP (SMB shares, WebDAV, RDP client drives), and

@@ -4,7 +4,16 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 
 ## The headline
 
-1. **Windows and macOS do not block inline yet.** The Windows minifilter and the macOS Endpoint Security extension are written but not built or signed. The shims CI run on 2026-12-09 failed on Windows (WDK runner: `InfVerif.dll` not found; `vcruntime.h` warning C2220 treated as an error) and was cancelled on macOS. Until both are built, signed and loaded, file, USB, Bluetooth, print-block and app control are monitor-only (or absent) on Windows and macOS. Only Linux (fanotify) enforces. This contradicts the "Full" cells in Part M and needs Microsoft (altitude, EV, attestation) and Apple (ES entitlement, Developer ID, notarization) steps that only a person can do.
+1. **Windows and macOS do not block inline yet.**
+   - The Windows minifilter and the macOS Endpoint Security extension now **build in CI** (shims.yml, green on 2026-12-09):
+     - the WDK build with code analysis and /WX produces `dssonefilter.sys` and a stamped INF, which passes the x64 `infverif`;
+     - the macOS host app and extension build with Xcode.
+   - Neither is signed or loaded. Until they are, file, USB, Bluetooth, print-block and app control are monitor-only (or absent) on Windows and macOS, and only Linux (fanotify) enforces.
+   - This contradicts the "Full" cells in Part M.
+   - The remaining steps are a person's:
+     - Microsoft: filter altitude, EV certificate, attestation signing;
+     - Apple: ES entitlement, Developer ID, notarization.
+     - See `docs/ENFORCEMENT_SHIMS.md`.
 2. **macOS OS patching through MDM is missing** (P0 decision Q-01 says discovery in P0, install in P1). Discovery works; install does not.
 3. **Performance and scale targets are not gated.** No CI gate on CPU% or RSS. The heartbeat is 3 min (PRD: 5). The policy SLO is 15 min (PRD: 5). Availability is 99.5% (PRD: 99.9%). The DLP latency gate is 400 ms (PRD: 100 ms). No 100k simulation, soak or chaos tests. No RPO/RTO.
 

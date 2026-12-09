@@ -1,7 +1,7 @@
 /*
  * operations.c -- the three places the driver asks.
  *
- * SOURCE WRITTEN, NEVER COMPILED WITH THE WDK, NEVER SIGNED, NEVER LOADED.
+ * SOURCE BUILT UNSIGNED WITH THE WDK IN CI (shims.yml), NEVER SIGNED, NEVER LOADED.
  *
  *   IRP_MJ_CREATE with write intent    -> operation "write"  (the copy to a
  *                                         stick or share starts here; the

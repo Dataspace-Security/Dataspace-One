@@ -1,6 +1,6 @@
 // EndpointSecurityShim.swift -- the Endpoint Security client.
 //
-// SOURCE WRITTEN, NEVER COMPILED, NEVER SIGNED, NEVER LOADED.
+// SOURCE BUILT UNSIGNED IN CI (shims.yml), NEVER SIGNED, NEVER LOADED.
 // Needs the com.apple.developer.endpoint-security.client entitlement, which
 // Apple has not granted this project yet (deploy/shims/macos/README.md).
 //
