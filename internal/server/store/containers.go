@@ -423,3 +423,42 @@ func (db *DB) ApplyContainerRemediations(ctx context.Context, tenantID uuid.UUID
 	})
 	return opened, closed, err
 }
+
+// VulnScores returns the workspace's imported CVSS base scores and its
+// CISA KEV list, for matching image packages.
+func (db *DB) VulnScores(ctx context.Context, tenantID uuid.UUID) (map[string]float64, map[string]bool, error) {
+	cvss, kev := map[string]float64{}, map[string]bool{}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select cve_id, cvss_score::float8 from patch_cve_scores where cvss_score is not null`)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id string
+			var s float64
+			if err := rows.Scan(&id, &s); err != nil {
+				rows.Close()
+				return err
+			}
+			cvss[id] = s
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `select cve_id from patch_kev`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				return err
+			}
+			kev[id] = true
+		}
+		return rows.Err()
+	})
+	return cvss, kev, err
+}
