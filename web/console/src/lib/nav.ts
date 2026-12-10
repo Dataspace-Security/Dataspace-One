@@ -621,13 +621,14 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "On a schedule or an event: conditions, then actions with a risk level R0-R4.",
       },
       {
-        // PRD Part D 20: EDR, virtualization and monitoring connections,
-        // and every integration's health on one page.
+        // PRD Part D 20: EDR, virtualization and monitoring connections.
+        // Their health is in the one Integration health list below, not
+        // here: the nav names one health page.
         to: "/integrations/tools",
         label: "Connected tools",
         icon: Workflow,
         group: "Integrations",
-        hint: "Defender, CrowdStrike, SentinelOne, vCenter, Proxmox, Hyper-V, Zabbix; every integration's health.",
+        hint: "Defender, CrowdStrike, SentinelOne, vCenter, Proxmox, Hyper-V, Zabbix.",
       },
       {
         // The bell's inbox; its preferences (each person's own, so every

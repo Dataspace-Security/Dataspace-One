@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -52,6 +53,14 @@ type Target struct {
 	CreatedAt  time.Time      `json:"created_at"`
 	// Recovery is what the vendor supports for going back (not stored).
 	Recovery Recovery `json:"recovery"`
+	// ToolConnection is the connected-tool connection (0580, Integrations >
+	// Connected tools) a vCenter or Proxmox target reads its address and
+	// credential from (0631): one place to configure a hypervisor manager.
+	// Empty for a network device, which keeps its own.
+	ToolConnection string `json:"tool_connection,omitempty"`
+	// caPEM is the connection's CA certificate for an internal certificate
+	// authority, when it has one. Never sent to the console.
+	caPEM string
 }
 
 // NewTarget is a registration.
@@ -61,8 +70,13 @@ type NewTarget struct {
 	Name    string       `json:"name"`
 	Address string       `json:"address"`
 	Config  TargetConfig `json:"config"`
-	// Secret is the API token, API key or password. Write-only.
+	// Secret is the API token, API key or password. Write-only. A
+	// hypervisor target takes none: its credential is its connection's.
 	Secret string `json:"secret"`
+	// ToolConnection names the connected-tool connection of the same kind
+	// a vCenter or Proxmox target uses. Required for those; refused for a
+	// network device.
+	ToolConnection string `json:"tool_connection,omitempty"`
 }
 
 var (
@@ -102,6 +116,28 @@ func (n *NewTarget) validate(needSecret bool) error {
 	}
 	if !roles[n.Role] {
 		return errf(ErrInvalid, "unknown role %q", n.Role)
+	}
+	n.ToolConnection = strings.TrimSpace(n.ToolConnection)
+	if cat == CatHypervisor {
+		// The address, the account and the credential are the connection's
+		// (0631); only the name, the role and a TLS pin are the target's.
+		if n.ToolConnection == "" {
+			return errf(ErrInvalid, "name the %s connection under Integrations > Connected tools this target uses", n.Kind)
+		}
+		if strings.TrimSpace(n.Secret) != "" {
+			return errf(ErrInvalid, "the credential is the connected tool's; change it there")
+		}
+		c := &n.Config
+		c.TLSPinSHA256 = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(c.TLSPinSHA256), ":", ""))
+		if c.TLSPinSHA256 != "" && !pinRe.MatchString(c.TLSPinSHA256) {
+			return errf(ErrInvalid, "tls_pin_sha256 must be the certificate's SHA-256 in hex")
+		}
+		n.Config = TargetConfig{TLSPinSHA256: c.TLSPinSHA256}
+		n.Address, n.Secret = "", ""
+		return nil
+	}
+	if n.ToolConnection != "" {
+		return errf(ErrInvalid, "only a vCenter or Proxmox target uses a connected tool")
 	}
 	n.Address = strings.TrimSpace(n.Address)
 	n.Address = strings.TrimPrefix(n.Address, "https://")
@@ -155,14 +191,50 @@ func (n *NewTarget) validate(needSecret bool) error {
 	return nil
 }
 
-const targetCols = `id, kind, category, role, name, address, config, version, model, serial, hostname,
-	facts, last_read_at, last_error, created_by, created_at`
+// targetSelect reads a target with, for a hypervisor manager, the
+// connected-tool connection it uses (0631): the address and account come
+// from there, so changing the connection changes what patching dials.
+const targetSelect = `select t.id, t.kind, t.category, t.role, t.name, t.address, t.config, t.version, t.model,
+	t.serial, t.hostname, t.facts, t.last_read_at, t.last_error, t.created_by, t.created_at,
+	c.name, c.url, coalesce(c.config::text, '{}')
+	from infra_targets t
+	left join tool_connections c on c.tenant_id = t.tenant_id and c.id = t.tool_connection_id`
+
+// targetSecretSQL reads the sealed credential a target is dialled with: its
+// connection's for a hypervisor manager, its own for a network device.
+const targetSecretSQL = `select coalesce(c.secret_sealed, t.secret_sealed)
+	from infra_targets t
+	left join tool_connections c on c.tenant_id = t.tenant_id and c.id = t.tool_connection_id
+	where t.id = $1`
+
+// connectionSettings is the part of a connected tool's settings
+// (integrations.Config) a hypervisor target uses.
+type connectionSettings struct {
+	Username string `json:"username"`
+	TokenID  string `json:"token_id"`
+	CAPEM    string `json:"ca_pem"`
+}
+
+// connectionAddress is the host[:port] of a connection's https URL.
+func connectionAddress(raw string) string {
+	if u, err := url.Parse(strings.TrimSpace(raw)); err == nil && u.Host != "" {
+		return u.Host
+	}
+	a := strings.TrimPrefix(strings.TrimSpace(raw), "https://")
+	if i := strings.IndexAny(a, "/?#"); i >= 0 {
+		a = a[:i]
+	}
+	return a
+}
 
 func scanTarget(r pgx.Row) (Target, error) {
 	var t Target
 	var cfg, facts []byte
+	var connName, connURL *string
+	var connCfg string
 	err := r.Scan(&t.ID, &t.Kind, &t.Category, &t.Role, &t.Name, &t.Address, &cfg, &t.Version, &t.Model,
-		&t.Serial, &t.Hostname, &facts, &t.LastReadAt, &t.LastError, &t.CreatedBy, &t.CreatedAt)
+		&t.Serial, &t.Hostname, &facts, &t.LastReadAt, &t.LastError, &t.CreatedBy, &t.CreatedAt,
+		&connName, &connURL, &connCfg)
 	if err != nil {
 		return t, err
 	}
@@ -171,12 +243,42 @@ func scanTarget(r pgx.Row) (Target, error) {
 	if t.Facts == nil {
 		t.Facts = map[string]any{}
 	}
+	if connName != nil {
+		var cs connectionSettings
+		_ = json.Unmarshal([]byte(connCfg), &cs)
+		t.ToolConnection, t.caPEM = *connName, cs.CAPEM
+		if connURL != nil {
+			t.Address = connectionAddress(*connURL)
+		}
+		t.Config.Username = cs.Username
+		if t.Kind == KindProxmox {
+			t.Config.Username = cs.TokenID
+		}
+	}
 	t.Recovery = VendorRecovery(t.Kind)
 	return t, nil
 }
 
+// toolConnectionTx finds the connected-tool connection a hypervisor target
+// names, of the same kind.
+func toolConnectionTx(ctx context.Context, tx pgx.Tx, kind, name string) (uuid.UUID, string, error) {
+	var id uuid.UUID
+	var gotKind, rawURL string
+	err := tx.QueryRow(ctx, `select id, kind, url from tool_connections where name = $1`, name).Scan(&id, &gotKind, &rawURL)
+	if noRows(err) {
+		return uuid.Nil, "", errf(ErrInvalid, "no connected tool is named %q", name)
+	}
+	if err != nil {
+		return uuid.Nil, "", err
+	}
+	if gotKind != kind {
+		return uuid.Nil, "", errf(ErrInvalid, "%q is a %s connection, not %s", name, gotKind, kind)
+	}
+	return id, connectionAddress(rawURL), nil
+}
+
 func listTargetsTx(ctx context.Context, tx pgx.Tx) ([]Target, error) {
-	rows, err := tx.Query(ctx, `select `+targetCols+` from infra_targets order by category, name`)
+	rows, err := tx.Query(ctx, targetSelect+` order by t.category, t.name`)
 	if err != nil {
 		return nil, err
 	}
@@ -208,7 +310,7 @@ func (s *Service) GetTarget(ctx context.Context, tenantID, id uuid.UUID) (Target
 	var t Target
 	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		t, err = scanTarget(tx.QueryRow(ctx, `select `+targetCols+` from infra_targets where id = $1`, id))
+		t, err = scanTarget(tx.QueryRow(ctx, targetSelect+` where t.id = $1`, id))
 		if noRows(err) {
 			return ErrNotFound
 		}
@@ -225,18 +327,35 @@ func (s *Service) CreateTarget(ctx context.Context, tenantID uuid.UUID, a Actor,
 	if err := n.validate(true); err != nil {
 		return Target{}, err
 	}
-	sealed, err := s.sealer.Seal(ctx, []byte(n.Secret))
-	if err != nil {
-		return Target{}, err
-	}
 	cat, _ := categoryForKind(n.Kind)
+	var sealed []byte
+	if cat != CatHypervisor {
+		var err error
+		if sealed, err = s.sealer.Seal(ctx, []byte(n.Secret)); err != nil {
+			return Target{}, err
+		}
+	}
 	cfg, _ := json.Marshal(n.Config)
 	id := store.NewID()
 	var out Target
-	err = s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var connID *uuid.UUID
+		if cat == CatHypervisor {
+			cid, addr, err := toolConnectionTx(ctx, tx, n.Kind, n.ToolConnection)
+			if err != nil {
+				return err
+			}
+			// The address column keeps what the connection pointed at when
+			// the target was registered, for the record; dialling reads
+			// the connection's current one.
+			connID, n.Address = &cid, addr
+			if n.Address == "" {
+				n.Address = n.ToolConnection
+			}
+		}
 		if _, err := tx.Exec(ctx, `insert into infra_targets (id, tenant_id, kind, category, role, name, address,
-			config, secret_sealed, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
-			id, tenantID, n.Kind, cat, n.Role, n.Name, n.Address, cfg, sealed, a.Email); err != nil {
+			config, secret_sealed, created_by, tool_connection_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+			id, tenantID, n.Kind, cat, n.Role, n.Name, n.Address, cfg, sealed, a.Email, connID); err != nil {
 			if isUnique(err) {
 				return errf(ErrConflict, "a device named %q already exists", n.Name)
 			}
@@ -244,11 +363,12 @@ func (s *Service) CreateTarget(ctx context.Context, tenantID uuid.UUID, a Actor,
 		}
 		if err := s.audit(ctx, tx, tenantID, a, "infra.target_registered", "infra_target", id.String(),
 			map[string]any{"kind": n.Kind, "name": n.Name, "address": n.Address, "role": n.Role,
-				"tls_pinned": n.Config.TLSPinSHA256 != "", "ssh_host_key": n.Config.SSHHostKey}); err != nil {
+				"tls_pinned": n.Config.TLSPinSHA256 != "", "ssh_host_key": n.Config.SSHHostKey,
+				"tool_connection": n.ToolConnection}); err != nil {
 			return err
 		}
 		var err error
-		out, err = scanTarget(tx.QueryRow(ctx, `select `+targetCols+` from infra_targets where id = $1`, id))
+		out, err = scanTarget(tx.QueryRow(ctx, targetSelect+` where t.id = $1`, id))
 		return err
 	})
 	return out, err
@@ -276,8 +396,20 @@ func (s *Service) UpdateTarget(ctx context.Context, tenantID uuid.UUID, a Actor,
 	cfg, _ := json.Marshal(n.Config)
 	var out Target
 	err = s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var connID *uuid.UUID
+		if cur.Category == CatHypervisor {
+			cid, addr, err := toolConnectionTx(ctx, tx, cur.Kind, n.ToolConnection)
+			if err != nil {
+				return err
+			}
+			connID, n.Address = &cid, addr
+			if n.Address == "" {
+				n.Address = n.ToolConnection
+			}
+		}
 		if _, err := tx.Exec(ctx, `update infra_targets set role = $2, name = $3, address = $4, config = $5,
-			secret_sealed = coalesce($6, secret_sealed) where id = $1`, id, n.Role, n.Name, n.Address, cfg, sealed); err != nil {
+			secret_sealed = coalesce($6, secret_sealed), tool_connection_id = coalesce($7, tool_connection_id)
+			where id = $1`, id, n.Role, n.Name, n.Address, cfg, sealed, connID); err != nil {
 			if isUnique(err) {
 				return errf(ErrConflict, "a device named %q already exists", n.Name)
 			}
@@ -285,11 +417,11 @@ func (s *Service) UpdateTarget(ctx context.Context, tenantID uuid.UUID, a Actor,
 		}
 		if err := s.audit(ctx, tx, tenantID, a, "infra.target_updated", "infra_target", id.String(),
 			map[string]any{"name": n.Name, "address": n.Address, "credential_replaced": sealed != nil,
-				"tls_pinned": n.Config.TLSPinSHA256 != ""}); err != nil {
+				"tls_pinned": n.Config.TLSPinSHA256 != "", "tool_connection": n.ToolConnection}); err != nil {
 			return err
 		}
 		var err error
-		out, err = scanTarget(tx.QueryRow(ctx, `select `+targetCols+` from infra_targets where id = $1`, id))
+		out, err = scanTarget(tx.QueryRow(ctx, targetSelect+` where t.id = $1`, id))
 		return err
 	})
 	return out, err
@@ -326,7 +458,7 @@ func (s *Service) openSecret(ctx context.Context, tenantID, id uuid.UUID) ([]byt
 	}
 	var sealed []byte
 	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `select secret_sealed from infra_targets where id = $1`, id).Scan(&sealed)
+		err := tx.QueryRow(ctx, targetSecretSQL, id).Scan(&sealed)
 		if noRows(err) {
 			return ErrNotFound
 		}
@@ -334,6 +466,9 @@ func (s *Service) openSecret(ctx context.Context, tenantID, id uuid.UUID) ([]byt
 	})
 	if err != nil {
 		return nil, err
+	}
+	if len(sealed) == 0 {
+		return nil, errf(ErrInvalid, "the connected tool this target uses has no credential saved")
 	}
 	return s.sealer.Open(ctx, sealed)
 }

@@ -206,7 +206,7 @@ func TestSLAClock(t *testing.T) {
 
 func TestRequestTypeMappings(t *testing.T) {
 	cases := map[string]string{
-		"role.grant_admin": TypeAdminPrivilege, "breakglass.activate": TypeTemporaryAccess,
+		"role.grant_admin": TypeAdminPrivilege, "access.jit": TypeAdminPrivilege, "breakglass.activate": TypeTemporaryAccess,
 		"remote.unattended": TypeTemporaryAccess, "patch.expedite": TypePatch,
 		"retention.change": TypeConfigChange, "enforcement.disable": TypeConfigChange,
 	}

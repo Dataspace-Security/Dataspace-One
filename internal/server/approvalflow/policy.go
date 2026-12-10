@@ -462,7 +462,11 @@ func (s Stage) Overdue(entered, now time.Time) bool {
 // under: the policy a workspace saves for that type governs it.
 func ChangeRequestType(action string) string {
 	switch action {
-	case "role.grant_admin":
+	case "role.grant_admin", "access.jit":
+		// A just-in-time grant (access.jit, api/jit.go) is an
+		// administrative privilege for a while: the workspace's policy for
+		// that type -- its stages and SLA -- governs it, not the generic
+		// configuration-change one.
 		return TypeAdminPrivilege
 	case "breakglass.activate", "remote.unattended":
 		return TypeTemporaryAccess

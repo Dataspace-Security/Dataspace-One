@@ -317,7 +317,7 @@ func (a *advance) target(ctx context.Context, id uuid.UUID) (Target, []byte, err
 	t, ok := a.targets[id]
 	if !ok {
 		var err error
-		t, err = scanTarget(a.tx.QueryRow(ctx, `select `+targetCols+` from infra_targets where id = $1`, id))
+		t, err = scanTarget(a.tx.QueryRow(ctx, targetSelect+` where t.id = $1`, id))
 		if noRows(err) {
 			return t, nil, errf(ErrNotFound, "the device is no longer registered")
 		}
@@ -330,7 +330,7 @@ func (a *advance) target(ctx context.Context, id uuid.UUID) (Target, []byte, err
 		return t, nil, ErrNotConfigured
 	}
 	var sealed []byte
-	if err := a.tx.QueryRow(ctx, `select secret_sealed from infra_targets where id = $1`, id).Scan(&sealed); err != nil {
+	if err := a.tx.QueryRow(ctx, targetSecretSQL, id).Scan(&sealed); err != nil {
 		return t, nil, err
 	}
 	secret, err := a.s.sealer.Open(ctx, sealed)

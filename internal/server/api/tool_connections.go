@@ -29,7 +29,10 @@ import (
 //	POST   /api/v1/integrations/tools/{name}/actions     device.isolate / device.release: request
 //	                                                     containment; always waits for a second person
 //	GET    /api/v1/devices/{id}/integrations             any member: what the tools know about a device
-//	GET    /api/v1/integrations/health                   any member: every named integration's health
+//
+// Their health is one row each in the workspace's single integration health
+// list (GET /api/v1/integrations/health, store.ListIntegrationHealth, the
+// "Integration health" page) beside SIEM, ticketing, streams and the rest.
 //	GET    /api/v1/monitoring/zabbix                     any member (an API key, from a Zabbix HTTP agent
 //	                                                     item): the health items as JSON
 //
@@ -60,7 +63,6 @@ func (s *Server) toolRoutes() {
 	s.mux.Handle("GET /api/v1/integrations/tools/{name}/actions", s.authenticated(s.handleToolActions))
 	s.mux.Handle("POST /api/v1/integrations/tools/{name}/actions", s.authenticated(s.handleRequestEDRAction))
 	s.mux.Handle("GET /api/v1/devices/{id}/integrations", s.authenticated(s.handleDeviceTools))
-	s.mux.Handle("GET /api/v1/integrations/health", s.authenticated(s.handleIntegrationsHealth))
 	s.mux.Handle("GET /api/v1/monitoring/zabbix", s.authenticated(s.handleZabbixItems))
 	s.changes.Register(store.ChangeActionEDRResponse, s.edrResponseExecutor())
 }
@@ -497,79 +499,6 @@ func (s *Server) runEDRAction(ctx context.Context, tenantID uuid.UUID, p edrActi
 // --- Health --------------------------------------------------------------------
 
 // integrationHealth is one named integration on the health page.
-type integrationHealth struct {
-	Area      string     `json:"area"` // siem | ticketing | tool
-	Kind      string     `json:"kind"`
-	Name      string     `json:"name"`
-	Enabled   bool       `json:"enabled"`
-	Health    string     `json:"health"` // ok | failing | pending | off
-	LastOK    *time.Time `json:"last_ok,omitempty"`
-	LastError string     `json:"last_error,omitempty"`
-	Link      string     `json:"link"`
-}
-
-func (s *Server) handleIntegrationsHealth(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := tenancy.TenantID(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
-		return
-	}
-	out := []integrationHealth{}
-	siems, err := s.db.ListSIEMDestinations(r.Context(), tenantID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	for _, d := range siems {
-		h := integrationHealth{Area: "siem", Kind: d.Kind, Name: d.Name, Enabled: d.Enabled, Link: "/siem", LastOK: d.LastOKAt}
-		switch {
-		case !d.Enabled:
-			h.Health = "off"
-		case d.LastError != "" && (d.LastOKAt == nil || (d.LastErrorAt != nil && d.LastErrorAt.After(*d.LastOKAt))):
-			h.Health, h.LastError = "failing", d.LastError
-		case d.LastOKAt != nil:
-			h.Health = "ok"
-		default:
-			h.Health = "pending"
-		}
-		out = append(out, h)
-	}
-	tickets, err := s.db.ListTicketingDestinations(r.Context(), tenantID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	for _, d := range tickets {
-		h := integrationHealth{Area: "ticketing", Kind: d.Kind, Name: d.Name, Enabled: d.Enabled, Link: "/ticketing", LastOK: d.LastOKAt}
-		switch {
-		case !d.Enabled:
-			h.Health = "off"
-		case d.LastSyncError != "":
-			h.Health, h.LastError = "failing", d.LastSyncError
-		case d.LastError != "":
-			h.Health, h.LastError = "failing", d.LastError
-		case d.LastOKAt != nil || d.LastSyncAt != nil:
-			h.Health = "ok"
-		default:
-			h.Health = "pending"
-		}
-		out = append(out, h)
-	}
-	tools, err := s.db.ListToolConnections(r.Context(), tenantID)
-	if err != nil {
-		s.fail(w, r, err)
-		return
-	}
-	for _, c := range tools {
-		h := integrationHealth{Area: "tool", Kind: c.Kind, Name: c.Name, Enabled: c.Enabled, Health: c.Health,
-			LastOK: c.LastSuccessAt, LastError: c.LastError, Link: "/integrations/tools"}
-		if !c.Enabled {
-			h.Health = "off"
-		}
-		out = append(out, h)
-	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"integrations": out})
-}
 
 // handleZabbixItems is the pull half of the Zabbix integration: a Zabbix
 // HTTP agent item polls this with an API key and its dependent items pick

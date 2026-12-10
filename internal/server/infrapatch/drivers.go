@@ -196,6 +196,15 @@ func newVendorClient(reach siem.Reach, t Target) (*vendorClient, error) {
 		return nil, errf(ErrInvalid, "vendor APIs are reached over https only")
 	}
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
+	if t.caPEM != "" {
+		// The connected tool's own CA (an internal certificate authority):
+		// the chain is verified against it rather than the system roots.
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM([]byte(t.caPEM)) {
+			return nil, errf(ErrInvalid, "the connected tool's CA certificate is not PEM")
+		}
+		tlsCfg.RootCAs = pool
+	}
 	if pin := strings.ToLower(strings.ReplaceAll(t.Config.TLSPinSHA256, ":", "")); pin != "" {
 		// The pin replaces chain verification: the device presents exactly
 		// the certificate an administrator recorded.

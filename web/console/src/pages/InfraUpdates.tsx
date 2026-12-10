@@ -417,6 +417,18 @@ function TargetTable({
               {t.name}
               <div className="text-muted-foreground">
                 {t.role.replace("_", " ")} · {t.address}
+                {t.tool_connection ? (
+                  <>
+                    {" "}
+                    · through the connected tool{" "}
+                    <a
+                      href="/integrations/tools"
+                      className="underline underline-offset-2"
+                    >
+                      {t.tool_connection}
+                    </a>
+                  </>
+                ) : null}
               </div>
             </td>
             <td>{t.kind}</td>

@@ -94,19 +94,25 @@ type fakeFactory struct {
 	gotSecret string
 	vc        *fakeVC
 	px        *fakePX
+	// hvTarget and hvSecret are what the last hypervisor driver was opened
+	// with: the connected tool's address, account and credential (0631).
+	hvTarget Target
+	hvSecret string
 }
 
 func (f *fakeFactory) Network(t Target, secret []byte) (NetworkDriver, error) {
 	f.gotSecret = string(secret)
 	return f.nets[t.Name], nil
 }
-func (f *fakeFactory) VCenter(Target, []byte) (VCenterAPI, error) {
+func (f *fakeFactory) VCenter(t Target, secret []byte) (VCenterAPI, error) {
+	f.hvTarget, f.hvSecret = t, string(secret)
 	if f.vc == nil {
 		return nil, errors.New("no vCenter")
 	}
 	return f.vc, nil
 }
-func (f *fakeFactory) Proxmox(Target, []byte) (ProxmoxAPI, error) {
+func (f *fakeFactory) Proxmox(t Target, secret []byte) (ProxmoxAPI, error) {
+	f.hvTarget, f.hvSecret = t, string(secret)
 	if f.px == nil {
 		return nil, errors.New("no Proxmox")
 	}
@@ -177,6 +183,24 @@ type fixture struct {
 	factory *fakeFactory
 	open    uuid.UUID // a window open at now
 	closed  uuid.UUID // a window closed at now
+	db      *store.DB
+	sealer  pki.Sealer
+}
+
+// toolConn saves a connected-tool connection (0580), the one place a
+// vCenter or Proxmox manager's address and credential live (0631).
+func (f *fixture) toolConn(t *testing.T, kind, name, url, config, secret string) {
+	t.Helper()
+	sealed, err := f.sealer.Seal(context.Background(), []byte(secret))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.PutToolConnection(context.Background(), store.ToolConnection{
+		TenantID: f.tenant, Kind: kind, Name: name, URL: url, Config: []byte(config), SecretSealed: sealed,
+		Enabled: true, IntervalMinutes: 60,
+	}, f.alice.UserID); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func newFixture(t *testing.T) *fixture {
@@ -192,6 +216,7 @@ func newFixture(t *testing.T) *fixture {
 		now:     time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC), // a Wednesday
 		hosts:   &fakeHosts{scripts: map[uuid.UUID]ScriptInfo{}, fail: map[uuid.UUID]bool{}, runs: map[uuid.UUID]HostStep{}, hostOf: map[uuid.UUID]string{}},
 		factory: &fakeFactory{nets: map[string]*fakeNet{}},
+		db:      env.DB, sealer: sealer,
 	}
 	f.s = New(Options{DB: env.DB, Sealer: sealer, Reach: siem.ReachPrivate, Hosts: f.hosts, Drivers: f.factory,
 		Now: func() time.Time { return f.now }})
