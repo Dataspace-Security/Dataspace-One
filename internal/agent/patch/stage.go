@@ -48,6 +48,12 @@ const (
 	TargetFailed        = protocol.PatchStateFailed
 	TargetDeferred      = protocol.PatchStateDeferred
 	TargetPendingReboot = protocol.PatchStatePendingReboot
+	// TargetPrestaged is local only: the payload of a deployment that is
+	// still waiting for approval is downloaded and matches the signed hash.
+	// Nothing installs from it; the approved install ticket for the same
+	// deployment and hash turns it into an ordinary assignment (Put), and
+	// the hash is checked again before the installer runs.
+	TargetPrestaged = "prestaged"
 )
 
 const (
@@ -282,6 +288,54 @@ func stageDirName(tk protocol.PatchTicket) (string, error) {
 	return tk.DeploymentID + "__" + sum, nil
 }
 
+// isPrestage reports whether the item is held under a prestage (download-only)
+// ticket. Bookkeeping only: every action re-verifies the ticket.
+func (s *Staged) isPrestage() bool {
+	tk, ok := peekTicket(s.Signed)
+	return ok && tk.Operation == protocol.PatchOpPrestage
+}
+
+// PutPrestage records a VERIFIED prestage ticket: a new item in state
+// "assigned" that the download loop fetches, or a refreshed ticket for a
+// pre-download already held. An item already held under an install ticket is
+// left alone: the approval arrived first and the prestage adds nothing. A
+// failed pre-download starts over.
+func (s *StageStore) PutPrestage(sig protocol.SignedPatchTicket, tk protocol.PatchTicket, now time.Time) (*Staged, error) {
+	if tk.Operation != protocol.PatchOpPrestage {
+		return nil, ErrNotPrestage
+	}
+	name, err := stageDirName(tk)
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(s.Root, name)
+	if cur, err := loadStaged(dir); err == nil {
+		if !cur.isPrestage() {
+			return cur, nil
+		}
+		if cur.State.State != TargetFailed {
+			if err := cur.ReplaceTicket(sig); err != nil {
+				return nil, err
+			}
+			return cur, nil
+		}
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	st := &Staged{Dir: dir}
+	st.RemovePayload()
+	if err := st.ReplaceTicket(sig); err != nil {
+		return nil, err
+	}
+	// Reported "" means the server has heard nothing of this pre-download.
+	st.State = StageState{State: TargetAssigned, BytesTotal: tk.Size, CreatedAt: now}
+	if err := st.Save(now); err != nil {
+		return nil, err
+	}
+	return st, nil
+}
+
 // Put records a VERIFIED ticket as a new assignment (state "assigned") or, when
 // the assignment already exists, refreshes its ticket. A failed target that
 // the server assigns again starts over. An install that is running, finished,
@@ -295,6 +349,23 @@ func (s *StageStore) Put(sig protocol.SignedPatchTicket, tk protocol.PatchTicket
 	dir := filepath.Join(s.Root, name)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
+	}
+	if cur, err := loadStaged(dir); err == nil && cur.isPrestage() && tk.Operation != protocol.PatchOpPrestage {
+		// The approved ticket for a payload downloaded before approval: the
+		// item becomes an ordinary assignment. A payload already there is
+		// kept and re-hashed by the download loop instead of fetched again
+		// (the directory name binds the same deployment and sha256); a
+		// partial download resumes. The server's target starts at
+		// "assigned", so that is what it last heard.
+		if err := cur.ReplaceTicket(sig); err != nil {
+			return nil, err
+		}
+		keep := cur.State.CreatedAt
+		cur.State = StageState{State: TargetAssigned, Reported: TargetAssigned, BytesTotal: tk.Size, CreatedAt: keep}
+		if err := cur.Save(now); err != nil {
+			return nil, err
+		}
+		return cur, nil
 	}
 	if cur, err := loadStaged(dir); err == nil && cur.State.State != TargetFailed {
 		if err := cur.ReplaceTicket(sig); err != nil {
@@ -387,6 +458,7 @@ func (s *StageStore) Find(deploymentID, packageID string) (*Staged, bool) {
 //   - every item of a deployment in cancel (the server's Cancel list, which
 //     also covers a superseded or revoked package)
 //   - items whose ticket validity ended
+//   - pre-downloads whose prestage ticket is older than PatchPrestageTTL
 //   - failed leftovers older than 7 days, installed ones older than a day
 //   - .part files older than 24 hours
 //   - then, if staged payloads exceed CapBytes, the oldest items first
@@ -414,6 +486,9 @@ func (s *StageStore) Cleanup(cancel []string, now time.Time) (int, error) {
 		case cancelled[tk.DeploymentID]:
 			drop = true
 		case !tk.NotAfter.IsZero() && now.After(tk.NotAfter):
+			drop = true
+		case tk.Operation == protocol.PatchOpPrestage && !tk.IssuedAt.IsZero() && now.Sub(tk.IssuedAt) > protocol.PatchPrestageTTL:
+			// A pre-download nobody approved in time.
 			drop = true
 		case it.State.State == TargetFailed && now.Sub(it.State.UpdatedAt) > failedRetention:
 			drop = true

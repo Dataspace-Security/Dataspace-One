@@ -96,6 +96,10 @@ type SyncRequest struct {
 	// measurement (distribution.go).
 	NICs   []protocol.PatchNIC          `json:"nics,omitempty"`
 	Source *protocol.PatchSourceMeasure `json:"source,omitempty"`
+	// PrestageCapable: this agent takes prestage (download before approval)
+	// tickets; Prestaged are its reports on them (prestage.go).
+	PrestageCapable bool                           `json:"prestage_capable,omitempty"`
+	Prestaged       []protocol.PatchPrestageReport `json:"prestaged,omitempty"`
 }
 
 // SyncResponse tells the device what to do next.
@@ -119,6 +123,11 @@ type SyncResponse struct {
 	// Blocked is every package the device must not install, including one
 	// whose ticket was signed before the block. Rollback is still allowed.
 	Blocked []string `json:"blocked,omitempty"`
+	// Prestage are download-only tickets for deployments waiting for
+	// approval; DiscardPrestage the deployments whose pre-downloaded payload
+	// the device must delete (prestage.go).
+	Prestage        []protocol.SignedPatchTicket `json:"prestage,omitempty"`
+	DiscardPrestage []string                     `json:"discard_prestage,omitempty"`
 }
 
 // reportable are the states a device may report. pending, assigned, verified
@@ -150,7 +159,7 @@ func truncate(s string, n int) string {
 // installs by inventory evidence and answers with cancellations and refreshed
 // tickets, all in one tenant transaction.
 func (s *Service) Sync(ctx context.Context, tenantID, deviceID uuid.UUID, req SyncRequest) (SyncResponse, error) {
-	if len(req.Targets) > maxSyncTargets || len(req.Inventory) > maxSyncInventory {
+	if len(req.Targets) > maxSyncTargets || len(req.Inventory) > maxSyncInventory || len(req.Prestaged) > maxSyncPrestaged {
 		return SyncResponse{}, errf(ErrInvalid, "sync report too large")
 	}
 	resp := SyncResponse{Cancel: []string{}, Tickets: []protocol.SignedPatchTicket{}, Reject: map[string]string{}}
@@ -207,6 +216,10 @@ func (s *Service) Sync(ctx context.Context, tenantID, deviceID uuid.UUID, req Sy
 		if err := tx.QueryRow(ctx, `select reboot_requested_at from patch_endpoints where endpoint_id = $1`, epID).Scan(&reqRestartAt); err == nil && reqRestartAt != "" {
 			resp.RestartRequested = true
 			_, _ = tx.Exec(ctx, `update patch_endpoints set reboot_requested_at = '' where endpoint_id = $1`, epID)
+		}
+		// Pre-downloads of deployments waiting for approval (prestage.go).
+		if err := s.syncPrestage(ctx, tx, tenantID, deviceID, req, &resp); err != nil {
+			return err
 		}
 		return s.refreshTickets(ctx, tx, tenantID, deviceID, &resp)
 	})
@@ -889,21 +902,7 @@ func (s *Service) ticketFor(ctx context.Context, tx pgx.Tx, tenantID, deviceID u
 	if err := fillTicketScripts(ctx, tx, &d); err != nil {
 		return protocol.SignedPatchTicket{}, err
 	}
-	// G-51: apply the effective network bandwidth cap and per-site speed limit
-	// (choosing the tighter non-zero cap between deployment, fleet/site cap,
-	// and site speed limit).
-	// Read through tx, never a second pool connection: a nested acquire while
-	// this transaction holds one deadlocks when concurrent syncs hold them all.
-	for _, fn := range []func(context.Context, pgx.Tx, uuid.UUID, string) (int, error){
-		effectiveDownloadCapTx,
-		effectiveSpeedLimitTx,
-	} {
-		if lim, lerr := fn(ctx, tx, tenantID, site); lerr == nil && lim > 0 {
-			if d.BandwidthKbps == 0 || lim < d.BandwidthKbps {
-				d.BandwidthKbps = lim
-			}
-		}
-	}
+	d.BandwidthKbps = effectiveBandwidthTx(ctx, tx, tenantID, site, d.BandwidthKbps)
 	// G-50: read the group's effective maintenance window so the ticket carries
 	// the window schedule and restart_allowed flag to the agent.
 	restartAllowed := true
@@ -933,6 +932,24 @@ func (s *Service) ticketFor(ctx context.Context, tx pgx.Tx, tenantID, deviceID u
 		return protocol.SignedPatchTicket{}, err
 	}
 	return s.IssueTicket(ctx, tenantID, deviceID, d, p, approvals, restartAllowed, lenient)
+}
+
+// effectiveBandwidthTx applies the network bandwidth cap and per-site speed
+// limit to a deployment's own cap (G-51), choosing the tighter non-zero one.
+// Read through tx, never a second pool connection: a nested acquire while
+// this transaction holds one deadlocks when concurrent syncs hold them all.
+func effectiveBandwidthTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, site string, kbps int) int {
+	for _, fn := range []func(context.Context, pgx.Tx, uuid.UUID, string) (int, error){
+		effectiveDownloadCapTx,
+		effectiveSpeedLimitTx,
+	} {
+		if lim, lerr := fn(ctx, tx, tenantID, site); lerr == nil && lim > 0 {
+			if kbps == 0 || lim < kbps {
+				kbps = lim
+			}
+		}
+	}
+	return kbps
 }
 
 // endpointLenient reports whether this device's agent accepts ticket fields

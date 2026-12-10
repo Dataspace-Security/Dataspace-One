@@ -655,6 +655,7 @@ function ApprovalRulesCard({ onChanged }: { onChanged: () => void }) {
   const [lowDays, setLowDays] = useState(90);
   const [unverifiedHrs, setUnverifiedHrs] = useState(6);
   const [autoRepair, setAutoRepair] = useState(false);
+  const [preDownload, setPreDownload] = useState(true);
   const [seeded, setSeeded] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
@@ -680,6 +681,7 @@ function ApprovalRulesCard({ onChanged }: { onChanged: () => void }) {
     );
     setUnverifiedHrs(general.data.unverified_after_hours || 6);
     setAutoRepair(Boolean(general.data.auto_repair));
+    setPreDownload(general.data.pre_download !== false);
     setSeeded(true);
   }
 
@@ -699,6 +701,7 @@ function ApprovalRulesCard({ onChanged }: { onChanged: () => void }) {
       await patchLiveApi.setPatchSettings({
         unverified_after_hours: Math.max(1, unverifiedHrs),
         auto_repair: autoRepair,
+        pre_download: preDownload,
       });
       setNotice(
         "Approval rules, severity deadlines, and verification timeout saved.",
@@ -851,6 +854,17 @@ function ApprovalRulesCard({ onChanged }: { onChanged: () => void }) {
             onChange={(e) => setAutoRepair(e.target.checked)}
           />
           Repair a device when a verified install disappears
+        </label>
+        <label
+          className="checkbox !mb-0"
+          title="Devices download the package while a deployment waits for approval, so it installs as soon as it is approved. Nothing installs before approval. Each deployment can turn this off."
+        >
+          <input
+            type="checkbox"
+            checked={preDownload}
+            onChange={(e) => setPreDownload(e.target.checked)}
+          />
+          Download on devices before approval
         </label>
       </div>
       <Button

@@ -25,7 +25,7 @@ export interface PatchRelay {
   created_at?: string;
   created_by?: string;
 }
-import type { PatchDeployment } from "./api";
+import type { PatchDeployment, PatchPrestage } from "./api";
 import type { PatchTone } from "./patch";
 import { severityLabel } from "./patchNeeded";
 
@@ -338,6 +338,9 @@ export interface DevicePatchStatus {
   };
   missing_patches: PatchUpdate[];
   excepted_patches: PatchUpdate[];
+  /** Packages of deployments still waiting for approval that this device
+   *  downloads (or has downloaded) ahead of time; nothing installs yet. */
+  prestage?: PatchPrestage[];
 }
 
 /** 202 from a change that went behind a second person. */
@@ -579,6 +582,7 @@ export const patchLiveApi = {
   setPatchSettings: (s: {
     unverified_after_hours: number;
     auto_repair?: boolean;
+    pre_download?: boolean;
   }) =>
     request<PatchGeneralSettings>("/api/v1/patch/settings/general", {
       method: "PUT",
@@ -858,6 +862,8 @@ export interface PatchGeneralSettings {
   configured: boolean;
   unverified_after_hours: number;
   auto_repair?: boolean;
+  /** Default for new deployments: devices download before approval. */
+  pre_download?: boolean;
   updated_by?: string;
   updated_at?: string;
 }

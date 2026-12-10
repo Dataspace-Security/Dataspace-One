@@ -752,6 +752,8 @@ The response is `{ "cancel": ["d-1"], "tickets": [ <SignedPatchTicket> ], "rejec
 - `cancel`: deployments that are no longer active or whose package was revoked. Purge what you
   staged for them. Each is told once.
 - `tickets`: replacement tickets where the deployment's delivery policy changed.
+- `prestage` and `discard_prestage`: download-before-approval tickets and the deployments
+  whose pre-downloaded payload to delete (see "Download before approval" below).
 - `reject`: reports the server ignored, by deployment id. A stale or out-of-order report, an
   illegal transition, or a refused deferral changes nothing. Repeating the current state is
   harmless. Report `downloading` before `staged`: a device cannot skip a state.
@@ -768,6 +770,36 @@ budget never causes an automatic re-run in this case.
 A target can also be `cancelled` by the server when a deployment is pulled back from its outer
 rings: a device that had been assigned it is told once through `cancel`, and widening the
 deployment again puts the target back to `pending`.
+
+#### Download before approval (prestage)
+
+While a deployment waits for approval it has no targets. With pre-download on (the
+default; per deployment `pre_download`, tenant default in the general patch settings),
+every device its requested scope covers is a provisional target, and an agent that sends
+`"prestage_capable": true` on its sync receives a signed ticket in `prestage` whose
+`operation` is `"prestage"`: the package's hash and size, the bandwidth cap, no approval
+evidence, valid for 14 days. It authorises a download and a hash check, nothing else.
+The agent fetches the payload exactly as for an install (vendor first; the server does
+not host it; same bandwidth cap, metered-connection hold and disk/battery preflight) and
+keeps it in its staging store as `prestaged`. `VerifyTicket`, the gate of every install,
+repair and rollback path (the admin trigger, "Install now", the deadline, the command
+channel), refuses a prestage ticket; the server's install check needs an active
+deployment's target besides. Progress is reported on its own list, never as a target:
+
+```json
+"prestaged": [ { "deployment_id": "d-1", "package_id": "pkg-1", "state": "downloaded",
+                 "bytes_done": 4096, "bytes_total": 4096, "ticket_id": "..." } ]
+```
+
+(`downloading`, `downloaded`, `failed`). On approval the devices in the approved scope
+keep their payload: the install ticket for the same deployment and hash (the `update`
+command, or `tickets` on a sync) turns the item into an ordinary assignment, the agent
+re-hashes the payload it holds instead of downloading it again, and installs it under
+the deployment's delivery policy. A device outside the approved scope, and every device
+of a deployment that is rejected, cancelled or superseded, or whose package is withdrawn
+or blocked, is told once in `discard_prestage` (and again if it still reports the item);
+the agent deletes only items still held under a prestage ticket. The agent also drops a
+pre-download whose ticket is older than 14 days.
 
 #### Live permission to start a patch
 

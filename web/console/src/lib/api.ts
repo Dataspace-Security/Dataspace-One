@@ -2348,6 +2348,9 @@ export interface PatchNewDeployment {
     name: string;
   }>;
   prerequisite_deployment_id?: string;
+  /** Devices download the package while the deployment waits for approval
+   *  (nothing installs before approval). Omitted: the tenant default (on). */
+  pre_download?: boolean;
 }
 
 /** The one workspace halt for new patch installs. halted is false when there is no row. */
@@ -2395,6 +2398,28 @@ export interface PatchDeployment extends PatchNewDeployment {
   rollback_unsupported: string;
   /** The promoter's reading of the current ring (gated deployments). */
   promotion?: { ring_name: string; reason: string; promote: boolean };
+  /** While waiting for approval: devices that have downloaded the package
+   *  already, out of those that may. */
+  prestage_downloaded?: number;
+  prestage_total?: number;
+}
+
+/** One device's download of a deployment's package before approval. */
+export interface PatchPrestage {
+  deployment_id: string;
+  deployment_name: string;
+  deployment_state: string;
+  package_id: string;
+  endpoint_id: string;
+  hostname: string;
+  /** pending | downloading | downloaded | failed | converted | discarded */
+  state: string;
+  detail: string;
+  bytes_done: number;
+  bytes_total: number;
+  /** The device has been sent its download-only authorisation. */
+  sent: boolean;
+  updated_at: string;
 }
 
 export interface PatchTarget {
@@ -3929,9 +3954,11 @@ export const api = {
     }),
 
   patchDeployment: (id: string) =>
-    request<{ deployment: PatchDeployment; targets: PatchTarget[] }>(
-      `/api/v1/patch/deployments/${encodeURIComponent(id)}`,
-    ),
+    request<{
+      deployment: PatchDeployment;
+      targets: PatchTarget[];
+      prestage?: PatchPrestage[];
+    }>(`/api/v1/patch/deployments/${encodeURIComponent(id)}`),
 
   patchDeploymentAction: (
     id: string,

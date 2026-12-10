@@ -43,6 +43,12 @@ var (
 	ErrHashBinding   = fmt.Errorf("%w: embedded package does not match the signed hash/size/id", ErrUnverifiedPatch)
 	ErrNotApproved   = fmt.Errorf("%w: ticket carries no approval", ErrUnverifiedPatch)
 	ErrNotEntitled   = fmt.Errorf("%w: tenant is not entitled to this patch capability", ErrUnverifiedPatch)
+	// ErrPrestageOnly: the ticket is a prestage (download-only) authorisation.
+	// It never authorises an install, a repair or a rollback; only the
+	// approved install ticket that replaces it does.
+	ErrPrestageOnly = fmt.Errorf("%w: ticket authorises a download before approval only, not an install", ErrUnverifiedPatch)
+	// ErrNotPrestage: a prestage was expected and the ticket is something else.
+	ErrNotPrestage = fmt.Errorf("%w: ticket is not a prestage authorisation", ErrUnverifiedPatch)
 )
 
 // ticketSkew is how far in the future a ticket's IssuedAt may be before the
@@ -96,7 +102,35 @@ func featureForOS(os string) string {
 // the decoded ticket and the package the server approved. On any failure it
 // returns a zero value and an error wrapping ErrUnverifiedPatch; the caller
 // must install nothing.
+//
+// It is the gate of every install, repair and rollback path, so it REFUSES a
+// prestage ticket (ErrPrestageOnly) even when it is validly signed: a
+// download-before-approval authorisation can never reach an installer.
 func (t Trust) VerifyTicket(s protocol.SignedPatchTicket) (protocol.PatchTicket, manifest.Package, error) {
+	return t.verify(s, false)
+}
+
+// VerifyPrestageTicket checks a prestage (download-only) ticket with the same
+// signature, device, validity, hash-binding and entitlement checks as
+// VerifyTicket. It accepts ONLY operation "prestage": the result may be used
+// to download and hash-check a payload, never to install it. A prestage needs
+// no approval evidence (the deployment is still waiting for one), and it is
+// never a native-source package (those have no payload).
+func (t Trust) VerifyPrestageTicket(s protocol.SignedPatchTicket) (protocol.PatchTicket, manifest.Package, error) {
+	return t.verify(s, true)
+}
+
+// verifyForDownload accepts what the download loop may fetch for: an install
+// or repair ticket, or a prestage ticket.
+func (t Trust) verifyForDownload(s protocol.SignedPatchTicket) (protocol.PatchTicket, manifest.Package, error) {
+	tk, pkg, err := t.VerifyTicket(s)
+	if errors.Is(err, ErrPrestageOnly) {
+		return t.VerifyPrestageTicket(s)
+	}
+	return tk, pkg, err
+}
+
+func (t Trust) verify(s protocol.SignedPatchTicket, prestage bool) (protocol.PatchTicket, manifest.Package, error) {
 	var zeroT protocol.PatchTicket
 	var zeroP manifest.Package
 
@@ -143,7 +177,16 @@ func (t Trust) VerifyTicket(s protocol.SignedPatchTicket) (protocol.PatchTicket,
 	if tk.V != protocol.PatchTicketVersion {
 		return zeroT, zeroP, fmt.Errorf("%w: unsupported version %d", ErrMalformed, tk.V)
 	}
-	if tk.Operation != protocol.PatchOpInstall && tk.Operation != protocol.PatchOpRollback && tk.Operation != protocol.PatchOpRepair {
+	switch tk.Operation {
+	case protocol.PatchOpInstall, protocol.PatchOpRollback, protocol.PatchOpRepair:
+		if prestage {
+			return zeroT, zeroP, ErrNotPrestage
+		}
+	case protocol.PatchOpPrestage:
+		if !prestage {
+			return zeroT, zeroP, ErrPrestageOnly
+		}
+	default:
 		return zeroT, zeroP, fmt.Errorf("%w: unknown operation %q", ErrMalformed, tk.Operation)
 	}
 	if s.KeyID != "" && tk.KeyID != s.KeyID {
@@ -169,6 +212,10 @@ func (t Trust) VerifyTicket(s protocol.SignedPatchTicket) (protocol.PatchTicket,
 	if err := json.Unmarshal(tk.Package, &pkg); err != nil {
 		return zeroT, zeroP, fmt.Errorf("%w: embedded package: %v", ErrHashBinding, err)
 	}
+	if prestage && pkg.Kind == manifest.KindNative {
+		// Nothing to download before approval.
+		return zeroT, zeroP, ErrHashBinding
+	}
 	if pkg.Kind == manifest.KindNative {
 		// A native-source package has no payload: what is bound is the
 		// source, name and pinned version inside the signed package, and
@@ -183,8 +230,9 @@ func (t Trust) VerifyTicket(s protocol.SignedPatchTicket) (protocol.PatchTicket,
 		return zeroT, zeroP, ErrHashBinding
 	}
 
-	// 7. Approval evidence.
-	if len(tk.ApprovalRefs) == 0 {
+	// 7. Approval evidence. A prestage is issued while the deployment waits
+	// for approval, so it carries none; it is also never installed.
+	if !prestage && len(tk.ApprovalRefs) == 0 {
 		return zeroT, zeroP, ErrNotApproved
 	}
 

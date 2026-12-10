@@ -81,7 +81,7 @@ var tenantScopedTables = []string{
 	// patch_key_rotations (0085): deployment-wide and append-only, like it.
 	"patch_bundles", "patch_source_sequences", "patch_packages",
 	"patch_package_approvals", "patch_deployment_approvals",
-	"patch_endpoints", "patch_deployments", "patch_targets", "patch_deployment_scope",
+	"patch_endpoints", "patch_deployments", "patch_targets", "patch_deployment_scope", "patch_prestage",
 	// Trusted bundle-signing keys for the intake upload API (0080).
 	"patch_trusted_keys",
 	// SCIM Groups (0081) and fine-grained RBAC roles (0082).

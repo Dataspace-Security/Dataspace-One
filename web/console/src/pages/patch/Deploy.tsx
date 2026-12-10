@@ -4,6 +4,7 @@ import {
   type PatchDeployment,
   type PatchInstallScope,
   type PatchNewDeployment,
+  type PatchPrestage,
   type PatchTarget,
 } from "../../lib/api";
 import { absoluteTime, relativeTime } from "../../lib/format";
@@ -18,6 +19,8 @@ import {
   localToRFC3339,
   overdueCount,
   parseRings,
+  prestageStateLabel,
+  prestageStateTone,
   targetFailureLine,
   targetStateLabel,
   targetStateTone,
@@ -207,7 +210,9 @@ export function DeploymentsPanel({
                     {d.deadline ? ` · ${deadlineText(d.deadline, false)}` : ""}
                   </td>
                   <td data-label="Targets" data-card="meta">
-                    {countsSummary(d.counts) || "none yet"}
+                    {d.state === "pending_approval" && d.prestage_total
+                      ? `${d.prestage_downloaded ?? 0} of ${d.prestage_total} downloaded, waiting for approval`
+                      : countsSummary(d.counts) || "none yet"}
                   </td>
                   <td
                     data-label="Created"
@@ -314,6 +319,7 @@ function DeploymentDetail({
   if (!detail.data) return null;
 
   const { deployment: d, targets } = detail.data;
+  const prestage = detail.data.prestage ?? [];
   const installable = installableCount(targets);
   const overdue = overdueCount(targets);
   const controls = isAdmin ? rolloutActions(d) : [];
@@ -590,8 +596,16 @@ function DeploymentDetail({
         />
       ) : null}
 
+      {prestage.length > 0 &&
+      (d.state === "pending_approval" ||
+        prestage.some((p) => p.state === "discarded")) ? (
+        <PrestageTable rows={prestage} />
+      ) : null}
+
       {targets.length === 0 ? (
-        <EmptyState>No devices are targeted yet.</EmptyState>
+        d.state === "pending_approval" ? null : (
+          <EmptyState>No devices are targeted yet.</EmptyState>
+        )
       ) : (
         <TargetTable
           targets={targets}
@@ -709,6 +723,70 @@ function TargetTable({
               </tr>
             );
           })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/**
+ * Per-device download before approval: while the deployment waits for
+ * approval, each device in its scope fetches the package and checks it
+ * against the signed hash; it installs only once the deployment is approved.
+ */
+function PrestageTable({ rows }: { rows: PatchPrestage[] }) {
+  const ready = rows.filter((r) => r.state === "downloaded").length;
+  const live = rows.filter(
+    (r) => r.state !== "discarded" && r.state !== "converted",
+  ).length;
+  return (
+    <div className={TABLE_CARD}>
+      <div className="px-3 pt-3 text-sm">
+        <strong>Download before approval</strong>
+        <span className="ml-2 text-muted-foreground">
+          {ready} of {live} device{live === 1 ? "" : "s"} downloaded. Nothing
+          installs until the deployment is approved.
+        </span>
+      </div>
+      <table className="table-cards" data-cards="lines">
+        <thead>
+          <tr>
+            <th>Device</th>
+            <th>Download</th>
+            <th>Updated</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={`${r.deployment_id}:${r.endpoint_id}`}>
+              <td data-label="Device" data-card="title">
+                {r.hostname || r.endpoint_id}
+                {r.detail && r.state !== "downloaded" ? (
+                  <div className="text-xs text-muted-foreground">
+                    {r.detail}
+                  </div>
+                ) : null}
+              </td>
+              <td data-label="Download" data-card="badge">
+                <ToneBadge tone={prestageStateTone(r.state)}>
+                  {prestageStateLabel(
+                    r.state,
+                    r.sent,
+                    r.bytes_done,
+                    r.bytes_total,
+                  )}
+                </ToneBadge>
+              </td>
+              <td
+                data-label="Updated"
+                data-card="meta"
+                className="text-muted-foreground"
+                title={absoluteTime(r.updated_at)}
+              >
+                {r.updated_at ? relativeTime(r.updated_at) : "-"}
+              </td>
+            </tr>
+          ))}
         </tbody>
       </table>
     </div>
@@ -892,6 +970,10 @@ function CreateDeployment({
   const [autoAdvance, setAutoAdvance] = useState(false);
   const [emergency, setEmergency] = useState(false);
   const [keepAppsOpen, setKeepAppsOpen] = useState(false);
+  // undefined: the workspace default (on unless turned off in settings).
+  const [preDownload, setPreDownload] = useState<boolean | undefined>();
+  const general = useAsync(() => patchLiveApi.patchSettings(), []);
+  const preDownloadDefault = general.data?.pre_download !== false;
   const [maxConcurrent, setMaxConcurrent] = useState(0);
   const [prerequisiteId, setPrerequisiteId] = useState("");
   const [healthChecks, setHealthChecks] = useState<
@@ -962,6 +1044,7 @@ function CreateDeployment({
         .filter((h) => h.name.trim() !== "")
         .map((h) => ({ type: h.type, name: h.name.trim() })),
       prerequisite_deployment_id: prerequisiteId || undefined,
+      pre_download: rollback ? undefined : preDownload,
     };
     setBusy(true);
     setError(undefined);
@@ -1219,6 +1302,18 @@ function CreateDeployment({
           />
           Keep applications open during install
         </label>
+        {rollback ? null : (
+          <label
+            className="flex items-start gap-2 text-sm"
+            title="Each device downloads the package while this deployment waits for approval, so it can install as soon as it is approved. Nothing installs before approval."
+          >
+            <Checkbox
+              checked={preDownload ?? preDownloadDefault}
+              onCheckedChange={(v) => setPreDownload(v === true)}
+            />
+            Download on devices before approval
+          </label>
+        )}
       </div>
       {needsJustification ? (
         <div className="field">

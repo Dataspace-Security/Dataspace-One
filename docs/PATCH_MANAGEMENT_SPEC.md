@@ -106,7 +106,7 @@ Ivanti) do it.
 | Inventory | Patch engine reports registry + `Win32_QuickFixEngineering` on Windows, dpkg/rpm on Linux, into `patch_endpoints.inventory` (JSON). The separate DLP software list (`device_software`) is Windows-only. |
 | "Needed" | `internal/server/patch/needed.go`: approved catalogue packages checked against inventory by exact identity, KB supersession honoured. No feed, no version comparison. |
 | Content | Manual: `dssonectl patch build/send`. No console upload. |
-| Delivery | Built: approvals, rings, windows (UTC), deadlines, concurrency, bandwidth caps, signed tickets, two-phase install, reboot policy, rollback. |
+| Delivery | Built: approvals, rings, windows (UTC), deadlines, concurrency, bandwidth caps, signed tickets, two-phase install, download before approval (signed download-only prestage tickets, payload kept on the endpoint), reboot policy, rollback. |
 | Sweeps | `SweepDeployments` and `SweepUnverified` (internal/server/patch/sweep.go) are never called. |
 | Paid features | `staged_rollout`, `auto_approve`, `compliance_reporting` are only billing labels; only `multi_os` is enforced on the agent. |
 | Real-machine proof | None for Windows install. A real agent has enrolled and received patch keys. |

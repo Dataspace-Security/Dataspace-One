@@ -36,9 +36,13 @@ type PatchSettings struct {
 	// after a verified install disappears from inventory. Nil on a write
 	// leaves the saved value alone, so a client that only sets the timeout
 	// does not turn repair off.
-	AutoRepair *bool      `json:"auto_repair,omitempty"`
-	UpdatedBy  string     `json:"updated_by,omitempty"`
-	UpdatedAt  *time.Time `json:"updated_at,omitempty"`
+	AutoRepair *bool `json:"auto_repair,omitempty"`
+	// PreDownload is the default for new deployments: devices download the
+	// payload while the deployment waits for approval (prestage.go). Nil on
+	// a write leaves the saved value alone; on by default.
+	PreDownload *bool      `json:"pre_download,omitempty"`
+	UpdatedBy   string     `json:"updated_by,omitempty"`
+	UpdatedAt   *time.Time `json:"updated_at,omitempty"`
 }
 
 // DefaultPatchSettings is what an unconfigured tenant reads.
@@ -58,19 +62,19 @@ func (p PatchSettings) GetUnverifiedAfter() time.Duration {
 func patchSettingsTx(ctx context.Context, tx pgx.Tx) (PatchSettings, error) {
 	r := DefaultPatchSettings()
 	var at time.Time
-	var auto bool
+	var auto, pre bool
 	err := tx.QueryRow(ctx, `
-		select coalesce(unverified_after_hours, 6), auto_repair, updated_by, updated_at
-		from patch_settings`).Scan(&r.UnverifiedAfterHrs, &auto, &r.UpdatedBy, &at)
+		select coalesce(unverified_after_hours, 6), auto_repair, pre_download, updated_by, updated_at
+		from patch_settings`).Scan(&r.UnverifiedAfterHrs, &auto, &pre, &r.UpdatedBy, &at)
 	if noRows(err) {
-		off := false
-		r.AutoRepair = &off
+		off, on := false, true
+		r.AutoRepair, r.PreDownload = &off, &on
 		return r, nil
 	}
 	if err != nil {
 		return r, err
 	}
-	r.Configured, r.UpdatedAt, r.AutoRepair = true, &at, &auto
+	r.Configured, r.UpdatedAt, r.AutoRepair, r.PreDownload = true, &at, &auto, &pre
 	return r, nil
 }
 
@@ -104,15 +108,20 @@ func (s *Service) SetPatchSettings(ctx context.Context, tenantID uuid.UUID, acto
 		if in.AutoRepair != nil {
 			auto = *in.AutoRepair
 		}
+		pre := before.PreDownload == nil || *before.PreDownload
+		if in.PreDownload != nil {
+			pre = *in.PreDownload
+		}
 		if _, err := tx.Exec(ctx, `
-			insert into patch_settings (tenant_id, unverified_after_hours, auto_repair, updated_by, updated_at)
-			values ($1, $2, $3, $4, $5)
+			insert into patch_settings (tenant_id, unverified_after_hours, auto_repair, pre_download, updated_by, updated_at)
+			values ($1, $2, $3, $4, $5, $6)
 			on conflict (tenant_id) do update set
 				unverified_after_hours = excluded.unverified_after_hours,
 				auto_repair = excluded.auto_repair,
+				pre_download = excluded.pre_download,
 				updated_by = excluded.updated_by,
 				updated_at = excluded.updated_at`,
-			tenantID, in.UnverifiedAfterHrs, auto, actor, s.now().UTC()); err != nil {
+			tenantID, in.UnverifiedAfterHrs, auto, pre, actor, s.now().UTC()); err != nil {
 			return err
 		}
 		if err := s.audit(ctx, tx, tenantID, ev{
@@ -121,6 +130,7 @@ func (s *Service) SetPatchSettings(ctx context.Context, tenantID uuid.UUID, acto
 				"unverified_after_hours":          in.UnverifiedAfterHrs,
 				"previous_unverified_after_hours": before.UnverifiedAfterHrs,
 				"auto_repair":                     auto,
+				"pre_download":                    pre,
 			},
 		}); err != nil {
 			return err

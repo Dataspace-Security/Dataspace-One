@@ -15,13 +15,25 @@ const (
 	// PatchOpRepair re-runs the installer against a product that is already
 	// present. It still carries the payload, unlike a rollback.
 	PatchOpRepair = "repair"
+	// PatchOpPrestage authorises DOWNLOAD ONLY: the endpoint may fetch the
+	// payload vendor-first, check it against the signed hash and keep it in
+	// its staging store while the deployment waits for approval. It is never
+	// an install authorisation: the agent's install, repair and rollback
+	// paths refuse it, and an install starts only once the approved install
+	// ticket for the same deployment and hash replaces it.
+	PatchOpPrestage = "prestage"
 )
+
+// PatchPrestageTTL is how long a pre-staged payload may wait for approval on
+// the endpoint. The server signs prestage tickets for this long and the agent
+// drops a pre-staged payload whose ticket is older, whatever it heard since.
+const PatchPrestageTTL = 14 * 24 * time.Hour
 
 // OperationHasPayload reports whether the agent must download the package
 // file before it acts. A rollback uses the product code or KB already on
-// the machine.
+// the machine. A prestage has a payload but never acts on it.
 func OperationHasPayload(op string) bool {
-	return op == PatchOpInstall || op == PatchOpRepair
+	return op == PatchOpInstall || op == PatchOpRepair || op == PatchOpPrestage
 }
 
 // Reboot policies a DeliveryPolicy can carry.
