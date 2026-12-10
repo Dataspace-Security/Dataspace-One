@@ -62,7 +62,7 @@ type Control struct {
 // Frameworks is the catalogue.
 func Frameworks() []Framework { return catalogue }
 
-var catalogue = []Framework{dpdp, rbiCSF, certIn, sebiCSCRF, irdaiICS, iso27001, pciDSS, gdpr, ccpa, lgpd, hipaa, soc2, pfrda, patchControls}
+var catalogue = []Framework{dpdp, rbiCSF, certIn, sebiCSCRF, irdaiICS, iso27001, pciDSS, gdpr, ccpa, lgpd, hipaa, soc2, pfrda, patchControls, nistCSF, cisControls}
 
 // --- India: Digital Personal Data Protection Act 2023 + Rules --------------
 

@@ -67,6 +67,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/exceptions"
 	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
 	"github.com/dataspace-security/dssone/internal/server/ingest"
+	"github.com/dataspace-security/dssone/internal/server/insights"
 	"github.com/dataspace-security/dssone/internal/server/integrations"
 	"github.com/dataspace-security/dssone/internal/server/itops"
 	"github.com/dataspace-security/dssone/internal/server/kms"
@@ -1369,6 +1370,18 @@ func run(cfg config, log *slog.Logger) error {
 	if r.ServesConsole() {
 		go reportsSvc.RunSchedules(ctx, log)
 	}
+	// PRD Part H: the intelligence plane's analytics (behaviour baselines,
+	// platform anomalies, fleet recommendations, remediation proposals).
+	// Deterministic and read-only towards enforcement; safe on every
+	// replica, because findings and proposals are upserts on unique keys and
+	// an operator alert is claimed by the update that marks it sent.
+	insightsSvc := insights.New(db, insights.Options{Notifier: notifySvc, Log: log})
+	if patchSvc != nil {
+		insightsSvc.SetPatches(patchSvc)
+	}
+	if r.ServesConsole() {
+		go insightsSvc.Run(ctx, db.TenantsWithLiveDevices, func(err error) { reg.WorkerPass("insights", err) })
+	}
 	// --- gaps-p3 --- SIEM delivery notices without a patch plane (with one,
 	// the sweep started above also sends the KEV notices) (GA3).
 	if patchSvc == nil && r.ServesConsole() {
@@ -1499,9 +1512,11 @@ func run(cfg config, log *slog.Logger) error {
 			Mailer:             mailSvc,
 			Notify:             notifySvc,
 			Automation:         automationSvc,
+			Insights:           insightsSvc,
 			Simulate:           simulateSvc,
 			Rollouts:           rolloutSvc,
 			AgentUpdates:       agentUpdateSvc,
+			AgentDistDir:       cfg.agentDistDir,
 			Datasets:           datasetSvc,
 			Fingerprints:       fingerprintSvc,
 			Patch:              patchSvc,
@@ -1605,6 +1620,9 @@ func run(cfg config, log *slog.Logger) error {
 		}
 		consoleOpts.MailRecorder = mailIngest
 		consoleAPI := api.New(db, consoleOpts)
+		// Rolling node maintenance runs advance on console replicas; each
+		// step holds its run's row lock, so replicas do not double-step.
+		go consoleAPI.RunMaintenanceSweep(ctx, 30*time.Second)
 		// The approval workflow engine's sweep (PRD 17): engine rows for new
 		// endpoint requests, expiry, SLA reminders and escalation, and rows
 		// whose change or endpoint request ended on its own. Each request is
@@ -2109,6 +2127,13 @@ func loadLicense(ctx context.Context, db *store.DB, cfg config,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("licence %s: %w", path, err)
+	}
+	// An offline renewal uploaded while running (PRD 36) outlives the file
+	// on disk: the newest stored one that verifies and runs later wins.
+	if renewed, err := svc.LoadStoredRenewal(ctx); err != nil {
+		log.Warn("licence: stored renewals could not be read; using the licence file", "err", err)
+	} else if renewed {
+		log.Info("licence: using an offline renewal uploaded through the console")
 	}
 
 	st, err := svc.State(ctx)
