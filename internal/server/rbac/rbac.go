@@ -150,7 +150,6 @@ var Operations = []Permission{
 	DeviceIsolate, DeviceRelease, FileRetrieve,
 	RemoteView, RemoteControl, RemoteFiles, RemoteShell,
 	ScriptRun, FIMView, AppControlManage, NetworkScanManage,
-	ClusterMaintain, CloudMaintenanceApply,
 }
 
 // Catalogue returns every permission the product knows, in a stable order.
@@ -244,7 +243,10 @@ func BuiltIn(role string) Set {
 	switch role {
 	case builtinOwner:
 		s := adminSet()
-		for _, p := range []Permission{RBACManage, BreakglassRevoke, BillingChange, PeopleIdentify,
+		// Cluster writes and provider apply-now are the owner's until given
+		// through a custom role; never in the admin set, so an elevation
+		// never adds them.
+		for _, p := range []Permission{RBACManage, BreakglassRevoke, BillingChange, PeopleIdentify, ClusterMaintain, CloudMaintenanceApply,
 			RemoteView, RemoteControl, RemoteFiles, RemoteShell} {
 			s[p] = struct{}{}
 		}
