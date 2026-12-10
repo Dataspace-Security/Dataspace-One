@@ -139,6 +139,97 @@ groups:
             deployment key or failed its startup checks.
           runbook: https://docs.dataspace.security/runbooks/key-mismatch
 
+  # Queues and outbound integrations (PRD 23, 24). Age is alerted, not depth:
+  # a deep queue that drains is a busy morning; a queue whose oldest entry
+  # keeps getting older is a stalled worker or a starved tenant.
+  - name: dssone.queues
+    interval: 1m
+    rules:
+      - alert: DLPJobQueueStalled
+        expr: max by (kind) (dssone_job_queue_oldest_seconds) > 900
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            Background job kind "{{ $labels.kind }}" has had a job waiting or running for
+            {{ $value | humanizeDuration }}. Workers may be stalled or the queue starved.
+          runbook: https://docs.dataspace.security/runbooks/job-queue
+
+      - alert: DLPJobQueueBacklog
+        expr: sum by (kind) (dssone_job_queue_depth{state="queued"}) > 500
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ $value }} "{{ $labels.kind }}" jobs queued for 15 minutes. Add console replicas or check the handler's errors.
+          runbook: https://docs.dataspace.security/runbooks/job-queue
+
+      - alert: DLPJobsDeadLettered
+        expr: increase(dssone_jobs_dead_lettered_total[30m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ $value }} "{{ $labels.kind }}" job(s) used all their attempts or failed permanently.
+            They are kept in state dead; the error is on the row.
+          runbook: https://docs.dataspace.security/runbooks/job-queue
+
+      - alert: DLPPatchQueueStalled
+        # Installs that have not moved for six hours on active deployments:
+        # devices offline, a distribution point down, or dispatch stuck.
+        expr: max(dssone_patch_queue_oldest_seconds) > 21600
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            A patch install on an active deployment has not progressed for {{ $value | humanizeDuration }}.
+          runbook: https://docs.dataspace.security/runbooks/patch-queue
+
+      - alert: DLPPatchQueueBacklog
+        expr: sum(dssone_patch_queue_depth{state=~"pending|assigned"}) > 50000
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ $value }} patch installs pending or assigned for 30 minutes.
+          runbook: https://docs.dataspace.security/runbooks/patch-queue
+
+      - alert: DLPIntegrationCircuitOpen
+        # A breaker opens after five consecutive failures to one destination
+        # and stays open (retrying every 30 s to 10 min) until it answers.
+        expr: max by (kind) (dssone_circuit_breakers_open) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: >-
+            {{ $value }} outbound "{{ $labels.kind }}" destination(s) have been failing for 10 minutes;
+            deliveries to them are paused. The platform health page names them.
+          runbook: https://docs.dataspace.security/runbooks/integration-circuit-open
+
+      - alert: DLPKeyManagerCircuitOpen
+        expr: max(dssone_circuit_breakers_open{kind="kms"}) > 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: >-
+            The key manager has been failing for 2 minutes. Enrollment, bundle publishing and anything sealed will fail until it answers.
+          runbook: https://docs.dataspace.security/runbooks/key-manager
+
+      - alert: DLPDeprecatedAPIInUse
+        expr: sum by (route) (increase(dssone_deprecated_api_calls_total[1d])) > 0
+        labels:
+          severity: info
+        annotations:
+          summary: >-
+            {{ $labels.route }} was called {{ $value }} times in the last day; it is deprecated
+            and will stop answering after its sunset date (GET /api/v1/deprecations).
+
   - name: dssone.info
     interval: 5m
     rules:

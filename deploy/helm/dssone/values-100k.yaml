@@ -1,0 +1,41 @@
+# 100,000 endpoints and more (docs/deploy/SIZING.md). The ingest tier is
+# the one that grows: about one replica per 10,000 endpoints at the morning
+# peak, with headroom to lose a zone. The lake runs tiered (events older than
+# the hot window live only in object storage). PostgreSQL 32 vCPU / 128 GB /
+# 4 TB+ NVMe, two streaming replicas (one per zone), PgBouncer, WAL
+# archiving; the same planning figures are not yet confirmed by a measured
+# 100k load test -- see the guide's own caveat.
+mode: split
+api:
+  resources:
+    requests: {cpu: "4", memory: 4Gi}
+    limits: {memory: 8Gi}
+  autoscaling:
+    enabled: true
+    minReplicas: 4
+    maxReplicas: 12
+    targetCPUUtilizationPercentage: 70
+  pdb: {minAvailable: 3}
+ingest:
+  resources:
+    requests: {cpu: "2", memory: 2Gi}
+    limits: {memory: 4Gi}
+  autoscaling:
+    enabled: true
+    minReplicas: 10
+    maxReplicas: 30
+    targetCPUUtilizationPercentage: 60
+  pdb: {minAvailable: 7}
+objectStore:
+  persistence: {enabled: false}
+extraEnv:
+  DLP_OBJECTSTORE_BACKEND: s3
+  DLP_LAKE_ENABLED: "true"
+  DLP_LAKE_MODE: tiered
+topologySpreadConstraints:
+  - maxSkew: 1
+    topologyKey: topology.kubernetes.io/zone
+    whenUnsatisfiable: DoNotSchedule
+    labelSelector:
+      matchLabels:
+        app.kubernetes.io/name: dssone

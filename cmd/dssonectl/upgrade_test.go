@@ -62,7 +62,7 @@ func TestUpgradeApplyBacksUpFirstAndRollbackRestoresIt(t *testing.T) {
 		t.Fatalf("apply: %v\n%s", err, out.String())
 	}
 	if len(*calls) != 2 || !strings.HasPrefix((*calls)[0].line, "dssone-server -backup") ||
-		!strings.Contains((*calls)[1].line, "up -d") || (*calls)[1].env[0] != "DSSONE_VERSION=2026.12.2" {
+		!strings.Contains((*calls)[1].line, "up -d") || (*calls)[1].env[0] != "TAG=2026.12.2" {
 		t.Fatalf("commands = %+v", *calls)
 	}
 	path, err := newestRecord(state)
@@ -109,7 +109,7 @@ func TestUpgradeApplyBacksUpFirstAndRollbackRestoresIt(t *testing.T) {
 			t.Fatalf("rollback commands = %q, want in order %q", lines, want)
 		}
 	}
-	if (*calls)[3].env[0] != "DSSONE_VERSION=2026.11.1" {
+	if (*calls)[3].env[0] != "TAG=2026.11.1" {
 		t.Fatalf("rollback must start the previous version: %v", (*calls)[3].env)
 	}
 	if err := upgradeRollback([]string{"-state-dir", state}, &out); err == nil {

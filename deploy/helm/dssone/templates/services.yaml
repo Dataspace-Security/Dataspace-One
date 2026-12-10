@@ -1,0 +1,58 @@
+{{- $combined := eq .Values.mode "combined" -}}
+{{- $console := ternary "combined" "api" $combined -}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dssone.fullname" . }}-console
+  labels:
+    {{- include "dssone.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "dssone.selector" (dict "root" . "component" $console) | nindent 4 }}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+---
+{{- if .Values.agentURL }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dssone.fullname" . }}-agents
+  labels:
+    {{- include "dssone.labels" . | nindent 4 }}
+  {{- with .Values.ingest.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.ingest.service.type }}
+  {{- if ne .Values.ingest.service.type "ClusterIP" }}
+  # Mutual TLS ends in the pod, so the client's address must survive.
+  externalTrafficPolicy: Local
+  {{- end }}
+  {{- with .Values.ingest.service.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    {{- include "dssone.selector" (dict "root" . "component" (ternary "combined" "ingest" $combined)) | nindent 4 }}
+  ports:
+    - {name: agent, port: {{ .Values.ingest.service.port }}, targetPort: agent}
+---
+{{- end }}
+{{- if .Values.metrics.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "dssone.fullname" . }}-metrics
+  labels:
+    {{- include "dssone.labels" . | nindent 4 }}
+    app.kubernetes.io/component: metrics
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: {{ include "dssone.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+  ports:
+    - {name: metrics, port: {{ .Values.metrics.port }}, targetPort: metrics}
+{{- end }}

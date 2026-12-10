@@ -27,8 +27,9 @@
 # MinIO appears only in the opt-in deploy/examples/compose.minio.yml, which is
 # not part of this bundle.
 #
-# A Helm chart. See docs/ROADMAP.md -- it is not built, and the reason is that
-# there is no cluster here to run it against.
+# A Helm chart. There is one now (deploy/helm/dssone) for sites that run
+# Kubernetes; this file stays the air-gapped single-VM shape, and
+# deploy/appliance is the same shape with WAL archiving and timers.
 
 name: dataspace-dlp
 

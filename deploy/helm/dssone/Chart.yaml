@@ -1,0 +1,16 @@
+apiVersion: v2
+name: dssone
+description: >-
+  DSS One self-hosted control plane: the console and API, the agent mTLS
+  listener and event ingest, and the schema migration job, against a
+  PostgreSQL you operate.
+type: application
+# The chart's own version; bump on any template change.
+version: 0.1.0
+# The server image tag the chart deploys by default (values.image.tag wins).
+appVersion: "2026.12.2"
+kubeVersion: ">=1.25.0-0"
+keywords: [dlp, patch-management, vulnerability-management, security]
+home: https://docs.dataspace.security
+sources:
+  - https://github.com/dataspace-security/dssone
