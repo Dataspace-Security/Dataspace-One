@@ -30,6 +30,7 @@ vi.mock("../lib/dlpFollowUp", async () => {
       exposure: vi.fn(),
       settings: vi.fn(),
       putSettings: vi.fn(),
+      finding: vi.fn(),
     },
   };
 });
@@ -206,5 +207,70 @@ describe("Remediation", () => {
     });
     const issues = checkA11y(container.firstElementChild!);
     expect(issues, formatIssues(issues)).toEqual([]);
+  });
+});
+
+describe("Remediation of a cloud connector's finding", () => {
+  it("offers the connector's actions, and says when it is monitor-only", async () => {
+    m.finding!.mockResolvedValue({
+      source: "connector",
+      actions: [],
+      connector: {
+        id: "c1",
+        name: "Microsoft 365",
+        kind: "m365",
+        remediate: false,
+      },
+      available_actions: [],
+      connector_actions: [
+        {
+          id: "x1",
+          action: "notify_owner",
+          status: "unsupported",
+          detail: "no mail relay is configured",
+          path: "/drive/payroll.csv",
+          created_at: "2026-12-09T10:00:00Z",
+        },
+      ],
+    });
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={["/remediation?finding=f1"]}>
+          <Remediation isAdmin />
+        </MemoryRouter>,
+      );
+    });
+    expect(m.finding).toHaveBeenCalledWith("f1");
+    expect(screen.getByText(/Microsoft 365 is monitor-only/)).toBeTruthy();
+    expect(screen.queryByRole("option", { name: "Encrypt in place" })).toBe(
+      null,
+    );
+    expect(screen.getByText(/no mail relay is configured/)).toBeTruthy();
+  });
+
+  it("lists only the connector's actions when remediation is on", async () => {
+    m.finding!.mockResolvedValue({
+      source: "connector",
+      actions: [],
+      connector: {
+        id: "c1",
+        name: "Microsoft 365",
+        kind: "m365",
+        remediate: true,
+      },
+      available_actions: ["remove_public_link", "notify_owner"],
+      connector_actions: [],
+    });
+    await act(async () => {
+      render(
+        <MemoryRouter initialEntries={["/remediation?finding=f1"]}>
+          <Remediation isAdmin />
+        </MemoryRouter>,
+      );
+    });
+    const options = screen
+      .getAllByRole("option")
+      .map((o) => o.textContent ?? "");
+    expect(options).toEqual(["Remove the public link", "Ask the owner"]);
   });
 });

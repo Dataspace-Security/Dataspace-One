@@ -88,7 +88,6 @@ export interface EDRAction {
   created_at: string;
 }
 
-
 const base = "/api/v1/integrations/tools";
 const one = (name: string) => base + "/" + encodeURIComponent(name);
 

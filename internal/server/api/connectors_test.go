@@ -138,9 +138,12 @@ func TestConnectorsAddSyncFindRemediateRemove(t *testing.T) {
 	if b := f.do(t, http.MethodGet, "/api/v1/connectors/findings", "token-b"); strings.Contains(b.Body.String(), fid) {
 		t.Fatal("tenant B sees tenant A's finding")
 	}
-	// A cloud finding is not an endpoint clean-up task.
-	if rec := f.sendJSON(t, http.MethodPost, "/api/v1/cleanup-tasks", "token-a", map[string]any{"action": "delete", "finding_ids": []string{fid}}); rec.Code != http.StatusBadRequest {
-		t.Fatalf("clean-up task for a cloud finding = %d", rec.Code)
+	// A cloud finding is not an endpoint clean-up task: asking its owner is
+	// the connector's notify_owner, which a monitor-only connector refuses.
+	if rec := f.sendJSON(t, http.MethodPost, "/api/v1/cleanup-tasks", "token-a", map[string]any{"action": "delete", "finding_ids": []string{fid}}); rec.Code != http.StatusOK ||
+		!strings.Contains(rec.Body.String(), `"owner_notices":[`) || !strings.Contains(rec.Body.String(), "monitor-only") ||
+		!strings.Contains(rec.Body.String(), `"created":0`) {
+		t.Fatalf("clean-up task for a cloud finding = %d %s", rec.Code, rec.Body)
 	}
 
 	act := "/api/v1/connectors/findings/" + fid + "/actions"

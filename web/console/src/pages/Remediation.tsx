@@ -3,7 +3,9 @@ import { useLocation } from "react-router-dom";
 import { ApiError } from "../lib/api";
 import {
   ACTION_LABELS,
+  DEVICE_ACTIONS,
   remediationApi,
+  type ConnectorFindingRemediation,
   type ExposureRow,
   type RemediationAction,
   type RemediationFilter,
@@ -28,9 +30,11 @@ import { Input } from "@/components/ui/input";
  *  - A move or a quarantine can be put back for the undo window.
  *  - "Ask the owner" opens a clean-up task with a deadline; an owner who does
  *    not answer is escalated to the administrators.
+ *  - A cloud or database finding (from a connector) has no device: the
+ *    actions offered are its connector's -- remove a public link, stop
+ *    external sharing, apply the provider's label, tell the owner -- and
+ *    only when that connector's remediation switch is on.
  */
-
-const ACTIONS = Object.keys(ACTION_LABELS) as RemediationAction[];
 
 const STATUS_WORDS: Record<string, string> = {
   pending_approval: "Waiting for a second person",
@@ -69,6 +73,10 @@ export function Remediation({
   const [settings, setSettings] = useState<RemediationSettings>();
   const [undoFor, setUndoFor] = useState<string>();
   const [undoReason, setUndoReason] = useState("");
+  const [cloud, setCloud] = useState<ConnectorFindingRemediation>();
+  const actions: RemediationAction[] = cloud
+    ? cloud.available_actions
+    : DEVICE_ACTIONS;
 
   const filter = (): RemediationFilter => ({
     label: labelFilter.trim() || undefined,
@@ -96,6 +104,20 @@ export function Remediation({
   };
 
   useEffect(() => {
+    setCloud(undefined);
+    if (finding) {
+      remediationApi
+        .finding(finding)
+        .then((r) => {
+          if (r.source === "connector") {
+            const c = r as ConnectorFindingRemediation;
+            setCloud(c);
+            if (c.available_actions.length > 0)
+              setAction(c.available_actions[0]!);
+          }
+        })
+        .catch(() => {});
+    }
     reload();
     remediationApi
       .settings()
@@ -128,8 +150,9 @@ export function Remediation({
       );
       setMessage({
         tone: "success",
-        text:
-          res.status === "pending_approval"
+        text: cloud
+          ? `Done through ${cloud.connector.name}. The connector's history below says what the provider answered.`
+          : res.status === "pending_approval"
             ? "Waiting for a second person to approve the delete under Change approvals. Nothing has been deleted."
             : `Sent for ${preview.eligible} file${preview.eligible === 1 ? "" : "s"}. Each device answers when it next checks in.`,
       });
@@ -182,7 +205,17 @@ export function Remediation({
             Choose files and an action
           </h2>
           {finding ? (
-            <p className="mt-1 text-sm">One finding, from the inventory.</p>
+            <p className="mt-1 text-sm">
+              {cloud
+                ? `One file in ${cloud.connector.name}, a cloud or database connector: its connector's actions apply.`
+                : "One finding, from the inventory."}
+            </p>
+          ) : null}
+          {cloud && !cloud.connector.remediate ? (
+            <Notice>
+              {cloud.connector.name} is monitor-only. Turn on remediation on the
+              connector (Settings, Connectors) to act on its files.
+            </Notice>
           ) : null}
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <div className="grid gap-1">
@@ -198,7 +231,7 @@ export function Remediation({
                   setPreview(undefined);
                 }}
               >
-                {ACTIONS.map((a) => (
+                {actions.map((a) => (
                   <option key={a} value={a}>
                     {ACTION_LABELS[a]}
                   </option>
@@ -267,8 +300,15 @@ export function Remediation({
               <p className="text-sm">
                 <b>{preview.eligible}</b> file
                 {preview.eligible === 1 ? "" : "s"} on{" "}
-                <b>{preview.devices.length}</b> device
-                {preview.devices.length === 1 ? "" : "s"} would be acted on
+                {preview.source === "connector" ? (
+                  <b>{(preview.connectors ?? []).length} connector</b>
+                ) : (
+                  <>
+                    <b>{preview.devices.length}</b> device
+                    {preview.devices.length === 1 ? "" : "s"}
+                  </>
+                )}{" "}
+                would be acted on
                 {preview.matched !== preview.eligible
                   ? ` (${preview.matched} matched the filter)`
                   : ""}
@@ -384,6 +424,29 @@ export function Remediation({
           </tbody>
         </table>
       </section>
+
+      {cloud && cloud.connector_actions.length > 0 ? (
+        <section
+          aria-label="What the connector did"
+          className="rounded-lg border border-border bg-card p-4"
+        >
+          <h2 className="text-base font-semibold">What the connector did</h2>
+          <ul className="mt-2 grid gap-2">
+            {cloud.connector_actions.map((a) => (
+              <li
+                key={a.id}
+                className="rounded-md border border-border p-3 text-sm"
+              >
+                <b>
+                  {ACTION_LABELS[a.action as RemediationAction] ?? a.action}
+                </b>{" "}
+                {a.status}
+                {a.detail ? ` — ${a.detail}` : ""}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
 
       <section
         aria-labelledby={`${ids}-history`}

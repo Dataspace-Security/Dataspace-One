@@ -387,13 +387,22 @@ func (s *Server) handleCreateCleanupTasks(w http.ResponseWriter, r *http.Request
 	}
 	var tasks []store.CleanupTask
 	created, notified, unmatched := 0, 0, 0
+	var ownerNotices []store.ConnectorAction
 	for _, f := range findings {
 		// A clean-up task is carried out by an endpoint agent on its own
-		// disk. A connector's finding is remediated through its provider
-		// instead (/api/v1/connectors/findings/{id}/actions).
+		// disk. A connector's finding has no device: asking its owner is
+		// the connector's notify_owner, to the owner the provider names
+		// (resolved to a workspace account when it is a logon name), under
+		// the connector's remediate switch.
 		if f.Source == "connector" {
-			writeError(w, r, http.StatusBadRequest, "a cloud or database finding is remediated from its connector, not by a clean-up task")
-			return
+			rec := s.notifyConnectorOwner(r, p, f.ID)
+			if rec.Status == "done" {
+				notified++
+			} else {
+				unmatched++
+			}
+			ownerNotices = append(ownerNotices, rec)
+			continue
 		}
 		t, isNew, err := s.automation.CreateCleanupTask(r.Context(), p.TenantID, f, req.Action, &p.UserID, req.Notify)
 		if err != nil {
@@ -416,9 +425,9 @@ func (s *Server) handleCreateCleanupTasks(w http.ResponseWriter, r *http.Request
 		"notified": notified, "no_owner": unmatched,
 	})
 	writeJSON(w, r, http.StatusOK, map[string]any{
-		"created": created, "existing": len(findings) - created, "notified": notified,
+		"created": created, "existing": len(findings) - created - len(ownerNotices), "notified": notified,
 		"no_owner": unmatched, "missing": len(req.FindingIDs) - len(findings),
-		"tasks": s.cleanupRows(r, tasks),
+		"tasks": s.cleanupRows(r, tasks), "owner_notices": ownerNotices,
 	})
 }
 
