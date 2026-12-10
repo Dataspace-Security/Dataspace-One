@@ -197,15 +197,15 @@ func TestPostinstallDecisions(t *testing.T) {
 	}{
 		{
 			name: "nothing came with the file: the person is asked for the link", systemd: true, args: []string{"configure"},
-			prompted:   true,
-			wantCall:   "argv: [install]\n", wantToken: true,
+			prompted: true,
+			wantCall: "argv: [install]\n", wantToken: true,
 			wantOutput: "the organisation link the person entered",
 		},
 		{
 			name: "a stamped .deb: the code inside the package, then emptied", systemd: true, args: []string{"configure"},
 			codeInPackage: true,
 			wantCall:      "argv: [install]\n", wantToken: true,
-			wantOutput:    "came inside the downloaded package",
+			wantOutput: "came inside the downloaded package",
 		},
 		{
 			name: "double-clicked download: the code comes with it", systemd: true, args: []string{"configure"},
@@ -455,8 +455,8 @@ func preremoveFor(t *testing.T, dir, agent, dataDir string) string {
 	}
 	body := string(raw)
 	for from, to := range map[string]string{
-		"\nAGENT=/usr/bin/dssone-agent\n":     "\nAGENT=" + agent + "\n",
-		"\nDATA_DIR=/var/lib/dssone\n": "\nDATA_DIR=" + dataDir + "\n",
+		"\nAGENT=/usr/bin/dssone-agent\n": "\nAGENT=" + agent + "\n",
+		"\nDATA_DIR=/var/lib/dssone\n":    "\nDATA_DIR=" + dataDir + "\n",
 	} {
 		if !strings.Contains(body, from) {
 			t.Fatalf("linux/preremove.sh no longer has the line %q", strings.TrimSpace(from))

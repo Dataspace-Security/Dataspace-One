@@ -22,10 +22,12 @@ const now = new Date("2026-10-01T09:00:00Z");
 describe("targetFailureLine", () => {
   it("names the class, the agent text, and the recovery limit", () => {
     expect(
-      targetFailureLine("failed", "package hash mismatch", "no uninstall command"),
-    ).toBe(
-      "Hash. package hash mismatch Recovery: no uninstall command",
-    );
+      targetFailureLine(
+        "failed",
+        "package hash mismatch",
+        "no uninstall command",
+      ),
+    ).toBe("Hash. package hash mismatch Recovery: no uninstall command");
   });
   it("does not leave a failed row blank", () => {
     expect(targetFailureLine("failed", "", "")).toBe(

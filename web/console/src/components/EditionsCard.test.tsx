@@ -40,14 +40,18 @@ const response: EditionsResponse = {
 describe("EditionsCard", () => {
   it("lists each edition with its price, products and saving", async () => {
     render(<EditionsCard load={() => Promise.resolve(response)} />);
-    const unified = await screen.findByRole("listitem", { name: "Unified edition" });
+    const unified = await screen.findByRole("listitem", {
+      name: "Unified edition",
+    });
     expect(unified.textContent).toContain("₹150");
     expect(unified.textContent).toContain("DLP + Patch + Vulnerability");
     expect(unified.textContent).toContain("19% less");
     expect(unified.textContent).toContain(
       "One risk score from sensitive data and exploitable vulnerabilities",
     );
-    expect(screen.getByRole("listitem", { name: "DLP edition" }).textContent).toContain("₹90");
+    expect(
+      screen.getByRole("listitem", { name: "DLP edition" }).textContent,
+    ).toContain("₹90");
   });
 
   it("renders nothing when the editions cannot be read", async () => {

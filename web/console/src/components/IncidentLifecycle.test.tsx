@@ -121,8 +121,8 @@ describe("CorrelatedAction", () => {
     const list = screen.getByRole("list", { name: "Events in this action" });
     expect(list.textContent).toContain("E:\\a.xlsx");
     expect(list.textContent).toContain("E:\\b.xlsx");
-    expect(screen.getByRole("link", { name: "incident" }).getAttribute("href")).toBe(
-      "/incidents/i1",
-    );
+    expect(
+      screen.getByRole("link", { name: "incident" }).getAttribute("href"),
+    ).toBe("/incidents/i1");
   });
 });

@@ -391,7 +391,7 @@ export function IncidentActions({
         {destination}
         {ticket}
         {breach}
-          {certIn}
+        {certIn}
         {escalate}
         {waiting}
         {backToInvestigating}

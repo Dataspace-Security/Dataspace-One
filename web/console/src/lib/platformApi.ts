@@ -148,10 +148,13 @@ export const platformApi = {
     }),
   /** More trial time for a workspace on a trial, ended or cancelled. */
   extendTrial: (slug: string, days: number, reason: string) =>
-    request<{ trial_ends_at: string }>(`${P}/tenants/${encodeURIComponent(slug)}/trial`, {
-      method: "POST",
-      ...json({ days, reason }),
-    }),
+    request<{ trial_ends_at: string }>(
+      `${P}/tenants/${encodeURIComponent(slug)}/trial`,
+      {
+        method: "POST",
+        ...json({ days, reason }),
+      },
+    ),
   unsuspend: (slug: string) =>
     request<unknown>(`${P}/tenants/${encodeURIComponent(slug)}/unsuspend`, {
       method: "POST",
@@ -183,7 +186,9 @@ export const platformApi = {
 
   // Editions (PRD 47) and operator feature flags (PRD 23).
   editions: () =>
-    request<EditionsResponse & { products: PlatformProduct[] }>(`${P}/editions`),
+    request<EditionsResponse & { products: PlatformProduct[] }>(
+      `${P}/editions`,
+    ),
   flags: () =>
     request<{ catalogue: FlagInfo[]; overrides: FlagOverride[] | null }>(
       `${P}/flags`,

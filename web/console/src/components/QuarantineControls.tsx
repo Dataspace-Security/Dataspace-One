@@ -22,11 +22,17 @@ export function QuarantineControls({
   const [error, setError] = useState<string>();
   if (!quarantineID && !quarantineError) return null;
   if (!quarantineID) {
-    return <span>Not quarantined: {quarantineError}. The file was still blocked.</span>;
+    return (
+      <span>
+        Not quarantined: {quarantineError}. The file was still blocked.
+      </span>
+    );
   }
   const act = async (action: "release" | "delete") => {
     const reason = window.prompt(
-      action === "release" ? "Why release this file back to the user?" : "Why delete this quarantined file?",
+      action === "release"
+        ? "Why release this file back to the user?"
+        : "Why delete this quarantined file?",
     );
     if (!reason?.trim()) return;
     setError(undefined);
@@ -44,11 +50,16 @@ export function QuarantineControls({
   return (
     <span className="flex flex-wrap items-center gap-2">
       <span>
-        In the device's quarantine vault <code className="text-xs">{quarantineID.slice(0, 8)}</code>
+        In the device's quarantine vault{" "}
+        <code className="text-xs">{quarantineID.slice(0, 8)}</code>
       </span>
       {canAct && !note && (
         <>
-          <Button size="sm" variant="outline" onClick={() => void act("release")}>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void act("release")}
+          >
             Release
           </Button>
           <Button size="sm" variant="ghost" onClick={() => void act("delete")}>

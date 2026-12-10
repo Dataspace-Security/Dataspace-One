@@ -33,7 +33,9 @@ export function ReleaseChannelCard({
   api?: typeof releaseChannelApi;
 }) {
   const [state, setState] = useState<ReleaseChannel | undefined>();
-  const [note, setNote] = useState<{ text: string; tone: "error" | "success" } | undefined>();
+  const [note, setNote] = useState<
+    { text: string; tone: "error" | "success" } | undefined
+  >();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -47,7 +49,8 @@ export function ReleaseChannelCard({
     };
   }, [api]);
 
-  if (!state || (!state.beta_available && state.channel === "stable")) return null;
+  if (!state || (!state.beta_available && state.channel === "stable"))
+    return null;
   const next = state.channel === "beta" ? "stable" : "beta";
   const change = async () => {
     setBusy(true);
@@ -63,14 +66,22 @@ export function ReleaseChannelCard({
         tone: "success",
       });
     } catch (err) {
-      setNote({ text: err instanceof Error ? err.message : "Could not change the channel", tone: "error" });
+      setNote({
+        text:
+          err instanceof Error ? err.message : "Could not change the channel",
+        tone: "error",
+      });
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <section className="card" style={{ marginTop: 20 }} aria-labelledby="release-channel-h">
+    <section
+      className="card"
+      style={{ marginTop: 20 }}
+      aria-labelledby="release-channel-h"
+    >
       <h2 className="card-title" id="release-channel-h">
         Release channel
       </h2>
@@ -81,7 +92,13 @@ export function ReleaseChannelCard({
       </p>
       {note ? <Notice tone={note.tone}>{note.text}</Notice> : null}
       {canEdit ? (
-        <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void change()}>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => void change()}
+        >
           {next === "beta" ? "Move to beta" : "Move back to stable"}
         </Button>
       ) : null}

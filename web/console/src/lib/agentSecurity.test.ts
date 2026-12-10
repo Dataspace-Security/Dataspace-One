@@ -127,7 +127,9 @@ describe("reports", () => {
     expect(tamperKindTone("uninstall_authorized")).toBe("info");
     expect(tamperKindTone("uninstall_refused")).toBe("warning");
     expect(tamperKindTone("service_tampered")).toBe("critical");
-    expect(tamperKindLabel("session_helper_missing")).toBe("Clipboard helper not running");
+    expect(tamperKindLabel("session_helper_missing")).toBe(
+      "Clipboard helper not running",
+    );
     expect(tamperKindTone("session_helper_missing")).toBe("warning");
   });
 });

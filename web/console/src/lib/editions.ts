@@ -37,14 +37,17 @@ export function editionProducts(e: Edition): string {
 /** The saving against buying the same features one by one, in whole
  *  percent, or 0 when there is none. */
 export function editionSaving(e: Edition): number {
-  if (e.sum_of_parts_paise <= 0 || e.price_paise >= e.sum_of_parts_paise) return 0;
+  if (e.sum_of_parts_paise <= 0 || e.price_paise >= e.sum_of_parts_paise)
+    return 0;
   return Math.round((1 - e.price_paise / e.sum_of_parts_paise) * 100);
 }
 
 const crossModuleLabels: Record<string, string> = {
-  unified_risk: "One risk score from sensitive data and exploitable vulnerabilities",
+  unified_risk:
+    "One risk score from sensitive data and exploitable vulnerabilities",
   sensitive_first_patching: "Patch first where the sensitive data is",
-  exposure_aware_incidents: "Raise incident severity on devices with known-exploited vulnerabilities",
+  exposure_aware_incidents:
+    "Raise incident severity on devices with known-exploited vulnerabilities",
 };
 
 export function crossModuleLabel(f: string): string {

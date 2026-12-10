@@ -56,8 +56,16 @@ const KINDS: Record<
     fields: [
       { key: "directory_id", label: "Directory (tenant) ID" },
       { key: "client_id", label: "Application (client) ID" },
-      { key: "users", label: "Only these users' OneDrives (optional, comma-separated)", list: true },
-      { key: "sites", label: "Only these SharePoint site IDs (optional, comma-separated)", list: true },
+      {
+        key: "users",
+        label: "Only these users' OneDrives (optional, comma-separated)",
+        list: true,
+      },
+      {
+        key: "sites",
+        label: "Only these SharePoint site IDs (optional, comma-separated)",
+        list: true,
+      },
       { key: "skip_onedrive", label: "Skip OneDrive", bool: true },
       { key: "skip_sharepoint", label: "Skip SharePoint", bool: true },
       DOMAINS,
@@ -70,7 +78,11 @@ const KINDS: Record<
     multiline: true,
     fields: [
       { key: "admin_email", label: "Admin to impersonate for the user list" },
-      { key: "users", label: "Only these users (optional, comma-separated)", list: true },
+      {
+        key: "users",
+        label: "Only these users (optional, comma-separated)",
+        list: true,
+      },
       { key: "shared_drives", label: "Also read shared drives", bool: true },
       DOMAINS,
     ],
@@ -82,7 +94,11 @@ const KINDS: Record<
     multiline: true,
     fields: [
       { key: "app_key", label: "App key" },
-      { key: "users", label: "Only these members (optional, comma-separated)", list: true },
+      {
+        key: "users",
+        label: "Only these members (optional, comma-separated)",
+        list: true,
+      },
       DOMAINS,
     ],
   },
@@ -92,7 +108,11 @@ const KINDS: Record<
       "The JWT app's config file as the Box developer console downloads it, key and passphrase included.",
     multiline: true,
     fields: [
-      { key: "users", label: "Only these users (optional, comma-separated)", list: true },
+      {
+        key: "users",
+        label: "Only these users (optional, comma-separated)",
+        list: true,
+      },
       DOMAINS,
     ],
   },
@@ -105,24 +125,45 @@ const KINDS: Record<
       { key: "port", label: "Port", number: true, placeholder: "5432" },
       { key: "database", label: "Database" },
       { key: "username", label: "Username" },
-      { key: "tables", label: "Tables to sample (schema.table, comma-separated)", list: true },
-      { key: "row_cap", label: "Rows sampled per table", number: true, placeholder: "200" },
-      { key: "tls", label: "TLS (require, verify-full or disable)", placeholder: "require" },
+      {
+        key: "tables",
+        label: "Tables to sample (schema.table, comma-separated)",
+        list: true,
+      },
+      {
+        key: "row_cap",
+        label: "Rows sampled per table",
+        number: true,
+        placeholder: "200",
+      },
+      {
+        key: "tls",
+        label: "TLS (require, verify-full or disable)",
+        placeholder: "require",
+      },
     ],
   },
   mysql: {
     secret: "Password of a read-only account",
-    secretHint: "Not available in this build: the server carries only the Postgres driver.",
+    secretHint:
+      "Not available in this build: the server carries only the Postgres driver.",
     fields: [],
   },
   sqlserver: {
     secret: "Password of a read-only account",
-    secretHint: "Not available in this build: the server carries only the Postgres driver.",
+    secretHint:
+      "Not available in this build: the server carries only the Postgres driver.",
     fields: [],
   },
 };
 
-const ADDABLE: ConnectorKind[] = ["m365", "google", "dropbox", "box", "postgres"];
+const ADDABLE: ConnectorKind[] = [
+  "m365",
+  "google",
+  "dropbox",
+  "box",
+  "postgres",
+];
 
 const EXPOSURE_TEXT: Record<Exposure, string> = {
   "": "Not applicable",
@@ -152,7 +193,9 @@ function when(ts?: string) {
 }
 
 function errorText(err: unknown) {
-  return err instanceof ApiError ? err.message : "That did not work. Try again.";
+  return err instanceof ApiError
+    ? err.message
+    : "That did not work. Try again.";
 }
 
 /**
@@ -164,8 +207,8 @@ function AfterTheFact() {
   return (
     <Notice tone="warning">
       Cloud control is after the fact, not inline. A connector inspects files
-      some time after they are written or shared, and removing a link or a
-      share happens after anyone holding it may already have used it. Endpoint
+      some time after they are written or shared, and removing a link or a share
+      happens after anyone holding it may already have used it. Endpoint
       policies are what block in the moment.
     </Notice>
   );
@@ -258,7 +301,9 @@ function AddConnector({ onDone }: { onDone: (msg: string) => void }) {
       // The credential leaves the page once it is sent.
       setSecret("");
       if (isPendingChange(out)) {
-        onDone(out.message ?? "Waiting for a second Owner or Admin to approve.");
+        onDone(
+          out.message ?? "Waiting for a second Owner or Admin to approve.",
+        );
         return;
       }
       setName("");
@@ -303,7 +348,11 @@ function AddConnector({ onDone }: { onDone: (msg: string) => void }) {
       </label>
       <label className="block text-sm">
         Name
-        <input className={input} value={name} onChange={(e) => setName(e.target.value)} />
+        <input
+          className={input}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
       </label>
       {spec.fields.map((f) =>
         f.bool ? (
@@ -311,7 +360,9 @@ function AddConnector({ onDone }: { onDone: (msg: string) => void }) {
             <input
               type="checkbox"
               checked={Boolean(values[f.key])}
-              onChange={(e) => setValues({ ...values, [f.key]: e.target.checked })}
+              onChange={(e) =>
+                setValues({ ...values, [f.key]: e.target.checked })
+              }
             />
             {f.label}
           </label>
@@ -323,7 +374,9 @@ function AddConnector({ onDone }: { onDone: (msg: string) => void }) {
               placeholder={f.placeholder}
               inputMode={f.number ? "numeric" : undefined}
               value={(values[f.key] as string) ?? ""}
-              onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
+              onChange={(e) =>
+                setValues({ ...values, [f.key]: e.target.value })
+              }
             />
           </label>
         ),
@@ -418,7 +471,9 @@ function ConnectorRow({
     <tr className="border-t align-top">
       <td className="py-2">
         <div className="font-medium">{c.name}</div>
-        <div className="text-xs text-muted-foreground">{KIND_LABEL[c.kind]}</div>
+        <div className="text-xs text-muted-foreground">
+          {KIND_LABEL[c.kind]}
+        </div>
       </td>
       <td className="py-2">
         <div>{HEALTH_TEXT[c.health]}</div>
@@ -439,7 +494,9 @@ function ConnectorRow({
         </div>
       </td>
       <td className="py-2 text-right">{c.findings}</td>
-      <td className="py-2 text-sm">{c.remediate ? "Remediation on" : "Monitor only"}</td>
+      <td className="py-2 text-sm">
+        {c.remediate ? "Remediation on" : "Monitor only"}
+      </td>
       <td className="space-x-1 space-y-1 py-2 text-right">
         <Button
           type="button"
@@ -473,7 +530,9 @@ function ConnectorRow({
         </Button>
         {db ? null : (
           <ConfirmAction
-            trigger={c.remediate ? "Turn remediation off" : "Turn remediation on"}
+            trigger={
+              c.remediate ? "Turn remediation off" : "Turn remediation on"
+            }
             title={
               c.remediate
                 ? `Make ${c.name} monitor-only?`
@@ -484,7 +543,9 @@ function ConnectorRow({
                 ? "The connector will keep finding and reporting, and will make no further changes in the provider."
                 : "With remediation on, admins can remove links and shares, apply labels and notify owners from this page, and the connector's automatic actions run on new findings. Every change is audited. The credential needs write permission in the provider."
             }
-            confirmLabel={c.remediate ? "Make monitor-only" : "Turn remediation on"}
+            confirmLabel={
+              c.remediate ? "Make monitor-only" : "Turn remediation on"
+            }
             disabled={busy}
             onConfirm={() => void toggle()}
           />
@@ -500,7 +561,10 @@ function ConnectorRow({
             void run(async () => {
               const out = await connectorsApi.remove(c.id);
               if (isPendingChange(out))
-                return out.message ?? "Waiting for a second Owner or Admin to approve.";
+                return (
+                  out.message ??
+                  "Waiting for a second Owner or Admin to approve."
+                );
               return `${c.name} was removed.`;
             })
           }
@@ -604,7 +668,11 @@ function Findings({
           </select>
         </label>
         <label className="flex items-center gap-2">
-          <input type="checkbox" checked={stale} onChange={(e) => setStale(e.target.checked)} />
+          <input
+            type="checkbox"
+            checked={stale}
+            onChange={(e) => setStale(e.target.checked)}
+          />
           Stale only
         </label>
         <label className="flex items-center gap-2">
@@ -637,7 +705,12 @@ function Findings({
               <tr key={f.id} className="border-t align-top">
                 <td className="py-2">
                   {f.web_url ? (
-                    <a className="underline" href={f.web_url} target="_blank" rel="noreferrer">
+                    <a
+                      className="underline"
+                      href={f.web_url}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
                       {f.path}
                     </a>
                   ) : (
@@ -665,7 +738,9 @@ function Findings({
                   {f.sharing?.length ? (
                     <div className="text-xs font-normal text-muted-foreground">
                       {f.sharing
-                        .filter((s) => s.scope === "public" || s.scope === "external")
+                        .filter(
+                          (s) => s.scope === "public" || s.scope === "external",
+                        )
                         .map((s) => s.who)
                         .filter(Boolean)
                         .join(", ")}
@@ -702,7 +777,10 @@ export interface CloudConnectorsProps {
  * Owners and Admins add, test and remove connectors and act on findings;
  * every role that reads the inventory sees the findings and their exposure.
  */
-export function CloudConnectors({ canEdit, onUnauthenticated }: CloudConnectorsProps) {
+export function CloudConnectors({
+  canEdit,
+  onUnauthenticated,
+}: CloudConnectorsProps) {
   const [tick, setTick] = useState(0);
   const [note, setNote] = useState<{ tone: "info" | "error"; text: string }>();
   const list = useAsync(
@@ -738,7 +816,12 @@ export function CloudConnectors({ canEdit, onUnauthenticated }: CloudConnectorsP
               </thead>
               <tbody>
                 {connectors.map((c) => (
-                  <ConnectorRow key={c.id} c={c} onChanged={refresh} onNote={say} />
+                  <ConnectorRow
+                    key={c.id}
+                    c={c}
+                    onChanged={refresh}
+                    onNote={say}
+                  />
                 ))}
               </tbody>
             </table>

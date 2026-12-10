@@ -14,7 +14,12 @@ const windows: AVExclusionList = {
   version: 1,
   sha256: "abcdef0123456789",
   folders: [{ path: "C:\\Program Files\\Dataspace One", why: "programs" }],
-  binaries: [{ path: "C:\\Program Files\\Dataspace One\\dssone-agent.exe", why: "agent" }],
+  binaries: [
+    {
+      path: "C:\\Program Files\\Dataspace One\\dssone-agent.exe",
+      why: "agent",
+    },
+  ],
   processes: [{ path: "dssone-agent.exe", why: "agent" }],
   services: [{ path: "DataspaceDLPAgent", why: "service" }],
   vendors: [
@@ -22,33 +27,54 @@ const windows: AVExclusionList = {
       id: "defender",
       name: "Microsoft Defender Antivirus",
       where: "Intune",
-      entries: [{ kind: "powershell", value: "Add-MpPreference -ExclusionPath 'C:\\Program Files\\Dataspace One'" }],
+      entries: [
+        {
+          kind: "powershell",
+          value:
+            "Add-MpPreference -ExclusionPath 'C:\\Program Files\\Dataspace One'",
+        },
+      ],
     },
     {
       id: "crowdstrike",
       name: "CrowdStrike Falcon",
       where: "Falcon console",
-      entries: [{ kind: "ml_exclusion", value: "\\Program Files\\Dataspace One\\**" }],
+      entries: [
+        { kind: "ml_exclusion", value: "\\Program Files\\Dataspace One\\**" },
+      ],
     },
   ],
 };
 
 describe("AVExclusionsCard", () => {
   it("shows the plain list, then a product's own shape, with downloads", async () => {
-    vi.spyOn(api, "avExclusions").mockResolvedValue({ version: 1, lists: [windows] });
+    vi.spyOn(api, "avExclusions").mockResolvedValue({
+      version: 1,
+      lists: [windows],
+    });
     render(<AVExclusionsCard />);
-    expect(await screen.findByText("C:\\Program Files\\Dataspace One")).toBeTruthy();
-    expect(screen.getByRole("link", { name: "Download JSON" }).getAttribute("href")).toBe(
-      "/api/v1/agent/av-exclusions/windows.json",
-    );
-    fireEvent.change(screen.getByLabelText("Security product"), { target: { value: "crowdstrike" } });
-    expect(screen.getByLabelText("CrowdStrike Falcon entries").textContent).toContain(
-      "ml_exclusion\t\\Program Files\\Dataspace One\\**",
-    );
-    fireEvent.change(screen.getByLabelText("Security product"), { target: { value: "defender" } });
-    expect(screen.getByLabelText("Microsoft Defender Antivirus entries").textContent).toBe(
+    expect(
+      await screen.findByText("C:\\Program Files\\Dataspace One"),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Download JSON" }).getAttribute("href"),
+    ).toBe("/api/v1/agent/av-exclusions/windows.json");
+    fireEvent.change(screen.getByLabelText("Security product"), {
+      target: { value: "crowdstrike" },
+    });
+    expect(
+      screen.getByLabelText("CrowdStrike Falcon entries").textContent,
+    ).toContain("ml_exclusion\t\\Program Files\\Dataspace One\\**");
+    fireEvent.change(screen.getByLabelText("Security product"), {
+      target: { value: "defender" },
+    });
+    expect(
+      screen.getByLabelText("Microsoft Defender Antivirus entries").textContent,
+    ).toBe(
       "Add-MpPreference -ExclusionPath 'C:\\Program Files\\Dataspace One'",
     );
-    expect(screen.getByText(/List version 1, content hash abcdef012345/)).toBeTruthy();
+    expect(
+      screen.getByText(/List version 1, content hash abcdef012345/),
+    ).toBeTruthy();
   });
 });

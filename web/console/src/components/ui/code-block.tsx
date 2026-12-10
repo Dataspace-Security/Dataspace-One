@@ -56,7 +56,9 @@ export function CodeBlock({
     } catch (err) {
       setCopied(false);
       setFailed(true);
-      setFailReason(err instanceof Error && err.message ? err.message : undefined);
+      setFailReason(
+        err instanceof Error && err.message ? err.message : undefined,
+      );
       return;
     }
     try {
@@ -149,7 +151,13 @@ export function CodeBlock({
         aria-live="polite"
         className={copied || failed ? "py-1.5" : "sr-only"}
       >
-        {copied ? "Copied" : failed ? (failReason ? `Not copied: ${failReason}` : "Copy failed") : ""}
+        {copied
+          ? "Copied"
+          : failed
+            ? failReason
+              ? `Not copied: ${failReason}`
+              : "Copy failed"
+            : ""}
       </span>
     </div>
   );

@@ -26,7 +26,12 @@ export function PushAgentCard({ initialHost = "" }: { initialHost?: string }) {
   const [result, setResult] = useState<{ exit_code: number; output: string }>();
 
   const fail = (err: unknown) => {
-    if (err instanceof ApiError && err.body && typeof err.body === "object" && "exit_code" in err.body) {
+    if (
+      err instanceof ApiError &&
+      err.body &&
+      typeof err.body === "object" &&
+      "exit_code" in err.body
+    ) {
       setResult(err.body as { exit_code: number; output: string });
     }
     setError(err instanceof ApiError ? err.message : "That did not work.");
@@ -58,7 +63,9 @@ export function PushAgentCard({ initialHost = "" }: { initialHost?: string }) {
         host: host.trim(),
         port,
         username: username.trim(),
-        ...(useKey ? { private_key: secret, passphrase: passphrase || undefined } : { password: secret }),
+        ...(useKey
+          ? { private_key: secret, passphrase: passphrase || undefined }
+          : { password: secret }),
         host_key_sha256: fingerprint.split(" ").pop() ?? "",
         reason: reason.trim(),
         os,
@@ -77,9 +84,10 @@ export function PushAgentCard({ initialHost = "" }: { initialHost?: string }) {
     <section className="space-y-2" aria-label="Push the agent">
       <h2 className="text-base font-semibold">Install the agent over SSH</h2>
       <p className="text-sm text-muted-foreground">
-        For machines this server can reach: Linux, or Windows through its built-in OpenSSH server. The
-        password or key is used for this one connection and never stored. On Linux the account must be root
-        or have passwordless sudo; on Windows, a member of Administrators.
+        For machines this server can reach: Linux, or Windows through its
+        built-in OpenSSH server. The password or key is used for this one
+        connection and never stored. On Linux the account must be root or have
+        passwordless sudo; on Windows, a member of Administrators.
       </p>
       {error && <Notice>{error}</Notice>}
       <div className="flex flex-wrap items-end gap-2 text-sm">
@@ -113,7 +121,12 @@ export function PushAgentCard({ initialHost = "" }: { initialHost?: string }) {
           value={port}
           onChange={(e) => setPort(Number(e.target.value) || 22)}
         />
-        <Button size="sm" variant="outline" disabled={busy || !host.trim()} onClick={() => void probe()}>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy || !host.trim()}
+          onClick={() => void probe()}
+        >
           Check host key
         </Button>
       </div>
@@ -123,7 +136,11 @@ export function PushAgentCard({ initialHost = "" }: { initialHost?: string }) {
             Host key: <code className="text-xs">{fingerprint}</code>
           </div>
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={confirmed} onChange={(e) => setConfirmed(e.target.checked)} />
+            <input
+              type="checkbox"
+              checked={confirmed}
+              onChange={(e) => setConfirmed(e.target.checked)}
+            />
             This is the machine's key (checked with ssh-keyscan or its console)
           </label>
           {confirmed && (
@@ -135,7 +152,11 @@ export function PushAgentCard({ initialHost = "" }: { initialHost?: string }) {
                 onChange={(e) => setUsername(e.target.value)}
               />
               <label className="flex items-center gap-2">
-                <input type="checkbox" checked={useKey} onChange={(e) => setUseKey(e.target.checked)} />
+                <input
+                  type="checkbox"
+                  checked={useKey}
+                  onChange={(e) => setUseKey(e.target.checked)}
+                />
                 Use a private key instead of a password
               </label>
               {useKey ? (
@@ -175,7 +196,11 @@ export function PushAgentCard({ initialHost = "" }: { initialHost?: string }) {
                 onChange={(e) => setReason(e.target.value)}
               />
               <div>
-                <Button size="sm" disabled={busy || !secret || !reason.trim()} onClick={() => void push()}>
+                <Button
+                  size="sm"
+                  disabled={busy || !secret || !reason.trim()}
+                  onClick={() => void push()}
+                >
                   {busy ? "Installing…" : "Install the agent"}
                 </Button>
               </div>
@@ -186,9 +211,13 @@ export function PushAgentCard({ initialHost = "" }: { initialHost?: string }) {
       {result && (
         <div className="space-y-1 text-sm">
           <div className="font-medium">
-            {result.exit_code === 0 ? "Installed. The machine appears under Devices once it checks in." : `The install failed (exit ${result.exit_code}).`}
+            {result.exit_code === 0
+              ? "Installed. The machine appears under Devices once it checks in."
+              : `The install failed (exit ${result.exit_code}).`}
           </div>
-          <pre className="max-h-64 overflow-auto rounded border p-2 text-xs">{result.output}</pre>
+          <pre className="max-h-64 overflow-auto rounded border p-2 text-xs">
+            {result.output}
+          </pre>
         </div>
       )}
     </section>

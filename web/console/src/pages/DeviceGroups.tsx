@@ -1,5 +1,12 @@
 import { useEffect, useState } from "react";
-import { api, ApiError, type DeviceGroup, type GroupCondition, type GroupPreview, type GroupRule } from "../lib/api";
+import {
+  api,
+  ApiError,
+  type DeviceGroup,
+  type GroupCondition,
+  type GroupPreview,
+  type GroupRule,
+} from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
@@ -22,7 +29,9 @@ export function describeRule(rule?: GroupRule): string {
   if (!rule) return "";
   const parts = rule.conditions.map((c) => {
     const op = OPS.find((o) => o.op === c.op)?.label ?? c.op;
-    return c.op === "exists" ? `${c.field} ${op}` : `${c.field} ${op} ${c.value}`;
+    return c.op === "exists"
+      ? `${c.field} ${op}`
+      : `${c.field} ${op} ${c.value}`;
   });
   return parts.join(rule.match === "any" ? " or " : " and ");
 }
@@ -32,11 +41,21 @@ export function describeRule(rule?: GroupRule): string {
  * rule fills. A dynamic group is used everywhere a static one is: policy
  * scope, rings, maintenance windows, reports.
  */
-export function DeviceGroups({ canEdit, onUnauthenticated }: { canEdit: boolean; onUnauthenticated: () => void }) {
+export function DeviceGroups({
+  canEdit,
+  onUnauthenticated,
+}: {
+  canEdit: boolean;
+  onUnauthenticated: () => void;
+}) {
   const groups = useAsync(() => api.deviceGroups(), [], { onUnauthenticated });
-  const fields = useAsync(() => (canEdit ? api.groupFields() : Promise.resolve({ fields: [] })), [canEdit], {
-    onUnauthenticated,
-  });
+  const fields = useAsync(
+    () => (canEdit ? api.groupFields() : Promise.resolve({ fields: [] })),
+    [canEdit],
+    {
+      onUnauthenticated,
+    },
+  );
   const [editing, setEditing] = useState<DeviceGroup | "new" | undefined>();
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
@@ -58,10 +77,12 @@ export function DeviceGroups({ canEdit, onUnauthenticated }: { canEdit: boolean;
     <section className="space-y-3">
       <h1 className="text-lg font-semibold">Device groups</h1>
       <p className="text-sm text-muted-foreground">
-        A dynamic group's members are the devices its rule matches, checked again when a device's software or tag
-        changes and every ten minutes. A device has one group: one you place in a static group by hand stays there;
-        every other device joins the first dynamic group, lowest priority number first, whose rule it matches.
-        Groups scope policies, rings, maintenance windows and reports the same way whichever kind they are.
+        A dynamic group's members are the devices its rule matches, checked
+        again when a device's software or tag changes and every ten minutes. A
+        device has one group: one you place in a static group by hand stays
+        there; every other device joins the first dynamic group, lowest priority
+        number first, whose rule it matches. Groups scope policies, rings,
+        maintenance windows and reports the same way whichever kind they are.
       </p>
       {error && <Notice>{error}</Notice>}
       {notice && <Notice>{notice}</Notice>}
@@ -88,7 +109,11 @@ export function DeviceGroups({ canEdit, onUnauthenticated }: { canEdit: boolean;
               {canEdit && (
                 <td className="text-right">
                   {g.kind === "dynamic" && (
-                    <Button size="sm" variant="ghost" onClick={() => setEditing(g)}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setEditing(g)}
+                    >
                       Edit rule
                     </Button>
                   )}
@@ -153,14 +178,18 @@ function RuleBuilder({
 }) {
   const [name, setName] = useState(group?.Name ?? "");
   const [priority, setPriority] = useState(group?.priority ?? 100);
-  const [rule, setRule] = useState<GroupRule>(group?.rule ?? { match: "all", conditions: [{ ...blank }] });
+  const [rule, setRule] = useState<GroupRule>(
+    group?.rule ?? { match: "all", conditions: [{ ...blank }] },
+  );
   const [preview, setPreview] = useState<GroupPreview>();
   const [previewError, setPreviewError] = useState<string>();
 
   // Live count: ask again a moment after the rule stops changing.
   const key = JSON.stringify(rule);
   useEffect(() => {
-    const complete = rule.conditions.every((c) => c.op === "exists" || c.value.trim() !== "");
+    const complete = rule.conditions.every(
+      (c) => c.op === "exists" || c.value.trim() !== "",
+    );
     if (!complete) {
       setPreview(undefined);
       return;
@@ -174,7 +203,11 @@ function RuleBuilder({
         })
         .catch((err) => {
           setPreview(undefined);
-          setPreviewError(err instanceof ApiError ? err.message : "The rule could not be checked.");
+          setPreviewError(
+            err instanceof ApiError
+              ? err.message
+              : "The rule could not be checked.",
+          );
         });
     }, 300);
     return () => clearTimeout(t);
@@ -182,7 +215,10 @@ function RuleBuilder({
   }, [key]);
 
   const setCond = (i: number, c: Partial<GroupCondition>) =>
-    setRule({ ...rule, conditions: rule.conditions.map((x, j) => (j === i ? { ...x, ...c } : x)) });
+    setRule({
+      ...rule,
+      conditions: rule.conditions.map((x, j) => (j === i ? { ...x, ...c } : x)),
+    });
 
   return (
     <div className="space-y-2 rounded border p-3 text-sm">
@@ -200,7 +236,9 @@ function RuleBuilder({
         <select
           aria-label="Match"
           value={rule.match}
-          onChange={(e) => setRule({ ...rule, match: e.target.value as "all" | "any" })}
+          onChange={(e) =>
+            setRule({ ...rule, match: e.target.value as "all" | "any" })
+          }
         >
           <option value="all">all of</option>
           <option value="any">any of</option>
@@ -209,14 +247,24 @@ function RuleBuilder({
       </div>
       {rule.conditions.map((c, i) => (
         <div key={i} className="flex flex-wrap items-center gap-2">
-          <select aria-label={`Field ${i + 1}`} value={c.field} onChange={(e) => setCond(i, { field: e.target.value })}>
-            {(fields.length ? fields : [{ name: c.field, label: c.field }]).map((f) => (
-              <option key={f.name} value={f.name}>
-                {f.label}
-              </option>
-            ))}
+          <select
+            aria-label={`Field ${i + 1}`}
+            value={c.field}
+            onChange={(e) => setCond(i, { field: e.target.value })}
+          >
+            {(fields.length ? fields : [{ name: c.field, label: c.field }]).map(
+              (f) => (
+                <option key={f.name} value={f.name}>
+                  {f.label}
+                </option>
+              ),
+            )}
           </select>
-          <select aria-label={`Operator ${i + 1}`} value={c.op} onChange={(e) => setCond(i, { op: e.target.value })}>
+          <select
+            aria-label={`Operator ${i + 1}`}
+            value={c.op}
+            onChange={(e) => setCond(i, { op: e.target.value })}
+          >
             {OPS.map((o) => (
               <option key={o.op} value={o.op}>
                 {o.label}
@@ -235,7 +283,12 @@ function RuleBuilder({
             <Button
               size="sm"
               variant="ghost"
-              onClick={() => setRule({ ...rule, conditions: rule.conditions.filter((_, j) => j !== i) })}
+              onClick={() =>
+                setRule({
+                  ...rule,
+                  conditions: rule.conditions.filter((_, j) => j !== i),
+                })
+              }
             >
               Remove
             </Button>
@@ -243,7 +296,13 @@ function RuleBuilder({
         </div>
       ))}
       {rule.conditions.length < 20 && (
-        <Button size="sm" variant="ghost" onClick={() => setRule({ ...rule, conditions: [...rule.conditions, { ...blank }] })}>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() =>
+            setRule({ ...rule, conditions: [...rule.conditions, { ...blank }] })
+          }
+        >
           Add condition
         </Button>
       )}
@@ -263,12 +322,20 @@ function RuleBuilder({
         {previewError ??
           (preview
             ? `${preview.matching} device${preview.matching === 1 ? "" : "s"} match now` +
-              (preview.pinned ? `, of which ${preview.pinned} stay in the static group they were placed in` : "") +
-              (preview.sample.length ? `: ${preview.sample.join(", ")}${preview.matching > preview.sample.length ? ", ..." : ""}` : ".")
+              (preview.pinned
+                ? `, of which ${preview.pinned} stay in the static group they were placed in`
+                : "") +
+              (preview.sample.length
+                ? `: ${preview.sample.join(", ")}${preview.matching > preview.sample.length ? ", ..." : ""}`
+                : ".")
             : "Complete the rule to see how many devices it matches.")}
       </p>
       <div className="flex gap-2">
-        <Button size="sm" disabled={!group && !name.trim()} onClick={() => onSave(name.trim(), rule, priority)}>
+        <Button
+          size="sm"
+          disabled={!group && !name.trim()}
+          onClick={() => onSave(name.trim(), rule, priority)}
+        >
           {group ? "Save rule" : "Create group"}
         </Button>
         <Button size="sm" variant="ghost" onClick={onCancel}>

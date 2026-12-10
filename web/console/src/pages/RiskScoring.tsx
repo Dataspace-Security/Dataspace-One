@@ -521,7 +521,14 @@ function IncidentSLACard({
   canEdit,
   onSaved,
 }: {
-  data: { high_hours: number; medium_hours: number; low_hours: number; custom: boolean } | undefined;
+  data:
+    | {
+        high_hours: number;
+        medium_hours: number;
+        low_hours: number;
+        custom: boolean;
+      }
+    | undefined;
   canEdit: boolean;
   onSaved: () => void;
 }) {
@@ -543,7 +550,8 @@ function IncidentSLACard({
   const highN = parseResponseHours(high);
   const mediumN = parseResponseHours(medium);
   const lowN = parseResponseHours(low);
-  const valid = highN !== undefined && mediumN !== undefined && lowN !== undefined;
+  const valid =
+    highN !== undefined && mediumN !== undefined && lowN !== undefined;
   const changed =
     highN !== data.high_hours ||
     mediumN !== data.medium_hours ||

@@ -10,7 +10,11 @@ import { api, type PartnerBranding } from "../lib/api";
  * Silent when no partner manages the workspace, and on any error: this is
  * context, not why anyone opened the console.
  */
-export function ManagedByBanner({ partnerSession }: { partnerSession: boolean }) {
+export function ManagedByBanner({
+  partnerSession,
+}: {
+  partnerSession: boolean;
+}) {
   const [partners, setPartners] = useState<PartnerBranding[]>([]);
   useEffect(() => {
     let cancelled = false;
@@ -28,9 +32,13 @@ export function ManagedByBanner({ partnerSession }: { partnerSession: boolean })
   const p = partners[0];
   if (partnerSession) {
     return (
-      <div role="status" className="border-b border-tone-warning-dot/40 bg-tone-warning-bg px-4 py-2 text-sm text-tone-warning-fg">
-        You are working in a customer's workspace{p ? ` as ${p.display_name}` : ""}. Everything you do is in
-        their audit log. Sign out to return to your own workspace.
+      <div
+        role="status"
+        className="border-b border-tone-warning-dot/40 bg-tone-warning-bg px-4 py-2 text-sm text-tone-warning-fg"
+      >
+        You are working in a customer's workspace
+        {p ? ` as ${p.display_name}` : ""}. Everything you do is in their audit
+        log. Sign out to return to your own workspace.
       </div>
     );
   }
@@ -57,7 +65,12 @@ export function ManagedByBanner({ partnerSession }: { partnerSession: boolean })
         {p.support_url && (
           <>
             {" · "}
-            <a className="underline" href={p.support_url} target="_blank" rel="noreferrer noopener">
+            <a
+              className="underline"
+              href={p.support_url}
+              target="_blank"
+              rel="noreferrer noopener"
+            >
               support
             </a>
           </>

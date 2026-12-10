@@ -3076,9 +3076,12 @@ export const api = {
     request<{ observers: { device_id: string; hostname: string }[] }>(
       "/api/v1/discovery/network-observers",
     ),
-  networkScanners: () => request<NetworkScanners>("/api/v1/discovery/network-scanners"),
+  networkScanners: () =>
+    request<NetworkScanners>("/api/v1/discovery/network-scanners"),
   avExclusions: () =>
-    request<{ version: number; lists: AVExclusionList[] }>("/api/v1/agent/av-exclusions"),
+    request<{ version: number; lists: AVExclusionList[] }>(
+      "/api/v1/agent/av-exclusions",
+    ),
   setNetworkScanner: (deviceID: string, on: boolean) =>
     request<{ network_scanner: boolean }>(
       `/api/v1/devices/${encodeURIComponent(deviceID)}/network-scanner`,
@@ -3157,7 +3160,12 @@ export const api = {
   // App control (0420): applications stopped or recorded when they start.
   appRules: () =>
     request<{ rules: AppRule[]; max: number }>("/api/v1/app-control/rules"),
-  addAppRule: (rule: { match: AppRuleMatch; value: string; note: string; action?: AppRuleAction }) =>
+  addAppRule: (rule: {
+    match: AppRuleMatch;
+    value: string;
+    note: string;
+    action?: AppRuleAction;
+  }) =>
     request<AppRule>("/api/v1/app-control/rules", {
       method: "POST",
       body: JSON.stringify(rule),
@@ -3168,22 +3176,38 @@ export const api = {
     }),
   // App control, second step (0570): learning, launches, administrators,
   // enforcement per device, unauthorized software, authorizations.
-  appLearning: () => request<{ apps: LearnedApp[] }>("/api/v1/app-control/learning"),
+  appLearning: () =>
+    request<{ apps: LearnedApp[] }>("/api/v1/app-control/learning"),
   appLaunches: (kind: "privileged" | "portable") =>
-    request<{ launches: AppLaunch[] }>(`/api/v1/app-control/launches?kind=${kind}`),
+    request<{ launches: AppLaunch[] }>(
+      `/api/v1/app-control/launches?kind=${kind}`,
+    ),
   localAdmins: () =>
-    request<{ devices: DeviceAdmins[]; changes: AdminChange[] }>("/api/v1/app-control/local-admins"),
+    request<{ devices: DeviceAdmins[]; changes: AdminChange[] }>(
+      "/api/v1/app-control/local-admins",
+    ),
   appControlStatus: () =>
-    request<{ devices: AppControlDeviceStatus[] }>("/api/v1/app-control/status"),
+    request<{ devices: AppControlDeviceStatus[] }>(
+      "/api/v1/app-control/status",
+    ),
   unauthorizedSoftware: (approvedOnly: boolean) =>
     request<{ software: UnauthorizedSoftware[] }>(
       `/api/v1/app-control/unauthorized-software${approvedOnly ? "?approved_only=true" : ""}`,
     ),
-  authorizeApp: (body: { device_id: string; rule_id?: string; sha256?: string; duration: "1h" | "1d" | "1w"; reason: string }) =>
-    request<{ id: string; expires_at: string }>("/api/v1/app-control/authorizations", {
-      method: "POST",
-      body: JSON.stringify(body),
-    }),
+  authorizeApp: (body: {
+    device_id: string;
+    rule_id?: string;
+    sha256?: string;
+    duration: "1h" | "1d" | "1w";
+    reason: string;
+  }) =>
+    request<{ id: string; expires_at: string }>(
+      "/api/v1/app-control/authorizations",
+      {
+        method: "POST",
+        body: JSON.stringify(body),
+      },
+    ),
 
   // Percentage rollout (0415).
   ringSizes: () =>
@@ -3243,10 +3267,16 @@ export const api = {
   },
 
   importDHCP: (body: Blob | string, replace: boolean) =>
-    request<{ imported: number; skipped: number; new_without_agent: number; format: string }>(
-      "/api/v1/discovery/import/dhcp" + (replace ? "?replace=1" : ""),
-      { method: "POST", body, headers: { "Content-Type": "text/plain" } },
-    ),
+    request<{
+      imported: number;
+      skipped: number;
+      new_without_agent: number;
+      format: string;
+    }>("/api/v1/discovery/import/dhcp" + (replace ? "?replace=1" : ""), {
+      method: "POST",
+      body,
+      headers: { "Content-Type": "text/plain" },
+    }),
 
   importDiscovery: (csv: string, replace: boolean) =>
     request<{ imported: number; skipped: number; new_without_agent: number }>(
@@ -3746,9 +3776,13 @@ export const api = {
       body: JSON.stringify({ rule }),
     }),
   groupFields: () =>
-    request<{ fields: { name: string; label: string }[] }>("/api/v1/device-groups/fields"),
+    request<{ fields: { name: string; label: string }[] }>(
+      "/api/v1/device-groups/fields",
+    ),
   evaluateGroups: () =>
-    request<{ devices_moved: number }>("/api/v1/device-groups/evaluate", { method: "POST" }),
+    request<{ devices_moved: number }>("/api/v1/device-groups/evaluate", {
+      method: "POST",
+    }),
 
   rolloutStatus: () => request<RolloutStatus>("/api/v1/rollouts"),
 
@@ -6829,7 +6863,14 @@ export interface DeadLetter {
   last_replay_at?: string;
 }
 
-export type AppRuleMatch = "sha256" | "path" | "name" | "publisher" | "thumbprint" | "team_id" | "package";
+export type AppRuleMatch =
+  | "sha256"
+  | "path"
+  | "name"
+  | "publisher"
+  | "thumbprint"
+  | "team_id"
+  | "package";
 export type AppRuleAction = "block" | "allow";
 export interface LearnedApp {
   path: string;
@@ -6874,7 +6915,13 @@ export interface AppControlDeviceStatus {
   hostname: string;
   os: string;
   method: "exec_gate" | "terminate_after_launch" | "none";
-  native?: { kind: string; mode: string; state: string; detail?: string; not_expressed?: string[] };
+  native?: {
+    kind: string;
+    mode: string;
+    state: string;
+    detail?: string;
+    not_expressed?: string[];
+  };
   detail?: string;
   reported_at: string;
 }
@@ -6967,7 +7014,12 @@ export type NetworkScanners = {
   ports: number[];
   max_prefix: number;
   can_designate: boolean;
-  scanners: { device_id: string; hostname: string; os: string; last_scan?: NetworkScanRun }[];
+  scanners: {
+    device_id: string;
+    hostname: string;
+    os: string;
+    last_scan?: NetworkScanRun;
+  }[];
 };
 export interface DiscoverySourceRow {
   kind: DiscoveryKind;

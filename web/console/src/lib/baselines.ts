@@ -187,9 +187,7 @@ export function rollbackable(rs: Remediation[]): Remediation[] {
 }
 
 /** Results grouped per device, failing devices first. */
-export function byDevice(
-  results: BaselineDeviceResult[],
-): {
+export function byDevice(results: BaselineDeviceResult[]): {
   device_id: string;
   hostname: string;
   os: string;

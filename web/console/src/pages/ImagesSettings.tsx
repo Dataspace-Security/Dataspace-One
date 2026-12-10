@@ -37,7 +37,9 @@ export function ImagesSettings({
       setNote("Connected. A read has not been run yet.");
       current.reload();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "The connection was not saved.");
+      setError(
+        err instanceof ApiError ? err.message : "The connection was not saved.",
+      );
     } finally {
       setBusy(false);
     }
@@ -109,9 +111,9 @@ export function ImagesSettings({
             />
           </label>
           <p className="text-sm text-muted-foreground">
-            Give the host only. A registry is read at /v2/_catalog. A cluster
-            is read at /api/v1/pods. The token is a bearer token for that read
-            and is not shown again after you save.
+            Give the host only. A registry is read at /v2/_catalog. A cluster is
+            read at /api/v1/pods. The token is a bearer token for that read and
+            is not shown again after you save.
           </p>
           <label className="block text-sm">
             Read token

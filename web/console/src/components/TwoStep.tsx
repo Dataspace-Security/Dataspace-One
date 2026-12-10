@@ -317,8 +317,8 @@ export function RecoveryCodesSection({
         <div className="identity-steps">
           <Notice tone="info">
             Save these codes somewhere safe, such as a password manager. Each
-            signs in once if you lose your authenticator. They will not be
-            shown again.
+            signs in once if you lose your authenticator. They will not be shown
+            again.
           </Notice>
           <ul className="recovery-codes" aria-label="New recovery codes">
             {newCodes.map((c) => (

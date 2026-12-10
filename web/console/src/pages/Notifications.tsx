@@ -1958,7 +1958,8 @@ function RoutesCard({
                         onClick={() =>
                           void act(
                             r.id,
-                            () => api.updateNotificationRouteEvents(r.id, draft),
+                            () =>
+                              api.updateNotificationRouteEvents(r.id, draft),
                             "Events updated.",
                           ).then((saved) => {
                             if (saved) setEditing(undefined);

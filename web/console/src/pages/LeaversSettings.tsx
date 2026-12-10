@@ -32,7 +32,9 @@ export function LeaversSettings({
       setNote("Connected. A read has not been run yet.");
       current.reload();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "The connection was not saved.");
+      setError(
+        err instanceof ApiError ? err.message : "The connection was not saved.",
+      );
     } finally {
       setBusy(false);
     }
@@ -60,11 +62,15 @@ export function LeaversSettings({
         description="Reads email addresses of people who are leaving. An event whose actor is one of those addresses scores higher. This page does not read role changes or performance plans, and it does not write to a directory."
       />
       {current.data && !current.data.connected ? (
-        <p className="text-sm text-muted-foreground">No leaving list is connected. Without one, leaving is unknown, not a count of zero.</p>
+        <p className="text-sm text-muted-foreground">
+          No leaving list is connected. Without one, leaving is unknown, not a
+          count of zero.
+        </p>
       ) : null}
       {conn ? (
         <p className="text-sm text-muted-foreground">
-          Connected at {conn.base_url}. Last read {conn.last_read_at ? conn.last_read_at : "has not run"}.{" "}
+          Connected at {conn.base_url}. Last read{" "}
+          {conn.last_read_at ? conn.last_read_at : "has not run"}.{" "}
           {conn.read_count} addresses in that read.
           {conn.last_error ? ` Last error: ${conn.last_error}` : ""}
         </p>
@@ -87,7 +93,8 @@ export function LeaversSettings({
             />
           </label>
           <p className="text-sm text-muted-foreground">
-            Give the host only. Addresses are read at /v1/leavers. The token is not shown again after you save.
+            Give the host only. Addresses are read at /v1/leavers. The token is
+            not shown again after you save.
           </p>
           <label className="block text-sm">
             Read token

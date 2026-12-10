@@ -12,7 +12,9 @@ export function MdmSettings({
   canEdit: boolean;
   onUnauthenticated: () => void;
 }) {
-  const current = useAsync(() => api.mdmConnection(), [], { onUnauthenticated });
+  const current = useAsync(() => api.mdmConnection(), [], {
+    onUnauthenticated,
+  });
   const [kind, setKind] = useState<"intune" | "jamf">("intune");
   const [baseURL, setBaseURL] = useState("");
   const [token, setToken] = useState("");
@@ -27,12 +29,18 @@ export function MdmSettings({
     setError(undefined);
     setNote(undefined);
     try {
-      await api.saveMdm({ kind, base_url: baseURL.trim(), token: token.trim() });
+      await api.saveMdm({
+        kind,
+        base_url: baseURL.trim(),
+        token: token.trim(),
+      });
       setToken("");
       setNote("Connected. A read has not been run yet.");
       current.reload();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "The connection was not saved.");
+      setError(
+        err instanceof ApiError ? err.message : "The connection was not saved.",
+      );
     } finally {
       setBusy(false);
     }
@@ -44,7 +52,9 @@ export function MdmSettings({
     setNote(undefined);
     try {
       const out = await api.readMdm();
-      setNote(`Read ${out.read} computers. ${out.matched} matched a device here.`);
+      setNote(
+        `Read ${out.read} computers. ${out.matched} matched a device here.`,
+      );
       current.reload();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "The read failed.");

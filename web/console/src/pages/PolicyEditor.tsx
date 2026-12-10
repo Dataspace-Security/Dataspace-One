@@ -2167,7 +2167,8 @@ function WhoStep({
               checked={state.agentProcess}
               onChange={(e) => set("agentProcess", e.target.checked)}
             />
-            Only a process on the MCP list. The tool-call arguments are not read.
+            Only a process on the MCP list. The tool-call arguments are not
+            read.
           </label>
         </div>
         <p className={NOTE}>
@@ -2887,9 +2888,9 @@ function ThenStep({
           />
           <p className={NOTE}>
             Hash only keeps which data types matched, how often, and a hash of
-            the file -- no part of any value. Redacted keeps masked values
-            only. Full capture is not available: it would store regulated
-            identifiers in plaintext.
+            the file -- no part of any value. Redacted keeps masked values only.
+            Full capture is not available: it would store regulated identifiers
+            in plaintext.
           </p>
         </div>
       </StepCard>
@@ -3397,7 +3398,10 @@ function ContextCard({
             label="Business hours"
             value={state.businessHours || "any"}
             onChange={(v) =>
-              set("businessHours", v === "any" ? "" : (v as "inside" | "outside"))
+              set(
+                "businessHours",
+                v === "any" ? "" : (v as "inside" | "outside"),
+              )
             }
             options={[
               { value: "any", label: "Any time" },
@@ -3465,7 +3469,9 @@ function ContextCard({
                   type="checkbox"
                   className={CHECK}
                   checked={w.days.includes(d)}
-                  onChange={() => setWindow(i, { ...w, days: toggle(w.days, d) })}
+                  onChange={() =>
+                    setWindow(i, { ...w, days: toggle(w.days, d) })
+                  }
                 />
                 {DAY_LABELS[d]}
               </label>

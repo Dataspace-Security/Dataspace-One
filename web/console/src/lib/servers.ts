@@ -3,7 +3,12 @@ import { request } from "./api";
 // Servers (0572): inventory, clusters, dependencies, rolling patch runs.
 
 export interface HealthCheck {
-  type: "service_running" | "tcp_listening" | "process_running" | "http_ok" | "db_connect";
+  type:
+    | "service_running"
+    | "tcp_listening"
+    | "process_running"
+    | "http_ok"
+    | "db_connect";
   name: string;
 }
 
@@ -73,7 +78,13 @@ export interface RollingRun {
   cluster_name: string;
   package_id: string;
   deployment_id: string;
-  state: "pending_approval" | "running" | "waiting_healthy" | "paused" | "completed" | "cancelled";
+  state:
+    | "pending_approval"
+    | "running"
+    | "waiting_healthy"
+    | "paused"
+    | "completed"
+    | "cancelled";
   current_index: number;
   reason: string;
   detail?: string;
@@ -88,24 +99,52 @@ export const serversApi = {
   servers: () => request<{ servers: ServerInfo[] }>("/api/v1/servers"),
   clusters: () => request<{ clusters: Cluster[] }>("/api/v1/servers/clusters"),
   saveCluster: (c: ClusterInput, id?: string) =>
-    request<Cluster>(id ? `/api/v1/servers/clusters/${enc(id)}` : "/api/v1/servers/clusters", {
-      method: id ? "PUT" : "POST",
-      body: JSON.stringify(c),
+    request<Cluster>(
+      id ? `/api/v1/servers/clusters/${enc(id)}` : "/api/v1/servers/clusters",
+      {
+        method: id ? "PUT" : "POST",
+        body: JSON.stringify(c),
+      },
+    ),
+  deleteCluster: (id: string) =>
+    request<void>(`/api/v1/servers/clusters/${enc(id)}`, { method: "DELETE" }),
+  dependencies: () =>
+    request<{ dependencies: Dependency[] }>("/api/v1/servers/dependencies"),
+  addDependency: (d: {
+    from_device: string;
+    to_device: string;
+    port?: number;
+    service?: string;
+  }) =>
+    request<Dependency>("/api/v1/servers/dependencies", {
+      method: "POST",
+      body: JSON.stringify(d),
     }),
-  deleteCluster: (id: string) => request<void>(`/api/v1/servers/clusters/${enc(id)}`, { method: "DELETE" }),
-  dependencies: () => request<{ dependencies: Dependency[] }>("/api/v1/servers/dependencies"),
-  addDependency: (d: { from_device: string; to_device: string; port?: number; service?: string }) =>
-    request<Dependency>("/api/v1/servers/dependencies", { method: "POST", body: JSON.stringify(d) }),
-  deleteDependency: (id: string) => request<void>(`/api/v1/servers/dependencies/${enc(id)}`, { method: "DELETE" }),
-  rollingRuns: () => request<{ runs: RollingRun[] }>("/api/v1/servers/rolling-runs"),
-  rollingRun: (id: string) => request<RollingRun>(`/api/v1/servers/rolling-runs/${enc(id)}`),
-  startRollingRun: (body: { cluster_id: string; package_id: string; reason: string }) =>
-    request<RollingRun>("/api/v1/servers/rolling-runs", { method: "POST", body: JSON.stringify(body) }),
+  deleteDependency: (id: string) =>
+    request<void>(`/api/v1/servers/dependencies/${enc(id)}`, {
+      method: "DELETE",
+    }),
+  rollingRuns: () =>
+    request<{ runs: RollingRun[] }>("/api/v1/servers/rolling-runs"),
+  rollingRun: (id: string) =>
+    request<RollingRun>(`/api/v1/servers/rolling-runs/${enc(id)}`),
+  startRollingRun: (body: {
+    cluster_id: string;
+    package_id: string;
+    reason: string;
+  }) =>
+    request<RollingRun>("/api/v1/servers/rolling-runs", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
   cancelRollingRun: (id: string, reason: string) =>
     request<RollingRun>(`/api/v1/servers/rolling-runs/${enc(id)}/cancel`, {
       method: "POST",
       body: JSON.stringify({ reason }),
     }),
   retryRollingRun: (id: string) =>
-    request<RollingRun>(`/api/v1/servers/rolling-runs/${enc(id)}/retry`, { method: "POST", body: "{}" }),
+    request<RollingRun>(`/api/v1/servers/rolling-runs/${enc(id)}/retry`, {
+      method: "POST",
+      body: "{}",
+    }),
 };

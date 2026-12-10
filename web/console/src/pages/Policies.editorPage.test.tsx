@@ -269,7 +269,9 @@ describe("the editor page", () => {
     page();
     await screen.findByRole("table");
     fireEvent.click(screen.getByRole("button", { name: /New policy/ }));
-    fireEvent.click(await screen.findByRole("button", { name: /Blank policy/ }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Blank policy/ }),
+    );
     const editor = await screen.findByTestId("editor");
     expect(editor.getAttribute("data-policy")).toBe("new");
     expectListGone();
@@ -287,7 +289,9 @@ describe("the editor page", () => {
     await screen.findByRole("table");
     for (const leave of ["← Policies", "Cancel editing", "Save editing"]) {
       fireEvent.click(screen.getByRole("button", { name: /New policy/ }));
-      fireEvent.click(await screen.findByRole("button", { name: /Blank policy/ }));
+      fireEvent.click(
+        await screen.findByRole("button", { name: /Blank policy/ }),
+      );
       await screen.findByTestId("editor");
       fireEvent.click(screen.getByRole("button", { name: leave }));
       expect(await screen.findByRole("table")).toBeTruthy();
@@ -329,7 +333,9 @@ describe("the editor page", () => {
 
   it("opens /policies/new on the template gallery, then a blank policy", async () => {
     page("/policies/new");
-    fireEvent.click(await screen.findByRole("button", { name: /Blank policy/ }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Blank policy/ }),
+    );
     const editor = await screen.findByTestId("editor");
     expect(editor.getAttribute("data-policy")).toBe("new");
     expect(policyApi.get).not.toHaveBeenCalled();

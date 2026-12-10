@@ -121,7 +121,9 @@ export interface PriorityFactors {
  * "KEV 30 · CVSS 24.5 · EPSS 19 · critical device 15 · 3 devices 2". Parts
  * that added nothing are left out.
  */
-export function priorityWhy(r: Pick<PatchUpdate, "priority_factors" | "missing">): string {
+export function priorityWhy(
+  r: Pick<PatchUpdate, "priority_factors" | "missing">,
+): string {
   const f = r.priority_factors;
   if (!f) return "";
   const parts: string[] = [];
@@ -408,12 +410,27 @@ export function nativeFromRepoUpdate(
     case "dnf":
     case "yum":
     case "zypper":
-      return { source: u.manager, name: u.package, version: u.candidate, severity: "moderate" };
+      return {
+        source: u.manager,
+        name: u.package,
+        version: u.candidate,
+        severity: "moderate",
+      };
     case "fwupd":
-      return { source: "fwupd", name: u.package, version: u.candidate, severity: "moderate" };
+      return {
+        source: "fwupd",
+        name: u.package,
+        version: u.candidate,
+        severity: "moderate",
+      };
     case "windows_update":
       if (!u.ref || !/^KB\d+$/i.test(u.candidate)) return undefined;
-      return { source: "windows_update", name: u.ref, kb: u.candidate, severity: "important" };
+      return {
+        source: "windows_update",
+        name: u.ref,
+        kb: u.candidate,
+        severity: "important",
+      };
   }
   return undefined;
 }
@@ -434,7 +451,8 @@ export interface WindowsChannels {
 }
 
 export const patchLiveApi = {
-  repoUpdates: () => request<{ updates: RepoUpdate[] }>("/api/v1/patch/repo-updates"),
+  repoUpdates: () =>
+    request<{ updates: RepoUpdate[] }>("/api/v1/patch/repo-updates"),
   createNative: (n: NativePackageInput) =>
     request<{ package_id: string; title: string; state: string }>(
       "/api/v1/patch/native-packages",
@@ -486,7 +504,8 @@ export const patchLiveApi = {
         body: text,
       }),
     ),
-  fetchKEV: () => request<KEVImport>("/api/v1/patch/kev/fetch", { method: "POST" }),
+  fetchKEV: () =>
+    request<KEVImport>("/api/v1/patch/kev/fetch", { method: "POST" }),
   importKEV: (file: Blob) =>
     file
       .text()
@@ -587,10 +606,13 @@ export const patchLiveApi = {
     request<NetworkLimitsResponse>("/api/v1/patch/network-limits"),
   distributionPoints: () =>
     request<
-      Array<{ site: string; base_url: string; updated_at: string; fetches?: number }>
-    >(
-      "/api/v1/patch/distribution-points",
-    ),
+      Array<{
+        site: string;
+        base_url: string;
+        updated_at: string;
+        fetches?: number;
+      }>
+    >("/api/v1/patch/distribution-points"),
   setDistributionPoint: (site: string, baseURL: string) =>
     request<{ site: string; base_url: string }>(
       `/api/v1/patch/distribution-points/${enc(site)}`,
@@ -598,7 +620,10 @@ export const patchLiveApi = {
     ),
   /** Patch relays (feature 35): devices serving package bytes to their site. */
   relays: () => request<{ relays: PatchRelay[] }>("/api/v1/patch/relays"),
-  setRelay: (deviceID: string, body: { port?: number; gateway: boolean; cache_mb?: number }) =>
+  setRelay: (
+    deviceID: string,
+    body: { port?: number; gateway: boolean; cache_mb?: number },
+  ) =>
     request<PatchRelay>(`/api/v1/patch/relays/${enc(deviceID)}`, {
       method: "PUT",
       body: JSON.stringify(body),
@@ -612,9 +637,13 @@ export const patchLiveApi = {
       body: JSON.stringify(body),
     }),
   removePeerSharing: (site: string) =>
-    request<void>(`/api/v1/patch/peer-sharing/${enc(site)}`, { method: "DELETE" }),
+    request<void>(`/api/v1/patch/peer-sharing/${enc(site)}`, {
+      method: "DELETE",
+    }),
   removeRelay: (deviceID: string) =>
-    request<void>(`/api/v1/patch/relays/${enc(deviceID)}`, { method: "DELETE" }),
+    request<void>(`/api/v1/patch/relays/${enc(deviceID)}`, {
+      method: "DELETE",
+    }),
   deleteDistributionPoint: (site: string) =>
     request<void>(`/api/v1/patch/distribution-points/${enc(site)}`, {
       method: "DELETE",

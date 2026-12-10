@@ -13,7 +13,9 @@ export function SecretsSettings({
   onUnauthenticated: () => void;
 }) {
   const current = useAsync(() => api.secretSource(), [], { onUnauthenticated });
-  const findings = useAsync(() => api.secretFindings(), [], { onUnauthenticated });
+  const findings = useAsync(() => api.secretFindings(), [], {
+    onUnauthenticated,
+  });
   const [baseURL, setBaseURL] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,12 +30,17 @@ export function SecretsSettings({
     setError(undefined);
     setNote(undefined);
     try {
-      await api.saveSecretSource({ base_url: baseURL.trim(), token: token.trim() });
+      await api.saveSecretSource({
+        base_url: baseURL.trim(),
+        token: token.trim(),
+      });
       setToken("");
       setNote("Connected. A read has not been run yet.");
       current.reload();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "The connection was not saved.");
+      setError(
+        err instanceof ApiError ? err.message : "The connection was not saved.",
+      );
     } finally {
       setBusy(false);
     }
@@ -61,11 +68,14 @@ export function SecretsSettings({
         description="Reads the names of secrets. It does not read a secret's value, and it does not rotate one. A detected key in a file is still only a detection."
       />
       {current.data && !current.data.connected ? (
-        <p className="text-sm text-muted-foreground">No secret-name read is connected.</p>
+        <p className="text-sm text-muted-foreground">
+          No secret-name read is connected.
+        </p>
       ) : null}
       {conn ? (
         <p className="text-sm text-muted-foreground">
-          Connected at {conn.base_url}. Last read {conn.last_read_at ? conn.last_read_at : "has not run"}.{" "}
+          Connected at {conn.base_url}. Last read{" "}
+          {conn.last_read_at ? conn.last_read_at : "has not run"}.{" "}
           {conn.read_count} names in that read.
           {conn.last_error ? ` Last error: ${conn.last_error}` : ""}
         </p>
@@ -88,7 +98,8 @@ export function SecretsSettings({
             />
           </label>
           <p className="text-sm text-muted-foreground">
-            Give the host only. Names are read at /v1/secret-names. The token is not shown again after you save.
+            Give the host only. Names are read at /v1/secret-names. The token is
+            not shown again after you save.
           </p>
           <label className="block text-sm">
             Read token
@@ -127,15 +138,18 @@ export function SecretsSettings({
       <section className="space-y-2">
         <h2 className="text-sm font-medium">Secret-shaped findings</h2>
         <p className="text-sm text-muted-foreground">
-          Events whose detector list names a secret-shaped pattern. The matched text is not shown.
-          Whether a key is still live is {findings.data?.liveness ?? "unknown"}. Nothing here is rotated.
+          Events whose detector list names a secret-shaped pattern. The matched
+          text is not shown. Whether a key is still live is{" "}
+          {findings.data?.liveness ?? "unknown"}. Nothing here is rotated.
         </p>
         {findings.error && !findings.data ? (
           <p className="text-sm text-muted-foreground">{findings.error}</p>
         ) : findings.loading && !findings.data ? (
           <p className="text-sm text-muted-foreground">Loading findings…</p>
         ) : (findings.data?.findings ?? []).length === 0 ? (
-          <p className="text-sm text-muted-foreground">No secret-shaped detector has been recorded on an event.</p>
+          <p className="text-sm text-muted-foreground">
+            No secret-shaped detector has been recorded on an event.
+          </p>
         ) : (
           <ul className="text-sm">
             {findings.data?.findings.map((row) => (

@@ -37,7 +37,9 @@ export function CloudSettings({
       setNote("Connected. A read has not been run yet.");
       current.reload();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "The connection was not saved.");
+      setError(
+        err instanceof ApiError ? err.message : "The connection was not saved.",
+      );
     } finally {
       setBusy(false);
     }
@@ -65,11 +67,15 @@ export function CloudSettings({
         description="Reads names of managed databases or managed Kubernetes clusters. A virtual machine is patched by the agent on that machine. This page does not install a package."
       />
       {current.data && !current.data.connected ? (
-        <p className="text-sm text-muted-foreground">No cloud API is connected.</p>
+        <p className="text-sm text-muted-foreground">
+          No cloud API is connected.
+        </p>
       ) : null}
       {conn ? (
         <p className="text-sm text-muted-foreground">
-          {conn.kind === "kubernetes" ? "Managed Kubernetes" : "Managed databases"}{" "}
+          {conn.kind === "kubernetes"
+            ? "Managed Kubernetes"
+            : "Managed databases"}{" "}
           at {conn.base_url}. Last read{" "}
           {conn.last_read_at ? conn.last_read_at : "has not run"}.{" "}
           {conn.read_count} names in that read.

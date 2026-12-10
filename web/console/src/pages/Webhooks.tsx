@@ -293,10 +293,10 @@ export function WebhooksSection({
             <p className="mt-0.5 text-xs text-muted-foreground">
               DSS ONE posts JSON to these addresses when the events you pick
               happen. Each request is signed. Check HMAC-SHA256 of the
-              timestamp, a dot, and the raw body, against
-              X-Dataspace-Signature. Refuse a timestamp more than five minutes
-              from your clock. During a secret rotation, try
-              X-Dataspace-Signature-Previous with the previous secret.
+              timestamp, a dot, and the raw body, against X-Dataspace-Signature.
+              Refuse a timestamp more than five minutes from your clock. During
+              a secret rotation, try X-Dataspace-Signature-Previous with the
+              previous secret.
             </p>
           </div>
           <InfoTooltip text="Opens the form for a new endpoint; adding one sends it a test delivery straight away.">

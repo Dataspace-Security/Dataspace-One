@@ -57,7 +57,8 @@ export function StatusHistory({
         <p className="text-[13px] text-foreground-secondary">Loading…</p>
       ) : !history || history.history.length === 0 ? (
         <p className="text-[13px] text-foreground-secondary">
-          No status changes yet: it has been {statusLabel(history?.status ?? "new").toLowerCase()} since it opened.
+          No status changes yet: it has been{" "}
+          {statusLabel(history?.status ?? "new").toLowerCase()} since it opened.
         </p>
       ) : (
         <ol className="m-0 list-none space-y-2 p-0" aria-label="Status changes">
@@ -161,8 +162,7 @@ export function CorrelatedAction({
                 {e.incident_id ? (
                   <>
                     {" "}
-                    ·{" "}
-                    <Link to={`/incidents/${e.incident_id}`}>incident</Link>
+                    · <Link to={`/incidents/${e.incident_id}`}>incident</Link>
                   </>
                 ) : null}
               </li>

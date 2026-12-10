@@ -21,31 +21,48 @@ const FILE_STEM: Record<AVExclusionList["os"], string> = {
  * generated from one source that a test keeps in step with the installers.
  * Shown per OS, generic or in a product's own shape, with downloads.
  */
-export function AVExclusionsCard({ onUnauthenticated }: { onUnauthenticated?: () => void }) {
+export function AVExclusionsCard({
+  onUnauthenticated,
+}: {
+  onUnauthenticated?: () => void;
+}) {
   const data = useAsync(() => api.avExclusions(), [], { onUnauthenticated });
   const [os, setOS] = useState<AVExclusionList["os"]>("windows");
   const [vendor, setVendor] = useState("generic");
   const list = data.data?.lists.find((l) => l.os === os);
   const v = list?.vendors.find((x) => x.id === vendor);
   return (
-    <section className="mt-6 space-y-2 rounded-lg border p-4" aria-label="Antivirus and EDR exclusions">
+    <section
+      className="mt-6 space-y-2 rounded-lg border p-4"
+      aria-label="Antivirus and EDR exclusions"
+    >
       <h2 className="text-base font-semibold">Antivirus and EDR exclusions</h2>
       <p className="text-sm text-muted-foreground">
-        DSS One reads files as they are written, copied and uploaded. Add these to your antivirus or EDR so
-        the two do not inspect each other's work. The list only excludes DSS One's own programs and folders,
-        and never asks to switch a protection off. Devices report the security products they run, and a
-        device whose Microsoft Defender lacks these exclusions shows a coverage gap.
+        DSS One reads files as they are written, copied and uploaded. Add these
+        to your antivirus or EDR so the two do not inspect each other's work.
+        The list only excludes DSS One's own programs and folders, and never
+        asks to switch a protection off. Devices report the security products
+        they run, and a device whose Microsoft Defender lacks these exclusions
+        shows a coverage gap.
       </p>
       {data.error && <Notice tone="error">{data.error}</Notice>}
       <div className="flex flex-wrap gap-2 text-sm">
-        <select aria-label="Operating system" value={os} onChange={(e) => setOS(e.target.value as AVExclusionList["os"])}>
+        <select
+          aria-label="Operating system"
+          value={os}
+          onChange={(e) => setOS(e.target.value as AVExclusionList["os"])}
+        >
           {(["windows", "darwin", "linux"] as const).map((o) => (
             <option key={o} value={o}>
               {OS_LABEL[o]}
             </option>
           ))}
         </select>
-        <select aria-label="Security product" value={vendor} onChange={(e) => setVendor(e.target.value)}>
+        <select
+          aria-label="Security product"
+          value={vendor}
+          onChange={(e) => setVendor(e.target.value)}
+        >
           <option value="generic">Any product (plain list)</option>
           {(list?.vendors ?? []).map((x) => (
             <option key={x.id} value={x.id}>
@@ -53,10 +70,16 @@ export function AVExclusionsCard({ onUnauthenticated }: { onUnauthenticated?: ()
             </option>
           ))}
         </select>
-        <a className="underline" href={`/api/v1/agent/av-exclusions/${FILE_STEM[os]}.json`}>
+        <a
+          className="underline"
+          href={`/api/v1/agent/av-exclusions/${FILE_STEM[os]}.json`}
+        >
           Download JSON
         </a>
-        <a className="underline" href={`/api/v1/agent/av-exclusions/${FILE_STEM[os]}.md`}>
+        <a
+          className="underline"
+          href={`/api/v1/agent/av-exclusions/${FILE_STEM[os]}.md`}
+        >
           Download document
         </a>
       </div>
@@ -90,8 +113,15 @@ export function AVExclusionsCard({ onUnauthenticated }: { onUnauthenticated?: ()
         <div className="space-y-1 text-sm">
           <p>{v.where}</p>
           {v.notes && <p className="text-muted-foreground">{v.notes}</p>}
-          <pre aria-label={`${v.name} entries`} className="overflow-x-auto rounded bg-muted p-2 text-xs">
-            {v.entries.map((e) => (v.id === "defender" ? e.value : `${e.kind}\t${e.value}`)).join("\n")}
+          <pre
+            aria-label={`${v.name} entries`}
+            className="overflow-x-auto rounded bg-muted p-2 text-xs"
+          >
+            {v.entries
+              .map((e) =>
+                v.id === "defender" ? e.value : `${e.kind}\t${e.value}`,
+              )
+              .join("\n")}
           </pre>
         </div>
       )}

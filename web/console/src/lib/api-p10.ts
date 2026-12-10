@@ -15,7 +15,8 @@
  * about signing comes from here.
  */
 
-export type InstallerKind = "msi" | "exe" | "pkg" | "dmg" | "zip" | "deb" | "rpm";
+export type InstallerKind =
+  "msi" | "exe" | "pkg" | "dmg" | "zip" | "deb" | "rpm";
 export type InstallerOs = "windows" | "macos" | "linux";
 
 export interface InstallerSignature {

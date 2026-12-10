@@ -22,15 +22,27 @@ afterEach(() => {
 
 describe("ManagedByBanner", () => {
   it("names the partner and its support for the customer's own people", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json(acme)));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(acme)),
+    );
     render(<ManagedByBanner partnerSession={false} />);
     await screen.findByText(/Managed by Acme MSSP/);
-    expect(screen.getByRole("link", { name: "soc@acme.example" }).getAttribute("href")).toBe("mailto:soc@acme.example");
-    expect(screen.getByRole("link", { name: "support" }).getAttribute("rel")).toContain("noopener");
+    expect(
+      screen
+        .getByRole("link", { name: "soc@acme.example" })
+        .getAttribute("href"),
+    ).toBe("mailto:soc@acme.example");
+    expect(
+      screen.getByRole("link", { name: "support" }).getAttribute("rel"),
+    ).toContain("noopener");
   });
 
   it("tells a partner's staff they are in a customer's workspace", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json(acme)));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => Response.json(acme)),
+    );
     render(<ManagedByBanner partnerSession />);
     expect(await screen.findByRole("status")).toHaveProperty("textContent");
     await screen.findByText(/as Acme MSSP/);

@@ -27,7 +27,15 @@ const version = {
     version: 2,
     document: {
       kind: "dssone.policies/v1",
-      policies: [{ name: "Block USB", severity: "high", eval_order: 10, enabled: true, stage: "notify" }],
+      policies: [
+        {
+          name: "Block USB",
+          severity: "high",
+          eval_order: 10,
+          enabled: true,
+          stage: "notify",
+        },
+      ],
     },
     overridable: ["stage"],
     notes: "tighter",
@@ -50,11 +58,17 @@ describe("OfferedTemplates", () => {
           version: 2,
           overrides: {},
           dropped: null,
-          plan: { valid: true, summary: { update: 1 }, changes: [{ name: "Block USB", action: "update" }] },
+          plan: {
+            valid: true,
+            summary: { update: 1 },
+            changes: [{ name: "Block USB", action: "update" }],
+          },
         });
       }
-      if (url.endsWith("/api/v1/partner-templates")) return Response.json(offered);
-      if (init?.method === undefined || init.method === "GET") return Response.json(version);
+      if (url.endsWith("/api/v1/partner-templates"))
+        return Response.json(offered);
+      if (init?.method === undefined || init.method === "GET")
+        return Response.json(version);
       return Response.json({});
     });
     vi.stubGlobal("fetch", fetch);
@@ -66,16 +80,30 @@ describe("OfferedTemplates", () => {
     // Severity is not overridable in this version: shown, not editable.
     expect(screen.queryByLabelText("Block USB severity")).toBeNull();
 
-    const adopt = screen.getByRole("button", { name: "Adopt version 2" }) as HTMLButtonElement;
+    const adopt = screen.getByRole("button", {
+      name: "Adopt version 2",
+    }) as HTMLButtonElement;
     expect(adopt.disabled).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Preview" }));
     await screen.findByText("Ready to adopt");
-    expect((screen.getByRole("button", { name: "Adopt version 2" }) as HTMLButtonElement).disabled).toBe(false);
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Adopt version 2",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(false);
   });
 
   it("offers nothing to change without permission", async () => {
-    vi.stubGlobal("fetch", vi.fn(async (url: string) =>
-      Response.json(url.endsWith("/api/v1/partner-templates") ? offered : version)));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) =>
+        Response.json(
+          url.endsWith("/api/v1/partner-templates") ? offered : version,
+        ),
+      ),
+    );
     render(<OfferedTemplates canEdit={false} onUnauthenticated={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "Review" }));
     await screen.findByText("Block USB");
