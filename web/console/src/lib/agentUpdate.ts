@@ -104,7 +104,13 @@ export interface AgentUpdateStateCount {
 export interface AgentUpdateStatus {
   /** The server has agent releases and a key to sign offers with. */
   configured: boolean;
-  releases: { version: string; platforms: string[] }[];
+  releases: {
+    version: string;
+    platforms: string[];
+    /** "stable" or "beta"; a beta release is not startable on a stable workspace. */
+    channel?: string;
+    startable?: boolean;
+  }[];
   general_version: string;
   active?: AgentUpdateActive;
   recent: AgentUpdateRow[];
@@ -246,6 +252,53 @@ export function startableVersions(s: AgentUpdateStatus): string[] {
     )
     .filter((v) => v !== everywhere)
     .sort((a, b) => compareVersions(b, a));
+}
+
+/**
+ * How long a dismissed agent-update banner stays dismissed: until the day
+ * rolls over or a newer version appears. The version is in the key, so the
+ * prompt comes back the moment a release it was not shown for lands.
+ */
+export function agentUpdateDismissKey(avail: AgentUpdateAvailable): string {
+  const day = new Date().toISOString().slice(0, 10);
+  return `agent-update-banner:${avail.version}:${day}`;
+}
+
+/**
+ * "A new agent update is available": the one place that decides it, so the
+ * banner and the dashboard's attention row agree. The newest release the
+ * fleet can be offered that is strictly newer than what it runs.
+ */
+export interface AgentUpdateAvailable {
+  /** The newest startable release, strictly newer than the fleet's. */
+  version: string;
+  /** The version the general ring is on (the fleet's own). */
+  current: string;
+}
+
+export function agentUpdateAvailable(
+  s: AgentUpdateStatus,
+): AgentUpdateAvailable | undefined {
+  // Nothing to ask when the server has no releases to offer, or when no
+  // device has reported a version yet: with no fleet version "available"
+  // would be a guess, and Rollout already says "no device has reported an
+  // agent version yet".
+  if (!s.configured || !s.general_version) return undefined;
+  // The general ring's offer reached every ring before it, so a release it
+  // already carries is not new. A beta release a stable workspace may not
+  // start (the server's own "startable" flag) is not offered here.
+  const everywhere = s.rings[s.rings.length - 1]?.target ?? "";
+  const version = s.releases
+    .filter((r) => r.startable !== false)
+    .map((r) => r.version)
+    .filter((v) => compareVersions(v, s.general_version) > 0)
+    .filter((v) => v !== everywhere)
+    .sort((a, b) => compareVersions(b, a))[0];
+  if (!version) return undefined;
+  // A rollout of this version is already in motion: the fleet is being
+  // asked for it right now, so the prompt would only say "in progress".
+  if (s.active?.version === version) return undefined;
+  return { version, current: s.general_version };
 }
 
 /* --- Rings ------------------------------------------------------------------- */
