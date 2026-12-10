@@ -75,6 +75,18 @@ func parseHyperV(out []byte) []patchtypes.InventoryItem {
 	return items
 }
 
+// hyperVHostItems is a Hyper-V host's inventory: the role, then its guests
+// as hyperVScript read them (out may be nil when the read failed). The host
+// is patched with the OS, so the role's version is only "installed"; its
+// build is the OS build the check-in already carries.
+func hyperVHostItems(out []byte) []patchtypes.InventoryItem {
+	items := []patchtypes.InventoryItem{{Kind: kindHypervisor, ID: "hyper-v", Name: "vmms", Version: "installed"}}
+	if out != nil {
+		items = append(items, parseHyperV(out)...)
+	}
+	return items
+}
+
 func hyperVMAC(s string) string {
 	s = strings.TrimSpace(strings.ReplaceAll(s, "-", ""))
 	if len(s) == 12 && !strings.Contains(s, ":") {

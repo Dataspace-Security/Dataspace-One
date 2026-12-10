@@ -2,6 +2,20 @@ package agent
 
 import "testing"
 
+// One reader answers both consumers: the role item infrastructure patching
+// reads, then the guests the connected-tools VM list reads. A host whose
+// Get-VM failed still reports the role, and no guest twice.
+func TestHyperVHostItemsIsTheOneSource(t *testing.T) {
+	items := hyperVHostItems([]byte(`[{"id":"a1","name":"web01","state":"Running"}]`))
+	if len(items) != 2 || items[0].Kind != kindHypervisor || items[0].ID != "hyper-v" ||
+		items[1].Kind != kindHyperVVM || items[1].ID != "a1" {
+		t.Fatalf("items = %+v", items)
+	}
+	if got := hyperVHostItems(nil); len(got) != 1 || got[0].ID != "hyper-v" {
+		t.Fatalf("role without guests = %+v", got)
+	}
+}
+
 func TestParseHyperV(t *testing.T) {
 	out := []byte(`[{"id":"6A0C2E9B-1F2D-4C3B-9A8E-0123456789AB","name":"web01","state":"Running","mac":"00155D0A0B0C","serial":"1234-5678-9012"},` +
 		`{"id":"","name":"broken"},{"id":"b1","name":"off","state":"Off","mac":"000000000000"}]`)

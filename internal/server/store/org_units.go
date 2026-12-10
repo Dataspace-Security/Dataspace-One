@@ -165,6 +165,13 @@ func (db *DB) UpdateOrgUnitTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, name
 	if err != nil {
 		return OrgUnit{}, orgErr(err)
 	}
+	if o.Kind == "department" {
+		// The department's members carry its name too (users.department,
+		// which older readers and exports use); a rename moves it.
+		if _, err := tx.Exec(ctx, `update users set department = $2 where department_id = $1`, id, o.Name); err != nil {
+			return OrgUnit{}, err
+		}
+	}
 	return o, nil
 }
 
@@ -172,6 +179,12 @@ func (db *DB) UpdateOrgUnitTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, name
 // unassigned (the foreign keys set null). Returns the deleted unit.
 func (db *DB) DeleteOrgUnitTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) (OrgUnit, error) {
 	var o OrgUnit
+	// The department's name leaves its members with it: department_id is
+	// set null by the foreign key, and a stale name left behind would still
+	// match a department approver (FlowApproverUsersTx's fallback).
+	if _, err := tx.Exec(ctx, `update users set department = null where department_id = $1`, id); err != nil {
+		return OrgUnit{}, err
+	}
 	err := tx.QueryRow(ctx, `delete from org_units where id = $1 returning id, kind, name, code`, id).
 		Scan(&o.ID, &o.Kind, &o.Name, &o.Code)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -221,8 +234,12 @@ func (db *DB) AssignUserTx(ctx context.Context, tx pgx.Tx, userID uuid.UUID, a O
 	if err := checkAssignmentTx(ctx, tx, a); err != nil {
 		return err
 	}
+	// users.department (the name, 0520) follows department_id, so the
+	// console's structure editor, SCIM, LDAP and the department field all
+	// leave a person with one department, not two that disagree.
 	tag, err := tx.Exec(ctx, `
-		update users set business_unit_id = $2, department_id = $3, location_id = $4
+		update users set business_unit_id = $2, department_id = $3, location_id = $4,
+			department = (select name from org_units where id = $3)
 		where id = $1`, userID, a.BusinessUnitID, a.DepartmentID, a.LocationID)
 	if err != nil {
 		return err
@@ -257,39 +274,74 @@ func (db *DB) OrgAssignmentsOfUsers(ctx context.Context, tenantID uuid.UUID) (ma
 	return out, err
 }
 
-// SetUserDepartmentByName is the directory's word on a person's department
-// (SCIM's enterprise extension, the LDAP department attribute): the
-// department of that name, created if the workspace has none yet (source
-// 'directory'), becomes theirs. An empty name clears it. The business unit
-// and location are left alone -- the directory does not name those.
-func (db *DB) SetUserDepartmentByName(ctx context.Context, tenantID, userID uuid.UUID, name string) error {
+// departmentIDByNameTx finds the department of that name (any case),
+// creating it with source 'directory' when the workspace has none yet.
+func departmentIDByNameTx(ctx context.Context, tx pgx.Tx, tenantID uuid.UUID, name string) (uuid.UUID, string, error) {
 	name = strings.TrimSpace(name)
 	if len([]rune(name)) > 120 {
 		name = string([]rune(name)[:120])
 	}
+	var id uuid.UUID
+	var got string
+	err := tx.QueryRow(ctx, `
+		select id, name from org_units where kind = 'department' and lower(name) = lower($1)`, name).Scan(&id, &got)
+	if errors.Is(err, pgx.ErrNoRows) {
+		id = NewID()
+		_, err = tx.Exec(ctx, `
+			insert into org_units (tenant_id, id, kind, name, source)
+			values ($1, $2, 'department', $3, 'directory')
+			on conflict do nothing`, tenantID, id, name)
+		if err == nil {
+			err = tx.QueryRow(ctx, `
+				select id, name from org_units where kind = 'department' and lower(name) = lower($1)`, name).Scan(&id, &got)
+		}
+	}
+	return id, got, err
+}
+
+// SetUserDepartmentByName is the directory's word on a person's department
+// (SCIM's enterprise extension, the LDAP department attribute): the
+// department of that name, created if the workspace has none yet (source
+// 'directory'), becomes theirs -- both the organisation structure's
+// department_id and the name approvals have matched on (users.department),
+// so a department approver and the structure page agree. An empty name
+// clears both. The business unit and location are left alone -- the
+// directory does not name those.
+func (db *DB) SetUserDepartmentByName(ctx context.Context, tenantID, userID uuid.UUID, name string) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		if name == "" {
-			_, err := tx.Exec(ctx, `update users set department_id = null where id = $1`, userID)
-			return err
-		}
-		var id uuid.UUID
-		err := tx.QueryRow(ctx, `
-			select id from org_units where kind = 'department' and lower(name) = lower($1)`, name).Scan(&id)
-		if errors.Is(err, pgx.ErrNoRows) {
-			id = NewID()
-			_, err = tx.Exec(ctx, `
-				insert into org_units (tenant_id, id, kind, name, source)
-				values ($1, $2, 'department', $3, 'directory')
-				on conflict do nothing`, tenantID, id, name)
-			if err == nil {
-				err = tx.QueryRow(ctx, `
-					select id from org_units where kind = 'department' and lower(name) = lower($1)`, name).Scan(&id)
-			}
-		}
-		if err != nil {
-			return err
-		}
-		_, err = tx.Exec(ctx, `update users set department_id = $2 where id = $1`, userID, id)
+		_, err := setUserDepartmentTx(ctx, tx, tenantID, userID, name)
 		return err
 	})
+}
+
+// setUserDepartmentTx gives a person the department of that name (found or
+// created) in both columns, or clears both for "". It reports whether
+// anything changed; pgx.ErrNoRows when there is no such user.
+func setUserDepartmentTx(ctx context.Context, tx pgx.Tx, tenantID, userID uuid.UUID, name string) (bool, error) {
+	name = strings.TrimSpace(name)
+	var deptID *uuid.UUID
+	if name != "" {
+		id, canonical, err := departmentIDByNameTx(ctx, tx, tenantID, name)
+		if err != nil {
+			return false, err
+		}
+		deptID, name = &id, canonical
+	}
+	tag, err := tx.Exec(ctx, `
+		update users set department = nullif($2, ''), department_id = $3
+		where id = $1 and (coalesce(department, '') <> $2 or department_id is distinct from $3)`, userID, name, deptID)
+	if err != nil {
+		return false, err
+	}
+	if tag.RowsAffected() > 0 {
+		return true, nil
+	}
+	var exists bool
+	if err := tx.QueryRow(ctx, `select exists (select 1 from users where id = $1)`, userID).Scan(&exists); err != nil {
+		return false, err
+	}
+	if !exists {
+		return false, pgx.ErrNoRows
+	}
+	return false, nil
 }

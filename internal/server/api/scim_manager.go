@@ -142,13 +142,8 @@ func (s *Server) setSCIMDepartment(r *http.Request, p tenancy.Principal, userID 
 	}); err != nil {
 		return err
 	}
-	// The same name also places the person in the organisation structure
-	// (PRD 15), finding or creating the department. Best effort: the
-	// person exists and can sign in either way.
-	if dept != "" {
-		if err := s.db.SetUserDepartmentByName(r.Context(), p.TenantID, userID, dept); err != nil {
-			s.log.Warn("scim: could not place the person in a department", "err", err, "tenant", p.TenantID)
-		}
-	}
+	// SetUserDepartment also places the person in the organisation
+	// structure (PRD 15), finding or creating the department, in the same
+	// transaction: one department, never two that disagree.
 	return nil
 }
