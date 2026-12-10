@@ -360,7 +360,7 @@ func (s *Server) validateTicketing(req ticketingRequest) (store.TicketingDestina
 		d.Kind = ticketing.KindWebhook
 	}
 	if !ticketing.ValidKind(d.Kind) {
-		return store.TicketingDestination{}, fmt.Errorf("kind must be one of webhook, servicenow, jira_cloud, jira_dc")
+		return store.TicketingDestination{}, fmt.Errorf("kind must be one of webhook, servicenow, jira_cloud, jira_dc, freshservice, zendesk")
 	}
 	cfg, err := ticketing.ParseConfig(d.Kind, req.Config)
 	if err != nil {
@@ -371,7 +371,7 @@ func (s *Server) validateTicketing(req ticketingRequest) (store.TicketingDestina
 		d.AutoCreate = *req.AutoCreate
 	}
 	if d.AutoCreate && !ticketing.Native(d.Kind) {
-		return store.TicketingDestination{}, fmt.Errorf("opening a record for every new incident needs a ServiceNow or Jira destination; a webhook can file on escalation (auto_file_ticket)")
+		return store.TicketingDestination{}, fmt.Errorf("opening a record for every new incident needs a ServiceNow, Jira, Freshservice or Zendesk destination; a webhook can file on escalation (auto_file_ticket)")
 	}
 	d.MinSeverity = strings.TrimSpace(req.MinSeverity)
 	if d.MinSeverity == "" {
@@ -428,6 +428,10 @@ func credentialHint(kind string) string {
 		return "a Jira Cloud destination needs an API token (id.atlassian.com, Security, API tokens)"
 	case ticketing.KindJiraDC:
 		return "a Jira Data Center destination needs a personal access token"
+	case ticketing.KindFreshservice:
+		return "a Freshservice destination needs an agent's API key (Profile settings, Your API Key)"
+	case ticketing.KindZendesk:
+		return "a Zendesk destination needs an API token (Admin Center, Apps and integrations, Zendesk API)"
 	}
 	return "this destination needs its credential"
 }

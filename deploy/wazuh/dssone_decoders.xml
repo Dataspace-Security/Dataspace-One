@@ -1,0 +1,39 @@
+<!--
+  DSS One (Dataspace DLP) decoders for the Wazuh manager.
+
+  DSS One's "wazuh" SIEM destination sends one syslog line per event over
+  TCP, newline-framed:
+
+    <PRI>Dec 10 09:12:00 dss.example.com dssone: {"vendor":"Dataspace","product":"DLP",...}
+
+  The pre-decoder takes "dssone" as the program name; the child decoder below
+  hands the rest to Wazuh's JSON decoder, so every field (verdict, risk_score,
+  channel, user, path, detectors.*, ...) is available to rules by name.
+
+  Install:
+    1. Copy this file to /var/ossec/etc/decoders/dssone_decoders.xml and
+       dssone_rules.xml to /var/ossec/etc/rules/dssone_rules.xml.
+    2. Let the manager receive syslog from the DSS One server, in ossec.conf:
+
+         <remote>
+           <connection>syslog</connection>
+           <port>514</port>
+           <protocol>tcp</protocol>
+           <allowed-ips>DSS_ONE_SERVER_ADDRESS/32</allowed-ips>
+         </remote>
+
+    3. Restart the manager (systemctl restart wazuh-manager), then use
+       "Test connection" on the destination in DSS One (Settings, SIEM): a
+       test event fires rule 100501.
+
+  The manager's syslog listener has no TLS. Keep it on the network DSS One
+  shares with the manager, or put a TLS-terminating relay in front of it.
+-->
+<decoder name="dssone">
+  <program_name>^dssone$</program_name>
+</decoder>
+
+<decoder name="dssone-json">
+  <parent>dssone</parent>
+  <plugin_decoder>JSON_Decoder</plugin_decoder>
+</decoder>

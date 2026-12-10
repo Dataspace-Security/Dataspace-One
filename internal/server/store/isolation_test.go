@@ -228,6 +228,8 @@ var tenantScopedTables = []string{
 	"audit_export_checkpoints", "report_pack_redaction",
 	// Cloud and database connectors and their remediation history (0500).
 	"cloud_connectors", "connector_actions",
+	// PRD Part D 20 (0580): EDR, hypervisor and Zabbix connections.
+	"tool_connections", "tool_assets", "edr_actions",
 }
 
 func pgCode(err error) string {

@@ -41,6 +41,10 @@ func VendorName(kind string) string {
 		return "Jira Cloud"
 	case ticketing.KindJiraDC:
 		return "Jira Data Center"
+	case ticketing.KindFreshservice:
+		return "Freshservice"
+	case ticketing.KindZendesk:
+		return "Zendesk"
 	}
 	return "Webhook"
 }

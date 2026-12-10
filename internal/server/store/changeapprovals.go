@@ -67,7 +67,9 @@ func ChangeAction(a string) bool {
 		// gaps-p8 (GC6, 0217)
 		ChangeActionRoleGrantAdmin, ChangeActionIntegrationChange,
 		// PRD 1.4 (0491)
-		ChangeActionLabelDowngrade:
+		ChangeActionLabelDowngrade,
+		// PRD Part D 20 (0580): always two-person, no setting
+		ChangeActionEDRResponse:
 		return true
 	}
 	return false

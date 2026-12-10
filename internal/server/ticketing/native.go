@@ -61,7 +61,8 @@ const (
 
 // Native reports whether a kind is a vendor client, which returns a key.
 func Native(kind string) bool {
-	return kind == KindServiceNow || kind == KindJiraCloud || kind == KindJiraDC
+	return kind == KindServiceNow || kind == KindJiraCloud || kind == KindJiraDC ||
+		kind == KindFreshservice || kind == KindZendesk
 }
 
 // ValidKind reports whether the schema accepts a kind.
@@ -145,8 +146,20 @@ func ParseConfig(kind string, raw json.RawMessage) (json.RawMessage, error) {
 			return nil, err
 		}
 		return json.Marshal(c)
+	case KindFreshservice:
+		c, err := freshserviceConfig(raw)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(c)
+	case KindZendesk:
+		c, err := zendeskConfig(raw)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(c)
 	}
-	return nil, fmt.Errorf("kind must be one of webhook, servicenow, jira_cloud, jira_dc")
+	return nil, fmt.Errorf("kind must be one of webhook, servicenow, jira_cloud, jira_dc, freshservice, zendesk")
 }
 
 func serviceNowConfig(raw json.RawMessage) (ServiceNowConfig, error) {
@@ -219,6 +232,10 @@ func Open(ctx context.Context, dest Destination, t Ticket) (Ref, error) {
 		return serviceNowOpen(ctx, dest, t)
 	case KindJiraCloud, KindJiraDC:
 		return jiraOpen(ctx, dest, t)
+	case KindFreshservice:
+		return freshserviceOpen(ctx, dest, t)
+	case KindZendesk:
+		return zendeskOpen(ctx, dest, t)
 	}
 	return Ref{}, fmt.Errorf("ticketing: unknown destination kind %q", dest.Kind)
 }
@@ -237,6 +254,10 @@ func Status(ctx context.Context, dest Destination, refs []Ref) (map[string]State
 		return serviceNowStatus(ctx, dest, refs)
 	case KindJiraCloud, KindJiraDC:
 		return jiraStatus(ctx, dest, refs)
+	case KindFreshservice:
+		return freshserviceStatusRead(ctx, dest, refs)
+	case KindZendesk:
+		return zendeskStatusRead(ctx, dest, refs)
 	}
 	return nil, fmt.Errorf("ticketing: %q destinations have no status to read", dest.Kind)
 }

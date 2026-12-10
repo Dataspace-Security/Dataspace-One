@@ -64,6 +64,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/exceptions"
 	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
 	"github.com/dataspace-security/dssone/internal/server/ingest"
+	"github.com/dataspace-security/dssone/internal/server/integrations"
 	"github.com/dataspace-security/dssone/internal/server/itops"
 	"github.com/dataspace-security/dssone/internal/server/kms"
 	"github.com/dataspace-security/dssone/internal/server/lake"
@@ -1372,6 +1373,15 @@ func run(cfg config, log *slog.Logger) error {
 		connectorWorker := connectors.NewWorker(connectorSvc, "")
 		connectorWorker.Log = log
 		go connectorWorker.Run(ctx)
+	}
+
+	// Connected tools (PRD Part D 20): EDR, hypervisors and the Zabbix
+	// health push. The same address policy again; safe on every replica,
+	// because a connection is claimed by the statement that schedules its
+	// next run. Console-configured, so api/combined only.
+	if r.ServesConsole() {
+		toolSvc := &integrations.Service{DB: db, Sealer: sealer, Reach: siemReach, Log: log}
+		go toolSvc.Run(ctx)
 	}
 
 	// The public status page's probes and its five-minute sampling tick. Safe

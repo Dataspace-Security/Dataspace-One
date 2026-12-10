@@ -25,6 +25,10 @@ func Close(ctx context.Context, dest Destination, ref Ref, note string) (string,
 		return serviceNowClose(ctx, dest, ref, note)
 	case KindJiraCloud, KindJiraDC:
 		return jiraClose(ctx, dest, ref, note)
+	case KindFreshservice:
+		return freshserviceClose(ctx, dest, ref, note)
+	case KindZendesk:
+		return zendeskClose(ctx, dest, ref, note)
 	}
 	return "", fmt.Errorf("ticketing: %q destinations have no record to close", dest.Kind)
 }

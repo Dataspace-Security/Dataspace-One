@@ -48,6 +48,13 @@ type Input struct {
 	EventCount int
 	// PrivilegedUser is set when the actor holds elevated rights.
 	PrivilegedUser bool
+	// EDRRisk is the worst risk a connected EDR (Defender for Endpoint,
+	// CrowdStrike, SentinelOne) reports for the device: low, medium, high or
+	// critical, "" when no EDR knows it. EDRVendor names the EDR for the
+	// reason. A data movement from a machine its EDR thinks is compromised
+	// is more likely to be an attacker's than the user's.
+	EDRRisk   string
+	EDRVendor string
 	// Leaving is set when the actor's exact address is on the workspace's
 	// imported leaving list. A missing list is false, which is unknown, not
 	// "still employed".
@@ -288,6 +295,9 @@ func Score(in Input) Result {
 		factors = append(factors, Factor{"secret_match", 10,
 			"a secret-shaped detector matched"})
 	}
+	if p, reason := edrPoints(in.EDRRisk, in.EDRVendor); p > 0 {
+		factors = append(factors, Factor{"edr_device_risk", p, reason})
+	}
 	if in.OffHours {
 		factors = append(factors, Factor{"off_hours", 5, "outside working hours"})
 	}
@@ -325,6 +335,24 @@ func Score(in Input) Result {
 	sort.SliceStable(factors, func(i, j int) bool { return factors[i].Points > factors[j].Points })
 
 	return Result{Score: total, Band: BandOf(total), Factors: factors}
+}
+
+// edrPoints weighs the device's EDR risk. Modest on purpose: an EDR's high
+// rating on its own should lift an ordinary match a band at most, not
+// make every event from that machine critical, and low risk adds nothing.
+func edrPoints(risk, vendor string) (int, string) {
+	if vendor == "" {
+		vendor = "the EDR"
+	}
+	switch strings.ToLower(risk) {
+	case "critical":
+		return 15, vendor + " rates this device critical risk"
+	case "high":
+		return 10, vendor + " rates this device high risk"
+	case "medium":
+		return 5, vendor + " rates this device medium risk"
+	}
+	return 0, ""
 }
 
 func volumePoints(count int) (int, string) {
