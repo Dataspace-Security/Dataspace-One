@@ -686,14 +686,11 @@ function Queue({
             setFilters({ risk: (v === "__all__" ? "" : v) as QueueRisk })
           }
         >
-          <SelectTrigger
-            size="sm"
-            aria-label="Filter by risk"
-            className={FSEL}
-          >
+          <SelectTrigger size="sm" aria-label="Filter by risk" className={FSEL}>
             <span>Risk</span>
             <b className="font-medium text-foreground">
-              {RISK_CHOICES.find((r) => r.value === filters.risk)?.short ?? "Any"}
+              {RISK_CHOICES.find((r) => r.value === filters.risk)?.short ??
+                "Any"}
             </b>
           </SelectTrigger>
           <SelectContent>

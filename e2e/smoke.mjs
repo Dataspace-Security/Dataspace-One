@@ -626,7 +626,10 @@ async function main() {
     await open("/developers");
     await page.locator("#sa-email").fill(email);
     await page.locator("#sa-name").fill("E2E pipeline");
-    await page.locator("#sa-role").selectOption("analyst");
+    // The role is a shadcn Select (a combobox button with a listbox), not a
+    // native <select>.
+    await page.locator("#sa-role").click();
+    await page.getByRole("option", { name: "Analyst", exact: true }).click();
     await page.locator("#sa-email").locator("xpath=ancestor::form").getByRole("button", { name: "Create" }).click();
     const row = page.locator("tbody tr", { hasText: email }).first();
     await row.waitFor();

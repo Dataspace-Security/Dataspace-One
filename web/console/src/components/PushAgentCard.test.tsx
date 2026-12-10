@@ -68,9 +68,7 @@ describe("PushAgentCard", () => {
     fireEvent.keyDown(screen.getByLabelText("Operating system"), {
       key: "ArrowDown",
     });
-    fireEvent.click(
-      screen.getByRole("option", { name: "Windows (OpenSSH)" }),
-    );
+    fireEvent.click(screen.getByRole("option", { name: "Windows (OpenSSH)" }));
     fireEvent.click(screen.getByRole("button", { name: "Check host key" }));
     await screen.findByText(/SHA256:win/);
     fireEvent.click(

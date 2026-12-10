@@ -146,9 +146,7 @@ describe("the SCIM groups page", () => {
     fireEvent.click(screen.getByRole("button", { name: /New group/ }));
     const role = screen.getByLabelText("Maps members to the built-in role");
     fireEvent.keyDown(role, { key: "ArrowDown" });
-    expect(
-      screen.getAllByRole("option").map((o) => o.textContent),
-    ).toEqual([
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
       "No role — members keep their role",
       "Admin",
       "Analyst",

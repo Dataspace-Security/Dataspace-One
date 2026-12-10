@@ -763,7 +763,9 @@ export function CatalogueCard({ isAdmin, onUnauthenticated }: CardProps) {
                         void act(() =>
                           patchOpsApi.assignApp(
                             a.id,
-                            selected && selected !== "__all__" ? selected : null,
+                            selected && selected !== "__all__"
+                              ? selected
+                              : null,
                             intent,
                           ),
                         );

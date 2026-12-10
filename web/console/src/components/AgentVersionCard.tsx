@@ -653,7 +653,10 @@ function StartUpdate({
             setAsking(false);
           }}
         >
-          <SelectTrigger aria-label="Agent version" className="w-fit min-w-[120px]">
+          <SelectTrigger
+            aria-label="Agent version"
+            className="w-fit min-w-[120px]"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

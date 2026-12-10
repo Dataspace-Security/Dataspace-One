@@ -1765,16 +1765,18 @@ function RuleForm({
             <FieldLabel htmlFor="dc-class">Class</FieldLabel>
             <Select
               value={form.cls}
-              onValueChange={(v) =>
-                set("cls", v as DeviceRuleForm["cls"])
-              }
+              onValueChange={(v) => set("cls", v as DeviceRuleForm["cls"])}
             >
               <SelectTrigger id="dc-class" className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 {CLASSES.map((c) => (
-                  <SelectItem key={c.value} value={c.value} disabled={!c.available}>
+                  <SelectItem
+                    key={c.value}
+                    value={c.value}
+                    disabled={!c.available}
+                  >
                     {c.label}
                     {c.available ? "" : " (not seen yet)"}
                   </SelectItem>
@@ -1947,7 +1949,9 @@ function RuleForm({
             <SelectContent>
               <SelectItem value="__none__">Choose a computer</SelectItem>
               {form.device && !devices.some((d) => d.ID === form.device) ? (
-                <SelectItem value={form.device}>A computer not in the fleet</SelectItem>
+                <SelectItem value={form.device}>
+                  A computer not in the fleet
+                </SelectItem>
               ) : null}
               {[...devices]
                 .sort((a, b) =>

@@ -320,22 +320,26 @@ function ClusterEditor({
               onValueChange={(v) =>
                 setChecks(
                   checks.map((x, j) =>
-                    j === i
-                      ? { ...x, type: v as HealthCheck["type"] }
-                      : x,
+                    j === i ? { ...x, type: v as HealthCheck["type"] } : x,
                   ),
                 )
               }
             >
-              <SelectTrigger aria-label={`Check ${i + 1} type`} size="sm" className="w-auto">
+              <SelectTrigger
+                aria-label={`Check ${i + 1} type`}
+                size="sm"
+                className="w-auto"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {(Object.keys(CHECK_LABEL) as HealthCheck["type"][]).map((t) => (
-                  <SelectItem key={t} value={t}>
-                    {CHECK_LABEL[t]}
-                  </SelectItem>
-                ))}
+                {(Object.keys(CHECK_LABEL) as HealthCheck["type"][]).map(
+                  (t) => (
+                    <SelectItem key={t} value={t}>
+                      {CHECK_LABEL[t]}
+                    </SelectItem>
+                  ),
+                )}
               </SelectContent>
             </Select>
             <input

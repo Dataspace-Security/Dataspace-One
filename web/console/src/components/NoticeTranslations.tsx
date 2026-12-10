@@ -104,7 +104,11 @@ export function NoticeTranslations({ canEdit }: { canEdit: boolean }) {
             setNote(undefined);
           }}
         >
-          <SelectTrigger id="notice-lang" size="sm" className="w-fit min-w-[160px]">
+          <SelectTrigger
+            id="notice-lang"
+            size="sm"
+            className="w-fit min-w-[160px]"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

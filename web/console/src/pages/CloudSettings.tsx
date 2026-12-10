@@ -101,9 +101,7 @@ export function CloudSettings({
             Source
             <Select
               value={kind}
-              onValueChange={(v) =>
-                setKind(v as "database" | "kubernetes")
-              }
+              onValueChange={(v) => setKind(v as "database" | "kubernetes")}
             >
               <SelectTrigger className="mt-1 w-full">
                 <SelectValue />

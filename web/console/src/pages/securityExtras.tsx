@@ -447,10 +447,7 @@ export function CertificatesGroup({
                     value={String(pol.rotate_every_days)}
                     disabled={busy}
                     onValueChange={(v) =>
-                      void setSchedule(
-                        true,
-                        Number(v) as 30 | 90 | 180 | 365,
-                      )
+                      void setSchedule(true, Number(v) as 30 | 90 | 180 | 365)
                     }
                   >
                     <SelectTrigger

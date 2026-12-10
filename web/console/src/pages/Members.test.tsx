@@ -173,9 +173,9 @@ describe("the Members page", () => {
     // pill; the other owner's is a select another owner may change.
     expect(screen.getByLabelText("Role: Owner")).toBeTruthy();
     const selects = screen.getAllByLabelText("Role");
-    expect(selects.filter((s) => s.textContent?.includes("Owner"))).toHaveLength(
-      1,
-    );
+    expect(
+      selects.filter((s) => s.textContent?.includes("Owner")),
+    ).toHaveLength(1);
     expect(screen.getByText("SSO")).toBeTruthy();
     expect(screen.getAllByText("Email code").length).toBeGreaterThan(0);
     expect(screen.queryByText(/password/i)).toBeNull();

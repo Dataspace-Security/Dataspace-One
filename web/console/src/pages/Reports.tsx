@@ -318,10 +318,7 @@ function ShareForm({
             ))}
           </SelectContent>
         </Select>
-        <Select
-          value={String(days)}
-          onValueChange={(v) => setDays(Number(v))}
-        >
+        <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
           <SelectTrigger aria-label="Link lasts" size="sm">
             <SelectValue />
           </SelectTrigger>

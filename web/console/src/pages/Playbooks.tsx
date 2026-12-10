@@ -897,9 +897,7 @@ function PlaybookForm({
             <div className="flex flex-wrap items-center gap-2">
               <Select
                 value={s.type}
-                onValueChange={(v) =>
-                  setStep(i, blankStep(v as StepType))
-                }
+                onValueChange={(v) => setStep(i, blankStep(v as StepType))}
               >
                 <SelectTrigger aria-label={`Step ${i + 1} type`} size="sm">
                   <SelectValue />
@@ -986,11 +984,7 @@ function StepTarget({
       value={value || "__none__"}
       onValueChange={(v) => set(v === "__none__" ? "" : v)}
     >
-      <SelectTrigger
-        className="min-w-0 flex-1"
-        size="sm"
-        aria-label={label}
-      >
+      <SelectTrigger className="min-w-0 flex-1" size="sm" aria-label={label}>
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

@@ -704,11 +704,11 @@ function Account({
                 </SelectTrigger>
               </Hint>
               <SelectContent>
-                  {SUSPEND_REASONS.map((r) => (
-                    <SelectItem key={r.value} value={r.value}>
-                      {r.label}
-                    </SelectItem>
-                  ))}
+                {SUSPEND_REASONS.map((r) => (
+                  <SelectItem key={r.value} value={r.value}>
+                    {r.label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>

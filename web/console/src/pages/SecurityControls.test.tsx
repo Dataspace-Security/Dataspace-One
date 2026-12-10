@@ -316,9 +316,9 @@ describe("Security controls", () => {
     page("admin");
     fireEvent.click(await screen.findByText("Get a code…"));
     await waitFor(() =>
-      expect(
-        screen.getByLabelText("Device").hasAttribute("disabled"),
-      ).toBe(false),
+      expect(screen.getByLabelText("Device").hasAttribute("disabled")).toBe(
+        false,
+      ),
     );
     fireEvent.keyDown(screen.getByLabelText("Device"), { key: "ArrowDown" });
     fireEvent.click(await screen.findByRole("option", { name: "fin-lt-07" }));
@@ -368,9 +368,9 @@ describe("Security controls", () => {
     page("admin");
     fireEvent.click(await screen.findByText("Get a code…"));
     await waitFor(() =>
-      expect(
-        screen.getByLabelText("Device").hasAttribute("disabled"),
-      ).toBe(false),
+      expect(screen.getByLabelText("Device").hasAttribute("disabled")).toBe(
+        false,
+      ),
     );
     fireEvent.keyDown(screen.getByLabelText("Device"), { key: "ArrowDown" });
     await screen.findByRole("option", { name: "fin-lt-07" });
@@ -434,9 +434,9 @@ describe("the uninstall-code dialog", () => {
     page("admin");
     fireEvent.click(await screen.findByText("Get a code…"));
     await waitFor(() =>
-      expect(
-        screen.getByLabelText("Device").hasAttribute("disabled"),
-      ).toBe(false),
+      expect(screen.getByLabelText("Device").hasAttribute("disabled")).toBe(
+        false,
+      ),
     );
     fireEvent.keyDown(screen.getByLabelText("Device"), { key: "ArrowDown" });
     fireEvent.click(await screen.findByRole("option", { name: "alpha-lt" }));
@@ -463,9 +463,9 @@ describe("the uninstall-code dialog", () => {
     page("admin");
     fireEvent.click(await screen.findByText("Get a code…"));
     await waitFor(() =>
-      expect(
-        screen.getByLabelText("Device").hasAttribute("disabled"),
-      ).toBe(false),
+      expect(screen.getByLabelText("Device").hasAttribute("disabled")).toBe(
+        false,
+      ),
     );
     fireEvent.keyDown(screen.getByLabelText("Device"), { key: "ArrowDown" });
     fireEvent.click(await screen.findByRole("option", { name: "fin-lt-07" }));

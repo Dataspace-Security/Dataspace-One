@@ -213,10 +213,7 @@ export function ResolveButtons({
       <div className="inbox-fp-detail">
         <label className="flex flex-col gap-1">
           <span className="muted">If false positive, what misfired</span>
-          <Select
-            value={cause}
-            onValueChange={(v) => setCause(v as FPCause)}
-          >
+          <Select value={cause} onValueChange={(v) => setCause(v as FPCause)}>
             <SelectTrigger size="sm" className="w-fit min-w-[180px]">
               <SelectValue />
             </SelectTrigger>
@@ -845,10 +842,7 @@ export function TuningView({
     <div className="inbox-tuning">
       <div className="filters">
         <span className="muted">From cases closed in the last</span>
-        <Select
-          value={String(days)}
-          onValueChange={(v) => setDays(Number(v))}
-        >
+        <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
           <SelectTrigger
             size="sm"
             aria-label="Window"

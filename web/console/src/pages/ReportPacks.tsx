@@ -2249,7 +2249,9 @@ function Schedules({
                     <SelectItem value="link" disabled={!linkReady}>
                       Email a link that expires after {linkDays ?? 7} days
                     </SelectItem>
-                    <SelectItem value="download">Save for download only</SelectItem>
+                    <SelectItem value="download">
+                      Save for download only
+                    </SelectItem>
                   </SelectContent>
                 </Select>
               </div>
