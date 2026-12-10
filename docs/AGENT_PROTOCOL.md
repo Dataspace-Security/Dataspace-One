@@ -857,6 +857,28 @@ validity window (`issued_at` at most 5 minutes ahead), at most 8 keys are added,
 pinned afterwards, and at least one key remains. The device persists the new keys and sequence
 before using them. A refused document leaves the keys unchanged and the sync continues.
 
+#### Patch signing key bootstrap
+
+A device that enrolled while the patch control plane was off pins no patch key, so it can
+never verify a rotation. Such a device sends `no_patch_keys: true` on its sync; the response
+then may carry `key_bootstrap`: a `SignedPatchKeyBootstrap` (`doc`, `signature`). `doc` is the
+exact JSON the server signed: `v` (1), `purpose` (`"patch-key-bootstrap"`), `tenant_id`,
+`device_id`, `seq` (the rotation sequence the keys already reflect), `issued_at` and `keys`
+(raw 32-byte Ed25519 keys, the same set enrollment would deliver now). The signature is by the
+tenant's **policy-bundle** signing key, the one the device pinned at enrollment, Ed25519 over
+`dssone-patch-key-bootstrap-v1\x00` followed by `doc`. The server signs it with the tenant's
+active bundle key and sends none when the tenant has no such key; `key_rotations` in the same
+response then start after the bootstrap's `seq`.
+
+The device applies it only while it pins **no** patch key (once any is pinned, a bootstrap is
+refused and only rotations change the set), and only if: the signature verifies under its
+pinned bundle key; `tenant_id` and `device_id` are its own (from its certificate and
+identity); `issued_at` is no more than 24 hours old and at most 5 minutes ahead; `seq` is not
+below its own `patch_key_seq`; and there are 1 to 16 well-formed keys. It persists the keys and
+adopts `seq` as `patch_key_seq` before using them, and applies the bootstrap before any rotation
+or ticket in the same response. Older servers ignore `no_patch_keys`; older agents never send
+it and are never sent a bootstrap.
+
 An administrator can ask staged devices to install now (`POST
 /api/v1/patch/deployments/{id}/install`). That queues an `install_staged` command only for
 targets already in `staged` or `deferred`; it never installs anything that is not staged.
