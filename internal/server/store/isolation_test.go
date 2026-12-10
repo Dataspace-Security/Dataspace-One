@@ -148,6 +148,9 @@ var tenantScopedTables = []string{
 	// flag overrides, background jobs, consented support bundles and the
 	// release channel.
 	"idempotency_keys", "tenant_feature_flags", "background_jobs", "support_bundles", "tenant_release_settings",
+	// Infrastructure patching: advisories, clusters, network devices and
+	// hypervisor managers, their configuration backups, changes (0600).
+	"infra_advisories", "infra_clusters", "infra_targets", "infra_config_backups", "infra_changes",
 	// The owner's vendor support access grant (0127).
 	"tenant_support_access",
 	// The per-workspace counts and audit mark of the mail add-in backfill (0131).
