@@ -682,10 +682,13 @@ func TestEventStreamDeliversAtLeastOnceByPullAndPush(t *testing.T) {
 	}
 	var recs []any
 	var next string
-	deadline := time.Now().Add(5 * time.Second)
-	for len(recs) == 0 && time.Now().Before(deadline) {
+	// The stream reads only below the oldest transaction still open, so the
+	// org unit's audit row can lag the earlier ones by a moment: read until it
+	// is there rather than taking the first non-empty page.
+	deadline := time.Now().Add(10 * time.Second)
+	for !strings.Contains(fmt.Sprint(recs), "org_unit.create") && time.Now().Before(deadline) {
 		recs, next = read()
-		if len(recs) == 0 {
+		if !strings.Contains(fmt.Sprint(recs), "org_unit.create") {
 			time.Sleep(100 * time.Millisecond)
 		}
 	}

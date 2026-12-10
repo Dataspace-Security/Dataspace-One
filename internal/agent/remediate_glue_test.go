@@ -95,7 +95,7 @@ func writeFile(t *testing.T, p, body string) {
 	}
 }
 
-func resultOf(t *testing.T, res protocol.CommandResult) protocol.RemediateResult {
+func remediateResultOf(t *testing.T, res protocol.CommandResult) protocol.RemediateResult {
 	t.Helper()
 	if res.Error != "" {
 		t.Fatalf("command failed: %s", res.Error)
@@ -116,7 +116,7 @@ func TestRemediateMoveAndRestore(t *testing.T) {
 	secure := filepath.Join(dir, "secure")
 	writeFile(t, src, "aadhaar,pan\n")
 
-	out := resultOf(t, rig.r.answer(rig.command(t, protocol.RemediationGrant{
+	out := remediateResultOf(t, rig.r.answer(rig.command(t, protocol.RemediationGrant{
 		Action: protocol.RemediateMove, Path: src, DestDir: secure,
 	}, rig.priv)))
 	if out.Path != filepath.Join(secure, "customers.csv") || out.ActionID != "act-1" || out.SHA256 == "" {
@@ -134,7 +134,7 @@ func TestRemediateMoveAndRestore(t *testing.T) {
 
 	// A second file of the same name does not overwrite the first.
 	writeFile(t, src, "second")
-	out2 := resultOf(t, rig.r.answer(rig.command(t, protocol.RemediationGrant{
+	out2 := remediateResultOf(t, rig.r.answer(rig.command(t, protocol.RemediationGrant{
 		Action: protocol.RemediateMove, Path: src, DestDir: secure, ActionID: "act-2",
 	}, rig.priv)))
 	if out2.Path != filepath.Join(secure, "customers (2).csv") {
@@ -151,7 +151,7 @@ func TestRemediateMoveAndRestore(t *testing.T) {
 	}, rig.priv)); res.Error == "" || !strings.Contains(res.Error, "not in the secure folder") {
 		t.Fatalf("restore from outside = %+v", res)
 	}
-	back := resultOf(t, rig.r.answer(rig.command(t, protocol.RemediationGrant{
+	back := remediateResultOf(t, rig.r.answer(rig.command(t, protocol.RemediationGrant{
 		Action: protocol.RemediateRestoreMove, Path: out.Path, RestoreTo: src, DestDir: secure,
 	}, rig.priv)))
 	if back.Path != src {
@@ -205,7 +205,7 @@ func TestRemediateDeleteNeedsTheApprovalInTheSignedGrant(t *testing.T) {
 		t.Fatalf("perform without approval = %v", err)
 	}
 
-	out := resultOf(t, rig.r.answer(rig.command(t, protocol.RemediationGrant{
+	out := remediateResultOf(t, rig.r.answer(rig.command(t, protocol.RemediationGrant{
 		Action: protocol.RemediateDelete, Path: p, ApprovalID: "6c1d0000-0000-4000-8000-00000000abcd",
 	}, rig.priv)))
 	if out.SHA256 == "" {
@@ -249,7 +249,7 @@ func TestRemediateEncryptAndQuarantine(t *testing.T) {
 	p := filepath.Join(dir, "card-dump.txt")
 	writeFile(t, p, "4111")
 
-	out := resultOf(t, rig.r.answer(rig.command(t, protocol.RemediationGrant{Action: protocol.RemediateEncrypt, Path: p}, rig.priv)))
+	out := remediateResultOf(t, rig.r.answer(rig.command(t, protocol.RemediationGrant{Action: protocol.RemediateEncrypt, Path: p}, rig.priv)))
 	if out.Path != p+".dssenc" || len(rig.enc) != 1 {
 		t.Fatalf("encrypt = %+v %v", out, rig.enc)
 	}
@@ -262,14 +262,14 @@ func TestRemediateEncryptAndQuarantine(t *testing.T) {
 		}
 	}
 
-	q := resultOf(t, rig.r.answer(rig.command(t, protocol.RemediationGrant{Action: protocol.RemediateQuarantine, Path: p}, rig.priv)))
+	q := remediateResultOf(t, rig.r.answer(rig.command(t, protocol.RemediationGrant{Action: protocol.RemediateQuarantine, Path: p}, rig.priv)))
 	if q.QuarantineID == "" || len(rig.vault.quarantined) != 1 {
 		t.Fatalf("quarantine = %+v", q)
 	}
 	if _, err := os.Stat(p + quarantine.NoteSuffix); err != nil {
 		t.Fatalf("no quarantine note: %v", err)
 	}
-	back := resultOf(t, rig.r.answer(rig.command(t, protocol.RemediationGrant{
+	back := remediateResultOf(t, rig.r.answer(rig.command(t, protocol.RemediationGrant{
 		Action: protocol.RemediateRestoreQuarantine, Path: p, RestoreTo: p, QuarantineID: q.QuarantineID,
 	}, rig.priv)))
 	if back.Path != "/restored/here" || len(rig.vault.released) != 1 {
