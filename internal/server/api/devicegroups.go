@@ -268,3 +268,87 @@ func (s *Server) handleGroupFields(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(out, func(i, j int) bool { return out[i].Label < out[j].Label })
 	writeJSON(w, r, http.StatusOK, map[string]any{"fields": out})
 }
+
+type renameDeviceGroupRequest struct {
+	Name string `json:"name"`
+}
+
+// handleRenameDeviceGroup renames a group. Admin-only, like creating one.
+// Everything that names a group does so by id, so a rename changes no
+// scope.
+func (s *Server) handleRenameDeviceGroup(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed group id")
+		return
+	}
+	var req renameDeviceGroupRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	name := strings.TrimSpace(req.Name)
+	if name == "" {
+		writeError(w, r, http.StatusBadRequest, "a name is required")
+		return
+	}
+	if len(name) > deviceGroupNameMax {
+		writeError(w, r, http.StatusBadRequest, "the name is too long")
+		return
+	}
+	before, g, err := s.db.RenameDeviceGroup(r.Context(), p.TenantID, id, name)
+	switch {
+	case errors.Is(err, store.ErrDeviceGroupNotFound):
+		writeError(w, r, http.StatusNotFound, "no such device group")
+		return
+	case errors.Is(err, store.ErrDeviceGroupExists):
+		writeError(w, r, http.StatusConflict, "a device group with that name already exists")
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+	if before != g.Name {
+		s.auditOn(r, p, "device_group.rename", "device_group", g.ID.String(),
+			map[string]any{"before": before, "after": g.Name})
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"group": g})
+}
+
+// handleDeleteDeviceGroup deletes a group nothing else names. Its devices
+// become ungrouped and run the tenant-wide bundle. A group a policy, a
+// watched path, a baseline, a playbook, a maintenance window, a watchlist
+// entry or a live enrollment token still names is refused with 409 and a
+// list of those, so deleting it never silently changes what they apply to.
+func (s *Server) handleDeleteDeviceGroup(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed group id")
+		return
+	}
+	g, err := s.db.DeleteDeviceGroup(r.Context(), p.TenantID, id)
+	var inUse *store.DeviceGroupInUseError
+	switch {
+	case errors.Is(err, store.ErrDeviceGroupNotFound):
+		writeError(w, r, http.StatusNotFound, "no such device group")
+		return
+	case errors.As(err, &inUse):
+		writeError(w, r, http.StatusConflict, "this group is still used by "+strings.Join(inUse.Uses, "; ")+
+			". Remove the group from each of them first.")
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "device_group.delete", "device_group", g.ID.String(),
+		map[string]any{"name": g.Name, "kind": g.Kind, "devices_ungrouped": g.Members})
+	w.WriteHeader(http.StatusNoContent)
+}

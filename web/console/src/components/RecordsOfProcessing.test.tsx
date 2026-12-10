@@ -7,7 +7,7 @@ vi.mock("../lib/privacy", () => ({
 }));
 
 import { privacyApi } from "../lib/privacy";
-import { RecordsOfProcessing } from "./RecordsOfProcessing";
+import { RecordsOfProcessing, evidenceText } from "./RecordsOfProcessing";
 
 afterEach(() => {
   cleanup();
@@ -57,7 +57,11 @@ describe("Records of processing", () => {
     render(<RecordsOfProcessing />);
 
     expect(await screen.findByText("Email, USB")).toBeTruthy();
-    expect(screen.getByText("hash: 2 policies")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "2 policies keep only a fingerprint (hash) of the content",
+      ),
+    ).toBeTruthy();
     expect(
       screen.getByText("Two different members, shown for 24 hours"),
     ).toBeTruthy();
@@ -71,5 +75,15 @@ describe("Records of processing", () => {
       (screen.getByRole("button", { name: "Export JSON" }) as HTMLButtonElement)
         .disabled,
     ).toBe(false);
+  });
+});
+
+describe("evidenceText", () => {
+  it("words each evidence mode as a sentence, not a raw key", () => {
+    expect(evidenceText({ none: 1 })).toBe("1 policy keeps no evidence");
+    expect(evidenceText({ none: 1, redacted: 3 })).toBe(
+      "1 policy keeps no evidence; 3 policies keep masked match values",
+    );
+    expect(evidenceText({})).toBe("None");
   });
 });

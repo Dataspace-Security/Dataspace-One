@@ -154,6 +154,11 @@ export function ReportBuilder({
 
   if (!ds) return <Notice tone="warning">No datasets are available.</Notice>;
 
+  // Columns is hidden while the report groups or summarises, so the steps
+  // after it are numbered by what is on screen (1, 2, 3, 4), not 1, 3, 4, 5.
+  const showColumns = groupBy.length === 0 && aggs.length === 0;
+  const stepNo = (n: number) => (showColumns || n < 2 ? n : n - 1);
+
   return (
     <div className="space-y-5">
       <section className="space-y-2" aria-label="Dataset">
@@ -178,9 +183,9 @@ export function ReportBuilder({
         </p>
       </section>
 
-      {groupBy.length === 0 && aggs.length === 0 && (
+      {showColumns && (
         <section className="space-y-2" aria-label="Columns">
-          <h3 className="text-sm font-semibold">2. Columns</h3>
+          <h3 className="text-sm font-semibold">{stepNo(2)}. Columns</h3>
           <div className="flex flex-wrap gap-x-4 gap-y-1">
             {ds.columns.map((c) => (
               <label
@@ -206,7 +211,7 @@ export function ReportBuilder({
       )}
 
       <section className="space-y-2" aria-label="Filters">
-        <h3 className="text-sm font-semibold">3. Filters</h3>
+        <h3 className="text-sm font-semibold">{stepNo(3)}. Filters</h3>
         {filters.map((f, i) => {
           const col = ds.columns.find((c) => c.id === f.column);
           const ops = col ? (catalog.operators[col.type] ?? []) : [];
@@ -301,7 +306,9 @@ export function ReportBuilder({
       </section>
 
       <section className="space-y-2" aria-label="Grouping">
-        <h3 className="text-sm font-semibold">4. Group and summarise</h3>
+        <h3 className="text-sm font-semibold">
+          {stepNo(4)}. Group and summarise
+        </h3>
         <div className="flex flex-wrap gap-x-4 gap-y-1">
           {ds.columns.map((c) => (
             <label key={c.id} className="flex items-center gap-1.5 text-[13px]">
@@ -396,7 +403,7 @@ export function ReportBuilder({
       </section>
 
       <section className="space-y-2" aria-label="Chart">
-        <h3 className="text-sm font-semibold">5. Chart</h3>
+        <h3 className="text-sm font-semibold">{stepNo(5)}. Chart</h3>
         <select
           aria-label="Chart type"
           className={selectClass}

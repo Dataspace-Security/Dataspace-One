@@ -3804,6 +3804,15 @@ export const api = {
     request<{ fields: { name: string; label: string }[] }>(
       "/api/v1/device-groups/fields",
     ),
+  renameDeviceGroup: (id: string, name: string) =>
+    request<{ group: DeviceGroup }>(
+      `/api/v1/device-groups/${encodeURIComponent(id)}`,
+      { method: "PUT", body: JSON.stringify({ name }) },
+    ),
+  deleteDeviceGroup: (id: string) =>
+    request<void>(`/api/v1/device-groups/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
   evaluateGroups: () =>
     request<{ devices_moved: number }>("/api/v1/device-groups/evaluate", {
       method: "POST",

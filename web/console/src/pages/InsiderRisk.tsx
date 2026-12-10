@@ -335,8 +335,13 @@ export function Timeline({
   const [entries, setEntries] = useState<TimelineEntry[]>();
   const [notice, setNotice] = useState<string>();
   const [error, setError] = useState<string>();
+  // A timeline is always of someone or something: with nothing named there
+  // is nothing to ask the server for.
+  const named =
+    mode === "file" ? !!(sha256 || incident) : !!(incident || anomaly);
 
   useEffect(() => {
+    if (!named) return;
     const done = (t: string, e: TimelineEntry[], n: string) => {
       setTitle(t);
       setEntries(e);
@@ -371,7 +376,32 @@ export function Timeline({
         )
         .catch(fail);
     }
-  }, [mode, incident, anomaly, sha256, onUnauthenticated]);
+  }, [named, mode, incident, anomaly, sha256, onUnauthenticated]);
+
+  if (!named) {
+    return (
+      <div className="grid gap-4">
+        <PageHead
+          title={mode === "file" ? "File timeline" : "Person timeline"}
+        />
+        <p
+          className="text-sm text-foreground-secondary"
+          data-testid="timeline-pick"
+        >
+          Pick what to follow first. Open an{" "}
+          <Link className="underline" to="/incidents">
+            incident
+          </Link>{" "}
+          and choose Person timeline or File timeline, or open a person from an
+          indicator under{" "}
+          <Link className="underline" to="/insider-risk">
+            Insider risk
+          </Link>
+          .
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="grid gap-4">

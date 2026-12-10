@@ -97,9 +97,13 @@ describe("justification reasons", () => {
 
   it("checks reasons only on a justify rule, on What happens", () => {
     const bad = ["Same", "same"];
-    expect(
-      problemsOnStep(usbRule({ verdict: "justify", reasons: bad }), "then"),
-    ).toHaveLength(1);
+    const onThen = problemsOnStep(
+      usbRule({ verdict: "justify", reasons: bad }),
+      "then",
+    );
+    // The reasons, and (on USB) that Justify cannot be asked there at all.
+    expect(onThen).toHaveLength(2);
+    expect(onThen.some((m) => /only on the Browser upload/.test(m))).toBe(true);
     expect(stepProblems(usbRule({ verdict: "block", reasons: bad }))).toEqual(
       [],
     );

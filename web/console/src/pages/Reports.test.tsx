@@ -300,6 +300,46 @@ describe("Reports page", () => {
     expect(input.spec?.dataset).toBe("incidents");
   });
 
+  it("numbers the builder's steps by what is shown when Columns is hidden", async () => {
+    m.catalog.mockResolvedValue(catalog(true));
+    m.saved.mockResolvedValue([]);
+    renderPage();
+    fireEvent.click(await screen.findByRole("tab", { name: "Custom report" }));
+    const headings = () =>
+      screen
+        .getAllByRole("heading", { level: 3 })
+        .map((h) => h.textContent)
+        .filter((t) => /^\d\./.test(t ?? ""));
+    expect(headings()).toEqual([
+      "1. Dataset",
+      "2. Columns",
+      "3. Filters",
+      "4. Group and summarise",
+      "5. Chart",
+    ]);
+    fireEvent.click(screen.getByLabelText("Group by Severity"));
+    expect(headings()).toEqual([
+      "1. Dataset",
+      "2. Filters",
+      "3. Group and summarise",
+      "4. Chart",
+    ]);
+  });
+
+  it("deletes a saved report only on the confirming second click", async () => {
+    m.catalog.mockResolvedValue(catalog(true));
+    m.saved.mockResolvedValue([savedReport({})]);
+    m.remove.mockResolvedValue(undefined as never);
+    renderPage();
+    fireEvent.click(await screen.findByRole("tab", { name: "Saved reports" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Delete Board posture" }),
+    );
+    expect(m.remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
+    await waitFor(() => expect(m.remove).toHaveBeenCalled());
+  });
+
   it("shares and schedules saved reports only for owners and admins", async () => {
     m.catalog.mockResolvedValue(catalog(false));
     m.saved.mockResolvedValue([savedReport({ owner_id: "someone-else" })]);

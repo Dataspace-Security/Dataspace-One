@@ -337,6 +337,18 @@ func (w *Workflows) SetEnabled(ctx context.Context, tenantID uuid.UUID, actor Wo
 	}))
 }
 
+// Delete removes a workflow and everything recorded under it but the audit
+// trail. store.ErrWorkflowBusy while one of its runs is unfinished.
+func (w *Workflows) Delete(ctx context.Context, tenantID uuid.UUID, actor WorkflowActor, id uuid.UUID) (store.Workflow, error) {
+	cur, err := w.db.GetWorkflow(ctx, tenantID, id)
+	if err != nil {
+		return store.Workflow{}, err
+	}
+	return w.db.DeleteWorkflow(ctx, tenantID, id, actor.audit("workflow.delete", map[string]any{
+		"name": cur.Name, "version": cur.CurrentVersion, "enabled": cur.Enabled,
+	}))
+}
+
 // Definition reads a saved version's definition. A version row is trusted
 // only so far: every action must still be in the catalogue.
 func (w *Workflows) Definition(v store.WorkflowVersion) (Definition, error) {

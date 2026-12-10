@@ -248,6 +248,7 @@ export const workflowsApi = {
       wf(id) + (on ? "/enable" : "/disable"),
       json({}),
     ).then((r) => r.workflow),
+  remove: (id: string) => request<void>(wf(id), { method: "DELETE" }),
   dryRun: (id: string, fields: Record<string, unknown>, version = 0) =>
     request<Preview>(wf(id) + "/dry-run", json({ version, fields })),
   runNow: (id: string, fields: Record<string, unknown>) =>

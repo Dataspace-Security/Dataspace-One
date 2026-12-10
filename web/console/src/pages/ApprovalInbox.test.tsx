@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
   fireEvent,
@@ -31,6 +31,18 @@ vi.mock("../lib/approvalFlow", async () => {
   };
 });
 
+vi.mock("../lib/dlpFollowUp", async () => {
+  const actual =
+    await vi.importActual<typeof import("../lib/dlpFollowUp")>(
+      "../lib/dlpFollowUp",
+    );
+  return {
+    ...actual,
+    serviceRequestsApi: { ...actual.serviceRequestsApi, queue: vi.fn() },
+  };
+});
+
+import { serviceRequestsApi } from "../lib/dlpFollowUp";
 import {
   approvalFlowApi,
   policySummary,
@@ -91,6 +103,10 @@ const req = (c: Partial<FlowRequest> = {}): FlowRequest => ({
   overdue: false,
   decide_at: "/approval-inbox",
   ...c,
+});
+
+beforeEach(() => {
+  vi.mocked(serviceRequestsApi.queue).mockResolvedValue({ requests: [] });
 });
 
 afterEach(() => {
@@ -177,6 +193,54 @@ describe("Approvals inbox", () => {
       /Security/,
     );
     expect(m.inbox).toHaveBeenCalledWith("pending");
+  });
+
+  it("lists self-service portal requests too, opening their own queue", async () => {
+    m.inbox.mockResolvedValue([]);
+    vi.mocked(serviceRequestsApi.queue).mockResolvedValue({
+      requests: [
+        {
+          id: "sr-1",
+          kind: "usb_access",
+          requester_email: "dev@alpha.example",
+          subject: "USB for the field laptop",
+          justification: "Site survey photos",
+          language: "en",
+          status: "pending",
+          created_at: new Date().toISOString(),
+        },
+      ],
+    });
+    render(
+      <MemoryRouter>
+        <ApprovalInbox
+          session={session("admin")}
+          onUnauthenticated={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    const table = await screen.findByRole("region", { name: "Requests" });
+    expect(
+      await within(table).findByText("USB for the field laptop"),
+    ).toBeTruthy();
+    expect(within(table).getByText("Self-service: USB access")).toBeTruthy();
+    expect(
+      within(table).getByRole("link", { name: "Open" }).getAttribute("href"),
+    ).toBe("/service-requests");
+    expect(serviceRequestsApi.queue).toHaveBeenCalledWith("pending");
+
+    // Rejected in the inbox is denied in the self-service queue; an
+    // emergency approval has no self-service counterpart.
+    fireEvent.click(screen.getByRole("tab", { name: "Rejected" }));
+    await waitFor(() =>
+      expect(serviceRequestsApi.queue).toHaveBeenLastCalledWith("denied"),
+    );
+    vi.mocked(serviceRequestsApi.queue).mockClear();
+    fireEvent.click(screen.getByRole("tab", { name: "Emergency" }));
+    await waitFor(() =>
+      expect(m.inbox).toHaveBeenLastCalledWith("emergency_approved"),
+    );
+    expect(serviceRequestsApi.queue).not.toHaveBeenCalled();
   });
 
   it("approves a native request it waits on, and rejects only with a note", async () => {

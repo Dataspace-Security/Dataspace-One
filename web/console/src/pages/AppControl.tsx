@@ -7,7 +7,7 @@ import {
   type AppRuleMatch,
 } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
-import { Notice } from "../components/ui";
+import { ConfirmButton, Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
 
 const MATCH_LABEL: Record<AppRuleMatch, string> = {
@@ -166,13 +166,13 @@ function Rules({ canEdit, onUnauthenticated }: Props) {
                 <td>{r.created_by}</td>
                 {canEdit && (
                   <td className="text-right">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      onClick={() => void run(() => api.deleteAppRule(r.id))}
-                    >
-                      Remove
-                    </Button>
+                    <ConfirmButton
+                      label="Remove"
+                      armedLabel="Confirm remove"
+                      ariaLabel={`Remove the ${r.action === "allow" ? "allow" : "block"} rule for ${r.value}`}
+                      danger
+                      onConfirm={() => void run(() => api.deleteAppRule(r.id))}
+                    />
                   </td>
                 )}
               </tr>

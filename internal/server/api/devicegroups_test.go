@@ -1,10 +1,14 @@
 package api_test
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/google/uuid"
 )
 
 // Device groups scope an enrollment token, and a policy bundle, to less than
@@ -199,5 +203,99 @@ func TestADeviceGroupCanScopeABundlePublish(t *testing.T) {
 	if body.Bundles[0].DeviceGroupID == nil || *body.Bundles[0].DeviceGroupID != groupID {
 		t.Errorf("published bundle's device_group_id = %v, want %v",
 			body.Bundles[0].DeviceGroupID, groupID)
+	}
+}
+
+// A group could be created but never renamed or deleted.
+
+func TestRenamingADeviceGroup(t *testing.T) {
+	f := newFixture(t)
+	id, _ := createGroup(t, f, "token-a", "branch-laptops")["ID"].(string)
+	createGroup(t, f, "token-a", "head-office")
+
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/device-groups/"+id, "token-a-analyst",
+		map[string]any{"name": "x"}); rec.Code != http.StatusForbidden {
+		t.Errorf("analyst rename = %d, want 403", rec.Code)
+	}
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/device-groups/"+id, "token-a",
+		map[string]any{"name": "  "}); rec.Code != http.StatusBadRequest {
+		t.Errorf("empty name = %d, want 400", rec.Code)
+	}
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/device-groups/"+id, "token-a",
+		map[string]any{"name": "head-office"}); rec.Code != http.StatusConflict {
+		t.Errorf("a taken name = %d, want 409", rec.Code)
+	}
+	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/device-groups/"+id, "token-b",
+		map[string]any{"name": "theirs"}); rec.Code != http.StatusNotFound {
+		t.Errorf("another tenant's rename = %d, want 404", rec.Code)
+	}
+	rec := f.sendJSON(t, http.MethodPut, "/api/v1/device-groups/"+id, "token-a",
+		map[string]any{"name": "Branch laptops"})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("rename = %d %s", rec.Code, rec.Body)
+	}
+	if g, _ := decode(t, rec.Body)["group"].(map[string]any); g["Name"] != "Branch laptops" {
+		t.Errorf("renamed group = %v", g)
+	}
+	detail := f.lastAuditDetail(t, "device_group.rename")
+	if detail["before"] != "branch-laptops" || detail["after"] != "Branch laptops" {
+		t.Errorf("audit detail = %v", detail)
+	}
+}
+
+func TestDeletingADeviceGroup(t *testing.T) {
+	f := newFixture(t)
+	id, _ := createGroup(t, f, "token-a", "branch-laptops")["ID"].(string)
+
+	if rec := f.do(t, http.MethodDelete, "/api/v1/device-groups/"+id, "token-a-analyst"); rec.Code != http.StatusForbidden {
+		t.Errorf("analyst delete = %d, want 403", rec.Code)
+	}
+	if rec := f.do(t, http.MethodDelete, "/api/v1/device-groups/"+id, "token-b"); rec.Code != http.StatusNotFound {
+		t.Errorf("another tenant's delete = %d, want 404", rec.Code)
+	}
+	if rec := f.do(t, http.MethodDelete, "/api/v1/device-groups/"+id, "token-a"); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete = %d %s", rec.Code, rec.Body)
+	}
+	if detail := f.lastAuditDetail(t, "device_group.delete"); detail["name"] != "branch-laptops" {
+		t.Errorf("audit detail = %v", detail)
+	}
+	groups, _ := decode(t, f.do(t, http.MethodGet, "/api/v1/device-groups", "token-a").Body)["groups"].([]any)
+	if len(groups) != 0 {
+		t.Errorf("%d groups left after delete", len(groups))
+	}
+	if rec := f.do(t, http.MethodDelete, "/api/v1/device-groups/"+id, "token-a"); rec.Code != http.StatusNotFound {
+		t.Errorf("second delete = %d, want 404", rec.Code)
+	}
+}
+
+// Deleting a group something still names would quietly change what that
+// thing applies to, so it is refused with a list of what to fix first.
+func TestADeviceGroupInUseIsNotDeleted(t *testing.T) {
+	f := newFixture(t)
+	id, _ := createGroup(t, f, "token-a", "branch-laptops")["ID"].(string)
+	gid := uuid.MustParse(id)
+
+	if rec := f.sendJSON(t, http.MethodPost, "/api/v1/enrollment-tokens", "token-a",
+		map[string]any{"label": "branch rollout", "expires_in_days": 7, "device_group_id": id}); rec.Code != http.StatusCreated {
+		t.Fatalf("create token: %d %s", rec.Code, rec.Body)
+	}
+	if _, err := f.env.DB.CreateFIMWatchPath(context.Background(), f.tenantA.ID,
+		store.FIMWatchPath{DeviceGroupID: &gid, Path: `C:\Finance`, Ops: []string{"modified"}, Enabled: true}, nil); err != nil {
+		t.Fatalf("watch path: %v", err)
+	}
+
+	rec := f.do(t, http.MethodDelete, "/api/v1/device-groups/"+id, "token-a")
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("delete of a group in use = %d, want 409: %s", rec.Code, rec.Body)
+	}
+	msg, _ := decode(t, rec.Body)["error"].(string)
+	for _, want := range []string{`watched path "C:\Finance"`, "an unexpired enrollment token", "Remove the group"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("error %q does not mention %q", msg, want)
+		}
+	}
+	groups, _ := decode(t, f.do(t, http.MethodGet, "/api/v1/device-groups", "token-a").Body)["groups"].([]any)
+	if len(groups) != 1 {
+		t.Errorf("the group in use was deleted anyway")
 	}
 }

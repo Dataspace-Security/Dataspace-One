@@ -394,6 +394,25 @@ describe("Destinations", () => {
     ).toBeNull();
   });
 
+  it("labels every text field of the New list dialog with a <label>", async () => {
+    open();
+    await screen.findByRole("region", { name: "Personal webmail" });
+    fireEvent.click(screen.getAllByRole("button", { name: /New list/ })[0]!);
+    const dialog = await screen.findByRole("dialog");
+    const fields = Array.from(
+      dialog.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+        'input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]), textarea',
+      ),
+    );
+    expect(fields.length).toBeGreaterThanOrEqual(3);
+    for (const f of fields) {
+      const text = Array.from(f.labels ?? [])
+        .map((l) => l.textContent?.trim())
+        .join(" ");
+      expect(text, f.id).not.toBe("");
+    }
+  });
+
   it("refuses a new list whose name is taken, and offers to open the saved one (DS-1)", async () => {
     open();
     await screen.findByRole("region", { name: "Personal webmail" });

@@ -14,7 +14,7 @@ import {
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { PageHeader } from "../components/PageHeader";
-import { EmptyState, Loading, Notice } from "../components/ui";
+import { ConfirmButton, EmptyState, Loading, Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
@@ -123,6 +123,7 @@ export function Baselines({
                 <th>Rules</th>
                 <th>Applies to</th>
                 <th>State</th>
+                {canManage ? <th /> : null}
               </tr>
             </thead>
             <tbody>
@@ -159,6 +160,18 @@ export function Baselines({
                       </Button>
                     ) : null}
                   </td>
+                  {canManage ? (
+                    <td className="text-right">
+                      <ConfirmButton
+                        label="Delete"
+                        danger
+                        disabled={busy}
+                        onConfirm={() =>
+                          act(baselinesApi.remove(b.id), `${b.name} deleted.`)
+                        }
+                      />
+                    </td>
+                  ) : null}
                 </tr>
               ))}
             </tbody>

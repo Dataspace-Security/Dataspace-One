@@ -83,6 +83,8 @@ func (s *Server) workflowError(w http.ResponseWriter, r *http.Request, err error
 	case errors.Is(err, store.ErrWorkflowVersionStale):
 		writeErrorCode(w, r, http.StatusConflict, "stale_version",
 			"someone saved this workflow since you opened it; reload and apply your change again", nil)
+	case errors.Is(err, store.ErrWorkflowBusy):
+		writeError(w, r, http.StatusConflict, "this workflow has a run in progress; stop it or let it finish, then delete the workflow")
 	case errors.Is(err, store.ErrPreauthExists):
 		writeError(w, r, http.StatusConflict, "that action of this version is already pre-authorised")
 	case errors.Is(err, automation.ErrSameAuthor):
@@ -368,6 +370,28 @@ func (s *Server) setWorkflowEnabled(w http.ResponseWriter, r *http.Request, on b
 		return
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"workflow": wf})
+}
+
+// handleDeleteWorkflow deletes a workflow. It needs what editing one needs:
+// the publish permission and the permission each of its actions needs.
+// Audited by the store in the same transaction.
+func (s *Server) handleDeleteWorkflow(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.PolicyPublish)
+	if !ok {
+		return
+	}
+	id, ok := workflowIDOr400(w, r)
+	if !ok {
+		return
+	}
+	if _, ok := s.currentDefinition(w, r, p, id); !ok {
+		return
+	}
+	if _, err := s.workflows.Delete(r.Context(), p.TenantID, s.workflowActor(r, p), id); err != nil {
+		s.workflowError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }
 
 func (s *Server) handleEnableWorkflow(w http.ResponseWriter, r *http.Request) {

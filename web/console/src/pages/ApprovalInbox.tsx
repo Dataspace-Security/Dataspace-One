@@ -15,6 +15,7 @@ import {
   type FlowStatus,
   type StageProgress,
 } from "../lib/approvalFlow";
+import { serviceRequestsApi, type ServiceRequest } from "../lib/dlpFollowUp";
 import { StatusChip } from "@/components/ui/status-chip";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -41,6 +42,45 @@ const STATUSES: { value: FlowStatus | ""; label: string }[] = [
   { value: "rejected", label: "Rejected" },
   { value: "emergency_approved", label: "Emergency" },
 ];
+
+/** The self-service queue's status for each of the inbox's tabs; null
+ *  where it has none (a self-service request has no emergency approval). */
+const SERVICE_STATUS: Partial<Record<FlowStatus | "", string | null>> = {
+  pending: "pending",
+  "": "",
+  approved: "approved",
+  rejected: "denied",
+  emergency_approved: null,
+};
+
+const SERVICE_KIND: Record<string, string> = {
+  usb_access: "USB access",
+  dlp_exception: "DLP exception",
+  software: "Software",
+};
+
+const SERVICE_STATUS_LABEL: Record<string, string> = {
+  pending: "Waiting",
+  approved: "Approved",
+  denied: "Denied",
+  withdrawn: "Withdrawn",
+};
+
+/**
+ * Self-service portal requests (PRD 40) for a tab of the inbox. They have
+ * their own queue and are decided on its page; a person who may not read
+ * that queue simply sees none here.
+ */
+export function serviceRequestsFor(
+  status: FlowStatus | "",
+): Promise<ServiceRequest[]> {
+  const s = SERVICE_STATUS[status];
+  if (s === null || s === undefined) return Promise.resolve([]);
+  return serviceRequestsApi
+    .queue(s)
+    .then((r) => r.requests ?? [])
+    .catch(() => []);
+}
 
 function message(err: unknown): string {
   if (err instanceof ApiError) return err.message;
@@ -417,6 +457,9 @@ export function ApprovalInbox({
     onUnauthenticated,
     refreshMs: 30_000,
   });
+  const service = useAsync(() => serviceRequestsFor(status), [status], {
+    refreshMs: 30_000,
+  });
   const detail = useAsync(
     () => (open ? approvalFlowApi.get(open) : Promise.resolve(null)),
     [open],
@@ -472,7 +515,7 @@ export function ApprovalInbox({
           <ErrorState what="approval requests" onRetry={list.reload} />
         ) : !list.data ? (
           <BlockSkeleton />
-        ) : list.data.length === 0 ? (
+        ) : list.data.length === 0 && (service.data ?? []).length === 0 ? (
           <p className="p-6 text-center text-sm text-muted-foreground">
             Nothing here.
           </p>
@@ -518,6 +561,28 @@ export function ApprovalInbox({
                       onClick={() => setParams({ id: r.id })}
                     >
                       Open
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+              {(service.data ?? []).map((r) => (
+                <tr key={"sr-" + r.id} className="border-t">
+                  <td className="p-2 font-medium">
+                    {r.subject}
+                    <span className="ml-2 font-normal text-muted-foreground">
+                      for {r.requester_email}
+                    </span>
+                  </td>
+                  <td className="p-2">
+                    Self-service: {SERVICE_KIND[r.kind] ?? r.kind}
+                  </td>
+                  <td className="p-2">{relativeTime(r.created_at)}</td>
+                  <td className="p-2">
+                    {SERVICE_STATUS_LABEL[r.status] ?? r.status}
+                  </td>
+                  <td className="p-2 text-right">
+                    <Button asChild intent="neutral" size="sm">
+                      <Link to="/service-requests">Open</Link>
                     </Button>
                   </td>
                 </tr>

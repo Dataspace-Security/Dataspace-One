@@ -158,7 +158,20 @@ export function writeErrorText(err: unknown, fallback: string): string {
       s && s > 0 ? `about ${s} ${s === 1 ? "second" : "seconds"}` : "a moment";
     return `The server is handling too many requests right now. Wait ${wait} and try again; what you entered is still here.`;
   }
-  return err instanceof Error && err.message ? err.message : fallback;
+  return err instanceof Error && err.message
+    ? withoutFieldPrefix(err.message)
+    : fallback;
+}
+
+/**
+ * A server refusal without the document field it names first:
+ * "action.verdict: warn shows ..." reads "Warn shows ...". The field path is
+ * for an API caller; the form already shows the person which control it is.
+ */
+export function withoutFieldPrefix(message: string): string {
+  const m = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+:\s+(\S[\s\S]*)$/.exec(message);
+  if (!m) return message;
+  return m[1].charAt(0).toUpperCase() + m[1].slice(1);
 }
 
 /* --- The pending-changes bar --------------------------------------------- */

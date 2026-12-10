@@ -1,18 +1,11 @@
 import { useState } from "react";
-import {
-  CalendarClock,
-  Download,
-  Link2,
-  Play,
-  Save,
-  Trash2,
-} from "lucide-react";
+import { CalendarClock, Download, Link2, Play, Save } from "lucide-react";
 import type { SessionInfo } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Notice } from "../components/ui";
+import { ConfirmButton, Notice } from "../components/ui";
 import { PageHeader } from "../components/PageHeader";
 import { ErrorState } from "../components/ErrorState";
 import { EmptyState } from "../components/EmptyState";
@@ -552,11 +545,11 @@ function SavedList({
                     </>
                   )}
                   {mayChange && (
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      aria-label={`Delete ${r.name}`}
-                      onClick={async () => {
+                    <ConfirmButton
+                      label="Delete"
+                      ariaLabel={`Delete ${r.name}`}
+                      danger
+                      onConfirm={async () => {
                         setError(undefined);
                         try {
                           await reportsApi.remove(r.id);
@@ -565,9 +558,7 @@ function SavedList({
                           setError((err as Error).message);
                         }
                       }}
-                    >
-                      <Trash2 />
-                    </Button>
+                    />
                   )}
                 </div>
               </div>
@@ -702,19 +693,17 @@ function Delivery({
                   >
                     {s.enabled ? "Pause" : "Resume"}
                   </Button>
-                  <Button
-                    size="icon-sm"
-                    variant="ghost"
-                    aria-label={`Delete schedule for ${s.report_name}`}
-                    onClick={() =>
+                  <ConfirmButton
+                    label="Delete"
+                    ariaLabel={`Delete schedule for ${s.report_name}`}
+                    danger
+                    onConfirm={() =>
                       act(
                         () => reportsApi.deleteSchedule(s.id),
                         "Schedule deleted.",
                       )
                     }
-                  >
-                    <Trash2 />
-                  </Button>
+                  />
                 </div>
               )}
             </li>

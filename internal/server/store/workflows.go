@@ -23,7 +23,10 @@ var (
 	ErrWorkflowNameTaken    = errors.New("store: a workflow with that name exists")
 	ErrWorkflowVersionStale = errors.New("store: the workflow changed since this version was started")
 	ErrWorkflowRunNotFound  = errors.New("store: workflow run not found")
-	ErrPreauthExists        = errors.New("store: that action of this version is already pre-authorised")
+	// ErrWorkflowBusy: a workflow with a run still queued, running or
+	// waiting for an approval cannot be deleted; stop the run first.
+	ErrWorkflowBusy  = errors.New("store: the workflow has a run in progress")
+	ErrPreauthExists = errors.New("store: that action of this version is already pre-authorised")
 )
 
 // Workflow is a workflow with its current version.
@@ -264,6 +267,44 @@ func (db *DB) SetWorkflowEnabled(ctx context.Context, tenantID, workflowID uuid.
 	}
 	if err != nil {
 		return Workflow{}, fmt.Errorf("store: set workflow enabled: %w", err)
+	}
+	return out, nil
+}
+
+// DeleteWorkflow removes a workflow with its versions, pre-authorisations
+// and finished runs, audited in the same transaction (the audit row keeps
+// its name and version). ErrWorkflowBusy while a run is unfinished.
+func (db *DB) DeleteWorkflow(ctx context.Context, tenantID, workflowID uuid.UUID, audit AuditEntry) (Workflow, error) {
+	var out Workflow
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = scanWorkflow(tx.QueryRow(ctx, `select `+workflowCols+workflowFrom+` where w.id = $1 for update of w`, workflowID))
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrWorkflowNotFound
+		}
+		if err != nil {
+			return err
+		}
+		var busy bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from automation_runs
+			where workflow_id = $1 and status in ('queued', 'running', 'waiting_approval'))`, workflowID).Scan(&busy); err != nil {
+			return err
+		}
+		if busy {
+			return ErrWorkflowBusy
+		}
+		if _, err := tx.Exec(ctx, `delete from automation_workflows where id = $1`, workflowID); err != nil {
+			return err
+		}
+		audit.TenantID, audit.TargetID = tenantID, workflowID.String()
+		_, err = db.AppendAuditTx(ctx, tx, audit)
+		return err
+	})
+	if errors.Is(err, ErrWorkflowNotFound) || errors.Is(err, ErrWorkflowBusy) {
+		return Workflow{}, err
+	}
+	if err != nil {
+		return Workflow{}, fmt.Errorf("store: delete workflow: %w", err)
 	}
 	return out, nil
 }

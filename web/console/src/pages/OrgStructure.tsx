@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { PageHeader } from "../components/PageHeader";
-import { Notice } from "../components/ui";
+import { ConfirmButton, Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, type SessionInfo } from "../lib/api";
@@ -142,14 +142,13 @@ export function OrgStructure({
                       </span>
                     </span>
                     {canEdit ? (
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        aria-label={`Remove ${u.name}`}
-                        onClick={() => remove(u)}
-                      >
-                        Remove
-                      </Button>
+                      <ConfirmButton
+                        label="Remove"
+                        armedLabel="Confirm remove"
+                        ariaLabel={`Remove ${u.name}`}
+                        danger
+                        onConfirm={() => remove(u)}
+                      />
                     ) : null}
                   </li>
                 ))

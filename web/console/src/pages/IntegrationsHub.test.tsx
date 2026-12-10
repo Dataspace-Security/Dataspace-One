@@ -86,6 +86,10 @@ describe("Integrations", () => {
     expect(await screen.findByText("Failing")).toBeTruthy();
     expect(screen.getByText("Working")).toBeTruthy();
     expect(screen.getByText(/could not reach it/)).toBeTruthy();
+    // The heading matches the navigation entry that opens the page.
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Integration health" }),
+    ).toBeTruthy();
   });
 
   it("registers an OAuth client and shows its secret once", async () => {
