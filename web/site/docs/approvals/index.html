@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Approvals and workflows | Dataspace One Docs</title>
+<meta name="description" content="Two things that decide what happens without a person doing every step by hand: an **approval engine** that routes every kind of request to the right people i...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/approvals/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Approvals and workflows</h1>
+<p class="lede">Two things that decide what happens without a person doing every step by hand: an <strong>approval engine</strong> that routes every kind of request to the right people in the right order, and <strong>workflows</strong> that run actions on a schedule or when something happens, with a risk level on every action that decides how much human sign-off it needs.</p>
+<p>PRD items 17 (approvals) and 18 (automation); migrations 0520 and 0523.</p>
+<h2 id="status">Status</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Items</th></tr></thead><tbody><tr><td>Shipped</td><td>8</td></tr><tr><td>Partial</td><td>2</td></tr><tr><td>Not started</td><td>0</td></tr></tbody></table></div>
+<h2 id="shipped">Shipped</h2>
+<h3 id="x-one-approval-engine-for-every-request-type"><code><span class="tag ok">Shipped</span></code> One approval engine for every request type</h3>
+<p>Request types: temporary access, DLP exception, USB access, sensitive data transfer, patch, driver, firmware, configuration change, administrative privilege, and automation action. Two-person changes (the change-approval flow) and requests from devices (the <code>approve</code> verdict) also go through it, inside their own handlers, which keep their own checks.</p>
+<h3 id="x-approval-policies-stages-parallel-approvers-quorum"><code><span class="tag ok">Shipped</span></code> Approval policies: stages, parallel approvers, quorum</h3>
+<p>A policy per request type has one to five stages, decided in order. In each stage the approvers act in parallel, and the stage completes when <strong>any K</strong> of them approve or when <strong>all</strong> of them do. Approvers are named by role, by directory (SCIM) group, by department, or by person. Policy versions are kept. With no policy saved, a request type behaves exactly as it did before the engine: one approval by whoever could already approve it.</p>
+<h3 id="x-slas-reminders-and-escalation"><code><span class="tag ok">Shipped</span></code> SLAs, reminders and escalation</h3>
+<p>A stage can have an SLA. Reminders go out as it nears, and once it lapses an escalation approver may complete the stage alone. The sweep runs on the console replicas and notifies through the normal notification channels.</p>
+<h3 id="x-rejection-resubmission-and-history"><code><span class="tag ok">Shipped</span></code> Rejection, resubmission and history</h3>
+<p>A rejection needs a reason. The requester can resubmit, which files a new version linked to the old one. Every act is kept in an append-only history.</p>
+<h3 id="x-emergency-approval"><code><span class="tag ok">Shipped</span></code> Emergency approval</h3>
+<p>Owner-only, needs a fresh second factor (step-up) and a reason of at least 20 characters, and only where the policy allows it. Audited as <code>approval.emergency_override</code> and sent to every owner and admin.</p>
+<h3 id="x-workflows-triggers-conditions-and-actions"><code><span class="tag ok">Shipped</span></code> Workflows: triggers, conditions and actions</h3>
+<p>A workflow starts on a schedule (five-field cron in a named time zone; daylight-saving gaps and repeats fire once) or on an event: incident created or changed, device coverage gap, known-exploited patch missing, patch install failed, approval decided. Conditions are typed (equals, not equals, in, at least, at most, contains, exists; all-of or any-of). Actions come from a fixed catalogue whose parameters are checked when you save: notify, create a ticket, assign, tag, run an approved script, start a patch deployment, isolate a device, pause a rollout, collect diagnostics.</p>
+<h3 id="x-risk-levels-r0-to-r4"><code><span class="tag ok">Shipped</span></code> Risk levels R0 to R4</h3>
+<p>Every action carries a risk level. Scripts map onto it by their tier: read-only scripts are R2, change scripts R3, high-tier scripts R4.</p>
+<ul><li><strong>R0 to R2</strong> run.</li><li><strong>R3</strong> runs only under a pre-authorisation that someone other than the workflow&#x27;s author</li><li><strong>R4</strong> runs only under an approval through the engine (request type &quot;automation action&quot;).</li></ul>
+<h3 id="x-bulk-safety-dry-runs-and-run-history"><code><span class="tag ok">Shipped</span></code> Bulk safety, dry runs and run history</h3>
+<p>Targets are bounded per action and per risk level. Runs and per-target steps are idempotent, so a retry never acts twice. A stop rule ends a run after too many failures, and every executor checks its own effect afterwards. A dry run shows the targets and which gates would apply without doing anything. Versions are immutable; each run keeps per-step state, per-target outcomes and a log.</p>
+<h2 id="partial">Partial</h2>
+<h3 id="approving-does-not-itself-carry-out-every-request"><code><span class="tag part">Partial</span></code> Approving does not itself carry out every request</h3>
+<p>For native requests (driver, firmware, patch, USB access and similar) the engine records the decision and fires the &quot;approval decided&quot; workflow trigger, but does not install anything or grant access by itself; those actions stay in their own flows (or in a workflow you build on that trigger). Endpoint requests cannot be resubmitted from the console: the person at the device files them again. There is no console field for a member&#x27;s department; it comes from SCIM, LDAP or the API.</p>
+<h3 id="workflow-gaps"><code><span class="tag part">Partial</span></code> Workflow gaps</h3>
+<p>&quot;Collect diagnostics&quot; runs on the server side only: there is no on-device diagnostics command for workflows yet. A pre-authorisation can be withdrawn only by saving a new version of the workflow.</p>
+<h2 id="where-in-the-console">Where in the console</h2>
+<ul><li><strong>Incidents › Approvals</strong> (<code>/approval-inbox</code>): one inbox for every request, with its</li><li><strong>Settings › Approval policies</strong> (<code>/settings/approval-policies</code>): the stage editor.</li><li><strong>Settings › Integrations › Workflows</strong> (<code>/workflows</code>): the builder with risk badges and</li><li><strong>Settings › Integrations › Playbooks</strong> (<code>/playbooks</code>): the older, smaller rule for</li></ul>
+<h2 id="api">API</h2>
+<p>Approvals: <code>GET /api/v1/approval-inbox</code>, <code>POST /api/v1/approval-requests</code>, <code>POST /api/v1/approval-requests/{id}/decide|cancel|resubmit|emergency</code>, <code>GET/PUT/DELETE /api/v1/approval-policies/{type}</code>. Workflows: <code>GET/POST /api/v1/workflows</code>, <code>POST /api/v1/workflows/{id}/versions</code>, <code>POST /api/v1/workflows/{id}/versions/{version}/preauthorise</code>, <code>POST /api/v1/workflows/{id}/dry-run|run|enable|disable</code>, <code>GET /api/v1/workflows/catalogue</code>, <code>GET /api/v1/workflow-runs</code>, <code>GET /api/v1/workflow-runs/{id}</code>.</p>
+<h2 id="related">Related</h2>
+<ul><li><a href="/docs/incidents/">05-incident-response-risk.md</a>: playbooks and incident</li><li><a href="/docs/identity/">10-identity-access-administration.md</a>: the</li><li><a href="/docs/reports/">17-reports-insights.md</a>: Insights proposals are submitted</li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

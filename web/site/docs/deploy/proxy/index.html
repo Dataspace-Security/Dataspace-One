@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agents behind a proxy, including PAC and WPAD | Dataspace One Docs</title>
+<meta name="description" content="How the agent reaches the control plane through a corporate proxy. The same setting is used by every agent command (`install`, `enroll`, `run`) and by the An...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/deploy/proxy/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Agents behind a proxy, including PAC and WPAD</h1>
+<p class="lede">How the agent reaches the control plane through a corporate proxy. The same setting is used by every agent command (<code>install</code>, <code>enroll</code>, <code>run</code>) and by the Ansible role (<code>dssone_proxy</code>), the Intune and GPO packages, and the Linux packages&#x27; <code>PROXY=</code> setting.</p>
+<h2 id="the-setting">The setting</h2>
+<p><code>-proxy &lt;value&gt;</code> on the command line (saved at install), else the <code>DSSONE_PROXY</code> environment variable, else <code>HTTPS_PROXY</code>, else the operating system&#x27;s proxy or its PAC.</p>
+<div class="table-wrap"><table><thead><tr><th>Value</th><th>Meaning</th></tr></thead><tbody><tr><td><code>host:port</code> or a URL</td><td>A fixed proxy. <code>user:pass@</code> in the URL is sent to the proxy.</td></tr><tr><td><code>pac:&lt;url&gt;</code></td><td>A proxy auto-config file at an <code>http</code>, <code>https</code> or <code>file</code> URL.</td></tr><tr><td><code>wpad</code></td><td>Web Proxy Auto-Discovery by DNS: <code>http://wpad/wpad.dat</code>, then <code>http://wpad.&lt;this machine&#x27;s domain&gt;/wpad.dat</code>.</td></tr><tr><td><code>none</code></td><td>Connect directly.</td></tr></tbody></table></div>
+<p>With no setting, the agent reads the operating system:</p>
+<ul><li><strong>Windows:</strong> the WinHTTP auto-config URL or auto-detect flag, else the machine-wide</li><li><strong>macOS:</strong> the auto-config URL or auto-discovery from <code>scutil --proxy</code>, else the fixed</li><li><strong>Linux:</strong> the environment (<code>HTTPS_PROXY</code>); Linux has no system PAC setting.</li></ul>
+<h2 id="how-a-pac-file-is-used">How a PAC file is used</h2>
+<ul><li>It is fetched <strong>directly</strong> (never through a proxy), with a timeout and a size limit, and</li><li>It runs in a small sandboxed interpreter inside the agent, not a full JavaScript engine:</li><li>An answer like <code>PROXY a:3128; PROXY b:3128; DIRECT</code> is a fallback list: the first entry</li><li>If the PAC cannot be fetched or run at all, the agent connects directly if it can, else</li><li>Credentials in a <code>pac:</code> URL (<code>pac:https://user:pass@wpad.corp/proxy.pac</code>) are not sent</li></ul>
+<h2 id="not-supported">Not supported</h2>
+<p>WPAD discovered through DHCP (option 252), and per-user (HKCU) PAC settings on Windows. The agent runs as a service, so it reads machine-wide settings.</p>
+<h2 id="isolation">Isolation</h2>
+<p>While a device is isolated the agent keeps the control plane and its proxy reachable; see <a href="/docs/agent/#device-isolation-what-stays-reachable">AGENT.md</a>.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

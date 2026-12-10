@@ -10,7 +10,7 @@ chose.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 2 |
+| Shipped | 4 |
 | Partial | 1 |
 | Not started | 0 |
 
@@ -53,6 +53,20 @@ does not enrol, lock, or wipe. The risk score does not use this reading yet.
 We do not run the Intune Content Prep Tool in CI (Windows-only Microsoft binary); the
 customer produces `.intunewin` from our MSI. That is the packaging shape Intune expects,
 not a missing product feature.
+
+### Disk encryption: status, key escrow and enforcement
+Added December 2026 (PRD 41). BitLocker, FileVault and LUKS status; BitLocker recovery
+passwords escrowed sealed (reading one needs `encryption.recovery_key.read`, a reason, and
+is audited); a "require encryption" policy gives unencrypted devices a coverage gap; on
+Windows an administrator may ask to turn BitLocker on and a second approves, with the
+recovery password escrowed first. FileVault keys are not escrowed (the agent cannot read
+them; use MDM escrow). The encryption state is a DLP policy condition.
+
+### Configuration baselines
+Added December 2026 (PRD 7.20). CIS-style checks per OS (firewall, SMBv1, screen lock,
+password length, disk encryption, automatic updates, SSH root login, Gatekeeper and others),
+evaluated every 4 hours, drift kept, remediation only for named devices an administrator
+approved, with rollback. Devices › Baselines. Not a complete or certified CIS benchmark.
 
 ## Partial
 

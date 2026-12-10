@@ -259,6 +259,12 @@ run (no Go or Node toolchain on the authoring host). Decisions:
 - DR/HA: multi-AZ Postgres + PITR; documented, tested runbooks; status page.
 - **Exit:** passes a bank's security-review checklist.
 
+> **Update, December 2026.** This table is history. Stage 5's code now builds and its tests
+> run in CI; the console has pages for SCIM groups (Settings › Directory), roles, change
+> approvals (Incidents › Requests) and break-glass; the Windows and macOS shims build in CI
+> but are not signed. Current status: [FEATURES.md](FEATURES.md) and
+> [PRD_GAP_AUDIT.md](PRD_GAP_AUDIT.md).
+
 **Stage 5 status (UNVERIFIED: written with no Go toolchain, make, Docker, WDK or Xcode;
 nothing compiled, vetted, signed, run or tested):**
 

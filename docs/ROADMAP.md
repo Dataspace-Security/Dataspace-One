@@ -20,6 +20,32 @@ patcher server, agent and CLI are deleted; the platform has four binaries (`dsso
 and the MSI build). The Phase-6 acquisition-zone Authenticode re-homing remains DEFERRED
 (see M0).
 
+## Status, December 2026
+
+The PRD gap audit's items are closed item by item in [PRD_GAP_AUDIT.md](PRD_GAP_AUDIT.md)
+(each with its commit); the catalogue counts are in [FEATURES.md](FEATURES.md). What is
+genuinely left is not missing code so much as work that needs someone outside the codebase:
+
+- [!] **Microsoft signing** of the Windows minifilter (filter altitude, EV certificate,
+      attestation signing) and of the installers. The driver builds in CI; until it is
+      signed, Windows file, USB, Bluetooth and messaging channels are monitor-only.
+- [!] **Apple signing** of the macOS Endpoint Security extension (ES entitlement, Developer
+      ID, notarisation). Same consequence on macOS.
+- [ ] **Certifications and an independent penetration test.**
+- [ ] **Live-tenant verification** of the connectors: Microsoft 365, Google Drive, Dropbox,
+      Box, Defender, CrowdStrike, SentinelOne, vCenter, Proxmox, network devices, cloud
+      providers, registries and clusters. Each is tested against a fake of the vendor's API.
+- [ ] **A 100,000-endpoint load test**, soak and chaos tests (sizing is a model today).
+- [ ] **Real-fleet runs** of the Windows and macOS paths and of the Intune, GPO/SCCM and Jamf
+      routes.
+- [ ] Product gaps still open: macOS OS updates through MDM, rights management for files sent
+      outside the workspace, MySQL and SQL Server connectors, VDI controls, region failover,
+      edition-driven entitlements, and the API-only settings listed in
+      [web/site/docs-src/not-built.md](../web/site/docs-src/not-built.md).
+
+The milestones below are the original build order, kept as history; lines that the
+December work closed are marked.
+
 ## M0 — Foundations (start now, runs in parallel with everything)
 
 Two items here have **external lead times measured in months**. They are the first thing to
@@ -722,10 +748,10 @@ measurement exist (M0); what is left is the deployment.
 
 Now, and only now, the kernel work. Blocking one channel well beats blocking six badly.
 
-- [ ] Windows minifilter driver for file I/O — blocked on the EV certificate in M0, since
-      unsigned drivers do not load. Stage 5 added scaffolding only (`deploy/shims/windows`,
-      [ENFORCEMENT_SHIMS.md](ENFORCEMENT_SHIMS.md)); still blocked on WDK, EV certificate and
-      Microsoft attestation signing
+- [~] Windows minifilter driver for file I/O — builds in CI with the WDK (code analysis,
+      `/WX`, a stamped INF that passes `infverif`) since 2026-12-09; not signed or loaded,
+      because unsigned drivers do not load. Blocked on the EV certificate and Microsoft
+      attestation signing ([ENFORCEMENT_SHIMS.md](ENFORCEMENT_SHIMS.md))
 - [~] **Linux user-mode enforcement (fanotify)** -- `internal/agent/verdict/fanotify_*.go`,
       [ENFORCEMENT_LINUX.md](ENFORCEMENT_LINUX.md). Stage 5, **UNVERIFIED** (never compiled
       or run). Gates opens of existing files on removable and network mounts; write-to-USB
@@ -1011,8 +1037,11 @@ Now, and only now, the kernel work. Blocking one channel well beats blocking six
         the list an operator is told to go and fix.
       - Fixed in passing: `audit_chain_intact` reported "1 audit entries verified" on a
         page a compliance officer signs.
-- [ ] USB / removable media *control* (the highest-demand channel by a wide margin)
-- [ ] Clipboard and print control
+- [~] USB / removable media *control* (the highest-demand channel by a wide margin) —
+      enforced on Linux (fanotify); recorded on Windows until the minifilter is signed; not
+      seen on macOS ([SUPPORT_MATRIX.md](SUPPORT_MATRIX.md))
+- [x] Clipboard and print control — the clipboard on all three systems through the session
+      helper; print held until decided by the Windows spooler and CUPS (December 2026)
 - [x] Policy engine end to end: authoring, compile, sign, distribute, cached evaluation
 - [x] **Policy simulation** against replayed events — built in M1 rather than alongside the
       first blocking release, so the evaluator never had to be reworked to be replayable
@@ -1063,7 +1092,8 @@ under 1 false positive per endpoint per week.
 
 ## M3 — Coverage
 
-- [ ] macOS agent (entitlement permitting), monitor then enforce
+- [~] macOS agent (entitlement permitting), monitor then enforce — the agent runs on macOS;
+      user-mode channels enforce, file and device channels wait on the signed ES extension
 - [x] **Data discovery on endpoints**, data inventory, data map — `internal/agent/discovery`.
       The collectors see data in motion; this is the other half of "where is our data",
       and it is the half that finds the forty gigabytes of customer exports nobody knew
@@ -1100,7 +1130,8 @@ under 1 false positive per endpoint per week.
         exercised**: the manifest, the service worker's lifecycle, native messaging, and
         whether Chrome accepts the `input.files` assignment are unverified. See
         `web/extension/README.md` for the exact boundary.
-- [ ] Email client and cloud-sync client control
+- [x] Email client and cloud-sync client control — webmail and the Outlook add-in enforce;
+      cloud-sync folders are scanned before the client uploads (monitor)
 - [x] **SIEM integration** (syslog/CEF, webhook) — `internal/server/siem`. Every bank SOC
       already has a console; a DLP tool that does not feed it is a second console nobody
       opens. ArcSight CEF over RFC 5424 syslog (TCP or TLS, octet-counted framing) and an
@@ -1263,8 +1294,9 @@ market. Could be pulled forward if a deal demands it.
       - One of my own tests was vacuous and mutation testing caught it: the environment-
         variable check was anchored with `^` and no multiline flag, so it matched nothing and
         passed for every manifest. It now also fails if the pattern stops matching.
-- [ ] Air-gap install as a Helm chart. Not built: there is no cluster here to run one
-      against, and an unrun chart is the half-support that becomes an escalation in week two.
+- [x] Helm chart (`deploy/helm/dssone`, December 2026), linted and rendered for every size
+      in CI; not yet installed on a live cluster by the project. The appliance covers one VM,
+      and signed offline content bundles cover air-gapped feeds ([deploy/helm.md](deploy/helm.md)).
 - [x] **Offline licensing** -- `internal/license`, `internal/server/licensing`,
       `0022_deployment_identity.sql`, `dssonectl license`. The codebase already reasoned about
       a "licence seat" in five places -- the enrollment upsert, the store's token
@@ -1507,7 +1539,9 @@ market. Could be pulled forward if a deal demands it.
         printed the disaster verbatim: with the guard removed, an outage produces a message
         instructing the operator to run it.
       - HashiCorp Vault Transit only, over `net/http`, no SDK -- eight direct dependencies
-        still. AWS KMS, Azure Key Vault and PKCS#11 are explicitly not built.
+        still. AWS KMS, Azure Key Vault and PKCS#11 are explicitly not built. (Superseded
+        December 2026: AWS KMS, Azure Key Vault / Managed HSM and Google Cloud KMS are built;
+        a PKCS#11-only HSM is reached through Vault. See [deploy/HSM.md](deploy/HSM.md).)
       - Moving on and off managed keys is the existing `-rekey`, in both directions, tested.
         The customer rotating their *own* key inside Vault costs us nothing: the stored
         ciphertext keeps its `vault:vN:` marker.
@@ -1607,7 +1641,9 @@ market. Could be pulled forward if a deal demands it.
         guided form cannot represent. Adding a checkbox for one and not the other would be
         a smaller, newer version of the exact drift `policy.disable`'s own history in this
         roadmap exists to prevent.
-- [ ] **AI DLP beyond the browser.** The browser channel covers a chat tab; it is one of
+- [~] **AI DLP beyond the browser.** (December 2026: an optional agent proxy judges direct
+      calls to the OpenAI and Anthropic APIs; desktop AI apps go through the clipboard.) The
+      browser channel covers a chat tab; it is one of
       at least five places a prompt or an agent's own tool call can move data today, and
       the other four are unbuilt:
       - Desktop AI clients (ChatGPT desktop, Claude desktop, Copilot inside Word/Excel/
@@ -1776,16 +1812,19 @@ market. Could be pulled forward if a deal demands it.
         gate and its wait-then-read-back behaviour including the pending-timeout path, and
         a real agent answering `device_info` and reporting errors for an unknown table or
         an unsupported command kind.
-- [ ] Insider-risk analytics / UEBA (needs a year of event history to be credible — the
-      data collection starts in M1, the feature ships here)
+- [x] Insider-risk analytics / UEBA — December 2026: repeat offenders, cross-channel chains,
+      per-person baselines and behaviour indicators for human review only (Insider risk and
+      Reports › Insights); no learned model
 - [x] **Document fingerprinting** -- `internal/fingerprint`, built on `internal/edm`'s own
       Bloom filter. Recognises a specific document, or a verbatim excerpt of one, by its own
       content rather than a regulated identifier; wired into the real-time decision loop
       only, not yet the at-rest scanner or a policy condition. See
       [docs/features/01-detection-classification.md](features/01-detection-classification.md#document-fingerprinting)
       for the full status.
-- [ ] OCR, screenshot control, ML classification
-- [ ] Linux endpoint agent
+- [~] OCR, screenshot control, ML classification — OCR and screenshot handling are built
+      (saved captures read and vaulted, clipboard images cleared, watermarks); no system
+      prevents a capture; ML classification is not started
+- [x] Linux endpoint agent — enforces through fanotify
 
 ## What is deliberately late, and why
 

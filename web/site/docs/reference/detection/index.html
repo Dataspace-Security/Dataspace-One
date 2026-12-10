@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Detection and classification engine | Dataspace One Docs</title>
+<meta name="description" content="`internal/detection` is compiled into the agent, the discovery scanner, and the policy test harness. One implementation, so a rule that fires in a policy sim...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/reference/detection/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Detection and classification engine</h1>
+<p class="lede"><code>internal/detection</code> is compiled into the agent, the discovery scanner, and the policy test harness. One implementation, so a rule that fires in a policy simulation fires identically on the endpoint.</p>
+<h2 id="1-pipeline">1. Pipeline</h2>
+<pre><code>Input (file | clipboard | HTTP body | print job | mail body)
+   │
+   ▼
+┌──────────────┐  reject binaries we can&#x27;t read, files over the size cap,
+│ Gate         │  paths on the allowlist, hashes on the known-clean list
+└──────┬───────┘
+       ▼
+┌──────────────┐  sniff real type from magic bytes — NOT the extension
+│ Type detect  │  (renaming secrets.xlsx to notes.jpg is the oldest trick there is)
+└──────┬───────┘
+       ▼
+┌──────────────┐  extract UTF-8 text: plain, PDF, OOXML, ODF, CSV, source,
+│ Extract      │  archives (bounded recursion), email (MIME walk)
+└──────┬───────┘
+       ▼
+┌──────────────┐  run all enabled detectors over the text in a single pass
+│ Detect       │  → []Match{Type, Offset, Length, Confidence, Redacted}
+└──────┬───────┘
+       ▼
+┌──────────────┐  aggregate matches → counts, densities, co-occurrence
+│ Aggregate    │
+└──────┬───────┘
+       ▼
+┌──────────────┐  resolve to exactly one label: PUBLIC | INTERNAL |
+│ Classify     │  CONFIDENTIAL | RESTRICTED (+ tenant custom labels)
+└──────┬───────┘
+       ▼
+Result{Label, Matches, Confidence, ContentHash, FuzzyHash}</code></pre>
+<p><strong>Detection order matters for cost.</strong> Gate and type-detect are microseconds; extraction dominates. Never extract a file we&#x27;re going to allowlist anyway.</p>
+<h2 id="2-detector-kinds">2. Detector kinds</h2>
+<h3 id="a-pattern-detectors-v1">a. Pattern detectors (v1)</h3>
+<p>Regex is necessary and insufficient. A bare regex for a 12-digit number matches every invoice number in the company. Every pattern detector therefore has three parts:</p>
+<ol><li><strong>Candidate regex</strong> — cheap, over-matches on purpose</li><li><strong>Validator</strong> — checksum or structural rule that kills most false positives</li><li><strong>Context scorer</strong> — nearby keywords raise confidence, negative keywords lower it</li></ol>
+<pre><code>&quot;1234 5678 9012&quot;  ──► candidate: Aadhaar-shaped
+                  ──► validator: Verhoeff checksum ──► FAIL ──► discarded
+&quot;2234 5678 9012&quot;  ──► candidate: Aadhaar-shaped
+                  ──► validator: Verhoeff ──► PASS ──► confidence 0.75
+                  ──► context: &quot;aadhaar&quot; within 50 chars ──► confidence 0.95</code></pre>
+<p>The Indian identifier set is the differentiator and must be <em>right</em>, not approximate:</p>
+<div class="table-wrap"><table><thead><tr><th>Detector</th><th>Candidate</th><th>Validator</th><th>Notes</th></tr></thead><tbody><tr><td>Aadhaar</td><td>12 digits, optional spaces/hyphens in 4-4-4</td><td><strong>Verhoeff</strong> checksum; first digit ≠ 0,1</td><td>Highest-value detector in the Indian market. UIDAI prohibits storing full numbers, so redaction is mandatory, not optional.</td></tr><tr><td>PAN</td><td><code>[A-Z]{5}[0-9]{4}[A-Z]</code></td><td>4th char ∈ holder-type set, 5th char = surname initial</td><td>No checksum exists; rely on structure + context</td></tr><tr><td>GSTIN</td><td>15 chars</td><td>state code 01–38 valid, char 13 = entity no., <strong>mod-36 checksum</strong></td><td></td></tr><tr><td>IFSC</td><td><code>[A-Z]{4}0[A-Z0-9]{6}</code></td><td>5th char must be <code>0</code></td><td>Bank code list lookup optional</td></tr><tr><td>Indian bank account</td><td>9–18 digits</td><td>context-only (no universal checksum)</td><td>Low precision alone; requires co-occurring IFSC or keyword</td></tr><tr><td>UPI VPA</td><td><code>local@handle</code></td><td>handle ∈ known PSP handle list</td><td></td></tr><tr><td>Payment card</td><td>13–19 digits</td><td><strong>Luhn</strong> + IIN range</td><td>PCI DSS scope trigger</td></tr><tr><td>Passport (IN)</td><td><code>[A-PR-WY][0-9]{7}</code></td><td>structural</td><td></td></tr><tr><td>Voter ID (EPIC)</td><td><code>[A-Z]{3}[0-9]{7}</code></td><td>structural</td><td></td></tr><tr><td>Driving licence (IN)</td><td>state code + RTO + year + serial</td><td>state code valid</td><td>Format varies by state; keep per-state table</td></tr></tbody></table></div>
+<p>Plus the international/technical set: email, phone (E.164 + Indian mobile), IBAN (mod-97), SSN, AWS/GCP/Azure keys, private keys (PEM headers), JWTs, high-entropy strings near assignment to a secret-looking identifier, database connection strings.</p>
+<h3 id="b-keyword-and-dictionary-detectors-v1">b. Keyword and dictionary detectors (v1)</h3>
+<p>Weighted term lists with proximity rules. Cheap, and how customers express domain knowledge (&quot;any document containing both <code>salary</code> and an employee ID&quot;).</p>
+<h3 id="c-exact-data-matching-built">c. Exact data matching — built</h3>
+<p><code>internal/edm</code>. The tenant uploads a crown-jewel table (customer list, employee roster) and we index salted hashes of each cell value, never the plaintext. This is what turns &quot;might be PII&quot; into &quot;this is <em>our</em> PII&quot;, and it is the one thing that answers the two residual false-positive sources above at the root rather than by tuning.</p>
+<p><strong>We never hold the dataset.</strong> Not on the server, not on the endpoint. The upload is streamed into a Bloom filter and discarded: it is never written to disk, never buffered whole, never logged, and there is no column in the schema it could go to. What is stored is a filter, a row count, and the column names.</p>
+<p><strong>Matching is at record level, not value level.</strong> A single token match is what a Bloom filter gets wrong and what a shared value looks like — &quot;mumbai&quot; is in the dataset&#x27;s city column and in every other document in the building. Two indexed values <strong>on the same line</strong> is a customer. Line-oriented because that is the shape the data takes: in an export, a dump, or a statement, one record is one line. Scanning a document as a bag of tokens would count a name on page one and an account number on page forty as a match, which is how exact matching gets a reputation for firing on nothing.</p>
+<p><strong>Values must come from the same record.</strong> Alongside each value, the index holds a token for every pair of values from one row, and a line counts only if its values pair up -- one customer&#x27;s name beside another customer&#x27;s PAN does not match. A linked filter runs at a 1% false-positive rate rather than 0.1%, since a false record now needs two value hits and a pair hit; that is what lets the pair tokens fit. A dataset too wide or too large to link inside the index limit is built unlinked and the console marks it: it matches any two of its values on a line, as every index did before. Agents that predate linking ignore the flag and match the old way against the same filter; datasets uploaded before it stay unlinked until re-uploaded.</p>
+<p>Values are probed as runs of up to four consecutive words, because a field is one value in the dataset and several words on the page — Indian records carry three- and four-part names routinely, and probing single words would never match any of them.</p>
+<p>Measured at <strong>24 MB/s</strong> on the scan path (<code>go test -bench . ./internal/edm</code>), and skipped entirely when a bundle carries no index, so a tenant who does not use the feature pays nothing for it.</p>
+<h3 id="what-the-salt-does-and-does-not-protect"># What the salt does and does not protect</h3>
+<p>Worth stating plainly, because it is easy to paper over. The salt is per tenant and travels to endpoints inside the signed bundle — matching happens on the endpoint, so the endpoint must be able to compute the same hashes.</p>
+<p>An attacker holding a stolen laptop therefore has both the filter and the salt. They can test whether a value they have already guessed is a member. For a low-entropy field — a twelve-digit Aadhaar number is about forty bits — they can enumerate the space offline and learn which numbers are in the dataset. <strong>No hashing scheme fixes that.</strong> Key stretching would, at the cost of making matching far too slow to run in the path of user I/O.</p>
+<p>What the design does buy: the index cannot be <em>dumped</em>. Nothing is learned about which names, addresses, or account numbers exist without guessing each one, and an attacker who could do that could have learned the same facts by running the agent. The dataset never exists in one readable place, on a server or on a device. Against the threat that actually keeps a bank&#x27;s CISO awake — a leaked database backup, a stolen replica — the filter is inert.</p>
+<h3 id="d-structural-container-detectors-v1">d. Structural / container detectors (v1)</h3>
+<p>Not every detector matches a text span. <code>macros_present</code> (<code>internal/detection/macro.go</code>) judges an entire input as one unit — it opens the input as a zip container and checks for a fixed, well-known part name (<code>word/vbaProject.bin</code>, <code>xl/vbaProject.bin</code>, <code>ppt/vbaProject.bin</code> — the VBA project ECMA-376 requires a macro-enabled OOXML document to carry) — and reports a hit as a single match at <strong>offset 0, length 0</strong>, the convention this package uses for &quot;the whole document, not a span within it.&quot; <code>Find</code> fails closed, silently, on anything that is not a well-formed zip: not an OOXML document at all (the overwhelming common case, since this detector runs on every file the agent inspects), or truncated past <code>Options.MaxBytes</code> — a zip&#x27;s central directory lives at the end of the file, so a macro-enabled document past the 8 MiB scan cap is invisible to this detector.</p>
+<p>Text extraction now exists for Office Open XML (.docx/.xlsx/.pptx), OpenDocument and ZIP archives (<code>internal/extract</code>, wired into the decision loop, the discovery scanner and <code>dssonectl scan</code>): the pattern detectors, EDM and fingerprints see the extracted text, rows on their own lines and cells tab-separated. A structural detector still needs the file itself, so <code>Options.Container</code> carries the original bytes to any detector marked as reading the container (<code>containerReader</code>); the macro check is the first. PDF, OCR, gzip/7z and legacy binary Office formats are not extracted yet; those are still scanned as raw bytes.</p>
+<p>A structural match&#x27;s offset-0/length-0 span still passes through the same context scoring and overlap resolution every pattern match does (§3), and both degrade harmlessly against it — with one caveat a real bug exposed during this detector&#x27;s live verification. The &quot;positive context&quot; window (<code>scoreContext</code>) is explicitly bounded to <code>Options.ContextWindow</code> bytes either side and always was. The &quot;negative context&quot; line lookup (<code>lineAround</code>) was not: it searched from the nearest newline before the match to the nearest one after with no cap on the distance, so a document with no newline anywhere near the match — every binary file, zip containers included — degraded that search to &quot;the entire document.&quot; A negative-context word (<code>internal/detection/engine.go</code>&#x27;s <code>negativeContext</code> list — &quot;test&quot;, &quot;fake&quot;, &quot;sample&quot;, …) appearing <em>anywhere</em> in an otherwise unrelated part of the zip, at any distance, silently zeroed the match&#x27;s confidence below the reporting threshold. Fixed by bounding <code>lineAround</code> to the same window as positive context; see <code>TestNegativeContextDoesNotReachAcrossAnUnboundedLine</code> and <code>TestScanReportsAMacroDocumentDespiteANegativeContextWordInAnotherPart</code>.</p>
+<p>Any future structural detector should keep the offset-0/length-0 convention rather than inventing another one — it is what both scoring passes are now written to handle correctly.</p>
+<h3 id="e-fingerprinting-built-v1-scope">e. Fingerprinting — built (v1 scope)</h3>
+<p><code>internal/fingerprint</code>. Built on <code>internal/edm</code>&#x27;s own Bloom filter rather than a second one: a reference document is reduced to its overlapping word-shingles, and each shingle is indexed the same way EDM indexes a customer record&#x27;s field — a salted, hashed membership test. Handles the &quot;copied three paragraphs of the contract&quot; case by design: a scan measures containment, the fraction of the <em>reference</em> document&#x27;s own shingles found in the content being scanned, not symmetric similarity — so a short excerpt pasted into a much longer, unrelated document still matches, which comparing the two documents&#x27; overall similarity would not. Reformatting (whitespace, line breaks, case) does not defeat it, because both sides go through the same normalisation EDM&#x27;s own token matching uses.</p>
+<p><strong>We never hold the document</strong>, the same claim section c makes for a dataset and for the same reason: a reference document handed to this feature to detect its own leak is frequently as sensitive as the leak itself. The upload is shingled and discarded server-side; what is stored is a filter, a shingle count, and nothing that can be read back into words.</p>
+<p>Wired into the real-time decision loop only, not the at-rest discovery scanner — a file already on disk when a fingerprint is uploaded is not retroactively found, only a future write or copy of it is. A match raises the file&#x27;s label to Restricted unconditionally, the same &quot;restricted by definition&quot; rule section c&#x27;s own dataset match already applies; there is no policy condition yet that names a fingerprint the way <code>Condition.Data</code> names a dataset. See <a href="/docs/detection/">01-detection-classification.md</a>&#x27;s own entry for the full status.</p>
+<h3 id="f-optical-ml-v3">f. Optical / ML (v3+)</h3>
+<p>OCR for screenshots and scans; a small classifier for document-type inference. Both are opt-in, both run locally, neither is on the critical path for a v1 sale.</p>
+<h2 id="3-confidence-and-the-false-positive-budget">3. Confidence and the false-positive budget</h2>
+<p>Every match carries confidence in [0,1]. Policies specify a minimum confidence and a minimum match count, and both default to values tuned to be <em>quiet</em>.</p>
+<pre><code>Base confidence by validator strength:
+  cryptographic/checksum validated ........ 0.75
+  structural validation only .............. 0.50
+  keyword only ............................ 0.30
+
+Adjustments:
+  positive context term within 50 chars ... +0.20
+  detector&#x27;s own label in the field name .. +0.15
+  negative context term (&quot;sample&quot;,&quot;test&quot;,
+    &quot;example&quot;,&quot;dummy&quot;, &quot;0000&quot;) ............ −0.40, and cancels the positive term
+  file in a known test/fixture path ....... −0.30
+  count ≥ 10 of the same type in one file . +0.10  (validated detectors only)
+
+Gates applied before the threshold, not through it:
+  requireEvidence .. a match with nothing going for it but its shape is dropped
+                     outright, for detectors whose shape is common in ordinary
+                     files (pan, ifsc, in_bank_account, in_mobile). Evidence is
+                     a context term, a corroborating match, or the match&#x27;s own
+                     text.
+  corroboratedBy ... a match from a named detector within the context window
+                     counts as evidence, +0.20 (email → in_mobile,
+                     ifsc → in_bank_account)
+  minCluster ....... an unevidenced match needs N of its kind in the document,
+                     for validators weak enough to be satisfied by chance
+                     (aadhaar: Verhoeff accepts 1 in 10 random 12-digit strings)</code></pre>
+<p>Scoring runs in two rounds, because corroboration cannot be known while a single detector is being scored. Round one judges every detector on its own evidence. Round two reinstates matches that only lacked corroboration, using <strong>round-one survivors</strong> as the corroborators — a match already judged not real cannot be evidence that something else is, and resolving it this way means the outcome does not depend on the order <code>builtins()</code> happens to list detectors in.</p>
+<p>Pairings are one-directional and each is a claim that has to hold in the direction it is written. An address beside a ten-digit number says the number is a phone; a phone number beside an address says nothing new about the address, so <code>email</code> does not inherit <code>in_mobile</code>&#x27;s requirement by the back door.</p>
+<p>Most of those rules exist because the corpus measured what happens without them; each is covered by a regression test in <code>internal/detection/engine_test.go</code>.</p>
+<ul><li><strong>Context terms match whole words.</strong> <code>strings.Contains</code> found &quot;test&quot; inside &quot;contest&quot;,</li><li><strong>Negative context is scoped to the match&#x27;s own line</strong>, while positive context still</li><li><strong>A negative term cancels the positive one</strong> rather than netting off against it. A key</li><li><strong>The count bump applies only to validated detectors.</strong> &quot;A list of them, not a mention&quot;</li><li><strong>A shape that is common in ordinary files is not evidence on its own.</strong> Ten digits</li><li><strong>A country code counts only when it is written as one.</strong> <code>+91 98765 43210</code> is</li></ul>
+<p><strong>Target: fewer than 1 false positive per endpoint per week in blocking mode.</strong> This is a release gate, not an aspiration. Above that rate, admins turn off enforcement and the product becomes shelfware.</p>
+<h3 id="measured">Measured</h3>
+<p><code>make accuracy</code>, against the labelled corpus in <code>internal/detection/corpus</code>. Twenty-six documents: eleven sensitive, ten ordinary files that look sensitive to a naive matcher, five sitting on a threshold the engine defines.</p>
+<pre><code>Classification accuracy   100%   (26/26 documents)
+Ordinary files that alert   0%   (0/10 negative documents)
+Sensitive files missed      0    of 11
+Match precision            98%   ·  recall 100%</code></pre>
+<p>The unit that matters is <strong>documents, not matches</strong>: policies key on labels, so a file that stays INTERNAL costs nobody anything however many spurious matches the engine noticed inside it. Match precision is reported because it is the leading indicator — it degrades before the label does.</p>
+<p>Three false positives remain in the whole corpus, and neither is a bug to be fixed:</p>
+<div class="table-wrap"><table><thead><tr><th>Detector</th><th>Precision</th><th>Why</th></tr></thead><tbody><tr><td><code>aadhaar</code></td><td>89%</td><td>Verhoeff accepts one twelve-digit string in ten. <code>minCluster</code> kills isolated lucky hits; a file with a dozen transaction references will still yield one or two. Policies that matter should pair Aadhaar with a <code>min_count</code> or a co-occurring identifier.</td></tr><tr><td><code>email</code></td><td>98%</td><td>A password in a connection URL (<code>user:pass@host.internal</code>) is shaped exactly like an address.</td></tr></tbody></table></div>
+<p>Every other detector measures 100% precision and 100% recall on this corpus, which is a statement about the corpus as much as about the engine — twenty-six documents is enough to catch a regression and nowhere near enough to establish a rate. The number that matters for the release gate is the one measured on a real fleet.</p>
+<p><strong>Known gap.</strong> A mobile-only list — an SMS campaign export with no addresses, no column heading near the rows, and no country codes — now produces no <code>in_mobile</code> matches at all, where before it produced matches that no policy acted on anyway. Nothing in the digits distinguishes that file from a warehouse report; the remedy is a tenant rule keyed on the path or a custom detector, not a default that relabels every numeric column in the fleet.</p>
+<p>The corpus contains no real identifiers. Every one is generated from a fixed seed and built to satisfy the validator it exercises; see the package comment for why that is both necessary and acceptable.</p>
+<h2 id="4-classification">4. Classification</h2>
+<p>Label resolution is deterministic and takes the <strong>highest</strong> applicable label:</p>
+<ol><li>Explicit label already on the file (extended attribute, OOXML custom property, MIP</li><li>Tenant rules (path, owner, source system)</li><li>Detection-derived: e.g. ≥ 1 validated Aadhaar/PAN/card ⇒ <code>RESTRICTED</code>;</li><li>Default: <code>INTERNAL</code></li></ol>
+<p>Labels are tenant-defined; the four above are seeded defaults. The evaluator only cares about a label&#x27;s <strong>rank</strong>, so custom hierarchies work without code changes.</p>
+<h2 id="5-updating-detection-without-a-release">5. Updating detection without a release</h2>
+<p>The detector set in a running deployment is whatever was compiled into the binary. For the private edition that is a problem: an air-gapped bank keeps a version for a year, while the data behind detection keeps moving. A <strong>content pack</strong> (<code>internal/detection/content</code>) carries the data-only half as a vendor-signed file.</p>
+<p>The split between data and code is the substance of this section, and it is not a matter of convenience:</p>
+<div class="table-wrap"><table><thead><tr><th>Data — may arrive in a pack</th><th>Code — needs a release</th></tr></thead><tbody><tr><td>Context terms added to a detector</td><td>Validators: Verhoeff, Luhn, GSTIN, IFSC</td></tr><tr><td>Lookup-table entries (<code>upi_handles</code>)</td><td>Tokenisers and entropy analysis</td></tr><tr><td>New <strong>structural</strong> detectors: regex, terms, knobs</td><td><code>evident</code> and <code>redact</code> functions</td></tr><tr><td><code>base</code>, <code>require_evidence</code>, <code>min_cluster</code></td><td>Anything needing a new check digit</td></tr></tbody></table></div>
+<p>A validator is an algorithm. Shipping an algorithm as data is a plugin system — a much larger decision, with a much larger blast radius, than adding a term to a list.</p>
+<p>Three constraints on what a pack may express, each for a reason this document has already argued elsewhere:</p>
+<ul><li><strong>A pattern cannot claim more than <code>ConfStructural</code> (0.50).</strong> §3 sets base confidence by</li><li><strong>A pattern must name a redaction strategy</strong>, from a fixed set. This product retains</li><li><strong>A pattern may not match the empty string</strong>, which would produce matches without bound</li></ul>
+<p>A regex arriving as data would be reckless on a backtracking engine. Go&#x27;s <code>regexp</code> is RE2 — linear in the input, no backtracking — so <code>(a+)+$</code> is harmless here, and there is a test recording that the engine is the reason rather than an oversight.</p>
+<p>Packs are additive by construction: an <code>Extension</code> can add terms, table entries and detectors, and has no way to remove or weaken one. The most damaging pack imaginable is therefore one that adds a noisy detector, which <code>dssonectl accuracy -content</code> will show against the labelled corpus before anybody ships it.</p>
+<p>The pack travels to endpoints inside the signed policy bundle and the <strong>agent verifies the vendor signature itself</strong>, against a key compiled into the agent. A content pack is an instruction about what to look for, so a forged one is an instruction to stop looking, and a missing detector is far less visible than a permissive policy. A pack that fails any check leaves the endpoint on its built-in detectors, which are complete on their own.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

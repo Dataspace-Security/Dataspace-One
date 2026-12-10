@@ -1,120 +1,137 @@
 # Integrations
 
-Where this product hands off to, or reads context from, the rest of a customer's stack.
-The smallest pillar in the catalogue today, and one where almost everything not yet built
-is a connector rather than a new subsystem.
+Where this product hands off to, or reads context from, the rest of your stack: SIEMs in
+both directions, ticketing, EDR, hypervisors, monitoring, directories and MDM, machine API
+clients and event streams. Every connection has a test button, a health record, audited
+configuration changes (behind the integration-change two-person gate where the workspace
+turns it on), sealed secrets, and outbound traffic through one address guard (`siem.Reach`)
+that refuses the server's own network, redirects and DNS-rebinding tricks.
+
+**Verification.** Unless a section says otherwise, each vendor client is tested against a
+fake of that vendor's documented API, not a live tenant. Expect the first connection to
+your own tenant to be the real test.
 
 ## Status
 
 | Status | Items |
 | --- | --- |
-| Shipped | 4 |
-| Partial | 1 |
+| Shipped | 11 |
+| Partial | 2 |
 | Not started | 0 |
 
 ## Shipped
 
-### SIEM forwarding
-`internal/server/siem`. CEF and syslog, signed webhooks, with an SSRF guard: the dialer's
-`Control` hook checks the resolved address after DNS resolution (not just the hostname
-before it, which a DNS-rebinding attack would bypass), refuses redirects, unwraps
-IPv4-mapped addresses, and refuses CGNAT/reserved ranges. A drain uses a leased cursor with
-a TTL so two replicas draining the same destination never double-deliver, consistent with
-the stateless-replica discipline in
-[11-platform-deployment.md](11-platform-deployment.md). A failed send does not move
-the cursor, so the next pass retries the batch. LogScale HEC is the same event
-post as Splunk HEC, at `/api/v1/ingest/hec`, with the ingest token as a bearer
-token.
+### `[x]` SIEM forwarding (outbound)
+Destinations: Splunk HEC, CrowdStrike LogScale (HEC), Microsoft Sentinel, Elastic Security
+(Elasticsearch bulk API into `logs-dssone.events-default`, ECS fields), IBM QRadar (LEEF 2.0
+over TCP or TLS syslog), Wazuh (one syslog line with a flat JSON body; decoder and rules in
+`deploy/wazuh`), CEF or JSON over syslog (TCP or TLS), and a signed webhook. Delivery uses a
+leased cursor per destination, so two replicas never double-deliver, and a failed send does
+not move the cursor. Events carry the full envelope, including the correlation id and
+severity. See [deploy/sentinel.md](../deploy/sentinel.md) and the runbook
+[runbooks/siem-failing.md](../runbooks/siem-failing.md).
 
-### Container registry and Kubernetes, read-only
-Settings → Container images stores one connection, a registry or a Kubernetes
-API. A read uses the registry catalogue (`/v2/_catalog`) or the pod list
-(`/api/v1/pods`) and keeps image names, at most 100. The address the operator
-types is the host. The path is fixed, so the saved connection cannot be aimed
-at pod exec, attach, or an SSH URL. The token is sealed and is not returned
-to the page. A failed read leaves the previous names in place. The agent
-does not SSH into nodes, and this is not a package install.
+### `[x]` SIEM inbound
+A SIEM or SOAR posts back to `POST /api/v1/siem-inbound/{name}` with an API key that has
+only the `siem:inbound` scope. Four message types: an analyst's status, assignment or
+comment applied to the DSS One incident; a SIEM alert opened as an incident (deduplicated on
+the SIEM's own id); isolate or release a device (under the same switch and limits as the
+console); and indicators (file hashes into app control, domains into a destination list for
+policies to block). Every act is checked against the key's role and audited with the SIEM's
+name.
 
-### Managed databases and managed Kubernetes
-Settings → Cloud stores one connection. A read uses `/v1/managed-databases`
-or `/v1/managed-clusters` and keeps names, at most 100. The path is fixed.
-A virtual machine is patched by the same agent that runs on that machine.
-This read does not install a package, and it does not open a shell.
+### `[x]` Ticketing
+Native ServiceNow, Jira, Freshservice (API v2) and Zendesk (Support API v2), and a signed
+outbound webhook for anything else (Jira automation, ServiceNow Flow Designer, Zapier, Tines,
+n8n). An analyst creates a ticket from an incident; a destination can also file one on its
+own when an incident breaches its SLA or crosses a risk score. Native destinations store
+the ticket key, poll its status back (with your choice of what an external resolve does),
+close it when the incident is resolved, and have **Test connection**, which reads and creates
+nothing. What is sent: severity, status, risk score, channel, event count, a summary and who
+asked; never match evidence.
 
-### Ticketing (Jira, ServiceNow)
-Not a Jira or ServiceNow client — this product holds no real account against either
-vendor's API to run one against during development, and claiming a backend before running
-it against the real service is exactly the half-support
-[11-platform-deployment.md](11-platform-deployment.md)'s KMS-backend entry already declines
-for the same reason. `internal/server/ticketing` (`internal/server/store/ticketing.go`,
-`internal/server/api/ticketing.go`, the console's Ticketing page) is instead a generic,
-signed outbound webhook — the one shape every ticketing system already exposes, whether
-that is Jira's own automation webhook trigger, a ServiceNow Flow Designer inbound webhook,
-or middleware (Zapier, Tines, n8n) in front of either.
+### `[x]` EDR: Defender for Endpoint, CrowdStrike Falcon, SentinelOne
+Read on a schedule: machines or hosts, risk score and open alerts or threats, matched to
+enrolled devices by serial, then MAC address, then host name. A device's EDR risk adds 5,
+10 or 15 points (medium, high, critical) to an event's risk score and is shown on the device.
+**Containment** (Defender isolate, Falcon contain, SentinelOne disconnect) is off per
+connection until you turn it on, and every request is a change approval decided by a second
+person holding `device.isolate`. There is no direct mode.
 
-Reuses `internal/server/siem`'s `Reach` SSRF guard directly rather than a second copy of
-the same address-policy logic — a ticketing webhook is attacker-controlled tenant input to
-our own infrastructure in the multi-tenant service and legitimately private in the
-customer-hosted edition, exactly the same shape of risk SIEM forwarding's own destination
-already carries. An admin configures one or more named destinations
-(`GET`/`PUT`/`DELETE /api/v1/ticketing`); an analyst files a ticket from an incident's own
-page (`POST /api/v1/incidents/{id}/ticket`, gated the same as a live device query --
-`investigatorOr403`, since filing a ticket is triage work, not fleet configuration). What
-is sent: the incident's severity, status, risk score, channel, event count, a one-line
-summary, and who requested it -- never match evidence. Deliberately does not attempt to
-parse a ticket ID or URL out of the response: the response shape is whatever the
-receiver's own automation chooses to send back, and guessing at one vendor's shape would be
-the same overclaim building a vendor-specific client without a real account to test it
-against would be. Success is "the destination accepted the delivery," nothing more.
+### `[x]` Hypervisors and inventory
+VMware vCenter (hosts, VMs per host, BIOS serial, MAC addresses, guest identity, VMware
+Tools), Proxmox VE (nodes, VMs and containers), and Hyper-V (read by the agent on the host).
+Used to match virtual machines to enrolled devices and for infrastructure patching
+([19-servers-infrastructure-patching.md](19-servers-infrastructure-patching.md)).
 
-Live-verified against a real running server, real Postgres, and a real browser session
-(not only the unit and API-layer suites, both of which also pass): signed in with a dev
-token, configured a destination through the console, and triggered delivery from a seeded
-incident. A plaintext destination was correctly refused by the console form under the
-multi-tenant SSRF policy; an `https://` destination to a name that does not resolve
-produced a real failed delivery, and the console correctly surfaced the exact error inline
-on the incident and flipped the destination's health to "Failing" with that same message —
-proving the whole path (API → `ticketing.CreateTicket` → a real `net/http` round trip →
-`RecordTicketingFailure` → the console reading it back) is wired end to end, not mocked
-anywhere in the chain. Actual successful delivery -- the same path with a reachable
-receiver -- is what `TestCreateTicketDeliversToTheSoleEnabledDestination`
-(`internal/server/api/ticketing_test.go`) and the `internal/server/ticketing` package's own
-signed-delivery tests already prove against a real local HTTP server.
+### `[x]` Zabbix monitoring
+Push DSS One health items every five minutes with the Zabbix sender protocol, or let Zabbix
+pull `GET /api/v1/monitoring/zabbix` with an HTTP agent item. Templates in
+`deploy/monitoring/zabbix`.
 
-A destination can also opt into `auto_file_ticket`: the moment an incident breaches its
-SLA, or its risk score crosses a tenant-configured number, the maintenance sweep files a
-ticket to it on its own, no analyst click required --
-[05-incident-response-risk.md](05-incident-response-risk.md)'s own SOAR-playbooks entry has
-the detail on both triggers, since they and the rest of that gap live there, not here.
+### `[x]` OAuth 2.0 client credentials
+Register a client for a machine integration; `POST /api/v1/oauth/token` issues a 1 to 60
+minute token with the same scopes as an API key (admin-level clients wait for a second
+person, as admin-level keys do). Rotation with up to 24 hours' overlap; revocation ends live
+tokens; everything audited.
 
-`[x]` for the shipped surface: signed webhook destinations, native Jira/ServiceNow
-destinations with Test connection, analyst "Create ticket," SLA/risk/`secret_ticket`
-auto-file triggers, and the multi-destination picker. Deliberately not a vendor workflow
-client: required fields and custom workflows stay on the receiver — this product has no
-way to know them in advance. A general rules-on-incidents engine remains
-[05-incident-response-risk.md](05-incident-response-risk.md)'s SOAR gap, not a ticketing
-gap.
+### `[x]` Event streams
+A durable feed of events, incident changes (status, severity, assignee) and audit entries,
+per consumer with its own cursor. Pull it as Server-Sent Events or JSON pages with
+acknowledgements, or have it pushed as signed HTTPS batches with back-off. At-least-once:
+the cursor moves only on an acknowledgement or a 2xx. Needs the `stream:read` scope; seven
+days of retention.
 
-With more than one enabled destination (native or webhook), the server will not guess
-which one a bare "Create ticket" meant, so the incident preview shows a destination picker
-beside the button and sends the choice as `destination`. Native ServiceNow and Jira
-destinations have a **Test connection** button on the Ticketing page
-(`POST /api/v1/ticketing/{name}/test`, admins, audited `ticketing.test`): one authenticated
-read with the stored credential -- ServiceNow's incident table (`sysparm_limit=1`), Jira's
-configured project -- that creates nothing and leaves the destination's health and ticket
-count alone. A webhook destination is refused there, since its only test would be a ticket.
+### `[x]` Outbound webhooks and notifications
+Signed webhooks for events you choose ([14-webhooks.md](14-webhooks.md)), and notification
+routes to email, Slack, Microsoft Teams and PagerDuty
+([14-notifications.md](14-notifications.md)).
+
+### `[x]` Directory, MDM and discovery sources
+SCIM users and groups, LDAP/AD sign-in ([23-identity-directory-org.md](23-identity-directory-org.md)),
+Intune and Jamf posture read (no enrol, lock or wipe:
+[07-device-management-mdm-uem.md](07-device-management-mdm-uem.md)), SCCM's administration
+service and DHCP lease imports for coverage, and the cloud and database connectors
+([15-cloud-database-connectors.md](15-cloud-database-connectors.md)).
+
+### `[x]` Integration health on one page
+Every connected integration (SIEM, ticketing, notification routes, webhooks, MDM and the
+read connectors, discovery sources, LDAP sign-in, event streams, scheduled reports) with its
+last success and last failure. Circuit breakers protect the server from a failing
+destination; the platform operator sees every open breaker.
 
 ## Partial
 
-### Label interop with Purview/Workspace
-Stay `[~]`. Covered in [01-detection-classification.md](01-detection-classification.md).
-Vendor→rank mapping API is shipped; live Purview/Workspace sync is not.
+### `[~]` Not built in these connectors
+QRadar's offense API and Wazuh's API (inbound) are not read. Release from EDR isolation is
+API-only (no console button). There is no Kafka producer for event streams (no Kafka client
+in the build): use SSE, pages or HTTPS push.
 
-## Related pillars
+### `[~]` Label interop with Purview and Google Workspace
+The mapping from a vendor label id to a DSS One label is shipped
+(`/api/v1/labels/vendor-maps`), and cloud connectors can apply Purview and Drive labels to
+a finding. Reading labels from those services on ingest is not built.
 
-- [05-incident-response-risk.md](05-incident-response-risk.md) — SOAR playbooks, the
-  primary consumer of a ticketing integration
-- [10-identity-access-administration.md](10-identity-access-administration.md) — the
-  leaving-list read lives there and is counted there, not again here
-- [01-detection-classification.md](01-detection-classification.md) — label interop's
-  actual home
+## Where in the console
+
+- **Settings › Integrations › SIEM** (`/siem`), **Ticketing** (`/ticketing`),
+  **Notifications** (`/notifications`), **API & developers** (`/developers`, keys,
+  service accounts, webhooks).
+- **Settings › Integrations › Connected tools** (`/integrations/tools`): EDR, vCenter,
+  Proxmox, Hyper-V, Zabbix, and every integration's health.
+- **Settings › Integration health** (`/settings/integrations`): health, OAuth clients and
+  event streams.
+
+## API
+
+`GET/PUT /api/v1/siem`, `POST /api/v1/siem/{name}/test`, `GET /api/v1/siem/delivery`,
+`POST /api/v1/siem-inbound/{name}`; `/api/v1/ticketing`; `/api/v1/integrations/tools`
+(`test`, `sync`, `assets`, `actions`), `GET /api/v1/devices/{id}/integrations`;
+`GET /api/v1/monitoring/zabbix`; `/api/v1/oauth/clients` (`rotate`, `revoke`),
+`POST /api/v1/oauth/token`; `/api/v1/stream/consumers` (`events`, `sse`, `ack`, `enabled`);
+`GET /api/v1/integrations/health`.
+
+## Related
+
+- [24-self-hosting.md](24-self-hosting.md)
+- [INTEGRATION_MAP.md](../INTEGRATION_MAP.md)

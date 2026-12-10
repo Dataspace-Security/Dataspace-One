@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security policy | Dataspace One Docs</title>
+<meta name="description" content="Dataspace DLP is pre-alpha (see [README.md](README.md)) and not yet processing production customer data. That does not lower the bar for how a report is hand...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/reference/security/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Security policy</h1>
+<p class="lede">Dataspace DLP is pre-alpha (see README.md) and not yet processing production customer data. That does not lower the bar for how a report is handled — it means a report today reaches the code before a bank&#x27;s data does.</p>
+<h2 id="supported-versions">Supported versions</h2>
+<p>There is no tagged release yet. Reports are accepted against <code>main</code> and any branch open as a pull request; the fix lands there rather than being backported to an older line, since none exists.</p>
+<h2 id="reporting-a-vulnerability">Reporting a vulnerability</h2>
+<p>Report privately through GitHub&#x27;s built-in advisory flow: this repository&#x27;s <strong>Security</strong> tab → <strong>Report a vulnerability</strong>. That opens a private draft advisory visible only to the maintainers and you, not a public issue — do not open a public GitHub issue for a suspected vulnerability, since that discloses it to everyone before there is a fix.</p>
+<p>Include what you&#x27;d want if you were debugging someone else&#x27;s report: the affected component or endpoint, the class of issue (auth bypass, injection, tenant-isolation break, key handling, and so on), reproduction steps or a proof of concept, and the version or commit you tested against.</p>
+<p>A tenant-isolation break — one tenant able to read, write, or infer another&#x27;s data — is the single class of bug this codebase treats as most severe; see <code>internal/server/store/isolation_test.go</code> for what &quot;isolated&quot; is already asserted to mean, and report a way to defeat any of those assertions as critical regardless of how it is reached.</p>
+<p>The threats this platform is designed against, the mitigation in code for each and the risks accepted on purpose are in docs/THREAT_MODEL.md. A report that defeats a listed mitigation, or shows a &quot;residual&quot; risk is worse than stated there, is in scope.</p>
+<h2 id="what-to-expect">What to expect</h2>
+<p>An acknowledgement within 5 business days, and a target of 90 days to a fix or a mitigation before any public disclosure — coordinated disclosure, not silence: if a fix takes longer, the plan and the timeline get discussed with you, not just extended unilaterally. Credit in the advisory and the fixing commit, unless you&#x27;d rather stay anonymous.</p>
+<p>A confirmed tenant-isolation break that is already live in production is also treated as Sev-1 under the SaaS support severity table in <a href="/docs/reference/support/">docs/SUPPORT.md</a>, so the ops response and the disclosure clock run together rather than as two unrelated queues.</p>
+<p>Platform outages (the hosted service down for many tenants) are communicated on the public status page (<code>/status</code>, <code>GET /api/v1/status</code>) and closed with a postmortem — that process is documented in SUPPORT.md and is separate from this vulnerability channel. Do not use the status-admin token path to report a security finding.</p>
+<h2 id="what-this-is-not-yet">What this is not, yet</h2>
+<p>There is no independently-run penetration test or third-party audit behind this project today, and no bug-bounty program. Both are real gaps this project is honest about (see <a href="/docs/compliance/">docs/features/09-compliance-governance.md</a> for the audit half, and <a href="/docs/operations/">docs/features/13-production-readiness-operations.md</a> for the disclosure process this file implements), not implied by this document&#x27;s existence. What this document commits to is a real, private, monitored channel and a real response — not a claim that the code has already been through an independent audit.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

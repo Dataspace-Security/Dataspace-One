@@ -2,7 +2,7 @@
 
 Status (2026-12-09): the macOS shim's Swift core is compiled and its tests
 pass (byte-identical with the Go agent). The Windows minifilter and the
-macOS extension compile in CI (`.github/workflows/shims.yml`, not yet run),
+macOS extension compile in CI (`.github/workflows/shims.yml`, green on 2026-12-09),
 and the MSI and macOS package take the signed files when a build has them.
 They are **still never signed and never loaded**; that needs Microsoft and
 Apple (below). Their

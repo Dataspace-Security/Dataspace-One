@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Regions: sending devices to their nearest store and relays | Dataspace One Docs</title>
+<meta name="description" content="For a fleet spread over several countries or data centres. A workspace can define **regions**, each with its own object store (where patch payloads are fetch...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/deploy/regions/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Regions: sending devices to their nearest store and relays</h1>
+<p class="lede">For a fleet spread over several countries or data centres. A workspace can define <strong>regions</strong>, each with its own object store (where patch payloads are fetched from) and the sites that belong to it. Every device then learns, in the signed settings document it already receives, its region&#x27;s object store and relays.</p>
+<p>This is about where devices <strong>download</strong> from. It is not data residency for the console and database (that is chosen when a workspace is created), and there is no region failover.</p>
+<h2 id="how-a-device-uses-it">How a device uses it</h2>
+<p>A device&#x27;s site decides its region (a region lists its sites; one region can be the default for devices whose site is in none). A device whose site has no relay or mirror of its own fetches from its region&#x27;s relays and object store (objects addressed by their SHA-256) before the central server. Every byte is still checked against the signed patch ticket, so these endpoints are a route, not an authority, and the agent checks that a relay&#x27;s certificate names that relay.</p>
+<h2 id="setting-a-region">Setting a region</h2>
+<p>API only today (the console reads, no form yet). Needs the patch-deploy permission:</p>
+<pre><code>curl -X PUT https://dss.example.com/api/v1/distribution/regions/eu-west \
+  -H &quot;Authorization: Bearer $TOKEN&quot; -H &#x27;Content-Type: application/json&#x27; \
+  -d &#x27;{&quot;object_store_url&quot;:&quot;https://patches-eu.example.com/dssone&quot;,&quot;sites&quot;:[&quot;paris&quot;,&quot;dublin&quot;],&quot;is_default&quot;:false}&#x27;</code></pre>
+<p><code>GET /api/v1/distribution/regions</code> lists them; <code>DELETE .../regions/{region}</code> removes one.</p>
+<h2 id="related">Related</h2>
+<ul><li><a href="/docs/deploy/keys/">HSM.md</a>, <a href="/docs/deploy/helm/">helm.md</a></li><li>India readiness (residency pin, retention, in-country distribution):</li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

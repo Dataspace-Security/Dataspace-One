@@ -7,7 +7,7 @@ boundary everything else in the product sits behind.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 8 |
+| Shipped | 12 |
 | Partial | 0 |
 | Not started | 0 |
 
@@ -334,7 +334,7 @@ remembers to remove them. `internal/server/api/scim.go`, `internal/server/store/
   rest to the console (`api.WithConsole`); a missing prefix would answer an identity
   provider with the page shell and a 200, which is what the routing test pins.
 
-#### SCIM hardening and Groups (Stage 5 FEAT-003, UNVERIFIED: written without a Go toolchain)
+#### SCIM hardening and Groups (Stage 5 FEAT-003; now covered by unit and database tests)
 
 - **The key must hold `scim.manage`.** The scope still decides what the key may reach; the
   service-account's role now also has to carry `scim.manage` (owner and admin do; an
@@ -360,7 +360,7 @@ remembers to remove them. `internal/server/api/scim.go`, `internal/server/store/
   (below) on top of their built-in role. An identity provider that does not send the
   extension never wipes a mapping an administrator set.
 
-### Fine-grained RBAC (Stage 5 FEAT-003, UNVERIFIED: written without a Go toolchain)
+### Fine-grained RBAC (Stage 5 FEAT-003; now covered by unit and database tests)
 
 `internal/server/rbac`, `internal/server/api/authz.go`, `internal/server/api/rbac.go`,
 migration `0082_rbac_roles.sql`. Deny by default: an unknown permission, an unknown role, or
@@ -411,7 +411,7 @@ a missing assignment all resolve to no access.
   and every audit entry it writes carries `elevation_grant`. FEAT-004 now supplies the
   checker (below).
 
-### Two-person change approval and break-glass (Stage 5 FEAT-004, UNVERIFIED: written without a Go toolchain)
+### Two-person change approval and break-glass (Stage 5 FEAT-004; now covered by unit and database tests)
 
 `internal/server/changeapproval`, `internal/server/breakglass`, `internal/server/api/changeapprovals.go`,
 `internal/server/api/breakglass.go`, migrations `0083_change_approvals.sql` and
@@ -576,6 +576,25 @@ factor of 15. With no list imported, the factor is absent: leaving is unknown,
 not a count of people still employed. Role changes and performance plans are
 not fields of the response, so they are not read. This is not an Okta, Entra,
 or Workday client, and it does not write back to a directory.
+
+### LDAP and Active Directory sign-in
+Added December 2026 (PRD 16, migration 0530). LDAPS or StartTLS only; group-to-role mapping;
+Owner/Admin mappings wait for a second person; the workspace's MFA rule applies on top. See
+[23-identity-directory-org.md](23-identity-directory-org.md).
+
+### Sign-in history
+Added December 2026 (migration 0531). Every session issued and every refusal, with method,
+result, second factor, address and browser. Settings › Sign-in history.
+
+### Just-in-time access
+Added December 2026 (migration 0532). A built-in role's permissions, or one permission, for
+15 to 480 minutes, approved by a second person, ending on its own. Settings › Just-in-time
+access.
+
+### Organisation structure, quotas and branding
+Added December 2026 (migrations 0533, 0534). Business units, departments and locations for
+devices and people; device, API-call and storage quotas; your name, colours and logo on the
+console and the browser prompts. See [23-identity-directory-org.md](23-identity-directory-org.md).
 
 ## Related pillars
 

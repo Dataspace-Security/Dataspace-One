@@ -51,7 +51,9 @@ Decision records for the merge:
 
 | Document | What it answers |
 | --- | --- |
-| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | What you can actually do with it today, written for an admin/analyst/auditor rather than an engineer |
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | What you can actually do with it today, written for an owner, analyst, auditor or employee rather than an engineer |
+| [docs/SUPPORT_MATRIX.md](docs/SUPPORT_MATRIX.md) | What each channel does on Windows, macOS and Linux (enforce, monitor or absent), generated from `internal/capabilities` |
+| [docs/help/](docs/help/) | One help page per console section, and signing in |
 | [docs/INTEGRATION_MAP.md](docs/INTEGRATION_MAP.md) | How the pillars connect — one observation's full journey, and which pillars share which underlying data |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Component map, deployment models, trust boundaries, scaling targets |
 | [docs/THREAT_MODEL.md](docs/THREAT_MODEL.md) | STRIDE threats per component, the mitigation in code for each, what is left, and the secure development lifecycle (SAST, DAST, fuzzing, pen test) |
@@ -62,9 +64,11 @@ Decision records for the merge:
 | [docs/DATA_MODEL.md](docs/DATA_MODEL.md) | Postgres schema, tenant isolation, event store |
 | [docs/AGENT.md](docs/AGENT.md) | Endpoint agent structure, Windows APIs used, and what is verified |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Build order and what ships in each milestone |
-| [docs/FEATURES.md](docs/FEATURES.md) | Index of all 13 pillars (DLP, AI DLP, fleet visibility, device management, compliance...); [docs/features/](docs/features/) has one detailed file per pillar |
+| [docs/FEATURES.md](docs/FEATURES.md) | Index of every area (DLP, AI DLP, patching, connectors, approvals, reports, app control, servers, containers, privacy, identity, integrations, self-hosting, editions); [docs/features/](docs/features/) has one detailed file per area |
+| [docs/PRD_GAP_AUDIT.md](docs/PRD_GAP_AUDIT.md) | The PRD audited against the code, and every item closed since, with its commit |
 | [docs/PRODUCTION_CHECKLIST.md](docs/PRODUCTION_CHECKLIST.md) | Go-live for the SaaS: pre-deploy gates, every flag and variable with what breaks without it, keys, database roles, workers on many replicas, security posture, monitoring, known gaps, rollback |
-| [docs/runbooks/](docs/runbooks/) | What to do when it is already broken: disaster recovery |
+| [docs/runbooks/](docs/runbooks/README.md) | What to do when it is already broken, and before something risky: the runbook index |
+| [docs/deploy/](docs/deploy/README.md) | Putting the agent on a fleet; running the control plane yourself (Helm, appliance, sizing, key managers, regions, air-gap, proxies) |
 | [docs/adr/](docs/adr/) | Decisions that are expensive to reverse, and why we made them |
 
 ## Repository layout
@@ -122,7 +126,9 @@ scripts/             Deterministic release build and its reproducibility check
 .github/workflows/   CI and tagged release with provenance
 deploy/              bootstrap.sql, dev compose, the control-plane image       working
 deploy/airgap/       compose.yml + INSTALL.md for a disconnected host       working
-                     Helm charts                                           M5
+deploy/helm/         Helm chart for the control plane (CI: lint + template)  working
+deploy/appliance/    One-VM appliance: cloud-init + compose, WAL archiving  working
+deploy/ansible/      Ansible role for the Linux agent                       working
 docs/                Specification
 ```
 
@@ -310,14 +316,18 @@ ignores the operator's database configuration — that is the failure this preve
 
 **MinIO, OpenSearch and NATS are deliberately absent.** The roadmap line asked for all
 three; none is referenced by a single line of Go. Events live in PostgreSQL
-([ADR-0007](docs/adr/0007-events-in-postgres-for-now.md)), there is no object store and no message bus.
+([ADR-0007](docs/adr/0007-events-in-postgres-for-now.md)) and there is no message bus. Object
+storage is the server's own (local disk or any S3-compatible service; see "Object storage and
+the log lake" below), not a separate MinIO deployment.
 Shipping them would hand a bank three more services to patch, scan and get change-board
 approval for, in aid of components that do not exist — and a test fails the build if one
 is added back.
 
-**Helm is not built.** There is no cluster here to run a chart against, and an unrun chart
-is the kind of half-support that becomes an escalation in the second week of a deployment.
-The compose manifest is the supported path today.
+**Helm is built** (`deploy/helm/dssone`, December 2026): combined or split, the migrate Job
+as a hook, values for small to 100k+ fleets. CI lints and renders it for every size; the
+project has not yet installed it on a live cluster. See
+[docs/deploy/helm.md](docs/deploy/helm.md), and [docs/deploy/appliance.md](docs/deploy/appliance.md)
+for one VM.
 
 ## Enforcement: willing versus able
 
@@ -406,8 +416,8 @@ sealing new rows with it.
 
 ## Object storage and the log lake
 
-**UNVERIFIED:** this tier was written without a Go toolchain or Docker and has not been
-compiled or run. Design and trade-offs: `docs/adr/0014-storage-tiering-and-log-lake.md`.
+This tier is built and tested in CI (it was first written without a Go toolchain). Design and
+trade-offs: `docs/adr/0014-storage-tiering-and-log-lake.md`.
 
 `events` is partitioned by month. Evidence, reports and exports have an object store, a
 local directory by default and an S3-compatible service when configured. An optional **log
@@ -607,13 +617,12 @@ DLP_KMS_CA_CERT=/etc/ssl/bank-root.pem          # the bank's private CA
 DLP_KMS_TIMEOUT=10s                             # per attempt
 ```
 
-**HashiCorp Vault's Transit engine only, for now.** It is the one already installed in the
-banks this is sold to, it is four fields of JSON over HTTPS, and it needs no SDK — which
-matters in a repository holding to eight direct dependencies and matters more in the
-air-gapped edition, where every dependency is something to vendor, scan and sign off. AWS
-KMS, Azure Key Vault and PKCS#11 are **not** built; `pki.Wrapper` is a two-method interface
-and each is about a day's work, but claiming them before running against the real thing is
-the kind of half-support that becomes an escalation in week two.
+**Vault Transit by default; AWS KMS, Azure Key Vault / Managed HSM and Google Cloud KMS by
+`DLP_KMS_BACKEND`.** Each is plain HTTPS with no SDK, which matters in a repository holding to
+few direct dependencies and more in the air-gapped edition. There is deliberately no
+in-process PKCS#11 provider (it needs cgo); put Vault in front of a PKCS#11-only HSM. None
+has yet been run against a customer's live key. Settings and HSM paths:
+[docs/deploy/HSM.md](docs/deploy/HSM.md).
 
 **Envelope encryption, not direct.** Each value gets a fresh 32-byte data key; the key
 manager only ever wraps and unwraps that. The plaintext of a CA private key never leaves the

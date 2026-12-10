@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Finding machines without the agent (PRD 33) | Dataspace One Docs</title>
+<meta name="description" content="The console&#x27;s **Devices → Coverage** page counts every machine the workspace knows of, and shows which ones have no agent: overall, and by OS, department and...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/deploy/unmanaged/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Finding machines without the agent (PRD 33)</h1>
+<p class="lede">The console&#x27;s <strong>Devices → Coverage</strong> page counts every machine the workspace knows of, and shows which ones have no agent: overall, and by OS, department and location, worst-covered first.</p>
+<p>A machine is &quot;known&quot; when it is enrolled, or when a discovery source names it. A source&#x27;s machine <strong>matches</strong> an enrolled device when their short host names agree (lower case, domain removed): <code>FIN-LT-042.corp.example.com</code> in the directory is the enrolled <code>fin-lt-042</code>. One machine named by several sources counts once. Matching is recomputed on every read, so a machine that gets the agent leaves the &quot;no agent&quot; list by itself.</p>
+<p>Nothing here connects to the machines found, or installs anything on them.</p>
+<h2 id="sources">Sources</h2>
+<div class="table-wrap"><table><thead><tr><th>Source</th><th>How</th><th>What it needs</th></tr></thead><tbody><tr><td>Intune, Jamf</td><td>The MDM connection (Settings → MDM); every MDM read feeds discovery</td><td>Existing read-only MDM token</td></tr><tr><td>Entra ID</td><td><code>PUT /api/v1/discovery/sources/entra</code></td><td>App registration with <strong>Device.Read.All</strong> (application permission, admin consent) and a client secret</td></tr><tr><td>Azure VMs</td><td><code>PUT /api/v1/discovery/sources/azure</code></td><td>The same kind of app registration with the <strong>Reader</strong> role on the subscriptions (or management group)</td></tr><tr><td>AWS EC2</td><td><code>PUT /api/v1/discovery/sources/aws</code></td><td>An IAM user or role key with <strong>ec2:DescribeInstances</strong> and <strong>ec2:DescribeRegions</strong> only</td></tr><tr><td>Google Cloud</td><td><code>PUT /api/v1/discovery/sources/gcp</code></td><td>A service account JSON key with <strong>roles/compute.viewer</strong> on the listed projects</td></tr><tr><td>On-premises Active Directory</td><td><code>PUT /api/v1/discovery/sources/ldap</code></td><td>A service account that can read computer (and, for group sync, group and user) objects; LDAPS, or LDAP with StartTLS</td></tr><tr><td>SCCM, DHCP, a CMDB (or AD without a direct connection)</td><td><code>POST /api/v1/discovery/import</code> (Coverage page → Import) with a CSV export</td><td>Nothing: the file</td></tr></tbody></table></div>
+<p>Connection bodies:</p>
+<pre><code>{ &quot;config&quot;: { &quot;directory_id&quot;: &quot;&lt;tenant GUID&gt;&quot;, &quot;client_id&quot;: &quot;&lt;app GUID&gt;&quot;,
+              &quot;subscriptions&quot;: [&quot;&lt;optional subscription GUIDs&gt;&quot;] },
+  &quot;secret&quot;: &quot;&lt;client secret&gt;&quot; }
+
+{ &quot;config&quot;: { &quot;access_key_id&quot;: &quot;AKIA...&quot;, &quot;regions&quot;: [&quot;ap-south-1&quot;] },
+  &quot;secret&quot;: &quot;&lt;secret access key&gt;&quot; }
+
+{ &quot;config&quot;: { &quot;projects&quot;: [&quot;prod-123456&quot;] },
+  &quot;secret&quot;: &quot;&lt;service account JSON key, as a string&gt;&quot; }</code></pre>
+<pre><code>{ &quot;config&quot;: { &quot;ldap_url&quot;: &quot;ldaps://dc1.corp.example:636&quot;,
+              &quot;base_dn&quot;: &quot;DC=corp,DC=example&quot;,
+              &quot;bind_dn&quot;: &quot;CN=svc-dssone,OU=Service Accounts,DC=corp,DC=example&quot;,
+              &quot;ca_pem&quot;: &quot;&lt;optional: your internal CA, PEM&gt;&quot;,
+              &quot;sync_groups&quot;: true, &quot;group_prefix&quot;: &quot;DLP-&quot; },
+  &quot;secret&quot;: &quot;&lt;the service account&#x27;s password&gt;&quot; }</code></pre>
+<p><code>ldap://</code> is refused unless <code>&quot;start_tls&quot;: true</code>: a simple bind sends the password, and it never crosses the network in clear. The directory&#x27;s certificate is always verified (system roots, or <code>ca_pem</code>). Disabled computer accounts are skipped; a computer&#x27;s department is its nearest OU.</p>
+<h2 id="directory-sync-groups">Directory sync (groups)</h2>
+<p>With <code>&quot;sync_groups&quot;: true</code> on an Entra ID or LDAP connection, each read also syncs the directory&#x27;s <strong>security groups</strong> (those starting with <code>group_prefix</code>, when set; at most 500) and their members&#x27; addresses, nested membership included. They appear in the policy editor&#x27;s group picker beside SCIM groups, and a policy scoped to one expands to its current members at publish. Synced members are addresses, not console accounts: they do not appear under Members or count as seats. Entra ID needs <strong>Group.Read.All</strong> and <strong>User.Read.All</strong>. A group renamed in the directory keeps its id here, so policies naming it keep working; a group the directory no longer has, or a disconnected source&#x27;s groups, are removed and expand to nobody.</p>
+<p>Credentials are sealed with the workspace key and never returned. Hosts are the providers&#x27; own and cannot be changed, so a saved connection cannot be pointed anywhere else. Connected sources are read every 6 hours, and on demand with <code>POST /api/v1/discovery/sources/{kind}/read</code>. Connecting and disconnecting go through change approval when it is on, and are audited. Disconnecting removes the machines only that source named.</p>
+<p>What each source contributes: name and OS always; IP address where the provider has one; location (Azure region, AWS region, GCP region); department from a <code>Department</code>, <code>CostCenter</code> or <code>team</code> tag or label.</p>
+<h3 id="csv-exports">CSV exports</h3>
+<p>The header row decides the columns. Recognised names (case, spaces, underscores and dashes ignored):</p>
+<ul><li><strong>machine</strong> (one required): <code>hostname</code>, <code>name</code>, <code>dnshostname</code>, <code>computername</code>, <code>mac</code>, <code>macaddress</code></li><li><code>os</code>, <code>operatingsystem</code> · <code>ip</code>, <code>ipaddress</code>, <code>ipv4address</code> · <code>department</code>, <code>ou</code>, <code>businessunit</code> · <code>location</code>, <code>site</code>, <code>office</code>, <code>city</code> · <code>id</code>, <code>objectguid</code>, <code>serialnumber</code>, <code>assettag</code></li></ul>
+<p>For example, from a domain controller:</p>
+<pre><code>Get-ADComputer -Filter &#x27;Enabled -eq $true&#x27; -Properties DNSHostName,OperatingSystem,IPv4Address,Department |
+  Select-Object Name,DNSHostName,OperatingSystem,IPv4Address,Department,ObjectGUID |
+  Export-Csv computers.csv -NoTypeInformation</code></pre>
+<p>An import adds to what earlier imports named; tick &quot;this file is the whole list&quot; (<code>?replace=1</code>) to remove machines the file does not name.</p>
+<h2 id="network-discovery-from-a-designated-agent">Network discovery from a designated agent</h2>
+<p>Mark one or more enrolled machines per site as network observers:</p>
+<pre><code>PUT /api/v1/devices/{id}/network-observer   {&quot;on&quot;: true}</code></pre>
+<p>An observer reports, every six hours, the neighbours its own operating system already knows on the local network (the IPv4 ARP table: <code>/proc/net/arp</code>, <code>arp -a</code>, <code>arp -an</code>), named by reverse DNS where a name answers within a second. It is passive: nothing is sent to the neighbours, so it cannot trip an intrusion sensor or be mistaken for a scan, and it sees only machines that have talked on that segment recently. Neighbours that are enrolled devices (by the address they last reported, or their name), broadcast and multicast entries are left out; the rest join the estate from the source <code>network</code>, keyed by MAC, and leave it after 30 days unseen.</p>
+<h2 id="active-network-scan-from-a-designated-agent-opt-in">Active network scan from a designated agent (opt-in)</h2>
+<p>The passive observer sees only machines that talked recently. An active scan finds the rest, and because it sends packets it needs two separate yeses:</p>
+<ol><li>The owner switches on <strong>Network discovery scan</strong> under Settings, Security</li><li>Someone holding <code>network_scan.manage</code> (the owner&#x27;s alone by default)</li></ol>
+<p>The device learns both only from its signed ops document. On each run it:</p>
+<ul><li>scans only the private IPv4 subnets (RFC 1918, 100.64.0.0/10) its own</li><li>sends each address one ICMP echo request and a TCP connect to ports 22, 135,</li><li>then reads its own ARP table, which now holds every machine on the segment</li></ul>
+<p>Machines found that are not enrolled join the estate from the source <code>network_scan</code> (&quot;Found on the network, no agent&quot; in the coverage table), keyed by MAC, with an OS guessed from the open ports, and leave it after 30 days unseen. The card shows each scanner&#x27;s last run: subnets, addresses tried, machines found and new ones. Tell the network team before switching it on: an intrusion sensor may notice the scan.</p>
+<h2 id="dhcp-leases">DHCP leases</h2>
+<p>Upload the DHCP server&#x27;s leases under Coverage, DHCP leases (<code>POST /api/v1/discovery/import/dhcp</code>, <code>?replace=1</code> for the whole list):</p>
+<ul><li>ISC dhcpd: <code>/var/lib/dhcp/dhcpd.leases</code> as it is (the last block for an</li><li>Windows DHCP Server: <code>Export-DhcpServer -File leases.xml -Leases</code> (UTF-16 or</li><li>or <code>Get-DhcpServerv4Lease -ScopeId ... | Export-Csv</code> (read as a CSV).</li></ul>
+<p>The machines join the estate from the source <code>dhcp</code>, keyed by MAC.</p>
+<h2 id="configuration-manager-sccm-mecm">Configuration Manager (SCCM / MECM)</h2>
+<p>Connect the administration service under Coverage, Directory and cloud sources, &quot;Configuration Manager (SCCM)&quot;: the address <code>https://&lt;SMS Provider&gt;/AdminService</code>, a domain account holding only the <strong>Read-only Analyst</strong> security role (<code>CORP\svc-dssone</code>), its password, and the CA certificate if the provider&#x27;s certificate is from an internal CA. The read lists <code>SMS_R_System</code> (every system Configuration Manager knows, client or not), skipping obsolete and decommissioned records, and signs in with Windows authentication (NTLM or Negotiate). HTTPS with a verified certificate is required. Not yet run against a live site here: tested against a stand-in server.</p>
+<h2 id="acting-on-what-is-found">Acting on what is found</h2>
+<ul><li><strong>Mark deploying</strong>: someone is putting the agent on it. It stays in &quot;no</li><li><strong>Dismiss</strong>, with a reason (a printer, a machine that is not ours): it</li><li><strong>Export</strong> (<code>GET /api/v1/discovery/unmanaged.csv</code>): the machines without</li></ul>
+<p>Newly found machines without the agent raise the <strong>&quot;Machines without the agent found&quot;</strong> notification (daily digest by default).</p>
+<h2 id="not-yet-built">Not yet built</h2>
+<ul><li>A live test against a real Active Directory: the LDAP read uses AD&#x27;s</li><li>Pushing the agent to a found machine from the console.</li></ul>
+<h2 id="installing-the-agent-over-ssh-self-hosted">Installing the agent over SSH (self-hosted)</h2>
+<p>A self-hosted control plane that can reach the machines can install the agent on Linux, and on Windows through its built-in OpenSSH server (Windows 10 1809+, Server 2019+), from <strong>Devices → Coverage → Install the agent over SSH</strong>. Start the server with <code>-agent-push</code>; it is off otherwise, and a SaaS control plane cannot reach your network anyway (use GPO, Intune, an MDM or the install command).</p>
+<ol><li>Enter the host and press <strong>Check host key</strong>. Compare the fingerprint with</li><li>Enter an account that is root or has passwordless sudo, its password or</li><li>The server makes a single-use, one-hour enrolment code, connects only if</li><li>On Windows the account must be a member of Administrators (OpenSSH</li></ol>
+<p>Loopback, link-local (cloud metadata), multicast and unspecified addresses are refused. Owners and admins only, with a step-up; each push is audited with the host, account name, host key, reason and result.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>
