@@ -54,7 +54,7 @@ func removeEnforcementDriver(log *slog.Logger) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	fltmc := filepath.Join(os.Getenv("SystemRoot"), "System32", "fltmc.exe")
-	_ = exec.CommandContext(ctx, fltmc, "unload", "dssonefilter").Run() // #nosec G204 -- a fixed system tool
+	_ = exec.CommandContext(ctx, fltmc, "unload", "dssonefilter").Run()       // #nosec G204 -- a fixed system tool
 	out, err := exec.CommandContext(ctx, pnputil(), "/enum-drivers").Output() // #nosec G204 -- a fixed system tool
 	if err != nil {
 		return
