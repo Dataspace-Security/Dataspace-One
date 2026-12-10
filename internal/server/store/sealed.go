@@ -232,6 +232,166 @@ var sealedColumns = []struct {
 			where $1::uuid is null or tenant_id = $1`,
 		reseal: `update mdm_connection set token_sealed = $2 where tenant_id = $1`,
 	},
+	// Added with the 2026-12 PRD work: every KEK-sealed credential or key
+	// those features store. A missing entry would leave the column on the
+	// old key after a rotation and unreadable once that key is retired.
+	{
+		kind: "discovery source credential",
+		// Keyed (tenant_id, kind): the row key is a stable uuid of the two.
+		list: `
+			select tenant_id, kind, secret_sealed, false, md5(tenant_id::text || ':' || kind)::uuid
+			from discovery_sources
+			where secret_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update discovery_sources set secret_sealed = $2
+			where md5(tenant_id::text || ':' || kind)::uuid = $1`,
+	},
+	{
+		kind: "file encryption key",
+		list: `
+			select tenant_id, 'file key', key_sealed, false, id from tenant_file_keys
+			where key_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update tenant_file_keys set key_sealed = $2 where id = $1`,
+	},
+	{
+		kind: "cloud connector credential",
+		list: `
+			select tenant_id, name, secret_sealed, false, id from cloud_connectors
+			where secret_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update cloud_connectors set secret_sealed = $2 where id = $1`,
+	},
+	{
+		kind: "LDAP sign-in bind password",
+		list: `
+			select tenant_id, url, bind_password_sealed, false, tenant_id from tenant_ldap_signin
+			where bind_password_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update tenant_ldap_signin set bind_password_sealed = $2 where tenant_id = $1`,
+	},
+	{
+		kind: "event stream signing secret",
+		list: `
+			select tenant_id, name, secret_sealed, false, id from stream_consumers
+			where secret_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update stream_consumers set secret_sealed = $2 where id = $1`,
+	},
+	{
+		kind: "patch diagnostics key",
+		list: `
+			select tenant_id, 'diagnostics ' || id::text, sealed_key, false, id from patch_diagnostics
+			where sealed_key is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update patch_diagnostics set sealed_key = $2 where id = $1`,
+	},
+	{
+		kind: "escrowed disk recovery secret",
+		list: `
+			select tenant_id, kind || ' ' || coalesce(volume, ''), sealed_secret, false, id from encryption_escrow
+			where sealed_secret is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update encryption_escrow set sealed_secret = $2 where id = $1`,
+	},
+	{
+		kind: "disk escrow request key",
+		list: `
+			select tenant_id, 'escrow request ' || id::text, sealed_key, false, id from encryption_requests
+			where sealed_key is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update encryption_requests set sealed_key = $2 where id = $1`,
+	},
+	{
+		kind: "connected tool credential",
+		list: `
+			select tenant_id, name, secret_sealed, false, id from tool_connections
+			where secret_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update tool_connections set secret_sealed = $2 where id = $1`,
+	},
+	{
+		kind: "infrastructure device credential",
+		list: `
+			select tenant_id, name, secret_sealed, false, id from infra_targets
+			where secret_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update infra_targets set secret_sealed = $2 where id = $1`,
+	},
+	{
+		kind: "infrastructure configuration backup",
+		list: `
+			select tenant_id, 'backup ' || id::text, content_sealed, false, id from infra_config_backups
+			where content_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update infra_config_backups set content_sealed = $2 where id = $1`,
+	},
+	{
+		kind: "container registry credential",
+		list: `
+			select tenant_id, name, secret_sealed, false, id from container_registries
+			where secret_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update container_registries set secret_sealed = $2 where id = $1`,
+	},
+	{
+		kind: "Kubernetes service-account token",
+		list: `
+			select tenant_id, name, token_sealed, false, id from k8s_clusters
+			where token_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update k8s_clusters set token_sealed = $2 where id = $1`,
+	},
+	{
+		kind: "fingerprint salt",
+		list: `
+			select tenant_id, name, salt_sealed, false, id from fingerprints
+			where salt_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update fingerprints set salt_sealed = $2 where id = $1`,
+	},
+	{
+		kind: "alert route secret",
+		list: `
+			select tenant_id, 'alert route ' || id::text, secret_sealed, false, id from notification_routes
+			where secret_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update notification_routes set secret_sealed = $2 where id = $1`,
+	},
+	{
+		kind: "code index connection token",
+		list: `
+			select tenant_id, 'code index connection', token_sealed, false, tenant_id from indexed_source
+			where token_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update indexed_source set token_sealed = $2 where tenant_id = $1`,
+	},
+	{
+		kind: "image registry connection token",
+		list: `
+			select tenant_id, 'image registry connection', token_sealed, false, tenant_id from image_source
+			where token_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update image_source set token_sealed = $2 where tenant_id = $1`,
+	},
+	{
+		kind: "cloud inventory connection token",
+		list: `
+			select tenant_id, 'cloud inventory connection', token_sealed, false, tenant_id from cloud_source
+			where token_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update cloud_source set token_sealed = $2 where tenant_id = $1`,
+	},
+	{
+		kind: "HR leavers connection token",
+		list: `
+			select tenant_id, 'HR leavers connection', token_sealed, false, tenant_id from hr_source
+			where token_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update hr_source set token_sealed = $2 where tenant_id = $1`,
+	},
+	{
+		kind: "secret manager connection token",
+		list: `
+			select tenant_id, 'secret manager connection', token_sealed, false, tenant_id from secret_source
+			where token_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update secret_source set token_sealed = $2 where tenant_id = $1`,
+	},
+	{
+		kind: "SaaS locations connection token",
+		list: `
+			select tenant_id, 'SaaS locations connection', token_sealed, false, tenant_id from saas_source
+			where token_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update saas_source set token_sealed = $2 where tenant_id = $1`,
+	},
+	{
+		kind: "vector store connection token",
+		list: `
+			select tenant_id, 'vector store connection', token_sealed, false, tenant_id from vector_source
+			where token_sealed is not null and ($1::uuid is null or tenant_id = $1)`,
+		reseal: `update vector_source set token_sealed = $2 where tenant_id = $1`,
+	},
 }
 
 func (db *DB) sealedValues(ctx context.Context, only uuid.UUID) ([]SealedValue, error) {
