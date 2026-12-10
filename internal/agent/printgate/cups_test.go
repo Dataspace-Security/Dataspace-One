@@ -152,3 +152,24 @@ func TestIPPDecodeRefusesTruncation(t *testing.T) {
 		t.Fatalf("%v %+v", err, g)
 	}
 }
+
+// A machine with no printer: cupsd answers client-error-not-found. That is an
+// empty queue, not a failure to log every second.
+func TestCUPSWithNoPrinterIsAnEmptyQueue(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		b := ippResponse(nil, nil)
+		b[2], b[3] = 0x04, 0x06 // status-code client-error-not-found
+		w.Header().Set("Content-Type", "application/ipp")
+		_, _ = w.Write(b)
+	}))
+	defer srv.Close()
+	c := NewCUPS("", "/var/spool/cups", filepath.Join(t.TempDir(), "holds.json"))
+	c.ipp.base = srv.URL + "/"
+	c.Lpadmin = func(context.Context, ...string) error { t.Fatal("lpadmin with no printer"); return nil }
+	for i := 0; i < 2; i++ {
+		jobs, err := c.Pending(context.Background())
+		if err != nil || len(jobs) != 0 {
+			t.Fatalf("pending = %v, %v; want no jobs and no error", jobs, err)
+		}
+	}
+}

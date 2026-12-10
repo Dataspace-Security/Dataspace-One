@@ -225,11 +225,20 @@ func (c *ippClient) do(ctx context.Context, path string, op uint16, attrs []ippA
 		return nil, err
 	}
 	// successful-ok and its two informational variants.
+	if status == ippNotFound {
+		return groups, errIPPNotFound
+	}
 	if status > 0x0002 {
 		return groups, fmt.Errorf("ipp: status 0x%04x", status)
 	}
 	return groups, nil
 }
+
+// ippNotFound is client-error-not-found. CUPS answers CUPS-Get-Printers and
+// Get-Jobs with it when no printer is set up: an empty answer, not a failure.
+const ippNotFound = 0x0406
+
+var errIPPNotFound = fmt.Errorf("ipp: status 0x%04x (not found)", ippNotFound)
 
 // jobOp holds, releases or cancels one job.
 func (c *ippClient) jobOp(ctx context.Context, op uint16, id int) error {
