@@ -380,7 +380,7 @@ jobs:
         run: |
           set -euo pipefail
           chart=deploy/helm/dssone
-          common=(--set agentURL=https://agents.example.com:8443 --set baseURL=https://dss.example.com)
+          common=(--kube-version 1.29.0 --set agentURL=https://agents.example.com:8443 --set baseURL=https://dss.example.com)
           helm lint --strict "$chart" "${common[@]}"
           for size in small medium large 100k; do
             echo "== $size"
@@ -397,6 +397,6 @@ jobs:
             grep -q "name: dssone-ingest" "rendered-$size.yaml"
           done
           # A split install without an agent address must refuse to render.
-          if helm template dssone "$chart" -f "$chart/values-medium.yaml" --set agentURL= >/dev/null 2>&1; then
+          if helm template dssone "$chart" --kube-version 1.29.0 -f "$chart/values-medium.yaml" --set agentURL= >/dev/null 2>&1; then
             echo "split mode rendered without agentURL" >&2; exit 1
           fi
