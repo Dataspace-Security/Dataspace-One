@@ -83,6 +83,9 @@ func (c *CUPS) refresh(ctx context.Context) error {
 	groups, err := c.ipp.do(ctx, "", opCUPSGetPrinters, []ippAttr{
 		{tagKeyword, "requested-attributes", []any{"printer-name", "device-uri", "printer-make-and-model", "job-hold-until-default"}},
 	})
+	if errors.Is(err, errIPPNotFound) {
+		groups, err = nil, nil // no printer is set up on this machine
+	}
 	if err != nil {
 		return err
 	}
@@ -132,6 +135,12 @@ func (c *CUPS) Pending(ctx context.Context) ([]Job, error) {
 	if err := c.refresh(ctx); err != nil && c.printers == nil {
 		return nil, err
 	}
+	c.mu.Lock()
+	none := c.printers != nil && len(c.printers) == 0
+	c.mu.Unlock()
+	if none {
+		return nil, nil // no printer, so no job to decide
+	}
 	groups, err := c.ipp.do(ctx, "", opGetJobs, []ippAttr{
 		{tagURI, "printer-uri", []any{"ipp://localhost/"}},
 		{tagKeyword, "which-jobs", []any{"not-completed"}},
@@ -139,6 +148,9 @@ func (c *CUPS) Pending(ctx context.Context) ([]Job, error) {
 			"job-printer-uri", "job-state", "job-impressions", "copies", "document-format-supplied",
 			"document-format", "time-at-creation"}},
 	})
+	if errors.Is(err, errIPPNotFound) {
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

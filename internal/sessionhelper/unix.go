@@ -17,7 +17,6 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/dataspace-security/dssone/internal/agent/browser"
-	"github.com/dataspace-security/dssone/internal/agent/config"
 	"github.com/dataspace-security/dssone/internal/sessionipc"
 )
 
@@ -46,9 +45,18 @@ func New(log *slog.Logger) *Helper {
 	}
 }
 
+// sessionEndpoints is every place the agent's session channel may be, the
+// system agent's first. No data directory is named: the helper runs as the
+// signed-in user, who cannot read the system agent's 0700 data directory, so
+// config.DefaultDataDir would decide the agent is per-user and look only in the
+// user's own directory -- and never find a system agent's channel.
+func sessionEndpoints() []string {
+	return browser.NamedEndpoints("", sessionipc.SocketName)
+}
+
 func dialAgent() (net.Conn, error) {
 	var last error = errors.New("the agent's session channel is not open")
-	for _, ep := range browser.NamedEndpoints(config.DefaultDataDir(), sessionipc.SocketName) {
+	for _, ep := range sessionEndpoints() {
 		c, err := browser.DialEndpoint(ep, 5*time.Second)
 		if err == nil {
 			return c, nil
