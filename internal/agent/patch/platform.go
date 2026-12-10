@@ -12,6 +12,7 @@ import (
 
 	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
+	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
 // Facts describe the endpoint for applicability and fleet reporting.
@@ -68,6 +69,29 @@ func runHealth(checks []patchtypes.HealthCheck, serviceRunning func(string) (boo
 		case "tcp_listening":
 			if !tcpListening(c.Name) {
 				bad = append(bad, "nothing listening on port "+c.Name)
+			}
+		case protocol.HealthProcessRunning, protocol.HealthHTTPOK, protocol.HealthDBConnect:
+			// Checked again here: the ticket is signed, but a probe that
+			// connects somewhere is held to the same rules on both ends.
+			if err := protocol.ValidateHealthCheck(protocol.HealthCheck{Type: c.Type, Name: c.Name}); err != nil {
+				bad = append(bad, c.Type+" "+c.Name+": "+err.Error())
+				continue
+			}
+			switch c.Type {
+			case protocol.HealthProcessRunning:
+				if ok, err := processRunning(c.Name); err != nil {
+					bad = append(bad, fmt.Sprintf("process %s: %v", c.Name, err))
+				} else if !ok {
+					bad = append(bad, "process "+c.Name+" not running")
+				}
+			case protocol.HealthHTTPOK:
+				if err := httpOK(context.Background(), c.Name); err != nil {
+					bad = append(bad, fmt.Sprintf("%s: %v", c.Name, err))
+				}
+			case protocol.HealthDBConnect:
+				if err := dbConnect(context.Background(), c.Name); err != nil {
+					bad = append(bad, fmt.Sprintf("database %s: %v", c.Name, err))
+				}
 			}
 		default:
 			bad = append(bad, "unknown check "+c.Type)

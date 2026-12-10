@@ -16,6 +16,8 @@ type appRuleRequest struct {
 	Match string `json:"match"`
 	Value string `json:"value"`
 	Note  string `json:"note"`
+	// Action is block (the default) or allow.
+	Action string `json:"action"`
 }
 
 // normaliseAppRule checks a rule and puts it in the form the agent matches:
@@ -46,10 +48,39 @@ func normaliseAppRule(req appRuleRequest) (store.AppRule, string) {
 		if strings.ContainsAny(v, `/\`) {
 			return store.AppRule{}, "a name is the file name alone, like \"nc\" or \"anydesk.exe\""
 		}
+	case "publisher":
+		// A Windows signer ("Contoso Ltd", or the full subject
+		// "O=CONTOSO LTD, L=..., C=US" for AppLocker), a macOS developer
+		// name, or a Linux package vendor or maintainer; '*' wildcards.
+		if len(v) > 300 {
+			return store.AppRule{}, "a publisher is at most 300 characters"
+		}
+	case "thumbprint":
+		v = strings.ToUpper(strings.ReplaceAll(v, " ", ""))
+		if b, err := hex.DecodeString(v); err != nil || len(b) != 20 {
+			return store.AppRule{}, "a certificate thumbprint is 40 hexadecimal characters (SHA-1)"
+		}
+	case "team_id":
+		v = strings.ToUpper(v)
+		if len(v) != 10 || strings.Trim(v, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") != "" {
+			return store.AppRule{}, "an Apple team id is 10 letters and digits"
+		}
+	case "package":
+		if len(v) > 200 || strings.ContainsAny(v, `/\ `) {
+			return store.AppRule{}, "a package is a package name like \"netcat-openbsd\", or * for any packaged program"
+		}
 	default:
-		return store.AppRule{}, "match must be sha256, path or name"
+		return store.AppRule{}, "match must be sha256, path, name, publisher, thumbprint, team_id or package"
 	}
-	return store.AppRule{Match: req.Match, Value: v, Note: note}, ""
+	action := req.Action
+	switch action {
+	case "":
+		action = "block"
+	case "block", "allow":
+	default:
+		return store.AppRule{}, "action must be block or allow"
+	}
+	return store.AppRule{Match: req.Match, Value: v, Note: note, Action: action}, ""
 }
 
 func (s *Server) handleListAppRules(w http.ResponseWriter, r *http.Request) {
@@ -94,7 +125,7 @@ func (s *Server) handleAddAppRule(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auditOn(r, p, "app_control.rule.add", "app_rule", out.ID.String(), map[string]any{
-		"match": out.Match, "value": out.Value, "note": out.Note,
+		"match": out.Match, "value": out.Value, "note": out.Note, "action": out.Action,
 	})
 	writeJSON(w, r, http.StatusCreated, out)
 }

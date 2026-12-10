@@ -3,6 +3,7 @@ package agentapi
 import (
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -56,6 +57,12 @@ func (s *Server) handleSoftware(w http.ResponseWriter, r *http.Request) {
 		s.log.Error("store software report", "err", err, "device_id", device.DeviceID)
 		writeError(w, http.StatusInternalServerError, "internal error")
 		return
+	}
+
+	// Installed software is a dynamic-group fact (0571): re-place this
+	// device now rather than at the next sweep.
+	if _, err := s.db.EvaluateDynamicGroups(r.Context(), device.TenantID, &device.DeviceID, time.Now().UTC()); err != nil {
+		s.log.Warn("evaluate dynamic groups after a software report", "err", err, "device_id", device.DeviceID)
 	}
 
 	writeJSON(w, http.StatusOK, protocol.SoftwareReportAck{Accepted: accepted, Retired: retired})

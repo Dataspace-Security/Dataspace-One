@@ -5,11 +5,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
-	"strconv"
+
 	"strings"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
+	"github.com/dataspace-security/dssone/internal/protocol"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
@@ -348,8 +349,7 @@ func (s *Service) checkPrerequisite(ctx context.Context, tx pgx.Tx, d Deployment
 // --- validation -----------------------------------------------------------
 
 var (
-	svcNameRe = regexp.MustCompile(`^[A-Za-z0-9_.$ -]{1,80}$`)
-	hhmm      = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
+	hhmm = regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`)
 )
 
 func cleanGroups(gs []string) []string {
@@ -452,17 +452,10 @@ func (n *NewDeployment) validate() error {
 		errs = append(errs, "at most 20 health checks")
 	}
 	for i, h := range n.HealthChecks {
-		switch h.Type {
-		case "service_running":
-			if !svcNameRe.MatchString(h.Name) {
-				errs = append(errs, fmt.Sprintf("health_checks[%d]: invalid service name", i))
-			}
-		case "tcp_listening":
-			if p, err := strconv.Atoi(h.Name); err != nil || p < 1 || p > 65535 {
-				errs = append(errs, fmt.Sprintf("health_checks[%d]: name must be a port number", i))
-			}
-		default:
-			errs = append(errs, fmt.Sprintf("health_checks[%d]: type must be service_running or tcp_listening", i))
+		// One validator for the server and the agent (protocol/healthcheck.go):
+		// services, ports, processes, a local HTTP probe and a database probe.
+		if err := protocol.ValidateHealthCheck(protocol.HealthCheck{Type: h.Type, Name: h.Name}); err != nil {
+			errs = append(errs, fmt.Sprintf("health_checks[%d]: %v", i, err))
 		}
 	}
 	if len(errs) > 0 {

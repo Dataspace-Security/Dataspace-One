@@ -261,6 +261,18 @@ func (m *Manager) AppControl() (*protocol.AppControlSettings, time.Time) {
 	return m.doc.AppControl, m.doc.IssuedAt
 }
 
+// HostReport returns what the held document asks the host report to carry,
+// nil when it asks for none.
+func (m *Manager) HostReport() *protocol.HostReportSettings {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.doc == nil || m.doc.HostReport == nil {
+		return nil
+	}
+	hr := *m.doc.HostReport
+	return &hr
+}
+
 // Relay returns the held document's patch relay assignment (feature 35), nil
 // when this device is not a relay.
 func (m *Manager) Relay() *protocol.RelaySettings {

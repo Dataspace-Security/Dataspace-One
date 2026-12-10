@@ -13,8 +13,10 @@ import (
 // AppRule is one app-control rule: an application blocked (or recorded, in
 // audit mode) when it starts.
 type AppRule struct {
-	ID        uuid.UUID `json:"id"`
-	Match     string    `json:"match"` // sha256 | path | name
+	ID    uuid.UUID `json:"id"`
+	Match string    `json:"match"` // sha256 | path | name | publisher | thumbprint | team_id | package
+	// Action is block or allow (0570).
+	Action    string    `json:"action"`
 	Value     string    `json:"value"`
 	Note      string    `json:"note,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
@@ -35,7 +37,7 @@ var (
 func (db *DB) ListAppRules(ctx context.Context, tenantID uuid.UUID) ([]AppRule, error) {
 	out := []AppRule{}
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select id, match, value, note, created_at, created_by
+		rows, err := tx.Query(ctx, `select id, match, value, note, created_at, created_by, action
 			from app_control_rules where tenant_id = $1 order by created_at, id`, tenantID)
 		if err != nil {
 			return err
@@ -43,7 +45,7 @@ func (db *DB) ListAppRules(ctx context.Context, tenantID uuid.UUID) ([]AppRule, 
 		defer rows.Close()
 		for rows.Next() {
 			var r AppRule
-			if err := rows.Scan(&r.ID, &r.Match, &r.Value, &r.Note, &r.CreatedAt, &r.CreatedBy); err != nil {
+			if err := rows.Scan(&r.ID, &r.Match, &r.Value, &r.Note, &r.CreatedAt, &r.CreatedBy, &r.Action); err != nil {
 				return err
 			}
 			out = append(out, r)
@@ -55,6 +57,9 @@ func (db *DB) ListAppRules(ctx context.Context, tenantID uuid.UUID) ([]AppRule, 
 
 // AddAppRule stores a rule the caller has already normalised.
 func (db *DB) AddAppRule(ctx context.Context, tenantID uuid.UUID, r AppRule) (AppRule, error) {
+	if r.Action == "" {
+		r.Action = "block"
+	}
 	r.ID = NewID()
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var n int
@@ -64,9 +69,9 @@ func (db *DB) AddAppRule(ctx context.Context, tenantID uuid.UUID, r AppRule) (Ap
 		if n >= MaxAppRules {
 			return ErrTooManyAppRule
 		}
-		tag, err := tx.Exec(ctx, `insert into app_control_rules (id, tenant_id, match, value, note, created_by)
-			values ($1, $2, $3, $4, $5, $6) on conflict (tenant_id, match, value) do nothing`,
-			r.ID, tenantID, r.Match, r.Value, r.Note, r.CreatedBy)
+		tag, err := tx.Exec(ctx, `insert into app_control_rules (id, tenant_id, match, value, note, created_by, action)
+			values ($1, $2, $3, $4, $5, $6, $7) on conflict (tenant_id, match, value) do nothing`,
+			r.ID, tenantID, r.Match, r.Value, r.Note, r.CreatedBy, r.Action)
 		if err != nil {
 			return err
 		}
@@ -83,8 +88,8 @@ func (db *DB) DeleteAppRule(ctx context.Context, tenantID, id uuid.UUID) (AppRul
 	var r AppRule
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `delete from app_control_rules where tenant_id = $1 and id = $2
-			returning id, match, value, note, created_at, created_by`, tenantID, id).
-			Scan(&r.ID, &r.Match, &r.Value, &r.Note, &r.CreatedAt, &r.CreatedBy)
+			returning id, match, value, note, created_at, created_by, action`, tenantID, id).
+			Scan(&r.ID, &r.Match, &r.Value, &r.Note, &r.CreatedAt, &r.CreatedBy, &r.Action)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrAppRuleMissing
 		}

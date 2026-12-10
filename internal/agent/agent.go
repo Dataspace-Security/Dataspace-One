@@ -636,6 +636,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	start("network-scan", func() { a.networkScanLoop(ctx) })
 	start("av-inventory", func() { a.avInventoryLoop(ctx) })
 	start("app-control", func() { a.appControlLoop(ctx) })
+	start("host-report", func() { a.hostReportLoop(ctx) })
 	start("file-keys", func() { a.fileKeysLoop(ctx) })
 	start("open-socket", func() { a.openSocketLoop(ctx) })
 	start("session", func() { a.sessionLoop(ctx) })

@@ -2,6 +2,7 @@ package protocol
 
 import (
 	"crypto/ed25519"
+	"crypto/sha1"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -126,6 +127,11 @@ type OpsSettings struct {
 	// compliance flags. Nil from a server that predates them; the agent then
 	// treats every such fact as unknown.
 	Context *DeviceContext `json:"context,omitempty"`
+	// HostReport asks the device for its periodic host report (apphost.go):
+	// local administrators and launches while app control is on, and
+	// listening ports and connections on a device tagged server (for
+	// dependency mapping). Nil: nothing is collected or sent.
+	HostReport *HostReportSettings `json:"host_report,omitempty"`
 }
 
 // RelaySettings is one device's relay assignment.
@@ -141,24 +147,218 @@ type RelaySettings struct {
 	Peer bool `json:"peer,omitempty"`
 }
 
-// App-control modes.
+// App-control modes. Learning blocks nothing and records every program
+// that runs, so an allow list can be built from what the fleet really uses
+// before it is enforced; audit records what the list would stop.
 const (
-	AppControlAudit   = "audit"
-	AppControlEnforce = "enforce"
+	AppControlAudit    = "audit"
+	AppControlEnforce  = "enforce"
+	AppControlLearning = "learning"
+)
+
+// App-control list kinds. A block list stops the listed applications and
+// lets everything else run; an allow list lets only listed applications
+// (and the operating system's own, see appcontrol.SystemTrusted) run.
+const (
+	AppListBlock = "block"
+	AppListAllow = "allow"
+)
+
+// Rule actions.
+const (
+	AppRuleBlock = "block"
+	AppRuleAllow = "allow"
+)
+
+// App-rule match kinds. The first three were the original list; the rest
+// are publisher (signer) trust:
+//
+//	publisher   Windows Authenticode signer subject, macOS Developer ID
+//	            authority, or a Linux package's vendor/maintainer; '*' wildcards
+//	thumbprint  Windows signing certificate SHA-1 thumbprint (hex)
+//	team_id     macOS code-signing team identifier
+//	package     Linux: the owning package's name ('*' wildcards; "*" alone is
+//	            any file an installed package owns)
+const (
+	AppMatchSHA256     = "sha256"
+	AppMatchPath       = "path"
+	AppMatchName       = "name"
+	AppMatchPublisher  = "publisher"
+	AppMatchThumbprint = "thumbprint"
+	AppMatchTeamID     = "team_id"
+	AppMatchPackage    = "package"
+)
+
+// Windows native policy choices (AppControlSettings.WindowsNative). The
+// agent's own kernel shims are unsigned, so Windows enforcement is in user
+// mode: an AppLocker or WDAC policy the operating system itself enforces,
+// generated from the rules, and the launch monitor that terminates a
+// disallowed program just after it starts for what neither can express.
+const (
+	WindowsNativeOff       = ""
+	WindowsNativeAuto      = "auto"
+	WindowsNativeAppLocker = "applocker"
+	WindowsNativeWDAC      = "wdac"
 )
 
 // AppControlSettings is the tenant's app-control list as one device holds it.
 type AppControlSettings struct {
-	Mode  string    `json:"mode"` // audit | enforce
+	Mode  string    `json:"mode"` // audit | enforce | learning
 	Rules []AppRule `json:"rules"`
+	// List is block (the default, and what older servers mean) or allow.
+	List string `json:"list,omitempty"`
+	// WindowsNative asks a Windows device to generate and apply an
+	// operating-system policy from the rules (WindowsNative* constants).
+	// The policy runs in audit mode unless Mode is enforce.
+	WindowsNative string `json:"windows_native,omitempty"`
 }
 
 // AppRule matches an executable by SHA-256 (lower-case hex), full path (a
-// path.Match glob) or file name (case-insensitive).
+// path.Match glob), file name (case-insensitive) or one of the publisher
+// kinds above. Action is block (the default) or allow.
 type AppRule struct {
-	ID    string `json:"id"`
-	Match string `json:"match"`
-	Value string `json:"value"`
+	ID     string `json:"id"`
+	Match  string `json:"match"`
+	Value  string `json:"value"`
+	Action string `json:"action,omitempty"`
+}
+
+// AppAuthorizationChannel is the exception-grant channel of a temporary
+// authorization of a blocked application.
+const AppAuthorizationChannel = "app_launch"
+
+// appAuthNamespace is the UUID namespace of AppAuthorizationID.
+var appAuthNamespace = [16]byte{0x6f, 0x1c, 0x2e, 0x47, 0x93, 0x0a, 0x4b, 0x5d, 0x8e, 0x21, 0x3c, 0x77, 0x14, 0x52, 0xa9, 0xd0}
+
+// AppAuthorizationID is the exception-grant policy id that authorizes one
+// executable, by content, for a while: a name-based (version 5) UUID of its
+// SHA-256, so the server and the device derive the same id without a rule
+// to hang it on (an allow-list block names no rule).
+func AppAuthorizationID(sha256hex string) string {
+	h := sha1.New() // #nosec G401 -- RFC 4122 version 5 UUIDs are defined on SHA-1; an identifier, not a security use
+	h.Write(appAuthNamespace[:])
+	h.Write([]byte("sha256:" + strings.ToLower(sha256hex)))
+	var u [16]byte
+	copy(u[:], h.Sum(nil))
+	u[6] = (u[6] & 0x0f) | 0x50
+	u[8] = (u[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", u[0:4], u[4:6], u[6:8], u[8:10], u[10:16])
+}
+
+// HostReportPath is where an agent posts its host report (POST HostReport).
+const HostReportPath = "/api/agent/v1/host-report"
+
+// HostReportSettings says what the host report carries.
+type HostReportSettings struct {
+	// Admins: members of the local administrators group(s).
+	Admins bool `json:"admins,omitempty"`
+	// Launches: programs seen starting -- every one while learning, and
+	// privileged and portable (Downloads, temp, removable media) launches
+	// always.
+	Launches bool `json:"launches,omitempty"`
+	// Network: listening ports and established connections, for server
+	// dependency mapping. Only set for a device tagged server.
+	Network bool `json:"network,omitempty"`
+	// IntervalMinutes is how often the report is sent.
+	IntervalMinutes int `json:"interval_minutes,omitempty"`
+}
+
+// Host-report bounds, enforced on both ends.
+const (
+	HostReportMaxAdmins      = 200
+	HostReportMaxLaunches    = 1000
+	HostReportMaxListeners   = 500
+	HostReportMaxConnections = 2000
+	HostReportDefaultMinutes = 15
+)
+
+// Launch kinds in a host report.
+const (
+	LaunchLearned    = "learned"
+	LaunchPrivileged = "privileged"
+	LaunchPortable   = "portable"
+)
+
+// HostReport is one periodic report.
+type HostReport struct {
+	Admins []LocalAdmin `json:"admins,omitempty"`
+	// AdminsKnown is false when the device could not read its groups, so
+	// an empty list is not read as "everyone was removed".
+	AdminsKnown  bool             `json:"admins_known,omitempty"`
+	Launches     []LaunchObserved `json:"launches,omitempty"`
+	Listeners    []Listener       `json:"listeners,omitempty"`
+	Connections  []Connection     `json:"connections,omitempty"`
+	NetworkKnown bool             `json:"network_known,omitempty"`
+	// Enforcement describes how app control acts on this device.
+	Enforcement *AppEnforcementStatus `json:"enforcement,omitempty"`
+}
+
+// LocalAdmin is one member of an administrators group.
+type LocalAdmin struct {
+	Account string `json:"account"`
+	// Group is the group it was found in (Administrators, admin, sudo, wheel).
+	Group string `json:"group"`
+}
+
+// LaunchObserved is the roll-up of one program's starts of one kind since
+// the last report.
+type LaunchObserved struct {
+	Kind      string    `json:"kind"`
+	Path      string    `json:"path"`
+	SHA256    string    `json:"sha256,omitempty"`
+	Publisher string    `json:"publisher,omitempty"`
+	TeamID    string    `json:"team_id,omitempty"`
+	Package   string    `json:"package,omitempty"`
+	User      string    `json:"user,omitempty"`
+	Parent    string    `json:"parent,omitempty"`
+	Count     int       `json:"count"`
+	FirstSeen time.Time `json:"first_seen"`
+	LastSeen  time.Time `json:"last_seen"`
+}
+
+// Listener is a listening TCP port.
+type Listener struct {
+	Port    int    `json:"port"`
+	Address string `json:"address,omitempty"`
+	Process string `json:"process,omitempty"`
+}
+
+// Connection is an established outbound TCP connection.
+type Connection struct {
+	RemoteIP   string `json:"remote_ip"`
+	RemotePort int    `json:"remote_port"`
+	Process    string `json:"process,omitempty"`
+}
+
+// Enforcement methods, stated plainly in the console (Rule 10).
+const (
+	// EnforceExecGate blocks before the program runs (Linux fanotify).
+	EnforceExecGate = "exec_gate"
+	// EnforceTerminate lets the program start and kills it within about a
+	// second: it may already have done something in that time.
+	EnforceTerminate = "terminate_after_launch"
+	// EnforceNone: nothing acts on the list on this device.
+	EnforceNone = "none"
+)
+
+// AppEnforcementStatus is how app control acts on a device.
+type AppEnforcementStatus struct {
+	Method string `json:"method"`
+	// Native is the Windows operating-system policy, when one is managed.
+	Native *NativePolicyStatus `json:"native,omitempty"`
+	Detail string              `json:"detail,omitempty"`
+}
+
+// NativePolicyStatus is the state of a generated AppLocker or WDAC policy.
+type NativePolicyStatus struct {
+	Kind string `json:"kind"` // applocker | wdac
+	Mode string `json:"mode"` // audit | enforce
+	// State: applied | pending_restart | conflict | unsupported | error | removed
+	State  string `json:"state"`
+	Detail string `json:"detail,omitempty"`
+	// NotExpressed are rules the native policy cannot carry; the launch
+	// monitor enforces them after launch instead.
+	NotExpressed []string `json:"not_expressed,omitempty"`
 }
 
 // OpsCapabilities mirrors the tenant's Security controls switches.

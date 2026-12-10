@@ -190,14 +190,22 @@ func (s *Service) Document(ctx context.Context, tenantID, deviceID uuid.UUID) (p
 		if err != nil {
 			return protocol.SignedOpsSettings{}, err
 		}
-		ac := &protocol.AppControlSettings{
-			Mode:  AppControlOptionsOf(st.Capabilities[protocol.CapabilityAppControl].Options).Mode,
-			Rules: make([]protocol.AppRule, 0, len(rules)),
+		doc.AppControl = AppControlSettingsFor(AppControlOptionsOf(st.Capabilities[protocol.CapabilityAppControl].Options), rules)
+		// While app control is on, the device reports its administrators
+		// and its launches (learning, privileged, portable).
+		doc.HostReport = &protocol.HostReportSettings{Admins: true, Launches: true,
+			IntervalMinutes: protocol.HostReportDefaultMinutes}
+	}
+	// A server (tagged in Remote) also reports its listening ports and the
+	// connections it opens, for dependency mapping (PRD 13). Nothing else
+	// collects that, and only servers are asked.
+	if tag, err := s.db.RemoteTagFor(ctx, tenantID, deviceID); err != nil {
+		return protocol.SignedOpsSettings{}, err
+	} else if tag == "server" {
+		if doc.HostReport == nil {
+			doc.HostReport = &protocol.HostReportSettings{IntervalMinutes: protocol.HostReportDefaultMinutes}
 		}
-		for _, r := range rules {
-			ac.Rules = append(ac.Rules, protocol.AppRule{ID: r.ID.String(), Match: r.Match, Value: r.Value})
-		}
-		doc.AppControl = ac
+		doc.HostReport.Network = true
 	}
 	// A patch relay (0428): the listening port is opened on this signed
 	// document's say-so, and closed when the assignment is removed.

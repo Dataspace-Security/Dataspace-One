@@ -34,10 +34,9 @@ import (
 // signed ticket, so a fast wrong source is just a wasted attempt.
 
 const (
-	probeBytes   = 64 << 10
-	probeTimeout = 10 * time.Second
-	sourceFresh  = 24 * time.Hour
-	sourcesFile  = "sources.json"
+	probeBytes  = 64 << 10
+	sourceFresh = 24 * time.Hour
+	sourcesFile = "sources.json"
 )
 
 // sourceCand is one place the grant offers.

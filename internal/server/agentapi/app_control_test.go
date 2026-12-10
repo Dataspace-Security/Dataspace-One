@@ -43,7 +43,7 @@ func TestAppControlRulesTravelInTheSignedOpsDocument(t *testing.T) {
 	if _, err := itops.Normalize(protocol.CapabilityAppControl, json.RawMessage(`{"mode":"block-everything"}`)); err == nil {
 		t.Fatal("an unknown mode was accepted")
 	}
-	if o, _ := itops.Normalize(protocol.CapabilityAppControl, json.RawMessage(`{}`)); string(o) != `{"mode":"audit"}` {
+	if o, _ := itops.Normalize(protocol.CapabilityAppControl, json.RawMessage(`{}`)); string(o) != `{"mode":"audit","list":"block"}` {
 		t.Fatalf("default mode = %s", o)
 	}
 }
