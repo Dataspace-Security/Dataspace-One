@@ -212,6 +212,8 @@ const PartnerAccess = lazyPage(() => import("./pages/PartnerAccess"), "PartnerAc
 const DeadLetters = lazyPage(() => import("./pages/DeadLetters"), "DeadLetters");
 const RingSizesCard = lazyPage(() => import("./pages/RingSizesCard"), "RingSizesCard");
 const AppControl = lazyPage(() => import("./pages/AppControl"), "AppControl");
+const DeviceGroups = lazyPage(() => import("./pages/DeviceGroups"), "DeviceGroups");
+const Servers = lazyPage(() => import("./pages/Servers"), "Servers");
 const OrganizationPage = lazyPage(() => import("./pages/OrganizationPage"), "OrganizationPage");
 const FileEncryption = lazyPage(() => import("./pages/FileEncryption"), "FileEncryption");
 const ThreatModelPage = lazyPage(() => import("./pages/ThreatModel"), "ThreatModelPage");
@@ -1152,6 +1154,24 @@ function Shell({
                     element={
                       <AppControl
                         canEdit={session.role === "owner"}
+                        onUnauthenticated={onSignedOut}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/settings/device-groups"
+                    element={
+                      <DeviceGroups
+                        canEdit={session.role === "owner" || session.role === "admin"}
+                        onUnauthenticated={onSignedOut}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/settings/servers"
+                    element={
+                      <Servers
+                        canEdit={session.role === "owner" || session.role === "admin"}
                         onUnauthenticated={onSignedOut}
                       />
                     }

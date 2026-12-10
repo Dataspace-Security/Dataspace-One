@@ -4,7 +4,12 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sort"
 	"strings"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/server/dyngroups"
+	"github.com/google/uuid"
 
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
@@ -20,6 +25,11 @@ const deviceGroupNameMax = 100
 
 type createDeviceGroupRequest struct {
 	Name string `json:"name"`
+	// Kind is static (the default) or dynamic (0571), which needs a Rule
+	// (dyngroups.Rule) and may set a Priority (1 to 10000, lower first).
+	Kind     string          `json:"kind"`
+	Rule     json.RawMessage `json:"rule"`
+	Priority int             `json:"priority"`
 }
 
 // handleListDeviceGroups returns the tenant's device groups.
@@ -77,7 +87,7 @@ func (s *Server) handleCreateDeviceGroup(w http.ResponseWriter, r *http.Request)
 	}
 
 	var req createDeviceGroupRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed request")
 		return
 	}
@@ -91,7 +101,22 @@ func (s *Server) handleCreateDeviceGroup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	group, err := s.db.CreateDeviceGroup(r.Context(), p.TenantID, name)
+	var group store.DeviceGroup
+	var err error
+	switch req.Kind {
+	case "", store.GroupStatic:
+		group, err = s.db.CreateDeviceGroup(r.Context(), p.TenantID, name)
+	case store.GroupDynamic:
+		rule, priority, why := dynamicRuleOf(req.Rule, req.Priority)
+		if why != "" {
+			writeError(w, r, http.StatusBadRequest, why)
+			return
+		}
+		group, err = s.db.CreateDynamicGroup(r.Context(), p.TenantID, name, rule, priority)
+	default:
+		writeError(w, r, http.StatusBadRequest, "kind must be static or dynamic")
+		return
+	}
 	if errors.Is(err, store.ErrDeviceGroupExists) {
 		writeError(w, r, http.StatusConflict, "a device group with that name already exists")
 		return
@@ -101,7 +126,145 @@ func (s *Server) handleCreateDeviceGroup(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	s.auditOn(r, p, "device_group.create", "device_group", group.ID.String(),
-		map[string]any{"name": group.Name})
+	details := map[string]any{"name": group.Name, "kind": group.Kind}
+	if group.Kind == store.GroupDynamic {
+		details["rule"], details["priority"] = group.Rule, group.Priority
+		if moves, err := s.db.EvaluateDynamicGroups(r.Context(), p.TenantID, nil, time.Now().UTC()); err != nil {
+			s.log.Warn("evaluate dynamic groups", "err", err)
+		} else {
+			details["devices_moved"] = len(moves)
+		}
+	}
+	s.auditOn(r, p, "device_group.create", "device_group", group.ID.String(), details)
 	writeJSON(w, r, http.StatusCreated, group)
+}
+
+// dynamicRuleOf validates a rule and a priority, returning the rule as it
+// is stored (normalised JSON).
+func dynamicRuleOf(raw json.RawMessage, priority int) ([]byte, int, string) {
+	if len(raw) == 0 {
+		return nil, 0, "a dynamic group needs a rule"
+	}
+	rule, err := dyngroups.Parse(raw)
+	if err != nil {
+		return nil, 0, err.Error()
+	}
+	if priority == 0 {
+		priority = 100
+	}
+	if priority < 1 || priority > 10000 {
+		return nil, 0, "priority must be between 1 and 10000"
+	}
+	b, _ := json.Marshal(rule)
+	return b, priority, ""
+}
+
+type groupRuleRequest struct {
+	Rule     json.RawMessage `json:"rule"`
+	Priority int             `json:"priority"`
+}
+
+// handleUpdateGroupRule replaces a dynamic group's rule and re-evaluates
+// the fleet at once. Admin-only, like creating a group: a rule moves
+// devices between policy bundles.
+func (s *Server) handleUpdateGroupRule(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed group id")
+		return
+	}
+	var req groupRuleRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	rule, priority, why := dynamicRuleOf(req.Rule, req.Priority)
+	if why != "" {
+		writeError(w, r, http.StatusBadRequest, why)
+		return
+	}
+	g, err := s.db.UpdateGroupRule(r.Context(), p.TenantID, id, rule, priority)
+	switch {
+	case errors.Is(err, store.ErrDeviceGroupNotFound):
+		writeError(w, r, http.StatusNotFound, "no such device group")
+		return
+	case errors.Is(err, store.ErrGroupNotDynamic):
+		writeError(w, r, http.StatusConflict, "a static group has no rule")
+		return
+	case err != nil:
+		s.fail(w, r, err)
+		return
+	}
+	moves, err := s.db.EvaluateDynamicGroups(r.Context(), p.TenantID, nil, time.Now().UTC())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "device_group.rule_update", "device_group", g.ID.String(),
+		map[string]any{"name": g.Name, "rule": g.Rule, "priority": g.Priority, "devices_moved": len(moves)})
+	writeJSON(w, r, http.StatusOK, map[string]any{"group": g, "devices_moved": len(moves)})
+}
+
+// handlePreviewGroupRule answers "how many devices would this rule
+// select?" without saving anything: the rule builder's live count.
+func (s *Server) handlePreviewGroupRule(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	var req groupRuleRequest
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed request")
+		return
+	}
+	rule, err := dyngroups.Parse(req.Rule)
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, err.Error())
+		return
+	}
+	out, err := s.db.PreviewGroupRule(r.Context(), p.TenantID, rule, time.Now().UTC())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, out)
+}
+
+// handleEvaluateGroups re-evaluates every dynamic group now (they are also
+// re-evaluated every few minutes and when a device's facts change).
+func (s *Server) handleEvaluateGroups(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.adminOr403(w, r)
+	if !ok {
+		return
+	}
+	moves, err := s.db.EvaluateDynamicGroups(r.Context(), p.TenantID, nil, time.Now().UTC())
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if len(moves) > 0 {
+		s.auditOn(r, p, "device_group.evaluate", "device_group", "", map[string]any{"devices_moved": len(moves)})
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"devices_moved": len(moves)})
+}
+
+// handleGroupFields lists what a rule may name, for the rule builder.
+func (s *Server) handleGroupFields(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.adminOr403(w, r); !ok {
+		return
+	}
+	type field struct {
+		Name  string `json:"name"`
+		Label string `json:"label"`
+	}
+	out := make([]field, 0, len(dyngroups.Fields))
+	for name, f := range dyngroups.Fields {
+		out = append(out, field{Name: name, Label: f.Label})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Label < out[j].Label })
+	writeJSON(w, r, http.StatusOK, map[string]any{"fields": out})
 }

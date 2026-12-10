@@ -63,7 +63,7 @@ const ServerRingGroup = "tag:server"
 
 // serverManualSteps is what this deployment does not do. The change record
 // carries it so the operator writes those steps down themselves.
-const serverManualSteps = "Cluster drain, a database backup and load-balancer changes stay manual. Record them on this change; the deployment does not do them."
+const serverManualSteps = "This deployment does not drain clusters, back up databases or change load balancers. For a declared cluster use a rolling run (Settings, Servers), which drains each member through its hook scripts; a database backup stays manual. Record what you do on this change."
 
 // FleetRingGroup is the group token of a fleet ring ("ring:pilot").
 func FleetRingGroup(ring int) string {

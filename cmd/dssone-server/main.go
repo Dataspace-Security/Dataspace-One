@@ -985,6 +985,8 @@ func run(cfg config, log *slog.Logger) error {
 		// Coverage gaps: a notice when a device newly stops being fully
 		// protected. Claims each notice atomically, so safe on every replica.
 		go maintenance.RunCoverageSweep(ctx, db, notifySvc, log, reg)
+		// Dynamic device groups (0571), re-evaluated every ten minutes.
+		go maintenance.RunDynamicGroupSweep(ctx, db, log, reg)
 		go maintenance.RunInstanceSweep(ctx, db, log, reg)
 		go maintenance.RunDiscoverySweep(ctx, db, sealer, notifySvc, log, reg)
 		// PRD 39 / 4-5: apply device answers to remediation commands,
@@ -1602,6 +1604,9 @@ func run(cfg config, log *slog.Logger) error {
 		// Event-stream pushes, the just-in-time expiry audit and the
 		// stream outbox pruning (PRD 16, 20). Safe on every replica.
 		go consoleAPI.RunPlatformSweeps(ctx)
+		// Rolling patch runs of server clusters (0572): leased per run, so
+		// safe on every replica.
+		go consoleAPI.RunRollingRuns(ctx)
 
 		// gaps-p8 (GC5): the agent listener's certificate, for Security
 		// controls' "Server certificate" row, when this process has it.

@@ -42,6 +42,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/notify"
 	"github.com/dataspace-security/dssone/internal/server/remote"
+	"github.com/dataspace-security/dssone/internal/server/servers"
 
 	"github.com/dataspace-security/dssone/internal/server/connectors"
 	"github.com/dataspace-security/dssone/internal/server/oidc"
@@ -249,6 +250,10 @@ type Server struct {
 	// rather than panicking -- the same nil-safety every other optional
 	// service here follows.
 	patch *patchsvc.Service
+	// rolling orchestrates rolling patch runs of server clusters (servers.go,
+	// 0572); built on first use from patch and the script library.
+	rolling   *servers.Service
+	rollingMu sync.Mutex
 	// elevation answers whether a caller holds an active time-boxed
 	// elevation grant (authz.go). Nil until the elevation feature supplies
 	// one through SetElevation; require treats nil as "no grant".
@@ -747,6 +752,10 @@ func (s *Server) routes() {
 	// accept a device_group_id; this is where one gets made to point at.
 	s.mux.Handle("GET /api/v1/device-groups", s.authenticated(s.handleListDeviceGroups))
 	s.mux.Handle("POST /api/v1/device-groups", s.authenticated(s.handleCreateDeviceGroup))
+	s.mux.Handle("PUT /api/v1/device-groups/{id}/rule", s.authenticated(s.handleUpdateGroupRule))
+	s.mux.Handle("POST /api/v1/device-groups/preview", s.authenticated(s.handlePreviewGroupRule))
+	s.mux.Handle("POST /api/v1/device-groups/evaluate", s.authenticated(s.handleEvaluateGroups))
+	s.mux.Handle("GET /api/v1/device-groups/fields", s.authenticated(s.handleGroupFields))
 
 	s.mux.Handle("POST /api/v1/bundles/publish", s.authenticated(s.handlePublishBundle))
 	s.mux.Handle("GET /api/v1/bundles", s.authenticated(s.handleListBundles))
@@ -909,12 +918,19 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/devices/push/probe", s.authenticated(s.handleAgentPushProbe))
 	s.mux.Handle("POST /api/v1/devices/push", s.authenticated(s.handleAgentPush))
 	s.mux.Handle("GET /api/v1/app-control/rules", s.authenticated(s.handleListAppRules))
+	s.registerServerRoutes()
 	s.mux.Handle("GET /api/v1/security/threat-model", s.authenticated(s.handleThreatModel))
 	s.mux.Handle("GET /api/v1/file-keys", s.authenticated(s.handleListFileKeys))
 	s.mux.Handle("POST /api/v1/file-keys/rotate", s.authenticated(s.handleRotateFileKey))
 	s.mux.Handle("POST /api/v1/encrypted-files/open", s.authenticated(s.handleRecoverFile))
 	s.mux.Handle("POST /api/v1/app-control/rules", s.authenticated(s.handleAddAppRule))
 	s.mux.Handle("DELETE /api/v1/app-control/rules/{id}", s.authenticated(s.handleDeleteAppRule))
+	s.mux.Handle("GET /api/v1/app-control/learning", s.authenticated(s.handleAppLearning))
+	s.mux.Handle("GET /api/v1/app-control/launches", s.authenticated(s.handleAppLaunches))
+	s.mux.Handle("GET /api/v1/app-control/local-admins", s.authenticated(s.handleLocalAdmins))
+	s.mux.Handle("GET /api/v1/app-control/status", s.authenticated(s.handleAppControlStatus))
+	s.mux.Handle("GET /api/v1/app-control/unauthorized-software", s.authenticated(s.handleUnauthorizedSoftware))
+	s.mux.Handle("POST /api/v1/app-control/authorizations", s.authenticated(s.handleCreateAppAuthorization))
 	s.mux.Handle("POST /api/v1/devices/{id}/reinstate", s.authenticated(s.handleReinstateDevice))
 	s.mux.Handle("POST /api/v1/devices/{id}/revoke-certificates", s.authenticated(s.handleRevokeDeviceCertificates))
 

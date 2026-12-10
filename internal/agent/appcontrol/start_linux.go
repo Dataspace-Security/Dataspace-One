@@ -11,6 +11,9 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -62,6 +65,8 @@ func Start(ctx context.Context, opt Options, log *slog.Logger) error {
 	}
 	log.Info("app control exec gate active", "mounts", len(marked))
 	cache := &HashCache{}
+	helpers := helperPaths()
+	inflight := make(chan struct{}, maxInflight)
 	rescan := time.NewTicker(time.Minute)
 	defer rescan.Stop()
 	buf := make([]byte, 32<<10)
@@ -97,20 +102,76 @@ func Start(ctx context.Context, opt Options, log *slog.Logger) error {
 				break
 			}
 			if evFD >= 0 {
-				allow := true
-				if mask&unix.FAN_OPEN_EXEC_PERM != 0 && pid != opt.OwnPID {
-					allow = decide(opt, cache, evFD, pid)
+				if mask&unix.FAN_OPEN_EXEC_PERM == 0 || pid == opt.OwnPID {
+					respond(fd, evFD, true)
+					unix.Close(int(evFD))
+				} else {
+					// Each start is decided on its own goroutine: a
+					// publisher rule runs dpkg-query or rpm, whose own exec
+					// comes back through this gate and must be answered
+					// while the first decision waits for it. When too many
+					// are in flight the start is let through rather than
+					// stalling the machine (the gate's standing rule).
+					select {
+					case inflight <- struct{}{}:
+						go func(evFD, pid int32) {
+							defer func() { <-inflight }()
+							respond(fd, evFD, decide(opt, cache, helpers, evFD, pid))
+							unix.Close(int(evFD))
+						}(evFD, pid)
+					default:
+						respond(fd, evFD, true)
+						unix.Close(int(evFD))
+					}
 				}
-				respond(fd, evFD, allow)
-				unix.Close(int(evFD))
 			}
 			off += evLen
 		}
 	}
+	// Answer whatever is still being decided before the descriptor closes.
+	for i := 0; i < cap(inflight); i++ {
+		inflight <- struct{}{}
+	}
 	return nil
 }
 
-func decide(opt Options, cache *HashCache, evFD, pid int32) (allow bool) {
+// maxInflight bounds concurrent decisions.
+const maxInflight = 64
+
+// helperPaths are the package tools the identity lookup runs: their starts
+// by the agent itself are always allowed (see Start).
+func helperPaths() map[string]bool {
+	out := map[string]bool{}
+	for _, name := range []string{"dpkg-query", "rpm"} {
+		if p, err := exec.LookPath(name); err == nil {
+			if r, err := filepath.EvalSymlinks(p); err == nil {
+				p = r
+			}
+			out[p] = true
+		}
+	}
+	return out
+}
+
+// parentPID reads PPid from /proc/<pid>/status.
+func parentPID(pid int32) int32 {
+	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/status", pid))
+	if err != nil {
+		return -1
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if rest, ok := strings.CutPrefix(line, "PPid:"); ok {
+			n, err := strconv.Atoi(strings.TrimSpace(rest))
+			if err != nil {
+				return -1
+			}
+			return int32(n)
+		}
+	}
+	return -1
+}
+
+func decide(opt Options, cache *HashCache, helpers map[string]bool, evFD, pid int32) (allow bool) {
 	defer func() {
 		if recover() != nil {
 			allow = true
@@ -124,6 +185,9 @@ func decide(opt Options, cache *HashCache, evFD, pid int32) (allow bool) {
 	if err != nil {
 		return true
 	}
+	if helpers[exe] && parentPID(pid) == opt.OwnPID {
+		return true
+	}
 	open := func() (io.ReadSeeker, int64, error) {
 		var st unix.Stat_t
 		if err := unix.Fstat(int(evFD), &st); err != nil {
@@ -131,11 +195,10 @@ func decide(opt Options, cache *HashCache, evFD, pid int32) (allow bool) {
 		}
 		return io.NewSectionReader(fdReader(evFD), 0, st.Size), st.Size, nil
 	}
-	h, hit := m.Match(exe, open, cache)
+	h, hit, blocked := m.Decide(exe, Inputs{Open: open, Hashes: cache, Identify: opt.Identify, Authorized: opt.Authorized})
 	if !hit {
 		return true
 	}
-	blocked := m.Mode == "enforce"
 	if opt.Record != nil {
 		opt.Record(h, pid, blocked)
 	}

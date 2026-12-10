@@ -17,6 +17,9 @@ import (
 const (
 	ExceptionSourceRequest     = "request"
 	ExceptionSourceOfflineCode = "offline_code"
+	// ExceptionSourceAppControl is a temporary authorization of a blocked
+	// application, made from the app-control console (0570).
+	ExceptionSourceAppControl = "app_control"
 )
 
 var (
@@ -420,7 +423,7 @@ func (db *DB) ExceptionDocumentFor(ctx context.Context, tenantID, deviceID uuid.
 		}
 		rows, err := tx.Query(ctx, `select `+grantColumns+` `+grantFrom+`
 			where g.tenant_id = $1 and g.device_id = $2 and g.expires_at > $3
-			  and (g.revoked_at is null and g.source = 'request'
+			  and (g.revoked_at is null and g.source in ('request', 'app_control')
 			       or g.revoked_at is not null and g.source = 'offline_code')
 			order by g.expires_at`, tenantID, deviceID, now)
 		if err != nil {
@@ -432,7 +435,7 @@ func (db *DB) ExceptionDocumentFor(ctx context.Context, tenantID, deviceID uuid.
 				rows.Close()
 				return err
 			}
-			if g.Source == ExceptionSourceRequest {
+			if g.Source != ExceptionSourceOfflineCode {
 				doc.Grants = append(doc.Grants, g)
 			} else {
 				doc.RevokedCodes = append(doc.RevokedCodes, g)
