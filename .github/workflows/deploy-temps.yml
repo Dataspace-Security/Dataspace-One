@@ -67,7 +67,11 @@ jobs:
           GOFLAGS: -mod=readonly
         run: |
           set -euo pipefail
-          version="0.0.0-${GITHUB_SHA::7}"
+          # One version for the binaries and the packages, rising with each
+          # Pipeline run. 0.2.x: Pipeline's run counter started again at 1, so
+          # the minor version moves past every 0.1.x agent already installed
+          # (an agent only updates to a newer version).
+          version="0.2.${GITHUB_RUN_NUMBER}"
           ldflags="-s -w -buildid= -X main.version=${version} -X main.commit=${GITHUB_SHA}"
           mkdir -p stage
           for arch in amd64 arm64; do
@@ -117,7 +121,7 @@ jobs:
         # The version must rise with every build (MajorUpgrade replaces only an
         # older one), so it is the run number.
         env:
-          VERSION: 0.1.${{ github.run_number }}
+          VERSION: 0.2.${{ github.run_number }}
         run: |
           set -euo pipefail
           sudo apt-get update -qq
@@ -187,7 +191,7 @@ jobs:
         id: linux_packages
         continue-on-error: true
         env:
-          VERSION: 0.1.${{ github.run_number }}
+          VERSION: 0.2.${{ github.run_number }}
           LINUX_GPG_KEY: ${{ secrets.LINUX_GPG_KEY }}
           LINUX_GPG_PASSPHRASE: ${{ secrets.LINUX_GPG_PASSPHRASE }}
           CGO_ENABLED: "0"
@@ -234,7 +238,7 @@ jobs:
       - name: Checksums for the agent downloads
         run: |
           set -euo pipefail
-          bash scripts/finish-agent-dist.sh stage/agent "0.1.${{ github.run_number }}"
+          bash scripts/finish-agent-dist.sh stage/agent "0.2.${{ github.run_number }}"
           cat stage/agent/SHA256SUMS
 
       - name: Build console

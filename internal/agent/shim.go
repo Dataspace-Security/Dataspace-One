@@ -277,7 +277,7 @@ func (a *Agent) filterPortLoop(ctx context.Context) {
 // it. This never returns an error and never stops the agent.
 func (a *Agent) localEnforcerLoop(ctx context.Context) {
 	if a.cfg.Mode != config.ModeEnforce {
-		a.log.Info("no enforcement shim on this platform; monitoring only")
+		a.log.Info("monitor mode: nothing is blocked on this device until it is switched to enforce")
 		return
 	}
 
