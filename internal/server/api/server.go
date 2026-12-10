@@ -188,6 +188,9 @@ type Server struct {
 	// licensing may be nil, which is the unlicensed deployment; its methods are
 	// nil-safe and report exactly that.
 	licensing *licensing.Service
+	// agentDistDir and outboundHTTP: see Options.
+	agentDistDir string
+	outboundHTTP *http.Client
 	// content describes the detector pack being distributed; zero means none.
 	content ContentInfo
 	// siemReach is the address policy applied to tenant-supplied destination
@@ -331,6 +334,14 @@ type Options struct {
 	Rollouts *rollout.Service
 	// AgentUpdates runs agent self-update rollouts; nil leaves it off.
 	AgentUpdates *agentupdate.Service
+	// AgentDistDir is the agent-dist directory (-agent-dist-dir); an
+	// offline bundle's agent update is installed beside it. Empty: offline
+	// agent updates are recorded but not installed.
+	AgentDistDir string
+	// OutboundHTTP replaces the HTTP client for container registries,
+	// cluster API servers and provider-managed reads. Tests only: in
+	// production each builds its own client on SIEMReach.
+	OutboundHTTP *http.Client
 	Datasets     *dataset.Service
 	// PlatformAdminToken is the shared secret behind the platform operations
 	// on an account -- suspend, unsuspend, record a failed charge. Empty on
@@ -514,6 +525,8 @@ func New(db *store.DB, opt Options) *Server {
 		snapshots:       opt.Snapshotter,
 		reportPacks:     opt.ReportPacks,
 		licensing:       opt.Licensing,
+		agentDistDir:    opt.AgentDistDir,
+		outboundHTTP:    opt.OutboundHTTP,
 		content:         opt.Content,
 		siemReach:       opt.SIEMReach,
 		streamClient:    opt.StreamHTTPClient,
@@ -823,6 +836,58 @@ func (s *Server) routes() {
 	s.mux.Handle("PUT /api/v1/images", s.authenticated(s.handlePutImages))
 	s.mux.Handle("DELETE /api/v1/images", s.authenticated(s.handleDeleteImages))
 	s.mux.Handle("POST /api/v1/images/read", s.authenticated(s.handleReadImages))
+
+	// Containers (PRD 7.17, 14, containers.go): registries, image inventory,
+	// findings, SBOMs, signatures, base-image advice, promotion policy.
+	s.mux.Handle("GET /api/v1/containers/registries", s.authenticated(s.handleListRegistries))
+	s.mux.Handle("POST /api/v1/containers/registries", s.authenticated(s.handlePutRegistry))
+	s.mux.Handle("PUT /api/v1/containers/registries/{id}", s.authenticated(s.handlePutRegistry))
+	s.mux.Handle("DELETE /api/v1/containers/registries/{id}", s.authenticated(s.handleDeleteRegistry))
+	s.mux.Handle("POST /api/v1/containers/registries/{id}/scan", s.authenticated(s.handleScanRegistry))
+	s.mux.Handle("GET /api/v1/containers/images", s.authenticated(s.handleListImages))
+	s.mux.Handle("GET /api/v1/containers/images/detail", s.authenticated(s.handleImageDetail))
+	s.mux.Handle("GET /api/v1/containers/images/sbom", s.authenticated(s.handleImageSBOM))
+	s.mux.Handle("POST /api/v1/containers/images/rematch", s.authenticated(s.handleRematchImages))
+	s.mux.Handle("POST /api/v1/containers/sboms", s.authenticated(s.handleUploadSBOM))
+	s.mux.Handle("GET /api/v1/containers/recommendations", s.authenticated(s.handleImageRecommendations))
+	s.mux.Handle("GET /api/v1/containers/policy", s.authenticated(s.handleGetContainerPolicy))
+	s.mux.Handle("PUT /api/v1/containers/policy", s.authenticated(s.handlePutContainerPolicy))
+	s.mux.Handle("POST /api/v1/containers/policy/webhook-token", s.authenticated(s.handleNewWebhookToken))
+	s.mux.Handle("GET /api/v1/containers/remediations", s.authenticated(s.handleListContainerRemediations))
+	// The admission webhook a cluster's API server calls: authenticated by
+	// the secret in the path, not a session (containers.go).
+	s.mux.HandleFunc("POST "+AdmissionPath+"{token}", s.handleAdmission)
+
+	// Kubernetes (k8s.go): clusters, inventory, rolling node maintenance.
+	s.mux.Handle("GET /api/v1/k8s/clusters", s.authenticated(s.handleListClusters))
+	s.mux.Handle("POST /api/v1/k8s/clusters", s.authenticated(s.handlePutCluster))
+	s.mux.Handle("PUT /api/v1/k8s/clusters/{id}", s.authenticated(s.handlePutCluster))
+	s.mux.Handle("DELETE /api/v1/k8s/clusters/{id}", s.authenticated(s.handleDeleteCluster))
+	s.mux.Handle("POST /api/v1/k8s/clusters/{id}/read", s.authenticated(s.handleReadCluster))
+	s.mux.Handle("GET /api/v1/k8s/clusters/{id}/maintenance", s.authenticated(s.handleListMaintenance))
+	s.mux.Handle("POST /api/v1/k8s/clusters/{id}/maintenance", s.authenticated(s.handleCreateMaintenance))
+	s.mux.Handle("POST /api/v1/k8s/maintenance/{id}/{action}", s.authenticated(s.handleMaintenanceAction))
+
+	// Provider-managed updates (PRD 7.18, cloudmanaged.go).
+	s.mux.Handle("GET /api/v1/cloud/managed", s.authenticated(s.handleListManaged))
+	s.mux.Handle("POST /api/v1/cloud/managed/read", s.authenticated(s.handleReadManaged))
+	s.mux.Handle("POST /api/v1/cloud/managed/maintenance", s.authenticated(s.handleRequestMaintenance))
+	s.mux.Handle("POST /api/v1/cloud/managed/maintenance/{id}/{decision}", s.authenticated(s.handleDecideMaintenance))
+
+	// Air-gapped operation (PRD 36, airgap.go): offline bundles, the stale
+	// catalogue warning, offline licence renewal; distribution regions.
+	s.mux.Handle("GET /api/v1/airgap/status", s.authenticated(s.handleAirgapStatus))
+	s.mux.Handle("POST /api/v1/airgap/export", s.authenticated(s.handleAirgapExport))
+	s.mux.Handle("POST /api/v1/airgap/import", s.authenticated(s.handleAirgapImport))
+	s.mux.Handle("GET /api/v1/license/renewal-request", s.authenticated(s.handleLicenseRenewalRequest))
+	s.mux.Handle("POST /api/v1/license/renewal", s.authenticated(s.handleLicenseRenewal))
+	s.mux.Handle("GET /api/v1/distribution/regions", s.authenticated(s.handleListRegions))
+	s.mux.Handle("PUT /api/v1/distribution/regions/{region}", s.authenticated(s.handlePutRegion))
+	s.mux.Handle("DELETE /api/v1/distribution/regions/{region}", s.authenticated(s.handleDeleteRegion))
+
+	// India readiness (PRD 49, certin.go).
+	s.mux.Handle("GET /api/v1/incidents/{id}/cert-in", s.authenticated(s.handleCERTInReport))
+	s.mux.Handle("GET /api/v1/compliance/india-readiness", s.authenticated(s.handleIndiaReadiness))
 	s.mux.Handle("GET /api/v1/cloud", s.authenticated(s.handleGetCloud))
 	s.mux.Handle("PUT /api/v1/cloud", s.authenticated(s.handlePutCloud))
 	s.mux.Handle("DELETE /api/v1/cloud", s.authenticated(s.handleDeleteCloud))

@@ -1478,6 +1478,7 @@ func run(cfg config, log *slog.Logger) error {
 			Simulate:           simulateSvc,
 			Rollouts:           rolloutSvc,
 			AgentUpdates:       agentUpdateSvc,
+			AgentDistDir:       cfg.agentDistDir,
 			Datasets:           datasetSvc,
 			Fingerprints:       fingerprintSvc,
 			Patch:              patchSvc,
@@ -1575,6 +1576,9 @@ func run(cfg config, log *slog.Logger) error {
 		}
 		consoleOpts.MailRecorder = mailIngest
 		consoleAPI := api.New(db, consoleOpts)
+		// Rolling node maintenance runs advance on console replicas; each
+		// step holds its run's row lock, so replicas do not double-step.
+		go consoleAPI.RunMaintenanceSweep(ctx, 30*time.Second)
 		// The approval workflow engine's sweep (PRD 17): engine rows for new
 		// endpoint requests, expiry, SLA reminders and escalation, and rows
 		// whose change or endpoint request ended on its own. Each request is
@@ -2034,6 +2038,13 @@ func loadLicense(ctx context.Context, db *store.DB, cfg config,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("licence %s: %w", path, err)
+	}
+	// An offline renewal uploaded while running (PRD 36) outlives the file
+	// on disk: the newest stored one that verifies and runs later wins.
+	if renewed, err := svc.LoadStoredRenewal(ctx); err != nil {
+		log.Warn("licence: stored renewals could not be read; using the licence file", "err", err)
+	} else if renewed {
+		log.Info("licence: using an offline renewal uploaded through the console")
 	}
 
 	st, err := svc.State(ctx)

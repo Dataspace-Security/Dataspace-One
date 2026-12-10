@@ -76,6 +76,19 @@ const (
 	// remediation (or its rollback) of a baseline rule on named devices
 	// (0511). Configuration, not patching (Rule 12).
 	BaselineManage Permission = "baseline.manage"
+
+	// ContainerManage connects registries and clusters (read-only), scans
+	// images, uploads SBOMs and edits the container promotion policy
+	// (PRD 7.17, 14).
+	ContainerManage Permission = "container.manage"
+	// ClusterMaintain allows the cluster writes a rolling node maintenance
+	// needs (cordon, drain, uncordon) and starting, approving, pausing and
+	// resuming such a run. Owner-only by default, like the other operations
+	// rights: it is the explicitly granted write role.
+	ClusterMaintain Permission = "cluster.maintain"
+	// CloudMaintenanceApply asks a cloud provider to apply pending
+	// maintenance now, and approves such a request (PRD 7.18).
+	CloudMaintenanceApply Permission = "cloud.maintenance.apply"
 )
 
 const (
@@ -126,6 +139,9 @@ var catalogue = []Info{
 	{AppControlManage, "List the applications app control blocks or records", "operations"},
 	{NetworkScanManage, "Choose the devices that scan their local network for machines without the agent", "operations"},
 	{BaselineManage, "Edit configuration baselines and approve changing or restoring a setting on devices", "configuration"},
+	{ContainerManage, "Connect container registries and clusters for reading, scan images, upload SBOMs and edit the container promotion policy", "containers"},
+	{ClusterMaintain, "Allow cluster writes for node maintenance, and start, approve, pause or resume a rolling node maintenance", "operations"},
+	{CloudMaintenanceApply, "Ask a cloud provider to apply pending maintenance now, and approve such a request", "operations"},
 }
 
 // Operations is every IT-operations permission (Phase 8): the owner's by
@@ -134,6 +150,7 @@ var Operations = []Permission{
 	DeviceIsolate, DeviceRelease, FileRetrieve,
 	RemoteView, RemoteControl, RemoteFiles, RemoteShell,
 	ScriptRun, FIMView, AppControlManage, NetworkScanManage,
+	ClusterMaintain, CloudMaintenanceApply,
 }
 
 // Catalogue returns every permission the product knows, in a stable order.
@@ -256,7 +273,7 @@ func adminSet() Set {
 		PatchApprove, PatchDeploy, PatchInstallNow, PatchIntake, PatchKeyManage,
 		PolicyPublish, IncidentTriage, ExportRead, EnforcementKillSw, RetentionChange,
 		SCIMManage, RolloutManage, ApprovalDecide, ApprovalConfigure, BreakglassView,
-		BaselineManage,
+		BaselineManage, ContainerManage,
 	)
 }
 
