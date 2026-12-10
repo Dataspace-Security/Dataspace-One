@@ -27,3 +27,11 @@ func Uninstall() error { return uninstall() }
 // the agent it started. Idempotent like Uninstall. dataDir is the agent's state
 // directory, where a running agent records its process.
 func UninstallUser(dataDir string) error { return uninstallUser(dataDir) }
+
+// RemoveLegacy stops and deletes the system service an agent from before the
+// DSS One name registered: the DataspaceDLPAgent Windows service or systemd
+// unit, or the com.dataspace.dlp.agent LaunchDaemon. Nothing to do when there
+// is none. Install calls it too; the agent calls it first, before moving the
+// data folder, because a running old agent holds files in it (Windows will
+// not rename a folder with open files).
+func RemoveLegacy() error { return removeLegacy() }

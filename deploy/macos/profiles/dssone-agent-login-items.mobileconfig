@@ -6,9 +6,12 @@
   Login Items, and macOS does not show them a "Background Items Added" notice
   for it.
 
-  Matched by launchd label, com.dataspace.dlp.agent, the Label the agent
-  writes into /Library/LaunchDaemons/com.dataspace.dlp.agent.plist
-  (internal/agent/service/service.go). A label rule needs no code signature,
+  Matched by launchd label, com.dataspace.dssone.agent, the Label the agent
+  writes into /Library/LaunchDaemons/com.dataspace.dssone.agent.plist
+  (internal/agent/service/service.go). Agents before the DSS One name used
+  com.dataspace.dlp.agent; an upgrade removes that job, so it needs no rule.
+  The payload identifiers keep their old form so an MDM updates this profile
+  in place rather than installing a second one. A label rule needs no code signature,
   so unlike the PPPC profile this one is complete today. When the agent is
   signed, a TeamIdentifier rule can be added beside it.
 
@@ -25,9 +28,9 @@
 	<array>
 		<dict>
 			<key>PayloadDescription</key>
-			<string>Marks the Dataspace One agent's LaunchDaemon as managed, so it cannot be switched off in Login Items.</string>
+			<string>Marks the DSS One Agent's LaunchDaemon as managed, so it cannot be switched off in Login Items.</string>
 			<key>PayloadDisplayName</key>
-			<string>Dataspace One agent: managed login item</string>
+			<string>DSS One Agent: managed login item</string>
 			<key>PayloadIdentifier</key>
 			<string>com.dataspace.dlp.agent.loginitems.rules</string>
 			<key>PayloadType</key>
@@ -40,23 +43,23 @@
 			<array>
 				<dict>
 					<key>Comment</key>
-					<string>Dataspace One endpoint agent (LaunchDaemon)</string>
+					<string>DSS One Agent (LaunchDaemon)</string>
 					<key>RuleType</key>
 					<string>Label</string>
 					<key>RuleValue</key>
-					<string>com.dataspace.dlp.agent</string>
+					<string>com.dataspace.dssone.agent</string>
 				</dict>
 			</array>
 		</dict>
 	</array>
 	<key>PayloadDescription</key>
-	<string>Keeps the Dataspace One agent's background service enabled.</string>
+	<string>Keeps the DSS One Agent's background service enabled.</string>
 	<key>PayloadDisplayName</key>
-	<string>Dataspace One agent: managed login items</string>
+	<string>DSS One Agent: managed login items</string>
 	<key>PayloadIdentifier</key>
 	<string>com.dataspace.dlp.agent.loginitems</string>
 	<key>PayloadOrganization</key>
-	<string>Dataspace</string>
+	<string>Dataspace Security</string>
 	<key>PayloadRemovalDisallowed</key>
 	<true/>
 	<key>PayloadScope</key>

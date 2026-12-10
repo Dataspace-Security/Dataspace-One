@@ -17,7 +17,7 @@
 
 set -euo pipefail
 
-LABEL="com.dataspace.dlp.agent"                       # internal/agent/service/service.go
+LABEL="com.dataspace.dssone.agent"                    # internal/agent/service/service.go
 PLIST="/Library/LaunchDaemons/${LABEL}.plist"         # install_darwin.go
 SOCKET_DIR="/var/run/dssone"                          # verdict/listener_darwin.go
 SOCKET="${SOCKET_DIR}/verdict.sock"

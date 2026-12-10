@@ -14,7 +14,7 @@ import (
 )
 
 // ServiceName is what the agent registers as with the service control manager.
-const ServiceName = "DataspaceDLPAgent"
+const ServiceName = service.Name
 
 // runningAsService reports whether the service control manager started this
 // process.

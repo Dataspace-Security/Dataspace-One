@@ -68,6 +68,22 @@ run_nfpm() {
 stage=dist/pkg-stage
 mkdir -p "$OUT" "$stage"
 trap 'rm -rf "$stage"' EXIT
+# The AppStream metadata App Center and GNOME Software show, with this
+# version and the build date filled in. SOURCE_DATE_EPOCH, when set, keeps a
+# rebuild of the same source byte-identical.
+if [ -n "${SOURCE_DATE_EPOCH:-}" ]; then
+    build_date=$(date -u -d "@$SOURCE_DATE_EPOCH" +%Y-%m-%d 2>/dev/null || date -u -r "$SOURCE_DATE_EPOCH" +%Y-%m-%d)
+else
+    build_date=$(date -u +%Y-%m-%d)
+fi
+sed -e "s/@VERSION@/$VERSION/" -e "s/@DATE@/$build_date/" \
+    deploy/linux/one.dataspacesecurity.agent.metainfo.xml >"$stage/one.dataspacesecurity.agent.metainfo.xml"
+if command -v appstreamcli >/dev/null 2>&1; then
+    appstreamcli validate --no-net "$stage/one.dataspacesecurity.agent.metainfo.xml" >/dev/null || {
+        echo "build-linux-packages: the AppStream metadata does not validate (appstreamcli validate)" >&2
+        exit 1
+    }
+fi
 for arch in $ARCHS; do
     cp "dist/dssone-agent-linux-$arch" "$stage/dssone-agent"
     cp "dist/dssone-browser-host-linux-$arch" "$stage/dssone-browser-host"

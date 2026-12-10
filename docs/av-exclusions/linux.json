@@ -1,14 +1,10 @@
 {
   "os": "linux",
-  "version": 1,
+  "version": 2,
   "folders": [
     {
       "path": "/var/lib/dssone",
       "why": "The agent's state: encrypted event spool, policy cache, quarantine vault, logs."
-    },
-    {
-      "path": "/var/lib/dataspace-dlp",
-      "why": "The state folder of agents installed before it was renamed."
     },
     {
       "path": "/etc/dssone",
@@ -53,7 +49,7 @@
   ],
   "services": [
     {
-      "path": "DataspaceDLPAgent.service",
+      "path": "dssone-agent.service",
       "why": "The agent's systemd unit."
     }
   ],
@@ -66,10 +62,6 @@
         {
           "kind": "mdatp",
           "value": "mdatp exclusion folder add --path '/var/lib/dssone/' --scope global"
-        },
-        {
-          "kind": "mdatp",
-          "value": "mdatp exclusion folder add --path '/var/lib/dataspace-dlp/' --scope global"
         },
         {
           "kind": "mdatp",
@@ -105,10 +97,6 @@
         {
           "kind": "ml_exclusion",
           "value": "/var/lib/dssone/**"
-        },
-        {
-          "kind": "ml_exclusion",
-          "value": "/var/lib/dataspace-dlp/**"
         },
         {
           "kind": "ml_exclusion",
@@ -148,10 +136,6 @@
         },
         {
           "kind": "path_folder_include_subfolders",
-          "value": "/var/lib/dataspace-dlp/"
-        },
-        {
-          "kind": "path_folder_include_subfolders",
           "value": "/etc/dssone/"
         },
         {
@@ -185,10 +169,6 @@
         {
           "kind": "file_or_folder",
           "value": "/var/lib/dssone/"
-        },
-        {
-          "kind": "file_or_folder",
-          "value": "/var/lib/dataspace-dlp/"
         },
         {
           "kind": "file_or_folder",
@@ -228,10 +208,6 @@
         },
         {
           "kind": "scan_exclusion_directory",
-          "value": "/var/lib/dataspace-dlp"
-        },
-        {
-          "kind": "scan_exclusion_directory",
           "value": "/etc/dssone"
         },
         {
@@ -268,10 +244,6 @@
         },
         {
           "kind": "folder_include_subfolders",
-          "value": "/var/lib/dataspace-dlp"
-        },
-        {
-          "kind": "folder_include_subfolders",
           "value": "/etc/dssone"
         },
         {
@@ -298,5 +270,5 @@
       "notes": "Folder exceptions with \"Include subfolders\" and Security Risk plus SONAR scan types; Windows paths use the [PROGRAM_FILES] and [COMMON_APPDATA] prefix variables."
     }
   ],
-  "sha256": "740617620b86e45a749f12a625ec12ea24bd7ffec90fb493d6bd196ebb8f4a4b"
+  "sha256": "a287a167fa6422b183001033090247d6ce9b3b7f834d4428d45107d9b3db9efd"
 }

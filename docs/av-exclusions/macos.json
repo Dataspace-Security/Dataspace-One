@@ -1,14 +1,10 @@
 {
   "os": "darwin",
-  "version": 1,
+  "version": 2,
   "folders": [
     {
       "path": "/Library/Application Support/DSSONE",
       "why": "The agent's state: encrypted event spool, policy cache, quarantine vault, logs."
-    },
-    {
-      "path": "/Library/Application Support/Dataspace/DLP",
-      "why": "The state folder of agents installed before it was renamed DSSONE."
     },
     {
       "path": "/Applications/DSS ONE Shim.app",
@@ -37,7 +33,7 @@
   ],
   "services": [
     {
-      "path": "com.dataspace.dlp.agent",
+      "path": "com.dataspace.dssone.agent",
       "why": "The agent's LaunchDaemon."
     },
     {
@@ -63,10 +59,6 @@
         },
         {
           "kind": "mdatp",
-          "value": "mdatp exclusion folder add --path '/Library/Application Support/Dataspace/DLP/' --scope global"
-        },
-        {
-          "kind": "mdatp",
           "value": "mdatp exclusion folder add --path '/Applications/DSS ONE Shim.app/' --scope global"
         },
         {
@@ -87,10 +79,6 @@
         {
           "kind": "ml_exclusion",
           "value": "/Library/Application Support/DSSONE/**"
-        },
-        {
-          "kind": "ml_exclusion",
-          "value": "/Library/Application Support/Dataspace/DLP/**"
         },
         {
           "kind": "ml_exclusion",
@@ -118,10 +106,6 @@
         },
         {
           "kind": "path_folder_include_subfolders",
-          "value": "/Library/Application Support/Dataspace/DLP/"
-        },
-        {
-          "kind": "path_folder_include_subfolders",
           "value": "/Applications/DSS ONE Shim.app/"
         },
         {
@@ -143,10 +127,6 @@
         {
           "kind": "file_or_folder",
           "value": "/Library/Application Support/DSSONE/"
-        },
-        {
-          "kind": "file_or_folder",
-          "value": "/Library/Application Support/Dataspace/DLP/"
         },
         {
           "kind": "file_or_folder",
@@ -174,10 +154,6 @@
         },
         {
           "kind": "scan_exclusion_directory",
-          "value": "/Library/Application Support/Dataspace/DLP"
-        },
-        {
-          "kind": "scan_exclusion_directory",
           "value": "/Applications/DSS ONE Shim.app"
         },
         {
@@ -202,10 +178,6 @@
         },
         {
           "kind": "folder_include_subfolders",
-          "value": "/Library/Application Support/Dataspace/DLP"
-        },
-        {
-          "kind": "folder_include_subfolders",
           "value": "/Applications/DSS ONE Shim.app"
         },
         {
@@ -220,5 +192,5 @@
       "notes": "Folder exceptions with \"Include subfolders\" and Security Risk plus SONAR scan types; Windows paths use the [PROGRAM_FILES] and [COMMON_APPDATA] prefix variables."
     }
   ],
-  "sha256": "848942e31cd17e712649ae1c84a0d18088efd93b290fb568e87ed10dd91b5b04"
+  "sha256": "6487750626229d05ca71987e411d704813ca911847caed9ee2151850673fdee5"
 }

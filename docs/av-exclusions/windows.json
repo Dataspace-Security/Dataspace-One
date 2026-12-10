@@ -1,6 +1,6 @@
 {
   "os": "windows",
-  "version": 1,
+  "version": 2,
   "folders": [
     {
       "path": "C:\\Program Files\\Dataspace One",
@@ -9,10 +9,6 @@
     {
       "path": "C:\\ProgramData\\DSSONE",
       "why": "The agent's state: encrypted event spool, policy cache, quarantine vault, logs."
-    },
-    {
-      "path": "C:\\ProgramData\\Dataspace\\DLP",
-      "why": "The state folder of agents installed before it was renamed DSSONE; kept until the agent migrates it."
     },
     {
       "path": "C:\\Users\\*\\AppData\\Local\\Programs\\Dataspace One",
@@ -53,8 +49,8 @@
   ],
   "services": [
     {
-      "path": "DataspaceDLPAgent",
-      "why": "The agent's Windows service."
+      "path": "DSSOneAgent",
+      "why": "The agent's Windows service (DSS One Agent)."
     }
   ],
   "drivers": [
@@ -76,10 +72,6 @@
         {
           "kind": "powershell",
           "value": "Add-MpPreference -ExclusionPath 'C:\\ProgramData\\DSSONE'"
-        },
-        {
-          "kind": "powershell",
-          "value": "Add-MpPreference -ExclusionPath 'C:\\ProgramData\\Dataspace\\DLP'"
         },
         {
           "kind": "powershell",
@@ -112,10 +104,6 @@
         {
           "kind": "ml_exclusion",
           "value": "\\ProgramData\\DSSONE\\**"
-        },
-        {
-          "kind": "ml_exclusion",
-          "value": "\\ProgramData\\Dataspace\\DLP\\**"
         },
         {
           "kind": "ml_exclusion",
@@ -155,10 +143,6 @@
         },
         {
           "kind": "path_folder_include_subfolders",
-          "value": "C:\\ProgramData\\Dataspace\\DLP\\"
-        },
-        {
-          "kind": "path_folder_include_subfolders",
           "value": "C:\\Users\\*\\AppData\\Local\\Programs\\Dataspace One\\"
         },
         {
@@ -188,10 +172,6 @@
         {
           "kind": "file_or_folder",
           "value": "C:\\ProgramData\\DSSONE\\"
-        },
-        {
-          "kind": "file_or_folder",
-          "value": "C:\\ProgramData\\Dataspace\\DLP\\"
         },
         {
           "kind": "file_or_folder",
@@ -227,10 +207,6 @@
         },
         {
           "kind": "scan_exclusion_directory",
-          "value": "C:\\ProgramData\\Dataspace\\DLP"
-        },
-        {
-          "kind": "scan_exclusion_directory",
           "value": "C:\\Users\\*\\AppData\\Local\\Programs\\Dataspace One"
         },
         {
@@ -263,10 +239,6 @@
         },
         {
           "kind": "folder_include_subfolders",
-          "value": "[COMMON_APPDATA]\\Dataspace\\DLP"
-        },
-        {
-          "kind": "folder_include_subfolders",
           "value": "C:\\Users\\*\\AppData\\Local\\Programs\\Dataspace One"
         },
         {
@@ -285,5 +257,5 @@
       "notes": "Folder exceptions with \"Include subfolders\" and Security Risk plus SONAR scan types; Windows paths use the [PROGRAM_FILES] and [COMMON_APPDATA] prefix variables."
     }
   ],
-  "sha256": "4c96bec0a85b11ceab3241c9f5d9ccd1d76aa5b877ad70f149bfc85ed2c57257"
+  "sha256": "0ce5b05bb12cf314a6311555d526cf0f1202f9fbc972d6458910dd0481e1cf6d"
 }

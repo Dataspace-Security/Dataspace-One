@@ -7,9 +7,9 @@
 # /usr/bin/dssone-agent and /var/lib/dssone, and
 # deploy/linux_package_test.go fails the build if the two drift apart.
 #
-# The agent logs to stderr, so read its log with: journalctl -u DataspaceDLPAgent
+# The agent logs to stderr, so read its log with: journalctl -u dssone-agent
 [Unit]
-Description=Dataspace One endpoint agent. Watches for sensitive data leaving this device and reports to the control plane. Stopping it removes data-loss protection from this machine.
+Description=DSS One Agent. Watches for sensitive data leaving this device and reports to the control plane. Stopping it removes data-loss protection from this machine.
 After=network.target
 
 [Service]

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Post-install for the Dataspace One agent packages.
+# Post-install for the DSS One Agent packages.
 #
 # One script for the Linux deb and rpm (nfpm, deploy/linux/nfpm.yaml) and the
 # macOS pkg (scripts/build-macos-pkg.sh), so the rules are written once:
@@ -47,7 +47,12 @@ umask 077
 os=$(uname -s)
 ENV_FILE=${DSSONE_ENV_FILE:-/etc/dssone/agent.env}
 LOG=${DSSONE_INSTALL_LOG:-/var/log/dssone-agent-install.log}
-SERVICE=DataspaceDLPAgent
+SERVICE=dssone-agent
+# What agents before the DSS One name registered as: the systemd unit and
+# the launchd job. An upgrade stops and removes them (below) so that the
+# old agent and the new one never both run on one machine.
+LEGACY_SERVICE=DataspaceDLPAgent
+LEGACY_LABEL=com.dataspace.dlp.agent
 if [ "$os" = Darwin ]; then
     AGENT=${DSSONE_AGENT:-/usr/local/bin/dssone-agent}
 else
@@ -185,6 +190,35 @@ service_manager_running() {
     # built.
     [ -d "${DSSONE_SYSTEMD_DIR:-/run/systemd/system}" ]
 }
+
+# An upgrade from an agent released before the DSS One name: stop, disable
+# and remove its service first. The old agent holds files in its data
+# folder, which the new agent moves to its DSSONE name (/var/lib/dssone,
+# /Library/Application Support/DSSONE) the first time it runs below, keeping
+# the device's identity, so the machine is not enrolled a second time. The
+# agent's own `install` does the same; doing it here first means the move
+# never races a running old agent.
+remove_legacy_service() {
+    if [ "$os" = Darwin ]; then
+        launchctl bootout "system/$LEGACY_LABEL" >/dev/null 2>&1 || true
+        if [ -f "/Library/LaunchDaemons/$LEGACY_LABEL.plist" ]; then
+            rm -f "/Library/LaunchDaemons/$LEGACY_LABEL.plist"
+            say "removed the previous agent's LaunchDaemon ($LEGACY_LABEL)"
+        fi
+        return 0
+    fi
+    unit=${DSSONE_SYSTEMD_UNIT_DIR:-/etc/systemd/system}/$LEGACY_SERVICE.service
+    [ -f "$unit" ] || return 0
+    if service_manager_running; then
+        "${DSSONE_SYSTEMCTL:-systemctl}" disable --now "$LEGACY_SERVICE" >/dev/null 2>&1 || true
+    fi
+    rm -f "$unit"
+    if service_manager_running; then
+        "${DSSONE_SYSTEMCTL:-systemctl}" daemon-reload >/dev/null 2>&1 || true
+    fi
+    say "stopped and removed the previous agent's service ($LEGACY_SERVICE); $SERVICE replaces it"
+}
+remove_legacy_service
 
 if "$AGENT" status 2>/dev/null | grep -q '^device_id:'; then
     if ! service_manager_running; then

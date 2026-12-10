@@ -407,12 +407,12 @@ that was never enrolled prints the single line `not enrolled`:
 device_id:   d8f1e2a0-4b3c-4d5e-8f9a-1b2c3d4e5f6a
 machine_id:  IN-STU1-LT042
 enrolled_at: 2026-11-13 14:22:10 IST
-data_dir:    C:\ProgramData\Dataspace\DLP
+data_dir:    C:\ProgramData\DSSONE
 pinned_key:  true
 patch_keys:  1
 ```
 
-`C:\ProgramData\Dataspace\DLP` is the agent's default data directory
+`C:\ProgramData\DSSONE` is the agent's default data directory
 ([internal/agent/config/config.go:323-328](internal/agent/config/config.go#L323));
 `C:\Program Files\Dataspace One` is only the MSI install folder. A machine
 whose `dssone-agent status` still says `not enrolled` while the service is

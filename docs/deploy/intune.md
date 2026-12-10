@@ -80,7 +80,7 @@ install.
 | Rule type | Configuration | Means |
 | --- | --- | --- |
 | File | Path `C:\Program Files\Dataspace One`, file `dssone-agent.exe`, **File or folder exists**, 32-bit app on 64-bit clients: **No** | installed. The MSI rolls back on a failed enrolment, so the file is only there after one succeeded. |
-| Registry | `HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\DataspaceDLPAgent`, **Key exists**, 32-bit: **No** | the service is registered (the agent's `install` writes this, not the MSI) |
+| Registry | `HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\DSSOneAgent`, **Key exists**, 32-bit: **No** | the service is registered (the agent's `install` writes this, not the MSI) |
 | MSI | the product code Intune shows | this exact MSI version is installed |
 | Script | below | installed, service registered, and enrolled |
 
@@ -91,7 +91,7 @@ as your policy requires:
 ```powershell
 $exe = Join-Path $env:ProgramFiles 'Dataspace One\dssone-agent.exe'
 if (-not (Test-Path $exe)) { exit 1 }
-if (-not (Get-Service DataspaceDLPAgent -ErrorAction SilentlyContinue)) { exit 1 }
+if (-not (Get-Service DSSOneAgent -ErrorAction SilentlyContinue)) { exit 1 }
 if ((& $exe status 2>$null) -match '^device_id:') { Write-Output 'Dataspace One agent enrolled'; exit 0 }
 exit 1
 ```
@@ -139,7 +139,7 @@ On the machine itself:
 
 ```powershell
 & "$env:ProgramFiles\Dataspace One\dssone-agent.exe" status   # device_id: …
-Get-Service DataspaceDLPAgent                                     # Running
+Get-Service DSSOneAgent                                     # Running
 ```
 
 ## Upgrades
@@ -228,8 +228,8 @@ reboot, upgrade or service restart).
 | --- | --- |
 | Install / uninstall | the `/l*v` log you passed (`%WINDIR%\Temp\dssone-install.log` above); search for `RunAgentInstall` and the line after it. Intune's own: `C:\ProgramData\Microsoft\IntuneManagementExtension\Logs\IntuneManagementExtension.log` |
 | Is it enrolled? | `dssone-agent.exe status` |
-| Service | `Get-Service DataspaceDLPAgent`; **Event Viewer → Windows Logs → System**, source *Service Control Manager*, for starts, stops and crashes |
-| Agent log | the system service logs to standard error, which Windows does not keep. Its heartbeat in the console (Last check-in, Agent stability, Event delivery) is the running record. To watch it live on one machine, stop the service (tamper protection must be off) and run `dssone-agent.exe run` in an elevated console. A per-user install writes `agent.log` in `%LOCALAPPDATA%\Dataspace\DLP`. |
+| Service | `Get-Service DSSOneAgent`; **Event Viewer → Windows Logs → System**, source *Service Control Manager*, for starts, stops and crashes |
+| Agent log | the system service logs to standard error, which Windows does not keep. Its heartbeat in the console (Last check-in, Agent stability, Event delivery) is the running record. To watch it live on one machine, stop the service (tamper protection must be off) and run `dssone-agent.exe run` in an elevated console. A per-user install writes `agent.log` in `%LOCALAPPDATA%\DSSONE`. |
 | Browser extension | `chrome://policy` or `edge://policy` for the forcelist entry; `chrome://extensions` for the extension; the native host is `HKLM\SOFTWARE\Google\Chrome\NativeMessagingHosts\com.dataspace.dlp` (and the Edge, Chromium and Brave equivalents) pointing at `C:\Program Files\Dataspace One\com.dataspace.dlp.json`. The host talks to the agent on `\\.\pipe\dataspace-dlp-browser`. |
 
 Common failures:
