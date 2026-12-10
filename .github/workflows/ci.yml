@@ -320,7 +320,7 @@ jobs:
   restore-drill:
     name: Restore drill
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:16
@@ -352,3 +352,51 @@ jobs:
         env:
           DRILL_SOURCE: seed
         run: bash scripts/restore-drill.sh
+      - name: Point-in-time recovery drill
+        # PRD 25/28: a primary with deploy/pitr's WAL archiving, a base
+        # backup, a restore to a point in time (exactly the rows before the
+        # "mistake"), then a crash and a restore to the latest archived WAL
+        # with -verify on the copy. Prints the measured RPO and RTO to the job
+        # summary and fails above the SLO (15 min / 4 h, docs/SLO.md). Its
+        # own PostgreSQL containers, not the service above: archiving needs
+        # server settings a service container cannot take.
+        env:
+          DSSONE_SERVER: ./dssone-server
+        run: bash scripts/pitr-drill.sh
+
+  # The Helm chart (deploy/helm/dssone): lint and render it with every size's
+  # values. deploy/helm_test.go only parses the templates; Helm's own lint
+  # and renderer are the real check, so they run here.
+  helm:
+    name: Helm chart
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v4
+        with:
+          version: v3.16.3
+      - name: Lint and render every size
+        run: |
+          set -euo pipefail
+          chart=deploy/helm/dssone
+          common=(--kube-version 1.29.0 --set agentURL=https://agents.example.com:8443 --set baseURL=https://dss.example.com)
+          helm lint --strict "$chart" "${common[@]}"
+          for size in small medium large 100k; do
+            echo "== $size"
+            helm lint --strict "$chart" -f "$chart/values-$size.yaml" "${common[@]}"
+            helm template dssone "$chart" -f "$chart/values-$size.yaml" "${common[@]}" >"rendered-$size.yaml"
+            grep -q "kind: Job" "rendered-$size.yaml"
+            grep -q "kind: NetworkPolicy" "rendered-$size.yaml"
+          done
+          # The sizes really differ: autoscaling and a disruption budget from
+          # medium up, the ingest tier split out, the migrate hook everywhere.
+          for size in medium large 100k; do
+            grep -q "kind: HorizontalPodAutoscaler" "rendered-$size.yaml"
+            grep -q "kind: PodDisruptionBudget" "rendered-$size.yaml"
+            grep -q "name: dssone-ingest" "rendered-$size.yaml"
+          done
+          # A split install without an agent address must refuse to render.
+          if helm template dssone "$chart" --kube-version 1.29.0 -f "$chart/values-medium.yaml" --set agentURL= >/dev/null 2>&1; then
+            echo "split mode rendered without agentURL" >&2; exit 1
+          fi

@@ -1,0 +1,122 @@
+# The DSS One appliance: the whole private edition on one VM, for a site of
+# up to 1,000 endpoints (docs/deploy/SIZING.md, the small row).
+#
+# Installed by cloud-init.yaml (or install.sh by hand) into /opt/dssone with
+# its .env and secrets generated on the machine. Differences from
+# deploy/airgap/compose.yml: PostgreSQL is included and archives its WAL
+# (deploy/pitr) to /var/lib/dssone/wal-archive -- mount a second disk there,
+# or set DSSONE_WAL_ARCHIVE=s3://... -- so the appliance can be restored to
+# any minute, not only to last night; and nightly base and application
+# backups run from systemd timers (install.sh installs them).
+name: dssone
+
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: dlp
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_superuser
+      DSSONE_WAL_ARCHIVE: ${DSSONE_WAL_ARCHIVE:-file:///archive}
+      DLP_MIGRATE_PASSWORD_FILE: /run/secrets/pg_migrate
+      DLP_APP_PASSWORD_FILE: /run/secrets/pg_app
+      DLP_SYSTEM_PASSWORD_FILE: /run/secrets/pg_system
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_mode=on
+      - -c
+      - archive_command=/usr/local/bin/archive-wal.sh %p %f
+      - -c
+      - archive_timeout=60
+      - -c
+      - max_connections=100
+      - -c
+      - shared_buffers=1GB
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - /var/lib/dssone/wal-archive:/archive
+      - /var/lib/dssone/basebackup:/basebackup
+      - ./pitr/archive-wal.sh:/usr/local/bin/archive-wal.sh:ro
+      - ./pitr/restore-wal.sh:/usr/local/bin/restore-wal.sh:ro
+      - ./bootstrap.sql:/docker-entrypoint-initdb.d/bootstrap.sql.in:ro
+      - ./initdb-bootstrap.sh:/docker-entrypoint-initdb.d/10-bootstrap.sh:ro
+    secrets: [pg_superuser, pg_migrate, pg_app, pg_system]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "dlp"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  migrate:
+    image: ${DSSONE_IMAGE:-ghcr.io/dataspace-security/dataspace-dlp/dssone}:${TAG:?set TAG in .env}
+    command: ["-migrate"]
+    env_file: [./secrets/migrate.env]
+    depends_on:
+      postgres: {condition: service_healthy}
+    restart: "no"
+
+  server:
+    image: ${DSSONE_IMAGE:-ghcr.io/dataspace-security/dataspace-dlp/dssone}:${TAG:?set TAG in .env}
+    restart: unless-stopped
+    command:
+      - "-role=combined"
+      - "-tenancy=single"
+      - "-addr=0.0.0.0:8080"
+      - "-console-dir=/console"
+      - "-agent-dist-dir=/agent"
+      - "-base-url=${DLP_BASE_URL:?set it in .env}"
+      - "-agent-addr=0.0.0.0:8443"
+      - "-agent-cert=/run/secrets/agent_cert"
+      - "-agent-key=/run/secrets/agent_key"
+      - "-agent-url=${DLP_AGENT_URL:?set it in .env}"
+      - "-metrics-addr=0.0.0.0:9100"
+      - "-environment=production"
+    env_file: [./secrets/server.env]
+    environment:
+      DLP_CA_KEK_FILE: /run/secrets/ca_kek
+      DLP_OBJECTSTORE_DIR: /var/lib/dssone/objects
+      DLP_BACKUP_DIR: /var/lib/dssone/backups
+      TZ: UTC
+    secrets: [ca_kek, agent_cert, agent_key]
+    volumes:
+      - objects:/var/lib/dssone/objects
+      - /var/lib/dssone/backups:/var/lib/dssone/backups
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    ports:
+      - "8443:8443"
+      - "127.0.0.1:9100:9100"
+    healthcheck:
+      test: ["CMD", "/dssone-server", "-health-check=http://127.0.0.1:8080/readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 20s
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
+    ports: ["80:80", "443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [server]
+
+secrets:
+  pg_superuser: {file: ./secrets/pg_superuser}
+  pg_migrate: {file: ./secrets/pg_migrate}
+  pg_app: {file: ./secrets/pg_app}
+  pg_system: {file: ./secrets/pg_system}
+  ca_kek: {file: ./secrets/ca_kek}
+  agent_cert: {file: ./secrets/agent_cert.pem}
+  agent_key: {file: ./secrets/agent_key.pem}
+
+volumes:
+  pgdata:
+  objects:
+  caddy_data:

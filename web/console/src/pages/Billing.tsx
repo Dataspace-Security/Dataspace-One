@@ -25,6 +25,7 @@ import {
   ReceiptText,
 } from "lucide-react";
 import { motion } from "motion/react";
+import { EditionsCard } from "../components/EditionsCard";
 import {
   api,
   type BillingInvoice,
@@ -518,6 +519,11 @@ export function Billing({
           <ChangePlan billing={b} sectionRef={plansRef} />
         </motion.div>
       ) : null}
+
+      {/* The editions and their per-endpoint prices (PRD 47). */}
+      <motion.div variants={StaggerChildVariants}>
+        <EditionsCard />
+      </motion.div>
 
       {/* Beyond the approved layout: the payment provider's own state sits
           under the invoices, in the usage card's column. */}

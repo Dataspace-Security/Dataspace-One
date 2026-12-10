@@ -1,0 +1,15 @@
+DSS One {{ .Values.image.tag | default .Chart.AppVersion }} ({{ .Values.mode }} mode, tenancy {{ .Values.tenancy }}).
+
+Console: {{ .Values.baseURL }}
+{{- if .Values.agentURL }}
+Agents:  {{ .Values.agentURL }} (Service {{ include "dssone.fullname" . }}-agents, port {{ .Values.ingest.service.port }})
+{{- else }}
+Agents:  enrollment is off until agentURL and agentTLSSecret are set.
+{{- end }}
+
+Before the next upgrade:
+  dssonectl upgrade plan        # with the NEW release's dssonectl
+  take a backup (dssone-server -backup) -- migrations run as a pre-upgrade
+  hook and are forward-only; the rollback is that backup (docs/runbooks/upgrade.md).
+
+Sizing for your endpoint count: docs/deploy/SIZING.md and values-*.yaml.

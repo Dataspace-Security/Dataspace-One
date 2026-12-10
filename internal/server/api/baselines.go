@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"github.com/dataspace-security/dssone/internal/server/flags"
 	"net/http"
 	"strings"
 
@@ -20,15 +21,15 @@ import (
 // this appears under Patches.
 
 func (s *Server) baselineRoutes() {
-	s.mux.Handle("GET /api/v1/baselines/catalog", s.authenticated(s.handleBaselineCatalog))
-	s.mux.Handle("GET /api/v1/baselines", s.authenticated(s.handleListBaselines))
-	s.mux.Handle("POST /api/v1/baselines", s.authenticated(s.handleCreateBaseline))
-	s.mux.Handle("PUT /api/v1/baselines/{id}", s.authenticated(s.handleUpdateBaseline))
-	s.mux.Handle("DELETE /api/v1/baselines/{id}", s.authenticated(s.handleDeleteBaseline))
-	s.mux.Handle("GET /api/v1/baselines/compliance", s.authenticated(s.handleBaselineCompliance))
-	s.mux.Handle("GET /api/v1/baselines/drift", s.authenticated(s.handleBaselineDrift))
-	s.mux.Handle("GET /api/v1/baselines/remediations", s.authenticated(s.handleListRemediations))
-	s.mux.Handle("POST /api/v1/baselines/remediations", s.authenticated(s.handleApproveRemediation))
+	s.mux.Handle("GET /api/v1/baselines/catalog", s.authenticated(s.flagged(flags.ConfigBaselines, s.handleBaselineCatalog)))
+	s.mux.Handle("GET /api/v1/baselines", s.authenticated(s.flagged(flags.ConfigBaselines, s.handleListBaselines)))
+	s.mux.Handle("POST /api/v1/baselines", s.authenticated(s.flagged(flags.ConfigBaselines, s.handleCreateBaseline)))
+	s.mux.Handle("PUT /api/v1/baselines/{id}", s.authenticated(s.flagged(flags.ConfigBaselines, s.handleUpdateBaseline)))
+	s.mux.Handle("DELETE /api/v1/baselines/{id}", s.authenticated(s.flagged(flags.ConfigBaselines, s.handleDeleteBaseline)))
+	s.mux.Handle("GET /api/v1/baselines/compliance", s.authenticated(s.flagged(flags.ConfigBaselines, s.handleBaselineCompliance)))
+	s.mux.Handle("GET /api/v1/baselines/drift", s.authenticated(s.flagged(flags.ConfigBaselines, s.handleBaselineDrift)))
+	s.mux.Handle("GET /api/v1/baselines/remediations", s.authenticated(s.flagged(flags.ConfigBaselines, s.handleListRemediations)))
+	s.mux.Handle("POST /api/v1/baselines/remediations", s.authenticated(s.flagged(flags.ConfigBaselines, s.handleApproveRemediation)))
 }
 
 func (s *Server) baselineFail(w http.ResponseWriter, r *http.Request, err error) {

@@ -28,6 +28,40 @@ const (
 	ProductDLP Product = "dlp"
 	// ProductPatcher is the absorbed offline-patcher domain.
 	ProductPatcher Product = "patcher"
+	// ProductVulnerability is vulnerability management as its own product
+	// line (PRD 47, migration 0594): CVE exposure, risk ranking, remediation
+	// SLAs and exceptions.
+	ProductVulnerability Product = "vulnerability"
+)
+
+// Products lists every product, in display order.
+func Products() []Product {
+	return []Product{ProductDLP, ProductPatcher, ProductVulnerability}
+}
+
+// ValidProduct reports whether p names a product.
+func ValidProduct(p string) bool {
+	for _, q := range Products() {
+		if string(q) == p {
+			return true
+		}
+	}
+	return false
+}
+
+// Vulnerability features.
+const (
+	// FeatureVulnInventory is the free default: which CVEs affect which
+	// devices, from the patch catalogue and the KEV list.
+	FeatureVulnInventory Feature = "vuln_inventory"
+	// FeatureRiskRanking ranks exposure by CVSS, EPSS, KEV and asset
+	// criticality (PRD 9.3).
+	FeatureRiskRanking Feature = "risk_ranking"
+	// FeatureVulnSLA tracks time-to-remediate against per-severity targets.
+	FeatureVulnSLA Feature = "vuln_sla"
+	// FeatureVulnExceptions records risk acceptances and compensating
+	// controls with an expiry.
+	FeatureVulnExceptions Feature = "vuln_exceptions"
 )
 
 // The paid-feature constants the commercial core adds. The plan-era DLP
@@ -78,6 +112,11 @@ var catalogue = map[Feature]FeatureMeta{
 	FeatureAutoApprove:         {Product: ProductPatcher, Paid: true, PlaceholderPaise: 1000},
 	FeatureComplianceReporting: {Product: ProductPatcher, Paid: true, PlaceholderPaise: 1000},
 	FeatureAirgapMultiMachine:  {Product: ProductPatcher, Paid: true, PlaceholderPaise: 1000},
+	// Vulnerability: mirrors migrations/0594_vulnerability_product.sql.
+	FeatureVulnInventory:  {Product: ProductVulnerability, Paid: false, PlaceholderPaise: 0},
+	FeatureRiskRanking:    {Product: ProductVulnerability, Paid: true, PlaceholderPaise: 1000},
+	FeatureVulnSLA:        {Product: ProductVulnerability, Paid: true, PlaceholderPaise: 800},
+	FeatureVulnExceptions: {Product: ProductVulnerability, Paid: true, PlaceholderPaise: 700},
 }
 
 // The default (free, always-on) feature constants. These are what every
@@ -100,6 +139,7 @@ var catalogueOrder = []Feature{
 	FeaturePatcherInventory, FeatureManualApproval, FeatureWindows,
 	FeatureStagedRollout, FeatureMultiOS, FeatureAutoApprove,
 	FeatureComplianceReporting, FeatureAirgapMultiMachine,
+	FeatureVulnInventory, FeatureRiskRanking, FeatureVulnSLA, FeatureVulnExceptions,
 }
 
 // FeatureProduct is the product that owns a feature, or the empty Product for

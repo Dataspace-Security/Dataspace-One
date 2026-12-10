@@ -195,10 +195,16 @@ supported version.
   Met by the restore procedure in [disaster-recovery.md](runbooks/disaster-recovery.md)
   (point-in-time restore, then bring the stateless server up against it); the dump and
   restore half is exercised in CI on a small database (the `restore-drill` job,
-  [restore-drill.md](runbooks/restore-drill.md)), point-in-time restore is not. Agents need nothing: they keep enforcing, spool, and
-  reconnect with backoff.
+  [restore-drill.md](runbooks/restore-drill.md)), and so is point-in-time restore: the same
+  job runs `scripts/pitr-drill.sh` ([pitr.md](runbooks/pitr.md)), which archives WAL with
+  `deploy/pitr/`, restores to a point in time, crashes the primary, restores to the latest
+  archived WAL, runs `-verify` on the copy, prints the measured RPO and RTO to the job
+  summary and fails above 15 min / 4 h. A local run of the drill measured RPO 2.5 s
+  (`archive_timeout` 5 s in the drill) and RTO 30 s on an almost empty database. Agents need
+  nothing: they keep enforcing, spool, and reconnect with backoff.
 
-Neither has been measured on the hosted service's real volume. The hosted cluster's WAL
+The drill's figures are a floor, not production ones. Neither has been measured on the
+hosted service's real volume. The hosted cluster's WAL
 archiving must be confirmed (the open question in
 [backup-restore.md](runbooks/backup-restore.md)); until a full-size restore drill records
 both times, quote them as targets.

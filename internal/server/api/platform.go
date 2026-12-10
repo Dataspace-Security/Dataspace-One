@@ -584,7 +584,7 @@ func (s *Server) handlePlatformSetKillSwitch(w http.ResponseWriter, r *http.Requ
 	product := strings.TrimSpace(body.Product)
 	feature := strings.TrimSpace(body.Feature)
 	if !validProduct(product) || feature == "" {
-		writeError(w, r, http.StatusBadRequest, "product (dlp|patcher) and feature ('*' for all) are required")
+		writeError(w, r, http.StatusBadRequest, "product (dlp|patcher|vulnerability) and feature ('*' for all) are required")
 		return
 	}
 	if err := s.db.SetKillSwitch(r.Context(), product, feature, strings.TrimSpace(body.Reason)); err != nil {
@@ -649,7 +649,7 @@ func (s *Server) handlePlatformListAudit(w http.ResponseWriter, r *http.Request)
 // deployment sells. The DB has the same CHECK, but failing here gives a 400
 // with a clear message rather than a 500 from a constraint violation.
 func validProduct(p string) bool {
-	return p == string(billing.ProductDLP) || p == string(billing.ProductPatcher)
+	return billing.ValidProduct(p)
 }
 
 // killSetFor loads the current kill switches into a billing.KillSet for the

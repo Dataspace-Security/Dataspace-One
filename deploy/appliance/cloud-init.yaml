@@ -1,0 +1,61 @@
+#cloud-config
+# DSS One appliance (PRD 36): a VM that boots into a running control plane
+# for up to 1,000 endpoints. Works with any cloud or hypervisor that reads
+# cloud-init user data (AWS, Azure, GCP, OpenStack, VMware with a cloud-init
+# datasource, Proxmox, a NoCloud ISO for an on-prem hypervisor).
+#
+# Before use, set the three values marked CHANGE ME. VM size: 4 vCPU, 8 GB
+# RAM, a 200 GB system disk, and ideally a second disk for the WAL archive
+# (attached as /dev/sdb here; delete the disk_setup, fs_setup and mounts
+# blocks if there is none, or use an S3 archive instead).
+#
+# Ubuntu 24.04 LTS is the tested base image.
+
+package_update: true
+package_upgrade: true
+packages:
+  - docker.io
+  - docker-compose-v2
+  - git
+  - openssl
+  - unattended-upgrades
+
+disk_setup:
+  /dev/sdb:
+    table_type: gpt
+    layout: true
+    overwrite: false
+fs_setup:
+  - label: dssone-wal
+    filesystem: ext4
+    device: /dev/sdb
+    partition: auto
+    overwrite: false
+mounts:
+  - [LABEL=dssone-wal, /var/lib/dssone/wal-archive, ext4, "defaults,nofail", "0", "2"]
+
+write_files:
+  - path: /etc/dssone/appliance.env
+    permissions: "0600"
+    content: |
+      DSSONE_DOMAIN=dss.example.com          # CHANGE ME: the console's DNS name
+      DSSONE_TAG=2026.12.2                   # CHANGE ME: the release to install
+      DSSONE_ADMIN_EMAIL=owner@example.com   # CHANGE ME: the first owner
+      # Optional: archive WAL to object storage instead of the second disk.
+      # DSSONE_WAL_ARCHIVE=s3://bucket/dssone-wal
+  # Security updates install themselves; the container images are updated
+  # only through `dssonectl upgrade`, which takes a backup first.
+  - path: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+
+runcmd:
+  - systemctl enable --now docker
+  - . /etc/dssone/appliance.env && git clone --depth 1 --branch "v$DSSONE_TAG" https://github.com/dataspace-security/dssone /opt/dssone-src
+  - . /etc/dssone/appliance.env && /opt/dssone-src/deploy/appliance/install.sh --domain "$DSSONE_DOMAIN" --tag "$DSSONE_TAG" --admin-email "$DSSONE_ADMIN_EMAIL" ${DSSONE_WAL_ARCHIVE:+--wal-archive "$DSSONE_WAL_ARCHIVE"}
+  # The host firewall: the console (80/443) and the agent listener (8443)
+  # only. The metrics port is bound to loopback by the compose file.
+  - ufw allow 22/tcp && ufw allow 80/tcp && ufw allow 443/tcp && ufw allow 8443/tcp && ufw --force enable
+
+final_message: "DSS One appliance installed; the console comes up at https://$DSSONE_DOMAIN within a few minutes."

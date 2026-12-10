@@ -1,0 +1,67 @@
+{{- /* The agent mTLS listener and event ingest (role ingest), split mode only. */ -}}
+{{- if eq .Values.mode "split" }}
+{{- if not .Values.agentURL }}
+{{- fail "mode split runs the agent listener: set agentURL and agentTLSSecret" }}
+{{- end }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "dssone.fullname" . }}-ingest
+  labels:
+    {{- include "dssone.labels" . | nindent 4 }}
+    app.kubernetes.io/component: ingest
+spec:
+  {{- if not .Values.ingest.autoscaling.enabled }}
+  replicas: {{ .Values.ingest.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels:
+      {{- include "dssone.selector" (dict "root" . "component" "ingest") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "dssone.selector" (dict "root" . "component" "ingest") | nindent 8 }}
+      annotations:
+        {{- if .Values.metrics.enabled }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.metrics.port | quote }}
+        {{- end }}
+    spec:
+      {{- include "dssone.podDefaults" . | nindent 6 }}
+      # Agents reconnect when a listener goes away; give in-flight uploads time
+      # to finish before the pod is killed.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: ingest
+          image: {{ include "dssone.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - "-role=ingest"
+            {{- include "dssone.commonArgs" . | nindent 12 }}
+            {{- include "dssone.agentArgs" . | nindent 12 }}
+          {{- include "dssone.env" . | nindent 10 }}
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: agent, containerPort: 8443}
+            {{- if .Values.metrics.enabled }}
+            - {name: metrics, containerPort: {{ .Values.metrics.port }}}
+            {{- end }}
+          {{- include "dssone.probes" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.ingest.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: agent-tls, mountPath: /run/agent-tls, readOnly: true}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: agent-tls
+          secret:
+            secretName: {{ required "agentTLSSecret is required" .Values.agentTLSSecret }}
+{{- end }}

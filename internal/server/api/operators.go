@@ -327,7 +327,7 @@ func (s *Server) handlePlatformGetTenant(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	entitlements := map[string]any{}
-	for _, product := range []billing.Product{billing.ProductDLP, billing.ProductPatcher} {
+	for _, product := range billing.Products() {
 		row := map[string]any{"allowed_features": []string{}, "seats": 0}
 		for _, e := range ents {
 			if e.Product == string(product) {
