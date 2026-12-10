@@ -45,6 +45,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/detection"
 	"github.com/dataspace-security/dssone/internal/detection/content"
 	"github.com/dataspace-security/dssone/internal/license"
+	"github.com/dataspace-security/dssone/internal/objstore"
 	"github.com/dataspace-security/dssone/internal/server/accuracy"
 	"github.com/dataspace-security/dssone/internal/server/agentapi"
 	"github.com/dataspace-security/dssone/internal/server/agentupdate"
@@ -1268,15 +1269,23 @@ func run(cfg config, log *slog.Logger) error {
 		return err
 	}
 	var patchSvc *patchsvc.Service
+	// Patch packages live on the endpoints: each device downloads from the
+	// vendor (or a site relay or peer) and keeps the package itself. The
+	// server stores no payloads unless an object store or -patch-repo-dir is
+	// configured, which only manual package imports and site mirrors use; the
+	// control plane (catalogue, approvals, rings, deployments, verification,
+	// inventory) needs neither.
 	switch {
-	case objStore == nil && cfg.patchRepoDir == "":
-		log.Info("neither an object store nor -patch-repo-dir is configured; the patch control plane is disabled")
 	case sealer == nil:
-		log.Warn("patch content storage is configured but DLP_CA_KEK is not; the patch control plane is disabled")
+		log.Warn("DLP_CA_KEK is not set; the patch control plane is disabled")
 	default:
-		patchObjects, patchBackend, err := patchContentStore(cfg, objStore)
-		if err != nil {
-			return fmt.Errorf("open patch content store: %w", err)
+		var patchObjects objstore.Store
+		patchBackend := "none (endpoints download from the vendor)"
+		if objStore != nil || cfg.patchRepoDir != "" {
+			patchObjects, patchBackend, err = patchContentStore(cfg, objStore)
+			if err != nil {
+				return fmt.Errorf("open patch content store: %w", err)
+			}
 		}
 		patchSvc, err = patchsvc.New(db, patchObjects, sealer, patchsvc.Options{
 			Now:          time.Now,

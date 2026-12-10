@@ -235,6 +235,9 @@ func Install(o Options) (Status, error) {
 	}
 	if samePath(current, dir) {
 		st.Configured = true
+		// Repair a system config an earlier agent left readable only by
+		// root (see keepSystemConfigReadable).
+		keepSystemConfigReadable(git)
 		return st, nil
 	}
 	if current != "" {
@@ -251,8 +254,39 @@ func Install(o Options) (Status, error) {
 	if _, err := git("config", "--system", "core.hooksPath", configPath(dir)); err != nil {
 		return st, err
 	}
+	keepSystemConfigReadable(git)
 	st.Configured = true
 	return st, nil
+}
+
+// keepSystemConfigReadable makes the system git config readable by everyone,
+// as git expects. The agent writes it as root under the service's tight
+// umask, which created /etc/gitconfig as 0600 and broke git for every other
+// user on the machine ("unable to access '/etc/gitconfig': Permission
+// denied"). Only read permission is added; nothing else changes. Best
+// effort: a config file git does not report, or one on Windows (ACLs, not
+// mode bits), is left alone.
+func keepSystemConfigReadable(git func(args ...string) (string, error)) {
+	if runtime.GOOS == "windows" {
+		return
+	}
+	origin, err := git("config", "--system", "--show-origin", "--get", "core.hooksPath")
+	if err != nil {
+		return
+	}
+	// "file:/etc/gitconfig	/usr/local/lib/..."
+	path, _, _ := strings.Cut(strings.TrimPrefix(origin, "file:"), "\t")
+	path = strings.TrimSpace(path)
+	if path == "" || !filepath.IsAbs(path) {
+		return
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return
+	}
+	if mode := info.Mode().Perm(); mode&0o044 != 0o044 {
+		_ = os.Chmod(path, mode|0o044)
+	}
 }
 
 // Uninstall restores the system core.hooksPath that was there before and

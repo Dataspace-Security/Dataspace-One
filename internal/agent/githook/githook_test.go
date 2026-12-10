@@ -401,3 +401,25 @@ func TestInstallRefusesAHooksDirectoryItDoesNotOwn(t *testing.T) {
 		t.Error("Install accepted a hooks directory owned by another account")
 	}
 }
+
+// The agent writes the system git config as root under a tight umask; a 0600
+// /etc/gitconfig breaks git for every other user. It is made readable again.
+func TestSystemConfigIsKeptReadable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("mode bits")
+	}
+	cfg := filepath.Join(t.TempDir(), "gitconfig")
+	if err := os.WriteFile(cfg, []byte("[core]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	keepSystemConfigReadable(func(args ...string) (string, error) {
+		return "file:" + cfg + "\t/usr/local/lib/dssone/githooks", nil
+	})
+	info, err := os.Stat(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o644 {
+		t.Fatalf("mode = %o, want 0644", got)
+	}
+}
