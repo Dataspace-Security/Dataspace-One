@@ -136,6 +136,27 @@ targets=(
 rm -rf "$OUT"
 mkdir -p "$OUT"
 
+# --- Windows resources -----------------------------------------------------
+#
+# Every Windows program gets version information (publisher, product,
+# description, this version), an application manifest and the product icon
+# (scripts/winres.sh), compiled to cmd/<name>/rsrc_windows_<arch>.syso, which
+# go build links into the Windows builds only. An unsigned executable with no
+# publisher and no manifest is what antivirus heuristics flag. go-winres writes
+# no timestamps, so the binaries stay reproducible; the generated files are
+# removed again when the build ends.
+wincmds=()
+for target in "${targets[@]}"; do
+    read -r cmd goos _ <<<"$target"
+    if [[ "$goos" == windows && " ${wincmds[*]} " != *" $cmd "* ]]; then
+        wincmds+=("$cmd")
+    fi
+done
+trap 'scripts/winres.sh --clean "${wincmds[@]}"' EXIT
+for cmd in "${wincmds[@]}"; do
+    scripts/winres.sh "$cmd" "$version" >/dev/null
+done
+
 echo "building ${version} (${commit})"
 for target in "${targets[@]}"; do
     read -r cmd goos goarch ext <<<"$target"
@@ -173,6 +194,7 @@ version:   ${version}
 commit:    ${commit}
 toolchain: $(go env GOVERSION)
 flags:     -trimpath -buildvcs=false -ldflags "${ldflags}"
+winres:    $(grep -m1 '^GO_WINRES=' scripts/winres.sh | cut -d'"' -f2) (Windows resources, scripts/winres.sh)
 env:       CGO_ENABLED=0 GOFLAGS=${GOFLAGS}
 
 To reproduce:

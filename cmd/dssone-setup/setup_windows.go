@@ -51,10 +51,13 @@ func run() error {
 		}
 	}
 	if !windows.GetCurrentProcessToken().IsElevated() {
-		// Ask Windows for administrator rights: run this same file again,
-		// elevated. A stamped file finds the same code in itself; an entered
-		// one is handed over in a private temporary file, never on a
-		// command line.
+		// The manifest scripts/winres.sh links in asks for administrator
+		// rights (requireAdministrator), so Windows has already shown its
+		// prompt and a release build is elevated here. This is the fallback
+		// for a build without that manifest (a plain `go build`): run this
+		// same file again, elevated. A stamped file finds the same code in
+		// itself; an entered one is handed over in a private temporary
+		// file, never on a command line.
 		return elevate(self, code)
 	}
 	server, _, err := enrolcode.Decode(code)

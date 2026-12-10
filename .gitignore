@@ -75,3 +75,7 @@ web/console/vite.preview.local.ts
 **/node_modules
 **/node_modules/
 cmd/dssone-setup/payload/*.msi
+
+# Windows resources scripts/winres.sh generates before a Windows build; they
+# carry the build version, so they are never committed.
+cmd/*/rsrc_windows_*.syso

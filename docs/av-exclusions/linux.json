@@ -1,6 +1,6 @@
 {
   "os": "linux",
-  "version": 2,
+  "version": 3,
   "folders": [
     {
       "path": "/var/lib/dssone",
@@ -270,5 +270,5 @@
       "notes": "Folder exceptions with \"Include subfolders\" and Security Risk plus SONAR scan types; Windows paths use the [PROGRAM_FILES] and [COMMON_APPDATA] prefix variables."
     }
   ],
-  "sha256": "a287a167fa6422b183001033090247d6ce9b3b7f834d4428d45107d9b3db9efd"
+  "sha256": "a9baa795523d8c22a18ac125e9e95a8f076f5d6a563156b38fe8008a348b5751"
 }
