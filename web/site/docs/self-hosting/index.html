@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Self-hosting | Dataspace One Docs</title>
+<meta name="description" content="Running the control plane yourself: on Kubernetes with the Helm chart, on one VM with the appliance, or on a network with no internet. This page says what ea...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/self-hosting/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Self-hosting</h1>
+<p class="lede">Running the control plane yourself: on Kubernetes with the Helm chart, on one VM with the appliance, or on a network with no internet. This page says what each piece does and links to the guides that walk through it.</p>
+<p>PRD items 36 (self-hosted), 46 (support bundles), 25 and 28 (point-in-time recovery), 23 and 24 (control-plane reliability), and the regional distribution and air-gap parts of P2. Commits 5961855a, 9dd5a817, b5a7eb4f, 11bb58fa and the P2 branch.</p>
+<h2 id="status">Status</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Items</th></tr></thead><tbody><tr><td>Shipped</td><td>10</td></tr><tr><td>Partial</td><td>2</td></tr><tr><td>Not started</td><td>0</td></tr></tbody></table></div>
+<h2 id="shipped">Shipped</h2>
+<h3 id="x-helm-chart"><code><span class="tag ok">Shipped</span></code> Helm chart</h3>
+<p><code>deploy/helm/dssone</code>, in two shapes: <strong>combined</strong> (one Deployment runs the console, agent listener, ingest and workers) or <strong>split</strong> (the console with the workers, and the agent listener with ingest on its own LoadBalancer, scaling separately). Database migrations run as a pre-install and pre-upgrade Job that alone holds the schema-owning credential. Ingress, autoscaling, PodDisruptionBudgets and a default-deny NetworkPolicy are included. Secrets come from a Secret you create, keyed by the server&#x27;s own <code>DLP_*</code> names. Values files for small, medium, large and 100k+ fleets. Guide: <a href="/docs/deploy/helm/">deploy/helm.md</a>.</p>
+<h3 id="x-appliance"><code><span class="tag ok">Shipped</span></code> Appliance</h3>
+<p><code>deploy/appliance</code>: cloud-init plus Docker Compose on one VM, with PostgreSQL, WAL archiving and nightly base backups. For fleets up to about 1,000 endpoints. Guide: <a href="/docs/deploy/appliance/">deploy/appliance.md</a>.</p>
+<h3 id="x-sizing-guide"><code><span class="tag ok">Shipped</span></code> Sizing guide</h3>
+<p>By endpoint count, with the load model behind each figure: <a href="/docs/deploy/sizing/">deploy/SIZING.md</a>.</p>
+<h3 id="x-upgrades-with-rollback"><code><span class="tag ok">Shipped</span></code> Upgrades with rollback</h3>
+<p><code>dssonectl upgrade plan</code> rehearses every pending migration inside a transaction that is then rolled back, and refuses a downgrade. <code>apply</code> takes the server&#x27;s own backup first and records it. <code>rollback</code> restores that backup. Migrations only go forward, so rollback is always a restore. Runbook: <a href="/docs/support/upgrade/">runbooks/upgrade.md</a>.</p>
+<h3 id="x-point-in-time-recovery"><code><span class="tag ok">Shipped</span></code> Point-in-time recovery</h3>
+<p>WAL archiving to S3, GCS or a separate disk (refusing to overwrite a different segment), a restore-to-a-moment script, and a drill in CI that restores to a point, crashes, restores to latest and prints the measured RPO and RTO (failing above the SLO). Runbook: <a href="/docs/support/pitr/">runbooks/pitr.md</a>.</p>
+<h3 id="x-consented-support-bundles"><code><span class="tag ok">Shipped</span></code> Consented support bundles</h3>
+<p>Owner-only. You choose the sections, the consent text is stored, and the consent and every download are audited. The bundle is a redacted zip built by the job queue; deployment configuration and logs are included only on single-tenant installs. From the console (Settings) or <code>dssonectl support-bundle</code> (against the server, or <code>-offline</code> on the host).</p>
+<h3 id="x-key-managers-and-hsms"><code><span class="tag ok">Shipped</span></code> Key managers and HSMs</h3>
+<p>The key-encryption key can live in HashiCorp Vault Transit, AWS KMS, Azure Key Vault or Managed HSM, or Google Cloud KMS, HSM-backed where that service offers it. No in-process PKCS#11 (it would need cgo); put Vault in front of a PKCS#11-only HSM. Guide: <a href="/docs/deploy/keys/">deploy/HSM.md</a>.</p>
+<h3 id="x-air-gapped-content-bundles"><code><span class="tag ok">Shipped</span></code> Air-gapped content bundles</h3>
+<p>A connected deployment exports a signed offline bundle (monthly: the vulnerability catalogue, KEV, CVSS and EPSS scores, the month&#x27;s patch catalogue and optionally an agent update; or an emergency KEV-only bundle), carried across the gap and imported where the exporting key is trusted. Bundles expire (45 days monthly, 14 days emergency, 90 at most); the console shows a banner when the feed is older than 35 days or expired. Licences renew offline with a request file out and a renewal file in. Guide: <a href="/docs/deploy/airgap/">deploy/airgap.md</a>.</p>
+<h3 id="x-regions"><code><span class="tag ok">Shipped</span></code> Regions</h3>
+<p>Per-workspace regions, each with its own object store and sites. The signed settings each device receives name its region&#x27;s store and relays, used when a patch grant names no site relay or mirror. Guide: <a href="/docs/deploy/regions/">deploy/regions.md</a>.</p>
+<h3 id="x-control-plane-reliability"><code><span class="tag ok">Shipped</span></code> Control-plane reliability</h3>
+<p><code>Idempotency-Key</code> on every authenticated state-changing request (24 hours, per caller; a replay answers with <code>Idempotent-Replayed</code>). Circuit breakers around SIEM, ticketing, cloud connectors and every key manager. Operator feature flags per workspace and global, audited. A durable job queue with leases, priorities, per-workspace fairness, back-off and dead letters, with queue-depth and oldest-job alerts in <code>deploy/monitoring/alert-rules.yml</code>. Release channels (stable and beta) per workspace; API deprecations announced with <code>Deprecation</code> and <code>Sunset</code> headers and <code>GET /api/v1/deprecations</code>.</p>
+<h2 id="partial">Partial</h2>
+<h3 id="not-yet-run-at-full-scale-or-on-a-live-cluster-here"><code><span class="tag part">Partial</span></code> Not yet run at full scale or on a live cluster here</h3>
+<p>The chart is linted and rendered for every size in CI (<code>helm lint --strict</code>, <code>helm template</code>) but has not been installed on a live cluster by the project. Sizing figures are a model, not a 100,000-endpoint load test. There is no Packer image: the appliance is cloud-init and Compose. Replication and high-availability failover are documented, not automated or drilled; there is no region failover.</p>
+<h3 id="older-workers-not-on-the-new-job-queue"><code><span class="tag part">Partial</span></code> Older workers not on the new job queue</h3>
+<p>Webhook, SIEM and automation workers keep their own leases.</p>
+<h2 id="related">Related</h2>
+<ul><li><a href="/docs/platform/">11-platform-deployment.md</a></li><li><a href="/docs/operations/">13-production-readiness-operations.md</a></li><li><a href="/docs/editions/">25-editions.md</a></li><li><a href="/docs/deploy/">deploy/README.md</a>: putting the agent on many machines.</li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

@@ -8,7 +8,7 @@ satisfied by more than a probe can actually support.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 10 |
+| Shipped | 13 |
 | Partial | 1 |
 | Not started | 0 |
 
@@ -235,6 +235,23 @@ response, with the enterprise or consumer label when the workspace set one.
 A host with no label says the tier is unknown. It does not record a vendor
 contract, and it does not record which data was sent. A host the agent never
 saw is absent.
+
+### NIST CSF 2.0, CIS Controls v8, and live evidence links
+Added December 2026 (Part K). Both frameworks are in the catalogue beside DPDP, RBI,
+CERT-In, SEBI, IRDAI, PFRDA, ISO 27001, PCI DSS, GDPR, CCPA, LGPD, HIPAA and SOC 2. Every
+control links to the live reports and console pages that evidence it, and report packs print
+those links per control.
+
+### Privacy controls
+Added December 2026 (PRD 38). Four-eyes reveal, monitoring-scope exclusions, hash-only
+evidence, audited evidence views and generated records of processing:
+[22-privacy-controls.md](22-privacy-controls.md).
+
+### India readiness and CERT-In reports
+Added December 2026 (PRD 49). [compliance/INDIA_READINESS.md](../compliance/INDIA_READINESS.md);
+a CERT-In report export on every incident with the 6-hour deadline; readiness checks for an
+Indian residency pin, 180-day log retention and in-country distribution
+(`GET /api/v1/compliance/india-readiness`).
 
 ## Partial
 

@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Console help: Home and Incidents | Dataspace One Docs</title>
+<meta name="description" content="The console has six sections in the sidebar: Home, Incidents, Protect, Devices, Reports and Settings. Each section&#x27;s pages are tabs across the top. This page...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/help/incidents/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Console help: Home and Incidents</h1>
+<p class="lede">The console has six sections in the sidebar: Home, Incidents, Protect, Devices, Reports and Settings. Each section&#x27;s pages are tabs across the top. This page covers <strong>Home</strong> and <strong>Incidents</strong>. The others: <a href="/docs/help/protect/">Protect</a>, <a href="/docs/help/devices/">Devices</a>, <a href="/docs/help/reports/">Reports</a>, <a href="/docs/help/settings/">Settings</a>. A page that names roles is listed only for those roles; the server is what actually refuses.</p>
+<h2 id="home">Home</h2>
+<h3 id="home-2">Home (<code>/</code>)</h3>
+<p>The workspace at a glance: open incidents, devices and their health, what needs a decision. The first time an owner or admin signs in to an empty workspace, Home hands over once to <strong>Get started</strong> (<code>/welcome</code>): install the agent on one laptop, publish a starter bundle in monitor mode, watch the first events, invite the team. Each tick is read from what the workspace has actually done.</p>
+<h2 id="incidents">Incidents</h2>
+<h3 id="incidents-incidents">Incidents (<code>/incidents</code>)</h3>
+<p>What the agents reported that a policy says needs a person. Statuses: new, triaged, investigating, waiting, escalated, resolved and closed; the status menu offers only the moves the server allows, and each move is kept in the incident&#x27;s status history. An incident shows its events, the person&#x27;s and file&#x27;s chain across channels, whether the person is a repeat offender, the risk score and its factors, and, where the workspace uses pseudonyms, a <strong>Reveal</strong> request a second person must approve. Create a ticket or download a CERT-In report (with the 6-hour deadline shown) from here; isolating the device is on the device&#x27;s page.</p>
+<h3 id="events-events">Events (<code>/events</code>)</h3>
+<p>Every event the agents sent, including those that raised no incident: channel, operation, verdict, data types, the context it was decided in (time, network, location), the true file type, and &quot;one of N events in this action&quot; when several events belong to one user action.</p>
+<h3 id="requests-requests">Requests (<code>/requests</code>)</h3>
+<p>Exception requests: operations held by an <code>approve</code> verdict on a device (a browser upload, an AI prompt or a print job) waiting for someone to decide, and two-person change approvals (<code>/change-approvals</code>).</p>
+<h3 id="approvals-approval-inbox">Approvals (<code>/approval-inbox</code>)</h3>
+<p>The approval engine&#x27;s single inbox: every kind of request (temporary access, DLP exception, USB access, data transfer, patch, driver, firmware, configuration change, admin privilege, automation action) with its stage progress. Decide, use an emergency approval (owner, with step-up and a reason), withdraw, or resubmit. Every role sees the page; you see what you may decide and what you asked for. See <a href="/docs/approvals/">features/16-approvals-workflows.md</a>.</p>
+<h3 id="self-service-service-requests">Self-service (<code>/service-requests</code>)</h3>
+<p>Owners, admins, analysts and auditors. What employees asked for in the portal: USB access, a DLP exception or software. Someone other than the requester decides. Approving records the decision and tells the person; it does not itself unblock the device or install anything.</p>
+<h3 id="insider-risk-insider-risk">Insider risk (<code>/insider-risk</code>)</h3>
+<p>Owners, admins, analysts and auditors. Repeat offenders, unusual volume against each person&#x27;s own baseline, and cross-channel chains, with per-person and per-file timelines (<code>/timeline</code>). Indicators only: you can mark one reviewed or dismissed, and nothing here changes a device or a person&#x27;s access. See <a href="/docs/insider-risk/">features/21-insider-risk-self-service.md</a>.</p>
+<h2 id="for-employees">For employees</h2>
+<p>A person with the employee role sees only their own pages:</p>
+<ul><li><strong>My activity</strong> (<code>/my-activity</code>): their own recent events in plain words, unless the</li><li><strong>My requests</strong> (<code>/my-requests</code>): ask for USB access, a DLP exception or software, follow</li></ul>
+<p>Both are available in English, Hindi, Marathi, Tamil, Telugu, Bengali, Kannada and Gujarati.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

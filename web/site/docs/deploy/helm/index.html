@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installing the control plane with Helm | Dataspace One Docs</title>
+<meta name="description" content="For running DSS One on your own Kubernetes cluster. The chart is `deploy/helm/dssone`. For one VM instead, use the [appliance](appliance.md); for how big eac...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/deploy/helm/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Installing the control plane with Helm</h1>
+<p class="lede">For running DSS One on your own Kubernetes cluster. The chart is <code>deploy/helm/dssone</code>. For one VM instead, use the <a href="/docs/deploy/appliance/">appliance</a>; for how big each part should be, read <a href="/docs/deploy/sizing/">SIZING.md</a> first.</p>
+<p><strong>Status.</strong> The chart is linted (<code>helm lint --strict</code>) and rendered for every size in CI (<code>helm template</code>), and a Go test checks its Secret names against the server. It has not been installed on a live cluster by the project. Install it in a test namespace first.</p>
+<h2 id="what-you-need">What you need</h2>
+<ul><li>Kubernetes 1.25 or later, with an ingress controller for the console and a way to give a</li><li>PostgreSQL that you run (a managed service is fine; the project&#x27;s own stacks use</li><li>A TLS certificate for the console host, and one for the agent listener from a CA the</li><li>Optional: S3-compatible object storage (needed for split mode at medium size and up).</li></ul>
+<h2 id="1-create-the-secrets">1. Create the secrets</h2>
+<p>The chart never takes secret values in <code>values.yaml</code>. It reads a Secret whose keys are the server&#x27;s own environment variable names, so the same names work in Compose, systemd and here:</p>
+<pre><code>kubectl create namespace dssone
+kubectl -n dssone create secret generic dssone-env --from-env-file=dssone.env
+kubectl -n dssone create secret tls dssone-agent-tls --cert=agents.crt --key=agents.key
+kubectl -n dssone create secret tls dssone-console-tls --cert=console.crt --key=console.key</code></pre>
+<p><code>dssone.env</code> holds <code>DLP_DATABASE_URL</code>, <code>DLP_SYSTEM_DATABASE_URL</code>, <code>DLP_MIGRATE_DATABASE_URL</code>, <code>DLP_CA_KEK</code>, the SMTP credentials and the platform and status admin tokens, plus any optional <code>DLP_KMS_*</code> or <code>DLP_OBJECTSTORE_S3_*</code> settings. Use your secret manager (External Secrets, Vault Agent, sealed-secrets) if you have one. The migrate Job can read its credential from a separate Secret (<code>migrateSecret</code>) so the long-running pods never mount the schema-owning credential.</p>
+<h2 id="2-choose-a-size-and-a-shape">2. Choose a size and a shape</h2>
+<div class="table-wrap"><table><thead><tr><th>Fleet</th><th>Values file</th><th>Shape</th></tr></thead><tbody><tr><td>up to 1,000</td><td><code>values.yaml</code> (or <code>values-small.yaml</code>)</td><td><code>combined</code>: one Deployment does everything</td></tr><tr><td>1,000 to 10,000</td><td><code>values-medium.yaml</code></td><td><code>split</code>: console with workers, and the agent listener with ingest, scaling separately</td></tr><tr><td>10,000 to 50,000</td><td><code>values-large.yaml</code></td><td><code>split</code>, autoscaled, spread over zones</td></tr><tr><td>100,000 and more</td><td><code>values-100k.yaml</code></td><td><code>split</code>, autoscaled; about one ingest replica per 10,000 endpoints at the morning peak</td></tr></tbody></table></div>
+<h2 id="3-install">3. Install</h2>
+<pre><code>helm install dssone deploy/helm/dssone -n dssone \
+  -f deploy/helm/dssone/values-medium.yaml \
+  --set baseURL=https://dss.bank.example \
+  --set agentURL=https://agents.dss.bank.example:8443 \
+  --set ingress.host=dss.bank.example</code></pre>
+<p>The migrate Job runs first (a pre-install hook). The console starts only after it succeeds. <code>agentURL</code> is the address agents are given; leave it empty and enrolment is off.</p>
+<h2 id="what-the-chart-sets-up">What the chart sets up</h2>
+<ul><li><strong>Security.</strong> Pods run as a non-root user with a read-only root file system, no</li><li><strong>Availability.</strong> PodDisruptionBudgets and (in the larger sizes) HorizontalPodAutoscalers</li><li><strong>Metrics</strong> on port 9100, with an optional Prometheus <code>ServiceMonitor</code>. Alert rules and a</li></ul>
+<h2 id="upgrading">Upgrading</h2>
+<p>Use the <code>dssonectl</code> of the release you are upgrading to: <code>dssonectl upgrade plan</code>, then <code>helm upgrade</code> (the migrate Job runs as a pre-upgrade hook). Take the backup that <code>dssonectl upgrade apply</code> takes, or your own, first: migrations only go forward, so a rollback is a restore. Full steps: <a href="/docs/support/upgrade/">runbooks/upgrade.md</a>.</p>
+<h2 id="related">Related</h2>
+<ul><li><a href="/docs/deploy/sizing/">SIZING.md</a></li><li><a href="/docs/deploy/keys/">HSM.md</a>: keeping the key-encryption key in a key manager.</li><li><a href="/docs/support/pitr/">runbooks/pitr.md</a>: point-in-time recovery for the database.</li><li><a href="/docs/deploy/regions/">regions.md</a></li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

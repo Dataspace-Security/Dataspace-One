@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Air-gapped deployments | Dataspace One Docs</title>
+<meta name="description" content="Two separate things carry DSS One into a network with no internet:">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/deploy/airgap/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Air-gapped deployments</h1>
+<p class="lede">Two separate things carry DSS One into a network with no internet:</p>
+<ol><li><strong>The install bundle</strong>: the server images, agent binaries and a Compose stack in one</li><li><strong>Offline content bundles</strong>, every month after that: the vulnerability feed and patch</li></ol>
+<p>For patching a network with no internet using the separate offline product, see <a href="/docs/dss-patcher/">DSS Patcher</a>.</p>
+<h2 id="offline-content-bundles">Offline content bundles</h2>
+<p>A connected DSS One deployment exports a bundle; you carry it across the gap; the isolated deployment imports it.</p>
+<div class="table-wrap"><table><thead><tr><th>Kind</th><th>Carries</th><th>Valid for</th></tr></thead><tbody><tr><td><code>monthly</code></td><td>The vulnerability catalogue, the CISA KEV list, CVSS and EPSS scores, the month&#x27;s patch catalogue listing, and optionally the current agent release (installed as an agent update)</td><td>45 days</td></tr><tr><td><code>kev_emergency</code></td><td>Only the KEV list, for when CISA adds an actively exploited vulnerability between monthly bundles</td><td>14 days</td></tr></tbody></table></div>
+<p>A bundle is a tar file with a manifest listing every file&#x27;s SHA-256 and size, signed with the exporting deployment&#x27;s patch signing key. On import every file is checked against the signed manifest before anything is applied, the signature must verify under one of the importing workspace&#x27;s <strong>active trusted patch keys</strong>, and an expired bundle is refused (an old feed would let the console say &quot;no known exploited vulnerabilities&quot; about a list nobody updated). No bundle is valid for more than 90 days.</p>
+<h3 id="steps">Steps</h3>
+<p>On the connected side (needs the patch-intake permission, and the patch signing key loaded):</p>
+<pre><code>curl -X POST -o dssone-2026-12.tar \
+  -H &quot;Authorization: Bearer $TOKEN&quot; \
+  &quot;https://connected.example.com/api/v1/airgap/export?kind=monthly&amp;agent=1&quot;</code></pre>
+<p>Register the connected deployment&#x27;s patch signing key as a trusted key on the isolated side once (the same trust list that admits signed patch bundles). Then, on the isolated side:</p>
+<pre><code>curl -X POST --data-binary @dssone-2026-12.tar \
+  -H &quot;Authorization: Bearer $TOKEN&quot; \
+  https://dss.isolated.example/api/v1/airgap/import</code></pre>
+<p><code>GET /api/v1/airgap/status</code> shows the feed&#x27;s freshness and every import. The console shows a banner when the feed is older than 35 days or the bundle has expired.</p>
+<h2 id="renewing-a-licence-offline">Renewing a licence offline</h2>
+<p>An owner downloads a renewal request (<code>GET /api/v1/license/renewal-request</code>), sends the file to Dataspace Security out of band, and installs the renewal file returned (<code>POST /api/v1/license/renewal</code>). The renewal is stored, so it survives a restart.</p>
+<h2 id="limits">Limits</h2>
+<p>Export and import are API calls today; the console shows the stale-feed banner but has no export or import form.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

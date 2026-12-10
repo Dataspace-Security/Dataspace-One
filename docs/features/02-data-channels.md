@@ -9,7 +9,7 @@ verdict is delivered back.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 15 |
+| Shipped | 19 |
 | Partial | 6 |
 | Not started | 0 |
 
@@ -216,7 +216,36 @@ names shows the counts.
 named on a print event, with how many jobs named each, up to 100. The
 response's `stamped` is true only when at least one print event has a
 confirmed page stamp (`events.print_stamped`). A printer the agent never
-reported is absent. macOS and Linux do not see print jobs.
+reported is absent.
+
+### Print gate on all three systems
+Added December 2026 (PRD 2.4). Every print job is held until it is decided: the Windows
+spooler (pause, then resume or cancel) and CUPS holds on Linux and macOS. Rules for printer
+allow and block lists, pages per job and per day (per device), approval before a job prints,
+and print to PDF or XPS (the written file is decided as a file). Watermarking of printed
+pages works for CUPS PostScript and text jobs on Linux and macOS; Windows page stamping
+needs the print-path plugin, which is not built. Per-OS detail:
+[SUPPORT_MATRIX.md](../SUPPORT_MATRIX.md).
+
+### Screen capture
+Added December 2026 (PRD 37). Saved screenshots are read with OCR and moved to the vault on
+Block (Windows, macOS, Linux); an image put on the clipboard (Print Screen) is cleared on
+Block on all three; capture tools are recorded; macOS screen-recording permission holders
+are listed; a screen watermark (person, device, time) is drawn on all three (Linux needs X).
+No system prevents the capture itself.
+
+### Bluetooth and messaging apps on Windows and macOS (monitor)
+Added December 2026. Files a Bluetooth sender or a messaging app (WhatsApp, Telegram,
+Signal, Teams, Slack, Discord, Zoom and others) holds open are sampled every two seconds
+and recorded. Linux blocks both through fanotify; Windows and macOS record only, until the
+kernel components are signed.
+
+### Remote Desktop and file-transfer clients
+Added December 2026. A paste into a remote session is decided when focus moves to the RDP
+client and cleared on Block (all three); copies inside a session this Windows machine hosts
+are decided; drive-redirection reads are blocked on Linux and recorded on Windows and
+macOS. FTP, SFTP and SCP clients (FileZilla, WinSCP, sftp, scp and others) are the new
+`file_transfer` channel: Linux blocks, Windows and macOS record. VDI is not covered.
 
 ## Partial
 
@@ -232,7 +261,10 @@ add-in and webmail in the browser, above), not in transit — a different integr
 point (Exchange/Gmail transport rules) with a different buyer.
 
 ### Database / object-storage DSPM
-Stay `[~]` / out of scope. S3, RDS, warehouses (Snowflake, BigQuery). ADR-0007 keeps
+Stay `[~]`. PostgreSQL column sampling and Microsoft 365, Google Drive, Dropbox and Box
+file scanning are now built as connectors
+([15-cloud-database-connectors.md](15-cloud-database-connectors.md)). Still not covered:
+S3, MySQL, SQL Server, warehouses (Snowflake, BigQuery). ADR-0007 keeps
 events in Postgres and states this is a DSPM concern sharing the detection engine but
 nothing else — a separate product milestone, not a gap inside endpoint DLP.
 
@@ -241,15 +273,16 @@ Explicitly out of scope. See [07-device-management-mdm-uem.md](07-device-managem
 for the related, also-deferred MDM question.
 
 ### Print watermarking
-Print jobs on Windows are recorded (`print` channel). The MarkPrint line
+Stamping printed pages works on Linux and macOS for CUPS PostScript and plain-text jobs
+(not PDF jobs); see "Print gate" above. On Windows the MarkPrint line
 (`user · CLASSIFICATION`) is carried on the event; `print_stamped` is true
 only when a print-path plugin ACKs over
 `\\.\pipe\dataspace-dlp-printstamp` (`internal/agent/printstamp`, migration
 `0397_events_print_stamped.sql`). The C print processor under
 `deploy/shims/windows/printstamp/` is SOURCE ONLY — never built, signed, or
-loaded — so every fleet today still reports unstamped pages. Console Events
-and `GET /api/v1/printers-seen` read the real bit. macOS and Linux do not
-see print jobs. Closing this needs a signed, loaded print processor.
+loaded — so Windows pages are still unstamped. Console Events
+and `GET /api/v1/printers-seen` read the real bit. Closing this on Windows needs a signed,
+loaded print processor.
 
 ### Machine-identity / secrets lifecycle, beyond detection
 Stay `[~]`. The name read and the finding count do not rotate a secret and do not say

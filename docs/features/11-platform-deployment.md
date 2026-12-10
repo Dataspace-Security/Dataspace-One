@@ -9,8 +9,8 @@ it in this repository.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 8 |
-| Partial | 2 |
+| Shipped | 10 |
+| Partial | 1 |
 | Not started | 0 |
 
 ## Shipped
@@ -165,23 +165,29 @@ timed promise from a handful of rows on shared hardware, which is the same disci
 this catalogue uses elsewhere. The runbook states what the drill does and does not
 establish rather than inventing a figure.
 
-## Partial
-
-### AWS KMS / Azure Key Vault / PKCS#11 as key-manager backends
+### Key managers: Vault, AWS KMS, Azure Key Vault, Google Cloud KMS
 Vault Transit remains the default (`DLP_KMS_*` with `_BACKEND` unset or `vault`).
 **AWS KMS** is implemented (`internal/server/kms/aws.go`): pure HTTP + SigV4, no SDK,
 `DLP_KMS_BACKEND=aws` with `_REGION`, `_KEY`, `_ACCESS_KEY_ID` / `_SECRET_ACCESS_KEY`
 (or `_*_FILE`), optional `_ENDPOINT` for LocalStack. httptest-tested round-trip, denied vs
 unavailable, and Name() leaks no credential. Wire-up is `kmsSealer` in
-`cmd/dssone-server/main.go`. Still `[~]`: Azure Key Vault and PKCS#11 are not built, and
-AWS has not yet had a live Encrypt/Decrypt `Check` against a customer key — same honesty
-bar as claiming Vault before it was run.
+`cmd/dssone-server/main.go`. Azure Key Vault and Managed HSM (`DLP_KMS_BACKEND=azure`)
+and Google Cloud KMS (`gcp`) followed in December 2026 (5961855a), each over REST and behind
+a circuit breaker. There is deliberately no in-process PKCS#11 provider (it needs cgo); a
+PKCS#11-only HSM is reached through Vault. See [deploy/HSM.md](../deploy/HSM.md).
 
-### Helm charts
-Compose is the supported deployment path today; there is no cluster available to test a
-chart against, and an unrun chart is the kind of half-support that becomes an escalation in
-the second week of a real deployment, per README.md's own reasoning for why this is not
-built yet.
+### Helm chart and appliance
+Added December 2026 (36). `deploy/helm/dssone` (combined or split, migrate Job as a hook,
+default-deny NetworkPolicy, values for small to 100k+) and the one-VM appliance. See
+[24-self-hosting.md](24-self-hosting.md), [deploy/helm.md](../deploy/helm.md) and
+[deploy/appliance.md](../deploy/appliance.md).
+
+## Partial
+
+### Run against live services
+The Helm chart is linted and rendered in CI but has not been installed on a live cluster by
+the project, and no key-manager backend has had a live wrap and unwrap against a customer's
+key. Treat the first install as the test.
 
 ## Related pillars
 

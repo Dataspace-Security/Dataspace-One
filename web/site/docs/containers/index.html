@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Containers, Kubernetes and cloud-managed updates | Dataspace One Docs</title>
+<meta name="description" content="Vulnerabilities in container images without running them, a gate that keeps unapproved images out of a cluster, rolling node maintenance, and the updates a c...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/containers/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Containers, Kubernetes and cloud-managed updates</h1>
+<p class="lede">Vulnerabilities in container images without running them, a gate that keeps unapproved images out of a cluster, rolling node maintenance, and the updates a cloud provider applies to its managed databases and Kubernetes services. A running container is never patched in place: the product tells you which image needs rebuilding and notices when it has been replaced.</p>
+<p>PRD items 7.17, 7.18, 13 and 14 (branch merged as 14caeb9c and following, migrations 0610 to 0613).</p>
+<h2 id="status">Status</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Items</th></tr></thead><tbody><tr><td>Shipped</td><td>9</td></tr><tr><td>Partial</td><td>2</td></tr><tr><td>Not started</td><td>0</td></tr></tbody></table></div>
+<h2 id="shipped">Shipped</h2>
+<h3 id="x-registries"><code><span class="tag ok">Shipped</span></code> Registries</h3>
+<p>Docker Registry v2 / OCI distribution with token authentication; GitHub Container Registry, Azure Container Registry and Harbor through the same API; Amazon ECR with an AWS key. Image inventory per digest with tags, platform, creation time and the base image when the image declares it.</p>
+<h3 id="x-image-vulnerabilities-without-running-the-image"><code><span class="tag ok">Shipped</span></code> Image vulnerabilities without running the image</h3>
+<p>Layers are streamed and read for Debian/Ubuntu package status (including distroless), Alpine apk and RPM&#x27;s SQLite database, with deleted files applied and every layer checked against its digest. Packages are matched by exact version against the imported vulnerability catalogue and scored with the imported CVSS and KEV data.</p>
+<h3 id="x-sboms"><code><span class="tag ok">Shipped</span></code> SBOMs</h3>
+<p>A CycloneDX 1.5 SBOM per image. You can also upload CycloneDX or SPDX 2.x JSON for an image, which is matched in the same way (the way to cover language packages inside an image).</p>
+<h3 id="x-signatures"><code><span class="tag ok">Shipped</span></code> Signatures</h3>
+<p>cosign signatures are looked up and key-based ECDSA (P-256, P-384) signatures are verified, including that the signed payload names this image&#x27;s digest.</p>
+<h3 id="x-base-image-advice"><code><span class="tag ok">Shipped</span></code> Base-image advice</h3>
+<p>A newer tag of the same base, or of the image itself, with fewer findings, chosen only from images that have been scanned.</p>
+<h3 id="x-promotion-control-in-kubernetes"><code><span class="tag ok">Shipped</span></code> Promotion control in Kubernetes</h3>
+<p>A policy (signature required, a severity threshold, known-exploited vulnerabilities, unscanned images, exempt namespaces; audit or enforce) answered as a Kubernetes validating admission webhook for Pods, workloads with pod templates and CronJobs.</p>
+<h3 id="x-rebuild-tracking"><code><span class="tag ok">Shipped</span></code> Rebuild tracking</h3>
+<p>A &quot;rebuild needed&quot; item per repository and CVE opens when a running digest has the finding, and closes only when a different digest without it is seen running.</p>
+<h3 id="x-kubernetes-clusters-and-rolling-node-maintenance"><code><span class="tag ok">Shipped</span></code> Kubernetes clusters and rolling node maintenance</h3>
+<p>A cluster connection (API address, service-account token, CA) is read-only by default and shows the version, nodes (linked to enrolled devices), add-ons and their versions, running image digests, and upgrade readiness (kubelet version skew and APIs that the next version removes). With writes allowed on the connection, rolling node maintenance cordons a node, drains it through the Eviction API (PodDisruptionBudgets honoured), waits for the agent&#x27;s patching on that node, uncordons it and checks it is Ready, one node at a time. A second person approves; it can be paused, resumed or cancelled, and pauses itself on errors and timeouts.</p>
+<h3 id="x-provider-managed-updates"><code><span class="tag ok">Shipped</span></code> Provider-managed updates</h3>
+<p>Amazon RDS versions and pending maintenance, EKS versions, AKS versions and upgrade profiles, Azure SQL servers, Cloud SQL maintenance versions and schedules, and GKE versions, read with the cloud discovery credentials and shown on their own (never as endpoint packages). <strong>Apply now</strong> exists only for RDS pending maintenance and Cloud SQL reschedule-to-now, after a second person with the <code>cloud.maintenance.apply</code> permission approves.</p>
+<h2 id="partial">Partial</h2>
+<h3 id="not-read-or-not-verified"><code><span class="tag part">Partial</span></code> Not read or not verified</h3>
+<p>Keyless cosign signatures (Fulcio and Rekor) are reported as present but not verified. Older RPM databases (Berkeley DB, NDB) and zstd-compressed layers are noted but not read. Language-ecosystem packages inside an image are only covered through an uploaded SBOM. Version-range matching is not done: the catalogue lists exact versions, as on endpoints.</p>
+<h3 id="started-elsewhere-or-api-only"><code><span class="tag part">Partial</span></code> Started elsewhere, or API only</h3>
+<p>Apply-now for Azure SQL, AKS, EKS and GKE is started in the provider&#x27;s own console. Automatic rebuilds are your CI&#x27;s job: the product tracks them. Adding a registry, a cluster, the admission policy and a region is done through the API; the console page reads.</p>
+<h2 id="where-in-the-console">Where in the console</h2>
+<p><strong>Settings › Integrations › Containers and cloud</strong> (<code>/settings/containers</code>): images, base-image advice, rebuilds needed, Kubernetes clusters and provider-managed updates. The older single-connection read pages are <strong>Container images</strong> (<code>/settings/images</code>) and <strong>Cloud</strong> (<code>/settings/cloud</code>).</p>
+<h2 id="api">API</h2>
+<p><code>/api/v1/containers/registries</code> (CRUD, <code>scan</code>), <code>GET /api/v1/containers/images</code>, <code>/images/detail</code>, <code>/images/sbom</code>, <code>POST /api/v1/containers/sboms</code>, <code>GET/PUT /api/v1/containers/policy</code>, <code>POST /api/v1/containers/policy/webhook-token</code>, <code>GET /api/v1/containers/recommendations|remediations</code>; the admission endpoint <code>POST /api/admission/v1/{secret}</code>; <code>/api/v1/k8s/clusters</code> (CRUD, <code>read</code>, <code>maintenance</code>), <code>POST /api/v1/k8s/maintenance/{id}/{action}</code>; <code>GET /api/v1/cloud/managed</code>, <code>POST /api/v1/cloud/managed/read</code>, <code>POST /api/v1/cloud/managed/maintenance</code> and <code>/{id}/{decision}</code>.</p>
+<h2 id="related">Related</h2>
+<ul><li><a href="/docs/servers/">19-servers-infrastructure-patching.md</a></li><li><a href="/docs/self-hosting/">24-self-hosting.md</a>: offline content bundles and regions.</li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

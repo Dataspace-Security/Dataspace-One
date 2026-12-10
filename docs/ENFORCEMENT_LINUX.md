@@ -1,8 +1,9 @@
 # Linux enforcement (fanotify, user mode)
 
-**Status: UNVERIFIED.** Written on a host with no Go toolchain. Nothing here has been
-compiled, vetted, run or tested. CI (`go vet` for linux/windows/darwin and the tests listed
-below) is the first real check.
+**Status (December 2026):** first written on a host with no Go toolchain; it is now compiled,
+vetted and unit-tested in CI (`internal/agent/verdict/fanotify_core_test.go`, and app
+control's live Linux test). It is the enforcement path behind every Linux "enforce" cell in
+[SUPPORT_MATRIX.md](SUPPORT_MATRIX.md). It has not been run on a customer fleet.
 
 The Linux agent can block file opens in user mode, with no kernel module, using fanotify
 permission events (`FAN_OPEN_PERM`, optionally `FAN_ACCESS_PERM`). It reuses the same

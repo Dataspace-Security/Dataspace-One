@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reports and insights | Dataspace One Docs</title>
+<meta name="description" content="Reports answer &quot;where do we stand&quot; for a period, in a form you can send to someone. Insights answer &quot;what should we do next&quot;, with the arithmetic shown. Both...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/reports/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Reports and insights</h1>
+<p class="lede">Reports answer &quot;where do we stand&quot; for a period, in a form you can send to someone. Insights answer &quot;what should we do next&quot;, with the arithmetic shown. Both read what the product already records; neither changes what a device enforces.</p>
+<p>PRD items 19 (reports) and Part H (intelligence and optimisation); migrations 0526 to 0529 and 0620.</p>
+<h2 id="status">Status</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Items</th></tr></thead><tbody><tr><td>Shipped</td><td>13</td></tr><tr><td>Partial</td><td>1</td></tr><tr><td>Not started</td><td>0</td></tr></tbody></table></div>
+<h2 id="reports">Reports</h2>
+<h3 id="x-executive-reports-six"><code><span class="tag ok">Shipped</span></code> Executive reports (six)</h3>
+<p>Posture, incident trends, patch compliance, vulnerability exposure, department risk (by device group), and remediation performance.</p>
+<h3 id="x-operational-reports-ten"><code><span class="tag ok">Shipped</span></code> Operational reports (ten)</h3>
+<p>Inventory, agent health, deployment status, install failures, missing updates, pending restarts, DLP violations, open incidents, approval backlog, and SLA breaches.</p>
+<h3 id="x-periods-and-comparison"><code><span class="tag ok">Shipped</span></code> Periods and comparison</h3>
+<p>Every report runs for a period and can be compared with the previous period of the same length, with the change shown on each summary figure.</p>
+<h3 id="x-custom-report-builder"><code><span class="tag ok">Shipped</span></code> Custom report builder</h3>
+<p>Pick a dataset from a fixed list, then columns, typed filters, grouping with totals or averages, and a chart. Save a report as private, for the whole workspace, or for chosen roles.</p>
+<h3 id="x-exports"><code><span class="tag ok">Shipped</span></code> Exports</h3>
+<p>CSV (cells that a spreadsheet would read as a formula are guarded), Excel (.xlsx) and PDF.</p>
+<h3 id="x-schedules-and-shared-links"><code><span class="tag ok">Shipped</span></code> Schedules and shared links</h3>
+<p>A saved report can be delivered on a schedule. Each file produced is kept and signed. A report can be shared by a link that expires, can be revoked, and records every use in the audit log.</p>
+<h3 id="x-compliance-report-packs"><code><span class="tag ok">Shipped</span></code> Compliance report packs</h3>
+<p>One signed PDF per framework, on demand or on a schedule, with the history of every pack produced. Each control lists the live reports and pages that evidence it. See <a href="/docs/compliance/">09-compliance-governance.md</a>.</p>
+<h2 id="insights">Insights</h2>
+<p>All insights are deterministic statistics (medians, median absolute deviation, a least-squares line). There is no model and no call to an outside service. Enforcement reads none of it. The analytics pass runs hourly (behaviour every six hours), not as a stream.</p>
+<h3 id="x-fix-these-first"><code><span class="tag ok">Shipped</span></code> Fix these first</h3>
+<p>A weekly patch plan. Known-exploited vulnerabilities due within two weeks come first, then a priority score that extends the documented patch score with: internet-facing devices missing the patch (you mark a device internet-facing, or cloud discovery sees a public address), devices holding restricted data, a rising EPSS score over 30 days, and, as a deduction, how often that vendor&#x27;s installs fail in your fleet. Every contribution is listed, and each item says how to roll it out (internet-facing first, or a pilot ring first when that vendor&#x27;s installs often fail).</p>
+<h3 id="x-behaviour-indicators-for-review-only"><code><span class="tag ok">Shipped</span></code> Behaviour indicators, for review only</h3>
+<p>Per person and per device: a four-week baseline of when they are active, how much they move per channel, new destinations and new applications, a comparison with peers (same department, else same device group; at least five peers) and a sustained change in level. Each indicator shows its arithmetic. They raise <strong>no incident, no risk score and no block</strong> (Rule 23); a person reviews them. They need the incident-triage permission and follow the workspace&#x27;s pseudonym setting.</p>
+<h3 id="x-remediation-proposals"><code><span class="tag ok">Shipped</span></code> Remediation proposals</h3>
+<p>Rules draft proposals: a known-exploited patch missing on internet-facing devices proposes an emergency deployment to them first; repeated restricted USB copies under a USB exception (three in seven days) propose revoking it. Proposals at risk level R3 or R4 are submitted to the approval engine, and the submitter cannot decide them. Nothing runs from Insights: a person applies an approved proposal on that action&#x27;s own page.</p>
+<h3 id="x-data-exposure"><code><span class="tag ok">Shipped</span></code> Data exposure</h3>
+<p>An exposure score per finding (sensitivity × how widely readable × external sharing), with flags for stale (a year unmodified), duplicate (same content elsewhere) and orphaned (the owner is not in the directory, or is on the leavers list).</p>
+<h3 id="x-platform-health-and-fleet-optimisation"><code><span class="tag ok">Shipped</span></code> Platform health and fleet optimisation</h3>
+<p>Platform anomalies in 24-hour buckets against the previous fourteen: a site&#x27;s check-ins dropping, refused events spiking, one package&#x27;s installs failing (an operator alert, told once). Fleet optimisation: groups behind their patch SLA, groups that keep deferring restarts, sites of ten or more devices without a relay, relays serving over 250 devices, agents over their CPU or memory budget; a draft becomes a proposal in one click.</p>
+<h3 id="x-executive-trends"><code><span class="tag ok">Shipped</span></code> Executive trends</h3>
+<p>Incident risk over time, time to resolve by severity against the previous period, patch compliance and controls-evidenced trajectories with the days to reach 95%, SLA breaches per week with a four-week linear forecast (with a warning when the line explains little), and comparisons by department, site and device group.</p>
+<h2 id="partial">Partial</h2>
+<h3 id="department-means-device-group-in-reports"><code><span class="tag part">Partial</span></code> Department means device group in reports</h3>
+<p>&quot;Department risk&quot; uses the device group, because devices carry no department of their own unless you assign one under Organisation structure. Deployment risk in Insights is per vendor, not per package. The behaviour pass reads at most 200,000 aggregate rows per read.</p>
+<h2 id="where-in-the-console">Where in the console</h2>
+<ul><li><strong>Reports › Reports</strong> (<code>/reports</code>): built-in reports, the custom builder, saved reports,</li><li><strong>Reports › Insights</strong> (<code>/insights</code>): one tab per insight above. Analysts see the</li><li><strong>Reports › Report packs</strong> (<code>/report-packs</code>) and <strong>Reports › Compliance</strong></li></ul>
+<h2 id="api">API</h2>
+<p>Reports: <code>GET /api/v1/reports/catalog</code>, <code>POST /api/v1/reports/run</code>, <code>POST /api/v1/reports/export</code>, <code>GET /api/v1/reports/builtin/{id}/export</code>, <code>/api/v1/reports/saved</code> (CRUD, <code>run</code>, <code>share</code>, <code>export</code>), <code>/api/v1/reports/schedules</code>, <code>/api/v1/reports/files</code>, <code>/api/v1/reports/links</code>. Insights: <code>GET /api/v1/insights/patch-priorities|findings|proposals|data-exposure|evidence|executive</code>, <code>POST /api/v1/insights/run</code>, <code>POST /api/v1/insights/proposals/{id}/submit|applied|dismiss</code>.</p>
+<h2 id="related">Related</h2>
+<ul><li><a href="/docs/approvals/">16-approvals-workflows.md</a></li><li><a href="/docs/insider-risk/">21-insider-risk-self-service.md</a></li><li><a href="/docs/patches/">08-vulnerability-patch-management.md</a></li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

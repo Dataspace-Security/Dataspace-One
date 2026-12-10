@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Installing Dataspace One on a disconnected host | Dataspace One Docs</title>
+<meta name="description" content="Everything needed is in this bundle. Nothing here reaches the internet, and the stack is configured so that an attempt to would be an error rather than a hang.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/deploy/airgap/install/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Installing Dataspace One on a disconnected host</h1>
+<p class="lede">Everything needed is in this bundle. Nothing here reaches the internet, and the stack is configured so that an attempt to would be an error rather than a hang.</p>
+<p>One install, three modules. This bundle delivers <strong>Endpoint</strong> (the agent, inventory and device identity), endpoint <strong>DLP</strong>, and the <strong>Patcher</strong> (OS/application patch control plane) from a single <code>dssone-server</code> image and a single <code>dssone-agent</code>. There is no separate server, agent or CLI per module. Patch stays off until its repo directory is set. See <em>The patch (Patcher) control plane</em> below for how it is wired and how to ship DLP-only if that is all you want.</p>
+<h2 id="before-you-start">Before you start</h2>
+<ul><li>A Linux host with Docker and the compose plugin.</li><li>The licence file for <strong>this</strong> deployment. If it is bound to a deployment id you</li><li>Somewhere to keep the key encryption key that is <strong>not</strong> where the database</li></ul>
+<h2 id="1-verify-the-bundle">1. Verify the bundle</h2>
+<pre><code>shasum -a 256 -c dssone-&lt;version&gt;-airgap.tar.gz.sha256
+tar -xzf dssone-&lt;version&gt;-airgap.tar.gz
+cd dssone-&lt;version&gt;
+shasum -a 256 -c SHA256SUMS</code></pre>
+<p>The second check covers every file inside, so a bundle that was repacked in transit fails here rather than at start.</p>
+<h2 id="2-load-the-images">2. Load the images</h2>
+<pre><code>docker load &lt; images.tar.gz
+docker image inspect --format &#x27;{{.Id}}&#x27; ghcr.io/dataspace-security/dssone-server:&lt;version&gt;</code></pre>
+<p>Compare that digest against <code>IMAGES.txt</code> and against the one pinned in <code>compose.yml</code>. They are pinned rather than tagged because this host has no registry to resolve a tag against.</p>
+<h2 id="3-create-the-secrets">3. Create the secrets</h2>
+<pre><code>openssl rand -base64 32 &gt; secrets/ca_kek
+cp /path/to/your.lic          secrets/license
+cp /path/to/agent-cert.pem    secrets/agent_cert.pem
+cp /path/to/agent-key.pem     secrets/agent_key.pem
+openssl rand -base64 24       &gt; secrets/postgres_password
+chmod 600 secrets/*</code></pre>
+<blockquote><p><strong><code>secrets/ca_kek</code> is the deployment.</strong> Every tenant certificate authority, every bundle signing key, every dataset salt and every SIEM secret is encrypted with it. Lose it and none of them can be recovered — tenant CAs have to be re-minted, which means <strong>every endpoint re-enrols</strong>. Back it up somewhere that is not where the database dumps live: a dump beside the key that opens it is one artefact, not two.</p></blockquote>
+<p>If your organisation keeps keys in HashiCorp Vault, set <code>DLP_KMS_*</code> in <code>compose.yml</code> instead and do not create this file. Setting both is refused.</p>
+<h2 id="4-fill-in-env">4. Fill in .env</h2>
+<pre><code>cp .env.example .env
+$EDITOR .env</code></pre>
+<h2 id="5-start">5. Start</h2>
+<pre><code>docker compose up -d</code></pre>
+<p>Migrations run first as their own container and must exit <code>0</code> before the server starts. Watch them:</p>
+<pre><code>docker compose logs migrate
+docker compose ps</code></pre>
+<h2 id="6-confirm">6. Confirm</h2>
+<pre><code>docker compose exec server /dssone-server -verify</code></pre>
+<p>This is the check worth running before anyone connects. <code>pg_restore</code> and <code>docker compose ps</code> can both tell you the rows and the containers are there; neither can tell you the encrypted values are <strong>openable</strong>. <code>-verify</code> opens every one of them, checks the schema is current, and re-verifies each tenant&#x27;s audit chain.</p>
+<p>The console is on <code>:8080</code> and the agent listener on <code>:8443</code>. Metrics are on <code>127.0.0.1:9100</code> and are deliberately not published anywhere else — that port has no authentication.</p>
+<h2 id="the-patch-patcher-control-plane">The patch (Patcher) control plane</h2>
+<p>The Patcher is the second product this one install delivers, and in this private edition it is <strong>on</strong>. It rides the same <code>dssone-server</code> image and the same <code>dssone-agent</code> as the DLP control plane — there is no <code>pmserver</code>, no <code>pmagent</code> and no <code>pmctl</code>. Patch packaging is done with <code>dssonectl patch keygen|build|inspect|send</code>, and the OS install engine is folded into <code>dssone-agent</code>.</p>
+<p>What turns it on is already in <code>compose.yml</code> (added for this edition): the <code>patch-repo</code> named volume mounted at <code>/var/lib/dssone/patch-repo</code>, and <code>DLP_PATCH_REPO_DIR: /var/lib/dssone/patch-repo</code> in the server&#x27;s environment. Patch content is stored content-addressed in that repo and sealed with the same <code>secrets/ca_kek</code> (<code>DLP_CA_KEK</code>/<code>DLP_CA_KEK_FILE</code>) the deployment already holds — the same key described in §3 — so there is no second secret to manage.</p>
+<p>To ship <strong>DLP-only</strong>, set <code>DLP_PATCH_REPO_DIR</code> to empty in <code>compose.yml</code> (the server logs <code>patch control plane disabled</code> and nothing else about the deployment changes). The <code>patch-repo</code> volume is then simply unused.</p>
+<p><strong>Where patch content is stored.</strong> When an object store is configured (see below), approved packages are kept in it under <code>tenants/&lt;tenant&gt;/patch/&lt;aa&gt;/&lt;sha256&gt;</code>; <code>DLP_PATCH_REPO_DIR</code> is then only the fallback for an install with no object store. Content is immutable and verified against its SHA-256 on publish.</p>
+<p><strong>How devices download approved patches.</strong> A device asks the agent port for a download grant; the server checks that the device is a target of an active deployment and that the package is still approved, then answers with either a presigned object-store URL or a stream over the agent mTLS port. Two settings (flags or environment, both optional):</p>
+<div class="table-wrap"><table><thead><tr><th>Variable</th><th>Flag</th><th>Values</th><th>Default</th></tr></thead><tbody><tr><td><code>DLP_PATCH_DOWNLOAD_MODE</code></td><td><code>-patch-download-mode</code></td><td><code>auto</code> (presigned when the object store can presign, else stream), <code>presigned</code> (never streams; fails the download request on a plain <code>fs</code> store), <code>stream</code></td><td><code>auto</code></td></tr><tr><td><code>DLP_PATCH_PRESIGN_TTL</code></td><td><code>-patch-presign-ttl</code></td><td>Go duration from <code>30s</code> to <code>15m</code></td><td><code>5m</code></td></tr></tbody></table></div>
+<p>An invalid value stops the server at start. The local <code>fs</code> object store cannot presign, so on-premises installs stream through the agent port. A presigned URL is a bearer capability for its lifetime; each assignment may be granted at most six of them until an administrator re-dispatches it, and every grant is audited with the device&#x27;s address (see ADR-0015).</p>
+<p><strong>Rotating the patch signing key.</strong> <code>dssone-server -rotate-patch-key -rotate-patch-key-reason &quot;&lt;why&gt;&quot;</code> (optionally <code>-rotate-patch-key-revoke-old</code>) mints a new key and publishes a rotation document signed by the old one, which devices pick up on their next patch sync. Run it with the same database and <code>DLP_CA_KEK</code> environment as the server, then restart the API replicas. It cannot recover from theft of the current private key (devices must re-enroll then). See <code>docs/runbooks/patch-key-rotation.md</code>.</p>
+<p><strong>How signed bundles get in.</strong> An owner or admin (or an admin API key with the <code>patch:intake</code> scope, which is how a connected acquisition host pushes bundles) uploads a <code>.pmb</code> to <code>POST /api/v1/patch/bundles</code>; on premises, <code>dssonectl patch send -bundle b.pmb -via api -to https://&lt;console&gt; -token-file &lt;file&gt;</code> does that. The bundle&#x27;s Ed25519 signature must come from a key registered for the tenant (<code>POST /api/v1/patch/keys</code> with the <code>.pub</code> from <code>dssonectl patch keygen</code>). Intake re-verifies every payload&#x27;s vendor signature (Authenticode for EXE; MSIX structurally only, recorded <code>unverified</code>; MSI, MSU and others <code>unverified</code>) and records the verified signer for approval, never the bundle&#x27;s own claim. Packages wait in quarantine on the object store until approved. Revocation of vendor certificates is not checked. Settings (flags or environment, all optional):</p>
+<div class="table-wrap"><table><thead><tr><th>Variable</th><th>Flag</th><th>Values</th><th>Default</th></tr></thead><tbody><tr><td><code>DLP_PATCH_MAX_BUNDLE_BYTES</code></td><td><code>-patch-max-bundle-bytes</code></td><td>largest accepted upload, positive integer bytes</td><td><code>2147483648</code> (2 GiB)</td></tr><tr><td><code>DLP_PATCH_QUARANTINE_DIR</code></td><td><code>-patch-quarantine-dir</code></td><td>writable local scratch directory uploads are extracted into; never served</td><td><code>&lt;temp dir&gt;/dssone-patch-quarantine</code></td></tr><tr><td><code>DLP_PATCH_VENDOR_ROOTS_FILE</code></td><td><code>-patch-vendor-roots-file</code></td><td>PEM file of code-signing roots added to the system roots for vendor-signature checks</td><td>empty (system roots)</td></tr><tr><td><code>DLP_PATCH_REQUIRE_VENDOR_SIGNATURE</code></td><td><code>-patch-require-vendor-signature</code></td><td><code>true</code> rejects a bundle with an invalid or unsigned payload</td><td>off</td></tr></tbody></table></div>
+<p>The server image has no <code>/tmp</code>, so point <code>DLP_PATCH_QUARANTINE_DIR</code> at a writable volume before uploading bundles. The Linux image&#x27;s system roots do not include Microsoft&#x27;s code-signing roots: without <code>DLP_PATCH_VENDOR_ROOTS_FILE</code>, EXE signatures chained to them are recorded <code>invalid</code> (or <code>unverified</code> when the host has no system roots at all). No roots are built into the binary.</p>
+<h2 id="object-storage-and-the-optional-log-lake">Object storage and the optional log lake</h2>
+<p><code>compose.yml</code> mounts a named <code>objects</code> volume at <code>/var/lib/dssone/objects</code> and sets <code>DLP_OBJECTSTORE_DIR</code> to it. That is the whole default: a local directory for evidence, reports and exports, no extra service, nothing leaving the host. Back the <code>objects</code> volume up alongside <code>pgdata</code>.</p>
+<p>The <strong>log lake</strong> (a compressed copy of events in the object store, with a tenant-scoped query/export API) is off. To turn it on, uncomment the <code>DLP_LAKE_*</code> lines in the server&#x27;s <code>environment</code> and set <code>DLP_OBJECTSTORE_BACKEND</code> (<code>fs</code> for the volume above, or <code>s3</code> with the <code>DLP_OBJECTSTORE_S3_*</code> settings and the access key and secret as files, <code>DLP_OBJECTSTORE_S3_ACCESS_KEY_ID_FILE</code> and <code>DLP_OBJECTSTORE_S3_SECRET_ACCESS_KEY_FILE</code>). <code>DLP_LAKE_MODE</code> is <code>mirror</code> (the default: Postgres is unchanged and the lake is an extra copy) or <code>tiered</code> (allow/log events go only to the lake, so counts derived from Postgres omit them). If you also run the optional <code>ingest</code> service, give it the same settings and a shared S3 store, because the lake sink runs there. Per-tenant lake retention is <code>lake_days</code> (default 365). See ADR-0014.</p>
+<p>Event partitions need no operator action: a worker creates the next three months and retention drops a monthly partition once nothing in it is inside any tenant&#x27;s retention window. Replicas coordinate with a Postgres advisory lock.</p>
+<p><strong>First start after an upgrade</strong> migration 0076 turns <code>events</code> into a partitioned table and attaches the old table as <code>events_legacy</code>. Rows are not copied, but building the new indexes scans the old table once and takes a brief <code>ACCESS EXCLUSIVE</code> lock, so size the window by your <code>events</code> table as in <em>Upgrading</em>. <code>events_legacy</code> holds the current month&#x27;s rows; retention drops it once its window has passed.</p>
+<p>Dedupe note: an event is now identified by <code>(tenant_id, event_id, occurred_at)</code>. Agents resend the same spooled event with the same timestamp, so retries are still de-duplicated; the same <code>event_id</code> sent with a different <code>occurred_at</code> is stored as a second row.</p>
+<p>None of this has been run on real infrastructure (UNVERIFIED).</p>
+<h2 id="binding-a-licence">Binding a licence</h2>
+<p>A licence may be bound to one installation, which is what stops one agreement covering two. The deployment prints its id on every start:</p>
+<pre><code>docker compose logs server | grep &#x27;&quot;msg&quot;:&quot;deployment&quot;&#x27;</code></pre>
+<p>Quote that id to your vendor contact. Until the licence arrives, <code>-tenancy single</code> refuses to start and says so with the id in the message.</p>
+<h2 id="updating-detection-without-updating-the-product">Updating detection without updating the product</h2>
+<p>New payment providers, new document terms and new token formats arrive as a signed content pack rather than a release:</p>
+<pre><code>cp pack.dscon secrets/content
+# add  -content=/run/secrets/content  to the server command, and the secret
+docker compose up -d server</code></pre>
+<p>The pack is verified by the server and again by every agent, against a key compiled into the agent binary. See the README&#x27;s <em>Detector content updates</em>.</p>
+<h2 id="upgrading">Upgrading</h2>
+<ol><li>Load the new images.</li><li>Update the pinned digests in <code>compose.yml</code>.</li><li><code>docker compose run --rm migrate</code></li><li><code>docker compose up -d server</code></li></ol>
+<p>Migrations are forward-only and each runs in its own transaction, so a failure leaves the database at a known version. <strong>Size the window by your <code>events</code> table</strong>: one migration revalidates a foreign key under <code>ACCESS EXCLUSIVE</code>, at roughly 200 ms per 2 million rows. Agents spool and retry, so nothing is lost while ingest pauses.</p>
+<h2 id="running-more-than-one">Running more than one</h2>
+<p>The control plane is stateless and every background worker is safe on every replica — there is no leader election and no special node. Scale <code>server</code> and point them all at the same database. The README&#x27;s <em>Running more than one</em> lists what makes each concurrent operation safe and what is tested.</p>
+<p>The exception is <code>-rekey</code>, which requires the stack stopped: a replica left running holds the old key and keeps sealing new rows with it.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

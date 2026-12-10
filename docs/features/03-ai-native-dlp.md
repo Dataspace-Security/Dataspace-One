@@ -226,7 +226,14 @@ one is caught by a dedicated test before being reverted.
 ## Partial
 
 ### Egress proxy for direct LLM API calls
-The single biggest remaining gap. A script or tool calling `api.openai.com` or
+Partly built. The agent can run a local explicit proxy (`ai_proxy_listen` in the agent
+configuration, loopback only, off by default) that decrypts and judges calls to
+`api.openai.com` and `api.anthropic.com` with the same policy pipeline as a browser prompt;
+every other host is tunnelled unread. A program has to be pointed at the proxy and accept its
+certificate, so a script or IDE that is not configured to use it still bypasses it, and a
+block, justify, approve or redact verdict refuses the call rather than editing it. Still
+missing: transparent interception, more AI vendors, and a managed way to configure programs
+and trust. The original gap, for the record: a script or tool calling `api.openai.com` or
 `api.anthropic.com` directly bypasses the browser channel entirely, as does IDE-embedded AI
 (Copilot, Cursor) traffic. This is the same forward-proxy layer general network DLP would
 need — one subsystem, deliberately built for AI traffic first rather than as a general

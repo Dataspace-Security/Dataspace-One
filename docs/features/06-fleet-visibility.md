@@ -11,7 +11,7 @@ rather than a new one.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 9 |
+| Shipped | 12 |
 | Partial | 1 |
 | Not started | 0 |
 
@@ -234,6 +234,27 @@ hostnames that matched no enrolled device (`mdm_unmanaged`, migration `0395_mdm_
 `GET /api/v1/mdm/unmanaged`). That is "seen in the customer's MDM, not enrolled here" —
 the gap an operator can act on without pretending this product is a network scanner.
 LAN ARP/DHCP neighbor discovery from an enrolled probe remains unbuilt.
+
+### Coverage from every source, including an active network scan
+Added December 2026 (PRD 33, migration 0480). Opt-in active discovery from designated
+agents: private subnets the device is on only, at most a /22 and 1,024 addresses per run,
+ICMP echo and a bare TCP connect to a few management ports, rate-limited, then the ARP
+table. DHCP lease imports (ISC dhcpd, Windows DHCP export, CSV) and the SCCM administration
+service as sources. Coverage gaps per device. Not yet run against a live network.
+
+### Antivirus and EDR coexistence
+Added December 2026 (Rule 22). Published, versioned exclusion lists per OS
+([AV_EXCLUSIONS.md](../AV_EXCLUSIONS.md)) in Defender, CrowdStrike, SentinelOne, Sophos,
+Trend Micro and Symantec shapes; the agent reports AV/EDR products and Defender's missing
+exclusions as a coverage gap.
+
+### Agent budgets, offline buffer and minimum version
+Added December 2026 (Rules 3 and 21). A 5-minute heartbeat with jitter; CPU and memory
+budgets gated in CI (under 2% steady, 15% of a core while scanning, 200 MB); below-normal
+priority, pause on battery and while the user is active, metered networks respected; an
+offline buffer of at least 7 days or 500 MB in which block and quarantine events are never
+evicted and every loss is counted; a minimum supported agent version per platform and per
+workspace.
 
 ## Partial
 

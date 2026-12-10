@@ -1,8 +1,18 @@
 # The endpoint agent
 
-M1 target: **Windows, user mode, monitor only.** The agent evaluates policy and reports;
-it blocks nothing. Enforcement arrives with the kernel filter in M2, after the detection
-engine's false-positive rate has been measured against real traffic
+One agent, `dssone-agent`, on Windows, macOS and Linux, for every product: DLP, patching,
+vulnerability assessment, inventory and app control. A per-user **session helper**
+(`dssone-session`) runs in each person's desktop session for the things a service cannot
+do there: the clipboard, screen watermarks, and focus tracking for Remote Desktop pastes.
+
+**What it enforces depends on the operating system.** On Linux the agent blocks through
+fanotify (file opens for USB, network shares, Bluetooth, messaging apps, file-transfer
+clients and RDP drive redirection, and program launches). On Windows and macOS the kernel
+components (a minifilter and an Endpoint Security extension) build in CI but are not signed
+or loaded, so those channels are monitor-only; the browser, AI prompts, email, clipboard,
+print and git push are enforced in user mode on all three. The generated table is
+[SUPPORT_MATRIX.md](SUPPORT_MATRIX.md); the kernel components are
+[ENFORCEMENT_SHIMS.md](ENFORCEMENT_SHIMS.md). New rules start in monitor
 ([ADR-0002](adr/0002-monitor-before-block.md)).
 
 ## Structure
@@ -34,6 +44,33 @@ noticing. That is what makes a laptop off the corporate network a protected lapt
 | `internal/agent/spool` | Encrypted, bounded, disk-backed FIFO |
 | `internal/agent/client` | Enrollment, renewal, heartbeat, policy long-poll, event upload |
 | `internal/agent` | Wiring and the run loops |
+
+## What else runs in the agent
+
+Each of these is off until the signed policy bundle or the signed ops settings document
+asks for it, so a device does only what its workspace switched on.
+
+| Package | What it does |
+| --- | --- |
+| `internal/agent/printgate` | Holds every print job until decided: Windows spooler pause/resume/cancel, CUPS holds on Linux and macOS; page counts, approval, print-to-PDF files. |
+| `internal/agent/screenwatch`, `screencap_*` | Saved screenshots read with OCR and vaulted on Block; capture tools recorded; macOS screen-recording permission holders. |
+| `appchannels*.go`, `sessionclip*.go` | Bluetooth senders, messaging apps and FTP/SFTP clients (Linux blocks; Windows and macOS sample open files every two seconds); Remote Desktop pastes and hosted-session copies. |
+| `internal/agent/appcontrol` | Program rules by hash, path, name and publisher; learning, audit and enforce; local administrators; privileged and portable launches. Linux blocks before launch; Windows applies the generated AppLocker/WDAC policy and ends a program after launch; macOS ends it after launch. |
+| `internal/agent/aiproxy` | Optional loopback proxy (`ai_proxy_listen`) that judges direct calls to named AI APIs. Off by default. |
+| `encrypt_glue.go`, `filekeys.go` | The encrypt verdict: `.dssenc` files with the workspace key; `dssone-agent open` decrypts on a workspace device. |
+| `remediate_glue.go` | Signed `remediate` commands for data at rest: encrypt, move, quarantine, delete (only with an approval id inside the grant), and undoing a move or quarantine. |
+| `internal/agent/discovery` | The disk scan, incremental (unchanged files are not re-read; every fourth scan is full), with owner and content hash per finding. |
+| `internal/agent/netctx`, `fileowner`, `policycontext.go` | Facts for context conditions: corporate network, site, file owner. |
+| `internal/agent/netscan` | Opt-in active network discovery from designated agents (private subnets only, rate-limited). |
+| `internal/agent/osbaseline` | Configuration baseline checks every 4 hours, and approved remediations with rollback. |
+| `internal/agent/patch`, `patchops.go` | The patch engine: WUfB settings, WSUS/WUA installs, ConfigMgr awareness, apt/dnf/yum/zypper pins, Snap/Flatpak, fwupd firmware, blackouts, pre/post scripts, failure classes, diagnostics, restart prompts, Wake-on-LAN, nearest-source measurement, disk-encryption key escrow, infrastructure inventory (databases, middleware, microcode, Hyper-V). |
+| `internal/agent/throttle`, `budgetgate` | Below-normal priority, a 10% duty cycle for scans, pause on battery and while the user is active, metered-network awareness; CPU and memory budgets gated in CI. |
+| `internal/agent/avinventory` | Antivirus/EDR products present, and Defender's missing exclusions ([AV_EXCLUSIONS.md](AV_EXCLUSIONS.md)). |
+| `internal/agent/client` (`proxy_pac.go`, `pac`) | Reaching the control plane through a fixed proxy, a PAC file or WPAD ([deploy/proxy.md](deploy/proxy.md)). |
+
+The offline buffer (`internal/agent/spool`) keeps at least 7 days or 500 MB of events,
+whichever comes first, evicts lowest value first and never block or quarantine events, and
+counts every loss in a ledger that survives restarts and reaches the server.
 
 ## Decisions worth knowing
 

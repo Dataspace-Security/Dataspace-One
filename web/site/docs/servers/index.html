@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Servers and infrastructure patching | Dataspace One Docs</title>
+<meta name="description" content="Patching what a laptop patch tool does not reach: clustered servers that must stay in service while they are patched, databases, web servers and middleware,...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/servers/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Servers and infrastructure patching</h1>
+<p class="lede">Patching what a laptop patch tool does not reach: clustered servers that must stay in service while they are patched, databases, web servers and middleware, CPU microcode, hypervisors, and network devices such as firewalls and switches.</p>
+<p>PRD items 13 (servers, commit e943b308, migration 0572) and 7.10, 7.11, 7.14, 7.15, 7.16 (infrastructure patching, <code>internal/server/infrapatch</code>, migration 0600). Part of the Patcher product.</p>
+<h2 id="status">Status</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Items</th></tr></thead><tbody><tr><td>Shipped</td><td>8</td></tr><tr><td>Partial</td><td>2</td></tr><tr><td>Not started</td><td>0</td></tr></tbody></table></div>
+<h2 id="servers">Servers</h2>
+<h3 id="x-server-inventory-and-dependencies"><code><span class="tag ok">Shipped</span></code> Server inventory and dependencies</h3>
+<p>Devices tagged as servers, their clusters and their listening ports. Dependencies are either declared by you or observed: a server&#x27;s outbound connections to an address and port that another enrolled device listens on (servers only).</p>
+<h3 id="x-clusters-and-rolling-runs"><code><span class="tag ok">Shipped</span></code> Clusters and rolling runs</h3>
+<p>A cluster has a member order, a minimum number of members kept in service, health checks, and drain and undrain hooks. The hooks are library scripts below the high tier, run on the member, for example to call HAProxy&#x27;s runtime API, an NGINX upstream API or an F5 pool. A rolling run patches one member at a time through one approved deployment, in dependency order (a server restarts before the servers that need it): wait until enough members are healthy, drain, install, check, return to service. It pauses on any failure.</p>
+<h3 id="x-health-checks"><code><span class="tag ok">Shipped</span></code> Health checks</h3>
+<p>Besides the existing checks: a process is running, a local URL answers (<code>http_ok</code>), and a database accepts a connection (<code>db_connect</code>: PostgreSQL, MySQL, Redis; no credentials).</p>
+<h2 id="infrastructure-updates">Infrastructure updates</h2>
+<h3 id="x-one-change-model-for-all-five-kinds"><code><span class="tag ok">Shipped</span></code> One change model for all five kinds</h3>
+<p>Every infrastructure change names a maintenance window, a reason, and a declared recovery with its limitations (no universal rollback is claimed). A second person, signed in, approves it: never the requester and never an API token. It runs only inside the window, does the first unit alone and waits for an operator before the rest, stops at a failed step pointing at the declared recovery, and audits every step. Host steps are library scripts pinned to the approved version and digest, sent as signed script jobs. Vendor content is fetched by the device or appliance from the vendor; the server never holds an image.</p>
+<h3 id="x-databases-7-10"><code><span class="tag ok">Shipped</span></code> Databases (7.10)</h3>
+<p>The agent inventories PostgreSQL, MySQL, MariaDB, MongoDB, Redis and SQL Server. Versions are compared with your advisory catalogue (entered by hand or imported as a feed document) as current, missing a security release, or not judged. A database cluster declares its primary, replicas and order; a change runs a pre-check (recent verified backup, replication health, disk space), the patch, a post-check and a version check per server, replicas first, then your declared failover script, then the primary.</p>
+<h3 id="x-web-servers-and-middleware-7-11"><code><span class="tag ok">Shipped</span></code> Web servers and middleware (7.11)</h3>
+<p>Nginx, Apache httpd, HAProxy, Envoy, Tomcat, Kafka, RabbitMQ and IIS. A patch script for Nginx, httpd, HAProxy or Envoy is refused unless it runs that product&#x27;s configuration test (<code>nginx -t</code>, <code>apachectl configtest</code>, <code>haproxy -c</code>, Envoy&#x27;s validate mode). Optional drain and resume scripts, and an HTTP probe after the change.</p>
+<h3 id="x-cpu-microcode-7-14"><code><span class="tag ok">Shipped</span></code> CPU microcode (7.14)</h3>
+<p>The loaded microcode revision per CPU signature, the microcode package and any pending restart. The verify step waits up to 24 hours, after the restart, for the loaded revision to reach the target.</p>
+<h3 id="x-hypervisors-and-network-devices-7-15-7-16"><code><span class="tag ok">Shipped</span></code> Hypervisors and network devices (7.15, 7.16)</h3>
+<ul><li><strong>VMware ESXi</strong> through vCenter: clusters, hosts and their vLCM image versions; a change</li><li><strong>Hyper-V</strong>: cluster nodes drained, patched and resumed one at a time by your scripts.</li><li><strong>Proxmox VE</strong>: each node&#x27;s running VMs are live-migrated away before its agent upgrades</li><li><strong>Network devices</strong>: FortiGate (REST, upgrade from FortiGuard), PAN-OS (XML API), Cisco</li></ul>
+<h2 id="partial">Partial</h2>
+<h3 id="console-forms"><code><span class="tag part">Partial</span></code> Console forms</h3>
+<p>Requesting a change, registering a network device and editing the advisory catalogue are API-only (<code>POST /api/v1/infra/changes</code>, <code>/infra/targets</code>, <code>/infra/advisories</code>). The console reads, approves, rejects, continues past a gate and halts. No vendor advisory feed is bundled: the catalogue is yours.</p>
+<h3 id="reach-and-verification"><code><span class="tag part">Partial</span></code> Reach and verification</h3>
+<p>Devices on private addresses cannot be reached from the multi-tenant service (no relay through an agent yet); use a self-hosted deployment. There is no built-in HAProxy, NGINX or F5 client (your hook scripts do it), no SQL Server or Oracle health probe, and F5 and Juniper have no driver beyond SSH. A halt does not interrupt a step already running. Load- balancer coordination and dependency-ordered reboots across unrelated servers are not built. None of this has run against a live cluster, vCenter, Proxmox or network device: it is tested against fakes of the vendors&#x27; documented APIs.</p>
+<h2 id="where-in-the-console">Where in the console</h2>
+<ul><li><strong>Settings › Servers</strong> (<code>/settings/servers</code>): inventory, clusters, dependencies, rolling</li><li><strong>Devices › Infrastructure updates</strong> (<code>/infrastructure/database</code>, <code>/web</code>, <code>/microcode</code>,</li></ul>
+<h2 id="api">API</h2>
+<p><code>GET /api/v1/servers</code>, <code>/api/v1/servers/clusters</code>, <code>/api/v1/servers/dependencies</code>, <code>/api/v1/servers/rolling-runs</code> (and <code>cancel</code>, <code>retry</code>); <code>GET /api/v1/infra/summary|inventory|products|clusters|targets|advisories|changes</code>, <code>POST /api/v1/infra/changes</code>, <code>POST /api/v1/infra/changes/{id}/{action}</code>, <code>POST /api/v1/infra/targets/{id}/refresh|backups</code>, <code>GET /api/v1/infra/backups/diff</code>.</p>
+<h2 id="related">Related</h2>
+<ul><li><a href="/docs/patches/">08-vulnerability-patch-management.md</a></li><li><a href="/docs/containers/">20-containers-kubernetes-cloud.md</a></li><li><a href="/docs/approvals/">16-approvals-workflows.md</a></li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

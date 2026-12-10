@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Publish the repository docs into web/site/docs.
 
-The console links to /docs/. These pages are the product guide, every feature
-file, every deploy guide, and every support runbook, in the docs chrome.
+The console links to /docs/. These pages are the product guide, the console
+help, every feature file, every deploy guide, and every support runbook, in the
+docs chrome. It also keeps web/site/llms.txt's docs list and the sitemap in step.
 Run from anywhere: python3 web/site/build_docs.py
+Then check links: python3 web/site/check_docs_links.py
 """
 
 import html
@@ -20,10 +22,16 @@ ORIGIN = "https://one.dataspacesecurity.com"
 # path "" is the overview, which this script writes itself.
 PAGES = [
     ("First steps", "Overview", "", None, "What the product is, and every page on this site."),
-    ("First steps", "User guide", "guide/", "docs/USER_GUIDE.md", "What an owner, an analyst, and an auditor can do."),
+    ("First steps", "User guide", "guide/", "docs/USER_GUIDE.md", "What an owner, an analyst, an auditor and an employee can do, and what blocks on each OS."),
     ("First steps", "Get started", "get-started/", "web/site/docs-src/get-started.md", "Enrol one laptop, publish a monitor bundle, invite the team."),
     ("First steps", "Sign in and workspaces", "sign-in/", "docs/help/signing-in-and-workspaces.md", "Every door on the sign-in card, and how a workspace is created."),
-    ("First steps", "Feature catalogue", "catalogue/", "docs/FEATURES.md", "Shipped, partial, and not started, counted by pillar."),
+    ("First steps", "Feature catalogue", "catalogue/", "docs/FEATURES.md", "Shipped and partial, counted by area, and what is genuinely left."),
+    ("First steps", "Support matrix", "support-matrix/", "docs/SUPPORT_MATRIX.md", "What each channel does on Windows, macOS and Linux: enforce, monitor or absent."),
+    ("Console help", "Home and Incidents", "help/incidents/", "docs/help/console-home-incidents.md", "Home, incidents, events, requests, approvals, self-service, insider risk, and the employee pages."),
+    ("Console help", "Protect", "help/protect/", "docs/help/console-protect.md", "Policies, rollout, data types, destinations, device control, adaptive."),
+    ("Console help", "Devices", "help/devices/", "docs/help/console-devices.md", "Devices, patches, infrastructure updates, coverage, software, scripts, data at rest, remediation, baselines."),
+    ("Console help", "Reports", "help/reports/", "docs/help/console-reports.md", "Compliance, reports, insights, audit log, data flow, report packs."),
+    ("Console help", "Settings", "help/settings/", "docs/help/console-settings.md", "Every Settings tile: who sees it and what it does."),
     ("Product", "Detection and classification", "detection/", "docs/features/01-detection-classification.md", "What the endpoint recognises, and how confidence is scored."),
     ("Product", "Channels", "channels/", "docs/features/02-data-channels.md", "Where data can leave, and which of those paths are watched."),
     ("Product", "AI usage", "ai/", "docs/features/03-ai-native-dlp.md", "Prompts, uploads, and assistants."),
@@ -42,18 +50,42 @@ PAGES = [
     ("Product", "Webhooks", "webhooks/", "docs/features/14-webhooks.md", "Outbound events to a system you run."),
     ("Product", "Console", "console/", "docs/features/14-console-ux.md", "How the console is organised."),
     ("Product", "Search and the command palette", "search/", "docs/features/14-console-search-command-palette.md", "Finding a screen, a device, or an incident from the keyboard."),
-    ("Product", "Integrations", "integrations/", "docs/features/12-integrations.md", "SIEM, ticketing, and what is not connected."),
+    ("Product", "Integrations", "integrations/", "docs/features/12-integrations.md", "SIEM in and out, ticketing, EDR, hypervisors, Zabbix, OAuth clients, event streams."),
+    ("Product", "Cloud and database connectors", "connectors/", "docs/features/15-cloud-database-connectors.md", "Microsoft 365, Google Drive, Dropbox, Box and PostgreSQL, inspected after the fact."),
+    ("Product", "Approvals and workflows", "approvals/", "docs/features/16-approvals-workflows.md", "Staged approvals with SLAs, and workflows with risk levels R0 to R4."),
+    ("Product", "Reports and insights", "reports/", "docs/features/17-reports-insights.md", "Executive, operational and custom reports; insights with the arithmetic shown."),
+    ("Product", "App control and device groups", "app-control/", "docs/features/18-app-control-device-groups.md", "Which programs may run, per OS; static and dynamic device groups."),
+    ("Product", "Servers and infrastructure patching", "servers/", "docs/features/19-servers-infrastructure-patching.md", "Clusters, databases, middleware, microcode, hypervisors and network devices."),
+    ("Product", "Containers, Kubernetes and cloud updates", "containers/", "docs/features/20-containers-kubernetes-cloud.md", "Image vulnerabilities, SBOMs, admission control, node maintenance, managed services."),
+    ("Product", "Insider risk and self-service", "insider-risk/", "docs/features/21-insider-risk-self-service.md", "Indicators for review, remediation of data at rest, and the employee portal."),
+    ("Product", "Privacy controls", "privacy/", "docs/features/22-privacy-controls.md", "Pseudonyms, four-eyes reveal, monitoring exclusions, records of processing."),
+    ("Product", "Directory sign-in, JIT and organisation", "identity/directory/", "docs/features/23-identity-directory-org.md", "LDAP, just-in-time access, sign-in history, structure, quotas, branding."),
+    ("Product", "Editions", "editions/", "docs/features/25-editions.md", "DLP, Patch & Vulnerability, and Unified."),
+    ("Product", "India readiness", "india/", "docs/compliance/INDIA_READINESS.md", "DPDP, CERT-In and RBI obligations: what the product does and where the evidence is."),
     ("Run the product", "Platform and licensing", "platform/", "docs/features/11-platform-deployment.md", "Hosted and private edition, and how a deployment is licensed."),
     ("Run the product", "Production operations", "operations/", "docs/features/13-production-readiness-operations.md", "What has to be true before calling a deployment production."),
+    ("Run the product", "Self-hosting", "self-hosting/", "docs/features/24-self-hosting.md", "Helm, the appliance, sizing, upgrades, support bundles, PITR, key managers, regions."),
+    ("Run the product", "Helm chart", "deploy/helm/", "docs/deploy/helm.md", "The control plane on your own Kubernetes cluster."),
+    ("Run the product", "Appliance", "deploy/appliance/", "docs/deploy/appliance.md", "The control plane on one VM, with backups set up."),
+    ("Run the product", "Sizing", "deploy/sizing/", "docs/deploy/SIZING.md", "How big each part should be, by endpoint count."),
+    ("Run the product", "Key managers and HSMs", "deploy/keys/", "docs/deploy/HSM.md", "Vault, AWS KMS, Azure Key Vault and Google Cloud KMS."),
+    ("Run the product", "Regions", "deploy/regions/", "docs/deploy/regions.md", "Sending devices to their region's store and relays."),
+    ("Run the product", "Air-gapped deployments", "deploy/airgap/", "docs/deploy/airgap.md", "Offline content bundles and licence renewal for networks with no internet."),
+    ("Run the product", "Air-gapped install", "deploy/airgap/install/", "deploy/airgap/INSTALL.md", "Installing from the offline bundle on a disconnected host."),
     ("Run the product", "Mass deployment", "deploy/", "docs/deploy/README.md", "Put the agent on many machines with the tools you already run."),
     ("Run the product", "Intune", "deploy/intune/", "docs/deploy/intune.md", "Windows, through Microsoft Intune."),
     ("Run the product", "Group Policy and SCCM", "deploy/gpo/", "docs/deploy/gpo-sccm.md", "Windows, through Group Policy or Configuration Manager."),
     ("Run the product", "Linux", "deploy/linux/", "docs/deploy/linux.md", "deb, rpm, and a configuration tool you already run."),
+    ("Run the product", "Ansible", "deploy/ansible/", "deploy/ansible/README.md", "The Linux agent with the Ansible role and playbook."),
     ("Run the product", "Jamf", "deploy/jamf/", "docs/deploy/jamf.md", "macOS, through Jamf Pro."),
     ("Run the product", "Browser extension", "deploy/browser/", "docs/deploy/browser-extension.md", "The extension, on top of any of the agent guides."),
     ("Run the product", "Outlook add-in", "deploy/outlook/", "docs/deploy/outlook-addin.md", "The Outlook add-in."),
     ("Run the product", "Google sign-in", "deploy/google/", "docs/deploy/google-signin.md", "When the shared Google button is available."),
     ("Run the product", "Remote connect", "deploy/remote/", "docs/deploy/remote-connect.md", "The per-user helper and the TURN relay."),
+    ("Run the product", "Proxies and PAC files", "deploy/proxy/", "docs/deploy/proxy.md", "Agents behind a fixed proxy, a PAC file or WPAD."),
+    ("Run the product", "Golden images and VDI", "deploy/vdi/", "docs/deploy/golden-images-vdi.md", "One device per machine, for clones and VDI pools."),
+    ("Run the product", "Finding unmanaged machines", "deploy/unmanaged/", "docs/deploy/unmanaged-discovery.md", "Machines without the agent, from every source."),
+    ("Run the product", "Antivirus exclusions", "deploy/av-exclusions/", "docs/AV_EXCLUSIONS.md", "Exclusion lists per OS for Defender, CrowdStrike, SentinelOne and others."),
     ("Run the product", "Sentinel", "deploy/sentinel/", "docs/deploy/sentinel.md", "Forwarding to Microsoft Sentinel."),
     ("Run the product", "Installer signing", "deploy/signing/", "docs/deploy/installer-signing.md", "What is signed today, and what is not."),
     ("Run the product", "What is not built", "not-built/", "web/site/docs-src/not-built.md", "The absences a plan should not assume."),
@@ -68,12 +100,25 @@ PAGES = [
     ("DSS Patcher (offline)", "Running the server", "dss-patcher/operations/", "web/site/docs-src/dss-patcher/operations.md", "Install, certificates, backups, monitoring, the console."),
     ("DSS Patcher (offline)", "Release history", "dss-patcher/releases/", "web/site/docs-src/dss-patcher/releases.md", "What changed in each release from 0.10.15 to 0.10.27."),
     ("DSS Patcher (offline)", "What is not built", "dss-patcher/not-built/", "web/site/docs-src/dss-patcher/not-built.md", "What DSS Patcher does not do yet, or has not yet run for real."),
+    ("Reference", "The agent", "agent/", "docs/AGENT.md", "What the endpoint agent runs, per OS, and what is verified."),
+    ("Reference", "Agent protocol", "agent/protocol/", "docs/AGENT_PROTOCOL.md", "The agent's wire contract: enrolment, events, commands, the ops document."),
+    ("Reference", "Policy model", "reference/policy-model/", "docs/POLICY_MODEL.md", "The policy schema, evaluation order and conflict resolution."),
+    ("Reference", "Detection", "reference/detection/", "docs/DETECTION.md", "How sensitive data is found and scored, and the accuracy gates."),
+    ("Reference", "Kernel enforcement components", "reference/enforcement-shims/", "docs/ENFORCEMENT_SHIMS.md", "The Windows minifilter and macOS extension: built in CI, awaiting signing."),
+    ("Reference", "Linux enforcement", "reference/enforcement-linux/", "docs/ENFORCEMENT_LINUX.md", "How the Linux agent blocks through fanotify."),
+    ("Reference", "Service levels", "reference/slo/", "docs/SLO.md", "Availability, RPO, RTO, policy propagation and support response targets."),
+    ("Reference", "Support", "reference/support/", "docs/SUPPORT.md", "How to get help, and support tiers."),
+    ("Reference", "Reporting a vulnerability", "reference/security/", "SECURITY.md", "The disclosure process and response times."),
+    ("Support", "Runbooks", "support/", "docs/runbooks/README.md", "Every runbook, by symptom and task."),
     ("Support", "Sign-in and the code email", "support/sign-in/", "docs/runbooks/sign-in-broken.md", "People cannot get into the console."),
     ("Support", "A device stopped reporting", "support/agent/", "docs/runbooks/agent-not-reporting.md", "An enrolled device has gone quiet."),
     ("Support", "A rollout is not moving", "support/rollout/", "docs/runbooks/bundle-stuck-in-rollout.md", "A policy bundle is not reaching devices."),
     ("Support", "SIEM forwarding", "support/siem/", "docs/runbooks/siem-failing.md", "Events are not arriving at the SIEM."),
     ("Support", "Backup and restore", "support/backup/", "docs/runbooks/backup-restore.md", "Take a backup, and put a workspace back."),
     ("Support", "Disaster recovery", "support/disaster-recovery/", "docs/runbooks/disaster-recovery.md", "When the control plane itself is down."),
+    ("Support", "Point-in-time recovery", "support/pitr/", "docs/runbooks/pitr.md", "Restore the database to a moment, from WAL archives."),
+    ("Support", "Upgrade and roll back", "support/upgrade/", "docs/runbooks/upgrade.md", "Upgrading a self-hosted deployment, with a backup first."),
+    ("Support", "Release approval", "support/release-approval/", "docs/runbooks/release-approval.md", "Two-person release and deploy approval."),
     ("Support", "Restore drill", "support/restore/", "docs/runbooks/restore-drill.md", "Prove a backup can be restored."),
     ("Support", "DR drill", "support/drill/", "docs/runbooks/dr-drill.md", "The disaster-recovery drill."),
     ("Support", "Break glass", "support/break-glass/", "docs/runbooks/break-glass.md", "Temporary extra permission for someone already signed in."),
@@ -343,7 +388,7 @@ def overview_article():
     parts = [
         "<h1>Dataspace One documentation</h1>",
         '<p class="lede">Endpoint data-loss prevention and patch management on one agent and one console. These pages are the product guide, every feature area, every deployment guide, and every support procedure.</p>',
-        "<p>Release <strong>2026.12.1</strong> (2 December 2026). A status mark on a section means:</p>",
+        "<p>Release <strong>2026.12.2</strong> (10 December 2026). A status mark on a section means:</p>",
         "<ul>",
         '<li><span class="tag ok">Shipped</span> You can use it end to end in the console.</li>',
         '<li><span class="tag part">Partial</span> Part of it works. The page says which part does not.</li>',
@@ -352,12 +397,12 @@ def overview_article():
         '<h2 id="how-the-product-is-shaped">How the product is shaped</h2>',
         "<p>Detection, classification, and the policy decision happen on the endpoint, against a policy bundle cached on the device. The control plane hands out policy and collects what happened. It is not in the path of allowing or denying a copy. File contents do not have to leave the network for a decision. If the agent loses contact, it keeps enforcing the bundle it already has.</p>",
         "<p>Two ways to run it: the multi-tenant hosted service, or a private edition inside your own network, including with no internet. The same containers are both.</p>",
-        "<p>Enforcement that actually blocks a copy needs a kernel component that has been built and reviewed and has not yet been run on real Windows hardware. Until that, the honest operating mode is monitor: the product records what a rule would have stopped.</p>",
+        "<p>What blocks depends on the operating system. The browser, AI prompts, email, the clipboard, print and git push are enforced on Windows, macOS and Linux. Linux also blocks USB, network-share, Bluetooth, messaging-app, file-transfer and program launches. On Windows and macOS those channels are recorded, not stopped, until the kernel components (built in CI) are signed by Microsoft and Apple. The <a href=\"/docs/support-matrix/\">support matrix</a> has every cell.</p>",
         '<h2 id="where-to-start">Where to start</h2>',
         "<ol>",
         '<li><a href="/docs/sign-in/">Sign in or create a workspace</a>. The create form asks for your name and a work email. The first workspace is a 15-day Team trial with its data in India.</li>',
         '<li><a href="/docs/get-started/">Get started</a>. Enrol one laptop, publish a starter bundle in monitor mode, watch the first events, invite the team.</li>',
-        '<li>Read the <a href="/docs/guide/">user guide</a> for the job you are doing, then the product page for the area you are turning on.</li>',
+        '<li>Read the <a href="/docs/guide/">user guide</a> for the job you are doing, then the product page for the area you are turning on. Each console section has a help page under Console help.</li>',
         "<li>If something is down, open the matching article under Support. Those articles are written from the code. They have not all been exercised in a live incident, and each one says so.</li>",
         '<li>Patching a network with no internet at all, such as a bank\'s isolated zone? That is <a href="/docs/dss-patcher/">DSS Patcher</a>, with its own section below.</li>',
         "</ol>",
@@ -413,6 +458,25 @@ def write_sitemap():
     path.write_text(text)
 
 
+def write_llms():
+    """Keep web/site/llms.txt's docs list in step with PAGES."""
+    path = SITE / "llms.txt"
+    text = path.read_text()
+    start, end = "<!-- docs:start -->", "<!-- docs:end -->"
+    lines = [start]
+    for group, title, p, _s, desc in PAGES:
+        if p == "":
+            continue
+        lines.append(f"- [{title}]({ORIGIN}/docs/{p}) ({group}): {desc}")
+    lines.append(end)
+    block = "\n".join(lines)
+    if start in text and end in text:
+        text = text[: text.index(start)] + block + text[text.index(end) + len(end) :]
+    else:
+        text = text.replace("## Contact", "## Docs\n\n" + block + "\n\n## Contact", 1)
+    path.write_text(text)
+
+
 def plain(text):
     text = re.sub(r"[#>*`|_\[\]]", " ", text)
     return re.sub(r"\s+", " ", text).strip()
@@ -443,6 +507,7 @@ def main():
         )
     write_nav(index)
     write_sitemap()
+    write_llms()
     # Drop a page we no longer publish, if a previous run left one behind.
     for old in DOCS.rglob("index.html"):
         if old.resolve() not in written:

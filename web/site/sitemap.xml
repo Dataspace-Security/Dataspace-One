@@ -13,6 +13,12 @@
   <url><loc>https://one.dataspacesecurity.com/docs/get-started/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/sign-in/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/catalogue/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/support-matrix/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/help/incidents/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/help/protect/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/help/devices/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/help/reports/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/help/settings/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/detection/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/channels/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/ai/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
@@ -32,17 +38,41 @@
   <url><loc>https://one.dataspacesecurity.com/docs/console/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/search/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/integrations/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/connectors/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/approvals/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/reports/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/app-control/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/servers/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/containers/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/insider-risk/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/privacy/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/identity/directory/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/editions/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/india/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/platform/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/operations/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/self-hosting/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/deploy/helm/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/deploy/appliance/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/deploy/sizing/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/deploy/keys/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/deploy/regions/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/deploy/airgap/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/deploy/airgap/install/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/deploy/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/deploy/intune/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/deploy/gpo/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/deploy/linux/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/deploy/ansible/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/deploy/jamf/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/deploy/browser/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/deploy/outlook/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/deploy/google/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/deploy/remote/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/deploy/proxy/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/deploy/vdi/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/deploy/unmanaged/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/deploy/av-exclusions/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/deploy/sentinel/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/deploy/signing/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/not-built/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
@@ -57,12 +87,25 @@
   <url><loc>https://one.dataspacesecurity.com/docs/dss-patcher/operations/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/dss-patcher/releases/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/dss-patcher/not-built/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/agent/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/agent/protocol/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/reference/policy-model/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/reference/detection/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/reference/enforcement-shims/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/reference/enforcement-linux/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/reference/slo/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/reference/support/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/reference/security/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/support/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/support/sign-in/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/support/agent/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/support/rollout/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/support/siem/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/support/backup/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/support/disaster-recovery/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/support/pitr/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/support/upgrade/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
+  <url><loc>https://one.dataspacesecurity.com/docs/support/release-approval/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/support/restore/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/support/drill/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>
   <url><loc>https://one.dataspacesecurity.com/docs/support/break-glass/</loc><changefreq>monthly</changefreq><priority>0.6</priority></url>

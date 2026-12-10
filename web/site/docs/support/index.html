@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Runbooks | Dataspace One Docs</title>
+<meta name="description" content="What to do when something is wrong, or before something risky. Each runbook is written from the code and the tests that exercise it; where a step has not yet...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/support/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Runbooks</h1>
+<p class="lede">What to do when something is wrong, or before something risky. Each runbook is written from the code and the tests that exercise it; where a step has not yet been run in a live incident, the runbook says so.</p>
+<h2 id="when-something-is-broken">When something is broken</h2>
+<div class="table-wrap"><table><thead><tr><th>Symptom</th><th>Runbook</th></tr></thead><tbody><tr><td>People cannot sign in to the console, or the code email never arrives</td><td><a href="/docs/support/sign-in/">sign-in-broken.md</a></td></tr><tr><td>A device, or a whole fleet, stopped reporting</td><td><a href="/docs/support/agent/">agent-not-reporting.md</a></td></tr><tr><td>A published policy bundle is not reaching devices</td><td><a href="/docs/support/rollout/">bundle-stuck-in-rollout.md</a></td></tr><tr><td>SIEM forwarding is failing or falling behind</td><td><a href="/docs/support/siem/">siem-failing.md</a></td></tr><tr><td>Device enrolment on the hosted (Temps) deployment</td><td><a href="/docs/support/agent-listener/">agent-listener-temps.md</a></td></tr><tr><td>The control plane itself is down</td><td><a href="/docs/support/disaster-recovery/">disaster-recovery.md</a></td></tr></tbody></table></div>
+<h2 id="data-backups-and-recovery">Data: backups and recovery</h2>
+<div class="table-wrap"><table><thead><tr><th>Task</th><th>Runbook</th></tr></thead><tbody><tr><td>Take a backup, and put a workspace back</td><td><a href="/docs/support/backup/">backup-restore.md</a></td></tr><tr><td>Restore the database to a moment (point-in-time recovery)</td><td><a href="/docs/support/pitr/">pitr.md</a></td></tr><tr><td>Prove a backup can be restored</td><td><a href="/docs/support/restore/">restore-drill.md</a></td></tr><tr><td>The disaster-recovery drill</td><td><a href="/docs/support/drill/">dr-drill.md</a></td></tr></tbody></table></div>
+<h2 id="changes-and-releases">Changes and releases</h2>
+<div class="table-wrap"><table><thead><tr><th>Task</th><th>Runbook</th></tr></thead><tbody><tr><td>Upgrade a self-hosted deployment, and roll back</td><td><a href="/docs/support/upgrade/">upgrade.md</a></td></tr><tr><td>Two-person release and deploy approval</td><td><a href="/docs/support/release-approval/">release-approval.md</a></td></tr><tr><td>Roll the server back past migration 0210 (audit hash version 2)</td><td><a href="/docs/support/audit-rollback/">rollback-past-audit-v2.md</a></td></tr><tr><td>Rotate the patch signing key</td><td><a href="/docs/support/patch-keys/">patch-key-rotation.md</a></td></tr></tbody></table></div>
+<h2 id="access">Access</h2>
+<div class="table-wrap"><table><thead><tr><th>Task</th><th>Runbook</th></tr></thead><tbody><tr><td>Temporary extra permission for someone already signed in</td><td><a href="/docs/support/break-glass/">break-glass.md</a></td></tr><tr><td>How a platform operator signs in</td><td><a href="/docs/support/platform-operator/">platform-operator.md</a></td></tr></tbody></table></div>
+<p>For time-boxed access a second person approves, see just-in-time access in <a href="/docs/identity/directory/">features/23-identity-directory-org.md</a>.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Two-person release and deploy approval | Dataspace One Docs</title>
+<meta name="description" content="No single person can ship code to customers or change the production schema on their own (PRD 26, 31). The workflows ask GitHub for an approval; GitHub enfor...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/support/release-approval/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Two-person release and deploy approval</h1>
+<p class="lede">No single person can ship code to customers or change the production schema on their own (PRD 26, 31). The workflows ask GitHub for an approval; GitHub enforces who may give it. That second half is repository configuration, done once by a repository admin, and <strong>until it is done the gates approve themselves</strong>.</p>
+<h2 id="the-three-protected-environments">The three protected environments</h2>
+<div class="table-wrap"><table><thead><tr><th>Environment</th><th>Used by</th><th>Holds</th></tr></thead><tbody><tr><td><code>release</code></td><td><code>release.yml</code>, the <code>approve</code> job before <code>Build and attest</code></td><td>publishing a tagged release (binaries, installers, the GitHub release)</td></tr><tr><td><code>production</code></td><td><code>deploy-temps.yml</code>, the <code>deploy</code> job, when no migration changed</td><td>deploying the hosted service</td></tr><tr><td><code>production-migrations</code></td><td>the same job, when <code>scripts/migration-diff.sh</code> found new migrations</td><td>a deploy that changes the schema</td></tr></tbody></table></div>
+<h2 id="enabling-them-repository-admin">Enabling them (repository admin)</h2>
+<p>For each of the three: Settings &gt; Environments &gt; New environment (or open it), then</p>
+<ol><li><strong>Required reviewers</strong>: add at least two people (or a team) other than the</li><li><strong>Prevent self-review</strong>: on. The person who pushed the tag or the commit</li><li><strong>Deployment branches and tags</strong>: <code>release</code> -&gt; tags <code>v*</code>; <code>production</code> and</li><li>Move the deploy secrets (<code>TEMPS_DEPLOY_SSH_KEY</code>, <code>TEMPS_HOST</code>, the signing</li><li>Settings &gt; Branches &gt; <code>main</code>: require pull request reviews (1+) and the CI</li></ol>
+<p>GitHub&#x27;s API can do the same: <code>gh api -X PUT repos/{owner}/{repo}/environments/release</code> with <code>reviewers</code> and <code>prevent_self_review: true</code>.</p>
+<h2 id="what-the-approver-reads">What the approver reads</h2>
+<ul><li>A release: the <code>Release approval</code> job summary (version, channel -- a</li><li>A deploy with migrations: the <code>Migration diff</code> job summary lists each new</li></ul>
+<p>The approval, the approver and the time are recorded on the run&#x27;s deployment history (Settings &gt; Environments, or the repository&#x27;s Deployments page).</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Insider risk, remediation and self-service | Dataspace One Docs</title>
+<meta name="description" content="Three things that sit between an alert and an outcome: **insider-risk indicators** that help an analyst see a pattern across incidents, **remediation** of se...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/insider-risk/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Insider risk, remediation and self-service</h1>
+<p class="lede">Three things that sit between an alert and an outcome: <strong>insider-risk indicators</strong> that help an analyst see a pattern across incidents, <strong>remediation</strong> of sensitive files already sitting on devices, and a <strong>self-service portal</strong> where employees ask for what they need instead of working around a rule.</p>
+<p>PRD items 4 and 5 (incidents and insider risk), 39 (discovery remediation) and 40 (self-service and coaching); migrations 0550 to 0552.</p>
+<h2 id="status">Status</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Items</th></tr></thead><tbody><tr><td>Shipped</td><td>9</td></tr><tr><td>Partial</td><td>2</td></tr><tr><td>Not started</td><td>0</td></tr></tbody></table></div>
+<h2 id="insider-risk">Insider risk</h2>
+<p>The rule here (Rule 23) is <strong>indicators only</strong>. The only thing a person can do to an indicator is mark it reviewed or dismissed. Nothing reaches a device or a person&#x27;s access; risk changes what happens only through a policy condition an administrator wrote. Every view says so.</p>
+<h3 id="x-repeat-offenders"><code><span class="tag ok">Shipped</span></code> Repeat offenders</h3>
+<p>People with incidents in a rolling window at or over a threshold (defaults: 30 days, 3 incidents; false positives not counted). Shown on the incident list and detail, on people risk and Insider risk, and as a 10-point factor in an event&#x27;s risk score.</p>
+<h3 id="x-cross-channel-chains"><code><span class="tag ok">Shipped</span></code> Cross-channel chains</h3>
+<p>The same person or the same file (by content hash) across channels within a window (default 72 hours): for example, a file downloaded, renamed, then copied to USB.</p>
+<h3 id="x-unusual-volume-against-a-person-s-own-baseline"><code><span class="tag ok">Shipped</span></code> Unusual volume against a person&#x27;s own baseline</h3>
+<p>Bulk copying, USB volume, printing and downloads compared with each person&#x27;s own 14-day median. &quot;Downloads&quot; means files written to a Downloads folder (or a download operation), because the agent has no separate download channel.</p>
+<h3 id="x-timelines"><code><span class="tag ok">Shipped</span></code> Timelines</h3>
+<p>Per person and per file.</p>
+<h2 id="remediation-of-data-at-rest">Remediation of data at rest</h2>
+<h3 id="x-preview-then-act-in-bulk"><code><span class="tag ok">Shipped</span></code> Preview, then act in bulk</h3>
+<p>Choose findings by label, path, dataset or device, or pick them one by one. Actions: encrypt, apply a label, move to a secure folder (set per OS), quarantine, delete, or ask the owner. A dry run shows the count, sample paths, devices and what would be skipped. A run is limited by the workspace maximum (default 500) and is refused unless it names the count you previewed.</p>
+<h3 id="x-signed-device-actions-two-person-delete"><code><span class="tag ok">Shipped</span></code> Signed device actions, two-person delete</h3>
+<p>Each action reaches the device as a signed <code>remediate</code> command. Delete always needs a second person&#x27;s approval, and the approval&#x27;s id is inside the signed grant: the agent refuses a delete without it.</p>
+<h3 id="x-history-undo-and-exposure"><code><span class="tag ok">Shipped</span></code> History, undo and exposure</h3>
+<p>Each finding has a remediation history. A move or quarantine can be undone for the undo window (default 14 days). Exposure per label is shown before and after.</p>
+<h3 id="x-owner-clean-up-tasks"><code><span class="tag ok">Shipped</span></code> Owner clean-up tasks</h3>
+<p>The file&#x27;s owner (the account whose home folder holds it, else the device&#x27;s main user) gets a task with a deadline: confirm, keep with a justification, or ask security to secure it. Ignored tasks escalate to owners and administrators.</p>
+<h2 id="self-service">Self-service</h2>
+<h3 id="x-a-portal-for-employees"><code><span class="tag ok">Shipped</span></code> A portal for employees</h3>
+<p>An employee signs in to the console with the employee role and sees <strong>My activity</strong> (their own recent events, unless the workspace hides them) and <strong>My requests</strong>: ask for USB access, a DLP exception or software, track it, and withdraw it. Someone else decides it in <strong>Incidents › Self-service</strong>. The browser&#x27;s block and warn prompt links straight to the portal with the rule name filled in (nothing else is put in the link).</p>
+<p>The portal and coaching notes are in English, Hindi, Marathi, Tamil, Telugu, Bengali, Kannada and Gujarati, with right-to-left layout supported. The portal, its pages and the browser prompt are checked for WCAG 2.1 AA issues in the console&#x27;s tests.</p>
+<h2 id="partial">Partial</h2>
+<h3 id="approving-a-request-does-not-carry-it-out"><code><span class="tag part">Partial</span></code> Approving a request does not carry it out</h3>
+<p>Approving a self-service request records the decision and tells the person, but does not by itself allow the USB device, write the exception or install the software; an administrator does that in the usual place. Requests use their own queue (Incidents › Self-service).</p>
+<h3 id="remediation-covers-endpoint-findings-only-translations-unreviewed"><code><span class="tag part">Partial</span></code> Remediation covers endpoint findings only; translations unreviewed</h3>
+<p>Findings from cloud connectors are acted on from the connector page instead (<a href="/docs/connectors/">15-cloud-database-connectors.md</a>). The six regional translations have not had a native speaker&#x27;s review, and a workspace&#x27;s own coaching wording is English and Hindi only.</p>
+<h2 id="where-in-the-console">Where in the console</h2>
+<ul><li><strong>Incidents › Insider risk</strong> (<code>/insider-risk</code>, timelines at <code>/timeline</code>): owners, admins,</li><li><strong>Devices › Remediation</strong> (<code>/remediation</code>): plan, exposure, history, settings.</li><li><strong>Incidents › Self-service</strong> (<code>/service-requests</code>): the queue.</li><li>Employees: <strong>My activity</strong> (<code>/my-activity</code>) and <strong>My requests</strong> (<code>/my-requests</code>).</li></ul>
+<h2 id="api">API</h2>
+<p><code>GET /api/v1/insider-risk/repeat-offenders|anomalies|settings</code>, <code>POST /api/v1/insider-risk/anomalies/{id}/review</code>, <code>GET /api/v1/incidents/{id}/chain</code>; <code>POST /api/v1/remediation/preview|run</code>, <code>GET /api/v1/remediation/actions|exposure|settings</code>, <code>POST /api/v1/remediation/actions/{id}/undo</code>, <code>GET /api/v1/findings/{id}/remediation</code>; <code>GET/POST /api/v1/me/service-requests</code>, <code>POST /api/v1/me/service-requests/{id}/withdraw</code>, <code>GET /api/v1/service-requests</code>, <code>POST /api/v1/service-requests/{id}/decide</code>.</p>
+<h2 id="related">Related</h2>
+<ul><li><a href="/docs/incidents/">05-incident-response-risk.md</a></li><li><a href="/docs/reports/">17-reports-insights.md</a>: behaviour indicators.</li><li><a href="/docs/privacy/">22-privacy-controls.md</a></li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Upgrading a self-hosted deployment, and rolling back | Dataspace One Docs</title>
+<meta name="description" content="For the appliance, the compose stacks and the Helm chart. The rule behind every step: **migrations only go forward**. A migration that dropped a column canno...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/support/upgrade/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Upgrading a self-hosted deployment, and rolling back</h1>
+<p class="lede">For the appliance, the compose stacks and the Helm chart. The rule behind every step: <strong>migrations only go forward</strong>. A migration that dropped a column cannot be reversed by another migration, so the rollback is always a restore of the backup taken minutes before the upgrade. <code>dssonectl upgrade</code> will not migrate without one.</p>
+<p>Use the <code>dssonectl</code> of the release you are upgrading <strong>to</strong>: it carries that release&#x27;s migrations.</p>
+<h2 id="1-plan">1. Plan</h2>
+<pre><code>export DLP_MIGRATE_DATABASE_URL=&#x27;postgres://dlp_migrate:...@db:5432/dlp?sslmode=require&#x27;
+dssonectl upgrade plan</code></pre>
+<p>It prints what the database has, what this release would apply, and rehearses every pending migration inside one transaction that is then rolled back, so a migration that would fail on your data fails here instead. The rehearsal takes the same locks the upgrade will, with a 5 second lock timeout: run it in a quiet hour, or point it at a copy restored from last night&#x27;s backup. <code>ready: NO</code> stops here; the reason is printed. A database migrated by a NEWER release is refused as a downgrade: that is a rollback (section 4), not an upgrade.</p>
+<h2 id="2-apply">2. Apply</h2>
+<p>Compose or the appliance:</p>
+<pre><code>dssonectl upgrade apply \
+  -backup-cmd &#x27;docker compose -f /opt/dssone/compose.yml exec -T server /dssone-server -backup&#x27; \
+  -backup-dir /var/lib/dssone/backups \
+  -compose-file /opt/dssone/compose.yml \
+  -from-version 2026.11.1 -to-version 2026.12.2</code></pre>
+<p>In order: the plan again (and refuse if not ready); the pre-upgrade backup with the server&#x27;s own encrypted, signed backup (<code>internal/server/backup</code>) -- if it fails, nothing has changed; a record in <code>/var/lib/dssone/upgrades</code> (<code>-state-dir</code>) naming the backup; the migrations; then, with <code>-compose-file</code>, <code>docker compose up -d</code> with <code>TAG</code> set to the new version.</p>
+<p>Helm: take the backup, then <code>helm upgrade</code>; the chart&#x27;s migrate Job is a pre-upgrade hook, so the new pods start only after it succeeds and the old ones keep serving until then.</p>
+<h2 id="3-check">3. Check</h2>
+<p><code>/readyz</code> answers 200; <code>dssonectl upgrade plan -dry-run=false</code> shows <code>pending: 0</code>; the console&#x27;s footer shows the new version; agents keep checking in (Devices &gt; Coverage).</p>
+<h2 id="4-roll-back">4. Roll back</h2>
+<pre><code>dssonectl upgrade rollback                    # prints the steps, runs nothing
+dssonectl upgrade rollback -execute \
+  -recreate-cmd &#x27;psql &quot;$DLP_ADMIN_DATABASE_URL&quot; -c &quot;drop database dlp&quot; -c &quot;create database dlp owner dlp_migrate&quot;&#x27;</code></pre>
+<p>From the newest upgrade record: stop the server; recreate the database empty (roles are cluster-wide and stay); restore the pre-upgrade backup with <code>dssone-server -backup-restore</code>, which verifies its signature first; start the previous <code>TAG</code>. Anything written between the backup and the rollback is lost -- if that window matters, restore to a point in time from the WAL archive instead (<code>docs/runbooks/pitr.md</code>).</p>
+<p>Helm: <code>helm rollback</code> alone puts old code on a newer schema and is never the answer. Scale the Deployments to zero, restore as above, then <code>helm rollback</code>.</p>
+<h2 id="when-migrations-change-in-a-hosted-deploy">When migrations change in a hosted deploy</h2>
+<p>The <code>deploy-temps</code> workflow posts every new migration -- its own explanation and any drop, type change or bulk update -- as the run&#x27;s summary, and the deploy waits in the <code>production-migrations</code> environment for a second person&#x27;s approval (<code>docs/runbooks/release-approval.md</code>).</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Linux enforcement (fanotify, user mode) | Dataspace One Docs</title>
+<meta name="description" content="**Status (December 2026):** first written on a host with no Go toolchain; it is now compiled, vetted and unit-tested in CI (`internal/agent/verdict/fanotify_...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/reference/enforcement-linux/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Linux enforcement (fanotify, user mode)</h1>
+<p class="lede"><strong>Status (December 2026):</strong> first written on a host with no Go toolchain; it is now compiled, vetted and unit-tested in CI (<code>internal/agent/verdict/fanotify_core_test.go</code>, and app control&#x27;s live Linux test). It is the enforcement path behind every Linux &quot;enforce&quot; cell in <a href="/docs/support-matrix/">SUPPORT_MATRIX.md</a>. It has not been run on a customer fleet.</p>
+<p>The Linux agent can block file opens in user mode, with no kernel module, using fanotify permission events (<code>FAN_OPEN_PERM</code>, optionally <code>FAN_ACCESS_PERM</code>). It reuses the same <code>verdict.Server</code> as the Windows shim, so it shares the Decider, the 2 s decision budget, the 64-request in-flight bound and the counters. See adr/0004-agent-safety.md for the safety contract.</p>
+<p>Code: <code>internal/agent/verdict/fanotify_core.go</code> (pure, tested on any OS), <code>fanotify_linux.go</code> (syscalls), <code>fanotify_other.go</code> (stub returning <code>ErrNoShim</code>).</p>
+<h2 id="when-it-runs">When it runs</h2>
+<p>Only when the agent is in <code>enforce</code> mode and the platform has no shim channel to listen on (Linux and macOS today). Monitor mode never starts it. On macOS the stub returns <code>ErrNoShim</code> and the agent keeps monitoring.</p>
+<h2 id="what-fanotify-can-and-cannot-see">What fanotify can and cannot see</h2>
+<p>Marked mounts: network filesystems (<code>nfs</code>, <code>nfs4</code>, <code>cifs</code>, <code>smb3</code>, channel <code>network_share</code>) and removable or USB-attached block devices (channel <code>usb</code>). The system disk, tmpfs and everything else are never marked. <code>/proc/self/mountinfo</code> is rescanned every 30 s so newly inserted media is picked up.</p>
+<p>What it sees: a process opening an existing file on a marked mount. The event carries a file descriptor, the opener&#x27;s pid and a mask.</p>
+<p>What it does not see:</p>
+<ul><li>Open flags. It cannot tell a read open from a write open.</li><li>The destination of a copy. Writing a file to a USB stick cannot be judged at open time:</li><li>Anything on unmarked mounts, and files already open before the mark was placed.</li></ul>
+<p>The decision request uses the existing channel names, destination kinds (<code>removable</code>, <code>share</code>) and the existing <code>read</code> operation.</p>
+<h2 id="requirements">Requirements</h2>
+<ul><li><code>CAP_SYS_ADMIN</code>. Run the agent as root or grant the capability, for example in systemd:</li><li>A kernel with fanotify permission events (<code>CONFIG_FANOTIFY_ACCESS_PERMISSIONS</code>).</li></ul>
+<p>If init or the first mark fails with EPERM, ENOSYS, EINVAL or ENOTSUP, the agent logs <code>enforcement unavailable: needs CAP_SYS_ADMIN and a kernel with fanotify permission events; monitoring continues</code>, does not report a healthy shim, and carries on monitoring. It never stops the agent. No new flag or environment variable is involved.</p>
+<h2 id="semantics">Semantics</h2>
+<div class="table-wrap"><table><thead><tr><th>Situation</th><th>Answer</th></tr></thead><tbody><tr><td>Policy says block (enforcement applied)</td><td>deny</td></tr><tr><td>Hard watchdog (4.5 s, always below the 5 s <code>ShimDeadline</code>)</td><td><strong>allow</strong>, counted as a timeout</td></tr><tr><td>2 s decision budget expires, no applicable fail-closed policy</td><td>allow (<code>ReasonTimeout</code>)</td></tr><tr><td>2 s decision budget expires, applicable fail-closed blocking policy, enforcement applied</td><td><strong>deny</strong> (<code>ReasonFailClosed</code>)</td></tr><tr><td>Decider error, panic, path or process cannot be resolved</td><td>allow</td></tr><tr><td>Overload (more than 64 decisions in flight)</td><td>allow</td></tr><tr><td>Event from the agent&#x27;s own pid (self-deadlock guard)</td><td>allow</td></tr><tr><td>Monitor mode or kill switch (suppressed)</td><td>allow</td></tr><tr><td>Agent exits, crashes or closes the group</td><td>the kernel allows everything pending and future</td></tr></tbody></table></div>
+<p>Fail-closed is the per-policy opt-in <code>action.fail_closed</code> (<code>policy.Action.FailClosed</code>). It is never a default, only valid on a blocking verdict (the API refuses it otherwise), and applies only to a budget expiry. A device with no bundle never denies. The console warning the ADR asks for when this is enabled is not built yet.</p>
+<p><code>ShimAttached</code> (and so the heartbeat&#x27;s <code>ShimHealthy</code>) is true only while a fanotify group is initialised and at least one mount is marked. With no removable or network mount present the enforcer keeps scanning and reports not attached.</p>
+<h2 id="latency">Latency</h2>
+<p>Same budgets as ARCHITECTURE.md section 4: cheap filter 1 ms, cached verdict 5 ms, inspection under 10 MB about 200 ms, 2 s decision budget, 5 s kernel-side ceiling. A blocked open is visible to the user for as long as the decision takes, so keep <code>GateReads</code> off (the default) unless you need read coverage: it adds <code>FAN_ACCESS_PERM</code> and raises the event volume sharply.</p>
+<h2 id="how-to-test">How to test</h2>
+<p>Unit tests need no privileges: <code>go test ./internal/agent/verdict/...</code> (parser, answer-once responder, watchdog, panic, overload, own pid, mount classification). End-to-end testing needs a root Linux VM with a USB or NFS mount and is planned under FEAT-007. <strong>NOT RUN.</strong></p>
+<h2 id="future">Future</h2>
+<p>An eBPF LSM (<code>file_open</code> / <code>file_permission</code>) hook would see open flags and run earlier than fanotify, and could cover write intent. It needs a recent kernel with BPF LSM enabled and is not built.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>
