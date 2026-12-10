@@ -231,6 +231,11 @@ func (s *Server) buildSupportBundleJob(ctx context.Context, job store.Job) (any,
 		return nil, fmt.Errorf("%w: %v", jobs.ErrPermanent, err)
 	}
 	if err := s.db.FinishSupportBundle(ctx, job.TenantID, id, res.Archive, res.SHA256, res.Redactions); err != nil {
+		// On the last attempt, say so on the bundle rather than leaving the
+		// owner watching "being prepared" for a job that is now dead.
+		if job.Attempts >= job.MaxAttempts {
+			_ = s.db.FailSupportBundle(context.WithoutCancel(ctx), job.TenantID, id, "could not store the bundle: "+err.Error())
+		}
 		return nil, err
 	}
 	return map[string]any{"bundle_id": id, "size_bytes": len(res.Archive), "redactions": res.Redactions}, nil
