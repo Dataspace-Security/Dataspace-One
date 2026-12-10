@@ -51,8 +51,13 @@ func StartAppGate(ctx context.Context, srv *Server, log *slog.Logger, opt AppGat
 	group := &fanotifyGroup{fd: fd}
 	defer group.shutdown()
 
+	// marked is shared by the first marking (here) and the rescans, which run
+	// on their own goroutine; see below.
+	var markMu sync.Mutex
 	marked := map[string]bool{}
 	mark := func() (int, error) {
+		markMu.Lock()
+		defer markMu.Unlock()
 		f, err := os.Open("/proc/self/mountinfo")
 		if err != nil {
 			return 0, err
@@ -131,16 +136,42 @@ func StartAppGate(ctx context.Context, srv *Server, log *slog.Logger, opt AppGat
 		},
 	})
 
-	rescan := time.NewTicker(time.Minute)
-	defer rescan.Stop()
+	// Rescans run on their own goroutine, never on the reading one. A rescan
+	// reads /etc/passwd, which is usually on a marked filesystem: that open is
+	// a permission event of our own, and only the reading goroutine answers
+	// it (the own-pid allow in Enforcer.handle). Opened from the reader, it
+	// waits for an answer only it can give -- the gate froze, and with it
+	// every agent goroutine that opened /etc/passwd after it (the heartbeat
+	// and the session watch among them).
+	rescanDone := make(chan struct{})
+	go func() {
+		defer close(rescanDone)
+		rescan := time.NewTicker(time.Minute)
+		defer rescan.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-rescan.C:
+				_, _ = mark()
+				procs.purge()
+			}
+		}
+	}()
+	// Keep answering until the rescan goroutine is gone: it may be in the
+	// middle of an open that needs us.
+	defer func() {
+		for {
+			select {
+			case <-rescanDone:
+				return
+			default:
+			}
+			drainOnce(fd, enforcer, group)
+		}
+	}()
 	buf := make([]byte, 64<<10)
 	for ctx.Err() == nil {
-		select {
-		case <-rescan.C:
-			_, _ = mark()
-			procs.purge()
-		default:
-		}
 		fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
 		if _, err := unix.Poll(fds, 500); err != nil {
 			if errors.Is(err, unix.EINTR) {
@@ -163,6 +194,18 @@ func StartAppGate(ctx context.Context, srv *Server, log *slog.Logger, opt AppGat
 		}
 	}
 	return nil
+}
+
+// drainOnce answers whatever is queued, waiting at most 50 ms for it.
+func drainOnce(fd int, enforcer *Enforcer, group *fanotifyGroup) {
+	fds := []unix.PollFd{{Fd: int32(fd), Events: unix.POLLIN}}
+	if n, err := unix.Poll(fds, 50); err != nil || n == 0 || fds[0].Revents&unix.POLLIN == 0 {
+		return
+	}
+	buf := make([]byte, 64<<10)
+	if n, err := unix.Read(fd, buf); err == nil && n > 0 {
+		enforcer.dispatch(buf[:n], group)
+	}
 }
 
 // senderCache remembers, per pid, whether the process is a watched sender:

@@ -1030,6 +1030,13 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 	timer := time.NewTimer(jitter(a.heartbeatEvery()))
 	defer timer.Stop()
 
+	// A loop that is stuck (not failing) logs nothing of its own, and the
+	// device just goes quiet in the console. Watch it from outside.
+	var lastOK atomic.Int64
+	lastOK.Store(time.Now().UnixNano())
+	go a.watchHeartbeats(ctx, &lastOK)
+	failures := 0
+
 	for {
 		select {
 		case <-ctx.Done():
@@ -1096,10 +1103,17 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 			timer.Reset(rejectedRetry)
 			continue
 		case err != nil:
-			a.log.Debug("heartbeat failed", "err", err)
+			failures++
+			if failures == 3 || failures%12 == 0 {
+				a.log.Warn("heartbeat failed", "err", err, "consecutive", failures)
+			} else {
+				a.log.Debug("heartbeat failed", "err", err)
+			}
 			timer.Reset(backoff.next())
 			continue
 		}
+		failures = 0
+		lastOK.Store(time.Now().UnixNano())
 		backoff.reset()
 		// Heard from as an ordinary beat: any goodbye before it is over.
 		a.departedAt.Store(0)
@@ -1165,6 +1179,26 @@ func (a *Agent) BundleVersion() int64 { return a.cache.Version() }
 // from the agent's side -- which is exactly why ADR-0005 says detection rather
 // than prevention is the goal here.
 const ExtensionStaleAfter = 4 * time.Hour
+
+// watchHeartbeats warns, at most every 15 minutes, while no heartbeat has
+// succeeded for three intervals.
+func (a *Agent) watchHeartbeats(ctx context.Context, lastOK *atomic.Int64) {
+	tick := time.NewTicker(time.Minute)
+	defer tick.Stop()
+	var warned time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-tick.C:
+			since := now.Sub(time.Unix(0, lastOK.Load()))
+			if since > 3*a.heartbeatEvery() && now.Sub(warned) > 15*time.Minute {
+				warned = now
+				a.log.Warn("no heartbeat has reached the control plane", "for", since.Round(time.Second).String())
+			}
+		}
+	}
+}
 
 func (a *Agent) heartbeat() protocol.Heartbeat {
 	// Resolved here rather than read from the last evaluation: a laptop that has
