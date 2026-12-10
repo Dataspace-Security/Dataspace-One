@@ -27,7 +27,7 @@
       "buttons": 7
     },
     "dark /developers": {
-      "buttons": 7
+      "buttons": 8
     },
     "dark /device-control": {
       "buttons": 13
@@ -135,7 +135,7 @@
       "buttons": 7
     },
     "light /developers": {
-      "buttons": 7
+      "buttons": 8
     },
     "light /device-control": {
       "buttons": 13
