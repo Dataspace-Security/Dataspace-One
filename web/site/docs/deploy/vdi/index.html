@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Golden images, VDI pools and clones (PRD 32) | Dataspace One Docs</title>
+<meta name="description" content="Every machine the agent protects should be exactly one device in the console: one row, one licence seat, one history. Images, clones and virtual desktops bre...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/deploy/vdi/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Golden images, VDI pools and clones (PRD 32)</h1>
+<p class="lede">Every machine the agent protects should be exactly one device in the console: one row, one licence seat, one history. Images, clones and virtual desktops break that unless the agent is told what it is running on. This page covers the four cases.</p>
+<h2 id="1-a-vm-cloned-after-the-agent-was-enrolled">1. A VM cloned after the agent was enrolled</h2>
+<p>Nothing to configure. On its first start the copy notices that its identity was enrolled on a different machine (the machine id, which includes the hypervisor&#x27;s per-VM hardware UUID, no longer matches). It then:</p>
+<ol><li>proves it holds the original&#x27;s certificate, over the same mutual-TLS</li><li>is given a device of its own: same tenant, group and mode as the original,</li><li>drops the original&#x27;s queued events and signed settings, which belong to</li></ol>
+<p>The original is not touched. Limits: the licence seat check applies, a machine id an administrator retired is refused, and one device can be cloned at most 200 times a day. Every split is in the audit log as <code>device.clone_reidentified</code>.</p>
+<p>If the copy cannot reach the server at that moment it keeps protecting the machine as the original, shows &quot;identity copied&quot; on the original&#x27;s page, and asks again at its next start.</p>
+<h2 id="2-golden-images">2. Golden images</h2>
+<p>Build the template with:</p>
+<pre><code>dssone-agent install &lt;enrolment-code&gt; -golden-image</code></pre>
+<p>The agent is installed and its service started, but the template is <strong>not enrolled</strong>. The enrolment code is kept in the data directory (<code>golden-enrollment.json</code>, readable by the service account only) with the template&#x27;s own machine id. Then:</p>
+<ul><li>each copy made from the image enrols itself on its first boot, as its own</li><li>the template, booted again to be patched, recognises itself and stays</li></ul>
+<p>Use a token with enough uses for every copy and an expiry that covers the image&#x27;s life, scoped to the device group the copies belong in. A copy that cannot enrol (server unreachable, token used up) retries every ten minutes.</p>
+<p>Windows: sysprep the image as usual. The machine id combines MachineGuid and the SMBIOS UUID, so copies differ even when MachineGuid was not reset. Linux: clear <code>/etc/machine-id</code> in the image (systemd&#x27;s standard practice).</p>
+<p><code>-golden-image</code> refuses on a machine that is already enrolled: uninstall with <code>-purge</code> first, or every copy would carry that device&#x27;s identity.</p>
+<h2 id="3-vdi-pools">3. VDI pools</h2>
+<pre><code>dssone-agent install &lt;enrolment-code&gt; -golden-image -vdi-pool &quot;Finance-Pool&quot; [-non-persistent]</code></pre>
+<p>A desktop in a pool takes its identity from <strong>the pool and its machine name</strong> (the slot the broker assigns), not from the VM underneath. A non-persistent desktop is a new VM every session; with the pool set, every session of <code>VDI-017</code> is the same device, not a new one per login.</p>
+<p><code>-non-persistent</code> also changes how the agent treats its queue, because the desktop&#x27;s disk is discarded at logout: events are uploaded every 5 seconds instead of every 30, and the agent makes a final upload as it stops.</p>
+<p>Each session of a non-persistent desktop enrols again (its disk, identity included, was reset), so the pool&#x27;s token needs a high use count. Re-enrolling the same slot does not take another licence seat.</p>
+<p>Floating pools with random machine names get one device per name, which the stale-instance sweep below then cleans up.</p>
+<h2 id="4-cloud-instances-and-cleaning-up-after-vdi-and-cloud">4. Cloud instances, and cleaning up after VDI and cloud</h2>
+<p>On Linux the agent recognises AWS, Azure, Google Cloud, Oracle, OpenStack and other public-cloud VMs from the firmware and marks them as cloud instances. On Windows, pass <code>-instance-kind cloud</code> at install.</p>
+<p>VDI desktops and cloud instances that have not checked in for <code>instance_stale_days</code> (7 by default, 0 turns it off; set it with <code>PUT /api/v1/coverage/settings</code>) are retired automatically, every hour: their certificates are revoked and they stop counting against the licence. Each is audited as <code>device.retire_stale_instance</code>. Unlike a device an administrator retired, an automatically retired slot or instance may enrol again when it comes back, and returns to the same device row.</p>
+<h2 id="what-has-not-been-tested-on-real-infrastructure">What has not been tested on real infrastructure</h2>
+<p>The flows above are covered by automated tests against a real database and a real agent API. They have not yet been run against VMware Horizon, Citrix or Azure Virtual Desktop, or with Windows sysprep end to end.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

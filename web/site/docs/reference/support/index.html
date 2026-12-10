@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Support, SLA, and incident communication | Dataspace One Docs</title>
+<meta name="description" content="This document is the SaaS operational commitment for Dataspace DLP / DSS ONE. It is not a contract substitute: commercial terms in an order form override num...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/reference/support/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Support, SLA, and incident communication</h1>
+<p class="lede">This document is the SaaS operational commitment for Dataspace DLP / DSS ONE. It is not a contract substitute: commercial terms in an order form override numbers here when they differ. The private (customer-hosted) edition inherits the same severity language; response times there are whatever the customer&#x27;s own operations team staffs — this product does not run their pager.</p>
+<p>Vulnerability reports use a separate channel and timeline; see <a href="/docs/reference/security/">SECURITY.md</a>. Do not open a public issue for a suspected vulnerability.</p>
+<h2 id="support-tiers">Support tiers</h2>
+<div class="table-wrap"><table><thead><tr><th>Tier</th><th>Who</th><th>How to reach</th><th>Hours</th></tr></thead><tbody><tr><td>Community</td><td>Pre-alpha / trial workspaces</td><td>GitHub Discussions or the issue tracker for non-security questions</td><td>Best effort</td></tr><tr><td>Standard</td><td>Paying SaaS workspaces</td><td>The support address named on the workspace invoice / order form</td><td>Business days, 09:00–18:00 IST</td></tr><tr><td>Priority</td><td>Workspaces whose order form names Priority</td><td>Same channel, Priority queue</td><td>Extended hours as named on the order form</td></tr></tbody></table></div>
+<p>There is no in-product ticket system today. A support request is an email (or the channel the order form names) that carries the workspace slug, the affected surface (console, agent, API), and enough detail to reproduce.</p>
+<h2 id="severity-and-response-targets-saas">Severity and response targets (SaaS)</h2>
+<p>Severity is about customer impact, not about how interesting the bug is.</p>
+<div class="table-wrap"><table><thead><tr><th>Severity</th><th>Meaning</th><th>First response target (Standard)</th><th>First response target (Priority)</th></tr></thead><tbody><tr><td>Sev-1</td><td>SaaS control plane unreachable for all or most tenants, or a confirmed tenant-isolation break in production</td><td>4 business hours</td><td>1 hour</td></tr><tr><td>Sev-2</td><td>A major feature unusable for one or more paying tenants with no practical workaround (ingest stuck, console sign-in broken, policy push failing fleet-wide)</td><td>1 business day</td><td>4 business hours</td></tr><tr><td>Sev-3</td><td>Degraded behaviour or a workaround exists (one channel mis-classifying, a single SIEM destination failing, a console page error)</td><td>3 business days</td><td>1 business day</td></tr><tr><td>Sev-4</td><td>Question, cosmetic defect, or feature request</td><td>Best effort</td><td>5 business days</td></tr></tbody></table></div>
+<p>&quot;First response&quot; means a human acknowledgement that the report was received and triaged, not a fix. Fix timelines depend on root cause; Sev-1 isolation breaks follow the coordinated-disclosure window in <a href="/docs/reference/security/">SECURITY.md</a> when the finding is a vulnerability rather than an outage.</p>
+<p>Trial and Community workspaces are best effort for every severity. A tenant-isolation report is still treated as Sev-1 regardless of plan.</p>
+<h2 id="incident-communication-platform-outages">Incident communication (platform outages)</h2>
+<p>Platform incidents — things that affect the hosted service rather than one customer&#x27;s configuration — are communicated on the public status page, not by email blast (email subscriptions are not built yet).</p>
+<ol><li><strong>Detect.</strong> Live component probes on <code>GET /api/v1/status</code> (<code>internal/server/status</code>),</li><li><strong>Declare.</strong> An operator with the status-admin token opens an incident</li><li><strong>Resolve.</strong> The incident is marked resolved when the service is healthy</li><li><strong>Postmortem.</strong> After resolve, <code>POST /api/v1/status/incidents/{id}/postmortem</code></li></ol>
+<p>Customer-tenant DLP incidents (an analyst&#x27;s case on <code>/incidents</code>) use the in-product case SLA timers and breach email — a different surface from this platform-status process. See incident response hours and case management in <a href="/docs/incidents/">features/05-incident-response-risk.md</a>.</p>
+<h2 id="what-this-does-not-cover">What this does not cover</h2>
+<ul><li>Independent third-party penetration tests or audits (still outstanding; see</li><li>Customer-hosted private edition uptime (the customer&#x27;s operations own that).</li><li>Bug bounty payouts (there is no program yet).</li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

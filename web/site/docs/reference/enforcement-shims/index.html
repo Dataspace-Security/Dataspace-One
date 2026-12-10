@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Enforcement shims | Dataspace One Docs</title>
+<meta name="description" content="Status (2026-12-09): the macOS shim&#x27;s Swift core is compiled and its tests pass (byte-identical with the Go agent). The Windows minifilter and the macOS exte...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/reference/enforcement-shims/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Enforcement shims</h1>
+<p class="lede">Status (2026-12-09): the macOS shim&#x27;s Swift core is compiled and its tests pass (byte-identical with the Go agent). The Windows minifilter and the macOS extension compile in CI (<code>.github/workflows/shims.yml</code>, green on 2026-12-09), and the MSI and macOS package take the signed files when a build has them. They are <strong>still never signed and never loaded</strong>; that needs Microsoft and Apple (below). Their user-mode halves are Go, built and tested on every change. Linux enforcement (fanotify, in user mode) needs no shim.</p>
+<p><strong>No Windows or macOS endpoint blocks file, USB or share operations today.</strong> See <code>deploy/shims/README.md</code> for exactly which pieces are compiled and tested and <code>docs/adr/0016-enforcement-shim-scope.md</code> for the decision.</p>
+<h2 id="platform-matrix">Platform matrix</h2>
+<div class="table-wrap"><table><thead><tr><th>Platform</th><th>User-mode half (Go, tested)</th><th>Kernel / extension half</th><th>Status</th></tr></thead><tbody><tr><td>Linux</td><td>fanotify permission events in user mode (<code>StartLocalEnforcer</code>)</td><td>none needed</td><td>Implemented, UNVERIFIED on hardware</td></tr><tr><td>Windows</td><td>Filter communication port client <code>\DssOneVerdictPort</code> (<code>fltport.go</code>, <code>listener_windows_fltport.go</code>); the agent loads the driver (<code>FilterLoad</code>) in enforce mode only. Named pipe <code>\\.\pipe\dataspace-dlp-verdict</code> kept for the simulator.</td><td>Minifilter <code>dssonefilter.sys</code> (<code>deploy/shims/windows/minifilter</code>), optional WFP callout skeleton (<code>deploy/shims/windows/wfp</code>)</td><td>Source only. Blocked on WDK build machine, lab VM, altitude, EV cert, attestation signing</td></tr><tr><td>macOS</td><td>Unix socket <code>/var/run/dssone/verdict.sock</code> (<code>listener_darwin.go</code>, root-only peers, root-owned non-symlink dir)</td><td>ES system extension + host app (<code>deploy/shims/macos</code>)</td><td>Source only. Blocked on Xcode, Developer ID, ES entitlement, notarization, MDM profiles</td></tr></tbody></table></div>
+<h2 id="shared-protocol">Shared protocol</h2>
+<p>Defined in <code>internal/agent/verdict/protocol.go</code>, mirrored in <code>deploy/shims/include/dssone_verdict.h</code> (C) and <code>deploy/shims/macos/Sources/DSSOneShimCore/Protocol.swift</code> (Swift): magic <code>DSVR</code> (0x44535652), version 1, max frame 131072 bytes, little-endian, decisions allow=0/deny=1, reasons 0..5 (5 = fail-closed). Drift is caught by <code>header_test.go</code>, <code>fltport_header_test.go</code> and <code>swift_protocol_test.go</code>, and <code>deploy/shims/testdata</code> holds golden bytes Go writes and the C (compiled here) and Swift (not compiled here) codecs are tested against.</p>
+<p>Shim rules: 5000 ms hard timeout then allow; allow on parse error, absent service or version mismatch; never block the kernel on user mode without a timeout; the shim parses no content and holds no policy.</p>
+<h2 id="enrichment">Enrichment</h2>
+<p>Shims report what the kernel has cheaply: NT paths and a SID (Windows), a uid (macOS). <code>verdict.PlatformEnrich</code> rewrites them inside the decision budget: <code>\Device\HarddiskVolume9\x</code> -&gt; <code>E:\x</code>, <code>\Device\Mup\srv\share\x</code> -&gt; <code>\\srv\share\x</code> (and <code>dest_volume</code> -&gt; <code>\\srv\share</code>), SID -&gt; <code>DOMAIN\user</code>, uid -&gt; user name.</p>
+<h2 id="how-shim-healthy-is-reported">How shim_healthy is reported</h2>
+<p>The heartbeat reports <code>ShimHealthy</code> from <code>Server.ShimAttached()</code>, which feeds the device page&#x27;s &quot;can block&quot;, the coverage gaps, the rollout gate and the compliance <code>enforcement_capable</code> probe.</p>
+<ul><li>Windows: true while the agent holds a live filter-port connection to the</li><li>macOS: true while the extension holds its socket connection.</li><li>Linux: true while the fanotify enforcer has marked at least one mount</li></ul>
+<p>Before a signed driver or extension exists, Windows and macOS devices in enforce mode report false and the console says they cannot block.</p>
+<h2 id="what-you-need-to-obtain-2026-12-09">What you need to obtain (2026-12-09)</h2>
+<p>These are accounts and approvals only the company can hold. Everything else is in this repository and builds.</p>
+<p><strong>Windows</strong></p>
+<ol><li>Request a minifilter altitude from Microsoft (the &quot;Minifilter altitude</li><li>Buy an EV code-signing certificate, and register it in a Microsoft</li><li>Take the <code>dssonefilter-unsigned</code> artifact from the CI run, submit it for</li></ol>
+<p><strong>macOS</strong></p>
+<ol><li>Join the Apple Developer Program, and create a Developer ID Application</li><li>Request the Endpoint Security entitlement</li><li>Create Developer ID provisioning profiles for the host app and the</li><li>Put <code>DSS ONE Shim.app</code> in <code>dist/macos/</code> and build the package. Deploy the</li></ol>
+<p>Then follow <code>deploy/shims/*/BUILD.md</code> on a lab machine before rollout.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

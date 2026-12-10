@@ -8,7 +8,7 @@ surface, not the detection surface.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 15 |
+| Shipped | 18 |
 | Partial | 0 |
 | Not started | 0 |
 
@@ -270,6 +270,25 @@ deviation** (`rate_deviation`): today's channel volume ≥ 3× that person's 14-
 daily count (`store.ActorChannelRate`, wired in ingest). Thin history fails open.
 A learned fleet baseline over a year of history remains deliberately out of this claim.
 
+
+### Incident lifecycle with history
+Added December 2026 (PRD 51, migration 0451). Statuses new, triaged, investigating, waiting,
+escalated, resolved and closed. One server-side transition table governs the console, bulk
+changes, SIEM inbound and tickets; a refused move answers with the moves allowed.
+Reopening counts and is marked. Every transition is kept with actor and reason in an
+append-only history. A closed false positive keeps its tuning note.
+
+### Event envelope: correlation, severity, provenance
+Added December 2026 (PRD 50, migration 0450). One correlation id per user action (the files
+of one copy, one upload, one print job), severity, the source component, OS and provenance
+on every event, carried to the console ("one of N events in this action"), CEF, Sentinel,
+Splunk, LogScale, webhooks and the log lake.
+
+### Repeat offenders, cross-channel chains, CERT-In report
+Added December 2026 (PRD 4, 5, 49). Repeat offenders as a 10-point score factor, chains for
+the same person or file across channels, unusual volume against each person's baseline
+(indicators only; see [21-insider-risk-self-service.md](21-insider-risk-self-service.md)),
+and a CERT-In report export on every incident with the 6-hour deadline shown.
 
 ## Related pillars
 

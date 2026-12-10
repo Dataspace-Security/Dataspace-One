@@ -609,6 +609,31 @@ decision loop and discovery scanner do with the file afterward — the same "fle
 not read-only" line `RetireDevice` and `RevokeUserSession` already draw against their own
 endpoint-facing actions, not the lighter bar a read-only question clears.
 
+### Command kinds today
+
+Every command rides the same `GET /commands` long-poll and `POST /commands/{id}/result`
+answer. A command that changes the device carries its authority **inside the payload**,
+signed with a key the agent pinned at enrolment; the queue itself grants nothing, so a
+compromised command queue cannot make an agent act. An agent that does not know a kind
+answers "unsupported command kind".
+
+| Kind | Payload | What the agent does |
+| --- | --- | --- |
+| `query` | `{table}` from a fixed set | Answers a bounded question (below). Read-only. |
+| `label` | `{path, label}` | Sets or clears a classification floor on one file (below). |
+| `isolate`, `release_isolation` | A `SignedOpsSettings` document | Applies it exactly as a polled one; the command only makes it faster. |
+| `retrieve_file` | A retrieval id and a signed grant naming the one path | Uploads that file with `PUT /api/agent/v1/retrievals/{id}` with its SHA-256 in `X-Content-SHA256`. |
+| `quarantine` | A grant signed with the tenant bundle key | Releases a file from the quarantine vault back where it was, or deletes it: one action on one vault entry. |
+| `remediate` | A signed remediation grant | Data at rest: `encrypt`, `move`, `quarantine`, `delete`, and the undo actions `restore_move` and `restore_quarantine` (a label is applied with the `label` command). A delete grant must carry the approval id of the two-person approval; the agent refuses one without it even if the signature verifies. |
+| `script` | A `SignedScriptJob` | Runs a library script pinned to a version and digest; answers with a `ScriptResult`. |
+| `remote_session` | A `SignedRemoteGrant` | Offers a remote session to the person at the device. |
+| `update`, `uninstall`, `install_staged`, `patch_status` | Patch assignments | See "Patch assignments" below. |
+| `patch_scan` | none | Re-reads patch inventory now. Changes nothing. |
+| `patch_diagnostics` | A one-request public key | Collects install and servicing logs, disk and power state, sealed to that key. |
+| `wake_on_lan` | Hardware addresses and a broadcast address | Sends magic packets, only to the directed broadcast of one of its own networks. |
+| `encryption` | Escrow or enable request | Reads and escrows disk recovery keys sealed to a one-request key, or (Windows, after a second person's approval) turns BitLocker on with the recovery password escrowed first. |
+| `remove_agent` | none | Uninstalls the agent; the authenticated channel is the authorisation. |
+
 ### Patch assignments: `update`, `uninstall`, `install_staged`
 
 The patch kinds are the fail-safe counterpart of the fail-open DLP core (ADR-0004): an
@@ -828,3 +853,54 @@ answer is a `protocol.ScriptResult` with one step (`script`) or two (`detect`, `
 its exit code, output, duration and whether it timed out or was cut. A refusal is the command's
 `error`. The server moves the output onto the run's target row and clears the command row's
 copy, so the workspace's output retention applies in one place.
+
+
+## 8. Other agent endpoints and the ops document
+
+Besides the endpoints in section 2, an enrolled agent uses these, all over the same mTLS
+listener under `/api/agent/v1`, with the device taken from the client certificate:
+
+| Endpoint | Purpose |
+| --- | --- |
+| `GET /ops`, `POST /ops/isolation` | The signed ops settings document (below); the agent's report of what it did about an isolation order (applied, failed, released offline, expired). |
+| `POST /certificate/renew`, `POST /certificate/recover` | Certificate renewal (a new key pair each time) and recovery. |
+| `POST /identity/reidentify` | A cloned or VDI machine asking for its own identity. |
+| `GET /exceptions`, `POST /false-positives` | The device's signed exceptions document (temporary authorisations); a person's false-positive report from the device. |
+| `GET /file-keys` | The workspace keys the encrypt verdict uses. |
+| `POST /fim`, `POST /tamper` | The daily file-integrity roll-up; tamper reports. |
+| `POST /host-report` | Local administrators and launches (app control); listening ports and connections on servers (dependency mapping). |
+| `POST /neighbors`, `POST /network-scan` | Passive neighbour tables, and the results of an active scan by a designated scanner. |
+| `POST /baseline` | Configuration baseline results and remediation outcomes. |
+| `GET /vuln-catalogue`, `POST /vuln-findings` | The signed vulnerability catalogue; findings matched on the device. |
+| `POST /patch/sync`, `POST /patch/install-check`, `POST /patch/download`, `GET /patch/content/{deployment}/{package}`, `GET /patch/relay-object/...` | Patch target states, the live permission to start an install, download grants and content. |
+| `GET /patch/catalogue`, `POST /patch/catalogue/request` | The self-service catalogue, and a person's request for an available app. |
+| `GET /update/{version}/{file}` | Signed agent self-update binaries. |
+| `POST /remote/{id}/signal`, `/ice`, `/state` | Remote session signalling. |
+
+### The signed ops settings document
+
+`GET /ops` returns `SignedOpsSettings`: a JSON document signed with the tenant key the
+agent pinned at enrolment (context prefix `dssone-ops-settings:v1`). The agent applies
+nothing from it that does not verify. Fields added through 2026-12:
+
+| Field | Meaning |
+| --- | --- |
+| `capabilities` | Which optional capabilities the owner switched on (for example `network_scan`). |
+| `isolation` | The isolation order, and what stays reachable. |
+| `fim` | File-integrity watch settings. |
+| `app_control` | Mode (`audit`, `enforce`, `learning`), list kind (block or allow), rules (`sha256`, `path`, `name`, `publisher`; block or allow), and the Windows native policy choice (AppLocker or WDAC). |
+| `relay` | This device's role as a patch relay or gateway, its port and cache. |
+| `network_scan` | Present only on a device designated as a scanner: subnets, limits and interval. |
+| `wufb` | Windows Update for Business deferrals for this device's ring. |
+| `baseline` | The configuration baseline rules to evaluate, and approved remediations. |
+| `context` | Facts for policy context conditions: site, country, user risk bands, compliance flags (`disk_encryption`, `agent_healthy`, `os_patched`). |
+| `host_report` | Whether to send local administrators, launches and network listeners, and how often. |
+| `distribution` | This device's region: its object store and relays (used when a grant names no site relay or mirror; every byte is still checked against the signed patch ticket). |
+
+### Event fields added in December 2026
+
+Besides the schema 2 envelope fields above, events can carry `true_type` and `disguised`
+(the file's real type, and whether its name claims another), `context` (the time, network,
+location and owner facts the verdict was decided in, so the simulator replays it the same
+way), print fields (`print_pages`, `print_virtual`, `print_stamped`), and the
+`file_transfer` channel. Events from older agents lack them and replay as unknown.

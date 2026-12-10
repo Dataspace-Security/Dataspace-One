@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>App control and device groups | Dataspace One Docs</title>
+<meta name="description" content="**App control** decides which programs may run on a device, records who holds local administrator rights, and flags privileged and portable launches. **Devic...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/app-control/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>App control and device groups</h1>
+<p class="lede"><strong>App control</strong> decides which programs may run on a device, records who holds local administrator rights, and flags privileged and portable launches. <strong>Device groups</strong> decide which devices a policy, a patch ring, a maintenance window or a report applies to, either by hand or by a rule.</p>
+<p>PRD items 12 (app control, commits b38fc99a, e5d88e6e, migration 0570) and 11 (dynamic device groups, commit 8d59ee77, migration 0571).</p>
+<h2 id="status">Status</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Items</th></tr></thead><tbody><tr><td>Shipped</td><td>8</td></tr><tr><td>Partial</td><td>2</td></tr><tr><td>Not started</td><td>0</td></tr></tbody></table></div>
+<h2 id="what-blocks-and-what-only-records">What blocks and what only records</h2>
+<p>Read this table before you switch on enforce mode. Windows and macOS have no before-launch block from the agent itself, because its kernel components are not signed.</p>
+<div class="table-wrap"><table><thead><tr><th></th><th>Linux</th><th>Windows</th><th>macOS</th></tr></thead><tbody><tr><td>Stops a disallowed program <strong>before</strong> it runs</td><td>Yes (fanotify exec gate)</td><td>Only through the AppLocker or WDAC policy the console generates (see below), audit first</td><td>No</td></tr><tr><td>Ends it just <strong>after</strong> it starts (about one second)</td><td>Only where fanotify is unavailable</td><td>Yes (launch monitor)</td><td>Yes (<code>eslogger</code> where the agent may run it, else one-second sampling)</td></tr><tr><td>Publisher rules</td><td>Owning package (dpkg/rpm), its vendor or maintainer</td><td>Authenticode signer or certificate thumbprint</td><td>Team ID or Developer ID name</td></tr><tr><td>Local admins, privileged and portable launches, learning</td><td>Yes</td><td>Yes</td><td>Yes</td></tr></tbody></table></div>
+<p>The generated Windows policy is AppLocker (Enterprise, Education or Server, with the Application Identity service running) or WDAC (block lists, path rules). Hash, name and thumbprint rules are not put into the Windows policy; the launch monitor handles them, and the console lists them per device as &quot;not in the Windows policy&quot;.</p>
+<h2 id="shipped">Shipped</h2>
+<h3 id="x-rules-by-hash-path-name-and-publisher"><code><span class="tag ok">Shipped</span></code> Rules by hash, path, name and publisher</h3>
+<p>A rule matches a SHA-256, a path, a file name, or a publisher (see the table). Each rule blocks or allows.</p>
+<h3 id="x-block-lists-and-allow-lists"><code><span class="tag ok">Shipped</span></code> Block lists and allow lists</h3>
+<p>The list is a block list or an allow list. Under an allow list the operating system&#x27;s own root-owned programs always run, and on Windows so do AppLocker&#x27;s default folders. An enforce-mode allow list with no allow rule in it is sent out as audit, so a mistake cannot stop every program.</p>
+<h3 id="x-learning-audit-and-enforce-modes"><code><span class="tag ok">Shipped</span></code> Learning, audit and enforce modes</h3>
+<p>Learning records every program and blocks nothing; <strong>Learning results</strong> turns what was seen into allow rules by publisher or by file. Audit records what would be stopped. Enforce acts, as the table above says per system.</p>
+<h3 id="x-local-administrators"><code><span class="tag ok">Shipped</span></code> Local administrators</h3>
+<p>Members of Administrators (by SID) on Windows, and admin, sudo or wheel groups on macOS and Linux, with every addition and removal recorded. Administrators granted through a directory group in sudoers are not expanded.</p>
+<h3 id="x-privileged-and-portable-launches-unauthorised-software"><code><span class="tag ok">Shipped</span></code> Privileged and portable launches, unauthorised software</h3>
+<p>Privileged launches: sudo, su, doas, pkexec, run0, and elevated Windows processes started by a person. Portable launches: programs started from Downloads, temporary folders or removable media. Unauthorised software: installed programs checked against the software catalogue&#x27;s approved and blocked lists.</p>
+<h3 id="x-temporary-authorisation"><code><span class="tag ok">Shipped</span></code> Temporary authorisation</h3>
+<p>Let one blocked program run on one device for one hour, one day or one week, through the exception grants.</p>
+<h3 id="x-static-and-dynamic-device-groups"><code><span class="tag ok">Shipped</span></code> Static and dynamic device groups</h3>
+<p>A group is static (you place devices by hand) or dynamic (a rule places them). A rule is all-of or any-of up to 20 conditions on: OS and version, host name, agent version and mode, tag, site, department and location (from directory or CMDB imports), criticality, ring, hardware maker and model, memory and cores, installed software, health and coverage gaps, and days since last seen. Membership is re-evaluated when the rule changes, when a device&#x27;s tag changes or it reports its software, and every ten minutes. The editor shows a live count and a sample.</p>
+<h3 id="x-groups-scope-everything-static-groups-did"><code><span class="tag ok">Shipped</span></code> Groups scope everything static groups did</h3>
+<p>Dynamic groups scope policy bundles, enrolment, maintenance windows, file-integrity watches, patch rings and reports exactly as static groups do.</p>
+<h2 id="partial">Partial</h2>
+<h3 id="no-before-launch-block-on-windows-or-macos-from-the-agent"><code><span class="tag part">Partial</span></code> No before-launch block on Windows or macOS from the agent</h3>
+<p>As in the table: Windows relies on the generated AppLocker/WDAC policy for prevention; macOS terminates after launch. WDAC allow lists are not generated. Linux &quot;package origin&quot; is the package database&#x27;s record, not the repository it came from. The AppLocker/WDAC apply path, the Authenticode and codesign lookups and <code>eslogger</code> have been tested through their parsers and generators, not on a real Windows or macOS machine.</p>
+<h3 id="one-group-per-device"><code><span class="tag part">Partial</span></code> One group per device</h3>
+<p>A device belongs to one group at a time. A device placed in a static group by hand stays there; the rest join the first matching dynamic group by priority.</p>
+<h2 id="where-in-the-console">Where in the console</h2>
+<ul><li><strong>Settings › App control</strong> (<code>/settings/app-control</code>): Rules, Learning results, Local</li><li><strong>Settings › Device groups</strong> (<code>/settings/device-groups</code>): the rule builder.</li></ul>
+<h2 id="api">API</h2>
+<p><code>GET/POST /api/v1/app-control/rules</code>, <code>DELETE /api/v1/app-control/rules/{id}</code>, <code>GET /api/v1/app-control/learning|local-admins|launches|status|unauthorized-software</code>, <code>POST /api/v1/app-control/authorizations</code>; <code>GET/POST /api/v1/device-groups</code>, <code>PUT /api/v1/device-groups/{id}/rule</code>, <code>POST /api/v1/device-groups/preview|evaluate</code>, <code>GET /api/v1/device-groups/fields</code>.</p>
+<h2 id="related">Related</h2>
+<ul><li><a href="/docs/support-matrix/">SUPPORT_MATRIX.md</a>: the per-OS table for every DLP channel.</li><li><a href="/docs/fleet/">06-fleet-visibility.md</a></li><li><a href="/docs/servers/">19-servers-infrastructure-patching.md</a></li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

@@ -4,7 +4,12 @@ The single list of everything done, in progress and remaining. Updated after eve
 completes. The detailed plan behind each line is in [ENTERPRISE_SAAS_PLAN.md](ENTERPRISE_SAAS_PLAN.md).
 
 **Branch:** `phase1-rename-unify` on `github.com/Dataspace-Security/Dataspace-DLP`
-**Last updated:** 2026-11-12 — the verification gate (§1) has been run on a machine with a
+**Status on 2026-12-10:** the December PRD work is merged on `main`; every item is listed with
+its commit in [PRD_GAP_AUDIT.md](PRD_GAP_AUDIT.md) and counted in [FEATURES.md](FEATURES.md).
+What remains is section 4 (needs a person) plus live-tenant connector verification and a
+100,000-endpoint load test. The Horizon lists in section 5 are marked below.
+
+**Previously updated:** 2026-11-12 — the verification gate (§1) has been run on a machine with a
 Go toolchain and a Postgres test host: the tree now compiles, vets and passes the full
 `CI=1` race suite across linux, windows (amd64+386) and darwin. Stage 5's independent
 review and closing commit are still to do; Stage 6 has not started.
@@ -180,34 +185,37 @@ Known gaps inside Stage 5:
 
 - [!] **EV code-signing certificate** — needed for the Windows blocking driver. Months of lead time; start now.
 - [!] **Apple Endpoint Security entitlement** — needed for macOS blocking. Discretionary and slow; start now.
-- [!] **Windows and macOS kernel builds** — write, build and sign the real shims on machines with WDK / Xcode.
+- [!] **Windows and macOS kernel signing** — the shims now build in CI (WDK and Xcode, 2026-12-09); signing them is Microsoft's (filter altitude, EV certificate, attestation) and Apple's (ES entitlement, Developer ID, notarisation).
+- [!] **Certifications and an independent penetration test.**
+- [!] **Live-tenant verification** of the cloud, EDR, hypervisor, network-device and cloud-provider connectors (tested against fakes of the vendors' APIs).
+- [!] **A 100,000-endpoint load test**, soak and chaos tests.
 - [!] **Real-hardware lab runs** — agent, MSI, every DLP channel and patch install on real Windows and Mac machines.
 - [!] **Release fill-in** — replace the placeholder image digest (`@sha256:0000…`) in the air-gap compose file at bundle time.
 
 ## 5. Future roadmap (after the core is verified and shipped)
 
 ### Horizon 1 — finish the two products
-- [ ] DLP blocking generally available on Windows, macOS and Linux
-- [ ] Patch management generally available, validated on real hardware
-- [ ] Vulnerability assessment (CVE feed × software inventory)
+- [~] DLP blocking generally available on Windows, macOS and Linux — Linux enforces; Windows and macOS enforce the user-mode channels and wait on signing for the rest
+- [~] Patch management generally available, validated on real hardware — built end to end (OS, apps, drivers, firmware, infrastructure, containers); real-hardware validation outstanding
+- [x] Vulnerability assessment (CVE feed × software inventory) — catalogue import with CVSS, EPSS and KEV, matched on the device
 - [ ] Detector packs for other regions (US SSN, EU/GDPR, PCI card data, health data)
-- [ ] Reporting and scheduled exports
+- [x] Reporting and scheduled exports — executive, operational and custom reports, schedules, CSV/Excel/PDF
 
 ### Horizon 2 — platform depth
-- [ ] DSPM: discovery of sensitive data on shares, databases and object storage
-- [ ] Fleet visibility and live query
-- [ ] AI/LLM data governance
-- [ ] Insider-risk analytics
-- [ ] Content disarm and reconstruction
+- [~] DSPM: discovery of sensitive data on shares, databases and object storage — Microsoft 365, Google Drive, Dropbox, Box and PostgreSQL connectors; not S3, MySQL or SQL Server
+- [x] Fleet visibility and live query
+- [x] AI/LLM data governance — browser prompts, AI host tiers, MCP processes, an optional API proxy
+- [x] Insider-risk analytics — indicators for human review (Rule 23)
+- [x] Content disarm and reconstruction — macro stripping on browser uploads
 
 ### Horizon 3 — enterprise platform
-- [ ] Public API, webhooks and Terraform provider
+- [~] Public API, webhooks and Terraform provider — API, OAuth clients, webhooks and event streams are built; no Terraform provider
 - [ ] Mobile console and approvals app
-- [ ] MSP / multi-organisation administration
-- [ ] Multi-region and data residency
+- [x] MSP / multi-organisation administration — partner access and partner customers
+- [~] Multi-region and data residency — data region per workspace and distribution regions; no region failover
 - [ ] Cross-tenant threat-intel sharing
-- [ ] Alert routing to Slack, Teams and PagerDuty
-- [ ] Compliance evidence packs (SOC 2, ISO 27001, PCI-DSS, RBI, DPDP)
+- [x] Alert routing to Slack, Teams and PagerDuty
+- [x] Compliance evidence packs (SOC 2, ISO 27001, PCI-DSS, RBI, DPDP, NIST CSF, CIS and more)
 
 ### Horizon 4 — new products (evaluate demand first)
 - [ ] Device management (lightweight MDM)

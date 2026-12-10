@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Key managers and HSMs: where the deployment key lives | Dataspace One Docs</title>
+<meta name="description" content="What is protected: the deployment key-encryption key (KEK). Every signing key the control plane holds -- the bundle and patch signing keys, each tenant&#x27;s age...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/deploy/keys/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Key managers and HSMs: where the deployment key lives</h1>
+<p class="lede">What is protected: the deployment key-encryption key (KEK). Every signing key the control plane holds -- the bundle and patch signing keys, each tenant&#x27;s agent CA, the backup signing key -- is stored sealed under a data key, and the data key is wrapped by the KEK (<code>internal/server/pki</code> envelope sealing). With a key manager configured, the KEK never exists in the server: it lives in the key manager, which wraps and unwraps the data keys on request (<code>internal/server/kms</code>), logs every unwrap in the customer&#x27;s own audit trail, and can be revoked to make the whole store unreadable.</p>
+<h2 id="supported-key-managers">Supported key managers</h2>
+<div class="table-wrap"><table><thead><tr><th><code>DLP_KMS_BACKEND</code></th><th>Service</th><th>HSM-backed when</th></tr></thead><tbody><tr><td><code>vault</code> (default)</td><td>HashiCorp Vault Transit</td><td>Vault Enterprise with an HSM seal or managed keys (PKCS#11 to your HSM)</td></tr><tr><td><code>aws</code></td><td>AWS KMS</td><td>the key is in a CloudHSM custom key store, or always FIPS 140-3 L3 in KMS</td></tr><tr><td><code>azure</code></td><td>Azure Key Vault, Azure Managed HSM</td><td>the key is an RSA-HSM key (Premium vault) or lives in a Managed HSM (<code>*.managedhsm.azure.net</code>)</td></tr><tr><td><code>gcp</code></td><td>Google Cloud KMS</td><td>the key&#x27;s protection level is <code>HSM</code> (Cloud HSM) or <code>EXTERNAL</code> (EKM)</td></tr></tbody></table></div>
+<p>Settings are <code>DLP_KMS_*</code> (and <code>DLP_KMS_NEXT_*</code> for a rekey); the same <code>_TIMEOUT</code> and <code>_TOKEN_FILE</code> apply to all of them.</p>
+<p>Azure: <code>DLP_KMS_ADDR=https://&lt;vault&gt;.vault.azure.net</code> (or the Managed HSM URL), <code>DLP_KMS_KEY</code>, optional <code>DLP_KMS_KEY_VERSION</code>, and either <code>DLP_KMS_AZURE_TENANT_ID</code> + <code>DLP_KMS_AZURE_CLIENT_ID</code> + <code>DLP_KMS_AZURE_CLIENT_SECRET(_FILE)</code> or <code>DLP_KMS_TOKEN_FILE</code> from workload identity. The application needs the key permissions wrapKey and unwrapKey only. The wrapped value records the key version, so rotating the key in the vault needs nothing on our side.</p>
+<p>GCP: <code>DLP_KMS_KEY=projects/&lt;p&gt;/locations/&lt;l&gt;/keyRings/&lt;r&gt;/cryptoKeys/&lt;k&gt;</code> and <code>DLP_KMS_GCP_CREDENTIALS_FILE</code> (a service account key with <code>roles/cloudkms.cryptoKeyEncrypterDecrypter</code> on that key only) or <code>DLP_KMS_TOKEN_FILE</code>. Cloud KMS ciphertext names its own key version.</p>
+<p>Every backend is called through a circuit breaker: when the key manager is down, the server fails fast with &quot;key manager unavailable&quot; and the <code>DLPKeyManagerCircuitOpen</code> alert fires, instead of every request waiting out two timeouts.</p>
+<h2 id="why-there-is-no-direct-pkcs-11-provider">Why there is no direct PKCS#11 provider</h2>
+<p>A PKCS#11 provider loads the HSM vendor&#x27;s C library into the server process. Every Go binding for it (miekg/pkcs11 and its forks) does that through cgo, and the server is a static, cgo-free binary on a scratch image, cross-compiled and reproducibly built (<code>docs/adr/0009</code>). A vendor <code>.so</code> would make the build platform-specific, the image non-scratch, and the reproducibility claim false, for every customer, to serve the few whose HSM has no network key manager in front of it. Each row above reaches the same hardware through a network API the vendor supports, with the HSM&#x27;s own audit and access control. If your HSM has only PKCS#11, put Vault Enterprise in front of it (its Transit engine can use a PKCS#11 managed key, or Vault can be sealed by the HSM) and use the <code>vault</code> backend.</p>
+<h2 id="what-the-hsm-does-not-cover">What the HSM does not cover</h2>
+<p>Signing itself happens in the server&#x27;s memory with the unwrapped signing key: the HSM protects the keys at rest and gates every unwrap, not every signature. Moving signing into the HSM (an asymmetric Sign call per bundle) is possible with Cloud KMS, Key Vault and AWS KMS asymmetric keys and is not built; the threat model (<code>docs/THREAT_MODEL.md</code>) records the residual risk.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

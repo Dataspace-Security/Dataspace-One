@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Identity: directory sign-in, just-in-time access, organisation and branding | Dataspace One Docs</title>
+<meta name="description" content="How people get in, how much they may do and for how long, how the workspace is organised, and how it looks. This page covers what was added in December 2026;...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/identity/directory/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Identity: directory sign-in, just-in-time access, organisation and branding</h1>
+<p class="lede">How people get in, how much they may do and for how long, how the workspace is organised, and how it looks. This page covers what was added in December 2026; the full identity pillar (roles, SSO, SCIM, sessions, break-glass) is <a href="/docs/identity/">10-identity-access-administration.md</a>.</p>
+<p>PRD items 15 and 16 (commit 73396305; migrations 0530 to 0534).</p>
+<h2 id="status">Status</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Items</th></tr></thead><tbody><tr><td>Shipped</td><td>7</td></tr><tr><td>Partial</td><td>1</td></tr><tr><td>Not started</td><td>0</td></tr></tbody></table></div>
+<h2 id="shipped">Shipped</h2>
+<h3 id="x-ldap-and-active-directory-sign-in"><code><span class="tag ok">Shipped</span></code> LDAP and Active Directory sign-in</h3>
+<p>The workspace&#x27;s own directory, over LDAPS (or <code>ldap://</code> with StartTLS; plain LDAP is refused). The server binds as a service account (its password is sealed and never shown again), finds one enabled person by UPN, sAMAccountName or mail (you choose), then binds as that person to check the password. Empty passwords are refused before any bind, and a wrong password and an unknown person get the same answer. Directory groups map to the admin, analyst or auditor role. New people are created only if the workspace allows it, and a mapping to Owner or Admin still waits for a second person. The department attribute fills the organisation structure. Directory sign-in carries no second factor, so the workspace&#x27;s MFA rule applies on top. Wrong passwords count towards the account&#x27;s lockout.</p>
+<h3 id="x-sign-in-history"><code><span class="tag ok">Shipped</span></code> Sign-in history</h3>
+<p>Every session issued, every refusal, local and LDAP password failures and lockouts, with whether a second factor followed. Owners, admins and auditors see everyone&#x27;s; every person sees their own.</p>
+<h3 id="x-just-in-time-access"><code><span class="tag ok">Shipped</span></code> Just-in-time access</h3>
+<p>Ask for a built-in role&#x27;s permissions, or one permission, for 15 to 480 minutes, with a reason. Another person approves it through the change-approval flow, and the access ends on its own. The holder or an administrator can end it early. Governance acts and approving requests can never be granted this way.</p>
+<h3 id="x-organisation-structure"><code><span class="tag ok">Shipped</span></code> Organisation structure</h3>
+<p>Business units, departments (optionally inside a business unit) and locations, assignable to devices and people. Departments also come from SCIM&#x27;s enterprise extension and the LDAP department attribute (found or created by name). Device and incident lists filter by them once any exist.</p>
+<h3 id="x-quotas"><code><span class="tag ok">Shipped</span></code> Quotas</h3>
+<p>Per workspace: devices, API calls a day, and stored bytes. Set by the platform operator, or by the owner on a private install. Enforced at enrolment, on API-token calls (429 with Retry-After) and on evidence uploads and retrieved files (413). Each refusal names the quota.</p>
+<h3 id="x-branding"><code><span class="tag ok">Shipped</span></code> Branding</h3>
+<p>Your product name, colours and logo on the console sidebar and, through the signed policy bundle, on the browser prompts people see (checked again by the agent and the extension).</p>
+<h3 id="x-oauth-client-credentials"><code><span class="tag ok">Shipped</span></code> OAuth client credentials</h3>
+<p>Register an OAuth client for a machine integration; it exchanges its id and secret for a token of 1 to 60 minutes with the same scopes as an API key. Rotation with up to 24 hours&#x27; overlap, revocation ends live tokens, and everything is audited. See <a href="/docs/integrations/">12-integrations.md</a>.</p>
+<h2 id="partial">Partial</h2>
+<h3 id="known-gaps"><code><span class="tag part">Partial</span></code> Known gaps</h3>
+<p>Failures on the OIDC, SAML and email-code paths are recorded only when they reach the point where a session would be issued. A change of LDAP group does not change an existing member&#x27;s role at sign-in (as with SAML). Just-in-time access, like break-glass, widens permission-checked actions, not the few handlers that check a role by name. The sign-in page and emails are not branded (the branding read needs a session). Reports are scoped by the organisation structure only through the list filters. A re-identified VDI clone is not counted against the device quota.</p>
+<h2 id="where-in-the-console">Where in the console</h2>
+<ul><li><strong>Settings › Sign-in &amp; SSO</strong> (<code>/settings/sign-in</code>): the LDAP card (owner only), next to</li><li><strong>Settings › Sign-in history</strong> (<code>/settings/sign-ins</code>).</li><li><strong>Settings › Just-in-time access</strong> (<code>/access</code>): ask, see time remaining, end early.</li><li><strong>Settings › Organisation structure</strong> (<code>/settings/structure</code>).</li><li><strong>Settings › Branding and quotas</strong> (<code>/settings/branding</code>).</li></ul>
+<h2 id="api">API</h2>
+<p><code>GET/PUT/DELETE /api/v1/identity/ldap</code>, <code>POST /api/v1/identity/ldap/test</code>, <code>POST /api/v1/auth/ldap/login</code>; <code>GET /api/v1/signins</code>, <code>GET /api/v1/me/signins</code>; <code>GET /api/v1/jit</code>, <code>POST /api/v1/jit/requests</code>, <code>POST /api/v1/jit/grants/{id}/revoke</code>; <code>/api/v1/org-units</code> (CRUD), <code>POST /api/v1/org-units/assign-devices</code>, <code>PUT /api/v1/users/{id}/org</code>; <code>GET /api/v1/quotas</code>, <code>PUT /api/v1/quotas</code>, <code>PUT /api/v1/platform/tenants/{slug}/quotas</code>; <code>GET/PUT /api/v1/branding</code>, <code>PUT/DELETE /api/v1/branding/logo</code>.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

@@ -1,4 +1,4 @@
-# Keeping the deployment's keys in an HSM
+# Key managers and HSMs: where the deployment key lives
 
 What is protected: the deployment key-encryption key (KEK). Every signing key
 the control plane holds -- the bundle and patch signing keys, each tenant's

@@ -14,6 +14,115 @@
 - [Contact](https://one.dataspacesecurity.com/contact/): Book a demo of Dataspace One or ask about the private edition.
 - [Documentation](https://one.dataspacesecurity.com/docs/): The user guide, every product area, the deployment guides, and the support procedures. Start at the overview.
 
+## Docs
+
+<!-- docs:start -->
+- [User guide](https://one.dataspacesecurity.com/docs/guide/) (First steps): What an owner, an analyst, an auditor and an employee can do, and what blocks on each OS.
+- [Get started](https://one.dataspacesecurity.com/docs/get-started/) (First steps): Enrol one laptop, publish a monitor bundle, invite the team.
+- [Sign in and workspaces](https://one.dataspacesecurity.com/docs/sign-in/) (First steps): Every door on the sign-in card, and how a workspace is created.
+- [Feature catalogue](https://one.dataspacesecurity.com/docs/catalogue/) (First steps): Shipped and partial, counted by area, and what is genuinely left.
+- [Support matrix](https://one.dataspacesecurity.com/docs/support-matrix/) (First steps): What each channel does on Windows, macOS and Linux: enforce, monitor or absent.
+- [Home and Incidents](https://one.dataspacesecurity.com/docs/help/incidents/) (Console help): Home, incidents, events, requests, approvals, self-service, insider risk, and the employee pages.
+- [Protect](https://one.dataspacesecurity.com/docs/help/protect/) (Console help): Policies, rollout, data types, destinations, device control, adaptive.
+- [Devices](https://one.dataspacesecurity.com/docs/help/devices/) (Console help): Devices, patches, infrastructure updates, coverage, software, scripts, data at rest, remediation, baselines.
+- [Reports](https://one.dataspacesecurity.com/docs/help/reports/) (Console help): Compliance, reports, insights, audit log, data flow, report packs.
+- [Settings](https://one.dataspacesecurity.com/docs/help/settings/) (Console help): Every Settings tile: who sees it and what it does.
+- [Detection and classification](https://one.dataspacesecurity.com/docs/detection/) (Product): What the endpoint recognises, and how confidence is scored.
+- [Channels](https://one.dataspacesecurity.com/docs/channels/) (Product): Where data can leave, and which of those paths are watched.
+- [AI usage](https://one.dataspacesecurity.com/docs/ai/) (Product): Prompts, uploads, and assistants.
+- [Policies](https://one.dataspacesecurity.com/docs/policies/) (Product): Rules, bundles, monitor and enforce, and what a verdict does.
+- [Incidents and risk](https://one.dataspacesecurity.com/docs/incidents/) (Product): How an analyst works what the agent reported.
+- [Fleet](https://one.dataspacesecurity.com/docs/fleet/) (Product): What is on a device, and what the agent reports about it.
+- [Device management](https://one.dataspacesecurity.com/docs/devices/) (Product): What this product does not try to be an MDM for.
+- [Patch management](https://one.dataspacesecurity.com/docs/patches/) (Product): Patch deployment, and what is not a vulnerability scanner.
+- [Patch checklist](https://one.dataspacesecurity.com/docs/patches/checklist/) (Product): The patch capability checklist.
+- [Compliance and audit](https://one.dataspacesecurity.com/docs/compliance/) (Product): Evidence, retention, and the audit chain.
+- [Identity and access](https://one.dataspacesecurity.com/docs/identity/) (Product): Roles, sessions, SSO, and who can do what.
+- [Plans and billing](https://one.dataspacesecurity.com/docs/billing/) (Product): Trial, plans, and what a plan change does.
+- [Account and trial](https://one.dataspacesecurity.com/docs/account/) (Product): The 15-day trial, read-only after expiry, and closing a workspace.
+- [Creating a workspace](https://one.dataspacesecurity.com/docs/signup/) (Product): Name and work email, then the code.
+- [Notifications](https://one.dataspacesecurity.com/docs/notifications/) (Product): What the console tells a person, and when.
+- [Webhooks](https://one.dataspacesecurity.com/docs/webhooks/) (Product): Outbound events to a system you run.
+- [Console](https://one.dataspacesecurity.com/docs/console/) (Product): How the console is organised.
+- [Search and the command palette](https://one.dataspacesecurity.com/docs/search/) (Product): Finding a screen, a device, or an incident from the keyboard.
+- [Integrations](https://one.dataspacesecurity.com/docs/integrations/) (Product): SIEM in and out, ticketing, EDR, hypervisors, Zabbix, OAuth clients, event streams.
+- [Cloud and database connectors](https://one.dataspacesecurity.com/docs/connectors/) (Product): Microsoft 365, Google Drive, Dropbox, Box and PostgreSQL, inspected after the fact.
+- [Approvals and workflows](https://one.dataspacesecurity.com/docs/approvals/) (Product): Staged approvals with SLAs, and workflows with risk levels R0 to R4.
+- [Reports and insights](https://one.dataspacesecurity.com/docs/reports/) (Product): Executive, operational and custom reports; insights with the arithmetic shown.
+- [App control and device groups](https://one.dataspacesecurity.com/docs/app-control/) (Product): Which programs may run, per OS; static and dynamic device groups.
+- [Servers and infrastructure patching](https://one.dataspacesecurity.com/docs/servers/) (Product): Clusters, databases, middleware, microcode, hypervisors and network devices.
+- [Containers, Kubernetes and cloud updates](https://one.dataspacesecurity.com/docs/containers/) (Product): Image vulnerabilities, SBOMs, admission control, node maintenance, managed services.
+- [Insider risk and self-service](https://one.dataspacesecurity.com/docs/insider-risk/) (Product): Indicators for review, remediation of data at rest, and the employee portal.
+- [Privacy controls](https://one.dataspacesecurity.com/docs/privacy/) (Product): Pseudonyms, four-eyes reveal, monitoring exclusions, records of processing.
+- [Directory sign-in, JIT and organisation](https://one.dataspacesecurity.com/docs/identity/directory/) (Product): LDAP, just-in-time access, sign-in history, structure, quotas, branding.
+- [Editions](https://one.dataspacesecurity.com/docs/editions/) (Product): DLP, Patch & Vulnerability, and Unified.
+- [India readiness](https://one.dataspacesecurity.com/docs/india/) (Product): DPDP, CERT-In and RBI obligations: what the product does and where the evidence is.
+- [Platform and licensing](https://one.dataspacesecurity.com/docs/platform/) (Run the product): Hosted and private edition, and how a deployment is licensed.
+- [Production operations](https://one.dataspacesecurity.com/docs/operations/) (Run the product): What has to be true before calling a deployment production.
+- [Self-hosting](https://one.dataspacesecurity.com/docs/self-hosting/) (Run the product): Helm, the appliance, sizing, upgrades, support bundles, PITR, key managers, regions.
+- [Helm chart](https://one.dataspacesecurity.com/docs/deploy/helm/) (Run the product): The control plane on your own Kubernetes cluster.
+- [Appliance](https://one.dataspacesecurity.com/docs/deploy/appliance/) (Run the product): The control plane on one VM, with backups set up.
+- [Sizing](https://one.dataspacesecurity.com/docs/deploy/sizing/) (Run the product): How big each part should be, by endpoint count.
+- [Key managers and HSMs](https://one.dataspacesecurity.com/docs/deploy/keys/) (Run the product): Vault, AWS KMS, Azure Key Vault and Google Cloud KMS.
+- [Regions](https://one.dataspacesecurity.com/docs/deploy/regions/) (Run the product): Sending devices to their region's store and relays.
+- [Air-gapped deployments](https://one.dataspacesecurity.com/docs/deploy/airgap/) (Run the product): Offline content bundles and licence renewal for networks with no internet.
+- [Air-gapped install](https://one.dataspacesecurity.com/docs/deploy/airgap/install/) (Run the product): Installing from the offline bundle on a disconnected host.
+- [Mass deployment](https://one.dataspacesecurity.com/docs/deploy/) (Run the product): Put the agent on many machines with the tools you already run.
+- [Intune](https://one.dataspacesecurity.com/docs/deploy/intune/) (Run the product): Windows, through Microsoft Intune.
+- [Group Policy and SCCM](https://one.dataspacesecurity.com/docs/deploy/gpo/) (Run the product): Windows, through Group Policy or Configuration Manager.
+- [Linux](https://one.dataspacesecurity.com/docs/deploy/linux/) (Run the product): deb, rpm, and a configuration tool you already run.
+- [Ansible](https://one.dataspacesecurity.com/docs/deploy/ansible/) (Run the product): The Linux agent with the Ansible role and playbook.
+- [Jamf](https://one.dataspacesecurity.com/docs/deploy/jamf/) (Run the product): macOS, through Jamf Pro.
+- [Browser extension](https://one.dataspacesecurity.com/docs/deploy/browser/) (Run the product): The extension, on top of any of the agent guides.
+- [Outlook add-in](https://one.dataspacesecurity.com/docs/deploy/outlook/) (Run the product): The Outlook add-in.
+- [Google sign-in](https://one.dataspacesecurity.com/docs/deploy/google/) (Run the product): When the shared Google button is available.
+- [Remote connect](https://one.dataspacesecurity.com/docs/deploy/remote/) (Run the product): The per-user helper and the TURN relay.
+- [Proxies and PAC files](https://one.dataspacesecurity.com/docs/deploy/proxy/) (Run the product): Agents behind a fixed proxy, a PAC file or WPAD.
+- [Golden images and VDI](https://one.dataspacesecurity.com/docs/deploy/vdi/) (Run the product): One device per machine, for clones and VDI pools.
+- [Finding unmanaged machines](https://one.dataspacesecurity.com/docs/deploy/unmanaged/) (Run the product): Machines without the agent, from every source.
+- [Antivirus exclusions](https://one.dataspacesecurity.com/docs/deploy/av-exclusions/) (Run the product): Exclusion lists per OS for Defender, CrowdStrike, SentinelOne and others.
+- [Sentinel](https://one.dataspacesecurity.com/docs/deploy/sentinel/) (Run the product): Forwarding to Microsoft Sentinel.
+- [Installer signing](https://one.dataspacesecurity.com/docs/deploy/signing/) (Run the product): What is signed today, and what is not.
+- [What is not built](https://one.dataspacesecurity.com/docs/not-built/) (Run the product): The absences a plan should not assume.
+- [Overview](https://one.dataspacesecurity.com/docs/dss-patcher/) (DSS Patcher (offline)): Patch management for networks with no internet: the three programs, the layouts, where to start.
+- [Getting updates](https://one.dataspacesecurity.com/docs/dss-patcher/acquisition/) (DSS Patcher (offline)): What the downloader fetches, how it checks it, retry limits, signed bundles.
+- [Server and deployments](https://one.dataspacesecurity.com/docs/dss-patcher/server/) (DSS Patcher (offline)): Quarantine, approval, staged rollouts, install safety, rollback.
+- [Endpoints and the agent](https://one.dataspacesecurity.com/docs/dss-patcher/endpoints/) (DSS Patcher (offline)): Enrolling PCs (double-click setup or one line), inventory, how the agent installs.
+- [Verification, end to end](https://one.dataspacesecurity.com/docs/dss-patcher/verification/) (DSS Patcher (offline)): Every check an update passes, from the vendor to the PC's inventory.
+- [Upgrading DSS Patcher](https://one.dataspacesecurity.com/docs/dss-patcher/upgrades/) (DSS Patcher (offline)): Console upgrades with checks before and after; clocks and certificates that fix themselves.
+- [Antivirus and code signing](https://one.dataspacesecurity.com/docs/dss-patcher/antivirus/) (DSS Patcher (offline)): Why antivirus flags the agent, what to do, and the three ways to sign it.
+- [Security, audit and compliance](https://one.dataspacesecurity.com/docs/dss-patcher/security/) (DSS Patcher (offline)): Roles, sign-in, the audit chain, reports and alerts.
+- [Running the server](https://one.dataspacesecurity.com/docs/dss-patcher/operations/) (DSS Patcher (offline)): Install, certificates, backups, monitoring, the console.
+- [Release history](https://one.dataspacesecurity.com/docs/dss-patcher/releases/) (DSS Patcher (offline)): What changed in each release from 0.10.15 to 0.10.27.
+- [What is not built](https://one.dataspacesecurity.com/docs/dss-patcher/not-built/) (DSS Patcher (offline)): What DSS Patcher does not do yet, or has not yet run for real.
+- [The agent](https://one.dataspacesecurity.com/docs/agent/) (Reference): What the endpoint agent runs, per OS, and what is verified.
+- [Agent protocol](https://one.dataspacesecurity.com/docs/agent/protocol/) (Reference): The agent's wire contract: enrolment, events, commands, the ops document.
+- [Policy model](https://one.dataspacesecurity.com/docs/reference/policy-model/) (Reference): The policy schema, evaluation order and conflict resolution.
+- [Detection](https://one.dataspacesecurity.com/docs/reference/detection/) (Reference): How sensitive data is found and scored, and the accuracy gates.
+- [Kernel enforcement components](https://one.dataspacesecurity.com/docs/reference/enforcement-shims/) (Reference): The Windows minifilter and macOS extension: built in CI, awaiting signing.
+- [Linux enforcement](https://one.dataspacesecurity.com/docs/reference/enforcement-linux/) (Reference): How the Linux agent blocks through fanotify.
+- [Service levels](https://one.dataspacesecurity.com/docs/reference/slo/) (Reference): Availability, RPO, RTO, policy propagation and support response targets.
+- [Support](https://one.dataspacesecurity.com/docs/reference/support/) (Reference): How to get help, and support tiers.
+- [Reporting a vulnerability](https://one.dataspacesecurity.com/docs/reference/security/) (Reference): The disclosure process and response times.
+- [Runbooks](https://one.dataspacesecurity.com/docs/support/) (Support): Every runbook, by symptom and task.
+- [Sign-in and the code email](https://one.dataspacesecurity.com/docs/support/sign-in/) (Support): People cannot get into the console.
+- [A device stopped reporting](https://one.dataspacesecurity.com/docs/support/agent/) (Support): An enrolled device has gone quiet.
+- [A rollout is not moving](https://one.dataspacesecurity.com/docs/support/rollout/) (Support): A policy bundle is not reaching devices.
+- [SIEM forwarding](https://one.dataspacesecurity.com/docs/support/siem/) (Support): Events are not arriving at the SIEM.
+- [Backup and restore](https://one.dataspacesecurity.com/docs/support/backup/) (Support): Take a backup, and put a workspace back.
+- [Disaster recovery](https://one.dataspacesecurity.com/docs/support/disaster-recovery/) (Support): When the control plane itself is down.
+- [Point-in-time recovery](https://one.dataspacesecurity.com/docs/support/pitr/) (Support): Restore the database to a moment, from WAL archives.
+- [Upgrade and roll back](https://one.dataspacesecurity.com/docs/support/upgrade/) (Support): Upgrading a self-hosted deployment, with a backup first.
+- [Release approval](https://one.dataspacesecurity.com/docs/support/release-approval/) (Support): Two-person release and deploy approval.
+- [Restore drill](https://one.dataspacesecurity.com/docs/support/restore/) (Support): Prove a backup can be restored.
+- [DR drill](https://one.dataspacesecurity.com/docs/support/drill/) (Support): The disaster-recovery drill.
+- [Break glass](https://one.dataspacesecurity.com/docs/support/break-glass/) (Support): Temporary extra permission for someone already signed in.
+- [Patch key rotation](https://one.dataspacesecurity.com/docs/support/patch-keys/) (Support): Rotate the key that signs patch bundles.
+- [Platform operator](https://one.dataspacesecurity.com/docs/support/platform-operator/) (Support): How a platform operator signs in.
+- [Audit chain rollback](https://one.dataspacesecurity.com/docs/support/audit-rollback/) (Support): Rolling back past the audit v2 migration.
+- [Agent listener](https://one.dataspacesecurity.com/docs/support/agent-listener/) (Support): The agent listener and its health.
+<!-- docs:end -->
+
 ## Contact
 
 - info@dataspacesecurity.com
