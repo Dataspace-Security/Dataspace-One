@@ -269,6 +269,23 @@ export const SECTIONS: readonly NavSection[] = [
         requires: { product: "patcher" },
         locked: "Available with Patcher",
       },
+      {
+        // Infrastructure updates (pages/InfraUpdates.tsx): databases, web
+        // servers and middleware, microcode, hypervisors and network
+        // devices. Part of Patcher, gated the same way.
+        to: "/infrastructure/database",
+        label: "Infrastructure updates",
+        icon: Database,
+        also: [
+          "/infrastructure",
+          "/infrastructure/web",
+          "/infrastructure/microcode",
+          "/infrastructure/hypervisor",
+          "/infrastructure/network",
+        ],
+        requires: { product: "patcher" },
+        locked: "Available with Patcher",
+      },
       { to: "/devices/coverage", label: "Coverage", icon: Shield },
       { to: "/software", label: "Software", icon: Package },
       { to: "/vulnerabilities", label: "Vulnerabilities", icon: Shield },
