@@ -275,6 +275,9 @@ var tenantScopedTables = []string{
 	"stream_consumers", "stream_outbox",
 	// PRD Part D 20 (0580): EDR, hypervisor and Zabbix connections.
 	"tool_connections", "tool_assets", "edr_actions",
+	// PRD Part H P3 (0620): EPSS history, insight findings and remediation
+	// proposals.
+	"patch_cve_score_history", "insight_findings", "remediation_proposals",
 }
 
 func pgCode(err error) string {
