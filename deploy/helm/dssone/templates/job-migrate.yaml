@@ -26,7 +26,15 @@ spec:
         {{- include "dssone.selector" (dict "root" . "component" "migrate") | nindent 8 }}
     spec:
       restartPolicy: Never
-      {{- include "dssone.podDefaults" . | nindent 6 }}
+      # A pre-install hook runs before the chart's ServiceAccount exists, so
+      # the Job uses the namespace's default one, without its token.
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       containers:
         - name: migrate
           image: {{ include "dssone.image" . }}
