@@ -175,10 +175,16 @@ func TestPPPCProfileNamesTheInstalledAgent(t *testing.T) {
 		!(strings.Contains(p.PayloadDescription, "PLACEHOLDER") && strings.Contains(p.PayloadDescription, "REPLACE_WITH_TEAM_ID")) {
 		t.Error("the code requirement is a placeholder but the profile's description does not say so")
 	}
-	if !strings.Contains(req, `identifier "`+service.Label+`"`) {
-		t.Errorf("the code requirement does not name the signing identifier %s", service.Label)
+	// The code-signing identifier, which is not the launchd label: the label
+	// changed with the DSS One name, and the signing identity did not.
+	if !strings.Contains(req, `identifier "`+signingIdentifier+`"`) {
+		t.Errorf("the code requirement does not name the signing identifier %s", signingIdentifier)
 	}
 }
+
+// signingIdentifier is the identifier the PPPC profile's code requirement
+// names: the bundle identifier the macOS host app is signed with.
+const signingIdentifier = "com.dataspace.dlp.agent"
 
 func TestSystemExtensionProfileIsMarkedAsAPlaceholder(t *testing.T) {
 	p, ok := loadProfiles(t)["macos/profiles/dssone-agent-system-extension.mobileconfig"]

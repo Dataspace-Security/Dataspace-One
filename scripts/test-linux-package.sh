@@ -64,7 +64,7 @@ installed() {
 mode_of() { stat -c '%a' "$1"; }
 
 LOG=/var/log/dssone-agent-install.log
-UNIT=/usr/lib/systemd/system/DataspaceDLPAgent.service
+UNIT=/usr/lib/systemd/system/dssone-agent.service
 rm -f "$LOG" /etc/dssone/agent.env
 
 # --- 1. No env file: installs, enrols nothing, says how ---------------------
@@ -86,8 +86,8 @@ grep -qx 'RuntimeDirectory=dssone' "$UNIT" || fail "unit does not create /run/ds
 [ -x /usr/bin/dssone-remote-helper ] || fail "/usr/bin/dssone-remote-helper missing or not executable"
 [ "$(mode_of /usr/bin/dssone-remote-helper)" = 755 ] || fail "helper mode is $(mode_of /usr/bin/dssone-remote-helper)"
 grep -qx 'Exec=/usr/bin/dssone-remote-helper' /etc/xdg/autostart/dssone-remote-helper.desktop || fail "the autostart entry does not run the packaged helper"
-[ ! -e /etc/systemd/system/DataspaceDLPAgent.service ] || fail "the unit was registered without enrolment"
-[ ! -e /etc/systemd/system/multi-user.target.wants/DataspaceDLPAgent.service ] || fail "the unit was enabled without enrolment"
+[ ! -e /etc/systemd/system/dssone-agent.service ] || fail "the unit was registered without enrolment"
+[ ! -e /etc/systemd/system/multi-user.target.wants/dssone-agent.service ] || fail "the unit was enabled without enrolment"
 [ ! -e /etc/dssone/agent.env ] || fail "the package created /etc/dssone/agent.env"
 pass "binary, unit, example env file and the remote helper's autostart entry in place; unit not enabled"
 
@@ -105,7 +105,7 @@ if [ "${CHECK_UNIT:-}" = 1 ]; then
         dnf install -y -q systemd >/dev/null
     fi
     verify=$(systemd-analyze verify "$UNIT" 2>&1) || { echo "$verify"; fail "systemd-analyze verify rejected the unit"; }
-    if echo "$verify" | grep -i "DataspaceDLPAgent" | grep -vi "Failed to connect\|bus" | grep -q .; then
+    if echo "$verify" | grep -i "dssone-agent" | grep -vi "Failed to connect\|bus" | grep -q .; then
         echo "$verify"
         fail "systemd-analyze verify warned about the unit"
     fi

@@ -16,7 +16,7 @@ import (
 func def() Definition {
 	return Definition{
 		Executable: "/usr/local/bin/dssone-agent",
-		DataDir:    "/var/lib/dataspace-dlp",
+		DataDir:    "/var/lib/dssone",
 	}
 }
 
@@ -50,7 +50,7 @@ func TestTheServiceIsToldWhichDataDirectoryToUse(t *testing.T) {
 	var found bool
 	for i, a := range args {
 		if a == "-data-dir" && i+1 < len(args) {
-			found = args[i+1] == "/var/lib/dataspace-dlp"
+			found = args[i+1] == "/var/lib/dssone"
 		}
 	}
 	if !found {
@@ -171,7 +171,7 @@ func TestThePlistLogsSomewhereUnderTheDataDirectoryByDefault(t *testing.T) {
 	if err != nil {
 		t.Fatalf("plist: %v", err)
 	}
-	if !strings.Contains(plist, "/var/lib/dataspace-dlp/agent.log") {
+	if !strings.Contains(plist, "/var/lib/dssone/agent.log") {
 		t.Errorf("launchd captures nothing by default, so output would go nowhere:\n%s", plist)
 	}
 }
@@ -216,7 +216,7 @@ func TestSystemdLeavesOrdinaryPathsUnquoted(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unit: %v", err)
 	}
-	if !strings.Contains(unit, "ExecStart=/usr/local/bin/dssone-agent run -data-dir /var/lib/dataspace-dlp") {
+	if !strings.Contains(unit, "ExecStart=/usr/local/bin/dssone-agent run -data-dir /var/lib/dssone") {
 		t.Errorf("an ordinary path was quoted or reordered:\n%s", unit)
 	}
 }
@@ -230,7 +230,7 @@ func TestSystemdRestartsTheAgentAndConfinesIt(t *testing.T) {
 		"Restart=always",
 		"WantedBy=multi-user.target",
 		"ProtectSystem=strict",
-		"ReadWritePaths=/var/lib/dataspace-dlp",
+		"ReadWritePaths=/var/lib/dssone",
 		"RuntimeDirectory=dssone",
 		"RuntimeDirectoryMode=0755",
 	} {
@@ -264,14 +264,14 @@ func TestAHandInstalledAgentCanReplaceItsOwnBinary(t *testing.T) {
 		"/opt/dssone/dssone-agent":        "/opt/dssone",
 		"/opt/Dataspace One/dssone-agent": `"/opt/Dataspace One"`,
 	} {
-		unit, err := Definition{Executable: exe, DataDir: "/var/lib/dataspace-dlp"}.SystemdUnit()
+		unit, err := Definition{Executable: exe, DataDir: "/var/lib/dssone"}.SystemdUnit()
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !strings.Contains(unit, "ReadWritePaths="+dir+"\n") {
 			t.Errorf("%s: the install directory is not writable, so self-update fails:\n%s", exe, unit)
 		}
-		if !strings.Contains(unit, "ReadWritePaths=/var/lib/dataspace-dlp\n") {
+		if !strings.Contains(unit, "ReadWritePaths=/var/lib/dssone\n") {
 			t.Errorf("%s: lost the data directory:\n%s", exe, unit)
 		}
 	}
@@ -280,7 +280,7 @@ func TestAHandInstalledAgentCanReplaceItsOwnBinary(t *testing.T) {
 // A deb or rpm install is updated by its package manager: /usr/bin stays
 // read-only, and the unit is the packaged one exactly.
 func TestAPackagedAgentLeavesItsDirectoryReadOnly(t *testing.T) {
-	unit, err := Definition{Executable: "/usr/bin/dssone-agent", DataDir: "/var/lib/dataspace-dlp"}.SystemdUnit()
+	unit, err := Definition{Executable: "/usr/bin/dssone-agent", DataDir: "/var/lib/dssone"}.SystemdUnit()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,13 +307,13 @@ func TestReadWritePathsQuotesASpacedDirectory(t *testing.T) {
 // instance usually lacks and makes the unit fail to start on many
 // distributions.
 func TestAUserUnitStartsAtSignInWithoutSystemSandboxing(t *testing.T) {
-	d := Definition{Executable: "/home/a/.local/bin/dssone-agent", DataDir: "/home/a/.config/dataspace-dlp", User: true}
+	d := Definition{Executable: "/home/a/.local/bin/dssone-agent", DataDir: "/home/a/.config/dssone", User: true}
 	unit, err := d.SystemdUnit()
 	if err != nil {
 		t.Fatalf("unit: %v", err)
 	}
 	for _, want := range []string{"Restart=always", "WantedBy=default.target",
-		"ExecStart=/home/a/.local/bin/dssone-agent run -data-dir /home/a/.config/dataspace-dlp"} {
+		"ExecStart=/home/a/.local/bin/dssone-agent run -data-dir /home/a/.config/dssone"} {
 		if !strings.Contains(unit, want) {
 			t.Errorf("missing %q:\n%s", want, unit)
 		}
@@ -340,5 +340,29 @@ func TestAUserPlistIsTheSameDefinition(t *testing.T) {
 	}
 	if sys != user {
 		t.Errorf("the per-user plist differs from the daemon's:\n%s\n---\n%s", user, sys)
+	}
+}
+
+// The service names are what every runbook, the MSI, the packages and tamper
+// protection find the agent by. Pinned so that a rename is deliberate, and so
+// that the legacy names stay what released agents registered.
+func TestServiceNames(t *testing.T) {
+	for got, want := range map[string]string{
+		Name:        "DSSOneAgent",
+		DisplayName: "DSS One Agent",
+		UnitName:    "dssone-agent",
+		Label:       "com.dataspace.dssone.agent",
+		LegacyName:  "DataspaceDLPAgent",
+		LegacyLabel: "com.dataspace.dlp.agent",
+	} {
+		if got != want {
+			t.Errorf("got %q, want %q", got, want)
+		}
+	}
+	if Name == LegacyName || UnitName == LegacyName || Label == LegacyLabel {
+		t.Error("the new names must differ from the legacy ones, or an upgrade would remove the new service")
+	}
+	if !strings.HasPrefix(Description, DisplayName) {
+		t.Errorf("Description %q does not start with the display name", Description)
 	}
 }

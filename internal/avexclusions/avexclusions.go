@@ -37,7 +37,7 @@ import (
 // Version is the list's revision. Raise it whenever the content changes, so
 // an administrator comparing a copy they applied can tell it is out of date;
 // the golden test fails until it is raised with the content.
-const Version = 1
+const Version = 2
 
 // OS names, as Go spells them (and as the agent reports).
 const (
@@ -120,11 +120,8 @@ const (
 const (
 	winInstall = `C:\Program Files\Dataspace One`
 	winData    = `C:\ProgramData\DSSONE`
-	winLegacy  = `C:\ProgramData\Dataspace\DLP`
 	macData    = "/Library/Application Support/DSSONE"
-	macLegacy  = "/Library/Application Support/Dataspace/DLP"
 	linuxData  = "/var/lib/dssone"
-	linuxOld   = "/var/lib/dataspace-dlp"
 )
 
 func base(os string) List {
@@ -135,7 +132,6 @@ func base(os string) List {
 			Folders: []Item{
 				{winInstall, "The agent's programs (MSI and one-line installer). Self-update renames the running program aside here."},
 				{winData, "The agent's state: encrypted event spool, policy cache, quarantine vault, logs."},
-				{winLegacy, "The state folder of agents installed before it was renamed DSSONE; kept until the agent migrates it."},
 				{WinUserInstall, "Only for agents installed for one user without administrator rights (the one-line installer's per-user mode)."},
 			},
 			Binaries: []Item{
@@ -150,7 +146,7 @@ func base(os string) List {
 				{"dssone-session.exe", "Watches the clipboard in each person's session."},
 			},
 			Services: []Item{
-				{"DataspaceDLPAgent", "The agent's Windows service."},
+				{"DSSOneAgent", "The agent's Windows service (DSS One Agent)."},
 			},
 			Drivers: []Item{
 				{"dssonefilter", "The file-system minifilter (when installed)."},
@@ -161,7 +157,6 @@ func base(os string) List {
 			OS: MacOS,
 			Folders: []Item{
 				{macData, "The agent's state: encrypted event spool, policy cache, quarantine vault, logs."},
-				{macLegacy, "The state folder of agents installed before it was renamed DSSONE."},
 				{"/Applications/DSS ONE Shim.app", "The Endpoint Security system extension's host app (when installed)."},
 			},
 			Binaries: []Item{
@@ -173,7 +168,7 @@ func base(os string) List {
 				{"dssone-browser-host", "Passes browser uploads and pastes to the agent."},
 			},
 			Services: []Item{
-				{"com.dataspace.dlp.agent", "The agent's LaunchDaemon."},
+				{"com.dataspace.dssone.agent", "The agent's LaunchDaemon."},
 				{"com.dataspace.dssone.session", "The session helper's LaunchAgent."},
 			},
 			Drivers: []Item{
@@ -185,7 +180,6 @@ func base(os string) List {
 			OS: Linux,
 			Folders: []Item{
 				{linuxData, "The agent's state: encrypted event spool, policy cache, quarantine vault, logs."},
-				{linuxOld, "The state folder of agents installed before it was renamed."},
 				{"/etc/dssone", "The agent's enrolment settings (agent.env)."},
 			},
 			Binaries: []Item{
@@ -201,7 +195,7 @@ func base(os string) List {
 				{"dssone-remote-helper", "Shows the remote-session consent prompt and banner."},
 			},
 			Services: []Item{
-				{"DataspaceDLPAgent.service", "The agent's systemd unit."},
+				{"dssone-agent.service", "The agent's systemd unit."},
 			},
 		}
 	}

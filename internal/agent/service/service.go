@@ -36,18 +36,31 @@ import (
 	"github.com/dataspace-security/dssone/internal/agent/selfupdate"
 )
 
-// Name is the service identifier, and Label is what a person sees in Services
-// or `launchctl list`. Fixed rather than configurable: an operator's runbook and
-// every support article name them, and a customer who renamed the service would
-// be the only one who could find it.
+// Name is the Windows service identifier, UnitName the systemd unit's, and
+// Label the launchd job's; DisplayName is what a person sees in Services.
+// Fixed rather than configurable: an operator's runbook and every support
+// article name them, and a customer who renamed the service would be the only
+// one who could find it. Tamper protection (harden_windows.go), doctor and the
+// installers all find the service by these names.
 const (
-	Name  = "DataspaceDLPAgent"
-	Label = "com.dataspace.dlp.agent"
+	Name        = "DSSOneAgent"
+	DisplayName = "DSS One Agent"
+	UnitName    = "dssone-agent"
+	Label       = "com.dataspace.dssone.agent"
 	// Description is shown in the Windows services list. Written for the
 	// administrator who is deciding whether it is safe to stop.
-	Description = "Dataspace One endpoint agent. Watches for sensitive data " +
+	Description = "DSS One Agent. Watches for sensitive data " +
 		"leaving this device and reports to the control plane. Stopping it " +
 		"removes data-loss protection from this machine."
+)
+
+// LegacyName and LegacyLabel are what agents released before the DSS One
+// name registered as: the Windows service and systemd unit DataspaceDLPAgent,
+// the launchd job com.dataspace.dlp.agent. Install removes them (an upgrade
+// must not leave two agents on one machine), and nothing else uses them.
+const (
+	LegacyName  = "DataspaceDLPAgent"
+	LegacyLabel = "com.dataspace.dlp.agent"
 )
 
 // RuntimeDirectory is the systemd RuntimeDirectory= name, under /run. It must
@@ -177,7 +190,7 @@ func (d Definition) SystemdUnit() (string, error) {
 	// the swap writes dssone-agent.new and .prev beside it and renames, so
 	// under ProtectSystem=strict it fails without this. Not for a deb or rpm
 	// install in /usr/bin, which the package manager updates (and where the
-	// unit must stay exactly deploy/linux/DataspaceDLPAgent.service). The
+	// unit must stay exactly deploy/linux/dssone-agent.service). The
 	// agent is root either way; this widens what its sandbox lets it write
 	// by the one directory it was installed into by hand.
 	if dir := path.Dir(d.Executable); dir != d.DataDir && dir != "/" &&

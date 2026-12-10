@@ -45,7 +45,7 @@ belongs in it), so the scripts compute the digit with the algorithm in
 - Windows: elevated shell; `-MsiPath`; for channel tests `-UsbDrive` (physical host),
   `-SharePath`, `-WatchedDir`; a default printer.
 - macOS: sudo; `--agent` path to the `dssone-agent` binary; `--server`.
-- Linux: root; the agent installed as `DataspaceDLPAgent` in enforce mode with
+- Linux: root; the agent installed as `dssone-agent` in enforce mode with
   `CAP_SYS_ADMIN`; a real USB stick (`--usb-mount`) or NFS/CIFS mount (`--share-mount`). A
   loop device or tmpfs is not classified removable by the enforcer and is used only as a
   negative control.

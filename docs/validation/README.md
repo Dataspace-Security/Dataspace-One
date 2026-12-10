@@ -59,7 +59,7 @@ Linux fanotify enforcement and the two-phase patch install actually behave on re
   install, MsiInstaller 1033/1034/11707/11724 for MSI results).
 - Agent logs come from the agent's stderr / service log and from `dssone-agent status`.
   The data directory is `config.DefaultDataDir()`: `C:\ProgramData\DSSONE` on Windows,
-  the root user's config dir plus `dataspace-dlp` on macOS/Linux (fallback
+  the root user's config dir plus `dssone` on macOS/Linux (fallback
   `/var/lib/dssone`).
 - Never collect real personal data. Test content is synthetic only (see
   [scripts/README.md](scripts/README.md) for how the Aadhaar-style canary is generated).

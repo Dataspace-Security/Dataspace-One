@@ -21,7 +21,7 @@ const windows: AVExclusionList = {
     },
   ],
   processes: [{ path: "dssone-agent.exe", why: "agent" }],
-  services: [{ path: "DataspaceDLPAgent", why: "service" }],
+  services: [{ path: "DSSOneAgent", why: "service" }],
   vendors: [
     {
       id: "defender",

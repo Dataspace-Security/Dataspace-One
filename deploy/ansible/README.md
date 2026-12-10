@@ -52,7 +52,7 @@ Debian- nor RedHat-family.
    package's postinstall never fails the package (a failed postinst blocks
    every later `apt` run), so this check is the one that catches a host
    whose enrolment did not happen.
-6. Makes sure `DataspaceDLPAgent` is enabled and running, then deletes the
+6. Makes sure `dssone-agent` (the DSS One Agent unit) is enabled and running, then deletes the
    env file.
 
 ## Idempotence

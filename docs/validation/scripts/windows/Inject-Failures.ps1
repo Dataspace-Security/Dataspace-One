@@ -29,8 +29,8 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$ServiceName = 'DataspaceDLPAgent'
-$DataDir     = Join-Path $env:ProgramData 'Dataspace\DLP'
+$ServiceName = 'DSSOneAgent'
+$DataDir     = Join-Path $env:ProgramData 'DSSONE'
 $RuleName    = 'DSSONE-LAB-FI01-block-control-plane'
 $FillFile    = Join-Path $DataDir 'dssone-lab-fill.bin'
 $Stamp       = Get-Date -Format 'yyyyMMdd-HHmmss'

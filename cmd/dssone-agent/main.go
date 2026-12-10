@@ -55,13 +55,32 @@ func main() {
 	}
 
 	// The agent's folder is DSSONE (C:\ProgramData\DSSONE and the
-	// equivalents). An agent installed before keeps its state in the legacy
-	// folder until this moves it -- at install, upgrade or service start,
-	// whichever runs first with the rights to -- and a service registered
-	// then, which names the legacy folder, is pointed at the new one.
-	for from, to := range config.MigrateDataDirs() {
-		log.Info("moved the agent's folder", "from", from, "to", to)
+	// equivalents) and its service DSSOneAgent (dssone-agent on Linux). An
+	// agent installed before the rename has its state in the legacy folder
+	// until this moves it -- at install, upgrade or service start, whichever
+	// runs first with the rights to -- and a service registered then, which
+	// names the legacy folder, is pointed at the new one. After the move
+	// nothing reads the legacy folder (config/migrate.go).
+	//
+	// An install stops and deletes the old DataspaceDLPAgent service first:
+	// the old agent holds files in the folder, and Windows will not rename a
+	// folder with open files.
+	if os.Args[1] == "install" && !hasUserFlag(os.Args[2:]) {
+		if err := service.RemoveLegacy(); err != nil {
+			log.Warn("could not remove the previous agent service", "service", service.LegacyName, "err", err)
+		}
 	}
+	for _, m := range config.MigrateDataDirs() {
+		switch {
+		case m.Err == nil:
+			log.Info("moved the agent's folder to its DSS One name", "from", m.From, "to", m.To, "method", m.Method)
+		case errors.Is(m.Err, os.ErrPermission) && os.Args[1] != "run" && os.Args[1] != "install":
+			// A person's `status` or `doctor`: the service moves it.
+		default:
+			log.Warn("could not move the agent's folder to its DSS One name", "from", m.From, "to", m.To, "err", m.Err)
+		}
+	}
+	migrateEnrolMark(log)
 	os.Args = canonicalDataDirArgs(os.Args)
 
 	var err error
@@ -188,6 +207,18 @@ nothing. Enforcement arrives with the kernel filter in M2.
 // defaultDataDir delegates so that this binary and dssone-browser-host cannot
 // disagree about where the agent keeps its socket.
 func defaultDataDir() string { return config.DefaultDataDir() }
+
+// hasUserFlag reports -user among a command's arguments: a per-user install
+// has no system service of its own to replace.
+func hasUserFlag(args []string) bool {
+	for _, a := range args {
+		switch a {
+		case "-user", "--user", "-user=true", "--user=true":
+			return true
+		}
+	}
+	return false
+}
 
 // canonicalDataDirArgs maps a legacy folder given as -data-dir to the one
 // in use now.
@@ -378,6 +409,12 @@ func runAgent(args []string, log *slog.Logger) error {
 		return err
 	}
 	applyResourceBudget(log) // Part L / Rule 21
+	// The identity still in the legacy folder (the move above failed): run
+	// with none and the device would look unenrolled. Exit and say why; the
+	// service manager restarts the agent, which tries the move again.
+	if err := config.PendingMigration(*dataDir); err != nil {
+		return fmt.Errorf("run: %w", err)
+	}
 
 	// An explicit -config wins; otherwise use what enrollment wrote in the data
 	// directory. That is what lets a service definition be `dssone-agent run` with
@@ -703,6 +740,11 @@ func runInstall(args []string, log *slog.Logger) error {
 	absData, err := filepath.Abs(*dataDir)
 	if err != nil {
 		return fmt.Errorf("install: resolve %s: %w", *dataDir, err)
+	}
+	// Enrolling into the new folder while the identity is still in the
+	// legacy one would make this machine a second device.
+	if err := config.PendingMigration(absData); err != nil {
+		return fmt.Errorf("install: %w", err)
 	}
 
 	switch _, err := config.LoadIdentity(absData); {

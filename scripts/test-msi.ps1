@@ -36,8 +36,8 @@ $ErrorActionPreference = 'Stop'
 $Msi        = (Resolve-Path $Msi).Path
 $InstallDir = Join-Path $env:ProgramFiles 'Dataspace One'
 $AgentExe   = Join-Path $InstallDir 'dssone-agent.exe'
-$DataDir    = Join-Path $env:ProgramData 'Dataspace\DLP'
-$Service    = 'DataspaceDLPAgent'
+$DataDir    = Join-Path $env:ProgramData 'DSSONE'
+$Service    = 'DSSOneAgent'
 $BogusToken = 'dsdlp_ent_msitest_DO_NOT_LEAK_0123456789'
 $BogusProxy = 'http://msitest-user:DO_NOT_LEAK_proxy_pw@127.0.0.1:3128'
 $Logs       = Join-Path $env:RUNNER_TEMP 'msi-logs'
@@ -56,7 +56,7 @@ function Invoke-Msiexec([string[]]$Arguments, [string]$Log) {
 function Get-UninstallEntry {
     $roots = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*'
     Get-ItemProperty $roots -ErrorAction SilentlyContinue |
-        Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'Dataspace One Agent' }
+        Where-Object { $_.PSObject.Properties['DisplayName'] -and $_.DisplayName -eq 'DSS One Agent' }
 }
 
 # --- 1. Enrolment fails: 1603, rolled back, secrets kept out of the log ------
@@ -91,7 +91,7 @@ Write-Host "     service state: $($svc.State); command line: $($svc.PathName)"
 Pass 'installs, registers the service (automatic, LocalSystem) against the installed binary'
 
 $entry = Get-UninstallEntry
-if (-not $entry) { Fail 'no Uninstall entry named "Dataspace One Agent"' }
+if (-not $entry) { Fail 'no Uninstall entry named "DSS One Agent"' }
 Write-Host "     detection: Uninstall key $($entry.PSChildName), DisplayVersion $($entry.DisplayVersion)"
 Write-Host "     detection: service key HKLM:\SYSTEM\CurrentControlSet\Services\$Service exists: $(Test-Path "HKLM:\SYSTEM\CurrentControlSet\Services\$Service")"
 $status = & $AgentExe status

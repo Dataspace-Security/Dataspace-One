@@ -70,7 +70,7 @@
 	<key>PayloadIdentifier</key>
 	<string>com.dataspace.dlp.extension</string>
 	<key>PayloadOrganization</key>
-	<string>Dataspace</string>
+	<string>Dataspace Security</string>
 	<key>PayloadRemovalDisallowed</key>
 	<true/>
 	<key>PayloadScope</key>

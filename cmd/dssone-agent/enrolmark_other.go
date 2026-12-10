@@ -4,10 +4,12 @@ package main
 
 import "log/slog"
 
-// markEnrolled and clearEnrolled exist for the Windows installer's launch
-// condition; other platforms' packages read the identity file directly.
+// markEnrolled, clearEnrolled and migrateEnrolMark exist for the Windows
+// installer's launch condition; other platforms' packages read the identity
+// file directly.
 func markEnrolled(string, *slog.Logger) {}
 func clearEnrolled()                    {}
+func migrateEnrolMark(*slog.Logger)     {}
 
 // registerSessionHelper and unregisterSessionHelper: dssone-session is
 // Windows only.

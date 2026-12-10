@@ -1,5 +1,5 @@
 #!/bin/sh
-# Jamf Pro policy script: remove the Dataspace One agent.
+# Jamf Pro policy script: remove the DSS One Agent.
 #
 #   Parameter 4   "purge" to also delete the enrolled identity, so the Mac
 #                 enrols as a new device if the agent is ever reinstalled.

@@ -19,6 +19,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"github.com/dataspace-security/dssone/internal/agent/service"
 )
 
 type wxsProperty struct {
@@ -215,7 +217,10 @@ func TestMSIRegistersEncryptedFilesAndFindsAnEnrolledMachine(t *testing.T) {
 		`Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="DataspaceOneSession"`,
 		`<ComponentRef Id="SessionAtSignIn" />`,
 		`<ComponentRef Id="EncryptedFileType" />`,
-		`<RegistrySearch Id="AgentEnrolled" Root="HKLM" Key="SOFTWARE\Dataspace\DLP" Name="DeviceID"`,
+		`<RegistrySearch Id="AgentEnrolled" Root="HKLM" Key="SOFTWARE\DSSONE" Name="DeviceID"`,
+		// The fallback for a machine enrolled by an agent before the DSS One
+		// name, whose record the new agent has not moved yet.
+		`<RegistrySearch Id="AgentEnrolledLegacy" Root="HKLM" Key="SOFTWARE\Dataspace\DLP" Name="DeviceID"`,
 	} {
 		if !strings.Contains(src, want) {
 			t.Errorf("wxs lacks %s", want)
@@ -228,7 +233,52 @@ func TestMSIRegistersEncryptedFilesAndFindsAnEnrolledMachine(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(agent), "`SOFTWARE\\Dataspace\\DLP`") || !strings.Contains(string(agent), `"DeviceID"`) {
+	if !strings.Contains(string(agent), "enrolledKey       = `SOFTWARE\\DSSONE`") || !strings.Contains(string(agent), `"DeviceID"`) {
 		t.Error("the agent does not write the key and value the MSI searches for")
+	}
+	if !strings.Contains(string(agent), "legacyEnrolledKey = `SOFTWARE\\Dataspace\\DLP`") {
+		t.Error("the agent does not move the legacy enrolment record the MSI falls back to")
+	}
+}
+
+type wxsServiceControl struct {
+	ID     string `xml:"Id,attr"`
+	Name   string `xml:"Name,attr"`
+	Stop   string `xml:"Stop,attr"`
+	Remove string `xml:"Remove,attr"`
+	Wait   string `xml:"Wait,attr"`
+}
+
+// An upgrade stops the running agent under its DSS One name before the files
+// are replaced, and stops and deletes the service agents before the rename
+// registered, so the old agent never runs beside the new one. Both names
+// must be the ones the agent itself uses.
+func TestMSIStopsTheAgentAndRemovesTheLegacyService(t *testing.T) {
+	var doc struct {
+		Controls []wxsServiceControl `xml:"Product>Directory>Directory>Directory>Component>ServiceControl"`
+	}
+	raw, err := os.ReadFile("msi/dataspace-dlp-agent.wxs")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := xml.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]wxsServiceControl{}
+	for _, c := range doc.Controls {
+		byName[c.Name] = c
+	}
+	if c, ok := byName[service.Name]; !ok || c.Stop != "install" || c.Wait != "yes" {
+		t.Errorf("no ServiceControl stops %s on install: %+v", service.Name, c)
+	}
+	if c, ok := byName[service.LegacyName]; !ok || c.Stop != "both" || c.Remove != "install" || c.Wait != "yes" {
+		t.Errorf("no ServiceControl stops and removes the legacy %s on install: %+v", service.LegacyName, c)
+	}
+	src, err := os.ReadFile("../cmd/dssone-agent/service_windows.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), "const ServiceName = service.Name") {
+		t.Error("the Windows service handler does not register under service.Name")
 	}
 }

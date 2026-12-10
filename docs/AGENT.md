@@ -126,8 +126,8 @@ is not one.
 
 | OS | Rule that keeps the agent's path | Who else can use it (`control_path_scope`) |
 | --- | --- | --- |
-| Linux, nftables | `ip daddr <addr> tcp dport <port> socket cgroupv2 level 2 "system.slice/DataspaceDLPAgent.service" accept`; everything else to it falls to the chain's `policy drop` | nobody (`agent`) |
-| Linux, iptables | `-A DSSONE-ISO-OUT -d <addr> -p tcp --dport <port> -m cgroup --path system.slice/DataspaceDLPAgent.service -j ACCEPT`, then `-j DROP` | nobody (`agent`) |
+| Linux, nftables | `ip daddr <addr> tcp dport <port> socket cgroupv2 level 2 "system.slice/dssone-agent.service" accept`; everything else to it falls to the chain's `policy drop` | nobody (`agent`) |
+| Linux, iptables | `-A DSSONE-ISO-OUT -d <addr> -p tcp --dport <port> -m cgroup --path system.slice/dssone-agent.service -j ACCEPT`, then `-j DROP` | nobody (`agent`) |
 | Linux, no usable cgroup | the same rules with `meta skuid 0` / `-m owner --uid-owner 0` | every root process (`root`) |
 | macOS, pf | `pass out quick proto { tcp udp } from any to <addr> port <port> user 0`, then `block drop quick all` | every root process (`root`) |
 | Windows, WFP | in our own WFP sublayer (`ALE_AUTH_CONNECT_V4/V6`): permit `<addr>:<port>` tcp/udp for `ALE_APP_ID` = the agent's executable (hard permit), then block the same `<addr>:<port>` for everyone; the Windows Firewall block rules leave the address out | nobody (`agent`) |
@@ -447,7 +447,7 @@ the agent's default user.
 **Without administrator rights.** Run without elevation (or without `sudo`), the same scripts
 install for the signed-in user instead of refusing: the agent goes to
 `%LOCALAPPDATA%\Programs\Dataspace One` or `~/.local/bin`, keeps its state in
-`%LOCALAPPDATA%\Dataspace\DLP` or `~/.config/dataspace-dlp`, and runs `install -user`. That
+`%LOCALAPPDATA%\DSSONE` or `~/.config/dssone` (`~/Library/Application Support/DSSONE` on macOS), and runs `install -user`. That
 registers it for that user alone: a Run entry under `HKCU` on Windows (starting
 `dssone-agentw.exe`, the same agent built as a windowed program, so no console window opens at
 sign-in), a LaunchAgent on macOS, a systemd user unit on Linux. It runs only while the user is
@@ -491,11 +491,19 @@ wixl in Ubuntu 24.04 and a newer one. It has **not been installed on Windows**; 
 above. The macOS equivalent is the Unix script run as root, which is what Jamf and Intune for
 Mac do with a script; a `.pkg` that MDM accepts needs an Apple Developer ID signature.
 
-A system install keeps its state in a fixed system location: `%ProgramData%\Dataspace\DLP`,
+A system install keeps its state in a fixed system location: `%ProgramData%\DSSONE`,
 `/Library/Application Support/DSSONE` on macOS, `/var/lib/dssone` on Linux. Not
 under HOME, which `sudo` keeps on macOS: that put the root daemon's state in the very folder a
-per-user install uses. An agent installed before this keeps the directory it enrolled into, so
-it is not enrolled a second time. State lives under `%ProgramData%\Dataspace\DLP` for the service — not a user profile, because
+per-user install uses. An agent installed before the DSS One name kept its state in
+`%ProgramData%\Dataspace\DLP`, `/Library/Application Support/Dataspace/DLP` or
+`/var/lib/dataspace-dlp` (per user, `%LOCALAPPDATA%\Dataspace\DLP` or `~/.config/dataspace-dlp`)
+and ran as the `DataspaceDLPAgent` service (`com.dataspace.dlp.agent` on macOS). The upgrade
+stops and deletes that service, and the new agent moves the folder to its DSSONE name before it
+reads any state -- a rename, or across volumes a verified copy, keeping the folder's ACL or owner
+and mode -- so the device keeps its identity and is not enrolled a second time. The Windows
+enrolment record moves from `HKLM\SOFTWARE\Dataspace\DLP` to `HKLM\SOFTWARE\DSSONE` the same
+way. After that nothing reads the legacy locations (`internal/agent/config/migrate.go`). State
+lives under `%ProgramData%\DSSONE` for the service — not a user profile, because
 it must survive a profile being deleted, and its state must not be writable by the user it is
 watching.
 
