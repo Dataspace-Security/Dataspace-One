@@ -19,6 +19,7 @@ import { shouldOfferWelcome, welcomeOfferedKey } from "./lib/onboarding";
 import { PlanContext } from "./components/PlanNotice";
 import { RouteTransition } from "./components/RouteTransition";
 import { LicenseBanner } from "./components/LicenseBanner";
+import { CatalogueStaleBanner } from "./components/CatalogueStaleBanner";
 import { ManagedByBanner } from "./components/ManagedByBanner";
 import { EmergencyBanner } from "./components/EmergencyStop";
 import {
@@ -202,6 +203,7 @@ const ThreatModelPage = lazyPage(() => import("./pages/ThreatModel"), "ThreatMod
 const PartnerConsole = lazyPage(() => import("./pages/PartnerConsole"), "PartnerConsole");
 const MdmSettings = lazyPage(() => import("./pages/MdmSettings"), "MdmSettings");
 const ImagesSettings = lazyPage(() => import("./pages/ImagesSettings"), "ImagesSettings");
+const ContainersCloud = lazyPage(() => import("./pages/ContainersCloud"), "ContainersCloud");
 const CloudSettings = lazyPage(() => import("./pages/CloudSettings"), "CloudSettings");
 const LeaversSettings = lazyPage(() => import("./pages/LeaversSettings"), "LeaversSettings");
 const SecretsSettings = lazyPage(() => import("./pages/SecretsSettings"), "SecretsSettings");
@@ -538,6 +540,7 @@ function Shell({
             does not change between two clicks. */}
           <AccountBanner account={account} />
           <LicenseBanner />
+          <CatalogueStaleBanner />
           <EmergencyBanner onUnauthenticated={onSignedOut} />
           <ManagedByBanner partnerSession={!!session.partner} />
 
@@ -1059,6 +1062,10 @@ function Shell({
                         onUnauthenticated={onSignedOut}
                       />
                     }
+                  />
+                  <Route
+                    path="/settings/containers"
+                    element={<ContainersCloud onUnauthenticated={onSignedOut} />}
                   />
                   <Route
                     path="/settings/images"
