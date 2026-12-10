@@ -17,7 +17,9 @@ export function InstallHaltBar({
   isAdmin: boolean;
   onUnauthenticated?: () => void;
 }) {
-  const halt = useAsync(() => api.patchInstallHalt(), [], { onUnauthenticated });
+  const halt = useAsync(() => api.patchInstallHalt(), [], {
+    onUnauthenticated,
+  });
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string>();
@@ -37,7 +39,10 @@ export function InstallHaltBar({
       {current.halted ? (
         <p className="m-0">
           New patch installs are stopped. {who} halted them{" "}
-          <time dateTime={current.halted_at} title={absoluteTime(current.halted_at)}>
+          <time
+            dateTime={current.halted_at}
+            title={absoluteTime(current.halted_at)}
+          >
             {relativeTime(current.halted_at)}
           </time>
           {current.reason ? `: ${current.reason}` : ""}. An install already
@@ -71,13 +76,19 @@ export function InstallHaltBar({
       {asking ? (
         <div className="mt-2">
           <ConfirmReason
-            title={current.halted ? "Allow patch installs" : "Stop new patch installs"}
+            title={
+              current.halted
+                ? "Allow patch installs"
+                : "Stop new patch installs"
+            }
             body={
               current.halted
                 ? "New installs can start again. The reason goes to the audit log."
                 : "No new install starts. An install already running finishes or times out. Pausing one deployment stays a separate control. The reason goes to the audit log."
             }
-            confirmLabel={current.halted ? "Allow installs" : "Stop new installs"}
+            confirmLabel={
+              current.halted ? "Allow installs" : "Stop new installs"
+            }
             busy={busy}
             onCancel={() => setAsking(false)}
             onConfirm={(reason) => {
@@ -89,7 +100,11 @@ export function InstallHaltBar({
                   setAsking(false);
                 })
                 .catch((err: unknown) => {
-                  setFailure(err instanceof Error ? err.message : "Could not change the halt");
+                  setFailure(
+                    err instanceof Error
+                      ? err.message
+                      : "Could not change the halt",
+                  );
                 })
                 .finally(() => setBusy(false));
             }}

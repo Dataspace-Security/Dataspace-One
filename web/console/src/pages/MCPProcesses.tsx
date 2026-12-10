@@ -24,12 +24,16 @@ export function MCPProcesses({
     setError(undefined);
     setNote(undefined);
     try {
-      await api.saveMCPProcesses(list.map((n) => n.trim()).filter((n) => n !== ""));
+      await api.saveMCPProcesses(
+        list.map((n) => n.trim()).filter((n) => n !== ""),
+      );
       setNames(undefined);
       setNote("Saved.");
       current.reload();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "The list was not saved.");
+      setError(
+        err instanceof ApiError ? err.message : "The list was not saved.",
+      );
     } finally {
       setBusy(false);
     }
@@ -48,7 +52,9 @@ export function MCPProcesses({
           value={name}
           aria-label="Process name"
           disabled={!canEdit}
-          onChange={(e) => setNames(list.map((n, j) => (j === i ? e.target.value : n)))}
+          onChange={(e) =>
+            setNames(list.map((n, j) => (j === i ? e.target.value : n)))
+          }
         />
       ))}
       {canEdit ? (

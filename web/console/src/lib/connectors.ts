@@ -9,21 +9,12 @@ import type { PendingChange } from "./changeApprovals";
  */
 
 export type ConnectorKind =
-  | "m365"
-  | "google"
-  | "dropbox"
-  | "box"
-  | "postgres"
-  | "mysql"
-  | "sqlserver";
+  "m365" | "google" | "dropbox" | "box" | "postgres" | "mysql" | "sqlserver";
 
 export type Exposure = "" | "private" | "internal" | "external" | "public";
 
 export type ConnectorAction =
-  | "remove_public_link"
-  | "restrict_external"
-  | "apply_label"
-  | "notify_owner";
+  "remove_public_link" | "restrict_external" | "apply_label" | "notify_owner";
 
 export interface Connector {
   id: string;

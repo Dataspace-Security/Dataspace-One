@@ -37,7 +37,8 @@ export function splitInline(s: string): InlinePart[] {
   const re = /`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
   let last = 0;
   for (let m = re.exec(s); m; m = re.exec(s)) {
-    if (m.index > last) out.push({ kind: "text", text: s.slice(last, m.index) });
+    if (m.index > last)
+      out.push({ kind: "text", text: s.slice(last, m.index) });
     if (m[1] !== undefined) out.push({ kind: "code", text: m[1] });
     else if (m[2] !== undefined) out.push({ kind: "bold", text: m[2] });
     else {

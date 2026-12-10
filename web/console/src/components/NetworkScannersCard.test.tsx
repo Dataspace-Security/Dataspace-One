@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type NetworkScanners } from "../lib/api";
 import { NetworkScannersCard, sourceLabel } from "./NetworkScannersCard";
@@ -21,44 +27,65 @@ const base: NetworkScanners = {
 
 describe("NetworkScannersCard", () => {
   it("chooses a scanner device and shows its last scan", async () => {
-    const list = vi.spyOn(api, "networkScanners").mockResolvedValueOnce(base).mockResolvedValue({
-      ...base,
-      scanners: [
-        {
-          device_id: "d1",
-          hostname: "lab-01",
-          os: "linux",
-          last_scan: {
-            id: "s1",
+    const list = vi
+      .spyOn(api, "networkScanners")
+      .mockResolvedValueOnce(base)
+      .mockResolvedValue({
+        ...base,
+        scanners: [
+          {
             device_id: "d1",
-            started_at: "2026-12-09T10:00:00Z",
-            finished_at: "2026-12-09T10:12:00Z",
-            received_at: "2026-12-09T10:12:01Z",
-            subnets: ["10.0.0.0/24"],
-            probed: 253,
-            found: 9,
-            new_without_agent: 3,
-            icmp: true,
+            hostname: "lab-01",
+            os: "linux",
+            last_scan: {
+              id: "s1",
+              device_id: "d1",
+              started_at: "2026-12-09T10:00:00Z",
+              finished_at: "2026-12-09T10:12:00Z",
+              received_at: "2026-12-09T10:12:01Z",
+              subnets: ["10.0.0.0/24"],
+              probed: 253,
+              found: 9,
+              new_without_agent: 3,
+              icmp: true,
+            },
           },
-        },
-      ],
-    });
-    vi.spyOn(api, "devices").mockResolvedValue([{ ID: "d1", Hostname: "lab-01" } as never]);
-    const set = vi.spyOn(api, "setNetworkScanner").mockResolvedValue({ network_scanner: true });
+        ],
+      });
+    vi.spyOn(api, "devices").mockResolvedValue([
+      { ID: "d1", Hostname: "lab-01" } as never,
+    ]);
+    const set = vi
+      .spyOn(api, "setNetworkScanner")
+      .mockResolvedValue({ network_scanner: true });
     render(<NetworkScannersCard onUnauthenticated={() => {}} />);
     await screen.findByRole("option", { name: "lab-01" });
-    fireEvent.change(screen.getByLabelText("Device to scan from"), { target: { value: "d1" } });
-    fireEvent.click(screen.getByRole("button", { name: "Scan from this device" }));
+    fireEvent.change(screen.getByLabelText("Device to scan from"), {
+      target: { value: "d1" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Scan from this device" }),
+    );
     await waitFor(() => expect(set).toHaveBeenCalledWith("d1", true));
-    expect(await screen.findByText(/10\.0\.0\.0\/24: 253 addresses tried, 9 machines found, 3 new without the agent/)).toBeTruthy();
+    expect(
+      await screen.findByText(
+        /10\.0\.0\.0\/24: 253 addresses tried, 9 machines found, 3 new without the agent/,
+      ),
+    ).toBeTruthy();
     expect(list).toHaveBeenCalledTimes(2);
   });
 
   it("says when the workspace switch is off and hides designation without the permission", async () => {
-    vi.spyOn(api, "networkScanners").mockResolvedValue({ ...base, enabled: false, can_designate: false });
+    vi.spyOn(api, "networkScanners").mockResolvedValue({
+      ...base,
+      enabled: false,
+      can_designate: false,
+    });
     vi.spyOn(api, "devices").mockResolvedValue([]);
     render(<NetworkScannersCard onUnauthenticated={() => {}} />);
-    expect(await screen.findByText(/Scanning is off for this workspace/)).toBeTruthy();
+    expect(
+      await screen.findByText(/Scanning is off for this workspace/),
+    ).toBeTruthy();
     expect(screen.queryByLabelText("Device to scan from")).toBeNull();
     expect(screen.getByText(/network_scan\.manage/)).toBeTruthy();
   });

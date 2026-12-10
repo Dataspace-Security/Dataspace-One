@@ -225,7 +225,8 @@ const TILE_OVERLAYS: Record<string, TileOverlay> = {
     chipLoading: (f) => f.hold === undefined && f.holdLoading,
   },
   "/settings/policy-context": {
-    description: "Business hours, corporate network and sites for policy conditions",
+    description:
+      "Business hours, corporate network and sites for policy conditions",
     tone: "indigo",
     icon: Network,
   },

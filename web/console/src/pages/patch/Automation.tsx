@@ -216,7 +216,9 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
             Only patches that fix a known-exploited (KEV) CVE
           </label>
           <div className="field">
-            <label htmlFor="rule-vendors">Vendors (comma separated, empty for any)</label>
+            <label htmlFor="rule-vendors">
+              Vendors (comma separated, empty for any)
+            </label>
             <Input
               id="rule-vendors"
               value={(draft.vendors ?? []).join(", ")}
@@ -226,7 +228,9 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
             />
           </div>
           <div className="field">
-            <label htmlFor="rule-products">Products, as in the patch title (comma separated)</label>
+            <label htmlFor="rule-products">
+              Products, as in the patch title (comma separated)
+            </label>
             <Input
               id="rule-products"
               value={(draft.products ?? []).join(", ")}
@@ -241,7 +245,9 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
               <Input
                 id="rule-vmin"
                 value={draft.version_min ?? ""}
-                onChange={(e) => setDraft({ ...draft, version_min: e.target.value })}
+                onChange={(e) =>
+                  setDraft({ ...draft, version_min: e.target.value })
+                }
               />
             </div>
             <div className="field">
@@ -249,7 +255,9 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
               <Input
                 id="rule-vmax"
                 value={draft.version_max ?? ""}
-                onChange={(e) => setDraft({ ...draft, version_max: e.target.value })}
+                onChange={(e) =>
+                  setDraft({ ...draft, version_max: e.target.value })
+                }
               />
             </div>
           </div>
@@ -260,11 +268,18 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
               className="h-9 rounded-md border border-border bg-background px-2"
               value={draft.trigger ?? "arrival"}
               onChange={(e) =>
-                setDraft({ ...draft, trigger: e.target.value as "arrival" | "patch_tuesday" })
+                setDraft({
+                  ...draft,
+                  trigger: e.target.value as "arrival" | "patch_tuesday",
+                })
               }
             >
-              <option value="arrival">A set time after the patch arrives</option>
-              <option value="patch_tuesday">On Patch Tuesday (the second Tuesday), plus days</option>
+              <option value="arrival">
+                A set time after the patch arrives
+              </option>
+              <option value="patch_tuesday">
+                On Patch Tuesday (the second Tuesday), plus days
+              </option>
             </select>
           </div>
           {draft.trigger === "patch_tuesday" ? (
@@ -278,7 +293,10 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
                 max={27}
                 value={draft.patch_tuesday_offset_days ?? 0}
                 onChange={(e) =>
-                  setDraft({ ...draft, patch_tuesday_offset_days: Number(e.target.value) })
+                  setDraft({
+                    ...draft,
+                    patch_tuesday_offset_days: Number(e.target.value),
+                  })
                 }
               />
             </div>
@@ -607,11 +625,15 @@ function KEVCard({ onChanged }: { onChanged: () => void }) {
             patchLiveApi
               .fetchKEV()
               .then((res) => {
-                setNotice(`Fetched ${res.entries} known-exploited CVEs from CISA (catalogue ${res.catalog_version || "unversioned"}).`);
+                setNotice(
+                  `Fetched ${res.entries} known-exploited CVEs from CISA (catalogue ${res.catalog_version || "unversioned"}).`,
+                );
                 kev.reload();
                 onChanged();
               })
-              .catch((err) => setError(err instanceof Error ? err.message : "Fetch failed"))
+              .catch((err) =>
+                setError(err instanceof Error ? err.message : "Fetch failed"),
+              )
               .finally(() => setBusy(false));
           }}
         >

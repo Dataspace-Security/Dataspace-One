@@ -33,14 +33,18 @@ export function AIHostTiers({
     try {
       const out = await api.saveAIHostTiers(list);
       if (isPendingChange(out)) {
-        setNote(out.message ?? "Waiting for a second Owner or Admin to approve.");
+        setNote(
+          out.message ?? "Waiting for a second Owner or Admin to approve.",
+        );
         return;
       }
       setRows(undefined);
       setNote("Saved.");
       current.reload();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "The list was not saved.");
+      setError(
+        err instanceof ApiError ? err.message : "The list was not saved.",
+      );
     } finally {
       setBusy(false);
     }
@@ -60,7 +64,9 @@ export function AIHostTiers({
             aria-label="Host"
             disabled={!canEdit}
             onChange={(e) => {
-              const next = list.map((r, j) => (j === i ? { ...r, host: e.target.value } : r));
+              const next = list.map((r, j) =>
+                j === i ? { ...r, host: e.target.value } : r,
+              );
               setRows(next);
             }}
           />
@@ -70,7 +76,8 @@ export function AIHostTiers({
             aria-label="Tier"
             disabled={!canEdit}
             onChange={(e) => {
-              const tier: Row["tier"] = e.target.value === "enterprise" ? "enterprise" : "consumer";
+              const tier: Row["tier"] =
+                e.target.value === "enterprise" ? "enterprise" : "consumer";
               const next = list.map((r, j) => (j === i ? { ...r, tier } : r));
               setRows(next);
             }}
@@ -83,7 +90,10 @@ export function AIHostTiers({
       {canEdit ? (
         <div className="space-y-2">
           <p className="text-sm text-muted-foreground">
-            Read tiers from a host at /v1/ai-host-tiers. The token is used for this request only and is held encrypted if approval is required. This is not a vendor admin API. An empty read is refused, so it cannot clear the labels.
+            Read tiers from a host at /v1/ai-host-tiers. The token is used for
+            this request only and is held encrypted if approval is required.
+            This is not a vendor admin API. An empty read is refused, so it
+            cannot clear the labels.
           </p>
           <input
             className="h-9 w-full rounded-md border bg-transparent px-3"
@@ -110,11 +120,17 @@ export function AIHostTiers({
               setError(undefined);
               setNote(undefined);
               void api
-                .readAIHostTiers({ base_url: baseURL.trim(), token: token.trim() })
+                .readAIHostTiers({
+                  base_url: baseURL.trim(),
+                  token: token.trim(),
+                })
                 .then((out) => {
                   setToken("");
                   if (isPendingChange(out)) {
-                    setNote(out.message ?? "Waiting for a second Owner or Admin to approve.");
+                    setNote(
+                      out.message ??
+                        "Waiting for a second Owner or Admin to approve.",
+                    );
                     return;
                   }
                   setRows(undefined);
@@ -122,7 +138,9 @@ export function AIHostTiers({
                   current.reload();
                 })
                 .catch((err: unknown) => {
-                  setError(err instanceof ApiError ? err.message : "The read failed.");
+                  setError(
+                    err instanceof ApiError ? err.message : "The read failed.",
+                  );
                 })
                 .finally(() => setBusy(false));
             }}
@@ -168,25 +186,33 @@ export function AIHostTiers({
                   keep.reload();
                 })
                 .catch((err: unknown) => {
-                  setError(err instanceof ApiError ? err.message : "The setting was not saved.");
+                  setError(
+                    err instanceof ApiError
+                      ? err.message
+                      : "The setting was not saved.",
+                  );
                 })
                 .finally(() => setBusy(false));
             }}
           />
-          Keep the text of AI prompts and responses. People who can view evidence can read it. Text over 4 KB is not kept.
+          Keep the text of AI prompts and responses. People who can view
+          evidence can read it. Text over 4 KB is not kept.
         </label>
       ) : null}
       <div className="space-y-2">
         <h2 className="text-sm font-medium">Hosts already seen</h2>
         <p className="text-sm text-muted-foreground">
-          Destinations named on an AI prompt or response this workspace already recorded. A host the agent never saw is not listed.
+          Destinations named on an AI prompt or response this workspace already
+          recorded. A host the agent never saw is not listed.
         </p>
         {seen.error && !seen.data ? (
           <p className="text-sm text-muted-foreground">{seen.error}</p>
         ) : seen.loading && !seen.data ? (
           <p className="text-sm text-muted-foreground">Loading hosts…</p>
         ) : (seen.data?.hosts ?? []).length === 0 ? (
-          <p className="text-sm text-muted-foreground">No AI host has been recorded yet.</p>
+          <p className="text-sm text-muted-foreground">
+            No AI host has been recorded yet.
+          </p>
         ) : (
           <ul className="text-sm">
             {(seen.data?.hosts ?? []).map((row) => (

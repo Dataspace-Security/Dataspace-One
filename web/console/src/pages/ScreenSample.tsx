@@ -15,7 +15,13 @@ export function ScreenSample({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [result, setResult] = useState<
-    { label: string; counts: Record<string, number>; match_count: number; truncated: boolean } | undefined
+    | {
+        label: string;
+        counts: Record<string, number>;
+        match_count: number;
+        truncated: boolean;
+      }
+    | undefined
   >();
 
   const run = async () => {
@@ -26,7 +32,9 @@ export function ScreenSample({
       setResult(await api.screenSample(text));
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) onUnauthenticated();
-      setError(err instanceof ApiError ? err.message : "The sample was not screened.");
+      setError(
+        err instanceof ApiError ? err.message : "The sample was not screened.",
+      );
     } finally {
       setBusy(false);
     }
@@ -48,7 +56,11 @@ export function ScreenSample({
         onChange={(e) => setText(e.target.value)}
       />
       {canEdit ? (
-        <Button type="button" disabled={busy || text.trim() === ""} onClick={() => void run()}>
+        <Button
+          type="button"
+          disabled={busy || text.trim() === ""}
+          onClick={() => void run()}
+        >
           Screen
         </Button>
       ) : null}
@@ -58,7 +70,9 @@ export function ScreenSample({
           <p>Label: {result.label}</p>
           <p>
             {result.match_count} match{result.match_count === 1 ? "" : "es"}
-            {result.truncated ? ". The sample was cut at the inspection cap." : "."}
+            {result.truncated
+              ? ". The sample was cut at the inspection cap."
+              : "."}
           </p>
           {counts.length > 0 ? (
             <ul>

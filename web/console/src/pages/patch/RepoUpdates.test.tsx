@@ -57,13 +57,11 @@ describe("RepoUpdatesPanel", () => {
     vi.spyOn(patchLiveApi, "repoUpdates").mockResolvedValue({
       updates: [apt, wu],
     });
-    const create = vi
-      .spyOn(patchLiveApi, "createNative")
-      .mockResolvedValue({
-        package_id: "native-x",
-        title: "KB5048667 from Windows Update",
-        state: "quarantined",
-      });
+    const create = vi.spyOn(patchLiveApi, "createNative").mockResolvedValue({
+      package_id: "native-x",
+      title: "KB5048667 from Windows Update",
+      state: "quarantined",
+    });
     render(<RepoUpdatesPanel onUnauthenticated={() => {}} canIntake />);
     fireEvent.click(
       await screen.findByRole("button", {
@@ -83,13 +81,11 @@ describe("RepoUpdatesPanel", () => {
 
   it("adds a snap pinned to a revision from the form", async () => {
     vi.spyOn(patchLiveApi, "repoUpdates").mockResolvedValue({ updates: [] });
-    const create = vi
-      .spyOn(patchLiveApi, "createNative")
-      .mockResolvedValue({
-        package_id: "native-y",
-        title: "snap firefox revision 4650",
-        state: "quarantined",
-      });
+    const create = vi.spyOn(patchLiveApi, "createNative").mockResolvedValue({
+      package_id: "native-y",
+      title: "snap firefox revision 4650",
+      state: "quarantined",
+    });
     render(<RepoUpdatesPanel onUnauthenticated={() => {}} canIntake />);
     fireEvent.change(await screen.findByLabelText("Package"), {
       target: { value: "firefox" },

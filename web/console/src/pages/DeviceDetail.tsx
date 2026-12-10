@@ -332,8 +332,7 @@ export function DeviceDetail({
   // The destructive action waiting on a reason; one at a time, as on the
   // Devices page.
   const [pending, setPending] = useState<
-    | { kind: "retire" | "revoke" | "remove-agent"; body: string }
-    | undefined
+    { kind: "retire" | "revoke" | "remove-agent"; body: string } | undefined
   >();
 
   const device = detail.data?.device;
@@ -1092,7 +1091,11 @@ function DeviceHero({
   quarantined: boolean;
   protection?: Awaited<ReturnType<typeof coverageApi.deviceProtection>>;
   facts?: Awaited<ReturnType<typeof fleetApi.deviceFacts>>;
-  checkins: { seen_at: string; agent_version: string; bundle_version: number }[];
+  checkins: {
+    seen_at: string;
+    agent_version: string;
+    bundle_version: number;
+  }[];
   mdmLine: string;
   actions: ReactNode;
 }) {
@@ -2288,8 +2291,8 @@ function IncidentsTab({
     incidents && !incidents.forbidden
       ? [...incidents.value].sort(
           (a, b) =>
-            Number(!incidentIsOpen(a.status)) - Number(!incidentIsOpen(b.status)) ||
-            b.risk_score - a.risk_score,
+            Number(!incidentIsOpen(a.status)) -
+              Number(!incidentIsOpen(b.status)) || b.risk_score - a.risk_score,
         )
       : undefined;
   return (
@@ -2394,118 +2397,125 @@ function PatchesTab({
           <>
             {p.next_window ? (
               <p className="border-b border-border px-4 py-2 text-sm text-muted-foreground">
-                {p.next_window.open ? "Maintenance window " : "Next maintenance window "}
+                {p.next_window.open
+                  ? "Maintenance window "
+                  : "Next maintenance window "}
                 <time dateTime={p.next_window.at}>{p.next_window.label}</time>.
-                A non-emergency install waits for it. An emergency approval
-                can start one outside it, and that approval is recorded.
+                A non-emergency install waits for it. An emergency approval can
+                start one outside it, and that approval is recorded.
               </p>
             ) : null}
             {p.missing_patches.length + p.excepted_patches.length === 0 ? (
-          p.state === "compliant" ? (
-            <EmptyState
-              title="Fully patched."
-              hint="No approved patch is missing on this device."
-            />
-          ) : (
-            // No list of missing patches is not proof of none: without a
-            // fresh inventory the server cannot confirm either way.
-            <EmptyState title="Not confirmed." hint={p.reason || undefined} />
-          )
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] border-collapse">
-              <thead>
-                <tr>
-                  <th scope="col" className={TH}>
-                    Patch
-                  </th>
-                  <th scope="col" className={TH}>
-                    Severity
-                  </th>
-                  <th scope="col" className={TH}>
-                    Status
-                  </th>
-                  <th scope="col" className={TH}>
-                    Released
-                  </th>
-                  {onInstall ? (
-                    <th scope="col" className={TH}>
-                      <span className="sr-only">Action</span>
-                    </th>
-                  ) : null}
-                </tr>
-              </thead>
-              <tbody>
-                {[
-                  ...p.missing_patches.map((x) => ({ x, excepted: false })),
-                  ...p.excepted_patches.map((x) => ({ x, excepted: true })),
-                ].map(({ x, excepted }) => (
-                  <tr key={x.package_id} className="hover:bg-muted/50">
-                    <td className={TD}>
-                      <div className="font-medium">{x.title}</div>
-                      <div className="text-xs text-muted-foreground">
-                        {[
-                          x.kev.length > 0 ? "Known exploited" : "",
-                          x.kb,
-                          x.cves.slice(0, 2).join(", "),
-                        ]
-                          .filter(Boolean)
-                          .join(" · ")}
-                      </div>
-                    </td>
-                    <td className={TD}>
-                      <StatusChip
-                        tone={statusToneOf(severityTone(x.severity))}
-                        variant="tint"
-                      >
-                        {severityLabel(x.severity || "unrated")}
-                      </StatusChip>
-                    </td>
-                    <td className={TD}>
-                      {excepted ? (
-                        <StatusChip tone="info">
-                          Compensating control
-                        </StatusChip>
-                      ) : (
-                        <StatusChip tone="warning">Missing</StatusChip>
-                      )}
-                    </td>
-                    <td
-                      className={cn(
-                        TD,
-                        "text-xs whitespace-nowrap text-muted-foreground",
-                      )}
-                      title={absoluteTime(x.release_date)}
-                    >
-                      {x.release_date ? relativeTime(x.release_date) : "—"}
-                    </td>
-                    {onInstall ? (
-                      <td className={cn(TD, "text-right")}>
-                        {excepted ? null : (
-                          <InfoTooltip text="Installs it on this device: now, if the device already holds it for an approved deployment; otherwise a deployment for this device alone that waits for approval.">
-                            <Button
-                              type="button"
-                              size="sm"
-                              intent={x.kev.length > 0 ? undefined : "neutral"}
-                              onClick={() =>
-                                onInstall({
-                                  package_id: x.package_id,
-                                  title: x.title,
-                                  kev: x.kev.length > 0,
-                                })
-                              }
-                            >
-                              {x.kev.length > 0 ? "Install now" : "Install"}
-                            </Button>
-                          </InfoTooltip>
-                        )}
-                      </td>
-                    ) : null}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+              p.state === "compliant" ? (
+                <EmptyState
+                  title="Fully patched."
+                  hint="No approved patch is missing on this device."
+                />
+              ) : (
+                // No list of missing patches is not proof of none: without a
+                // fresh inventory the server cannot confirm either way.
+                <EmptyState
+                  title="Not confirmed."
+                  hint={p.reason || undefined}
+                />
+              )
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[640px] border-collapse">
+                  <thead>
+                    <tr>
+                      <th scope="col" className={TH}>
+                        Patch
+                      </th>
+                      <th scope="col" className={TH}>
+                        Severity
+                      </th>
+                      <th scope="col" className={TH}>
+                        Status
+                      </th>
+                      <th scope="col" className={TH}>
+                        Released
+                      </th>
+                      {onInstall ? (
+                        <th scope="col" className={TH}>
+                          <span className="sr-only">Action</span>
+                        </th>
+                      ) : null}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {[
+                      ...p.missing_patches.map((x) => ({ x, excepted: false })),
+                      ...p.excepted_patches.map((x) => ({ x, excepted: true })),
+                    ].map(({ x, excepted }) => (
+                      <tr key={x.package_id} className="hover:bg-muted/50">
+                        <td className={TD}>
+                          <div className="font-medium">{x.title}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {[
+                              x.kev.length > 0 ? "Known exploited" : "",
+                              x.kb,
+                              x.cves.slice(0, 2).join(", "),
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </div>
+                        </td>
+                        <td className={TD}>
+                          <StatusChip
+                            tone={statusToneOf(severityTone(x.severity))}
+                            variant="tint"
+                          >
+                            {severityLabel(x.severity || "unrated")}
+                          </StatusChip>
+                        </td>
+                        <td className={TD}>
+                          {excepted ? (
+                            <StatusChip tone="info">
+                              Compensating control
+                            </StatusChip>
+                          ) : (
+                            <StatusChip tone="warning">Missing</StatusChip>
+                          )}
+                        </td>
+                        <td
+                          className={cn(
+                            TD,
+                            "text-xs whitespace-nowrap text-muted-foreground",
+                          )}
+                          title={absoluteTime(x.release_date)}
+                        >
+                          {x.release_date ? relativeTime(x.release_date) : "—"}
+                        </td>
+                        {onInstall ? (
+                          <td className={cn(TD, "text-right")}>
+                            {excepted ? null : (
+                              <InfoTooltip text="Installs it on this device: now, if the device already holds it for an approved deployment; otherwise a deployment for this device alone that waits for approval.">
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  intent={
+                                    x.kev.length > 0 ? undefined : "neutral"
+                                  }
+                                  onClick={() =>
+                                    onInstall({
+                                      package_id: x.package_id,
+                                      title: x.title,
+                                      kev: x.kev.length > 0,
+                                    })
+                                  }
+                                >
+                                  {x.kev.length > 0 ? "Install now" : "Install"}
+                                </Button>
+                              </InfoTooltip>
+                            )}
+                          </td>
+                        ) : null}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             )}
           </>
         )}

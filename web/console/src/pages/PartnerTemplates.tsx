@@ -4,7 +4,10 @@ import { useAsync } from "../lib/useAsync";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
 
-const FIELDS: Record<"policies" | "playbooks", { field: TemplateField; label: string }[]> = {
+const FIELDS: Record<
+  "policies" | "playbooks",
+  { field: TemplateField; label: string }[]
+> = {
   policies: [
     { field: "stage", label: "Stage (simulate, notify, enforce)" },
     { field: "enabled", label: "On or off" },
@@ -30,7 +33,9 @@ export function PartnerTemplates({
   canEdit: boolean;
   onUnauthenticated: () => void;
 }) {
-  const list = useAsync(() => api.partnerTemplates(), [], { onUnauthenticated });
+  const list = useAsync(() => api.partnerTemplates(), [], {
+    onUnauthenticated,
+  });
   const [error, setError] = useState<string | undefined>();
   const [note, setNote] = useState<string | undefined>();
   const [name, setName] = useState("");
@@ -65,7 +70,11 @@ export function PartnerTemplates({
           "That file is not JSON. For policies, use the file Policies → Export writes; for playbooks, a dssone.playbooks/v1 file.",
         );
       }
-      const out = await api.publishTemplateVersion(id, { document, overridable, notes });
+      const out = await api.publishTemplateVersion(id, {
+        document,
+        overridable,
+        notes,
+      });
       setPublishing(undefined);
       setFile(undefined);
       setNotes("");
@@ -77,8 +86,8 @@ export function PartnerTemplates({
     <section className="space-y-3">
       <h2 className="text-base font-semibold">Policy templates</h2>
       <p className="text-sm text-muted-foreground">
-        Policies you publish for your customers to adopt. Each customer decides whether to adopt a
-        version, and may change only the fields you allow.
+        Policies you publish for your customers to adopt. Each customer decides
+        whether to adopt a version, and may change only the fields you allow.
       </p>
       {error && <Notice>{error}</Notice>}
       {note && <Notice tone="success">{note}</Notice>}
@@ -100,14 +109,23 @@ export function PartnerTemplates({
                   <div>
                     {t.name}{" "}
                     <span className="text-xs text-muted-foreground">
-                      ({t.kind === "playbooks" ? "response playbooks" : "policies"})
+                      (
+                      {t.kind === "playbooks"
+                        ? "response playbooks"
+                        : "policies"}
+                      )
                     </span>
                   </div>
                   {t.description && (
-                    <div className="text-xs text-muted-foreground">{t.description}</div>
+                    <div className="text-xs text-muted-foreground">
+                      {t.description}
+                    </div>
                   )}
                   {publishing === t.id && (
-                    <div className="mt-2 space-y-2 rounded border p-2" aria-label={`Publish ${t.name}`}>
+                    <div
+                      className="mt-2 space-y-2 rounded border p-2"
+                      aria-label={`Publish ${t.name}`}
+                    >
                       <input
                         type="file"
                         accept=".json,application/json"
@@ -116,8 +134,13 @@ export function PartnerTemplates({
                       />
                       <fieldset className="space-y-1">
                         <legend className="text-xs">Customers may set</legend>
-                        {FIELDS[t.kind === "playbooks" ? "playbooks" : "policies"].map((f) => (
-                          <label key={f.field} className="flex items-center gap-2">
+                        {FIELDS[
+                          t.kind === "playbooks" ? "playbooks" : "policies"
+                        ].map((f) => (
+                          <label
+                            key={f.field}
+                            className="flex items-center gap-2"
+                          >
                             <input
                               type="checkbox"
                               checked={overridable.includes(f.field)}
@@ -144,7 +167,11 @@ export function PartnerTemplates({
                         <Button size="sm" onClick={() => void publish(t.id)}>
                           Publish version {t.latest_version + 1}
                         </Button>
-                        <Button size="sm" variant="ghost" onClick={() => setPublishing(undefined)}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setPublishing(undefined)}
+                        >
                           Cancel
                         </Button>
                       </div>
@@ -155,7 +182,11 @@ export function PartnerTemplates({
                 <td className="text-right">{t.adoptions}</td>
                 {canEdit && (
                   <td className="space-x-2 text-right">
-                    <Button size="sm" variant="outline" onClick={() => setPublishing(t.id)}>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setPublishing(t.id)}
+                    >
                       Publish a version
                     </Button>
                     <Button
@@ -182,7 +213,13 @@ export function PartnerTemplates({
 
       {canEdit && (
         <div className="flex flex-wrap items-end gap-2 text-sm">
-          <select aria-label="Template kind" value={kind} onChange={(e) => setKind(e.target.value as "policies" | "playbooks")}>
+          <select
+            aria-label="Template kind"
+            value={kind}
+            onChange={(e) =>
+              setKind(e.target.value as "policies" | "playbooks")
+            }
+          >
             <option value="policies">Policies</option>
             <option value="playbooks">Response playbooks</option>
           </select>
@@ -205,7 +242,11 @@ export function PartnerTemplates({
             disabled={!name.trim()}
             onClick={() =>
               void run(async () => {
-                await api.createPartnerTemplate({ name: name.trim(), description: description.trim(), kind });
+                await api.createPartnerTemplate({
+                  name: name.trim(),
+                  description: description.trim(),
+                  kind,
+                });
                 setName("");
                 setDescription("");
               }, "Template created. Publish its first version to offer it.")

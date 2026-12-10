@@ -1,6 +1,11 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { api, ApiError, type AppRuleAction, type AppRuleMatch } from "../lib/api";
+import {
+  api,
+  ApiError,
+  type AppRuleAction,
+  type AppRuleMatch,
+} from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
@@ -31,7 +36,8 @@ const METHOD_LABEL: Record<string, string> = {
   none: "Nothing stopped",
 };
 
-type Tab = "rules" | "learning" | "admins" | "launches" | "devices" | "software";
+type Tab =
+  "rules" | "learning" | "admins" | "launches" | "devices" | "software";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "rules", label: "Rules" },
@@ -48,18 +54,29 @@ const TABS: { id: Tab; label: string }[] = [
  * an allow list, with a learning phase first. The switch, the mode, the
  * list kind and the Windows native policy are under Security controls.
  */
-export function AppControl({ canEdit, onUnauthenticated }: { canEdit: boolean; onUnauthenticated: () => void }) {
+export function AppControl({
+  canEdit,
+  onUnauthenticated,
+}: {
+  canEdit: boolean;
+  onUnauthenticated: () => void;
+}) {
   const [tab, setTab] = useState<Tab>("rules");
   return (
     <section className="space-y-3">
       <h1 className="text-lg font-semibold">App control</h1>
       <p className="text-sm text-muted-foreground">
-        Decide which programs may run. Turn it on and choose the mode (learning, audit, enforce), a block list or
-        an allow list, and the Windows native policy under{" "}
-        <Link className="underline" to="/settings/security">Security controls</Link>. Linux stops a program before it
-        runs. Windows and macOS have no pre-launch hook from this agent: a disallowed program starts and is
-        terminated within about a second, so it may already have done something. On Windows an AppLocker or WDAC
-        policy generated from these rules can also stop programs before they run, for the rules it can express.
+        Decide which programs may run. Turn it on and choose the mode (learning,
+        audit, enforce), a block list or an allow list, and the Windows native
+        policy under{" "}
+        <Link className="underline" to="/settings/security">
+          Security controls
+        </Link>
+        . Linux stops a program before it runs. Windows and macOS have no
+        pre-launch hook from this agent: a disallowed program starts and is
+        terminated within about a second, so it may already have done something.
+        On Windows an AppLocker or WDAC policy generated from these rules can
+        also stop programs before they run, for the rules it can express.
       </p>
       <div role="tablist" className="flex flex-wrap gap-1 border-b text-sm">
         {TABS.map((t) => (
@@ -74,10 +91,16 @@ export function AppControl({ canEdit, onUnauthenticated }: { canEdit: boolean; o
           </button>
         ))}
       </div>
-      {tab === "rules" && <Rules canEdit={canEdit} onUnauthenticated={onUnauthenticated} />}
-      {tab === "learning" && <Learning canEdit={canEdit} onUnauthenticated={onUnauthenticated} />}
+      {tab === "rules" && (
+        <Rules canEdit={canEdit} onUnauthenticated={onUnauthenticated} />
+      )}
+      {tab === "learning" && (
+        <Learning canEdit={canEdit} onUnauthenticated={onUnauthenticated} />
+      )}
       {tab === "admins" && <Admins onUnauthenticated={onUnauthenticated} />}
-      {tab === "launches" && <Launches canEdit={canEdit} onUnauthenticated={onUnauthenticated} />}
+      {tab === "launches" && (
+        <Launches canEdit={canEdit} onUnauthenticated={onUnauthenticated} />
+      )}
       {tab === "devices" && <Devices onUnauthenticated={onUnauthenticated} />}
       {tab === "software" && <Software onUnauthenticated={onUnauthenticated} />}
     </section>
@@ -111,13 +134,16 @@ function Rules({ canEdit, onUnauthenticated }: Props) {
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground">
-        A block rule stops what it matches. An allow rule only matters on an allow list, where everything not
-        allowed is stopped except the operating system's own programs. Each start of a stopped program appears in
-        Events under the app launch channel.
+        A block rule stops what it matches. An allow rule only matters on an
+        allow list, where everything not allowed is stopped except the operating
+        system's own programs. Each start of a stopped program appears in Events
+        under the app launch channel.
       </p>
       {error && <Notice>{error}</Notice>}
       {list.error && <Notice>{list.error}</Notice>}
-      {list.data && rules.length === 0 && <p className="text-sm text-muted-foreground">No applications listed.</p>}
+      {list.data && rules.length === 0 && (
+        <p className="text-sm text-muted-foreground">No applications listed.</p>
+      )}
       {rules.length > 0 && (
         <table className="w-full text-sm">
           <thead>
@@ -140,7 +166,11 @@ function Rules({ canEdit, onUnauthenticated }: Props) {
                 <td>{r.created_by}</td>
                 {canEdit && (
                   <td className="text-right">
-                    <Button size="sm" variant="ghost" onClick={() => void run(() => api.deleteAppRule(r.id))}>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void run(() => api.deleteAppRule(r.id))}
+                    >
                       Remove
                     </Button>
                   </td>
@@ -152,11 +182,19 @@ function Rules({ canEdit, onUnauthenticated }: Props) {
       )}
       {canEdit && (
         <div className="flex flex-wrap items-end gap-2 text-sm">
-          <select aria-label="Action" value={action} onChange={(e) => setAction(e.target.value as AppRuleAction)}>
+          <select
+            aria-label="Action"
+            value={action}
+            onChange={(e) => setAction(e.target.value as AppRuleAction)}
+          >
             <option value="block">Block</option>
             <option value="allow">Allow</option>
           </select>
-          <select aria-label="Match by" value={match} onChange={(e) => setMatch(e.target.value as AppRuleMatch)}>
+          <select
+            aria-label="Match by"
+            value={match}
+            onChange={(e) => setMatch(e.target.value as AppRuleMatch)}
+          >
             {(Object.keys(MATCH_LABEL) as AppRuleMatch[]).map((m) => (
               <option key={m} value={m}>
                 {MATCH_LABEL[m]}
@@ -182,7 +220,12 @@ function Rules({ canEdit, onUnauthenticated }: Props) {
             disabled={!value.trim()}
             onClick={() =>
               void run(async () => {
-                await api.addAppRule({ match, value: value.trim(), note: note.trim(), action });
+                await api.addAppRule({
+                  match,
+                  value: value.trim(),
+                  note: note.trim(),
+                  action,
+                });
                 setValue("");
                 setNote("");
               })
@@ -201,17 +244,22 @@ function Learning({ canEdit, onUnauthenticated }: Props) {
   const { error, run } = useRun(data.reload);
   const apps = data.data?.apps ?? [];
   const allow = (match: AppRuleMatch, value: string) =>
-    run(() => api.addAppRule({ match, value, note: "From learning", action: "allow" }));
+    run(() =>
+      api.addAppRule({ match, value, note: "From learning", action: "allow" }),
+    );
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground">
-        While the mode is learning, every program that runs is recorded here and nothing is stopped. Allow what
-        belongs, by publisher where it has one, then switch to audit to see what the allow list would stop, then to
+        While the mode is learning, every program that runs is recorded here and
+        nothing is stopped. Allow what belongs, by publisher where it has one,
+        then switch to audit to see what the allow list would stop, then to
         enforce.
       </p>
       {error && <Notice>{error}</Notice>}
       {data.error && <Notice>{data.error}</Notice>}
-      {data.data && apps.length === 0 && <p className="text-sm text-muted-foreground">Nothing learned yet.</p>}
+      {data.data && apps.length === 0 && (
+        <p className="text-sm text-muted-foreground">Nothing learned yet.</p>
+      )}
       {apps.length > 0 && (
         <table className="w-full text-sm">
           <thead>
@@ -235,12 +283,20 @@ function Learning({ canEdit, onUnauthenticated }: Props) {
                 {canEdit && (
                   <td className="space-x-1 text-right whitespace-nowrap">
                     {!a.covered && a.publisher && (
-                      <Button size="sm" variant="ghost" onClick={() => void allow("publisher", a.publisher!)}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void allow("publisher", a.publisher!)}
+                      >
                         Allow publisher
                       </Button>
                     )}
                     {!a.covered && a.sha256 && (
-                      <Button size="sm" variant="ghost" onClick={() => void allow("sha256", a.sha256!)}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void allow("sha256", a.sha256!)}
+                      >
                         Allow this file
                       </Button>
                     )}
@@ -262,13 +318,16 @@ function Admins({ onUnauthenticated }: { onUnauthenticated: () => void }) {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground">
-        Members of each device's administrator groups (Administrators on Windows, admin on macOS, sudo, wheel and
-        admin on Linux), and every change since a device first reported. Accounts that get administration from a
-        directory group are shown as that group.
+        Members of each device's administrator groups (Administrators on
+        Windows, admin on macOS, sudo, wheel and admin on Linux), and every
+        change since a device first reported. Accounts that get administration
+        from a directory group are shown as that group.
       </p>
       {data.error && <Notice>{data.error}</Notice>}
       <h2 className="font-medium">Recent changes</h2>
-      {data.data && changes.length === 0 && <p className="text-sm text-muted-foreground">No changes seen.</p>}
+      {data.data && changes.length === 0 && (
+        <p className="text-sm text-muted-foreground">No changes seen.</p>
+      )}
       {changes.length > 0 && (
         <table className="w-full text-sm">
           <thead>
@@ -294,7 +353,9 @@ function Admins({ onUnauthenticated }: { onUnauthenticated: () => void }) {
         </table>
       )}
       <h2 className="font-medium">Administrators now</h2>
-      {data.data && devices.length === 0 && <p className="text-sm text-muted-foreground">No device has reported.</p>}
+      {data.data && devices.length === 0 && (
+        <p className="text-sm text-muted-foreground">No device has reported.</p>
+      )}
       {devices.length > 0 && (
         <table className="w-full text-sm">
           <thead>
@@ -307,7 +368,10 @@ function Admins({ onUnauthenticated }: { onUnauthenticated: () => void }) {
             {devices.map((d) => (
               <tr key={d.device_id} className="border-t">
                 <td>{d.hostname}</td>
-                <td>{(d.admins ?? []).map((a) => a.account).join(", ") || "None besides the built-in account"}</td>
+                <td>
+                  {(d.admins ?? []).map((a) => a.account).join(", ") ||
+                    "None besides the built-in account"}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -319,7 +383,9 @@ function Admins({ onUnauthenticated }: { onUnauthenticated: () => void }) {
 
 function Launches({ canEdit, onUnauthenticated }: Props) {
   const [kind, setKind] = useState<"privileged" | "portable">("portable");
-  const data = useAsync(() => api.appLaunches(kind), [kind], { onUnauthenticated });
+  const data = useAsync(() => api.appLaunches(kind), [kind], {
+    onUnauthenticated,
+  });
   const { error, run } = useRun(data.reload);
   const [notice, setNotice] = useState<string>();
   const rows = data.data?.launches ?? [];
@@ -327,17 +393,27 @@ function Launches({ canEdit, onUnauthenticated }: Props) {
     <div className="space-y-2">
       <div className="flex gap-2 text-sm">
         <label>
-          <input type="radio" checked={kind === "portable"} onChange={() => setKind("portable")} /> Portable (Downloads,
-          temporary folders, removable media)
+          <input
+            type="radio"
+            checked={kind === "portable"}
+            onChange={() => setKind("portable")}
+          />{" "}
+          Portable (Downloads, temporary folders, removable media)
         </label>
         <label>
-          <input type="radio" checked={kind === "privileged"} onChange={() => setKind("privileged")} /> Privileged
-          (sudo, su, elevated on Windows)
+          <input
+            type="radio"
+            checked={kind === "privileged"}
+            onChange={() => setKind("privileged")}
+          />{" "}
+          Privileged (sudo, su, elevated on Windows)
         </label>
       </div>
       {(error || data.error) && <Notice>{error ?? data.error}</Notice>}
       {notice && <Notice>{notice}</Notice>}
-      {data.data && rows.length === 0 && <p className="text-sm text-muted-foreground">None seen.</p>}
+      {data.data && rows.length === 0 && (
+        <p className="text-sm text-muted-foreground">None seen.</p>
+      )}
       {rows.length > 0 && (
         <table className="w-full text-sm">
           <thead>
@@ -352,7 +428,10 @@ function Launches({ canEdit, onUnauthenticated }: Props) {
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={r.device_id + r.path + (r.user ?? "")} className="border-t">
+              <tr
+                key={r.device_id + r.path + (r.user ?? "")}
+                className="border-t"
+              >
                 <td>{r.hostname}</td>
                 <td className="font-mono text-xs break-all">{r.path}</td>
                 <td>{r.user}</td>
@@ -366,10 +445,19 @@ function Launches({ canEdit, onUnauthenticated }: Props) {
                         variant="ghost"
                         onClick={() =>
                           void run(async () => {
-                            const reason = window.prompt("Why may this program run on this device for a day?");
+                            const reason = window.prompt(
+                              "Why may this program run on this device for a day?",
+                            );
                             if (!reason) return;
-                            await api.authorizeApp({ device_id: r.device_id, sha256: r.sha256, duration: "1d", reason });
-                            setNotice(`Allowed on ${r.hostname} for a day; the device picks it up within two minutes.`);
+                            await api.authorizeApp({
+                              device_id: r.device_id,
+                              sha256: r.sha256,
+                              duration: "1d",
+                              reason,
+                            });
+                            setNotice(
+                              `Allowed on ${r.hostname} for a day; the device picks it up within two minutes.`,
+                            );
                           })
                         }
                       >
@@ -388,16 +476,20 @@ function Launches({ canEdit, onUnauthenticated }: Props) {
 }
 
 function Devices({ onUnauthenticated }: { onUnauthenticated: () => void }) {
-  const data = useAsync(() => api.appControlStatus(), [], { onUnauthenticated });
+  const data = useAsync(() => api.appControlStatus(), [], {
+    onUnauthenticated,
+  });
   const rows = data.data?.devices ?? [];
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground">
-        How each device acts on the list, as it last reported. Only "Stopped before it runs" prevents a program from
-        running at all.
+        How each device acts on the list, as it last reported. Only "Stopped
+        before it runs" prevents a program from running at all.
       </p>
       {data.error && <Notice>{data.error}</Notice>}
-      {data.data && rows.length === 0 && <p className="text-sm text-muted-foreground">No device has reported.</p>}
+      {data.data && rows.length === 0 && (
+        <p className="text-sm text-muted-foreground">No device has reported.</p>
+      )}
       {rows.length > 0 && (
         <table className="w-full text-sm">
           <thead>
@@ -414,9 +506,13 @@ function Devices({ onUnauthenticated }: { onUnauthenticated: () => void }) {
                 <td>{d.hostname}</td>
                 <td title={d.detail}>{METHOD_LABEL[d.method] ?? d.method}</td>
                 <td title={d.native?.detail}>
-                  {d.native ? `${d.native.kind.toUpperCase()} ${d.native.mode}: ${d.native.state.replace("_", " ")}` : "None"}
+                  {d.native
+                    ? `${d.native.kind.toUpperCase()} ${d.native.mode}: ${d.native.state.replace("_", " ")}`
+                    : "None"}
                 </td>
-                <td className="text-xs">{(d.native?.not_expressed ?? []).join("; ")}</td>
+                <td className="text-xs">
+                  {(d.native?.not_expressed ?? []).join("; ")}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -428,20 +524,33 @@ function Devices({ onUnauthenticated }: { onUnauthenticated: () => void }) {
 
 function Software({ onUnauthenticated }: { onUnauthenticated: () => void }) {
   const [approvedOnly, setApprovedOnly] = useState(false);
-  const data = useAsync(() => api.unauthorizedSoftware(approvedOnly), [approvedOnly], { onUnauthenticated });
+  const data = useAsync(
+    () => api.unauthorizedSoftware(approvedOnly),
+    [approvedOnly],
+    { onUnauthenticated },
+  );
   const rows = data.data?.software ?? [];
   return (
     <div className="space-y-2">
       <p className="text-sm text-muted-foreground">
-        Installed software compared with the software catalogue's approved and blocked apps (Devices, Software).
-        Reporting only: nothing is uninstalled.
+        Installed software compared with the software catalogue's approved and
+        blocked apps (Devices, Software). Reporting only: nothing is
+        uninstalled.
       </p>
       <label className="text-sm">
-        <input type="checkbox" checked={approvedOnly} onChange={(e) => setApprovedOnly(e.target.checked)} /> Also show
-        everything not approved
+        <input
+          type="checkbox"
+          checked={approvedOnly}
+          onChange={(e) => setApprovedOnly(e.target.checked)}
+        />{" "}
+        Also show everything not approved
       </label>
       {data.error && <Notice>{data.error}</Notice>}
-      {data.data && rows.length === 0 && <p className="text-sm text-muted-foreground">Nothing unauthorized found.</p>}
+      {data.data && rows.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          Nothing unauthorized found.
+        </p>
+      )}
       {rows.length > 0 && (
         <table className="w-full text-sm">
           <thead>

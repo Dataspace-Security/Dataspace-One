@@ -1408,7 +1408,10 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
         </section>
       </PageTabsContent>
       <PageTabsContent value="operations" className="min-w-0">
-        <PatchOperations session={session} onUnauthenticated={onUnauthenticated} />
+        <PatchOperations
+          session={session}
+          onUnauthenticated={onUnauthenticated}
+        />
       </PageTabsContent>
       <PageTabsContent value="reports" className="min-w-0">
         <ReportsPanel session={session} onUnauthenticated={onUnauthenticated} />

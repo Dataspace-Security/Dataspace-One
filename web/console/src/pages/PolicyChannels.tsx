@@ -75,9 +75,9 @@ export function PolicyChannels({
     <div className="flex flex-col gap-3">
       <p className="m-0 text-[13px] text-foreground-secondary">
         What the enabled policies do on each channel today, at their stage: a
-        policy still in Simulate counts as Record. The last column is what
-        the endpoint can carry out on each system, from the same table the
-        policy editor reads before save. It does not add enforcement.
+        policy still in Simulate counts as Record. The last column is what the
+        endpoint can carry out on each system, from the same table the policy
+        editor reads before save. It does not add enforcement.
       </p>
       {!any ? (
         <div className="rounded-lg border border-border bg-card shadow-sm">
@@ -245,7 +245,11 @@ export function PolicyChannels({
   );
 }
 
-function PrintersSeen({ onUnauthenticated }: { onUnauthenticated: () => void }) {
+function PrintersSeen({
+  onUnauthenticated,
+}: {
+  onUnauthenticated: () => void;
+}) {
   const seen = useAsync(() => api.printersSeen(), [], { onUnauthenticated });
   const rows = seen.data?.printers ?? [];
   const stamped = seen.data?.stamped === true;
@@ -263,11 +267,17 @@ function PrintersSeen({ onUnauthenticated }: { onUnauthenticated: () => void }) 
         print jobs.
       </p>
       {seen.error && !seen.data ? (
-        <p className="m-0 text-[13px] text-foreground-secondary">{seen.error}</p>
+        <p className="m-0 text-[13px] text-foreground-secondary">
+          {seen.error}
+        </p>
       ) : seen.loading && !seen.data ? (
-        <p className="m-0 text-[13px] text-foreground-secondary">Loading printers…</p>
+        <p className="m-0 text-[13px] text-foreground-secondary">
+          Loading printers…
+        </p>
       ) : rows.length === 0 ? (
-        <p className="m-0 text-[13px] text-foreground-secondary">No printer has been recorded.</p>
+        <p className="m-0 text-[13px] text-foreground-secondary">
+          No printer has been recorded.
+        </p>
       ) : (
         <ul className="m-0 list-none p-0 text-[13px]">
           {rows.map((row) => (

@@ -47,7 +47,9 @@ describe("the email-code tab", () => {
       signup: false,
     });
     mocked.requestOTP.mockResolvedValue({ sent: true });
-    mocked.verifyOTP.mockResolvedValue({ email: "aadesh@dataspacesecurity.com" });
+    mocked.verifyOTP.mockResolvedValue({
+      email: "aadesh@dataspacesecurity.com",
+    });
     // No workspace verified the address's domain: the person's own account
     // decides, by email.
     vi.mocked(discoverMethods).mockImplementation(async (email: string) => ({
@@ -122,16 +124,25 @@ describe("the email-code tab", () => {
     await emailFirst("aadesh@dataspacesecurity.com");
     const codeField = await screen.findByLabelText("6-digit code");
 
-    expect(mocked.requestOTP).toHaveBeenCalledWith("", "aadesh@dataspacesecurity.com");
+    expect(mocked.requestOTP).toHaveBeenCalledWith(
+      "",
+      "aadesh@dataspacesecurity.com",
+    );
     expect(screen.queryByLabelText("Organisation")).toBeNull();
     const note = screen.getByText(/a sign-in code is on its way/);
-    expect(note.textContent).toContain("If aadesh@dataspacesecurity.com has a DSS ONE account");
+    expect(note.textContent).toContain(
+      "If aadesh@dataspacesecurity.com has a DSS ONE account",
+    );
     expect(note.textContent).not.toMatch(/a sign-in code was sent/);
 
     fireEvent.change(codeField, { target: { value: "123456" } });
     fireEvent.submit(codeField.closest("form")!);
     await waitFor(() =>
-      expect(mocked.verifyOTP).toHaveBeenCalledWith("", "aadesh@dataspacesecurity.com", "123456"),
+      expect(mocked.verifyOTP).toHaveBeenCalledWith(
+        "",
+        "aadesh@dataspacesecurity.com",
+        "123456",
+      ),
     );
   });
 });

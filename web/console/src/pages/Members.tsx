@@ -361,7 +361,11 @@ export function Members({
       id: "auth",
       label: "Sign-in method",
       counts: countBy(authOf, ["sso", "email_code", "partner", "invited"]),
-      valueLabels: { ...AUTH_LABEL, partner: "Through partner", invited: "Not signed in yet" },
+      valueLabels: {
+        ...AUTH_LABEL,
+        partner: "Through partner",
+        invited: "Not signed in yet",
+      },
       appliedValues: authF,
       onToggle: toggle(setAuthF),
       onClear: () => setAuthF([]),
@@ -1570,7 +1574,11 @@ function AuthCell({
       ) : (
         <Mail className="size-4" aria-hidden="true" />
       )}
-      {row.auth === "sso" ? "SSO" : row.auth === "partner" ? "Through partner" : "Email code"}
+      {row.auth === "sso"
+        ? "SSO"
+        : row.auth === "partner"
+          ? "Through partner"
+          : "Email code"}
       {twoStep ? (
         <span
           title={twoStep.detail}

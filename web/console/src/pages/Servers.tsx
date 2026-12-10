@@ -1,7 +1,12 @@
 import { useState } from "react";
 import { ApiError } from "../lib/api";
 import { scriptsApi } from "../lib/scripts";
-import { serversApi, type Cluster, type HealthCheck, type RollingRun } from "../lib/servers";
+import {
+  serversApi,
+  type Cluster,
+  type HealthCheck,
+  type RollingRun,
+} from "../lib/servers";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
@@ -46,16 +51,23 @@ type Tab = "servers" | "clusters" | "dependencies" | "runs";
  * Servers (0572): devices tagged server, clusters, dependencies and
  * rolling patch runs.
  */
-export function Servers({ canEdit, onUnauthenticated }: { canEdit: boolean; onUnauthenticated: () => void }) {
+export function Servers({
+  canEdit,
+  onUnauthenticated,
+}: {
+  canEdit: boolean;
+  onUnauthenticated: () => void;
+}) {
   const [tab, setTab] = useState<Tab>("clusters");
   return (
     <section className="space-y-3">
       <h1 className="text-lg font-semibold">Servers</h1>
       <p className="text-sm text-muted-foreground">
-        Devices tagged server (Devices, Remote). Group them into clusters to patch one member at a time with a
-        minimum left in service: each member is drained by its cluster's hook script, updated, checked (services,
-        ports, processes, a local URL, a database) and returned to service before the next. Servers that others
-        depend on are patched first.
+        Devices tagged server (Devices, Remote). Group them into clusters to
+        patch one member at a time with a minimum left in service: each member
+        is drained by its cluster's hook script, updated, checked (services,
+        ports, processes, a local URL, a database) and returned to service
+        before the next. Servers that others depend on are patched first.
       </p>
       <div role="tablist" className="flex gap-1 border-b text-sm">
         {(
@@ -78,9 +90,15 @@ export function Servers({ canEdit, onUnauthenticated }: { canEdit: boolean; onUn
         ))}
       </div>
       {tab === "servers" && <Inventory onUnauthenticated={onUnauthenticated} />}
-      {tab === "clusters" && <Clusters canEdit={canEdit} onUnauthenticated={onUnauthenticated} />}
-      {tab === "dependencies" && <Dependencies canEdit={canEdit} onUnauthenticated={onUnauthenticated} />}
-      {tab === "runs" && <Runs canEdit={canEdit} onUnauthenticated={onUnauthenticated} />}
+      {tab === "clusters" && (
+        <Clusters canEdit={canEdit} onUnauthenticated={onUnauthenticated} />
+      )}
+      {tab === "dependencies" && (
+        <Dependencies canEdit={canEdit} onUnauthenticated={onUnauthenticated} />
+      )}
+      {tab === "runs" && (
+        <Runs canEdit={canEdit} onUnauthenticated={onUnauthenticated} />
+      )}
     </section>
   );
 }
@@ -97,7 +115,11 @@ function Inventory({ onUnauthenticated }: { onUnauthenticated: () => void }) {
   return (
     <div>
       {data.error && <Notice>{data.error}</Notice>}
-      {data.data && rows.length === 0 && <p className="text-sm text-muted-foreground">No device is tagged server.</p>}
+      {data.data && rows.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          No device is tagged server.
+        </p>
+      )}
       {rows.length > 0 && (
         <table className="w-full text-sm">
           <thead>
@@ -129,14 +151,18 @@ function Inventory({ onUnauthenticated }: { onUnauthenticated: () => void }) {
 }
 
 function Clusters({ canEdit, onUnauthenticated }: Props) {
-  const clusters = useAsync(() => serversApi.clusters(), [], { onUnauthenticated });
+  const clusters = useAsync(() => serversApi.clusters(), [], {
+    onUnauthenticated,
+  });
   const [editing, setEditing] = useState<Cluster | "new" | undefined>();
   const [error, setError] = useState<string>();
   const list = clusters.data?.clusters ?? [];
   return (
     <div className="space-y-2">
       {(error || clusters.error) && <Notice>{error ?? clusters.error}</Notice>}
-      {clusters.data && list.length === 0 && <p className="text-sm text-muted-foreground">No clusters yet.</p>}
+      {clusters.data && list.length === 0 && (
+        <p className="text-sm text-muted-foreground">No clusters yet.</p>
+      )}
       {list.map((c) => (
         <div key={c.id} className="rounded border p-2 text-sm">
           <div className="flex items-center justify-between">
@@ -150,7 +176,12 @@ function Clusters({ canEdit, onUnauthenticated }: Props) {
                   size="sm"
                   variant="ghost"
                   onClick={async () => {
-                    if (!window.confirm(`Delete cluster ${c.name}? Its rolling runs are deleted too.`)) return;
+                    if (
+                      !window.confirm(
+                        `Delete cluster ${c.name}? Its rolling runs are deleted too.`,
+                      )
+                    )
+                      return;
                     try {
                       await serversApi.deleteCluster(c.id);
                       clusters.reload();
@@ -165,12 +196,17 @@ function Clusters({ canEdit, onUnauthenticated }: Props) {
             )}
           </div>
           <div>
-            Members in order: {c.members.map((m) => m.hostname).join(", ") || "none"}. At least {c.min_healthy} kept
-            in service.
+            Members in order:{" "}
+            {c.members.map((m) => m.hostname).join(", ") || "none"}. At least{" "}
+            {c.min_healthy} kept in service.
           </div>
           <div className="text-xs text-muted-foreground">
-            Checks: {c.health_checks.map((h) => `${CHECK_LABEL[h.type] ?? h.type} ${h.name}`).join("; ") || "none"}.
-            Hooks: {c.pre_hook_script_id ? "drain" : "no drain"}, {c.post_hook_script_id ? "undrain" : "no undrain"}.
+            Checks:{" "}
+            {c.health_checks
+              .map((h) => `${CHECK_LABEL[h.type] ?? h.type} ${h.name}`)
+              .join("; ") || "none"}
+            . Hooks: {c.pre_hook_script_id ? "drain" : "no drain"},{" "}
+            {c.post_hook_script_id ? "undrain" : "no undrain"}.
           </div>
         </div>
       ))}
@@ -205,16 +241,26 @@ function ClusterEditor({
   onCancel: () => void;
   onUnauthenticated: () => void;
 }) {
-  const servers = useAsync(() => serversApi.servers(), [], { onUnauthenticated });
-  const scripts = useAsync(() => scriptsApi.library(), [], { onUnauthenticated });
+  const servers = useAsync(() => serversApi.servers(), [], {
+    onUnauthenticated,
+  });
+  const scripts = useAsync(() => scriptsApi.library(), [], {
+    onUnauthenticated,
+  });
   const [name, setName] = useState(cluster?.name ?? "");
-  const [members, setMembers] = useState<string[]>(cluster?.members.map((m) => m.device_id) ?? []);
+  const [members, setMembers] = useState<string[]>(
+    cluster?.members.map((m) => m.device_id) ?? [],
+  );
   const [minHealthy, setMinHealthy] = useState(cluster?.min_healthy ?? 1);
-  const [checks, setChecks] = useState<HealthCheck[]>(cluster?.health_checks ?? []);
+  const [checks, setChecks] = useState<HealthCheck[]>(
+    cluster?.health_checks ?? [],
+  );
   const [pre, setPre] = useState(cluster?.pre_hook_script_id ?? "");
   const [post, setPost] = useState(cluster?.post_hook_script_id ?? "");
   const [error, setError] = useState<string>();
-  const hookScripts = (scripts.data?.scripts ?? []).filter((s) => s.current.tier !== "high");
+  const hookScripts = (scripts.data?.scripts ?? []).filter(
+    (s) => s.current.tier !== "high",
+  );
   return (
     <div className="space-y-2 rounded border p-3 text-sm">
       {error && <Notice>{error}</Notice>}
@@ -226,14 +272,20 @@ function ClusterEditor({
         onChange={(e) => setName(e.target.value)}
       />
       <fieldset>
-        <legend>Members (patched in this order, after their dependencies)</legend>
+        <legend>
+          Members (patched in this order, after their dependencies)
+        </legend>
         {(servers.data?.servers ?? []).map((s) => (
           <label key={s.device_id} className="mr-3">
             <input
               type="checkbox"
               checked={members.includes(s.device_id)}
               onChange={(e) =>
-                setMembers(e.target.checked ? [...members, s.device_id] : members.filter((m) => m !== s.device_id))
+                setMembers(
+                  e.target.checked
+                    ? [...members, s.device_id]
+                    : members.filter((m) => m !== s.device_id),
+                )
               }
             />{" "}
             {s.hostname}
@@ -260,7 +312,13 @@ function ClusterEditor({
               aria-label={`Check ${i + 1} type`}
               value={c.type}
               onChange={(e) =>
-                setChecks(checks.map((x, j) => (j === i ? { ...x, type: e.target.value as HealthCheck["type"] } : x)))
+                setChecks(
+                  checks.map((x, j) =>
+                    j === i
+                      ? { ...x, type: e.target.value as HealthCheck["type"] }
+                      : x,
+                  ),
+                )
               }
             >
               {(Object.keys(CHECK_LABEL) as HealthCheck["type"][]).map((t) => (
@@ -274,20 +332,37 @@ function ClusterEditor({
               className="rounded border px-2 py-1"
               placeholder={CHECK_HINT[c.type]}
               value={c.name}
-              onChange={(e) => setChecks(checks.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))}
+              onChange={(e) =>
+                setChecks(
+                  checks.map((x, j) =>
+                    j === i ? { ...x, name: e.target.value } : x,
+                  ),
+                )
+              }
             />
-            <Button size="sm" variant="ghost" onClick={() => setChecks(checks.filter((_, j) => j !== i))}>
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setChecks(checks.filter((_, j) => j !== i))}
+            >
               Remove
             </Button>
           </div>
         ))}
-        <Button size="sm" variant="ghost" onClick={() => setChecks([...checks, { type: "service_running", name: "" }])}>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() =>
+            setChecks([...checks, { type: "service_running", name: "" }])
+          }
+        >
           Add check
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        Drain and undrain hooks are library scripts run on the member itself (for example, calling the load
-        balancer's runtime API to drain this host). High-tier scripts cannot be hooks.
+        Drain and undrain hooks are library scripts run on the member itself
+        (for example, calling the load balancer's runtime API to drain this
+        host). High-tier scripts cannot be hooks.
       </p>
       {(
         [
@@ -297,7 +372,11 @@ function ClusterEditor({
       ).map(([label, value, set]) => (
         <label key={label} className="mr-3">
           {label}{" "}
-          <select aria-label={label} value={value} onChange={(e) => set(e.target.value)}>
+          <select
+            aria-label={label}
+            value={value}
+            onChange={(e) => set(e.target.value)}
+          >
             <option value="">None</option>
             {hookScripts.map((s) => (
               <option key={s.id} value={s.id}>
@@ -342,8 +421,12 @@ function ClusterEditor({
 }
 
 function Dependencies({ canEdit, onUnauthenticated }: Props) {
-  const deps = useAsync(() => serversApi.dependencies(), [], { onUnauthenticated });
-  const servers = useAsync(() => serversApi.servers(), [], { onUnauthenticated });
+  const deps = useAsync(() => serversApi.dependencies(), [], {
+    onUnauthenticated,
+  });
+  const servers = useAsync(() => serversApi.servers(), [], {
+    onUnauthenticated,
+  });
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [port, setPort] = useState("");
@@ -353,11 +436,14 @@ function Dependencies({ canEdit, onUnauthenticated }: Props) {
   return (
     <div className="space-y-2 text-sm">
       <p className="text-muted-foreground">
-        "Needs" means the first server stops working when the second is down. Observed rows come from the
-        connections servers report to ports other servers listen on; declare the rest.
+        "Needs" means the first server stops working when the second is down.
+        Observed rows come from the connections servers report to ports other
+        servers listen on; declare the rest.
       </p>
       {(error || deps.error) && <Notice>{error ?? deps.error}</Notice>}
-      {deps.data && rows.length === 0 && <p className="text-muted-foreground">No dependencies known.</p>}
+      {deps.data && rows.length === 0 && (
+        <p className="text-muted-foreground">No dependencies known.</p>
+      )}
       {rows.length > 0 && (
         <table className="w-full">
           <thead>
@@ -375,7 +461,11 @@ function Dependencies({ canEdit, onUnauthenticated }: Props) {
                 <td>{d.from_hostname}</td>
                 <td>{d.to_hostname}</td>
                 <td>{d.port ?? ""}</td>
-                <td>{d.source === "declared" ? `Declared${d.service ? ` (${d.service})` : ""}` : "Observed"}</td>
+                <td>
+                  {d.source === "declared"
+                    ? `Declared${d.service ? ` (${d.service})` : ""}`
+                    : "Observed"}
+                </td>
                 {canEdit && (
                   <td className="text-right">
                     {d.id && (
@@ -403,7 +493,11 @@ function Dependencies({ canEdit, onUnauthenticated }: Props) {
       )}
       {canEdit && (
         <div className="flex flex-wrap items-center gap-2">
-          <select aria-label="Server" value={from} onChange={(e) => setFrom(e.target.value)}>
+          <select
+            aria-label="Server"
+            value={from}
+            onChange={(e) => setFrom(e.target.value)}
+          >
             <option value="">Server</option>
             {options.map((s) => (
               <option key={s.device_id} value={s.device_id}>
@@ -412,7 +506,11 @@ function Dependencies({ canEdit, onUnauthenticated }: Props) {
             ))}
           </select>
           needs
-          <select aria-label="Needs" value={to} onChange={(e) => setTo(e.target.value)}>
+          <select
+            aria-label="Needs"
+            value={to}
+            onChange={(e) => setTo(e.target.value)}
+          >
             <option value="">Server</option>
             {options.map((s) => (
               <option key={s.device_id} value={s.device_id}>
@@ -433,7 +531,11 @@ function Dependencies({ canEdit, onUnauthenticated }: Props) {
             onClick={async () => {
               setError(undefined);
               try {
-                await serversApi.addDependency({ from_device: from, to_device: to, port: port ? Number(port) : undefined });
+                await serversApi.addDependency({
+                  from_device: from,
+                  to_device: to,
+                  port: port ? Number(port) : undefined,
+                });
                 deps.reload();
               } catch (err) {
                 setError(errorText(err));
@@ -449,8 +551,12 @@ function Dependencies({ canEdit, onUnauthenticated }: Props) {
 }
 
 function Runs({ canEdit, onUnauthenticated }: Props) {
-  const runs = useAsync(() => serversApi.rollingRuns(), [], { onUnauthenticated });
-  const clusters = useAsync(() => serversApi.clusters(), [], { onUnauthenticated });
+  const runs = useAsync(() => serversApi.rollingRuns(), [], {
+    onUnauthenticated,
+  });
+  const clusters = useAsync(() => serversApi.clusters(), [], {
+    onUnauthenticated,
+  });
   const [open, setOpen] = useState<string>();
   const [cluster, setCluster] = useState("");
   const [pkg, setPkg] = useState("");
@@ -462,7 +568,11 @@ function Runs({ canEdit, onUnauthenticated }: Props) {
       {(error || runs.error) && <Notice>{error ?? runs.error}</Notice>}
       {canEdit && (
         <div className="flex flex-wrap items-center gap-2">
-          <select aria-label="Cluster" value={cluster} onChange={(e) => setCluster(e.target.value)}>
+          <select
+            aria-label="Cluster"
+            value={cluster}
+            onChange={(e) => setCluster(e.target.value)}
+          >
             <option value="">Cluster</option>
             {(clusters.data?.clusters ?? []).map((c) => (
               <option key={c.id} value={c.id}>
@@ -490,7 +600,11 @@ function Runs({ canEdit, onUnauthenticated }: Props) {
             onClick={async () => {
               setError(undefined);
               try {
-                const run = await serversApi.startRollingRun({ cluster_id: cluster, package_id: pkg.trim(), reason: reason.trim() });
+                const run = await serversApi.startRollingRun({
+                  cluster_id: cluster,
+                  package_id: pkg.trim(),
+                  reason: reason.trim(),
+                });
                 setOpen(run.id);
                 runs.reload();
               } catch (err) {
@@ -503,16 +617,30 @@ function Runs({ canEdit, onUnauthenticated }: Props) {
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        A run creates one patch deployment, which waits for approval like any other (Patches, Deployments).
+        A run creates one patch deployment, which waits for approval like any
+        other (Patches, Deployments).
       </p>
-      {runs.data && list.length === 0 && <p className="text-muted-foreground">No rolling runs yet.</p>}
+      {runs.data && list.length === 0 && (
+        <p className="text-muted-foreground">No rolling runs yet.</p>
+      )}
       {list.map((r) => (
         <div key={r.id} className="rounded border p-2">
-          <button className="w-full text-left" onClick={() => setOpen(open === r.id ? undefined : r.id)}>
-            <strong>{r.cluster_name}</strong> · {r.package_id} · {RUN_LABEL[r.state] ?? r.state}
+          <button
+            className="w-full text-left"
+            onClick={() => setOpen(open === r.id ? undefined : r.id)}
+          >
+            <strong>{r.cluster_name}</strong> · {r.package_id} ·{" "}
+            {RUN_LABEL[r.state] ?? r.state}
             {r.detail ? ` — ${r.detail}` : ""}
           </button>
-          {open === r.id && <RunDetail id={r.id} canEdit={canEdit} onChanged={runs.reload} onUnauthenticated={onUnauthenticated} />}
+          {open === r.id && (
+            <RunDetail
+              id={r.id}
+              canEdit={canEdit}
+              onChanged={runs.reload}
+              onUnauthenticated={onUnauthenticated}
+            />
+          )}
         </div>
       ))}
     </div>
@@ -530,7 +658,9 @@ function RunDetail({
   onChanged: () => void;
   onUnauthenticated: () => void;
 }) {
-  const run = useAsync(() => serversApi.rollingRun(id), [id], { onUnauthenticated });
+  const run = useAsync(() => serversApi.rollingRun(id), [id], {
+    onUnauthenticated,
+  });
   const [error, setError] = useState<string>();
   const r: RollingRun | undefined = run.data;
   if (!r) return run.error ? <Notice>{run.error}</Notice> : null;
@@ -549,11 +679,19 @@ function RunDetail({
     <div className="mt-2 space-y-1">
       {error && <Notice>{error}</Notice>}
       <div aria-label="Progress">
-        {done} of {(r.steps ?? []).length} members done. Deployment {r.deployment_id}.
+        {done} of {(r.steps ?? []).length} members done. Deployment{" "}
+        {r.deployment_id}.
       </div>
       <ol className="list-decimal pl-5">
         {(r.steps ?? []).map((s) => (
-          <li key={s.position} className={s.position === r.current_index && r.state !== "completed" ? "font-medium" : ""}>
+          <li
+            key={s.position}
+            className={
+              s.position === r.current_index && r.state !== "completed"
+                ? "font-medium"
+                : ""
+            }
+          >
             {s.hostname}: {STEP_LABEL[s.state] ?? s.state}
             {s.detail && s.state === "failed" ? ` — ${s.detail}` : ""}
           </li>
@@ -562,7 +700,10 @@ function RunDetail({
       {canEdit && (
         <div className="flex gap-2">
           {r.state === "paused" && (
-            <Button size="sm" onClick={() => void act(() => serversApi.retryRollingRun(r.id))}>
+            <Button
+              size="sm"
+              onClick={() => void act(() => serversApi.retryRollingRun(r.id))}
+            >
               Retry this member
             </Button>
           )}
@@ -571,7 +712,9 @@ function RunDetail({
               size="sm"
               variant="ghost"
               onClick={() => {
-                const why = window.prompt("Why cancel this run? A member that was drained stays drained.");
+                const why = window.prompt(
+                  "Why cancel this run? A member that was drained stays drained.",
+                );
                 if (why) void act(() => serversApi.cancelRollingRun(r.id, why));
               }}
             >

@@ -284,7 +284,9 @@ function OptionsSummary({ cap }: { cap: Capability }) {
         : o.mode === "learning"
           ? "Learning: every program that runs is recorded; nothing is stopped."
           : "Audit: disallowed programs are recorded when they start, not stopped.") +
-      (o.list === "allow" ? " Allow list: only allowed programs and the operating system's own may run." : " Block list.") +
+      (o.list === "allow"
+        ? " Allow list: only allowed programs and the operating system's own may run."
+        : " Block list.") +
       (o.windows_native
         ? ` Windows ${o.windows_native === "auto" ? "AppLocker or WDAC" : o.windows_native === "wdac" ? "WDAC" : "AppLocker"} policy applied (audit until enforce).`
         : "") +
@@ -310,7 +312,11 @@ function appControlOptions(raw: unknown): AppControlOptions {
   return {
     mode: o.mode === "enforce" || o.mode === "learning" ? o.mode : "audit",
     list: o.list === "allow" ? "allow" : "block",
-    windows_native: ["auto", "applocker", "wdac"].includes(o.windows_native ?? "") ? (o.windows_native as string) : "",
+    windows_native: ["auto", "applocker", "wdac"].includes(
+      o.windows_native ?? "",
+    )
+      ? (o.windows_native as string)
+      : "",
   };
 }
 
@@ -335,7 +341,9 @@ function OptionsEditor({
     fimOptions(cap.options).extra_paths.join("\n"),
   );
   const fim: FimOptions = { extra_paths: lines(fimText) };
-  const [app, setApp] = useState<AppControlOptions>(() => appControlOptions(cap.options));
+  const [app, setApp] = useState<AppControlOptions>(() =>
+    appControlOptions(cap.options),
+  );
 
   const [scan, setScan] = useState<NetworkScanOptions>(() =>
     networkScanOptions(cap.options),
@@ -345,22 +353,22 @@ function OptionsEditor({
     cap.name === "app_control"
       ? undefined
       : cap.name === "network_scan"
-      ? networkScanProblem(scan)
-      : cap.name === "device_isolation"
-      ? isolationProblem(iso)
-      : cap.name === "file_retrieval"
-        ? retrievalProblem(ret)
-        : fimProblem(fim);
+        ? networkScanProblem(scan)
+        : cap.name === "device_isolation"
+          ? isolationProblem(iso)
+          : cap.name === "file_retrieval"
+            ? retrievalProblem(ret)
+            : fimProblem(fim);
   const value: Record<string, unknown> =
     cap.name === "app_control"
       ? { ...app }
       : cap.name === "network_scan"
-      ? { ...scan }
-      : cap.name === "device_isolation"
-      ? { ...iso }
-      : cap.name === "file_retrieval"
-        ? { ...ret }
-        : { ...fim };
+        ? { ...scan }
+        : cap.name === "device_isolation"
+          ? { ...iso }
+          : cap.name === "file_retrieval"
+            ? { ...ret }
+            : { ...fim };
 
   return (
     <div
@@ -483,7 +491,9 @@ function OptionsEditor({
               max={720}
               style={{ width: 90 }}
               value={scan.interval_hours}
-              onChange={(e) => setScan({ ...scan, interval_hours: Number(e.target.value) })}
+              onChange={(e) =>
+                setScan({ ...scan, interval_hours: Number(e.target.value) })
+              }
             />
           </label>
           <label>
@@ -494,7 +504,9 @@ function OptionsEditor({
               max={50}
               style={{ width: 90 }}
               value={scan.rate_per_second}
-              onChange={(e) => setScan({ ...scan, rate_per_second: Number(e.target.value) })}
+              onChange={(e) =>
+                setScan({ ...scan, rate_per_second: Number(e.target.value) })
+              }
             />
           </label>
         </>
@@ -502,17 +514,29 @@ function OptionsEditor({
         <>
           <label>
             Mode{" "}
-            <select aria-label="App control mode" value={app.mode} onChange={(e) => setApp({ ...app, mode: e.target.value })}>
-              <option value="learning">Learning: record everything that runs</option>
+            <select
+              aria-label="App control mode"
+              value={app.mode}
+              onChange={(e) => setApp({ ...app, mode: e.target.value })}
+            >
+              <option value="learning">
+                Learning: record everything that runs
+              </option>
               <option value="audit">Audit: record what would be stopped</option>
               <option value="enforce">Enforce: stop disallowed programs</option>
             </select>
           </label>
           <label>
             List{" "}
-            <select aria-label="App control list" value={app.list} onChange={(e) => setApp({ ...app, list: e.target.value })}>
+            <select
+              aria-label="App control list"
+              value={app.list}
+              onChange={(e) => setApp({ ...app, list: e.target.value })}
+            >
               <option value="block">Block list: stop what is listed</option>
-              <option value="allow">Allow list: stop what is not allowed</option>
+              <option value="allow">
+                Allow list: stop what is not allowed
+              </option>
             </select>
           </label>
           <label>
@@ -520,11 +544,18 @@ function OptionsEditor({
             <select
               aria-label="Windows native policy"
               value={app.windows_native}
-              onChange={(e) => setApp({ ...app, windows_native: e.target.value })}
+              onChange={(e) =>
+                setApp({ ...app, windows_native: e.target.value })
+              }
             >
               <option value="">None: terminate after launch only</option>
-              <option value="auto">Automatic: AppLocker where the edition supports it, otherwise WDAC</option>
-              <option value="applocker">AppLocker (Enterprise, Education, Server)</option>
+              <option value="auto">
+                Automatic: AppLocker where the edition supports it, otherwise
+                WDAC
+              </option>
+              <option value="applocker">
+                AppLocker (Enterprise, Education, Server)
+              </option>
               <option value="wdac">WDAC (block lists only)</option>
             </select>
           </label>

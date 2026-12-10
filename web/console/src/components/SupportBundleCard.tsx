@@ -39,16 +39,19 @@ export const supportBundleApi = {
       "/api/v1/support-bundles/sections",
     ),
   list: () =>
-    request<{ bundles: SupportBundle[] | null }>("/api/v1/support-bundles").then(
-      (r) => r.bundles ?? [],
-    ),
+    request<{ bundles: SupportBundle[] | null }>(
+      "/api/v1/support-bundles",
+    ).then((r) => r.bundles ?? []),
   create: (sections: string[], reason: string) =>
     request<SupportBundle>("/api/v1/support-bundles", {
       method: "POST",
       body: JSON.stringify({ sections, consent: true, reason }),
-      headers: { "Idempotency-Key": `bundle-${Date.now()}-${Math.random().toString(36).slice(2)}` },
+      headers: {
+        "Idempotency-Key": `bundle-${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      },
     }),
-  downloadURL: (id: string) => `/api/v1/support-bundles/${encodeURIComponent(id)}/download`,
+  downloadURL: (id: string) =>
+    `/api/v1/support-bundles/${encodeURIComponent(id)}/download`,
 };
 
 export function SupportBundleCard({
@@ -66,7 +69,9 @@ export function SupportBundleCard({
   const [reason, setReason] = useState("");
   const [bundles, setBundles] = useState<SupportBundle[]>([]);
   const [hidden, setHidden] = useState(false);
-  const [note, setNote] = useState<{ text: string; tone: "error" | "success" } | undefined>();
+  const [note, setNote] = useState<
+    { text: string; tone: "error" | "success" } | undefined
+  >();
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -83,7 +88,8 @@ export function SupportBundleCard({
       })
       .catch((err) => {
         // 404: the operator has not offered support bundles to this workspace.
-        if (!cancelled && err instanceof ApiError && err.status === 404) setHidden(true);
+        if (!cancelled && err instanceof ApiError && err.status === 404)
+          setHidden(true);
       });
     return () => {
       cancelled = true;
@@ -95,7 +101,10 @@ export function SupportBundleCard({
   useEffect(() => {
     if (!building) return;
     const t = setInterval(() => {
-      api.list().then(setBundles).catch(() => undefined);
+      api
+        .list()
+        .then(setBundles)
+        .catch(() => undefined);
     }, 3000);
     return () => clearInterval(t);
   }, [building, api]);
@@ -110,16 +119,27 @@ export function SupportBundleCard({
       const b = await api.create(picked, reason.trim());
       setBundles((list) => [b, ...list]);
       setConsent(false);
-      setNote({ text: "Consent recorded. The bundle is being prepared; it appears below when ready.", tone: "success" });
+      setNote({
+        text: "Consent recorded. The bundle is being prepared; it appears below when ready.",
+        tone: "success",
+      });
     } catch (err) {
-      setNote({ text: err instanceof Error ? err.message : "Could not prepare the bundle", tone: "error" });
+      setNote({
+        text:
+          err instanceof Error ? err.message : "Could not prepare the bundle",
+        tone: "error",
+      });
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Card className="card" style={{ marginTop: 20 }} aria-labelledby="support-bundle-h">
+    <Card
+      className="card"
+      style={{ marginTop: 20 }}
+      aria-labelledby="support-bundle-h"
+    >
       <h2 className="card-title" id="support-bundle-h">
         Support bundle
       </h2>
@@ -136,9 +156,12 @@ export function SupportBundleCard({
             <input
               type="checkbox"
               checked={!!chosen[s.name]}
-              onChange={(e) => setChosen((c) => ({ ...c, [s.name]: e.target.checked }))}
+              onChange={(e) =>
+                setChosen((c) => ({ ...c, [s.name]: e.target.checked }))
+              }
             />{" "}
-            <strong>{s.title}</strong> <span className="tile-note">{s.contains}</span>
+            <strong>{s.title}</strong>{" "}
+            <span className="tile-note">{s.contains}</span>
           </label>
         ))}
       </fieldset>
@@ -153,7 +176,11 @@ export function SupportBundleCard({
         onChange={(e) => setReason(e.target.value)}
       />
       <label style={{ display: "block", marginTop: 10 }}>
-        <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />{" "}
+        <input
+          type="checkbox"
+          checked={consent}
+          onChange={(e) => setConsent(e.target.checked)}
+        />{" "}
         {consentText}
       </label>
       {note ? <Notice tone={note.tone}>{note.text}</Notice> : null}
@@ -167,17 +194,23 @@ export function SupportBundleCard({
         Prepare support bundle
       </Button>
       {bundles.length > 0 ? (
-        <ul className="platform-list" aria-label="Support bundles" style={{ marginTop: 12 }}>
+        <ul
+          className="platform-list"
+          aria-label="Support bundles"
+          style={{ marginTop: 12 }}
+        >
           {bundles.map((b) => (
             <li key={b.id}>
-              {new Date(b.created_at).toLocaleString()} · {b.sections.join(", ")} ·{" "}
+              {new Date(b.created_at).toLocaleString()} ·{" "}
+              {b.sections.join(", ")} ·{" "}
               {b.state === "ready" ? (
                 <>
                   <a href={supportBundleApi.downloadURL(b.id)} download>
                     Download
                   </a>{" "}
                   <span className="tile-note">
-                    {Math.ceil(b.size_bytes / 1024)} KB, {b.redactions} values removed, SHA-256 {b.sha256.slice(0, 12)}…
+                    {Math.ceil(b.size_bytes / 1024)} KB, {b.redactions} values
+                    removed, SHA-256 {b.sha256.slice(0, 12)}…
                   </span>
                 </>
               ) : b.state === "failed" ? (

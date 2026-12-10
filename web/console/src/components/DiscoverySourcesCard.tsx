@@ -4,16 +4,30 @@ import { useAsync } from "../lib/useAsync";
 import { Notice } from "./ui";
 import { Button } from "@/components/ui/button";
 
-type Field = { key: string; label: string; list?: boolean; bool?: boolean; multiline?: boolean; placeholder?: string };
+type Field = {
+  key: string;
+  label: string;
+  list?: boolean;
+  bool?: boolean;
+  multiline?: boolean;
+  placeholder?: string;
+};
 
-const KINDS: Record<DiscoveryKind, { label: string; secret: string; fields: Field[] }> = {
+const KINDS: Record<
+  DiscoveryKind,
+  { label: string; secret: string; fields: Field[] }
+> = {
   entra: {
     label: "Microsoft Entra ID",
     secret: "Client secret",
     fields: [
       { key: "directory_id", label: "Directory (tenant) ID" },
       { key: "client_id", label: "Application (client) ID" },
-      { key: "sync_groups", label: "Also sync groups for policy scoping", bool: true },
+      {
+        key: "sync_groups",
+        label: "Also sync groups for policy scoping",
+        bool: true,
+      },
       { key: "group_prefix", label: "Only groups starting with (optional)" },
     ],
   },
@@ -23,7 +37,11 @@ const KINDS: Record<DiscoveryKind, { label: string; secret: string; fields: Fiel
     fields: [
       { key: "directory_id", label: "Directory (tenant) ID" },
       { key: "client_id", label: "Application (client) ID" },
-      { key: "subscriptions", label: "Subscription IDs (comma-separated)", list: true },
+      {
+        key: "subscriptions",
+        label: "Subscription IDs (comma-separated)",
+        list: true,
+      },
     ],
   },
   aws: {
@@ -31,24 +49,47 @@ const KINDS: Record<DiscoveryKind, { label: string; secret: string; fields: Fiel
     secret: "Secret access key",
     fields: [
       { key: "access_key_id", label: "Access key ID" },
-      { key: "regions", label: "Regions (comma-separated)", list: true, placeholder: "ap-south-1" },
+      {
+        key: "regions",
+        label: "Regions (comma-separated)",
+        list: true,
+        placeholder: "ap-south-1",
+      },
     ],
   },
   gcp: {
     label: "Google Cloud",
     secret: "Service account JSON key",
-    fields: [{ key: "projects", label: "Project IDs (comma-separated)", list: true }],
+    fields: [
+      { key: "projects", label: "Project IDs (comma-separated)", list: true },
+    ],
   },
   ldap: {
     label: "Active Directory (LDAP)",
     secret: "Bind password",
     fields: [
-      { key: "ldap_url", label: "Server", placeholder: "ldaps://dc1.corp.example:636" },
+      {
+        key: "ldap_url",
+        label: "Server",
+        placeholder: "ldaps://dc1.corp.example:636",
+      },
       { key: "base_dn", label: "Base DN", placeholder: "DC=corp,DC=example" },
       { key: "bind_dn", label: "Bind DN (read-only account)" },
-      { key: "start_tls", label: "Use StartTLS (required for ldap://)", bool: true },
-      { key: "ca_pem", label: "CA certificate, PEM (optional)", multiline: true },
-      { key: "sync_groups", label: "Also sync groups for policy scoping", bool: true },
+      {
+        key: "start_tls",
+        label: "Use StartTLS (required for ldap://)",
+        bool: true,
+      },
+      {
+        key: "ca_pem",
+        label: "CA certificate, PEM (optional)",
+        multiline: true,
+      },
+      {
+        key: "sync_groups",
+        label: "Also sync groups for policy scoping",
+        bool: true,
+      },
       { key: "group_prefix", label: "Only groups starting with (optional)" },
     ],
   },
@@ -56,9 +97,21 @@ const KINDS: Record<DiscoveryKind, { label: string; secret: string; fields: Fiel
     label: "Configuration Manager (SCCM)",
     secret: "Account password",
     fields: [
-      { key: "sccm_url", label: "Administration service", placeholder: "https://sms01.corp.example/AdminService" },
-      { key: "sccm_user", label: "Read-only account", placeholder: "CORP\\svc-dssone" },
-      { key: "ca_pem", label: "CA certificate, PEM (optional)", multiline: true },
+      {
+        key: "sccm_url",
+        label: "Administration service",
+        placeholder: "https://sms01.corp.example/AdminService",
+      },
+      {
+        key: "sccm_user",
+        label: "Read-only account",
+        placeholder: "CORP\\svc-dssone",
+      },
+      {
+        key: "ca_pem",
+        label: "CA certificate, PEM (optional)",
+        multiline: true,
+      },
     ],
   },
 };
@@ -68,15 +121,24 @@ const KINDS: Record<DiscoveryKind, { label: string; secret: string; fields: Fiel
  * find those without the agent. Credentials are sealed on the server and
  * never shown again.
  */
-export function DiscoverySourcesCard({ onUnauthenticated }: { onUnauthenticated: () => void }) {
-  const list = useAsync(() => api.discoverySources(), [], { onUnauthenticated });
+export function DiscoverySourcesCard({
+  onUnauthenticated,
+}: {
+  onUnauthenticated: () => void;
+}) {
+  const list = useAsync(() => api.discoverySources(), [], {
+    onUnauthenticated,
+  });
   const [kind, setKind] = useState<DiscoveryKind>("entra");
   const [values, setValues] = useState<Record<string, string | boolean>>({});
   const [secret, setSecret] = useState("");
   const [error, setError] = useState<string>();
   const [note, setNote] = useState<string>();
 
-  const run = async (fn: () => Promise<unknown>, done: (out: unknown) => string) => {
+  const run = async (
+    fn: () => Promise<unknown>,
+    done: (out: unknown) => string,
+  ) => {
     setError(undefined);
     setNote(undefined);
     try {
@@ -95,7 +157,12 @@ export function DiscoverySourcesCard({ onUnauthenticated }: { onUnauthenticated:
       if (f.bool) {
         if (v) out[f.key] = true;
       } else if (typeof v === "string" && v.trim()) {
-        out[f.key] = f.list ? v.split(",").map((x) => x.trim()).filter(Boolean) : v.trim();
+        out[f.key] = f.list
+          ? v
+              .split(",")
+              .map((x) => x.trim())
+              .filter(Boolean)
+          : v.trim();
       }
     }
     return out;
@@ -122,7 +189,11 @@ export function DiscoverySourcesCard({ onUnauthenticated }: { onUnauthenticated:
             {sources.map((s) => (
               <tr key={s.kind} className="border-t">
                 <td>{KINDS[s.kind]?.label ?? s.kind}</td>
-                <td>{s.last_read_at ? new Date(s.last_read_at).toLocaleString() : "never"}</td>
+                <td>
+                  {s.last_read_at
+                    ? new Date(s.last_read_at).toLocaleString()
+                    : "never"}
+                </td>
                 <td className="text-right">{s.read_count}</td>
                 <td className="text-tone-danger-fg">{s.last_error}</td>
                 <td className="space-x-2 text-right">
@@ -133,10 +204,19 @@ export function DiscoverySourcesCard({ onUnauthenticated }: { onUnauthenticated:
                       void run(
                         () => api.readDiscoverySource(s.kind),
                         (o) => {
-                          const r = o as { read: number; new_without_agent: number; groups?: number; group_error?: string };
-                          return `Read ${r.read} machines, ${r.new_without_agent} new without the agent` +
+                          const r = o as {
+                            read: number;
+                            new_without_agent: number;
+                            groups?: number;
+                            group_error?: string;
+                          };
+                          return (
+                            `Read ${r.read} machines, ${r.new_without_agent} new without the agent` +
                             (r.groups ? `, ${r.groups} groups` : "") +
-                            (r.group_error ? `. Groups failed: ${r.group_error}` : ".");
+                            (r.group_error
+                              ? `. Groups failed: ${r.group_error}`
+                              : ".")
+                          );
                         },
                       )
                     }
@@ -147,8 +227,15 @@ export function DiscoverySourcesCard({ onUnauthenticated }: { onUnauthenticated:
                     size="sm"
                     variant="ghost"
                     onClick={() => {
-                      if (window.confirm(`Disconnect ${KINDS[s.kind]?.label ?? s.kind}?`))
-                        void run(() => api.deleteDiscoverySource(s.kind), () => "Disconnected.");
+                      if (
+                        window.confirm(
+                          `Disconnect ${KINDS[s.kind]?.label ?? s.kind}?`,
+                        )
+                      )
+                        void run(
+                          () => api.deleteDiscoverySource(s.kind),
+                          () => "Disconnected.",
+                        );
                     }}
                   >
                     Disconnect
@@ -183,7 +270,9 @@ export function DiscoverySourcesCard({ onUnauthenticated }: { onUnauthenticated:
               <input
                 type="checkbox"
                 checked={!!values[f.key]}
-                onChange={(e) => setValues({ ...values, [f.key]: e.target.checked })}
+                onChange={(e) =>
+                  setValues({ ...values, [f.key]: e.target.checked })
+                }
               />
               {f.label}
             </label>
@@ -196,7 +285,9 @@ export function DiscoverySourcesCard({ onUnauthenticated }: { onUnauthenticated:
                   className="rounded border px-2 py-1 font-mono text-xs"
                   rows={3}
                   value={(values[f.key] as string) ?? ""}
-                  onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
+                  onChange={(e) =>
+                    setValues({ ...values, [f.key]: e.target.value })
+                  }
                 />
               ) : (
                 <input
@@ -204,7 +295,9 @@ export function DiscoverySourcesCard({ onUnauthenticated }: { onUnauthenticated:
                   className="rounded border px-2 py-1"
                   placeholder={f.placeholder}
                   value={(values[f.key] as string) ?? ""}
-                  onChange={(e) => setValues({ ...values, [f.key]: e.target.value })}
+                  onChange={(e) =>
+                    setValues({ ...values, [f.key]: e.target.value })
+                  }
                 />
               )}
             </label>
@@ -258,8 +351,14 @@ export function DiscoverySourcesCard({ onUnauthenticated }: { onUnauthenticated:
  * operating system already knows), so machines without the agent on the
  * same network are found (0418).
  */
-export function NetworkObserversCard({ onUnauthenticated }: { onUnauthenticated: () => void }) {
-  const observers = useAsync(() => api.networkObservers(), [], { onUnauthenticated });
+export function NetworkObserversCard({
+  onUnauthenticated,
+}: {
+  onUnauthenticated: () => void;
+}) {
+  const observers = useAsync(() => api.networkObservers(), [], {
+    onUnauthenticated,
+  });
   const devices = useAsync(() => api.devices(), [], { onUnauthenticated });
   const [pick, setPick] = useState("");
   const [error, setError] = useState<string>();
@@ -279,8 +378,8 @@ export function NetworkObserversCard({ onUnauthenticated }: { onUnauthenticated:
     <section className="space-y-2" aria-label="Network observers">
       <h2 className="text-base font-semibold">Network discovery</h2>
       <p className="text-sm text-muted-foreground">
-        Chosen devices report the machines their network already knows about (ARP and neighbour
-        tables), every six hours. Nothing is scanned.
+        Chosen devices report the machines their network already knows about
+        (ARP and neighbour tables), every six hours. Nothing is scanned.
       </p>
       {error && <Notice>{error}</Notice>}
       {list.length > 0 && (
@@ -288,7 +387,11 @@ export function NetworkObserversCard({ onUnauthenticated }: { onUnauthenticated:
           {list.map((o) => (
             <li key={o.device_id} className="flex items-center gap-2">
               {o.hostname}
-              <Button size="sm" variant="ghost" onClick={() => void set(o.device_id, false)}>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => void set(o.device_id, false)}
+              >
                 Stop
               </Button>
             </li>
@@ -296,7 +399,11 @@ export function NetworkObserversCard({ onUnauthenticated }: { onUnauthenticated:
         </ul>
       )}
       <div className="flex gap-2 text-sm">
-        <select aria-label="Device to observe from" value={pick} onChange={(e) => setPick(e.target.value)}>
+        <select
+          aria-label="Device to observe from"
+          value={pick}
+          onChange={(e) => setPick(e.target.value)}
+        >
           <option value="">Choose a device</option>
           {choices.map((d) => (
             <option key={d.ID} value={d.ID}>
@@ -304,7 +411,11 @@ export function NetworkObserversCard({ onUnauthenticated }: { onUnauthenticated:
             </option>
           ))}
         </select>
-        <Button size="sm" disabled={!pick} onClick={() => void set(pick, true).then(() => setPick(""))}>
+        <Button
+          size="sm"
+          disabled={!pick}
+          onClick={() => void set(pick, true).then(() => setPick(""))}
+        >
           Observe from this device
         </Button>
       </div>

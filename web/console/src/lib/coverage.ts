@@ -642,7 +642,9 @@ function securityProductsItem(p: DeviceProtection): ProtectionItem[] {
       },
     ];
   const missing = list.find((s) => s.exclusions === "missing");
-  const names = list.map((s) => s.name + (s.running ? "" : " (not running)")).join(", ");
+  const names = list
+    .map((s) => s.name + (s.running ? "" : " (not running)"))
+    .join(", ");
   if (missing)
     return [
       {

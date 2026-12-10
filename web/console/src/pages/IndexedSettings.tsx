@@ -12,7 +12,9 @@ export function IndexedSettings({
   canEdit: boolean;
   onUnauthenticated: () => void;
 }) {
-  const current = useAsync(() => api.indexedSource(), [], { onUnauthenticated });
+  const current = useAsync(() => api.indexedSource(), [], {
+    onUnauthenticated,
+  });
   const [baseURL, setBaseURL] = useState("");
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
@@ -27,12 +29,17 @@ export function IndexedSettings({
     setError(undefined);
     setNote(undefined);
     try {
-      await api.saveIndexedSource({ base_url: baseURL.trim(), token: token.trim() });
+      await api.saveIndexedSource({
+        base_url: baseURL.trim(),
+        token: token.trim(),
+      });
       setToken("");
       setNote("Connected. A read has not been run yet.");
       current.reload();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "The connection was not saved.");
+      setError(
+        err instanceof ApiError ? err.message : "The connection was not saved.",
+      );
     } finally {
       setBusy(false);
     }
@@ -60,11 +67,14 @@ export function IndexedSettings({
         description="Reads the names of repositories a coding assistant reports as indexed. It does not read the files or the embeddings. This is not a Copilot or Cursor client."
       />
       {current.data && !current.data.connected ? (
-        <p className="text-sm text-muted-foreground">No indexed-repository read is connected.</p>
+        <p className="text-sm text-muted-foreground">
+          No indexed-repository read is connected.
+        </p>
       ) : null}
       {conn ? (
         <p className="text-sm text-muted-foreground">
-          Connected at {conn.base_url}. Last read {conn.last_read_at ? conn.last_read_at : "has not run"}.{" "}
+          Connected at {conn.base_url}. Last read{" "}
+          {conn.last_read_at ? conn.last_read_at : "has not run"}.{" "}
           {conn.read_count} names in that read.
           {conn.last_error ? ` Last error: ${conn.last_error}` : ""}
         </p>
@@ -87,7 +97,8 @@ export function IndexedSettings({
             />
           </label>
           <p className="text-sm text-muted-foreground">
-            Give the host only. Names are read at /v1/indexed-repos. The token is not shown again after you save.
+            Give the host only. Names are read at /v1/indexed-repos. The token
+            is not shown again after you save.
           </p>
           <label className="block text-sm">
             Read token

@@ -213,36 +213,108 @@ const SecurityControls = lazyPage(
 const Patches = lazyPage(() => import("./pages/patch/Patches"), "Patches");
 
 // Pages added on docs/dss-patcher, loaded the same way.
-const EstateCoverage = lazyPage(() => import("./pages/EstateCoverage"), "EstateCoverage");
-const PartnerAccess = lazyPage(() => import("./pages/PartnerAccess"), "PartnerAccess");
-const DeadLetters = lazyPage(() => import("./pages/DeadLetters"), "DeadLetters");
-const RingSizesCard = lazyPage(() => import("./pages/RingSizesCard"), "RingSizesCard");
+const EstateCoverage = lazyPage(
+  () => import("./pages/EstateCoverage"),
+  "EstateCoverage",
+);
+const PartnerAccess = lazyPage(
+  () => import("./pages/PartnerAccess"),
+  "PartnerAccess",
+);
+const DeadLetters = lazyPage(
+  () => import("./pages/DeadLetters"),
+  "DeadLetters",
+);
+const RingSizesCard = lazyPage(
+  () => import("./pages/RingSizesCard"),
+  "RingSizesCard",
+);
 const AppControl = lazyPage(() => import("./pages/AppControl"), "AppControl");
-const DeviceGroups = lazyPage(() => import("./pages/DeviceGroups"), "DeviceGroups");
+const DeviceGroups = lazyPage(
+  () => import("./pages/DeviceGroups"),
+  "DeviceGroups",
+);
 const Servers = lazyPage(() => import("./pages/Servers"), "Servers");
-const OrganizationPage = lazyPage(() => import("./pages/OrganizationPage"), "OrganizationPage");
-const FileEncryption = lazyPage(() => import("./pages/FileEncryption"), "FileEncryption");
-const ThreatModelPage = lazyPage(() => import("./pages/ThreatModel"), "ThreatModelPage");
-const PartnerConsole = lazyPage(() => import("./pages/PartnerConsole"), "PartnerConsole");
-const MdmSettings = lazyPage(() => import("./pages/MdmSettings"), "MdmSettings");
+const OrganizationPage = lazyPage(
+  () => import("./pages/OrganizationPage"),
+  "OrganizationPage",
+);
+const FileEncryption = lazyPage(
+  () => import("./pages/FileEncryption"),
+  "FileEncryption",
+);
+const ThreatModelPage = lazyPage(
+  () => import("./pages/ThreatModel"),
+  "ThreatModelPage",
+);
+const PartnerConsole = lazyPage(
+  () => import("./pages/PartnerConsole"),
+  "PartnerConsole",
+);
+const MdmSettings = lazyPage(
+  () => import("./pages/MdmSettings"),
+  "MdmSettings",
+);
 const ConnectedTools = lazyPage(
   () => import("./pages/ConnectedTools"),
   "ConnectedTools",
 );
-const ImagesSettings = lazyPage(() => import("./pages/ImagesSettings"), "ImagesSettings");
-const ContainersCloud = lazyPage(() => import("./pages/ContainersCloud"), "ContainersCloud");
-const CloudSettings = lazyPage(() => import("./pages/CloudSettings"), "CloudSettings");
-const LeaversSettings = lazyPage(() => import("./pages/LeaversSettings"), "LeaversSettings");
-const SecretsSettings = lazyPage(() => import("./pages/SecretsSettings"), "SecretsSettings");
-const IndexedSettings = lazyPage(() => import("./pages/IndexedSettings"), "IndexedSettings");
-const AIHostTiers = lazyPage(() => import("./pages/AIHostTiers"), "AIHostTiers");
-const MCPProcesses = lazyPage(() => import("./pages/MCPProcesses"), "MCPProcesses");
-const PolicyContextSettings = lazyPage(() => import("./pages/PolicyContextSettings"), "PolicyContextSettings");
-const Classification = lazyPage(() => import("./pages/Classification"), "Classification");
-const ScreenSample = lazyPage(() => import("./pages/ScreenSample"), "ScreenSample");
-const NamesConnectorSettings = lazyPage(() => import("./pages/NamesConnectorSettings"), "NamesConnectorSettings");
-const CloudConnectors = lazyPage(() => import("./pages/CloudConnectors"), "CloudConnectors");
-const Vulnerabilities = lazyPage(() => import("./pages/Vulnerabilities"), "Vulnerabilities");
+const ImagesSettings = lazyPage(
+  () => import("./pages/ImagesSettings"),
+  "ImagesSettings",
+);
+const ContainersCloud = lazyPage(
+  () => import("./pages/ContainersCloud"),
+  "ContainersCloud",
+);
+const CloudSettings = lazyPage(
+  () => import("./pages/CloudSettings"),
+  "CloudSettings",
+);
+const LeaversSettings = lazyPage(
+  () => import("./pages/LeaversSettings"),
+  "LeaversSettings",
+);
+const SecretsSettings = lazyPage(
+  () => import("./pages/SecretsSettings"),
+  "SecretsSettings",
+);
+const IndexedSettings = lazyPage(
+  () => import("./pages/IndexedSettings"),
+  "IndexedSettings",
+);
+const AIHostTiers = lazyPage(
+  () => import("./pages/AIHostTiers"),
+  "AIHostTiers",
+);
+const MCPProcesses = lazyPage(
+  () => import("./pages/MCPProcesses"),
+  "MCPProcesses",
+);
+const PolicyContextSettings = lazyPage(
+  () => import("./pages/PolicyContextSettings"),
+  "PolicyContextSettings",
+);
+const Classification = lazyPage(
+  () => import("./pages/Classification"),
+  "Classification",
+);
+const ScreenSample = lazyPage(
+  () => import("./pages/ScreenSample"),
+  "ScreenSample",
+);
+const NamesConnectorSettings = lazyPage(
+  () => import("./pages/NamesConnectorSettings"),
+  "NamesConnectorSettings",
+);
+const CloudConnectors = lazyPage(
+  () => import("./pages/CloudConnectors"),
+  "CloudConnectors",
+);
+const Vulnerabilities = lazyPage(
+  () => import("./pages/Vulnerabilities"),
+  "Vulnerabilities",
+);
 
 type SessionState =
   | { status: "loading" }
@@ -1000,7 +1072,10 @@ function Shell({
                   <Route
                     path="/audit"
                     element={
-                      <Audit session={session} onUnauthenticated={onSignedOut} />
+                      <Audit
+                        session={session}
+                        onUnauthenticated={onSignedOut}
+                      />
                     }
                   />
                   <Route
@@ -1141,7 +1216,9 @@ function Shell({
                   />
                   <Route
                     path="/settings/containers"
-                    element={<ContainersCloud onUnauthenticated={onSignedOut} />}
+                    element={
+                      <ContainersCloud onUnauthenticated={onSignedOut} />
+                    }
                   />
                   <Route
                     path="/settings/images"
@@ -1158,17 +1235,24 @@ function Shell({
                       a partner's own customers. */}
                   <Route
                     path="/settings/threat-model"
-                    element={<ThreatModelPage onUnauthenticated={onSignedOut} />}
+                    element={
+                      <ThreatModelPage onUnauthenticated={onSignedOut} />
+                    }
                   />
                   <Route
                     path="/settings/file-encryption"
                     element={
-                      <FileEncryption isOwner={session.role === "owner"} onUnauthenticated={onSignedOut} />
+                      <FileEncryption
+                        isOwner={session.role === "owner"}
+                        onUnauthenticated={onSignedOut}
+                      />
                     }
                   />
                   <Route
                     path="/settings/organization"
-                    element={<OrganizationPage onUnauthenticated={onSignedOut} />}
+                    element={
+                      <OrganizationPage onUnauthenticated={onSignedOut} />
+                    }
                   />
                   <Route
                     path="/settings/app-control"
@@ -1183,7 +1267,9 @@ function Shell({
                     path="/settings/device-groups"
                     element={
                       <DeviceGroups
-                        canEdit={session.role === "owner" || session.role === "admin"}
+                        canEdit={
+                          session.role === "owner" || session.role === "admin"
+                        }
                         onUnauthenticated={onSignedOut}
                       />
                     }
@@ -1192,7 +1278,9 @@ function Shell({
                     path="/settings/servers"
                     element={
                       <Servers
-                        canEdit={session.role === "owner" || session.role === "admin"}
+                        canEdit={
+                          session.role === "owner" || session.role === "admin"
+                        }
                         onUnauthenticated={onSignedOut}
                       />
                     }
@@ -1201,7 +1289,9 @@ function Shell({
                     path="/settings/ring-sizes"
                     element={
                       <RingSizesCard
-                        canEdit={session.role === "owner" || session.role === "admin"}
+                        canEdit={
+                          session.role === "owner" || session.role === "admin"
+                        }
                       />
                     }
                   />

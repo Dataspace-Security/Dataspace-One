@@ -26,7 +26,9 @@ export function OfferedTemplates({
   canEdit: boolean;
   onUnauthenticated: () => void;
 }) {
-  const list = useAsync(() => api.offeredTemplates(), [], { onUnauthenticated });
+  const list = useAsync(() => api.offeredTemplates(), [], {
+    onUnauthenticated,
+  });
   const [open, setOpen] = useState<PartnerTemplate>();
   const [version, setVersion] = useState<TemplateVersion>();
   const [overrides, setOverrides] = useState<Overrides>({});
@@ -44,7 +46,9 @@ export function OfferedTemplates({
       setVersion(out.version);
       setOverrides(out.adoption?.overrides ?? {});
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Could not load that template.");
+      setError(
+        err instanceof ApiError ? err.message : "Could not load that template.",
+      );
     }
   };
 
@@ -52,23 +56,36 @@ export function OfferedTemplates({
     if (!open || !version) return;
     setError(undefined);
     try {
-      const out = await api.adoptTemplate(open.id, mode, { version: version.version, overrides });
+      const out = await api.adoptTemplate(open.id, mode, {
+        version: version.version,
+        overrides,
+      });
       setPlan(out);
       if (mode === "apply") {
         setNote(`${open.name} version ${out.version} adopted.`);
         list.reload();
       }
     } catch (err) {
-      if (err instanceof ApiError && err.body && typeof err.body === "object" && "plan" in err.body) {
+      if (
+        err instanceof ApiError &&
+        err.body &&
+        typeof err.body === "object" &&
+        "plan" in err.body
+      ) {
         setPlan(err.body as TemplateAdoptResult);
       }
-      setError(err instanceof ApiError ? err.message : "The template was not adopted.");
+      setError(
+        err instanceof ApiError ? err.message : "The template was not adopted.",
+      );
     }
   };
 
   const setField = (policy: string, field: string, value: unknown) => {
     setPlan(undefined);
-    setOverrides((cur) => ({ ...cur, [policy]: { ...(cur[policy] ?? {}), [field]: value } }));
+    setOverrides((cur) => ({
+      ...cur,
+      [policy]: { ...(cur[policy] ?? {}), [field]: value },
+    }));
   };
 
   const templates = list.data?.templates ?? [];
@@ -94,18 +111,29 @@ export function OfferedTemplates({
               <td>
                 {t.name}
                 {t.description && (
-                  <div className="text-xs text-muted-foreground">{t.description}</div>
+                  <div className="text-xs text-muted-foreground">
+                    {t.description}
+                  </div>
                 )}
               </td>
               <td>{t.partner_name}</td>
               <td>
-                {t.adopted_version ? `version ${t.adopted_version}` : "not adopted"}
-                {!!t.adopted_version && t.adopted_version < t.latest_version && (
-                  <span className="ml-2 text-xs font-medium">version {t.latest_version} available</span>
-                )}
+                {t.adopted_version
+                  ? `version ${t.adopted_version}`
+                  : "not adopted"}
+                {!!t.adopted_version &&
+                  t.adopted_version < t.latest_version && (
+                    <span className="ml-2 text-xs font-medium">
+                      version {t.latest_version} available
+                    </span>
+                  )}
               </td>
               <td className="space-x-2 text-right">
-                <Button size="sm" variant="outline" onClick={() => void review(t)}>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void review(t)}
+                >
                   Review
                 </Button>
                 {canEdit && !!t.adopted_version && (
@@ -117,7 +145,11 @@ export function OfferedTemplates({
                         .stopFollowingTemplate(t.id)
                         .then(() => list.reload())
                         .catch((err) =>
-                          setError(err instanceof ApiError ? err.message : "That did not work."),
+                          setError(
+                            err instanceof ApiError
+                              ? err.message
+                              : "That did not work.",
+                          ),
                         )
                     }
                   >
@@ -131,11 +163,16 @@ export function OfferedTemplates({
       </table>
 
       {open && version && (
-        <div className="space-y-3 rounded border p-3 text-sm" aria-label={`Review ${open.name}`}>
+        <div
+          className="space-y-3 rounded border p-3 text-sm"
+          aria-label={`Review ${open.name}`}
+        >
           <div className="font-medium">
             {open.name}, version {version.version}
           </div>
-          {version.notes && <p className="text-muted-foreground">{version.notes}</p>}
+          {version.notes && (
+            <p className="text-muted-foreground">{version.notes}</p>
+          )}
           {version.kind === "playbooks" ? (
             <table className="w-full">
               <thead>
@@ -149,7 +186,8 @@ export function OfferedTemplates({
               <tbody>
                 {(version.document.playbooks ?? []).map((p) => {
                   const o = overrides[p.name] ?? {};
-                  const can = canEdit && version.overridable.includes("enabled");
+                  const can =
+                    canEdit && version.overridable.includes("enabled");
                   return (
                     <tr key={p.name} className="border-t">
                       <td>{p.name}</td>
@@ -174,7 +212,9 @@ export function OfferedTemplates({
                             type="checkbox"
                             aria-label={`${p.name} on`}
                             checked={(o.enabled as boolean) ?? p.enabled}
-                            onChange={(e) => setField(p.name, "enabled", e.target.checked)}
+                            onChange={(e) =>
+                              setField(p.name, "enabled", e.target.checked)
+                            }
                           />
                         ) : p.enabled ? (
                           "yes"
@@ -188,77 +228,88 @@ export function OfferedTemplates({
               </tbody>
             </table>
           ) : (
-          <table className="w-full">
-            <thead>
-              <tr className="text-left">
-                <th>Policy</th>
-                <th>Severity</th>
-                <th>Stage</th>
-                <th>On</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(version.document.policies ?? []).map((p) => {
-                const o = overrides[p.name] ?? {};
-                const can = (f: string) => canEdit && version.overridable.includes(f as never);
-                return (
-                  <tr key={p.name} className="border-t">
-                    <td>{p.name}</td>
-                    <td>
-                      {can("severity") ? (
-                        <select
-                          aria-label={`${p.name} severity`}
-                          value={(o.severity as string) ?? p.severity}
-                          onChange={(e) => setField(p.name, "severity", e.target.value)}
-                        >
-                          {["low", "medium", "high", "critical"].map((s) => (
-                            <option key={s}>{s}</option>
-                          ))}
-                        </select>
-                      ) : (
-                        p.severity
-                      )}
-                    </td>
-                    <td>
-                      {can("stage") ? (
-                        <select
-                          aria-label={`${p.name} stage`}
-                          value={(o.stage as string) ?? p.stage ?? "enforce"}
-                          onChange={(e) => setField(p.name, "stage", e.target.value)}
-                        >
-                          {["simulate", "notify", "enforce"].map((s) => (
-                            <option key={s}>{s}</option>
-                          ))}
-                        </select>
-                      ) : (
-                        (p.stage ?? "enforce")
-                      )}
-                    </td>
-                    <td>
-                      {can("enabled") ? (
-                        <input
-                          type="checkbox"
-                          aria-label={`${p.name} on`}
-                          checked={(o.enabled as boolean) ?? p.enabled}
-                          onChange={(e) => setField(p.name, "enabled", e.target.checked)}
-                        />
-                      ) : p.enabled ? (
-                        "yes"
-                      ) : (
-                        "no"
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
+            <table className="w-full">
+              <thead>
+                <tr className="text-left">
+                  <th>Policy</th>
+                  <th>Severity</th>
+                  <th>Stage</th>
+                  <th>On</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(version.document.policies ?? []).map((p) => {
+                  const o = overrides[p.name] ?? {};
+                  const can = (f: string) =>
+                    canEdit && version.overridable.includes(f as never);
+                  return (
+                    <tr key={p.name} className="border-t">
+                      <td>{p.name}</td>
+                      <td>
+                        {can("severity") ? (
+                          <select
+                            aria-label={`${p.name} severity`}
+                            value={(o.severity as string) ?? p.severity}
+                            onChange={(e) =>
+                              setField(p.name, "severity", e.target.value)
+                            }
+                          >
+                            {["low", "medium", "high", "critical"].map((s) => (
+                              <option key={s}>{s}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          p.severity
+                        )}
+                      </td>
+                      <td>
+                        {can("stage") ? (
+                          <select
+                            aria-label={`${p.name} stage`}
+                            value={(o.stage as string) ?? p.stage ?? "enforce"}
+                            onChange={(e) =>
+                              setField(p.name, "stage", e.target.value)
+                            }
+                          >
+                            {["simulate", "notify", "enforce"].map((s) => (
+                              <option key={s}>{s}</option>
+                            ))}
+                          </select>
+                        ) : (
+                          (p.stage ?? "enforce")
+                        )}
+                      </td>
+                      <td>
+                        {can("enabled") ? (
+                          <input
+                            type="checkbox"
+                            aria-label={`${p.name} on`}
+                            checked={(o.enabled as boolean) ?? p.enabled}
+                            onChange={(e) =>
+                              setField(p.name, "enabled", e.target.checked)
+                            }
+                          />
+                        ) : p.enabled ? (
+                          "yes"
+                        ) : (
+                          "no"
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           )}
 
           {plan && (
             <div className="space-y-1">
               <div className="font-medium">
-                {plan.plan.applied ? "Applied" : plan.plan.valid ? "Ready to adopt" : "Cannot adopt"}
+                {plan.plan.applied
+                  ? "Applied"
+                  : plan.plan.valid
+                    ? "Ready to adopt"
+                    : "Cannot adopt"}
               </div>
               <ul>
                 {plan.plan.changes.map((c) => (
@@ -266,13 +317,16 @@ export function OfferedTemplates({
                     {c.name}: {c.action}
                     {c.fields?.length ? ` (${c.fields.join(", ")})` : ""}
                     {c.uses?.length ? ` (${c.uses.join("; ")})` : ""}
-                    {c.error && <span className="text-tone-danger-fg"> — {c.error}</span>}
+                    {c.error && (
+                      <span className="text-tone-danger-fg"> — {c.error}</span>
+                    )}
                   </li>
                 ))}
               </ul>
               {!!plan.dropped?.length && (
                 <p className="text-muted-foreground">
-                  No longer in the template, kept and turned off: {plan.dropped.join(", ")}
+                  No longer in the template, kept and turned off:{" "}
+                  {plan.dropped.join(", ")}
                 </p>
               )}
             </div>
@@ -280,10 +334,18 @@ export function OfferedTemplates({
 
           {canEdit && (
             <div className="space-x-2">
-              <Button size="sm" variant="outline" onClick={() => void adopt("plan")}>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => void adopt("plan")}
+              >
                 Preview
               </Button>
-              <Button size="sm" disabled={!plan?.plan.valid || plan.plan.applied} onClick={() => void adopt("apply")}>
+              <Button
+                size="sm"
+                disabled={!plan?.plan.valid || plan.plan.applied}
+                onClick={() => void adopt("apply")}
+              >
                 Adopt version {version.version}
               </Button>
             </div>

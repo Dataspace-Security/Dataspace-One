@@ -10,8 +10,15 @@ import { Button } from "@/components/ui/button";
  * One catalogue line: product, version, CVE, and an optional title,
  * separated by |. The version is the exact string the agent must have read.
  */
-function parseLines(text: string): { product: string; version: string; cve: string; title: string }[] {
-  const out: { product: string; version: string; cve: string; title: string }[] = [];
+function parseLines(
+  text: string,
+): { product: string; version: string; cve: string; title: string }[] {
+  const out: {
+    product: string;
+    version: string;
+    cve: string;
+    title: string;
+  }[] = [];
   for (const raw of text.split("\n")) {
     const line = raw.trim();
     if (line === "" || line.startsWith("#")) continue;
@@ -58,7 +65,11 @@ export function Vulnerabilities({
       setLines("");
       catalogue.reload();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "The catalogue was not imported.");
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : "The catalogue was not imported.",
+      );
     } finally {
       setBusy(false);
     }
@@ -78,8 +89,8 @@ export function Vulnerabilities({
         </p>
       ) : catalogue.loading ? null : (
         <EmptyState>
-          No catalogue has been imported. Until one is, the agent has nothing
-          to match and reports no findings.
+          No catalogue has been imported. Until one is, the agent has nothing to
+          match and reports no findings.
         </EmptyState>
       )}
       {findings.data && !findings.data.kev_imported ? (
@@ -101,7 +112,10 @@ export function Vulnerabilities({
           </thead>
           <tbody>
             {rows.map((f) => (
-              <tr key={`${f.device_id}-${f.cve}-${f.product}-${f.version}`} className="border-t">
+              <tr
+                key={`${f.device_id}-${f.cve}-${f.product}-${f.version}`}
+                className="border-t"
+              >
                 <td className="py-2 pr-3">{f.hostname}</td>
                 <td className="py-2 pr-3">{f.product}</td>
                 <td className="py-2 pr-3">{f.version}</td>

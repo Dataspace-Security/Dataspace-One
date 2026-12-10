@@ -35,16 +35,25 @@ export function PartnerAccess({
   const list = useAsync(() => api.partnerAccess(), [], { onUnauthenticated });
   const [maxRole, setMaxRole] = useState<PartnerMaxRole>("analyst");
   const [hours, setHours] = useState(72);
-  const [code, setCode] = useState<{ code: string; expires_at: string } | undefined>();
+  const [code, setCode] = useState<
+    { code: string; expires_at: string } | undefined
+  >();
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
-  const [usage, setUsage] = useState<{ partner: string; rows: PartnerUsageMonth[] }>();
+  const [usage, setUsage] = useState<{
+    partner: string;
+    rows: PartnerUsageMonth[];
+  }>();
 
   const showUsage = (p: PartnerLink) =>
     void api
       .customerUsage(p.partner_id, thisMonth())
       .then((r) => setUsage({ partner: p.partner_name, rows: r.usage }))
-      .catch((err) => setError(err instanceof ApiError ? err.message : "Could not read usage."));
+      .catch((err) =>
+        setError(
+          err instanceof ApiError ? err.message : "Could not read usage.",
+        ),
+      );
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
@@ -91,7 +100,9 @@ export function PartnerAccess({
       <section className="space-y-2">
         <h2 className="text-base font-semibold">Partners with access</h2>
         {list.data && active.length === 0 && (
-          <p className="text-sm text-muted-foreground">No partner can work in this workspace.</p>
+          <p className="text-sm text-muted-foreground">
+            No partner can work in this workspace.
+          </p>
         )}
         {active.length > 0 && (
           <table className="w-full text-sm">
@@ -116,15 +127,20 @@ export function PartnerAccess({
                         disabled={busy}
                         onChange={(e) =>
                           void run(() =>
-                            api.setPartnerMaxRole(p.partner_id, e.target.value as PartnerMaxRole),
+                            api.setPartnerMaxRole(
+                              p.partner_id,
+                              e.target.value as PartnerMaxRole,
+                            ),
                           )
                         }
                       >
-                        {(Object.keys(ROLE_LABEL) as PartnerMaxRole[]).map((r) => (
-                          <option key={r} value={r}>
-                            {ROLE_LABEL[r]}
-                          </option>
-                        ))}
+                        {(Object.keys(ROLE_LABEL) as PartnerMaxRole[]).map(
+                          (r) => (
+                            <option key={r} value={r}>
+                              {ROLE_LABEL[r]}
+                            </option>
+                          ),
+                        )}
                       </select>
                     ) : (
                       ROLE_LABEL[p.max_role]
@@ -134,10 +150,19 @@ export function PartnerAccess({
                   <td>{p.linked_by}</td>
                   {canEdit && (
                     <td className="space-x-2 text-right">
-                      <Button size="sm" variant="ghost" onClick={() => showUsage(p)}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => showUsage(p)}
+                      >
                         What they meter
                       </Button>
-                      <Button size="sm" variant="outline" disabled={busy} onClick={() => revoke(p)}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busy}
+                        onClick={() => revoke(p)}
+                      >
                         Revoke
                       </Button>
                     </td>
@@ -155,8 +180,9 @@ export function PartnerAccess({
           </p>
         )}
         <p className="text-xs text-muted-foreground">
-          Whatever you allow, a partner cannot invite people, create API keys, change sign-in or
-          roles, or change partner access: nothing they could leave behind after you revoke them.
+          Whatever you allow, a partner cannot invite people, create API keys,
+          change sign-in or roles, or change partner access: nothing they could
+          leave behind after you revoke them.
         </p>
       </section>
 
@@ -164,8 +190,8 @@ export function PartnerAccess({
         <section className="space-y-2">
           <h2 className="text-base font-semibold">Give a partner access</h2>
           <p className="text-sm text-muted-foreground">
-            Create a one-time code and send it to your provider. It works once, and only until it
-            expires.
+            Create a one-time code and send it to your provider. It works once,
+            and only until it expires.
           </p>
           <div className="flex flex-wrap items-end gap-3 text-sm">
             <label className="flex flex-col">
@@ -183,7 +209,10 @@ export function PartnerAccess({
             </label>
             <label className="flex flex-col">
               Valid for
-              <select value={hours} onChange={(e) => setHours(Number(e.target.value))}>
+              <select
+                value={hours}
+                onChange={(e) => setHours(Number(e.target.value))}
+              >
                 <option value={24}>1 day</option>
                 <option value={72}>3 days</option>
                 <option value={168}>7 days</option>
@@ -203,7 +232,10 @@ export function PartnerAccess({
         </section>
       )}
 
-      <OfferedTemplates canEdit={canEdit} onUnauthenticated={onUnauthenticated} />
+      <OfferedTemplates
+        canEdit={canEdit}
+        onUnauthenticated={onUnauthenticated}
+      />
 
       {revoked.length > 0 && (
         <section className="space-y-2">
@@ -211,7 +243,8 @@ export function PartnerAccess({
           <ul className="text-sm text-muted-foreground">
             {revoked.map((p) => (
               <li key={p.partner_id}>
-                {p.partner_name}: revoked {new Date(p.revoked_at!).toLocaleDateString()}
+                {p.partner_name}: revoked{" "}
+                {new Date(p.revoked_at!).toLocaleDateString()}
                 {p.revoked_by ? ` by ${p.revoked_by}` : ""}
               </li>
             ))}

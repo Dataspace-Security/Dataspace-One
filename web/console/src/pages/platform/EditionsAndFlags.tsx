@@ -29,7 +29,9 @@ export function EditionsCard({ onSignedOut }: { onSignedOut: () => void }) {
         <LoadError message={ed.error} onRetry={ed.reload} stale={!!d} />
       ) : null}
       {!d ? (
-        ed.loading ? <Loading /> : null
+        ed.loading ? (
+          <Loading />
+        ) : null
       ) : (
         <>
           <table className="table">
@@ -50,12 +52,16 @@ export function EditionsCard({ onSignedOut }: { onSignedOut: () => void }) {
                   <td>{money(e.price_paise)}</td>
                   <td>
                     {money(e.sum_of_parts_paise)}
-                    {editionSaving(e) > 0 ? ` (saves ${editionSaving(e)}%)` : ""}
+                    {editionSaving(e) > 0
+                      ? ` (saves ${editionSaving(e)}%)`
+                      : ""}
                   </td>
                   <td>
                     {(e.cross_module_features ?? []).length === 0
                       ? "—"
-                      : (e.cross_module_features ?? []).map(crossModuleLabel).join("; ")}
+                      : (e.cross_module_features ?? [])
+                          .map(crossModuleLabel)
+                          .join("; ")}
                   </td>
                 </tr>
               ))}
@@ -65,10 +71,14 @@ export function EditionsCard({ onSignedOut }: { onSignedOut: () => void }) {
             <p className="tile-note">
               Vulnerability is priced per feature like the other products:{" "}
               {(vuln.paid ?? [])
-                .map((f) => `${f.feature.replace(/_/g, " ")} ${money(f.placeholder_paise)}`)
+                .map(
+                  (f) =>
+                    `${f.feature.replace(/_/g, " ")} ${money(f.placeholder_paise)}`,
+                )
                 .join(", ")}
-              ; {(vuln.defaults ?? []).join(", ").replace(/_/g, " ")} is included.
-              Unified is offered to a workspace only once its unified_edition flag is on.
+              ; {(vuln.defaults ?? []).join(", ").replace(/_/g, " ")} is
+              included. Unified is offered to a workspace only once its
+              unified_edition flag is on.
             </p>
           ) : null}
         </>
@@ -107,7 +117,9 @@ export function FlagsCard({ onSignedOut }: { onSignedOut: () => void }) {
   const d = flags.data;
   const overridesFor = (name: string): FlagOverride[] =>
     (d?.overrides ?? []).filter((o) => o.flag === name);
-  const where = tenant.trim() ? `workspace ${tenant.trim()}` : "every workspace";
+  const where = tenant.trim()
+    ? `workspace ${tenant.trim()}`
+    : "every workspace";
 
   return (
     <section className="card platform-card" aria-label="Feature flags">
@@ -121,7 +133,9 @@ export function FlagsCard({ onSignedOut }: { onSignedOut: () => void }) {
         onSubmit={(e: FormEvent) => e.preventDefault()}
         aria-label="Flag scope"
       >
-        <label htmlFor="flag-tenant">Workspace address (empty for every workspace)</label>
+        <label htmlFor="flag-tenant">
+          Workspace address (empty for every workspace)
+        </label>
         <Input
           id="flag-tenant"
           value={tenant}
@@ -134,7 +148,9 @@ export function FlagsCard({ onSignedOut }: { onSignedOut: () => void }) {
         <LoadError message={flags.error} onRetry={flags.reload} stale={!!d} />
       ) : null}
       {!d ? (
-        flags.loading ? <Loading /> : null
+        flags.loading ? (
+          <Loading />
+        ) : null
       ) : (
         <ul className="platform-list">
           {d.catalogue.map((f) => {
@@ -144,7 +160,8 @@ export function FlagsCard({ onSignedOut }: { onSignedOut: () => void }) {
                 <div>
                   <strong>{f.name}</strong>{" "}
                   <span className="tile-note">
-                    {f.stage === "dark" ? "dark launch" : f.stage}, default {f.default ? "on" : "off"}
+                    {f.stage === "dark" ? "dark launch" : f.stage}, default{" "}
+                    {f.default ? "on" : "off"}
                   </span>
                 </div>
                 <p className="tile-note">{f.description}</p>
@@ -152,18 +169,25 @@ export function FlagsCard({ onSignedOut }: { onSignedOut: () => void }) {
                   <p className="tile-note">
                     Overrides:{" "}
                     {ov
-                      .map((o) => `${o.tenant_slug || "every workspace"} ${o.enabled ? "on" : "off"}`)
+                      .map(
+                        (o) =>
+                          `${o.tenant_slug || "every workspace"} ${o.enabled ? "on" : "off"}`,
+                      )
                       .join(", ")}
                   </p>
                 ) : null}
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    className={buttonVariants({ variant: "outline", size: "sm" })}
+                    className={buttonVariants({
+                      variant: "outline",
+                      size: "sm",
+                    })}
                     disabled={busy}
                     onClick={() =>
                       void act(
-                        () => platformApi.setFlag(f.name, true, tenant.trim(), ""),
+                        () =>
+                          platformApi.setFlag(f.name, true, tenant.trim(), ""),
                         `${f.name} is on for ${where}.`,
                       )
                     }
@@ -172,11 +196,15 @@ export function FlagsCard({ onSignedOut }: { onSignedOut: () => void }) {
                   </button>
                   <button
                     type="button"
-                    className={buttonVariants({ variant: "outline", size: "sm" })}
+                    className={buttonVariants({
+                      variant: "outline",
+                      size: "sm",
+                    })}
                     disabled={busy}
                     onClick={() =>
                       void act(
-                        () => platformApi.setFlag(f.name, false, tenant.trim(), ""),
+                        () =>
+                          platformApi.setFlag(f.name, false, tenant.trim(), ""),
                         `${f.name} is off for ${where}.`,
                       )
                     }

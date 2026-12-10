@@ -67,10 +67,7 @@ import {
   daysUntil,
   type AgentSecurityDetail,
 } from "../lib/api-p8";
-import {
-  CertificatesGroup,
-  ScopedRotate,
-} from "./securityExtras";
+import { CertificatesGroup, ScopedRotate } from "./securityExtras";
 
 /**
  * Security controls: whether agents resist being removed, the switch that

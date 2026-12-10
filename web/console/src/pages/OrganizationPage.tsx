@@ -10,7 +10,11 @@ import { Button } from "@/components/ui/button";
  * shown only for workspaces you are a member of. Owners group workspaces
  * they own (with an email-proven sign-in, as switching asks).
  */
-export function OrganizationPage({ onUnauthenticated }: { onUnauthenticated: () => void }) {
+export function OrganizationPage({
+  onUnauthenticated,
+}: {
+  onUnauthenticated: () => void;
+}) {
   const view = useAsync(() => api.organization(), [], { onUnauthenticated });
   const [name, setName] = useState("");
   const [attach, setAttach] = useState("");
@@ -35,8 +39,9 @@ export function OrganizationPage({ onUnauthenticated }: { onUnauthenticated: () 
     <section className="space-y-3">
       <h1 className="text-lg font-semibold">Organisation</h1>
       <p className="text-sm text-muted-foreground">
-        Group the workspaces of one company — a region, a subsidiary, a test workspace — under one name. Each
-        workspace keeps its own devices, people, policies and audit trail; a partner you work with sees them
+        Group the workspaces of one company — a region, a subsidiary, a test
+        workspace — under one name. Each workspace keeps its own devices,
+        people, policies and audit trail; a partner you work with sees them
         together.
       </p>
       {error && <Notice>{error}</Notice>}
@@ -58,7 +63,12 @@ export function OrganizationPage({ onUnauthenticated }: { onUnauthenticated: () 
               <Button
                 size="sm"
                 disabled={!name.trim()}
-                onClick={() => void run(() => api.createOrganization(name.trim()), "Organisation created.")}
+                onClick={() =>
+                  void run(
+                    () => api.createOrganization(name.trim()),
+                    "Organisation created.",
+                  )
+                }
               >
                 Create organisation
               </Button>
@@ -85,7 +95,12 @@ export function OrganizationPage({ onUnauthenticated }: { onUnauthenticated: () 
               {d?.workspaces.map((w) => (
                 <tr key={w.id} className="border-t">
                   <td>
-                    {w.name} {w.current && <span className="text-xs text-muted-foreground">(this one)</span>}
+                    {w.name}{" "}
+                    {w.current && (
+                      <span className="text-xs text-muted-foreground">
+                        (this one)
+                      </span>
+                    )}
                   </td>
                   <td>{w.role ?? "not a member"}</td>
                   <td className="text-right">{w.devices ?? "–"}</td>
@@ -98,8 +113,15 @@ export function OrganizationPage({ onUnauthenticated }: { onUnauthenticated: () 
                           size="sm"
                           variant="ghost"
                           onClick={() => {
-                            if (window.confirm(`Take ${w.name} out of ${org.name}? Its data is not touched.`))
-                              void run(() => api.detachWorkspace(w.slug), `${w.name} taken out.`);
+                            if (
+                              window.confirm(
+                                `Take ${w.name} out of ${org.name}? Its data is not touched.`,
+                              )
+                            )
+                              void run(
+                                () => api.detachWorkspace(w.slug),
+                                `${w.name} taken out.`,
+                              );
                           }}
                         >
                           Take out
@@ -111,29 +133,40 @@ export function OrganizationPage({ onUnauthenticated }: { onUnauthenticated: () 
               ))}
             </tbody>
           </table>
-          {d?.can_change && (d.attachable.length > 0 ? (
-            <div className="flex gap-2 text-sm">
-              <select aria-label="Workspace to add" value={attach} onChange={(e) => setAttach(e.target.value)}>
-                <option value="">Choose a workspace you own</option>
-                {d.attachable.map((a) => (
-                  <option key={a.slug} value={a.slug}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-              <Button
-                size="sm"
-                disabled={!attach}
-                onClick={() => void run(() => api.attachWorkspace(attach), "Workspace added.")}
-              >
-                Add to organisation
-              </Button>
-            </div>
-          ) : (
-            <p className="text-xs text-muted-foreground">
-              To add another workspace, you must own it and have signed in with an emailed code.
-            </p>
-          ))}
+          {d?.can_change &&
+            (d.attachable.length > 0 ? (
+              <div className="flex gap-2 text-sm">
+                <select
+                  aria-label="Workspace to add"
+                  value={attach}
+                  onChange={(e) => setAttach(e.target.value)}
+                >
+                  <option value="">Choose a workspace you own</option>
+                  {d.attachable.map((a) => (
+                    <option key={a.slug} value={a.slug}>
+                      {a.name}
+                    </option>
+                  ))}
+                </select>
+                <Button
+                  size="sm"
+                  disabled={!attach}
+                  onClick={() =>
+                    void run(
+                      () => api.attachWorkspace(attach),
+                      "Workspace added.",
+                    )
+                  }
+                >
+                  Add to organisation
+                </Button>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                To add another workspace, you must own it and have signed in
+                with an emailed code.
+              </p>
+            ))}
         </>
       )}
     </section>

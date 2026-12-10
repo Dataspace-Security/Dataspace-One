@@ -23,10 +23,16 @@ export function RelaysCard({
   isAdmin: boolean;
   onUnauthenticated: () => void;
 }) {
-  const relays = useAsync(() => patchLiveApi.relays(), [], { onUnauthenticated });
-  const devices = useAsync(() => (isAdmin ? api.devices() : Promise.resolve([])), [isAdmin], {
+  const relays = useAsync(() => patchLiveApi.relays(), [], {
     onUnauthenticated,
   });
+  const devices = useAsync(
+    () => (isAdmin ? api.devices() : Promise.resolve([])),
+    [isAdmin],
+    {
+      onUnauthenticated,
+    },
+  );
   const [device, setDevice] = useState("");
   const [gateway, setGateway] = useState(false);
   const [port, setPort] = useState(8743);
@@ -46,7 +52,9 @@ export function RelaysCard({
       setDevice("");
       relays.reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not make it a relay");
+      setError(
+        err instanceof Error ? err.message : "Could not make it a relay",
+      );
     } finally {
       setBusy(false);
     }
@@ -58,7 +66,9 @@ export function RelaysCard({
       await patchLiveApi.removeRelay(id);
       relays.reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not remove the relay");
+      setError(
+        err instanceof Error ? err.message : "Could not remove the relay",
+      );
     }
   };
 
@@ -105,10 +115,19 @@ export function RelaysCard({
               />
             </div>
             <label className="checkbox">
-              <input type="checkbox" checked={gateway} onChange={(e) => setGateway(e.target.checked)} />
+              <input
+                type="checkbox"
+                checked={gateway}
+                onChange={(e) => setGateway(e.target.checked)}
+              />
               Gateway (fetch for devices without internet)
             </label>
-            <Button type="button" intent="approve" disabled={busy || !device} onClick={() => void add()}>
+            <Button
+              type="button"
+              intent="approve"
+              disabled={busy || !device}
+              onClick={() => void add()}
+            >
               {busy ? "Saving…" : "Make relay"}
             </Button>
           </div>
@@ -116,7 +135,10 @@ export function RelaysCard({
       ) : null}
       <div className={TABLE_CARD}>
         {rows.length === 0 ? (
-          <EmptyState>No patch relays. Devices download from the site origin or the server.</EmptyState>
+          <EmptyState>
+            No patch relays. Devices download from the site origin or the
+            server.
+          </EmptyState>
         ) : (
           <table className="w-full text-sm">
             <thead>
@@ -138,14 +160,21 @@ export function RelaysCard({
                     {r.url ? (
                       <code className="text-xs">{r.url}</code>
                     ) : (
-                      <span className="text-muted-foreground">waiting for the device to report its address</span>
+                      <span className="text-muted-foreground">
+                        waiting for the device to report its address
+                      </span>
                     )}
                   </td>
                   <td>{r.gateway ? "Yes" : "No"}</td>
                   <td>{Math.round(r.cache_mb / 1024)} GB</td>
                   {isAdmin ? (
                     <td className="text-right">
-                      <Button size="sm" variant="outline" type="button" onClick={() => void remove(r.device_id)}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        type="button"
+                        onClick={() => void remove(r.device_id)}
+                      >
                         Remove
                       </Button>
                     </td>
@@ -173,7 +202,9 @@ export function PeerSharingCard({
   isAdmin: boolean;
   onUnauthenticated: () => void;
 }) {
-  const sharing = useAsync(() => patchLiveApi.peerSharing(), [], { onUnauthenticated });
+  const sharing = useAsync(() => patchLiveApi.peerSharing(), [], {
+    onUnauthenticated,
+  });
   const [site, setSite] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -186,7 +217,9 @@ export function PeerSharingCard({
       setSite("");
       sharing.reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not turn sharing on");
+      setError(
+        err instanceof Error ? err.message : "Could not turn sharing on",
+      );
     } finally {
       setBusy(false);
     }
@@ -197,7 +230,9 @@ export function PeerSharingCard({
       await patchLiveApi.removePeerSharing(s);
       sharing.reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not turn sharing off");
+      setError(
+        err instanceof Error ? err.message : "Could not turn sharing off",
+      );
     }
   };
 
@@ -214,9 +249,19 @@ export function PeerSharingCard({
           <div className="flex flex-wrap items-end gap-3">
             <div className="field min-w-48">
               <Label htmlFor="share-site">Site name</Label>
-              <Input id="share-site" placeholder="bangalore" value={site} onChange={(e) => setSite(e.target.value)} />
+              <Input
+                id="share-site"
+                placeholder="bangalore"
+                value={site}
+                onChange={(e) => setSite(e.target.value)}
+              />
             </div>
-            <Button type="button" intent="approve" disabled={busy || !site.trim()} onClick={() => void turnOn()}>
+            <Button
+              type="button"
+              intent="approve"
+              disabled={busy || !site.trim()}
+              onClick={() => void turnOn()}
+            >
               Turn on for this site
             </Button>
           </div>
@@ -224,7 +269,9 @@ export function PeerSharingCard({
       ) : null}
       <div className={TABLE_CARD}>
         {rows.length === 0 ? (
-          <EmptyState>Devices do not share packages with each other at any site.</EmptyState>
+          <EmptyState>
+            Devices do not share packages with each other at any site.
+          </EmptyState>
         ) : (
           <table className="w-full text-sm">
             <thead>
@@ -245,7 +292,12 @@ export function PeerSharingCard({
                   <td>{Math.round(r.cache_mb / 1024)} GB</td>
                   {isAdmin ? (
                     <td className="text-right">
-                      <Button size="sm" variant="outline" type="button" onClick={() => void turnOff(r.site)}>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        type="button"
+                        onClick={() => void turnOff(r.site)}
+                      >
                         Turn off
                       </Button>
                     </td>

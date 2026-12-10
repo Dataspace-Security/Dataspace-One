@@ -1,6 +1,12 @@
 import { PushAgentCard } from "../components/PushAgentCard";
-import { DiscoverySourcesCard, NetworkObserversCard } from "../components/DiscoverySourcesCard";
-import { NetworkScannersCard, sourceLabel } from "../components/NetworkScannersCard";
+import {
+  DiscoverySourcesCard,
+  NetworkObserversCard,
+} from "../components/DiscoverySourcesCard";
+import {
+  NetworkScannersCard,
+  sourceLabel,
+} from "../components/NetworkScannersCard";
 import { useState } from "react";
 import {
   api,
@@ -29,10 +35,16 @@ export function EstateCoverage({
   onUnauthenticated: () => void;
 }) {
   const isAdmin = session.role === "owner" || session.role === "admin";
-  const estate = useAsync(() => api.discoveryEstate(), [], { onUnauthenticated });
-  const unmanaged = useAsync(() => api.discoveredAssets({ unmanaged: true }), [], {
+  const estate = useAsync(() => api.discoveryEstate(), [], {
     onUnauthenticated,
   });
+  const unmanaged = useAsync(
+    () => api.discoveredAssets({ unmanaged: true }),
+    [],
+    {
+      onUnauthenticated,
+    },
+  );
   const [error, setError] = useState<string | undefined>();
   const [note, setNote] = useState<string | undefined>();
   const [replace, setReplace] = useState(false);
@@ -76,10 +88,16 @@ export function EstateCoverage({
     }
   };
 
-  const decide = async (a: DiscoveredAsset, state: "deploy_requested" | "dismissed" | "new") => {
+  const decide = async (
+    a: DiscoveredAsset,
+    state: "deploy_requested" | "dismissed" | "new",
+  ) => {
     let reason = "";
     if (state === "dismissed") {
-      reason = window.prompt(`Why is ${a.hostname || a.source_ref} not getting the agent?`) ?? "";
+      reason =
+        window.prompt(
+          `Why is ${a.hostname || a.source_ref} not getting the agent?`,
+        ) ?? "";
       if (!reason.trim()) return;
     }
     setError(undefined);
@@ -99,7 +117,10 @@ export function EstateCoverage({
         description="Every machine the workspace knows of, and which ones have no agent."
         actions={
           isAdmin ? (
-            <a className="text-sm underline" href="/api/v1/discovery/unmanaged.csv">
+            <a
+              className="text-sm underline"
+              href="/api/v1/discovery/unmanaged.csv"
+            >
               Export machines without the agent
             </a>
           ) : undefined
@@ -110,11 +131,26 @@ export function EstateCoverage({
       {estate.error && <Notice tone="error">{estate.error}</Notice>}
 
       {t && (
-        <section aria-label="Estate" className="grid grid-cols-2 gap-4 md:grid-cols-5">
-          <Stat label="Coverage" value={`${t.coverage_percent}%`} hint="enrolled / known" />
-          <Stat label="Protected" value={`${t.protected_percent}%`} hint="enrolled, no gaps" />
+        <section
+          aria-label="Estate"
+          className="grid grid-cols-2 gap-4 md:grid-cols-5"
+        >
+          <Stat
+            label="Coverage"
+            value={`${t.coverage_percent}%`}
+            hint="enrolled / known"
+          />
+          <Stat
+            label="Protected"
+            value={`${t.protected_percent}%`}
+            hint="enrolled, no gaps"
+          />
           <Stat label="Known machines" value={t.known} />
-          <Stat label="No agent" value={t.no_agent} hint={`${t.deploy_requested} being deployed`} />
+          <Stat
+            label="No agent"
+            value={t.no_agent}
+            hint={`${t.deploy_requested} being deployed`}
+          />
           <Stat label="Unhealthy agents" value={t.unhealthy} />
         </section>
       )}
@@ -131,13 +167,19 @@ export function EstateCoverage({
         <section className="space-y-2">
           <h2 className="text-base font-semibold">Import an inventory</h2>
           <p className="text-sm text-muted-foreground">
-            A CSV with a header row: Get-ADComputer, an SCCM collection, DHCP leases or a CMDB
-            export. Columns named hostname, name or dnshostname (or mac) are required; os, ip,
-            department and location are read when present.
+            A CSV with a header row: Get-ADComputer, an SCCM collection, DHCP
+            leases or a CMDB export. Columns named hostname, name or dnshostname
+            (or mac) are required; os, ip, department and location are read when
+            present.
           </p>
           <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
-            This file is the whole list (remove machines earlier imports named that it does not)
+            <input
+              type="checkbox"
+              checked={replace}
+              onChange={(e) => setReplace(e.target.checked)}
+            />
+            This file is the whole list (remove machines earlier imports named
+            that it does not)
           </label>
           <input
             type="file"
@@ -147,8 +189,9 @@ export function EstateCoverage({
           />
           <h3 className="pt-2 text-sm font-semibold">DHCP leases</h3>
           <p className="text-sm text-muted-foreground">
-            The DHCP server's leases: ISC dhcpd's dhcpd.leases file, Windows DHCP Server's
-            Export-DhcpServer -Leases XML, or Get-DhcpServerv4Lease | Export-Csv. Active leases only.
+            The DHCP server's leases: ISC dhcpd's dhcpd.leases file, Windows
+            DHCP Server's Export-DhcpServer -Leases XML, or
+            Get-DhcpServerv4Lease | Export-Csv. Active leases only.
           </p>
           <input
             type="file"
@@ -159,8 +202,12 @@ export function EstateCoverage({
         </section>
       )}
 
-      {isAdmin && <DiscoverySourcesCard onUnauthenticated={onUnauthenticated} />}
-      {isAdmin && <NetworkObserversCard onUnauthenticated={onUnauthenticated} />}
+      {isAdmin && (
+        <DiscoverySourcesCard onUnauthenticated={onUnauthenticated} />
+      )}
+      {isAdmin && (
+        <NetworkObserversCard onUnauthenticated={onUnauthenticated} />
+      )}
       {isAdmin && <NetworkScannersCard onUnauthenticated={onUnauthenticated} />}
       {isAdmin && <PushAgentCard />}
 
@@ -192,19 +239,33 @@ export function EstateCoverage({
                   <td>{a.department}</td>
                   <td>{a.location}</td>
                   <td>{sourceLabel(a.source)}</td>
-                  <td>{a.state === "deploy_requested" ? "Deploying" : "New"}</td>
+                  <td>
+                    {a.state === "deploy_requested" ? "Deploying" : "New"}
+                  </td>
                   {isAdmin && (
                     <td className="space-x-2 text-right">
                       {a.state === "new" ? (
-                        <Button size="sm" variant="outline" onClick={() => void decide(a, "deploy_requested")}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void decide(a, "deploy_requested")}
+                        >
                           Mark deploying
                         </Button>
                       ) : (
-                        <Button size="sm" variant="outline" onClick={() => void decide(a, "new")}>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          onClick={() => void decide(a, "new")}
+                        >
                           Undo
                         </Button>
                       )}
-                      <Button size="sm" variant="ghost" onClick={() => void decide(a, "dismissed")}>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void decide(a, "dismissed")}
+                      >
                         Dismiss
                       </Button>
                     </td>
@@ -219,7 +280,15 @@ export function EstateCoverage({
   );
 }
 
-function Stat({ label, value, hint }: { label: string; value: string | number; hint?: string }) {
+function Stat({
+  label,
+  value,
+  hint,
+}: {
+  label: string;
+  value: string | number;
+  hint?: string;
+}) {
   return (
     <div className="rounded-lg border p-3">
       <div className="text-xs text-muted-foreground">{label}</div>

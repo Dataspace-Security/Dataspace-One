@@ -3124,7 +3124,10 @@ export function Policies({
                           <div className="break-words font-semibold">
                             {policy.Name}
                           </div>
-                          <AnalysisTags id={policy.ID} analysis={analysis.data} />
+                          <AnalysisTags
+                            id={policy.ID}
+                            analysis={analysis.data}
+                          />
                           {summaryFor.get(policy.ID)?.description ? (
                             <div className="text-[12.5px] text-muted-foreground">
                               {summaryFor.get(policy.ID)?.description}
@@ -3632,8 +3635,12 @@ function AnalysisTags({
           variant="tint"
           tone={schedule.state === "expired" ? "neutral" : "info"}
           title={[
-            schedule.active_from ? `Starts ${new Date(schedule.active_from).toLocaleString()}` : "",
-            schedule.active_until ? `Ends ${new Date(schedule.active_until).toLocaleString()}` : "",
+            schedule.active_from
+              ? `Starts ${new Date(schedule.active_from).toLocaleString()}`
+              : "",
+            schedule.active_until
+              ? `Ends ${new Date(schedule.active_until).toLocaleString()}`
+              : "",
           ]
             .filter(Boolean)
             .join(" · ")}
@@ -3647,7 +3654,9 @@ function AnalysisTags({
           tone="warning"
           title={findings.map((f) => f.message).join(" ")}
         >
-          {findings[0]!.kind === "contradictory" ? "Contradicts a rule" : "Never decides"}
+          {findings[0]!.kind === "contradictory"
+            ? "Contradicts a rule"
+            : "Never decides"}
         </StatusChip>
       ) : null}
     </>

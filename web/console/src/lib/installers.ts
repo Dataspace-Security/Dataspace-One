@@ -285,14 +285,27 @@ export function personalInstallers(
 ): AgentInstaller[] {
   const list = installersFor(m, os);
   const of = (kind: AgentInstaller["kind"]) =>
-    list.filter((i) => i.kind === kind).sort((a, b) => (a.arch === "amd64" || a.arch === "universal" ? -1 : b.arch === "amd64" ? 1 : 0));
+    list
+      .filter((i) => i.kind === kind)
+      .sort((a, b) =>
+        a.arch === "amd64" || a.arch === "universal"
+          ? -1
+          : b.arch === "amd64"
+            ? 1
+            : 0,
+      );
   if (os === "windows") return of("exe").slice(0, 1);
-  if (os === "macos") return (of("dmg").length ? of("dmg") : of("pkg")).slice(0, 1);
+  if (os === "macos")
+    return (of("dmg").length ? of("dmg") : of("pkg")).slice(0, 1);
   return [...of("deb").slice(0, 1), ...of("rpm").slice(0, 1)];
 }
 
 /** The download link for one installer with the code in it. */
-export function personalLink(origin: string, code: string, file: string): string {
+export function personalLink(
+  origin: string,
+  code: string,
+  file: string,
+): string {
   return `${origin.replace(/\/+$/, "")}/dl/${encodeURIComponent(code)}/${encodeURIComponent(file)}`;
 }
 

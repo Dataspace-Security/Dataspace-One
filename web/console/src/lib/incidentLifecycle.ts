@@ -60,7 +60,9 @@ export function statusLabel(status: string): string {
  *  and the page should say so. */
 export function transitionLabel(from: string, to: string): string {
   if (!incidentIsOpen(from) && incidentIsOpen(to)) {
-    return to === "investigating" ? "Reopen" : `Reopen as ${statusLabel(to).toLowerCase()}`;
+    return to === "investigating"
+      ? "Reopen"
+      : `Reopen as ${statusLabel(to).toLowerCase()}`;
   }
   switch (to) {
     case "triaged":

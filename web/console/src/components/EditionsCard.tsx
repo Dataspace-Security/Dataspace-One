@@ -47,8 +47,7 @@ export function EditionsCard({
       </h2>
       <p className="mt-1 text-sm text-muted-foreground">
         List prices {data.unit}, before tax. Each edition includes every paid
-        feature of its products; talk to your account team to move between
-        them.
+        feature of its products; talk to your account team to move between them.
       </p>
       <ul className="mt-4 grid gap-3 md:grid-cols-3">
         {data.editions.map((e) => {

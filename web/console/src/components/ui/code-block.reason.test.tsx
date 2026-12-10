@@ -13,11 +13,21 @@ describe("CodeBlock copy failure", () => {
       <CodeBlock
         code="irm https://example/install.ps1 | iex"
         label="install command"
-        onCopy={() => Promise.reject(new Error("Enrollment is paused while the account is waiting for a plan."))}
+        onCopy={() =>
+          Promise.reject(
+            new Error(
+              "Enrollment is paused while the account is waiting for a plan.",
+            ),
+          )
+        }
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Copy install command" }));
-    await screen.findByText("Not copied: Enrollment is paused while the account is waiting for a plan.");
+    fireEvent.click(
+      screen.getByRole("button", { name: "Copy install command" }),
+    );
+    await screen.findByText(
+      "Not copied: Enrollment is paused while the account is waiting for a plan.",
+    );
     expect(writeText).not.toHaveBeenCalled();
   });
 });

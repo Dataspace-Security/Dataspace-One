@@ -3,8 +3,18 @@
 // the consent statement is ticked; the chosen sections are what is sent;
 // non-owners and workspaces without the feature see no card.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { SupportBundleCard, supportBundleApi, type SupportBundle } from "./SupportBundleCard";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+import {
+  SupportBundleCard,
+  supportBundleApi,
+  type SupportBundle,
+} from "./SupportBundleCard";
 import { ApiError } from "../lib/api";
 
 afterEach(cleanup);
@@ -42,28 +52,38 @@ describe("SupportBundleCard", () => {
   it("needs consent, then sends only the chosen sections", async () => {
     const api = fakeApi();
     render(<SupportBundleCard isOwner api={api} />);
-    const button = await screen.findByRole("button", { name: "Prepare support bundle" });
+    const button = await screen.findByRole("button", {
+      name: "Prepare support bundle",
+    });
     expect((button as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.click(screen.getByLabelText(/Recent logs/));
-    fireEvent.click(screen.getByLabelText("I agree to produce a support bundle."));
+    fireEvent.click(
+      screen.getByLabelText("I agree to produce a support bundle."),
+    );
     expect((button as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(button);
 
-    await waitFor(() => expect(api.create).toHaveBeenCalledWith(["versions", "health"], ""));
+    await waitFor(() =>
+      expect(api.create).toHaveBeenCalledWith(["versions", "health"], ""),
+    );
     expect(await screen.findByText(/Consent recorded/)).toBeTruthy();
     expect(screen.getByText("being prepared…")).toBeTruthy();
   });
 
   it("is not shown to someone who is not the owner", () => {
     const api = fakeApi();
-    const { container } = render(<SupportBundleCard isOwner={false} api={api} />);
+    const { container } = render(
+      <SupportBundleCard isOwner={false} api={api} />,
+    );
     expect(container.textContent).toBe("");
     expect(api.sections).not.toHaveBeenCalled();
   });
 
   it("hides itself when the operator has not offered it", async () => {
-    const api = fakeApi({ sections: vi.fn().mockRejectedValue(new ApiError(404, "not available")) });
+    const api = fakeApi({
+      sections: vi.fn().mockRejectedValue(new ApiError(404, "not available")),
+    });
     const { container } = render(<SupportBundleCard isOwner api={api} />);
     await waitFor(() => expect(api.sections).toHaveBeenCalled());
     expect(container.textContent).toBe("");
@@ -81,9 +101,16 @@ describe("SupportBundleCard", () => {
       redactions: 7,
       expires_at: "2026-12-17T10:00:00Z",
     };
-    render(<SupportBundleCard isOwner api={fakeApi({ list: vi.fn().mockResolvedValue([ready]) })} />);
+    render(
+      <SupportBundleCard
+        isOwner
+        api={fakeApi({ list: vi.fn().mockResolvedValue([ready]) })}
+      />,
+    );
     const link = await screen.findByRole("link", { name: "Download" });
-    expect(link.getAttribute("href")).toBe("/api/v1/support-bundles/b9/download");
+    expect(link.getAttribute("href")).toBe(
+      "/api/v1/support-bundles/b9/download",
+    );
     expect(screen.getByText(/7 values removed/)).toBeTruthy();
   });
 });

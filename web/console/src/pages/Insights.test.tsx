@@ -262,13 +262,11 @@ describe("Insights page", () => {
         last_seen: "",
       },
     ]);
-    const draft = vi
-      .spyOn(insightsApi, "draft")
-      .mockResolvedValue({
-        created: true,
-        action: "patch.relay_assign",
-        risk_level: "R3",
-      });
+    const draft = vi.spyOn(insightsApi, "draft").mockResolvedValue({
+      created: true,
+      action: "patch.relay_assign",
+      risk_level: "R3",
+    });
     view("admin", "/insights?tab=optimization");
     fireEvent.click(
       await screen.findByRole("button", {

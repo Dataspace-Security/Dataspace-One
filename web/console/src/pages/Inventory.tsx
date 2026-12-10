@@ -304,11 +304,11 @@ export function Inventory({
               <SheetTitle className="text-[15px]">Label hierarchy</SheetTitle>
               <SheetDescription className="text-[13px]">
                 Custom classification levels beyond PUBLIC, INTERNAL,
-                CONFIDENTIAL, RESTRICTED and HIGHLY_RESTRICTED. Rank decides where a custom label
-                sits: a label floor only ever raises a file&apos;s
-                classification, never lowers it, so a label ranked above
-                RESTRICTED (rank 3) outranks everything detection can produce on
-                its own.
+                CONFIDENTIAL, RESTRICTED and HIGHLY_RESTRICTED. Rank decides
+                where a custom label sits: a label floor only ever raises a
+                file&apos;s classification, never lowers it, so a label ranked
+                above RESTRICTED (rank 3) outranks everything detection can
+                produce on its own.
               </SheetDescription>
             </SheetHeader>
             <div className="flex flex-col gap-3 px-5 py-4">
@@ -568,9 +568,9 @@ function ScanExclusions({
       <p className="m-0 mt-1 text-[13px] text-foreground-secondary">
         One directory name or path per line. A name is skipped wherever it
         appears. A path is skipped with everything under it. A pattern that
-        would skip a whole disk is refused. The list reaches agents on the
-        next policy publish. Network shares, mail stores and databases are
-        not scanned.
+        would skip a whole disk is refused. The list reaches agents on the next
+        policy publish. Network shares, mail stores and databases are not
+        scanned.
       </p>
       <textarea
         className="mt-2 min-h-20 w-full rounded-md border border-border bg-background px-3 py-2 font-mono text-sm"
@@ -596,9 +596,7 @@ function ScanExclusions({
             .saveDiscoveryExclusions(patterns)
             .then((r) => {
               setText(r.patterns.join("\n"));
-              setNote(
-                "Saved. Agents pick this up on the next policy publish.",
-              );
+              setNote("Saved. Agents pick this up on the next policy publish.");
             })
             .catch((err: unknown) =>
               setError(err instanceof Error ? err.message : "Could not save"),
