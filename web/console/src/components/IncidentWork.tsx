@@ -312,6 +312,26 @@ export function IncidentActions({
     </Button>
   ) : null;
 
+  // PRD 49: the CERT-In report, due six hours after the incident was
+  // noticed. The same people as the breach draft; a text file to e-mail.
+  const certIn = mayDraftBreach ? (
+    <Button
+      asChild
+      variant="outline"
+      size={size}
+      intent="export"
+      className={btn}
+    >
+      <a
+        href={`/api/v1/incidents/${incident.id}/cert-in?format=text`}
+        title="The CERT-In incident report fields, filled from what was recorded. CERT-In expects the report within six hours of noticing the incident."
+      >
+        <FileText aria-hidden="true" />
+        CERT-In report
+      </a>
+    </Button>
+  ) : null;
+
   const destination =
     canTriage && pickDestination ? (
       <select
@@ -371,6 +391,7 @@ export function IncidentActions({
         {destination}
         {ticket}
         {breach}
+          {certIn}
         {escalate}
         {waiting}
         {backToInvestigating}
@@ -400,6 +421,7 @@ export function IncidentActions({
       {mayDraftBreach || canTriage ? (
         <div className="flex flex-wrap items-center gap-2">
           {breach}
+          {certIn}
           {destination}
           {ticket}
         </div>

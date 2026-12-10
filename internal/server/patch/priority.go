@@ -128,3 +128,112 @@ func priorityScore(r UpdateRow, assetRank int) (int, PriorityFactors) {
 	total := f.KEV + f.CVSS + f.EPSS + f.Criticality + f.Breadth
 	return int(math.Round(math.Min(total, 100))), f
 }
+
+// --- Exposure context (PRD Part H, P3: intelligent patch prioritisation) ---
+//
+// The score above is about the patch and the fleet as a whole. Two patches
+// with the same score are not equally urgent when one is missing on the
+// internet-facing web servers and the other on kiosk machines in a store
+// room. The contextual priority adds what this workspace knows about the
+// devices actually missing the patch, and about how installs of it tend to
+// go here:
+//
+//	base priority score            0..100  the score above, unchanged (it already
+//	                                       carries asset criticality, 15 points)
+//	internet-facing devices       +0..10   10 * share of the missing devices that
+//	                                       face the internet, at least 5 when any does
+//	sensitive data on the device  +0..8    8 * share of the missing devices holding
+//	                                       restricted or highly restricted data at rest,
+//	                                       at least 4 when any does
+//	exploit maturity trend        +0..7    EPSS rise over the last 30 days:
+//	                                       7 * min(1, rise / 0.10); a fall adds nothing
+//	deployment risk               -0..5    5 * the historical failure rate of installs
+//	                                       from this vendor in this fleet, once there are
+//	                                       at least 5 finished installs to judge by
+//
+// clamped to 0..100 and rounded. Deployment risk lowers the order only
+// slightly, and on purpose: an install that often fails is a reason to start
+// with a pilot ring, not a reason to leave a hole open. The weekly plan says
+// "start with the pilot ring" for such a row rather than hiding it.
+
+// Context weights: the ceiling of each part.
+const (
+	contextInternet  = 10.0
+	contextSensitive = 8.0
+	contextTrend     = 7.0
+	contextDeployRsk = 5.0
+	// trendFull is the EPSS rise over 30 days that earns the whole trend part.
+	trendFull = 0.10
+	// deployMinAttempts is how many finished installs a vendor needs in this
+	// fleet before its failure rate counts. Two failures out of three is an
+	// anecdote.
+	deployMinAttempts = 5
+)
+
+// ExposureContext is what the workspace knows about a patch's exposure.
+type ExposureContext struct {
+	// Missing is how many devices miss the patch (the row's Missing).
+	Missing int `json:"missing"`
+	// InternetFacing and Sensitive count those of them that face the
+	// internet and that hold restricted data at rest.
+	InternetFacing int `json:"internet_facing"`
+	Sensitive      int `json:"sensitive"`
+	// EPSSDelta30d is the change in the package's EPSS over 30 days; nil
+	// when there is no history to compare with.
+	EPSSDelta30d *float64 `json:"epss_delta_30d,omitempty"`
+	// Installs and Failures are finished installs from this vendor in the
+	// fleet and how many of them failed.
+	Installs int `json:"installs"`
+	Failures int `json:"failures"`
+}
+
+// ContextFactors is how the contextual priority was made: the base score and
+// each added (or, for deployment risk, subtracted) part.
+type ContextFactors struct {
+	Base           int     `json:"base"`
+	InternetFacing float64 `json:"internet_facing"`
+	Sensitive      float64 `json:"sensitive"`
+	Trend          float64 `json:"trend"`
+	DeployRisk     float64 `json:"deploy_risk"`
+	// FailureRate is Failures/Installs, 0 when below the minimum.
+	FailureRate float64 `json:"failure_rate"`
+}
+
+// shareWithFloor is ceiling * share of n in total, at least half the ceiling
+// once any is present: one exposed internet-facing server out of four hundred
+// laptops is still an exposed internet-facing server.
+func shareWithFloor(n, total int, ceiling float64) float64 {
+	if n <= 0 || total <= 0 {
+		return 0
+	}
+	v := ceiling * float64(n) / float64(total)
+	if v < ceiling/2 {
+		v = ceiling / 2
+	}
+	return math.Min(v, ceiling)
+}
+
+// ContextualPriority adds the exposure context to a base priority score.
+func ContextualPriority(base int, c ExposureContext) (int, ContextFactors) {
+	f := ContextFactors{Base: base}
+	if c.Missing > 0 {
+		f.InternetFacing = shareWithFloor(c.InternetFacing, c.Missing, contextInternet)
+		f.Sensitive = shareWithFloor(c.Sensitive, c.Missing, contextSensitive)
+	}
+	if c.EPSSDelta30d != nil && *c.EPSSDelta30d > 0 {
+		f.Trend = math.Min(1, *c.EPSSDelta30d/trendFull) * contextTrend
+	}
+	if c.Installs >= deployMinAttempts {
+		f.FailureRate = float64(c.Failures) / float64(c.Installs)
+		f.DeployRisk = f.FailureRate * contextDeployRsk
+	}
+	round := func(v float64) float64 { return math.Round(v*10) / 10 }
+	f.InternetFacing, f.Sensitive, f.Trend, f.DeployRisk = round(f.InternetFacing), round(f.Sensitive), round(f.Trend), round(f.DeployRisk)
+	f.FailureRate = math.Round(f.FailureRate*1000) / 1000
+	total := float64(base) + f.InternetFacing + f.Sensitive + f.Trend - f.DeployRisk
+	return int(math.Round(math.Max(0, math.Min(total, 100)))), f
+}
+
+// HighDeploymentRisk reports whether a vendor's failure rate is high enough
+// that a plan should start with the pilot ring: one install in five failing.
+func HighDeploymentRisk(f ContextFactors) bool { return f.FailureRate >= 0.2 }

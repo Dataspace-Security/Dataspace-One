@@ -444,10 +444,23 @@ with activity, and would fire incident correlation on every file sitting quietly
       "label": "RESTRICTED",
       "matches": [{ "detector": "aadhaar", "count": 412, "confidence": 0.95 }],
       "datasets": [{ "dataset": "customers", "records": 380, "fields": 4 }],
-      "user_applied": false }
+      "user_applied": false,
+      "owner": "CORP\\priya",
+      "sha256": "9f2c…64 hex…" }
   ]
 }
 ```
+
+`owner` (the file's owner as the operating system records it) and `sha256` (a digest of the
+bytes read, sent only when the whole file was read) are optional and feed the data-hygiene
+view only: orphaned data (owner not in the directory) and duplicates. The server keeps a
+digest only if it is 64 lower-case hex characters, and never uses either for a verdict.
+
+**Incremental scans.** The agent keeps an index of each file's size and modification time and
+the finding it produced. A rescan does not read a file whose size and time are unchanged; it
+re-sends the earlier finding in the new generation, so the server does not retire it. A new
+agent version, a new bundle, a changed detector set or exclusion list, or every fourth scan,
+reads everything again.
 
 **Generations are how a deleted file leaves the inventory.** The agent never sends "this is
 gone" — it could not, without remembering everything it has ever found. Instead every batch

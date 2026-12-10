@@ -168,6 +168,10 @@ const (
 	// device's decision engine was saturated (its queue full) and let the
 	// operation through without a decision at all.
 	EnforcementOverloaded Kind = "enforcement.overloaded"
+	// PlatformAnomaly is the platform watching itself (PRD Part H): a site's
+	// check-ins dropped, refused events spiked, or one package's installs
+	// started failing far above their usual rate (internal/server/insights).
+	PlatformAnomaly Kind = "platform.anomaly"
 )
 
 // Timing is how often a person wants email for a kind.
@@ -346,6 +350,8 @@ var Catalog = []Definition{
 		Note: "A device's shim timed out and allowed the operation", DefaultEmail: true, DefaultTiming: TimingInstant, Critical: true},
 	{Kind: EnforcementOverloaded, Label: "Enforcement engine saturated; operations let through",
 		Note: "A device's decision queue was full, so it allowed operations it did not decide at all", DefaultEmail: true, DefaultTiming: TimingInstant, Critical: true},
+	{Kind: PlatformAnomaly, Label: "Platform anomaly",
+		Note: "A site's check-ins dropped, refused events spiked, or a package's installs started failing", DefaultEmail: true, DefaultTiming: TimingHourly},
 	{Kind: PatchCompromisedKey, Label: "Patch: signing key compromised",
 		Note: "A patch signing key was compromised or revoked", DefaultEmail: true, DefaultTiming: TimingInstant, Critical: true},
 	{Kind: PatchSignatureFailure, Label: "Patch: signature verification failed",

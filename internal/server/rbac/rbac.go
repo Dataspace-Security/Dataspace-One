@@ -89,6 +89,18 @@ const (
 	// needs an approved infrastructure change (patch.deploy to request,
 	// patch.approve by someone else to approve).
 	InfraDeviceManage Permission = "infra.device.manage"
+	// ContainerManage connects registries and clusters (read-only), scans
+	// images, uploads SBOMs and edits the container promotion policy
+	// (PRD 7.17, 14).
+	ContainerManage Permission = "container.manage"
+	// ClusterMaintain allows the cluster writes a rolling node maintenance
+	// needs (cordon, drain, uncordon) and starting, approving, pausing and
+	// resuming such a run. Owner-only by default, like the other operations
+	// rights: it is the explicitly granted write role.
+	ClusterMaintain Permission = "cluster.maintain"
+	// CloudMaintenanceApply asks a cloud provider to apply pending
+	// maintenance now, and approves such a request (PRD 7.18).
+	CloudMaintenanceApply Permission = "cloud.maintenance.apply"
 )
 
 const (
@@ -142,6 +154,9 @@ var catalogue = []Info{
 	{NetworkScanManage, "Choose the devices that scan their local network for machines without the agent", "operations"},
 	{BaselineManage, "Edit configuration baselines and approve changing or restoring a setting on devices", "configuration"},
 	{InfraDeviceManage, "Register network devices and hypervisor managers, their credentials, and take configuration backups", "patch"},
+	{ContainerManage, "Connect container registries and clusters for reading, scan images, upload SBOMs and edit the container promotion policy", "containers"},
+	{ClusterMaintain, "Allow cluster writes for node maintenance, and start, approve, pause or resume a rolling node maintenance", "operations"},
+	{CloudMaintenanceApply, "Ask a cloud provider to apply pending maintenance now, and approve such a request", "operations"},
 }
 
 // Operations is every IT-operations permission (Phase 8): the owner's by
@@ -243,7 +258,10 @@ func BuiltIn(role string) Set {
 	switch role {
 	case builtinOwner:
 		s := adminSet()
-		for _, p := range []Permission{RBACManage, BreakglassRevoke, BillingChange, PeopleIdentify,
+		// Cluster writes and provider apply-now are the owner's until given
+		// through a custom role; never in the admin set, so an elevation
+		// never adds them.
+		for _, p := range []Permission{RBACManage, BreakglassRevoke, BillingChange, PeopleIdentify, ClusterMaintain, CloudMaintenanceApply,
 			RemoteView, RemoteControl, RemoteFiles, RemoteShell, EncryptionKeyRead} {
 			s[p] = struct{}{}
 		}
@@ -272,7 +290,7 @@ func adminSet() Set {
 		PatchApprove, PatchDeploy, PatchInstallNow, PatchIntake, PatchKeyManage, PatchDiagnosticsRead,
 		PolicyPublish, IncidentTriage, ExportRead, EnforcementKillSw, RetentionChange,
 		SCIMManage, RolloutManage, ApprovalDecide, ApprovalConfigure, BreakglassView,
-		BaselineManage, InfraDeviceManage,
+		BaselineManage, InfraDeviceManage, ContainerManage,
 	)
 }
 

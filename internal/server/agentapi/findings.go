@@ -56,6 +56,11 @@ func (s *Server) handleFindings(w http.ResponseWriter, r *http.Request) {
 			Fingerprints: fingerprintsOf(f.Fingerprints),
 			Truncated:    f.Truncated,
 			UserApplied:  f.UserApplied,
+			// Both are the agent's word, used only for the data-hygiene
+			// view (orphaned, duplicate), never for a verdict. A malformed
+			// digest is dropped rather than stored; an owner is bounded.
+			Owner:         boundedOwner(f.Owner),
+			ContentSHA256: validDigest(f.SHA256),
 		})
 	}
 
