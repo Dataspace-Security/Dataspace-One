@@ -352,7 +352,7 @@ jobs:
           fetch-depth: 0
       - name: Summarise schema changes since the last deployed commit
         id: diff
-        run: scripts/migration-diff.sh "${{ github.event.before || 'HEAD~1' }}" "${{ github.sha }}"
+        run: bash scripts/migration-diff.sh "${{ github.event.before || 'HEAD~1' }}" "${{ github.sha }}"
 
   # Two-person deploy approval (PRD 26). The deploy job runs in a protected
   # environment: `production` for a deploy that does not touch the schema,
