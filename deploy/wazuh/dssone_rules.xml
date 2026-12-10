@@ -1,0 +1,57 @@
+<!--
+  DSS One (Dataspace DLP) rules for the Wazuh manager. Read with
+  dssone_decoders.xml. Rule ids 100500-100519 are reserved for these; change
+  them if they collide with local rules.
+
+  Levels follow the event's own risk band (DSS One's risk score, 0-100):
+  low stays at level 3, medium 7, high 10, critical 12. A blocked or
+  quarantined transfer is at least level 10 whatever its score, because
+  something was stopped on an endpoint and someone will ask why.
+-->
+<group name="dssone,dlp,">
+
+  <rule id="100500" level="3">
+    <decoded_as>dssone</decoded_as>
+    <field name="product">^DLP$</field>
+    <description>DSS One: $(channel) $(operation) by $(user), verdict $(verdict)</description>
+  </rule>
+
+  <rule id="100501" level="3">
+    <if_sid>100500</if_sid>
+    <field name="channel">^test$</field>
+    <description>DSS One: connectivity test event (no data)</description>
+  </rule>
+
+  <rule id="100502" level="7">
+    <if_sid>100500</if_sid>
+    <field name="risk_score" type="pcre2">^(3[1-9]|[45][0-9]|60)$</field>
+    <description>DSS One: medium-risk $(channel) event by $(user) (risk $(risk_score))</description>
+  </rule>
+
+  <rule id="100503" level="10">
+    <if_sid>100500</if_sid>
+    <field name="risk_score" type="pcre2">^(6[1-9]|7[0-9]|80)$</field>
+    <description>DSS One: high-risk $(channel) event by $(user) (risk $(risk_score))</description>
+  </rule>
+
+  <rule id="100504" level="12">
+    <if_sid>100500</if_sid>
+    <field name="risk_score" type="pcre2">^(8[1-9]|9[0-9]|100)$</field>
+    <description>DSS One: critical-risk $(channel) event by $(user) (risk $(risk_score))</description>
+  </rule>
+
+  <rule id="100505" level="10">
+    <if_sid>100500</if_sid>
+    <field name="verdict" type="pcre2">^(block|quarantine)$</field>
+    <description>DSS One: $(channel) transfer by $(user) was $(verdict)ed</description>
+    <group>policy_violation,</group>
+  </rule>
+
+  <rule id="100506" level="12" frequency="10" timeframe="600">
+    <if_matched_sid>100505</if_matched_sid>
+    <same_field>user</same_field>
+    <description>DSS One: 10 or more blocked transfers by $(user) in 10 minutes</description>
+    <group>policy_violation,</group>
+  </rule>
+
+</group>

@@ -44,6 +44,7 @@ export const SETTINGS_TAB_SETS: readonly (readonly SettingsTab[])[] = [
     { to: "/siem", label: "SIEM" },
     { to: "/ticketing", label: "Ticketing" },
     { to: "/playbooks", label: "Playbooks", counted: true },
+    { to: "/integrations/tools", label: "Connected tools" },
     // The integrations' trailing extra: the notification preferences.
     { to: "/notifications/settings", label: "Notifications" },
   ],

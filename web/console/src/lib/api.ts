@@ -1613,7 +1613,10 @@ export type SIEMKind =
   | "webhook"
   | "splunk_hec"
   | "logscale_hec"
-  | "sentinel";
+  | "sentinel"
+  | "elastic"
+  | "qradar"
+  | "wazuh";
 
 /**
  * A SIEM forwarding destination.
@@ -1645,7 +1648,8 @@ export interface SIEMDestinationInput {
   secret?: string;
   min_risk?: number;
   enabled?: boolean;
-  config?: Record<string, string>;
+  /** QRadar's `tls` is a boolean; every other setting is a string. */
+  config?: Record<string, string | boolean>;
 }
 
 /**
@@ -1682,7 +1686,13 @@ export interface TicketingDestination {
   include_real_name?: boolean;
 }
 
-export type TicketingKind = "webhook" | "servicenow" | "jira_cloud" | "jira_dc";
+export type TicketingKind =
+  | "webhook"
+  | "servicenow"
+  | "jira_cloud"
+  | "jira_dc"
+  | "freshservice"
+  | "zendesk";
 
 /** A ServiceNow or Jira record made for an incident. */
 export interface IncidentTicket {
@@ -1706,7 +1716,8 @@ export interface TicketingDestinationInput {
   enabled?: boolean;
   auto_file_ticket?: boolean;
   kind?: TicketingKind;
-  config?: Record<string, string>;
+  /** Freshservice's and Zendesk's `group_id` is a number. */
+  config?: Record<string, string | number>;
   auto_create?: boolean;
   min_severity?: string;
   min_risk?: number;

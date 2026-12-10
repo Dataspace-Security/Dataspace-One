@@ -160,6 +160,8 @@ func (w *Windows) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 	// wufb.go): what manages updates here besides DSS One.
 	items = append(items, configMgrItems(ctx)...)
 	items = append(items, wufbInventory()...)
+	// Hyper-V guests on this host, for the server's VM inventory (hyperv.go).
+	items = append(items, hyperVItems(ctx)...)
 	return append(items, storeApps(ctx)...), rebootPending(), nil
 }
 

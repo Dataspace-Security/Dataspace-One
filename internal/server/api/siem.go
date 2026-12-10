@@ -91,7 +91,8 @@ func (s *Server) handlePutSIEMDestination(w http.ResponseWriter, r *http.Request
 	dest.TenantID = p.TenantID
 	// A HEC destination is useless without its token. A re-save may leave it
 	// out (the stored one is kept, as a webhook secret is), but one must exist.
-	if (dest.Kind == siem.KindSplunkHEC || dest.Kind == siem.KindLogScaleHEC || dest.Kind == siem.KindSentinel) && req.Secret == "" {
+	if (dest.Kind == siem.KindSplunkHEC || dest.Kind == siem.KindLogScaleHEC || dest.Kind == siem.KindSentinel ||
+		dest.Kind == siem.KindElastic) && req.Secret == "" {
 		stored, err := s.siemByName(r, p.TenantID, dest.Name)
 		if err != nil || len(stored.SecretSealed) == 0 || stored.Kind != dest.Kind {
 			msg := "a Splunk HEC destination needs its token (the HEC token from Splunk)"
@@ -100,6 +101,9 @@ func (s *Server) handlePutSIEMDestination(w http.ResponseWriter, r *http.Request
 			}
 			if dest.Kind == siem.KindSentinel {
 				msg = "a Sentinel destination needs its application's client secret (from Entra ID)"
+			}
+			if dest.Kind == siem.KindElastic {
+				msg = "an Elastic destination needs an API key (the encoded key Kibana shows when it is created)"
 			}
 			writeError(w, r, http.StatusBadRequest, msg)
 			return
@@ -268,14 +272,37 @@ func (s *Server) validateSIEM(req siemRequest) (store.SIEMDestination, error) {
 	}
 
 	switch req.Kind {
-	case siem.KindSyslogTCP, siem.KindSyslogTLS:
+	case siem.KindSyslogTCP, siem.KindSyslogTLS, siem.KindQRadar, siem.KindWazuh:
 		host, port, err := net.SplitHostPort(d.URL)
-		if err != nil || host == "" || port == "" {
+		if err != nil || host == "" || port == "" || strings.ContainsAny(d.URL, "/@?#") {
 			return store.SIEMDestination{}, fmt.Errorf("syslog destination must be host:port")
 		}
 		if err := s.siemAddrOK(host); err != nil {
 			return store.SIEMDestination{}, err
 		}
+		if req.Kind == siem.KindQRadar {
+			cfg, err := siem.ParseQRadarConfig(req.Config)
+			if err != nil {
+				return store.SIEMDestination{}, errors.New(strings.TrimPrefix(err.Error(), "siem: "))
+			}
+			d.Config, _ = json.Marshal(cfg)
+		}
+	case siem.KindElastic:
+		u, err := url.Parse(d.URL)
+		if err != nil || u.Host == "" || u.User != nil {
+			return store.SIEMDestination{}, fmt.Errorf("elastic url is the Elasticsearch endpoint, like https://my-deployment.es.example.com:9243")
+		}
+		if u.Scheme != "https" && !(u.Scheme == "http" && s.siemReach == siem.ReachPrivate) {
+			return store.SIEMDestination{}, fmt.Errorf("elastic url must be https")
+		}
+		if err := s.siemAddrOK(u.Hostname()); err != nil {
+			return store.SIEMDestination{}, err
+		}
+		cfg, err := siem.ParseElasticConfig(req.Config)
+		if err != nil {
+			return store.SIEMDestination{}, errors.New(strings.TrimPrefix(err.Error(), "siem: "))
+		}
+		d.Config, _ = json.Marshal(cfg)
 	case siem.KindSentinel:
 		// The URL is the data collection endpoint's logs ingestion
 		// endpoint; the rest is in config, checked here so a typo in a GUID
@@ -307,7 +334,7 @@ func (s *Server) validateSIEM(req siemRequest) (store.SIEMDestination, error) {
 			return store.SIEMDestination{}, err
 		}
 	default:
-		return store.SIEMDestination{}, fmt.Errorf("kind must be one of syslog_tcp, syslog_tls, webhook, splunk_hec, logscale_hec, sentinel")
+		return store.SIEMDestination{}, fmt.Errorf("kind must be one of syslog_tcp, syslog_tls, webhook, splunk_hec, logscale_hec, sentinel, elastic, qradar, wazuh")
 
 	}
 	return d, nil

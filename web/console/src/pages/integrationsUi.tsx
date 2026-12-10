@@ -202,6 +202,8 @@ const TICKETING_TOOL: Record<TicketingKind, string> = {
   servicenow: "ServiceNow",
   jira_cloud: "Jira Cloud",
   jira_dc: "Jira Data Center",
+  freshservice: "Freshservice",
+  zendesk: "Zendesk",
   webhook: "Signed webhook",
 };
 

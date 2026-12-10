@@ -24,6 +24,8 @@ const KIND_NAMES: Record<TicketingKind, string> = {
   servicenow: "ServiceNow",
   jira_cloud: "Jira Cloud",
   jira_dc: "Jira Data Center",
+  freshservice: "Freshservice",
+  zendesk: "Zendesk",
   webhook: "Webhook",
 };
 

@@ -353,6 +353,11 @@ type InventoryItem struct {
 	// Ref is the source's own id: a Windows Update update id, a snap
 	// revision, a flatpak commit. Older agents omit it.
 	Ref string `json:"ref,omitempty"`
+	// MAC and Serial identify a Hyper-V guest (kind hyperv_vm): its first
+	// network adapter's address and its BIOS serial, which is what the
+	// guest itself reports, so the VM can be matched to its own device.
+	MAC    string `json:"mac,omitempty"`
+	Serial string `json:"serial,omitempty"`
 }
 
 // mustJSON marshals v or panics; the inputs are always marshalable store

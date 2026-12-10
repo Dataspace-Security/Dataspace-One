@@ -251,6 +251,8 @@ var replayRoutes = map[string]replayRoute{
 	"ticketing.put":     {http.MethodPut, "/api/v1/ticketing", func(s *Server) http.HandlerFunc { return s.handlePutTicketingDestination }},
 	"ticketing.delete":  {http.MethodDelete, "/api/v1/ticketing/{name}", func(s *Server) http.HandlerFunc { return s.handleDeleteTicketingDestination }},
 	"ticketing.options": {http.MethodPut, "/api/v1/ticketing/{name}/options", func(s *Server) http.HandlerFunc { return s.handlePutTicketingOptions }},
+	"tools.put":         {http.MethodPut, "/api/v1/integrations/tools", func(s *Server) http.HandlerFunc { return s.handlePutTool }},
+	"tools.delete":      {http.MethodDelete, "/api/v1/integrations/tools/{name}", func(s *Server) http.HandlerFunc { return s.handleDeleteTool }},
 	"connector.create":  {http.MethodPost, "/api/v1/connectors", func(s *Server) http.HandlerFunc { return s.handleCreateConnector }},
 	"connector.update":  {http.MethodPut, "/api/v1/connectors/{id}", func(s *Server) http.HandlerFunc { return s.handleUpdateConnector }},
 	"connector.delete":  {http.MethodDelete, "/api/v1/connectors/{id}", func(s *Server) http.HandlerFunc { return s.handleDeleteConnector }},
