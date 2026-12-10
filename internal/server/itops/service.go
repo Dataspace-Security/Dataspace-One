@@ -286,6 +286,15 @@ func (s *Service) Document(ctx context.Context, tenantID, deviceID uuid.UUID) (p
 	} else {
 		doc.Context = &c
 	}
+	// The device's distribution region (0613): its region's object store
+	// and relays. Left out on a read failure, like the context: the device
+	// then fetches from its site or the server, as before regions existed.
+	if dist, err := s.db.DistributionFor(ctx, tenantID, deviceID); err != nil {
+		s.log.Warn("itops: distribution region left out of the ops document", "tenant", tenantID,
+			"device", deviceID, "err", err)
+	} else {
+		doc.Distribution = dist
+	}
 	signer, err := s.signer(ctx, tenantID)
 	if err != nil {
 		return protocol.SignedOpsSettings{}, err
