@@ -437,8 +437,10 @@ type FlowPerson struct {
 func FlowPersonTx(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (FlowPerson, error) {
 	p := FlowPerson{UserID: userID}
 	err := tx.QueryRow(ctx, `
-		select email, role, coalesce(department, ''), is_service_account, disabled
-		from users where id = $1`, userID).
+		select u.email, u.role, coalesce(o.name, u.department, ''), u.is_service_account, u.disabled
+		from users u
+		left join org_units o on o.tenant_id = u.tenant_id and o.id = u.department_id
+		where u.id = $1`, userID).
 		Scan(&p.Email, &p.Role, &p.Department, &p.IsServiceAccount, &p.Disabled)
 	if err != nil {
 		return FlowPerson{}, err
@@ -476,7 +478,11 @@ func FlowApproverUsersTx(ctx context.Context, tx pgx.Tx, kind, value string, ski
 	case "role":
 		q = `lower(role) = lower($2)`
 	case "department":
-		q = `department is not null and lower(trim(department)) = lower($2)`
+		// The organisation structure's department by name (PRD 15); a
+		// person with no department_id yet falls back to the name on
+		// their row (0520).
+		q = `(department_id in (select o.id from org_units o where o.kind = 'department' and lower(trim(o.name)) = lower($2))
+			or (department_id is null and department is not null and lower(trim(department)) = lower($2)))`
 	case "user":
 		q = `(id::text = lower($2) or lower(email) = lower($2))`
 	case "group":
@@ -510,22 +516,16 @@ func FlowApproverUsersTx(ctx context.Context, tx pgx.Tx, kind, value string, ski
 func (db *DB) SetUserDepartment(ctx context.Context, tenantID, userID uuid.UUID, department string, audit *AuditEntry) (bool, error) {
 	var changed bool
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `
-			update users set department = nullif($2, '')
-			where id = $1 and coalesce(department, '') <> $2`, userID, department)
-		if err != nil {
-			return err
+		// One department, in both places: the organisation structure's
+		// department (found or created by name) and its name on the user
+		// (setUserDepartmentTx).
+		var err error
+		changed, err = setUserDepartmentTx(ctx, tx, tenantID, userID, department)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrFlowUserNotFound
 		}
-		changed = tag.RowsAffected() > 0
-		if !changed {
-			var exists bool
-			if err := tx.QueryRow(ctx, `select exists (select 1 from users where id = $1)`, userID).Scan(&exists); err != nil {
-				return err
-			}
-			if !exists {
-				return ErrFlowUserNotFound
-			}
-			return nil
+		if err != nil || !changed {
+			return err
 		}
 		if audit != nil {
 			audit.TenantID = tenantID

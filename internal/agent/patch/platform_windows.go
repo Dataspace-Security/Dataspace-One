@@ -160,9 +160,10 @@ func (w *Windows) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 	// wufb.go): what manages updates here besides DSS One.
 	items = append(items, configMgrItems(ctx)...)
 	items = append(items, wufbInventory()...)
-	// Hyper-V guests on this host, for the server's VM inventory (hyperv.go).
-	items = append(items, hyperVItems(ctx)...)
-	// IIS, SQL Server, microcode and Hyper-V (infrainv_windows.go).
+	// Hyper-V, read once: the role for infrastructure patching and the
+	// guests for the server's VM inventory (hyperv_windows.go).
+	items = append(items, hyperVInventory(ctx)...)
+	// IIS, SQL Server and microcode (infrainv_windows.go).
 	items = append(items, windowsInfraInventory()...)
 	return append(items, storeApps(ctx)...), rebootPending(), nil
 }

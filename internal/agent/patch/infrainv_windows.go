@@ -11,7 +11,8 @@ import (
 )
 
 // windowsInfraInventory reads IIS, SQL Server instances, the loaded CPU
-// microcode revision and the Hyper-V role from the registry. No command
+// microcode revision from the registry. The Hyper-V role is
+// hyperVInventory's (hyperv_windows.go), with the host's guests. No command
 // runs and nothing connects to SQL Server.
 func windowsInfraInventory() []patchtypes.InventoryItem {
 	var items []patchtypes.InventoryItem
@@ -34,12 +35,7 @@ func windowsInfraInventory() []patchtypes.InventoryItem {
 			items = append(items, patchtypes.InventoryItem{Kind: kindMicrocode, ID: sig, Name: strings.TrimSpace(name), Version: r})
 		}
 	}
-	if k, err := registry.OpenKey(registry.LOCAL_MACHINE, `SYSTEM\CurrentControlSet\Services\vmms`, registry.QUERY_VALUE); err == nil {
-		k.Close()
-		// The Hyper-V host is patched with the OS: its version is the OS
-		// build, which the check-in already carries.
-		items = append(items, patchtypes.InventoryItem{Kind: kindHypervisor, ID: "hyper-v", Name: "vmms", Version: "installed"})
-	}
+	// Hyper-V (the role and its guests) is read once, by hyperVInventory.
 	return items
 }
 
