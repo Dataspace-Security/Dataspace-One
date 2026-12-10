@@ -272,7 +272,9 @@ type Identity struct {
 	// verify signed patch tickets. Deliberately separate from BundleSigningKey:
 	// policy trust and patch trust are different keys. Like it, renewal never
 	// changes them. Empty on a device enrolled before patch distribution, which
-	// then refuses every patch install until it re-enrolls.
+	// then refuses every patch install until its patch sync fetches the keys
+	// in a bootstrap signed by BundleSigningKey (re-enrolling only when that
+	// key is missing too).
 	PatchSigningKeys [][]byte `json:"patch_signing_keys"`
 	// PatchKeySeq is the last patch-key rotation applied to PatchSigningKeys.
 	// Renewal preserves it; zero on a device enrolled before rotation existed

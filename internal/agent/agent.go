@@ -464,13 +464,6 @@ func New(opt Options) (*Agent, error) {
 		Pace:       throttle.NewLimiter(throttle.DefaultScanShare).Pace,
 		Background: throttle.RunInBackground,
 	})
-	a.software = software.New(software.Options{
-		Lister:    software.DefaultLister(),
-		Publisher: softwarePublisher{a},
-		Log:       opt.Log,
-		Interval:  opt.Config.SoftwareInventoryInterval,
-	})
-
 	// Fold in the OS patch install engine. It is command-driven (no loop of
 	// its own; see Run) and fail-safe. The platform is the per-OS integration;
 	// its logs live under the agent data dir alongside everything else. A
@@ -502,6 +495,19 @@ func New(opt Options) (*Agent, error) {
 		opt.Log.Warn("no patch signing key and no bundle signing key are pinned on this device; patch installs will be refused until it re-enrolls")
 	}
 	a.patch = patchengine.NewCommandEngine(plat, opt.Log, trust)
+	// Off Windows the installed-software list comes from the patch
+	// platform's package inventory (software.DefaultLister covers Windows
+	// only); a nil platform keeps the default.
+	var invSrc inventorySource
+	if plat != nil {
+		invSrc = plat
+	}
+	a.software = software.New(software.Options{
+		Lister:    softwareLister(runtime.GOOS, invSrc),
+		Publisher: softwarePublisher{a},
+		Log:       opt.Log,
+		Interval:  opt.Config.SoftwareInventoryInterval,
+	})
 	a.software.SetAssess(func(ctx context.Context, items []software.Item) {
 		a.assessVulnerabilities(ctx, plat, items)
 	})
