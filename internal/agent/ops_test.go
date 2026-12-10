@@ -13,7 +13,6 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -207,13 +206,31 @@ func TestNoticeOutcomeAndReason(t *testing.T) {
 	}
 }
 
-// Off Windows there is no desktop notifier, so the real notifier says so.
+// Off Windows a notice goes through the person's desktop session (macOS
+// osascript, Linux notify-send; patch/prompt_session.go). Where there is no
+// session or no notifier program the notifier says so rather than claiming
+// it was shown. Tested on a SessionPrompter with no real desktop behind it:
+// the outcome of the real one depends on the machine the test runs on (a
+// developer's Linux desktop has a session and notify-send).
 func TestNoNotifierOffWindows(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("windows has a notifier")
+	ran := false
+	run := func(context.Context, patchengine.SessionUser, ...string) (string, int, error) {
+		ran = true
+		return "", 0, nil
 	}
-	if r := patchengine.ShowNotice(context.Background(), "t", "m"); r != patchengine.NoticeNoNotifier {
-		t.Errorf("reason = %q, want no_notifier", r)
+	none := patchengine.SessionPrompter{GOOS: "linux", Run: run,
+		Sessions: func() []patchengine.SessionUser { return []patchengine.SessionUser{{User: "asha", UID: 1000}} },
+		Has:      func(string) bool { return false }}
+	if r := none.Notice(context.Background(), "t", "m"); r != patchengine.NoticeNoNotifier || ran {
+		t.Errorf("no notifier program: reason = %q (ran %v), want no_notifier", r, ran)
+	}
+	if r := (patchengine.SessionPrompter{GOOS: "linux"}).Notice(context.Background(), "t", "m"); r != patchengine.NoticeNoNotifier {
+		t.Errorf("no session source: reason = %q, want no_notifier", r)
+	}
+	empty := none
+	empty.Sessions = func() []patchengine.SessionUser { return nil }
+	if r := empty.Notice(context.Background(), "t", "m"); r != patchengine.NoticeNoSession {
+		t.Errorf("nobody signed in: reason = %q, want no_session", r)
 	}
 }
 
