@@ -76,6 +76,9 @@ type Downloader struct {
 	// OnFetched is told of each verified payload, so a device that is
 	// itself a relay can serve it to its site.
 	OnFetched func(path, sha string)
+	// Region is the device's distribution region (signed ops document);
+	// nil or a nil answer adds nothing.
+	Region func() *protocol.DistributionSettings
 }
 
 func (d *Downloader) log() *slog.Logger {
@@ -281,6 +284,7 @@ const (
 // status falls back to the next, and finally to the central grant. The bytes
 // are still checked against the ticket. src says where they came from.
 func (d *Downloader) openGrant(ctx context.Context, tk protocol.PatchTicket, grant protocol.PatchDownloadGrant, from int64) (resp *http.Response, src string, err error) {
+	grant = d.withRegion(grant, tk.SHA256)
 	if d.Relay != nil {
 		for _, ep := range grant.Relays {
 			resp, err := d.Relay.Get(ctx, ep, strings.ToLower(tk.SHA256), from)
@@ -391,4 +395,37 @@ func (p *progressWriter) Write(b []byte) (int, error) {
 		p.report(p.done)
 	}
 	return n, err
+}
+
+// withRegion fills the grant from the device's distribution region where
+// the grant names none of its own: the region's relays when there is no
+// site relay, and the region's object store (<base>/<sha256>) when there is
+// no site mirror. Only for a fleet copy -- a vendor-addressed grant (agent
+// mode) is fetched from the vendor, and the region's store holds the
+// server's objects, not the vendor's. The ticket's hash decides either way.
+func (d *Downloader) withRegion(grant protocol.PatchDownloadGrant, sha string) protocol.PatchDownloadGrant {
+	if d.Region == nil {
+		return grant
+	}
+	reg := d.Region()
+	if reg == nil {
+		return grant
+	}
+	if len(grant.Relays) == 0 {
+		for _, r := range reg.Relays {
+			ip := net.ParseIP(r.Address)
+			if ip == nil || ip.IsLoopback() || ip.IsUnspecified() || r.Port <= 0 || r.Port > 65535 {
+				continue
+			}
+			grant.Relays = append(grant.Relays, protocol.RelayEndpoint{
+				URL: "https://" + net.JoinHostPort(ip.String(), strconv.Itoa(r.Port)), DeviceID: r.DeviceID})
+		}
+	}
+	if grant.MirrorURL == "" && grant.Mode != protocol.PatchGrantAgent && reg.ObjectStoreURL != "" {
+		if u, err := url.Parse(strings.TrimRight(reg.ObjectStoreURL, "/") + "/" + strings.ToLower(sha)); err == nil &&
+			u.Scheme == "https" && u.Host != "" && u.User == nil && u.RawQuery == "" {
+			grant.MirrorURL = u.String()
+		}
+	}
+	return grant
 }

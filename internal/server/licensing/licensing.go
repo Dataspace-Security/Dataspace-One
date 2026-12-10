@@ -27,6 +27,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/license"
@@ -82,8 +83,10 @@ var (
 // service, where we are the operator and entitlement is a billing system's
 // problem, and it is every development build.
 type Service struct {
-	db  *store.DB
-	lic license.License
+	db     *store.DB
+	licPtr atomic.Pointer[license.License]
+	// pub verifies a renewal uploaded while running.
+	pub []byte
 	now func() time.Time
 
 	// deploymentID is what the licence was checked against at load.
@@ -124,7 +127,8 @@ func Load(db *store.DB, opt Options) (*Service, error) {
 		return nil, fmt.Errorf("%w: issued for %s, this is %s",
 			ErrWrongDeployment, lic.Deployment, opt.Deployment.ID)
 	}
-	s := &Service{db: db, lic: lic, now: now, deploymentID: opt.Deployment.ID}
+	s := &Service{db: db, now: now, deploymentID: opt.Deployment.ID, pub: append([]byte(nil), opt.PublicKey...)}
+	s.licPtr.Store(&lic)
 	s.highWater.set(opt.Deployment.ClockHighWater)
 	return s, nil
 }
@@ -173,7 +177,7 @@ func (s *Service) DLPGrant() (license.Grant, bool) {
 	if s == nil {
 		return license.Grant{}, false
 	}
-	return s.lic.ToDLPGrant(), true
+	return s.cur().ToDLPGrant(), true
 }
 
 // GrantFor returns the entitlement grant this licence carries for a product, so
@@ -191,7 +195,7 @@ func (s *Service) GrantFor(product string) (license.Grant, bool) {
 	}
 	switch product {
 	case license.ProductDLP:
-		return s.lic.ToDLPGrant(), true
+		return s.cur().ToDLPGrant(), true
 	default:
 		return license.Grant{}, false
 	}
@@ -203,19 +207,20 @@ func (s *Service) State(ctx context.Context) (State, error) {
 		return State{Licensed: false}, nil
 	}
 	effective := s.effectiveNow()
+	lic := s.cur()
 	st := State{
 		Licensed:    true,
-		ID:          s.lic.ID,
-		Customer:    s.lic.Customer,
-		Edition:     s.lic.Edition,
+		ID:          lic.ID,
+		Customer:    lic.Customer,
+		Edition:     lic.Edition,
 		Deployment:  s.deploymentID.String(),
-		Bound:       s.lic.Deployment != "",
-		Note:        s.lic.Note,
-		NotBefore:   s.lic.NotBefore,
-		ExpiresAt:   s.lic.ExpiresAt,
-		Status:      s.lic.StatusAt(effective),
-		SeatsMax:    s.lic.MaxDevices,
-		GraceEndsAt: s.lic.ExpiresAt.Add(Grace),
+		Bound:       lic.Deployment != "",
+		Note:        lic.Note,
+		NotBefore:   lic.NotBefore,
+		ExpiresAt:   lic.ExpiresAt,
+		Status:      lic.StatusAt(effective),
+		SeatsMax:    lic.MaxDevices,
+		GraceEndsAt: lic.ExpiresAt.Add(Grace),
 		ClockBehind: s.now().Add(ClockTolerance).Before(s.highWater.get()),
 		EffectiveAt: effective,
 	}
@@ -226,7 +231,7 @@ func (s *Service) State(ctx context.Context) (State, error) {
 		return State{}, err
 	}
 	st.SeatsUsed = used
-	st.OverSeats = used > s.lic.MaxDevices
+	st.OverSeats = used > lic.MaxDevices
 	return st, nil
 }
 
@@ -249,23 +254,24 @@ func (s *Service) CheckEnrollment(ctx context.Context, tenantID uuid.UUID, machi
 	}
 
 	effective := s.effectiveNow()
-	switch s.lic.StatusAt(effective) {
+	lic := s.cur()
+	switch lic.StatusAt(effective) {
 	case license.StatusNotYetValid:
 		// An operator who installed next year's licence early. Not a forgery and
 		// not a lapse, and saying so is the difference between a phone call and
 		// an afternoon.
-		return fmt.Errorf("%w: valid from %s", ErrNotYetValid, s.lic.NotBefore.Format(time.RFC3339))
+		return fmt.Errorf("%w: valid from %s", ErrNotYetValid, lic.NotBefore.Format(time.RFC3339))
 	case license.StatusExpired:
-		if effective.After(s.lic.ExpiresAt.Add(Grace)) {
+		if effective.After(lic.ExpiresAt.Add(Grace)) {
 			return fmt.Errorf("%w: expired %s, grace ended %s", ErrExpired,
-				s.lic.ExpiresAt.Format(time.RFC3339),
-				s.lic.ExpiresAt.Add(Grace).Format(time.RFC3339))
+				lic.ExpiresAt.Format(time.RFC3339),
+				lic.ExpiresAt.Add(Grace).Format(time.RFC3339))
 		}
 	}
 
-	if used >= s.lic.MaxDevices {
+	if used >= lic.MaxDevices {
 		return fmt.Errorf("%w: %d of %d in use; retire a device to free a seat",
-			ErrSeatsExhausted, used, s.lic.MaxDevices)
+			ErrSeatsExhausted, used, lic.MaxDevices)
 	}
 	return nil
 }

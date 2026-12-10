@@ -273,6 +273,23 @@ func (m *Manager) Relay() *protocol.RelaySettings {
 	return &r
 }
 
+// Distribution returns the held document's distribution region, nil when
+// the workspace has none. Safe on a nil manager (the agent built without
+// one): the patch downloader holds this method value either way.
+func (m *Manager) Distribution() *protocol.DistributionSettings {
+	if m == nil {
+		return nil
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.doc == nil || m.doc.Distribution == nil {
+		return nil
+	}
+	d := *m.doc.Distribution
+	d.Relays = append([]protocol.RegionRelay(nil), d.Relays...)
+	return &d
+}
+
 // NetworkScan returns the held document's network-scan assignment (PRD 33),
 // nil unless the workspace switch is on and this device is a designated
 // scanner -- both said by the signed document, nothing else.
