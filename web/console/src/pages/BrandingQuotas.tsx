@@ -146,12 +146,13 @@ export function BrandingQuotas({
             >
               Save branding
             </Button>
-            <label className="text-[13px]">
-              Logo (PNG or JPEG, up to 64 KB){" "}
-              <input
+            <label className="flex flex-col gap-1.5 text-[13px]">
+              <span>Logo (PNG or JPEG, up to 64 KB)</span>
+              <Input
                 type="file"
                 aria-label="Logo"
                 accept="image/png,image/jpeg"
+                className="max-w-xs"
                 onChange={(e) => {
                   const f = e.target.files?.[0];
                   if (f)

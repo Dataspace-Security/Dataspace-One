@@ -386,8 +386,8 @@ describe("a table row", () => {
       expect(policyApi.setEnabled).toHaveBeenCalledWith("p-1", false),
     );
     const stage = within(row).getByRole("combobox", { name: "Stage" });
-    fireEvent.click(stage);
-    fireEvent.change(stage, { target: { value: "simulate" } });
+    fireEvent.keyDown(stage, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "Simulate" }));
     await waitFor(() =>
       expect(api.setPolicyStage).toHaveBeenCalledWith("p-1", "simulate"),
     );

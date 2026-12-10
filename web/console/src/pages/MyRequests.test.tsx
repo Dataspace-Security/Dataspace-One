@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+Element.prototype.scrollIntoView ??= vi.fn();
 import {
   act,
   cleanup,
@@ -148,9 +150,12 @@ describe("MyRequests", () => {
   it("switches language from the picker and keeps the layout direction", async () => {
     await renderAt("/my-requests");
     await act(async () => {
-      fireEvent.change(screen.getByLabelText("Language"), {
-        target: { value: "ta" },
+      fireEvent.keyDown(screen.getByLabelText("Language"), {
+        key: "ArrowDown",
       });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("option", { name: "தமிழ்" }));
     });
     const root = screen.getByTestId("my-requests");
     expect(root.getAttribute("lang")).toBe("ta");

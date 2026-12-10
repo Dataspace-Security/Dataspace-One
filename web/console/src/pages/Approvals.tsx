@@ -39,6 +39,13 @@ import {
 import { bandOf } from "../lib/format";
 import { SeverityChip } from "@/components/ui/status-chip";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Dialog,
   DialogContent,
   DialogDescription,
@@ -856,8 +863,8 @@ export function Approvals({
             ),
           ].map((c) => ({ value: c, label: channelLabel(c) }))}
         />
-        <label
-          className="ml-auto inline-flex h-6 cursor-pointer items-center gap-1.5 rounded-[7px] border border-border px-2 text-xs font-medium text-foreground-secondary [&>select]:cursor-pointer [&>select]:border-0 [&>select]:bg-transparent [&>select]:text-xs [&>select]:font-medium [&>select]:text-foreground-secondary"
+        <div
+          className="ml-auto inline-flex h-6 items-center gap-1.5 rounded-[7px] border border-border px-2 text-xs font-medium text-foreground-secondary"
           title="The window the decided history, the counts and the export cover."
         >
           <CalendarDays
@@ -865,19 +872,25 @@ export function Approvals({
             aria-hidden="true"
             className="text-muted-foreground"
           />
-          <select
-            aria-label="Time range"
+          <Select
             value={range}
-            onChange={(e) => {
-              setRange(e.target.value as typeof range);
-            }}
+            onValueChange={(v) => setRange(v as typeof range)}
           >
-            <option value="all">All time</option>
-            <option value="week">This week</option>
-            <option value="7d">Last 7 days</option>
-            <option value="30d">Last 30 days</option>
-          </select>
-        </label>
+            <SelectTrigger
+              aria-label="Time range"
+              size="sm"
+              className="h-6 border-0 bg-transparent px-0 text-xs font-medium text-foreground-secondary shadow-none focus-visible:ring-0"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All time</SelectItem>
+              <SelectItem value="week">This week</SelectItem>
+              <SelectItem value="7d">Last 7 days</SelectItem>
+              <SelectItem value="30d">Last 30 days</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       {status === "pending" ? (
@@ -1199,22 +1212,29 @@ function RequestSettingsDialog({
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">
-          <label className="flex flex-col gap-1.5 text-[13px] font-medium text-foreground">
-            Requests expire after
-            <select
-              className="input h-9"
-              value={hours}
-              onChange={(e) => setHours(Number(e.target.value))}
-              title="A request nobody decides by then expires; the action it asked about stays blocked and the person can ask again."
+          <div className="flex flex-col gap-1.5 text-[13px] font-medium text-foreground">
+            <label htmlFor="approval-expiry-hours">Requests expire after</label>
+            <Select
+              value={String(hours)}
+              onValueChange={(v) => setHours(Number(v))}
             >
-              {choices.map((h) => (
-                <option key={h} value={h}>
-                  {hoursWords(h)}
-                  {h === 48 ? " (default)" : ""}
-                </option>
-              ))}
-            </select>
-          </label>
+              <SelectTrigger
+                id="approval-expiry-hours"
+                className="w-full"
+                title="A request nobody decides by then expires; the action it asked about stays blocked and the person can ask again."
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {choices.map((h) => (
+                  <SelectItem key={h} value={String(h)}>
+                    {hoursWords(h)}
+                    {h === 48 ? " (default)" : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
           <fieldset className="flex flex-col gap-1.5">
             <legend className="mb-1 text-[13px] font-medium text-foreground">
               Who can decide
@@ -2342,24 +2362,30 @@ function RequestSheet({
                   </div>
                   {decidable ? (
                     <div className="mt-2 flex flex-wrap items-center gap-3 text-[12.5px] text-foreground-secondary">
-                      <label className="inline-flex items-center gap-1.5">
-                        Time box
-                        <select
-                          className="input h-8"
-                          aria-label="Grant for"
+                      <div className="inline-flex items-center gap-1.5">
+                        <span>Time box</span>
+                        <Select
                           value={duration}
-                          title="As long as they asked for, or shorter; never longer."
-                          onChange={(e) =>
-                            onGrantChange({ duration: e.target.value })
+                          onValueChange={(v) =>
+                            onGrantChange({ duration: v })
                           }
                         >
-                          {choices.map((d) => (
-                            <option key={d} value={d}>
-                              {durationWords(d)}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
+                          <SelectTrigger
+                            size="sm"
+                            aria-label="Grant for"
+                            title="As long as they asked for, or shorter; never longer."
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {choices.map((d) => (
+                              <SelectItem key={d} value={d}>
+                                {durationWords(d)}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
                       {request.destination ? (
                         <label className="inline-flex items-center gap-1.5">
                           <input

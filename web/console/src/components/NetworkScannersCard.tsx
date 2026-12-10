@@ -3,6 +3,13 @@ import { api, ApiError, type NetworkScanRun } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "./ui";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 /** Plain names for discovery sources, for the machines-without-agent table. */
 export const SOURCE_LABELS: Record<string, string> = {
@@ -110,19 +117,27 @@ export function NetworkScannersCard({
         </ul>
       )}
       {data?.can_designate ? (
-        <div className="flex gap-2 text-sm">
-          <select
-            aria-label="Device to scan from"
-            value={pick}
-            onChange={(e) => setPick(e.target.value)}
+        <div className="flex items-center gap-2 text-sm">
+          <Select
+            value={pick || "__choose__"}
+            onValueChange={(v) => setPick(v === "__choose__" ? "" : v)}
           >
-            <option value="">Choose a device</option>
-            {choices.map((d) => (
-              <option key={d.ID} value={d.ID}>
-                {d.Hostname}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger
+              size="sm"
+              aria-label="Device to scan from"
+              className="w-fit min-w-[180px]"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__choose__">Choose a device</SelectItem>
+              {choices.map((d) => (
+                <SelectItem key={d.ID} value={d.ID}>
+                  {d.Hostname}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <Button
             size="sm"
             disabled={!pick}

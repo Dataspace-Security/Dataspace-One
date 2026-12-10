@@ -3,6 +3,14 @@ import { api, ApiError, type TemplateField } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 const FIELDS: Record<
   "policies" | "playbooks",
@@ -126,7 +134,7 @@ export function PartnerTemplates({
                       className="mt-2 space-y-2 rounded border p-2"
                       aria-label={`Publish ${t.name}`}
                     >
-                      <input
+                      <Input
                         type="file"
                         accept=".json,application/json"
                         aria-label="Policies file"
@@ -213,16 +221,18 @@ export function PartnerTemplates({
 
       {canEdit && (
         <div className="flex flex-wrap items-end gap-2 text-sm">
-          <select
-            aria-label="Template kind"
+          <Select
             value={kind}
-            onChange={(e) =>
-              setKind(e.target.value as "policies" | "playbooks")
-            }
+            onValueChange={(v) => setKind(v as "policies" | "playbooks")}
           >
-            <option value="policies">Policies</option>
-            <option value="playbooks">Response playbooks</option>
-          </select>
+            <SelectTrigger aria-label="Template kind" size="sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="policies">Policies</SelectItem>
+              <SelectItem value="playbooks">Response playbooks</SelectItem>
+            </SelectContent>
+          </Select>
           <input
             aria-label="Template name"
             className="rounded border px-2 py-1"

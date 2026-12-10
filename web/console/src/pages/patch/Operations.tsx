@@ -15,6 +15,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   CARD,
   CardHead,
   TABLE_CARD,
@@ -29,8 +36,6 @@ import {
  * off-hours work and where they download from, disk encryption, the
  * self-service catalogue, and holds that stop auto-approval.
  */
-
-const SELECT = "h-9 rounded-md border border-border bg-background px-2 text-sm";
 
 function errText(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
@@ -149,19 +154,18 @@ export function StopsCard({ isAdmin, onUnauthenticated }: CardProps) {
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <div className="field min-w-64">
             <Label htmlFor="stop-device">Device</Label>
-            <select
-              id="stop-device"
-              className={SELECT}
-              value={device}
-              onChange={(e) => setDevice(e.target.value)}
-            >
-              <option value="">Choose a device</option>
-              {(Array.isArray(devices.data) ? devices.data : []).map((d) => (
-                <option key={d.ID} value={d.ID}>
-                  {d.Hostname}
-                </option>
-              ))}
-            </select>
+            <Select value={device} onValueChange={setDevice}>
+              <SelectTrigger id="stop-device" className="w-full">
+                <SelectValue placeholder="Choose a device" />
+              </SelectTrigger>
+              <SelectContent>
+                {(Array.isArray(devices.data) ? devices.data : []).map((d) => (
+                  <SelectItem key={d.ID} value={d.ID}>
+                    {d.Hostname}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <ReasonField id="stop-reason" value={reason} onChange={setReason} />
           <Button
@@ -315,20 +319,23 @@ export function BlackoutsCard({ isAdmin, onUnauthenticated }: CardProps) {
             </div>
             <div className="field">
               <Label htmlFor="bo-kind">Kind</Label>
-              <select
-                id="bo-kind"
-                className={SELECT}
+              <Select
                 value={draft.kind}
-                onChange={(e) =>
+                onValueChange={(v) =>
                   setDraft({
                     ...draft,
-                    kind: e.target.value as "blackout" | "holiday",
+                    kind: v as "blackout" | "holiday",
                   })
                 }
               >
-                <option value="blackout">Blackout</option>
-                <option value="holiday">Holiday</option>
-              </select>
+                <SelectTrigger id="bo-kind">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="blackout">Blackout</SelectItem>
+                  <SelectItem value="holiday">Holiday</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             {draft.kind === "holiday" ? (
               <div className="field">
@@ -344,21 +351,24 @@ export function BlackoutsCard({ isAdmin, onUnauthenticated }: CardProps) {
             ) : null}
             <div className="field">
               <Label htmlFor="bo-group">Applies to</Label>
-              <select
-                id="bo-group"
-                className={SELECT}
-                value={draft.group_id ?? ""}
-                onChange={(e) =>
-                  setDraft({ ...draft, group_id: e.target.value || null })
+              <Select
+                value={draft.group_id || "__all__"}
+                onValueChange={(v) =>
+                  setDraft({ ...draft, group_id: v === "__all__" ? null : v })
                 }
               >
-                <option value="">Every device</option>
-                {(groups.data ?? []).map((g) => (
-                  <option key={g.ID} value={g.ID}>
-                    {g.Name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger id="bo-group">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">Every device</SelectItem>
+                  {(groups.data ?? []).map((g) => (
+                    <SelectItem key={g.ID} value={g.ID}>
+                      {g.Name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="field">
               <Label htmlFor="bo-tz">Time zone</Label>
@@ -372,21 +382,24 @@ export function BlackoutsCard({ isAdmin, onUnauthenticated }: CardProps) {
             </div>
             <div className="field">
               <Label htmlFor="bo-rec">Repeats</Label>
-              <select
-                id="bo-rec"
-                className={SELECT}
+              <Select
                 value={draft.recurrence}
-                onChange={(e) =>
+                onValueChange={(v) =>
                   setDraft({
                     ...draft,
-                    recurrence: e.target.value as BlackoutInput["recurrence"],
+                    recurrence: v as BlackoutInput["recurrence"],
                   })
                 }
               >
-                <option value="none">Once</option>
-                <option value="yearly">Every year</option>
-                <option value="weekly">Every week</option>
-              </select>
+                <SelectTrigger id="bo-rec">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">Once</SelectItem>
+                  <SelectItem value="yearly">Every year</SelectItem>
+                  <SelectItem value="weekly">Every week</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
           </div>
           {draft.recurrence === "weekly" ? (
@@ -675,6 +688,7 @@ export function CatalogueCard({ isAdmin, onUnauthenticated }: CardProps) {
   const [pkg, setPkg] = useState("");
   const [name, setName] = useState("");
   const [needsApproval, setNeedsApproval] = useState(false);
+  const [groupByApp, setGroupByApp] = useState<Record<string, string>>({});
   const [error, setError] = useState<string>();
   const act = async (fn: () => Promise<unknown>) => {
     setError(undefined);
@@ -717,32 +731,39 @@ export function CatalogueCard({ isAdmin, onUnauthenticated }: CardProps) {
               </div>
               {isAdmin && !a.retired_at ? (
                 <div className="mt-1 flex flex-wrap gap-1">
-                  <select
-                    aria-label={`Group for ${a.name}`}
-                    className={SELECT}
-                    id={`grp-${a.id}`}
-                    defaultValue=""
+                  <Select
+                    value={groupByApp[a.id] ?? "__all__"}
+                    onValueChange={(v) =>
+                      setGroupByApp((prev) => ({ ...prev, [a.id]: v }))
+                    }
                   >
-                    <option value="">Every device</option>
-                    {(groups.data ?? []).map((g) => (
-                      <option key={g.ID} value={g.ID}>
-                        {g.Name}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger
+                      aria-label={`Group for ${a.name}`}
+                      id={`grp-${a.id}`}
+                      size="sm"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__all__">Every device</SelectItem>
+                      {(groups.data ?? []).map((g) => (
+                        <SelectItem key={g.ID} value={g.ID}>
+                          {g.Name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                   {(["available", "required"] as const).map((intent) => (
                     <Button
                       key={intent}
                       size="sm"
                       intent="neutral"
                       onClick={() => {
-                        const el = document.getElementById(
-                          `grp-${a.id}`,
-                        ) as HTMLSelectElement | null;
+                        const selected = groupByApp[a.id];
                         void act(() =>
                           patchOpsApi.assignApp(
                             a.id,
-                            el?.value || null,
+                            selected && selected !== "__all__" ? selected : null,
                             intent,
                           ),
                         );
@@ -1151,19 +1172,18 @@ export function WakeCard({ isAdmin, onUnauthenticated }: CardProps) {
         <div className="flex flex-wrap items-end gap-3">
           <div className="field min-w-64">
             <Label htmlFor="wake-device">Device to wake</Label>
-            <select
-              id="wake-device"
-              className={SELECT}
-              value={device}
-              onChange={(e) => setDevice(e.target.value)}
-            >
-              <option value="">Choose a device</option>
-              {(Array.isArray(devices.data) ? devices.data : []).map((d) => (
-                <option key={d.ID} value={d.ID}>
-                  {d.Hostname}
-                </option>
-              ))}
-            </select>
+            <Select value={device} onValueChange={setDevice}>
+              <SelectTrigger id="wake-device" className="w-full">
+                <SelectValue placeholder="Choose a device" />
+              </SelectTrigger>
+              <SelectContent>
+                {(Array.isArray(devices.data) ? devices.data : []).map((d) => (
+                  <SelectItem key={d.ID} value={d.ID}>
+                    {d.Hostname}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <ReasonField id="wake-reason" value={reason} onChange={setReason} />
           <Button

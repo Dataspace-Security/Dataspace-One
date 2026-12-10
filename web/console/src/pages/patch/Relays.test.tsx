@@ -16,6 +16,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+Element.prototype.scrollIntoView = vi.fn();
+
 describe("RelaysCard", () => {
   it("lists relays and makes a device one", async () => {
     vi.spyOn(patchLiveApi, "relays").mockResolvedValue({
@@ -57,11 +59,14 @@ describe("RelaysCard", () => {
     ).toBeTruthy();
     expect(screen.getByText("https://10.0.0.5:8743")).toBeTruthy();
     expect(screen.getByText(/waiting for the device to report/)).toBeTruthy();
-    await screen.findByRole("option", { name: "DEL-07" });
-    expect(screen.queryByRole("option", { name: "BLR-RELAY" })).toBeNull();
-    fireEvent.change(screen.getByLabelText("Device"), {
-      target: { value: "d3" },
+    await waitFor(() => {
+      fireEvent.keyDown(screen.getByLabelText("Device"), {
+        key: "ArrowDown",
+      });
+      expect(screen.getByRole("option", { name: "DEL-07" })).toBeTruthy();
     });
+    expect(screen.queryByRole("option", { name: "BLR-RELAY" })).toBeNull();
+    fireEvent.click(screen.getByRole("option", { name: "DEL-07" }));
     fireEvent.click(screen.getByRole("button", { name: "Make relay" }));
     await waitFor(() =>
       expect(set).toHaveBeenCalledWith("d3", { port: 8743, gateway: false }),

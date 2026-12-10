@@ -24,6 +24,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { StatusChip } from "@/components/ui/status-chip";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { Segmented } from "../components/ui";
 import {
@@ -555,19 +562,22 @@ export function AddWatchDialog({
         </label>
         <label className="flex flex-col gap-1.5 text-[13px] font-medium">
           Device group
-          <select
-            className="h-9 rounded-[8px] border border-input bg-card px-2.5 text-sm"
-            value={group}
-            onChange={(e) => setGroup(e.target.value)}
-            aria-label="Device group"
+          <Select
+            value={group || "__all__"}
+            onValueChange={(v) => setGroup(v === "__all__" ? "" : v)}
           >
-            <option value="">All devices</option>
-            {groups.map((g) => (
-              <option key={g.ID} value={g.ID}>
-                {g.Name}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className="w-full" aria-label="Device group">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__all__">All devices</SelectItem>
+              {groups.map((g) => (
+                <SelectItem key={g.ID} value={g.ID}>
+                  {g.Name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </label>
         <fieldset className="m-0 flex flex-wrap gap-3 border-0 p-0 text-[13px]">
           <legend className="mb-1.5 font-medium">Change types</legend>

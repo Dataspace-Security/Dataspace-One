@@ -39,9 +39,8 @@ describe("TrialExtension", () => {
       name: "Extend trial",
     }) as HTMLButtonElement;
     expect(button.disabled).toBe(true); // a reason is required
-    fireEvent.change(screen.getByLabelText("Extend by"), {
-      target: { value: "30" },
-    });
+    fireEvent.keyDown(screen.getByLabelText("Extend by"), { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "30 days" }));
     fireEvent.change(screen.getByLabelText("Reason"), {
       target: { value: "customer still evaluating" },
     });

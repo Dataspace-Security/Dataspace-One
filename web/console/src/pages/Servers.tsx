@@ -10,6 +10,13 @@ import {
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 const STEP_LABEL: Record<string, string> = {
   pending: "Waiting",
@@ -308,25 +315,29 @@ function ClusterEditor({
         Health checks after each update:
         {checks.map((c, i) => (
           <div key={i} className="flex gap-2">
-            <select
-              aria-label={`Check ${i + 1} type`}
+            <Select
               value={c.type}
-              onChange={(e) =>
+              onValueChange={(v) =>
                 setChecks(
                   checks.map((x, j) =>
                     j === i
-                      ? { ...x, type: e.target.value as HealthCheck["type"] }
+                      ? { ...x, type: v as HealthCheck["type"] }
                       : x,
                   ),
                 )
               }
             >
-              {(Object.keys(CHECK_LABEL) as HealthCheck["type"][]).map((t) => (
-                <option key={t} value={t}>
-                  {CHECK_LABEL[t]}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger aria-label={`Check ${i + 1} type`} size="sm" className="w-auto">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.keys(CHECK_LABEL) as HealthCheck["type"][]).map((t) => (
+                  <SelectItem key={t} value={t}>
+                    {CHECK_LABEL[t]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <input
               aria-label={`Check ${i + 1} target`}
               className="rounded border px-2 py-1"
@@ -370,20 +381,24 @@ function ClusterEditor({
           ["Undrain hook", post, setPost],
         ] as [string, string, (v: string) => void][]
       ).map(([label, value, set]) => (
-        <label key={label} className="mr-3">
+        <label key={label} className="mr-3 inline-flex items-center gap-1.5">
           {label}{" "}
-          <select
-            aria-label={label}
-            value={value}
-            onChange={(e) => set(e.target.value)}
+          <Select
+            value={value || "__none__"}
+            onValueChange={(v) => set(v === "__none__" ? "" : v)}
           >
-            <option value="">None</option>
-            {hookScripts.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.name}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger aria-label={label} size="sm" className="w-auto">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">None</SelectItem>
+              {hookScripts.map((s) => (
+                <SelectItem key={s.id} value={s.id}>
+                  {s.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </label>
       ))}
       <div className="flex gap-2">
@@ -493,31 +508,39 @@ function Dependencies({ canEdit, onUnauthenticated }: Props) {
       )}
       {canEdit && (
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Server"
-            value={from}
-            onChange={(e) => setFrom(e.target.value)}
+          <Select
+            value={from || "__none__"}
+            onValueChange={(v) => setFrom(v === "__none__" ? "" : v)}
           >
-            <option value="">Server</option>
-            {options.map((s) => (
-              <option key={s.device_id} value={s.device_id}>
-                {s.hostname}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger aria-label="Server" size="sm" className="w-auto">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">Server</SelectItem>
+              {options.map((s) => (
+                <SelectItem key={s.device_id} value={s.device_id}>
+                  {s.hostname}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           needs
-          <select
-            aria-label="Needs"
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
+          <Select
+            value={to || "__none__"}
+            onValueChange={(v) => setTo(v === "__none__" ? "" : v)}
           >
-            <option value="">Server</option>
-            {options.map((s) => (
-              <option key={s.device_id} value={s.device_id}>
-                {s.hostname}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger aria-label="Needs" size="sm" className="w-auto">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">Server</SelectItem>
+              {options.map((s) => (
+                <SelectItem key={s.device_id} value={s.device_id}>
+                  {s.hostname}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <input
             aria-label="Port"
             className="w-20 rounded border px-1"
@@ -568,18 +591,22 @@ function Runs({ canEdit, onUnauthenticated }: Props) {
       {(error || runs.error) && <Notice>{error ?? runs.error}</Notice>}
       {canEdit && (
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label="Cluster"
-            value={cluster}
-            onChange={(e) => setCluster(e.target.value)}
+          <Select
+            value={cluster || "__none__"}
+            onValueChange={(v) => setCluster(v === "__none__" ? "" : v)}
           >
-            <option value="">Cluster</option>
-            {(clusters.data?.clusters ?? []).map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger aria-label="Cluster" size="sm" className="w-auto">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">Cluster</SelectItem>
+              {(clusters.data?.clusters ?? []).map((c) => (
+                <SelectItem key={c.id} value={c.id}>
+                  {c.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <input
             aria-label="Package"
             className="rounded border px-2 py-1"

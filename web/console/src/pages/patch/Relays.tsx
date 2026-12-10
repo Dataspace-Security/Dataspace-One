@@ -6,6 +6,13 @@ import { EmptyState, Notice } from "../../components/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { CARD, CardHead, TABLE_CARD } from "./shared";
 
 /**
@@ -87,21 +94,20 @@ export function RelaysCard({
           <div className="flex flex-wrap items-end gap-3">
             <div className="field min-w-64">
               <Label htmlFor="relay-device">Device</Label>
-              <select
-                id="relay-device"
-                className="h-9 rounded-md border bg-transparent px-2 text-sm"
-                value={device}
-                onChange={(e) => setDevice(e.target.value)}
-              >
-                <option value="">Choose a device…</option>
-                {list
-                  .filter((d) => !rows.some((r) => r.device_id === d.ID))
-                  .map((d) => (
-                    <option key={d.ID} value={d.ID}>
-                      {d.Hostname}
-                    </option>
-                  ))}
-              </select>
+              <Select value={device} onValueChange={setDevice}>
+                <SelectTrigger id="relay-device" className="w-full">
+                  <SelectValue placeholder="Choose a device…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {list
+                    .filter((d) => !rows.some((r) => r.device_id === d.ID))
+                    .map((d) => (
+                      <SelectItem key={d.ID} value={d.ID}>
+                        {d.Hostname}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="field w-28">
               <Label htmlFor="relay-port">Port</Label>

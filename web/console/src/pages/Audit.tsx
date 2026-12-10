@@ -7,6 +7,13 @@ import {
   useState,
 } from "react";
 import { toast } from "sonner";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useSearchParams } from "react-router-dom";
 import {
   AlertTriangle,
@@ -612,24 +619,27 @@ export function Audit({
                 {st ? ` · ${st.entries.toLocaleString()} in 30 days` : ""}
               </span>
               <div className="flex w-full items-center justify-end gap-3 md:w-auto">
-                <label className="hidden items-center gap-2 md:flex">
-                  Rows per page
-                  <select
-                    aria-label="Rows per page"
-                    value={pageSize}
-                    onChange={(e) => {
-                      setPageSize(Number(e.target.value));
+                <div className="hidden items-center gap-2 md:flex">
+                  <span>Rows per page</span>
+                  <Select
+                    value={String(pageSize)}
+                    onValueChange={(v) => {
+                      setPageSize(Number(v));
                       setPage(0);
                     }}
-                    className="h-8 rounded-md border border-input bg-card px-2 text-[13px] text-foreground"
                   >
-                    {[25, 50, 100].map((n) => (
-                      <option key={n} value={n}>
-                        {n}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    <SelectTrigger aria-label="Rows per page" size="sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {[25, 50, 100].map((n) => (
+                        <SelectItem key={n} value={String(n)}>
+                          {n}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
                 <span className="tabular-nums text-foreground">
                   Page {current + 1} of {pages}
                   {more ? "+" : ""}

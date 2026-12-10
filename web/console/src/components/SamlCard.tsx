@@ -15,6 +15,13 @@ import { ConfirmButton, Loading, Notice, Segmented, Switch } from "./ui";
 import { CopyButton } from "./TwoStep";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
 import { buttonVariants } from "@/components/ui/button";
@@ -298,11 +305,11 @@ function SamlForm({
             placeholder="<EntityDescriptor …>"
             spellCheck={false}
           />
-          <input
+          <Input
             type="file"
             accept=".xml,application/xml,text/xml"
             aria-label="Upload metadata XML"
-            style={{ marginTop: 8 }}
+            className="mt-2 max-w-sm"
             onChange={(e) => void readFile(e.target.files?.[0])}
           />
         </div>
@@ -347,18 +354,24 @@ function SamlForm({
               onChange={(e) => setRow(i, { group: e.target.value })}
               placeholder="DLP-Admins"
             />
-            <select
-              className="select"
-              aria-label={`Role for group ${i + 1}`}
+            <Select
               value={r.role}
-              onChange={(e) => setRow(i, { role: e.target.value })}
+              onValueChange={(v) => setRow(i, { role: v })}
             >
-              {ROLES.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                aria-label={`Role for group ${i + 1}`}
+                className="w-[150px]"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ROLES.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <Button
               variant="outline"
               size="icon-sm"
@@ -418,18 +431,18 @@ function SamlForm({
       {provision ? (
         <div className="field">
           <label htmlFor="saml-role">Role for new accounts</label>
-          <select
-            id="saml-role"
-            className="select"
-            value={role}
-            onChange={(e) => setRole(e.target.value)}
-          >
-            {ROLES.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
+          <Select value={role} onValueChange={setRole}>
+            <SelectTrigger id="saml-role" className="w-full max-w-xs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ROLES.map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       ) : null}
 

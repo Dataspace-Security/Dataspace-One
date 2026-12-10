@@ -343,12 +343,8 @@ describe("Software catalogue policy (GB5)", () => {
       within(warn).getByRole("button", { name: "Edit it instead" }),
     );
     expect(screen.getByText("Edit AnyDesk")).toBeTruthy();
-    expect((screen.getByLabelText("Status") as HTMLSelectElement).value).toBe(
-      "blocked",
-    );
-    expect((screen.getByLabelText("Risk") as HTMLSelectElement).value).toBe(
-      "high",
-    );
+    expect(screen.getByLabelText("Status").textContent).toContain("Unapproved");
+    expect(screen.getByLabelText("Risk").textContent).toContain("High risk");
     fireEvent.click(screen.getByRole("button", { name: "Cancel edit" }));
     // Replace sends the explicit flag.
     fireEvent.change(screen.getByLabelText("App name"), {

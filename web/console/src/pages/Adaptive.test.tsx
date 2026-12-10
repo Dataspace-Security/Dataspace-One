@@ -171,12 +171,17 @@ describe("the watch picker", () => {
         ).disabled,
       ).toBe(true),
     );
-    fireEvent.change(screen.getByLabelText("Device group"), {
-      target: { value: "g1" },
+    fireEvent.keyDown(screen.getByLabelText("Device group"), {
+      key: "ArrowDown",
     });
-    fireEvent.change(screen.getByLabelText("While watched, Aadhaar to USB"), {
-      target: { value: "block" },
-    });
+    fireEvent.click(screen.getByRole("option", { name: "Finance laptops" }));
+    fireEvent.keyDown(
+      screen.getByLabelText("While watched, Aadhaar to USB"),
+      { key: "ArrowDown" },
+    );
+    fireEvent.click(
+      screen.getByRole("option", { name: /Block/i }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Start watch" }));
     await waitFor(() => expect(adaptiveApi.createWatch).toHaveBeenCalled());
     const draft = vi.mocked(adaptiveApi.createWatch).mock.calls[0]![0];

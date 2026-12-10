@@ -75,6 +75,13 @@ import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import { Hint } from "@/components/ui/hint";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
@@ -823,26 +830,33 @@ function StageCell({
   return (
     <div title={line ?? undefined}>
       {canChange ? (
-        <select
-          className={cn(
-            "h-7 rounded-md border border-input bg-card px-2 text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
-            compact ? "w-[98px]" : "w-[112px]",
-          )}
+        <Select
           value={stage}
-          aria-label="Stage"
-          title={
-            line
-              ? `${STAGE_INFO[stage].short} ${line}`
-              : STAGE_INFO[stage].short
-          }
-          onChange={(e) => onChange(e.target.value as PolicyStage)}
+          onValueChange={(v) => onChange(v as PolicyStage)}
         >
-          {STAGES.map((s) => (
-            <option key={s} value={s}>
-              {STAGE_INFO[s].label}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger
+            size="sm"
+            className={cn(
+              "h-7 px-2 text-[13px]",
+              compact ? "w-[98px]" : "w-[112px]",
+            )}
+            aria-label="Stage"
+            title={
+              line
+                ? `${STAGE_INFO[stage].short} ${line}`
+                : STAGE_INFO[stage].short
+            }
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {STAGES.map((s) => (
+              <SelectItem key={s} value={s}>
+                {STAGE_INFO[s].label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       ) : (
         <StatusChip
           variant="outline"

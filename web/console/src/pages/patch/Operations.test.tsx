@@ -23,6 +23,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+Element.prototype.scrollIntoView = vi.fn();
+
 const noop = () => {};
 
 function devices() {
@@ -47,13 +49,16 @@ describe("StopsCard", () => {
     expect(
       await screen.findByText(/stopped patch installs in every workspace/),
     ).toBeTruthy();
-    await screen.findByRole("option", { name: "BLR-07" });
     const button = screen.getByRole("button", {
       name: "Stop installs on this device",
     });
-    fireEvent.change(screen.getByLabelText("Device"), {
-      target: { value: "d1" },
+    await waitFor(() => {
+      fireEvent.keyDown(screen.getByLabelText("Device"), {
+        key: "ArrowDown",
+      });
+      expect(screen.getByRole("option", { name: "BLR-07" })).toBeTruthy();
     });
+    fireEvent.click(screen.getByRole("option", { name: "BLR-07" }));
     expect((button as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(screen.getByLabelText(/Reason/), {
       target: { value: "investigating a crash" },
@@ -98,9 +103,10 @@ describe("BlackoutsCard", () => {
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Friday afternoons" },
     });
-    fireEvent.change(screen.getByLabelText("Repeats"), {
-      target: { value: "weekly" },
+    fireEvent.keyDown(screen.getByLabelText("Repeats"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "Every week" }));
     fireEvent.click(screen.getByLabelText("fri"));
     fireEvent.change(screen.getByLabelText("From"), {
       target: { value: "13:00" },

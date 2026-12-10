@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { Input } from "@/components/ui/input";
 import {
   daysPastDeadline,
   exposureRows,
@@ -66,14 +67,14 @@ export function ExposurePanel({
       </p>
       {isAdmin ? (
         <label
-          className="text-xs text-muted-foreground"
+          className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground"
           title="JSON file of CVE scores. The server stores the file. It does not fetch NVD or FIRST."
         >
-          Import CVSS / EPSS file
-          <input
+          <span>Import CVSS / EPSS file</span>
+          <Input
             type="file"
             accept="application/json,.json"
-            className="ml-2 text-xs"
+            className="max-w-xs text-xs"
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (file) void upload(file);

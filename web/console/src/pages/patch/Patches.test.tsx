@@ -296,14 +296,16 @@ describe("Patches tabs", () => {
       kev_import: null,
     });
     renderAt("/patches/needed?severity=");
-    const status = (await screen.findByRole("combobox", {
+    const status = await screen.findByRole("combobox", {
       name: "Status",
-    })) as HTMLSelectElement;
+    });
     // The only tab list on the page is the five sections.
     expect(
       screen.getAllByRole("tablist").map((t) => t.getAttribute("aria-label")),
     ).toEqual(["Patches"]);
-    expect([...status.options].map((o) => o.textContent)).toEqual([
+    expect(status.textContent).toContain("Status: Needed (1)");
+    fireEvent.keyDown(status, { key: "ArrowDown" });
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
       "Status: Needed (1)",
       "Status: Approved (2)",
       "Status: Deploying (0)",
@@ -312,15 +314,13 @@ describe("Patches tabs", () => {
       "Status: Deferred (0)",
       "Every status",
     ]);
-    expect(status.value).toBe("needed");
     expect(screen.getByText("Needed one")).toBeTruthy();
     expect(screen.queryByText("Approved one")).toBeNull();
-    fireEvent.change(status, { target: { value: "approved" } });
+    fireEvent.click(screen.getByRole("option", { name: "Status: Approved (2)" }));
     await waitFor(() =>
       expect(
-        (screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement)
-          .value,
-      ).toBe("approved"),
+        screen.getByRole("combobox", { name: "Status" }).textContent,
+      ).toContain("Status: Approved (2)"),
     );
     expect(screen.getByText("Approved one")).toBeTruthy();
     expect(screen.getByText("Approved two")).toBeTruthy();
@@ -358,9 +358,8 @@ describe("Patches tabs", () => {
     expect(vi.mocked(patchLiveApi.updates).mock.calls.length).toBe(calls);
     // The status filter keeps its address and its meaning.
     expect(
-      (screen.getByRole("combobox", { name: "Status" }) as HTMLSelectElement)
-        .value,
-    ).toBe("needed");
+      screen.getByRole("combobox", { name: "Status" }).textContent,
+    ).toContain("Status: Needed (3)");
     fireEvent.click(screen.getByRole("button", { name: "Reset" }));
     expect((search as HTMLInputElement).value).toBe("");
     expect(screen.getByText("7-Zip 24.08")).toBeTruthy();
@@ -585,10 +584,11 @@ describe("Patches: gaps-p7 additions", () => {
       kev_import: null,
     });
     renderAt("/patches/needed");
-    const os = (await screen.findByRole("combobox", {
+    const os = await screen.findByRole("combobox", {
       name: "OS",
-    })) as HTMLSelectElement;
-    fireEvent.change(os, { target: { value: "linux" } });
+    });
+    fireEvent.keyDown(os, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: /Linux/i }));
     expect(screen.getByText("Zoom Workplace")).toBeTruthy();
     expect(screen.queryByText("Cumulative Update for Windows 11")).toBeNull();
   });

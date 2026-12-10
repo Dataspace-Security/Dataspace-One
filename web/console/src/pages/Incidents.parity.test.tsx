@@ -555,20 +555,23 @@ describe("the queue's mockup functions", () => {
     renderAt("/incidents?status=open&channel=ai_prompt");
     expect(await screen.findByText("Pasted 3 PANs into ChatGPT")).toBeTruthy();
     expect(screen.queryByText(/412 Aadhaar numbers/)).toBeNull();
-    fireEvent.change(screen.getByLabelText("Filter by channel"), {
-      target: { value: "" },
+    fireEvent.keyDown(screen.getByLabelText("Filter by channel"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "Any" }));
     // Open is the default tab, so the plain queue's address is /incidents.
     expect(screen.getByTestId("where").textContent).toBe("/incidents");
-    fireEvent.change(screen.getByLabelText("Filter by assignee"), {
-      target: { value: "none" },
+    fireEvent.keyDown(screen.getByLabelText("Filter by assignee"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "Unassigned" }));
     expect(screen.getByTestId("where").textContent).toBe(
       "/incidents?assignee=none",
     );
-    fireEvent.change(screen.getByLabelText("Filter by risk"), {
-      target: { value: "medium" },
+    fireEvent.keyDown(screen.getByLabelText("Filter by risk"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: /Medium/i }));
     expect(screen.getByTestId("where").textContent).toContain("risk=medium");
   });
 
@@ -683,9 +686,10 @@ describe("the queue's mockup functions", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(localStorage.getItem("dlp-saved-views:u-1")).toContain("USB open");
-    fireEvent.change(screen.getByLabelText("Filter by channel"), {
-      target: { value: "" },
+    fireEvent.keyDown(screen.getByLabelText("Filter by channel"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "Any" }));
     expect(screen.getByTestId("where").textContent).toBe("/incidents");
     fireEvent.click(screen.getByRole("button", { name: "USB open" }));
     expect(screen.getByTestId("where").textContent).toBe(

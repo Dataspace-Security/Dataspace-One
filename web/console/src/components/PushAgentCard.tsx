@@ -2,6 +2,13 @@ import { useState } from "react";
 import { api, ApiError } from "../lib/api";
 import { Notice } from "./ui";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 /**
  * Install the agent on a Linux machine over SSH. Two steps: read the
@@ -91,18 +98,22 @@ export function PushAgentCard({ initialHost = "" }: { initialHost?: string }) {
       </p>
       {error && <Notice>{error}</Notice>}
       <div className="flex flex-wrap items-end gap-2 text-sm">
-        <select
-          aria-label="Operating system"
+        <Select
           value={os}
-          onChange={(e) => {
-            const next = e.target.value as "linux" | "windows";
+          onValueChange={(v) => {
+            const next = v as "linux" | "windows";
             setOs(next);
             setUsername(next === "windows" ? "Administrator" : "root");
           }}
         >
-          <option value="linux">Linux</option>
-          <option value="windows">Windows (OpenSSH)</option>
-        </select>
+          <SelectTrigger aria-label="Operating system" className="w-fit min-w-[150px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="linux">Linux</SelectItem>
+            <SelectItem value="windows">Windows (OpenSSH)</SelectItem>
+          </SelectContent>
+        </Select>
         <input
           aria-label="Host"
           className="rounded border px-2 py-1"

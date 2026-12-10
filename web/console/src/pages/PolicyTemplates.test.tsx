@@ -156,9 +156,8 @@ describe("the template gallery", () => {
     expect(screen.getByRole("button", { name: "Pack" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "GenAI" })).toBeNull();
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
-    fireEvent.change(screen.getByLabelText("Market"), {
-      target: { value: "india" },
-    });
+    fireEvent.keyDown(screen.getByLabelText("Market"), { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "India" }));
     await waitFor(() =>
       expect(policyApi.templates).toHaveBeenLastCalledWith("india"),
     );

@@ -43,6 +43,13 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "../components/PageHeader";
 import { StatBand, type StatCell } from "../components/StatBand";
@@ -1149,29 +1156,37 @@ function RulesCard({
             </dd>
             {read && canConfigure ? (
               <dd className="ms-0 mt-1.5">
-                <label className="inline-flex items-center gap-2 text-[12.5px] text-foreground-secondary">
+                <div className="inline-flex items-center gap-2 text-[12.5px] text-foreground-secondary">
                   <span>Who</span>
-                  <select
-                    aria-label="Who is told a change is waiting"
-                    className="h-7 rounded-md border border-border bg-background px-2 text-[12.5px]"
+                  <Select
                     value={read.policy.notify_roles}
                     disabled={busy}
-                    onChange={(e) =>
+                    onValueChange={(v) =>
                       void save(
                         {
-                          notify_roles: e.target.value as
-                            "owners_admins" | "owners",
+                          notify_roles: v as "owners_admins" | "owners",
                         },
-                        e.target.value === "owners"
+                        v === "owners"
                           ? "Only Owners are told a change is waiting."
                           : "Owners and Admins are told a change is waiting.",
                       )
                     }
                   >
-                    <option value="owners_admins">Owners and Admins</option>
-                    <option value="owners">Owners only</option>
-                  </select>
-                </label>
+                    <SelectTrigger
+                      aria-label="Who is told a change is waiting"
+                      size="sm"
+                      className="h-7 text-[12.5px]"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="owners_admins">
+                        Owners and Admins
+                      </SelectItem>
+                      <SelectItem value="owners">Owners only</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
               </dd>
             ) : null}
           </div>

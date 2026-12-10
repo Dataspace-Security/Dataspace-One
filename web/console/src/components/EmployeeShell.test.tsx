@@ -74,10 +74,11 @@ describe("EmployeeShell", () => {
     expect(screen.getByRole("link", { name: "My activity" })).toBeTruthy();
     expect(document.documentElement.lang).toBe("en");
 
+    fireEvent.keyDown(screen.getByLabelText("Language"), {
+      key: "ArrowDown",
+    });
     await act(async () => {
-      fireEvent.change(screen.getByLabelText("Language"), {
-        target: { value: "kn" },
-      });
+      fireEvent.click(screen.getByRole("option", { name: /ಕನ್ನಡ/ }));
     });
     expect(document.documentElement.lang).toBe("kn");
     expect(

@@ -9,6 +9,13 @@ import {
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 type Overrides = Record<string, Record<string, unknown>>;
 
@@ -247,34 +254,52 @@ export function OfferedTemplates({
                       <td>{p.name}</td>
                       <td>
                         {can("severity") ? (
-                          <select
-                            aria-label={`${p.name} severity`}
+                          <Select
                             value={(o.severity as string) ?? p.severity}
-                            onChange={(e) =>
-                              setField(p.name, "severity", e.target.value)
+                            onValueChange={(v) =>
+                              setField(p.name, "severity", v)
                             }
                           >
-                            {["low", "medium", "high", "critical"].map((s) => (
-                              <option key={s}>{s}</option>
-                            ))}
-                          </select>
+                            <SelectTrigger
+                              size="sm"
+                              aria-label={`${p.name} severity`}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {["low", "medium", "high", "critical"].map(
+                                (s) => (
+                                  <SelectItem key={s} value={s}>
+                                    {s}
+                                  </SelectItem>
+                                ),
+                              )}
+                            </SelectContent>
+                          </Select>
                         ) : (
                           p.severity
                         )}
                       </td>
                       <td>
                         {can("stage") ? (
-                          <select
-                            aria-label={`${p.name} stage`}
+                          <Select
                             value={(o.stage as string) ?? p.stage ?? "enforce"}
-                            onChange={(e) =>
-                              setField(p.name, "stage", e.target.value)
-                            }
+                            onValueChange={(v) => setField(p.name, "stage", v)}
                           >
-                            {["simulate", "notify", "enforce"].map((s) => (
-                              <option key={s}>{s}</option>
-                            ))}
-                          </select>
+                            <SelectTrigger
+                              size="sm"
+                              aria-label={`${p.name} stage`}
+                            >
+                              <SelectValue />
+                            </SelectTrigger>
+                            <SelectContent>
+                              {["simulate", "notify", "enforce"].map((s) => (
+                                <SelectItem key={s} value={s}>
+                                  {s}
+                                </SelectItem>
+                              ))}
+                            </SelectContent>
+                          </Select>
                         ) : (
                           (p.stage ?? "enforce")
                         )}

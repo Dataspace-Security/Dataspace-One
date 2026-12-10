@@ -16,6 +16,13 @@ import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Hint } from "@/components/ui/hint";
 // Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
@@ -168,18 +175,21 @@ export function DeviceIsolation({ deviceId }: { deviceId: string }) {
           style={{ marginTop: 8, flexWrap: "wrap" }}
         >
           {mode === "isolate" ? (
-            <select
-              className="input"
-              aria-label="For how long"
-              value={chosen}
-              onChange={(e) => setHours(Number(e.target.value))}
+            <Select
+              value={String(chosen)}
+              onValueChange={(v) => setHours(Number(v))}
             >
-              {choices.map((h) => (
-                <option key={h} value={h}>
-                  {hoursWords(h)}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger aria-label="For how long" className="w-fit min-w-[140px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {choices.map((h) => (
+                  <SelectItem key={h} value={String(h)}>
+                    {hoursWords(h)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           ) : null}
           <Input
             type="text"

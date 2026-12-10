@@ -121,9 +121,10 @@ describe("context conditions in the editor", () => {
         { name: "Off corporate" },
       ),
     );
-    fireEvent.change(screen.getByLabelText("User risk at least"), {
-      target: { value: "high" },
+    fireEvent.keyDown(screen.getByLabelText("User risk at least"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "High" }));
     fireEvent.click(screen.getByLabelText("Disk encryption on"));
 
     fireEvent.click(

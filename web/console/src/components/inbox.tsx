@@ -71,6 +71,13 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -204,34 +211,39 @@ export function ResolveButtons({
         ))}
       </div>
       <div className="inbox-fp-detail">
-        <label>
+        <label className="flex flex-col gap-1">
           <span className="muted">If false positive, what misfired</span>
-          <select
-            className="select"
+          <Select
             value={cause}
-            onChange={(e) => setCause(e.target.value as FPCause)}
+            onValueChange={(v) => setCause(v as FPCause)}
           >
-            {FP_CAUSES.map((c) => (
-              <option key={c.value} value={c.value}>
-                {c.label}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger size="sm" className="w-fit min-w-[180px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {FP_CAUSES.map((c) => (
+                <SelectItem key={c.value} value={c.value}>
+                  {c.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </label>
         {cause === "detector" && detectors.length > 0 ? (
-          <label>
+          <label className="flex flex-col gap-1">
             <span className="muted">Detector</span>
-            <select
-              className="select"
-              value={chosen}
-              onChange={(e) => setDetector(e.target.value)}
-            >
-              {detectors.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
+            <Select value={chosen} onValueChange={setDetector}>
+              <SelectTrigger size="sm" className="w-fit min-w-[160px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {detectors.map((d) => (
+                  <SelectItem key={d} value={d}>
+                    {d}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </label>
         ) : null}
       </div>
@@ -833,18 +845,25 @@ export function TuningView({
     <div className="inbox-tuning">
       <div className="filters">
         <span className="muted">From cases closed in the last</span>
-        <select
-          className="select"
-          aria-label="Window"
-          value={days}
-          onChange={(e) => setDays(Number(e.target.value))}
+        <Select
+          value={String(days)}
+          onValueChange={(v) => setDays(Number(v))}
         >
-          {[7, 30, 90].map((d) => (
-            <option key={d} value={d}>
-              {d} days
-            </option>
-          ))}
-        </select>
+          <SelectTrigger
+            size="sm"
+            aria-label="Window"
+            className="w-fit min-w-[110px]"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {[7, 30, 90].map((d) => (
+              <SelectItem key={d} value={String(d)}>
+                {d} days
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       {note ? <Notice>{note}</Notice> : null}
 
@@ -1109,15 +1128,18 @@ export function TrustedActivityView({
         <form className="card inline-form" onSubmit={add}>
           <div className="field" style={{ margin: 0 }}>
             <label htmlFor="trust-mode">Trust</label>
-            <select
-              id="trust-mode"
-              className="select"
+            <Select
               value={mode}
-              onChange={(e) => setMode(e.target.value as "host" | "group")}
+              onValueChange={(v) => setMode(v as "host" | "group")}
             >
-              <option value="host">A host</option>
-              <option value="group">A destination group</option>
-            </select>
+              <SelectTrigger id="trust-mode" className="w-[180px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="host">A host</SelectItem>
+                <SelectItem value="group">A destination group</SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           {mode === "host" ? (
             <div className="field" style={{ margin: 0, flex: 1 }}>
@@ -1132,36 +1154,42 @@ export function TrustedActivityView({
           ) : (
             <div className="field" style={{ margin: 0, flex: 1 }}>
               <label htmlFor="trust-group">Destination group</label>
-              <select
-                id="trust-group"
-                className="select"
-                value={group}
-                onChange={(e) => setGroup(e.target.value)}
+              <Select
+                value={group || "__choose__"}
+                onValueChange={(v) => setGroup(v === "__choose__" ? "" : v)}
               >
-                <option value="">Choose a group…</option>
-                {(groups.data ?? []).map((g) => (
-                  <option key={g.slug} value={g.slug}>
-                    {g.name} ({g.slug})
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger id="trust-group" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__choose__">Choose a group…</SelectItem>
+                  {(groups.data ?? []).map((g) => (
+                    <SelectItem key={g.slug} value={g.slug}>
+                      {g.name} ({g.slug})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           )}
           <div className="field" style={{ margin: 0 }}>
             <label htmlFor="trust-policy">For</label>
-            <select
-              id="trust-policy"
-              className="select"
-              value={policyId}
-              onChange={(e) => setPolicyId(e.target.value)}
+            <Select
+              value={policyId || "__all__"}
+              onValueChange={(v) => setPolicyId(v === "__all__" ? "" : v)}
             >
-              <option value="">Every policy</option>
-              {(policies.data ?? []).map((p) => (
-                <option key={p.ID} value={p.ID}>
-                  {p.Name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="trust-policy" className="w-[180px]">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">Every policy</SelectItem>
+                {(policies.data ?? []).map((p) => (
+                  <SelectItem key={p.ID} value={p.ID}>
+                    {p.Name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="field" style={{ margin: 0, flex: 1 }}>
             <label htmlFor="trust-note">Why (optional)</label>

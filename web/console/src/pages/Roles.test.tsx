@@ -9,6 +9,8 @@ import {
   within,
 } from "@testing-library/react";
 
+Element.prototype.scrollIntoView = vi.fn();
+
 vi.mock("../lib/api", async () => {
   const actual =
     await vi.importActual<typeof import("../lib/api")>("../lib/api");
@@ -191,11 +193,10 @@ describe("the Roles page", () => {
         </MemoryRouter>,
       );
 
-      const select = (await screen.findByLabelText(
-        "Member",
-      )) as HTMLSelectElement;
-      await screen.findByRole("option", { name: /arjun@acme.in/ });
-      fireEvent.change(select, { target: { value: "u-arjun" } });
+      const select = await screen.findByLabelText("Member");
+      fireEvent.keyDown(select, { key: "ArrowDown" });
+      const opt = await screen.findByRole("option", { name: /arjun@acme\.in/ });
+      fireEvent.click(opt);
       const save = await screen.findByRole("button", {
         name: "Save assignment",
       });
@@ -242,12 +243,11 @@ describe("the Roles page", () => {
       );
 
       expect(await screen.findByText("Edit pending approval")).toBeTruthy();
-      await screen.findByRole("option", {
-        name: /arjun@acme.in.*pending approval/,
+      fireEvent.keyDown(screen.getByLabelText("Member"), { key: "ArrowDown" });
+      const opt = await screen.findByRole("option", {
+        name: /arjun@acme\.in.*pending approval/,
       });
-      fireEvent.change(screen.getByLabelText("Member"), {
-        target: { value: "u-arjun" },
-      });
+      fireEvent.click(opt);
       const marker = await screen.findByText("power pending approval");
       expect(marker.closest("a")?.getAttribute("href")).toBe(
         "/change-approvals",

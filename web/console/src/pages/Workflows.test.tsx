@@ -238,19 +238,22 @@ describe("Workflows", () => {
     });
 
     fireEvent.click(screen.getByRole("button", { name: "Add condition" }));
-    fireEvent.change(screen.getByLabelText("Condition 1 field"), {
-      target: { value: "risk_score" },
+    fireEvent.keyDown(screen.getByLabelText("Condition 1 field"), {
+      key: "ArrowDown",
     });
-    fireEvent.change(screen.getByLabelText("Condition 1 operator"), {
-      target: { value: "gte" },
+    fireEvent.click(screen.getByRole("option", { name: "Risk score" }));
+    fireEvent.keyDown(screen.getByLabelText("Condition 1 operator"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "gte" }));
     fireEvent.change(screen.getByLabelText("Condition 1 value"), {
       target: { value: "80" },
     });
 
-    fireEvent.change(screen.getByLabelText("Add action"), {
-      target: { value: "isolate_device" },
+    fireEvent.keyDown(screen.getByLabelText("Add action"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: /Isolate a device/ }));
     const action = screen.getByTestId("action");
     expect(within(action).getByTestId("risk-badge").textContent).toBe("R4");
     fireEvent.change(within(action).getByLabelText("Hours"), {

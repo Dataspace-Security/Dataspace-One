@@ -10,6 +10,13 @@ import { useAsync } from "../lib/useAsync";
 import { Notice, Sheet } from "./ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
 /**
@@ -41,21 +48,19 @@ export function RemoteConnectAction({
   if (!s || !s.enabled || retired) return null;
   const tagControl =
     s.owner && s.unattended_enabled ? (
-      <label
-        className="text-xs text-muted-foreground mt-1.5"
-        style={{ display: "block", marginTop: 8 }}
+      <div
+        className="text-xs text-muted-foreground mt-1.5 flex flex-wrap items-center gap-2"
+        style={{ marginTop: 8 }}
       >
-        Unattended access:{" "}
-        <select
-          className="input"
-          aria-label="Unattended access tag"
-          value={tag.data?.tag ?? ""}
-          onChange={async (e) => {
+        <span>Unattended access:</span>
+        <Select
+          value={tag.data?.tag || "__none__"}
+          onValueChange={async (v) => {
             setTagError(undefined);
             try {
               await remoteApi.setDeviceTag(
                 deviceId,
-                e.target.value as "" | "server" | "kiosk",
+                (v === "__none__" ? "" : v) as "" | "server" | "kiosk",
               );
               tag.reload();
             } catch (err) {
@@ -63,12 +68,23 @@ export function RemoteConnectAction({
             }
           }}
         >
-          <option value="">none (a person is always asked)</option>
-          <option value="server">server</option>
-          <option value="kiosk">kiosk</option>
-        </select>
+          <SelectTrigger
+            size="sm"
+            aria-label="Unattended access tag"
+            className="w-fit min-w-[200px]"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__none__">
+              none (a person is always asked)
+            </SelectItem>
+            <SelectItem value="server">server</SelectItem>
+            <SelectItem value="kiosk">kiosk</SelectItem>
+          </SelectContent>
+        </Select>
         {tagError ? ` ${tagError}` : null}
-      </label>
+      </div>
     ) : null;
   if (!s.can.includes("view")) return tagControl;
 

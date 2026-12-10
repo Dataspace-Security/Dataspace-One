@@ -7,6 +7,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+Element.prototype.scrollIntoView ??= () => {};
 import { api } from "../lib/api";
 import {
   DiscoverySourcesCard,
@@ -35,9 +37,12 @@ describe("DiscoverySourcesCard", () => {
       .spyOn(api, "readDiscoverySource")
       .mockResolvedValue({ read: 5, new_without_agent: 2, groups: 3 });
     render(<DiscoverySourcesCard onUnauthenticated={() => {}} />);
-    fireEvent.change(await screen.findByLabelText("Source kind"), {
-      target: { value: "ldap" },
+    fireEvent.keyDown(await screen.findByLabelText("Source kind"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(
+      screen.getByRole("option", { name: "Active Directory (LDAP)" }),
+    );
     fireEvent.change(screen.getByLabelText("Server"), {
       target: { value: "ldaps://dc1:636" },
     });
@@ -75,10 +80,12 @@ describe("NetworkObserversCard", () => {
       .spyOn(api, "setNetworkObserver")
       .mockResolvedValue({ network_observer: true });
     render(<NetworkObserversCard onUnauthenticated={() => {}} />);
-    await screen.findByRole("option", { name: "lab-01" });
-    fireEvent.change(screen.getByLabelText("Device to observe from"), {
-      target: { value: "d1" },
+    const obsTrigger = screen.getByLabelText("Device to observe from");
+    await waitFor(() => {
+      fireEvent.keyDown(obsTrigger, { key: "ArrowDown" });
+      expect(screen.getByRole("option", { name: "lab-01" })).toBeTruthy();
     });
+    fireEvent.click(screen.getByRole("option", { name: "lab-01" }));
     fireEvent.click(
       screen.getByRole("button", { name: "Observe from this device" }),
     );

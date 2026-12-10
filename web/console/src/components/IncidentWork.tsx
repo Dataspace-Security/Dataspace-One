@@ -1,4 +1,11 @@
 import { useState } from "react";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { groupRepeats, type RepeatGroup } from "../lib/eventGroups";
 import { FileText, Hourglass, ShieldCheck, Ticket, Undo2 } from "lucide-react";
 import {
@@ -334,22 +341,28 @@ export function IncidentActions({
 
   const destination =
     canTriage && pickDestination ? (
-      <select
-        className={cn(
-          "rounded-md border border-input bg-card px-2 text-[13px] text-foreground",
-          stacked ? "h-9 w-full" : "h-8",
-        )}
-        aria-label="Ticketing destination"
-        value={ticketDestination}
-        onChange={(e) => setTicketDestination(e.target.value)}
+      <Select
+        value={ticketDestination || "__default__"}
+        onValueChange={(v) =>
+          setTicketDestination(v === "__default__" ? "" : v)
+        }
       >
-        <option value="">Send ticket to…</option>
-        {ticketChoices.map((c) => (
-          <option key={c.name} value={c.name}>
-            {c.label}
-          </option>
-        ))}
-      </select>
+        <SelectTrigger
+          size={stacked ? "default" : "sm"}
+          aria-label="Ticketing destination"
+          className={stacked ? "w-full" : "w-fit"}
+        >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="__default__">Send ticket to…</SelectItem>
+          {ticketChoices.map((c) => (
+            <SelectItem key={c.name} value={c.name}>
+              {c.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     ) : null;
 
   const ticket = canTriage ? (

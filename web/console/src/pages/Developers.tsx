@@ -43,6 +43,13 @@ import { StatBand, type StatCell } from "../components/StatBand";
 import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { BlockSkeleton } from "../components/BlockSkeleton";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -423,22 +430,25 @@ function CreateKeyForm({
           <label htmlFor="k-exp" className={FIELD_LABEL}>
             Expires
           </label>
-          <select
-            id="k-exp"
-            className="h-9 w-full rounded-md border border-input bg-card px-3 text-sm"
-            value={days}
-            onChange={(e) => setDays(Number(e.target.value))}
+          <Select
+            value={String(days)}
+            onValueChange={(v) => setDays(Number(v))}
           >
-            {EXPIRY_OPTIONS.map((o) => (
-              <option
-                key={o.days}
-                value={o.days}
-                disabled={o.days === 0 && !isOwner}
-              >
-                {o.label}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger id="k-exp" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {EXPIRY_OPTIONS.map((o) => (
+                <SelectItem
+                  key={o.days}
+                  value={String(o.days)}
+                  disabled={o.days === 0 && !isOwner}
+                >
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
       <fieldset className="mt-4 min-w-0 border-0 p-0">

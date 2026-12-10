@@ -10,6 +10,8 @@ import {
 } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 
+Element.prototype.scrollIntoView = vi.fn();
+
 vi.mock("../lib/agentSecurity", async () => {
   const actual = await vi.importActual<typeof import("../lib/agentSecurity")>(
     "../lib/agentSecurity",
@@ -313,10 +315,13 @@ describe("Security controls", () => {
     });
     page("admin");
     fireEvent.click(await screen.findByText("Get a code…"));
-    await screen.findByRole("option", { name: "fin-lt-07" });
-    fireEvent.change(screen.getByLabelText("Device"), {
-      target: { value: "d-1" },
-    });
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText("Device").hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    fireEvent.keyDown(screen.getByLabelText("Device"), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "fin-lt-07" }));
     fireEvent.change(screen.getByLabelText(/Reason \(required/), {
       target: { value: "Reimaging the laptop" },
     });
@@ -362,11 +367,14 @@ describe("Security controls", () => {
     ] as never);
     page("admin");
     fireEvent.click(await screen.findByText("Get a code…"));
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText("Device").hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    fireEvent.keyDown(screen.getByLabelText("Device"), { key: "ArrowDown" });
     await screen.findByRole("option", { name: "fin-lt-07" });
-    // The devices offered (the disabled "Choose a device…" placeholder aside).
-    const names = (screen.getAllByRole("option") as HTMLOptionElement[])
-      .filter((o) => o.value !== "")
-      .map((o) => o.textContent);
+    const names = screen.getAllByRole("option").map((o) => o.textContent);
     expect(names).toEqual(["fin-lt-07"]);
   });
 });
@@ -397,10 +405,12 @@ describe("the uninstall-code dialog", () => {
     } as never);
     page("admin");
     fireEvent.click(await screen.findByText("Get a code…"));
-    await screen.findByRole("option", { name: "fin-lt-07" });
-    const select = screen.getByLabelText("Device") as HTMLSelectElement;
+    const select = screen.getByLabelText("Device");
+    await waitFor(() => {
+      expect(select.hasAttribute("disabled")).toBe(false);
+    });
     // Nothing is chosen until it is picked, so the pick always fires.
-    expect(select.value).toBe("");
+    expect(select.textContent).toContain("Choose a device…");
     fireEvent.change(screen.getByLabelText(/Reason \(required/), {
       target: { value: "Reimage" },
     });
@@ -408,7 +418,8 @@ describe("the uninstall-code dialog", () => {
       (screen.getByText("Show code").closest("button") as HTMLButtonElement)
         .disabled,
     ).toBe(true);
-    fireEvent.change(select, { target: { value: "d-1" } });
+    fireEvent.keyDown(select, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "fin-lt-07" }));
     fireEvent.click(screen.getByText("Show code"));
     expect(await screen.findByText("ONE-CODE")).toBeTruthy();
     expect(m.revealCode).toHaveBeenCalledWith("d-1", "Reimage");
@@ -422,10 +433,13 @@ describe("the uninstall-code dialog", () => {
     ] as never);
     page("admin");
     fireEvent.click(await screen.findByText("Get a code…"));
-    await screen.findByRole("option", { name: "alpha-lt" });
-    fireEvent.change(screen.getByLabelText("Device"), {
-      target: { value: "d-a" },
-    });
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText("Device").hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    fireEvent.keyDown(screen.getByLabelText("Device"), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "alpha-lt" }));
     fireEvent.change(screen.getByLabelText(/Reason \(required/), {
       target: { value: "Reimage" },
     });
@@ -433,8 +447,8 @@ describe("the uninstall-code dialog", () => {
     fireEvent.change(screen.getByPlaceholderText("Filter by name…"), {
       target: { value: "beta" },
     });
-    expect((screen.getByLabelText("Device") as HTMLSelectElement).value).toBe(
-      "",
+    expect(screen.getByLabelText("Device").textContent).toContain(
+      "Choose a device…",
     );
     expect(
       (screen.getByText("Show code").closest("button") as HTMLButtonElement)
@@ -448,10 +462,13 @@ describe("the uninstall-code dialog", () => {
     m.revealCode.mockRejectedValue(new Error("device has no code yet"));
     page("admin");
     fireEvent.click(await screen.findByText("Get a code…"));
-    await screen.findByRole("option", { name: "fin-lt-07" });
-    fireEvent.change(screen.getByLabelText("Device"), {
-      target: { value: "d-1" },
-    });
+    await waitFor(() =>
+      expect(
+        screen.getByLabelText("Device").hasAttribute("disabled"),
+      ).toBe(false),
+    );
+    fireEvent.keyDown(screen.getByLabelText("Device"), { key: "ArrowDown" });
+    fireEvent.click(await screen.findByRole("option", { name: "fin-lt-07" }));
     fireEvent.change(screen.getByLabelText(/Reason \(required/), {
       target: { value: "Reimage" },
     });

@@ -25,6 +25,13 @@ import { useAsync } from "../lib/useAsync";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   ConfirmButton,
   EmptyState,
   Loading,
@@ -480,21 +487,23 @@ function WatchEditor({
       <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
         <div className="field">
           <label htmlFor="watch-group">Device group</label>
-          <select
-            id="watch-group"
-            className="select"
+          <Select
             value={draft.device_group_id}
-            onChange={(e) =>
-              setDraft((d) => ({ ...d, device_group_id: e.target.value }))
+            onValueChange={(v) =>
+              setDraft((d) => ({ ...d, device_group_id: v }))
             }
           >
-            <option value="">Choose a group</option>
-            {groups.map((g) => (
-              <option key={g.id} value={g.id}>
-                {g.name}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger id="watch-group">
+              <SelectValue placeholder="Choose a group" />
+            </SelectTrigger>
+            <SelectContent>
+              {groups.map((g) => (
+                <SelectItem key={g.id} value={g.id}>
+                  {g.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div className="field">
           <label htmlFor="watch-label">Label (optional)</label>
@@ -507,20 +516,23 @@ function WatchEditor({
         </div>
         <div className="field">
           <label htmlFor="watch-days">For</label>
-          <select
-            id="watch-days"
-            className="select"
-            value={draft.days}
-            onChange={(e) =>
-              setDraft((d) => ({ ...d, days: Number(e.target.value) }))
+          <Select
+            value={String(draft.days)}
+            onValueChange={(v) =>
+              setDraft((d) => ({ ...d, days: Number(v) }))
             }
           >
-            {DAY_CHOICES.map((c) => (
-              <option key={c.days} value={c.days}>
-                {c.label}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger id="watch-days">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {DAY_CHOICES.map((c) => (
+                <SelectItem key={c.days} value={String(c.days)}>
+                  {c.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
 
@@ -557,25 +569,43 @@ function WatchEditor({
                         ) : null}
                       </td>
                       <td style={{ textAlign: "right" }}>
-                        <select
-                          className="select"
-                          aria-label={`While watched, ${p.name}`}
-                          aria-describedby={
-                            trial ? `watch-trial-${p.id}` : undefined
-                          }
+                        <Select
                           disabled={Boolean(trial)}
-                          value={trial ? "" : (draft.rules[p.id] ?? "")}
-                          onChange={(e) =>
-                            setRule(p.id, e.target.value as WatchVerdict | "")
+                          value={
+                            trial
+                              ? "__unchanged__"
+                              : (draft.rules[p.id] || "__unchanged__")
+                          }
+                          onValueChange={(v) =>
+                            setRule(
+                              p.id,
+                              (v === "__unchanged__"
+                                ? ""
+                                : v) as WatchVerdict | "",
+                            )
                           }
                         >
-                          <option value="">Unchanged</option>
-                          {WATCH_VERDICTS.map((v) => (
-                            <option key={v.value} value={v.value}>
-                              {v.label}
-                            </option>
-                          ))}
-                        </select>
+                          <SelectTrigger
+                            size="sm"
+                            aria-label={`While watched, ${p.name}`}
+                            aria-describedby={
+                              trial ? `watch-trial-${p.id}` : undefined
+                            }
+                            disabled={Boolean(trial)}
+                          >
+                            <SelectValue />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="__unchanged__">
+                              Unchanged
+                            </SelectItem>
+                            {WATCH_VERDICTS.map((v) => (
+                              <SelectItem key={v.value} value={v.value}>
+                                {v.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
                       </td>
                     </tr>
                   );

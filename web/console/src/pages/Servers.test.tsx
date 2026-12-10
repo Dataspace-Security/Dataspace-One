@@ -11,6 +11,8 @@ import { scriptsApi } from "../lib/scripts";
 import { serversApi } from "../lib/servers";
 import { Servers } from "./Servers";
 
+Element.prototype.scrollIntoView = vi.fn();
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -81,22 +83,23 @@ describe("Servers", () => {
     fireEvent.click(await screen.findByLabelText("app-1"));
     fireEvent.click(screen.getByLabelText("app-2"));
     fireEvent.click(screen.getByRole("button", { name: "Add check" }));
-    fireEvent.change(screen.getByLabelText("Check 1 type"), {
-      target: { value: "http_ok" },
+    fireEvent.keyDown(screen.getByLabelText("Check 1 type"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "Local URL answers" }));
     fireEvent.change(screen.getByLabelText("Check 1 target"), {
       target: { value: "http://localhost/health" },
     });
-    expect(
-      (await screen.findAllByRole("option", { name: "Drain from HAProxy" }))
-        .length,
-    ).toBe(2);
+    fireEvent.keyDown(screen.getByLabelText("Drain hook"), {
+      key: "ArrowDown",
+    });
+    const drainOption = await screen.findByRole("option", {
+      name: "Drain from HAProxy",
+    });
     expect(
       screen.queryByRole("option", { name: "Reinstall everything" }),
     ).toBeNull();
-    fireEvent.change(screen.getByLabelText("Drain hook"), {
-      target: { value: "s1" },
-    });
+    fireEvent.click(drainOption);
     fireEvent.click(screen.getByRole("button", { name: "Save cluster" }));
     await waitFor(() =>
       expect(save).toHaveBeenCalledWith(

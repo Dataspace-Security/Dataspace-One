@@ -20,6 +20,7 @@ import { useAsync } from "../lib/useAsync";
 import { PageHeader } from "../components/PageHeader";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 /**
  * PRD 33: how much of the estate is covered. Every machine the workspace
@@ -181,10 +182,11 @@ export function EstateCoverage({
             This file is the whole list (remove machines earlier imports named
             that it does not)
           </label>
-          <input
+          <Input
             type="file"
             accept=".csv,text/csv"
             aria-label="Inventory CSV"
+            className="max-w-sm"
             onChange={(e) => void onFile(e.target.files?.[0])}
           />
           <h3 className="pt-2 text-sm font-semibold">DHCP leases</h3>
@@ -193,10 +195,11 @@ export function EstateCoverage({
             DHCP Server's Export-DhcpServer -Leases XML, or
             Get-DhcpServerv4Lease | Export-Csv. Active leases only.
           </p>
-          <input
+          <Input
             type="file"
             accept=".leases,.xml,.csv,.txt"
             aria-label="DHCP leases file"
+            className="max-w-sm"
             onChange={(e) => void onDHCP(e.target.files?.[0])}
           />
         </section>

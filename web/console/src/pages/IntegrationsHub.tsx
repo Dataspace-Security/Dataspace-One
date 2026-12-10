@@ -4,6 +4,13 @@ import { PageHeader } from "../components/PageHeader";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { SessionInfo } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { platformApi, type IntegrationHealth } from "../lib/platformGaps";
@@ -348,19 +355,23 @@ export function IntegrationsHub({
                 {k}
               </label>
             ))}
-            <select
-              aria-label="Delivery"
+            <Select
               value={stream.mode}
-              onChange={(e) =>
+              onValueChange={(v) =>
                 setStream({
                   ...stream,
-                  mode: e.target.value as "pull" | "push",
+                  mode: v as "pull" | "push",
                 })
               }
             >
-              <option value="pull">Pulled (SSE or pages)</option>
-              <option value="push">Pushed to HTTPS</option>
-            </select>
+              <SelectTrigger aria-label="Delivery" size="sm">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="pull">Pulled (SSE or pages)</SelectItem>
+                <SelectItem value="push">Pushed to HTTPS</SelectItem>
+              </SelectContent>
+            </Select>
             {stream.mode === "push" ? (
               <Input
                 aria-label="Push address"

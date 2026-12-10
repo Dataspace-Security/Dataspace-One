@@ -10,6 +10,13 @@ import { useAsync } from "../../lib/useAsync";
 import { Notice } from "../../components/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 /**
  * What the machines' own update sources offer: the Linux package
@@ -204,18 +211,18 @@ function NativePinForm({
     >
       <div className="field mb-0">
         <label htmlFor="np-source">Source</label>
-        <select
-          id="np-source"
-          className="h-9 rounded-md border bg-background px-2 text-sm"
-          value={source}
-          onChange={(e) => setSource(e.target.value)}
-        >
-          {NATIVE_SOURCES.map((s) => (
-            <option key={s} value={s}>
-              {managerLabel(s)}
-            </option>
-          ))}
-        </select>
+        <Select value={source} onValueChange={setSource}>
+          <SelectTrigger id="np-source">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {NATIVE_SOURCES.map((s) => (
+              <SelectItem key={s} value={s}>
+                {managerLabel(s)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       <div className="field mb-0">
         <label htmlFor="np-name">{nameLabel[source] ?? "Package"}</label>

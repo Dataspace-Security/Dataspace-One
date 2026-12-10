@@ -214,23 +214,25 @@ describe("DataTable footer text", () => {
   it("offers an All page size only when asked, and All shows every row", () => {
     viewport([]);
     table({ defaultPageSize: 2 });
-    let select = screen.getByLabelText("Rows per page") as HTMLSelectElement;
-    expect(Array.from(select.options).map((o) => o.text)).toEqual([
+    let trigger = screen.getByRole("combobox", { name: "Rows per page" });
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
       "10",
       "25",
       "50",
     ]);
     cleanup();
     const { container } = table({ defaultPageSize: 2, allPageSize: true });
-    select = screen.getByLabelText("Rows per page") as HTMLSelectElement;
-    expect(Array.from(select.options).map((o) => o.text)).toEqual([
+    trigger = screen.getByRole("combobox", { name: "Rows per page" });
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
       "10",
       "25",
       "50",
       "All",
     ]);
     expect(container.querySelectorAll("tbody tr").length).toBe(2);
-    fireEvent.change(select, { target: { value: select.options[3]!.value } });
+    fireEvent.click(screen.getByRole("option", { name: "All" }));
     expect(container.querySelectorAll("tbody tr").length).toBe(3);
     expect(screen.getByText("Page 1 of 1")).toBeTruthy();
   });
@@ -363,9 +365,10 @@ describe("DataTable paging when the page count shrinks", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Last page" }));
     expect(screen.getByText("Page 4 of 4")).not.toBeNull();
-    fireEvent.change(screen.getByRole("combobox", { name: "Rows per page" }), {
-      target: { value: "25" },
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Rows per page" }), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "25" }));
     expect(screen.getByText("Page 1 of 2")).not.toBeNull();
     expect(screen.getByText("Row 0")).not.toBeNull();
   });

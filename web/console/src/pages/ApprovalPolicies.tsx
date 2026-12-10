@@ -18,6 +18,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Notice } from "../components/ui";
 import { PageHeader } from "../components/PageHeader";
 import { BlockSkeleton } from "../components/BlockSkeleton";
@@ -55,38 +62,43 @@ function ApproverField({
   const kind = KINDS.find((k) => k.value === value.kind) ?? KINDS[0]!;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <select
-        aria-label="Approver kind"
-        id={idPrefix + "-kind"}
-        className="h-9 rounded-md border bg-background px-2 text-sm"
+      <Select
         value={value.kind}
-        onChange={(e) => {
-          const k = e.target.value as ApproverKind;
+        onValueChange={(v) => {
+          const k = v as ApproverKind;
           onChange({
             kind: k,
             value: k === "role" ? "admin" : k === "source" ? undefined : "",
           });
         }}
       >
-        {KINDS.map((k) => (
-          <option key={k.value} value={k.value}>
-            {k.label}
-          </option>
-        ))}
-      </select>
-      {value.kind === "role" ? (
-        <select
-          aria-label="Role"
-          className="h-9 rounded-md border bg-background px-2 text-sm"
-          value={value.value ?? "admin"}
-          onChange={(e) => onChange({ ...value, value: e.target.value })}
-        >
-          {ROLES.map((r) => (
-            <option key={r} value={r}>
-              {r}
-            </option>
+        <SelectTrigger aria-label="Approver kind" id={idPrefix + "-kind"}>
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {KINDS.map((k) => (
+            <SelectItem key={k.value} value={k.value}>
+              {k.label}
+            </SelectItem>
           ))}
-        </select>
+        </SelectContent>
+      </Select>
+      {value.kind === "role" ? (
+        <Select
+          value={value.value ?? "admin"}
+          onValueChange={(v) => onChange({ ...value, value: v })}
+        >
+          <SelectTrigger aria-label="Role">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {ROLES.map((r) => (
+              <SelectItem key={r} value={r}>
+                {r}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       ) : value.kind !== "source" ? (
         <Input
           aria-label={kind.label + " name"}
@@ -139,21 +151,24 @@ function StageEditor({
         </div>
         <div className="space-y-1">
           <Label htmlFor={id + "-mode"}>Approved when</Label>
-          <select
-            id={id + "-mode"}
-            className="h-9 rounded-md border bg-background px-2 text-sm"
+          <Select
             value={stage.mode}
-            onChange={(e) =>
+            onValueChange={(v) =>
               onChange({
                 ...stage,
-                mode: e.target.value as Stage["mode"],
-                min_approvals: e.target.value === "all" ? undefined : 1,
+                mode: v as Stage["mode"],
+                min_approvals: v === "all" ? undefined : 1,
               })
             }
           >
-            <option value="any">Any of them approve</option>
-            <option value="all">All of them approve</option>
-          </select>
+            <SelectTrigger id={id + "-mode"}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="any">Any of them approve</SelectItem>
+              <SelectItem value="all">All of them approve</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
         {stage.mode === "any" ? (
           <div className="space-y-1">

@@ -4,6 +4,13 @@ import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { SessionInfo } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { platformApi, remaining, type JitGrant } from "../lib/platformGaps";
@@ -110,40 +117,48 @@ export function JustInTime({
           <div className="mt-3 grid gap-3 lg:grid-cols-2">
             <label className="flex flex-col gap-1 text-[13px] font-medium">
               What
-              <select
-                aria-label="Kind"
+              <Select
                 value={kind}
-                onChange={(e) => {
-                  setKind(e.target.value as "role" | "permission");
+                onValueChange={(v) => {
+                  setKind(v as "role" | "permission");
                   setTarget("");
                 }}
               >
-                <option value="permission">One permission</option>
-                {roleOptions.length ? (
-                  <option value="role">A role&apos;s permissions</option>
-                ) : null}
-              </select>
+                <SelectTrigger aria-label="Kind" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="permission">One permission</SelectItem>
+                  {roleOptions.length ? (
+                    <SelectItem value="role">A role&apos;s permissions</SelectItem>
+                  ) : null}
+                </SelectContent>
+              </Select>
             </label>
             <label className="flex flex-col gap-1 text-[13px] font-medium">
               {kind === "role" ? "Role" : "Permission"}
-              <select
-                aria-label="Target"
-                value={target}
-                onChange={(e) => setTarget(e.target.value)}
+              <Select
+                value={target || "__none__"}
+                onValueChange={(v) => setTarget(v === "__none__" ? "" : v)}
               >
-                <option value="">Choose…</option>
-                {kind === "role"
-                  ? roleOptions.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))
-                  : (data?.grantable ?? []).map((p) => (
-                      <option key={p.permission} value={p.permission}>
-                        {p.permission} — {p.description}
-                      </option>
-                    ))}
-              </select>
+                <SelectTrigger aria-label="Target" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">Choose…</SelectItem>
+                  {kind === "role"
+                    ? roleOptions.map((r) => (
+                        <SelectItem key={r} value={r}>
+                          {r}
+                        </SelectItem>
+                      ))
+                    : (data?.grantable ?? []).map((p) => (
+                        <SelectItem key={p.permission} value={p.permission}>
+                          {p.permission} — {p.description}
+                        </SelectItem>
+                      ))}
+                </SelectContent>
+              </Select>
             </label>
             <label className="flex flex-col gap-1 text-[13px] font-medium">
               For how many minutes

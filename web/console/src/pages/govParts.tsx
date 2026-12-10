@@ -1,5 +1,12 @@
-import { Calendar, ChevronDown, Search } from "lucide-react";
+import { Calendar, Search } from "lucide-react";
 import { InfoTooltip } from "../components/InfoTooltip";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 /**
  * Small toolbar pieces shared by the Remote and Govern pages: the
@@ -31,32 +38,30 @@ export function WindowChip({
     options.find((o) => o.hours === hours)?.label ?? options[0]!.label;
   return (
     <InfoTooltip text={hint}>
-      <label
-        data-slot="window-chip"
-        className="relative inline-flex h-[30px] items-center gap-1.5 rounded-[7px] border border-border bg-card px-2.5 text-xs font-medium text-foreground-secondary focus-within:ring-2 focus-within:ring-ring"
+      <Select
+        value={String(hours)}
+        onValueChange={(v) => onChange(Number(v))}
       >
-        <Calendar
-          aria-hidden="true"
-          className="size-3.5 text-muted-foreground"
-        />
-        <span>{shown}</span>
-        <ChevronDown
-          aria-hidden="true"
-          className="size-3.5 text-muted-foreground"
-        />
-        <select
+        <SelectTrigger
+          data-slot="window-chip"
           aria-label={label}
-          value={hours}
-          onChange={(e) => onChange(Number(e.target.value))}
-          className="absolute inset-0 cursor-pointer opacity-0"
+          size="sm"
+          className="h-[30px] gap-1.5 rounded-[7px] border-border bg-card px-2.5 text-xs font-medium text-foreground-secondary"
         >
+          <Calendar
+            aria-hidden="true"
+            className="size-3.5 text-muted-foreground"
+          />
+          <SelectValue>{shown}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
           {options.map((o) => (
-            <option key={o.label} value={o.hours}>
+            <SelectItem key={o.label} value={String(o.hours)}>
               {o.label}
-            </option>
+            </SelectItem>
           ))}
-        </select>
-      </label>
+        </SelectContent>
+      </Select>
     </InfoTooltip>
   );
 }

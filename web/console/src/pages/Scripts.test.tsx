@@ -517,8 +517,9 @@ describe("Scripts as scripts.html draws it", () => {
     const form = await screen.findByRole("form", {
       name: "Run Restart spooler",
     });
-    const pick = within(form).getByLabelText("Script") as HTMLSelectElement;
-    fireEvent.change(pick, { target: { value: "s2" } });
+    const pick = within(form).getByLabelText("Script");
+    fireEvent.keyDown(pick, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: /Install agent/ }));
     expect(
       await screen.findByRole("form", { name: "Run Install agent" }),
     ).toBeTruthy();

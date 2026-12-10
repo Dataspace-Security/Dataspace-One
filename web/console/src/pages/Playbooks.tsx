@@ -25,6 +25,13 @@ import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ConfirmButton, Notice } from "../components/ui";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { PageHeader } from "../components/PageHeader";
@@ -776,18 +783,23 @@ function PlaybookForm({
         </div>
         <div className="flex items-center gap-1.5">
           <Label htmlFor="pb-sev">Severity at least</Label>
-          <select
-            id="pb-sev"
-            className="h-8 rounded-md border border-input bg-card px-2 text-[13px]"
-            value={value.min_severity ?? ""}
-            onChange={(e) => set({ min_severity: e.target.value || undefined })}
+          <Select
+            value={value.min_severity || "__any__"}
+            onValueChange={(v) =>
+              set({ min_severity: v === "__any__" ? undefined : v })
+            }
           >
-            <option value="">Any</option>
-            <option value="low">Low</option>
-            <option value="medium">Medium</option>
-            <option value="high">High</option>
-            <option value="critical">Critical</option>
-          </select>
+            <SelectTrigger id="pb-sev" size="sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__any__">Any</SelectItem>
+              <SelectItem value="low">Low</SelectItem>
+              <SelectItem value="medium">Medium</SelectItem>
+              <SelectItem value="high">High</SelectItem>
+              <SelectItem value="critical">Critical</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
         <div className="flex items-center gap-1.5">
           <Label htmlFor="pb-risk">Risk at least</Label>
@@ -883,20 +895,23 @@ function PlaybookForm({
         {value.steps.map((s, i) => (
           <li key={i} className="rounded-md border border-border p-2.5">
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                className="h-8 rounded-md border border-input bg-card px-2 text-[13px]"
-                aria-label={`Step ${i + 1} type`}
+              <Select
                 value={s.type}
-                onChange={(e) =>
-                  setStep(i, blankStep(e.target.value as StepType))
+                onValueChange={(v) =>
+                  setStep(i, blankStep(v as StepType))
                 }
               >
-                {(Object.keys(STEP_LABELS) as StepType[]).map((t) => (
-                  <option key={t} value={t}>
-                    {STEP_LABELS[t]}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label={`Step ${i + 1} type`} size="sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(STEP_LABELS) as StepType[]).map((t) => (
+                    <SelectItem key={t} value={t}>
+                      {STEP_LABELS[t]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <StepTarget
                 step={s}
                 options={options}
@@ -967,19 +982,26 @@ function StepTarget({
     items: { value: string; label: string }[],
     set: (v: string) => void,
   ) => (
-    <select
-      className="h-8 min-w-0 flex-1 rounded-md border border-input bg-card px-2 text-[13px]"
-      aria-label={label}
-      value={value}
-      onChange={(e) => set(e.target.value)}
+    <Select
+      value={value || "__none__"}
+      onValueChange={(v) => set(v === "__none__" ? "" : v)}
     >
-      <option value="">{label}…</option>
-      {items.map((i) => (
-        <option key={i.value} value={i.value}>
-          {i.label}
-        </option>
-      ))}
-    </select>
+      <SelectTrigger
+        className="min-w-0 flex-1"
+        size="sm"
+        aria-label={label}
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="__none__">{label}…</SelectItem>
+        {items.map((i) => (
+          <SelectItem key={i.value} value={i.value}>
+            {i.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
   switch (step.type) {
     case "notify":

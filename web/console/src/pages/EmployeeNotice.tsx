@@ -14,6 +14,13 @@ import { Button } from "@/components/ui/button";
 import { IconTile } from "@/components/ui/icon-tile";
 import { Skeleton } from "@/components/ui/skeleton";
 import { StatusChip } from "@/components/ui/status-chip";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { looksLikeEmail } from "../lib/signup";
 import { NoticeTranslations } from "../components/NoticeTranslations";
@@ -207,33 +214,36 @@ export function PrivacySection({ session }: { session: SessionInfo }) {
                 name is then shown for the window below, and both acts are in
                 the audit log. Not even an owner sees names without it.
               </p>
-              <label className="mt-2 flex items-center gap-2 text-[12.5px] text-foreground-secondary">
-                Show an approved name for
-                <select
-                  aria-label="Reveal window"
-                  className="rounded-md border border-border bg-background px-2 py-1 text-[12.5px]"
-                  value={s.reveal_window_hours}
+              <div className="mt-2 flex items-center gap-2 text-[12.5px] text-foreground-secondary">
+                <span>Show an approved name for</span>
+                <Select
+                  value={String(s.reveal_window_hours)}
                   disabled={busy || !isOwner || !s.reveal_requires_approval}
-                  onChange={(e) =>
+                  onValueChange={(v) =>
                     void change(
-                      { reveal_window_hours: Number(e.target.value) },
+                      { reveal_window_hours: Number(v) },
                       "Saved. New approvals use the new window.",
                     )
                   }
                 >
-                  {Array.from(
-                    new Set([1, 4, 8, 24, 72, 168, s.reveal_window_hours]),
-                  )
-                    .sort((a, b) => a - b)
-                    .map((h) => (
-                      <option key={h} value={h}>
-                        {h < 24
-                          ? `${h} hour${h === 1 ? "" : "s"}`
-                          : `${h / 24} day${h === 24 ? "" : "s"}`}
-                      </option>
-                    ))}
-                </select>
-              </label>
+                  <SelectTrigger aria-label="Reveal window" size="sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {Array.from(
+                      new Set([1, 4, 8, 24, 72, 168, s.reveal_window_hours]),
+                    )
+                      .sort((a, b) => a - b)
+                      .map((h) => (
+                        <SelectItem key={h} value={String(h)}>
+                          {h < 24
+                            ? `${h} hour${h === 1 ? "" : "s"}`
+                            : `${h / 24} day${h === 24 ? "" : "s"}`}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
           </div>
           <div>

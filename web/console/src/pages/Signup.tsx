@@ -10,6 +10,13 @@ import {
 import { Notice, ThemeToggle } from "../components/ui";
 import { Input } from "@/components/ui/input";
 import { buttonVariants } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
   PERSONAL_MAILBOX_MESSAGE,
@@ -369,27 +376,30 @@ export function Signup({
                       placeholder={`colleague@${domain}`}
                       aria-label={`Invite ${i + 1} email`}
                     />
-                    <select
-                      className="input"
+                    <Select
                       value={row.role}
-                      onChange={(e) =>
+                      onValueChange={(v) =>
                         setInvites(
                           invites.map((x, j) =>
                             j === i
                               ? {
                                   ...x,
-                                  role: e.target.value as InviteRow["role"],
+                                  role: v as InviteRow["role"],
                                 }
                               : x,
                           ),
                         )
                       }
-                      aria-label={`Invite ${i + 1} role`}
                     >
-                      <option value="analyst">Analyst</option>
-                      <option value="admin">Admin</option>
-                      <option value="auditor">Auditor</option>
-                    </select>
+                      <SelectTrigger aria-label={`Invite ${i + 1} role`}>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="analyst">Analyst</SelectItem>
+                        <SelectItem value="admin">Admin</SelectItem>
+                        <SelectItem value="auditor">Auditor</SelectItem>
+                      </SelectContent>
+                    </Select>
                     <button
                       type="button"
                       className={buttonVariants({

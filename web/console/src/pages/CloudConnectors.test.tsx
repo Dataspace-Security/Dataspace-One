@@ -14,6 +14,8 @@ import {
 } from "../lib/connectors";
 import { CloudConnectors } from "./CloudConnectors";
 
+Element.prototype.scrollIntoView = vi.fn();
+
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
@@ -76,7 +78,12 @@ describe("CloudConnectors", () => {
       screen.getByText(/Cloud control is after the fact, not inline/),
     ).toBeTruthy();
     expect(await screen.findByText(finding.path)).toBeTruthy();
-    expect(screen.getAllByText("Public").length).toBeGreaterThan(1); // the filter option and the cell
+    expect(screen.getByText("Public")).toBeTruthy();
+    fireEvent.keyDown(screen.getByLabelText("Exposure"), { key: "ArrowDown" });
+    expect(screen.getByRole("option", { name: "Public" })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole("option", { name: "Public" }), {
+      key: "Escape",
+    });
     expect(screen.getByText(/stale/)).toBeTruthy();
     expect(screen.getByText(/same content in 2 other places/)).toBeTruthy();
     expect(screen.getByText("Monitor only")).toBeTruthy();
@@ -87,9 +94,10 @@ describe("CloudConnectors", () => {
     const create = vi.spyOn(connectorsApi, "create").mockResolvedValue(base);
     render(<CloudConnectors canEdit onUnauthenticated={vi.fn()} />);
     await screen.findByText(finding.path);
-    fireEvent.change(screen.getByLabelText("Connector kind"), {
-      target: { value: "postgres" },
+    fireEvent.keyDown(screen.getByLabelText("Connector kind"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "PostgreSQL database" }));
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "CRM" },
     });

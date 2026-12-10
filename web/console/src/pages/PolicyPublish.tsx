@@ -50,6 +50,13 @@ import { BlockSkeleton } from "@/components/BlockSkeleton";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import {
   Sheet,
@@ -84,8 +91,6 @@ const errorText = (err: unknown, fallback: string) =>
 /* Shared look (DESIGN-SYSTEM §3). */
 const CARD = "min-w-0 rounded-lg border border-border bg-card shadow-sm";
 const NOTE = "m-0 text-[12.5px] leading-normal text-foreground-secondary";
-const SELECT =
-  "h-9 min-w-0 rounded-md border border-input bg-card px-2.5 text-sm text-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50";
 const SECTION_TITLE =
   "m-0 text-xs font-semibold tracking-[0.02em] text-foreground-secondary";
 
@@ -550,23 +555,28 @@ export function ReviewPublishSheet({
             <label htmlFor={targetId} className="text-[13px] font-medium">
               Publish to
             </label>
-            <select
-              id={targetId}
-              className={cn(SELECT, "w-full")}
-              value={groupID}
-              onChange={(e) => {
-                setGroupID(e.target.value);
+            <Select
+              value={groupID || "__all__"}
+              onValueChange={(v) => {
+                setGroupID(v === "__all__" ? "" : v);
                 setStep("review");
               }}
               disabled={busy}
             >
-              <option value="">All devices (tenant-wide)</option>
-              {groups.map((g) => (
-                <option key={g.ID} value={g.ID}>
-                  Device group: {g.Name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id={targetId} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">
+                  All devices (tenant-wide)
+                </SelectItem>
+                {groups.map((g) => (
+                  <SelectItem key={g.ID} value={g.ID}>
+                    Device group: {g.Name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             {groupID ? (
               <OwnBundleNote
                 version={
@@ -918,9 +928,9 @@ function Comparison({
   );
 
   const option = (b: BundleSummary) => (
-    <option key={b.id} value={b.version}>
+    <SelectItem key={b.id} value={String(b.version)}>
       v{b.version} · {relativeTime(b.compiled_at)}
-    </option>
+    </SelectItem>
   );
 
   return (
@@ -933,26 +943,22 @@ function Comparison({
         <label htmlFor={fromId} className="sr-only">
           From version
         </label>
-        <select
-          id={fromId}
-          className={SELECT}
-          value={from}
-          onChange={(e) => setFrom(Number(e.target.value))}
-        >
-          {rows.map(option)}
-        </select>
+        <Select value={String(from)} onValueChange={(v) => setFrom(Number(v))}>
+          <SelectTrigger id={fromId}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>{rows.map(option)}</SelectContent>
+        </Select>
         <span className="text-sm text-foreground-secondary">with</span>
         <label htmlFor={toId} className="sr-only">
           To version
         </label>
-        <select
-          id={toId}
-          className={SELECT}
-          value={to}
-          onChange={(e) => setTo(Number(e.target.value))}
-        >
-          {rows.map(option)}
-        </select>
+        <Select value={String(to)} onValueChange={(v) => setTo(Number(v))}>
+          <SelectTrigger id={toId}>
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>{rows.map(option)}</SelectContent>
+        </Select>
       </div>
       {from === to ? (
         <p className={NOTE}>Pick two different versions.</p>

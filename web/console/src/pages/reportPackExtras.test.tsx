@@ -218,12 +218,14 @@ describe("Report packs (GC3)", () => {
       target: { value: "Link" },
     });
     fireEvent.click(screen.getByLabelText("DPDP Act 2023"));
-    fireEvent.change(screen.getByLabelText("Delivery"), {
-      target: { value: "link" },
+    fireEvent.keyDown(screen.getByLabelText("Delivery"), {
+      key: "ArrowDown",
     });
-    fireEvent.change(screen.getByLabelText("Format"), {
-      target: { value: "csv_zip" },
+    fireEvent.click(screen.getByRole("option", { name: /Email a link/ }));
+    fireEvent.keyDown(screen.getByLabelText("Format"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "CSV files in a ZIP" }));
     fireEvent.change(screen.getByLabelText(/Recipients/), {
       target: { value: "a@b.example" },
     });

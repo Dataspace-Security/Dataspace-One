@@ -239,16 +239,12 @@ describe("legal request, on the platform tenant sheet", () => {
     fireEvent.click(
       await screen.findByRole("button", { name: "Suspend workspace…" }),
     );
-    const reason = screen.getByLabelText(
-      "Reason shown to the owners",
-    ) as HTMLSelectElement;
-    const options = Array.from(reason.options);
-    expect(options.map((o) => o.text)).toContain("Legal request");
-    expect(options.map((o) => o.text)).not.toContain("Legal hold");
-    // The label changed; the stored reason did not.
-    expect(options.find((o) => o.text === "Legal request")?.value).toBe(
-      "legal_hold",
-    );
+    const reason = screen.getByLabelText("Reason shown to the owners");
+    fireEvent.keyDown(reason, { key: "ArrowDown" });
+    const options = screen.getAllByRole("option");
+    expect(options.map((o) => o.textContent)).toContain("Legal request");
+    expect(options.map((o) => o.textContent)).not.toContain("Legal hold");
+    fireEvent.click(screen.getByRole("option", { name: "Legal request" }));
     await focus(reason);
     expect(
       (await screen.findAllByText(SUSPEND_REASON_HINT)).length,

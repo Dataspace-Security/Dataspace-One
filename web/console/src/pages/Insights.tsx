@@ -3,6 +3,13 @@ import { Link, useSearchParams } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { PageHeader } from "../components/PageHeader";
 import { Notice } from "../components/ui";
 import { BlockSkeleton } from "../components/BlockSkeleton";
@@ -269,20 +276,24 @@ function FindingsTab({
         </Notice>
       ) : null}
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
-      <label className="flex items-center gap-2 text-[13px]">
-        Show
-        <select
-          aria-label="Which findings"
-          value={status}
-          onChange={(e) =>
-            setStatus(e.target.value as "" | "dismissed" | "resolved")
+      <div className="flex items-center gap-2 text-[13px]">
+        <span>Show</span>
+        <Select
+          value={status || "__open__"}
+          onValueChange={(v) =>
+            setStatus((v === "__open__" ? "" : v) as "" | "dismissed" | "resolved")
           }
         >
-          <option value="">Open and acknowledged</option>
-          <option value="dismissed">Dismissed</option>
-          <option value="resolved">Resolved</option>
-        </select>
-      </label>
+          <SelectTrigger aria-label="Which findings" size="sm">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__open__">Open and acknowledged</SelectItem>
+            <SelectItem value="dismissed">Dismissed</SelectItem>
+            <SelectItem value="resolved">Resolved</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
       {list.error ? <Notice>{list.error}</Notice> : null}
       {!list.data && !list.error ? <BlockSkeleton /> : null}
       {list.data?.length === 0 ? (
@@ -717,19 +728,23 @@ function ExecutiveTab({
     .filter((v): v is number => v !== null);
   return (
     <div className="space-y-4">
-      <label className="flex items-center gap-2 text-[13px]">
-        Period
-        <select
-          aria-label="Period"
-          value={days}
-          onChange={(e) => setDays(Number(e.target.value))}
+      <div className="flex items-center gap-2 text-[13px]">
+        <span>Period</span>
+        <Select
+          value={String(days)}
+          onValueChange={(v) => setDays(Number(v))}
         >
-          <option value={30}>30 days</option>
-          <option value={90}>90 days</option>
-          <option value={180}>180 days</option>
-          <option value={365}>A year</option>
-        </select>
-      </label>
+          <SelectTrigger aria-label="Period" size="sm">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="30">30 days</SelectItem>
+            <SelectItem value="90">90 days</SelectItem>
+            <SelectItem value="180">180 days</SelectItem>
+            <SelectItem value="365">A year</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
       <div className="grid gap-3 lg:grid-cols-2">
         <TrendLine
           title="Average incident risk"

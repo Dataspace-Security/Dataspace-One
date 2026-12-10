@@ -200,9 +200,12 @@ describe("groups with their own bundle", () => {
     ]);
     mount([branch, office]);
     await screen.findByText(/won't get this: branch-laptops/);
-    fireEvent.change(screen.getByLabelText("Publish to"), {
-      target: { value: branch.ID },
+    fireEvent.keyDown(screen.getByLabelText("Publish to"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(
+      screen.getByRole("option", { name: `Device group: ${branch.Name}` }),
+    );
     expect(
       await screen.findByText(
         "Has its own bundle v7: tenant-wide publishes don't reach it",
@@ -210,9 +213,12 @@ describe("groups with their own bundle", () => {
     ).toBeTruthy();
     expect(screen.queryByText(/won't get this/)).toBeNull();
 
-    fireEvent.change(screen.getByLabelText("Publish to"), {
-      target: { value: office.ID },
+    fireEvent.keyDown(screen.getByLabelText("Publish to"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(
+      screen.getByRole("option", { name: `Device group: ${office.Name}` }),
+    );
     expect(screen.queryByText(/Has its own bundle/)).toBeNull();
   });
 

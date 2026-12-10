@@ -182,9 +182,7 @@ describe("Audit log", () => {
     expect(await screen.findByText(/Hash chain verified at/)).toBeTruthy();
     // A check from today is shown, not re-run.
     expect(m.verify).not.toHaveBeenCalled();
-    expect((screen.getByLabelText("When") as HTMLSelectElement).value).toBe(
-      String(24 * 7),
-    );
+    expect(screen.getByLabelText("When").textContent).toBe("Last 7 days");
   });
 
   it("runs and records a chain check when none is recent", async () => {

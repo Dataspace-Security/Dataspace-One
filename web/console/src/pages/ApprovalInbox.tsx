@@ -21,6 +21,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Notice } from "../components/ui";
 import { PageHeader } from "../components/PageHeader";
 import { BlockSkeleton } from "../components/BlockSkeleton";
@@ -137,18 +144,18 @@ function NewRequest({
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="space-y-1">
           <Label htmlFor="nr-type">What for</Label>
-          <select
-            id="nr-type"
-            className="h-9 w-full rounded-md border bg-background px-2 text-sm"
-            value={type}
-            onChange={(e) => setType(e.target.value)}
-          >
-            {types.map((p) => (
-              <option key={p.request_type} value={p.request_type}>
-                {p.label}
-              </option>
-            ))}
-          </select>
+          <Select value={type} onValueChange={setType}>
+            <SelectTrigger id="nr-type" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {types.map((p) => (
+                <SelectItem key={p.request_type} value={p.request_type}>
+                  {p.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div className="space-y-1">
           <Label htmlFor="nr-title">Title</Label>

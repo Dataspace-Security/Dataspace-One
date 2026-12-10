@@ -26,6 +26,13 @@ import { StatusChip } from "@/components/ui/status-chip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { PageHeader } from "../components/PageHeader";
 import { BlockSkeleton } from "../components/BlockSkeleton";
@@ -464,18 +471,21 @@ export function Ticketing({
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="ticketing-kind">Kind</Label>
-                  <select
-                    id="ticketing-kind"
-                    className="h-9 rounded-md border border-input bg-card px-2.5 text-sm"
+                  <Select
                     value={kind}
-                    onChange={(e) => setKind(e.target.value as TicketingKind)}
+                    onValueChange={(v) => setKind(v as TicketingKind)}
                   >
-                    {KINDS.map((k) => (
-                      <option key={k.value} value={k.value}>
-                        {k.label}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger id="ticketing-kind" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {KINDS.map((k) => (
+                        <SelectItem key={k.value} value={k.value}>
+                          {k.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="ticketing-url">
@@ -510,17 +520,20 @@ export function Ticketing({
                 <div className="grid gap-3 sm:grid-cols-4">
                   <div className="flex flex-col gap-1.5">
                     <Label htmlFor="sn-auth">Sign-in</Label>
-                    <select
-                      id="sn-auth"
-                      className="h-9 rounded-md border border-input bg-card px-2.5 text-sm"
+                    <Select
                       value={snAuth}
-                      onChange={(e) =>
-                        setSnAuth(e.target.value as "basic" | "oauth")
-                      }
+                      onValueChange={(v) => setSnAuth(v as "basic" | "oauth")}
                     >
-                      <option value="basic">User and password</option>
-                      <option value="oauth">OAuth client credentials</option>
-                    </select>
+                      <SelectTrigger id="sn-auth" className="w-full">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="basic">User and password</SelectItem>
+                        <SelectItem value="oauth">
+                          OAuth client credentials
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
                   {snAuth === "basic" ? (
                     <div className="flex flex-col gap-1.5">
@@ -660,17 +673,17 @@ export function Ticketing({
                   />
                   <div className="flex items-center gap-1.5">
                     <Label htmlFor="ticketing-sev">Severity</Label>
-                    <select
-                      id="ticketing-sev"
-                      name="min_severity"
-                      defaultValue="high"
-                      className="h-8 rounded-md border border-input bg-card px-2 text-[13px]"
-                    >
-                      <option value="low">Low</option>
-                      <option value="medium">Medium</option>
-                      <option value="high">High</option>
-                      <option value="critical">Critical</option>
-                    </select>
+                    <Select name="min_severity" defaultValue="high">
+                      <SelectTrigger id="ticketing-sev" size="sm">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="low">Low</SelectItem>
+                        <SelectItem value="medium">Medium</SelectItem>
+                        <SelectItem value="high">High</SelectItem>
+                        <SelectItem value="critical">Critical</SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
                   <div className="flex items-center gap-1.5">
                     <Label htmlFor="ticketing-risk">Risk</Label>
@@ -688,31 +701,42 @@ export function Ticketing({
                     <Label htmlFor="ticketing-onresolve">
                       When resolved there
                     </Label>
-                    <select
-                      id="ticketing-onresolve"
-                      className="h-8 rounded-md border border-input bg-card px-2 text-[13px]"
+                    <Select
                       value={onResolve}
-                      onChange={(e) =>
-                        setOnResolve(e.target.value as "annotate" | "resolve")
+                      onValueChange={(v) =>
+                        setOnResolve(v as "annotate" | "resolve")
                       }
                     >
-                      <option value="annotate">Add a note here</option>
-                      <option value="resolve">Resolve the incident here</option>
-                    </select>
+                      <SelectTrigger id="ticketing-onresolve" size="sm">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="annotate">Add a note here</SelectItem>
+                        <SelectItem value="resolve">
+                          Resolve the incident here
+                        </SelectItem>
+                      </SelectContent>
+                    </Select>
                   </div>
                   {onResolve === "resolve" ? (
                     <div className="flex items-center gap-1.5">
                       <Label htmlFor="ticketing-resolve-as">As</Label>
-                      <select
-                        id="ticketing-resolve-as"
-                        name="resolve_as"
-                        defaultValue="true_positive"
-                        className="h-8 rounded-md border border-input bg-card px-2 text-[13px]"
-                      >
-                        <option value="true_positive">True positive</option>
-                        <option value="accepted_risk">Accepted risk</option>
-                        <option value="false_positive">False positive</option>
-                      </select>
+                      <Select name="resolve_as" defaultValue="true_positive">
+                        <SelectTrigger id="ticketing-resolve-as" size="sm">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="true_positive">
+                            True positive
+                          </SelectItem>
+                          <SelectItem value="accepted_risk">
+                            Accepted risk
+                          </SelectItem>
+                          <SelectItem value="false_positive">
+                            False positive
+                          </SelectItem>
+                        </SelectContent>
+                      </Select>
                     </div>
                   ) : null}
                 </div>

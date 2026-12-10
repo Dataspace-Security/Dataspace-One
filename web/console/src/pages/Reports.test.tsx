@@ -263,21 +263,24 @@ describe("Reports page", () => {
 
     // A filter on severity, typed from the column's own operators.
     fireEvent.click(screen.getByRole("button", { name: /Add filter/ }));
-    fireEvent.change(screen.getByLabelText("Filter 1 operator"), {
-      target: { value: "in" },
+    fireEvent.keyDown(screen.getByLabelText("Filter 1 operator"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "is one of" }));
     fireEvent.change(screen.getByLabelText("Filter 1 value"), {
       target: { value: "high, low" },
     });
     // Group by severity, average risk, as a bar chart.
     fireEvent.click(screen.getByLabelText("Group by Severity"));
     fireEvent.click(screen.getByRole("button", { name: /Add summary/ }));
-    fireEvent.change(screen.getByLabelText("Summary 1"), {
-      target: { value: "risk_score" },
+    fireEvent.keyDown(screen.getByLabelText("Summary 1"), {
+      key: "ArrowDown",
     });
-    fireEvent.change(screen.getByLabelText("Chart type"), {
-      target: { value: "bar" },
+    fireEvent.click(screen.getByRole("option", { name: "Risk score" }));
+    fireEvent.keyDown(screen.getByLabelText("Chart type"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "Bar" }));
 
     fireEvent.click(screen.getByRole("button", { name: /^Run$/ }));
     await waitFor(() => expect(m.runSpec).toHaveBeenCalled());
@@ -397,9 +400,10 @@ describe("Reports page", () => {
     renderPage();
     fireEvent.click(await screen.findByRole("tab", { name: "Saved reports" }));
     fireEvent.click(await screen.findByRole("button", { name: /Schedule/ }));
-    fireEvent.change(screen.getByLabelText("Schedule format"), {
-      target: { value: "xlsx" },
+    fireEvent.keyDown(screen.getByLabelText("Schedule format"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "XLSX" }));
     fireEvent.change(screen.getByLabelText("Recipients"), {
       target: { value: "CISO@acme.example, board@acme.example" },
     });

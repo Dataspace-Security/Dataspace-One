@@ -7,6 +7,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+Element.prototype.scrollIntoView ??= () => {};
 import { api, type NetworkScanners } from "../lib/api";
 import { NetworkScannersCard, sourceLabel } from "./NetworkScannersCard";
 
@@ -59,10 +61,12 @@ describe("NetworkScannersCard", () => {
       .spyOn(api, "setNetworkScanner")
       .mockResolvedValue({ network_scanner: true });
     render(<NetworkScannersCard onUnauthenticated={() => {}} />);
-    await screen.findByRole("option", { name: "lab-01" });
-    fireEvent.change(screen.getByLabelText("Device to scan from"), {
-      target: { value: "d1" },
+    const scanTrigger = await screen.findByLabelText("Device to scan from");
+    await waitFor(() => {
+      fireEvent.keyDown(scanTrigger, { key: "ArrowDown" });
+      expect(screen.getByRole("option", { name: "lab-01" })).toBeTruthy();
     });
+    fireEvent.click(screen.getByRole("option", { name: "lab-01" }));
     fireEvent.click(
       screen.getByRole("button", { name: "Scan from this device" }),
     );

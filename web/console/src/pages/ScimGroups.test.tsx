@@ -144,19 +144,20 @@ describe("the SCIM groups page", () => {
     paste("dsdlp_sat_good");
     await screen.findByText("Auditors");
     fireEvent.click(screen.getByRole("button", { name: /New group/ }));
-    const role = screen.getByLabelText(
-      "Maps members to the built-in role",
-    ) as HTMLSelectElement;
-    expect(Array.from(role.options).map((o) => o.value)).toEqual([
-      "",
-      "admin",
-      "analyst",
-      "auditor",
+    const role = screen.getByLabelText("Maps members to the built-in role");
+    fireEvent.keyDown(role, { key: "ArrowDown" });
+    expect(
+      screen.getAllByRole("option").map((o) => o.textContent),
+    ).toEqual([
+      "No role — members keep their role",
+      "Admin",
+      "Analyst",
+      "Auditor",
     ]);
+    fireEvent.click(screen.getByRole("option", { name: "Analyst" }));
     fireEvent.change(screen.getByLabelText("Display name"), {
       target: { value: "Analysts" },
     });
-    fireEvent.change(role, { target: { value: "analyst" } });
     fireEvent.click(screen.getByRole("button", { name: "Create group" }));
     await waitFor(() =>
       expect(m.scimCreateGroup).toHaveBeenCalledWith(

@@ -7,7 +7,6 @@ import {
   Archive,
   ArchiveX,
   CalendarCheck,
-  ChevronsUpDown,
   CircleSlash,
   Clock,
   Database,
@@ -37,6 +36,13 @@ import { relativeTime } from "../lib/format";
 import { capLabel, cappedByPlan, daysLabel } from "../lib/reportPacks";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "../components/ui";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { PageHeader } from "../components/PageHeader";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { BlockSkeleton } from "../components/BlockSkeleton";
@@ -397,41 +403,37 @@ export function RetentionSettings({
                           </span>
                         ) : (
                           <InfoTooltip text="Shortening this deletes older data at the next sweep, and deleted data can't be restored. Choose Custom to type any number of days in range.">
-                            <span
-                              className={`${KEEP} relative justify-between focus-within:ring-2 focus-within:ring-ring`}
+                            <Select
+                              value={draft[c.field] ?? ""}
+                              onValueChange={(v) => {
+                                if (v === "custom") {
+                                  setCustom((s) => new Set(s).add(c.field!));
+                                  return;
+                                }
+                                setDraft({ ...draft, [c.field!]: v });
+                              }}
                             >
-                              <span className="truncate">
-                                {keepLabel(Number(draft[c.field]))}
-                              </span>
-                              <ChevronsUpDown
-                                aria-hidden="true"
-                                className="size-4 shrink-0 text-muted-foreground"
-                              />
-                              <select
+                              <SelectTrigger
                                 aria-label={`${c.label} keep for`}
-                                value={draft[c.field] ?? ""}
-                                onChange={(e) => {
-                                  const v = e.target.value;
-                                  if (v === "custom") {
-                                    setCustom((s) => new Set(s).add(c.field!));
-                                    return;
-                                  }
-                                  setDraft({ ...draft, [c.field!]: v });
-                                }}
-                                className="absolute inset-0 cursor-pointer opacity-0"
+                                className={`${KEEP} justify-between`}
                               >
+                                <SelectValue>
+                                  {keepLabel(Number(draft[c.field]))}
+                                </SelectValue>
+                              </SelectTrigger>
+                              <SelectContent>
                                 {presetsFor(
                                   c.min_days,
                                   c.max_days,
                                   draft[c.field],
                                 ).map((d) => (
-                                  <option key={d} value={String(d)}>
+                                  <SelectItem key={d} value={String(d)}>
                                     {keepLabel(d)}
-                                  </option>
+                                  </SelectItem>
                                 ))}
-                                <option value="custom">Custom…</option>
-                              </select>
-                            </span>
+                                <SelectItem value="custom">Custom…</SelectItem>
+                              </SelectContent>
+                            </Select>
                           </InfoTooltip>
                         )}
                         {problems[c.field] ? (

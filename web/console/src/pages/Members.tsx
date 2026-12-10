@@ -5,8 +5,6 @@ import { Link, useSearchParams } from "react-router-dom";
 import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 import {
   Check,
-  ChevronDown,
-  ChevronsUpDown,
   Crown,
   Download,
   KeyRound,
@@ -40,6 +38,13 @@ import { ErrorState } from "../components/ErrorState";
 import { StatusChip, type StatusTone } from "@/components/ui/status-chip";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -884,29 +889,25 @@ export function Members({
                 {selectedMembers.length} selected
               </span>
               <InfoTooltip text="Changes every selected member to this role, after a confirm; Owner and Admin are granted one at a time from the row.">
-                <span className="relative inline-flex">
-                  <select
+                <Select
+                  value=""
+                  disabled={bulkBusy}
+                  onValueChange={(v) => v && setBulk({ kind: "role", role: v })}
+                >
+                  <SelectTrigger
+                    size="sm"
                     aria-label="Change role of the selected members"
-                    className="h-8 appearance-none rounded-md border border-input bg-card py-0 pr-7 pl-2.5 text-[13px] font-medium text-foreground hover:bg-muted disabled:opacity-60"
-                    value=""
-                    disabled={bulkBusy}
-                    onChange={(e) =>
-                      e.target.value &&
-                      setBulk({ kind: "role", role: e.target.value })
-                    }
                   >
-                    <option value="">Change role to…</option>
+                    <SelectValue placeholder="Change role to…" />
+                  </SelectTrigger>
+                  <SelectContent>
                     {BULK_ROLES.map((r) => (
-                      <option key={r} value={r}>
+                      <SelectItem key={r} value={r}>
                         {ROLE_LABEL[r] ?? r}
-                      </option>
+                      </SelectItem>
                     ))}
-                  </select>
-                  <ChevronDown
-                    aria-hidden="true"
-                    className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-foreground-secondary"
-                  />
-                </span>
+                  </SelectContent>
+                </Select>
               </InfoTooltip>
               <Button
                 type="button"
@@ -1526,29 +1527,22 @@ function RoleControl({
     );
   }
   return (
-    <span className="relative inline-flex">
-      <select
-        className="h-[30px] appearance-none rounded-md border border-input bg-card py-0 pr-7 pl-2.5 text-[13px] font-medium text-foreground hover:bg-muted disabled:opacity-60"
-        aria-label="Role"
-        value={row.role}
-        disabled={busy}
-        onChange={(e) => onChange(e.target.value)}
-      >
+    <Select value={row.role} disabled={busy} onValueChange={onChange}>
+      <SelectTrigger size="sm" aria-label="Role">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
         {/* The current role is always an option so the select can show it,
             even when the actor could not assign it. */}
         {Array.from(new Set([row.role, ...assignableRoles(actor.role)])).map(
           (r) => (
-            <option key={r} value={r}>
+            <SelectItem key={r} value={r}>
               {ROLE_LABEL[r] ?? r}
-            </option>
+            </SelectItem>
           ),
         )}
-      </select>
-      <ChevronDown
-        aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-foreground-secondary"
-      />
-    </span>
+      </SelectContent>
+    </Select>
   );
 }
 
@@ -1998,24 +1992,20 @@ function InviteSheet({
             <span className="relative flex">
               <UserRoundCheck
                 aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-primary"
+                className="pointer-events-none absolute top-1/2 left-3 z-10 size-4 -translate-y-1/2 text-primary"
               />
-              <select
-                id="invite-role"
-                className="h-[38px] w-full appearance-none rounded-[9px] border border-input bg-card pr-8 pl-9 text-[13.5px] font-medium text-foreground"
-                value={role}
-                onChange={(e) => setRole(e.target.value)}
-              >
-                {assignableRoles(session.role).map((r) => (
-                  <option key={r} value={r}>
-                    {ROLE_LABEL[r]}
-                  </option>
-                ))}
-              </select>
-              <ChevronsUpDown
-                aria-hidden="true"
-                className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-foreground-secondary"
-              />
+              <Select value={role} onValueChange={setRole}>
+                <SelectTrigger id="invite-role" className="w-full pl-9">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {assignableRoles(session.role).map((r) => (
+                    <SelectItem key={r} value={r}>
+                      {ROLE_LABEL[r]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </span>
             <ul
               aria-label={`What ${ROLE_LABEL[role] ?? role} can do`}

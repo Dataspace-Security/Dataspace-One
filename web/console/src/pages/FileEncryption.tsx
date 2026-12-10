@@ -3,6 +3,7 @@ import { api, ApiError, recoverEncryptedFile } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 /**
  * The encrypt verdict (internal/filecrypt): files are encrypted with this
@@ -112,15 +113,16 @@ export function FileEncryption({
             investigation. You will be asked to confirm with your second factor.
           </p>
           <div className="flex flex-wrap items-end gap-2 text-sm">
-            <input
+            <Input
               type="file"
               aria-label="Encrypted file"
               accept=".dssenc"
+              className="max-w-xs"
               onChange={(e) => setFile(e.target.files?.[0])}
             />
-            <input
+            <Input
               aria-label="Reason"
-              className="min-w-72 rounded border px-2 py-1"
+              className="min-w-72 flex-1"
               placeholder="Why (kept in the audit log)"
               value={reason}
               onChange={(e) => setReason(e.target.value)}

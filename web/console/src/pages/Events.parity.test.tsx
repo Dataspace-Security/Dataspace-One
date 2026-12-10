@@ -222,9 +222,10 @@ describe("the events page", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
     await waitFor(() => expect(lastQuery().offset).toBe(25));
     expect(screen.getByTestId("where").textContent).toContain("page=2");
-    fireEvent.change(screen.getByRole("combobox", { name: /Rows per page/ }), {
-      target: { value: "50" },
+    fireEvent.keyDown(screen.getByRole("combobox", { name: /Rows per page/ }), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "50" }));
     await waitFor(() =>
       expect(lastQuery()).toMatchObject({ limit: 50, offset: 0 }),
     );

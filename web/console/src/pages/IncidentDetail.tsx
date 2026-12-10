@@ -91,6 +91,13 @@ import { InfoTooltip } from "../components/InfoTooltip";
 import { IconTile, type IconTileTone } from "@/components/ui/icon-tile";
 import { Button } from "@/components/ui/button";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   SEVERITY_CLASS,
   StatusChip,
   CHIP_TINT,
@@ -1114,33 +1121,43 @@ function ResolveDialog({
           <div className="flex flex-col gap-2">
             <label className="flex flex-col gap-1 text-[13px]">
               What misfired
-              <select
-                className="h-9 rounded-md border border-input bg-card px-2 text-sm"
+              <Select
                 value={cause}
-                onChange={(e) => setCause(e.target.value as FPCause)}
+                onValueChange={(v) => setCause(v as FPCause)}
               >
-                {FP_CAUSES.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {FP_CAUSES.map((c) => (
+                    <SelectItem key={c.value} value={c.value}>
+                      {c.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             {detectors.length > 0 ? (
               <label className="flex flex-col gap-1 text-[13px]">
                 Detector
-                <select
-                  className="h-9 rounded-md border border-input bg-card px-2 text-sm"
-                  value={detector}
-                  onChange={(e) => setDetector(e.target.value)}
+                <Select
+                  value={detector || "__none__"}
+                  onValueChange={(v) =>
+                    setDetector(v === "__none__" ? "" : v)
+                  }
                 >
-                  <option value="">Not one detector</option>
-                  {detectors.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger className="w-full">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">Not one detector</SelectItem>
+                    {detectors.map((d) => (
+                      <SelectItem key={d} value={d}>
+                        {d}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </label>
             ) : null}
           </div>
@@ -1233,22 +1250,22 @@ function ReassignDialog({
         </DialogHeader>
         <label className="flex flex-col gap-1 text-[13px]">
           Assign to
-          <select
-            className="h-9 rounded-md border border-input bg-card px-2 text-sm"
-            value={to}
-            onChange={(e) => setTo(e.target.value)}
-          >
-            <option value="">Choose a member…</option>
-            {choices
-              .filter((u) => u.id !== incident.assigned_to)
-              .map((u) => (
-                <option key={u.id} value={u.id}>
-                  {u.id === session.user_id
-                    ? `${memberLabel(u)} (you)`
-                    : memberLabel(u)}
-                </option>
-              ))}
-          </select>
+          <Select value={to} onValueChange={setTo}>
+            <SelectTrigger className="w-full">
+              <SelectValue placeholder="Choose a member…" />
+            </SelectTrigger>
+            <SelectContent>
+              {choices
+                .filter((u) => u.id !== incident.assigned_to)
+                .map((u) => (
+                  <SelectItem key={u.id} value={u.id}>
+                    {u.id === session.user_id
+                      ? `${memberLabel(u)} (you)`
+                      : memberLabel(u)}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
         </label>
         <DialogFooter className="gap-2">
           {incident.assigned_to ? (

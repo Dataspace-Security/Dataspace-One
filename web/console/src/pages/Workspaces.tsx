@@ -22,6 +22,13 @@ import { ApiError } from "../lib/api";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { REGIONS } from "../lib/signup";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -834,18 +841,18 @@ function CreateWorkspace({ current }: { current?: WorkspaceRow }) {
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="cw-region">Region</Label>
             <InfoTooltip text="All of this workspace's data is stored here. The region can't be changed after you create the workspace.">
-              <select
-                id="cw-region"
-                value={region}
-                onChange={(e) => setRegion(e.target.value)}
-                className="h-9 rounded-[9px] border border-input bg-card px-3 text-[13.5px]"
-              >
-                {REGIONS.map((r) => (
-                  <option key={r.code} value={r.code}>
-                    {r.name} · {r.note.split(" · ")[0]}
-                  </option>
-                ))}
-              </select>
+              <Select value={region} onValueChange={setRegion}>
+                <SelectTrigger id="cw-region" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {REGIONS.map((r) => (
+                    <SelectItem key={r.code} value={r.code}>
+                      {r.name} · {r.note.split(" · ")[0]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </InfoTooltip>
             <span className="text-[12px] text-muted-foreground">
               Data is stored in this region. You can't change it later.

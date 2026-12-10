@@ -9,6 +9,13 @@ import {
 import { useAsync } from "../lib/useAsync";
 import { ConfirmButton, Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 const MATCH_LABEL: Record<AppRuleMatch, string> = {
   name: "File name",
@@ -182,25 +189,33 @@ function Rules({ canEdit, onUnauthenticated }: Props) {
       )}
       {canEdit && (
         <div className="flex flex-wrap items-end gap-2 text-sm">
-          <select
-            aria-label="Action"
+          <Select
             value={action}
-            onChange={(e) => setAction(e.target.value as AppRuleAction)}
+            onValueChange={(v) => setAction(v as AppRuleAction)}
           >
-            <option value="block">Block</option>
-            <option value="allow">Allow</option>
-          </select>
-          <select
-            aria-label="Match by"
+            <SelectTrigger aria-label="Action" size="sm" className="w-auto">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="block">Block</SelectItem>
+              <SelectItem value="allow">Allow</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select
             value={match}
-            onChange={(e) => setMatch(e.target.value as AppRuleMatch)}
+            onValueChange={(v) => setMatch(v as AppRuleMatch)}
           >
-            {(Object.keys(MATCH_LABEL) as AppRuleMatch[]).map((m) => (
-              <option key={m} value={m}>
-                {MATCH_LABEL[m]}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger aria-label="Match by" size="sm" className="w-auto">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(Object.keys(MATCH_LABEL) as AppRuleMatch[]).map((m) => (
+                <SelectItem key={m} value={m}>
+                  {MATCH_LABEL[m]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <input
             aria-label="Value"
             className="min-w-72 rounded border px-2 py-1"

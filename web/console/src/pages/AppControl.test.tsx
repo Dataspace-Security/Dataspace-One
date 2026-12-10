@@ -46,12 +46,10 @@ describe("AppControl", () => {
     page();
     expect(await screen.findByText("anydesk")).toBeTruthy();
     expect(screen.getByRole("cell", { name: "Block" })).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Action"), {
-      target: { value: "allow" },
-    });
-    fireEvent.change(screen.getByLabelText("Match by"), {
-      target: { value: "publisher" },
-    });
+    fireEvent.keyDown(screen.getByLabelText("Action"), { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "Allow" }));
+    fireEvent.keyDown(screen.getByLabelText("Match by"), { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "Publisher (signer)" }));
     fireEvent.change(screen.getByLabelText("Value"), {
       target: { value: "Contoso*" },
     });

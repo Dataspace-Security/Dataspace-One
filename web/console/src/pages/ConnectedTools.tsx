@@ -16,6 +16,13 @@ import {
 import { PageHeader } from "../components/PageHeader";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { StatusChip, type StatusTone } from "@/components/ui/status-chip";
 
 /**
@@ -286,18 +293,22 @@ export function ConnectedTools({
           >
             <label className="block text-sm">
               Tool
-              <select
-                className="mt-1 h-9 w-full rounded-md border bg-transparent px-3"
+              <Select
                 value={kind}
                 disabled={!!editing}
-                onChange={(e) => setKind(e.target.value as ToolKind)}
+                onValueChange={(v) => setKind(v as ToolKind)}
               >
-                {TOOL_KINDS.map((k) => (
-                  <option key={k.kind} value={k.kind}>
-                    {k.group}: {k.label}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger className="mt-1 w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {TOOL_KINDS.map((k) => (
+                    <SelectItem key={k.kind} value={k.kind}>
+                      {k.group}: {k.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
             <p className="text-sm text-muted-foreground">{spec.note}</p>
             <label className="block text-sm">

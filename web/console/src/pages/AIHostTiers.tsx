@@ -5,6 +5,13 @@ import { useAsync } from "../lib/useAsync";
 import { PageHeader } from "../components/PageHeader";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 type Row = { host: string; tier: "enterprise" | "consumer" };
 
@@ -70,21 +77,24 @@ export function AIHostTiers({
               setRows(next);
             }}
           />
-          <select
-            className="h-9 rounded-md border bg-transparent px-3"
+          <Select
             value={row.tier}
-            aria-label="Tier"
             disabled={!canEdit}
-            onChange={(e) => {
+            onValueChange={(v) => {
               const tier: Row["tier"] =
-                e.target.value === "enterprise" ? "enterprise" : "consumer";
+                v === "enterprise" ? "enterprise" : "consumer";
               const next = list.map((r, j) => (j === i ? { ...r, tier } : r));
               setRows(next);
             }}
           >
-            <option value="consumer">Consumer</option>
-            <option value="enterprise">Enterprise</option>
-          </select>
+            <SelectTrigger aria-label="Tier" disabled={!canEdit}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="consumer">Consumer</SelectItem>
+              <SelectItem value="enterprise">Enterprise</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
       ))}
       {canEdit ? (

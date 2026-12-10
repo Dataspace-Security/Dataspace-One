@@ -4,6 +4,13 @@ import { useAsync } from "../lib/useAsync";
 import { PageHeader } from "../components/PageHeader";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 export function CloudSettings({
   canEdit,
@@ -92,16 +99,20 @@ export function CloudSettings({
         >
           <label className="block text-sm">
             Source
-            <select
-              className="mt-1 h-9 w-full rounded-md border bg-transparent px-3"
+            <Select
               value={kind}
-              onChange={(e) =>
-                setKind(e.target.value as "database" | "kubernetes")
+              onValueChange={(v) =>
+                setKind(v as "database" | "kubernetes")
               }
             >
-              <option value="database">Managed databases</option>
-              <option value="kubernetes">Managed Kubernetes</option>
-            </select>
+              <SelectTrigger className="mt-1 w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="database">Managed databases</SelectItem>
+                <SelectItem value="kubernetes">Managed Kubernetes</SelectItem>
+              </SelectContent>
+            </Select>
           </label>
           <label className="block text-sm">
             Address

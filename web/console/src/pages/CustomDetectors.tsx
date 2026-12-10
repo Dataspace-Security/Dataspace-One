@@ -28,6 +28,13 @@ import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { Textarea } from "@/components/ui/textarea";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Hint } from "@/components/ui/hint";
 import { IconTile } from "@/components/ui/icon-tile";
 import {
@@ -51,7 +58,6 @@ import { InfoTooltip } from "../components/InfoTooltip";
 import {
   FieldLabel,
   FieldNote,
-  SELECT_CLASS,
   SectionCard,
   TD,
   TH,
@@ -406,22 +412,27 @@ export function CustomDetectors({
                 </div>
                 <div>
                   <FieldLabel htmlFor="cd-label">Label content as</FieldLabel>
-                  <select
-                    id="cd-label"
-                    className={SELECT_CLASS}
-                    value={form.label}
-                    onChange={(e) =>
+                  <Select
+                    value={form.label || "__none__"}
+                    onValueChange={(v) =>
                       set(
                         "label",
-                        e.target.value as CustomDetectorForm["label"],
+                        (v === "__none__" ? "" : v) as CustomDetectorForm["label"],
                       )
                     }
                   >
-                    <option value="">No change</option>
-                    <option value="CONFIDENTIAL">Confidential</option>
-                    <option value="RESTRICTED">Restricted</option>
-                    <option value="HIGHLY_RESTRICTED">Highly restricted</option>
-                  </select>
+                    <SelectTrigger id="cd-label" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">No change</SelectItem>
+                      <SelectItem value="CONFIDENTIAL">Confidential</SelectItem>
+                      <SelectItem value="RESTRICTED">Restricted</SelectItem>
+                      <SelectItem value="HIGHLY_RESTRICTED">
+                        Highly restricted
+                      </SelectItem>
+                    </SelectContent>
+                  </Select>
                 </div>
               </div>
               <label className="flex items-start gap-2 text-[13px] text-foreground">

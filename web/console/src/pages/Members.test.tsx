@@ -172,21 +172,20 @@ describe("the Members page", () => {
     // signed-in owner cannot change their own role, so theirs is a fixed
     // pill; the other owner's is a select another owner may change.
     expect(screen.getByLabelText("Role: Owner")).toBeTruthy();
-    const selects = screen.getAllByLabelText("Role") as HTMLSelectElement[];
-    expect(selects.filter((s) => s.value === "owner")).toHaveLength(1);
+    const selects = screen.getAllByLabelText("Role");
+    expect(selects.filter((s) => s.textContent?.includes("Owner"))).toHaveLength(
+      1,
+    );
     expect(screen.getByText("SSO")).toBeTruthy();
     expect(screen.getAllByText("Email code").length).toBeGreaterThan(0);
     expect(screen.queryByText(/password/i)).toBeNull();
     // The built-in role names, as the console has always shown them.
-    const analyst = selects.find((s) => s.value === "analyst")!;
-    expect(
-      within(analyst).getByRole("option", { name: "Analyst" }),
-    ).toBeTruthy();
-    expect(
-      within(analyst).getByRole("option", { name: "Auditor" }),
-    ).toBeTruthy();
-    expect(within(analyst).getByRole("option", { name: "Admin" })).toBeTruthy();
-    expect(within(analyst).getByRole("option", { name: "Owner" })).toBeTruthy();
+    const analyst = selects.find((s) => s.textContent?.includes("Analyst"))!;
+    fireEvent.keyDown(analyst, { key: "ArrowDown" });
+    expect(screen.getByRole("option", { name: "Analyst" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Auditor" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Admin" })).toBeTruthy();
+    expect(screen.getByRole("option", { name: "Owner" })).toBeTruthy();
   });
 
   it("says SSO isn't required yet in the invite sheet, and On when it is", async () => {
@@ -341,9 +340,8 @@ describe("the Members page", () => {
     view();
     await screen.findByText("Owner One");
     const row = screen.getAllByText("ana@acme.in")[0]!.closest("tr")!;
-    fireEvent.change(within(row).getByLabelText("Role"), {
-      target: { value: "employee" },
-    });
+    fireEvent.keyDown(within(row).getByLabelText("Role"), { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "Employee" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog.textContent).toMatch(/Change ana@acme\.in to Employee\?/);
     expect(dialog.textContent).toMatch(/lose every console page/);
@@ -353,9 +351,8 @@ describe("the Members page", () => {
     );
     expect(m.changeRole).not.toHaveBeenCalled();
 
-    fireEvent.change(within(row).getByLabelText("Role"), {
-      target: { value: "employee" },
-    });
+    fireEvent.keyDown(within(row).getByLabelText("Role"), { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "Employee" }));
     fireEvent.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", {
         name: "Change to Employee",
@@ -378,9 +375,8 @@ describe("the Members page", () => {
     view();
     await screen.findByText("Owner One");
     const row = screen.getAllByText("ana@acme.in")[0]!.closest("tr")!;
-    fireEvent.change(within(row).getByLabelText("Role"), {
-      target: { value: "admin" },
-    });
+    fireEvent.keyDown(within(row).getByLabelText("Role"), { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "Admin" }));
     const dialog = await screen.findByRole("alertdialog");
     expect(dialog.textContent).toMatch(/Admins can change policies, members/);
     await waitFor(() =>
@@ -420,9 +416,8 @@ describe("the Members page", () => {
     view();
     await screen.findByText("Owner One");
     const row = screen.getAllByText("ana@acme.in")[0]!.closest("tr")!;
-    fireEvent.change(within(row).getByLabelText("Role"), {
-      target: { value: "admin" },
-    });
+    fireEvent.keyDown(within(row).getByLabelText("Role"), { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "Admin" }));
     await waitFor(() =>
       expect(screen.getByRole("alertdialog").textContent).toMatch(
         /takes effect at their next request/,
@@ -569,12 +564,11 @@ describe("the Members page", () => {
     const bar = await screen.findByRole("region", {
       name: "Bulk member actions",
     });
-    fireEvent.change(
+    fireEvent.keyDown(
       within(bar).getByLabelText("Change role of the selected members"),
-      {
-        target: { value: "auditor" },
-      },
+      { key: "ArrowDown" },
     );
+    fireEvent.click(screen.getByRole("option", { name: "Auditor" }));
     const confirm = await screen.findByRole("region", {
       name: "Confirm the bulk action",
     });
@@ -764,10 +758,11 @@ describe("the Members page", () => {
     });
     view();
     await screen.findByText("Owner One");
-    const select = (
-      screen.getAllByLabelText("Role") as HTMLSelectElement[]
-    ).find((s) => s.value === "analyst")!;
-    fireEvent.change(select, { target: { value: "admin" } });
+    const select = screen
+      .getAllByLabelText("Role")
+      .find((s) => s.textContent?.includes("Analyst"))!;
+    fireEvent.keyDown(select, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "Admin" }));
     fireEvent.click(
       await screen.findByRole("button", {
         name: /Ask for approval|Change to Admin/,

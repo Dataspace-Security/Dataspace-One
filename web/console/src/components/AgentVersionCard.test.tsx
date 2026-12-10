@@ -98,9 +98,8 @@ describe("Agent version", () => {
     render(<AgentVersionCard isAdmin />);
 
     expect(await screen.findByText("4 on 1.2.0 · 6 on 1.1.0")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Speed"), {
-      target: { value: "cautious" },
-    });
+    fireEvent.keyDown(screen.getByLabelText("Speed"), { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "Cautious" }));
     fireEvent.click(screen.getByText("Start update"));
     expect(m.start).not.toHaveBeenCalled();
     expect(

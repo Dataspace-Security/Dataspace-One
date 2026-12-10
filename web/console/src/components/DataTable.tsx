@@ -4,7 +4,6 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -35,6 +34,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { useMediaQuery } from "@/lib/useMediaQuery";
@@ -924,29 +930,29 @@ function PageSizeBadge({
   onChange: (size: number) => void;
 }) {
   return (
-    <label className="flex items-center gap-1.5">
-      {label}
-      <span className="relative inline-flex h-[22px] items-center rounded-[7px] border border-border text-xs font-medium text-foreground-secondary focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ring">
-        <select
-          value={value}
-          onChange={(e) => onChange(Number(e.target.value))}
+    <div className="flex items-center gap-1.5">
+      <span>{label}</span>
+      <Select
+        value={String(value)}
+        onValueChange={(v) => onChange(Number(v))}
+      >
+        <SelectTrigger
+          size="sm"
           aria-label="Rows per page"
-          className="h-full cursor-pointer appearance-none rounded-[7px] bg-transparent py-0 pr-6 pl-2 outline-none"
+          className="h-[26px] min-w-[60px] rounded-[7px] px-2 py-0 text-xs font-medium text-foreground-secondary"
         >
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
           {sizes.map((s) => (
-            <option key={s} value={s}>
+            <SelectItem key={s} value={String(s)}>
               {s}
-            </option>
+            </SelectItem>
           ))}
-          {all ? <option value={ALL_ROWS}>All</option> : null}
-        </select>
-        <ChevronDown
-          size={13}
-          aria-hidden="true"
-          className="pointer-events-none absolute right-1.5 text-muted-foreground"
-        />
-      </span>
-    </label>
+          {all ? <SelectItem value={String(ALL_ROWS)}>All</SelectItem> : null}
+        </SelectContent>
+      </Select>
+    </div>
   );
 }
 
