@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
@@ -32,10 +33,21 @@ func SecureHooksDir(dir string) error {
 			"remove it and run the installer again", dir, owner, os.Geteuid())
 	}
 	// Ours: a mode left by an earlier install is corrected rather than
-	// refused, as the DACL is on Windows.
-	if fi.Mode().Perm()&^0o755 != 0 {
+	// refused, as the DACL is on Windows -- too open, and too closed: a
+	// directory created under the service's 077 umask came out 0700, and
+	// every user's git then skipped the hooks without a word.
+	if fi.Mode().Perm() != 0o755 {
 		if err := os.Chmod(dir, 0o755); err != nil { // #nosec G302 -- the shared git hooks directory must be readable by every user's git
 			return fmt.Errorf("githook: set the mode of %s: %w", dir, err)
+		}
+	}
+	// The parent MkdirAll made for it (/usr/local/lib/dssone) has the same
+	// problem; git must be able to traverse it. Only one we own, and only
+	// the read and search bits are added.
+	parent := filepath.Dir(dir)
+	if pfi, err := os.Lstat(parent); err == nil && pfi.IsDir() && pfi.Mode()&fs.ModeSymlink == 0 {
+		if owner, ok := ownerOf(pfi); ok && (owner == 0 || owner == os.Geteuid()) && pfi.Mode().Perm()&0o055 != 0o055 {
+			_ = os.Chmod(parent, pfi.Mode().Perm()|0o055) // #nosec G302 -- traversal to the shared hooks directory
 		}
 	}
 	return nil
