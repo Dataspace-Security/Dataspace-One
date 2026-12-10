@@ -170,8 +170,9 @@ export function writeErrorText(err: unknown, fallback: string): string {
  */
 export function withoutFieldPrefix(message: string): string {
   const m = /^[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+:\s+(\S[\s\S]*)$/.exec(message);
-  if (!m) return message;
-  return m[1].charAt(0).toUpperCase() + m[1].slice(1);
+  const rest = m?.[1];
+  if (!rest) return message;
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
 }
 
 /* --- The pending-changes bar --------------------------------------------- */

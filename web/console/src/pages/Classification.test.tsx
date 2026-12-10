@@ -173,7 +173,7 @@ it("says what is missing before sending a rule with no name or no target", async
 });
 
 it("removes a rule only on the confirming second click", async () => {
-  const fetch = stubApi((path, init) =>
+  const fetch = stubApi((_path, init) =>
     init?.method === "DELETE" ? new Response(null, { status: 204 }) : undefined,
   );
   render(<Classification canEdit onUnauthenticated={vi.fn()} />);
