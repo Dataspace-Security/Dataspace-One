@@ -26,6 +26,7 @@ import { SamlCard } from "../components/SamlCard";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { GoogleSignInCard } from "../components/GoogleSignInCard";
 import { SupportAccessCard } from "../components/SupportAccess";
+import { SupportBundleCard } from "../components/SupportBundleCard";
 import { identityApi, type WorkspaceSession } from "../lib/identity";
 import {
   Select,
@@ -141,6 +142,8 @@ export function Settings({
             isOwner={isOwner}
             onUnauthenticated={onUnauthenticated}
           />
+
+          <SupportBundleCard isOwner={isOwner} />
 
           {/* One signpost card for the pages that live elsewhere, so the
               Settings page keeps the way to them without duplicating the

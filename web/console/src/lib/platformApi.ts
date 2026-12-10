@@ -5,6 +5,7 @@
  */
 
 import { ApiError, request } from "./api";
+import type { EditionsResponse } from "./editions";
 import type {
   FeaturePrice,
   KillSwitch,
@@ -32,6 +33,30 @@ export function enterError(err: unknown): string {
   return err instanceof Error ? err.message : "Could not enter it";
 }
 const json = (body: unknown): RequestInit => ({ body: JSON.stringify(body) });
+
+export interface PlatformProduct {
+  product: string;
+  defaults: string[] | null;
+  paid: { feature: string; placeholder_paise: number }[] | null;
+}
+
+/** A flag in the code's catalogue (internal/server/flags). */
+export interface FlagInfo {
+  name: string;
+  description: string;
+  default: boolean;
+  stage: "dark" | "rollout" | "on" | string;
+}
+
+/** An operator override: deployment-wide when tenant_slug is empty. */
+export interface FlagOverride {
+  flag: string;
+  tenant_slug?: string;
+  enabled: boolean;
+  note: string;
+  updated_by: string;
+  updated_at: string;
+}
 
 export interface OperatorInfo {
   email: string;
@@ -155,6 +180,24 @@ export const platformApi = {
       ...json({ product, feature }),
     }),
   cost: () => request<PlatformCost>(`${P}/cost`),
+
+  // Editions (PRD 47) and operator feature flags (PRD 23).
+  editions: () =>
+    request<EditionsResponse & { products: PlatformProduct[] }>(`${P}/editions`),
+  flags: () =>
+    request<{ catalogue: FlagInfo[]; overrides: FlagOverride[] | null }>(
+      `${P}/flags`,
+    ),
+  setFlag: (flag: string, enabled: boolean, tenant: string, note: string) =>
+    request<unknown>(`${P}/flags/${encodeURIComponent(flag)}`, {
+      method: "PUT",
+      ...json({ enabled, tenant, note }),
+    }),
+  clearFlag: (flag: string, tenant: string) =>
+    request<unknown>(
+      `${P}/flags/${encodeURIComponent(flag)}${tenant ? `?tenant=${encodeURIComponent(tenant)}` : ""}`,
+      { method: "DELETE" },
+    ),
   audit: () =>
     request<{ entries: PlatformAuditEntry[] | null }>(`${P}/audit`).then(
       (r) => r.entries ?? [],
