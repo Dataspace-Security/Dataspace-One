@@ -186,6 +186,10 @@ func (d Definition) SystemdUnit() (string, error) {
 	b.WriteString("NoNewPrivileges=true\n")
 	b.WriteString("ProtectSystem=strict\n")
 	b.WriteString("ReadWritePaths=" + quoteUnit([]string{d.DataDir}) + "\n")
+	// The shared git hooks (internal/agent/githook), which the agent keeps
+	// current on each start. "-": no error when git hooks were never
+	// installed (install -no-git-hook).
+	b.WriteString("ReadWritePaths=-" + GitHooksParent + "\n")
 	// The directory holding the agent, when the agent updates itself there:
 	// the swap writes dssone-agent.new and .prev beside it and renames, so
 	// under ProtectSystem=strict it fails without this. Not for a deb or rpm
@@ -210,6 +214,10 @@ func (d Definition) SystemdUnit() (string, error) {
 	b.WriteString("WantedBy=multi-user.target\n")
 	return b.String(), nil
 }
+
+// GitHooksParent is the directory holding the Linux git hooks
+// (githook.DefaultDir's parent), writable to the sandboxed agent.
+const GitHooksParent = "/usr/local/lib/dssone"
 
 // quoteUnit renders an argument vector for ExecStart.
 //

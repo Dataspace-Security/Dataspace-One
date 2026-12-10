@@ -284,8 +284,10 @@ func TestAPackagedAgentLeavesItsDirectoryReadOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(unit, "ReadWritePaths=/usr/bin") || strings.Count(unit, "ReadWritePaths=") != 1 {
-		t.Errorf("a packaged agent's unit opens more than its data directory:\n%s", unit)
+	// The data directory and the shared git hooks' directory, nothing else.
+	if strings.Contains(unit, "ReadWritePaths=/usr/bin") || strings.Count(unit, "ReadWritePaths=") != 2 ||
+		!strings.Contains(unit, "ReadWritePaths=-"+GitHooksParent+"\n") {
+		t.Errorf("a packaged agent's unit opens more than its data directory and the git hooks:\n%s", unit)
 	}
 }
 

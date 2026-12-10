@@ -80,9 +80,13 @@ func DefaultDir() string {
 	case "darwin":
 		return "/Library/Application Support/Dataspace/githooks"
 	default:
-		return "/usr/local/lib/dataspace-dlp/githooks"
+		return "/usr/local/lib/dssone/githooks"
 	}
 }
+
+// legacyDir is where agents before the DSS One rename kept the hooks on
+// Linux. Install moves the system core.hooksPath off it and removes it.
+const legacyDir = "/usr/local/lib/dataspace-dlp/githooks"
 
 // Options say where things are.
 type Options struct {
@@ -233,6 +237,12 @@ func Install(o Options) (Status, error) {
 	if prev, err := os.ReadFile(filepath.Join(dir, previousFile)); err == nil {
 		st.Previous = strings.TrimSpace(string(prev))
 	}
+	// Our own hooks from before the rename are not someone else's to chain
+	// to: replace them, and remove them once git points here.
+	legacy := runtime.GOOS == "linux" && o.Dir == "" && samePath(current, legacyDir)
+	if legacy {
+		current = ""
+	}
 	if samePath(current, dir) {
 		st.Configured = true
 		// Repair a system config an earlier agent left readable only by
@@ -256,7 +266,24 @@ func Install(o Options) (Status, error) {
 	}
 	keepSystemConfigReadable(git)
 	st.Configured = true
+	if legacy {
+		removeLegacyDir()
+	}
 	return st, nil
+}
+
+// removeLegacyDir deletes the pre-rename hooks: only files carrying our
+// marker (and the chaining note), then the directories if that empties them.
+func removeLegacyDir() {
+	for _, name := range HookNames {
+		p := filepath.Join(legacyDir, name)
+		if data, err := os.ReadFile(p); err == nil && bytes.Contains(data, []byte(Marker)) {
+			_ = os.Remove(p)
+		}
+	}
+	_ = os.Remove(filepath.Join(legacyDir, previousFile))
+	_ = os.Remove(legacyDir)
+	_ = os.Remove(filepath.Dir(legacyDir))
 }
 
 // keepSystemConfigReadable makes the system git config readable by everyone,
@@ -351,6 +378,12 @@ func removeOurs(dir string) error {
 
 func writeIfChanged(path string, data []byte, mode os.FileMode) error {
 	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
+		// Unchanged: touch nothing when the mode is right too. The agent's
+		// systemd sandbox makes this directory read-only on most starts, and
+		// a no-op chmod there fails with EROFS.
+		if fi, err := os.Stat(path); err == nil && fi.Mode().Perm() == mode.Perm() {
+			return nil
+		}
 		return os.Chmod(path, mode)
 	}
 	tmp := path + ".tmp"
