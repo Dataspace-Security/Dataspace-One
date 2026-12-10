@@ -1500,8 +1500,10 @@ export function RingLadder({
               data-current={isCurrent || undefined}
               className={cn(
                 "flex min-w-0 flex-col gap-2.5 bg-card px-[18px] py-4",
+                // The current ring's tint takes muted text under 4.5:1, so
+                // inside it the quiet lines use the secondary ink instead.
                 isCurrent &&
-                  "bg-[color-mix(in_srgb,var(--primary)_9%,var(--card))] shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--primary)_70%,transparent)]",
+                  "bg-[color-mix(in_srgb,var(--primary)_9%,var(--card))] shadow-[inset_0_0_0_1.5px_color-mix(in_srgb,var(--primary)_70%,transparent)] [&_.text-muted-foreground]:text-foreground-secondary",
               )}
             >
               <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">

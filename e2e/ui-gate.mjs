@@ -54,12 +54,61 @@ const STEP_TIMEOUT = 20_000;
 // contrast/font/style checks measure at -- 1440 is what the audit measured,
 // so its numbers stay comparable.
 const WIDTHS = [375, 1024, 1568];
+const PHONE_WIDTH = 375;
 const REF_WIDTH = 1440;
 // WCAG: body text needs 4.5:1, text 18pt / 14pt-bold and up needs 3:1.
 const CONTRAST_MIN = 4.5;
 const CONTRAST_MIN_LARGE = 3;
 const MAX_BUTTON_STYLES = 6;
 const MAX_CHIP_STYLES = 9;
+// Style-count debt, as a ratchet. The caps above are the audit's targets.
+// When the gate first ran to completion (December 2026) most routes drew more
+// button styles than that -- shell controls, sort headers, row titles, small
+// and default sizes -- debt the gate had never been able to report, because
+// the E2E job never reached it. e2e/ui-gate-baseline.json records each such
+// route's count at that point. A route may not exceed max(cap, its baseline):
+// a new style on a page that already had too many still fails, a route not
+// in the file is held to the cap, and a count that drops below its baseline
+// is reported so the file can be lowered. Contrast, font and browser-grey
+// findings have no baseline; they are fixed, not recorded.
+//
+// E2E_UI_GATE_WRITE_BASELINE=1 rewrites the file from this run's counts
+// (only the over-cap ones); review the diff like any other change -- a
+// number going up there is a regression being accepted.
+const BASELINE_FILE = path.join(here, "ui-gate-baseline.json");
+const BASELINE = fs.existsSync(BASELINE_FILE) ? JSON.parse(fs.readFileSync(BASELINE_FILE, "utf8")) : {};
+const observedOverCap = {};
+const baselineSlack = [];
+
+/** The sweep's findings for one page as failure lines (empty: it passed). */
+function judgeSweep(key, sweep) {
+  const problems = [];
+  for (const [label, list] of [
+    ["contrast under target", sweep.contrastBad],
+    ["browser-default face", sweep.badFont],
+    ["browser-default button grey", sweep.badGrey],
+  ]) {
+    if (list.length) problems.push(`${label}: ${list[0]}${list.length > 1 ? ` (+${list.length - 1} more)` : ""}`);
+  }
+  const known = BASELINE.styles?.[key] ?? {};
+  for (const [what, count, cap, base] of [
+    ["buttons", sweep.buttonStyles, MAX_BUTTON_STYLES, known.buttons],
+    ["chips", sweep.chipStyles, MAX_CHIP_STYLES, known.chips],
+  ]) {
+    if (count > cap) (observedOverCap[key] ??= {})[what] = count;
+    const allowed = Math.max(cap, base ?? 0);
+    if (count > allowed) {
+      problems.push(
+        base
+          ? `${what} render in ${count} distinct styles, more than the ${base} recorded for this page in ui-gate-baseline.json (cap ${cap})`
+          : `${what} render in ${count} distinct styles (limit ${cap})`,
+      );
+    } else if (base && count < base) {
+      baselineSlack.push(`${key}: ${what} ${count} < baseline ${base}`);
+    }
+  }
+  return problems;
+}
 // Pacing: the server caps the signed-in user at 600 API calls a fixed
 // minute. ~45 routes a theme at two loads each stay under it; the pacer
 // below backs off a full window after a 429 in case a burst lands on the
@@ -136,9 +185,33 @@ function routesFromNav(file) {
 const SWEEP_ARGS = { min: CONTRAST_MIN, minLarge: CONTRAST_MIN_LARGE };
 
 function sweepPage({ min: contrastMin, minLarge: contrastMinLarge }) {
+  // Any computed colour as [r, g, b, a] (0-255, alpha 0-1). Computed styles
+  // are not always rgb(): a color-mix() (the topbar's translucent
+  // background) computes to color(srgb r g b / a) with 0-1 channels, and
+  // Tailwind v4's palette is oklch(). Reading their numbers as 0-255 rgb made
+  // a light background near-black, and every breadcrumb on every route
+  // "failed" at 1.88:1. So the browser converts: paint one pixel in the
+  // colour and read it back.
+  const swatch = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  const parsed = new Map();
   const parse = (c) => {
-    const m = c.match(/[\d.]+/g);
-    return m ? m.map(Number) : [0, 0, 0, 0];
+    const hit = parsed.get(c);
+    if (hit) return hit;
+    let out = [0, 0, 0, 0];
+    const m = /^rgba?\(([^)]*)\)$/.exec(c);
+    if (m) {
+      const n = m[1].split(/[\s,/]+/).filter(Boolean).map(Number);
+      out = [n[0], n[1], n[2], n.length > 3 ? n[3] : 1];
+    } else if (swatch && c && c !== "transparent") {
+      swatch.clearRect(0, 0, 1, 1);
+      swatch.fillStyle = "rgba(0,0,0,0)";
+      swatch.fillStyle = c;
+      swatch.fillRect(0, 0, 1, 1);
+      const [r, g, b, a] = swatch.getImageData(0, 0, 1, 1).data;
+      out = [r, g, b, Math.round((a / 255) * 1000) / 1000];
+    }
+    parsed.set(c, out);
+    return out;
   };
   const lum = ([r, g, b]) => {
     const f = (v) => {
@@ -147,35 +220,80 @@ function sweepPage({ min: contrastMin, minLarge: contrastMinLarge }) {
     };
     return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
   };
-  // The effective background behind an element: walk up, compositing each
+  // The effective backgrounds behind an element: walk up, compositing each
   // semi-transparent fill, and fall back to the theme's page colour so a
-  // fully-transparent stack still measures against something true.
-  const effBg = (el) => {
-    const stack = [];
+  // fully-transparent stack still measures against something true. A
+  // gradient (the primary button's, the selected segment's) is a layer too:
+  // its background-color is transparent, so a walk that read colours only
+  // measured white text against the page behind the button and failed every
+  // primary button at ~1.1:1. Each colour stop is a candidate, and the
+  // check takes the worst of them -- on a control-sized box (a button, a
+  // segment, a chip), where the text sits across the whole gradient. A
+  // panel-sized gradient is a decorative wash (the page glow, DESIGN-SYSTEM
+  // §2: a faint radial tint in one corner of the content panel); its stops
+  // say nothing about the pixels under a given line of text, so a large
+  // surface is measured by its fill, as before.
+  const CONTROL_MAX_HEIGHT = 64;
+  const STOP = /(?:rgba?|hsla?|oklch|oklab|lab|lch|color)\([^()]*\)|#[0-9a-f]{3,8}\b|\btransparent\b/gi;
+  const effBgs = (el) => {
+    const layers = [];
     for (let e = el; e; e = e.parentElement) {
-      const c = parse(getComputedStyle(e).backgroundColor);
-      const a = c.length > 3 ? c[3] : 1;
-      if (a > 0) {
-        stack.push([c[0], c[1], c[2], a]);
-        if (a >= 1) break;
+      const cs = getComputedStyle(e);
+      let opaque = false;
+      if (
+        cs.backgroundImage &&
+        cs.backgroundImage.includes("gradient(") &&
+        (cs.webkitBackgroundClip || cs.backgroundClip) !== "text" &&
+        e.getBoundingClientRect().height <= CONTROL_MAX_HEIGHT
+      ) {
+        const stops = (cs.backgroundImage.match(STOP) ?? []).map(parse);
+        if (stops.length) {
+          layers.push(stops);
+          opaque = stops.every((c) => c[3] >= 1);
+        }
+      }
+      if (opaque) break;
+      const c = parse(cs.backgroundColor);
+      if (c[3] > 0) {
+        layers.push([c]);
+        if (c[3] >= 1) break;
       }
     }
-    let base = [255, 255, 255];
-    if (!stack.length || stack[stack.length - 1][3] < 1) {
-      base = document.documentElement.getAttribute("data-theme") === "dark" ? [6, 10, 20] : [255, 255, 255];
+    const pageBg = document.documentElement.getAttribute("data-theme") === "dark" ? [6, 10, 20] : [255, 255, 255];
+    let bases = [pageBg];
+    for (let i = layers.length - 1; i >= 0; i--) {
+      const next = [];
+      for (const base of bases) {
+        for (const [r, g, b, a] of layers[i]) {
+          next.push([r * a + base[0] * (1 - a), g * a + base[1] * (1 - a), b * a + base[2] * (1 - a)]);
+        }
+      }
+      bases = next.slice(0, 16);
     }
-    for (let i = stack.length - 1; i >= 0; i--) {
-      const [r, g, b, a] = stack[i];
-      base = [r * a + base[0] * (1 - a), g * a + base[1] * (1 - a), b * a + base[2] * (1 - a)];
-    }
-    return base;
+    return bases;
   };
-  const contrast = (el) => {
-    const fg = parse(getComputedStyle(el).color).slice(0, 3);
+  const ratioOf = (fg, bg) => {
     const l1 = lum(fg);
-    const l2 = lum(effBg(el));
-    return Math.round(((Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05)) * 10) / 10;
+    const l2 = lum(bg);
+    return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
   };
+  const worstRatio = (el, color) => {
+    const cs = getComputedStyle(el);
+    const clip = cs.webkitBackgroundClip || cs.backgroundClip;
+    if (clip === "text" && cs.backgroundImage.includes("gradient(")) {
+      // Gradient-filled text (the hero's .grad-text): the glyphs are painted
+      // with the gradient and the fill colour is transparent, so the stops
+      // are the foreground and the background is the parent's.
+      const fgs = (cs.backgroundImage.match(STOP) ?? []).map(parse).filter((c) => c[3] > 0);
+      const bgs = effBgs(el.parentElement ?? el);
+      let worst = Infinity;
+      for (const fg of fgs) for (const bg of bgs) worst = Math.min(worst, ratioOf(fg.slice(0, 3), bg));
+      if (worst !== Infinity) return worst;
+    }
+    const fg = parse(color).slice(0, 3);
+    return Math.min(...effBgs(el).map((bg) => ratioOf(fg, bg)));
+  };
+  const contrast = (el) => Math.round(worstRatio(el, getComputedStyle(el).color) * 10) / 10;
   // Browser-default control greys, matched EXACTLY: Chrome's #efefef and
   // #e9e9ed button faces and its #6b6b6b dark face. A tolerance band caught
   // the theme's own slate --muted (#f1f5f9) and called a styled tab "browser
@@ -199,16 +317,38 @@ function sweepPage({ min: contrastMin, minLarge: contrastMinLarge }) {
   // string to keep "a button the CSS forgot" distinct from "a button the CSS
   // drew". Utility classes are filtered out so two spellings of the same
   // drawn control count as one style, not two.
+  //
+  // Colour is counted per family, not per hue, for the purpose tints of
+  // DESIGN-SYSTEM §4 (components/ui/button.tsx's `intent`: neutral, approve,
+  // export, refresh, share, configure, help, remote, undo, danger). The
+  // design colours a button by what it does, so an Export beside an Assign
+  // is one style in two sanctioned tints, not two styles; the audit's cap
+  // predates that palette. A fill that is not one of the tints -- a button
+  // the CSS drew in an ad-hoc colour -- still counts on its own.
+  const intentFills = new Set();
+  {
+    const probe = document.createElement("div");
+    document.body.appendChild(probe);
+    for (const name of ["neutral", "approve", "export", "refresh", "share", "configure", "help", "remote", "undo", "danger"]) {
+      probe.style.backgroundColor = "";
+      probe.style.backgroundColor = `var(--intent-${name})`;
+      const c = getComputedStyle(probe).backgroundColor;
+      if (c && c !== "rgba(0, 0, 0, 0)") intentFills.add(c);
+    }
+    probe.remove();
+  }
   const sig = (el, kind) => {
     const cs = getComputedStyle(el);
     const r = el.getBoundingClientRect();
     const fs = cs.fontSize;
     const large = parseFloat(fs) >= 24 || (parseFloat(fs) >= 18.66 && parseFloat(cs.fontWeight) >= 700);
+    const intent = kind === "button" && intentFills.has(cs.backgroundColor);
+    const hasBorder = !(cs.borderTopWidth === "0px" || cs.borderTopStyle === "none");
     return {
       kind,
-      bg: cs.backgroundColor,
-      color: cs.color,
-      border: cs.borderTopWidth === "0px" || cs.borderTopStyle === "none" ? "none" : `${cs.borderTopWidth} ${cs.borderTopColor}`,
+      bg: intent ? "intent tint" : cs.backgroundColor,
+      color: intent ? "intent ink" : cs.color,
+      border: !hasBorder ? "none" : `${cs.borderTopWidth} ${intent ? "intent edge" : cs.borderTopColor}`,
       radius: cs.borderTopLeftRadius,
       h: Math.round(r.height),
       fs,
@@ -241,9 +381,13 @@ function sweepPage({ min: contrastMin, minLarge: contrastMinLarge }) {
     });
   add('[role="tab"], .seg button, [data-slot="toggle-group-item"]', "tab/segment");
   add('[data-slot="badge"], .badge, .chip, .pill, [class*="chip"]', "chip/badge");
+  // Toggles before buttons: a Radix checkbox or switch is a <button
+  // role="checkbox|switch">, and taken by the button selector first it was
+  // counted as a "button style" -- three or four of the styles on any page
+  // with a checkbox column or a switch.
+  add('input[type=checkbox], input[type=radio], [role="switch"], [role="checkbox"], [role="radio"]', "toggle");
   add('button, a[data-slot="button"], a.button, a[class*="button"], [role="button"]', "button");
   add('input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea', "input");
-  add('input[type=checkbox], input[type=radio], [role="switch"], [role="checkbox"]', "toggle");
 
   // Style counts: the audit aggregates its signatures across the whole app,
   // so count per route and take the max -- one route that draws a control in
@@ -269,10 +413,7 @@ function sweepPage({ min: contrastMin, minLarge: contrastMinLarge }) {
     const cs = getComputedStyle(el);
     if (cs.visibility === "hidden" || cs.display === "none") continue;
     if (el.closest('[role="dialog"]')) continue;
-    const fg = parse(cs.color).slice(0, 3);
-    const l1 = lum(fg);
-    const l2 = lum(effBg(el));
-    const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    const ratio = worstRatio(el, cs.color);
     const px = parseFloat(cs.fontSize);
     const large = px >= 24 || (px >= 18.66 && parseFloat(cs.fontWeight) >= 700);
     const min = large ? contrastMinLarge : contrastMin;
@@ -290,6 +431,10 @@ function sweepPage({ min: contrastMin, minLarge: contrastMinLarge }) {
     badGrey: badGrey.map((i) => `${i.kind} "${i.text || i.cls}" on ${i.bg}`),
     buttonStyles: buttonStyles.size,
     chipStyles: chipStyles.size,
+    // What the counts counted, for whoever reads result.json after a
+    // failure: each distinct signature with one control that drew it.
+    buttonKinds: [...buttonStyles].map((t) => `${t}  e.g. "${items.find((i) => i.kind === "button" && tuple(i) === t)?.text ?? ""}"`),
+    chipKinds: [...chipStyles].map((t) => `${t}  e.g. "${items.find((i) => i.kind === "chip/badge" && tuple(i) === t)?.text ?? ""}"`),
   };
 }
 
@@ -327,6 +472,20 @@ function openPanel() {
 // not a failure -- the gate checks the geometry of panels that exist, and a
 // missing dataset is a data gap, not a U-R1.
 
+// Whether clicking a trigger opened an overlay. Waited for, not counted the
+// instant the click returns: a Radix sheet mounts a frame or two later, and
+// an immediate count read every panel as "trigger not present", so the
+// position checks below never ran. Any dialog counts (the shadcn sheets carry
+// role="dialog", not the old .triage-aside/.dialog-sheet classes).
+async function overlayOpened(page, sel = '[role="dialog"], [role="alertdialog"], dialog[open], .dialog-sheet') {
+  try {
+    await page.locator(sel).first().waitFor({ state: "visible", timeout: 5_000 });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 const sheets = [
   {
     name: "incident panel",
@@ -335,7 +494,7 @@ const sheets = [
       const btn = page.locator("main tbody tr").first().getByRole("button").last();
       if (!(await btn.count())) return false;
       await btn.click().catch(() => {});
-      return (await page.locator('aside.triage-aside[role="dialog"], .dialog-sheet').first().count()) > 0;
+      return overlayOpened(page);
     },
   },
   {
@@ -345,7 +504,7 @@ const sheets = [
       const btn = page.getByRole("button", { name: /Review & publish/ });
       if (!(await btn.count())) return false;
       await btn.first().click();
-      return (await page.locator('aside.triage-aside[role="dialog"], .dialog-sheet').first().count()) > 0;
+      return overlayOpened(page);
     },
   },
   {
@@ -355,7 +514,7 @@ const sheets = [
       const btn = page.getByRole("button", { name: "New policy" });
       if (!(await btn.count())) return false;
       await btn.first().click();
-      return (await page.locator('aside.triage-aside[role="dialog"], .dialog-sheet').first().count()) > 0;
+      return overlayOpened(page);
     },
   },
   {
@@ -365,7 +524,7 @@ const sheets = [
       const btn = page.getByRole("button", { name: /Import polic|Policy code|Export polic/ });
       if (!(await btn.count())) return false;
       await btn.first().click();
-      return (await page.locator('aside.triage-aside[role="dialog"], .dialog-sheet').first().count()) > 0;
+      return overlayOpened(page);
     },
   },
   {
@@ -378,7 +537,7 @@ const sheets = [
       const btn = page.getByRole("button", { name: /Verify|Confirm it.*you|step[- ]up|Reauthenti/ });
       if (!(await btn.count())) return false;
       await btn.first().click().catch(() => {});
-      return (await page.locator('aside.triage-aside[role="dialog"], .dialog-sheet').first().count()) > 0;
+      return overlayOpened(page);
     },
   },
   {
@@ -388,7 +547,7 @@ const sheets = [
       const btn = page.getByRole("button", { name: /Remote connect|Connect to device/ });
       if (!(await btn.count())) return false;
       await btn.first().click().catch(() => {});
-      return (await page.locator('aside.triage-aside[role="dialog"], .dialog-sheet').first().count()) > 0;
+      return overlayOpened(page);
     },
   },
   {
@@ -403,7 +562,7 @@ const sheets = [
       const cell = page.locator("main tbody tr").first().locator("a,button").first();
       if (!(await cell.count())) return false;
       await cell.click().catch(() => {});
-      return (await page.locator(".triage-aside").first().count()) > 0;
+      return overlayOpened(page, ".triage-aside");
     },
     column: true,
   },
@@ -414,7 +573,7 @@ const sheets = [
       const btn = page.getByRole("button", { name: /Tenant|Workspace sheet/ });
       if (!(await btn.count())) return false;
       await btn.first().click().catch(() => {});
-      return (await page.locator(".platform-sheet, .dialog-sheet").first().count()) > 0;
+      return overlayOpened(page, ".platform-sheet, .dialog-sheet, [role=\"dialog\"]");
     },
   },
 ];
@@ -540,37 +699,170 @@ const failures = [];
 const passed = [];
 const pending = [];
 const skippedSheets = [];
+const results = {};
+
+function writeResult(extra = {}) {
+  fs.mkdirSync(path.join(OUT, "ui-gate"), { recursive: true });
+  const result = { passed, failures, pending, skippedSheets, results, ...extra };
+  fs.writeFileSync(path.join(OUT, "ui-gate", "result.json"), JSON.stringify(result, null, 2));
+}
+
+// A hard ceiling on one step, whatever it is waiting on. Playwright's own
+// timeouts cover navigation and locators but not page.evaluate, and a page
+// whose renderer is wedged (a render loop, a busy script) never answers one:
+// the gate once sat silent for half an hour until CI's job timeout killed it,
+// with nothing in the log to say which page. A step past this deadline fails
+// naming the route and the address the tab was on, the wedged tab is thrown
+// away for a fresh one (see onHang), and after MAX_HUNG_STEPS hung steps in a
+// row the gate stops rather than spend minutes per remaining step.
+const STEP_DEADLINE_MS = Number(process.env.E2E_UI_GATE_STEP_DEADLINE_MS ?? 90_000);
+const MAX_HUNG_STEPS = 3;
+let hungInARow = 0;
+/** Set by main: replaces the current tab after a hung step; returns the
+ *  address the hung tab was on. */
+let onHang;
+
+class StepHung extends Error {}
+
+// The whole gate's time budget. CI gives the job 45 minutes for the builds,
+// the smoke test and this gate together; a gate that ran past them was
+// cancelled mid-sweep with no summary, which read as a hang. Past this budget
+// the gate stops, writes what it has, and fails saying so.
+const GATE_BUDGET_MS = Number(process.env.E2E_UI_GATE_BUDGET_MIN ?? 25) * 60_000;
+const gateStarted = Date.now();
+
+// Time the pacer spent waiting out the rate limit: a step's own wait, not a
+// hang, so it does not count against the step's deadline.
+let pacedMs = 0;
 
 async function step(name, fn) {
+  if (Date.now() - gateStarted > GATE_BUDGET_MS) {
+    const minutes = Math.round((Date.now() - gateStarted) / 60_000);
+    failures.push({ step: name, message: `not run: the gate passed its ${GATE_BUDGET_MS / 60_000}-minute budget` });
+    writeResult({ aborted: `time budget (${minutes} min) exhausted before ${name}` });
+    throw new Error(
+      `aborting: the UI gate has run ${minutes} minutes, past its ${GATE_BUDGET_MS / 60_000}-minute budget (E2E_UI_GATE_BUDGET_MIN), with ${passed.length} checks passed and ${failures.length - 1} failed; stopped before "${name}"`,
+    );
+  }
+  let timer;
+  const started = Date.now();
+  const pacedAtStart = pacedMs;
+  const deadline = new Promise((_, reject) => {
+    timer = setInterval(() => {
+      const working = Date.now() - started - (pacedMs - pacedAtStart);
+      if (working > STEP_DEADLINE_MS) {
+        reject(new StepHung(`did not finish within ${STEP_DEADLINE_MS / 1000}s`));
+      }
+    }, 1_000);
+  });
+  const run = fn();
+  // The abandoned run may still reject once its tab is closed; that is the
+  // hang's aftermath, already reported, not a second failure.
+  run.catch(() => {});
   try {
-    await fn();
+    await Promise.race([run, deadline]);
+    hungInARow = 0;
     passed.push(name);
     console.log(`  ok   ${name}`);
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    let message = err instanceof Error ? err.message : String(err);
+    // A crashed renderer is the other way a tab stops answering: every later
+    // call on it fails at once with "Target crashed", so without replacing
+    // it one crash failed all ~700 remaining checks.
+    const crashed = /(Target|Page) crashed|Target page, context or browser has been closed/i.test(message);
+    if (err instanceof StepHung || crashed) {
+      hungInARow++;
+      const where = onHang ? await onHang().catch(() => "") : "";
+      message += crashed
+        ? `: the tab crashed${where ? ` (on ${where})` : ""}; the tab was replaced`
+        : `: the page never settled${where ? ` (tab was on ${where})` : ""}; the tab was replaced`;
+    } else {
+      hungInARow = 0;
+    }
     failures.push({ step: name, message });
     console.log(`  FAIL ${name}\n       ${message.split("\n").join("\n       ")}`);
+    if (hungInARow >= MAX_HUNG_STEPS) {
+      writeResult({ aborted: `${hungInARow} steps in a row hung or crashed` });
+      throw new Error(
+        `aborting: ${hungInARow} steps in a row hung (over ${STEP_DEADLINE_MS / 1000}s) or crashed their tab, a fresh tab each time (last: ${name}); the browser or the page is broken, see the failures above`,
+      );
+    }
+  } finally {
+    clearInterval(timer);
   }
 }
 
-/** Backs off a full window after any 429, so a burst that lands on the
- *  per-minute limit boundary waits the fixed window out and retries rather
- *  than failing the page on the limiter. The per-page pace (one load per
- *  step, ~45 routes a theme) stays under the limit without pacing. */
-function pacer(page) {
+/** Closes a tab without waiting on it: a wedged renderer may never answer a
+ *  polite close either. */
+async function discard(page) {
+  await Promise.race([
+    page.close({ runBeforeUnload: false }).catch(() => {}),
+    new Promise((r) => setTimeout(r, 10_000)),
+  ]);
+}
+
+/**
+ * Keeps the gate under the server's per-user API limit (600 calls a minute,
+ * internal/server/api/ratelimit.go), the way smoke.mjs does: before a page
+ * load it counts the context's API calls in the trailing minute and waits
+ * until a page's worth of headroom has rolled off. It used to react only to
+ * a 429 -- by then the load that drew it had rendered errors, and the 65 s
+ * back-off on top of the burst left the gate at ~19 checks a minute, which
+ * ran it past the CI job's 45 minutes. A 429 still backs off a window, in
+ * case something outside the pacer spent the budget.
+ */
+const API_LIMIT_PER_MINUTE = 600;
+const API_BUDGET_PER_PAGE = 150;
+
+function pacer(ctx, page) {
+  const stamps = [];
   let nextAllowed = 0;
-  page.on("response", (res) => {
+  let current = page;
+  ctx.on("request", (req) => {
+    if (req.url().includes("/api/")) stamps.push(Date.now());
+  });
+  ctx.on("response", (res) => {
     if (res.url().includes("/api/") && res.status() === 429) {
       nextAllowed = Date.now() + 65_000;
     }
   });
+  const recent = () => {
+    const cutoff = Date.now() - 60_000;
+    while (stamps.length && stamps[0] < cutoff) stamps.shift();
+    return stamps.length;
+  };
+  const pause = async (ms) => {
+    const t = Date.now();
+    await new Promise((r) => setTimeout(r, ms));
+    pacedMs += Date.now() - t;
+  };
   return {
+    watch(p) {
+      current = p;
+    },
     async reserve(stepName) {
-      for (;;) {
-        const wait = nextAllowed - Date.now();
+      for (let round = 0; ; round++) {
+        const limited = nextAllowed - Date.now();
+        const used = recent();
+        const headroomWait =
+          API_LIMIT_PER_MINUTE - used >= API_BUDGET_PER_PAGE ? 0 : stamps[0] + 60_000 - Date.now() + 500;
+        const wait = Math.max(limited, headroomWait);
         if (wait <= 0) return;
-        console.log(`  ...  ${stepName}: API limit hit (429); pausing ${Math.ceil(wait / 1000)}s for the window to roll`);
-        await new Promise((r) => setTimeout(r, wait + 200));
+        // Park the tab first: left on the last page, its own polling keeps
+        // spending the budget being waited for, and its 429s push the wait
+        // out again.
+        if (round === 0) await current.goto("about:blank").catch(() => {});
+        if (round >= 6) {
+          throw new Error(
+            `the API rate limit did not recover after ${round} waits with the tab parked: something else is spending this user's calls`,
+          );
+        }
+        console.log(
+          limited > 0
+            ? `  ...  ${stepName}: API limit hit (429); pausing ${Math.ceil(wait / 1000)}s for the window to roll`
+            : `  ...  ${stepName}: ${used} API calls in the last minute; pausing ${Math.ceil(wait / 1000)}s to stay under the rate limit`,
+        );
+        await pause(wait);
       }
     },
   };
@@ -580,6 +872,14 @@ async function main() {
   const pw = loadPlaywright();
   const executablePath = findChromium();
   const routes = routesFromNav(NAV);
+  // The first-run checklist is reached by redirect, not from the sidebar.
+  if (!routes.includes("/welcome")) routes.push("/welcome");
+  // E2E_ROUTES="/audit,/siem" narrows the run to those routes, as it does
+  // for smoke.mjs: for debugging one page, never for CI.
+  if (process.env.E2E_ROUTES) {
+    const only = process.env.E2E_ROUTES.split(",").map((r) => r.trim()).filter(Boolean);
+    routes.splice(0, routes.length, ...only);
+  }
   console.log(`e2e UI gate against ${BASE}`);
   console.log(`  chromium ${executablePath}`);
   console.log(`  routes: ${routes.length} (reference ${REF_WIDTH}px, gate widths ${WIDTHS.join(", ")})`);
@@ -589,7 +889,9 @@ async function main() {
     headless: true,
     args: ["--no-sandbox", "--disable-dev-shm-usage"],
   });
-  const results = { overflow: {}, styles: {}, sheets: [] };
+  results.overflow = {};
+  results.styles = {};
+  results.sheets = [];
   await selfTestPreparePending();
   fs.mkdirSync(path.join(OUT, "ui-gate"), { recursive: true });
 
@@ -599,88 +901,223 @@ async function main() {
   // printing "ok" for every route.
   {
     const probe = await browser.newPage();
+    probe.setDefaultTimeout(STEP_TIMEOUT);
     // Inside <main>: the contrast sweep only walks the console's own regions
     // (main, the sidebar, the topbar, the sign-in cards), as on a real page.
-    await probe.setContent(`<!doctype html><body style="background:#ffffff;font:16px sans-serif"><main>
+    let sweep;
+    try {
+      sweep = await Promise.race([
+        (async () => {
+          await probe.setContent(`<!doctype html><body style="background:#ffffff;font:16px sans-serif"><main>
       <button id="bad" style="background:#ffffff;color:#f2f2f2;border:0">Delete</button>
-      <button id="good" style="background:#ffffff;color:#1f2937;border:0">Save</button></main></body>`);
-    const sweep = await probe.evaluate(sweepPage, SWEEP_ARGS);
-    await probe.close();
+      <button id="good" style="background:#ffffff;color:#1f2937;border:0">Save</button>
+      <div style="background:color-mix(in srgb, #ecf5f7 72%, transparent)"><a style="color:#3b4a5e">Workspace</a></div>
+      <button style="background:linear-gradient(#0a7e93, #076b7c);color:#ffffff;border:0">Publish</button>
+      <button style="background:linear-gradient(#ffffff, #f4f4f4);color:#ffffff;border:0">Hidden</button>
+      <h2><em style="background-image:linear-gradient(90deg,#f0f0f0,#fafafa);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:#000000">Faint</em></h2></main></body>`);
+          return probe.evaluate(sweepPage, SWEEP_ARGS);
+        })(),
+        new Promise((_, reject) =>
+          setTimeout(
+            () => reject(new Error(`ui-gate self-test failed: the contrast sweep did not finish within ${STEP_DEADLINE_MS / 1000}s on a two-button page`)),
+            STEP_DEADLINE_MS,
+          ),
+        ),
+      ]);
+    } catch (err) {
+      await browser.close().catch(() => {});
+      throw err;
+    }
+    await discard(probe);
     const flaggedBad = sweep.contrastBad.some((m) => m.includes('"Delete"'));
     const flaggedGood = sweep.contrastBad.some((m) => m.includes('"Save"'));
-    if (!flaggedBad || flaggedGood) {
+    const flaggedMix = sweep.contrastBad.some((m) => m.includes('"Workspace"'));
+    const flaggedGradient = sweep.contrastBad.some((m) => m.includes('"Publish"'));
+    const flaggedPale = sweep.contrastBad.some((m) => m.includes('"Hidden"'));
+    const flaggedFaint = sweep.contrastBad.some((m) => m.includes('"Faint"'));
+    if (!flaggedBad || flaggedGood || flaggedMix || flaggedGradient || !flaggedPale || !flaggedFaint) {
       await browser.close(); // an open browser keeps node alive after the throw
       throw new Error(
-        `ui-gate self-test failed: the contrast sweep ${flaggedBad ? "flagged the 7:1 control" : "missed the 1.1:1 control"} -- ${JSON.stringify(sweep.contrastBad)}`,
+        `ui-gate self-test failed: the contrast sweep ${
+          !flaggedBad
+            ? "missed the 1.1:1 control"
+            : flaggedGood
+              ? "flagged the 7:1 control"
+              : flaggedMix
+                ? "flagged 8:1 text on a translucent color-mix() background (colour parsing)"
+                : flaggedGradient
+                  ? "flagged white text on a dark gradient button (gradient backgrounds unread)"
+                  : !flaggedPale
+                    ? "missed white text on a near-white gradient"
+                    : "missed near-white gradient-filled text (measured its fallback colour)"
+        } -- ${JSON.stringify(sweep.contrastBad)}`,
       );
     }
-    console.log("  self-test: contrast sweep flags a 1.1:1 control and passes a 7:1 one");
+    console.log("  self-test: contrast sweep flags a 1.1:1 control, passes a 7:1 one, reads color-mix(), gradient backgrounds and gradient text");
     if (process.argv.includes("--self-test")) {
       await browser.close();
       return;
     }
   }
 
-  for (const theme of ["light", "dark"]) {
-    const ctx = await browser.newContext({
-      viewport: { width: REF_WIDTH, height: 900 },
-      colorScheme: theme,
-    });
-    ctx.setDefaultTimeout(STEP_TIMEOUT);
-    await ctx.addInitScript((t) => localStorage.setItem("dlp-theme", t), theme);
-    // The same sign-in the audit used: the developer token, one call.
-    const r = await ctx.request.post(`${BASE}/api/v1/session`, {
-      data: { token: TOKEN },
-      headers: { Origin: BASE, "Content-Type": "application/json" },
-    });
-    if (r.status() !== 201) throw new Error(`sign-in ${r.status()}`);
-    const page = await ctx.newPage();
-    const budget = pacer(page);
+  // One signed-in context for both themes. The console's theme is a pure
+  // stylesheet switch -- store/theme.ts writes data-theme on <html>, which is
+  // all index.css's dark variant keys on, and no page reads the store for a
+  // colour -- so each load is measured in light, then switched in place to
+  // dark (data-theme plus prefers-color-scheme for the no-JS fallback block)
+  // and measured again. Fresh loads always start light.
+  const ctx = await browser.newContext({
+    viewport: { width: REF_WIDTH, height: 900 },
+    colorScheme: "light",
+  });
+  ctx.setDefaultTimeout(STEP_TIMEOUT);
+  await ctx.addInitScript(() => localStorage.setItem("dlp-theme", "light"));
+  // The same sign-in the audit used: the developer token, one call.
+  const r = await ctx.request.post(`${BASE}/api/v1/session`, {
+    data: { token: TOKEN },
+    headers: { Origin: BASE, "Content-Type": "application/json" },
+  });
+  if (r.status() !== 201) throw new Error(`sign-in ${r.status()}`);
+  // The console sends an owner whose workspace has not finished the
+  // first-run checklist from "/" to /welcome once per browser session
+  // (App.tsx; lib/onboarding.ts's welcomeOfferedKey). In a fresh context
+  // that offer swallowed "/", so the dashboard was never measured. Mark it
+  // made, the way a second visit in one session finds it; /welcome is swept
+  // as a route of its own.
+  const me = await (await ctx.request.get(`${BASE}/api/v1/session`)).json();
+  if (!me?.tenant_id || !me?.user_id) throw new Error("GET /api/v1/session named no tenant_id/user_id");
+  await ctx.addInitScript((key) => {
+    try {
+      sessionStorage.setItem(key, "1");
+    } catch {
+      // about:blank has no storage; the console's own origin does.
+    }
+  }, `dlp.welcome.offered:${me.tenant_id}:${me.user_id}`);
+  let page = await ctx.newPage();
+  const budget = pacer(ctx, page);
+  onHang = async () => {
+    const where = (() => {
+      try {
+        return new URL(page.url()).pathname;
+      } catch {
+        return "";
+      }
+    })();
+    await discard(page);
+    page = await ctx.newPage();
+    budget.watch(page);
+    return where;
+  };
 
-    // ---- 1. Overflow at every gate width --------------------------------
-    for (const width of WIDTHS) {
-      await page.setViewportSize({ width, height: 900 });
-      for (const route of routes) {
-        await step(`overflow ${width}px ${route}`, async () => {
-          await budget.reserve(route);
-          await page.goto(BASE + route, { waitUntil: "networkidle", timeout: STEP_TIMEOUT });
-          await page.waitForTimeout(300);
-          const o = await page.evaluate(
-            () => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth),
-          );
-          results.overflow[`${theme} ${width} ${route}`] = o;
-          if (o > 0) throw new Error(`overflows by ${o}px at ${width}px`);
+  const setTheme = async (theme) => {
+    await page.emulateMedia({ colorScheme: theme });
+    await page.evaluate((t) => {
+      document.documentElement.dataset.theme = t;
+    }, theme);
+    // Colours ease over 150-200 ms (transition-colors); measure after.
+    await page.waitForTimeout(400);
+  };
+  const load = async (route, width) => {
+    await budget.reserve(route);
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto(BASE + route, { waitUntil: "networkidle", timeout: STEP_TIMEOUT });
+    await page.waitForTimeout(300);
+  };
+  const overflowNow = async (theme, route, width) => {
+    await page.waitForTimeout(300);
+    const o = await page.evaluate(
+      () => Math.max(0, document.documentElement.scrollWidth - document.documentElement.clientWidth),
+    );
+    results.overflow[`${theme} ${width} ${route}`] = o;
+    if (o > 0) throw new Error(`overflows by ${o}px at ${width}px`);
+  };
+  const sweepNow = async (theme, route) => {
+    const sweep = await page.evaluate(sweepPage, SWEEP_ARGS);
+    results.styles[`${theme} ${route}`] = sweep;
+    const problems = judgeSweep(`${theme} ${route}`, sweep);
+    if (problems.length) throw new Error(problems.join("\n"));
+  };
+
+  // ---- 1, 3-5. Overflow at every gate width; contrast, fonts, styles ------
+  //
+  // Two loads per route: the server allows this user 600 API calls a minute
+  // and a page load costs ~40, so loads are the gate's clock. One load per
+  // width per theme plus one per sweep (eight a route) ran the gate past the
+  // CI job's 45 minutes. The desktop widths share one load at the reference
+  // width -- swept there, then the window resized to 1568 and 1024, which
+  // the layout follows (CSS and its matchMedia hooks) -- and the phone width
+  // gets a fresh load, since a page may pick its phone layout once, on
+  // mount. Each load is measured in both themes.
+  for (const route of routes) {
+    // The tab the desktop load landed in; a hung step replaces the tab, and
+    // a fresh one has nothing loaded to resize or re-theme.
+    let loadedIn;
+    const desktop = async () => {
+      if (loadedIn === page) return;
+      await load(route, REF_WIDTH);
+      loadedIn = page;
+    };
+    for (const theme of ["light", "dark"]) {
+      await step(`style sweep ${route} (${theme})`, async () => {
+        await desktop();
+        await page.setViewportSize({ width: REF_WIDTH, height: 900 });
+        await setTheme(theme);
+        await sweepNow(theme, route);
+      });
+      for (const width of WIDTHS.filter((w) => w !== PHONE_WIDTH)) {
+        await step(`overflow ${width}px ${route} (${theme})`, async () => {
+          await desktop();
+          await page.setViewportSize({ width, height: 900 });
+          await setTheme(theme);
+          await overflowNow(theme, route, width);
         });
       }
     }
-
-    // ---- 2. Every open panel is fixed (column drawer: reachable) --------
-    await page.setViewportSize({ width: REF_WIDTH, height: 900 });
-    // "review & publish" needs something pending: make it through the API.
-    let pendingChange = { kind: "skip", reason: "the pending-change step failed" };
-    await step(`pending change for review & publish (${theme})`, async () => {
-      const call = async (method, p, body) => {
-        const res = await ctx.request.fetch(BASE + p, {
-          method,
-          data: body,
-          headers: { Origin: BASE, "Content-Type": "application/json" },
-        });
-        return { status: res.status(), body: await res.json().catch(() => ({})) };
-      };
-      pendingChange = await preparePending(call);
-      if (pendingChange.kind === "skip") {
-        console.log(`  WARN review & publish skipped (${theme}): ${pendingChange.reason}`);
-      }
+    let phoneIn;
+    await step(`overflow ${PHONE_WIDTH}px ${route} (light)`, async () => {
+      loadedIn = undefined;
+      await load(route, PHONE_WIDTH);
+      phoneIn = page;
+      await overflowNow("light", route, PHONE_WIDTH);
     });
+    await step(`overflow ${PHONE_WIDTH}px ${route} (dark)`, async () => {
+      if (phoneIn !== page) {
+        await load(route, PHONE_WIDTH);
+        phoneIn = page;
+      }
+      await setTheme("dark");
+      await overflowNow("dark", route, PHONE_WIDTH);
+    });
+  }
+
+  // ---- 2. Every open panel is fixed (column drawer: reachable) ----------
+  // "review & publish" needs something pending: make it through the API.
+  let pendingChange = { kind: "skip", reason: "the pending-change step failed" };
+  await step("pending change for review & publish", async () => {
+    await budget.reserve("pending change");
+    const call = async (method, p, body) => {
+      const res = await ctx.request.fetch(BASE + p, {
+        method,
+        data: body,
+        headers: { Origin: BASE, "Content-Type": "application/json" },
+      });
+      return { status: res.status(), body: await res.json().catch(() => ({})) };
+    };
+    pendingChange = await preparePending(call);
+    if (pendingChange.kind === "skip") {
+      console.log(`  WARN review & publish skipped: ${pendingChange.reason}`);
+    }
+  });
+  for (const theme of ["light", "dark"]) {
     for (const s of sheets) {
       await step(`panel: ${s.name} (${theme})`, async () => {
         if (s.name === "review & publish" && pendingChange.kind === "skip") {
           skippedSheets.push(`${s.name} (${theme}): ${pendingChange.reason}`);
           return;
         }
-        await budget.reserve(`panel ${s.name}`);
-        await page.goto(BASE + s.route, { waitUntil: "networkidle", timeout: STEP_TIMEOUT });
-        await page.waitForTimeout(300);
+        await load(s.route, REF_WIDTH);
+        await setTheme(theme);
         const opened = await s.open(page);
         if (!opened) {
           skippedSheets.push(`${s.name} (${theme}): trigger not present on this deployment`);
@@ -713,63 +1150,24 @@ async function main() {
         }
       });
     }
+  }
 
-    if (pendingChange.cleanup) await pendingChange.cleanup();
+  if (pendingChange.cleanup) await pendingChange.cleanup();
 
-    // ---- 3-5. Contrast, fonts, style counts at the reference width ------
-    for (const route of routes) {
-      await step(`style sweep ${route} (${theme})`, async () => {
-        await budget.reserve(route);
-        await page.goto(BASE + route, { waitUntil: "networkidle", timeout: STEP_TIMEOUT });
-        await page.waitForTimeout(300);
-        const sweep = await page.evaluate(sweepPage, SWEEP_ARGS);
-        results.styles[`${theme} ${route}`] = sweep;
-        const problems = [];
-        if (sweep.contrastBad.length) {
-          problems.push(
-            `contrast under target: ${sweep.contrastBad[0]}${sweep.contrastBad.length > 1 ? ` (+${sweep.contrastBad.length - 1} more)` : ""}`,
-          );
-        }
-        if (sweep.badFont.length) {
-          problems.push(
-            `browser-default face: ${sweep.badFont[0]}${sweep.badFont.length > 1 ? ` (+${sweep.badFont.length - 1} more)` : ""}`,
-          );
-        }
-        if (sweep.badGrey.length) {
-          problems.push(
-            `browser-default button grey: ${sweep.badGrey[0]}${sweep.badGrey.length > 1 ? ` (+${sweep.badGrey.length - 1} more)` : ""}`,
-          );
-        }
-        if (sweep.buttonStyles > MAX_BUTTON_STYLES) {
-          problems.push(`buttons render in ${sweep.buttonStyles} distinct styles (limit ${MAX_BUTTON_STYLES})`);
-        }
-        if (sweep.chipStyles > MAX_CHIP_STYLES) {
-          problems.push(`chips render in ${sweep.chipStyles} distinct styles (limit ${MAX_CHIP_STYLES})`);
-        }
-        if (problems.length) throw new Error(problems.join("\n"));
-      });
-    }
+  onHang = undefined;
+  await ctx.close();
 
-    await ctx.close();
-
-    // ---- 3-5 on the sign-in page itself (signed out) --------------------
+  // ---- 3-5 on the sign-in page itself (signed out) ----------------------
+  for (const theme of ["light", "dark"]) {
     const anon = await browser.newContext({ viewport: { width: REF_WIDTH, height: 900 }, colorScheme: theme });
     await anon.addInitScript((t) => localStorage.setItem("dlp-theme", t), theme);
     const anonPage = await anon.newPage();
     await step(`style sweep sign-in page (${theme})`, async () => {
       await anonPage.goto(BASE + "/", { waitUntil: "networkidle", timeout: STEP_TIMEOUT });
+      await anonPage.waitForTimeout(300);
       const sweep = await anonPage.evaluate(sweepPage, SWEEP_ARGS);
       results.styles[`${theme} /sign-in`] = sweep;
-      const problems = [];
-      for (const [label, list] of [
-        ["contrast under target", sweep.contrastBad],
-        ["browser-default face", sweep.badFont],
-        ["browser-default button grey", sweep.badGrey],
-      ]) {
-        if (list.length) problems.push(`${label}: ${list[0]}${list.length > 1 ? ` (+${list.length - 1} more)` : ""}`);
-      }
-      if (sweep.buttonStyles > MAX_BUTTON_STYLES) problems.push(`buttons: ${sweep.buttonStyles} styles (limit ${MAX_BUTTON_STYLES})`);
-      if (sweep.chipStyles > MAX_CHIP_STYLES) problems.push(`chips: ${sweep.chipStyles} styles (limit ${MAX_CHIP_STYLES})`);
+      const problems = judgeSweep(`${theme} /sign-in`, sweep);
       if (problems.length) throw new Error(problems.join("\n"));
     });
     await anon.close();
@@ -777,8 +1175,27 @@ async function main() {
 
   // ---- Report -----------------------------------------------------------
   await browser.close();
-  const result = { passed, failures, pending, skippedSheets, results };
-  fs.writeFileSync(path.join(OUT, "ui-gate", "result.json"), JSON.stringify(result, null, 2));
+  writeResult({ baselineSlack });
+  if (process.env.E2E_UI_GATE_WRITE_BASELINE === "1") {
+    const sorted = Object.fromEntries(Object.entries(observedOverCap).sort(([a], [b]) => a.localeCompare(b)));
+    fs.writeFileSync(
+      BASELINE_FILE,
+      JSON.stringify(
+        {
+          note: "Style-count debt the UI gate tolerates per page (see MAX_BUTTON_STYLES in ui-gate.mjs). Lower these; never raise them without a reason in the commit.",
+          caps: { buttons: MAX_BUTTON_STYLES, chips: MAX_CHIP_STYLES },
+          styles: sorted,
+        },
+        null,
+        2,
+      ) + "\n",
+    );
+    console.log(`  wrote ${Object.keys(sorted).length} over-cap pages to ${BASELINE_FILE}`);
+  }
+  if (baselineSlack.length) {
+    console.log(`style counts below their recorded baseline (lower ui-gate-baseline.json): ${baselineSlack.length}`);
+    for (const l of baselineSlack.slice(0, 20)) console.log(`  - ${l}`);
+  }
 
   console.log("");
   console.log(

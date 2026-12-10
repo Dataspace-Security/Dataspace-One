@@ -406,6 +406,17 @@ async function main() {
     await field.fill(TOKEN);
     await page.getByRole("button", { name: "Sign in with a token" }).click();
     await page.locator("nav.sidebar").waitFor();
+    // An owner whose workspace has not finished the first-run checklist (the
+    // seeded tenant has not) is sent from "/" to /welcome once per browser
+    // session (App.tsx, lib/onboarding.ts's shouldOfferWelcome). Wait for
+    // that offer here, so it is asserted and so the route sweep's "/" lands
+    // on the dashboard rather than racing the redirect.
+    try {
+      await page.waitForURL((u) => u.pathname === "/welcome");
+    } catch {
+      throw new Error(`signing in landed on ${new URL(page.url()).pathname}, not the first-run /welcome offer`);
+    }
+    await page.locator("main h1").first().waitFor({ state: "visible" });
     const me = await apiGet("/api/v1/session");
     if (me.role !== "owner") throw new Error(`signed in as ${me.email} (${me.role}), expected the owner`);
     // The unauthenticated /api/v1/session probe on first load is the one 401
@@ -422,8 +433,13 @@ async function main() {
         await budget.reserve(route);
         watcher.reset();
         await page.goto(route, { waitUntil: "networkidle" });
-        // A redirect to "/" means the route is not registered in App.tsx.
         const landed = new URL(page.url()).pathname;
+        // The once-a-session welcome offer was made at sign-in; "/" sending
+        // the owner there again is the bounce the session marker prevents.
+        if (route === "/" && landed === "/welcome") {
+          throw new Error("/ sent the owner to /welcome again: the once-per-session welcome offer repeated");
+        }
+        // A redirect to "/" means the route is not registered in App.tsx.
         if (landed !== route && !(route === "/" && landed === "/")) {
           throw new Error(`navigated to ${route} but landed on ${landed}: no <Route> for it?`);
         }
@@ -474,9 +490,13 @@ async function main() {
     await page.goto("/events", { waitUntil: "networkidle" });
     await page.locator(".events-table tbody tr").first().waitFor();
     const fit = await page.evaluate(() => {
-      const wrap = document.querySelector(".table-wrap");
+      // The card is the table's own container (the Events redesign dropped
+      // the shared .table-wrap for a rounded card that clips), and the
+      // unfolded detail row is .event-detail.
+      const wrap = document.querySelector(".events-table")?.parentElement;
+      if (!wrap) return { missing: true };
       const heads = [...wrap.querySelectorAll("thead th")];
-      const rows = [...wrap.querySelectorAll("tbody tr:not(.event-why)")];
+      const rows = [...wrap.querySelectorAll("tbody tr:not(.event-detail)")];
       return {
         card: wrap.clientWidth,
         table: wrap.scrollWidth,
@@ -486,6 +506,7 @@ async function main() {
         tallestRow: Math.max(...rows.map((r) => Math.round(r.getBoundingClientRect().height))),
       };
     });
+    if (fit.missing) throw new Error("no .events-table on /events: the layout check has nothing to measure");
     if (fit.table > fit.card + 1 || fit.lastColumnRight > fit.cardRight + 1) {
       throw new Error(
         `the events table (${fit.table}px) does not fit its card (${fit.card}px): ${fit.lastColumn} ends at ${fit.lastColumnRight}px, the card at ${fit.cardRight}px`,
@@ -504,25 +525,34 @@ async function main() {
     if (!queue.length) throw new Error("no open incidents to resolve; did the seed run?");
     const target = queue[0];
 
+    // An incident opens on its own page (/incidents/:id) since the queue
+    // redesign: the row's title is the link, the note box sits under the
+    // timeline, and Resolve… asks for the resolution in a dialog.
     await open("/incidents");
-    const row = page.locator("tbody tr").first();
+    const row = page.locator(`tbody tr[data-incident-row="${target.id}"]`);
     await row.waitFor();
-    await row.getByRole("button", { name: "View" }).click();
-    const aside = page.locator("aside.triage-aside");
-    await aside.waitFor();
-    const shownID = (await aside.locator(".triage-aside-topline .mono").textContent()) ?? "";
-    if (!shownID.startsWith(target.id.slice(0, 12))) {
-      throw new Error(`panel opened ${shownID.trim()}, expected incident ${target.id}`);
+    await row.locator('a[href^="/incidents/"]').first().click();
+    const detailPath = `/incidents/${target.id}`;
+    try {
+      await page.waitForURL((u) => u.pathname === detailPath);
+    } catch {
+      throw new Error(`opening incident ${target.id} from the queue landed on ${new URL(page.url()).pathname}, not ${detailPath}`);
     }
+    await page.locator("main h1").first().waitFor({ state: "visible" });
 
     const note = `E2E: reviewed with the branch manager at ${new Date().toISOString()}`;
-    await aside.locator('input[id^="note-"]').fill(note);
-    await aside.locator("form.inline-form").getByRole("button", { name: "Add" }).click();
-    await aside.locator(".note-body", { hasText: "E2E: reviewed" }).waitFor();
+    const box = page.locator(`[id="note-${target.id}"]`);
+    await box.fill(note);
+    await box.locator("xpath=ancestor::form[1]").getByRole("button", { name: "Add note" }).click();
+    // The timeline is reloaded after the write and shows the note's body.
+    await page.locator("main").getByText(note).first().waitFor();
 
-    await aside.getByRole("button", { name: "Resolve…" }).click();
-    await aside.getByRole("button", { name: "True positive" }).click();
-    await aside.getByText("Closed as true positive").waitFor();
+    await page.locator("main").getByRole("button", { name: "Resolve…" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("radio", { name: "True positive" }).check();
+    await dialog.getByRole("button", { name: "Resolve incident" }).click();
+    await dialog.waitFor({ state: "detached" });
+    await page.locator("main").getByText("Resolved · true positive").first().waitFor();
 
     const after = (await apiGet("/api/v1/incidents", "incidents")).find((i) => i.id === target.id);
     if (!after || after.status !== "resolved" || after.resolution !== "true_positive") {
@@ -546,11 +576,17 @@ async function main() {
     // then pick Retire…, which reveals the inline reason row.
     await row.getByRole("button", { name: `Actions for ${retireHost}` }).click();
     await page.getByRole("menuitem", { name: "Retire…" }).click();
-    const confirm = page.locator("form.confirm-inline");
+    // The reason row (ui.tsx's ConfirmReason) is a form titled for the
+    // device; it lost its .confirm-inline class in the shadcn rebuild.
+    const confirm = page.locator("main form", { hasText: `Retire ${retireHost}?` });
     await confirm.waitFor();
     await confirm.getByLabel("Reason").fill(reason);
-    await confirm.locator('button[type="submit"]').click();
-    await page.locator("tbody tr", { hasText: retireHost }).first().getByText("retired").waitFor();
+    await confirm.getByRole("button", { name: "Retire", exact: true }).click();
+    await page.locator("main").getByText(`${retireHost} retired.`).waitFor();
+    // A retired machine keeps its row but drops to the end of the fleet's
+    // order, past the first page: find it the way a person would, by name.
+    await page.goto(`/devices?q=${encodeURIComponent(retireHost)}`, { waitUntil: "networkidle" });
+    await page.locator("tbody tr", { hasText: retireHost }).first().getByText(`retired`, { exact: false }).first().waitFor();
 
     const devices = await apiGet("/api/v1/devices", "devices");
     const device = devices.find((d) => d.Hostname === retireHost);
@@ -571,7 +607,9 @@ async function main() {
     const audited = entries.find((e) => e.detail?.reason === reason);
     if (!audited) throw new Error(`no device.retire audit entry carries the reason; ${entries.length} device.retire entries exist`);
     await open("/audit");
-    const entry = page.locator("tbody tr", { hasText: "device.retire" }).filter({ hasText: reason });
+    // The log names actions in words ("Retired a device") since the
+    // friendly-labels pass, with the reason quoted beside it.
+    const entry = page.locator("tbody tr", { hasText: "Retired a device" }).filter({ hasText: reason });
     await entry.first().waitFor();
     const text = (await entry.first().textContent()) ?? "";
     if (!text.includes("samiran@acme.in")) throw new Error(`audit row does not name the actor: ${text.trim()}`);
@@ -584,7 +622,8 @@ async function main() {
     await budget.reserve("service account flow");
     watcher.reset();
     const email = `e2e-ci-${Date.now()}@service.internal`;
-    await open("/settings");
+    // Service accounts live on Developers, beside the API keys.
+    await open("/developers");
     await page.locator("#sa-email").fill(email);
     await page.locator("#sa-name").fill("E2E pipeline");
     await page.locator("#sa-role").selectOption("analyst");
