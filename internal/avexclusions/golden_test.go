@@ -126,3 +126,44 @@ func TestEveryVendorHasEntriesForEveryOS(t *testing.T) {
 		t.Fatal("an unknown OS has a list")
 	}
 }
+
+// Trend Micro on Windows: every folder, every program as a file exclusion and
+// as a trusted program, and a note about the download no exclusion reaches.
+func TestTrendMicroWindows(t *testing.T) {
+	w, _ := For(Windows)
+	var tm Vendor
+	for _, v := range w.Vendors {
+		if v.ID == "trendmicro" {
+			tm = v
+		}
+	}
+	count := map[string]int{}
+	for _, e := range tm.Entries {
+		count[e.Kind]++
+	}
+	progs := 0
+	for _, b := range w.Binaries {
+		if !strings.HasSuffix(b.Path, ".sys") {
+			progs++
+		}
+	}
+	if count["scan_exclusion_directory"] != len(w.Folders) || count["scan_exclusion_file"] != progs || count["trusted_program"] != progs {
+		t.Fatalf("Trend Micro entries %v for %d folders and %d programs", count, len(w.Folders), progs)
+	}
+	for _, want := range []string{"Worry-Free", "Antivirus+"} {
+		if !strings.Contains(tm.Name, want) || !strings.Contains(tm.Where, want) {
+			t.Errorf("Trend Micro on Windows does not name %s", want)
+		}
+	}
+	if !strings.Contains(tm.Notes, "DSSOneSetup.exe") {
+		t.Error("the Trend Micro note does not mention the downloaded setup")
+	}
+	m, _ := For(MacOS)
+	for _, v := range m.Vendors {
+		for _, e := range v.Entries {
+			if e.Kind == "scan_exclusion_file" {
+				t.Errorf("macOS Trend Micro has Windows-only file exclusions: %s", e.Value)
+			}
+		}
+	}
+}

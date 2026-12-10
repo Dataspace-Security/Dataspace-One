@@ -18,9 +18,15 @@ if [[ ! -f "$MSI" ]]; then
 fi
 payload=cmd/dssone-setup/payload/DataspaceOneAgent.msi
 cp "$MSI" "$payload"
-trap 'rm -f "$payload"' EXIT
+trap 'rm -f "$payload"; scripts/winres.sh --clean dssone-setup' EXIT
+# Version information, the manifest (which asks for administrator rights) and
+# the icon: an unsigned installer with none of them is what antivirus
+# heuristics flag.
+scripts/winres.sh dssone-setup "$VERSION"
 mkdir -p "$OUT"
+# -s -w stay: no vendor documents a stripped Go binary as a detection reason,
+# and the release builds strip every binary the same way (build-release.sh).
 CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -buildvcs=false \
     -ldflags "-s -w -buildid= -H windowsgui -X main.version=$VERSION" \
     -o "$OUT/DSSOneSetup-x64.exe" ./cmd/dssone-setup
-echo "build-setup-exe: wrote $OUT/DSSOneSetup-x64.exe (unsigned; sign it before publishing)"
+echo "build-setup-exe: wrote $OUT/DSSOneSetup-x64.exe (unsigned; sign it before publishing: scripts/sign-windows.sh)"

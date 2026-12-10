@@ -14,7 +14,9 @@
 #   the agent is an unsigned executable and SmartScreen will say so.
 #
 #   The packaged installers (the installers-* jobs below) are signed when, and
-#   only when, their secrets exist: WINDOWS_SIGNING_CERT for the MSI, the
+#   only when, their secrets exist: WINDOWS_SIGNING_CERT (or a cloud signer
+#   named by the SIGNING_MODE variable) for the MSI, the programs it packs and
+#   DSSOneSetup-x64.exe, the
 #   APPLE_DEVELOPER_ID_* and APPLE_NOTARY_* secrets for the .pkg, LINUX_GPG_KEY
 #   for the .rpm and the apt/yum metadata (docs/deploy/installer-signing.md).
 #   Without them they are published unsigned and installers.json says so. The
@@ -348,6 +350,19 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq wixl msitools osslsigncode >/dev/null
+      # Authenticode for the programs the MSI packs, before it packs them,
+      # when a signer is configured. This job's dist/ is its own copy: the
+      # raw binaries the release job publishes stay unsigned, so SHA256SUMS
+      # still rebuilds byte for byte.
+      - name: Sign the MSI's programs
+        env:
+          SIGNING_MODE: ${{ vars.SIGNING_MODE }}
+          WINDOWS_SIGNING_CERT: ${{ secrets.WINDOWS_SIGNING_CERT }}
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+        run: |
+          scripts/sign-windows.sh dist/dssone-agent-windows-amd64.exe \
+            dist/dssone-browser-host-windows-amd64.exe dist/dssone-session-windows-amd64.exe
       # build-msi.sh checks the package's tables after wixl.
       - name: MSI
         run: |
@@ -356,15 +371,16 @@ jobs:
           cp dist/msi/DataspaceOneAgent.msi dist/installers/DataspaceOneAgent-x64.msi
       - name: Sign the MSI
         env:
+          SIGNING_MODE: ${{ vars.SIGNING_MODE }}
           WINDOWS_SIGNING_CERT: ${{ secrets.WINDOWS_SIGNING_CERT }}
           WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
           WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
         run: |
-          scripts/sign-msi.sh dist/installers/DataspaceOneAgent-x64.msi
+          scripts/sign-windows.sh dist/installers/DataspaceOneAgent-x64.msi
           # The double-click installer people download embeds the signed MSI,
           # and is signed itself; the server's code stamp keeps that valid.
           MSI=dist/installers/DataspaceOneAgent-x64.msi OUT=dist/installers VERSION="$VERSION" scripts/build-setup-exe.sh
-          scripts/sign-msi.sh dist/installers/DSSOneSetup-x64.exe
+          scripts/sign-windows.sh dist/installers/DSSOneSetup-x64.exe
       - uses: actions/upload-artifact@v4
         with:
           name: installers-windows

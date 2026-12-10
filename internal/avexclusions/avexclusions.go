@@ -37,7 +37,7 @@ import (
 // Version is the list's revision. Raise it whenever the content changes, so
 // an administrator comparing a copy they applied can tell it is out of date;
 // the golden test fails until it is raised with the content.
-const Version = 2
+const Version = 3
 
 // OS names, as Go spells them (and as the agent reports).
 const (
@@ -354,12 +354,29 @@ func vendors(l List) []Vendor {
 	}
 	out = append(out, so)
 
-	// Trend Micro.
+	// Trend Micro. On Windows the same exclusions also go into Worry-Free
+	// Business Security and the home products (Antivirus+), and the note
+	// covers the download itself, which no exclusion here reaches.
 	tm := Vendor{ID: "trendmicro", Name: "Trend Micro Apex One / Vision One Endpoint Security",
 		Where: "Policy > Real-time scan settings > Scan exclusion (directories and files), and Behavior monitoring > Trusted programs.",
 		Notes: "Trusted programs take the full path of each executable."}
+	if os == Windows {
+		tm.Name = "Trend Micro Apex One / Vision One Endpoint Security / Worry-Free Business Security / Trend Micro Antivirus+"
+		tm.Where = "Apex One and Vision One: the agents' policy > Real-time scan settings > Scan exclusion (directories, then files), and Trusted programs. " +
+			"Worry-Free Business Security: Devices > the group > Configure policy > Antivirus/Anti-spyware > Exclusions (directories, then files), and Behavior monitoring > Approved programs. " +
+			"Trend Micro Antivirus+ on one PC: Settings > Exception lists > Files/Folders (the folders and the programs)."
+		tm.Notes = "Folder and file exclusions take full paths; trusted (approved) programs take the full path of each executable, so their own file activity is not scanned or blocked. " +
+			"These cover the installed agent, not the download: Trend Micro's machine-learning scan can flag the setup a person downloads (DSSOneSetup.exe, or DSSOneSetup-x64.exe) before it runs. " +
+			"Each download carries your workspace's code, so its hash differs from one workspace to another: deploy DataspaceOneAgent-x64.msi through Intune, Configuration Manager or Group Policy instead (one file for every device), " +
+			"or allow the hash of the setup you downloaded, and report the detection to Trend Micro as a false positive."
+	}
 	for _, f := range folders {
 		tm.Entries = append(tm.Entries, VendorEntry{"scan_exclusion_directory", f})
+	}
+	if os == Windows {
+		for _, b := range progs {
+			tm.Entries = append(tm.Entries, VendorEntry{"scan_exclusion_file", b})
+		}
 	}
 	for _, b := range progs {
 		tm.Entries = append(tm.Entries, VendorEntry{"trusted_program", b})

@@ -74,6 +74,13 @@ jobs:
           version="0.2.${GITHUB_RUN_NUMBER}"
           ldflags="-s -w -buildid= -X main.version=${version} -X main.commit=${GITHUB_SHA}"
           mkdir -p stage
+          # Version information, manifest and icon for every Windows program
+          # built below (cmd/<name>/rsrc_windows_<arch>.syso, Windows builds
+          # only): an unsigned executable without them is what antivirus
+          # heuristics flag.
+          for c in dssone-agent dssone-browser-host dssone-session; do
+            bash scripts/winres.sh "$c" "$version"
+          done
           for arch in amd64 arm64; do
             GOOS=linux GOARCH=$arch go build -trimpath -ldflags "$ldflags" \
               -o "stage/dssone-server-linux-$arch" ./cmd/dssone-server
@@ -114,6 +121,30 @@ jobs:
           GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$ldflags -H windowsgui" \
             -o stage/msi-input/dssone-session-windows-amd64.exe ./cmd/dssone-session
 
+      # Authenticode for the agent's own programs, before the MSI packs them,
+      # only when a signer is configured (WINDOWS_SIGNING_CERT, or a cloud
+      # signer named by SIGNING_MODE; docs/deploy/installer-signing.md).
+      # Without one, sign-windows.sh says so and signs nothing. Optional like
+      # the MSI signing below: a failure leaves the unsigned programs in place
+      # and the deploy continues. These are the MSI's inputs; the raw
+      # binaries the one-line installer downloads (stage/agent) stay as built.
+      - name: Sign the agent's Windows programs
+        id: sign_programs
+        continue-on-error: true
+        env:
+          SIGNING_MODE: ${{ vars.SIGNING_MODE }}
+          WINDOWS_SIGNING_CERT: ${{ secrets.WINDOWS_SIGNING_CERT }}
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+        run: |
+          set -euo pipefail
+          cp stage/agent/dssone-agent-windows-amd64.exe stage/msi-input/
+          if [ -n "$WINDOWS_SIGNING_CERT" ] || [ -n "$SIGNING_MODE" ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq osslsigncode >/dev/null
+          fi
+          bash scripts/sign-windows.sh stage/msi-input/*.exe
+
       - name: Build the agent MSI
         # For administrators deploying through Intune, Configuration Manager or
         # Group Policy, where users have no admin rights of their own:
@@ -127,14 +158,11 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq wixl msitools >/dev/null
           mkdir -p dist
-          cp stage/agent/dssone-agent-windows-amd64.exe dist/
+          cp stage/msi-input/dssone-agent-windows-amd64.exe dist/
           cp stage/msi-input/dssone-browser-host-windows-amd64.exe dist/
           cp stage/msi-input/dssone-session-windows-amd64.exe dist/
           OUT=dist/msi bash scripts/build-msi.sh
           cp dist/msi/DataspaceOneAgent.msi stage/agent/DataspaceOneAgent-x64.msi
-          # The double-click installer, with the MSI inside; each download is
-          # stamped with the workspace's enrolment code (/dl/<code>/...).
-          MSI=dist/msi/DataspaceOneAgent.msi OUT=stage/agent VERSION="$VERSION" bash scripts/build-setup-exe.sh
           rm -rf stage/msi-input dist
 
       # The signed extension, served at /downloads/extension/ with an
@@ -154,9 +182,9 @@ jobs:
           cp stage/extension/dssone.crx stage/agent/dssone.crx
           rm -rf stage/extension
 
-      # Authenticode, only when the certificate secret exists; without it the
-      # MSI is served unsigned and installers.json says so (docs/deploy/
-      # installer-signing.md). sign-msi.sh verifies what it signed before
+      # Authenticode, only when a signer is configured; without one the MSI
+      # is served unsigned and installers.json says so (docs/deploy/
+      # installer-signing.md). sign-windows.sh verifies what it signed before
       # recording it.
       #
       # Optional packaging never blocks the server deploy: a failure here
@@ -168,15 +196,38 @@ jobs:
         id: sign_msi
         continue-on-error: true
         env:
+          SIGNING_MODE: ${{ vars.SIGNING_MODE }}
           WINDOWS_SIGNING_CERT: ${{ secrets.WINDOWS_SIGNING_CERT }}
           WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
           WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
         run: |
           set -euo pipefail
-          if [ -n "$WINDOWS_SIGNING_CERT" ]; then
+          if [ -n "$WINDOWS_SIGNING_CERT" ] || [ -n "$SIGNING_MODE" ]; then
             sudo apt-get install -y -qq osslsigncode >/dev/null
           fi
-          bash scripts/sign-msi.sh stage/agent/DataspaceOneAgent-x64.msi
+          bash scripts/sign-windows.sh stage/agent/DataspaceOneAgent-x64.msi
+
+      # The double-click installer, with the (signed, when it could be) MSI
+      # inside; each download is stamped with the workspace's enrolment code
+      # (/dl/<code>/...), which keeps its own signature valid.
+      - name: Build the Windows setup
+        env:
+          VERSION: 0.2.${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          MSI=stage/agent/DataspaceOneAgent-x64.msi OUT=stage/agent VERSION="$VERSION" bash scripts/build-setup-exe.sh
+
+      - name: Sign the Windows setup
+        id: sign_setup
+        continue-on-error: true
+        env:
+          SIGNING_MODE: ${{ vars.SIGNING_MODE }}
+          WINDOWS_SIGNING_CERT: ${{ secrets.WINDOWS_SIGNING_CERT }}
+          WINDOWS_SIGNING_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+          WINDOWS_TIMESTAMP_URL: ${{ vars.WINDOWS_TIMESTAMP_URL }}
+        run: |
+          set -euo pipefail
+          bash scripts/sign-windows.sh stage/agent/DSSOneSetup-x64.exe
 
       # The .deb and .rpm, with apt and yum metadata rooted at /downloads/agent/
       # so a machine can install from this server as a repository. The rpm
@@ -227,9 +278,9 @@ jobs:
           cp -r stage/linux/. stage/agent/
           rm -rf stage/linux
 
-      - name: Note an unsigned MSI
-        if: steps.sign_msi.outcome == 'failure'
-        run: echo "::warning::MSI signing failed; the MSI is served unsigned and installers.json says so (the server deploy continues)"
+      - name: Note unsigned Windows files
+        if: steps.sign_programs.outcome == 'failure' || steps.sign_msi.outcome == 'failure' || steps.sign_setup.outcome == 'failure'
+        run: echo "::warning::Windows signing failed (programs ${{ steps.sign_programs.outcome }}, MSI ${{ steps.sign_msi.outcome }}, setup ${{ steps.sign_setup.outcome }}); what did not verify is served unsigned and installers.json says so (the server deploy continues)"
 
       # installers.json (each installer's size, version, SHA-256 and verified
       # signed state, which the console's Add devices page shows), then

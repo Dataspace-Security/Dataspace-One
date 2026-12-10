@@ -1,6 +1,6 @@
 {
   "os": "windows",
-  "version": 2,
+  "version": 3,
   "folders": [
     {
       "path": "C:\\Program Files\\Dataspace One",
@@ -194,8 +194,8 @@
     },
     {
       "id": "trendmicro",
-      "name": "Trend Micro Apex One / Vision One Endpoint Security",
-      "where": "Policy \u003e Real-time scan settings \u003e Scan exclusion (directories and files), and Behavior monitoring \u003e Trusted programs.",
+      "name": "Trend Micro Apex One / Vision One Endpoint Security / Worry-Free Business Security / Trend Micro Antivirus+",
+      "where": "Apex One and Vision One: the agents' policy \u003e Real-time scan settings \u003e Scan exclusion (directories, then files), and Trusted programs. Worry-Free Business Security: Devices \u003e the group \u003e Configure policy \u003e Antivirus/Anti-spyware \u003e Exclusions (directories, then files), and Behavior monitoring \u003e Approved programs. Trend Micro Antivirus+ on one PC: Settings \u003e Exception lists \u003e Files/Folders (the folders and the programs).",
       "entries": [
         {
           "kind": "scan_exclusion_directory",
@@ -210,6 +210,18 @@
           "value": "C:\\Users\\*\\AppData\\Local\\Programs\\Dataspace One"
         },
         {
+          "kind": "scan_exclusion_file",
+          "value": "C:\\Program Files\\Dataspace One\\dssone-agent.exe"
+        },
+        {
+          "kind": "scan_exclusion_file",
+          "value": "C:\\Program Files\\Dataspace One\\dssone-browser-host.exe"
+        },
+        {
+          "kind": "scan_exclusion_file",
+          "value": "C:\\Program Files\\Dataspace One\\dssone-session.exe"
+        },
+        {
           "kind": "trusted_program",
           "value": "C:\\Program Files\\Dataspace One\\dssone-agent.exe"
         },
@@ -222,7 +234,7 @@
           "value": "C:\\Program Files\\Dataspace One\\dssone-session.exe"
         }
       ],
-      "notes": "Trusted programs take the full path of each executable."
+      "notes": "Folder and file exclusions take full paths; trusted (approved) programs take the full path of each executable, so their own file activity is not scanned or blocked. These cover the installed agent, not the download: Trend Micro's machine-learning scan can flag the setup a person downloads (DSSOneSetup.exe, or DSSOneSetup-x64.exe) before it runs. Each download carries your workspace's code, so its hash differs from one workspace to another: deploy DataspaceOneAgent-x64.msi through Intune, Configuration Manager or Group Policy instead (one file for every device), or allow the hash of the setup you downloaded, and report the detection to Trend Micro as a false positive."
     },
     {
       "id": "symantec",
@@ -257,5 +269,5 @@
       "notes": "Folder exceptions with \"Include subfolders\" and Security Risk plus SONAR scan types; Windows paths use the [PROGRAM_FILES] and [COMMON_APPDATA] prefix variables."
     }
   ],
-  "sha256": "0ce5b05bb12cf314a6311555d526cf0f1202f9fbc972d6458910dd0481e1cf6d"
+  "sha256": "78d7aba80583145db4e7a2dfb57845b9f2460696a4776f26b76dd2ba6b4148ec"
 }

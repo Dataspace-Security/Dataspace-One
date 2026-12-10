@@ -1,6 +1,6 @@
 {
   "os": "darwin",
-  "version": 2,
+  "version": 3,
   "folders": [
     {
       "path": "/Library/Application Support/DSSONE",
@@ -192,5 +192,5 @@
       "notes": "Folder exceptions with \"Include subfolders\" and Security Risk plus SONAR scan types; Windows paths use the [PROGRAM_FILES] and [COMMON_APPDATA] prefix variables."
     }
   ],
-  "sha256": "6487750626229d05ca71987e411d704813ca911847caed9ee2151850673fdee5"
+  "sha256": "08a37c7fea15ae805f2a575277e523e46bc2c4b46d7fbea6065093fabb621a3f"
 }
