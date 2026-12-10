@@ -24,7 +24,7 @@ Names used here come from the source:
   `%ProgramFiles%\Dataspace One` holding `dssone-agent.exe` and `dssone-browser-host.exe`.
   The package runs `dssone-agent.exe install -server "[SERVER]" -token "[TOKEN]"` as a
   deferred custom action and `dssone-agent.exe uninstall` on removal.
-- Service: name `DataspaceDLPAgent` (`internal/agent/service/service.go`), recovery actions
+- Service: name `DSSOneAgent` (`internal/agent/service/service.go`), recovery actions
   restart after 10 s / 30 s / 60 s.
 - Data directory: `C:\ProgramData\DSSONE` (`config.DefaultDataDir()`).
 - Agent subcommands (`cmd/dssone-agent/main.go`): `install`, `uninstall [-purge]`,
@@ -53,7 +53,7 @@ Every case: ID, precondition, steps, expected, evidence, script function.
 
 ### WIN-002 Service registered and running
 - **Precondition**: WIN-001 passed.
-- **Steps**: `sc.exe query DataspaceDLPAgent`; `sc.exe qfailure DataspaceDLPAgent`.
+- **Steps**: `sc.exe query DSSOneAgent`; `sc.exe qfailure DSSOneAgent`.
 - **Expected**: STATE RUNNING; recovery actions restart/10000, restart/30000, restart/60000.
   SCM event 7045 (installed) and 7036 (running).
 - **Evidence**: command output, event log.
@@ -88,7 +88,7 @@ Every case: ID, precondition, steps, expected, evidence, script function.
 - **Expected**: `MajorUpgrade` replaces the product. `RemoveExistingProducts` runs first, and
   the old package's `RunAgentUninstall` (`REMOVE~="ALL"`) removes the service, keeping the
   identity; the new package's `RunAgentInstall` then registers it again. Same device id
-  after, and exactly one `DataspaceDLPAgent` service. (The package once skipped the uninstall
+  after, and exactly one `DSSOneAgent` service. (The package once skipped the uninstall
   during an upgrade; the new `install` then refused the existing service and the upgrade
   rolled back. This case is what would have caught it.)
   Installing an **older** MSI over a newer one fails with "A newer version of the Dataspace
@@ -109,7 +109,7 @@ Every case: ID, precondition, steps, expected, evidence, script function.
 
 ### WIN-008 Uninstall leaves no residue
 - **Steps**: `msiexec /x DataspaceOneAgent.msi /qn /l*v %TEMP%\dssone-uninstall.log`.
-- **Expected**: service `DataspaceDLPAgent` gone (`sc.exe query` returns 1060); no files under
+- **Expected**: service `DSSOneAgent` gone (`sc.exe query` returns 1060); no files under
   `%ProgramFiles%\Dataspace One`; no driver or minifilter registered (`fltmc filters` lists no
   Dataspace filter, and none was ever installed); the verdict pipe absent. The data directory
   is left unless `dssone-agent uninstall -purge` was used; record which.

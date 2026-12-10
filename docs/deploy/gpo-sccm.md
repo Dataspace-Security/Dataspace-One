@@ -60,12 +60,12 @@ route to the control plane) and everything was rolled back.
    - File system: `%ProgramFiles%\Dataspace One\dssone-agent.exe` exists
      (*This file or folder is associated with a 32-bit application on 64-bit
      systems*: **unchecked**).
-   - Registry: `HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\DataspaceDLPAgent`
+   - Registry: `HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\DSSOneAgent`
      exists (the agent's `install` writes it; *64-bit*).
    - Script (PowerShell), installed **and enrolled**:
      ```powershell
      $exe = Join-Path $env:ProgramFiles 'Dataspace One\dssone-agent.exe'
-     if ((Test-Path $exe) -and (Get-Service DataspaceDLPAgent -ErrorAction SilentlyContinue) -and
+     if ((Test-Path $exe) -and (Get-Service DSSOneAgent -ErrorAction SilentlyContinue) -and
          ((& $exe status 2>$null) -match '^device_id:')) { Write-Output 'installed' }
      ```
 4. **User Experience**: *Install for system*, *Whether or not a user is
@@ -161,7 +161,7 @@ reads *Protected*, or read the line that says what is missing; check
 [README.md](README.md#checking-a-machine-in-the-console).
 
 On a machine: `"%ProgramFiles%\Dataspace One\dssone-agent.exe" status` prints
-`device_id: …`, and `sc query DataspaceDLPAgent` shows `RUNNING`.
+`device_id: …`, and `sc query DSSOneAgent` shows `RUNNING`.
 
 ## Upgrades
 
@@ -173,6 +173,13 @@ On a machine: `"%ProgramFiles%\Dataspace One\dssone-agent.exe" status` prints
 - **A new MSI**: supersedence in ConfigMgr, or replace the package in the GPO
   (*Upgrades* tab, *Package can upgrade over the existing package*). No token
   or uninstall code needed. A downgrade is refused.
+- **From an agent before the DSS One name** (service `DataspaceDLPAgent`,
+  state in `C:\ProgramData\Dataspace\DLP`): the MSI stops and deletes that
+  service, and the new agent moves the folder to `C:\ProgramData\DSSONE` and
+  the enrolment record from `HKLM\SOFTWARE\Dataspace\DLP` to
+  `HKLM\SOFTWARE\DSSONE`, then runs as `DSSOneAgent` (DSS One Agent). The
+  device keeps its identity and is not enrolled again; tamper protection
+  carries over. Update detection rules that name the old service.
 
 ## Uninstall
 
@@ -227,7 +234,7 @@ not run its install action again); it is used from the agent's next start.
 | --- | --- |
 | Install / uninstall | the `/l*v` log (`%WINDIR%\Temp\dssone-install.log` above); search for `RunAgentInstall` / `RunAgentUninstall`. ConfigMgr: `AppEnforce.log` and `AppDiscovery.log` in `C:\Windows\CCM\Logs`. GPO Software Installation: Event Viewer → Application, source *Application Management Group Policy*. |
 | Is it enrolled? | `dssone-agent.exe status` |
-| Service | `sc query DataspaceDLPAgent`; Event Viewer → **System**, source *Service Control Manager* |
+| Service | `sc query DSSOneAgent`; Event Viewer → **System**, source *Service Control Manager* |
 | Agent log | the system service logs to standard error, which Windows does not keep; its heartbeat in the console is the running record. On one machine, with tamper protection off, stop the service and run `dssone-agent.exe run` in an elevated console to watch it. |
 | Browser extension | `chrome://policy`, `edge://policy`, `chrome://extensions`; native host registration under `HKLM\SOFTWARE\Google\Chrome\NativeMessagingHosts\com.dataspace.dlp` (and Edge, Chromium, Brave) |
 

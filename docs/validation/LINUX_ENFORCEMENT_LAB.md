@@ -23,8 +23,8 @@ covered** and no case below expects it to be.
 On each: confirm `CONFIG_FANOTIFY_ACCESS_PERMISSIONS=y` in `/boot/config-$(uname -r)`.
 
 Agent install: `sudo dssone-agent install -server <url> -token <token>` writes
-`/etc/systemd/system/DataspaceDLPAgent.service` and runs `systemctl enable --now
-DataspaceDLPAgent` (`internal/agent/service/install_linux.go`). Policy mode must be `enforce`
+`/etc/systemd/system/dssone-agent.service` and runs `systemctl enable --now
+dssone-agent` (`internal/agent/service/install_linux.go`). Policy mode must be `enforce`
 or the enforcer never starts.
 
 ## Cases

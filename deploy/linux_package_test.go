@@ -30,7 +30,7 @@ import (
 
 const (
 	packagedBinary = "/usr/bin/dssone-agent"
-	packagedUnit   = "linux/DataspaceDLPAgent.service"
+	packagedUnit   = "linux/dssone-agent.service"
 )
 
 func TestPackagedUnitIsWhatTheAgentWrites(t *testing.T) {
@@ -60,8 +60,8 @@ func TestPackagedUnitIsWhatTheAgentWrites(t *testing.T) {
 		t.Errorf("the system data directory moved to %s; update the packaged unit and docs/deploy/linux.md",
 			config.SystemDataDir())
 	}
-	if !strings.Contains(packagedUnit, service.Name+".service") {
-		t.Errorf("the packaged unit is not named after the service (%s)", service.Name)
+	if !strings.Contains(packagedUnit, service.UnitName+".service") {
+		t.Errorf("the packaged unit is not named after the service (%s)", service.UnitName)
 	}
 }
 
@@ -73,8 +73,8 @@ func TestNfpmConfigNamesRealFiles(t *testing.T) {
 	cfg := string(raw)
 	for _, want := range []string{
 		"dst: " + packagedBinary,
-		"dst: /usr/lib/systemd/system/" + service.Name + ".service",
-		"src: deploy/linux/DataspaceDLPAgent.service",
+		"dst: /usr/lib/systemd/system/" + service.UnitName + ".service",
+		"src: deploy/linux/" + service.UnitName + ".service",
 		"postinstall: deploy/unix/postinstall.sh",
 		"preremove: deploy/linux/preremove.sh",
 	} {
@@ -84,7 +84,10 @@ func TestNfpmConfigNamesRealFiles(t *testing.T) {
 	}
 	// nfpm resolves sources from the repository root; these are relative to
 	// this directory.
-	for _, f := range []string{"linux/DataspaceDLPAgent.service", "unix/postinstall.sh", "linux/preremove.sh", "unix/agent.env.example"} {
+	if strings.Contains(cfg, service.LegacyName) {
+		t.Errorf("deploy/linux/nfpm.yaml still ships the legacy %s unit", service.LegacyName)
+	}
+	for _, f := range []string{packagedUnit, "unix/postinstall.sh", "linux/preremove.sh", "unix/agent.env.example"} {
 		info, err := os.Stat(f)
 		if err != nil {
 			t.Errorf("nfpm.yaml names deploy/%s: %v", f, err)
@@ -194,7 +197,15 @@ func TestPostinstallDecisions(t *testing.T) {
 		codeInPackage bool
 		// prompted: nothing came with the file; the person entered the link.
 		prompted bool
+		// legacyUnit: an agent from before the DSS One name registered
+		// DataspaceDLPAgent.service, which the upgrade must remove.
+		legacyUnit bool
 	}{
+		{
+			name: "upgrade from the legacy DataspaceDLPAgent unit: removed, then re-registered", systemd: true, enrolled: true,
+			legacyUnit: true, args: []string{"configure", "0.0.1"}, wantCall: "argv: [install]",
+			wantOutput: "stopped and removed the previous agent's service (DataspaceDLPAgent)",
+		},
 		{
 			name: "nothing came with the file: the person is asked for the link", systemd: true, args: []string{"configure"},
 			prompted: true,
@@ -283,14 +294,25 @@ func TestPostinstallDecisions(t *testing.T) {
 			if tc.systemd {
 				systemdDir = dir
 			}
+			unitDir := filepath.Join(dir, "units")
+			legacyUnit := filepath.Join(unitDir, service.LegacyName+".service")
+			if tc.legacyUnit {
+				if err := os.MkdirAll(unitDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(legacyUnit, []byte("[Unit]\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
 			env := map[string]string{
-				"DSSONE_AGENT":       agent,
-				"DSSONE_ENV_FILE":    envPath,
-				"DSSONE_INSTALL_LOG": filepath.Join(dir, "install.log"),
-				"DSSONE_SYSTEMD_DIR": systemdDir,
-				"DSSONE_SYSTEMCTL":   "true",
-				"CALLS_FILE":         calls,
-				"DSSONE_NO_PROMPT":   "1",
+				"DSSONE_AGENT":            agent,
+				"DSSONE_ENV_FILE":         envPath,
+				"DSSONE_INSTALL_LOG":      filepath.Join(dir, "install.log"),
+				"DSSONE_SYSTEMD_DIR":      systemdDir,
+				"DSSONE_SYSTEMD_UNIT_DIR": unitDir,
+				"DSSONE_SYSTEMCTL":        "true",
+				"CALLS_FILE":              calls,
+				"DSSONE_NO_PROMPT":        "1",
 			}
 			if tc.downloaded {
 				env["FAKE_DOWNLOAD_CODE"] = secret
@@ -334,6 +356,9 @@ func TestPostinstallDecisions(t *testing.T) {
 			}
 			if b, err := os.ReadFile(codeFile); err == nil && len(b) != 0 {
 				t.Errorf("the packaged code was left on disk: %q", b)
+			}
+			if _, err := os.Stat(legacyUnit); tc.legacyUnit && err == nil {
+				t.Errorf("the legacy unit %s was not removed", legacyUnit)
 			}
 		})
 	}

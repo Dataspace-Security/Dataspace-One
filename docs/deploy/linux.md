@@ -93,7 +93,7 @@ sudo dnf install ./dssone-agent-1.4.0-1.x86_64.rpm     # RHEL, Rocky, Alma
 
 The package puts `dssone-agent`, `dssone-browser-host` and
 `dssone-remote-helper` in `/usr/bin`, the unit in
-`/usr/lib/systemd/system/DataspaceDLPAgent.service`, and the remote
+`/usr/lib/systemd/system/dssone-agent.service`, and the remote
 helper's autostart entry in `/etc/xdg/autostart/dssone-remote-helper.desktop`,
 which runs it in each person's graphical session at sign-in (remote
 connect's consent card and banner; it does nothing until the agent hands it a
@@ -168,7 +168,7 @@ On the machine:
 
 ```sh
 sudo dssone-agent status                 # device_id: …
-systemctl status DataspaceDLPAgent       # active (running)
+systemctl status dssone-agent       # active (running)
 ls -l /run/dssone/browser.sock           # srw-rw-rw- root: the browser channel is open
 ```
 
@@ -206,6 +206,14 @@ since it does not replace `dssone-browser-host`.
 re-registers the service and restarts it onto the new binary; the identity is
 kept, and no token or uninstall code is needed. A package upgrade does not
 take the service down first: the old package's pre-remove skips upgrades.
+
+**From an agent before the DSS One name.** Those ran as `DataspaceDLPAgent`
+and kept their state in `/var/lib/dataspace-dlp`. The post-install stops,
+disables and removes that unit, and the new agent moves the folder to
+`/var/lib/dssone` (keeping owner and mode) before it reads any state, then
+registers and starts `dssone-agent`. The device keeps its identity and is
+not enrolled again. Check with `systemctl status dssone-agent` and
+`dssone-agent status`.
 
 **Self-update leaves the package install to the package manager.** The
 control plane's ring-by-ring agent update
@@ -281,7 +289,7 @@ The agent uses the first of:
    in a drop-in, which survives the agent rewriting its unit:
 
    ```sh
-   sudo systemctl edit DataspaceDLPAgent
+   sudo systemctl edit dssone-agent
    # [Service]
    # Environment=HTTPS_PROXY=http://proxy.corp:3128
    # Environment=NO_PROXY=.corp.example
@@ -296,7 +304,7 @@ The agent uses the first of:
 `NO_PROXY` is honoured even with an explicit proxy. Exempt the agent port from
 TLS inspection; the agent uses mutual TLS. To change the proxy on enrolled
 machines: `sudo dssone-agent install -proxy proxy.corp:3128` (no token
-needed), then `sudo systemctl restart DataspaceDLPAgent`.
+needed), then `sudo systemctl restart dssone-agent`.
 
 ## Golden images
 
@@ -313,9 +321,9 @@ meant for exactly this; keep it out of the image itself.
 | --- | --- |
 | Install, upgrade, removal | `/var/log/dssone-agent-install.log` (post-install and pre-remove; never the token) |
 | Is it enrolled? | `sudo dssone-agent status` |
-| Agent log | `journalctl -u DataspaceDLPAgent` (the agent logs to standard error and journald keeps it) |
-| Service | `systemctl status DataspaceDLPAgent`; the unit in use is `/etc/systemd/system/DataspaceDLPAgent.service` |
-| Browser channel | `journalctl -u DataspaceDLPAgent \| grep "browser channel"` shows `endpoint=/run/dssone/browser.sock`, or why it could not open; `ls -ld /run/dssone` should be `drwxr-xr-x root` |
+| Agent log | `journalctl -u dssone-agent` (the agent logs to standard error and journald keeps it) |
+| Service | `systemctl status dssone-agent`; the unit in use is `/etc/systemd/system/dssone-agent.service` |
+| Browser channel | `journalctl -u dssone-agent \| grep "browser channel"` shows `endpoint=/run/dssone/browser.sock`, or why it could not open; `ls -ld /run/dssone` should be `drwxr-xr-x root` |
 | Browser extension | `chrome://policy`, `chrome://extensions`; the host's own errors go to the browser's log (start it with `--enable-logging=stderr`) |
 
 - **"installed, not enrolled: no TOKEN"**: `agent.env` was missing when the

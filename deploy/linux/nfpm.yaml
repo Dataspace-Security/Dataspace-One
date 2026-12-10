@@ -1,4 +1,4 @@
-# Linux packages (deb and rpm) for the Dataspace One agent, built with nfpm by
+# Linux packages (deb and rpm) for the DSS One Agent, built with nfpm by
 # scripts/build-linux-packages.sh. Not signed: see docs/deploy/linux.md.
 #
 # The package lays down the binary, the systemd unit and an example env file.
@@ -25,17 +25,32 @@ version_schema: semver
 release: 1
 section: admin
 priority: optional
-# No public support address exists yet; set one before shipping to customers.
-maintainer: Dataspace One
-vendor: Dataspace
-homepage: https://github.com/dataspace-security/dssone
+# What a person sees when they double-click the package (Ubuntu App Center,
+# GNOME Software, the rpm and dpkg listings): the publisher, the address on
+# the website's contact page, the product's site, and a description written
+# for them -- no paths or commands; those are in docs/deploy/linux.md and the
+# agent.env example the package still ships. App Center takes the name,
+# publisher, icon, licence and release date from the AppStream metadata
+# below (one.dataspacesecurity.agent.metainfo.xml).
+# The licence: the product is proprietary (there is no open-source licence
+# in the repository; README.md describes the licensed private edition).
+maintainer: Dataspace Security <info@dataspacesecurity.com>
+vendor: Dataspace Security
+homepage: https://one.dataspacesecurity.com
 license: Proprietary
 description: |-
-  Dataspace One endpoint agent.
-  Watches for sensitive data leaving this device and reports to the Dataspace
-  One control plane. Enrols from /etc/dssone/agent.env (TOKEN, SERVER, PROXY)
-  when one is present at install time; see
-  /usr/share/dssone-agent/agent.env.example.
+  DSS One Agent — data protection and patching for this device
+  DSS One Agent protects your organisation's data on this computer. It notices
+  when sensitive files or text are about to leave the device, by upload, copy
+  and paste, USB drive or printing, and applies the rules your organisation
+  has set. It also keeps the device's software patched on the schedule your
+  administrators choose. When you download it from your organisation's DSS One
+  console, it joins your organisation's DSS One workspace by itself once
+  installed; there is nothing to set up.
+
+rpm:
+  summary: DSS One Agent — data protection and patching for this device
+  group: Applications/System
 
 # The clipboard tools the session helper reads and clears with: xclip for
 # X11 and XWayland (GNOME), wl-clipboard for other Wayland desktops.
@@ -116,8 +131,21 @@ contents:
     file_info:
       mode: 0644
 
-  - src: deploy/linux/DataspaceDLPAgent.service
-    dst: /usr/lib/systemd/system/DataspaceDLPAgent.service
+  - src: deploy/linux/dssone-agent.service
+    dst: /usr/lib/systemd/system/dssone-agent.service
+    file_info:
+      mode: 0644
+
+  # AppStream metadata (staged by the build script with the version and
+  # date filled in) and the product mark it names as its icon: the same
+  # file the website uses as its icon.
+  - src: dist/pkg-stage/one.dataspacesecurity.agent.metainfo.xml
+    dst: /usr/share/metainfo/one.dataspacesecurity.agent.metainfo.xml
+    file_info:
+      mode: 0644
+
+  - src: web/site/site-assets/img/favicon.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/one.dataspacesecurity.agent.svg
     file_info:
       mode: 0644
 

@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
   Privacy Preferences Policy Control (PPPC): Full Disk Access for the
-  Dataspace One agent.
+  DSS One Agent.
 
   PLACEHOLDER. DO NOT DEPLOY AS IS.
 
@@ -39,9 +39,9 @@
 	<array>
 		<dict>
 			<key>PayloadDescription</key>
-			<string>Full Disk Access for the Dataspace One agent. The code requirement is a placeholder until the agent is signed with a Developer ID.</string>
+			<string>Full Disk Access for the DSS One Agent. The code requirement is a placeholder until the agent is signed with a Developer ID.</string>
 			<key>PayloadDisplayName</key>
-			<string>Dataspace One agent: Full Disk Access</string>
+			<string>DSS One Agent: Full Disk Access</string>
 			<key>PayloadIdentifier</key>
 			<string>com.dataspace.dlp.agent.pppc.tcc</string>
 			<key>PayloadType</key>
@@ -60,7 +60,7 @@
 						<key>CodeRequirement</key>
 						<string>identifier "com.dataspace.dlp.agent" and anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] /* exists */ and certificate leaf[field.1.2.840.113635.100.6.1.13] /* exists */ and certificate leaf[subject.OU] = "REPLACE_WITH_TEAM_ID"</string>
 						<key>Comment</key>
-						<string>Dataspace One agent. Reads files the user can reach to classify them before they leave the device.</string>
+						<string>DSS One Agent. Reads files the user can reach to classify them before they leave the device.</string>
 						<key>Identifier</key>
 						<string>/usr/local/bin/dssone-agent</string>
 						<key>IdentifierType</key>
@@ -73,13 +73,13 @@
 		</dict>
 	</array>
 	<key>PayloadDescription</key>
-	<string>Grants the Dataspace One endpoint agent Full Disk Access. PLACEHOLDER: replace REPLACE_WITH_TEAM_ID once the agent is signed with a Developer ID.</string>
+	<string>Grants the DSS One Agent Full Disk Access. PLACEHOLDER: replace REPLACE_WITH_TEAM_ID once the agent is signed with a Developer ID.</string>
 	<key>PayloadDisplayName</key>
-	<string>Dataspace One agent: privacy permissions</string>
+	<string>DSS One Agent: privacy permissions</string>
 	<key>PayloadIdentifier</key>
 	<string>com.dataspace.dlp.agent.pppc</string>
 	<key>PayloadOrganization</key>
-	<string>Dataspace</string>
+	<string>Dataspace Security</string>
 	<key>PayloadRemovalDisallowed</key>
 	<true/>
 	<key>PayloadScope</key>

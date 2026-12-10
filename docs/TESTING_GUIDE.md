@@ -397,7 +397,7 @@ gosec -quiet -severity medium -confidence high -exclude=G304 -exclude-dir=e2e -e
 
 1. Install with the MSI as an administrator, then sign out and back in.
    Task Manager shows `dssone-session.exe` running as you, and
-   `%LOCALAPPDATA%\Dataspace\DLP\session.log` says it is watching.
+   `%LOCALAPPDATA%\DSSONE\session.log` says it is watching.
 2. With a Block policy on a detector in enforce mode, copy matching text in
    Notepad. Within a second the clipboard is empty, a "Copy blocked by
    DSS ONE" dialog shows the policy's message, and the console shows a

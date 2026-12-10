@@ -23,6 +23,15 @@ func userPlistPath() (string, error) {
 	return filepath.Join(home, "Library", "LaunchAgents", Label+".plist"), nil
 }
 
+// removeLegacyUser unloads and deletes the LaunchAgent an agent from before
+// the DSS One name registered (com.dataspace.dlp.agent).
+func removeLegacyUser() {
+	_ = exec.Command("launchctl", "bootout", guiDomain()+"/"+LegacyLabel).Run()
+	if home, err := os.UserHomeDir(); err == nil {
+		_ = os.Remove(filepath.Join(home, "Library", "LaunchAgents", LegacyLabel+".plist"))
+	}
+}
+
 func guiDomain() string { return "gui/" + strconv.Itoa(os.Getuid()) }
 
 func installUser(d Definition) error {
@@ -39,6 +48,7 @@ func installUser(d Definition) error {
 	}
 	// A re-run: unload the old job first, or bootstrap refuses a loaded label.
 	_ = exec.Command("launchctl", "bootout", guiDomain()+"/"+Label).Run()
+	removeLegacyUser()
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		return fmt.Errorf("service: write %s: %w", path, err)
 	}
@@ -50,6 +60,7 @@ func installUser(d Definition) error {
 
 func uninstallUser(string) error {
 	_ = exec.Command("launchctl", "bootout", guiDomain()+"/"+Label).Run()
+	removeLegacyUser()
 	path, err := userPlistPath()
 	if err != nil {
 		return err

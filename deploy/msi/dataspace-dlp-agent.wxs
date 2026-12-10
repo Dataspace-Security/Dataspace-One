@@ -92,23 +92,23 @@
        different product codes install side by side, so a second deployment
        would leave two agents registered instead of upgrading one. -->
   <Product Id="*"
-           Name="Dataspace One Agent"
+           Name="DSS One Agent"
            Language="1033"
            Version="$(var.Version)"
-           Manufacturer="Dataspace"
+           Manufacturer="Dataspace Security"
            UpgradeCode="9D7C3B21-5E4A-4C77-9C2E-1B8F6A0D4E52">
 
     <Package InstallerVersion="500"
              Compressed="yes"
              InstallScope="perMachine"
-             Description="Dataspace One endpoint agent" />
+             Description="DSS One Agent" />
 
     <MediaTemplate EmbedCab="yes" />
 
     <!-- Block a downgrade rather than allowing one silently: an older agent may
          not understand the policy bundle the fleet is on, and would fail closed
          into monitoring while the console shows it enrolled. -->
-    <MajorUpgrade DowngradeErrorMessage="A newer version of the Dataspace One agent is already installed." />
+    <MajorUpgrade DowngradeErrorMessage="A newer version of the DSS One Agent is already installed." />
 
     <Property Id="SERVER" Secure="yes" />
     <Property Id="TOKEN" Secure="yes" />
@@ -129,6 +129,13 @@
          UNINSTALLCODE: it removes the agent from this machine. -->
     <Property Id="MsiHiddenProperties" Value="TOKEN;PROXY;UNINSTALLCODE" />
 
+    <!-- What Settings > Apps (Add/Remove Programs) shows beside the name and
+         publisher (Manufacturer above). No ARPPRODUCTICON: there is no .ico
+         of the product mark in the repository yet. -->
+    <Property Id="ARPURLINFOABOUT" Value="https://one.dataspacesecurity.com" />
+    <Property Id="ARPHELPLINK" Value="https://one.dataspacesecurity.com/docs/" />
+    <Property Id="ARPCONTACT" Value="Dataspace Security (info@dataspacesecurity.com)" />
+
     <!-- One launch condition: an enrolment code, on a machine that is not
          already enrolled.
 
@@ -142,8 +149,10 @@
 
          Let through: an installed product (repair, removal), an upgrade
          (WIX_UPGRADE_DETECTED), and a machine already enrolled (its
-         device id the agent records under HKLM\SOFTWARE\Dataspace\DLP at
-         install, found by AGENT_IDENTITY below); the agent
+         device id the agent records under HKLM\SOFTWARE\DSSONE at
+         install, found by AGENT_IDENTITY below; agents before the DSS One
+         name recorded it under HKLM\SOFTWARE\Dataspace\DLP, searched too
+         so an upgrade of such a machine is recognised); the agent
          completes without a code by reusing the identity. The agent's own
          refusal stays, and now also writes its reason to install-error.txt
          and the Application event log.
@@ -156,8 +165,13 @@
          built until 2026-12-09). An agent installed before the registry
          record existed gets it on its next upgrade; until then only re-running
          the same version without a code is stopped. -->
+    <!-- Either key found sets AGENT_IDENTITY, which is all the launch
+         condition asks: the DSSONE key the agent writes now, or the legacy
+         one an agent before the DSS One name wrote (the agent moves that
+         value to the DSSONE key at its next start). -->
     <Property Id="AGENT_IDENTITY">
-      <RegistrySearch Id="AgentEnrolled" Root="HKLM" Key="SOFTWARE\Dataspace\DLP" Name="DeviceID" Type="raw" Win64="yes" />
+      <RegistrySearch Id="AgentEnrolledLegacy" Root="HKLM" Key="SOFTWARE\Dataspace\DLP" Name="DeviceID" Type="raw" Win64="yes" />
+      <RegistrySearch Id="AgentEnrolled" Root="HKLM" Key="SOFTWARE\DSSONE" Name="DeviceID" Type="raw" Win64="yes" />
     </Property>
     <Condition Message="This installer needs your Dataspace One enrolment code. Copy the install command from the console (Devices, Add devices) and run it as administrator, for example: msiexec /i DataspaceOneAgent-x64.msi TOKEN=dsone1.your-code. If the console says enrollment is paused, the account needs an active plan first.">Installed OR TOKEN OR AGENT_IDENTITY OR WIX_UPGRADE_DETECTED</Condition>
 
@@ -181,7 +195,16 @@
                  word, leaving the sequence naming an action that did not
                  exist. Registration stays with the agent (no ServiceInstall),
                  as explained at the top. -->
-            <ServiceControl Id="StopRunningAgent" Name="DataspaceDLPAgent" Stop="install" Wait="yes" />
+            <ServiceControl Id="StopRunningAgent" Name="DSSOneAgent" Stop="install" Wait="yes" />
+            <!-- The service agents before the DSS One name registered:
+                 stopped before the files are replaced and deleted, so the
+                 old agent never runs beside the new one. StopServices and
+                 DeleteServices run as SYSTEM, which a service under tamper
+                 protection still admits (harden.go). `install` deletes it
+                 too, for the one-line installer, and moves the old agent's
+                 folder (C:\ProgramData\Dataspace\DLP) to C:\ProgramData\DSSONE
+                 so the device keeps its identity. -->
+            <ServiceControl Id="RemoveLegacyAgent" Name="DataspaceDLPAgent" Stop="both" Remove="install" Wait="yes" />
           </Component>
           <!-- The browser extension's native host. Shipped alongside because
                the browser spawns it, and an agent without it is blind to
@@ -236,7 +259,7 @@
       </Directory>
     </Directory>
 
-    <Feature Id="Agent" Title="Dataspace One Agent" Level="1">
+    <Feature Id="Agent" Title="DSS One Agent" Level="1">
       <ComponentRef Id="AgentExe" />
       <ComponentRef Id="BrowserHostExe" />
       <ComponentRef Id="SessionExe" />

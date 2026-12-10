@@ -21,7 +21,7 @@
 
 set -euo pipefail
 
-SERVICE="DataspaceDLPAgent"            # internal/agent/service/service.go
+SERVICE="dssone-agent"            # internal/agent/service/service.go
 CONFIRM=0
 USB_MOUNT=""
 SHARE_MOUNT=""

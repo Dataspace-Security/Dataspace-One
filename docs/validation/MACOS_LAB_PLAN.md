@@ -17,8 +17,8 @@ Names from the source:
 - No `.pkg` installer exists in this repository. Install is the agent's own command, run as
   root by hand or by an MDM script: `sudo dssone-agent install -server <url> -token <token>`.
   A signed/notarized pkg is a prerequisite for MDM rollout and is **not built**.
-- launchd job: label `com.dataspace.dlp.agent`, plist
-  `/Library/LaunchDaemons/com.dataspace.dlp.agent.plist`, loaded with
+- launchd job: label `com.dataspace.dssone.agent`, plist
+  `/Library/LaunchDaemons/com.dataspace.dssone.agent.plist`, loaded with
   `launchctl bootstrap system` (`internal/agent/service/install_darwin.go`).
 - Verdict socket: `/var/run/dssone/verdict.sock` (`internal/agent/verdict/listener_darwin.go`).
 - Patch prompt: none. `internal/agent/patch/prompt_other.go` always returns
@@ -26,7 +26,7 @@ Names from the source:
 
 | ID | Case | Precondition | Steps | Expected | Evidence | Script function |
 | --- | --- | --- | --- | --- | --- | --- |
-| MAC-001 | Install | Clean snapshot, token | `sudo dssone-agent install -server ... -token ...` | Plist written; `launchctl print system/com.dataspace.dlp.agent` shows running | command output | `test_install` |
+| MAC-001 | Install | Clean snapshot, token | `sudo dssone-agent install -server ... -token ...` | Plist written; `launchctl print system/com.dataspace.dssone.agent` shows running | command output | `test_install` |
 | MAC-002 | MDM-driven install | Test MDM (Jamf/Intune) with a script payload | MDM runs the same command | Same as MAC-001; token not left in MDM logs readable by users | MDM logs | manual |
 | MAC-003 | Enrollment | MAC-001 | `dssone-agent status`; console device page | Enrolled; device visible; heartbeat current | status, screenshot | `test_enroll` |
 | MAC-004 | ES entitlement absent | Agent policy in `enforce` mode | Check agent log and heartbeat | Agent runs **monitor-only and says so**: local enforcer stub returns `ErrNoShim`; log states enforcement unavailable and monitoring continues; heartbeat `shim_healthy` false; console `enforcement_capable` false; rollout gate counts the device as not shim-attached | log excerpt, console | `test_monitor_only` |

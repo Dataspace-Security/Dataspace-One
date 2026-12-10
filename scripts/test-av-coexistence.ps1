@@ -36,7 +36,7 @@ function Pass($msg) { Write-Host "ok   $msg" }
 
 $InstallDir = Join-Path $env:ProgramFiles 'Dataspace One'
 $DataDir    = Join-Path $env:ProgramData 'DSSONE'
-$Ours       = @($InstallDir, $DataDir, (Join-Path $env:ProgramData 'Dataspace\DLP'))
+$Ours       = @($InstallDir, $DataDir)
 
 function Test-Ours([string]$s) {
     foreach ($o in $Ours) { if ($s -and $s.ToLower().Contains($o.ToLower())) { return $true } }

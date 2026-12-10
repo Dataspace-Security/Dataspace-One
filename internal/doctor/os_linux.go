@@ -10,13 +10,13 @@ import (
 )
 
 func readService() (ServiceFact, bool) {
-	out, err := exec.Command("systemctl", "is-enabled", service.Name).CombinedOutput()
+	out, err := exec.Command("systemctl", "is-enabled", service.UnitName).CombinedOutput()
 	text := strings.TrimSpace(string(out))
 	if err != nil && (text == "" || strings.Contains(text, "not-found") || strings.Contains(text, "No such file")) {
 		return ServiceFact{}, false
 	}
 	enabled := text == "enabled" || text == "static" || text == "indirect" || text == "generated" || text == "alias"
-	activeOut, _ := exec.Command("systemctl", "is-active", service.Name).CombinedOutput()
+	activeOut, _ := exec.Command("systemctl", "is-active", service.UnitName).CombinedOutput()
 	active := strings.TrimSpace(string(activeOut)) == "active"
 	return ServiceFact{Installed: true, Enabled: enabled && text != "disabled" && text != "masked", Active: active, Detail: text}, true
 }
@@ -45,7 +45,7 @@ func readTime() (TimeFact, bool) {
 func applyRepair(kind string) error {
 	switch kind {
 	case RepairService:
-		out, err := exec.Command("systemctl", "enable", "--now", service.Name).CombinedOutput()
+		out, err := exec.Command("systemctl", "enable", "--now", service.UnitName).CombinedOutput()
 		if err != nil {
 			return repairError(out, err)
 		}

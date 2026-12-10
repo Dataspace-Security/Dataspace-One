@@ -171,7 +171,7 @@
 
 - name: The agent service is running
   ansible.builtin.systemd:
-    name: DataspaceDLPAgent
+    name: dssone-agent
     state: started
     enabled: true
   when: not ansible_check_mode

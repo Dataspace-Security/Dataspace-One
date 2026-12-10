@@ -18,7 +18,7 @@ import (
 // reachable for the agent only: a proxy any program can use is the whole
 // internet, which is no isolation at all.
 
-const agentUnit = "system.slice/DataspaceDLPAgent.service"
+const agentUnit = "system.slice/dssone-agent.service"
 
 // proxyPlan is a plan the way BuildPlan makes one for a device behind a
 // corporate proxy: control plane and proxy for the agent, one exception for
@@ -103,7 +103,7 @@ func outLines(script string) []string {
 
 func TestNFTKeepsTheProxyForTheAgentCgroup(t *testing.T) {
 	s := NFTScript(proxyPlan(Self{UID: 0, Cgroup: agentUnit}))
-	cg := `socket cgroupv2 level 2 "system.slice/DataspaceDLPAgent.service"`
+	cg := `socket cgroupv2 level 2 "system.slice/dssone-agent.service"`
 	for _, want := range []string{
 		"ip daddr 10.1.1.1/32 tcp dport 3128 " + cg + " accept",
 		"ip daddr 10.1.1.1/32 udp dport 3128 " + cg + " accept",
@@ -181,8 +181,8 @@ func TestNFTBackendFallsBackToTheAgentUserAndSaysSo(t *testing.T) {
 func TestIPTablesKeepsTheProxyForTheAgent(t *testing.T) {
 	v4 := strings.Join(flatten(IPTablesApply(proxyPlan(Self{UID: 0, Cgroup: agentUnit}), false)), "\n")
 	for _, want := range []string{
-		"-A DSSONE-ISO-OUT -d 10.1.1.1/32 -p tcp --dport 3128 -m cgroup --path system.slice/DataspaceDLPAgent.service -j ACCEPT",
-		"-A DSSONE-ISO-OUT -d 203.0.113.10/32 -p tcp --dport 443 -m cgroup --path system.slice/DataspaceDLPAgent.service -j ACCEPT",
+		"-A DSSONE-ISO-OUT -d 10.1.1.1/32 -p tcp --dport 3128 -m cgroup --path system.slice/dssone-agent.service -j ACCEPT",
+		"-A DSSONE-ISO-OUT -d 203.0.113.10/32 -p tcp --dport 443 -m cgroup --path system.slice/dssone-agent.service -j ACCEPT",
 		"-A DSSONE-ISO-OUT -d 198.51.100.0/24 -j ACCEPT",
 		"-A DSSONE-ISO-OUT -j DROP",
 	} {
@@ -272,10 +272,10 @@ func TestServiceCgroup(t *testing.T) {
 		exists func(string) bool
 		want   string
 	}{
-		{"0::/system.slice/DataspaceDLPAgent.service\n", all, agentUnit},
+		{"0::/system.slice/dssone-agent.service\n", all, agentUnit},
 		// Hybrid hierarchy: v1 controllers plus a v2 line, but the unified
 		// tree is not at /sys/fs/cgroup.
-		{"12:pids:/system.slice/x.service\n0::/system.slice/DataspaceDLPAgent.service\n",
+		{"12:pids:/system.slice/x.service\n0::/system.slice/dssone-agent.service\n",
 			func(p string) bool { return !strings.HasSuffix(p, "cgroup.controllers") }, ""},
 		// Run by hand from a login session: the scope holds the person's
 		// shell and everything they start.
@@ -286,7 +286,7 @@ func TestServiceCgroup(t *testing.T) {
 		{"0::/system.slice/we\"ird.service\n", all, ""},
 		{"0::/system.slice/x\\x2dy.service\n", all, ""},
 		// A cgroup that is gone.
-		{"0::/system.slice/DataspaceDLPAgent.service\n", func(p string) bool { return strings.HasSuffix(p, "cgroup.controllers") }, ""},
+		{"0::/system.slice/dssone-agent.service\n", func(p string) bool { return strings.HasSuffix(p, "cgroup.controllers") }, ""},
 	}
 	for _, c := range cases {
 		if got := ServiceCgroup(c.in, c.exists); got != c.want {

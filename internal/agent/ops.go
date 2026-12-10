@@ -144,7 +144,7 @@ func (a *Agent) scanForFIM(path string) []protocol.MatchSummary {
 func agentServiceFiles() []string {
 	switch runtime.GOOS {
 	case "linux":
-		return []string{"/etc/systemd/system/" + service.Name + ".service"}
+		return []string{"/etc/systemd/system/" + service.UnitName + ".service"}
 	case "darwin":
 		return []string{"/Library/LaunchDaemons/" + service.Label + ".plist"}
 	}

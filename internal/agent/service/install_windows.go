@@ -3,11 +3,13 @@
 package service
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"syscall"
 	"time"
 
+	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/svc"
 	"golang.org/x/sys/windows/svc/mgr"
 )
@@ -60,6 +62,14 @@ func install(d Definition) error {
 	}
 	defer m.Disconnect()
 
+	// The service an agent from before the DSS One name registered
+	// (DataspaceDLPAgent) goes first: two services would run two agents on
+	// one data folder. The MSI removes it too (ServiceControl); this covers
+	// the one-line installer and a re-run.
+	if err := removeLegacyWith(m); err != nil {
+		return err
+	}
+
 	// An existing agent service is taken over rather than refused: stopped,
 	// pointed at this binary and data directory, and started again. There is
 	// one service name, so this cannot leave two agents on one spool, and
@@ -73,7 +83,7 @@ func install(d Definition) error {
 		}
 	} else {
 		s, err = m.CreateService(Name, d.Executable, mgr.Config{
-			DisplayName:  "Dataspace One Agent",
+			DisplayName:  DisplayName,
 			Description:  Description,
 			StartType:    mgr.StartAutomatic,
 			ErrorControl: mgr.ErrorNormal,
@@ -112,6 +122,9 @@ func uninstall() error {
 	}
 	defer m.Disconnect()
 
+	// Best effort here: a protected legacy service is refused to an
+	// administrator, and that must not stop this agent's own removal.
+	_ = removeLegacyWith(m)
 	s, err := m.OpenService(Name)
 	if err != nil {
 		return nil // not installed, which is the state the caller wanted
@@ -161,7 +174,7 @@ func adopt(s *mgr.Service, d Definition) error {
 		return fmt.Errorf("service: read %s: %w", Name, err)
 	}
 	cfg.BinaryPathName = binaryPath(d)
-	cfg.DisplayName = "Dataspace One Agent"
+	cfg.DisplayName = DisplayName
 	cfg.Description = Description
 	cfg.StartType = mgr.StartAutomatic
 	cfg.ErrorControl = mgr.ErrorNormal
@@ -180,4 +193,46 @@ func binaryPath(d Definition) string {
 		parts = append(parts, syscall.EscapeArg(a))
 	}
 	return strings.Join(parts, " ")
+}
+
+func removeLegacy() error {
+	m, err := mgr.Connect()
+	if err != nil {
+		return fmt.Errorf("service: connect to the service control manager: %w "+
+			"(run as Administrator)", err)
+	}
+	defer m.Disconnect()
+	return removeLegacyWith(m)
+}
+
+// removeLegacyWith stops and deletes the DataspaceDLPAgent service, when
+// there is one. A protected one (tamper protection on) refuses an
+// administrator: only SYSTEM -- the MSI, whose custom actions and
+// ServiceControl run as SYSTEM -- may remove it, and the error says so
+// rather than leaving the old agent running beside a new one.
+func removeLegacyWith(m *mgr.Mgr) error {
+	s, err := m.OpenService(LegacyName)
+	if errors.Is(err, windows.ERROR_SERVICE_DOES_NOT_EXIST) {
+		return nil
+	}
+	if errors.Is(err, windows.ERROR_ACCESS_DENIED) {
+		return fmt.Errorf("service: the previous agent service %s is protected by tamper protection; "+
+			"upgrade with the MSI (which runs as SYSTEM), or remove it first with this device's uninstall code", LegacyName)
+	}
+	if err != nil {
+		return fmt.Errorf("service: open %s: %w", LegacyName, err)
+	}
+	defer s.Close()
+	if status, err := s.Query(); err == nil && status.State != svc.Stopped {
+		if _, err := s.Control(svc.Stop); err != nil {
+			return fmt.Errorf("service: stop the previous agent service %s: %w", LegacyName, err)
+		}
+		if err := waitFor(s, svc.Stopped); err != nil {
+			return err
+		}
+	}
+	if err := s.Delete(); err != nil && !errors.Is(err, windows.ERROR_SERVICE_MARKED_FOR_DELETE) {
+		return fmt.Errorf("service: delete the previous agent service %s: %w", LegacyName, err)
+	}
+	return nil
 }

@@ -77,9 +77,9 @@ shares, MDM payloads) that more people can read than you would like.
 | --- | --- | --- | --- |
 | Agent | `C:\Program Files\Dataspace One\dssone-agent.exe` | `/usr/bin/dssone-agent` | `/usr/local/bin/dssone-agent` |
 | Browser host | `…\dssone-browser-host.exe` beside it | `/usr/bin/dssone-browser-host` | beside the agent |
-| Service | `DataspaceDLPAgent` (LocalSystem, automatic) | `DataspaceDLPAgent.service` | `com.dataspace.dlp.agent` (LaunchDaemon) |
+| Service | `DSSOneAgent`, shown as DSS One Agent (LocalSystem, automatic) | `dssone-agent.service` | `com.dataspace.dssone.agent` (LaunchDaemon) |
 | State and identity | `C:\ProgramData\DSSONE` | `/var/lib/dssone` | `/Library/Application Support/DSSONE` |
-| Agent log | see [intune.md](intune.md#troubleshooting) | `journalctl -u DataspaceDLPAgent` | `agent.log` in the state directory |
+| Agent log | see [intune.md](intune.md#troubleshooting) | `journalctl -u dssone-agent` | `agent.log` in the state directory |
 | Install log | what you pass to `msiexec /l*v` | `/var/log/dssone-agent-install.log` | `/var/log/dssone-agent-install.log` |
 | Browser channel | `\\.\pipe\dataspace-dlp-browser` | `/run/dssone/browser.sock` | `/var/run/dssone/browser.sock` |
 

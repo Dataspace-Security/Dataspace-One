@@ -28,9 +28,26 @@ const plistDir = "/Library/LaunchDaemons"
 
 func plistPath() string { return filepath.Join(plistDir, Label+".plist") }
 
+// legacyPlistPath is the LaunchDaemon agents before the DSS One name wrote.
+func legacyPlistPath() string { return filepath.Join(plistDir, LegacyLabel+".plist") }
+
+// removeLegacy unloads the com.dataspace.dlp.agent job and deletes its
+// plist: both jobs would run an agent on one data folder, and KeepAlive
+// would restart the old one after any kill.
+func removeLegacy() error {
+	_ = exec.Command("launchctl", "bootout", "system/"+LegacyLabel).Run()
+	if err := os.Remove(legacyPlistPath()); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("service: remove %s: %w (run with sudo)", legacyPlistPath(), err)
+	}
+	return nil
+}
+
 func install(d Definition) error {
 	body, err := d.LaunchdPlist()
 	if err != nil {
+		return err
+	}
+	if err := removeLegacy(); err != nil {
 		return err
 	}
 	// 0644 because launchd refuses to load a plist that is group- or
@@ -49,6 +66,7 @@ func uninstall() error {
 	// running with no definition, which survives a reboot in neither direction
 	// predictably. Its failure is not fatal -- the job may simply not be loaded.
 	_ = exec.Command("launchctl", "bootout", "system/"+Label).Run()
+	_ = removeLegacy()
 
 	if err := os.Remove(plistPath()); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("service: remove %s: %w (run with sudo)", plistPath(), err)

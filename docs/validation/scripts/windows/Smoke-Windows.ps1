@@ -31,10 +31,10 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-$ServiceName = 'DataspaceDLPAgent'                                 # internal/agent/service/service.go
+$ServiceName = 'DSSOneAgent'                                 # internal/agent/service/service.go
 $InstallDir  = Join-Path $env:ProgramFiles 'Dataspace One'         # deploy/msi/dataspace-dlp-agent.wxs
 $AgentExe    = Join-Path $InstallDir 'dssone-agent.exe'
-$DataDir     = Join-Path $env:ProgramData 'Dataspace\DLP'          # config.DefaultDataDir()
+$DataDir     = Join-Path $env:ProgramData 'DSSONE'          # config.DefaultDataDir()
 $Stamp       = Get-Date -Format 'yyyyMMdd-HHmmss'
 $ResultsPath = Join-Path $env:TEMP "smoke-windows-$Stamp.json"
 $Results     = New-Object System.Collections.Generic.List[object]

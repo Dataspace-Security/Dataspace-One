@@ -55,10 +55,9 @@ case "${1:-}" in
 esac
 
 AGENT=/usr/bin/dssone-agent
-# The DSSONE folder; an agent not yet upgraded past the rename kept the
-# legacy one.
+# The DSSONE folder. This package's postinstall moved an older agent's
+# folder (/var/lib/dataspace-dlp) here, so nothing reads that one any more.
 DATA_DIR=/var/lib/dssone
-[ -d "$DATA_DIR" ] || [ ! -d /var/lib/dataspace-dlp ] || DATA_DIR=/var/lib/dataspace-dlp
 LOG=${DSSONE_INSTALL_LOG:-/var/log/dssone-agent-install.log}
 
 say() {
@@ -91,7 +90,7 @@ if [ ! -x "$AGENT" ]; then
         else
             say "the agent binary $AGENT is missing, so the uninstall code could not be checked"
         fi
-        say "if /etc/systemd/system/DataspaceDLPAgent.service is still there, remove it and run: systemctl daemon-reload"
+        say "if /etc/systemd/system/dssone-agent.service is still there, remove it and run: systemctl daemon-reload"
     fi
     exit 0
 fi
@@ -112,6 +111,6 @@ elif printf '%s\n' "$out" | grep -q "uninstall refused"; then
 else
     say "uninstall reported an error; removing the package anyway:"
     printf '%s\n' "$out" | while IFS= read -r l; do say "  $l"; done
-    say "if /etc/systemd/system/DataspaceDLPAgent.service is still there, remove it and run: systemctl daemon-reload"
+    say "if /etc/systemd/system/dssone-agent.service is still there, remove it and run: systemctl daemon-reload"
 fi
 exit 0

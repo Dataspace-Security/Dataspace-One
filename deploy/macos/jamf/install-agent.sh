@@ -1,5 +1,5 @@
 #!/bin/sh
-# Jamf Pro policy script: enrol the Dataspace One agent.
+# Jamf Pro policy script: enrol the DSS One Agent.
 #
 # The agent does not read a managed-preferences profile (nothing in the agent
 # looks at /Library/Managed Preferences), so the enrolment values come in as

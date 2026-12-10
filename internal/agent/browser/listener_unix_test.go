@@ -24,7 +24,7 @@ import (
 // --- Where the socket goes -------------------------------------------------
 
 func TestASystemAgentServesFromTheRuntimeDirectory(t *testing.T) {
-	p := planFor("/var/lib/dataspace-dlp", "/var/lib/dataspace-dlp", "/run/dssone", 0)
+	p := planFor("/var/lib/dssone", "/var/lib/dssone", "/run/dssone", 0)
 	if p.path != "/run/dssone/browser.sock" || p.runtimeDir != "/run/dssone" {
 		t.Fatalf("system agent plan = %+v; want the socket in /run/dssone, not the root-only state directory", p)
 	}
@@ -32,14 +32,14 @@ func TestASystemAgentServesFromTheRuntimeDirectory(t *testing.T) {
 		t.Fatalf("system agent plan = %+v; every signed-in user's host must be able to connect", p)
 	}
 	// A trailing slash is still the system directory.
-	if q := planFor("/var/lib/dataspace-dlp/", "/var/lib/dataspace-dlp", "/run/dssone", 0); q.path != p.path {
+	if q := planFor("/var/lib/dssone/", "/var/lib/dssone", "/run/dssone", 0); q.path != p.path {
 		t.Fatalf("trailing slash changed the plan: %+v", q)
 	}
 }
 
 func TestAPerUserAgentKeepsItsSocketToItsUser(t *testing.T) {
-	p := planFor("/home/a/.config/dataspace-dlp", "/var/lib/dataspace-dlp", "/run/dssone", 1000)
-	if p.path != "/home/a/.config/dataspace-dlp/browser.sock" || p.runtimeDir != "" {
+	p := planFor("/home/a/.config/dssone", "/var/lib/dssone", "/run/dssone", 1000)
+	if p.path != "/home/a/.config/dssone/browser.sock" || p.runtimeDir != "" {
 		t.Fatalf("per-user plan = %+v; want the socket in the user's own data directory", p)
 	}
 	if p.sockMode != 0o600 || p.shared {
@@ -47,37 +47,37 @@ func TestAPerUserAgentKeepsItsSocketToItsUser(t *testing.T) {
 	}
 	// Not root, so it cannot create /run/dssone even pointed at the system
 	// directory; it serves from where it was told and only to itself.
-	if q := planFor("/var/lib/dataspace-dlp", "/var/lib/dataspace-dlp", "/run/dssone", 1000); q.runtimeDir != "" || q.shared {
+	if q := planFor("/var/lib/dssone", "/var/lib/dssone", "/run/dssone", 1000); q.runtimeDir != "" || q.shared {
 		t.Fatalf("a non-root agent was planned into the system runtime directory: %+v", q)
 	}
 }
 
 func TestRootWithItsOwnDataDirectoryServesFromIt(t *testing.T) {
-	p := planFor("/srv/dlp", "/var/lib/dataspace-dlp", "/run/dssone", 0)
+	p := planFor("/srv/dlp", "/var/lib/dssone", "/run/dssone", 0)
 	if p.path != "/srv/dlp/browser.sock" || p.runtimeDir != "" || !p.shared {
 		t.Fatalf("plan = %+v", p)
 	}
 }
 
 func TestTheHostTriesTheSystemSocketFirst(t *testing.T) {
-	got := hostEndpoints("", "/run/dssone/browser.sock", "/home/a/.config/dataspace-dlp", "/var/lib/dataspace-dlp")
+	got := hostEndpoints("", "/run/dssone/browser.sock", "/home/a/.config/dssone", "/var/lib/dssone")
 	want := []string{
 		"/run/dssone/browser.sock",
-		"/home/a/.config/dataspace-dlp/browser.sock",
-		"/var/lib/dataspace-dlp/browser.sock",
+		"/home/a/.config/dssone/browser.sock",
+		"/var/lib/dssone/browser.sock",
 	}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("endpoints = %v, want %v", got, want)
 	}
 	// No profile directory: skipped, not an empty path.
-	got = hostEndpoints("", "/run/dssone/browser.sock", "", "/var/lib/dataspace-dlp")
-	if len(got) != 2 || got[1] != "/var/lib/dataspace-dlp/browser.sock" {
+	got = hostEndpoints("", "/run/dssone/browser.sock", "", "/var/lib/dssone")
+	if len(got) != 2 || got[1] != "/var/lib/dssone/browser.sock" {
 		t.Fatalf("endpoints without a profile = %v", got)
 	}
 }
 
 func TestAnExplicitDataDirectoryIsTheOnlyPlaceTheHostLooks(t *testing.T) {
-	got := hostEndpoints("/tmp/dlp1", "/run/dssone/browser.sock", "/home/a/.config/dataspace-dlp", "/var/lib/dataspace-dlp")
+	got := hostEndpoints("/tmp/dlp1", "/run/dssone/browser.sock", "/home/a/.config/dssone", "/var/lib/dssone")
 	if len(got) != 1 || got[0] != "/tmp/dlp1/browser.sock" {
 		t.Fatalf("endpoints = %v; -data-dir must override the search", got)
 	}

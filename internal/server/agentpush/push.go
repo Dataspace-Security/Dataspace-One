@@ -301,7 +301,7 @@ DSSONE_ENV
 if [ "$KIND" = deb ]; then DEBIAN_FRONTEND=noninteractive apt-get install -y "$TMP/$FILE" || dpkg -i "$TMP/$FILE"
 else dnf install -y "$TMP/$FILE" 2>/dev/null || yum install -y "$TMP/$FILE" || rpm -U --replacepkgs "$TMP/$FILE"; fi
 rm -f /etc/dssone/agent.env
-systemctl is-active --quiet DataspaceDLPAgent && echo "agent installed and running"
+systemctl is-active --quiet dssone-agent && echo "agent installed and running"
 `
 }
 
