@@ -48,27 +48,6 @@ function mockApi() {
     connections: [s1],
     kinds: ["sentinelone"],
   });
-  vi.spyOn(toolsApi, "health").mockResolvedValue({
-    integrations: [
-      {
-        area: "siem",
-        kind: "elastic",
-        name: "es",
-        enabled: true,
-        health: "failing",
-        last_error: "401 Unauthorized",
-        link: "/siem",
-      },
-      {
-        area: "tool",
-        kind: "sentinelone",
-        name: "s1-prod",
-        enabled: true,
-        health: "ok",
-        link: "/integrations/tools",
-      },
-    ],
-  });
   vi.spyOn(toolsApi, "assets").mockResolvedValue({ assets: [host] });
 }
 
@@ -81,13 +60,17 @@ function show(canEdit = true) {
 }
 
 describe("ConnectedTools", () => {
-  it("shows every integration's health, failing ones with their error", async () => {
+  it("points to the one integration health list instead of drawing its own", async () => {
     mockApi();
     show();
-    expect(await screen.findByText("401 Unauthorized")).toBeTruthy();
-    expect(screen.getAllByText("Failing").length).toBeGreaterThan(0);
-    expect(screen.getByRole("link", { name: "es" }).getAttribute("href")).toBe(
-      "/siem",
+    expect(await screen.findByText("s1-prod")).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "Integration health" })
+        .getAttribute("href"),
+    ).toBe("/settings/integrations");
+    expect(screen.queryByRole("region", { name: "Integration health" })).toBe(
+      null,
     );
   });
 

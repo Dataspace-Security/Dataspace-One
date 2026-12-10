@@ -207,8 +207,11 @@ func TestConnectedEDRReadMapApproveAndContain(t *testing.T) {
 	// The health page lists it (a save resets health to pending until the
 	// next read); the Zabbix pull reads the items.
 	f.sendJSON(t, http.MethodPost, "/api/v1/integrations/tools/s1/sync", "token-a", map[string]any{})
-	rec = f.do(t, http.MethodGet, "/api/v1/integrations/health", "token-a-analyst")
-	if !strings.Contains(rec.Body.String(), `"name":"s1"`) || !strings.Contains(rec.Body.String(), `"health":"ok"`) {
+	// One health list for every integration (store.ListIntegrationHealth):
+	// the connected tool is a row in it beside the rest.
+	rec = f.do(t, http.MethodGet, "/api/v1/integrations/health", "token-a")
+	if !strings.Contains(rec.Body.String(), `"name":"s1 (sentinelone)"`) || !strings.Contains(rec.Body.String(), `"category":"EDR"`) ||
+		!strings.Contains(rec.Body.String(), `"state":"ok"`) {
 		t.Errorf("health = %s", rec.Body)
 	}
 	rec = f.do(t, http.MethodGet, "/api/v1/monitoring/zabbix", "token-a-analyst")

@@ -134,8 +134,12 @@ func (db *DB) SetQuietHours(ctx context.Context, tenantID, userID uuid.UUID, q Q
 // (HasPreference false when they never did), and their quiet hours
 // (HasQuietHours false when they never set any).
 type NotificationRecipient struct {
-	UserID        uuid.UUID
-	Email         string
+	UserID uuid.UUID
+	Email  string
+	// Role is the account's built-in role. The fan-out sends a
+	// workspace-wide notice to console roles only (notify.Definition.Roles);
+	// an employee-role account hears only what is addressed to it by name.
+	Role          string
 	HasPreference bool
 	Preference    NotificationPreference
 	HasQuietHours bool
@@ -151,7 +155,7 @@ func (db *DB) NotificationRecipients(ctx context.Context, tenantID uuid.UUID, ki
 	var out []NotificationRecipient
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			select u.id, u.email,
+			select u.id, u.email, u.role,
 			       p.email, p.push, p.slack_dm, p.timing,
 			       q.enabled, q.from_minute, q.to_minute, q.timezone, q.critical_override
 			from users u
@@ -173,7 +177,7 @@ func (db *DB) NotificationRecipients(ctx context.Context, tenantID uuid.UUID, ki
 				qEnabled, qCrit       *bool
 				qFrom, qTo            *int
 			)
-			if err := rows.Scan(&r.UserID, &r.Email, &pEmail, &pPush, &pSlack, &pTiming,
+			if err := rows.Scan(&r.UserID, &r.Email, &r.Role, &pEmail, &pPush, &pSlack, &pTiming,
 				&qEnabled, &qFrom, &qTo, &qTZ, &qCrit); err != nil {
 				return err
 			}

@@ -196,6 +196,36 @@ type Definition struct {
 	// KindClass is whether the alert is a condition (auto-closes) or an event
 	// (needs acknowledgement).
 	KindClass string
+	// Roles is who hears a workspace-wide notice of this kind (one with no
+	// named Recipient): built-in console roles. Nil is ConsoleRoles. An
+	// employee-role account is never in it -- the self-service role reaches
+	// only its own pages, and a notice about someone else's incident or a
+	// fleet-wide event is not its business. A notice addressed to a person
+	// by name ("your request was decided") reaches them whatever their role.
+	Roles []string
+}
+
+// ConsoleRoles are the roles that work in the console: every workspace-wide
+// notice goes to these unless its kind narrows it further.
+var ConsoleRoles = []string{"owner", "admin", "analyst", "auditor"}
+
+// approverRoles narrows a notice to the people who can act on it: an
+// approval only an owner or admin may give.
+var approverRoles = []string{"owner", "admin"}
+
+// hears reports whether a person with role is in the kind's audience for a
+// workspace-wide notice.
+func (d Definition) hears(role string) bool {
+	roles := d.Roles
+	if roles == nil {
+		roles = ConsoleRoles
+	}
+	for _, r := range roles {
+		if r == role {
+			return true
+		}
+	}
+	return false
 }
 
 // Catalog is every kind in the order the console lists them.
@@ -225,7 +255,7 @@ var Catalog = []Definition{
 	// a second person who never arrives.
 	{Kind: BreakglassRequested, Label: "Break-glass access requested",
 		Note:         "A second person's approval is waiting for a break-glass activation. Always on.",
-		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true, Critical: true},
+		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true, Critical: true, Roles: approverRoles},
 	{Kind: BreakglassEnded, Label: "Break-glass access ended", Note: "An elevation was revoked or expired",
 		DefaultEmail: true, DefaultTiming: TimingInstant},
 	// Daily by default: a gap is worth knowing about the same day, and a
@@ -273,7 +303,7 @@ var Catalog = []Definition{
 	// hears about it tomorrow may hear about it too late.
 	{Kind: ChangeApprovalRequested, Label: "Change waiting for approval",
 		Note:         "Someone proposed a change that needs a second person to approve it",
-		DefaultEmail: true, DefaultTiming: TimingInstant},
+		DefaultEmail: true, DefaultTiming: TimingInstant, Roles: approverRoles},
 	// Instant: a stage has an SLA, and a reminder an hour late defeats it.
 	{Kind: ApprovalWaiting, Label: "Approval stage waiting for you",
 		Note:         "A request reached a stage of its approval policy that you can approve",
@@ -288,7 +318,7 @@ var Catalog = []Definition{
 	// and admin must hear about, like break-glass.
 	{Kind: ApprovalEmergency, Label: "Emergency approval used",
 		Note:         "Someone overrode the remaining stages of an approval. Always on.",
-		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true, Critical: true},
+		DefaultEmail: true, DefaultTiming: TimingInstant, Locked: true, Critical: true, Roles: approverRoles},
 	{Kind: CleanupOverdue, Label: "Data owner did not answer",
 		Note: "A clean-up task for a sensitive file passed its deadline without the owner's answer", DefaultEmail: true, DefaultTiming: TimingDaily},
 	{Kind: InsiderIndicator, Label: "Insider-risk indicator to review",
@@ -375,7 +405,8 @@ type Payload struct {
 	Body  string
 	Link  string
 	// Recipient narrows the event to one person -- an incident assigned to
-	// them. Nil means everyone in the tenant whose preference is on.
+	// them. Nil means everyone in the kind's audience (Definition.Roles,
+	// console roles by default) whose preference is on.
 	Recipient *uuid.UUID
 	// SkipRoutes leaves the workspace's routes (Slack, Teams, webhooks)
 	// out: for the second and later of several per-person emits of one
@@ -640,7 +671,8 @@ func recipientEmail(rs []store.NotificationRecipient, id uuid.UUID) string {
 }
 
 // recipients resolves who hears about an event: the named person for an
-// assignment, otherwise everyone in the tenant. Preference filtering is
+// assignment, otherwise everyone in the kind's audience -- the console roles
+// it names, never an employee-role account. Preference filtering is
 // applied by the caller per row, since a person with email off still gets
 // the feed row -- "off" means "do not email me", not "hide it".
 //
@@ -654,6 +686,9 @@ func (s *Service) recipients(ctx context.Context, tenantID uuid.UUID, def Defini
 	if p.Recipient == nil {
 		var out []store.NotificationRecipient
 		for _, r := range all {
+			if !def.hears(r.Role) {
+				continue
+			}
 			if effectivePreference(def, r).Email || !r.HasPreference {
 				out = append(out, r)
 				continue

@@ -9,7 +9,6 @@ import {
   TOOL_KINDS,
   toolKind,
   toolsApi,
-  type IntegrationHealth,
   type ToolAsset,
   type ToolConnection,
   type ToolKind,
@@ -21,8 +20,9 @@ import { StatusChip, type StatusTone } from "@/components/ui/status-chip";
 
 /**
  * Connected tools (PRD Part D 20): the EDR, hypervisor and monitoring
- * connections, and the health of every named integration — SIEM
- * destinations and ticketing systems too — on one page.
+ * connections. Their health is one list with every other integration's on
+ * the Integration health page (/settings/integrations), so this page keeps
+ * managing them and links there rather than drawing a second health table.
  *
  * EDR containment is requested here and never happens here: every request
  * waits for a second person in Change approvals, and nothing is sent to the
@@ -43,12 +43,6 @@ const HEALTH_LABEL: Record<string, string> = {
   off: "Off",
 };
 
-const AREA_LABEL: Record<IntegrationHealth["area"], string> = {
-  siem: "SIEM",
-  ticketing: "Ticketing",
-  tool: "Connected tool",
-};
-
 function riskTone(risk?: string): StatusTone {
   if (risk === "critical" || risk === "high") return "danger";
   if (risk === "medium") return "warning";
@@ -63,7 +57,6 @@ export function ConnectedTools({
   onUnauthenticated: () => void;
 }) {
   const list = useAsync(() => toolsApi.list(), [], { onUnauthenticated });
-  const health = useAsync(() => toolsApi.health(), [], { onUnauthenticated });
   const [kind, setKind] = useState<ToolKind>("mde");
   const [editing, setEditing] = useState<ToolConnection | undefined>();
   const [busy, setBusy] = useState(false);
@@ -75,7 +68,6 @@ export function ConnectedTools({
   const spec = toolKind(kind)!;
   const reload = () => {
     list.reload();
-    health.reload();
   };
 
   const run = async (what: () => Promise<string>) => {
@@ -126,60 +118,25 @@ export function ConnectedTools({
     });
 
   const connections = list.data?.connections ?? [];
-  const items = health.data?.integrations ?? [];
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Connected tools"
-        description="EDR, virtualization and monitoring tools DSS One reads from, and the health of every integration."
+        description="EDR, virtualization and monitoring tools DSS One reads from."
       />
 
-      <section aria-label="Integration health" className="space-y-2">
-        <h2 className="text-base font-semibold">Integration health</h2>
-        {items.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No integrations are set up yet. SIEM destinations and ticketing
-            systems appear here beside connected tools once they are saved.
-          </p>
-        ) : (
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-muted-foreground">
-                <th className="py-1 font-medium">Integration</th>
-                <th className="py-1 font-medium">Type</th>
-                <th className="py-1 font-medium">Health</th>
-                <th className="py-1 font-medium">Last problem</th>
-              </tr>
-            </thead>
-            <tbody>
-              {items.map((h) => (
-                <tr key={h.area + h.name} className="border-t border-border">
-                  <td className="py-1.5">
-                    <Link
-                      to={h.link}
-                      className="underline-offset-2 hover:underline"
-                    >
-                      {h.name}
-                    </Link>
-                  </td>
-                  <td className="py-1.5">
-                    {AREA_LABEL[h.area]} · {toolKind(h.kind)?.label ?? h.kind}
-                  </td>
-                  <td className="py-1.5">
-                    <StatusChip tone={HEALTH_TONE[h.health] ?? "neutral"} dot>
-                      {HEALTH_LABEL[h.health] ?? h.health}
-                    </StatusChip>
-                  </td>
-                  <td className="py-1.5 text-muted-foreground">
-                    {h.last_error ?? ""}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </section>
+      <p className="text-sm text-muted-foreground">
+        How each connection is doing, beside SIEM, ticketing, streams and every
+        other integration, is on{" "}
+        <Link
+          to="/settings/integrations"
+          className="underline underline-offset-2"
+        >
+          Integration health
+        </Link>
+        .
+      </p>
 
       {error ? <Notice tone="error">{error}</Notice> : null}
       {note ? <Notice tone="info">{note}</Notice> : null}

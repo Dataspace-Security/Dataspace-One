@@ -71,6 +71,21 @@ select 'LDAP sign-in', url, enabled, last_ok_at, last_error_at, last_error, '/se
 union all
 select 'Event stream', name || ' (' || mode || ')', enabled, last_ok_at, last_error_at, last_error, '/settings/integrations' from stream_consumers
 union all
+-- Connected tools (0580): EDR, hypervisors (vCenter, Proxmox, Hyper-V, which
+-- infrastructure patching also reads) and Zabbix. A pending connection that
+-- has never been read is idle; the time of the last failure is not kept.
+select case when kind in ('mde', 'crowdstrike', 'sentinelone') then 'EDR'
+            when kind = 'zabbix' then 'Monitoring' else 'Virtualization' end,
+       name || ' (' || kind || ')', enabled, last_success_at,
+       case when health = 'failing' then coalesce(last_sync_at, last_test_at) end,
+       case when health = 'failing' then coalesce(last_error, '') else '' end, '/integrations/tools'
+from tool_connections
+union all
+-- Cloud and database connectors (0500).
+select 'Cloud connector', name || ' (' || kind || ')', enabled, last_success_at,
+       case when coalesce(last_error, '') <> '' then last_sync_at end, coalesce(last_error, ''), '/settings/connectors'
+from cloud_connectors
+union all
 select 'Scheduled report', name, true, case when coalesce(last_error, '') = '' then last_run_at end,
        case when coalesce(last_error, '') <> '' then last_run_at end, coalesce(last_error, ''), '/report-packs'
 from report_pack_schedules

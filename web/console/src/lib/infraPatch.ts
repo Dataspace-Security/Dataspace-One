@@ -110,6 +110,9 @@ export interface InfraTarget {
   last_read_at?: string;
   last_error: string;
   recovery: Recovery;
+  /** vCenter and Proxmox: the connected tool (Integrations > Connected
+   * tools) whose address and credential this target uses. */
+  tool_connection?: string;
 }
 
 export interface ChangeStep {

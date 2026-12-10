@@ -88,16 +88,6 @@ export interface EDRAction {
   created_at: string;
 }
 
-export interface IntegrationHealth {
-  area: "siem" | "ticketing" | "tool";
-  kind: string;
-  name: string;
-  enabled: boolean;
-  health: "ok" | "failing" | "pending" | "off";
-  last_ok?: string;
-  last_error?: string;
-  link: string;
-}
 
 const base = "/api/v1/integrations/tools";
 const one = (name: string) => base + "/" + encodeURIComponent(name);
@@ -139,10 +129,6 @@ export const toolsApi = {
       method: "POST",
       body: JSON.stringify(body),
     }),
-  health: () =>
-    request<{ integrations: IntegrationHealth[] }>(
-      "/api/v1/integrations/health",
-    ),
   device: (id: string) =>
     request<{ assets: ToolAsset[] }>(
       "/api/v1/devices/" + encodeURIComponent(id) + "/integrations",

@@ -167,7 +167,9 @@ const riskWindow = 30 * 24 * time.Hour
 //
 // Compliance, from facts the server already holds; a check with no fact is
 // left out, which the endpoint reads as unknown:
-//   - disk_encryption: device_facts.disk_encryption on or off;
+//   - disk_encryption: DiskEncryptionStateTx -- the per-volume encryption
+//     report (device_encryption_status, 0562) where the device sent one,
+//     else device_facts.disk_encryption;
 //   - agent_healthy: the agent's own health report on its last heartbeat --
 //     the enforcement shim attached when enforcing, the content pack accepted,
 //     the spool not blocked, the control plane's certificate verified;
@@ -221,16 +223,17 @@ func (db *DB) DeviceContext(ctx context.Context, tenantID, deviceID uuid.UUID, n
 		}
 		out.RiskKnown = true
 
-		// Disk encryption.
-		var disk string
-		err = tx.QueryRow(ctx, `select disk_encryption from device_facts where device_id = $1`, deviceID).Scan(&disk)
-		switch {
-		case errors.Is(err, pgx.ErrNoRows):
-		case err != nil:
+		// Disk encryption: the same answer Patcher's encryption compliance
+		// gives (DiskEncryptionStateTx), so an "only on encrypted devices"
+		// condition and the encryption page never disagree about a device.
+		disk, err := DiskEncryptionStateTx(ctx, tx, deviceID)
+		if err != nil {
 			return fmt.Errorf("disk encryption: %w", err)
-		case disk == protocol.DiskEncryptionOn:
+		}
+		switch disk {
+		case protocol.DiskEncryptionOn:
 			out.Compliance[policy.ComplianceDiskEncryption] = true
-		case disk == protocol.DiskEncryptionOff:
+		case protocol.DiskEncryptionOff:
 			out.Compliance[policy.ComplianceDiskEncryption] = false
 		}
 
@@ -280,4 +283,31 @@ func (db *DB) DeviceContext(ctx context.Context, tenantID, deviceID uuid.UUID, n
 		out.UserRisk = nil
 	}
 	return out, nil
+}
+
+// DiskEncryptionStateTx is one device's disk encryption as the server best
+// knows it: protocol.DiskEncryptionOn, protocol.DiskEncryptionOff, or "" for
+// unknown. The per-volume report Patcher keeps (device_encryption_status,
+// 0562) wins where it has an answer -- "partial" (some volume unencrypted)
+// is off, because a policy that asks for an encrypted device means every
+// disk -- and the heartbeat fact (device_facts) answers otherwise. It is the
+// one source both the DLP compliance flag (DeviceContext) and Patcher's
+// DeviceEncryptionCompliant read.
+func DiskEncryptionStateTx(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID) (string, error) {
+	var state string
+	err := tx.QueryRow(ctx, `
+		select case
+			when st.encrypted = 'on' then 'on'
+			when st.encrypted in ('off', 'partial') then 'off'
+			when f.disk_encryption = 'on' then 'on'
+			when f.disk_encryption = 'off' then 'off'
+			else '' end
+		from devices d
+		left join device_encryption_status st on st.tenant_id = d.tenant_id and st.device_id = d.id
+		left join device_facts f on f.device_id = d.id
+		where d.id = $1`, deviceID).Scan(&state)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return state, err
 }

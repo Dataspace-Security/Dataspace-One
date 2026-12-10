@@ -579,7 +579,7 @@ func (s *Service) RequestChange(ctx context.Context, tenantID uuid.UUID, a Actor
 			}
 		}
 		for _, id := range n.TargetIDs {
-			t, err := scanTarget(tx.QueryRow(ctx, `select `+targetCols+` from infra_targets where id = $1`, id))
+			t, err := scanTarget(tx.QueryRow(ctx, targetSelect+` where t.id = $1`, id))
 			if noRows(err) {
 				return errf(ErrInvalid, "device %s is not registered", id)
 			}

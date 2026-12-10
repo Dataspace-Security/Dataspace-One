@@ -240,22 +240,11 @@ func (s *Service) ListEncryptionRequests(ctx context.Context, tenantID uuid.UUID
 // disks are encrypted. known is false when the device never said.
 func (s *Service) DeviceEncryptionCompliant(ctx context.Context, tenantID, deviceID uuid.UUID) (compliant, known bool, err error) {
 	err = s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		var state string
-		e := tx.QueryRow(ctx, `
-			select coalesce(st.encrypted, case f.disk_encryption when 'on' then 'on' when 'off' then 'off' else 'unknown' end)
-			from devices d
-			left join device_encryption_status st on st.device_id = d.id
-			left join device_facts f on f.device_id = d.id
-			where d.id = $1`, deviceID).Scan(&state)
-		if noRows(e) {
-			return nil
-		}
-		if e != nil {
-			return e
-		}
-		known = state != "unknown"
-		compliant = state == "on"
-		return nil
+		// One answer for the encryption page and the DLP compliance flag
+		// the device receives (store.DeviceContext).
+		state, e := store.DiskEncryptionStateTx(ctx, tx, deviceID)
+		known, compliant = state != "", state == protocol.DiskEncryptionOn
+		return e
 	})
 	return compliant, known, err
 }
