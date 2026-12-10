@@ -281,7 +281,9 @@ function FindingsTab({
         <Select
           value={status || "__open__"}
           onValueChange={(v) =>
-            setStatus((v === "__open__" ? "" : v) as "" | "dismissed" | "resolved")
+            setStatus(
+              (v === "__open__" ? "" : v) as "" | "dismissed" | "resolved",
+            )
           }
         >
           <SelectTrigger aria-label="Which findings" size="sm">
@@ -730,10 +732,7 @@ function ExecutiveTab({
     <div className="space-y-4">
       <div className="flex items-center gap-2 text-[13px]">
         <span>Period</span>
-        <Select
-          value={String(days)}
-          onValueChange={(v) => setDays(Number(v))}
-        >
+        <Select value={String(days)} onValueChange={(v) => setDays(Number(v))}>
           <SelectTrigger aria-label="Period" size="sm">
             <SelectValue />
           </SelectTrigger>

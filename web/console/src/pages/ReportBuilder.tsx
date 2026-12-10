@@ -247,10 +247,7 @@ export function ReportBuilder({
                   ))}
                 </SelectContent>
               </Select>
-              <Select
-                value={f.op}
-                onValueChange={(v) => update({ op: v })}
-              >
+              <Select value={f.op} onValueChange={(v) => update({ op: v })}>
                 <SelectTrigger aria-label={`Filter ${i + 1} operator`}>
                   <SelectValue />
                 </SelectTrigger>
@@ -417,10 +414,7 @@ export function ReportBuilder({
 
       <section className="space-y-2" aria-label="Chart">
         <h3 className="text-sm font-semibold">{stepNo(5)}. Chart</h3>
-        <Select
-          value={chart}
-          onValueChange={(v) => setChart(v as ChartKind)}
-        >
+        <Select value={chart} onValueChange={(v) => setChart(v as ChartKind)}>
           <SelectTrigger aria-label="Chart type">
             <SelectValue />
           </SelectTrigger>
@@ -478,7 +472,9 @@ export function ReportBuilder({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="private">Only me</SelectItem>
-              <SelectItem value="workspace">Everyone who can read reports</SelectItem>
+              <SelectItem value="workspace">
+                Everyone who can read reports
+              </SelectItem>
               <SelectItem value="roles">Chosen roles</SelectItem>
             </SelectContent>
           </Select>

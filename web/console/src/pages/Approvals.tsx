@@ -2366,9 +2366,7 @@ function RequestSheet({
                         <span>Time box</span>
                         <Select
                           value={duration}
-                          onValueChange={(v) =>
-                            onGrantChange({ duration: v })
-                          }
+                          onValueChange={(v) => onGrantChange({ duration: v })}
                         >
                           <SelectTrigger
                             size="sm"

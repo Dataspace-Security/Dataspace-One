@@ -9,7 +9,7 @@
       "buttons": 9
     },
     "dark /audit": {
-      "buttons": 11
+      "buttons": 13
     },
     "dark /compliance": {
       "buttons": 11
@@ -18,7 +18,10 @@
       "buttons": 16
     },
     "dark /data-types": {
-      "buttons": 11
+      "buttons": 12
+    },
+    "dark /data-types/detectors": {
+      "buttons": 7
     },
     "dark /destinations": {
       "buttons": 7
@@ -30,34 +33,37 @@
       "buttons": 13
     },
     "dark /devices": {
-      "buttons": 10
+      "buttons": 11
+    },
+    "dark /devices/coverage": {
+      "buttons": 8
     },
     "dark /events": {
       "buttons": 7
     },
     "dark /incidents": {
-      "buttons": 9
+      "buttons": 10
     },
     "dark /inventory": {
       "buttons": 7
     },
     "dark /members": {
-      "buttons": 14
+      "buttons": 16
     },
     "dark /notifications/settings": {
-      "buttons": 7
-    },
-    "dark /patches/needed": {
       "buttons": 8
     },
+    "dark /patches/needed": {
+      "buttons": 10
+    },
     "dark /policies": {
-      "buttons": 17
+      "buttons": 18
     },
     "dark /report-packs": {
       "buttons": 14
     },
     "dark /requests": {
-      "buttons": 8
+      "buttons": 10
     },
     "dark /rollout": {
       "buttons": 10
@@ -68,26 +74,41 @@
     "dark /settings": {
       "buttons": 7
     },
+    "dark /settings/cloud": {
+      "buttons": 7
+    },
+    "dark /settings/connectors": {
+      "buttons": 7
+    },
     "dark /settings/employee-notice": {
-      "buttons": 8
+      "buttons": 10
+    },
+    "dark /settings/images": {
+      "buttons": 7
+    },
+    "dark /settings/mdm": {
+      "buttons": 7
     },
     "dark /settings/retention": {
-      "buttons": 7
+      "buttons": 9
     },
     "dark /settings/security": {
       "buttons": 9
     },
     "dark /settings/sign-in": {
-      "buttons": 11
+      "buttons": 12
     },
     "dark /settings/sign-ins": {
+      "buttons": 7
+    },
+    "dark /siem": {
       "buttons": 7
     },
     "dark /software": {
       "buttons": 7
     },
     "dark /ticketing": {
-      "buttons": 7
+      "buttons": 9
     },
     "dark /welcome": {
       "buttons": 9
@@ -96,7 +117,7 @@
       "buttons": 9
     },
     "light /audit": {
-      "buttons": 11
+      "buttons": 13
     },
     "light /compliance": {
       "buttons": 11
@@ -105,7 +126,10 @@
       "buttons": 16
     },
     "light /data-types": {
-      "buttons": 11
+      "buttons": 12
+    },
+    "light /data-types/detectors": {
+      "buttons": 7
     },
     "light /destinations": {
       "buttons": 7
@@ -117,34 +141,37 @@
       "buttons": 13
     },
     "light /devices": {
-      "buttons": 10
+      "buttons": 11
+    },
+    "light /devices/coverage": {
+      "buttons": 8
     },
     "light /events": {
       "buttons": 7
     },
     "light /incidents": {
-      "buttons": 9
+      "buttons": 10
     },
     "light /inventory": {
       "buttons": 7
     },
     "light /members": {
-      "buttons": 14
+      "buttons": 16
     },
     "light /notifications/settings": {
-      "buttons": 7
-    },
-    "light /patches/needed": {
       "buttons": 8
     },
+    "light /patches/needed": {
+      "buttons": 10
+    },
     "light /policies": {
-      "buttons": 17
+      "buttons": 18
     },
     "light /report-packs": {
       "buttons": 14
     },
     "light /requests": {
-      "buttons": 8
+      "buttons": 10
     },
     "light /rollout": {
       "buttons": 10
@@ -155,26 +182,41 @@
     "light /settings": {
       "buttons": 7
     },
+    "light /settings/cloud": {
+      "buttons": 7
+    },
+    "light /settings/connectors": {
+      "buttons": 7
+    },
     "light /settings/employee-notice": {
-      "buttons": 8
+      "buttons": 10
+    },
+    "light /settings/images": {
+      "buttons": 7
+    },
+    "light /settings/mdm": {
+      "buttons": 7
     },
     "light /settings/retention": {
-      "buttons": 7
+      "buttons": 9
     },
     "light /settings/security": {
       "buttons": 9
     },
     "light /settings/sign-in": {
-      "buttons": 11
+      "buttons": 12
     },
     "light /settings/sign-ins": {
+      "buttons": 7
+    },
+    "light /siem": {
       "buttons": 7
     },
     "light /software": {
       "buttons": 7
     },
     "light /ticketing": {
-      "buttons": 7
+      "buttons": 9
     },
     "light /welcome": {
       "buttons": 9

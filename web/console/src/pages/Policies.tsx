@@ -830,10 +830,7 @@ function StageCell({
   return (
     <div title={line ?? undefined}>
       {canChange ? (
-        <Select
-          value={stage}
-          onValueChange={(v) => onChange(v as PolicyStage)}
-        >
+        <Select value={stage} onValueChange={(v) => onChange(v as PolicyStage)}>
           <SelectTrigger
             size="sm"
             className={cn(

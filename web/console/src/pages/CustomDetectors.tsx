@@ -417,7 +417,9 @@ export function CustomDetectors({
                     onValueChange={(v) =>
                       set(
                         "label",
-                        (v === "__none__" ? "" : v) as CustomDetectorForm["label"],
+                        (v === "__none__"
+                          ? ""
+                          : v) as CustomDetectorForm["label"],
                       )
                     }
                   >

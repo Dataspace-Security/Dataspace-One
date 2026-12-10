@@ -551,11 +551,12 @@ function WorkflowEditor({
             >
               <Select
                 value={r.field}
-                onValueChange={(v) =>
-                  setRule({ field: v, op: "exists" })
-                }
+                onValueChange={(v) => setRule({ field: v, op: "exists" })}
               >
-                <SelectTrigger aria-label={`Condition ${i + 1} field`} size="sm">
+                <SelectTrigger
+                  aria-label={`Condition ${i + 1} field`}
+                  size="sm"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -572,7 +573,10 @@ function WorkflowEditor({
                   setRule({ ...r, op: v, value: undefined })
                 }
               >
-                <SelectTrigger aria-label={`Condition ${i + 1} operator`} size="sm">
+                <SelectTrigger
+                  aria-label={`Condition ${i + 1} operator`}
+                  size="sm"
+                >
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

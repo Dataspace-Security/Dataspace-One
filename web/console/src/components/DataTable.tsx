@@ -932,10 +932,7 @@ function PageSizeBadge({
   return (
     <div className="flex items-center gap-1.5">
       <span>{label}</span>
-      <Select
-        value={String(value)}
-        onValueChange={(v) => onChange(Number(v))}
-      >
+      <Select value={String(value)} onValueChange={(v) => onChange(Number(v))}>
         <SelectTrigger
           size="sm"
           aria-label="Rows per page"

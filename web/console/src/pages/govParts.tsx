@@ -38,10 +38,7 @@ export function WindowChip({
     options.find((o) => o.hours === hours)?.label ?? options[0]!.label;
   return (
     <InfoTooltip text={hint}>
-      <Select
-        value={String(hours)}
-        onValueChange={(v) => onChange(Number(v))}
-      >
+      <Select value={String(hours)} onValueChange={(v) => onChange(Number(v))}>
         <SelectTrigger
           data-slot="window-chip"
           aria-label={label}

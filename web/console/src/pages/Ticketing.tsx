@@ -711,7 +711,9 @@ export function Ticketing({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="annotate">Add a note here</SelectItem>
+                        <SelectItem value="annotate">
+                          Add a note here
+                        </SelectItem>
                         <SelectItem value="resolve">
                           Resolve the incident here
                         </SelectItem>

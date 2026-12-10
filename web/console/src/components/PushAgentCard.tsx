@@ -106,7 +106,10 @@ export function PushAgentCard({ initialHost = "" }: { initialHost?: string }) {
             setUsername(next === "windows" ? "Administrator" : "root");
           }}
         >
-          <SelectTrigger aria-label="Operating system" className="w-fit min-w-[150px]">
+          <SelectTrigger
+            aria-label="Operating system"
+            className="w-fit min-w-[150px]"
+          >
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

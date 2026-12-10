@@ -99,9 +99,7 @@ export function ImagesSettings({
             Source
             <Select
               value={kind}
-              onValueChange={(v) =>
-                setKind(v as "registry" | "kubernetes")
-              }
+              onValueChange={(v) => setKind(v as "registry" | "kubernetes")}
             >
               <SelectTrigger className="mt-1 w-full">
                 <SelectValue />

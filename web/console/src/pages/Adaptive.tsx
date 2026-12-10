@@ -518,9 +518,7 @@ function WatchEditor({
           <label htmlFor="watch-days">For</label>
           <Select
             value={String(draft.days)}
-            onValueChange={(v) =>
-              setDraft((d) => ({ ...d, days: Number(v) }))
-            }
+            onValueChange={(v) => setDraft((d) => ({ ...d, days: Number(v) }))}
           >
             <SelectTrigger id="watch-days">
               <SelectValue />
@@ -574,14 +572,13 @@ function WatchEditor({
                           value={
                             trial
                               ? "__unchanged__"
-                              : (draft.rules[p.id] || "__unchanged__")
+                              : draft.rules[p.id] || "__unchanged__"
                           }
                           onValueChange={(v) =>
                             setRule(
                               p.id,
-                              (v === "__unchanged__"
-                                ? ""
-                                : v) as WatchVerdict | "",
+                              (v === "__unchanged__" ? "" : v) as
+                                WatchVerdict | "",
                             )
                           }
                         >

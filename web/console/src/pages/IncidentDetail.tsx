@@ -1142,9 +1142,7 @@ function ResolveDialog({
                 Detector
                 <Select
                   value={detector || "__none__"}
-                  onValueChange={(v) =>
-                    setDetector(v === "__none__" ? "" : v)
-                  }
+                  onValueChange={(v) => setDetector(v === "__none__" ? "" : v)}
                 >
                   <SelectTrigger className="w-full">
                     <SelectValue />

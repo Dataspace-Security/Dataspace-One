@@ -337,9 +337,7 @@ function RuleBuilder({
         Devices that match{" "}
         <Select
           value={rule.match}
-          onValueChange={(v) =>
-            setRule({ ...rule, match: v as "all" | "any" })
-          }
+          onValueChange={(v) => setRule({ ...rule, match: v as "all" | "any" })}
         >
           <SelectTrigger aria-label="Match" size="sm" className="w-auto">
             <SelectValue />
@@ -357,24 +355,30 @@ function RuleBuilder({
             value={c.field}
             onValueChange={(v) => setCond(i, { field: v })}
           >
-            <SelectTrigger aria-label={`Field ${i + 1}`} size="sm" className="w-auto">
+            <SelectTrigger
+              aria-label={`Field ${i + 1}`}
+              size="sm"
+              className="w-auto"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {(fields.length ? fields : [{ name: c.field, label: c.field }]).map(
-                (f) => (
-                  <SelectItem key={f.name} value={f.name}>
-                    {f.label}
-                  </SelectItem>
-                ),
-              )}
+              {(fields.length
+                ? fields
+                : [{ name: c.field, label: c.field }]
+              ).map((f) => (
+                <SelectItem key={f.name} value={f.name}>
+                  {f.label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
-          <Select
-            value={c.op}
-            onValueChange={(v) => setCond(i, { op: v })}
-          >
-            <SelectTrigger aria-label={`Operator ${i + 1}`} size="sm" className="w-auto">
+          <Select value={c.op} onValueChange={(v) => setCond(i, { op: v })}>
+            <SelectTrigger
+              aria-label={`Operator ${i + 1}`}
+              size="sm"
+              className="w-auto"
+            >
               <SelectValue />
             </SelectTrigger>
             <SelectContent>

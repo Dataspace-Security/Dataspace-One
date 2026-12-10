@@ -182,9 +182,12 @@ describe("Allow this USB device, opened from an event", () => {
     const expiry = select("Expires");
     expect(expiry.textContent).toContain("No expiry");
     fireEvent.keyDown(expiry, { key: "ArrowDown" });
-    expect(
-      screen.getAllByRole("option").map((o) => o.textContent),
-    ).toEqual(["No expiry", "1 day", "7 days", "30 days"]);
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "No expiry",
+      "1 day",
+      "7 days",
+      "30 days",
+    ]);
     fireEvent.click(screen.getByRole("option", { name: "7 days" }));
     const before = Date.now();
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }));

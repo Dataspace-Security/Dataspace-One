@@ -316,7 +316,9 @@ describe("Patches tabs", () => {
     ]);
     expect(screen.getByText("Needed one")).toBeTruthy();
     expect(screen.queryByText("Approved one")).toBeNull();
-    fireEvent.click(screen.getByRole("option", { name: "Status: Approved (2)" }));
+    fireEvent.click(
+      screen.getByRole("option", { name: "Status: Approved (2)" }),
+    );
     await waitFor(() =>
       expect(
         screen.getByRole("combobox", { name: "Status" }).textContent,

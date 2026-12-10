@@ -130,7 +130,9 @@ export function JustInTime({
                 <SelectContent>
                   <SelectItem value="permission">One permission</SelectItem>
                   {roleOptions.length ? (
-                    <SelectItem value="role">A role&apos;s permissions</SelectItem>
+                    <SelectItem value="role">
+                      A role&apos;s permissions
+                    </SelectItem>
                   ) : null}
                 </SelectContent>
               </Select>

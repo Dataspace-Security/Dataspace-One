@@ -97,7 +97,9 @@ describe("CloudConnectors", () => {
     fireEvent.keyDown(screen.getByLabelText("Connector kind"), {
       key: "ArrowDown",
     });
-    fireEvent.click(screen.getByRole("option", { name: "PostgreSQL database" }));
+    fireEvent.click(
+      screen.getByRole("option", { name: "PostgreSQL database" }),
+    );
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "CRM" },
     });

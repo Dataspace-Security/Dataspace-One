@@ -179,7 +179,10 @@ export function DeviceIsolation({ deviceId }: { deviceId: string }) {
               value={String(chosen)}
               onValueChange={(v) => setHours(Number(v))}
             >
-              <SelectTrigger aria-label="For how long" className="w-fit min-w-[140px]">
+              <SelectTrigger
+                aria-label="For how long"
+                className="w-fit min-w-[140px]"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
