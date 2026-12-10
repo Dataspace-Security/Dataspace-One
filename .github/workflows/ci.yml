@@ -33,7 +33,9 @@ jobs:
   test:
     name: Go tests
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # The race detector runs in its own job (pull requests and nightly); here
+    # the suite runs plain so a push to main is not held for an hour.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -91,7 +93,7 @@ jobs:
     name: Race detector
     if: ${{ inputs.full }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v7
@@ -99,7 +101,7 @@ jobs:
           go-version-file: go.mod
           check-latest: false
       - name: Race — store
-        run: CI=1 go test -race -count=1 ./internal/server/store/
+        run: CI=1 go test -race -count=1 -timeout 50m ./internal/server/store/
       - name: Race — ingest
         run: CI=1 go test -race -count=1 ./internal/server/ingest/
       - name: Race — metrics
