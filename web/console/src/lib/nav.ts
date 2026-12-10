@@ -12,6 +12,7 @@ import {
   CreditCard,
   Database,
   FileBarChart,
+  Lightbulb,
   FileCog,
   FingerprintPattern,
   Gauge,
@@ -307,6 +308,16 @@ export const SECTIONS: readonly NavSection[] = [
         label: "Reports",
         icon: FileBarChart,
         roles: ["owner", "admin", "auditor"],
+      },
+      {
+        // Insights (PRD Part H): what to fix first, behaviour indicators
+        // for review, remediation proposals, data exposure, platform
+        // health, fleet optimisation, compliance evidence and executive
+        // trends. Analysts see the behaviour tab only.
+        to: "/insights",
+        label: "Insights",
+        icon: Lightbulb,
+        roles: ["owner", "admin", "auditor", "analyst"],
       },
       { to: "/audit", label: "Audit log", icon: History },
       { to: "/data-flow", label: "Data flow", icon: GitBranch },

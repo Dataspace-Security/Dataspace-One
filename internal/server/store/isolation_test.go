@@ -243,6 +243,9 @@ var tenantScopedTables = []string{
 	"tenant_ldap_signin", "signin_events", "jit_grants", "org_units",
 	"tenant_quotas", "tenant_branding", "oauth_clients",
 	"stream_consumers", "stream_outbox",
+	// PRD Part H P3 (0620): EPSS history, insight findings and remediation
+	// proposals.
+	"patch_cve_score_history", "insight_findings", "remediation_proposals",
 }
 
 func pgCode(err error) string {
