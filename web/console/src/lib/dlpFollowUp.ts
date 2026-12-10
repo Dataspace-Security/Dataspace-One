@@ -111,7 +111,33 @@ export function prefillFromQuery(search: string): Partial<NewServiceRequest> {
 /* --- Discovery remediation (PRD 39) ------------------------------------- */
 
 export type RemediationAction =
-  "encrypt" | "label" | "move" | "quarantine" | "delete" | "notify_owner";
+  | "encrypt"
+  | "label"
+  | "move"
+  | "quarantine"
+  | "delete"
+  | "notify_owner"
+  // A cloud or database connector's own actions: the server routes a
+  // connector finding to its connector (remediation_connectors.go).
+  | "remove_public_link"
+  | "restrict_external"
+  | "apply_label";
+
+/** What remediation can do about one cloud or database finding. */
+export interface ConnectorFindingRemediation {
+  source: "connector";
+  connector: { id: string; name: string; kind: string; remediate: boolean };
+  available_actions: RemediationAction[];
+  owner?: string;
+  connector_actions: {
+    id: string;
+    action: string;
+    status: string;
+    detail?: string;
+    path: string;
+    created_at: string;
+  }[];
+}
 
 export interface RemediationFilter {
   label?: string;
@@ -132,6 +158,14 @@ export interface RemediationPreview {
   skipped: { reason: string; files: number }[];
   needs_approval: boolean;
   undo_days?: number;
+  /** "connector" when the files are a cloud or database connector's. */
+  source?: "connector";
+  connectors?: {
+    name: string;
+    kind: string;
+    remediate: boolean;
+    files: number;
+  }[];
 }
 
 export interface RemediationRow {
@@ -201,6 +235,11 @@ export const remediationApi = {
     request<{ actions: RemediationRow[] }>(
       `/api/v1/remediation/actions${query}`,
     ),
+  /** One finding's remediation; for a connector finding, its connector's. */
+  finding: (id: string) =>
+    request<
+      Partial<ConnectorFindingRemediation> & { actions: RemediationRow[] }
+    >(`/api/v1/findings/${encodeURIComponent(id)}/remediation`),
   undo: (id: string, reason: string) =>
     request<RemediationRow>(
       `/api/v1/remediation/actions/${encodeURIComponent(id)}/undo`,
@@ -225,7 +264,20 @@ export const ACTION_LABELS: Record<RemediationAction, string> = {
   quarantine: "Quarantine",
   delete: "Delete (needs a second person)",
   notify_owner: "Ask the owner",
+  remove_public_link: "Remove the public link",
+  restrict_external: "Stop sharing outside the organisation",
+  apply_label: "Apply the provider's label",
 };
+
+/** The actions an endpoint (device) finding offers. */
+export const DEVICE_ACTIONS: RemediationAction[] = [
+  "encrypt",
+  "label",
+  "move",
+  "quarantine",
+  "delete",
+  "notify_owner",
+];
 
 /* --- Insider-risk indicators (PRD 4/5) ----------------------------------- */
 

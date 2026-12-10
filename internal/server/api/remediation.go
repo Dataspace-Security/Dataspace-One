@@ -212,6 +212,23 @@ func (s *Server) handleRemediationPreview(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
+	// Cloud and database findings go to their connector's actions.
+	if ids, conn, err := s.connectorFindingIDs(r.Context(), p.TenantID, req); err != nil {
+		s.connectorRemediationError(w, r, err)
+		return
+	} else if conn {
+		cpv, _, err := s.planConnectorRun(r.Context(), p.TenantID, req, ids)
+		if err != nil {
+			s.connectorRemediationError(w, r, err)
+			return
+		}
+		view := s.peopleView(r)
+		for i, path := range cpv.SamplePaths {
+			cpv.SamplePaths[i] = view.Path(path, false)
+		}
+		writeJSON(w, r, http.StatusOK, cpv)
+		return
+	}
 	pv, _, err := s.remediation.Plan(r.Context(), p.TenantID, req)
 	if err != nil {
 		s.remediationError(w, r, err)
@@ -232,6 +249,18 @@ func (s *Server) handleRemediationRun(w http.ResponseWriter, r *http.Request) {
 	}
 	req, ok := readRemediationRequest(w, r)
 	if !ok {
+		return
+	}
+	if ids, conn, err := s.connectorFindingIDs(r.Context(), p.TenantID, req); err != nil {
+		s.connectorRemediationError(w, r, err)
+		return
+	} else if conn {
+		out, err := s.runConnectorRemediation(r, p, req, ids)
+		if err != nil {
+			s.connectorRemediationError(w, r, err)
+			return
+		}
+		writeJSON(w, r, http.StatusOK, out)
 		return
 	}
 	res, err := s.remediation.Run(r.Context(), p, req)
@@ -301,6 +330,9 @@ func (s *Server) handleFindingRemediation(w http.ResponseWriter, r *http.Request
 	id, err := uuid.Parse(r.PathValue("id"))
 	if err != nil {
 		writeError(w, r, http.StatusBadRequest, "malformed finding id")
+		return
+	}
+	if s.connectorFindingRemediation(w, r, p, id) {
 		return
 	}
 	s.listRemediation(w, r, p, store.RemediationListFilter{FindingID: &id})

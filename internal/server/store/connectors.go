@@ -673,3 +673,34 @@ func (db *DB) ListConnectorActions(ctx context.Context, tenantID, connectorID uu
 	})
 	return out, err
 }
+
+// ConnectorActionsForFinding is one connector finding's remediation
+// history, newest first: what discovery remediation shows for a cloud or
+// database finding, where an endpoint finding shows its device actions.
+func (db *DB) ConnectorActionsForFinding(ctx context.Context, tenantID, findingID uuid.UUID, limit int) ([]ConnectorAction, error) {
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	out := []ConnectorAction{}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select id, tenant_id, connector_id, finding_id, item_ref, path, action, status, detail,
+			       origin, requested_by, created_at
+			from connector_actions where finding_id = $1
+			order by created_at desc limit $2`, findingID, limit)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var a ConnectorAction
+			if err := rows.Scan(&a.ID, &a.TenantID, &a.ConnectorID, &a.FindingID, &a.ItemRef, &a.Path,
+				&a.Action, &a.Status, &a.Detail, &a.Origin, &a.RequestedBy, &a.CreatedAt); err != nil {
+				return err
+			}
+			out = append(out, a)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
