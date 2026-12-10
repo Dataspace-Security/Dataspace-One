@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from "react";
 import { useAsync } from "../../lib/useAsync";
+import { EditionsCard, FlagsCard } from "./EditionsAndFlags";
 import { platformApi } from "../../lib/platformApi";
 import {
   Select,
@@ -36,6 +37,8 @@ export function Controls({ onSignedOut }: { onSignedOut: () => void }) {
       <CostCard onSignedOut={onSignedOut} />
       <CatalogueCard onSignedOut={onSignedOut} />
       <KillSwitchCard onSignedOut={onSignedOut} />
+      <EditionsCard onSignedOut={onSignedOut} />
+      <FlagsCard onSignedOut={onSignedOut} />
     </div>
   );
 }
