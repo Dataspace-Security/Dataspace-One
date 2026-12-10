@@ -9,23 +9,14 @@
 name: Vulnerabilities
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  # Run by the Pipeline workflow (pipeline.yml), which decides when, or by
+  # hand. It has no push or schedule trigger of its own: one push starts one
+  # workflow, not six.
+  workflow_call:
   workflow_dispatch:
-  # Eight direct Go dependencies is a real discipline, but a CVE can be
-  # published against one of them months after the version was pinned, with
-  # nothing in any diff to trigger a run. Weekly, so a new disclosure against
-  # unchanged code is found here rather than by a customer's own scanner.
-  schedule:
-    - cron: "17 6 * * 1"
 
 permissions:
   contents: read
-
-concurrency:
-  group: vulnerabilities-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   # Call-graph based, per `make vulncheck`'s own comment: a vulnerable

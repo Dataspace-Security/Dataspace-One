@@ -28,24 +28,10 @@
 name: Deploy to Temps
 
 on:
-  push:
-    branches: [main]
-    # Docs-only pushes do not deploy, except the files the server embeds
-    # (docs/embed.go): the release notes, the trust centre data and the
-    # threat model, which the console shows from the running build.
-    paths:
-      - "**"
-      - "!docs/**"
-      - "!**.md"
-      - "docs/embed.go"
-      - "docs/RELEASES.md"
-      - "docs/THREAT_MODEL.md"
-      - "docs/trust/**"
+  # Run by the Pipeline workflow (pipeline.yml) after the push's checks pass,
+  # or by hand.
+  workflow_call:
   workflow_dispatch:
-
-concurrency:
-  group: deploy-temps
-  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -364,6 +350,10 @@ jobs:
   # summary on this run.
   deploy:
     name: Deploy to Temps
+    # One deploy at a time, never cancelled half way (migrations).
+    concurrency:
+      group: deploy-temps
+      cancel-in-progress: false
     needs: [image, migration-gate]
     if: vars.ENABLE_TEMPS_DEPLOY == 'true'
     runs-on: ubuntu-latest

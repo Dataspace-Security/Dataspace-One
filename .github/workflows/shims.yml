@@ -7,11 +7,10 @@
 name: Enforcement shims
 
 on:
-  push:
-    branches: [main]
-    paths: ["deploy/shims/**", "internal/agent/verdict/**", ".github/workflows/shims.yml"]
-  pull_request:
-    paths: ["deploy/shims/**", "internal/agent/verdict/**", ".github/workflows/shims.yml"]
+  # Run by the Pipeline workflow (pipeline.yml), which decides when, or by
+  # hand. It has no push or schedule trigger of its own: one push starts one
+  # workflow, not six.
+  workflow_call:
   workflow_dispatch:
 
 permissions:
