@@ -90,9 +90,14 @@ describe("SectionTabs", () => {
   it("greys a module the plan lacks, without a link to it", () => {
     tabs("/devices");
     expect(screen.queryByRole("link", { name: /Patches/ })).toBeNull();
-    expect(screen.getByText("Available with Patcher")).toBeTruthy();
+    // Patches and Infrastructure updates both need Patcher.
+    expect(
+      screen.getAllByText("Available with Patcher").length,
+    ).toBeGreaterThan(0);
     // An owner is offered the plans instead.
-    expect(screen.getByRole("link", { name: "See plans" })).toBeTruthy();
+    expect(
+      screen.getAllByRole("link", { name: "See plans" }).length,
+    ).toBeGreaterThan(0);
   });
 
   it("draws no strip or back link on Data retention and Security controls, as their mocks", () => {
@@ -215,7 +220,7 @@ describe("SectionTabs on the settings pages the design draws with tabs", () => {
     ).toBe("page");
   });
 
-  it("gives the integrations SIEM, Ticketing and Playbooks with its count, then Notifications", async () => {
+  it("gives the integrations SIEM, Ticketing, Playbooks with its count and Connected tools, then Notifications", async () => {
     vi.mocked(integrationsApi.playbooks).mockResolvedValue(
       new Array(4).fill({}) as never,
     );
@@ -226,7 +231,13 @@ describe("SectionTabs on the settings pages the design draws with tabs", () => {
         .getAllByRole("link")
         .slice(1)
         .map((a) => a.getAttribute("href")),
-    ).toEqual(["/siem", "/ticketing", "/playbooks", "/notifications/settings"]);
+    ).toEqual([
+      "/siem",
+      "/ticketing",
+      "/playbooks",
+      "/integrations/tools",
+      "/notifications/settings",
+    ]);
     const playbooks = within(row).getByRole("link", { name: /^Playbooks/ });
     expect(await within(playbooks).findByText("4")).toBeTruthy();
     expect(api.members).not.toHaveBeenCalled();
