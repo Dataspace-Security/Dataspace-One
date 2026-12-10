@@ -33,6 +33,8 @@ package discovery
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"io/fs"
@@ -43,6 +45,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agent/fileowner"
 	"github.com/dataspace-security/dssone/internal/detection"
 	"github.com/dataspace-security/dssone/internal/edm"
 	"github.com/dataspace-security/dssone/internal/extract"
@@ -158,6 +161,15 @@ type Options struct {
 	// discovery exclusions are read as well.
 	Exclude []string
 
+	// ContentVersion is the agent's version: its built-in detectors are part
+	// of what a file's classification depended on, so a new agent version
+	// invalidates the incremental index (index.go).
+	ContentVersion string
+	// FullRescanEvery is how often a scan ignores the index and reads every
+	// file: 0 is DefaultFullRescanEvery, negative turns incremental scanning
+	// off (every scan reads everything).
+	FullRescanEvery int
+
 	Now func() time.Time
 }
 
@@ -167,7 +179,10 @@ type Stats struct {
 	FilesScanned   int64
 	BytesRead      int64
 	FindingsSent   int64
-	Errors         int64
+	// FilesSkipped counts files an incremental scan did not read because
+	// their size and modification time had not changed (index.go).
+	FilesSkipped int64
+	Errors       int64
 	// Running is true while a scan is in progress, so the console can show a
 	// device mid-scan rather than one with stale findings.
 	Running bool
@@ -184,8 +199,15 @@ type Scanner struct {
 	bytes    atomic.Int64
 	findings atomic.Int64
 	errors   atomic.Int64
+	skipped  atomic.Int64
 	running  atomic.Bool
 	rules    []string
+
+	// The incremental index (index.go): the previous scan's, to skip by,
+	// and the one this scan is building. Touched only by the scan pass.
+	prevIdx       *scanIndex
+	nextIdx       *scanIndex
+	lastIndexSave time.Time
 }
 
 func New(opt Options) *Scanner {
@@ -210,6 +232,9 @@ func New(opt Options) *Scanner {
 	if opt.IdlePoll <= 0 {
 		opt.IdlePoll = 5 * time.Second
 	}
+	if opt.FullRescanEvery == 0 {
+		opt.FullRescanEvery = DefaultFullRescanEvery
+	}
 	if opt.Now == nil {
 		opt.Now = func() time.Time { return time.Now().UTC() }
 	}
@@ -226,6 +251,7 @@ func (s *Scanner) Stats() Stats {
 		FilesScanned:   s.files.Load(),
 		BytesRead:      s.bytes.Load(),
 		FindingsSent:   s.findings.Load(),
+		FilesSkipped:   s.skipped.Load(),
 		Errors:         s.errors.Load(),
 		Running:        s.running.Load(),
 	}
@@ -326,6 +352,7 @@ func (s *Scanner) scanPass(ctx context.Context, cp *checkpoint) error {
 	s.running.Store(true)
 	defer s.running.Store(false)
 	s.rules = s.exclusionRules()
+	s.beginIndex(cp)
 
 	roots := s.opt.Roots
 	if len(roots) == 0 {
@@ -346,6 +373,7 @@ func (s *Scanner) scanPass(ctx context.Context, cp *checkpoint) error {
 		if err != nil {
 			// Save where we got to before giving up, so the next run does not
 			// start over.
+			s.saveIndexProgress(true)
 			s.saveCheckpoint(*cp)
 			return err
 		}
@@ -370,6 +398,7 @@ func (s *Scanner) scanPass(ctx context.Context, cp *checkpoint) error {
 
 	cp.Done = true
 	cp.Root, cp.After = "", ""
+	s.finishIndex()
 	s.saveCheckpoint(*cp)
 	s.scans.Add(1)
 	return nil
@@ -409,10 +438,22 @@ func (s *Scanner) walk(ctx context.Context, root string, cp *checkpoint, batch *
 			skipped = ""
 		}
 
-		s.pauseWhileBusy(ctx)
-
-		finding, ok := s.inspect(ctx, path, d)
+		finding, ok, skippedRead := s.inspectIndexed(ctx, path, d)
 		cp.After = path
+		if skippedRead {
+			// Nothing was read, so there is no pacing to do either.
+			if ok {
+				*batch = append(*batch, finding)
+				if len(*batch) >= s.opt.BatchSize {
+					if err := s.send(ctx, cp.Generation, *batch, false); err != nil {
+						return err
+					}
+					*batch = make([]protocol.Finding, 0, s.opt.BatchSize)
+					s.saveCheckpoint(*cp)
+				}
+			}
+			return nil
+		}
 		if s.opt.Pace != nil {
 			s.opt.Pace(ctx)
 		}
@@ -465,17 +506,47 @@ func (s *Scanner) pauseWhileBusy(ctx context.Context) {
 	}
 }
 
-// inspect classifies one file.
-func (s *Scanner) inspect(ctx context.Context, path string, d fs.DirEntry) (protocol.Finding, bool) {
+// inspectIndexed is inspect behind the incremental index: a file whose size
+// and modification time match the previous scan's entry is not read, and its
+// earlier finding (if any) is reported again with this scan's time. skipped
+// says the read was skipped.
+func (s *Scanner) inspectIndexed(ctx context.Context, path string, d fs.DirEntry) (f protocol.Finding, ok, skipped bool) {
 	info, err := d.Info()
 	if err != nil {
-		return protocol.Finding{}, false
+		return protocol.Finding{}, false, false
 	}
+	if prev, hit := s.unchanged(path, info.Size(), info.ModTime()); hit {
+		s.skipped.Add(1)
+		s.remember(path, info.Size(), info.ModTime(), prev)
+		if prev == nil {
+			return protocol.Finding{}, false, true
+		}
+		again := *prev
+		again.ScannedAt = s.opt.Now()
+		return again, true, true
+	}
+	s.pauseWhileBusy(ctx)
+	f, ok, settled := s.inspect(ctx, path, info)
+	// Only a settled answer is remembered: a file that could not be read
+	// this time is tried again next time, not skipped as "nothing there".
+	if settled {
+		if ok {
+			s.remember(path, info.Size(), info.ModTime(), &f)
+		} else {
+			s.remember(path, info.Size(), info.ModTime(), nil)
+		}
+	}
+	return f, ok, false
+}
+
+// inspect classifies one file. settled is false when the file could not be
+// read, so its answer is not one to remember.
+func (s *Scanner) inspect(ctx context.Context, path string, info fs.FileInfo) (protocol.Finding, bool, bool) {
 	if info.Size() == 0 {
-		return protocol.Finding{}, false
+		return protocol.Finding{}, false, true
 	}
 	if skipExtension(path) && !extract.Disguised(path) {
-		return protocol.Finding{}, false
+		return protocol.Finding{}, false, true
 	}
 
 	s.files.Add(1)
@@ -491,9 +562,17 @@ func (s *Scanner) inspect(ctx context.Context, path string, d fs.DirEntry) (prot
 
 	content, truncated, err := readBounded(path, s.opt.MaxFileBytes)
 	if err != nil {
-		return protocol.Finding{}, false
+		return protocol.Finding{}, false, false
 	}
 	s.bytes.Add(int64(len(content)))
+	// A digest of the whole file, for duplicate detection on the server,
+	// when the whole file was read; a partial read's digest would call two
+	// different large files with the same first 8 MB the same.
+	digest := ""
+	if !truncated {
+		sum := sha256.Sum256([]byte(content))
+		digest = hex.EncodeToString(sum[:])
+	}
 
 	// A document or an archive is read for its text, as the decision loop
 	// does; the macro check still reads the file itself. Images are not:
@@ -560,7 +639,7 @@ func (s *Scanner) inspect(ctx context.Context, path string, d fs.DirEntry) (prot
 	// Nothing interesting. An inventory of every file on the disk is not an
 	// inventory, it is a second filesystem.
 	if found.Label.Rank <= detection.Internal.Rank && len(datasets) == 0 && len(fingerprints) == 0 {
-		return protocol.Finding{}, false
+		return protocol.Finding{}, false, true
 	}
 
 	matches := make([]protocol.MatchSummary, 0, len(found.Counts))
@@ -583,7 +662,11 @@ func (s *Scanner) inspect(ctx context.Context, path string, d fs.DirEntry) (prot
 		Fingerprints: fingerprints,
 		Truncated:    truncated,
 		UserApplied:  userFloored,
-	}, true
+		// The owner only for a finding: a name lookup per file of the
+		// whole disk would cost more than the scan.
+		Owner:  fileowner.Lookup(path),
+		SHA256: digest,
+	}, true, true
 }
 
 // matchDatasets runs the bundle's exact-match indexes, if it has any.
@@ -679,6 +762,12 @@ func (s *Scanner) loadCheckpoint() checkpoint {
 }
 
 func (s *Scanner) saveCheckpoint(cp checkpoint) {
+	// The index being built goes with the checkpoint, so a resumed scan
+	// keeps what the files before the resume point told it. Throttled: the
+	// checkpoint is cheap, a large index is not.
+	if !cp.Done {
+		s.saveIndexProgress(false)
+	}
 	body, err := json.Marshal(cp)
 	if err != nil {
 		return

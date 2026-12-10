@@ -80,6 +80,10 @@ type IncomingFinding struct {
 	Fingerprints json.RawMessage
 	Truncated    bool
 	UserApplied  bool
+	// Owner and ContentSHA256 feed the data-hygiene view (0620): the file's
+	// owner as the device names it, and a digest of what was read.
+	Owner         string
+	ContentSHA256 string
 }
 
 // UpsertFindings records what a scan found.
@@ -107,8 +111,9 @@ func (db *DB) UpsertFindings(ctx context.Context, tenantID uuid.UUID, generation
 			batch.Queue(`
 				insert into discovery_findings
 					(id, tenant_id, device_id, path, size_bytes, modified_at,
-					 label, matches, datasets, fingerprints, truncated, generation, user_applied)
-				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+					 label, matches, datasets, fingerprints, truncated, generation, user_applied,
+					 owner, content_sha256)
+				values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
 				on conflict (tenant_id, device_id, path) do update
 				set size_bytes   = excluded.size_bytes,
 				    modified_at  = excluded.modified_at,
@@ -119,9 +124,12 @@ func (db *DB) UpsertFindings(ctx context.Context, tenantID uuid.UUID, generation
 				    truncated    = excluded.truncated,
 				    generation   = excluded.generation,
 				    user_applied = excluded.user_applied,
+				    owner        = excluded.owner,
+				    content_sha256 = excluded.content_sha256,
 				    last_seen    = now()`,
 				NewID(), tenantID, f.DeviceID, f.Path, f.SizeBytes, f.ModifiedAt,
-				f.Label, f.Matches, f.Datasets, f.Fingerprints, f.Truncated, generation, f.UserApplied)
+				f.Label, f.Matches, f.Datasets, f.Fingerprints, f.Truncated, generation, f.UserApplied,
+				f.Owner, f.ContentSHA256)
 		}
 
 		results := tx.SendBatch(ctx, batch)

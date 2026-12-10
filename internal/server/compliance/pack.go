@@ -299,6 +299,7 @@ func PackPDF(w io.Writer, in PackInput) error {
 	}
 
 	// --- Controls.
+	links := ControlLinksByRef(fw.ID)
 	b.newPage()
 	b.addLine(pdfLine{text: "Controls", font: fontBold, size: 16, gapAfter: 8})
 	for _, c := range fw.Controls {
@@ -330,6 +331,11 @@ func PackPDF(w io.Writer, in PackInput) error {
 		}
 		for _, d := range in.Outside[c.Ref] {
 			b.addLine(pdfLine{text: "Outside evidence on file: " + outsideLine(d), font: fontRegular, size: 9})
+		}
+		// Control -> report links (PRD Part H): where the live figures
+		// behind this control can be read in the console.
+		if ls := links[c.Ref]; len(ls) > 0 {
+			b.addLine(pdfLine{text: "Live evidence in the console: " + linkLine(ls), font: fontRegular, size: 9})
 		}
 	}
 

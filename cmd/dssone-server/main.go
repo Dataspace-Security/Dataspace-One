@@ -64,6 +64,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/exceptions"
 	fingerprintsvc "github.com/dataspace-security/dssone/internal/server/fingerprint"
 	"github.com/dataspace-security/dssone/internal/server/ingest"
+	"github.com/dataspace-security/dssone/internal/server/insights"
 	"github.com/dataspace-security/dssone/internal/server/itops"
 	"github.com/dataspace-security/dssone/internal/server/kms"
 	"github.com/dataspace-security/dssone/internal/server/lake"
@@ -1354,6 +1355,18 @@ func run(cfg config, log *slog.Logger) error {
 	if r.ServesConsole() {
 		go reportsSvc.RunSchedules(ctx, log)
 	}
+	// PRD Part H: the intelligence plane's analytics (behaviour baselines,
+	// platform anomalies, fleet recommendations, remediation proposals).
+	// Deterministic and read-only towards enforcement; safe on every
+	// replica, because findings and proposals are upserts on unique keys and
+	// an operator alert is claimed by the update that marks it sent.
+	insightsSvc := insights.New(db, insights.Options{Notifier: notifySvc, Log: log})
+	if patchSvc != nil {
+		insightsSvc.SetPatches(patchSvc)
+	}
+	if r.ServesConsole() {
+		go insightsSvc.Run(ctx, db.TenantsWithLiveDevices, func(err error) { reg.WorkerPass("insights", err) })
+	}
 	// --- gaps-p3 --- SIEM delivery notices without a patch plane (with one,
 	// the sweep started above also sends the KEV notices) (GA3).
 	if patchSvc == nil && r.ServesConsole() {
@@ -1475,6 +1488,7 @@ func run(cfg config, log *slog.Logger) error {
 			Mailer:             mailSvc,
 			Notify:             notifySvc,
 			Automation:         automationSvc,
+			Insights:           insightsSvc,
 			Simulate:           simulateSvc,
 			Rollouts:           rolloutSvc,
 			AgentUpdates:       agentUpdateSvc,
