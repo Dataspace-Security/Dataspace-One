@@ -3,6 +3,13 @@ import { PageHeader } from "../components/PageHeader";
 import { ConfirmButton, Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { api, type SessionInfo } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import {
@@ -180,26 +187,30 @@ export function OrgStructure({
                 />
                 {k.kind === "department" &&
                 byKind("business_unit").length > 0 ? (
-                  <select
-                    aria-label="In business unit"
-                    value={draft.department.parent}
-                    onChange={(e) =>
+                  <Select
+                    value={draft.department.parent || "__none__"}
+                    onValueChange={(v) =>
                       setDraft({
                         ...draft,
                         department: {
                           ...draft.department,
-                          parent: e.target.value,
+                          parent: v === "__none__" ? "" : v,
                         },
                       })
                     }
                   >
-                    <option value="">No business unit</option>
-                    {byKind("business_unit").map((b) => (
-                      <option key={b.id} value={b.id}>
-                        {b.name}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger aria-label="In business unit" size="sm">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="__none__">No business unit</SelectItem>
+                      {byKind("business_unit").map((b) => (
+                        <SelectItem key={b.id} value={b.id}>
+                          {b.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 ) : null}
                 <Button
                   size="sm"
@@ -224,21 +235,33 @@ export function OrgStructure({
           </h2>
           <div className="mt-2 flex flex-wrap gap-2">
             {ORG_KINDS.map((k) => (
-              <select
+              <Select
                 key={k.kind}
-                aria-label={`Assign ${k.label.toLowerCase()}`}
-                value={target[k.param] ?? ""}
-                onChange={(e) =>
-                  setTarget({ ...target, [k.param]: e.target.value || null })
+                value={target[k.param] ?? "__none__"}
+                onValueChange={(v) =>
+                  setTarget({
+                    ...target,
+                    [k.param]: v === "__none__" ? null : v,
+                  })
                 }
               >
-                <option value="">No {k.label.toLowerCase()}</option>
-                {byKind(k.kind).map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  aria-label={`Assign ${k.label.toLowerCase()}`}
+                  size="sm"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">
+                    No {k.label.toLowerCase()}
+                  </SelectItem>
+                  {byKind(k.kind).map((u) => (
+                    <SelectItem key={u.id} value={u.id}>
+                      {u.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             ))}
             <Button
               size="sm"

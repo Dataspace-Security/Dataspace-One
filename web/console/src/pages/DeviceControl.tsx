@@ -128,7 +128,6 @@ import {
   FieldLabel,
   FieldNote,
   FootNote,
-  SELECT_CLASS,
   SectionHead,
   SegmentFilter,
   TableCard,
@@ -138,6 +137,13 @@ import {
   ToolbarSearch,
   ResetButton,
 } from "./protectParts";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { csvCell } from "../lib/csv";
 import { p6Api, type RemovableSeenRow } from "../lib/api-p6";
 import { SeenInFleet } from "./DeviceControlSeen";
@@ -1738,37 +1744,43 @@ function RuleForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <FieldLabel htmlFor="dc-kind">Match</FieldLabel>
-          <select
-            id="dc-kind"
-            className={SELECT_CLASS}
+          <Select
             value={form.kind}
-            onChange={(e) => set("kind", e.target.value as DeviceMatchKind)}
+            onValueChange={(v) => set("kind", v as DeviceMatchKind)}
           >
-            {MATCH_KINDS.map((k) => (
-              <option key={k.value} value={k.value}>
-                {k.label}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger id="dc-kind" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {MATCH_KINDS.map((k) => (
+                <SelectItem key={k.value} value={k.value}>
+                  {k.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         {form.kind === "class" ? (
           <div>
             <FieldLabel htmlFor="dc-class">Class</FieldLabel>
-            <select
-              id="dc-class"
-              className={SELECT_CLASS}
+            <Select
               value={form.cls}
-              onChange={(e) =>
-                set("cls", e.target.value as DeviceRuleForm["cls"])
+              onValueChange={(v) =>
+                set("cls", v as DeviceRuleForm["cls"])
               }
             >
-              {CLASSES.map((c) => (
-                <option key={c.value} value={c.value} disabled={!c.available}>
-                  {c.label}
-                  {c.available ? "" : " (not seen yet)"}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="dc-class" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CLASSES.map((c) => (
+                  <SelectItem key={c.value} value={c.value} disabled={!c.available}>
+                    {c.label}
+                    {c.available ? "" : " (not seen yet)"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <FieldNote>
               {CLASSES.find((c) => c.value === form.cls)?.note}
             </FieldNote>
@@ -1822,43 +1834,44 @@ function RuleForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <FieldLabel htmlFor="dc-action">Action</FieldLabel>
-          <select
-            id="dc-action"
-            className={SELECT_CLASS}
+          <Select
             value={form.action}
-            onChange={(e) =>
-              setForm((f) => withAction(f, e.target.value as DeviceAction))
+            onValueChange={(v) =>
+              setForm((f) => withAction(f, v as DeviceAction))
             }
           >
-            {ACTIONS.map((a) => (
-              <option
-                key={a}
-                value={a}
-                disabled={
-                  printer && (a === "read_only" || a === "encrypted_only")
-                }
-              >
-                {ACTION_LABELS[a]}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger id="dc-action" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ACTIONS.map((a) => (
+                <SelectItem
+                  key={a}
+                  value={a}
+                  disabled={
+                    printer && (a === "read_only" || a === "encrypted_only")
+                  }
+                >
+                  {ACTION_LABELS[a]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <FieldNote>{ACTION_HINTS[form.action]}</FieldNote>
           {show("action")}
         </div>
         <div>
           <FieldLabel htmlFor="dc-group">Applies to</FieldLabel>
-          <select
-            id="dc-group"
-            className={SELECT_CLASS}
+          <Select
             value={
               form.scope === "user"
                 ? "@user"
                 : form.scope === "device"
                   ? "@device"
-                  : form.group
+                  : form.group || "__all__"
             }
-            onChange={(e) => {
-              const v = e.target.value;
+            onValueChange={(raw) => {
+              const v = raw === "__all__" ? "" : raw;
               const scope: RuleScope =
                 v === "@user"
                   ? "user"
@@ -1874,15 +1887,20 @@ function RuleForm({
               }));
             }}
           >
-            <option value="">All devices</option>
-            {groups.map((g) => (
-              <option key={g.ID} value={g.ID}>
-                {g.Name}
-              </option>
-            ))}
-            <option value="@user">One person…</option>
-            <option value="@device">One computer…</option>
-          </select>
+            <SelectTrigger id="dc-group" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__all__">All devices</SelectItem>
+              {groups.map((g) => (
+                <SelectItem key={g.ID} value={g.ID}>
+                  {g.Name}
+                </SelectItem>
+              ))}
+              <SelectItem value="@user">One person…</SelectItem>
+              <SelectItem value="@device">One computer…</SelectItem>
+            </SelectContent>
+          </Select>
           {prefill ? (
             <FieldNote>
               {prefill.groupFromDevice
@@ -1919,26 +1937,29 @@ function RuleForm({
       {form.scope === "device" ? (
         <div>
           <FieldLabel htmlFor="dc-device">Computer</FieldLabel>
-          <select
-            id="dc-device"
-            className={SELECT_CLASS}
-            value={form.device}
-            onChange={(e) => set("device", e.target.value)}
+          <Select
+            value={form.device || "__none__"}
+            onValueChange={(v) => set("device", v === "__none__" ? "" : v)}
           >
-            <option value="">Choose a computer</option>
-            {form.device && !devices.some((d) => d.ID === form.device) ? (
-              <option value={form.device}>A computer not in the fleet</option>
-            ) : null}
-            {[...devices]
-              .sort((a, b) =>
-                (a.Hostname ?? "").localeCompare(b.Hostname ?? ""),
-              )
-              .map((d) => (
-                <option key={d.ID} value={d.ID}>
-                  {d.Hostname}
-                </option>
-              ))}
-          </select>
+            <SelectTrigger id="dc-device" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">Choose a computer</SelectItem>
+              {form.device && !devices.some((d) => d.ID === form.device) ? (
+                <SelectItem value={form.device}>A computer not in the fleet</SelectItem>
+              ) : null}
+              {[...devices]
+                .sort((a, b) =>
+                  (a.Hostname ?? "").localeCompare(b.Hostname ?? ""),
+                )
+                .map((d) => (
+                  <SelectItem key={d.ID} value={d.ID}>
+                    {d.Hostname}
+                  </SelectItem>
+                ))}
+            </SelectContent>
+          </Select>
           <FieldNote>
             Applies on this computer only, whoever signs in.
           </FieldNote>
@@ -1950,23 +1971,26 @@ function RuleForm({
           <div>
             <FieldLabel htmlFor="dc-expiry">Expires</FieldLabel>
             <Hint text={EXPIRY_HINT}>
-              <select
-                id="dc-expiry"
-                className={SELECT_CLASS}
+              <Select
                 value={form.expiry}
-                onChange={(e) => set("expiry", e.target.value as ExpiryChoice)}
+                onValueChange={(v) => set("expiry", v as ExpiryChoice)}
               >
-                {form.expiresAt ? (
-                  <option value="keep">
-                    {describeExpiryAt(form.expiresAt, new Date())}
-                  </option>
-                ) : null}
-                {EXPIRY_CHOICES.map((c) => (
-                  <option key={c.value} value={c.value}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger id="dc-expiry" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {form.expiresAt ? (
+                    <SelectItem value="keep">
+                      {describeExpiryAt(form.expiresAt, new Date())}
+                    </SelectItem>
+                  ) : null}
+                  {EXPIRY_CHOICES.map((c) => (
+                    <SelectItem key={c.value} value={c.value}>
+                      {c.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Hint>
           </div>
         ) : form.expiresAt ? (
@@ -1981,18 +2005,21 @@ function RuleForm({
           <div>
             <FieldLabel htmlFor="dc-stage">Stage</FieldLabel>
             <Hint text={STAGE_HINT}>
-              <select
-                id="dc-stage"
-                className={SELECT_CLASS}
+              <Select
                 value={form.stage}
-                onChange={(e) => set("stage", e.target.value as PolicyStage)}
+                onValueChange={(v) => set("stage", v as PolicyStage)}
               >
-                {(["simulate", "notify", "enforce"] as const).map((s) => (
-                  <option key={s} value={s}>
-                    {STAGE_LABELS[s]}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger id="dc-stage" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(["simulate", "notify", "enforce"] as const).map((s) => (
+                    <SelectItem key={s} value={s}>
+                      {STAGE_LABELS[s]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Hint>
             {prefill ? (
               <FieldNote>

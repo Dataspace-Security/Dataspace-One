@@ -5,6 +5,13 @@ import { useAsync } from "../lib/useAsync";
 import { cn } from "@/lib/utils";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ConfirmButton, Notice } from "../components/ui";
 import { PageHeader } from "../components/PageHeader";
 import { ErrorState } from "../components/ErrorState";
@@ -48,9 +55,6 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 
 const FORMATS: ExportFormat[] = ["csv", "xlsx", "pdf"];
-
-const selectClass =
-  "h-9 rounded-md border border-input bg-card px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 function PeriodBar({
   period,
@@ -299,28 +303,34 @@ function ShareForm({
         be revoked under Schedules and links.
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <select
-          aria-label="Share format"
-          className={selectClass}
+        <Select
           value={format}
-          onChange={(e) => setFormat(e.target.value as ExportFormat)}
+          onValueChange={(v) => setFormat(v as ExportFormat)}
         >
-          {FORMATS.map((f) => (
-            <option key={f} value={f}>
-              {f.toUpperCase()}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Link lasts"
-          className={selectClass}
-          value={days}
-          onChange={(e) => setDays(Number(e.target.value))}
+          <SelectTrigger aria-label="Share format" size="sm">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {FORMATS.map((f) => (
+              <SelectItem key={f} value={f}>
+                {f.toUpperCase()}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
+          value={String(days)}
+          onValueChange={(v) => setDays(Number(v))}
         >
-          <option value={1}>1 day</option>
-          <option value={7}>7 days</option>
-          <option value={30}>30 days</option>
-        </select>
+          <SelectTrigger aria-label="Link lasts" size="sm">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="1">1 day</SelectItem>
+            <SelectItem value="7">7 days</SelectItem>
+            <SelectItem value="30">30 days</SelectItem>
+          </SelectContent>
+        </Select>
         <Input
           aria-label="Who the link is for"
           className="w-56"
@@ -386,42 +396,45 @@ function ScheduleForm({
         just ended, like report-pack schedules.
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <select
-          aria-label="Cadence"
-          className={selectClass}
-          value={cadence}
-          onChange={(e) => setCadence(e.target.value)}
-        >
-          {catalog.cadences.map((c) => (
-            <option key={c} value={c}>
-              {c}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Delivery"
-          className={selectClass}
-          value={delivery}
-          onChange={(e) => setDelivery(e.target.value)}
-        >
-          <option value="email">Email the file</option>
-          <option value="link" disabled={!catalog.link_ready}>
-            Email a link
-          </option>
-          <option value="download">Keep for download</option>
-        </select>
-        <select
-          aria-label="Schedule format"
-          className={selectClass}
+        <Select value={cadence} onValueChange={setCadence}>
+          <SelectTrigger aria-label="Cadence" size="sm">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {catalog.cadences.map((c) => (
+              <SelectItem key={c} value={c}>
+                {c}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={delivery} onValueChange={setDelivery}>
+          <SelectTrigger aria-label="Delivery" size="sm">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="email">Email the file</SelectItem>
+            <SelectItem value="link" disabled={!catalog.link_ready}>
+              Email a link
+            </SelectItem>
+            <SelectItem value="download">Keep for download</SelectItem>
+          </SelectContent>
+        </Select>
+        <Select
           value={format}
-          onChange={(e) => setFormat(e.target.value as ExportFormat)}
+          onValueChange={(v) => setFormat(v as ExportFormat)}
         >
-          {FORMATS.map((f) => (
-            <option key={f} value={f}>
-              {f.toUpperCase()}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger aria-label="Schedule format" size="sm">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {FORMATS.map((f) => (
+              <SelectItem key={f} value={f}>
+                {f.toUpperCase()}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <label className="flex items-center gap-1.5 text-[13px]">
           <input
             type="checkbox"

@@ -62,6 +62,13 @@ import { filterChipClass, Notice, Segmented } from "../components/ui";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -254,8 +261,6 @@ const ATTENTION =
   "m-0 text-[12.5px] leading-normal font-medium text-tone-warning-fg";
 const FIELD = "flex min-w-0 flex-col gap-1.5";
 const GRID = "grid gap-4 sm:grid-cols-2 xl:grid-cols-3";
-const SELECT =
-  "h-9 w-full min-w-0 rounded-md border border-input bg-card px-2.5 text-sm text-foreground shadow-xs outline-none focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring";
 const CHECK = "mt-0.5 size-4 shrink-0 accent-primary";
 const CHIP_ROW = "m-0 flex list-none flex-wrap gap-1.5 p-0";
 
@@ -1431,29 +1436,31 @@ function WhatStep({
               <label htmlFor={`pdetector-${i}`} className={LABEL}>
                 Detector
               </label>
-              <select
-                id={`pdetector-${i}`}
-                className={SELECT}
+              <Select
                 value={row.detector}
-                onChange={(e) => setDetector(i, { detector: e.target.value })}
+                onValueChange={(v) => setDetector(i, { detector: v })}
               >
-                <option value="">choose…</option>
-                {DETECTORS.map((d) => (
-                  <option key={d} value={d}>
-                    {detectorLabel(d)}
-                  </option>
-                ))}
-                {customs.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name} (custom)
-                  </option>
-                ))}
-                {row.detector &&
-                !(DETECTORS as readonly string[]).includes(row.detector) &&
-                !customs.some((c) => c.id === row.detector) ? (
-                  <option value={row.detector}>{row.detector}</option>
-                ) : null}
-              </select>
+                <SelectTrigger id={`pdetector-${i}`} className="w-full">
+                  <SelectValue placeholder="choose…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {DETECTORS.map((d) => (
+                    <SelectItem key={d} value={d}>
+                      {detectorLabel(d)}
+                    </SelectItem>
+                  ))}
+                  {customs.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.name} (custom)
+                    </SelectItem>
+                  ))}
+                  {row.detector &&
+                  !(DETECTORS as readonly string[]).includes(row.detector) &&
+                  !customs.some((c) => c.id === row.detector) ? (
+                    <SelectItem value={row.detector}>{row.detector}</SelectItem>
+                  ) : null}
+                </SelectContent>
+              </Select>
             </div>
             <div className={FIELD}>
               <label htmlFor={`pcount-${i}`} className={LABEL}>
@@ -1536,18 +1543,21 @@ function WhatStep({
           <label htmlFor="plabel" className={LABEL}>
             Classification label
           </label>
-          <select
-            id="plabel"
-            className={SELECT}
-            value={state.label}
-            onChange={(e) => set("label", e.target.value)}
+          <Select
+            value={state.label || "__any__"}
+            onValueChange={(v) => set("label", v === "__any__" ? "" : v)}
           >
-            {policyLabelOptions(tenantLabels, state.label).map((l) => (
-              <option key={l} value={l}>
-                {l || "any"}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger id="plabel" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {policyLabelOptions(tenantLabels, state.label).map((l) => (
+                <SelectItem key={l || "__any__"} value={l || "__any__"}>
+                  {l || "any"}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <p className={NOTE}>
             A label this workspace defined matches by its name. Automatic
             classification still uses the built-in labels.
@@ -2380,19 +2390,22 @@ function MessageLanguages({
         </span>
       </Hint>
       {extra.length > 0 ? (
-        <select
-          aria-label="Add a language"
-          className="h-7 rounded-md border border-input bg-card px-1.5 text-[12.5px] text-foreground-secondary"
-          value=""
-          onChange={(e) => e.target.value && onChange(e.target.value)}
-        >
-          <option value="">+ Language</option>
-          {extra.map((l) => (
-            <option key={l.tag} value={l.tag}>
-              {l.name} · {l.native}
-            </option>
-          ))}
-        </select>
+        <Select value="" onValueChange={(v) => v && onChange(v)}>
+          <SelectTrigger
+            aria-label="Add a language"
+            size="sm"
+            className="h-7 px-1.5 text-[12.5px] text-foreground-secondary"
+          >
+            <SelectValue placeholder="+ Language" />
+          </SelectTrigger>
+          <SelectContent>
+            {extra.map((l) => (
+              <SelectItem key={l.tag} value={l.tag}>
+                {l.name} · {l.native}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       ) : null}
     </span>
   );
@@ -3438,19 +3451,22 @@ function ContextCard({
           <label htmlFor="pminrisk" className={LABEL}>
             User risk at least
           </label>
-          <select
-            id="pminrisk"
-            className="h-9 rounded-md border border-border bg-card px-2 text-sm"
-            value={state.minRisk}
-            onChange={(e) => set("minRisk", e.target.value)}
+          <Select
+            value={state.minRisk || "__any__"}
+            onValueChange={(v) => set("minRisk", v === "__any__" ? "" : v)}
           >
-            <option value="">Any risk</option>
-            {RISK_BANDS.map((b) => (
-              <option key={b} value={b}>
-                {b[0]!.toUpperCase() + b.slice(1)}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger id="pminrisk" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__any__">Any risk</SelectItem>
+              {RISK_BANDS.map((b) => (
+                <SelectItem key={b} value={b}>
+                  {b[0]!.toUpperCase() + b.slice(1)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
       </div>
 

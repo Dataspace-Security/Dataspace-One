@@ -16,6 +16,13 @@ import {
 import { Notice, PageHead } from "../components/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 /**
  * Discovery remediation (PRD 39): act on what discovery found, for one file
@@ -222,21 +229,24 @@ export function Remediation({
               <label htmlFor={`${ids}-action`} className="text-sm font-medium">
                 Action
               </label>
-              <select
-                id={`${ids}-action`}
-                className="h-9 rounded-md border border-input bg-background px-3 text-sm"
+              <Select
                 value={action}
-                onChange={(e) => {
-                  setAction(e.target.value as RemediationAction);
+                onValueChange={(v) => {
+                  setAction(v as RemediationAction);
                   setPreview(undefined);
                 }}
               >
-                {actions.map((a) => (
-                  <option key={a} value={a}>
-                    {ACTION_LABELS[a]}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger id={`${ids}-action`} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {actions.map((a) => (
+                    <SelectItem key={a} value={a}>
+                      {ACTION_LABELS[a]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             {action === "label" ? (
               <div className="grid gap-1">

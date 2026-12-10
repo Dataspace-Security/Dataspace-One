@@ -16,6 +16,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StatusChip } from "@/components/ui/status-chip";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   AlertDialog,
   AlertDialogCancel,
   AlertDialogContent,
@@ -273,19 +280,22 @@ export function ChangeGroupDialog({
         </AlertDialogHeader>
         <label className="flex flex-col gap-1.5 text-[13px] font-medium">
           Device group
-          <select
-            className="h-9 rounded-[8px] border border-input bg-card px-2.5 text-sm"
-            value={group}
-            onChange={(e) => setGroup(e.target.value)}
-            aria-label="Device group"
+          <Select
+            value={group || "__none__"}
+            onValueChange={(v) => setGroup(v === "__none__" ? "" : v)}
           >
-            <option value="">No group</option>
-            {groups.map((g) => (
-              <option key={g.ID} value={g.ID}>
-                {g.Name}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger className="w-full" aria-label="Device group">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">No group</SelectItem>
+              {groups.map((g) => (
+                <SelectItem key={g.ID} value={g.ID}>
+                  {g.Name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </label>
         <label className="flex flex-col gap-1.5 text-[13px] font-medium">
           Reason

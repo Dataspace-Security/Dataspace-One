@@ -59,15 +59,19 @@ describe("AVExclusionsCard", () => {
     expect(
       screen.getByRole("link", { name: "Download JSON" }).getAttribute("href"),
     ).toBe("/api/v1/agent/av-exclusions/windows.json");
-    fireEvent.change(screen.getByLabelText("Security product"), {
-      target: { value: "crowdstrike" },
+    fireEvent.keyDown(screen.getByLabelText("Security product"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "CrowdStrike Falcon" }));
     expect(
       screen.getByLabelText("CrowdStrike Falcon entries").textContent,
     ).toContain("ml_exclusion\t\\Program Files\\Dataspace One\\**");
-    fireEvent.change(screen.getByLabelText("Security product"), {
-      target: { value: "defender" },
+    fireEvent.keyDown(screen.getByLabelText("Security product"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(
+      screen.getByRole("option", { name: "Microsoft Defender Antivirus" }),
+    );
     expect(
       screen.getByLabelText("Microsoft Defender Antivirus entries").textContent,
     ).toBe(

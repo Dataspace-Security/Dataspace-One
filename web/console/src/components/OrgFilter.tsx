@@ -1,10 +1,19 @@
 import { useEffect, useState } from "react";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   ORG_KINDS,
   platformApi,
   type OrgAssignment,
   type OrgUnit,
 } from "../lib/platformGaps";
+
+const ALL_UNITS = "__all__";
 
 /** True when any dimension is set. */
 export function hasOrgFilter(f: OrgAssignment): boolean {
@@ -46,22 +55,27 @@ export function OrgFilter({
         const of = units.filter((u) => u.kind === k.kind);
         if (of.length === 0) return null;
         return (
-          <select
+          <Select
             key={k.kind}
-            aria-label={k.label}
-            value={value[k.param] ?? ""}
-            onChange={(e) =>
-              onChange({ ...value, [k.param]: e.target.value || undefined })
+            value={value[k.param] || ALL_UNITS}
+            onValueChange={(v) =>
+              onChange({ ...value, [k.param]: v === ALL_UNITS ? undefined : v })
             }
-            className="rounded border border-border bg-background px-2 py-1"
           >
-            <option value="">All {k.plural.toLowerCase()}</option>
-            {of.map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.name}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger size="sm" aria-label={k.label}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL_UNITS}>
+                All {k.plural.toLowerCase()}
+              </SelectItem>
+              {of.map((u) => (
+                <SelectItem key={u.id} value={u.id}>
+                  {u.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         );
       })}
     </div>

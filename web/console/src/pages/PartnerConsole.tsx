@@ -11,6 +11,13 @@ import { useAsync } from "../lib/useAsync";
 import { PageHeader } from "../components/PageHeader";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { PartnerTemplates } from "./PartnerTemplates";
 import {
   PartnerBrandingSection,
@@ -385,18 +392,23 @@ function StaffSection({
           <div className="font-medium">{editing.email}</div>
           <label className="flex items-center gap-2">
             Role
-            <select
+            <Select
               value={editing.role}
-              onChange={(e) =>
-                setEditing({ ...editing, role: e.target.value as PartnerRole })
+              onValueChange={(v) =>
+                setEditing({ ...editing, role: v as PartnerRole })
               }
             >
-              {(Object.keys(ROLE_LABEL) as PartnerRole[]).map((r) => (
-                <option key={r} value={r}>
-                  {ROLE_LABEL[r]}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger size="sm">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {(Object.keys(ROLE_LABEL) as PartnerRole[]).map((r) => (
+                  <SelectItem key={r} value={r}>
+                    {ROLE_LABEL[r]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </label>
           <label className="flex items-center gap-2">
             <input

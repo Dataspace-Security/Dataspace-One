@@ -19,6 +19,13 @@ import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 /**
  * The self-service portal's requests (PRD 40): ask for USB access, an
@@ -205,18 +212,18 @@ export function MyRequests({
               >
                 {tr("field.duration")}
               </label>
-              <select
-                id={`${ids}-duration`}
-                className="h-9 w-fit rounded-md border border-input bg-background px-3 text-sm"
-                value={duration}
-                onChange={(e) => setDuration(e.target.value)}
-              >
-                {DURATIONS.map((d) => (
-                  <option key={d} value={d}>
-                    {tr(`duration.${d}` as StringKey)}
-                  </option>
-                ))}
-              </select>
+              <Select value={duration} onValueChange={setDuration}>
+                <SelectTrigger id={`${ids}-duration`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {DURATIONS.map((d) => (
+                    <SelectItem key={d} value={d}>
+                      {tr(`duration.${d}` as StringKey)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           ) : null}
           <div role="status" aria-live="polite">
@@ -299,18 +306,18 @@ export function LanguagePicker({ className }: { className?: string }) {
       <label htmlFor={id} className="sr-only">
         {t(lang, "lang.label")}
       </label>
-      <select
-        id={id}
-        className="h-8 rounded-md border border-input bg-background px-2 text-sm"
-        value={lang}
-        onChange={(e) => setLang(e.target.value)}
-      >
-        {LANGUAGE_OPTIONS.map((l) => (
-          <option key={l.code} value={l.code} lang={l.code}>
-            {l.name}
-          </option>
-        ))}
-      </select>
+      <Select value={lang} onValueChange={setLang}>
+        <SelectTrigger id={id} size="sm">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {LANGUAGE_OPTIONS.map((l) => (
+            <SelectItem key={l.code} value={l.code} lang={l.code}>
+              {l.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </span>
   );
 }

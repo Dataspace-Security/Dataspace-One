@@ -41,6 +41,13 @@ import {
 } from "../lib/api";
 import { selfServiceApi, type MyNotice, type MyPolicy } from "../lib/api-p4";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   absoluteTime,
   channelColor,
   channelLabel,
@@ -1452,19 +1459,26 @@ function ConsoleActions({
         {auditRows.length > 0 ? (
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <InfoTooltip text="Shows only one kind of action, among the actions loaded below.">
-              <select
-                aria-label="Filter your actions by kind"
-                className="h-[34px] rounded-md border border-input bg-card px-2 text-[13px]"
-                value={kind}
-                onChange={(e) => setKind(e.target.value)}
+              <Select
+                value={kind || "__all__"}
+                onValueChange={(v) => setKind(v === "__all__" ? "" : v)}
               >
-                <option value="">All kinds</option>
-                {kinds.map((k) => (
-                  <option key={k} value={k}>
-                    {words(k)}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  aria-label="Filter your actions by kind"
+                  size="sm"
+                  className="h-[34px]"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">All kinds</SelectItem>
+                  {kinds.map((k) => (
+                    <SelectItem key={k} value={k}>
+                      {words(k)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </InfoTooltip>
             <input
               type="search"

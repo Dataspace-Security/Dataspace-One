@@ -3,6 +3,13 @@ import { api, ApiError, type DiscoveryKind } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "./ui";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 type Field = {
   key: string;
@@ -247,22 +254,26 @@ export function DiscoverySourcesCard({
         </table>
       )}
       <div className="grid gap-2 rounded border p-3 text-sm md:grid-cols-2">
-        <label className="flex flex-col">
+        <label className="flex flex-col gap-1">
           Connect
-          <select
-            aria-label="Source kind"
+          <Select
             value={kind}
-            onChange={(e) => {
-              setKind(e.target.value as DiscoveryKind);
+            onValueChange={(v) => {
+              setKind(v as DiscoveryKind);
               setValues({});
             }}
           >
-            {(Object.keys(KINDS) as DiscoveryKind[]).map((k) => (
-              <option key={k} value={k}>
-                {KINDS[k].label}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger aria-label="Source kind" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(Object.keys(KINDS) as DiscoveryKind[]).map((k) => (
+                <SelectItem key={k} value={k}>
+                  {KINDS[k].label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </label>
         {KINDS[kind].fields.map((f) =>
           f.bool ? (
@@ -398,19 +409,27 @@ export function NetworkObserversCard({
           ))}
         </ul>
       )}
-      <div className="flex gap-2 text-sm">
-        <select
-          aria-label="Device to observe from"
-          value={pick}
-          onChange={(e) => setPick(e.target.value)}
+      <div className="flex items-center gap-2 text-sm">
+        <Select
+          value={pick || "__choose__"}
+          onValueChange={(v) => setPick(v === "__choose__" ? "" : v)}
         >
-          <option value="">Choose a device</option>
-          {choices.map((d) => (
-            <option key={d.ID} value={d.ID}>
-              {d.Hostname}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger
+            size="sm"
+            aria-label="Device to observe from"
+            className="w-fit min-w-[180px]"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__choose__">Choose a device</SelectItem>
+            {choices.map((d) => (
+              <SelectItem key={d.ID} value={d.ID}>
+                {d.Hostname}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Button
           size="sm"
           disabled={!pick}

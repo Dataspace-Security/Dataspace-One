@@ -55,6 +55,13 @@ import { cn } from "@/lib/utils";
 import { useMediaQuery } from "@/lib/useMediaQuery";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { FRAMEWORK_LABEL, Ring, ringPct } from "./frameworkUi";
 import {
   CHIP_TINT,
@@ -155,8 +162,6 @@ const TH =
 const ROW =
   "h-[54px] border-b border-border/60 transition-colors last:border-0 hover:bg-muted/60";
 const CARD = "rounded-lg border border-border bg-card shadow-sm";
-const SELECT =
-  "h-9 rounded-md border border-input bg-card px-2.5 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 /**
  * Reports › Report packs: the document a regulator is handed.
@@ -2200,59 +2205,71 @@ function Schedules({
               </div>
             </fieldset>
             <div className="flex flex-wrap gap-4">
-              <label className="flex flex-col gap-1.5 text-[13px] font-medium text-foreground">
-                Cadence
-                <select
-                  className={SELECT}
+              <div className="flex flex-col gap-1.5 text-[13px] font-medium text-foreground">
+                <label htmlFor="schedule-cadence">Cadence</label>
+                <Select
                   value={draft.cadence}
-                  onChange={(e) =>
+                  onValueChange={(v) =>
                     setDraft({
                       ...draft,
-                      cadence: e.target.value as ReportCadence,
+                      cadence: v as ReportCadence,
                     })
                   }
                 >
-                  {cadences.map((c) => (
-                    <option key={c} value={c}>
-                      {CADENCE_LABEL[c] ?? c}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="flex flex-col gap-1.5 text-[13px] font-medium text-foreground">
-                Delivery
-                <select
-                  className={SELECT}
+                  <SelectTrigger id="schedule-cadence">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {cadences.map((c) => (
+                      <SelectItem key={c} value={c}>
+                        {CADENCE_LABEL[c] ?? c}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex flex-col gap-1.5 text-[13px] font-medium text-foreground">
+                <label htmlFor="schedule-delivery">Delivery</label>
+                <Select
                   value={draft.delivery}
-                  onChange={(e) =>
+                  onValueChange={(v) =>
                     setDraft({
                       ...draft,
-                      delivery: e.target.value as "email" | "download" | "link",
+                      delivery: v as "email" | "download" | "link",
                     })
                   }
                 >
-                  <option value="email" disabled={!mailConfigured}>
-                    Email the files
-                  </option>
-                  <option value="link" disabled={!linkReady}>
-                    Email a link that expires after {linkDays ?? 7} days
-                  </option>
-                  <option value="download">Save for download only</option>
-                </select>
-              </label>
-              <label className="flex flex-col gap-1.5 text-[13px] font-medium text-foreground">
-                Format
-                <select
-                  className={SELECT}
+                  <SelectTrigger id="schedule-delivery">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="email" disabled={!mailConfigured}>
+                      Email the files
+                    </SelectItem>
+                    <SelectItem value="link" disabled={!linkReady}>
+                      Email a link that expires after {linkDays ?? 7} days
+                    </SelectItem>
+                    <SelectItem value="download">Save for download only</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="flex flex-col gap-1.5 text-[13px] font-medium text-foreground">
+                <label htmlFor="schedule-format">Format</label>
+                <Select
                   value={draft.format ?? "pdf"}
-                  onChange={(e) =>
-                    setDraft({ ...draft, format: e.target.value as PackFormat })
+                  onValueChange={(v) =>
+                    setDraft({ ...draft, format: v as PackFormat })
                   }
                 >
-                  <option value="pdf">PDF</option>
-                  <option value="csv_zip">CSV files in a ZIP</option>
-                </select>
-              </label>
+                  <SelectTrigger id="schedule-format">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="pdf">PDF</SelectItem>
+                    <SelectItem value="csv_zip">CSV files in a ZIP</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             </div>
             <div className="flex flex-col gap-1.5">
               <label

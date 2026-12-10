@@ -2,6 +2,13 @@ import { useMemo, useState } from "react";
 import { Play, Plus, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Notice } from "../components/ui";
 import {
   AGG_LABEL,
@@ -30,9 +37,6 @@ import { ReportRun } from "./reportView";
  * SQL. Saving keeps the report for the person (private), the workspace or
  * chosen roles.
  */
-
-const selectClass =
-  "h-9 rounded-md border border-input bg-card px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
 
 interface FilterDraft {
   column: string;
@@ -163,18 +167,18 @@ export function ReportBuilder({
     <div className="space-y-5">
       <section className="space-y-2" aria-label="Dataset">
         <h3 className="text-sm font-semibold">1. Dataset</h3>
-        <select
-          aria-label="Dataset"
-          className={selectClass}
-          value={datasetId}
-          onChange={(e) => chooseDataset(e.target.value)}
-        >
-          {catalog.datasets.map((d) => (
-            <option key={d.id} value={d.id}>
-              {d.label}
-            </option>
-          ))}
-        </select>
+        <Select value={datasetId} onValueChange={chooseDataset}>
+          <SelectTrigger aria-label="Dataset">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {catalog.datasets.map((d) => (
+              <SelectItem key={d.id} value={d.id}>
+                {d.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <p className="text-[13px] text-muted-foreground">
           {ds.description}
           {ds.time_column
@@ -221,37 +225,43 @@ export function ReportBuilder({
             );
           return (
             <div key={i} className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label={`Filter ${i + 1} column`}
-                className={selectClass}
+              <Select
                 value={f.column}
-                onChange={(e) => {
-                  const c = ds.columns.find((x) => x.id === e.target.value);
+                onValueChange={(v) => {
+                  const c = ds.columns.find((x) => x.id === v);
                   update({
-                    column: e.target.value,
+                    column: v,
                     op: c ? ((catalog.operators[c.type] ?? [])[0] ?? "") : "",
                     raw: "",
                   });
                 }}
               >
-                {ds.columns.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label={`Filter ${i + 1} operator`}
-                className={selectClass}
+                <SelectTrigger aria-label={`Filter ${i + 1} column`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ds.columns.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select
                 value={f.op}
-                onChange={(e) => update({ op: e.target.value })}
+                onValueChange={(v) => update({ op: v })}
               >
-                {ops.map((op) => (
-                  <option key={op} value={op}>
-                    {OP_LABEL[op] ?? op}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label={`Filter ${i + 1} operator`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ops.map((op) => (
+                    <SelectItem key={op} value={op}>
+                      {OP_LABEL[op] ?? op}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               {!NO_VALUE_OPS.has(f.op) && (
                 <Input
                   aria-label={`Filter ${i + 1} value`}
@@ -337,12 +347,9 @@ export function ReportBuilder({
           const fns = col ? aggregatesFor(catalog, col.type) : [];
           return (
             <div key={i} className="flex flex-wrap items-center gap-2">
-              <select
-                aria-label={`Summary ${i + 1}`}
-                className={selectClass}
+              <Select
                 value={a.fn === "count" ? "count" : (a.column ?? "")}
-                onChange={(e) => {
-                  const v = e.target.value;
+                onValueChange={(v) => {
                   setAggs((cur) =>
                     cur.map((x, j) => {
                       if (j !== i) return x;
@@ -354,32 +361,38 @@ export function ReportBuilder({
                   );
                 }}
               >
-                <option value="count">Count of rows</option>
-                {numeric.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label={`Summary ${i + 1}`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="count">Count of rows</SelectItem>
+                  {numeric.map((c) => (
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               {a.fn !== "count" && (
-                <select
-                  aria-label={`Summary ${i + 1} function`}
-                  className={selectClass}
+                <Select
                   value={a.fn}
-                  onChange={(e) =>
+                  onValueChange={(v) =>
                     setAggs((cur) =>
-                      cur.map((x, j) =>
-                        j === i ? { ...x, fn: e.target.value } : x,
-                      ),
+                      cur.map((x, j) => (j === i ? { ...x, fn: v } : x)),
                     )
                   }
                 >
-                  {fns.map((fn) => (
-                    <option key={fn} value={fn}>
-                      {AGG_LABEL[fn] ?? fn}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger aria-label={`Summary ${i + 1} function`}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {fns.map((fn) => (
+                      <SelectItem key={fn} value={fn}>
+                        {AGG_LABEL[fn] ?? fn}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               )}
               <Button
                 variant="ghost"
@@ -404,17 +417,20 @@ export function ReportBuilder({
 
       <section className="space-y-2" aria-label="Chart">
         <h3 className="text-sm font-semibold">{stepNo(5)}. Chart</h3>
-        <select
-          aria-label="Chart type"
-          className={selectClass}
+        <Select
           value={chart}
-          onChange={(e) => setChart(e.target.value as ChartKind)}
+          onValueChange={(v) => setChart(v as ChartKind)}
         >
-          <option value="table">Table only</option>
-          <option value="bar">Bar</option>
-          <option value="line">Line</option>
-          <option value="pie">Pie</option>
-        </select>
+          <SelectTrigger aria-label="Chart type">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="table">Table only</SelectItem>
+            <SelectItem value="bar">Bar</SelectItem>
+            <SelectItem value="line">Line</SelectItem>
+            <SelectItem value="pie">Pie</SelectItem>
+          </SelectContent>
+        </Select>
       </section>
 
       {message && <Notice tone={message.tone}>{message.text}</Notice>}
@@ -453,16 +469,19 @@ export function ReportBuilder({
             maxLength={120}
             onChange={(e) => setName(e.target.value)}
           />
-          <select
-            aria-label="Who can see it"
-            className={selectClass}
+          <Select
             value={visibility}
-            onChange={(e) => setVisibility(e.target.value as Visibility)}
+            onValueChange={(v) => setVisibility(v as Visibility)}
           >
-            <option value="private">Only me</option>
-            <option value="workspace">Everyone who can read reports</option>
-            <option value="roles">Chosen roles</option>
-          </select>
+            <SelectTrigger aria-label="Who can see it">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="private">Only me</SelectItem>
+              <SelectItem value="workspace">Everyone who can read reports</SelectItem>
+              <SelectItem value="roles">Chosen roles</SelectItem>
+            </SelectContent>
+          </Select>
           <Button
             variant="secondary"
             onClick={save}

@@ -33,6 +33,13 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ConfirmButton, Notice } from "../components/ui";
 import { PageHeader } from "../components/PageHeader";
 import { BlockSkeleton } from "../components/BlockSkeleton";
@@ -47,7 +54,7 @@ import { ErrorState } from "../components/ErrorState";
  * opening to its steps and log.
  */
 
-const selectCls = "h-8 rounded-md border border-input bg-card px-2 text-[13px]";
+const NONE_VALUE = "__none__";
 
 function errorText(err: unknown): string {
   if (err instanceof ApiError) return err.message;
@@ -423,27 +430,30 @@ function WorkflowEditor({
       {/* 1. Trigger */}
       <fieldset className="space-y-2">
         <legend className="text-sm font-semibold">1. When</legend>
-        <select
-          aria-label="Trigger"
-          className={selectCls}
+        <Select
           value={def.trigger.type}
-          onChange={(e) =>
+          onValueChange={(v) =>
             setDef({
               ...def,
               trigger:
-                e.target.value === "schedule"
+                v === "schedule"
                   ? { type: "schedule", cron: "0 9 * * 1-5", timezone: "UTC" }
-                  : { type: e.target.value },
+                  : { type: v },
               conditions: { match: def.conditions.match, rules: [] },
             })
           }
         >
-          {catalogue.triggers.map((t) => (
-            <option key={t.name} value={t.name}>
-              {t.label}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger aria-label="Trigger" size="sm">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {catalogue.triggers.map((t) => (
+              <SelectItem key={t.name} value={t.name}>
+                {t.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         {def.trigger.type === "schedule" ? (
           <div className="flex flex-wrap gap-3">
             <div className="space-y-1">
@@ -483,23 +493,26 @@ function WorkflowEditor({
       <fieldset className="space-y-2">
         <legend className="text-sm font-semibold">2. If</legend>
         <div className="flex items-center gap-2 text-[13px]">
-          <select
-            aria-label="Match"
-            className={selectCls}
+          <Select
             value={def.conditions.match}
-            onChange={(e) =>
+            onValueChange={(v) =>
               setDef({
                 ...def,
                 conditions: {
                   ...def.conditions,
-                  match: e.target.value as "all" | "any",
+                  match: v as "all" | "any",
                 },
               })
             }
           >
-            <option value="all">All of these hold</option>
-            <option value="any">Any of these holds</option>
-          </select>
+            <SelectTrigger aria-label="Match" size="sm">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All of these hold</SelectItem>
+              <SelectItem value="any">Any of these holds</SelectItem>
+            </SelectContent>
+          </Select>
           <Button
             intent="neutral"
             size="sm"
@@ -536,34 +549,40 @@ function WorkflowEditor({
               className="flex flex-wrap items-center gap-2"
               data-testid="condition"
             >
-              <select
-                aria-label={`Condition ${i + 1} field`}
-                className={selectCls}
+              <Select
                 value={r.field}
-                onChange={(e) =>
-                  setRule({ field: e.target.value, op: "exists" })
+                onValueChange={(v) =>
+                  setRule({ field: v, op: "exists" })
                 }
               >
-                {trigger?.fields.map((f) => (
-                  <option key={f.name} value={f.name}>
-                    {f.label}
-                  </option>
-                ))}
-              </select>
-              <select
-                aria-label={`Condition ${i + 1} operator`}
-                className={selectCls}
+                <SelectTrigger aria-label={`Condition ${i + 1} field`} size="sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {trigger?.fields.map((f) => (
+                    <SelectItem key={f.name} value={f.name}>
+                      {f.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select
                 value={r.op}
-                onChange={(e) =>
-                  setRule({ ...r, op: e.target.value, value: undefined })
+                onValueChange={(v) =>
+                  setRule({ ...r, op: v, value: undefined })
                 }
               >
-                {ops.map((o) => (
-                  <option key={o} value={o}>
-                    {o}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label={`Condition ${i + 1} operator`} size="sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ops.map((o) => (
+                    <SelectItem key={o} value={o}>
+                      {o}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               {r.op !== "exists" && field ? (
                 <Input
                   aria-label={`Condition ${i + 1} value`}
@@ -614,23 +633,25 @@ function WorkflowEditor({
             }
           />
         ))}
-        <select
-          aria-label="Add action"
-          className={selectCls}
+        <Select
           value=""
-          onChange={(e) => {
-            const spec = specOf(e.target.value);
+          onValueChange={(v) => {
+            const spec = specOf(v);
             if (spec)
               setDef({ ...def, actions: [...def.actions, blankAction(spec)] });
           }}
         >
-          <option value="">Add an action…</option>
-          {catalogue.actions.map((s) => (
-            <option key={s.type} value={s.type}>
-              {s.label} ({s.risk ?? "by script tier"})
-            </option>
-          ))}
-        </select>
+          <SelectTrigger aria-label="Add action" size="sm">
+            <SelectValue placeholder="Add an action…" />
+          </SelectTrigger>
+          <SelectContent>
+            {catalogue.actions.map((s) => (
+              <SelectItem key={s.type} value={s.type}>
+                {s.label} ({s.risk ?? "by script tier"})
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </fieldset>
 
       <fieldset className="flex flex-wrap items-end gap-3">
@@ -849,19 +870,30 @@ function ParamInput({
   switch (spec.type) {
     case "enum":
       input = (
-        <select
-          id={id}
-          className={selectCls}
-          value={String(value ?? "")}
-          onChange={(e) => onChange(e.target.value)}
+        <Select
+          value={
+            value === undefined || value === ""
+              ? spec.required
+                ? ""
+                : NONE_VALUE
+              : String(value)
+          }
+          onValueChange={(v) => onChange(v === NONE_VALUE ? "" : v)}
         >
-          {spec.required ? null : <option value="">—</option>}
-          {spec.enum?.map((o) => (
-            <option key={o} value={o}>
-              {o}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger id={id} size="sm">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {spec.required ? null : (
+              <SelectItem value={NONE_VALUE}>—</SelectItem>
+            )}
+            {spec.enum?.map((o) => (
+              <SelectItem key={o} value={o}>
+                {o}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       );
       break;
     case "int":

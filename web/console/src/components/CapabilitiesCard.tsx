@@ -33,6 +33,13 @@ import { useAsync } from "../lib/useAsync";
 import { LoadError, Loading, Switch } from "./ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { ToneTile, type ToneTileTone } from "./SettingsTile";
 import { buttonVariants } from "@/components/ui/button";
@@ -512,52 +519,78 @@ function OptionsEditor({
         </>
       ) : cap.name === "app_control" ? (
         <>
-          <label>
-            Mode{" "}
-            <select
-              aria-label="App control mode"
+          <label className="flex flex-col gap-1">
+            Mode
+            <Select
               value={app.mode}
-              onChange={(e) => setApp({ ...app, mode: e.target.value })}
+              onValueChange={(v) => setApp({ ...app, mode: v })}
             >
-              <option value="learning">
-                Learning: record everything that runs
-              </option>
-              <option value="audit">Audit: record what would be stopped</option>
-              <option value="enforce">Enforce: stop disallowed programs</option>
-            </select>
+              <SelectTrigger aria-label="App control mode" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="learning">
+                  Learning: record everything that runs
+                </SelectItem>
+                <SelectItem value="audit">
+                  Audit: record what would be stopped
+                </SelectItem>
+                <SelectItem value="enforce">
+                  Enforce: stop disallowed programs
+                </SelectItem>
+              </SelectContent>
+            </Select>
           </label>
-          <label>
-            List{" "}
-            <select
-              aria-label="App control list"
+          <label className="flex flex-col gap-1">
+            List
+            <Select
               value={app.list}
-              onChange={(e) => setApp({ ...app, list: e.target.value })}
+              onValueChange={(v) => setApp({ ...app, list: v })}
             >
-              <option value="block">Block list: stop what is listed</option>
-              <option value="allow">
-                Allow list: stop what is not allowed
-              </option>
-            </select>
+              <SelectTrigger aria-label="App control list" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="block">
+                  Block list: stop what is listed
+                </SelectItem>
+                <SelectItem value="allow">
+                  Allow list: stop what is not allowed
+                </SelectItem>
+              </SelectContent>
+            </Select>
           </label>
-          <label>
-            Windows policy{" "}
-            <select
-              aria-label="Windows native policy"
-              value={app.windows_native}
-              onChange={(e) =>
-                setApp({ ...app, windows_native: e.target.value })
+          <label className="flex flex-col gap-1">
+            Windows policy
+            <Select
+              value={app.windows_native || "__none__"}
+              onValueChange={(v) =>
+                setApp({
+                  ...app,
+                  windows_native: v === "__none__" ? "" : v,
+                })
               }
             >
-              <option value="">None: terminate after launch only</option>
-              <option value="auto">
-                Automatic: AppLocker where the edition supports it, otherwise
-                WDAC
-              </option>
-              <option value="applocker">
-                AppLocker (Enterprise, Education, Server)
-              </option>
-              <option value="wdac">WDAC (block lists only)</option>
-            </select>
+              <SelectTrigger
+                aria-label="Windows native policy"
+                className="w-full"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">
+                  None: terminate after launch only
+                </SelectItem>
+                <SelectItem value="auto">
+                  Automatic: AppLocker where the edition supports it, otherwise
+                  WDAC
+                </SelectItem>
+                <SelectItem value="applocker">
+                  AppLocker (Enterprise, Education, Server)
+                </SelectItem>
+                <SelectItem value="wdac">WDAC (block lists only)</SelectItem>
+              </SelectContent>
+            </Select>
           </label>
         </>
       ) : cap.name === "file_retrieval" ? (

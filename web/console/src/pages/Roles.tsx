@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { Check, ChevronDown, Pencil, Plus } from "lucide-react";
+import { Check, Pencil, Plus } from "lucide-react";
 import { Link } from "react-router-dom";
 import {
   api,
@@ -18,6 +18,13 @@ import { waitingForApproval } from "../lib/api-p8";
 import { useAsync } from "../lib/useAsync";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { StatusChip } from "@/components/ui/status-chip";
 import { Chip, ConfirmButton, Notice } from "../components/ui";
 import { PageHeader } from "../components/PageHeader";
@@ -738,34 +745,33 @@ function AssignmentCard({
         <label htmlFor="assign-user" className={LABEL}>
           Member
         </label>
-        <span className="relative flex max-w-md">
-          <select
-            id="assign-user"
-            className="h-[38px] w-full appearance-none rounded-[9px] border border-input bg-card pr-8 pl-3 text-[13.5px] text-foreground"
-            value={userId}
-            onChange={(e) => {
-              setUserId(e.target.value);
+        <div className="max-w-md">
+          <Select
+            value={userId || "__none__"}
+            onValueChange={(v) => {
+              setUserId(v === "__none__" ? "" : v);
               setDraft(new Set());
               setError(undefined);
               onMessage(undefined);
             }}
           >
-            <option value="">Choose a member…</option>
-            {(users.data ?? []).map((u) => (
-              <option key={u.id} value={u.id}>
-                {u.display_name ? `${u.display_name} · ${u.email}` : u.email} —{" "}
-                {u.role}
-                {pendingFor(u.id).length
-                  ? " · custom role pending approval"
-                  : ""}
-              </option>
-            ))}
-          </select>
-          <ChevronDown
-            aria-hidden="true"
-            className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-foreground-secondary"
-          />
-        </span>
+            <SelectTrigger id="assign-user" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__none__">Choose a member…</SelectItem>
+              {(users.data ?? []).map((u) => (
+                <SelectItem key={u.id} value={u.id}>
+                  {u.display_name ? `${u.display_name} · ${u.email}` : u.email}{" "}
+                  — {u.role}
+                  {pendingFor(u.id).length
+                    ? " · custom role pending approval"
+                    : ""}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       </div>
 
       {detail.loading && userId ? (

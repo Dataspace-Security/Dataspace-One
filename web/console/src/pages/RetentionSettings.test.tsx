@@ -151,9 +151,10 @@ afterEach(() => {
 
 /** Switches a "Keep for" select to Custom and returns its number field. */
 async function typed(label: string): Promise<HTMLElement> {
-  fireEvent.change(await screen.findByLabelText(`${label} keep for`), {
-    target: { value: "custom" },
+  fireEvent.keyDown(await screen.findByLabelText(`${label} keep for`), {
+    key: "ArrowDown",
   });
+  fireEvent.click(screen.getByRole("option", { name: "Custom…" }));
   return screen.getByLabelText(`${label} retention in days`);
 }
 
@@ -268,15 +269,14 @@ describe("retention settings", () => {
       clamped: false,
     });
     renderPage("admin");
-    const select = (await screen.findByLabelText(
-      "Policy events keep for",
-    )) as HTMLSelectElement;
-    const values = Array.from(select.options).map((o) => o.value);
-    expect(values).toContain("1095");
-    expect(values).not.toContain("7");
-    expect(values.at(-1)).toBe("custom");
+    const select = await screen.findByLabelText("Policy events keep for");
+    fireEvent.keyDown(select, { key: "ArrowDown" });
+    const labels = screen.getAllByRole("option").map((o) => o.textContent);
+    expect(labels).toContain("3 years");
+    expect(labels).not.toContain("7 days");
+    expect(labels.at(-1)).toBe("Custom…");
     expect(screen.getAllByText("3 years").length).toBeGreaterThan(0);
-    fireEvent.change(select, { target: { value: "1095" } });
+    fireEvent.click(screen.getByRole("option", { name: "3 years" }));
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     });
@@ -347,9 +347,10 @@ describe("retention settings", () => {
     const send = await screen.findByRole("button", {
       name: "Send for approval",
     });
-    fireEvent.change(screen.getByLabelText("Policy events keep for"), {
-      target: { value: "365" },
+    fireEvent.keyDown(screen.getByLabelText("Policy events keep for"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: /1 year|365/ }));
     expect((send as HTMLButtonElement).disabled).toBe(true);
     expect(
       screen.getByText(

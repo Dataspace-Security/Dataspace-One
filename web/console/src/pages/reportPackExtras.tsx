@@ -14,6 +14,13 @@ import { useAsync } from "../lib/useAsync";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Sheet,
   SheetContent,
   SheetDescription,
@@ -182,8 +189,6 @@ export function PackSettingsDialog({
       setBusy(false);
     }
   };
-  const SELECT =
-    "h-9 w-full rounded-md border border-input bg-card px-2.5 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring";
   return (
     <Dialog open onOpenChange={(o) => o || onClose()}>
       <DialogContent className="sm:max-w-[440px]">
@@ -197,33 +202,39 @@ export function PackSettingsDialog({
         <div className="flex flex-col gap-3">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="pack-keep">Keep generated files for</Label>
-            <select
-              id="pack-keep"
-              className={SELECT}
-              value={keep}
-              onChange={(e) => setKeep(Number(e.target.value))}
+            <Select
+              value={String(keep)}
+              onValueChange={(v) => setKeep(Number(v))}
             >
-              {PACK_KEEP_CHOICES.map((c) => (
-                <option key={c.days} value={c.days}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="pack-keep" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PACK_KEEP_CHOICES.map((c) => (
+                  <SelectItem key={c.days} value={String(c.days)}>
+                    {c.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="pack-link">Emailed links stop working after</Label>
-            <select
-              id="pack-link"
-              className={SELECT}
-              value={link}
-              onChange={(e) => setLink(Number(e.target.value))}
+            <Select
+              value={String(link)}
+              onValueChange={(v) => setLink(Number(v))}
             >
-              {LINK_CHOICES.map((d) => (
-                <option key={d} value={d}>
-                  {d} {d === 1 ? "day" : "days"}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="pack-link" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {LINK_CHOICES.map((d) => (
+                  <SelectItem key={d} value={String(d)}>
+                    {d} {d === 1 ? "day" : "days"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           {error ? (
             <p role="alert" className="text-[13px] text-destructive-text">

@@ -606,9 +606,9 @@ describe("History", () => {
     m.changeSettings.mockResolvedValue({ settings: {}, warnings: {} });
     const { container } = page("admin");
     expect(await screen.findByText("Showing 10 of 14")).toBeTruthy();
-    const select = screen.getByLabelText("Rows per page") as HTMLSelectElement;
-    const all = Array.from(select.options).find((o) => o.text === "All")!;
-    fireEvent.change(select, { target: { value: all.value } });
+    const select = screen.getByLabelText("Rows per page");
+    fireEvent.keyDown(select, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "All" }));
     expect(screen.getByText("Showing 14 of 14")).toBeTruthy();
     expect(
       container

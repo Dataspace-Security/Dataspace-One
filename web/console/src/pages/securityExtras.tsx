@@ -15,6 +15,13 @@ import { ToneTile } from "../components/SettingsTile";
 import { StatusChip } from "@/components/ui/status-chip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 /**
  * gaps-p8 (GC5) pieces of Security controls: the Certificates section, the
@@ -436,24 +443,31 @@ export function CertificatesGroup({
                   </span>
                 </InfoTooltip>
                 {pol.auto_rotate ? (
-                  <select
-                    aria-label="Rotate every"
-                    className="h-8 rounded-md border border-border bg-background px-2 text-[13px]"
-                    value={pol.rotate_every_days}
+                  <Select
+                    value={String(pol.rotate_every_days)}
                     disabled={busy}
-                    onChange={(e) =>
+                    onValueChange={(v) =>
                       void setSchedule(
                         true,
-                        Number(e.target.value) as 30 | 90 | 180 | 365,
+                        Number(v) as 30 | 90 | 180 | 365,
                       )
                     }
                   >
-                    {EVERY.map((d) => (
-                      <option key={d} value={d}>
-                        every {d} days
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger
+                      aria-label="Rotate every"
+                      size="sm"
+                      className="w-auto text-[13px]"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {EVERY.map((d) => (
+                        <SelectItem key={d} value={String(d)}>
+                          every {d} days
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 ) : null}
               </>
             ) : (

@@ -43,6 +43,13 @@ import { EmptyState } from "../components/EmptyState";
 import { SignInSecurityCard } from "../components/SignInSecurity";
 import { CapabilitiesCard } from "../components/CapabilitiesCard";
 import { RemoteConnectSettings } from "../components/RemoteConnectSettings";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { PageHeader } from "../components/PageHeader";
 import { StatBand, type StatCell } from "../components/StatBand";
 import { InfoTooltip } from "../components/InfoTooltip";
@@ -774,25 +781,26 @@ function CodeDialog({
                   onChange={(e) => setQuery(e.target.value)}
                   className="w-40"
                 />
-                <select
-                  id="code-device"
-                  className="h-9 flex-1 rounded-md border border-input bg-card px-2 text-sm"
+                <Select
                   value={selectedId}
-                  onChange={(e) => setDeviceId(e.target.value)}
+                  onValueChange={setDeviceId}
+                  disabled={list.length === 0}
                 >
-                  {list.length === 0 ? (
-                    <option value="">No devices</option>
-                  ) : (
-                    <option value="" disabled>
-                      Choose a device…
-                    </option>
-                  )}
-                  {list.map((d) => (
-                    <option key={d.ID} value={d.ID}>
-                      {d.Hostname || d.ID}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger id="code-device" className="flex-1">
+                    <SelectValue
+                      placeholder={
+                        list.length === 0 ? "No devices" : "Choose a device…"
+                      }
+                    />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {list.map((d) => (
+                      <SelectItem key={d.ID} value={d.ID}>
+                        {d.Hostname || d.ID}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
             </div>
             <div className="flex flex-col gap-1.5">

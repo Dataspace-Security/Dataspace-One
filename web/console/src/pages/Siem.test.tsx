@@ -151,9 +151,7 @@ describe("Siem edit and test-all", () => {
     const name = screen.getByLabelText("Name") as HTMLInputElement;
     expect(name.value).toBe("sentinel-eu");
     expect(name.readOnly).toBe(true);
-    expect((screen.getByLabelText("Kind") as HTMLSelectElement).value).toBe(
-      "sentinel",
-    );
+    expect(screen.getByLabelText("Kind").textContent).toMatch(/sentinel/i);
     expect((screen.getByLabelText("URL") as HTMLInputElement).value).toBe(
       "https://dce.example.ingest.monitor.azure.com",
     );

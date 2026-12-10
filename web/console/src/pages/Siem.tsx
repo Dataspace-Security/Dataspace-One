@@ -33,6 +33,13 @@ import { StatusChip } from "@/components/ui/status-chip";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { PageHeader } from "../components/PageHeader";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { EmptyState } from "../components/EmptyState";
@@ -499,18 +506,21 @@ export function Siem({
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="siem-kind">Kind</Label>
-                  <select
-                    id="siem-kind"
-                    className="h-9 rounded-md border border-input bg-card px-2.5 text-sm"
+                  <Select
                     value={kind}
-                    onChange={(e) => setKind(e.target.value as SIEMKind)}
+                    onValueChange={(v) => setKind(v as SIEMKind)}
                   >
-                    {KINDS.map((k) => (
-                      <option key={k.value} value={k.value}>
-                        {k.label}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger id="siem-kind" className="w-full">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {KINDS.map((k) => (
+                        <SelectItem key={k.value} value={k.value}>
+                          {k.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </div>
                 <div className="flex flex-col gap-1.5 sm:col-span-2">
                   <Label htmlFor="siem-url">
@@ -1136,19 +1146,19 @@ function DeliveryHealth({
               Delayed
             </span>
             {destinations.length > 1 ? (
-              <select
-                aria-label="Destination"
-                value={chosen}
-                onChange={(e) => setChosen(e.target.value)}
-                className="h-8 rounded-[9px] border border-input bg-card px-2 text-[12.5px]"
-              >
-                <option value="all">All destinations</option>
-                {destinations.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name}
-                  </option>
-                ))}
-              </select>
+              <Select value={chosen} onValueChange={setChosen}>
+                <SelectTrigger aria-label="Destination" size="sm">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All destinations</SelectItem>
+                  {destinations.map((d) => (
+                    <SelectItem key={d.id} value={d.id}>
+                      {d.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             ) : null}
           </div>
         }

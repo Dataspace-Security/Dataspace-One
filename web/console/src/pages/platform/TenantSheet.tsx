@@ -235,18 +235,18 @@ function Subscription({
       <div className="platform-form-row">
         <div className="field">
           <label htmlFor="sub-plan">Plan</label>
-          <select
-            id="sub-plan"
-            className="select"
-            value={plan}
-            onChange={(e) => setPlan(e.target.value)}
-          >
-            {PLAN_KEYS.map((k) => (
-              <option key={k} value={k}>
-                {k}
-              </option>
-            ))}
-          </select>
+          <Select value={plan} onValueChange={setPlan}>
+            <SelectTrigger id="sub-plan">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {PLAN_KEYS.map((k) => (
+                <SelectItem key={k} value={k}>
+                  {k}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div className="field">
           <label htmlFor="sub-cycle">Billing cycle</label>
@@ -338,18 +338,21 @@ export function TrialExtension({
       <div className="platform-form-row">
         <div className="field">
           <label htmlFor="trial-days">Extend by</label>
-          <select
-            id="trial-days"
-            className="select"
-            value={days}
-            onChange={(e) => setDays(Number(e.target.value))}
+          <Select
+            value={String(days)}
+            onValueChange={(v) => setDays(Number(v))}
           >
-            {TRIAL_DAYS.map((d) => (
-              <option key={d} value={d}>
-                {d} days
-              </option>
-            ))}
-          </select>
+            <SelectTrigger id="trial-days">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {TRIAL_DAYS.map((d) => (
+                <SelectItem key={d} value={String(d)}>
+                  {d} days
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div className="field">
           <label htmlFor="trial-reason">Reason</label>
@@ -694,20 +697,20 @@ function Account({
         <div className="platform-form-row">
           <div className="field">
             <label htmlFor="sus-reason">Reason shown to the owners</label>
-            <Hint text={SUSPEND_REASON_HINT}>
-              <select
-                id="sus-reason"
-                className="select"
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-              >
-                {SUSPEND_REASONS.map((r) => (
-                  <option key={r.value} value={r.value}>
-                    {r.label}
-                  </option>
-                ))}
-              </select>
-            </Hint>
+            <Select value={reason} onValueChange={setReason}>
+              <Hint text={SUSPEND_REASON_HINT}>
+                <SelectTrigger id="sus-reason">
+                  <SelectValue />
+                </SelectTrigger>
+              </Hint>
+              <SelectContent>
+                  {SUSPEND_REASONS.map((r) => (
+                    <SelectItem key={r.value} value={r.value}>
+                      {r.label}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
           </div>
           <div className="platform-actions">
             <button

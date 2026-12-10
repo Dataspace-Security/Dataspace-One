@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Navigate, Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   ArrowDown,
-  ChevronDown,
   ChevronRight,
   ChevronsUpDown,
   CircleCheck,
@@ -42,6 +41,12 @@ import {
   TuningView,
 } from "../components/inbox";
 import { Badge } from "@/components/ui/badge";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+} from "@/components/ui/select";
 import { Notice, RiskBadge, Segmented, StatusBadge } from "../components/ui";
 import { usePlanIncludes } from "../components/PlanNotice";
 import { LegalHoldBanner } from "../components/LegalHold";
@@ -675,97 +680,115 @@ function Queue({
             />
           </label>
         </InfoTooltip>
-        <label className={FSEL}>
-          Risk
-          <b className="font-medium text-foreground">
-            {RISK_CHOICES.find((r) => r.value === filters.risk)?.short ?? "Any"}
-          </b>
-          <ChevronDown size={14} aria-hidden="true" />
-          <select
+        <Select
+          value={filters.risk || "__all__"}
+          onValueChange={(v) =>
+            setFilters({ risk: (v === "__all__" ? "" : v) as QueueRisk })
+          }
+        >
+          <SelectTrigger
+            size="sm"
             aria-label="Filter by risk"
-            className="absolute inset-0 cursor-pointer opacity-0"
-            value={filters.risk}
-            onChange={(e) => setFilters({ risk: e.target.value as QueueRisk })}
+            className={FSEL}
           >
-            <option value="">Any</option>
+            <span>Risk</span>
+            <b className="font-medium text-foreground">
+              {RISK_CHOICES.find((r) => r.value === filters.risk)?.short ?? "Any"}
+            </b>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">Any</SelectItem>
             {RISK_CHOICES.map((r) => (
-              <option key={r.value} value={r.value}>
+              <SelectItem key={r.value} value={r.value}>
                 {r.label}
-              </option>
+              </SelectItem>
             ))}
-          </select>
-        </label>
-        <label className={FSEL}>
-          Assignee
-          <b className="max-w-[140px] truncate font-medium text-foreground">
-            {assignee === "me"
-              ? "Me"
-              : assignee === "none"
-                ? "Unassigned"
-                : assignee
-                  ? (assignees.find(([id]) => id === assignee)?.[1] ??
-                    "Someone")
-                  : "Anyone"}
-          </b>
-          <ChevronDown size={14} aria-hidden="true" />
-          <select
+          </SelectContent>
+        </Select>
+        <Select
+          value={assignee || "__all__"}
+          onValueChange={(v) =>
+            setFilters({ assignee: v === "__all__" ? "" : v })
+          }
+        >
+          <SelectTrigger
+            size="sm"
             aria-label="Filter by assignee"
-            className="absolute inset-0 cursor-pointer opacity-0"
-            value={assignee}
-            onChange={(e) => setFilters({ assignee: e.target.value })}
+            className={FSEL}
           >
-            <option value="">Anyone</option>
-            <option value="me">Assigned to me</option>
-            <option value="none">Unassigned</option>
+            <span>Assignee</span>
+            <b className="max-w-[140px] truncate font-medium text-foreground">
+              {assignee === "me"
+                ? "Me"
+                : assignee === "none"
+                  ? "Unassigned"
+                  : assignee
+                    ? (assignees.find(([id]) => id === assignee)?.[1] ??
+                      "Someone")
+                    : "Anyone"}
+            </b>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">Anyone</SelectItem>
+            <SelectItem value="me">Assigned to me</SelectItem>
+            <SelectItem value="none">Unassigned</SelectItem>
             {assignees.map(([id, label]) => (
-              <option key={id} value={id}>
+              <SelectItem key={id} value={id}>
                 {label}
-              </option>
+              </SelectItem>
             ))}
-          </select>
-        </label>
-        <label className={FSEL}>
-          Channel
-          <b className="font-medium text-foreground">
-            {channel ? channelLabel(channel) : "Any"}
-          </b>
-          <ChevronDown size={14} aria-hidden="true" />
-          <select
+          </SelectContent>
+        </Select>
+        <Select
+          value={channel || "__all__"}
+          onValueChange={(v) =>
+            setFilters({ channel: v === "__all__" ? "" : v })
+          }
+        >
+          <SelectTrigger
+            size="sm"
             aria-label="Filter by channel"
-            className="absolute inset-0 cursor-pointer opacity-0"
-            value={channel}
-            onChange={(e) => setFilters({ channel: e.target.value })}
+            className={FSEL}
           >
-            <option value="">Any</option>
+            <span>Channel</span>
+            <b className="font-medium text-foreground">
+              {channel ? channelLabel(channel) : "Any"}
+            </b>
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="__all__">Any</SelectItem>
             {(channel && !channels.includes(channel)
               ? [...channels, channel]
               : channels
             ).map((c) => (
-              <option key={c} value={c}>
+              <SelectItem key={c} value={c}>
                 {channelLabel(c)}
-              </option>
+              </SelectItem>
             ))}
-          </select>
-        </label>
+          </SelectContent>
+        </Select>
         {tags.length > 0 || tag ? (
-          <label className={FSEL}>
-            Tag
-            <b className="font-medium text-foreground">{tag || "Any"}</b>
-            <ChevronDown size={14} aria-hidden="true" />
-            <select
+          <Select
+            value={tag || "__all__"}
+            onValueChange={(v) => setFilters({ tag: v === "__all__" ? "" : v })}
+          >
+            <SelectTrigger
+              size="sm"
               aria-label="Filter by tag"
-              className="absolute inset-0 cursor-pointer opacity-0"
-              value={tag}
-              onChange={(e) => setFilters({ tag: e.target.value })}
+              className={FSEL}
             >
-              <option value="">Any tag</option>
+              <span>Tag</span>
+              <b className="font-medium text-foreground">{tag || "Any"}</b>
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__all__">Any tag</SelectItem>
               {tags.map((t) => (
-                <option key={t.tag} value={t.tag}>
+                <SelectItem key={t.tag} value={t.tag}>
                   {t.tag} ({t.count})
-                </option>
+                </SelectItem>
               ))}
-            </select>
-          </label>
+            </SelectContent>
+          </Select>
         ) : null}
         <InfoTooltip
           text={

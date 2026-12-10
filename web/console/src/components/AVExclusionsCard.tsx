@@ -2,6 +2,13 @@ import { useState } from "react";
 import { api, type AVExclusionList } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "./ui";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 const OS_LABEL: Record<AVExclusionList["os"], string> = {
   windows: "Windows",
@@ -46,30 +53,35 @@ export function AVExclusionsCard({
         shows a coverage gap.
       </p>
       {data.error && <Notice tone="error">{data.error}</Notice>}
-      <div className="flex flex-wrap gap-2 text-sm">
-        <select
-          aria-label="Operating system"
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <Select
           value={os}
-          onChange={(e) => setOS(e.target.value as AVExclusionList["os"])}
+          onValueChange={(v) => setOS(v as AVExclusionList["os"])}
         >
-          {(["windows", "darwin", "linux"] as const).map((o) => (
-            <option key={o} value={o}>
-              {OS_LABEL[o]}
-            </option>
-          ))}
-        </select>
-        <select
-          aria-label="Security product"
-          value={vendor}
-          onChange={(e) => setVendor(e.target.value)}
-        >
-          <option value="generic">Any product (plain list)</option>
-          {(list?.vendors ?? []).map((x) => (
-            <option key={x.id} value={x.id}>
-              {x.name}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger size="sm" aria-label="Operating system">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(["windows", "darwin", "linux"] as const).map((o) => (
+              <SelectItem key={o} value={o}>
+                {OS_LABEL[o]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={vendor} onValueChange={setVendor}>
+          <SelectTrigger size="sm" aria-label="Security product">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="generic">Any product (plain list)</SelectItem>
+            {(list?.vendors ?? []).map((x) => (
+              <SelectItem key={x.id} value={x.id}>
+                {x.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <a
           className="underline"
           href={`/api/v1/agent/av-exclusions/${FILE_STEM[os]}.json`}

@@ -228,8 +228,9 @@ describe("the API & developers page", () => {
     show("admin");
     await screen.findByText("siem-export");
     fireEvent.click(screen.getByRole("button", { name: /Create key/ }));
+    fireEvent.keyDown(screen.getByLabelText("Expires"), { key: "ArrowDown" });
     const never = screen.getByRole("option", { name: "Never (owners only)" });
-    expect((never as HTMLOptionElement).disabled).toBe(true);
+    expect(never.getAttribute("aria-disabled")).toBe("true");
   });
 
   it("revokes only after the second, confirming click", async () => {

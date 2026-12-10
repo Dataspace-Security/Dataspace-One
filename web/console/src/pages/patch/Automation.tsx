@@ -263,24 +263,27 @@ function RulesCard({ onChanged }: { onChanged: () => void }) {
           </div>
           <div className="field">
             <label htmlFor="rule-trigger">When</label>
-            <select
-              id="rule-trigger"
-              className="h-9 rounded-md border border-border bg-background px-2"
+            <Select
               value={draft.trigger ?? "arrival"}
-              onChange={(e) =>
+              onValueChange={(v) =>
                 setDraft({
                   ...draft,
-                  trigger: e.target.value as "arrival" | "patch_tuesday",
+                  trigger: v as "arrival" | "patch_tuesday",
                 })
               }
             >
-              <option value="arrival">
-                A set time after the patch arrives
-              </option>
-              <option value="patch_tuesday">
-                On Patch Tuesday (the second Tuesday), plus days
-              </option>
-            </select>
+              <SelectTrigger id="rule-trigger">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="arrival">
+                  A set time after the patch arrives
+                </SelectItem>
+                <SelectItem value="patch_tuesday">
+                  On Patch Tuesday (the second Tuesday), plus days
+                </SelectItem>
+              </SelectContent>
+            </Select>
           </div>
           {draft.trigger === "patch_tuesday" ? (
             <div className="field">

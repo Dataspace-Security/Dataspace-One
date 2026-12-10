@@ -948,39 +948,45 @@ export function ExceptionsPanel({
               </Label>
               <div className="flex flex-col gap-1.5">
                 {scope === "endpoint" ? (
-                  <select
-                    className="select"
+                  <Select
                     value={
                       devices.some((d) => d.ID === targetId) ? targetId : ""
                     }
-                    onChange={(e) =>
-                      e.target.value && setTargetId(e.target.value)
-                    }
-                    title="Pick the device this waiver applies to; paste a device ID below if it is not in the list."
+                    onValueChange={(v) => v && setTargetId(v)}
                   >
-                    <option value="">Pick a device…</option>
-                    {devices.map((d) => (
-                      <option key={d.ID} value={d.ID}>
-                        {d.Hostname || d.ID} · {d.OS}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger
+                      className="w-full"
+                      title="Pick the device this waiver applies to; paste a device ID below if it is not in the list."
+                    >
+                      <SelectValue placeholder="Pick a device…" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {devices.map((d) => (
+                        <SelectItem key={d.ID} value={d.ID}>
+                          {d.Hostname || d.ID} · {d.OS}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 ) : (
-                  <select
-                    className="select"
+                  <Select
                     value={groups.data?.includes(targetId) ? targetId : ""}
-                    onChange={(e) =>
-                      e.target.value && setTargetId(e.target.value)
-                    }
-                    title="Pick the device group this waiver applies to; paste a group ID below if it is not in the list."
+                    onValueChange={(v) => v && setTargetId(v)}
                   >
-                    <option value="">Pick a group…</option>
-                    {(groups.data ?? []).map((g) => (
-                      <option key={g} value={g}>
-                        {g}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger
+                      className="w-full"
+                      title="Pick the device group this waiver applies to; paste a group ID below if it is not in the list."
+                    >
+                      <SelectValue placeholder="Pick a group…" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(groups.data ?? []).map((g) => (
+                        <SelectItem key={g} value={g}>
+                          {g}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 )}
                 <Input
                   id="ex-target"

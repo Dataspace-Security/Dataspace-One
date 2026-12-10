@@ -138,9 +138,8 @@ describe("Integrations", () => {
     fireEvent.change(await screen.findByLabelText("Stream name"), {
       target: { value: "soar-push" },
     });
-    fireEvent.change(screen.getByLabelText("Delivery"), {
-      target: { value: "push" },
-    });
+    fireEvent.keyDown(screen.getByLabelText("Delivery"), { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "Pushed to HTTPS" }));
     const add = screen.getByRole("button", {
       name: "Add stream",
     }) as HTMLButtonElement;

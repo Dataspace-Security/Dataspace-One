@@ -689,81 +689,126 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
           {/* A select like the three beside it, not a second segmented
               row: stacked under the tabs, a row starting "Needed" read as
               the tabs again. Same values, same counts. */}
-          <Hint text="Which patches the list shows, by where each one stands in the fleet; the number is how many are in that state.">
-            <select
-              className={facetClass(filter.status !== "all")}
-              aria-label="Status"
-              value={filter.status}
-              onChange={(e) => setFilter({ status: e.target.value })}
-            >
+          <Select
+            value={filter.status === "" ? "__non_na__" : filter.status}
+            onValueChange={(v) =>
+              setFilter({ status: v === "__non_na__" ? "" : v })
+            }
+          >
+            <Hint text="Which patches the list shows, by where each one stands in the fleet; the number is how many are in that state.">
+              <SelectTrigger
+                size="sm"
+                className={facetClass(filter.status !== "all")}
+                aria-label="Status"
+              >
+                <SelectValue />
+              </SelectTrigger>
+            </Hint>
+            <SelectContent>
               {STATUSES.map((s) => (
-                <option key={s} value={s}>
+                <SelectItem key={s} value={s}>
                   {`Status: ${statusLabel(s)} (${counts[s] ?? 0})`}
-                </option>
+                </SelectItem>
               ))}
-              <option value="all">Every status</option>
+              <SelectItem value="all">Every status</SelectItem>
               {filter.status === "" ? (
                 // Only reachable by a hand-written ?status= address.
-                <option value="">Every status but not applicable</option>
+                <SelectItem value="__non_na__">
+                  Every status but not applicable
+                </SelectItem>
               ) : null}
-            </select>
-          </Hint>
-          <select
-            className={facetClass(filter.severity !== "")}
-            aria-label="Severity"
-            value={filter.severity}
-            onChange={(e) => setFilter({ severity: e.target.value })}
+            </SelectContent>
+          </Select>
+          <Select
+            value={filter.severity || "__all__"}
+            onValueChange={(v) =>
+              setFilter({ severity: v === "__all__" ? "" : v })
+            }
           >
-            <option value="">Every severity</option>
-            {SEVERITIES.map((s) => (
-              <option key={s} value={s}>
-                {severityLabel(s)}
-              </option>
-            ))}
-          </select>
-          <select
-            className={facetClass(filter.classification !== "")}
-            aria-label="Classification"
-            value={filter.classification}
-            onChange={(e) => setFilter({ classification: e.target.value })}
+            <SelectTrigger
+              size="sm"
+              className={facetClass(filter.severity !== "")}
+              aria-label="Severity"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__all__">Every severity</SelectItem>
+              {SEVERITIES.map((s) => (
+                <SelectItem key={s} value={s}>
+                  {severityLabel(s)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select
+            value={filter.classification || "__all__"}
+            onValueChange={(v) =>
+              setFilter({ classification: v === "__all__" ? "" : v })
+            }
           >
-            <option value="">Every classification</option>
-            {classes.map((k) => (
-              <option key={k} value={k}>
-                {classificationLabel(k)}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger
+              size="sm"
+              className={facetClass(filter.classification !== "")}
+              aria-label="Classification"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__all__">Every classification</SelectItem>
+              {classes.map((k) => (
+                <SelectItem key={k} value={k}>
+                  {classificationLabel(k)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           {(data.data.oses ?? []).length > 0 ? (
-            <Hint text="Shows only patches for the chosen operating system, as each package's signed manifest names it.">
-              <select
-                className={facetClass(osF !== "")}
-                aria-label="OS"
-                value={osF}
-                onChange={(e) => setOsF(e.target.value)}
-              >
-                <option value="">Every OS</option>
+            <Select
+              value={osF || "__all__"}
+              onValueChange={(v) => setOsF(v === "__all__" ? "" : v)}
+            >
+              <Hint text="Shows only patches for the chosen operating system, as each package's signed manifest names it.">
+                <SelectTrigger
+                  size="sm"
+                  className={facetClass(osF !== "")}
+                  aria-label="OS"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+              </Hint>
+              <SelectContent>
+                <SelectItem value="__all__">Every OS</SelectItem>
                 {(data.data.oses ?? []).map((o) => (
-                  <option key={o} value={o}>
+                  <SelectItem key={o} value={o}>
                     {osWord(o)} ({rows.filter((r) => r.os === o).length})
-                  </option>
+                  </SelectItem>
                 ))}
-              </select>
-            </Hint>
+              </SelectContent>
+            </Select>
           ) : null}
-          <select
-            className={facetClass(filter.group !== "")}
-            aria-label="Device group"
-            value={filter.group}
-            onChange={(e) => setFilter({ group: e.target.value })}
+          <Select
+            value={filter.group || "__all__"}
+            onValueChange={(v) =>
+              setFilter({ group: v === "__all__" ? "" : v })
+            }
           >
-            <option value="">Every device group</option>
-            {groups.map((g) => (
-              <option key={g} value={g}>
-                {g}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger
+              size="sm"
+              className={facetClass(filter.group !== "")}
+              aria-label="Device group"
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__all__">Every device group</SelectItem>
+              {groups.map((g) => (
+                <SelectItem key={g} value={g}>
+                  {g}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           <VendorFacet
             counts={vendorCounts(rows)}
             applied={vendors}

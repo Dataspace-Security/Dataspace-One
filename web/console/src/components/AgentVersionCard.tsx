@@ -20,6 +20,13 @@ import { useAsync } from "../lib/useAsync";
 import { ConfirmReason, Notice } from "./ui";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   PROMOTE_AGENT_THROUGH_RINGS_HINT,
   PromoteThroughRingsButton,
   canWalkRings,
@@ -639,36 +646,42 @@ function StartUpdate({
   return (
     <section aria-label="Start an agent update" style={{ marginTop: 12 }}>
       <div className="approval-actions">
-        <select
-          className="input"
-          aria-label="Agent version"
+        <Select
           value={chosen}
-          onChange={(e) => {
-            setVersion(e.target.value);
+          onValueChange={(v) => {
+            setVersion(v);
             setAsking(false);
           }}
         >
-          {versions.map((v) => (
-            <option key={v} value={v}>
-              {v}
-            </option>
-          ))}
-        </select>
-        <select
-          className="input"
-          aria-label="Speed"
+          <SelectTrigger aria-label="Agent version" className="w-fit min-w-[120px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {versions.map((v) => (
+              <SelectItem key={v} value={v}>
+                {v}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select
           value={speed}
-          onChange={(e) => {
-            setSpeed(e.target.value as AgentUpdateSpeed);
+          onValueChange={(v) => {
+            setSpeed(v as AgentUpdateSpeed);
             setAsking(false);
           }}
         >
-          {AGENT_SPEEDS.map((s) => (
-            <option key={s} value={s}>
-              {AGENT_SPEED_INFO[s].label}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger aria-label="Speed" className="w-fit min-w-[140px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {AGENT_SPEEDS.map((s) => (
+              <SelectItem key={s} value={s}>
+                {AGENT_SPEED_INFO[s].label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Button
           variant="outline"
           size="sm"

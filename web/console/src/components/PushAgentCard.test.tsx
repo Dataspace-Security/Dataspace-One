@@ -65,9 +65,12 @@ describe("PushAgentCard", () => {
       .spyOn(api, "agentPush")
       .mockResolvedValue({ exit_code: 0, output: "agent installed" });
     render(<PushAgentCard initialHost="10.0.0.9" />);
-    fireEvent.change(screen.getByLabelText("Operating system"), {
-      target: { value: "windows" },
+    fireEvent.keyDown(screen.getByLabelText("Operating system"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(
+      screen.getByRole("option", { name: "Windows (OpenSSH)" }),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Check host key" }));
     await screen.findByText(/SHA256:win/);
     fireEvent.click(

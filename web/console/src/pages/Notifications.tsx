@@ -69,6 +69,13 @@ import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   AlertDialog,
   AlertDialogAction,
   AlertDialogCancel,
@@ -1603,23 +1610,30 @@ function PreferencesCard({
                   </td>
                 ))}
                 <td>
-                  <select
-                    className="select notif-timing"
-                    aria-label={`Timing for ${row.label}`}
+                  <Select
                     value={row.timing}
                     disabled={row.locked || busyKind === row.kind}
-                    onChange={(e) =>
+                    onValueChange={(v) =>
                       void save(row, {
-                        timing: e.target.value as NotificationTiming,
+                        timing: v as NotificationTiming,
                       })
                     }
                   >
-                    {TIMING_OPTIONS.map((o) => (
-                      <option key={o.value} value={o.value}>
-                        {o.label}
-                      </option>
-                    ))}
-                  </select>
+                    <SelectTrigger
+                      size="sm"
+                      className="notif-timing"
+                      aria-label={`Timing for ${row.label}`}
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {TIMING_OPTIONS.map((o) => (
+                        <SelectItem key={o.value} value={o.value}>
+                          {o.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
                 </td>
               </tr>
             ))}
@@ -1719,21 +1733,22 @@ function QuietHoursCard({
             </div>
             <div className="field">
               <label htmlFor="q-tz">Time zone</label>
-              <select
-                id="q-tz"
-                className="select"
+              <Select
                 value={draft.timezone}
                 disabled={busy}
-                onChange={(e) =>
-                  void save({ ...draft, timezone: e.target.value })
-                }
+                onValueChange={(v) => void save({ ...draft, timezone: v })}
               >
-                {timezones.map((tz) => (
-                  <option key={tz} value={tz}>
-                    {tz === "Asia/Kolkata" ? "Asia/Kolkata (IST)" : tz}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger id="q-tz" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {timezones.map((tz) => (
+                    <SelectItem key={tz} value={tz}>
+                      {tz === "Asia/Kolkata" ? "Asia/Kolkata (IST)" : tz}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
           <Switch
@@ -2191,20 +2206,23 @@ function AddRouteForm({
       }}
     >
       <div className="notif-add-row">
-        <select
-          className="select"
-          aria-label="Route kind"
+        <Select
           value={kind}
-          onChange={(e) => setKind(e.target.value as NotificationRouteKind)}
+          onValueChange={(v) => setKind(v as NotificationRouteKind)}
         >
-          {(Object.keys(ROUTE_KIND_LABELS) as NotificationRouteKind[]).map(
-            (k) => (
-              <option key={k} value={k}>
-                {ROUTE_KIND_LABELS[k]}
-              </option>
-            ),
-          )}
-        </select>
+          <SelectTrigger aria-label="Route kind">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {(Object.keys(ROUTE_KIND_LABELS) as NotificationRouteKind[]).map(
+              (k) => (
+                <SelectItem key={k} value={k}>
+                  {ROUTE_KIND_LABELS[k]}
+                </SelectItem>
+              ),
+            )}
+          </SelectContent>
+        </Select>
         <Input
           aria-label="Destination"
           placeholder={ROUTE_PLACEHOLDERS[kind]}

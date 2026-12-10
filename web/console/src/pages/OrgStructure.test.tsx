@@ -90,9 +90,10 @@ describe("Organisation structure", () => {
     fireEvent.change(screen.getByLabelText("New department name"), {
       target: { value: "Payroll" },
     });
-    fireEvent.change(screen.getByLabelText("In business unit"), {
-      target: { value: "bu1" },
+    fireEvent.keyDown(screen.getByLabelText("In business unit"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "Retail" }));
     fireEvent.click(screen.getByRole("button", { name: "Add department" }));
     await screen.findByText("Added Payroll.");
     expect(m.createOrgUnit).toHaveBeenCalledWith({
@@ -103,9 +104,10 @@ describe("Organisation structure", () => {
     });
 
     fireEvent.click(await screen.findByLabelText(/fin-laptop-2/));
-    fireEvent.change(screen.getByLabelText("Assign department"), {
-      target: { value: "d1" },
+    fireEvent.keyDown(screen.getByLabelText("Assign department"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "Finance" }));
     fireEvent.click(screen.getByRole("button", { name: /Assign 1 selected/ }));
     await screen.findByText("Updated 1 device.");
     expect(m.assignDevices).toHaveBeenCalledWith(["dev2"], {
@@ -137,9 +139,10 @@ describe("Organisation structure", () => {
     m.orgUnits.mockResolvedValueOnce({ units });
     const onChange = vi.fn();
     render(<OrgFilter value={{}} onChange={onChange} />);
-    fireEvent.change(await screen.findByLabelText("Department"), {
-      target: { value: "d1" },
+    fireEvent.keyDown(await screen.findByLabelText("Department"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "Finance" }));
     expect(onChange).toHaveBeenCalledWith({ department_id: "d1" });
     expect(screen.queryByLabelText("Location")).toBeNull();
     expect(orgQuery({ department_id: "d1", location_id: null })).toBe(

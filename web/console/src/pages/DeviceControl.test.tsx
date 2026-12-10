@@ -101,8 +101,12 @@ function open(query: string) {
   );
 }
 
-const select = (label: string) =>
-  screen.getByLabelText(label) as HTMLSelectElement;
+const select = (label: string) => screen.getByLabelText(label);
+
+const chooseOption = (label: string, optionName: string) => {
+  fireEvent.keyDown(select(label), { key: "ArrowDown" });
+  fireEvent.click(screen.getByRole("option", { name: optionName }));
+};
 
 describe("Allow this USB device, opened from an event", () => {
   it("defaults to the computer's group and the deciding rule's stage", async () => {
@@ -111,11 +115,11 @@ describe("Allow this USB device, opened from an event", () => {
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
       "Allow USB device S1 (0781:5583)",
     );
-    expect(select("Applies to").value).toBe(GROUP);
+    expect(select("Applies to").textContent).toContain("Finance");
     expect(
       screen.getByText("Set to the group of the computer in the event."),
     ).toBeTruthy();
-    expect(select("Stage").value).toBe("enforce");
+    expect(select("Stage").textContent).toContain("Enforce");
     expect(
       screen.getByText(
         'The stage of "Block all USB storage", the device rule that decided the event.',
@@ -129,13 +133,13 @@ describe("Allow this USB device, opened from an event", () => {
   it("falls back to all devices and Simulate, and says so", async () => {
     open("allow_serial=S1&group=22222222-2222-4222-8222-222222222222");
     await screen.findByText("New device rule");
-    expect(select("Applies to").value).toBe("");
+    expect(select("Applies to").textContent).toContain("All devices");
     expect(
       screen.getByText(
         "All devices: the computer in the event is in no device group.",
       ),
     ).toBeTruthy();
-    expect(select("Stage").value).toBe("simulate");
+    expect(select("Stage").textContent).toContain("Simulate");
     expect(
       screen.getByText("Simulate: no device rule decided the event."),
     ).toBeTruthy();
@@ -147,8 +151,8 @@ describe("Allow this USB device, opened from an event", () => {
   it("offers an expiry only for an Allow, and sends none otherwise", async () => {
     open(`allow_serial=S1&group=${GROUP}&policy=block-1`);
     await screen.findByText("New device rule");
-    fireEvent.change(select("Expires"), { target: { value: "7d" } });
-    fireEvent.change(select("Action"), { target: { value: "block" } });
+    chooseOption("Expires", "7 days");
+    chooseOption("Action", "Block");
     expect(screen.queryByLabelText("Expires")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
     await waitFor(() => expect(m.create).toHaveBeenCalled());
@@ -160,11 +164,11 @@ describe("Allow this USB device, opened from an event", () => {
   it("clears the expiry when the action leaves Allow, so switching back starts with none", async () => {
     open(`allow_serial=S1&group=${GROUP}&policy=block-1`);
     await screen.findByText("New device rule");
-    fireEvent.change(select("Expires"), { target: { value: "30d" } });
-    fireEvent.change(select("Action"), { target: { value: "block" } });
+    chooseOption("Expires", "30 days");
+    chooseOption("Action", "Block");
     expect(screen.queryByLabelText("Expires")).toBeNull();
-    fireEvent.change(select("Action"), { target: { value: "allow" } });
-    expect(select("Expires").value).toBe("none");
+    chooseOption("Action", "Allow");
+    expect(select("Expires").textContent).toContain("No expiry");
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
     await waitFor(() => expect(m.create).toHaveBeenCalled());
     const rule = m.create.mock.calls[0]![0].document.device_control;
@@ -176,14 +180,12 @@ describe("Allow this USB device, opened from an event", () => {
     open(`allow_serial=S1&group=${GROUP}&policy=block-1`);
     await screen.findByText("New device rule");
     const expiry = select("Expires");
-    expect(expiry.value).toBe("none");
-    expect([...expiry.options].map((o) => o.textContent)).toEqual([
-      "No expiry",
-      "1 day",
-      "7 days",
-      "30 days",
-    ]);
-    fireEvent.change(expiry, { target: { value: "7d" } });
+    expect(expiry.textContent).toContain("No expiry");
+    fireEvent.keyDown(expiry, { key: "ArrowDown" });
+    expect(
+      screen.getAllByRole("option").map((o) => o.textContent),
+    ).toEqual(["No expiry", "1 day", "7 days", "30 days"]);
+    fireEvent.click(screen.getByRole("option", { name: "7 days" }));
     const before = Date.now();
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
     await waitFor(() => expect(m.setEnabled).toHaveBeenCalled());
@@ -425,8 +427,8 @@ describe("the rules list", () => {
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
       "Block all USB storage (copy)",
     );
-    expect(select("Action").value).toBe("block");
-    expect(select("Stage").value).toBe("enforce");
+    expect(select("Action").textContent).toContain("Block");
+    expect(select("Stage").textContent).toContain("Enforce");
     expect(m.create).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Add rule" }));
     await waitFor(() => expect(m.create).toHaveBeenCalled());
@@ -564,10 +566,12 @@ describe("Seen in the fleet", () => {
     expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe(
       "Allow USB device 4C530001 (0781:5583)",
     );
-    expect(select("Applies to").value).toBe("@device");
-    expect(select("Computer").value).toBe("dev-8");
+    expect(select("Applies to").textContent).toContain("One computer…");
+    expect(select("Computer").textContent).toContain(
+      "A computer not in the fleet",
+    );
     // The stage of the rule that restricts USB storage.
-    expect(select("Stage").value).toBe("enforce");
+    expect(select("Stage").textContent).toContain("Enforce");
   });
 
   it("says Allowed · recorded, not Not allowed, while no rule restricts a device (D-1)", async () => {

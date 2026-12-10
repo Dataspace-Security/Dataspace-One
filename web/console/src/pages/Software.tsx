@@ -44,6 +44,13 @@ import { ConfirmButton } from "../components/ui";
 import { OS_LABELS, type OsFamily } from "../lib/devicesTable";
 import { StatusChip } from "@/components/ui/status-chip";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Sheet,
   SheetContent,
   SheetDescription,
@@ -1114,7 +1121,6 @@ function ApprovedListSheet({
       setError(err instanceof Error ? err.message : "Could not remove");
     }
   };
-  const field = "h-9 rounded-[8px] border border-input bg-card px-2.5 text-sm";
   return (
     <Sheet open onOpenChange={(open) => !open && onClose()}>
       <SheetContent className="w-full gap-0 overflow-y-auto bg-card p-0 sm:!max-w-[480px]">
@@ -1224,33 +1230,42 @@ function ApprovedListSheet({
                 }}
               />
               <div className="flex flex-wrap gap-2">
-                <select
-                  aria-label="Status"
-                  className={field}
+                <Select
                   value={form.status}
-                  onChange={(e) =>
+                  onValueChange={(v) =>
                     setForm({
                       ...form,
-                      status: e.target.value as SoftwareStatus,
+                      status: v as SoftwareStatus,
                     })
                   }
                 >
-                  <option value="approved">Approved</option>
-                  <option value="blocked">Unapproved</option>
-                </select>
-                <select
-                  aria-label="Risk"
-                  className={field}
-                  value={form.risk}
-                  onChange={(e) =>
-                    setForm({ ...form, risk: e.target.value as SoftwareRisk })
+                  <SelectTrigger aria-label="Status" className="w-auto">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="approved">Approved</SelectItem>
+                    <SelectItem value="blocked">Unapproved</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={form.risk || "__none__"}
+                  onValueChange={(v) =>
+                    setForm({
+                      ...form,
+                      risk: (v === "__none__" ? "" : v) as SoftwareRisk,
+                    })
                   }
                 >
-                  <option value="">No risk rating</option>
-                  <option value="low">Low risk</option>
-                  <option value="medium">Medium risk</option>
-                  <option value="high">High risk</option>
-                </select>
+                  <SelectTrigger aria-label="Risk" className="w-auto">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">No risk rating</SelectItem>
+                    <SelectItem value="low">Low risk</SelectItem>
+                    <SelectItem value="medium">Medium risk</SelectItem>
+                    <SelectItem value="high">High risk</SelectItem>
+                  </SelectContent>
+                </Select>
               </div>
               <Input
                 aria-label="Category"

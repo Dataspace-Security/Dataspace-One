@@ -268,6 +268,7 @@ describe("Remediation of a cloud connector's finding", () => {
         </MemoryRouter>,
       );
     });
+    fireEvent.keyDown(screen.getByLabelText("Action"), { key: "ArrowDown" });
     const options = screen
       .getAllByRole("option")
       .map((o) => o.textContent ?? "");

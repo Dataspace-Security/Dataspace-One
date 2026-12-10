@@ -3,6 +3,13 @@ import { api, ApiError } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 /**
  * PRD 45, a customer organisation: several workspaces grouped under one
@@ -136,18 +143,24 @@ export function OrganizationPage({
           {d?.can_change &&
             (d.attachable.length > 0 ? (
               <div className="flex gap-2 text-sm">
-                <select
-                  aria-label="Workspace to add"
-                  value={attach}
-                  onChange={(e) => setAttach(e.target.value)}
+                <Select
+                  value={attach || "__none__"}
+                  onValueChange={(v) => setAttach(v === "__none__" ? "" : v)}
                 >
-                  <option value="">Choose a workspace you own</option>
-                  {d.attachable.map((a) => (
-                    <option key={a.slug} value={a.slug}>
-                      {a.name}
-                    </option>
-                  ))}
-                </select>
+                  <SelectTrigger aria-label="Workspace to add" size="sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">
+                      Choose a workspace you own
+                    </SelectItem>
+                    {d.attachable.map((a) => (
+                      <SelectItem key={a.slug} value={a.slug}>
+                        {a.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
                 <Button
                   size="sm"
                   disabled={!attach}

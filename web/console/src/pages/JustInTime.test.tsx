@@ -1,6 +1,14 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
+
+Element.prototype.scrollIntoView = vi.fn();
 
 /*
  * Just-in-time access (PRD 16): a member asks with a reason and sees it
@@ -61,9 +69,12 @@ describe("Just-in-time access", () => {
         "Asked. Nothing changes until another owner or administrator approves it under Requests.",
     });
     render(<JustInTime session={analyst} onUnauthenticated={vi.fn()} />);
-    fireEvent.change(await screen.findByLabelText("Target"), {
-      target: { value: "policy.publish" },
-    });
+    const targetTrigger = await screen.findByLabelText("Target");
+    await waitFor(() => expect(m.jit).toHaveBeenCalled());
+    fireEvent.keyDown(targetTrigger, { key: "ArrowDown" });
+    fireEvent.click(
+      await screen.findByRole("option", { name: /policy\.publish/ }),
+    );
     fireEvent.change(screen.getByLabelText("Minutes"), {
       target: { value: "30" },
     });

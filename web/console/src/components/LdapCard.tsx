@@ -1,6 +1,13 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Notice } from "./ui";
 import {
@@ -264,20 +271,22 @@ export function LdapCard({ canEdit }: { canEdit: boolean }) {
         ) : null}
         <label className="flex flex-col gap-1 text-[13px] font-medium">
           Role when no group matches
-          <select
-            aria-label="Default role"
+          <Select
             value={form.default_role}
             disabled={disabled}
-            onChange={(e) =>
-              set({ default_role: e.target.value as MappableRole })
-            }
+            onValueChange={(v) => set({ default_role: v as MappableRole })}
           >
-            {ROLES.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger aria-label="Default role" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ROLES.map((r) => (
+                <SelectItem key={r} value={r}>
+                  {r}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </label>
         <label className="flex items-center gap-2 self-end text-[13px]">
           <input

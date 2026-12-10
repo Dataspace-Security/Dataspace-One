@@ -170,6 +170,10 @@ type PatchSyncRequest struct {
 	// KeyRotationSeq is the last patch-key rotation sequence this device has
 	// applied. The server sends only documents with a higher sequence.
 	KeyRotationSeq int64 `json:"key_rotation_seq,omitempty"`
+	// NoPatchKeys is true when this device pins no patch signing key (it
+	// enrolled while the patch control plane was off). The server then adds
+	// a KeyBootstrap to the response. Older agents omit it and get none.
+	NoPatchKeys bool `json:"no_patch_keys,omitempty"`
 	// Reboot state under the tenant's reboot policy (PatchRebootPolicy):
 	// since when a restart has been pending (RFC 3339), how many times the
 	// user put it off, and when a forced restart was scheduled (RFC 3339,
@@ -243,6 +247,10 @@ type PatchSyncResponse struct {
 	// above the request's KeyRotationSeq, in ascending order. The device
 	// applies each only if a key it already pins signed it.
 	KeyRotations []SignedPatchKeyRotation `json:"key_rotations,omitempty"`
+	// KeyBootstrap carries the current patch signing keys, signed by the
+	// tenant's bundle key, for a device that reported NoPatchKeys. The device
+	// applies it only while it pins no patch key, and before KeyRotations.
+	KeyBootstrap *SignedPatchKeyBootstrap `json:"key_bootstrap,omitempty"`
 	// RebootPolicy is the tenant's reboot policy; absent when the tenant has
 	// none, and the device then follows each ticket's own reboot rule.
 	RebootPolicy *PatchRebootPolicy `json:"reboot_policy,omitempty"`

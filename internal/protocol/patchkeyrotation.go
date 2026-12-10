@@ -42,3 +42,60 @@ func PatchKeyRotationSignedBytes(doc []byte) []byte {
 	out = append(out, PatchKeyRotationContext...)
 	return append(out, doc...)
 }
+
+// Patch key bootstrap.
+//
+// A device that enrolled while the patch control plane was off pins no patch
+// key, so it can never accept a rotation (a rotation must be signed by a key it
+// already pins). The bootstrap closes that gap: the server hands such a device
+// the current patch signing public keys in a document signed by the tenant's
+// policy-bundle key, the other key the device pinned at enrollment. The agent
+// takes it only while it pins no patch key at all; once one is pinned, only
+// rotations change the set.
+
+// PatchKeyBootstrapVersion is the only bootstrap document version defined.
+const PatchKeyBootstrapVersion = 1
+
+// PatchKeyBootstrapPurpose is the purpose field every bootstrap document
+// carries, so no other document signed by the bundle key reads as one.
+const PatchKeyBootstrapPurpose = "patch-key-bootstrap"
+
+// PatchKeyBootstrapContext prefixes the signed bytes of a bootstrap document:
+// domain separation from bundles, grants and every other document the bundle
+// key signs.
+const PatchKeyBootstrapContext = "dssone-patch-key-bootstrap-v1\x00"
+
+// PatchKeyBootstrapMaxAge is how old (by IssuedAt) a bootstrap document may be
+// when the device applies it. The server signs a fresh one on each sync.
+const PatchKeyBootstrapMaxAge = 24 * time.Hour
+
+// PatchKeyBootstrap is the bootstrap document: the deployment's current patch
+// signing keys, for one device of one tenant.
+type PatchKeyBootstrap struct {
+	V        int    `json:"v"`
+	Purpose  string `json:"purpose"`
+	TenantID string `json:"tenant_id"`
+	DeviceID string `json:"device_id"`
+	// Seq is the rotation sequence Keys already reflect; the device adopts it
+	// and asks only for later rotations.
+	Seq      int64     `json:"seq"`
+	IssuedAt time.Time `json:"issued_at"`
+	// Keys are raw 32-byte Ed25519 public keys to pin.
+	Keys [][]byte `json:"keys"`
+}
+
+// SignedPatchKeyBootstrap carries the exact signed bytes of a
+// PatchKeyBootstrap. The signature, by the tenant's bundle signing key, covers
+// PatchKeyBootstrapSignedBytes(Doc).
+type SignedPatchKeyBootstrap struct {
+	Doc       []byte `json:"doc"`
+	Signature []byte `json:"signature"`
+}
+
+// PatchKeyBootstrapSignedBytes returns the bytes that are signed and verified:
+// the context prefix followed by the document.
+func PatchKeyBootstrapSignedBytes(doc []byte) []byte {
+	out := make([]byte, 0, len(PatchKeyBootstrapContext)+len(doc))
+	out = append(out, PatchKeyBootstrapContext...)
+	return append(out, doc...)
+}

@@ -11,6 +11,13 @@ import { useAsync } from "../lib/useAsync";
 import { PageHeader } from "../components/PageHeader";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { OfferedTemplates } from "./OfferedTemplates";
 
 const ROLE_LABEL: Record<PartnerMaxRole, string> = {
@@ -121,27 +128,34 @@ export function PartnerAccess({
                   <td>{p.partner_name}</td>
                   <td>
                     {canEdit ? (
-                      <select
-                        aria-label={`Most ${p.partner_name} may do`}
+                      <Select
                         value={p.max_role}
                         disabled={busy}
-                        onChange={(e) =>
+                        onValueChange={(v) =>
                           void run(() =>
                             api.setPartnerMaxRole(
                               p.partner_id,
-                              e.target.value as PartnerMaxRole,
+                              v as PartnerMaxRole,
                             ),
                           )
                         }
                       >
-                        {(Object.keys(ROLE_LABEL) as PartnerMaxRole[]).map(
-                          (r) => (
-                            <option key={r} value={r}>
-                              {ROLE_LABEL[r]}
-                            </option>
-                          ),
-                        )}
-                      </select>
+                        <SelectTrigger
+                          size="sm"
+                          aria-label={`Most ${p.partner_name} may do`}
+                        >
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {(Object.keys(ROLE_LABEL) as PartnerMaxRole[]).map(
+                            (r) => (
+                              <SelectItem key={r} value={r}>
+                                {ROLE_LABEL[r]}
+                              </SelectItem>
+                            ),
+                          )}
+                        </SelectContent>
+                      </Select>
                     ) : (
                       ROLE_LABEL[p.max_role]
                     )}
@@ -194,29 +208,39 @@ export function PartnerAccess({
             and only until it expires.
           </p>
           <div className="flex flex-wrap items-end gap-3 text-sm">
-            <label className="flex flex-col">
+            <label className="flex flex-col gap-1">
               Most they may do
-              <select
+              <Select
                 value={maxRole}
-                onChange={(e) => setMaxRole(e.target.value as PartnerMaxRole)}
+                onValueChange={(v) => setMaxRole(v as PartnerMaxRole)}
               >
-                {(Object.keys(ROLE_LABEL) as PartnerMaxRole[]).map((r) => (
-                  <option key={r} value={r}>
-                    {ROLE_LABEL[r]}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(ROLE_LABEL) as PartnerMaxRole[]).map((r) => (
+                    <SelectItem key={r} value={r}>
+                      {ROLE_LABEL[r]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
-            <label className="flex flex-col">
+            <label className="flex flex-col gap-1">
               Valid for
-              <select
-                value={hours}
-                onChange={(e) => setHours(Number(e.target.value))}
+              <Select
+                value={String(hours)}
+                onValueChange={(v) => setHours(Number(v))}
               >
-                <option value={24}>1 day</option>
-                <option value={72}>3 days</option>
-                <option value={168}>7 days</option>
-              </select>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="24">1 day</SelectItem>
+                  <SelectItem value="72">3 days</SelectItem>
+                  <SelectItem value="168">7 days</SelectItem>
+                </SelectContent>
+              </Select>
             </label>
             <Button disabled={busy} onClick={() => void issue()}>
               Create code

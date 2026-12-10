@@ -198,16 +198,15 @@ describe("Exception requests", () => {
       </MemoryRouter>,
     );
     const sheet = await openSheetFor(/customers\.csv/);
-    const select = within(sheet).getByLabelText(
-      "Grant for",
-    ) as HTMLSelectElement;
+    const select = within(sheet).getByLabelText("Grant for");
     // As long as asked or shorter: a day was asked, so no week.
-    expect(Array.from(select.options).map((o) => o.value)).toEqual([
-      "1h",
-      "1d",
+    expect(select.textContent).toBe("1 day");
+    fireEvent.keyDown(select, { key: "ArrowDown" });
+    expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+      "1 hour",
+      "1 day",
     ]);
-    expect(select.value).toBe("1d");
-    fireEvent.change(select, { target: { value: "1h" } });
+    fireEvent.click(screen.getByRole("option", { name: "1 hour" }));
     expect(within(sheet).getByText(/Only to drive.google.com/)).toBeTruthy();
     fireEvent.click(
       within(sheet).getByRole("button", { name: "Approve for 1 hour" }),
@@ -393,9 +392,7 @@ describe("Exception requests parity", () => {
       </MemoryRouter>,
     );
     const sheet = await openSheetFor(/customers\.csv/);
-    const select = within(sheet).getByLabelText(
-      "Grant for",
-    ) as HTMLSelectElement;
+    const select = within(sheet).getByLabelText("Grant for");
     const approve = () =>
       within(sheet)
         .getByRole("button", { name: /^Approve for/ })
@@ -403,7 +400,8 @@ describe("Exception requests parity", () => {
     expect(approve()).toBe(
       "Lets priya send files that match this policy to drive.google.com for 1 day; every upload is still logged.",
     );
-    fireEvent.change(select, { target: { value: "1h" } });
+    fireEvent.keyDown(select, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: "1 hour" }));
     expect(approve()).toContain("for 1 hour");
     fireEvent.click(within(sheet).getByLabelText(/Only to drive.google.com/));
     expect(approve()).toContain("to any destination");
@@ -682,9 +680,10 @@ describe("Requests: filters, the sheet's decisions and links", () => {
     renderPage();
     await screen.findByText(/customers\.csv/);
     const channel = screen.getByLabelText("Filter by channel");
-    expect(channel.closest("label")!.className).toContain("border-dashed");
-    fireEvent.change(channel, { target: { value: "browser_upload" } });
-    expect(channel.closest("label")!.className).toContain("border-solid");
+    expect(channel.className).toContain("border-dashed");
+    fireEvent.keyDown(channel, { key: "ArrowDown" });
+    fireEvent.click(screen.getByRole("option", { name: /Browser upload/ }));
+    expect(channel.className).toContain("border-solid");
   });
 
   it("says a typed reason has not been acted on only while the request is pending", async () => {

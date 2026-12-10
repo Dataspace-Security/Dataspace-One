@@ -1389,6 +1389,8 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 	req := protocol.PatchSyncRequest{AgentVersion: m.opt.AgentVersion, LenientTickets: true, PrestageCapable: true}
 	if m.opt.Keys != nil {
 		req.KeyRotationSeq = m.opt.Keys.Seq()
+		// A device with no patch key asks for the bootstrap document.
+		req.NoPatchKeys = m.needsKeyBootstrap()
 	}
 	// A "Scan now" is taken off the flag only once a sync carrying the fresh
 	// inventory got through: a failed sync puts it back, and the inventory
@@ -1542,8 +1544,10 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 	m.applyBlocked(resp.Blocked)
 	m.applyCancel(resp.Cancel)
 	m.setRebootPolicy(resp.RebootPolicy)
-	// Rotations first: a re-issued ticket may be signed by a key this very
-	// response introduces.
+	// Keys first: a re-issued ticket may be signed by a key this very
+	// response introduces. A bootstrap (keyless device only) comes before
+	// the rotations, which chain from the keys it pins.
+	m.applyKeyBootstrap(resp.KeyBootstrap)
 	m.applyKeyRotations(resp.KeyRotations)
 	m.applyTickets(resp.Tickets)
 	m.applyDiscardPrestage(resp.DiscardPrestage)

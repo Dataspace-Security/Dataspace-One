@@ -84,7 +84,6 @@ import { InfoTooltip } from "../components/InfoTooltip";
 import {
   FieldLabel,
   FieldNote,
-  SELECT_CLASS,
   SectionCard,
   SectionHead,
 } from "./protectParts";
@@ -1157,18 +1156,18 @@ function MoveHostForm({
       </DialogHeader>
       <div>
         <FieldLabel htmlFor="move-host-to">Move to</FieldLabel>
-        <select
-          id="move-host-to"
-          className={SELECT_CLASS}
-          value={to}
-          onChange={(e) => setTo(e.target.value)}
-        >
-          {targets.map((g) => (
-            <option key={g.slug} value={g.slug}>
-              {g.name}
-            </option>
-          ))}
-        </select>
+        <Select value={to} onValueChange={setTo}>
+          <SelectTrigger id="move-host-to" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {targets.map((g) => (
+              <SelectItem key={g.slug} value={g.slug}>
+                {g.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         {target?.domains.includes(host) ? (
           <FieldNote>
             “{target.name}” already has {host}, so the move only takes it out of
@@ -1366,18 +1365,18 @@ function GroupForm({
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <FieldLabel htmlFor="dg-kind">Kind</FieldLabel>
-          <select
-            id="dg-kind"
-            className={SELECT_CLASS}
-            value={kind}
-            onChange={(e) => setKind(e.target.value)}
-          >
-            {DESTINATION_KINDS.map((k) => (
-              <option key={k.value} value={k.value}>
-                {k.label}
-              </option>
-            ))}
-          </select>
+          <Select value={kind} onValueChange={setKind}>
+            <SelectTrigger id="dg-kind" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {DESTINATION_KINDS.map((k) => (
+                <SelectItem key={k.value} value={k.value}>
+                  {k.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div>
           <FieldLabel htmlFor="dg-account">Whose account</FieldLabel>
@@ -1480,18 +1479,18 @@ function AddHostForm({
       </div>
       <div>
         <FieldLabel htmlFor="dh-group">List</FieldLabel>
-        <select
-          id="dh-group"
-          className={SELECT_CLASS}
-          value={slug}
-          onChange={(e) => setSlug(e.target.value)}
-        >
-          {groups.map((g) => (
-            <option key={g.slug} value={g.slug}>
-              {g.name}
-            </option>
-          ))}
-        </select>
+        <Select value={slug} onValueChange={setSlug}>
+          <SelectTrigger id="dh-group" className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {groups.map((g) => (
+              <SelectItem key={g.slug} value={g.slug}>
+                {g.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       <DialogFooter>
         <Button

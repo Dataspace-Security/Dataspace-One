@@ -93,6 +93,13 @@ import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { BlockSkeleton } from "../components/BlockSkeleton";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { COLUMN_HINTS } from "./Devices";
 import { fleetApi } from "../lib/api-p7";
 import {
@@ -2586,19 +2593,26 @@ function SoftwareTab({
               )}
             >
               Publisher
-              <select
-                className="bg-transparent font-semibold text-foreground outline-none"
-                value={publisher}
-                onChange={(e) => setPublisher(e.target.value)}
-                aria-label="Filter by publisher"
+              <Select
+                value={publisher || "__all__"}
+                onValueChange={(v) => setPublisher(v === "__all__" ? "" : v)}
               >
-                <option value="">Any</option>
-                {publishers.map((p) => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger
+                  size="sm"
+                  className="h-7 w-auto border-0 bg-transparent px-1.5 font-semibold text-foreground shadow-none"
+                  aria-label="Filter by publisher"
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__all__">Any</SelectItem>
+                  {publishers.map((p) => (
+                    <SelectItem key={p} value={p}>
+                      {p}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </label>
           </InfoTooltip>
           {publisher || q ? (

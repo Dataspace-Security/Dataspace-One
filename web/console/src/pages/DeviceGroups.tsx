@@ -10,6 +10,13 @@ import {
 import { useAsync } from "../lib/useAsync";
 import { ConfirmButton, Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 const OPS: { op: string; label: string }[] = [
   { op: "eq", label: "is" },
@@ -326,46 +333,58 @@ function RuleBuilder({
           onChange={(e) => setName(e.target.value)}
         />
       )}
-      <div>
+      <div className="flex flex-wrap items-center gap-1.5">
         Devices that match{" "}
-        <select
-          aria-label="Match"
+        <Select
           value={rule.match}
-          onChange={(e) =>
-            setRule({ ...rule, match: e.target.value as "all" | "any" })
+          onValueChange={(v) =>
+            setRule({ ...rule, match: v as "all" | "any" })
           }
         >
-          <option value="all">all of</option>
-          <option value="any">any of</option>
-        </select>{" "}
+          <SelectTrigger aria-label="Match" size="sm" className="w-auto">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">all of</SelectItem>
+            <SelectItem value="any">any of</SelectItem>
+          </SelectContent>
+        </Select>{" "}
         these:
       </div>
       {rule.conditions.map((c, i) => (
         <div key={i} className="flex flex-wrap items-center gap-2">
-          <select
-            aria-label={`Field ${i + 1}`}
+          <Select
             value={c.field}
-            onChange={(e) => setCond(i, { field: e.target.value })}
+            onValueChange={(v) => setCond(i, { field: v })}
           >
-            {(fields.length ? fields : [{ name: c.field, label: c.field }]).map(
-              (f) => (
-                <option key={f.name} value={f.name}>
-                  {f.label}
-                </option>
-              ),
-            )}
-          </select>
-          <select
-            aria-label={`Operator ${i + 1}`}
+            <SelectTrigger aria-label={`Field ${i + 1}`} size="sm" className="w-auto">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(fields.length ? fields : [{ name: c.field, label: c.field }]).map(
+                (f) => (
+                  <SelectItem key={f.name} value={f.name}>
+                    {f.label}
+                  </SelectItem>
+                ),
+              )}
+            </SelectContent>
+          </Select>
+          <Select
             value={c.op}
-            onChange={(e) => setCond(i, { op: e.target.value })}
+            onValueChange={(v) => setCond(i, { op: v })}
           >
-            {OPS.map((o) => (
-              <option key={o.op} value={o.op}>
-                {o.label}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger aria-label={`Operator ${i + 1}`} size="sm" className="w-auto">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {OPS.map((o) => (
+                <SelectItem key={o.op} value={o.op}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
           {c.op !== "exists" && (
             <input
               aria-label={`Value ${i + 1}`}

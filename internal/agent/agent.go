@@ -488,11 +488,18 @@ func New(opt Options) (*Agent, error) {
 		}
 	}
 	// Tickets are verified under the patch signing keys pinned at enrollment,
-	// never the policy key. A device enrolled before patch distribution has
-	// none and refuses every install until it re-enrolls.
+	// never the policy key. A device enrolled while the patch control plane
+	// was off has none: it refuses every install until its patch sync fetches
+	// the keys in a bootstrap document signed by the pinned bundle key
+	// (patchengine.ApplyBootstrap). Without a bundle key it cannot verify that
+	// either, and only re-enrolling helps.
 	trust, pinned := patchTrust(opt.Identity, cache)
-	if pinned == 0 {
-		opt.Log.Warn("no patch signing key is pinned on this device; patch installs will be refused until it re-enrolls")
+	canBootstrap := pinned == 0 && len(opt.Identity.BundleSigningKey) == ed25519.PublicKeySize
+	switch {
+	case canBootstrap:
+		opt.Log.Warn("no patch signing key is pinned on this device yet; it will be fetched automatically from the server, and patch installs are refused until then")
+	case pinned == 0:
+		opt.Log.Warn("no patch signing key and no bundle signing key are pinned on this device; patch installs will be refused until it re-enrolls")
 	}
 	a.patch = patchengine.NewCommandEngine(plat, opt.Log, trust)
 	a.software.SetAssess(func(ctx context.Context, items []software.Item) {
@@ -500,9 +507,10 @@ func New(opt Options) (*Agent, error) {
 	})
 
 	// The two-phase manager exists only where patching can happen: a device
-	// with a pinned patch key, or one that still holds staged work from before.
-	// Its failure to build is logged and leaves DLP untouched.
-	if pinned > 0 || patchengine.HasStagedState(opt.Config.DataDir) {
+	// with a pinned patch key, one that can fetch its key (bootstrap), or one
+	// that still holds staged work from before. Its failure to build is
+	// logged and leaves DLP untouched.
+	if pinned > 0 || canBootstrap || patchengine.HasStagedState(opt.Config.DataDir) {
 		mgr, merr := patchengine.NewManager(patchengine.ManagerOptions{
 			DataDir:      opt.Config.DataDir,
 			Trust:        trust,

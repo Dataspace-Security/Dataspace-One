@@ -50,15 +50,16 @@ describe("Generate offline code", () => {
 
     fireEvent.click(screen.getByText("Generate offline code"));
     await waitFor(() =>
-      expect((screen.getByLabelText("Policy") as HTMLSelectElement).value).toBe(
-        "p-1",
+      expect(screen.getByLabelText("Policy").textContent).toContain(
+        "No PII to Drive",
       ),
     );
     const generate = screen.getByText("Generate") as HTMLButtonElement;
     expect(generate.disabled).toBe(true); // a reason is required
-    fireEvent.change(screen.getByLabelText("For how long"), {
-      target: { value: "1d" },
+    fireEvent.keyDown(screen.getByLabelText("For how long"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "1 day" }));
     fireEvent.change(
       screen.getByLabelText("Reason (recorded in the audit log)"),
       { target: { value: "laptop offline at the client site" } },

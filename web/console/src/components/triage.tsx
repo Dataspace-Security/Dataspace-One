@@ -12,6 +12,13 @@ import { useAsync } from "../lib/useAsync";
 import { Notice } from "./ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { incidentIsOpen } from "../lib/incidentLifecycle";
 
@@ -125,23 +132,28 @@ export function TriagePanel({
           </Button>
         ) : null}
         {canTriage && others.length > 0 ? (
-          <select
-            className="select"
-            style={{ width: "auto", minHeight: 30, fontSize: 12.5 }}
-            aria-label="Assign to someone else"
+          <Select
             value=""
             disabled={busy}
-            onChange={(e) => {
-              if (e.target.value) void handTo(e.target.value);
+            onValueChange={(v) => {
+              if (v) void handTo(v);
             }}
           >
-            <option value="">Assign to…</option>
-            {others.map((u) => (
-              <option key={u.id} value={u.id}>
-                {memberLabel(u)}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger
+              size="sm"
+              aria-label="Assign to someone else"
+              className="w-fit min-w-[130px] text-[12.5px]"
+            >
+              <SelectValue placeholder="Assign to…" />
+            </SelectTrigger>
+            <SelectContent>
+              {others.map((u) => (
+                <SelectItem key={u.id} value={u.id}>
+                  {memberLabel(u)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         ) : null}
 
         {canTriage && !incidentIsOpen(incident.status) ? (

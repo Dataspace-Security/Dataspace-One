@@ -4,6 +4,13 @@ import { useAsync } from "../lib/useAsync";
 import { PageHeader } from "../components/PageHeader";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 export function ImagesSettings({
   canEdit,
@@ -90,16 +97,20 @@ export function ImagesSettings({
         >
           <label className="block text-sm">
             Source
-            <select
-              className="mt-1 h-9 w-full rounded-md border bg-transparent px-3"
+            <Select
               value={kind}
-              onChange={(e) =>
-                setKind(e.target.value as "registry" | "kubernetes")
+              onValueChange={(v) =>
+                setKind(v as "registry" | "kubernetes")
               }
             >
-              <option value="registry">Container registry</option>
-              <option value="kubernetes">Kubernetes API</option>
-            </select>
+              <SelectTrigger className="mt-1 w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="registry">Container registry</SelectItem>
+                <SelectItem value="kubernetes">Kubernetes API</SelectItem>
+              </SelectContent>
+            </Select>
           </label>
           <label className="block text-sm">
             Address

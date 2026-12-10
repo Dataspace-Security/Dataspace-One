@@ -12,6 +12,13 @@ import {
 import { useAsync } from "../lib/useAsync";
 import { EmptyState, Loading, Notice, Switch } from "../components/ui";
 import { buttonVariants } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 /**
  * Clean-up tasks: files from the data-at-rest scan, sent to the person they
@@ -303,18 +310,21 @@ export function CleanupToolbar({
       <span className="tile-note" style={{ margin: 0 }}>
         {selected.length} selected
       </span>
-      <select
-        className="input"
-        aria-label="Suggested action"
+      <Select
         value={action}
-        onChange={(e) => setAction(e.target.value as CleanupAction)}
+        onValueChange={(v) => setAction(v as CleanupAction)}
       >
-        {CLEANUP_ACTIONS.map((a) => (
-          <option key={a.value} value={a.value}>
-            {a.label}
-          </option>
-        ))}
-      </select>
+        <SelectTrigger aria-label="Suggested action" size="sm">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {CLEANUP_ACTIONS.map((a) => (
+            <SelectItem key={a.value} value={a.value}>
+              {a.label}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
       <Switch checked={notify} onChange={setNotify} label="Email the owners" />
       <button
         className={buttonVariants({ variant: "default" })}

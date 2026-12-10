@@ -7,7 +7,6 @@ import {
   Activity,
   Ban,
   Calendar,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsLeft,
@@ -65,6 +64,13 @@ import { EmployeeReportNote } from "../components/EmployeeReport";
 import { useLayout } from "../lib/useMediaQuery";
 import { Input } from "@/components/ui/input";
 import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Chip, LoadError, Notice, RiskBadge } from "../components/ui";
 import { UnverifiedMailbox } from "../components/UnverifiedMailbox";
 import { PageHeader } from "../components/PageHeader";
@@ -899,17 +905,21 @@ function Pager({
       <span className="ml-auto flex flex-wrap items-center gap-3">
         <label className="flex items-center gap-2">
           Rows per page
-          <select
-            className="h-8 rounded-md border border-border bg-card px-2 text-[13px] text-foreground"
-            value={rowsPerPage}
-            onChange={(e) => onRowsPerPage(Number(e.target.value))}
+          <Select
+            value={String(rowsPerPage)}
+            onValueChange={(v) => onRowsPerPage(Number(v))}
           >
-            {PAGE_SIZES.map((n) => (
-              <option key={n} value={n}>
-                {n}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger size="sm" className="h-8 px-2 text-[13px]">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {PAGE_SIZES.map((n) => (
+                <SelectItem key={n} value={String(n)}>
+                  {n}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </label>
         <span className="tabular-nums text-foreground">
           Page {page + 1} of {pages}
@@ -2397,31 +2407,30 @@ function Toolbar({
             Group repeats
           </label>
         </InfoTooltip>
-        <label className="relative inline-flex h-[30px] cursor-pointer items-center gap-1.5 rounded-md border border-border bg-card px-2.5 text-xs font-semibold text-foreground">
-          <Calendar
-            size={13}
-            aria-hidden="true"
-            className="text-muted-foreground"
-          />
-          {windowLabel}
-          <ChevronDown
-            size={13}
-            aria-hidden="true"
-            className="text-muted-foreground"
-          />
-          <select
+        <Select
+          value={String(windowHours)}
+          onValueChange={(v) => onWindowChange(Number(v))}
+        >
+          <SelectTrigger
+            size="sm"
             aria-label="When"
-            className="absolute inset-0 cursor-pointer opacity-0"
-            value={windowHours}
-            onChange={(e) => onWindowChange(Number(e.target.value))}
+            className="h-[30px] gap-1.5 px-2.5 text-xs font-semibold"
           >
+            <Calendar
+              size={13}
+              aria-hidden="true"
+              className="text-muted-foreground"
+            />
+            <span>{windowLabel}</span>
+          </SelectTrigger>
+          <SelectContent>
             {WINDOWS.map((w) => (
-              <option key={w.hours} value={w.hours}>
+              <SelectItem key={w.hours} value={String(w.hours)}>
                 {w.label}
-              </option>
+              </SelectItem>
             ))}
-          </select>
-        </label>
+          </SelectContent>
+        </Select>
         <DropdownMenu>
           <InfoTooltip text="Choose which columns the table shows; the choice is kept in this browser.">
             <DropdownMenuTrigger asChild>

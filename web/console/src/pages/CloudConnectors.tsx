@@ -11,6 +11,13 @@ import {
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { PageHeader } from "../components/PageHeader";
 import { Notice } from "../components/ui";
 import { ApiError } from "../lib/api";
@@ -331,20 +338,24 @@ function AddConnector({ onDone }: { onDone: (msg: string) => void }) {
       <h2 className="text-base font-semibold">Add a connector</h2>
       <label className="block text-sm">
         Connector kind
-        <select
-          className={input}
+        <Select
           value={kind}
-          onChange={(e) => {
-            setKind(e.target.value as ConnectorKind);
+          onValueChange={(v) => {
+            setKind(v as ConnectorKind);
             setValues({});
           }}
         >
-          {ADDABLE.map((k) => (
-            <option key={k} value={k}>
-              {KIND_LABEL[k]}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger className="mt-1 w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {ADDABLE.map((k) => (
+              <SelectItem key={k} value={k}>
+                {KIND_LABEL[k]}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </label>
       <label className="block text-sm">
         Name
@@ -653,19 +664,25 @@ function Findings({
     <section aria-label="Connector findings" className="space-y-2">
       <h2 className="text-base font-semibold">Findings</h2>
       <div className="flex flex-wrap items-end gap-4 text-sm">
-        <label>
+        <label className="inline-flex items-center gap-2">
           Exposure
-          <select
-            className="ml-2 h-8 rounded-md border bg-transparent px-2"
-            value={exposure}
-            onChange={(e) => setExposure(e.target.value as Exposure)}
+          <Select
+            value={exposure || "__all__"}
+            onValueChange={(v) =>
+              setExposure((v === "__all__" ? "" : v) as Exposure)
+            }
           >
-            <option value="">Any</option>
-            <option value="public">Public</option>
-            <option value="external">External</option>
-            <option value="internal">Internal</option>
-            <option value="private">Private</option>
-          </select>
+            <SelectTrigger size="sm" className="w-auto">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__all__">Any</SelectItem>
+              <SelectItem value="public">Public</SelectItem>
+              <SelectItem value="external">External</SelectItem>
+              <SelectItem value="internal">Internal</SelectItem>
+              <SelectItem value="private">Private</SelectItem>
+            </SelectContent>
+          </Select>
         </label>
         <label className="flex items-center gap-2">
           <input

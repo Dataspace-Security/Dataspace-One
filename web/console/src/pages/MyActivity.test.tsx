@@ -602,15 +602,17 @@ describe("Your console actions read as sentences (I-9)", () => {
     } as never);
     renderPage();
     await screen.findByTitle("approval.decide");
-    fireEvent.change(screen.getByLabelText("Filter your actions by kind"), {
-      target: { value: "fingerprint" },
+    fireEvent.keyDown(screen.getByLabelText("Filter your actions by kind"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: /fingerprint/i }));
     expect(screen.queryByTitle("approval.decide")).toBeNull();
     expect(screen.getByTitle("fingerprint.delete")).toBeTruthy();
     expect(screen.getByText("1 of 3 loaded")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Filter your actions by kind"), {
-      target: { value: "" },
+    fireEvent.keyDown(screen.getByLabelText("Filter your actions by kind"), {
+      key: "ArrowDown",
     });
+    fireEvent.click(screen.getByRole("option", { name: "All kinds" }));
     fireEvent.change(screen.getByLabelText("Search your actions"), {
       target: { value: "approved" },
     });

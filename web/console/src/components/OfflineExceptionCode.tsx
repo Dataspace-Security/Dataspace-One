@@ -4,6 +4,13 @@ import { absoluteTime } from "../lib/format";
 import { DURATIONS, durationWords } from "../lib/exceptions";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Hint } from "@/components/ui/hint";
 
 /** handleExceptionCode and the agent's offline check: one device, one
@@ -118,31 +125,37 @@ export function OfflineExceptionCode({ deviceId }: { deviceId: string }) {
   return (
     <section aria-label="Generate offline code" style={{ marginTop: 8 }}>
       <div className="approval-actions">
-        <select
-          className="input"
-          aria-label="Policy"
+        <Select
           value={policyId}
-          onChange={(e) => setPolicyId(e.target.value)}
-          disabled={!policies}
+          onValueChange={setPolicyId}
+          disabled={!policies || policies.length === 0}
         >
-          {(policies ?? []).map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <select
-          className="input"
-          aria-label="For how long"
-          value={duration}
-          onChange={(e) => setDuration(e.target.value)}
-        >
-          {DURATIONS.map((d) => (
-            <option key={d} value={d}>
-              {durationWords(d)}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger aria-label="Policy" className="w-fit min-w-[160px]">
+            <SelectValue placeholder="Policy" />
+          </SelectTrigger>
+          <SelectContent>
+            {(policies ?? []).map((p) => (
+              <SelectItem key={p.id} value={p.id}>
+                {p.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <Select value={duration} onValueChange={setDuration}>
+          <SelectTrigger
+            aria-label="For how long"
+            className="w-fit min-w-[130px]"
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {DURATIONS.map((d) => (
+              <SelectItem key={d} value={d}>
+                {durationWords(d)}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
         <Input
           type="text"
           aria-label="Reason (recorded in the audit log)"

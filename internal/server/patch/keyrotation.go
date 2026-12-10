@@ -187,12 +187,17 @@ func (s *Service) PendingRotations(ctx context.Context, afterSeq int64) ([]proto
 // enrolled now already pins the keys that rotation produced, so it is told this
 // number and asks only for later documents. On a read error it returns 0.
 func (s *Service) CurrentKeySeq(ctx context.Context) int64 {
-	var seq int64
-	err := s.db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
-		return tx.QueryRow(ctx, `select coalesce(max(seq), 0) from patch_key_rotations`).Scan(&seq)
-	})
+	seq, err := s.currentKeySeq(ctx)
 	if err != nil {
 		return 0
 	}
 	return seq
+}
+
+func (s *Service) currentKeySeq(ctx context.Context) (int64, error) {
+	var seq int64
+	err := s.db.InSystem(ctx, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `select coalesce(max(seq), 0) from patch_key_rotations`).Scan(&seq)
+	})
+	return seq, err
 }

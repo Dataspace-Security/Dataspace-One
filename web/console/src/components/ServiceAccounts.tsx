@@ -11,6 +11,13 @@ import { useAsync } from "../lib/useAsync";
 import { heldAccountMessage } from "../lib/api-p8";
 import { ConfirmButton, EmptyState, Loading, Notice } from "./ui";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { buttonVariants } from "@/components/ui/button";
 
 /**
@@ -127,16 +134,16 @@ export function ServiceAccountsCard({
             </div>
             <div className="field" style={{ margin: 0 }}>
               <label htmlFor="sa-role">Role</label>
-              <select
-                id="sa-role"
-                name="role"
-                className="select"
-                defaultValue="analyst"
-              >
-                <option value="analyst">Analyst</option>
-                <option value="auditor">Auditor</option>
-                <option value="admin">Admin</option>
-              </select>
+              <Select name="role" defaultValue="analyst">
+                <SelectTrigger id="sa-role" className="w-[140px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="analyst">Analyst</SelectItem>
+                  <SelectItem value="auditor">Auditor</SelectItem>
+                  <SelectItem value="admin">Admin</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
             <button
               className={buttonVariants({ variant: "default" })}

@@ -17,6 +17,13 @@ import { StatBand, type StatCell } from "../components/StatBand";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
 import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+import {
   Sheet,
   SheetContent,
   SheetDescription,
@@ -499,27 +506,30 @@ export function Inventory({
                     </td>
                     {isAdmin ? (
                       <td>
-                        <select
-                          className="input"
+                        <Select
                           disabled={floorBusy === f.id}
-                          defaultValue=""
-                          onChange={(e) => {
-                            const value = e.target.value;
-                            e.target.value = "";
+                          value=""
+                          onValueChange={(value) => {
                             if (value)
                               void setFloor(f, value === "clear" ? "" : value);
                           }}
                         >
-                          <option value="" disabled>
-                            {floorBusy === f.id ? "Setting…" : "Set floor…"}
-                          </option>
-                          {floorOptions.map((l) => (
-                            <option key={l} value={l}>
-                              {l}
-                            </option>
-                          ))}
-                          <option value="clear">Clear floor</option>
-                        </select>
+                          <SelectTrigger size="sm" className="w-auto">
+                            <SelectValue
+                              placeholder={
+                                floorBusy === f.id ? "Setting…" : "Set floor…"
+                              }
+                            />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {floorOptions.map((l) => (
+                              <SelectItem key={l} value={l}>
+                                {l}
+                              </SelectItem>
+                            ))}
+                            <SelectItem value="clear">Clear floor</SelectItem>
+                          </SelectContent>
+                        </Select>
                       </td>
                     ) : null}
                   </tr>

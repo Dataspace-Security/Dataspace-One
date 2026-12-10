@@ -6,6 +6,13 @@ import { useAsync } from "../lib/useAsync";
 import { Notice } from "./ui";
 import { InfoTooltip } from "./InfoTooltip";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 
 const MAX = 2000;
@@ -90,22 +97,25 @@ export function NoticeTranslations({ canEdit }: { canEdit: boolean }) {
         >
           Language
         </label>
-        <select
-          id="notice-lang"
-          className="h-[34px] rounded-[8px] border border-input bg-card px-2.5 text-[13px]"
+        <Select
           value={lang}
-          onChange={(e) => {
-            setLang(e.target.value);
+          onValueChange={(v) => {
+            setLang(v);
             setNote(undefined);
           }}
         >
-          {data.languages.map((l) => (
-            <option key={l.code} value={l.code}>
-              {l.label}
-              {data.translations.some((t) => t.lang === l.code) ? " ✓" : ""}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger id="notice-lang" size="sm" className="w-fit min-w-[160px]">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {data.languages.map((l) => (
+              <SelectItem key={l.code} value={l.code}>
+                {l.label}
+                {data.translations.some((t) => t.lang === l.code) ? " ✓" : ""}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       </div>
       <Textarea
         aria-label={`The notice in ${label}`}

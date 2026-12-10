@@ -22,11 +22,16 @@ import { InfoTooltip } from "../components/InfoTooltip";
 import { StatusChip } from "@/components/ui/status-chip";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 const CARD = "rounded-lg border border-border bg-card shadow-sm";
 const LABEL = "mb-1 block text-[12.5px] font-medium text-foreground-secondary";
-const SELECT =
-  "h-9 rounded-md border border-input bg-card px-3 text-sm text-foreground";
 
 function CardTitle({ children }: { children: ReactNode }) {
   return (
@@ -237,36 +242,47 @@ export function ScimGroups({
             <label htmlFor="group-role" className={LABEL}>
               Maps members to the built-in role
             </label>
-            <select
-              id="group-role"
-              className={`${SELECT} w-full max-w-md`}
-              value={newRole}
-              onChange={(e) => setNewRole(e.target.value as ScimRole | "")}
+            <Select
+              value={newRole || "__none__"}
+              onValueChange={(v) =>
+                setNewRole((v === "__none__" ? "" : v) as ScimRole | "")
+              }
             >
-              {ROLE_OPTIONS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="group-role" className="w-full max-w-md">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {ROLE_OPTIONS.map((o) => (
+                  <SelectItem
+                    key={o.value || "__none__"}
+                    value={o.value || "__none__"}
+                  >
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </div>
           <div>
             <label htmlFor="group-rbac" className={LABEL}>
               …and to the custom role
             </label>
-            <select
-              id="group-rbac"
-              className={`${SELECT} w-full max-w-md`}
-              value={newRbacRole}
-              onChange={(e) => setNewRbacRole(e.target.value)}
+            <Select
+              value={newRbacRole || "__none__"}
+              onValueChange={(v) => setNewRbacRole(v === "__none__" ? "" : v)}
             >
-              <option value="">None</option>
-              {(roles.data ?? []).map((r) => (
-                <option key={r.name} value={r.name}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger id="group-rbac" className="w-full max-w-md">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">None</SelectItem>
+                {(roles.data ?? []).map((r) => (
+                  <SelectItem key={r.name} value={r.name}>
+                    {r.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
             <span className="mt-1 block text-[12.5px] text-foreground-secondary">
               The key may only hand out a role it holds completely; a 403 names
               the permission it cannot pass on.
@@ -550,31 +566,42 @@ function GroupCard({
           <div>
             <span className={LABEL}>Maps to</span>
             <div className="flex flex-wrap gap-2">
-              <select
-                className={SELECT}
-                value={draftRole}
-                onChange={(e) => setDraftRole(e.target.value as ScimRole | "")}
-                aria-label="Built-in role"
+              <Select
+                value={draftRole || "__none__"}
+                onValueChange={(v) =>
+                  setDraftRole((v === "__none__" ? "" : v) as ScimRole | "")
+                }
               >
-                {ROLE_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.value === "" ? "none" : o.value}
-                  </option>
-                ))}
-              </select>
-              <select
-                className={SELECT}
-                value={draftRbac}
-                onChange={(e) => setDraftRbac(e.target.value)}
-                aria-label="Custom role"
+                <SelectTrigger aria-label="Built-in role">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {ROLE_OPTIONS.map((o) => (
+                    <SelectItem
+                      key={o.value || "__none__"}
+                      value={o.value || "__none__"}
+                    >
+                      {o.value === "" ? "none" : o.value}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Select
+                value={draftRbac || "__none__"}
+                onValueChange={(v) => setDraftRbac(v === "__none__" ? "" : v)}
               >
-                <option value="">none</option>
-                {roles.map((r) => (
-                  <option key={r} value={r}>
-                    {r}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger aria-label="Custom role">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="__none__">none</SelectItem>
+                  {roles.map((r) => (
+                    <SelectItem key={r} value={r}>
+                      {r}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
           <div>

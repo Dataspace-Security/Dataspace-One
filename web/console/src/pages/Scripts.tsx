@@ -1712,18 +1712,21 @@ function ScriptEditor({
           >
             Risk tier
           </label>
-          <select
-            id="sc-tier"
-            className="h-9 rounded-md border border-input bg-card px-3 text-sm"
+          <Select
             value={draft.tier}
-            onChange={(e) => set({ tier: e.target.value as Tier })}
+            onValueChange={(v) => set({ tier: v as Tier })}
           >
-            {(["read_only", "change", "high"] as Tier[]).map((t) => (
-              <option key={t} value={t}>
-                {TIER_LABEL[t]} — {TIER_HELP[t]}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger id="sc-tier" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(["read_only", "change", "high"] as Tier[]).map((t) => (
+                <SelectItem key={t} value={t}>
+                  {TIER_LABEL[t]} — {TIER_HELP[t]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         </div>
         <div>
           <label
@@ -1971,24 +1974,27 @@ function RunForm({
               <label htmlFor="run-script" className={label}>
                 Script
               </label>
-              <select
-                id="run-script"
-                className="h-9 w-full rounded-[8px] border border-input bg-card px-2.5 text-sm"
+              <Select
                 value={script.id}
-                onChange={(e) => {
-                  const next = scripts.find((x) => x.id === e.target.value);
+                onValueChange={(v) => {
+                  const next = scripts.find((x) => x.id === v);
                   if (!next) return;
                   setScript(next);
                   setMode(modesFor(next.kind)[0] ?? "run");
                 }}
               >
-                {scripts.map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.name} · v{x.current_version} ·{" "}
-                    {TIER_LABEL[x.current.tier]}
-                  </option>
-                ))}
-              </select>
+                <SelectTrigger id="run-script" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {scripts.map((x) => (
+                    <SelectItem key={x.id} value={x.id}>
+                      {x.name} · v{x.current_version} ·{" "}
+                      {TIER_LABEL[x.current.tier]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
               <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12.5px] text-foreground-secondary">
                 {MODE_LABEL[mode]} · {SHELL_LABEL[script.current.shell]} ·{" "}
                 {osWords(script.current.shell)} <TierBadge tier={tier} />

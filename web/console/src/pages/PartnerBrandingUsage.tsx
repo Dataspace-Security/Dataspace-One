@@ -3,6 +3,7 @@ import { api, ApiError, thisMonth } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 
 /**
  * PRD 45, a partner admin's branding: the name, support contacts and logo
@@ -106,12 +107,13 @@ export function PartnerBrandingSection({
             src={`/api/v1/partner-logo/${encodeURIComponent(current.data.partner_id)}?v=${logoKey}`}
           />
         )}
-        <label className="flex items-center gap-2">
-          Logo (PNG or JPEG, up to 64 KB)
-          <input
+        <label className="flex flex-wrap items-center gap-2">
+          <span>Logo (PNG or JPEG, up to 64 KB)</span>
+          <Input
             type="file"
             accept="image/png,image/jpeg"
             aria-label="Logo"
+            className="max-w-xs"
             onChange={(e) => {
               const f = e.target.files?.[0];
               if (f) void run(() => api.uploadPartnerLogo(f), "Logo saved.");

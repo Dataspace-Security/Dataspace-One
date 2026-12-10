@@ -81,6 +81,9 @@ type SyncRequest struct {
 	Targets       []ReportTarget  `json:"targets,omitempty"`
 	// KeyRotationSeq is the last patch-key rotation the device has applied.
 	KeyRotationSeq int64 `json:"key_rotation_seq,omitempty"`
+	// NoPatchKeys: the device pins no patch signing key and asks for a
+	// bootstrap (keybootstrap.go). Older agents omit it.
+	NoPatchKeys bool `json:"no_patch_keys,omitempty"`
 	// Reboot state under the tenant's reboot policy (protocol.PatchSyncRequest).
 	RebootPendingSince string `json:"reboot_pending_since,omitempty"`
 	RebootDeferrals    int    `json:"reboot_deferrals,omitempty"`
@@ -114,6 +117,9 @@ type SyncResponse struct {
 	// KeyRotations are signed patch-key rotation documents newer than the
 	// device's KeyRotationSeq, in ascending order.
 	KeyRotations []protocol.SignedPatchKeyRotation `json:"key_rotations,omitempty"`
+	// KeyBootstrap is the current patch keys signed by the tenant's bundle
+	// key, sent only to a device that reported NoPatchKeys (keybootstrap.go).
+	KeyBootstrap *protocol.SignedPatchKeyBootstrap `json:"key_bootstrap,omitempty"`
 	// RebootPolicy is the tenant's reboot policy (settings.go), nil when none.
 	RebootPolicy *protocol.PatchRebootPolicy `json:"reboot_policy,omitempty"`
 	// ApprovalPolicy is the tenant's package-approval configuration.
@@ -229,7 +235,17 @@ func (s *Service) Sync(ctx context.Context, tenantID, deviceID uuid.UUID, req Sy
 	// Rotation documents are deployment-wide (no tenant), read in the system
 	// context after the tenant transaction. A failure here must not fail the
 	// sync: the device asks again next time and keeps its current keys.
-	if rots, rerr := s.PendingRotations(ctx, req.KeyRotationSeq); rerr == nil {
+	// A keyless device first gets the bootstrap; the rotations then start
+	// after the sequence its keys reflect. A failure leaves the device
+	// keyless until its next sync, like a failed rotation read.
+	afterSeq := req.KeyRotationSeq
+	if req.NoPatchKeys {
+		if b, seq, berr := s.KeyBootstrap(ctx, tenantID, deviceID); berr == nil {
+			resp.KeyBootstrap = &b
+			afterSeq = seq
+		}
+	}
+	if rots, rerr := s.PendingRotations(ctx, afterSeq); rerr == nil {
 		resp.KeyRotations = rots
 	}
 	return resp, nil

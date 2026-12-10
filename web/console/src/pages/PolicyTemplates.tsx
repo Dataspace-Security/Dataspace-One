@@ -76,6 +76,13 @@ import { ErrorState } from "@/components/ErrorState";
 import { EmptyState } from "@/components/EmptyState";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { ResetButton } from "./protectParts";
 import { Hint } from "@/components/ui/hint";
 import { StatusChip, type StatusTone } from "@/components/ui/status-chip";
@@ -758,19 +765,26 @@ export function PolicyTemplates({
             <label htmlFor="tpl-country" className="font-medium">
               Market
             </label>
-            <select
-              id="tpl-country"
-              value={country}
-              onChange={(e) => setCountry(e.target.value)}
-              className="h-7 rounded border-0 bg-transparent pr-1 text-[13px] text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            <Select
+              value={country || "__all__"}
+              onValueChange={(v) => setCountry(v === "__all__" ? "" : v)}
             >
-              <option value="">All markets</option>
-              {countries.map((c) => (
-                <option key={c} value={c}>
-                  {marketName(c)}
-                </option>
-              ))}
-            </select>
+              <SelectTrigger
+                id="tpl-country"
+                size="sm"
+                className="h-7 border-0 bg-transparent pr-1 text-[13px] text-foreground shadow-none"
+              >
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__all__">All markets</SelectItem>
+                {countries.map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {marketName(c)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           </span>
         ) : null}
         {narrowed ? <ResetButton onClick={reset} /> : null}

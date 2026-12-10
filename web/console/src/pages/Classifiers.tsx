@@ -34,6 +34,13 @@ import { detectorLabel } from "../lib/policyForm";
 import { useAsync } from "../lib/useAsync";
 import { StaggerChildVariants, useStaggerContainer } from "@/lib/motion";
 import { Button, buttonVariants } from "@/components/ui/button";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -602,17 +609,24 @@ export function Classifiers({
                 }}
               />
               <span className="ml-auto" aria-hidden="true" />
-              <InfoTooltip text="The window the Identifiers found column and stat count over.">
-                <select
-                  aria-label="Count identifiers over"
-                  value={range}
-                  onChange={(e) => setRange(e.target.value as StatsRange)}
-                  className="h-[30px] rounded-md border border-border bg-card px-2 text-[12.5px] font-medium text-foreground"
-                >
-                  <option value="7d">{RANGE_LABEL["7d"]}</option>
-                  <option value="30d">{RANGE_LABEL["30d"]}</option>
-                </select>
-              </InfoTooltip>
+              <Select
+                value={range}
+                onValueChange={(v) => setRange(v as StatsRange)}
+              >
+                <InfoTooltip text="The window the Identifiers found column and stat count over.">
+                  <SelectTrigger
+                    size="sm"
+                    aria-label="Count identifiers over"
+                    className="h-[30px] px-2 text-[12.5px] font-medium"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                </InfoTooltip>
+                <SelectContent>
+                  <SelectItem value="7d">{RANGE_LABEL["7d"]}</SelectItem>
+                  <SelectItem value="30d">{RANGE_LABEL["30d"]}</SelectItem>
+                </SelectContent>
+              </Select>
               <ColumnsMenu
                 columns={COLUMNS}
                 hidden={hidden}
