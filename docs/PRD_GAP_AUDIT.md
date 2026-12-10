@@ -2,6 +2,8 @@
 
 Checked against the code on `main` at 0784d214 (docs were not trusted). Built = done; Partial = some sub-items; Missing = none found. Future items (Part W, 53, mobile, OCR/ML, Package Hub) are out of scope.
 
+Customer-readable descriptions of everything closed here (2026-12-10 docs pass): [FEATURES.md](FEATURES.md), the area files [features/15](features/15-cloud-database-connectors.md) to [features/25](features/25-editions.md), the [user guide](USER_GUIDE.md) and the console help in [help/](help/console-settings.md).
+
 ## The headline
 
 1. **Windows and macOS do not block inline yet.**
@@ -43,16 +45,16 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 **DLP (Parts A, S)**
 - ~~2.7 Cloud/SaaS DLP: **missing** (no Graph, Google Drive, Dropbox or Box connectors).~~ Closed (630520e9): see Closed since this audit.
 - 1.1 Discovery: partly closed (630520e9). ~~No cloud or DB connectors; no ownership, exposure, or stale/duplicate data detection.~~ Still open: repository and email connectors, MySQL and SQL Server sampling (no driver in the build), access history, and endpoint rescans are still full rewalks (cloud connectors are incremental).
-- 2.4 Print: observe-only on Windows; nothing on Linux or macOS; the watermark depends on the unbuilt driver.
-- 2.9 and 37: screen capture, Bluetooth and messaging apps are Linux only. No RDP clipboard, FTP/SFTP or VDI controls. No print-to-PDF handling.
+- ~~2.4 Print: observe-only on Windows; nothing on Linux or macOS; the watermark depends on the unbuilt driver.~~ (closed, see below)
+- ~~2.9 and 37: screen capture, Bluetooth and messaging apps are Linux only. No RDP clipboard, FTP/SFTP or VDI controls. No print-to-PDF handling.~~ (closed, see below)
 - ~~3.1 and 3.2 Policy: no conflict detection or scheduled activation. No time, business-hours, network, location, risk or device-compliance conditions.~~ (closed, see below)
 - ~~1.4 Classification: no inheritance, propagation, review or approval, expiry or history.~~ (closed, see below)
-- 2.7 Cloud/SaaS DLP: **missing** (no Graph, Google Drive, Dropbox or Box connectors).
-- 1.1 Discovery: endpoint-only. No cloud, DB, repository or email connectors; no ownership, access history, exposure, or stale/duplicate data detection; rescans are full rewalks.
+- ~~2.7 Cloud/SaaS DLP: **missing** (no Graph, Google Drive, Dropbox or Box connectors).~~ (closed, see below)
+- ~~1.1 Discovery: endpoint-only. No cloud, DB, repository or email connectors; no ownership, access history, exposure, or stale/duplicate data detection; rescans are full rewalks.~~ (closed, see below)
 - ~~2.4 Print: observe-only on Windows; nothing on Linux or macOS; the watermark depends on the unbuilt driver.~~ Closed (see "Per-OS DLP channels" below). Left: the Windows page watermark (plugin unbuilt), PDF stamping, per-department rules (no department source).
 - ~~2.9 and 37: screen capture, Bluetooth and messaging apps are Linux only. No RDP clipboard, FTP/SFTP or VDI controls. No print-to-PDF handling.~~ Closed except VDI (see below). Windows and macOS are monitor-only for Bluetooth, messaging, FTP/SFTP and RDP drive redirection until the kernel shims are signed; no system prevents a screen capture.
-- 3.1 and 3.2 Policy: no conflict detection or scheduled activation. No time, business-hours, network, location, risk or device-compliance conditions.
-- 1.4 Classification: no inheritance, propagation, review or approval, expiry or history.
+- ~~3.1 and 3.2 Policy: no conflict detection or scheduled activation. No time, business-hours, network, location, risk or device-compliance conditions.~~ (closed, see below)
+- ~~1.4 Classification: no inheritance, propagation, review or approval, expiry or history.~~ (closed, see below)
 - ~~4 and 5 Incidents and insider risk: no repeat-offender tracking or cross-channel correlation.~~ ~~Lifecycle lacks triaged, escalated, closed and reopened.~~ (both closed, see below)
 - ~~39 Discovery remediation: no bulk or dry-run, no move or delete-with-approval, no owner workflow, no undo.~~ (closed, see below; connector-sourced findings still to do)
 - ~~40 Self-service: no end-user request portal; no WCAG checks; Hindi coaching only.~~ (closed, see below; native-speaker review of the translations still to do)
@@ -62,20 +64,20 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 - ~~7.6 Linux: no repository-driven upgrades or live patch; Snap and Flatpak are inventory only.~~ Closed (959ac5eb).
 - ~~7.12 and 7.13 Drivers and firmware: Windows only.~~ Closed (959ac5eb).
 - ~~7.10, 7.11, 7.14, 7.15, 7.16: DB, middleware, microcode, hypervisor and network-device patching are missing.~~ Closed (branch `worktree-agent-adaf3e7e63fe72bcf`), see "Closed since this audit".
-- 7.17 and 7.18 Containers and cloud: read-only inventory with no remediation.
-- 7.10, 7.11, 7.14, 7.15, 7.16: DB, middleware, microcode, hypervisor and network-device patching are missing.
+- ~~7.17 and 7.18 Containers and cloud: read-only inventory with no remediation.~~ (closed, see below)
+- ~~7.10, 7.11, 7.14, 7.15, 7.16: DB, middleware, microcode, hypervisor and network-device patching are missing.~~ (closed, see below)
 - ~~7.17 and 7.18 Containers and cloud: read-only inventory with no remediation.~~ Closed (P2 branch, 14caeb9c..): see "Containers, Kubernetes, managed services, air-gap, regions, India" below.
 - ~~7.20 CIS baselines and drift: missing.~~ Closed (959ac5eb, ae4545f0).
 - ~~9.3 Risk ranking: does not use asset criticality, CVSS or EPSS.~~ Closed (42dada8a).
-- 10.3 and 10.4: no holiday calendars or blackouts; no pre/post install scripts.
-- 22: no failure classification, retry backoff, dead-letter queue or diagnostics bundle; no global or per-device emergency stop.
-- 35: no Wake-on-LAN or nearest-source selection.
-- 41 Disk encryption: status only. No key escrow, no enforcement, not an input to DLP.
-- 42: no self-service app catalogue; no required-vs-available.
-- 43: no restart prompt on macOS or Linux; no call detection.
-- 44: no vendor or product rules; no Patch Tuesday trigger.
-- 7.20 CIS baselines and drift: missing.
-- 9.3 Risk ranking: does not use asset criticality, CVSS or EPSS.
+- ~~10.3 and 10.4: no holiday calendars or blackouts; no pre/post install scripts.~~ (closed, see below)
+- ~~22: no failure classification, retry backoff, dead-letter queue or diagnostics bundle; no global or per-device emergency stop.~~ (closed, see below)
+- ~~35: no Wake-on-LAN or nearest-source selection.~~ (closed, see below)
+- ~~41 Disk encryption: status only. No key escrow, no enforcement, not an input to DLP.~~ (closed, see below)
+- ~~42: no self-service app catalogue; no required-vs-available.~~ (closed, see below)
+- ~~43: no restart prompt on macOS or Linux; no call detection.~~ (closed, see below)
+- ~~44: no vendor or product rules; no Patch Tuesday trigger.~~ (closed, see below)
+- ~~7.20 CIS baselines and drift: missing.~~ (closed, see below)
+- ~~9.3 Risk ranking: does not use asset criticality, CVSS or EPSS.~~ (closed, see below)
 - ~~10.3 and 10.4: no holiday calendars or blackouts; no pre/post install scripts.~~ Closed, see "Closed since the audit"
 - ~~22: no failure classification, retry backoff, dead-letter queue or diagnostics bundle; no global or per-device emergency stop.~~ Closed, see "Closed since the audit"
 - ~~35: no Wake-on-LAN or nearest-source selection.~~ Closed, see "Closed since the audit"
@@ -85,39 +87,39 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 - ~~44: no vendor or product rules; no Patch Tuesday trigger.~~ Closed, see "Closed since the audit"
 
 **Platform (Parts C, D, R, U)**
-- 11, 15: no dynamic device groups. ~~No business units, departments or locations as structure. No quotas.~~ (15 closed, see below)
-- 12 App control: Linux only and block-list only. No publisher trust, no allow-list mode, no local admin monitoring.
-- 13, 14 Servers and K8s: no dependency mapping, cluster-aware rolling, LB coordination, image vulnerabilities or SBOM.
-- 11, 15: ~~no dynamic device groups~~ (closed, see below). No business units, departments or locations as structure (dynamic groups read department and location from directory or CMDB imports where present). No quotas.
+- ~~11, 15: no dynamic device groups. No business units, departments or locations as structure. No quotas.~~ (both closed, see below)
+- ~~12 App control: Linux only and block-list only. No publisher trust, no allow-list mode, no local admin monitoring.~~ (closed, see below)
+- ~~13, 14 Servers and K8s: no dependency mapping, cluster-aware rolling, LB coordination, image vulnerabilities or SBOM.~~ (closed, see below)
+- ~~11, 15: no dynamic device groups. No business units, departments or locations as structure. No quotas.~~ (closed: dynamic groups 8d59ee77, structure and quotas 73396305; see below)
 - ~~12 App control: Linux only and block-list only. No publisher trust, no allow-list mode, no local admin monitoring.~~ (closed, see below; Windows and macOS enforce after launch, not before)
-- 13, 14 Servers and K8s: ~~no dependency mapping, cluster-aware rolling, LB coordination~~ (closed, see below); no image vulnerabilities or SBOM; K8s untouched.
-- 13, 14 Servers and K8s: ~~cluster-aware rolling, image vulnerabilities or SBOM~~ closed (see below). Still open: dependency mapping and load-balancer coordination.
-- 16 Identity: no LDAP/AD sign-in; no general JIT access; no login-history view.
+- ~~13, 14 Servers and K8s: no dependency mapping, cluster-aware rolling, LB coordination; no image vulnerabilities or SBOM; K8s untouched.~~ (closed, see below)
+- 13, 14 Servers and K8s: ~~cluster-aware rolling, image vulnerabilities or SBOM, dependency mapping~~ closed (see below; dependencies are declared or observed from host reports). Still open: a built-in load-balancer client (drain and undrain go through the cluster's hook scripts).
+- ~~16 Identity: no LDAP/AD sign-in; no general JIT access; no login-history view.~~ (closed, see below)
 - ~~17 Approvals: two-person only. No multi-level, parallel, SLA, reminders or resubmission; no USB, driver or firmware approval types.~~ Closed: see below.
 - ~~18 Automation: no scheduled or conditional workflow builder; 3 tiers instead of R0–R4.~~ Closed: see below.
 - ~~19 Reports: compliance reports only. No executive or operational reports, no custom builder, no Excel export.~~ Closed: see below.
-- 20 Integrations missing: Defender, SentinelOne, Wazuh, Elastic, QRadar, Freshservice, Zendesk, VMware, Hyper-V, Proxmox, Zabbix, OAuth API clients, event streaming.
+- ~~20 Integrations missing: Defender, SentinelOne, Wazuh, Elastic, QRadar, Freshservice, Zendesk, VMware, Hyper-V, Proxmox, Zabbix, OAuth API clients, event streaming.~~ (closed, see below)
 - ~~16 Identity: no LDAP/AD sign-in; no general JIT access; no login-history view.~~ (closed, see below)
-- 17 Approvals: two-person only. No multi-level, parallel, SLA, reminders or resubmission; no USB, driver or firmware approval types.
-- 18 Automation: no scheduled or conditional workflow builder; 3 tiers instead of R0–R4.
-- 19 Reports: compliance reports only. No executive or operational reports, no custom builder, no Excel export.
-- 20 Integrations missing: Defender, SentinelOne, Wazuh, Elastic, QRadar, Freshservice, Zendesk, VMware, Hyper-V, Proxmox, Zabbix. ~~OAuth API clients, event streaming~~ and an integration health page are closed (see below).
-- 20 Integrations missing: ~~Defender, SentinelOne, Wazuh, Elastic, QRadar, Freshservice, Zendesk, VMware, Hyper-V, Proxmox, Zabbix~~ (closed, see "Closed since the audit"), OAuth API clients, event streaming.
-- 36 Self-hosted: no Helm chart, appliance image, sizing guide, upgrade with rollback, or support bundle.
-- 46, 47: no consented support bundles; no "Unified" edition SKU.
-- 20 Integrations missing: Defender, SentinelOne, Wazuh, Elastic, QRadar, Freshservice, Zendesk, VMware, Hyper-V, Proxmox, Zabbix, OAuth API clients, event streaming.
+- ~~17 Approvals: two-person only. No multi-level, parallel, SLA, reminders or resubmission; no USB, driver or firmware approval types.~~ (closed, see below)
+- ~~18 Automation: no scheduled or conditional workflow builder; 3 tiers instead of R0–R4.~~ (closed, see below)
+- ~~19 Reports: compliance reports only. No executive or operational reports, no custom builder, no Excel export.~~ (closed, see below)
+- ~~20 Integrations missing: Defender, SentinelOne, Wazuh, Elastic, QRadar, Freshservice, Zendesk, VMware, Hyper-V, Proxmox, Zabbix, OAuth API clients, event streaming~~ and an integration health page: all closed (see below).
+- ~~20 Integrations missing: Defender, SentinelOne, Wazuh, Elastic, QRadar, Freshservice, Zendesk, VMware, Hyper-V, Proxmox, Zabbix, OAuth API clients, event streaming.~~ (closed, see below)
+- ~~36 Self-hosted: no Helm chart, appliance image, sizing guide, upgrade with rollback, or support bundle.~~ (closed, see below)
+- ~~46, 47: no consented support bundles; no "Unified" edition SKU.~~ (closed, see below)
+- ~~20 Integrations missing: Defender, SentinelOne, Wazuh, Elastic, QRadar, Freshservice, Zendesk, VMware, Hyper-V, Proxmox, Zabbix, OAuth API clients, event streaming.~~ (closed, see below)
 - ~~36 Self-hosted: no Helm chart, appliance image, sizing guide, upgrade with rollback, or support bundle.~~ Closed (5961855a, 9dd5a817, b5a7eb4f), see "Closed since this audit".
 - ~~46, 47: no consented support bundles; no "Unified" edition SKU.~~ Closed (b5a7eb4f, 11bb58fa).
-- Part G: the console has 6 sections against the PRD's 11. Missing: Security Operations, Automation (workflow builder), Integrations and Administration as their own areas, Platform Operations health pages, and the self-service portal in the navigation.
+- Part G: the console keeps 6 sections against the PRD's 11, by design (`web/console/src/lib/nav.ts`: new features become a tab inside a section, never a new sidebar entry). The December work placed the missing areas as tabs: Approvals, Self-service and Insider risk under Incidents; Workflows, Connected tools and Integration health under Settings › Integrations; Reports and Insights under Reports; the employee portal as its own shell. Platform Operations health is in the platform operator's console (`GET /api/v1/platform/health/integrations`). Still open as a PRD difference: Security Operations and Administration are not separate top-level areas.
 
 **Reliability and release (Parts E, F)**
 - ~~23, 24: no circuit breakers, Idempotency-Key, feature flags, job leases, priorities, per-tenant fairness, or queue-depth alerts for patch jobs.~~ Closed (b5a7eb4f, 5961855a).
 - 25, 28: partly closed (5961855a). ~~PITR exists only as untested docs.~~ WAL archiving config, a restore-to-point-in-time script and a CI drill that measures RPO/RTO. Still open: replication/HA failover is documented, not automated or drilled; no region failover.
 - 26, 31: partly closed (5961855a, 523699d3, b5a7eb4f). ~~No two-person release approval, HSM, release channels or migration approval.~~ Still open: DAST is unauthenticated and non-blocking; no pen test; the approval gates bind only once an admin configures the GitHub environments.
-- 23, 24: no circuit breakers, Idempotency-Key, feature flags, job leases, priorities, per-tenant fairness, or queue-depth alerts for patch jobs.
-- 25, 28: PITR, replication and HA exist only as untested docs; no region failover.
+- ~~23, 24: no circuit breakers, Idempotency-Key, feature flags, job leases, priorities, per-tenant fairness, or queue-depth alerts for patch jobs.~~ (closed, see below)
+- ~~25, 28: PITR, replication and HA exist only as untested docs; no region failover.~~ (closed, see below)
 - P2 regional distribution: ~~agents not directed to their region's relays and object storage~~ closed (see below). Region failover (25, 28) is still open.
-- 26, 31: no two-person release approval, HSM, release channels or migration approval; DAST is unauthenticated and non-blocking; no pen test.
+- ~~26, 31: no two-person release approval, HSM, release channels or migration approval; DAST is unauthenticated and non-blocking; no pen test.~~ (closed, see below)
 - 21: ~~no minimum agent version enforced; no CPU priority; no metered-network or idle awareness;~~ (closed, see below) no macOS agent CI.
 
 ## Closed

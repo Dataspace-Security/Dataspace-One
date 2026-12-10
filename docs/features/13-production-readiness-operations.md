@@ -9,7 +9,7 @@ the claim was checked.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 10 |
+| Shipped | 15 |
 | Partial | 1 |
 | Not started | 0 |
 
@@ -395,6 +395,34 @@ the same overclaim the DR entry refuses for RTO/RPO.
 The concurrency suite (`internal/server/store/concurrency_test.go`,
 [11-platform-deployment.md](11-platform-deployment.md)) remains the answer to a different
 question, correctness under contention, not throughput.
+
+### Point-in-time recovery with a measured drill
+Added December 2026 (PRD 25, 28). WAL archiving to S3, GCS or a separate disk, a restore
+script, and a CI drill that measures RPO and RTO and fails above the SLO
+([runbooks/pitr.md](../runbooks/pitr.md)). Replication and HA failover are documented, not
+automated; there is no region failover.
+
+### Two-person release and migration approval, release channels
+Added December 2026 (PRD 26, 31). Releases publish only after a protected environment's
+approval; deploys with migrations need a second environment and show the migration diff
+first (an edited existing migration fails the job). Stable and beta channels per workspace;
+API deprecations announced in headers and `GET /api/v1/deprecations`.
+[runbooks/release-approval.md](../runbooks/release-approval.md).
+
+### Idempotency, circuit breakers, feature flags, job queue
+Added December 2026 (PRD 23, 24). `Idempotency-Key` on every state-changing request;
+breakers around every outbound integration and key manager; operator feature flags; a
+durable job queue with leases, priorities, per-workspace fairness and dead letters, with
+queue alerts.
+
+### SLOs and agent budgets gated in CI
+Added December 2026 (Part L). Availability 99.9%, RPO 15 minutes, RTO 4 hours, policy
+propagation under 5 minutes at p95 ([SLO.md](../SLO.md)); inline decision p95 under 100 ms
+per inline channel, and agent CPU and memory budgets, gated in CI. A 100,000-endpoint load
+test, soak and chaos tests are not done.
+
+### Self-hosting: sizing, upgrades, support bundles
+Added December 2026 (PRD 36, 46). [24-self-hosting.md](24-self-hosting.md).
 
 ## Partial
 

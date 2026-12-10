@@ -10,7 +10,7 @@ unit at a time. `approve` and CDR's own verdict were the latest; `encrypt` is wh
 
 | Status | Items |
 | --- | --- |
-| Shipped | 13 |
+| Shipped | 17 |
 | Partial | 1 |
 | Not started | 0 |
 
@@ -134,7 +134,10 @@ with no rewrite machinery is refused at publish time (`redactSafeChannels`,
 ### Kernel enforcement shim
 `internal/agent/verdict`, designed in ADR-0004. Fail-open by design: the shim knows how to
 intercept an operation and apply a returned verdict with a hard timeout, and contains no
-policy logic itself. Compiled and vetted for Windows, not yet executed — see
+policy logic itself. On Linux the fanotify path enforces today. The Windows minifilter and
+the macOS Endpoint Security extension build in CI (2026-12-09) but are not signed or loaded,
+so on Windows and macOS the USB, network-share, Bluetooth and messaging channels are monitor-only (or not seen) — see
+[SUPPORT_MATRIX.md](../SUPPORT_MATRIX.md) and
 [docs/AGENT.md](../AGENT.md#verification-status).
 
 ### Staged rollout with an enforcement-capability gate
@@ -327,9 +330,14 @@ and confirmed it left the pending queue and appeared in the decided table with t
 correct outcome, deciding admin's email, and note.
 
 ### `encrypt` verdict
-Same status as `approve`: in the schema, validated, spooled, unimplemented. This is the
-persistent file encryption / IRM item below — a named verdict waiting for the subsystem
-that would give it meaning.
+Built (commit 77e44c48, `internal/filecrypt`). An enforced encrypt verdict encrypts the
+local file where it is into a `.dssenc` file with the workspace's key, which every enrolled
+device holds, so only the workspace's devices open it (`dssone-agent open file.dssenc`).
+AES-256-GCM in chunks, bound to the file's header so chunks cannot be reordered or the file
+truncated. Without a key on the device the operation is still stopped and the event says
+why. An owner can recover a file in the console (Settings › File encryption) with a step-up
+and a reason, audited, and rotate the key (older files still open). Encryption for people
+outside the workspace is the IRM item under Partial.
 
 ### Content Disarm & Reconstruction (CDR)
 Detection ships, the sanitiser ships, and it is now wired into a policy verdict: the actual
@@ -452,12 +460,33 @@ The policy editor reads the same table before save and says when the
 chosen verdict is record-only or not available. The table does not add
 enforcement.
 
+### Context conditions: time, network, location, risk, compliance, owner
+Added December 2026 (PRD 3.2, migration 0490). Six condition types, validated by the API,
+compiled into the signed bundle, evaluated on the device and replayed by the simulator:
+business hours and weekly windows (device-local time); on or off the corporate network
+(subnets, DNS suffixes or a VPN interface, decided by the agent from its own interfaces);
+site and country of the matched corporate subnet (no GPS); the person's risk band; device
+compliance (disk encryption, agent health, OS patched within N days); and the file's owner
+or owning department. An unknown fact satisfies no condition. Events record the context they
+were decided in, so a replay agrees with the endpoint. Settings › Policy context.
+
+### Conflict detection and scheduled activation
+Added December 2026 (PRD 3.1). Saving a policy warns (never blocks) when a rule can never
+decide because a broader, stricter rule always wins, or when two rules with the same scope
+disagree; the Policies list tags them. A policy can carry `active_from` and `active_until`,
+honoured on the device's clock even offline.
+
+### True file type
+Added December 2026 (PRD 37). The type a file's bytes show, from a closed vocabulary, and
+whether the name claims another type (`file: {true_type, disguised}`), evaluated on the
+device and shown on events and incidents.
+
 ## Partial
 
 ### Persistent file encryption / IRM
-Stay `[~]`. Wrap a file so it travels but stays revocable and access-logged, turning
-"block" into "allow, but controlled" — currently just the named, unimplemented `encrypt`
-verdict above. Needs: an encryption format the recipient's own tooling can open (or a
+Stay `[~]`. The `encrypt` verdict above protects a file for the workspace's own devices.
+What is not built is the rest of IRM: a file that travels to someone outside the workspace,
+stays revocable and logs every open. Needs: an encryption format the recipient's own tooling can open (or a
 lightweight viewer this product ships), a key-revocation mechanism tied to the tenant's
 existing KMS/PKI infrastructure ([11-platform-deployment.md](11-platform-deployment.md)
 already has the envelope-encryption primitives this would build on), and an access log

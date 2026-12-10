@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Editions | Dataspace One Docs</title>
+<meta name="description" content="How the product is sold as three editions on top of the existing plans. The products are DLP, Patcher and Vulnerability; an edition is a named bundle of them.">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/editions/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Editions</h1>
+<p class="lede">How the product is sold as three editions on top of the existing plans. The products are DLP, Patcher and Vulnerability; an edition is a named bundle of them.</p>
+<p>PRD item 47 (commits b5a7eb4f, 11bb58fa; migration 0594).</p>
+<h2 id="status">Status</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Items</th></tr></thead><tbody><tr><td>Shipped</td><td>3</td></tr><tr><td>Partial</td><td>1</td></tr><tr><td>Not started</td><td>0</td></tr></tbody></table></div>
+<h2 id="shipped">Shipped</h2>
+<h3 id="x-three-editions"><code><span class="tag ok">Shipped</span></code> Three editions</h3>
+<div class="table-wrap"><table><thead><tr><th>Edition</th><th>Products</th><th>List price per endpoint per month</th></tr></thead><tbody><tr><td>DLP</td><td>DLP</td><td>₹90</td></tr><tr><td>Patch &amp; Vulnerability</td><td>Patcher, Vulnerability</td><td>₹75</td></tr><tr><td>Unified</td><td>DLP, Patcher, Vulnerability</td><td>₹150</td></tr></tbody></table></div>
+<p>Unified is priced below the sum of its parts. Prices are the list prices in <code>internal/server/billing/editions.go</code>; your contract may differ.</p>
+<h3 id="x-vulnerability-is-its-own-product"><code><span class="tag ok">Shipped</span></code> Vulnerability is its own product</h3>
+<p>Vulnerability has its own product key and prices, and a version-2 licence may grant it on its own.</p>
+<h3 id="x-licences-name-the-edition"><code><span class="tag ok">Shipped</span></code> Licences name the edition</h3>
+<p>A version-2 licence can carry its edition, and is refused if it lacks a product grant the edition needs. The billing page shows the editions; the platform operator&#x27;s pricing tab shows them too. The Unified edition is shown per workspace behind the <code>unified_edition</code> feature flag.</p>
+<h2 id="partial">Partial</h2>
+<h3 id="choosing-an-edition-does-not-yet-change-entitlements"><code><span class="tag part">Partial</span></code> Choosing an edition does not yet change entitlements</h3>
+<p>Entitlements and invoices are still per product and feature: picking an edition does not switch them automatically. Unified&#x27;s three cross-module features (unified risk, sensitive-first patching, exposure-aware incidents) are named in the catalogue but are not built as behaviour.</p>
+<h2 id="where-in-the-console">Where in the console</h2>
+<p><strong>Settings › Billing &amp; plan</strong> (<code>/billing</code>).</p>
+<h2 id="api">API</h2>
+<p><code>GET /api/v1/billing/editions</code>; the platform operator&#x27;s <code>GET /api/v1/platform/editions</code>.</p>
+<h2 id="related">Related</h2>
+<ul><li><a href="/docs/billing/">14-plans-and-billing.md</a></li><li><a href="/docs/platform/">11-platform-deployment.md</a>: licences.</li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

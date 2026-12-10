@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy controls | Dataspace One Docs</title>
+<meta name="description" content="A DLP product records what people do with data, so it has to be careful about the people too. These controls limit how much of a person the console shows, wh...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/privacy/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Privacy controls</h1>
+<p class="lede">A DLP product records what people do with data, so it has to be careful about the people too. These controls limit how much of a person the console shows, what the agent watches at all, and how much evidence it keeps, and they give a data-protection officer a record of processing to file.</p>
+<p>PRD item 38 (commits ad44f598, a6caa8c2, 51684c6c, a1d1db08; migrations 0441, 0442).</p>
+<h2 id="status">Status</h2>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Items</th></tr></thead><tbody><tr><td>Shipped</td><td>7</td></tr><tr><td>Partial</td><td>1</td></tr><tr><td>Not started</td><td>0</td></tr></tbody></table></div>
+<h2 id="shipped">Shipped</h2>
+<h3 id="x-pseudonyms-until-a-case-is-opened"><code><span class="tag ok">Shipped</span></code> Pseudonyms until a case is opened</h3>
+<p>With pseudonyms on, the console shows a stable pseudonym instead of a person&#x27;s name in lists, incidents and reports. A failure to work out who may see names hides every name rather than showing them.</p>
+<h3 id="x-four-eyes-reveal"><code><span class="tag ok">Shipped</span></code> Four-eyes reveal</h3>
+<p>Seeing the real name behind a pseudonym needs two people: one member asks (with a reason) on the incident, a <strong>different</strong> member approves, and the reveal lasts for a set number of hours. Both acts are audited. It is on by default when pseudonyms are on, and only the owner can switch it off. Under four-eyes reveal no standing permission shows names, owners included: everyone goes through a request.</p>
+<h3 id="x-monitoring-scope-exclusions"><code><span class="tag ok">Shipped</span></code> Monitoring-scope exclusions</h3>
+<p>Folders, website patterns and weekly time windows the agent does not observe at all (not just &quot;does not upload&quot;). They travel in the signed policy bundle, so a person&#x27;s personal folder or lunch hour is outside the product&#x27;s view on the device itself.</p>
+<h3 id="x-hash-only-evidence"><code><span class="tag ok">Shipped</span></code> Hash-only evidence</h3>
+<p>With <code>capture_evidence: hash</code> a policy keeps, for each match, only the count per detector and a SHA-256 of the content: no fragment of any value, masked or not.</p>
+<h3 id="x-evidence-views-are-audited"><code><span class="tag ok">Shipped</span></code> Evidence views are audited</h3>
+<p>Opening match evidence, an AI conversation transcript or a retrieved file is audited, whether it succeeds or is refused. A test keeps it that way.</p>
+<h3 id="x-records-of-processing"><code><span class="tag ok">Shipped</span></code> Records of processing</h3>
+<p>A record of processing activities generated from the workspace&#x27;s own settings (purpose, data subjects, which channels are monitored and which data categories, evidence levels and who may view evidence, retention, how people are identified, exclusions, and the employee notice), as JSON or CSV, for the data-protection officer.</p>
+<h3 id="x-employee-notice"><code><span class="tag ok">Shipped</span></code> Employee notice</h3>
+<p>A public page per workspace (<code>/notice/&lt;workspace&gt;</code>) telling employees what is recorded, what is never collected, how long it is kept and whom to contact. The browser&#x27;s block and warn prompts link to it. Employees can see their own activity and report a false positive (see <a href="/docs/insider-risk/">21-insider-risk-self-service.md</a>).</p>
+<h2 id="partial">Partial</h2>
+<h3 id="what-the-product-cannot-promise"><code><span class="tag part">Partial</span></code> What the product cannot promise</h3>
+<p>Only the owner can change whether names are shown as pseudonyms, and the owner can turn four-eyes reveal off; these are the workspace&#x27;s choices, not guarantees the product makes on its own. Retention and legal hold are separate settings (<a href="/docs/compliance/">09-compliance-governance.md</a>). Data subject requests (search, export and erasure) are on Settings › Retention &amp; legal hold, and erasure waits while a legal hold is in force.</p>
+<h2 id="where-in-the-console">Where in the console</h2>
+<p><strong>Settings › Employee notice &amp; privacy</strong> (<code>/settings/employee-notice</code>): the notice, pseudonyms and four-eyes reveal, monitoring-scope exclusions, and records of processing. Reveal requests are made and approved from an incident.</p>
+<h2 id="api">API</h2>
+<p><code>GET/PUT /api/v1/privacy</code>, <code>GET/PUT /api/v1/privacy/monitoring-exclusions</code>, <code>GET /api/v1/privacy/records-of-processing</code>, <code>GET /api/v1/reveal-requests</code>, <code>POST /api/v1/incidents/{id}/reveal-requests</code>, <code>POST /api/v1/reveal-requests/{id}/approve|deny|cancel</code>.</p>
+<h2 id="related">Related</h2>
+<ul><li><a href="/docs/compliance/">09-compliance-governance.md</a></li><li><a href="/docs/india/">compliance/INDIA_READINESS.md</a></li></ul>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

@@ -13,7 +13,7 @@
 <div id="docs-app"><main><article>
 <h1>Dataspace One documentation</h1>
 <p class="lede">Endpoint data-loss prevention and patch management on one agent and one console. These pages are the product guide, every feature area, every deployment guide, and every support procedure.</p>
-<p>Release <strong>2026.12.1</strong> (2 December 2026). A status mark on a section means:</p>
+<p>Release <strong>2026.12.2</strong> (10 December 2026). A status mark on a section means:</p>
 <ul>
 <li><span class="tag ok">Shipped</span> You can use it end to end in the console.</li>
 <li><span class="tag part">Partial</span> Part of it works. The page says which part does not.</li>
@@ -22,21 +22,30 @@
 <h2 id="how-the-product-is-shaped">How the product is shaped</h2>
 <p>Detection, classification, and the policy decision happen on the endpoint, against a policy bundle cached on the device. The control plane hands out policy and collects what happened. It is not in the path of allowing or denying a copy. File contents do not have to leave the network for a decision. If the agent loses contact, it keeps enforcing the bundle it already has.</p>
 <p>Two ways to run it: the multi-tenant hosted service, or a private edition inside your own network, including with no internet. The same containers are both.</p>
-<p>Enforcement that actually blocks a copy needs a kernel component that has been built and reviewed and has not yet been run on real Windows hardware. Until that, the honest operating mode is monitor: the product records what a rule would have stopped.</p>
+<p>What blocks depends on the operating system. The browser, AI prompts, email, the clipboard, print and git push are enforced on Windows, macOS and Linux. Linux also blocks USB, network-share, Bluetooth, messaging-app, file-transfer and program launches. On Windows and macOS those channels are recorded, not stopped, until the kernel components (built in CI) are signed by Microsoft and Apple. The <a href="/docs/support-matrix/">support matrix</a> has every cell.</p>
 <h2 id="where-to-start">Where to start</h2>
 <ol>
 <li><a href="/docs/sign-in/">Sign in or create a workspace</a>. The create form asks for your name and a work email. The first workspace is a 15-day Team trial with its data in India.</li>
 <li><a href="/docs/get-started/">Get started</a>. Enrol one laptop, publish a starter bundle in monitor mode, watch the first events, invite the team.</li>
-<li>Read the <a href="/docs/guide/">user guide</a> for the job you are doing, then the product page for the area you are turning on.</li>
+<li>Read the <a href="/docs/guide/">user guide</a> for the job you are doing, then the product page for the area you are turning on. Each console section has a help page under Console help.</li>
 <li>If something is down, open the matching article under Support. Those articles are written from the code. They have not all been exercised in a live incident, and each one says so.</li>
 <li>Patching a network with no internet at all, such as a bank's isolated zone? That is <a href="/docs/dss-patcher/">DSS Patcher</a>, with its own section below.</li>
 </ol>
 <h2 id="first-steps">First steps</h2>
 <ul>
-<li><a href="/docs/guide/">User guide</a>. What an owner, an analyst, and an auditor can do.</li>
+<li><a href="/docs/guide/">User guide</a>. What an owner, an analyst, an auditor and an employee can do, and what blocks on each OS.</li>
 <li><a href="/docs/get-started/">Get started</a>. Enrol one laptop, publish a monitor bundle, invite the team.</li>
 <li><a href="/docs/sign-in/">Sign in and workspaces</a>. Every door on the sign-in card, and how a workspace is created.</li>
-<li><a href="/docs/catalogue/">Feature catalogue</a>. Shipped, partial, and not started, counted by pillar.</li>
+<li><a href="/docs/catalogue/">Feature catalogue</a>. Shipped and partial, counted by area, and what is genuinely left.</li>
+<li><a href="/docs/support-matrix/">Support matrix</a>. What each channel does on Windows, macOS and Linux: enforce, monitor or absent.</li>
+</ul>
+<h2 id="console-help">Console help</h2>
+<ul>
+<li><a href="/docs/help/incidents/">Home and Incidents</a>. Home, incidents, events, requests, approvals, self-service, insider risk, and the employee pages.</li>
+<li><a href="/docs/help/protect/">Protect</a>. Policies, rollout, data types, destinations, device control, adaptive.</li>
+<li><a href="/docs/help/devices/">Devices</a>. Devices, patches, infrastructure updates, coverage, software, scripts, data at rest, remediation, baselines.</li>
+<li><a href="/docs/help/reports/">Reports</a>. Compliance, reports, insights, audit log, data flow, report packs.</li>
+<li><a href="/docs/help/settings/">Settings</a>. Every Settings tile: who sees it and what it does.</li>
 </ul>
 <h2 id="product">Product</h2>
 <ul>
@@ -58,21 +67,45 @@
 <li><a href="/docs/webhooks/">Webhooks</a>. Outbound events to a system you run.</li>
 <li><a href="/docs/console/">Console</a>. How the console is organised.</li>
 <li><a href="/docs/search/">Search and the command palette</a>. Finding a screen, a device, or an incident from the keyboard.</li>
-<li><a href="/docs/integrations/">Integrations</a>. SIEM, ticketing, and what is not connected.</li>
+<li><a href="/docs/integrations/">Integrations</a>. SIEM in and out, ticketing, EDR, hypervisors, Zabbix, OAuth clients, event streams.</li>
+<li><a href="/docs/connectors/">Cloud and database connectors</a>. Microsoft 365, Google Drive, Dropbox, Box and PostgreSQL, inspected after the fact.</li>
+<li><a href="/docs/approvals/">Approvals and workflows</a>. Staged approvals with SLAs, and workflows with risk levels R0 to R4.</li>
+<li><a href="/docs/reports/">Reports and insights</a>. Executive, operational and custom reports; insights with the arithmetic shown.</li>
+<li><a href="/docs/app-control/">App control and device groups</a>. Which programs may run, per OS; static and dynamic device groups.</li>
+<li><a href="/docs/servers/">Servers and infrastructure patching</a>. Clusters, databases, middleware, microcode, hypervisors and network devices.</li>
+<li><a href="/docs/containers/">Containers, Kubernetes and cloud updates</a>. Image vulnerabilities, SBOMs, admission control, node maintenance, managed services.</li>
+<li><a href="/docs/insider-risk/">Insider risk and self-service</a>. Indicators for review, remediation of data at rest, and the employee portal.</li>
+<li><a href="/docs/privacy/">Privacy controls</a>. Pseudonyms, four-eyes reveal, monitoring exclusions, records of processing.</li>
+<li><a href="/docs/identity/directory/">Directory sign-in, JIT and organisation</a>. LDAP, just-in-time access, sign-in history, structure, quotas, branding.</li>
+<li><a href="/docs/editions/">Editions</a>. DLP, Patch &amp; Vulnerability, and Unified.</li>
+<li><a href="/docs/india/">India readiness</a>. DPDP, CERT-In and RBI obligations: what the product does and where the evidence is.</li>
 </ul>
 <h2 id="run-the-product">Run the product</h2>
 <ul>
 <li><a href="/docs/platform/">Platform and licensing</a>. Hosted and private edition, and how a deployment is licensed.</li>
 <li><a href="/docs/operations/">Production operations</a>. What has to be true before calling a deployment production.</li>
+<li><a href="/docs/self-hosting/">Self-hosting</a>. Helm, the appliance, sizing, upgrades, support bundles, PITR, key managers, regions.</li>
+<li><a href="/docs/deploy/helm/">Helm chart</a>. The control plane on your own Kubernetes cluster.</li>
+<li><a href="/docs/deploy/appliance/">Appliance</a>. The control plane on one VM, with backups set up.</li>
+<li><a href="/docs/deploy/sizing/">Sizing</a>. How big each part should be, by endpoint count.</li>
+<li><a href="/docs/deploy/keys/">Key managers and HSMs</a>. Vault, AWS KMS, Azure Key Vault and Google Cloud KMS.</li>
+<li><a href="/docs/deploy/regions/">Regions</a>. Sending devices to their region&#x27;s store and relays.</li>
+<li><a href="/docs/deploy/airgap/">Air-gapped deployments</a>. Offline content bundles and licence renewal for networks with no internet.</li>
+<li><a href="/docs/deploy/airgap/install/">Air-gapped install</a>. Installing from the offline bundle on a disconnected host.</li>
 <li><a href="/docs/deploy/">Mass deployment</a>. Put the agent on many machines with the tools you already run.</li>
 <li><a href="/docs/deploy/intune/">Intune</a>. Windows, through Microsoft Intune.</li>
 <li><a href="/docs/deploy/gpo/">Group Policy and SCCM</a>. Windows, through Group Policy or Configuration Manager.</li>
 <li><a href="/docs/deploy/linux/">Linux</a>. deb, rpm, and a configuration tool you already run.</li>
+<li><a href="/docs/deploy/ansible/">Ansible</a>. The Linux agent with the Ansible role and playbook.</li>
 <li><a href="/docs/deploy/jamf/">Jamf</a>. macOS, through Jamf Pro.</li>
 <li><a href="/docs/deploy/browser/">Browser extension</a>. The extension, on top of any of the agent guides.</li>
 <li><a href="/docs/deploy/outlook/">Outlook add-in</a>. The Outlook add-in.</li>
 <li><a href="/docs/deploy/google/">Google sign-in</a>. When the shared Google button is available.</li>
 <li><a href="/docs/deploy/remote/">Remote connect</a>. The per-user helper and the TURN relay.</li>
+<li><a href="/docs/deploy/proxy/">Proxies and PAC files</a>. Agents behind a fixed proxy, a PAC file or WPAD.</li>
+<li><a href="/docs/deploy/vdi/">Golden images and VDI</a>. One device per machine, for clones and VDI pools.</li>
+<li><a href="/docs/deploy/unmanaged/">Finding unmanaged machines</a>. Machines without the agent, from every source.</li>
+<li><a href="/docs/deploy/av-exclusions/">Antivirus exclusions</a>. Exclusion lists per OS for Defender, CrowdStrike, SentinelOne and others.</li>
 <li><a href="/docs/deploy/sentinel/">Sentinel</a>. Forwarding to Microsoft Sentinel.</li>
 <li><a href="/docs/deploy/signing/">Installer signing</a>. What is signed today, and what is not.</li>
 <li><a href="/docs/not-built/">What is not built</a>. The absences a plan should not assume.</li>
@@ -91,14 +124,30 @@
 <li><a href="/docs/dss-patcher/releases/">Release history</a>. What changed in each release from 0.10.15 to 0.10.27.</li>
 <li><a href="/docs/dss-patcher/not-built/">What is not built</a>. What DSS Patcher does not do yet, or has not yet run for real.</li>
 </ul>
+<h2 id="reference">Reference</h2>
+<ul>
+<li><a href="/docs/agent/">The agent</a>. What the endpoint agent runs, per OS, and what is verified.</li>
+<li><a href="/docs/agent/protocol/">Agent protocol</a>. The agent&#x27;s wire contract: enrolment, events, commands, the ops document.</li>
+<li><a href="/docs/reference/policy-model/">Policy model</a>. The policy schema, evaluation order and conflict resolution.</li>
+<li><a href="/docs/reference/detection/">Detection</a>. How sensitive data is found and scored, and the accuracy gates.</li>
+<li><a href="/docs/reference/enforcement-shims/">Kernel enforcement components</a>. The Windows minifilter and macOS extension: built in CI, awaiting signing.</li>
+<li><a href="/docs/reference/enforcement-linux/">Linux enforcement</a>. How the Linux agent blocks through fanotify.</li>
+<li><a href="/docs/reference/slo/">Service levels</a>. Availability, RPO, RTO, policy propagation and support response targets.</li>
+<li><a href="/docs/reference/support/">Support</a>. How to get help, and support tiers.</li>
+<li><a href="/docs/reference/security/">Reporting a vulnerability</a>. The disclosure process and response times.</li>
+</ul>
 <h2 id="support">Support</h2>
 <ul>
+<li><a href="/docs/support/">Runbooks</a>. Every runbook, by symptom and task.</li>
 <li><a href="/docs/support/sign-in/">Sign-in and the code email</a>. People cannot get into the console.</li>
 <li><a href="/docs/support/agent/">A device stopped reporting</a>. An enrolled device has gone quiet.</li>
 <li><a href="/docs/support/rollout/">A rollout is not moving</a>. A policy bundle is not reaching devices.</li>
 <li><a href="/docs/support/siem/">SIEM forwarding</a>. Events are not arriving at the SIEM.</li>
 <li><a href="/docs/support/backup/">Backup and restore</a>. Take a backup, and put a workspace back.</li>
 <li><a href="/docs/support/disaster-recovery/">Disaster recovery</a>. When the control plane itself is down.</li>
+<li><a href="/docs/support/pitr/">Point-in-time recovery</a>. Restore the database to a moment, from WAL archives.</li>
+<li><a href="/docs/support/upgrade/">Upgrade and roll back</a>. Upgrading a self-hosted deployment, with a backup first.</li>
+<li><a href="/docs/support/release-approval/">Release approval</a>. Two-person release and deploy approval.</li>
 <li><a href="/docs/support/restore/">Restore drill</a>. Prove a backup can be restored.</li>
 <li><a href="/docs/support/drill/">DR drill</a>. The disaster-recovery drill.</li>
 <li><a href="/docs/support/break-glass/">Break glass</a>. Temporary extra permission for someone already signed in.</li>

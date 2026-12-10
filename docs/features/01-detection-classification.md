@@ -9,7 +9,7 @@ pillar decides a piece of content *is*.
 
 | Status | Items |
 | --- | --- |
-| Shipped | 12 |
+| Shipped | 13 |
 | Partial | 2 |
 | Not started | 0 |
 
@@ -327,6 +327,18 @@ gap (counted, never alerted on). An agent that predates this reports nothing and
 nothing. Packaging tesseract with the agent (binaries and language packs) stays the customer's
 to install — not bundled today. Tests use a stand-in tesseract; layout accuracy on real
 scans is not yet measured. The Outlook add-in's server-side check has no OCR.
+
+### Classification lifecycle: rules, inheritance, review and history
+Added December 2026 (PRD 1.4, migration 0491). Classification rules by user, directory group
+(department) and process, applied by the agent to files it sees written. With label
+inheritance on, a copy of a labelled file (same content hash, wherever it lands) gets the
+higher label, and the event says where it came from. Every label is kept in an append-only
+history per file and per content hash (a late event cannot roll a label back). Lowering a
+label from the console needs a justification and, when the workspace puts label downgrades
+behind two-person approval, waits for a second person. Labels set by hand get a review date;
+expired ones are flagged for reassessment. Console: Settings › Classification. True file
+type (what a file's bytes show, not its name) is a policy condition too; see
+[04-policy-enforcement.md](04-policy-enforcement.md).
 
 ## Partial
 

@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Point-in-time recovery | Dataspace One Docs</title>
+<meta name="description" content="Restoring the database to a moment -- &quot;just before 14:02, when the wrong retention policy deleted a quarter of the incidents&quot; -- rather than to last night&#x27;s...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/support/pitr/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Point-in-time recovery</h1>
+<p class="lede">Restoring the database to a moment -- &quot;just before 14:02, when the wrong retention policy deleted a quarter of the incidents&quot; -- rather than to last night&#x27;s backup. Needs WAL archiving to have been on since a base backup older than that moment.</p>
+<h2 id="turning-it-on">Turning it on</h2>
+<ol><li>PostgreSQL settings: <code>deploy/pitr/postgresql.pitr.conf</code> (<code>wal_level</code>,</li><li><code>deploy/pitr/archive-wal.sh</code> and <code>restore-wal.sh</code> at <code>/usr/local/bin</code> on the</li><li>A nightly base backup: <code>pg_basebackup -D &lt;dir&gt; -Ft -z -X fetch</code>. The</li><li>Check <code>select * from pg_stat_archiver</code>: <code>failed_count</code> stays 0 and</li></ol>
+<p>The appliance (<code>deploy/appliance</code>) does all four. Managed PostgreSQL services (RDS, Cloud SQL, Azure Flexible Server) have their own PITR; use theirs.</p>
+<h2 id="restoring">Restoring</h2>
+<pre><code>scripts/pitr-restore.sh -base /var/lib/dssone/basebackup/20261210T013000Z \
+  -data /var/lib/postgresql/16/restore -target &#x27;2026-12-10 14:01:30+05:30&#x27;</code></pre>
+<p>Pick a target just before the mistake; recovery applies everything up to it and nothing after. Restore into a NEW directory, never over the damaged one, and start a second PostgreSQL on it (another port, or another container). Add <code>-pause</code> to stop read-only at the target and look before promoting.</p>
+<p>Then: run <code>dssone-server -verify</code> against the copy (schema, keys, sealed values, audit chain); stop the server; point <code>DLP_DATABASE_URL</code>, <code>DLP_SYSTEM_DATABASE_URL</code> and <code>DLP_MIGRATE_DATABASE_URL</code> at the copy (or swap data directories); start the server; turn archiving back on with a NEW archive prefix, because the copy is on a new timeline.</p>
+<h2 id="what-it-costs-and-what-ci-proves">What it costs and what CI proves</h2>
+<p><code>scripts/pitr-drill.sh</code> runs in CI&#x27;s restore-drill job: a primary with this archiving, a base backup, a restore to a point in time (it must hold exactly the rows written before the target), then a crash and a restore to the latest WAL with <code>-verify</code>. It prints the measured RPO (crash to newest recovered commit) and RTO (restore start to a verified copy) to the job summary and fails above the SLO in <code>docs/SLO.md</code>. The drill&#x27;s database is small: its RTO is a floor. Real RTO is dominated by copying the base backup and replaying a day of WAL -- measure yours with <code>DRILL_OUT</code> against a production-sized copy, and expect roughly the base backup size at disk speed plus WAL at about 100-300 MB/s replay.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

@@ -14,7 +14,7 @@
 <h1>Notifications</h1>
 <p class="lede">What reaches a person, where, and how often — and what reaches a channel the whole workspace shares. Before this, the only notice the product sent was the escalation sweep&#x27;s SLA-breach email to an incident&#x27;s assignee and the tenant&#x27;s escalation contacts; nothing else told anyone anything until they opened the console.</p>
 <h2 id="status">Status</h2>
-<div class="table-wrap"><table><thead><tr><th>Status</th><th>Items</th></tr></thead><tbody><tr><td>Shipped</td><td>Event fan-out (<code>internal/server/notify</code>), per-person feed and bell, email with instant/hourly/daily timing, quiet hours, workspace routes (email, Slack, Teams, webhook, PagerDuty), weekly summary</td></tr><tr><td>Partial</td><td>Channels: only email exists; push and Slack DM are modelled and reported <code>available: false</code></td></tr><tr><td>Not started</td><td>Push delivery, Slack DM delivery, per-route event editing after creation</td></tr></tbody></table></div>
+<div class="table-wrap"><table><thead><tr><th>Status</th><th>Items</th></tr></thead><tbody><tr><td>Shipped</td><td>Event fan-out (<code>internal/server/notify</code>), per-person feed and bell, email with instant/hourly/daily timing, quiet hours, workspace routes (email, Slack, Teams, webhook, PagerDuty), weekly summary</td></tr><tr><td>Partial</td><td>Channels: only email exists; push and Slack DM are modelled and reported <code>available: false</code></td></tr><tr><td>Not started</td><td>Push delivery, Slack DM delivery</td></tr></tbody></table></div>
 <h2 id="shipped">Shipped</h2>
 <h3 id="events">Events</h3>
 <p>One package, <code>internal/server/notify</code>, is the only place an event becomes a notification. Callers pass a kind and a short payload; preferences, quiet hours and routes decide who hears about it and how.</p>
@@ -36,11 +36,11 @@
 <p><code>web/console/src/pages/Notifications.tsx</code> at <code>/notifications</code>, in the Organization sidebar group for owners and admins and reachable by every role through the bell. Left column: the preferences grid (event × Email / Push / Slack DM, timing per row; push and Slack rendered disabled with <em>Not available yet</em>), Quiet hours, Where to reach you. Right column: Workspace routing (admins; status badge, Test / Pause / Resume / Remove with an inline reason, add form) and <em>What a notification contains</em>. Pure rules — timing labels, the quiet-hours window including overnight ranges, the locked-row rule, route health — live in <code>src/lib/notifications.ts</code> with tests.</p>
 <h3 id="schema">Schema</h3>
 <p><code>0051_notifications.sql</code>: <code>notification_preferences</code>, <code>notification_quiet_hours</code>, <code>notifications</code>, <code>notification_routes</code>, all tenant-scoped with RLS and composite foreign keys to <code>users</code>.</p>
+<h3 id="editing-a-route-s-events">Editing a route&#x27;s events</h3>
+<p>A route&#x27;s events can be changed after it is added. <code>PUT /api/v1/notification-routes/{id}</code> replaces the event list and leaves the destination, the secret and the pause state alone. An empty list or an unknown event is refused. The Notifications page&#x27;s Edit events control saves that list. The change is audited as <code>notification_route.events</code>.</p>
 <h2 id="partial">Partial</h2>
 <h3 id="channels">Channels</h3>
 <p>Only email exists (<code>api.Options.Mailer</code>). <code>push</code> and <code>slack_dm</code> are columns on the preference row and are reported <code>available: false</code>, so the console shows the grid it will have rather than hiding a plan. The server refuses to switch either on.</p>
-<h3 id="editing-a-route-s-events">Editing a route&#x27;s events</h3>
-<p>A route&#x27;s events are chosen when it is added. Changing them means removing the route and adding it again; the board&#x27;s <em>Edit events</em> button pointed at a Developers page this console does not have, so it is left out rather than faked.</p>
 <h2 id="related-pillars">Related pillars</h2>
 <ul><li><a href="/docs/incidents/">05 — Incident response &amp; risk</a>: the SLA</li><li><a href="/docs/integrations/">12 — Integrations</a>: the signed-webhook and SSRF</li></ul>
 </article></main></div>

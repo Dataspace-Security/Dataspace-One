@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Console help: Protect | Dataspace One Docs</title>
+<meta name="description" content="What the agents look for and what they do about it. Other sections: [Home and Incidents](console-home-incidents.md), [Devices](console-devices.md), [Reports]...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/help/protect/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Console help: Protect</h1>
+<p class="lede">What the agents look for and what they do about it. Other sections: <a href="/docs/help/incidents/">Home and Incidents</a>, <a href="/docs/help/devices/">Devices</a>, <a href="/docs/help/reports/">Reports</a>, <a href="/docs/help/settings/">Settings</a>.</p>
+<p>What a rule can actually stop depends on the channel and the operating system. Read the <a href="/docs/support-matrix/">support matrix</a> before switching a rule from monitor to enforce: Linux blocks USB, network-share, Bluetooth, messaging, file-transfer and app launches through fanotify; Windows and macOS block the browser, AI prompts, email, clipboard, print and git push in user mode, and record the rest until their kernel components are signed.</p>
+<h3 id="policies-policies">Policies (<code>/policies</code>)</h3>
+<p>The rules. A rule matches a channel, data types or labels, a destination, an operation, the true file type, and context conditions (business hours, on or off the corporate network, site and country, the person&#x27;s risk band, the device&#x27;s compliance, the file&#x27;s owner or department), and applies a verdict: allow, log, warn, justify, approve, block, quarantine or encrypt, with optional redaction or macro stripping. Rules can be scheduled (active from, active until). Saving warns, without blocking, when a rule can never decide (a broader, stricter rule always wins) or conflicts with another. Simulate a change against past events before publishing. Templates (<code>/policy-templates</code>) are ready-made rules grouped into packs, the DPDP Act 2023 pack first. Signed bundles are listed under <code>/bundles</code>.</p>
+<h3 id="publish-rollout-rollout">Publish &amp; rollout (<code>/rollout</code>)</h3>
+<p>How far the current policy bundle has spread through the rollout rings, whether it may widen, and the three things you can do: promote it, halt it, or roll it back.</p>
+<h3 id="data-types-data-types">Data types (<code>/data-types</code>)</h3>
+<p>What the detectors recognise. Tabs: <strong>All data types</strong> (the built-in detectors and classifiers, with a sample tester), <strong>Your documents</strong> (<code>/data-types/fingerprints</code>: fingerprints of your own documents), <strong>Your patterns</strong> (<code>/data-types/detectors</code>: custom detectors) and <strong>Your records</strong> (<code>/data-types/datasets</code>: exact data matching against a dataset you upload, stored salted and hashed).</p>
+<h3 id="destinations-destinations">Destinations (<code>/destinations</code>)</h3>
+<p>Named lists of websites and services (&quot;GenAI services&quot;, &quot;Personal webmail&quot;) that many policies refer to instead of each repeating the domains. A change reaches every policy that names the list at the next publish.</p>
+<h3 id="device-control-device-control">Device control (<code>/device-control</code>)</h3>
+<p>Rules for USB storage and printers, with a per-system statement of what the agent can stop and what it can only record (USB storage is blocked on Linux and recorded on Windows; macOS does not see it yet). Devices seen are listed so you can allow one by serial.</p>
+<h3 id="adaptive-adaptive">Adaptive (<code>/adaptive</code>)</h3>
+<p>Owners, admins and auditors. The watchlist and &quot;stricter on repeat&quot;: both off until the owner switches them on, and both only ever make a policy stricter for a fixed time. Nothing extra is collected.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>

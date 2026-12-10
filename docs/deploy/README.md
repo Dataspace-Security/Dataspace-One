@@ -10,10 +10,21 @@ where the logs are.
 | --- | --- |
 | Microsoft Intune (Windows) | [intune.md](intune.md) |
 | Group Policy or Configuration Manager (SCCM / MECM), or a push from an admin workstation | [gpo-sccm.md](gpo-sccm.md) |
-| Ansible, Puppet, Salt, an internal apt/dnf repository, or a shell loop (Linux) | [linux.md](linux.md) |
+| Ansible (Linux): a ready role and playbook | [deploy/ansible/README.md](../../deploy/ansible/README.md) |
+| Puppet, Salt, an internal apt/dnf repository, or a shell loop (Linux) | [linux.md](linux.md) |
 | Jamf Pro (macOS) | [jamf.md](jamf.md) |
 | Any of the above, for the browser extension specifically | [browser-extension.md](browser-extension.md) |
 | Remote connect: the per-user helper and the TURN relay | [remote-connect.md](remote-connect.md) |
+| Golden images and VDI pools | [golden-images-vdi.md](golden-images-vdi.md) |
+| Finding machines that have no agent yet | [unmanaged-discovery.md](unmanaged-discovery.md) |
+| Any of the above, behind a proxy or a PAC file | [proxy.md](proxy.md) |
+
+Running the control plane yourself is a separate set of guides:
+[helm.md](helm.md) (Kubernetes), [appliance.md](appliance.md) (one VM),
+[SIZING.md](SIZING.md), [HSM.md](HSM.md) (key managers), [regions.md](regions.md),
+[airgap.md](airgap.md) (no internet), and the
+[upgrade](../runbooks/upgrade.md) and [point-in-time recovery](../runbooks/pitr.md)
+runbooks.
 
 For one machine at a time, the console's **Devices → Add devices** page has a
 one-line installer; see [docs/AGENT.md](../AGENT.md).
@@ -51,7 +62,7 @@ names everywhere:
 | --- | --- | --- | --- |
 | Enrolment code | `TOKEN` | `TOKEN=` | `dsone1.…` from **Devices → Add devices**; carries the control plane address. Required for a first install. |
 | Control plane | `SERVER` | `SERVER=` | Only with a plain `dsdlp_ent_…` token, or to override the address in a code. |
-| Proxy | `PROXY` | `PROXY=` | `host:port` or a URL; `none` for a direct connection. |
+| Proxy | `PROXY` | `PROXY=` | `host:port` or a URL, `pac:<url>`, `wpad`, or `none` for a direct connection ([proxy.md](proxy.md)). |
 | Extension | `EXTENSION_UPDATE_URL` | `EXTENSION_UPDATE_URL=` | `https://<console>/downloads/extension/update.xml`; `none` to write no browser policy. Remembered across upgrades. |
 | Uninstall code | `UNINSTALLCODE` (removal) | `DSSONE_UNINSTALL_CODE` in the removal's environment | Only while tamper protection is on. |
 

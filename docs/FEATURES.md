@@ -1,95 +1,109 @@
-# Features: the one-stop-DLP catalogue
+# Features: the catalogue
 
-The index of every capability across every pillar of a genuinely one-stop, end-to-end DLP
-and data-security platform — not only endpoint DLP, but AI-native controls, fleet
-visibility, device management, and production readiness. Each pillar has its own detailed
-file in [`docs/features/`](features/): what's shipped and where it lives, what's partial
-and exactly what's missing, what's not started and what it would take. This file is the
-table of contents.
+The index of every capability, by area. Each area has its own file in
+[`docs/features/`](features/): what is shipped and where it lives, what is partial and
+exactly what is missing. This file is the table of contents and the counts. For what a
+person can do with it, read the [user guide](USER_GUIDE.md); for what blocks on which
+operating system, the generated [support matrix](SUPPORT_MATRIX.md).
 
-Thirteen pillars today, across three modules on one platform: Endpoint (the agent,
-inventory and device control), DLP, and the Patcher (pillar 8). The count is not
-fixed — a pillar gets added the same way an item does: when it names a real,
-distinct piece of the product, it gets its own file. The module split and the
-delivery queue are [ENTERPRISE_PLATFORM.md](ENTERPRISE_PLATFORM.md).
+Three products on one agent and one console: **DLP**, **Patcher** and **Vulnerability**,
+sold as the DLP, Patch & Vulnerability and Unified editions
+([features/25-editions.md](features/25-editions.md)).
 
-Status per item, used consistently across every file in `docs/features/`:
+Status per item, used the same way in every file under `docs/features/`:
 
-- `[x]` **Shipped.** Real code, tested, in `main` or on this branch.
-- `[~]` **Partial.** Declared in the model (a field, a channel, a verdict) but not fully
-  wired to a behaviour, or wired on one path and not others. Where this repository has
-  learned anything the hard way, it is that `[~]` left undocumented is how a feature that
-  compiles and signs and ships and cannot fire gets believed in.
-- `[ ]` **Not started.**
+- `[x]` **Shipped.** Real code, tested, on `main`. "Tested" means unit, integration and
+  database tests in CI; it does not mean run on a real customer fleet. Each file says what
+  has not been run for real.
+- `[~]` **Partial.** Part of it works; the file says which part does not.
+- `[ ]` **Not started.** No area has an item left here.
 
-## Pillars
+## Before you read the counts: enforcement per operating system
 
-| # | Pillar | Shipped | Partial | Not started |
-| --- | --- | --- | --- | --- |
-| 1 | [Detection & classification engine](features/01-detection-classification.md) | 12 | 2 | 0 |
-| 2 | [Data channels](features/02-data-channels.md) | 15 | 6 | 0 |
-| 3 | [AI-native DLP](features/03-ai-native-dlp.md) | 16 | 1 | 0 |
-| 4 | [Policy & enforcement](features/04-policy-enforcement.md) | 13 | 1 | 0 |
-| 5 | [Incident response & risk](features/05-incident-response-risk.md) | 15 | 0 | 0 |
-| 6 | [Fleet visibility & endpoint security](features/06-fleet-visibility.md) | 9 | 1 | 0 |
-| 7 | [Device management (MDM/UEM)](features/07-device-management-mdm-uem.md) | 2 | 1 | 0 |
-| 8 | [Vulnerability & patch management](features/08-vulnerability-patch-management.md) | 14 | 0 | 0 |
-| 9 | [Compliance & governance](features/09-compliance-governance.md) | 10 | 1 | 0 |
-| 10 | [Identity, access & administration](features/10-identity-access-administration.md) | 8 | 0 | 0 |
-| 11 | [Platform & deployment](features/11-platform-deployment.md) | 8 | 2 | 0 |
-| 12 | [Integrations](features/12-integrations.md) | 4 | 1 | 0 |
-| 13 | [Production readiness & operations](features/13-production-readiness-operations.md) | 10 | 1 | 0 |
-| | **Total** | **136** | **17** | **0** |
+Linux enforces USB, network-share, Bluetooth, messaging-app, file-transfer, Remote Desktop
+drive and application-launch rules through fanotify. On Windows and macOS the kernel components (the
+minifilter and the Endpoint Security extension) build in CI but are **not signed or
+loaded**, so those channels are recorded, not stopped; after-the-fact actions (moving a file
+to the vault, ending a program about a second after it starts) are what those systems do.
+The browser, AI prompts, email, the clipboard, print, git push and a paste into a Remote
+Desktop session are enforced in user mode on all three. Signing needs Microsoft (filter
+altitude, EV certificate, attestation signing) and Apple (Endpoint Security entitlement,
+Developer ID, notarisation): [ENFORCEMENT_SHIMS.md](ENFORCEMENT_SHIMS.md).
 
-Pillars are ordered the way [docs/ROADMAP.md](ROADMAP.md)'s own build order reasons about
-risk and sellability — the earliest pillars are the ones a customer already runs in
-production today. A heading under partial is unfinished. Some of those cannot be
-finished in this product, and the heading says what is missing. The numbered
-pillars have nothing left under not started.
+## Areas
 
-## Stage 5 additions (UNVERIFIED)
+| # | Area | Shipped | Partial |
+| --- | --- | --- | --- |
+| 1 | [Detection & classification](features/01-detection-classification.md) | 13 | 2 |
+| 2 | [Data channels](features/02-data-channels.md) | 19 | 6 |
+| 3 | [AI-native DLP](features/03-ai-native-dlp.md) | 16 | 1 |
+| 4 | [Policy & enforcement](features/04-policy-enforcement.md) | 17 | 1 |
+| 5 | [Incident response & risk](features/05-incident-response-risk.md) | 18 | 0 |
+| 6 | [Fleet visibility & endpoint security](features/06-fleet-visibility.md) | 12 | 1 |
+| 7 | [Device management (MDM/UEM)](features/07-device-management-mdm-uem.md) | 4 | 1 |
+| 8 | [Vulnerability & patch management](features/08-vulnerability-patch-management.md) | 25 | 1 |
+| 9 | [Compliance & governance](features/09-compliance-governance.md) | 13 | 1 |
+| 10 | [Identity, access & administration](features/10-identity-access-administration.md) | 12 | 0 |
+| 11 | [Platform & deployment](features/11-platform-deployment.md) | 10 | 1 |
+| 12 | [Integrations](features/12-integrations.md) | 11 | 2 |
+| 13 | [Production readiness & operations](features/13-production-readiness-operations.md) | 15 | 1 |
+| 15 | [Cloud and database connectors](features/15-cloud-database-connectors.md) | 6 | 2 |
+| 16 | [Approvals and workflows](features/16-approvals-workflows.md) | 8 | 2 |
+| 17 | [Reports and insights](features/17-reports-insights.md) | 13 | 1 |
+| 18 | [App control and device groups](features/18-app-control-device-groups.md) | 8 | 2 |
+| 19 | [Servers and infrastructure patching](features/19-servers-infrastructure-patching.md) | 8 | 2 |
+| 20 | [Containers, Kubernetes and cloud-managed updates](features/20-containers-kubernetes-cloud.md) | 9 | 2 |
+| 21 | [Insider risk, remediation and self-service](features/21-insider-risk-self-service.md) | 9 | 2 |
+| 22 | [Privacy controls](features/22-privacy-controls.md) | 7 | 1 |
+| 23 | [Identity: directory sign-in, JIT, organisation, branding](features/23-identity-directory-org.md) | 7 | 1 |
+| 24 | [Self-hosting](features/24-self-hosting.md) | 10 | 2 |
+| 25 | [Editions](features/25-editions.md) | 3 | 1 |
+| | **Total** | **273** | **36** |
 
-Written on a host with no Go toolchain; nothing below was compiled, run or tested, so none
-of it is counted as `[x]` in the table above. Status per
-[ENTERPRISE_SAAS_PLAN.md](ENTERPRISE_SAAS_PLAN.md) Stage 5.
+Areas 15 to 25 were added in December 2026; the matching items in areas 1 to 13 are marked
+"Added December 2026" in their files. The console and account pages (area 14) describe the
+product surface rather than counted capabilities:
+[account lifecycle](features/14-account-lifecycle.md),
+[sign-up](features/14-self-serve-sign-up.md), [plans and billing](features/14-plans-and-billing.md),
+[notifications](features/14-notifications.md), [webhooks](features/14-webhooks.md),
+[console](features/14-console-ux.md) and [search](features/14-console-search-command-palette.md).
+The patch capability checklist is [features/patch-parity.md](features/patch-parity.md).
 
-- `[~]` Linux user-mode enforcement via fanotify, per-policy fail-closed at budget expiry
-  (pillar 4) -- [ENFORCEMENT_LINUX.md](ENFORCEMENT_LINUX.md)
-- `[ ]` Windows minifilter/WFP and macOS Endpoint Security shims (pillar 4) -- scaffolding
-  only, blocked on signing and entitlement -- [ENFORCEMENT_SHIMS.md](ENFORCEMENT_SHIMS.md)
-- `[~]` SCIM Groups, deny-by-default RBAC with custom roles, two-person change approvals,
-  time-boxed break-glass elevation (pillar 10) -- [runbooks/break-glass.md](runbooks/break-glass.md)
-- `[~]` Resilience preflight, public status page, PITR/HA docs, restore drill (pillar 13) --
-  [runbooks/disaster-recovery.md](runbooks/disaster-recovery.md),
-  [runbooks/restore-drill.md](runbooks/restore-drill.md)
-- `[~]` Patch signing key rotation, bounded presigned download grants (pillar 8) --
-  [runbooks/patch-key-rotation.md](runbooks/patch-key-rotation.md)
-- `[ ]` Real-hardware validation -- plan written, never executed --
-  [validation/README.md](validation/README.md)
+## What is genuinely left
 
-## Deliberately out of scope, restated
+Not code that is missing so much as steps that need someone outside the codebase:
 
-These are product-boundary decisions, not gaps waiting to be filled — see
-[docs/ARCHITECTURE.md](ARCHITECTURE.md) for the full reasoning on each:
+- **Signing** the Windows minifilter and installers (Microsoft) and the macOS extension and
+  binaries (Apple). Until then, the per-OS limits above.
+- **Certifications and an independent penetration test.** The disclosure process exists;
+  no third-party test has happened.
+- **Live-tenant verification** of the connectors (Microsoft 365, Google Drive, Dropbox, Box,
+  EDR, vCenter, Proxmox, network devices, cloud providers): each is tested against a fake of
+  the vendor's documented API.
+- **A 100,000-endpoint load test**, soak and chaos tests. Sizing figures are a model.
+- **Real-fleet runs** of the Windows and macOS code paths and of the installers through
+  Intune, GPO/SCCM and Jamf.
 
-- Network DLP / inline proxy / CASB as a standalone product surface (the AI-egress-proxy
-  work in pillar 3 is the one exception already planned, and it is scoped to AI traffic
-  first)
-- Server-side DSPM in databases and object storage
-- Email gateway (MTA-level) integration
-- Native mobile endpoint agents
-- Building an MDM/UEM rather than integrating with one (pillar 7)
-- A second agent. Vulnerability assessment is a loop in `dssone-agent` on
-  that machine, matched to a signed catalogue the workspace imported. It is
-  not a network scanner and not a live NVD call. CISA KEV correlation is
-  still unbuilt. Patch deployment there is UNVERIFIED on real infrastructure.
+The largest remaining product gaps are listed on the public
+[What is not built](../web/site/docs-src/not-built.md) page.
 
-The enterprise target — DLP plus the full patch lifecycle, the reliability rules, and what is already in the product versus still a backlog — is [ENTERPRISE_PLATFORM.md](ENTERPRISE_PLATFORM.md). That file is the requirements catalogue. It does not change the counts above. A line there is shipped only when a pillar file marks it `[x]`.
+## Deliberately out of scope
+
+These are product-boundary decisions, not gaps waiting to be filled (reasons in
+[ARCHITECTURE.md](ARCHITECTURE.md)):
+
+- Network DLP as a general inline proxy or CASB. The agent's AI proxy is scoped to named AI
+  APIs, and cloud files are covered by API connectors after the fact.
+- An email gateway (mail-transport inspection). Email is covered at the client: webmail and
+  the Outlook add-in.
+- Native mobile agents.
+- Building an MDM rather than reading one (pillar 7).
+- A network vulnerability scanner. Vulnerability assessment runs in the agent against a
+  signed catalogue the workspace imports.
 
 ## How to use this
 
-Pick one `[ ]` item from any pillar's file, or one whole pillar. Say so, and implementation
-starts against that line — with the same standard the rest of this repository holds itself
-to: tested end to end, honestly scoped, and never claiming a wider effect than the code
-actually has. Each pillar file, and this index's counts, is updated in the same commit
-that changes an item's status, the same way [docs/ROADMAP.md](ROADMAP.md) already is.
+Pick one `[~]` item from any area's file and say so; implementation starts against that
+line, tested end to end and scoped honestly. Each area file and this index's counts are
+updated in the same commit that changes an item's status. The audit that drove the December
+2026 work, item by item with commits, is [PRD_GAP_AUDIT.md](PRD_GAP_AUDIT.md).

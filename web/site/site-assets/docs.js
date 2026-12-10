@@ -22,6 +22,35 @@
       [
         "Feature catalogue",
         "/docs/catalogue/"
+      ],
+      [
+        "Support matrix",
+        "/docs/support-matrix/"
+      ]
+    ]
+  },
+  {
+    "group": "Console help",
+    "items": [
+      [
+        "Home and Incidents",
+        "/docs/help/incidents/"
+      ],
+      [
+        "Protect",
+        "/docs/help/protect/"
+      ],
+      [
+        "Devices",
+        "/docs/help/devices/"
+      ],
+      [
+        "Reports",
+        "/docs/help/reports/"
+      ],
+      [
+        "Settings",
+        "/docs/help/settings/"
       ]
     ]
   },
@@ -103,6 +132,50 @@
       [
         "Integrations",
         "/docs/integrations/"
+      ],
+      [
+        "Cloud and database connectors",
+        "/docs/connectors/"
+      ],
+      [
+        "Approvals and workflows",
+        "/docs/approvals/"
+      ],
+      [
+        "Reports and insights",
+        "/docs/reports/"
+      ],
+      [
+        "App control and device groups",
+        "/docs/app-control/"
+      ],
+      [
+        "Servers and infrastructure patching",
+        "/docs/servers/"
+      ],
+      [
+        "Containers, Kubernetes and cloud updates",
+        "/docs/containers/"
+      ],
+      [
+        "Insider risk and self-service",
+        "/docs/insider-risk/"
+      ],
+      [
+        "Privacy controls",
+        "/docs/privacy/"
+      ],
+      [
+        "Directory sign-in, JIT and organisation",
+        "/docs/identity/directory/"
+      ],
+      [
+        "Editions",
+        "/docs/editions/"
+      ],
+      [
+        "India readiness",
+        "/docs/india/"
       ]
     ]
   },
@@ -116,6 +189,38 @@
       [
         "Production operations",
         "/docs/operations/"
+      ],
+      [
+        "Self-hosting",
+        "/docs/self-hosting/"
+      ],
+      [
+        "Helm chart",
+        "/docs/deploy/helm/"
+      ],
+      [
+        "Appliance",
+        "/docs/deploy/appliance/"
+      ],
+      [
+        "Sizing",
+        "/docs/deploy/sizing/"
+      ],
+      [
+        "Key managers and HSMs",
+        "/docs/deploy/keys/"
+      ],
+      [
+        "Regions",
+        "/docs/deploy/regions/"
+      ],
+      [
+        "Air-gapped deployments",
+        "/docs/deploy/airgap/"
+      ],
+      [
+        "Air-gapped install",
+        "/docs/deploy/airgap/install/"
       ],
       [
         "Mass deployment",
@@ -132,6 +237,10 @@
       [
         "Linux",
         "/docs/deploy/linux/"
+      ],
+      [
+        "Ansible",
+        "/docs/deploy/ansible/"
       ],
       [
         "Jamf",
@@ -152,6 +261,22 @@
       [
         "Remote connect",
         "/docs/deploy/remote/"
+      ],
+      [
+        "Proxies and PAC files",
+        "/docs/deploy/proxy/"
+      ],
+      [
+        "Golden images and VDI",
+        "/docs/deploy/vdi/"
+      ],
+      [
+        "Finding unmanaged machines",
+        "/docs/deploy/unmanaged/"
+      ],
+      [
+        "Antivirus exclusions",
+        "/docs/deploy/av-exclusions/"
       ],
       [
         "Sentinel",
@@ -217,8 +342,53 @@
     ]
   },
   {
+    "group": "Reference",
+    "items": [
+      [
+        "The agent",
+        "/docs/agent/"
+      ],
+      [
+        "Agent protocol",
+        "/docs/agent/protocol/"
+      ],
+      [
+        "Policy model",
+        "/docs/reference/policy-model/"
+      ],
+      [
+        "Detection",
+        "/docs/reference/detection/"
+      ],
+      [
+        "Kernel enforcement components",
+        "/docs/reference/enforcement-shims/"
+      ],
+      [
+        "Linux enforcement",
+        "/docs/reference/enforcement-linux/"
+      ],
+      [
+        "Service levels",
+        "/docs/reference/slo/"
+      ],
+      [
+        "Support",
+        "/docs/reference/support/"
+      ],
+      [
+        "Reporting a vulnerability",
+        "/docs/reference/security/"
+      ]
+    ]
+  },
+  {
     "group": "Support",
     "items": [
+      [
+        "Runbooks",
+        "/docs/support/"
+      ],
       [
         "Sign-in and the code email",
         "/docs/support/sign-in/"
@@ -242,6 +412,18 @@
       [
         "Disaster recovery",
         "/docs/support/disaster-recovery/"
+      ],
+      [
+        "Point-in-time recovery",
+        "/docs/support/pitr/"
+      ],
+      [
+        "Upgrade and roll back",
+        "/docs/support/upgrade/"
+      ],
+      [
+        "Release approval",
+        "/docs/support/release-approval/"
       ],
       [
         "Restore drill",

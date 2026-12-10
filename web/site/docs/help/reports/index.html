@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Console help: Reports | Dataspace One Docs</title>
+<meta name="description" content="Where you stand, what to do next, and the evidence an auditor asks for. Other sections: [Home and Incidents](console-home-incidents.md), [Protect](console-pr...">
+<link rel="canonical" href="https://one.dataspacesecurity.com/docs/help/reports/">
+<link rel="icon" href="/site-assets/img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/site-assets/docs.css">
+</head>
+<body class="docs">
+<div id="docs-app"><main><article>
+<h1>Console help: Reports</h1>
+<p class="lede">Where you stand, what to do next, and the evidence an auditor asks for. Other sections: <a href="/docs/help/incidents/">Home and Incidents</a>, <a href="/docs/help/protect/">Protect</a>, <a href="/docs/help/devices/">Devices</a>, <a href="/docs/help/settings/">Settings</a>.</p>
+<h3 id="compliance-compliance">Compliance (<code>/compliance</code>)</h3>
+<p>The Compliance Center: controls for each framework in the catalogue (the DPDP Act 2023, RBI, CERT-In, SEBI, IRDAI and PFRDA, ISO 27001 Annex A, PCI DSS, GDPR, CCPA, LGPD, HIPAA, SOC 2, NIST CSF 2.0, CIS Controls v8, and patch-management controls; most as the data-protection subset), each with the evidence the product has for it and links to the live report or page that shows it. It never states more than it can evidence: a control without evidence says so. India readiness checks (residency pin, 180-day log retention, in-country distribution) are available through the API (<code>GET /api/v1/compliance/india-readiness</code>), not yet on this page.</p>
+<h3 id="reports-reports">Reports (<code>/reports</code>)</h3>
+<p>Owners, admins and auditors. Six executive and ten operational reports for any period, compared with the previous one; a custom report builder; saved reports (private, workspace or chosen roles); schedules, signed produced files, and expiring, revocable share links. Export to CSV, Excel or PDF. See <a href="/docs/reports/">features/17-reports-insights.md</a>.</p>
+<h3 id="insights-insights">Insights (<code>/insights</code>)</h3>
+<p>Owners, admins, auditors, and analysts (Behaviour tab only). Tabs: <strong>Fix these first</strong>, <strong>Behaviour</strong>, <strong>Remediation</strong> (proposals), <strong>Data exposure</strong>, <strong>Platform health</strong>, <strong>Fleet optimisation</strong>, <strong>Compliance evidence</strong> and <strong>Executive trends</strong>. All deterministic statistics with the arithmetic shown; nothing here enforces anything, and behaviour indicators raise no incident and no score.</p>
+<h3 id="audit-log-audit">Audit log (<code>/audit</code>)</h3>
+<p>Every audited action: who did what, when, from where, including who viewed evidence and who was refused. The log is hash-chained, so a deleted or altered entry is detectable, and can be exported and verified (<code>dssonectl verify-audit</code>).</p>
+<h3 id="data-flow-data-flow">Data flow (<code>/data-flow</code>)</h3>
+<p>Where sensitive data moved: from a team (device group), through a channel, to what the policy did, and every label, channel and destination path.</p>
+<h3 id="report-packs-report-packs">Report packs (<code>/report-packs</code>)</h3>
+<p>Owners, admins and auditors. The document a regulator is handed: one signed PDF per framework with a cover page, a summary and, per control, its evidence and the links to the live reports. On demand or on a schedule, with the history of every pack produced and shareable, revocable links.</p>
+</article></main></div>
+<script src="/site-assets/docs.js"></script>
+</body>
+</html>
