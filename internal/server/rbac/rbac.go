@@ -76,6 +76,13 @@ const (
 	// remediation (or its rollback) of a baseline rule on named devices
 	// (0511). Configuration, not patching (Rule 12).
 	BaselineManage Permission = "baseline.manage"
+
+	// InfraDeviceManage registers network devices and hypervisor managers
+	// with their sealed credentials, and reads or backs up their
+	// configuration (PRD 7.15, 7.16). A change to the device itself still
+	// needs an approved infrastructure change (patch.deploy to request,
+	// patch.approve by someone else to approve).
+	InfraDeviceManage Permission = "infra.device.manage"
 )
 
 const (
@@ -126,6 +133,7 @@ var catalogue = []Info{
 	{AppControlManage, "List the applications app control blocks or records", "operations"},
 	{NetworkScanManage, "Choose the devices that scan their local network for machines without the agent", "operations"},
 	{BaselineManage, "Edit configuration baselines and approve changing or restoring a setting on devices", "configuration"},
+	{InfraDeviceManage, "Register network devices and hypervisor managers, their credentials, and take configuration backups", "patch"},
 }
 
 // Operations is every IT-operations permission (Phase 8): the owner's by
@@ -256,7 +264,7 @@ func adminSet() Set {
 		PatchApprove, PatchDeploy, PatchInstallNow, PatchIntake, PatchKeyManage,
 		PolicyPublish, IncidentTriage, ExportRead, EnforcementKillSw, RetentionChange,
 		SCIMManage, RolloutManage, ApprovalDecide, ApprovalConfigure, BreakglassView,
-		BaselineManage,
+		BaselineManage, InfraDeviceManage,
 	)
 }
 

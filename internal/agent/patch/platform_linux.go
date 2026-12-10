@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
@@ -109,6 +110,9 @@ func (l *Linux) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 	// Live patching, fwupd firmware, kernel modules and DKMS
 	// (osinventory.go): local reads, best effort.
 	items = append(items, linuxExtraInventory(ctx, execRunner{}, os.ReadFile)...)
+	// Databases, web servers and middleware, microcode and a Proxmox node
+	// (infrainv.go): local, read-only, best effort.
+	items = append(items, linuxInfraInventory(ctx, infraEnv{run: execRunner{}, readFile: os.ReadFile, glob: filepath.Glob})...)
 	return items, rebootRequired(ctx), nil
 }
 

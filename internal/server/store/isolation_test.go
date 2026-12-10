@@ -134,6 +134,9 @@ var tenantScopedTables = []string{
 	"patch_windows_channels",
 	// Configuration baselines, results, drift and remediations (0511).
 	"config_baselines", "config_baseline_results", "config_baseline_drift", "config_remediations",
+	// Infrastructure patching: advisories, clusters, network devices and
+	// hypervisor managers, their configuration backups, changes (0600).
+	"infra_advisories", "infra_clusters", "infra_targets", "infra_config_backups", "infra_changes",
 	// The owner's vendor support access grant (0127).
 	"tenant_support_access",
 	// The per-workspace counts and audit mark of the mail add-in backfill (0131).

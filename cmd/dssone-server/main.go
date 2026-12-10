@@ -1587,6 +1587,10 @@ func run(cfg config, log *slog.Logger) error {
 		// Event-stream pushes, the just-in-time expiry audit and the
 		// stream outbox pruning (PRD 16, 20). Safe on every replica.
 		go consoleAPI.RunPlatformSweeps(ctx)
+		// Infrastructure patching (PRD 7.10-7.16): advance approved changes
+		// inside their maintenance windows. Each change is locked (skip
+		// locked) while advanced, so safe on every replica.
+		go consoleAPI.InfraPatch().RunSweeps(ctx)
 
 		// gaps-p8 (GC5): the agent listener's certificate, for Security
 		// controls' "Server certificate" row, when this process has it.

@@ -160,6 +160,8 @@ func (w *Windows) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 	// wufb.go): what manages updates here besides DSS One.
 	items = append(items, configMgrItems(ctx)...)
 	items = append(items, wufbInventory()...)
+	// IIS, SQL Server, microcode and Hyper-V (infrainv_windows.go).
+	items = append(items, windowsInfraInventory()...)
 	return append(items, storeApps(ctx)...), rebootPending(), nil
 }
 
