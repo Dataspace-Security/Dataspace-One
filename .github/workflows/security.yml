@@ -5,19 +5,14 @@
 name: Security scans
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  # Run by the Pipeline workflow (pipeline.yml), which decides when, or by
+  # hand. It has no push or schedule trigger of its own: one push starts one
+  # workflow, not six.
+  workflow_call:
   workflow_dispatch:
-  schedule:
-    - cron: "41 5 * * 2"
 
 permissions:
   contents: read
-
-concurrency:
-  group: security-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   # Threat model review (docs/THREAT_MODEL.md, "When to review"). On a pull

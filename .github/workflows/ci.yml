@@ -7,20 +7,23 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-  workflow_dispatch:
-  # Called by the release workflow, so a tag re-runs every gate on the exact
-  # commit being shipped rather than trusting the branch build.
+  # Run by the Pipeline workflow (pipeline.yml) and by Release. `full` adds
+  # the slow and costly jobs (race detector, fuzzing, Windows runners,
+  # reproducible build, restore drill, Helm): nightly, on pull requests, on
+  # demand and for a release -- not on every push to main.
   workflow_call:
+    inputs:
+      full:
+        type: boolean
+        default: true
+  workflow_dispatch:
+    inputs:
+      full:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
-
-concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   # Tenant isolation, the detection corpus, the rollout gates -- everything.
@@ -86,6 +89,7 @@ jobs:
   # path without duplicating the ordinary test job.
   race:
     name: Race detector
+    if: ${{ inputs.full }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -108,6 +112,7 @@ jobs:
   # a deeper hunt is `go test -fuzz` by hand (the fuzzer file says how).
   fuzz:
     name: Fuzz
+    if: ${{ inputs.full }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -153,6 +158,7 @@ jobs:
   # process-name lookup is observed working before it ships to an endpoint.
   windows-native:
     name: Windows native execution
+    if: ${{ inputs.full }}
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -189,6 +195,7 @@ jobs:
   # The MSI install with Defender on is checked in install-matrix.yml.
   av-coexistence:
     name: Antivirus coexistence (Microsoft Defender on)
+    if: ${{ inputs.full }}
     runs-on: windows-latest
     timeout-minutes: 30
     steps:
@@ -222,6 +229,7 @@ jobs:
   # make build-legacy, which now builds the default tree.
   build-legacy:
     name: Legacy build tag
+    if: ${{ inputs.full }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -301,6 +309,7 @@ jobs:
   # weeks apart.
   reproducible:
     name: Reproducible build
+    if: ${{ inputs.full }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -319,6 +328,7 @@ jobs:
   # superuser the drill needs for CREATE DATABASE and the role bootstrap.
   restore-drill:
     name: Restore drill
+    if: ${{ inputs.full }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     services:
@@ -369,6 +379,7 @@ jobs:
   # and renderer are the real check, so they run here.
   helm:
     name: Helm chart
+    if: ${{ inputs.full }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

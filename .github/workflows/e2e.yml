@@ -4,21 +4,14 @@
 name: E2E smoke
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  # Run by the Pipeline workflow (pipeline.yml), which decides when, or by
+  # hand. It has no push or schedule trigger of its own: one push starts one
+  # workflow, not six.
+  workflow_call:
   workflow_dispatch:
-  # Catch drift that no unit suite sees (a console route that stopped matching
-  # its API) even when nothing in a diff looks e2e-related.
-  schedule:
-    - cron: "41 5 * * 1"
 
 permissions:
   contents: read
-
-concurrency:
-  group: e2e-${{ github.ref }}
-  cancel-in-progress: true
 
 jobs:
   smoke:
