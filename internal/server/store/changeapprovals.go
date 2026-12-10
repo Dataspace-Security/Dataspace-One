@@ -71,7 +71,9 @@ func ChangeAction(a string) bool {
 		// PRD 1.4 (0491)
 		ChangeActionLabelDowngrade,
 		// PRD 39 (0550): deleting discovered files, always two-person.
-		ChangeActionDiscoveryDelete:
+		ChangeActionDiscoveryDelete,
+		// PRD Part D 20 (0580): always two-person, no setting
+		ChangeActionEDRResponse:
 		return true
 	}
 	return false

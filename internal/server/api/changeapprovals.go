@@ -868,6 +868,10 @@ func gatedPermission(action string) (rbac.Permission, bool) {
 		// the second person has to be at least an owner or admin, which is
 		// approval.configure, the billing precedent.
 		return rbac.ApprovalConfigure, true
+	case store.ChangeActionEDRResponse:
+		// Cutting a machine off the network through an EDR: the second
+		// person must be able to isolate a device themselves.
+		return rbac.DeviceIsolate, true
 	}
 	return "", false
 }

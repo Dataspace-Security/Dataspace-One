@@ -217,6 +217,10 @@ const FileEncryption = lazyPage(() => import("./pages/FileEncryption"), "FileEnc
 const ThreatModelPage = lazyPage(() => import("./pages/ThreatModel"), "ThreatModelPage");
 const PartnerConsole = lazyPage(() => import("./pages/PartnerConsole"), "PartnerConsole");
 const MdmSettings = lazyPage(() => import("./pages/MdmSettings"), "MdmSettings");
+const ConnectedTools = lazyPage(
+  () => import("./pages/ConnectedTools"),
+  "ConnectedTools",
+);
 const ImagesSettings = lazyPage(() => import("./pages/ImagesSettings"), "ImagesSettings");
 const CloudSettings = lazyPage(() => import("./pages/CloudSettings"), "CloudSettings");
 const LeaversSettings = lazyPage(() => import("./pages/LeaversSettings"), "LeaversSettings");
@@ -1180,6 +1184,17 @@ function Shell({
                     element={
                       <PartnerConsole
                         session={session}
+                        onUnauthenticated={onSignedOut}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/integrations/tools"
+                    element={
+                      <ConnectedTools
+                        canEdit={
+                          session.role === "owner" || session.role === "admin"
+                        }
                         onUnauthenticated={onSignedOut}
                       />
                     }

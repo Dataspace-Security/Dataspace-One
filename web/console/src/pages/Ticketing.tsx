@@ -62,6 +62,8 @@ const KINDS: { value: TicketingKind; label: string }[] = [
   { value: "servicenow", label: "ServiceNow" },
   { value: "jira_cloud", label: "Jira Cloud" },
   { value: "jira_dc", label: "Jira Data Center" },
+  { value: "freshservice", label: "Freshservice" },
+  { value: "zendesk", label: "Zendesk" },
   { value: "webhook", label: "Signed webhook" },
 ];
 
@@ -100,6 +102,16 @@ function credentialField(
       return {
         label: "Personal access token",
         hint: "Profile › Personal access tokens",
+      };
+    case "freshservice":
+      return {
+        label: "API key",
+        hint: "the agent's key: Profile settings › Your API Key",
+      };
+    case "zendesk":
+      return {
+        label: "API token",
+        hint: "Admin Center › Apps and integrations › Zendesk API",
       };
     default:
       return { label: "Signing secret", hint: "used to HMAC each delivery" };
@@ -151,8 +163,8 @@ export function Ticketing({
 
   const isAdmin = session.role === "owner" || session.role === "admin";
   const destinations = feed.data?.destinations ?? [];
-  const openIncidents = (allIncidents.data ?? []).filter(
-    (i) => incidentIsOpen(i.status),
+  const openIncidents = (allIncidents.data ?? []).filter((i) =>
+    incidentIsOpen(i.status),
   );
   // GET /incidents returns the newest INCIDENT_PAGE (store ListIncidents'
   // default); at that size the open figure is over those, and says so. A
@@ -172,7 +184,7 @@ export function Ticketing({
     setResult(undefined);
     try {
       const field = (k: string) => String(data.get(k) ?? "").trim();
-      let config: Record<string, string> | undefined;
+      let config: Record<string, string | number> | undefined;
       if (kind === "servicenow") {
         config = {
           auth: snAuth,
@@ -187,6 +199,12 @@ export function Ticketing({
           issue_type: field("issue_type"),
           email: kind === "jira_cloud" ? field("email") : "",
         };
+      } else if (kind === "freshservice") {
+        config = { requester_email: field("requester_email") };
+        if (field("group_id")) config.group_id = Number(field("group_id"));
+      } else if (kind === "zendesk") {
+        config = { email: field("email") };
+        if (field("group_id")) config.group_id = Number(field("group_id"));
       }
       const saved = await api.putTicketingDestination({
         name: field("name"),
@@ -477,7 +495,11 @@ export function Ticketing({
                           ? "https://acme.atlassian.net"
                           : kind === "jira_dc"
                             ? "https://jira.bank.example"
-                            : "https://automation.example.com/hooks/dlp-tickets"
+                            : kind === "freshservice"
+                              ? "https://acme.freshservice.com"
+                              : kind === "zendesk"
+                                ? "https://acme.zendesk.com"
+                                : "https://automation.example.com/hooks/dlp-tickets"
                     }
                     required
                   />
@@ -573,6 +595,41 @@ export function Ticketing({
                       />
                     </div>
                   ) : null}
+                </div>
+              ) : null}
+
+              {kind === "freshservice" || kind === "zendesk" ? (
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="itsm-email">
+                      {kind === "freshservice"
+                        ? "Requester email"
+                        : "Agent email"}
+                    </Label>
+                    <Input
+                      id="itsm-email"
+                      name={
+                        kind === "freshservice" ? "requester_email" : "email"
+                      }
+                      type="email"
+                      placeholder={
+                        kind === "freshservice"
+                          ? "who tickets are raised for, e.g. soc@bank.example"
+                          : "the agent the API token belongs to"
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="itsm-group">Group ID</Label>
+                    <Input
+                      id="itsm-group"
+                      name="group_id"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      placeholder="optional"
+                    />
+                  </div>
                 </div>
               ) : null}
 
@@ -740,6 +797,16 @@ const TICKET_PROVIDERS: {
     sub: "Jira Cloud or Data Center issue",
   },
   {
+    kinds: ["freshservice"],
+    title: "Freshservice",
+    sub: "Ticket with the incident's summary",
+  },
+  {
+    kinds: ["zendesk"],
+    title: "Zendesk",
+    sub: "Incident ticket with an internal note",
+  },
+  {
     kinds: ["webhook"],
     title: "Webhook",
     sub: "Any tool that accepts a signed HTTPS POST",
@@ -806,6 +873,9 @@ function kindLook(kind?: TicketingKind): {
     case "jira_cloud":
     case "jira_dc":
       return { tone: "indigo", icon: <SquareKanban /> };
+    case "freshservice":
+    case "zendesk":
+      return { tone: "amber", icon: <TicketIcon /> };
     default:
       return { tone: "violet", icon: <Webhook /> };
   }

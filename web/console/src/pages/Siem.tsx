@@ -92,6 +92,21 @@ const KINDS: { value: SIEMKind; label: string; hint: string }[] = [
     label: "Microsoft Sentinel",
     hint: "your data collection endpoint's logs ingestion URL — events and incidents into DSSOneEvents_CL and DSSOneIncidents_CL through the Logs Ingestion API. Setup: docs/deploy/sentinel.md",
   },
+  {
+    value: "elastic",
+    label: "Elastic Security (Elasticsearch)",
+    hint: "your Elasticsearch endpoint, e.g. https://my-deployment.es.example.com:9243 — ECS documents into the logs-dssone.events-default data stream through the bulk API",
+  },
+  {
+    value: "qradar",
+    label: "IBM QRadar (LEEF syslog)",
+    hint: "host:port of QRadar's syslog listener (514 TCP, or 6514 for TLS syslog) — LEEF 2.0, one event per line",
+  },
+  {
+    value: "wazuh",
+    label: "Wazuh manager (syslog JSON)",
+    hint: "host:port of the manager's remote syslog listener (TCP) — one JSON event per line; decoder and rules in deploy/wazuh",
+  },
 ];
 
 /** Kinds addressed by URL (the rest by host:port). */
@@ -100,6 +115,7 @@ const URL_KINDS: SIEMKind[] = [
   "splunk_hec",
   "logscale_hec",
   "sentinel",
+  "elastic",
 ];
 
 /** The secret field's label and hint, per kind. */
@@ -118,6 +134,11 @@ function secretField(kind: SIEMKind): { label: string; hint: string } {
     return {
       label: "Client secret",
       hint: "the Entra ID application's client secret value",
+    };
+  if (kind === "elastic")
+    return {
+      label: "API key",
+      hint: "the encoded API key Kibana shows when it is created",
     };
   return { label: "Signing secret", hint: "used to HMAC each delivery" };
 }
@@ -187,7 +208,11 @@ export function Siem({
                 events_stream: field("events_stream"),
                 incidents_stream: field("incidents_stream"),
               }
-            : undefined,
+            : kind === "elastic"
+              ? { index: field("index") }
+              : kind === "qradar"
+                ? { tls: data.get("tls") === "on" }
+                : undefined,
       });
       setSaveResult(
         waitingForApproval(saved) ??
@@ -503,7 +528,13 @@ export function Siem({
                             ? "https://siem.example.com/hooks/dlp"
                             : kind === "sentinel"
                               ? "https://dssone-dce.centralindia-1.ingest.monitor.azure.com"
-                              : "collector.example.com:6514"
+                              : kind === "elastic"
+                                ? "https://my-deployment.es.example.com:9243"
+                                : kind === "qradar"
+                                  ? "qradar.example.com:514"
+                                  : kind === "wazuh"
+                                    ? "wazuh-manager.example.com:514"
+                                    : "collector.example.com:6514"
                     }
                     defaultValue={editing?.url}
                     required
@@ -557,6 +588,29 @@ export function Siem({
                     placeholder="Custom-DSSOneIncidents_CL"
                   />
                 </div>
+              ) : null}
+
+              {kind === "elastic" ? (
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Field
+                    id="siem-elastic-index"
+                    name="index"
+                    defaultValue={editing?.config?.index}
+                    label="Data stream"
+                    mono
+                    placeholder="logs-dssone.events-default"
+                  />
+                </div>
+              ) : null}
+              {kind === "qradar" ? (
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    name="tls"
+                    defaultChecked={String(editing?.config?.tls) === "true"}
+                  />
+                  Use QRadar&apos;s TLS syslog listener
+                </label>
               ) : null}
 
               <div className="flex flex-wrap items-end gap-3">
@@ -683,10 +737,28 @@ const PROVIDERS: {
     text: "Sends events and incidents through the Azure Monitor Logs Ingestion API to the tables you choose.",
   },
   {
+    kinds: ["elastic"],
+    title: "Elastic Security",
+    sub: "Elasticsearch bulk API",
+    text: "Writes ECS documents to a logs-* data stream with an API key, where Elastic Security's rules and Discover read them.",
+  },
+  {
+    kinds: ["qradar"],
+    title: "IBM QRadar",
+    sub: "LEEF 2.0 over syslog",
+    text: "Sends LEEF events with QRadar's standard attributes, so its DSM maps them without custom parsing.",
+  },
+  {
+    kinds: ["wazuh"],
+    title: "Wazuh",
+    sub: "Syslog with a JSON body",
+    text: "One JSON event per line to the manager. Ships with a decoder and rules (deploy/wazuh).",
+  },
+  {
     kinds: ["syslog_tcp", "syslog_tls"],
     title: "Syslog",
     sub: "RFC 5424, over TLS or TCP",
-    text: "For QRadar, ArcSight or any collector that accepts syslog. Messages use CEF.",
+    text: "For ArcSight or any collector that accepts syslog. Messages use CEF.",
   },
 ];
 
@@ -767,6 +839,7 @@ function kindLook(kind: SIEMKind): {
   switch (kind) {
     case "splunk_hec":
     case "logscale_hec":
+    case "elastic":
       return { tone: "primary", icon: <DatabaseZap /> };
     case "sentinel":
       return { tone: "indigo", icon: <AzureMark /> };

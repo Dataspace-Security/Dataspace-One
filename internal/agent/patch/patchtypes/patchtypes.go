@@ -64,6 +64,11 @@ type InventoryItem struct {
 	// Windows Update update id of a windows_update item, a snap's revision,
 	// a flatpak's deployed commit (short form). Empty otherwise.
 	Ref string `json:"ref,omitempty"`
+	// MAC and Serial identify a Hyper-V guest (kind hyperv_vm): its first
+	// network adapter's address and its BIOS serial (what the guest itself
+	// reports), so the server can match the VM to the guest's own device.
+	MAC    string `json:"mac,omitempty"`
+	Serial string `json:"serial,omitempty"`
 }
 
 // Hardware is the endpoint's hardware and system snapshot, reported by the

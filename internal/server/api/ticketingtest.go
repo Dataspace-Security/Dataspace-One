@@ -40,7 +40,7 @@ func (s *Server) handleTestTicketingDestination(w http.ResponseWriter, r *http.R
 	}
 	if !ticketing.Native(stored.Kind) {
 		writeError(w, r, http.StatusBadRequest,
-			"only ServiceNow and Jira destinations can be tested; a webhook's only test would file a ticket")
+			"only ServiceNow, Jira, Freshservice and Zendesk destinations can be tested; a webhook's only test would file a ticket")
 		return
 	}
 	dest, err := s.automation.Destination(r.Context(), stored)

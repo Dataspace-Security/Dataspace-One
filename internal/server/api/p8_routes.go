@@ -11,4 +11,5 @@ func (s *Server) p8Routes() {
 	s.p8RetentionRoutes()       // p8_retention.go: GC10
 	s.p8AgentSecurityRoutes()   // p8_agentsecurity.go: GC5
 	s.p8ApprovalRoutes()        // p8_approvals.go: GC6
+	s.toolRoutes()              // tool_connections.go: PRD Part D 20
 }
