@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!--
-  System extension approval for the Dataspace One Endpoint Security
+  System extension approval for the DSS One Endpoint Security
   extension.
 
   PLACEHOLDER FOR PHASE 5. THE EXTENSION'S SOURCE EXISTS BUT HAS NEVER BEEN
@@ -51,9 +51,9 @@
 				</array>
 			</dict>
 			<key>PayloadDescription</key>
-			<string>PLACEHOLDER for Phase 5: approves the Dataspace One Endpoint Security extension, which is not built yet.</string>
+			<string>PLACEHOLDER for Phase 5: approves the DSS One Endpoint Security extension, which is not built yet.</string>
 			<key>PayloadDisplayName</key>
-			<string>Dataspace One: system extension (placeholder)</string>
+			<string>DSS One: system extension (placeholder)</string>
 			<key>PayloadIdentifier</key>
 			<string>com.dataspace.dlp.agent.sysext.policy</string>
 			<key>PayloadType</key>
@@ -65,13 +65,13 @@
 		</dict>
 	</array>
 	<key>PayloadDescription</key>
-	<string>PLACEHOLDER for Phase 5. Approves the Dataspace One Endpoint Security extension (com.dataspace.dlp.agent.endpoint-security), whose source has never been built or signed. Do not deploy.</string>
+	<string>PLACEHOLDER for Phase 5. Approves the DSS One Endpoint Security extension (com.dataspace.dlp.agent.endpoint-security), whose source has never been built or signed. Do not deploy.</string>
 	<key>PayloadDisplayName</key>
-	<string>Dataspace One: system extension approval (placeholder)</string>
+	<string>DSS One: system extension approval (placeholder)</string>
 	<key>PayloadIdentifier</key>
 	<string>com.dataspace.dlp.agent.sysext</string>
 	<key>PayloadOrganization</key>
-	<string>Dataspace</string>
+	<string>Dataspace Security</string>
 	<key>PayloadRemovalDisallowed</key>
 	<true/>
 	<key>PayloadScope</key>

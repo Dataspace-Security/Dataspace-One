@@ -87,7 +87,7 @@ func (r *rig) open() *Manager {
 	return Open(Options{
 		Dir: r.dir, DeviceID: testDevice, Pinned: r.pub,
 		ServerURL: "https://agents.example.com", Backend: r.backend,
-		Self: func() Self { return Self{UID: 0, Cgroup: "system.slice/DataspaceDLPAgent.service"} },
+		Self: func() Self { return Self{UID: 0, Cgroup: "system.slice/dssone-agent.service"} },
 		Resolve: func(_ context.Context, host string) ([]netip.Addr, error) {
 			if host == "agents.example.com" {
 				return []netip.Addr{netip.MustParseAddr("203.0.113.10")}, nil

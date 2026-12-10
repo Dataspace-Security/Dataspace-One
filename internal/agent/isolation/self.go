@@ -21,7 +21,7 @@ type Self struct {
 	// (Windows).
 	UID int
 	// Cgroup is the agent's cgroup v2 path, relative to /sys/fs/cgroup and
-	// without a leading slash ("system.slice/DataspaceDLPAgent.service"),
+	// without a leading slash ("system.slice/dssone-agent.service"),
 	// when the agent runs in a systemd service's own cgroup on the unified
 	// hierarchy. Empty otherwise, and on every other OS.
 	Cgroup string

@@ -140,11 +140,17 @@ if command -v msiinfo >/dev/null 2>&1; then
         fi
     done
     # The running agent must be stopped before its file is replaced: a
-    # ServiceControl row that stops DataspaceDLPAgent on install, which
-    # Windows' StopServices runs before InstallFiles.
+    # ServiceControl row that stops DSSOneAgent on install, which Windows'
+    # StopServices runs before InstallFiles; and one that stops and deletes
+    # DataspaceDLPAgent, the service agents before the DSS One name
+    # registered, so an upgrade never leaves the old agent running.
     controls=$(msiinfo export "$OUT/DataspaceOneAgent.msi" ServiceControl 2>/dev/null | tr -d '\r' || true)
+    if ! grep -q "DSSOneAgent" <<<"$controls"; then
+        echo "build-msi: no ServiceControl stops DSSOneAgent, so the MSI cannot replace a running agent" >&2
+        exit 1
+    fi
     if ! grep -q "DataspaceDLPAgent" <<<"$controls"; then
-        echo "build-msi: no ServiceControl stops DataspaceDLPAgent, so the MSI cannot replace a running agent" >&2
+        echo "build-msi: no ServiceControl removes the legacy DataspaceDLPAgent service, so an upgrade would leave it running" >&2
         exit 1
     fi
     stop_seq=$(awk -F'\t' '$1 == "StopServices" { print $3 }' <<<"$sequence")
@@ -169,8 +175,14 @@ if command -v msiinfo >/dev/null 2>&1; then
     # The enrolled-machine search behind the launch condition. Without it a
     # repair or same-version reinstall on an enrolled machine demands a code.
     locator=$(msiinfo export "$OUT/DataspaceOneAgent.msi" RegLocator 2>/dev/null | tr -d '\r' || true)
-    if ! grep -q 'SOFTWARE\\Dataspace\\DLP.DeviceID' <<<"$locator"; then
+    if ! grep -q 'SOFTWARE\\DSSONE.DeviceID' <<<"$locator"; then
         echo "build-msi: AGENT_IDENTITY has no registry search, so an enrolled machine is not recognised" >&2
+        exit 1
+    fi
+    # And the legacy key, so an upgrade of a machine enrolled by an agent
+    # before the DSS One name is recognised too.
+    if ! grep -q 'SOFTWARE\\Dataspace\\DLP.DeviceID' <<<"$locator"; then
+        echo "build-msi: AGENT_IDENTITY does not search the legacy key, so an upgraded machine is not recognised" >&2
         exit 1
     fi
     echo "build-msi: package checks passed (self-contained custom actions, token hidden, x64, version $VERSION, actions in sequence, .dssenc association, session helper at sign-in, enrolled-machine search)"

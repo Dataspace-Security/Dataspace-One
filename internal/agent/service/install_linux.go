@@ -19,7 +19,10 @@ import (
 
 const unitDir = "/etc/systemd/system"
 
-func unitPath() string { return filepath.Join(unitDir, Name+".service") }
+func unitPath() string { return filepath.Join(unitDir, UnitName+".service") }
+
+// legacyUnitPath is the unit agents before the DSS One name wrote.
+func legacyUnitPath() string { return filepath.Join(unitDir, LegacyName+".service") }
 
 func install(d Definition) error {
 	body, err := d.SystemdUnit()
@@ -29,11 +32,18 @@ func install(d Definition) error {
 	if err := os.WriteFile(unitPath(), []byte(body), 0o644); err != nil { // #nosec G306 -- a systemd unit file, which systemd requires readable
 		return fmt.Errorf("service: write %s: %w (run as root)", unitPath(), err)
 	}
+	// The unit an agent from before the DSS One name registered
+	// (DataspaceDLPAgent.service) goes before the new one starts: both would
+	// run an agent on one data folder. Only after the new unit is written, so
+	// a failure to write it leaves the old agent running.
+	if err := removeLegacy(); err != nil {
+		return err
+	}
 	// Reload before enabling, or systemd enables the unit it had cached.
 	if out, err := exec.Command("systemctl", "daemon-reload").CombinedOutput(); err != nil {
 		return fmt.Errorf("service: systemctl daemon-reload: %w: %s", err, out)
 	}
-	if out, err := exec.Command("systemctl", "enable", "--now", Name).CombinedOutput(); err != nil {
+	if out, err := exec.Command("systemctl", "enable", "--now", UnitName).CombinedOutput(); err != nil {
 		return fmt.Errorf("service: systemctl enable: %w: %s", err, out)
 	}
 	return nil
@@ -42,10 +52,25 @@ func install(d Definition) error {
 func uninstall() error {
 	// Not fatal: the unit may already be stopped, or may never have been
 	// enabled, and neither should stop the file being removed.
-	_ = exec.Command("systemctl", "disable", "--now", Name).Run()
+	_ = exec.Command("systemctl", "disable", "--now", UnitName).Run()
+	_ = removeLegacy()
 
 	if err := os.Remove(unitPath()); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("service: remove %s: %w (run as root)", unitPath(), err)
+	}
+	_ = exec.Command("systemctl", "daemon-reload").Run()
+	return nil
+}
+
+// removeLegacy stops, disables and deletes DataspaceDLPAgent.service. Each
+// step is allowed to fail: the unit is usually not there at all.
+func removeLegacy() error {
+	if _, err := os.Stat(legacyUnitPath()); err != nil {
+		return nil
+	}
+	_ = exec.Command("systemctl", "disable", "--now", LegacyName).Run()
+	if err := os.Remove(legacyUnitPath()); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("service: remove %s: %w (run as root)", legacyUnitPath(), err)
 	}
 	_ = exec.Command("systemctl", "daemon-reload").Run()
 	return nil

@@ -454,11 +454,11 @@ func DefaultDataDir() string {
 // identity.
 //
 // The folder is named DSSONE: C:\ProgramData\DSSONE, /Library/Application
-// Support/DSSONE, /var/lib/dssone. Agents installed before it was renamed
-// kept their state in the legacy location (LegacySystemDataDir); until
-// MigrateDataDirs has moved that, it is what this returns, so an upgrade
-// never enrols a machine again as a new device.
-func SystemDataDir() string { return current(systemDataDir(), LegacySystemDataDir()) }
+// Support/DSSONE, /var/lib/dssone. Agents installed before the rename kept
+// their state in the legacy location (LegacySystemDataDir); MigrateDataDirs
+// moves it here when the agent starts, and nothing reads the legacy folder
+// after that (migrate.go).
+func SystemDataDir() string { return systemDataDir() }
 
 func systemDataDir() string {
 	switch runtime.GOOS {
@@ -475,7 +475,7 @@ func systemDataDir() string {
 }
 
 // LegacySystemDataDir is where agents before the DSSONE folder kept their
-// state.
+// state. Only the migration reads it.
 func LegacySystemDataDir() string {
 	switch runtime.GOOS {
 	case "windows":
@@ -490,55 +490,6 @@ func LegacySystemDataDir() string {
 	}
 }
 
-// current is dir, unless only the legacy folder exists yet.
-func current(dir, legacy string) string {
-	if dir == "" || legacy == "" {
-		return dir
-	}
-	if _, err := os.Stat(dir); err == nil {
-		return dir
-	}
-	if _, err := os.Stat(legacy); err == nil {
-		return legacy
-	}
-	return dir
-}
-
-// MigrateDataDirs moves a legacy system or per-user folder to its DSSONE
-// name, where the new one does not exist yet and this process may (an
-// install or the service; a person's status check cannot, and changes
-// nothing). It returns the moves made, as old -> new.
-func MigrateDataDirs() map[string]string {
-	moved := map[string]string{}
-	for _, p := range [][2]string{
-		{LegacySystemDataDir(), systemDataDir()},
-		{legacyUserDataDir(), userDataDir()},
-	} {
-		if moveDir(p[0], p[1]) {
-			moved[p[0]] = p[1]
-		}
-	}
-	return moved
-}
-
-// moveDir renames legacy to dir when dir does not exist and legacy is a
-// folder; false when there was nothing to do or it could not.
-func moveDir(legacy, dir string) bool {
-	if legacy == "" || dir == "" || legacy == dir {
-		return false
-	}
-	if _, err := os.Stat(dir); err == nil {
-		return false
-	}
-	if fi, err := os.Stat(legacy); err != nil || !fi.IsDir() {
-		return false
-	}
-	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil { // #nosec G301 -- the parent (ProgramData, Application Support, /var/lib)
-		return false
-	}
-	return os.Rename(legacy, dir) == nil
-}
-
 // CanonicalDataDir maps a legacy folder named explicitly (a service
 // registered before the rename passes -data-dir with it) to the folder in
 // use now.
@@ -547,7 +498,7 @@ func CanonicalDataDir(dir string) string {
 	switch clean {
 	case filepath.Clean(LegacySystemDataDir()):
 		return SystemDataDir()
-	case filepath.Clean(legacyUserDataDir()):
+	case filepath.Clean(LegacyUserDataDir()):
 		return UserDataDir()
 	}
 	return dir
@@ -558,7 +509,7 @@ func CanonicalDataDir(dir string) string {
 // profile cannot be found (HOME or LOCALAPPDATA unset): there is no safe
 // fallback, because a shared directory such as /tmp is one another user can
 // create first and so own the folder holding this device's private key.
-func UserDataDir() string { return current(userDataDir(), legacyUserDataDir()) }
+func UserDataDir() string { return userDataDir() }
 
 func userDataDir() string {
 	if runtime.GOOS == "windows" {
@@ -576,7 +527,9 @@ func userDataDir() string {
 	return ""
 }
 
-func legacyUserDataDir() string {
+// LegacyUserDataDir is where a per-user agent before the DSSONE folder kept
+// its state. Only the migration reads it.
+func LegacyUserDataDir() string {
 	if runtime.GOOS == "windows" {
 		if base := os.Getenv("LOCALAPPDATA"); base != "" {
 			return filepath.Join(base, "Dataspace", "DLP")

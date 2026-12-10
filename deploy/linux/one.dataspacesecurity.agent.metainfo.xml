@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  AppStream metadata for the dssone-agent deb and rpm, installed at
+  /usr/share/metainfo/one.dataspacesecurity.agent.metainfo.xml. It is what
+  Ubuntu App Center and GNOME Software show for a package opened with a
+  double-click: the name, publisher, icon, licence and release date. Without
+  it they show the package name, "Unknown publisher" and a generic icon.
+
+  @VERSION@ and @DATE@ are filled in by scripts/build-linux-packages.sh from
+  the package version and the build date. deploy/linux_package_test.go checks
+  this file (and validates it with appstreamcli where that is installed).
+
+  console-application: the agent is a background service with no window of
+  its own; the binary it provides is how AppStream ties it to the package.
+-->
+<component type="console-application">
+  <id>one.dataspacesecurity.agent</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LicenseRef-proprietary</project_license>
+  <name>DSS One Agent</name>
+  <summary>Data protection and patching for this device</summary>
+  <developer id="com.dataspacesecurity">
+    <name>Dataspace Security</name>
+  </developer>
+  <description>
+    <p>
+      DSS One Agent protects your organisation's data on this computer. It
+      notices when sensitive files or text are about to leave the device, by
+      upload, copy and paste, USB drive or printing, and applies the rules
+      your organisation has set. It also keeps the device's software patched
+      on the schedule your administrators choose.
+    </p>
+    <p>
+      When you download it from your organisation's DSS One console, it joins
+      your organisation's DSS One workspace by itself once installed. There
+      is nothing to set up.
+    </p>
+  </description>
+  <icon type="stock">one.dataspacesecurity.agent</icon>
+  <url type="homepage">https://one.dataspacesecurity.com</url>
+  <url type="help">https://one.dataspacesecurity.com/docs/</url>
+  <url type="contact">https://one.dataspacesecurity.com/contact/</url>
+  <categories>
+    <category>System</category>
+    <category>Security</category>
+  </categories>
+  <provides>
+    <binary>dssone-agent</binary>
+  </provides>
+  <content_rating type="oars-1.1" />
+  <releases>
+    <release version="@VERSION@" date="@DATE@" />
+  </releases>
+</component>

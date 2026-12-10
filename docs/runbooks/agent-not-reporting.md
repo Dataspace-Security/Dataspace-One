@@ -109,8 +109,8 @@ Quarantine (60 days of silence, `internal/server/maintenance/quarantine.go`) is 
 
 - `dssone-agent status` prints the device id, machine id, enrolment time and data directory.
   It does not test the connection.
-- Service: Windows `sc query DataspaceDLPAgent`; Linux `systemctl status DataspaceDLPAgent` and
-  `journalctl -u DataspaceDLPAgent`; macOS `sudo launchctl print system/com.dataspace.dlp.agent`.
+- Service: Windows `sc query DSSOneAgent` (shown as DSS One Agent); Linux `systemctl status dssone-agent` and
+  `journalctl -u dssone-agent`; macOS `sudo launchctl print system/com.dataspace.dssone.agent`. An agent upgraded from before the DSS One name had its `DataspaceDLPAgent` service removed, and its old `Dataspace\DLP` (or `dataspace-dlp`) folder moved to the data directory below, by the upgrade.
 - Data directory: `C:\ProgramData\DSSONE`, `/Library/Application Support/DSSONE`,
   `/var/lib/dssone` (per-user installs use the user's profile).
 - Logs: `agent.log` in the data directory on macOS and for per-user installs on Windows; the

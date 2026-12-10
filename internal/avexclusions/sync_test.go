@@ -60,6 +60,13 @@ func TestWindowsMSIIsCovered(t *testing.T) {
 		}
 	}
 	for _, s := range regexp.MustCompile(`<ServiceControl [^>]*Name="([^"]+)"`).FindAllStringSubmatch(wxs, -1) {
+		if s[1] == service.LegacyName {
+			// Only stopped and deleted on upgrade: nothing to exclude.
+			if has(l.Services, s[1]) {
+				t.Errorf("the list still names the legacy service %s, which an upgrade removes", s[1])
+			}
+			continue
+		}
 		if !has(l.Services, s[1]) {
 			t.Errorf("the MSI controls service %s, which the list does not name", s[1])
 		}
@@ -107,7 +114,7 @@ func TestLinuxPackagesAreCovered(t *testing.T) {
 	if n < 2 {
 		t.Fatalf("found %d binaries in nfpm.yaml", n)
 	}
-	unit := read(t, "deploy/linux/DataspaceDLPAgent.service")
+	unit := read(t, "deploy/linux/"+service.UnitName+".service")
 	exec := regexp.MustCompile(`(?m)^ExecStart=(\S+).*-data-dir (\S+)`).FindStringSubmatch(unit)
 	if exec == nil {
 		t.Fatal("ExecStart not found in the unit")
@@ -115,8 +122,8 @@ func TestLinuxPackagesAreCovered(t *testing.T) {
 	if !has(l.Binaries, exec[1]) || !has(l.Folders, exec[2]) {
 		t.Errorf("the unit runs %s with %s, which the list does not both name", exec[1], exec[2])
 	}
-	if !has(l.Services, service.Name+".service") {
-		t.Errorf("the unit %s.service is not named", service.Name)
+	if !has(l.Services, service.UnitName+".service") {
+		t.Errorf("the unit %s.service is not named", service.UnitName)
 	}
 	sh := read(t, "internal/server/api/agentdist.go")
 	if strings.Contains(sh, "bindir=/usr/local/bin") {
@@ -157,6 +164,13 @@ func TestMacPackageIsCovered(t *testing.T) {
 // The agent's own state folders, read from the source that decides them.
 func TestDataFoldersAreCovered(t *testing.T) {
 	src := read(t, "internal/agent/config/config.go")
+	// systemDataDir alone: the legacy folders (LegacySystemDataDir) are
+	// moved to these on upgrade and are not the agent's any more.
+	start, end := strings.Index(src, "func systemDataDir()"), strings.Index(src, "func LegacySystemDataDir()")
+	if start < 0 || end < start {
+		t.Fatal("systemDataDir and LegacySystemDataDir not found in config.go")
+	}
+	src = src[start:end]
 	all := map[string][]Item{}
 	for _, o := range OSes {
 		l, _ := For(o)

@@ -73,7 +73,7 @@ if ($EnrollmentToken -eq '') {
 $InstallDir  = 'C:\Program Files\Dataspace One'    # deploy/msi/dataspace-dlp-agent.wxs
 $AgentExe    = Join-Path $InstallDir 'dssone-agent.exe'
 $InstallLog  = "C:\Windows\Temp\dssone-install.log"
-$ServiceName = 'DataspaceDLPAgent'                 # internal/agent/service/service.go
+$ServiceName = 'DSSOneAgent'                       # internal/agent/service/service.go (Name)
 $psexec      = if ($PsexecPath -eq '') { 'psexec.exe' } else { $PsexecPath }
 if ($Transport -eq 'Psexec' -and -not (Get-Command $psexec -ErrorAction SilentlyContinue)) {
     throw "psexec not found ($psexec): install Sysinternals' PsExec or use -Transport Winrm"

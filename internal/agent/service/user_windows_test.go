@@ -51,9 +51,9 @@ func TestTheRunEntryPrefersTheWindowedAgent(t *testing.T) {
 func TestAnAdoptedServiceCommandLineIsQuoted(t *testing.T) {
 	d := Definition{
 		Executable: `C:\Program Files\Dataspace One\dssone-agent.exe`,
-		DataDir:    `C:\ProgramData\Dataspace\DLP`,
+		DataDir:    `C:\ProgramData\DSSONE`,
 	}
-	want := `"C:\Program Files\Dataspace One\dssone-agent.exe" run -data-dir C:\ProgramData\Dataspace\DLP`
+	want := `"C:\Program Files\Dataspace One\dssone-agent.exe" run -data-dir C:\ProgramData\DSSONE`
 	if got := binaryPath(d); got != want {
 		t.Errorf("binaryPath = %s\nwant          %s", got, want)
 	}

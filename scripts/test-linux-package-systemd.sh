@@ -67,7 +67,7 @@ esac
 docker exec -i "$NAME" bash -s <<'INNER'
 set -euo pipefail
 cd /src
-fail() { echo "FAIL: $*" >&2; journalctl -u DataspaceDLPAgent --no-pager 2>/dev/null | tail -20 >&2 || true; exit 1; }
+fail() { echo "FAIL: $*" >&2; journalctl -u dssone-agent --no-pager 2>/dev/null | tail -20 >&2 || true; exit 1; }
 pass() { echo "ok   $*"; }
 
 if command -v dpkg >/dev/null 2>&1 && ! command -v rpm >/dev/null 2>&1; then
@@ -80,7 +80,7 @@ else
     remove_pkg() { rpm -e dssone-agent; }
 fi
 echo "testing $pkg under systemd on $(. /etc/os-release && echo "$PRETTY_NAME")"
-svc=DataspaceDLPAgent
+svc=dssone-agent
 data=/var/lib/dssone
 
 wait_active() {
