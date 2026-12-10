@@ -341,11 +341,11 @@ describe("stateFromDetail", () => {
     );
   });
 
-  it("starts a new policy with the flags a warn verdict wants", () => {
+  it("starts a new policy at Log, which the server accepts on every channel", () => {
     const state = emptyEditorState();
-    expect(state.verdict).toBe("warn");
+    expect(state.verdict).toBe("log");
     expect(state.notifyUser).toBe(true);
-    expect(state.createIncident).toBe(true);
+    expect(state.createIncident).toBe(false);
     expect(state.detectors).toEqual([]);
     expect(state.passthrough.kept).toEqual([]);
   });

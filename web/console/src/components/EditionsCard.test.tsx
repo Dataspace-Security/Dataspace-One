@@ -49,9 +49,10 @@ describe("EditionsCard", () => {
     expect(unified.textContent).toContain(
       "One risk score from sensitive data and exploitable vulnerabilities",
     );
-    expect(
-      screen.getByRole("listitem", { name: "DLP edition" }).textContent,
-    ).toContain("₹90");
+    const dlp = screen.getByRole("listitem", { name: "DLP edition" });
+    expect(dlp.textContent).toContain("₹90");
+    // Named after its one product, which is not said twice.
+    expect(dlp.textContent?.match(/DLP/g)).toHaveLength(1);
   });
 
   it("renders nothing when the editions cannot be read", async () => {

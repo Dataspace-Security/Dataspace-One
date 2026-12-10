@@ -33,7 +33,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Notice } from "../components/ui";
+import { ConfirmButton, Notice } from "../components/ui";
 import { PageHeader } from "../components/PageHeader";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { ErrorState } from "../components/ErrorState";
@@ -83,6 +83,7 @@ export function Workflows({
     refreshMs: 15_000,
   });
   const [editing, setEditing] = useState<Workflow | "new" | null>(null);
+  const [deleteError, setDeleteError] = useState("");
   const canWrite = session.role === "owner" || session.role === "admin";
 
   if (catalogue.error || list.error) {
@@ -98,6 +99,18 @@ export function Workflows({
   }
   if (!catalogue.data || !list.data) return <BlockSkeleton />;
   const cat = catalogue.data;
+  const actionLabel = (type: string) =>
+    cat.actions.find((a) => a.type === type)?.label ?? type;
+  const remove = async (w: Workflow) => {
+    setDeleteError("");
+    try {
+      await workflowsApi.remove(w.id);
+      if (editing !== "new" && editing?.id === w.id) setEditing(null);
+      list.reload();
+    } catch (e) {
+      setDeleteError(`Could not delete "${w.name}": ${errorText(e)}`);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -137,6 +150,8 @@ export function Workflows({
         />
       ) : null}
 
+      {deleteError ? <Notice tone="error">{deleteError}</Notice> : null}
+
       <section aria-label="Workflows" className="rounded-lg border bg-card">
         {list.data.length === 0 ? (
           <p className="p-6 text-center text-sm text-muted-foreground">
@@ -163,11 +178,14 @@ export function Workflows({
                       w.trigger}
                   </td>
                   <td className="p-2">
-                    <span className="flex flex-wrap gap-1">
+                    <ul className="flex flex-col gap-1">
                       {(w.current.definition.actions ?? []).map((a, i) => (
-                        <RiskBadge key={i} risk={a.risk} />
+                        <li key={i} className="flex items-center gap-1.5">
+                          <RiskBadge risk={a.risk} />
+                          <span>{actionLabel(a.type)}</span>
+                        </li>
                       ))}
-                    </span>
+                    </ul>
                   </td>
                   <td className="p-2">v{w.current_version}</td>
                   <td className="p-2">
@@ -176,13 +194,22 @@ export function Workflows({
                     </StatusChip>
                   </td>
                   <td className="p-2 text-right">
-                    <Button
-                      intent="neutral"
-                      size="sm"
-                      onClick={() => setEditing(w)}
-                    >
-                      Open
-                    </Button>
+                    <span className="inline-flex gap-2">
+                      <Button
+                        intent="neutral"
+                        size="sm"
+                        onClick={() => setEditing(w)}
+                      >
+                        Open
+                      </Button>
+                      {canWrite ? (
+                        <ConfirmButton
+                          label="Delete"
+                          danger
+                          onConfirm={() => void remove(w)}
+                        />
+                      ) : null}
+                    </span>
                   </td>
                 </tr>
               ))}

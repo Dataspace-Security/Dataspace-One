@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -589,4 +590,175 @@ func (db *DB) ListQuarantinedDevices(ctx context.Context, tenantID uuid.UUID) ([
 		return rows.Err()
 	})
 	return out, err
+}
+
+// DeviceGroupInUseError is DeleteDeviceGroup refusing a group something
+// still names. Deleting it would silently change what those things apply to
+// (a policy or a watched path scoped to the group would reach no device, a
+// maintenance window would vanish), so the administrator removes or
+// re-scopes each one first.
+type DeviceGroupInUseError struct {
+	// Uses describes each reference, for the person deleting the group.
+	Uses []string
+}
+
+func (e *DeviceGroupInUseError) Error() string {
+	return "store: device group is still in use: " + strings.Join(e.Uses, "; ")
+}
+
+// deviceGroupUses lists what still names a group, in words.
+func deviceGroupUses(ctx context.Context, tx pgx.Tx, id uuid.UUID) ([]string, error) {
+	var uses []string
+	names := func(what, q string, args ...any) error {
+		rows, err := tx.Query(ctx, q, args...)
+		if err != nil {
+			return err
+		}
+		list, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return err
+		}
+		if len(list) == 0 {
+			return nil
+		}
+		const show = 3
+		quoted := make([]string, 0, show)
+		for i, n := range list {
+			if i == show {
+				break
+			}
+			quoted = append(quoted, `"`+n+`"`)
+		}
+		s := what + " " + strings.Join(quoted, ", ")
+		if len(list) > show {
+			s += fmt.Sprintf(" and %d more", len(list)-show)
+		}
+		uses = append(uses, s)
+		return nil
+	}
+	count := func(one, many, q string, args ...any) error {
+		var n int
+		if err := tx.QueryRow(ctx, q, args...).Scan(&n); err != nil {
+			return err
+		}
+		switch {
+		case n == 1:
+			uses = append(uses, one)
+		case n > 1:
+			uses = append(uses, fmt.Sprintf(many, n))
+		}
+		return nil
+	}
+	steps := []func() error{
+		func() error {
+			return names("the policy", `
+				select p.name from policies p
+				join policy_versions v on v.policy_id = p.id and v.version = p.current_version
+				where strpos(v.document::text, $1) > 0
+				order by p.name`, id.String())
+		},
+		func() error {
+			return names("the watched path", `
+				select path from fim_watch_paths where device_group_id = $1 order by path`, id)
+		},
+		func() error {
+			return names("the configuration baseline", `
+				select name from config_baselines where device_group_id = $1 order by name`, id)
+		},
+		func() error {
+			return names("the playbook", `
+				select name from playbooks where $1 = any(device_group_ids) order by name`, id)
+		},
+		func() error {
+			return count("a maintenance window", "%d maintenance windows", `
+				select count(*) from patch_maintenance_windows where group_id = $1`, id)
+		},
+		func() error {
+			return count("a live adaptive watchlist entry", "%d live adaptive watchlist entries", `
+				select count(*) from adaptive_watchlist
+				where device_group_id = $1 and revoked_at is null and until_at > now()`, id)
+		},
+		func() error {
+			return count("an unexpired enrollment token", "%d unexpired enrollment tokens", `
+				select count(*) from enrollment_tokens
+				where (device_group_id = $1 or $1 = any(device_group_ids))
+				  and revoked_at is null and expires_at > now()`, id)
+		},
+	}
+	for _, step := range steps {
+		if err := step(); err != nil {
+			return nil, err
+		}
+	}
+	return uses, nil
+}
+
+// DeleteDeviceGroup removes a group. Devices in it become ungrouped (and
+// so run the tenant-wide bundle); bundles published to the group alone go
+// with it. A group anything else still names is refused with a
+// *DeviceGroupInUseError. ErrDeviceGroupNotFound for an id that is not the
+// tenant's.
+func (db *DB) DeleteDeviceGroup(ctx context.Context, tenantID, id uuid.UUID) (DeviceGroup, error) {
+	var g DeviceGroup
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `
+			select id, tenant_id, name, created_at, kind, priority,
+			       (select count(*) from devices d where d.device_group_id = g.id and d.retired_at is null)
+			from device_groups g where id = $1 for update`, id).
+			Scan(&g.ID, &g.TenantID, &g.Name, &g.CreatedAt, &g.Kind, &g.Priority, &g.Members)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrDeviceGroupNotFound
+		}
+		if err != nil {
+			return err
+		}
+		uses, err := deviceGroupUses(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if len(uses) > 0 {
+			return &DeviceGroupInUseError{Uses: uses}
+		}
+		_, err = tx.Exec(ctx, `delete from device_groups where id = $1`, id)
+		return err
+	})
+	var inUse *DeviceGroupInUseError
+	if errors.Is(err, ErrDeviceGroupNotFound) || errors.As(err, &inUse) {
+		return DeviceGroup{}, err
+	}
+	if err != nil {
+		return DeviceGroup{}, fmt.Errorf("store: delete device group: %w", err)
+	}
+	return g, nil
+}
+
+// RenameDeviceGroup changes a group's name, returning the old name and the
+// group. ErrDeviceGroupExists for a name the tenant already uses,
+// ErrDeviceGroupNotFound for an id that is not the tenant's.
+func (db *DB) RenameDeviceGroup(ctx context.Context, tenantID, id uuid.UUID, name string) (string, DeviceGroup, error) {
+	var before string
+	var g DeviceGroup
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `select name from device_groups where id = $1 for update`, id).Scan(&before)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrDeviceGroupNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `update device_groups set name = $2 where id = $1
+			returning id, tenant_id, name, created_at, kind, rule, priority`, id, name).
+			Scan(&g.ID, &g.TenantID, &g.Name, &g.CreatedAt, &g.Kind, &g.Rule, &g.Priority)
+	})
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" {
+		return "", DeviceGroup{}, ErrDeviceGroupExists
+	}
+	if errors.Is(err, ErrDeviceGroupNotFound) {
+		return "", DeviceGroup{}, err
+	}
+	if err != nil {
+		return "", DeviceGroup{}, fmt.Errorf("store: rename device group: %w", err)
+	}
+	return before, g, nil
 }

@@ -8,7 +8,7 @@ import {
   type GroupRule,
 } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
-import { Notice } from "../components/ui";
+import { ConfirmButton, Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
 
 const OPS: { op: string; label: string }[] = [
@@ -36,6 +36,21 @@ export function describeRule(rule?: GroupRule): string {
   return parts.join(rule.match === "any" ? " or " : " and ");
 }
 
+/** "1 device matches now", "4 devices match now". */
+export function matchingText(p: GroupPreview): string {
+  let s =
+    p.matching === 1
+      ? "1 device matches now"
+      : `${p.matching} devices match now`;
+  if (p.pinned) {
+    s += `, of which ${p.pinned} ${p.pinned === 1 ? "stays" : "stay"} in the static group ${p.pinned === 1 ? "it was" : "they were"} placed in`;
+  }
+  if (p.sample.length) {
+    return `${s}: ${p.sample.join(", ")}${p.matching > p.sample.length ? ", ..." : ""}`;
+  }
+  return s + ".";
+}
+
 /**
  * Device groups (0571): static groups a person fills, and dynamic groups a
  * rule fills. A dynamic group is used everywhere a static one is: policy
@@ -57,6 +72,7 @@ export function DeviceGroups({
     },
   );
   const [editing, setEditing] = useState<DeviceGroup | "new" | undefined>();
+  const [renaming, setRenaming] = useState<{ id: string; name: string }>();
   const [error, setError] = useState<string>();
   const [notice, setNotice] = useState<string>();
 
@@ -99,24 +115,103 @@ export function DeviceGroups({
           </tr>
         </thead>
         <tbody>
+          {groups.data && list.length === 0 && (
+            <tr className="border-t">
+              <td
+                colSpan={canEdit ? 6 : 5}
+                className="py-3 text-center text-muted-foreground"
+              >
+                No device groups yet.
+                {canEdit
+                  ? " Create a dynamic group below, or a static group when you create an enrollment token."
+                  : ""}
+              </td>
+            </tr>
+          )}
           {list.map((g) => (
             <tr key={g.ID} className="border-t">
-              <td>{g.Name}</td>
+              <td>
+                {renaming?.id === g.ID ? (
+                  <form
+                    className="flex items-center gap-1"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const name = renaming.name.trim();
+                      if (!name) return;
+                      void run(async () => {
+                        await api.renameDeviceGroup(g.ID, name);
+                        setRenaming(undefined);
+                        return `Renamed ${g.Name} to ${name}.`;
+                      });
+                    }}
+                  >
+                    <label htmlFor={`rename-${g.ID}`} className="sr-only">
+                      New name for {g.Name}
+                    </label>
+                    <input
+                      id={`rename-${g.ID}`}
+                      className="rounded border px-2 py-1"
+                      value={renaming.name}
+                      maxLength={100}
+                      onChange={(e) =>
+                        setRenaming({ id: g.ID, name: e.target.value })
+                      }
+                    />
+                    <Button
+                      size="sm"
+                      type="submit"
+                      disabled={!renaming.name.trim()}
+                    >
+                      Save
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      type="button"
+                      onClick={() => setRenaming(undefined)}
+                    >
+                      Cancel
+                    </Button>
+                  </form>
+                ) : (
+                  g.Name
+                )}
+              </td>
               <td>{g.kind === "dynamic" ? "Dynamic" : "Static"}</td>
               <td className="text-xs">{describeRule(g.rule)}</td>
               <td>{g.kind === "dynamic" ? g.priority : ""}</td>
               <td>{g.member_count ?? 0}</td>
               {canEdit && (
                 <td className="text-right">
-                  {g.kind === "dynamic" && (
+                  <span className="inline-flex gap-1">
+                    {g.kind === "dynamic" && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => setEditing(g)}
+                      >
+                        Edit rule
+                      </Button>
+                    )}
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => setEditing(g)}
+                      aria-label={`Rename ${g.Name}`}
+                      onClick={() => setRenaming({ id: g.ID, name: g.Name })}
                     >
-                      Edit rule
+                      Rename
                     </Button>
-                  )}
+                    <ConfirmButton
+                      label="Delete"
+                      danger
+                      onConfirm={() =>
+                        void run(async () => {
+                          await api.deleteDeviceGroup(g.ID);
+                          return `Deleted ${g.Name}.`;
+                        })
+                      }
+                    />
+                  </span>
                 </td>
               )}
             </tr>
@@ -321,13 +416,7 @@ function RuleBuilder({
       <p aria-live="polite">
         {previewError ??
           (preview
-            ? `${preview.matching} device${preview.matching === 1 ? "" : "s"} match now` +
-              (preview.pinned
-                ? `, of which ${preview.pinned} stay in the static group they were placed in`
-                : "") +
-              (preview.sample.length
-                ? `: ${preview.sample.join(", ")}${preview.matching > preview.sample.length ? ", ..." : ""}`
-                : ".")
+            ? matchingText(preview)
             : "Complete the rule to see how many devices it matches.")}
       </p>
       <div className="flex gap-2">

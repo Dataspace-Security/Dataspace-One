@@ -26,6 +26,7 @@ vi.mock("../lib/workflows", async () => {
       setEnabled: vi.fn(),
       dryRun: vi.fn(),
       runNow: vi.fn(),
+      remove: vi.fn(),
     },
   };
 });
@@ -182,9 +183,45 @@ describe("Workflows", () => {
         .getAllByTestId("risk-badge")
         .map((b) => b.textContent),
     ).toEqual(["R2", "R4"]);
+    // Each badge names its action, not only its risk level.
+    expect(within(list).getByText("Tag the incident")).toBeTruthy();
+    expect(within(list).getByText("Isolate a device")).toBeTruthy();
     expect(
       screen.getByText(/No approval engine is connected yet/),
     ).toBeTruthy();
+  });
+
+  it("deletes a workflow only on the confirming second click", async () => {
+    m.catalogue.mockResolvedValue(catalogue);
+    m.list.mockResolvedValue([saved]);
+    m.runs.mockResolvedValue([]);
+    m.remove.mockResolvedValue(undefined);
+    renderPage();
+    const list = await screen.findByRole("region", { name: "Workflows" });
+    fireEvent.click(within(list).getByRole("button", { name: "Delete" }));
+    expect(m.remove).not.toHaveBeenCalled();
+    m.list.mockResolvedValue([]);
+    fireEvent.click(
+      within(list).getByRole("button", { name: "Confirm delete" }),
+    );
+    await waitFor(() => expect(m.remove).toHaveBeenCalledWith(saved.id));
+    expect(await screen.findByText("No workflows yet.")).toBeTruthy();
+  });
+
+  it("says why a delete was refused", async () => {
+    m.catalogue.mockResolvedValue(catalogue);
+    m.list.mockResolvedValue([saved]);
+    m.runs.mockResolvedValue([]);
+    m.remove.mockRejectedValue(
+      new Error("this workflow has a run in progress"),
+    );
+    renderPage();
+    const list = await screen.findByRole("region", { name: "Workflows" });
+    fireEvent.click(within(list).getByRole("button", { name: "Delete" }));
+    fireEvent.click(
+      within(list).getByRole("button", { name: "Confirm delete" }),
+    );
+    expect(await screen.findByText(/has a run in progress/)).toBeTruthy();
   });
 
   it("builds trigger, conditions and actions, and asks for a recovery plan before saving an R4 action", async () => {

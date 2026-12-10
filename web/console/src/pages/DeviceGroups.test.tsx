@@ -7,8 +7,8 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { api } from "../lib/api";
-import { DeviceGroups, describeRule } from "./DeviceGroups";
+import { api, ApiError } from "../lib/api";
+import { DeviceGroups, describeRule, matchingText } from "./DeviceGroups";
 
 afterEach(() => {
   cleanup();
@@ -91,7 +91,7 @@ describe("DeviceGroups", () => {
       }),
     );
     expect(
-      await screen.findByText(/4 devices match now, of which 1 stay/),
+      await screen.findByText(/4 devices match now, of which 1 stays/),
     ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Create group" }));
     await waitFor(() =>
@@ -113,6 +113,63 @@ describe("DeviceGroups", () => {
       expect(
         screen.queryByRole("button", { name: "New dynamic group" }),
       ).toBeNull(),
+    );
+  });
+
+  it("says an empty list in words", async () => {
+    vi.spyOn(api, "deviceGroups").mockResolvedValue([]);
+    vi.spyOn(api, "groupFields").mockResolvedValue(fields);
+    render(<DeviceGroups canEdit onUnauthenticated={() => {}} />);
+    expect(await screen.findByText(/No device groups yet\./)).toBeTruthy();
+  });
+
+  it("renames a group", async () => {
+    vi.spyOn(api, "deviceGroups").mockResolvedValue([
+      { ID: "g1", TenantID: "t", Name: "lab", CreatedAt: "", kind: "static" },
+    ]);
+    vi.spyOn(api, "groupFields").mockResolvedValue(fields);
+    const rename = vi.spyOn(api, "renameDeviceGroup").mockResolvedValue({
+      group: { ID: "g1", TenantID: "t", Name: "Lab", CreatedAt: "" },
+    });
+    render(<DeviceGroups canEdit onUnauthenticated={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Rename lab" }));
+    fireEvent.change(screen.getByLabelText("New name for lab"), {
+      target: { value: "Lab " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(rename).toHaveBeenCalledWith("g1", "Lab"));
+    expect(await screen.findByText("Renamed lab to Lab.")).toBeTruthy();
+  });
+
+  it("deletes a group on the second click and shows why one in use is refused", async () => {
+    vi.spyOn(api, "deviceGroups").mockResolvedValue([
+      { ID: "g1", TenantID: "t", Name: "lab", CreatedAt: "", kind: "static" },
+    ]);
+    vi.spyOn(api, "groupFields").mockResolvedValue(fields);
+    const del = vi
+      .spyOn(api, "deleteDeviceGroup")
+      .mockRejectedValue(
+        new ApiError(
+          409,
+          'this group is still used by the policy "USB block". Remove the group from each of them first.',
+        ),
+      );
+    render(<DeviceGroups canEdit onUnauthenticated={() => {}} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Delete" }));
+    expect(del).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm delete" }));
+    await waitFor(() => expect(del).toHaveBeenCalledWith("g1"));
+    expect(
+      await screen.findByText(/still used by the policy "USB block"/),
+    ).toBeTruthy();
+  });
+
+  it("counts matches in the singular and the plural", () => {
+    expect(matchingText({ matching: 1, pinned: 0, sample: [] })).toBe(
+      "1 device matches now.",
+    );
+    expect(matchingText({ matching: 3, pinned: 2, sample: ["a"] })).toBe(
+      "3 devices match now, of which 2 stay in the static group they were placed in: a, ...",
     );
   });
 

@@ -243,4 +243,18 @@ describe("InsiderRisk", () => {
     const issues = checkA11y(container.firstElementChild!);
     expect(issues, formatIssues(issues)).toEqual([]);
   });
+
+  it("asks for an incident or indicator instead of calling the server with nothing", async () => {
+    await at("/timeline", <Timeline />);
+    expect(m.personTimeline).not.toHaveBeenCalled();
+    expect(m.fileTimeline).not.toHaveBeenCalled();
+    expect(screen.getByTestId("timeline-pick").textContent).toMatch(
+      /Pick what to follow first/,
+    );
+    expect(screen.queryByRole("alert")).toBeNull();
+    cleanup();
+    await at("/timeline?file=1", <Timeline />);
+    expect(m.fileTimeline).not.toHaveBeenCalled();
+    expect(screen.getByText("File timeline")).toBeTruthy();
+  });
 });

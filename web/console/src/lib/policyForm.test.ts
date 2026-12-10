@@ -453,7 +453,7 @@ describe("buildDocument", () => {
     state.detectors = [
       { detector: "aadhaar", minCount: 3, minConfidence: 0.8 },
     ];
-    state.verdict = "block";
+    Object.assign(state, withVerdict(state, "block"));
     state.message = "This file contains Aadhaar numbers.";
     expect(buildDocument(state)).toEqual({
       match: {
@@ -824,8 +824,19 @@ describe("documentProblems mirrors the server's validate()", () => {
         withChannels([], { verdict: "justify", operations: ["response"] }),
       ).some((p) => /Justify cannot hold/.test(p)),
     ).toBe(true);
+    // Like the server, Warn and Justify only where a prompt can be shown.
     expect(
-      documentProblems(withChannels(["usb"], { verdict: "justify" })),
+      documentProblems(withChannels(["usb"], { verdict: "justify" })).some(
+        (p) => /Justify asks the employee why only on/.test(p),
+      ),
+    ).toBe(true);
+    expect(
+      documentProblems(withChannels([], { verdict: "warn" })).some((p) =>
+        /Warn shows the employee a notice only on/.test(p),
+      ),
+    ).toBe(true);
+    expect(
+      documentProblems(withChannels(["email"], { verdict: "warn" })),
     ).toEqual([]);
   });
 
@@ -1014,9 +1025,10 @@ describe("Open an incident follows the verdict until chosen", () => {
   });
 
   it("starts at the new policy's verdict default, not chosen", () => {
+    // Log, which every channel accepts: a blank policy covers them all.
     const s = emptyEditorState();
-    expect(s.verdict).toBe("warn");
-    expect(s.createIncident).toBe(true);
+    expect(s.verdict).toBe("log");
+    expect(s.createIncident).toBe(false);
     expect(s.createIncidentChosen).toBe(false);
   });
 

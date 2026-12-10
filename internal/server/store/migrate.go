@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -292,4 +293,37 @@ func migrationNames() ([]string, error) {
 	}
 	sort.Strings(names)
 	return names, nil
+}
+
+var (
+	createTable = regexp.MustCompile(`(?i)\bcreate\s+(?:unlogged\s+)?table\s+(?:if\s+not\s+exists\s+)?([a-z_][a-z0-9_]*)`)
+	addColumn   = regexp.MustCompile(`(?i)\badd\s+column\s+(?:if\s+not\s+exists\s+)?([a-z_][a-z0-9_]*)`)
+	constraint  = regexp.MustCompile(`(?i)\bconstraint\s+([a-z_][a-z0-9_]*)`)
+	columnLine  = regexp.MustCompile(`(?im)^\s*([a-z][a-z0-9]*_[a-z0-9_]*)\s+(?:uuid|text|integer|int|int[248]|bigint|smallint|boolean|bool|timestamptz|timestamp|jsonb|json|bytea|date|numeric|real|double|inet|cidr|serial|bigserial|interval|char|varchar|citext|tsvector)\b`)
+)
+
+// SchemaNames lists the tables the migrations create, and the column and
+// constraint names with an underscore in them, for text that must not name
+// the schema (the customer-facing threat model).
+func SchemaNames() map[string]bool {
+	out := map[string]bool{}
+	entries, err := migrationFS.ReadDir("migrations")
+	if err != nil {
+		return out
+	}
+	for _, e := range entries {
+		b, err := migrationFS.ReadFile("migrations/" + e.Name())
+		if err != nil {
+			continue
+		}
+		for _, re := range []*regexp.Regexp{createTable, addColumn, constraint, columnLine} {
+			for _, m := range re.FindAllStringSubmatch(string(b), -1) {
+				name := strings.ToLower(m[1])
+				if re == createTable || strings.Contains(name, "_") {
+					out[name] = true
+				}
+			}
+		}
+	}
+	return out
 }

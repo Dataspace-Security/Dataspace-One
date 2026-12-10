@@ -29,6 +29,32 @@ const KIND_WORDS: Record<string, string> = {
   software: "Software",
 };
 
+const STATUS_WORDS: Record<string, string> = {
+  pending: "Waiting",
+  approved: "Approved",
+  denied: "Denied",
+  withdrawn: "Withdrawn",
+};
+
+/** "7d" is "For 7 days", "permanent" "Permanently". */
+export function durationWords(d: string): string {
+  if (d === "permanent") return "Permanently";
+  const m = /^(\d+)([hdw])$/.exec(d);
+  if (!m) return `For ${d}`;
+  const n = Number(m[1]);
+  const unit = { h: "hour", d: "day", w: "week" }[m[2] as "h" | "d" | "w"];
+  return `For ${n} ${unit}${n === 1 ? "" : "s"}`;
+}
+
+/** "mr" is "Marathi"; a code the runtime cannot name stays as it is. */
+function languageName(code: string): string {
+  try {
+    return new Intl.DisplayNames(["en"], { type: "language" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
+
 type Filter = "pending" | "approved" | "denied" | "withdrawn" | "";
 
 export function ServiceRequests({
@@ -123,7 +149,7 @@ export function ServiceRequests({
                   {new Date(r.created_at).toLocaleString()}
                 </span>
                 <span className="ms-auto rounded-full bg-muted px-2 py-0.5 text-xs text-foreground">
-                  {r.status}
+                  {STATUS_WORDS[r.status] ?? r.status}
                 </span>
               </div>
               <p className="mt-2 text-sm font-medium break-words">
@@ -132,11 +158,13 @@ export function ServiceRequests({
               <p className="mt-1 text-sm break-words">{r.justification}</p>
               <p className="mt-1 text-xs text-foreground-secondary">
                 {[
-                  r.duration ? `For ${r.duration}` : "",
+                  r.duration ? durationWords(r.duration) : "",
                   r.hostname ? `Device ${r.hostname}` : "",
                   r.policy_name ? `Rule: ${r.policy_name}` : "",
                   r.source_ref ? "Started from a message on the device" : "",
-                  r.language !== "en" ? `Written in ${r.language}` : "",
+                  r.language !== "en"
+                    ? `Written in ${languageName(r.language)}`
+                    : "",
                 ]
                   .filter(Boolean)
                   .join(" · ")}

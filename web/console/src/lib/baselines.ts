@@ -118,6 +118,10 @@ export const baselinesApi = {
       method: "PUT",
       body: JSON.stringify(b),
     }),
+  remove: (id: string) =>
+    request<void>(`/api/v1/baselines/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    }),
   compliance: () => request<BaselineCompliance>("/api/v1/baselines/compliance"),
   drift: () => request<{ drift: BaselineDrift[] }>("/api/v1/baselines/drift"),
   remediations: () =>

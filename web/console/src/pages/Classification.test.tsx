@@ -150,6 +150,43 @@ it("adds a classification rule from the form", async () => {
   });
 });
 
+it("says what is missing before sending a rule with no name or no target", async () => {
+  const fetch = stubApi();
+  render(<Classification canEdit onUnauthenticated={vi.fn()} />);
+  const form = await screen.findByRole("form", {
+    name: "New classification rule",
+  });
+  fireEvent.click(within(form).getByRole("button", { name: "Add rule" }));
+  expect(await screen.findByText("Give the rule a name.")).toBeTruthy();
+  fireEvent.change(within(form).getByLabelText("Rule name"), {
+    target: { value: "Finance" },
+  });
+  fireEvent.click(within(form).getByRole("button", { name: "Add rule" }));
+  expect(
+    await screen.findByText(/Name at least one user, directory group/),
+  ).toBeTruthy();
+  expect(
+    fetch.mock.calls.some(
+      ([p, i]) => p === "/api/v1/classification/rules" && i?.method === "POST",
+    ),
+  ).toBe(false);
+});
+
+it("removes a rule only on the confirming second click", async () => {
+  const fetch = stubApi((path, init) =>
+    init?.method === "DELETE" ? new Response(null, { status: 204 }) : undefined,
+  );
+  render(<Classification canEdit onUnauthenticated={vi.fn()} />);
+  await screen.findByText("CAD");
+  fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+  const deletes = () =>
+    fetch.mock.calls.filter(([, i]) => i?.method === "DELETE");
+  expect(deletes()).toHaveLength(0);
+  fireEvent.click(screen.getByRole("button", { name: "Confirm remove" }));
+  await vi.waitFor(() => expect(deletes()).toHaveLength(1));
+  expect(String(deletes()[0]![0])).toBe("/api/v1/classification/rules/r1");
+});
+
 it("hides edit controls from a reader", async () => {
   stubApi();
   render(<Classification canEdit={false} onUnauthenticated={vi.fn()} />);

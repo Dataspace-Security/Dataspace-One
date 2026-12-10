@@ -47,7 +47,7 @@ vi.mock("../lib/integrations", async () => {
 import { serviceRequestsApi } from "../lib/dlpFollowUp";
 import { integrationsApi } from "../lib/integrations";
 import { checkA11y, formatIssues } from "../lib/a11y";
-import { ServiceRequests } from "./ServiceRequests";
+import { ServiceRequests, durationWords } from "./ServiceRequests";
 import { CleanupConfirm } from "./CleanupConfirm";
 
 const sr = serviceRequestsApi as unknown as Record<
@@ -105,6 +105,15 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+describe("durationWords", () => {
+  it("says a duration in words", () => {
+    expect(durationWords("7d")).toBe("For 7 days");
+    expect(durationWords("1d")).toBe("For 1 day");
+    expect(durationWords("12h")).toBe("For 12 hours");
+    expect(durationWords("permanent")).toBe("Permanently");
+  });
+});
+
 describe("ServiceRequests", () => {
   it("decides with a note and can hide own events in the portal", async () => {
     let container!: HTMLElement;
@@ -115,7 +124,11 @@ describe("ServiceRequests", () => {
         </div>,
       ).container;
     });
-    expect(screen.getByText(/Written in mr/)).toBeTruthy();
+    expect(screen.getByText(/Written in Marathi/)).toBeTruthy();
+    // Friendly words, not the stored values.
+    expect(screen.getByText(/For 7 days/)).toBeTruthy();
+    expect(screen.getAllByText("Waiting")).toHaveLength(2);
+    expect(screen.queryByText("pending")).toBeNull();
     fireEvent.change(
       screen.getByLabelText("Note to the requester (optional)"),
       { target: { value: "one week" } },

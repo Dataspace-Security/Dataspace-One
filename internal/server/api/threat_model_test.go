@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -29,6 +30,12 @@ func TestThreatModelIsReadByReviewersOnly(t *testing.T) {
 		}
 		if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil || doc.Title == "" || len(doc.Blocks) < 20 {
 			t.Fatalf("%s: %v %q %d blocks", role, err, doc.Title, len(doc.Blocks))
+		}
+		// The customer view: no source files, PRD numbers or migrations.
+		for _, leak := range []string{".go`", "PRD ", "internal/", "(0470", "store/isolation_test"} {
+			if strings.Contains(rec.Body.String(), leak) {
+				t.Errorf("%s: the threat model still shows %q", role, leak)
+			}
 		}
 	}
 	for _, role := range []string{"analyst", "employee"} {

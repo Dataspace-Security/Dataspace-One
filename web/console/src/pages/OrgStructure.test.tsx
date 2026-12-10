@@ -113,6 +113,20 @@ describe("Organisation structure", () => {
     });
   });
 
+  it("removes a unit only on the confirming second click", async () => {
+    m.orgUnits.mockResolvedValue({ units });
+    vi.mocked(api.devices).mockResolvedValue([]);
+    m.deleteOrgUnit.mockResolvedValue(undefined as never);
+    render(<OrgStructure session={admin} onUnauthenticated={vi.fn()} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Remove Finance" }),
+    );
+    expect(m.deleteOrgUnit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm remove" }));
+    await screen.findByText(/Removed Finance/);
+    expect(m.deleteOrgUnit).toHaveBeenCalledWith("d1");
+  });
+
   it("filters lists only once the workspace has units", async () => {
     m.orgUnits.mockResolvedValueOnce({ units: [] });
     const { container } = render(<OrgFilter value={{}} onChange={vi.fn()} />);

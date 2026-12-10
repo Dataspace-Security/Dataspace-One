@@ -34,7 +34,7 @@ vi.mock("../lib/api", async () => {
 });
 
 import { api, policyApi, type PolicyDocument } from "../lib/api";
-import { stateFromDetail } from "../lib/policyForm";
+import { emptyEditorState, stateFromDetail } from "../lib/policyForm";
 import { PolicyEditor } from "./PolicyEditor";
 import { MemoryRouter } from "react-router-dom";
 
@@ -286,9 +286,12 @@ describe("the three-step editor", () => {
 
   it("offers the usual reasons when the rung moves to Justify, and saves them", async () => {
     const onSaved = vi.fn();
+    // Justify needs a channel that can ask: Browser upload, not USB.
+    const initial = templateState();
+    initial.channels = ["browser_upload"];
     render(
       <PolicyEditor
-        initial={templateState()}
+        initial={initial}
         policyId="p-1"
         stage="enforce"
         onSaved={onSaved}
@@ -398,6 +401,39 @@ describe("Warn and Justify outside the browser and email channels", () => {
     goTo(/What happens/);
     fireEvent.click(rung("Warn"));
     expect(note()).toBeNull();
+  });
+});
+
+describe("a blank policy", () => {
+  it("starts at a verdict every channel accepts, and stops a Warn trial on every channel at What happens", async () => {
+    const initial = emptyEditorState();
+    initial.name = "Blank";
+    initial.detectors = [
+      { detector: "aadhaar", minCount: 1, minConfidence: 0 },
+    ];
+    render(
+      <PolicyEditor initial={initial} onSaved={() => {}} onCancel={() => {}} />,
+    );
+    goTo(/What happens/);
+    expect(rung("Log").getAttribute("aria-pressed")).toBe("true");
+    expect(
+      document.querySelector('[data-slot="prompt-channels-note"]'),
+    ).toBeNull();
+
+    fireEvent.click(rung("Simulate"));
+    fireEvent.click(
+      within(screen.getByRole("group", { name: "Trial of" })).getByRole(
+        "button",
+        { name: "Warn" },
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: /Create policy in/ }));
+    await waitFor(() =>
+      expect(
+        screen.getByRole("tab", { name: /What happens/, selected: true }),
+      ).toBeTruthy(),
+    );
+    expect(policyApi.create).not.toHaveBeenCalled();
   });
 });
 

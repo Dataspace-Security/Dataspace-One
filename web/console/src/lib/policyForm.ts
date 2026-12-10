@@ -569,9 +569,12 @@ export function emptyEditorState(): EditorState {
     excludedGroups: [],
     processes: [],
     agentProcess: false,
-    verdict: "warn",
+    // Log, not Warn: a blank policy covers every channel, and Warn can only
+    // be shown on the browser and webmail ones (PROMPT_SAFE_CHANNELS), so a
+    // Warn default would be refused by the server the moment it was saved.
+    verdict: "log",
     notifyUser: true,
-    createIncident: incidentByDefault("warn"),
+    createIncident: incidentByDefault("log"),
     createIncidentChosen: false,
     message: "",
     captureEvidence: "",
@@ -1544,6 +1547,15 @@ export function stepProblems(
     add(
       "then",
       "Justify cannot hold an AI response open: the reply has already rendered by the time the agent sees it, and the event would be lost rather than merely unenforced. Scope the channels away from ai_response or pick another verdict.",
+    );
+  }
+  if (
+    (state.verdict === "warn" || state.verdict === "justify") &&
+    !conditionIsChannelSafe(match, new Set(PROMPT_SAFE_CHANNELS))
+  ) {
+    add(
+      "then",
+      `${state.verdict === "warn" ? "Warn shows the employee a notice" : "Justify asks the employee why"} only on the Browser upload, AI prompt, AI response and Email channels; anywhere else, such as USB or print, the server refuses it. Scope the channels to those, or pick Log only or Block.`,
     );
   }
   if (

@@ -52,6 +52,9 @@ export function EditionsCard({
       <ul className="mt-4 grid gap-3 md:grid-cols-3">
         {data.editions.map((e) => {
           const saving = editionSaving(e);
+          // A one-product edition is named after its product ("DLP"):
+          // saying the product again beside it reads "DLP DLP".
+          const products = editionProducts(e);
           return (
             <li
               key={e.sku}
@@ -60,9 +63,11 @@ export function EditionsCard({
             >
               <div className="flex items-baseline justify-between gap-2">
                 <span className="font-semibold">{e.name}</span>
-                <span className="text-sm text-muted-foreground">
-                  {editionProducts(e)}
-                </span>
+                {products !== e.name ? (
+                  <span className="text-sm text-muted-foreground">
+                    {products}
+                  </span>
+                ) : null}
               </div>
               <p className="mt-2 text-2xl font-semibold tabular-nums">
                 {formatINR(e.price_paise)}

@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/dataspace-security/dssone/internal/server/threatmodel"
 )
@@ -27,5 +28,7 @@ func (s *Server) handleThreatModel(w http.ResponseWriter, r *http.Request) {
 }
 
 // threatModelDoc is parsed once: the document cannot change without a new
-// build.
-var threatModelDoc = threatmodel.Current()
+// build. It is the customer view (threatmodel.ForCustomers): the engineering
+// citations -- source files, functions, tables, migration and PRD numbers --
+// are taken out.
+var threatModelDoc = threatmodel.ForCustomers(threatmodel.Current(), store.SchemaNames())

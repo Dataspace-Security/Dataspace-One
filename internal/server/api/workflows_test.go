@@ -276,3 +276,71 @@ func TestOnlySomeoneOtherThanTheAuthorPreauthorises(t *testing.T) {
 		t.Errorf("steps %v", steps)
 	}
 }
+
+// A workflow could be created but never deleted.
+func TestDeletingAWorkflow(t *testing.T) {
+	az := newAuthzFixture(t)
+	rec := az.sendJSON(t, http.MethodPost, "/api/v1/workflows", "token-a", tagWorkflow("Tag card data"))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body)
+	}
+	id := workflowFrom(t, decode(t, rec.Body))["id"].(string)
+
+	if rec := az.do(t, http.MethodDelete, "/api/v1/workflows/"+id, "token-a-approver"); rec.Code != http.StatusForbidden {
+		t.Errorf("an analyst deleted a workflow: %d", rec.Code)
+	}
+	if rec := az.do(t, http.MethodDelete, "/api/v1/workflows/"+id, "token-b"); rec.Code != http.StatusNotFound {
+		t.Errorf("tenant B delete = %d", rec.Code)
+	}
+	if rec := az.do(t, http.MethodDelete, "/api/v1/workflows/"+id, "token-a"); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete = %d %s", rec.Code, rec.Body)
+	}
+	if rec := az.do(t, http.MethodGet, "/api/v1/workflows/"+id, "token-a"); rec.Code != http.StatusNotFound {
+		t.Errorf("a deleted workflow reads: %d", rec.Code)
+	}
+	rows := az.auditActions(t, az.tenantA.ID, "workflow.delete")
+	if len(rows) != 1 {
+		t.Fatalf("%d workflow.delete audit rows", len(rows))
+	}
+	// The name is free again.
+	if rec := az.sendJSON(t, http.MethodPost, "/api/v1/workflows", "token-a", tagWorkflow("Tag card data")); rec.Code != http.StatusCreated {
+		t.Errorf("re-create = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// Deleting needs what editing needs: the permission each action needs.
+func TestDeletingAWorkflowNeedsTheRightToItsActions(t *testing.T) {
+	az := newAuthzFixture(t)
+	rec := az.sendJSON(t, http.MethodPost, "/api/v1/workflows", "token-a-owner", isolateWorkflow("Contain", "Release from Devices; the SOC lead owns it."))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("owner = %d %s", rec.Code, rec.Body)
+	}
+	id := workflowFrom(t, decode(t, rec.Body))["id"].(string)
+	if rec := az.do(t, http.MethodDelete, "/api/v1/workflows/"+id, "token-a"); rec.Code != http.StatusForbidden {
+		t.Errorf("admin without device.isolate deleted it: %d", rec.Code)
+	}
+	if rec := az.do(t, http.MethodDelete, "/api/v1/workflows/"+id, "token-a-owner"); rec.Code != http.StatusNoContent {
+		t.Errorf("owner delete = %d %s", rec.Code, rec.Body)
+	}
+}
+
+// A run still in flight keeps its workflow.
+func TestAWorkflowWithARunInProgressIsNotDeleted(t *testing.T) {
+	az := newAuthzFixture(t)
+	rec := az.sendJSON(t, http.MethodPost, "/api/v1/workflows", "token-a", patchWorkflow("KEV patching"))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body)
+	}
+	id := workflowFrom(t, decode(t, rec.Body))["id"].(string)
+	if rec := az.sendJSON(t, http.MethodPost, "/api/v1/workflows/"+id+"/run", "token-a",
+		map[string]any{"fields": map[string]any{"package_id": "KB5034441"}}); rec.Code != http.StatusAccepted {
+		t.Fatalf("run = %d %s", rec.Code, rec.Body)
+	}
+	rec = az.do(t, http.MethodDelete, "/api/v1/workflows/"+id, "token-a")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "run in progress") {
+		t.Fatalf("delete with a queued run = %d %s", rec.Code, rec.Body)
+	}
+	if len(az.auditActions(t, az.tenantA.ID, "workflow.delete")) != 0 {
+		t.Error("a refused delete was audited as done")
+	}
+}

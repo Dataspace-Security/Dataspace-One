@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionInfo } from "../lib/api";
@@ -168,6 +169,23 @@ describe("Baselines page", () => {
     // A reader approves nothing.
     expect(screen.queryByRole("button", { name: /Approve fixing/ })).toBeNull();
     expect(screen.queryByRole("button", { name: "Roll back" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Delete" })).toBeNull();
+  });
+
+  it("deletes a baseline only on the confirming second click", async () => {
+    const remove = vi.spyOn(baselinesApi, "remove").mockResolvedValue();
+    render(
+      <Baselines session={session("admin")} onUnauthenticated={() => {}} />,
+    );
+    const section = await screen.findByRole("region", { name: "Baselines" });
+    await screen.findByText("Linux Level 1");
+    fireEvent.click(within(section).getByRole("button", { name: "Delete" }));
+    expect(remove).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(section).getByRole("button", { name: "Confirm delete" }),
+    );
+    await waitFor(() => expect(remove).toHaveBeenCalledWith("b1"));
+    expect(await screen.findByText("Linux Level 1 deleted.")).toBeTruthy();
   });
 
   it("approves a fix for the failing devices only, with a reason", async () => {

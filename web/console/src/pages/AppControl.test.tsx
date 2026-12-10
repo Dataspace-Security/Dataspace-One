@@ -66,6 +66,30 @@ describe("AppControl", () => {
     );
   });
 
+  it("removes a rule only on the confirming second click", async () => {
+    vi.spyOn(api, "appRules").mockResolvedValue({
+      rules: [
+        {
+          id: "1",
+          match: "name",
+          value: "anydesk",
+          created_at: "2026-12-09T00:00:00Z",
+        },
+      ],
+      max: 500,
+    });
+    const del = vi.spyOn(api, "deleteAppRule").mockResolvedValue(undefined);
+    page();
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Remove the block rule for anydesk",
+      }),
+    );
+    expect(del).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm remove" }));
+    await waitFor(() => expect(del).toHaveBeenCalledWith("1"));
+  });
+
   it("offers no changes to a non-admin", async () => {
     vi.spyOn(api, "appRules").mockResolvedValue({ rules: [], max: 500 });
     page(false);

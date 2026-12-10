@@ -97,6 +97,26 @@ async function fillNewDetector(name: string, slug: string) {
   });
 }
 
+describe("the detector form", () => {
+  it("labels every text field with a <label>, not only a placeholder", async () => {
+    render(<CustomDetectors session={session} onUnauthenticated={() => {}} />);
+    await screen.findByText("Falcon", { selector: "td, td *" });
+    const form = screen.getByLabelText("Name").closest("form")!;
+    const fields = Array.from(
+      form.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
+        'input:not([type="checkbox"]):not([type="radio"]), textarea',
+      ),
+    );
+    expect(fields.length).toBeGreaterThan(3);
+    for (const f of fields) {
+      const text = Array.from(f.labels ?? [])
+        .map((l) => l.textContent?.trim())
+        .join(" ");
+      expect(text, f.id || f.name).not.toBe("");
+    }
+  });
+});
+
 describe("saving a detector whose id is already in use", () => {
   it("refuses a new detector rather than silently replacing the old one", async () => {
     await fillNewDetector("Something else", "falcon");

@@ -809,9 +809,13 @@ export function ConfirmButton({
   danger,
   onConfirm,
   disabled,
+  ariaLabel,
 }: {
   label: string;
   armedLabel?: string;
+  /** The unarmed button's accessible name when the label alone is
+   *  ambiguous in a list ("Delete Board posture"). */
+  ariaLabel?: string;
   className?: string;
   /** Draw it red before it is armed, like the other destructive buttons. */
   danger?: boolean;
@@ -829,6 +833,7 @@ export function ConfirmButton({
       size="sm"
       className={className}
       disabled={disabled}
+      aria-label={armed ? undefined : ariaLabel}
       title={
         armed ? "Click again to confirm. This cannot be undone." : undefined
       }

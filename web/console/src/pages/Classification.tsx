@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { ApiError } from "../lib/api";
 import { useAsync } from "../lib/useAsync";
 import { PageHeader } from "../components/PageHeader";
-import { Notice } from "../components/ui";
+import { ConfirmButton, Notice } from "../components/ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { StatusChip } from "@/components/ui/status-chip";
@@ -160,9 +160,29 @@ function RulesCard({
   const add = async (e: FormEvent) => {
     e.preventDefault();
     setError(undefined);
+    // The server's own checks, said before the request.
+    if (!name.trim()) {
+      setError("Give the rule a name.");
+      return;
+    }
+    if (!label.trim()) {
+      setError("Name the label the rule sets, such as CONFIDENTIAL.");
+      return;
+    }
+    if (
+      splitList(users).length +
+        splitList(groups).length +
+        splitList(processes).length ===
+      0
+    ) {
+      setError(
+        "Name at least one user, directory group or application: a rule with none would label nothing.",
+      );
+      return;
+    }
     try {
       await classificationApi.saveRule({
-        name,
+        name: name.trim(),
         label,
         users: splitList(users),
         groups: splitList(groups),
@@ -239,14 +259,12 @@ function RulesCard({
                     >
                       {r.enabled ? "Turn off" : "Turn on"}
                     </Button>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      onClick={() => void remove(r)}
-                    >
-                      Remove
-                    </Button>
+                    <ConfirmButton
+                      label="Remove"
+                      armedLabel="Confirm remove"
+                      danger
+                      onConfirm={() => void remove(r)}
+                    />
                   </>
                 ) : null}
               </td>

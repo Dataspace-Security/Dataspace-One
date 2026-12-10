@@ -1532,10 +1532,11 @@ function UrlTester() {
   return (
     <SectionCard>
       <form className="flex flex-col gap-3" onSubmit={run}>
-        <div className="flex flex-wrap items-center gap-2">
+        <FieldLabel htmlFor="dest-test-url">Address to test</FieldLabel>
+        <div className="-mt-2 flex flex-wrap items-center gap-2">
           <Input
+            id="dest-test-url"
             className="min-w-0 flex-1 basis-64 font-mono"
-            aria-label="Address to test"
             placeholder="https://drive.google.com/drive/my-drive"
             value={url}
             onChange={(e) => setUrl(e.target.value)}

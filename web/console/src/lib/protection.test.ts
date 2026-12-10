@@ -242,6 +242,22 @@ describe("writeErrorText", () => {
     );
     expect(writeErrorText("x", "Could not save")).toBe("Could not save");
   });
+
+  it("drops the document field a server refusal starts with", () => {
+    expect(
+      writeErrorText(
+        new ApiError(
+          400,
+          "action.verdict: warn shows the employee a notice or asks them why",
+        ),
+        "Could not save",
+      ),
+    ).toBe("Warn shows the employee a notice or asks them why");
+    // A plain message, or one with no field path, is kept as it is.
+    expect(
+      writeErrorText(new Error("Note: kept as written"), "Could not save"),
+    ).toBe("Note: kept as written");
+  });
 });
 
 describe("deleteConsequence", () => {

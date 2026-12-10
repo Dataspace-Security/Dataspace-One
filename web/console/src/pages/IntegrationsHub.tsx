@@ -79,7 +79,7 @@ export function IntegrationsHub({
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Integrations"
+        title="Integration health"
         description="What is connected, whether it is working, and the ways other systems read from this workspace."
       />
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
