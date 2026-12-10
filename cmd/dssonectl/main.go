@@ -94,6 +94,16 @@ func main() {
 			fmt.Fprintln(os.Stderr, "dssonectl:", err)
 			os.Exit(1)
 		}
+	case "upgrade":
+		if err := runUpgrade(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "dssonectl:", err)
+			os.Exit(1)
+		}
+	case "support-bundle":
+		if err := runSupportBundle(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, "dssonectl:", err)
+			os.Exit(1)
+		}
 	case "detectors":
 		for _, id := range detection.Default().IDs() {
 			fmt.Println(id)
@@ -120,6 +130,8 @@ Usage:
   dssonectl patch keygen | build | inspect | lifecycle | send
   dssonectl verify-report -file <pack> -key <public key file> [-sig <base64 sig>] [-key-id <id>]
   dssonectl verify-audit  -dir <export dir> -key <public key file>
+  dssonectl upgrade plan | apply | rollback   (on-prem upgrade with pre-upgrade backup)
+  dssonectl support-bundle -consent [-server URL -token-file F | -offline]
   dssonectl detectors
   dssonectl version
 `)
