@@ -26,6 +26,12 @@ func TestOfflineBundleExportImportAndStaleness(t *testing.T) {
 	}
 	var svc *patchsvc.Service
 	f := newFixtureWithEnvOptions(t, func(env *storetest.Env, o *api.Options) {
+		// The deployment signing key is a singleton sealed under the KEK of
+		// whichever fixture made it first; this fixture's KEK is new, so
+		// the test mints its own key.
+		if _, err := env.AdminConn(t).Exec(context.Background(), `delete from patch_signing_key`); err != nil {
+			t.Fatal(err)
+		}
 		svc, err = patchsvc.New(env.DB, objects, o.Sealer, patchsvc.Options{})
 		if err != nil {
 			t.Fatal(err)
