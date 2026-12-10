@@ -28,8 +28,12 @@ func Test(ctx context.Context, dest Destination) (string, error) {
 		return serviceNowTest(ctx, dest)
 	case KindJiraCloud, KindJiraDC:
 		return jiraTest(ctx, dest)
+	case KindFreshservice:
+		return freshserviceTest(ctx, dest)
+	case KindZendesk:
+		return zendeskTest(ctx, dest)
 	}
-	return "", errors.New("ticketing: only ServiceNow and Jira destinations can be tested; a webhook test would file a ticket")
+	return "", errors.New("ticketing: only ServiceNow, Jira, Freshservice and Zendesk destinations can be tested; a webhook test would file a ticket")
 }
 
 func serviceNowTest(ctx context.Context, dest Destination) (string, error) {

@@ -255,6 +255,8 @@ var tenantScopedTables = []string{
 	"tenant_ldap_signin", "signin_events", "jit_grants", "org_units",
 	"tenant_quotas", "tenant_branding", "oauth_clients",
 	"stream_consumers", "stream_outbox",
+	// PRD Part D 20 (0580): EDR, hypervisor and Zabbix connections.
+	"tool_connections", "tool_assets", "edr_actions",
 }
 
 func pgCode(err error) string {

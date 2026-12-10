@@ -83,6 +83,12 @@ func NewSink(d Destination) (Sink, error) {
 		return newLogScaleSink(d)
 	case KindSentinel:
 		return newSentinelSink(d)
+	case KindElastic:
+		return newElasticSink(d)
+	case KindQRadar:
+		return newQRadarSink(d)
+	case KindWazuh:
+		return newWazuhSink(d)
 
 	default:
 		return nil, fmt.Errorf("siem: unknown destination kind %q", d.Kind)
@@ -111,7 +117,16 @@ func (d Destination) Filter(events []store.Event) []store.Event {
 // a customer's collector sounds cheaper and is worse: it goes half-open through
 // a firewall idle timeout and the next write succeeds into nothing. Reconnecting
 // every batch costs a handshake and makes a dead collector visible immediately.
-type syslogSink struct{ dest Destination }
+type syslogSink struct {
+	dest Destination
+	// frame renders one event as a complete frame, framing included. Nil is
+	// the CEF-over-RFC 5424 default with octet counting; QRadar (LEEF) and
+	// Wazuh (JSON) set their own.
+	frame func(host string, e store.Event) string
+	// useTLS is the transport for the kinds that carry it in their config
+	// (QRadar). syslog_tls always uses TLS and syslog_tcp never does.
+	useTLS bool
+}
 
 func (s *syslogSink) Send(ctx context.Context, host string, events []store.Event) error {
 	if len(events) == 0 {
@@ -128,6 +143,10 @@ func (s *syslogSink) Send(ctx context.Context, host string, events []store.Event
 
 	var buf bytes.Buffer
 	for _, e := range events {
+		if s.frame != nil {
+			buf.WriteString(s.frame(host, e))
+			continue
+		}
 		frame := formatSyslog(host, FormatCEF(host, e), e.OccurredAt, Severity(e.RiskScore))
 		// Octet counting (RFC 6587 §3.4.1) rather than newline framing. A CEF
 		// extension value can contain an escaped newline, and a receiver
@@ -142,7 +161,7 @@ func (s *syslogSink) Send(ctx context.Context, host string, events []store.Event
 
 func (s *syslogSink) dial(ctx context.Context) (net.Conn, error) {
 	d := s.dest.Reach.Dialer(dialTimeout)
-	if s.dest.Kind == KindSyslogTCP {
+	if s.dest.Kind != KindSyslogTLS && !s.useTLS {
 		return d.DialContext(ctx, "tcp", s.dest.URL)
 	}
 

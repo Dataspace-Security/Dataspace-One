@@ -1,0 +1,116 @@
+# DSS One health for Zabbix 6.0+, pushed by DSS One with the Zabbix sender protocol.
+# Import (Data collection, Templates, Import), link it to a host, and give that host's
+# name to the Zabbix connection in DSS One (Settings, Connected tools). DSS One sends
+# to the server or proxy trapper port (10051) every few minutes; set {$DSSONE.SERVER}
+# to DSS One's address so no one else can write these items.
+zabbix_export:
+  version: '6.0'
+  groups:
+    - uuid: 63970556b0684ffb802f24769b010729
+      name: Templates/Applications
+  templates:
+    - uuid: 2398b04dbb6d473b8e7687db7760c771
+      template: 'DSS One by Zabbix trapper'
+      name: 'DSS One by Zabbix trapper'
+      groups:
+        - name: Templates/Applications
+      items:
+        - uuid: 720e34712b3440cc86425c59a6bbc2c9
+          name: 'DSS One: Devices enrolled'
+          type: TRAP
+          key: dssone.devices.total
+          value_type: UNSIGNED
+          description: 'Devices enrolled and not retired.'
+          allowed_hosts: '{$DSSONE.SERVER}'
+        - uuid: 63e4d6868829487ab6fe8e7dad19883c
+          name: 'DSS One: Devices checking in'
+          type: TRAP
+          key: dssone.devices.online
+          value_type: UNSIGNED
+          description: 'Devices that checked in within the last 30 minutes.'
+          allowed_hosts: '{$DSSONE.SERVER}'
+        - uuid: 356d6ff0e6304833b358e854e2b6b766
+          name: 'DSS One: Devices not checking in'
+          type: TRAP
+          key: dssone.devices.stale
+          value_type: UNSIGNED
+          description: 'Devices with no check-in for 30 minutes or more.'
+          allowed_hosts: '{$DSSONE.SERVER}'
+        - uuid: 1145913f045e4229b9bf78adff1fb8eb
+          name: 'DSS One: Open incidents'
+          type: TRAP
+          key: dssone.incidents.open
+          value_type: UNSIGNED
+          description: 'Incidents not resolved or closed.'
+          allowed_hosts: '{$DSSONE.SERVER}'
+        - uuid: c2c13fca97dd45e3b0a9b15076e3d56a
+          name: 'DSS One: Open critical incidents'
+          type: TRAP
+          key: dssone.incidents.critical
+          value_type: UNSIGNED
+          description: 'Open incidents of critical severity.'
+          allowed_hosts: '{$DSSONE.SERVER}'
+        - uuid: a06d83e335d44d0bab10f6b330c69f2f
+          name: 'DSS One: SIEM destinations failing'
+          type: TRAP
+          key: dssone.siem.failing
+          value_type: UNSIGNED
+          description: 'Enabled SIEM destinations whose last delivery failed.'
+          allowed_hosts: '{$DSSONE.SERVER}'
+        - uuid: d08ae6fb53e54945b245998af04efbde
+          name: 'DSS One: Ticketing destinations failing'
+          type: TRAP
+          key: dssone.ticketing.failing
+          value_type: UNSIGNED
+          description: 'Enabled ticketing destinations whose status read failed.'
+          allowed_hosts: '{$DSSONE.SERVER}'
+        - uuid: c1b15db822a2427098ac0ef7293c25f3
+          name: 'DSS One: Connected tools failing'
+          type: TRAP
+          key: dssone.integrations.failing
+          value_type: UNSIGNED
+          description: 'Enabled EDR, hypervisor and monitoring connections whose last read failed.'
+          allowed_hosts: '{$DSSONE.SERVER}'
+        - uuid: 8a3537c6550a430eab27e912c86e8224
+          name: 'DSS One: Devices an EDR rates high risk'
+          type: TRAP
+          key: dssone.edr.high_risk_devices
+          value_type: UNSIGNED
+          description: 'Devices a connected EDR rates high or critical risk.'
+          allowed_hosts: '{$DSSONE.SERVER}'
+        - uuid: 5444763aef504cdba8740fc27f9bc340
+          name: 'DSS One: Ping'
+          type: TRAP
+          key: dssone.ping
+          value_type: UNSIGNED
+          description: '1 on every push or poll; a gap means DSS One stopped reporting.'
+          allowed_hosts: '{$DSSONE.SERVER}'
+      macros:
+        - macro: '{$DSSONE.SERVER}'
+          value: ''
+          description: 'The address of the DSS One server allowed to send values (empty allows any).'
+  triggers:
+    - uuid: cbfd9c2fbd4a45429acfee7958efd5a3
+      expression: 'last(/DSS One by Zabbix trapper/dssone.integrations.failing)>0'
+      name: 'DSS One: a connected tool is failing'
+      priority: WARNING
+    - uuid: 2283ecaa4fc7474b9d3e7d1bae947ddd
+      expression: 'last(/DSS One by Zabbix trapper/dssone.siem.failing)>0'
+      name: 'DSS One: a SIEM destination is failing'
+      priority: HIGH
+    - uuid: 7c804cf912064c89aa33ee079bcd8242
+      expression: 'last(/DSS One by Zabbix trapper/dssone.ticketing.failing)>0'
+      name: 'DSS One: a ticketing destination is failing'
+      priority: WARNING
+    - uuid: 676380b405214b869732fd94c48c121e
+      expression: 'last(/DSS One by Zabbix trapper/dssone.incidents.critical)>0'
+      name: 'DSS One: open critical incidents'
+      priority: HIGH
+    - uuid: a99a04aa3cbb4ef294b2165a10339260
+      expression: 'last(/DSS One by Zabbix trapper/dssone.edr.high_risk_devices)>0'
+      name: 'DSS One: an EDR rates a device high risk'
+      priority: AVERAGE
+    - uuid: 320edb99330c4b1cb1f0018a9c04e7ee
+      expression: 'nodata(/DSS One by Zabbix trapper/dssone.ping,20m)=1'
+      name: 'DSS One: no health data for 20 minutes'
+      priority: AVERAGE

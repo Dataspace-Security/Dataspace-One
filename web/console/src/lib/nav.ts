@@ -455,7 +455,7 @@ export const SECTIONS: readonly NavSection[] = [
         requires: { product: "dlp", feature: "siem" },
         locked: "Available on Team",
         group: "Integrations",
-        hint: "Send events to Splunk, Sentinel or syslog.",
+        hint: "Send events to Splunk, Sentinel, Elastic, QRadar, Wazuh or syslog.",
       },
       {
         to: "/settings/mdm",
@@ -562,7 +562,7 @@ export const SECTIONS: readonly NavSection[] = [
         requires: { product: "dlp", feature: "ticketing" },
         locked: "Available on Team",
         group: "Integrations",
-        hint: "ServiceNow, Jira, or a webhook: a ticket for every new incident.",
+        hint: "ServiceNow, Jira, Freshservice, Zendesk, or a webhook: a ticket for every new incident.",
       },
       {
         // Settings › Integrations, not a sidebar entry: every step uses a
@@ -584,6 +584,15 @@ export const SECTIONS: readonly NavSection[] = [
         roles: ["owner", "admin", "analyst"],
         group: "Integrations",
         hint: "On a schedule or an event: conditions, then actions with a risk level R0-R4.",
+      },
+      {
+        // PRD Part D 20: EDR, virtualization and monitoring connections,
+        // and every integration's health on one page.
+        to: "/integrations/tools",
+        label: "Connected tools",
+        icon: Workflow,
+        group: "Integrations",
+        hint: "Defender, CrowdStrike, SentinelOne, vCenter, Proxmox, Hyper-V, Zabbix; every integration's health.",
       },
       {
         // The bell's inbox; its preferences (each person's own, so every
