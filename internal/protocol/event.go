@@ -693,6 +693,14 @@ type Finding struct {
 	// user-applied classification floor (a .dlplabel sidecar), not from
 	// Matches or Datasets alone.
 	UserApplied bool `json:"user_applied,omitempty"`
+	// Owner is the file's owner as the operating system records it
+	// (DOMAIN\name on Windows, the login name elsewhere), for the orphaned
+	// data check (PRD Part H). Empty when the device cannot tell.
+	Owner string `json:"owner,omitempty"`
+	// SHA256 is the lower-case hex SHA-256 of the bytes the scanner read --
+	// the whole file unless Truncated -- for duplicate detection. A digest
+	// of the content, never the content; empty from older agents.
+	SHA256 string `json:"sha256,omitempty"`
 }
 
 // DatasetHit is an exact-match result carried on a finding or an event.

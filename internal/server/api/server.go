@@ -50,6 +50,7 @@ import (
 
 	"github.com/dataspace-security/dssone/internal/server/connectors"
 	"github.com/dataspace-security/dssone/internal/server/infrapatch"
+	"github.com/dataspace-security/dssone/internal/server/insights"
 	"github.com/dataspace-security/dssone/internal/server/oidc"
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
 	"github.com/dataspace-security/dssone/internal/server/people"
@@ -147,6 +148,8 @@ type Server struct {
 	automation *automation.Service
 	// workflows is the automation workflow engine (PRD 18, workflows.go).
 	workflows *automation.Workflows
+	// insights is the intelligence plane's analytics (PRD Part H, insights.go).
+	insights *insights.Service
 	// tamper is tamper protection and the uninstall codes (tamper.go). Nil on
 	// a deployment with no key encryption key; its Ready is nil-safe.
 	tamper *tamper.Service
@@ -469,6 +472,10 @@ type Options struct {
 	// so the same instance runs the loop and receives events; nil builds one
 	// here (tests) whose loop nobody runs.
 	Workflows *automation.Workflows
+	// Insights is the intelligence plane's analytics (PRD Part H). main
+	// builds it so the same instance runs the hourly pass; nil builds one
+	// here (tests) whose pass nobody runs.
+	Insights *insights.Service
 	// Patch is the Postgres-backed patch control plane. Nil when no patch
 	// repository directory is configured; the patch role is then structurally
 	// absent and the api role answers 503 on the /api/v1/patch routes.
@@ -673,6 +680,7 @@ func New(db *store.DB, opt Options) *Server {
 	}
 	s.setupWorkflows(opt.Workflows)
 	s.connectApprovalsToWorkflows()
+	s.setupInsights(opt.Insights)
 	s.reports = opt.Reports
 	if s.reports == nil {
 		ropt := reports.Options{Mail: opt.Mailer, ConsoleURL: opt.ConsoleURL, Log: log, Metrics: opt.Metrics}
@@ -738,6 +746,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/auth/otp/verify", s.handleVerifyOTP)
 	s.localAuthRoutes()
 	s.platformGapRoutes()
+	s.insightsRoutes()
 	// Self-serve workspace sign-up; each answers 404 unless Options.SelfServeSignup.
 	s.mux.HandleFunc("GET /api/v1/signup/availability", s.handleSignupAvailability)
 	s.mux.HandleFunc("POST /api/v1/signup", s.handleSignup)
