@@ -1369,7 +1369,9 @@ function Avatar({ row }: { row: MemberRow }) {
         "inline-flex size-8 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
         row.disabled
           ? "bg-muted text-foreground-secondary"
-          : "bg-[color-mix(in_srgb,var(--primary)_13%,var(--card))] text-primary",
+          : // --link, not --primary: the brand teal is 3.9:1 as text on
+            // its own 13 % tint; --link is the text-safe depth of it.
+            "bg-[color-mix(in_srgb,var(--primary)_13%,var(--card))] text-link",
       )}
     >
       {initialsOf(row.email, row.display_name)}

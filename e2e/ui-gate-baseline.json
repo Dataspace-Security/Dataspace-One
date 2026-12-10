@@ -1,0 +1,183 @@
+{
+  "note": "Style-count debt the UI gate tolerates per page (see MAX_BUTTON_STYLES in ui-gate.mjs). Lower these; never raise them without a reason in the commit.",
+  "caps": {
+    "buttons": 6,
+    "chips": 9
+  },
+  "styles": {
+    "dark /": {
+      "buttons": 9
+    },
+    "dark /audit": {
+      "buttons": 11
+    },
+    "dark /compliance": {
+      "buttons": 11
+    },
+    "dark /data-flow": {
+      "buttons": 16
+    },
+    "dark /data-types": {
+      "buttons": 11
+    },
+    "dark /destinations": {
+      "buttons": 7
+    },
+    "dark /developers": {
+      "buttons": 7
+    },
+    "dark /device-control": {
+      "buttons": 13
+    },
+    "dark /devices": {
+      "buttons": 10
+    },
+    "dark /events": {
+      "buttons": 7
+    },
+    "dark /incidents": {
+      "buttons": 9
+    },
+    "dark /inventory": {
+      "buttons": 7
+    },
+    "dark /members": {
+      "buttons": 14
+    },
+    "dark /notifications/settings": {
+      "buttons": 7
+    },
+    "dark /patches/needed": {
+      "buttons": 8
+    },
+    "dark /policies": {
+      "buttons": 17
+    },
+    "dark /report-packs": {
+      "buttons": 14
+    },
+    "dark /requests": {
+      "buttons": 8
+    },
+    "dark /rollout": {
+      "buttons": 10
+    },
+    "dark /scripts": {
+      "buttons": 10
+    },
+    "dark /settings": {
+      "buttons": 7
+    },
+    "dark /settings/employee-notice": {
+      "buttons": 8
+    },
+    "dark /settings/retention": {
+      "buttons": 7
+    },
+    "dark /settings/security": {
+      "buttons": 9
+    },
+    "dark /settings/sign-in": {
+      "buttons": 11
+    },
+    "dark /settings/sign-ins": {
+      "buttons": 7
+    },
+    "dark /software": {
+      "buttons": 7
+    },
+    "dark /ticketing": {
+      "buttons": 7
+    },
+    "dark /welcome": {
+      "buttons": 9
+    },
+    "light /": {
+      "buttons": 9
+    },
+    "light /audit": {
+      "buttons": 11
+    },
+    "light /compliance": {
+      "buttons": 11
+    },
+    "light /data-flow": {
+      "buttons": 16
+    },
+    "light /data-types": {
+      "buttons": 11
+    },
+    "light /destinations": {
+      "buttons": 7
+    },
+    "light /developers": {
+      "buttons": 7
+    },
+    "light /device-control": {
+      "buttons": 13
+    },
+    "light /devices": {
+      "buttons": 10
+    },
+    "light /events": {
+      "buttons": 7
+    },
+    "light /incidents": {
+      "buttons": 9
+    },
+    "light /inventory": {
+      "buttons": 7
+    },
+    "light /members": {
+      "buttons": 14
+    },
+    "light /notifications/settings": {
+      "buttons": 7
+    },
+    "light /patches/needed": {
+      "buttons": 8
+    },
+    "light /policies": {
+      "buttons": 17
+    },
+    "light /report-packs": {
+      "buttons": 14
+    },
+    "light /requests": {
+      "buttons": 8
+    },
+    "light /rollout": {
+      "buttons": 10
+    },
+    "light /scripts": {
+      "buttons": 10
+    },
+    "light /settings": {
+      "buttons": 7
+    },
+    "light /settings/employee-notice": {
+      "buttons": 8
+    },
+    "light /settings/retention": {
+      "buttons": 7
+    },
+    "light /settings/security": {
+      "buttons": 9
+    },
+    "light /settings/sign-in": {
+      "buttons": 11
+    },
+    "light /settings/sign-ins": {
+      "buttons": 7
+    },
+    "light /software": {
+      "buttons": 7
+    },
+    "light /ticketing": {
+      "buttons": 7
+    },
+    "light /welcome": {
+      "buttons": 9
+    }
+  }
+}

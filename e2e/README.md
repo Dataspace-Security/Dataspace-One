@@ -44,10 +44,21 @@ that a button on a page writes a row the next page can read back.
    development sign-in path that makes the console's *Access token* tab appear.
    No `DLP_CA_KEK`, no SMTP, no licence: the configuration a first local run
    lands in. Waits for `/readyz`.
-5. **Smoke.** `node e2e/smoke.mjs` signs in through the Access token tab, visits
-   every route in `web/console/src/lib/nav.ts` plus `/my-activity` in light and
-   dark, then runs the three flows below. The server is stopped when it exits,
-   and the script's exit code is the run's.
+5. **Smoke.** `node e2e/smoke.mjs` signs in through the Access token tab (and
+   expects the once-per-session `/welcome` offer the seeded, unfinished
+   workspace gets), visits every route in `web/console/src/lib/nav.ts` plus
+   `/my-activity` in light and dark, then runs the three flows below.
+6. **UI gate.** `node e2e/ui-gate.mjs` loads every route twice (at 1440 px and
+   at 375 px) and measures each load in both themes: horizontal overflow at
+   375/1024/1568, contrast, browser-default faces and greys, and style counts,
+   plus the overlay panels. Button and chip style counts over the caps are
+   held to `e2e/ui-gate-baseline.json` (a ratchet: a page may not draw more
+   styles than recorded; `E2E_UI_GATE_WRITE_BASELINE=1` rewrites it). A step
+   that has not finished in 90 s of its own time (pacing excluded) fails
+   naming the page and the tab is replaced; three in a row, or the whole gate
+   passing `E2E_UI_GATE_BUDGET_MIN` (25) minutes, stops it with a message
+   rather than leaving CI to cancel it. The server is stopped when both have
+   run; the run fails if either did.
 
 Everything the run produced is under `e2e/out/` (gitignored):
 
@@ -95,15 +106,18 @@ routes and `E2E_SKIP_FLOWS=1` leaves the flows out. Both are read by
 
 Each one drives the page the way a person would and then checks the backend.
 
-1. **Resolve an incident with a note** (`/incidents`): opens the top open
-   incident, adds a note through the panel, resolves it as a true positive,
-   then confirms through `GET /api/v1/incidents` and `.../notes`.
+1. **Resolve an incident with a note** (`/incidents` then `/incidents/:id`):
+   opens the top new incident from the queue onto its own page, adds a note in
+   the box under the timeline, resolves it as a true positive in the Resolve
+   dialog, then confirms through `GET /api/v1/incidents` and `.../notes`.
 2. **Retire a device with a reason** (`/devices` then `/audit`): retires the
-   device the seed set aside (`retire_device` in `seed.json`), typing the reason
-   into the inline confirmation, confirms `RetiredAt` and the reason through the
-   API, then finds the `device.retire` row carrying that reason and the actor's
-   email on the Audit log page.
-3. **Create then disable a service account** (`/settings`): creates an analyst
+   device the seed set aside (`retire_device` in `seed.json`) from its row
+   menu, typing the reason into the inline confirmation, finds it marked
+   retired (searched by name: a retired machine sorts past the first page),
+   confirms `RetiredAt` and the reason through the API, then finds the
+   "Retired a device" row carrying that reason and the actor's email on the
+   Audit log page.
+3. **Create then disable a service account** (`/developers`): creates an analyst
    service account with a unique identifier, sees it listed active, disables
    it, sees it listed disabled, and confirms both states through the API.
 

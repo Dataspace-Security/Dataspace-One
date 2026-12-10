@@ -4260,12 +4260,20 @@ tr[aria-selected="true"] td {
   font-weight: 600;
 }
 .ck-i.cur .onboarding-step-title {
-  color: var(--primary);
+  /* --link, not --primary: the brand teal is a fill colour and reads at
+     4.1:1 as 13.5 px text on the current row's tint; --link is the same hue
+     at a text-safe depth in both themes. */
+  color: var(--link);
 }
 .onboarding-step-sub {
   font-size: 12.5px;
   color: var(--text-muted);
   white-space: normal;
+}
+/* On the current row's tint the muted ink reads at 4.4:1; the secondary ink
+   keeps the line quiet and over 4.5:1. */
+.ck-i.cur .onboarding-step-sub {
+  color: var(--text-secondary);
 }
 .ck-right {
   grid-area: action;
@@ -9356,11 +9364,14 @@ li[data-done="true"] > .get-started-n {
   color: transparent;
 }
 :root[data-theme="dark"] .grad-text {
-  /* background-image, not the shorthand: the shorthand would reset background-clip and paint a solid block */
+  /* background-image, not the shorthand: the shorthand would reset background-clip and paint a solid block.
+     --ramp-3, not --ramp-2: the dark theme swaps the ramp, so its light
+     indigo (#a9b4ff) is --ramp-3 there; --ramp-2 is the deep #4338ca, which
+     read at 2.3:1 in the middle of the headline on the dark card. */
   background-image: linear-gradient(
     90deg,
     var(--link),
-    var(--ramp-2),
+    var(--ramp-3),
     var(--tone-success-fg)
   );
 }
@@ -9370,7 +9381,7 @@ li[data-done="true"] > .get-started-n {
     background-image: linear-gradient(
       90deg,
       var(--link),
-      var(--ramp-2),
+      var(--ramp-3),
       var(--tone-success-fg)
     );
   }

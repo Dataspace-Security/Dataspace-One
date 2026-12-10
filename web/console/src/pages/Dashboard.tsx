@@ -2857,8 +2857,10 @@ function GetStarted({
               style={{
                 width: 18,
                 textAlign: "center",
+                // The tick is drawn as text, so it takes the success tone's
+                // text ink; the dot colour is 3.2:1 on the card.
                 color: x.done
-                  ? "var(--tone-success-dot)"
+                  ? "var(--tone-success-fg)"
                   : "var(--muted-foreground)",
               }}
             >
