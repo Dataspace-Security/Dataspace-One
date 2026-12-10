@@ -336,12 +336,41 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
 
+  # The migration approval gate (PRD 31). Summarises every migration this
+  # deploy adds -- each file's own explanation, and the statements worth a
+  # second look -- as the job summary, and refuses a deploy that edits an
+  # existing migration. Its `changed` output picks the environment below.
+  migration-gate:
+    name: Migration diff
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      changed: ${{ steps.diff.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Summarise schema changes since the last deployed commit
+        id: diff
+        run: scripts/migration-diff.sh "${{ github.event.before || 'HEAD~1' }}" "${{ github.sha }}"
+
+  # Two-person deploy approval (PRD 26). The deploy job runs in a protected
+  # environment: `production` for a deploy that does not touch the schema,
+  # `production-migrations` for one that does, so a schema change can require
+  # a different (DBA) reviewer. Both are configured under Settings >
+  # Environments with Required reviewers and "Prevent self-review" -- see
+  # docs/runbooks/release-approval.md. GitHub holds the job until a reviewer
+  # other than the person who pushed approves, after reading the migration
+  # summary on this run.
   deploy:
     name: Deploy to Temps
-    needs: image
+    needs: [image, migration-gate]
     if: vars.ENABLE_TEMPS_DEPLOY == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment:
+      name: ${{ needs.migration-gate.outputs.changed == 'true' && 'production-migrations' || 'production' }}
+      url: ${{ vars.DSSONE_BASE_URL || 'https://one.dataspacesecurity.com' }}
     steps:
       - name: Run deploy/temps/deploy.sh on the control plane
         env:

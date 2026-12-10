@@ -227,7 +227,7 @@ func upgradeApply(args []string, w io.Writer) error {
 	backupCmd := fs.String("backup-cmd", envOr("DSSONE_BACKUP_CMD", "dssone-server -backup"),
 		"command that takes the pre-upgrade backup with the server's own backup and prints `backup created: <id>`")
 	existingBackup := fs.String("existing-backup", "", "use a backup already taken (its id) instead of taking one")
-	composeFile := fs.String("compose-file", "", "after migrating, `docker compose -f <file> up -d` with DSSONE_VERSION=-to-version")
+	composeFile := fs.String("compose-file", "", "after migrating, `docker compose -f <file> up -d` with TAG=-to-version")
 	fromVersion := fs.String("from-version", "", "the image tag running now, recorded so rollback can start it again")
 	toVersion := fs.String("to-version", version, "the image tag to start")
 	if err := fs.Parse(args); err != nil {
@@ -299,7 +299,7 @@ func upgradeApply(args []string, w io.Writer) error {
 	if *composeFile != "" {
 		line := fmt.Sprintf("docker compose -f %s up -d", shellQuote(*composeFile))
 		fmt.Fprintf(w, "starting %s: %s\n", *toVersion, line)
-		if err := runShell(ctx, line, []string{"DSSONE_VERSION=" + *toVersion}, w); err != nil {
+		if err := runShell(ctx, line, []string{"TAG=" + *toVersion}, w); err != nil {
 			rec.State, rec.Error = "failed", "compose up: "+err.Error()
 			_ = writeRecord(u.stateDir, rec)
 			return fmt.Errorf("the database is migrated but the new image did not start: %w", err)
@@ -323,7 +323,7 @@ func rollbackRunbook(rec upgradeRecord) []string {
 		"2. Recreate the database empty (roles are cluster-wide and stay): " +
 			"psql \"$DLP_ADMIN_DATABASE_URL\" -c 'drop database dlp' -c 'create database dlp owner dlp_migrate'",
 		"3. Restore the pre-upgrade backup with the server's own verified restore: dssone-server -backup-restore " + backup,
-		"4. Start the previous release: DSSONE_VERSION=" + orDefault(rec.FromVersion, "<previous tag>") + " " + compose + " up -d",
+		"4. Start the previous release: TAG=" + orDefault(rec.FromVersion, "<previous tag>") + " " + compose + " up -d",
 		"5. Check: dssonectl upgrade plan shows the database at " + orDefault(rec.FromMigration, "the previous migration") + " and /readyz answers.",
 	}
 }
@@ -406,7 +406,7 @@ func upgradeRollback(args []string, w io.Writer) error {
 		steps = append(steps, struct {
 			what, line string
 			env        []string
-		}{"start previous", compose + " up -d", []string{"DSSONE_VERSION=" + rec.FromVersion}})
+		}{"start previous", compose + " up -d", []string{"TAG=" + rec.FromVersion}})
 	}
 	for _, s := range steps {
 		if s.line == "" {

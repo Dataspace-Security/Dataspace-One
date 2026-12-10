@@ -1,0 +1,12 @@
+# Small: up to 1,000 endpoints (docs/deploy/SIZING.md). One combined pod;
+# PostgreSQL 2 vCPU / 4 GB / 100 GB SSD. The appliance (deploy/appliance) is
+# the same shape on a single VM.
+mode: combined
+api:
+  replicas: 1
+  resources:
+    requests: {cpu: 500m, memory: 512Mi}
+    limits: {memory: 1Gi}
+  autoscaling: {enabled: false}
+objectStore:
+  persistence: {enabled: true, size: 20Gi, accessMode: ReadWriteOnce}

@@ -1,0 +1,88 @@
+{{- /*
+The console and API with the background workers: role api in split mode,
+role combined (everything, agent listener included) in combined mode.
+*/ -}}
+{{- $combined := eq .Values.mode "combined" -}}
+{{- $component := ternary "combined" "api" $combined -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "dssone.fullname" . }}-{{ $component }}
+  labels:
+    {{- include "dssone.labels" . | nindent 4 }}
+    app.kubernetes.io/component: {{ $component }}
+spec:
+  {{- if not .Values.api.autoscaling.enabled }}
+  replicas: {{ .Values.api.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate: {maxUnavailable: 0, maxSurge: 1}
+  selector:
+    matchLabels:
+      {{- include "dssone.selector" (dict "root" . "component" $component) | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "dssone.selector" (dict "root" . "component" $component) | nindent 8 }}
+      annotations:
+        {{- if .Values.metrics.enabled }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ .Values.metrics.port | quote }}
+        {{- end }}
+    spec:
+      {{- include "dssone.podDefaults" . | nindent 6 }}
+      {{- with .Values.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: server
+          image: {{ include "dssone.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - "-role={{ ternary "combined" "api" $combined }}"
+            - "-console-dir={{ .Values.consoleDir }}"
+            {{- with .Values.agentDistDir }}
+            - "-agent-dist-dir={{ . }}"
+            {{- end }}
+            {{- include "dssone.commonArgs" . | nindent 12 }}
+            {{- if and $combined .Values.agentURL }}
+            {{- include "dssone.agentArgs" . | nindent 12 }}
+            {{- end }}
+          {{- include "dssone.env" . | nindent 10 }}
+          ports:
+            - {name: http, containerPort: 8080}
+            {{- if .Values.metrics.enabled }}
+            - {name: metrics, containerPort: {{ .Values.metrics.port }}}
+            {{- end }}
+            {{- if and $combined .Values.agentURL }}
+            - {name: agent, containerPort: 8443}
+            {{- end }}
+          {{- include "dssone.probes" . | nindent 10 }}
+          resources:
+            {{- toYaml .Values.api.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            {{- if .Values.objectStore.persistence.enabled }}
+            - {name: objects, mountPath: /var/lib/dssone/objects}
+            {{- end }}
+            {{- if and $combined .Values.agentURL }}
+            - {name: agent-tls, mountPath: /run/agent-tls, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if .Values.objectStore.persistence.enabled }}
+        - name: objects
+          persistentVolumeClaim:
+            claimName: {{ include "dssone.fullname" . }}-objects
+        {{- end }}
+        {{- if and $combined .Values.agentURL }}
+        - name: agent-tls
+          secret:
+            secretName: {{ required "agentTLSSecret is required when agentURL is set" .Values.agentTLSSecret }}
+        {{- end }}

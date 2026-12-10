@@ -1,0 +1,51 @@
+{{- if .Values.serviceAccount.create }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "dssone.serviceAccountName" . }}
+  labels:
+    {{- include "dssone.labels" . | nindent 4 }}
+  {{- with .Values.serviceAccount.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+# The server never calls the Kubernetes API.
+automountServiceAccountToken: false
+{{- end }}
+{{- if .Values.objectStore.persistence.enabled }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "dssone.fullname" . }}-objects
+  labels:
+    {{- include "dssone.labels" . | nindent 4 }}
+  annotations:
+    # Evidence and reports outlive a chart uninstall.
+    "helm.sh/resource-policy": keep
+spec:
+  accessModes: [{{ .Values.objectStore.persistence.accessMode }}]
+  {{- with .Values.objectStore.persistence.storageClass }}
+  storageClassName: {{ . }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.objectStore.persistence.size }}
+{{- end }}
+{{- if and .Values.metrics.enabled .Values.metrics.serviceMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "dssone.fullname" . }}
+  labels:
+    {{- include "dssone.labels" . | nindent 4 }}
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: metrics
+  endpoints:
+    - port: metrics
+      interval: {{ .Values.metrics.serviceMonitor.interval }}
+{{- end }}

@@ -1,0 +1,52 @@
+{{- /* HorizontalPodAutoscalers and PodDisruptionBudgets for each tier. */ -}}
+{{- $combined := eq .Values.mode "combined" -}}
+{{- $tiers := list (dict "name" (ternary "combined" "api" $combined) "cfg" .Values.api) -}}
+{{- if not $combined }}
+{{- $tiers = append $tiers (dict "name" "ingest" "cfg" .Values.ingest) -}}
+{{- end }}
+{{- range $tiers }}
+{{- if .cfg.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "dssone.fullname" $ }}-{{ .name }}
+  labels:
+    {{- include "dssone.labels" $ | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "dssone.fullname" $ }}-{{ .name }}
+  minReplicas: {{ .cfg.autoscaling.minReplicas }}
+  maxReplicas: {{ .cfg.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .cfg.autoscaling.targetCPUUtilizationPercentage }}
+  behavior:
+    # Scale up quickly for a morning check-in storm; down slowly, because an
+    # agent whose listener vanished backs off and reconnects later.
+    scaleUp:
+      stabilizationWindowSeconds: 30
+    scaleDown:
+      stabilizationWindowSeconds: 600
+{{- end }}
+{{- if or .cfg.autoscaling.enabled (gt (int .cfg.replicas) 1) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "dssone.fullname" $ }}-{{ .name }}
+  labels:
+    {{- include "dssone.labels" $ | nindent 4 }}
+spec:
+  minAvailable: {{ .cfg.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "dssone.selector" (dict "root" $ "component" .name) | nindent 6 }}
+{{- end }}
+{{- end }}
