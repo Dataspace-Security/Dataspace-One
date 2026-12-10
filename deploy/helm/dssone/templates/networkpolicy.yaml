@@ -1,0 +1,53 @@
+{{- /*
+Default-deny for the server pods, then exactly what they need:
+  in:  the console port from the ingress controller; the agent port from
+       anywhere (agents are on the customer's network; mTLS is the gate);
+       metrics from the monitoring namespace only (no authentication on it).
+  out: DNS, and either everything or networkPolicy.egressCIDRs (PostgreSQL,
+       SMTP, the customer's SIEM, ticketing, key manager, identity provider).
+*/ -}}
+{{- if .Values.networkPolicy.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "dssone.fullname" . }}
+  labels:
+    {{- include "dssone.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "dssone.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.ingressControllerNamespace }}
+      ports:
+        - {port: 8080, protocol: TCP}
+    {{- if .Values.agentURL }}
+    - ports:
+        - {port: 8443, protocol: TCP}
+    {{- end }}
+    {{- if .Values.metrics.enabled }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .Values.networkPolicy.monitoringNamespace }}
+      ports:
+        - {port: {{ .Values.metrics.port }}, protocol: TCP}
+    {{- end }}
+  egress:
+    - ports:
+        - {port: 53, protocol: UDP}
+        - {port: 53, protocol: TCP}
+    {{- if .Values.networkPolicy.egressCIDRs }}
+    - to:
+        {{- range .Values.networkPolicy.egressCIDRs }}
+        - ipBlock: {cidr: {{ . }}}
+        {{- end }}
+    {{- else }}
+    - {}
+    {{- end }}
+{{- end }}

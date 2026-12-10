@@ -39,6 +39,10 @@ type agentUpdateActive struct {
 type agentReleaseSummary struct {
 	Version   string   `json:"version"`
 	Platforms []string `json:"platforms"`
+	// Channel is the release's channel; Startable is false for a beta
+	// release while the workspace is on stable (PRD 31).
+	Channel   string `json:"channel"`
+	Startable bool   `json:"startable"`
 }
 
 type agentRingSummary struct {
@@ -54,8 +58,10 @@ type agentRingSummary struct {
 type agentUpdateStatusResponse struct {
 	// Configured is whether an update can be started here: the server has
 	// agent releases and a key to sign offers with.
-	Configured bool                  `json:"configured"`
-	Releases   []agentReleaseSummary `json:"releases"`
+	Configured bool `json:"configured"`
+	// Channel is the workspace's release channel, stable or beta.
+	Channel  string                `json:"channel"`
+	Releases []agentReleaseSummary `json:"releases"`
 	// GeneralVersion is the version the general ring is offered, or the one
 	// most of the fleet runs when no update has reached it.
 	GeneralVersion string                        `json:"general_version"`
@@ -85,8 +91,14 @@ func (s *Server) handleAgentUpdateStatus(w http.ResponseWriter, r *http.Request)
 			// The page is still worth showing without the release list.
 			s.log.Warn("could not read agent releases", "err", err)
 		}
+		channel, cerr := s.db.ReleaseChannel(ctx, tenantID)
+		if cerr != nil {
+			channel = agentupdate.ChannelStable
+		}
+		out.Channel = channel
 		for _, rel := range rels {
-			sum := agentReleaseSummary{Version: rel.Version, Platforms: make([]string, 0, len(rel.Files))}
+			sum := agentReleaseSummary{Version: rel.Version, Platforms: make([]string, 0, len(rel.Files)),
+				Channel: rel.Channel, Startable: rel.Channel != agentupdate.ChannelBeta || channel == agentupdate.ChannelBeta}
 			for name := range rel.Files {
 				sum.Platforms = append(sum.Platforms, name)
 			}
@@ -191,7 +203,8 @@ func (s *Server) agentUpdateError(w http.ResponseWriter, r *http.Request, err er
 		writeError(w, r, http.StatusBadRequest, err.Error())
 	case errors.Is(err, agentupdate.ErrDowngrade), errors.Is(err, agentupdate.ErrAlreadyEverywhere),
 		errors.Is(err, agentupdate.ErrNothingToRollBack), errors.Is(err, agentupdate.ErrNewerExists),
-		errors.Is(err, agentupdate.ErrUnhealthy), errors.Is(err, agentupdate.ErrFrozen):
+		errors.Is(err, agentupdate.ErrUnhealthy), errors.Is(err, agentupdate.ErrFrozen),
+		errors.Is(err, agentupdate.ErrBetaOnStable):
 		writeError(w, r, http.StatusConflict, strings.TrimPrefix(err.Error(), "agentupdate: "))
 	default:
 		s.fail(w, r, err)

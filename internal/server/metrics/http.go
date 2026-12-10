@@ -162,6 +162,23 @@ const (
 	// points somewhere else entirely.
 	KMSRequests = "dssone_kms_requests_total"
 	KMSDuration = "dssone_kms_request_duration_seconds"
+
+	// Outbound integration circuit breakers (internal/server/breaker): how many
+	// are not closed, per integration kind. Never per host -- the host is
+	// tenant configuration.
+	CircuitBreakersOpen = "dssone_circuit_breakers_open"
+
+	// Background job queue (internal/server/jobs): jobs per kind and state,
+	// and the age of the oldest job still waiting per kind. The age is the
+	// series to alert on: a deep queue that is draining is fine, a shallow one
+	// whose oldest job keeps getting older is not.
+	JobQueueDepth      = "dssone_job_queue_depth"
+	JobQueueOldest     = "dssone_job_queue_oldest_seconds"
+	JobsDeadLettered   = "dssone_jobs_dead_lettered_total"
+	PatchQueueDepth    = "dssone_patch_queue_depth"
+	PatchQueueOldest   = "dssone_patch_queue_oldest_seconds"
+	IdempotentReplays  = "dssone_idempotent_replays_total"
+	DeprecatedAPICalls = "dssone_deprecated_api_calls_total"
 )
 
 // statusRecorder captures the status code, which http.ResponseWriter does not

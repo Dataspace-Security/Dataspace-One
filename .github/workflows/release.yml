@@ -40,9 +40,46 @@ jobs:
     name: Gates
     uses: ./.github/workflows/ci.yml
 
+  # Two-person release approval (PRD 26, 31). The `release` environment is
+  # protected: Settings > Environments > release > Required reviewers, with
+  # "Prevent self-review" on, so the person who pushed the tag cannot also
+  # approve publishing it. Until reviewers are configured the environment
+  # gates nothing -- docs/runbooks/release-approval.md is the setup, and the
+  # job summary below says which state it ran in.
+  approve:
+    name: Release approval
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    environment: release
+    outputs:
+      channel: ${{ steps.channel.outputs.channel }}
+    steps:
+      - name: Channel and approval record
+        id: channel
+        env:
+          VERSION: ${{ github.event.inputs.version || github.ref_name }}
+        run: |
+          set -euo pipefail
+          # A pre-release version (v1.2.3-beta.1, -rc.1) ships on the beta
+          # channel: the GitHub release is marked pre-release, and the agent
+          # update catalogue offers it only to workspaces on beta
+          # (internal/server/agentupdate: readChannel).
+          case "$VERSION" in
+            *-*) channel=beta ;;
+            *) channel=stable ;;
+          esac
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Release approval"
+            echo "- version: \`$VERSION\` on the **$channel** channel"
+            echo "- triggered by: @${GITHUB_ACTOR} (${GITHUB_EVENT_NAME})"
+            echo "- approved through the protected \`release\` environment; reviewers are listed on this run's deployment record."
+          } >> "$GITHUB_STEP_SUMMARY"
+
   release:
     name: Build and attest
-    needs: verify
+    needs: [verify, approve]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -207,10 +244,15 @@ jobs:
           # --target pins the release to the commit we actually built, which
           # matters on a manual run where the tag does not exist yet and gh
           # would otherwise create it against the default branch.
+          prerelease=()
+          if [ "${{ needs.approve.outputs.channel }}" = beta ]; then
+            prerelease=(--prerelease)
+          fi
           gh release create "$VERSION" \
             --title "$VERSION" \
             --notes-file "$notes" \
             --target "$GITHUB_SHA" \
+            "${prerelease[@]}" \
             dist/*
 
   # ---------------------------------------------------------------------------

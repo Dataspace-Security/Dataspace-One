@@ -17,6 +17,56 @@ Format, which `internal/server/releases` parses:
 Agent releases are not listed here. They roll out per ring, a fleet is often on
 several versions at once, and the Software page already reports which.
 
+Release channels: an entry whose title starts with `[beta]` (after the kind)
+is on the beta channel and is shown only to workspaces on beta; everything
+else is stable. A workspace chooses its channel with `PUT
+/api/v1/release-channel` once the operator has offered beta to it. Agent
+builds follow the same rule: a pre-release version (`-beta`, `-rc`) or a
+`CHANNEL` file reading `beta` is offered only to beta workspaces.
+
+**API deprecations.** A deprecated route keeps answering until its sunset
+date and carries `Deprecation`, `Sunset` and `Link: rel="successor-version"`
+headers meanwhile; `GET /api/v1/deprecations` returns this list as JSON.
+
+| Route | Deprecated | Sunset | Use instead |
+|---|---|---|---|
+| `POST /api/v1/account/suspend` | 2026-12-10 | 2027-06-30 | `POST /api/v1/platform/tenants/{slug}/suspend` |
+| `POST /api/v1/account/unsuspend` | 2026-12-10 | 2027-06-30 | `POST /api/v1/platform/tenants/{slug}/unsuspend` |
+
+## 2026.12.2 — 2026-12-10
+
+### [feature] Retry API calls safely with an Idempotency-Key
+Send an `Idempotency-Key` header with any POST, PUT, PATCH or DELETE and a
+retry with the same key gets the first response back, marked
+`Idempotent-Replayed: true`, instead of doing the work twice. Keys last 24
+hours and are separate for each user and API key.
+Link: /developers | Open Developers
+
+### [feature] Support bundles, prepared only with the owner's consent
+An owner can prepare a diagnostic bundle for support under Settings: choose
+what goes in, agree to the statement, and download the zip. Secrets and email
+addresses are removed first, the consent and every download are in the audit
+log, and nothing is sent anywhere unless you send it.
+Link: /settings | Open Settings
+
+### [feature] Editions: DLP, Patch & Vulnerability, and Unified
+Billing lists the editions with their price per endpoint per month.
+Vulnerability management is now its own product, sold with patching as Patch
+& Vulnerability. Unified joins DLP to Patch & Vulnerability and adds risk that
+combines sensitive data with exploitable vulnerabilities; it appears when your
+account team turns it on.
+Link: /billing | Open Billing
+
+### [feature] [beta] Choose the beta channel for agent updates
+A workspace offered beta can move its agent updates and these notes to the
+beta channel and back again at any time.
+Link: /rollout | Open Rollout
+
+### [deprecation] Account suspension moves to the platform plane
+`POST /api/v1/account/suspend` and `/unsuspend` answer with Deprecation and
+Sunset headers and stop answering after 2027-06-30. Use
+`/api/v1/platform/tenants/{slug}/suspend` and `/unsuspend`.
+
 ## 2026.12.1 — 2026-12-02
 
 ### [feature] Create a workspace from your name and work email

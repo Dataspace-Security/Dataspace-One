@@ -1,0 +1,165 @@
+# DSS One control plane -- default values. These are the "small" size
+# (up to 1,000 endpoints); layer values-medium.yaml, values-large.yaml or
+# values-100k.yaml on top for bigger fleets. docs/deploy/SIZING.md explains
+# every number here by endpoint count.
+
+image:
+  # The control-plane image with the console baked in at /console and the
+  # agent binaries at /agent (deploy/temps/Dockerfile, built by CI).
+  repository: ghcr.io/dataspace-security/dataspace-dlp/dssone
+  # Empty: the chart's appVersion.
+  tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# combined runs console, agent listener, ingest and the background workers in
+# one Deployment -- the single-box shape, right for a small site. split runs
+# the console (role api, with the workers) and the agent listener (role
+# ingest) as two Deployments that scale independently.
+mode: combined
+
+# Single-tenant private deployment ("single") or the multi-tenant service
+# ("multi"). Single is what a customer installing this chart runs.
+tenancy: single
+
+# The console's public origin, e.g. https://dss.bank.example
+baseURL: "https://dss.example.com"
+# The agent listener's public address agents are given, e.g.
+# https://agents.dss.bank.example:8443 (empty disables agent enrollment).
+agentURL: ""
+environment: production
+region: ""
+
+smtp:
+  host: ""
+  port: 587
+  from: ""
+
+# Secrets. The chart never takes secret values in values.yaml: it reads an
+# existing Secret whose keys are the server's own environment variable names,
+# so the same names work in compose, systemd and here:
+#   DLP_DATABASE_URL, DLP_SYSTEM_DATABASE_URL, DLP_MIGRATE_DATABASE_URL,
+#   DLP_CA_KEK, DLP_SMTP_USERNAME, DLP_SMTP_PASSWORD,
+#   DLP_PLATFORM_ADMIN_TOKEN, DLP_STATUS_ADMIN_TOKEN
+# and any optional DLP_* secret (DLP_KMS_*, DLP_OBJECTSTORE_S3_*). Create it
+# with kubectl create secret generic dssone-env --from-env-file=dssone.env,
+# or from your secret manager (External Secrets, Vault Agent, sealed-secrets).
+existingSecret: dssone-env
+# The migrate job reads DLP_MIGRATE_DATABASE_URL from this Secret (it may be
+# the same one). Kept separate so the long-running pods never mount the
+# schema-owning credential.
+migrateSecret: dssone-env
+# The agent listener's TLS certificate (a kubernetes.io/tls Secret) from a CA
+# the fleet trusts. Required when agentURL is set.
+agentTLSSecret: dssone-agent-tls
+
+# Non-secret settings passed as environment variables (DLP_* names).
+extraEnv: {}
+#   DLP_OBJECTSTORE_BACKEND: s3
+#   DLP_OBJECTSTORE_S3_BUCKET: dssone
+
+# The console's static build is baked into the image at /console.
+consoleDir: /console
+# The agent binaries the console offers for download and self-update, baked
+# into the image at /agent. Empty turns the download and update off.
+agentDistDir: /agent
+
+api:
+  replicas: 1
+  resources:
+    requests: {cpu: 500m, memory: 512Mi}
+    limits: {memory: 1Gi}
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+  pdb:
+    minAvailable: 1
+
+ingest:
+  replicas: 1
+  resources:
+    requests: {cpu: 500m, memory: 512Mi}
+    limits: {memory: 1Gi}
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 65
+  pdb:
+    minAvailable: 1
+  # The agent listener terminates mutual TLS itself, so it cannot sit behind
+  # an HTTP ingress: it is a LoadBalancer (or NodePort) Service on 8443.
+  service:
+    type: LoadBalancer
+    port: 8443
+    annotations: {}
+    loadBalancerSourceRanges: []
+
+migrations:
+  # Run `dssone-server -migrate` as a pre-install/pre-upgrade hook. Take a
+  # backup first: `dssonectl upgrade plan` and docs/runbooks/upgrade.md.
+  enabled: true
+  backoffLimit: 1
+  activeDeadlineSeconds: 3600
+
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}
+  host: dss.example.com
+  tls:
+    enabled: true
+    secretName: dssone-console-tls
+
+metrics:
+  # The metrics listener has no authentication; it is a ClusterIP port only
+  # the network policy's monitoring namespace may reach.
+  enabled: true
+  port: 9100
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+
+networkPolicy:
+  enabled: true
+  # Namespaces allowed to reach the console port (the ingress controller).
+  ingressControllerNamespace: ingress-nginx
+  # Namespace allowed to scrape metrics.
+  monitoringNamespace: monitoring
+  # CIDRs the pods may connect out to: PostgreSQL, SMTP, the customer's
+  # SIEM / ticketing / key manager / identity provider. Empty allows all
+  # egress (DNS is always allowed).
+  egressCIDRs: []
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile: {type: RuntimeDefault}
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities: {drop: [ALL]}
+
+# Writable scratch for the object store when no S3 store is configured.
+objectStore:
+  persistence:
+    enabled: true
+    size: 20Gi
+    storageClass: ""
+    # ReadWriteMany when api.replicas > 1 and no S3 store: every replica must
+    # see the same evidence files. Prefer S3 (extraEnv) for anything but small.
+    accessMode: ReadWriteOnce
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+topologySpreadConstraints: []

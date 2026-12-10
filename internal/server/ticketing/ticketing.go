@@ -27,6 +27,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/dataspace-security/dssone/internal/server/breaker"
 	"io"
 	"net/http"
 	"net/url"
@@ -156,10 +157,10 @@ func CreateTicket(ctx context.Context, dest Destination, ticket Ticket) error {
 
 	client := &http.Client{
 		Timeout: writeTimeout,
-		Transport: &http.Transport{
+		Transport: breaker.Default.Transport("ticketing", &http.Transport{
 			DialContext:       dest.Reach.DialContext(dialTimeout),
 			ForceAttemptHTTP2: true,
-		},
+		}),
 		// A redirect is a second URL the tenant did not configure and the
 		// guard would have to re-check; siem's webhook sink refuses one for
 		// the same reason.

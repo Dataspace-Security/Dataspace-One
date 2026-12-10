@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/dataspace-security/dssone/internal/server/breaker"
 	"io"
 	"net"
 	"net/http"
@@ -244,10 +245,13 @@ func newWebhookSink(d Destination) (Sink, error) {
 		dest: d,
 		client: &http.Client{
 			Timeout: writeTimeout,
-			Transport: &http.Transport{
+			// Behind the destination's circuit breaker: a SIEM that is down
+			// for an hour is noticed after a handful of failures and then
+			// refused fast, instead of every pass waiting out its timeout.
+			Transport: breaker.Default.Transport("siem", &http.Transport{
 				DialContext:       d.Reach.DialContext(dialTimeout),
 				ForceAttemptHTTP2: true,
-			},
+			}),
 			// A redirect is a second URL the tenant did not configure and the
 			// guard would have to re-check. Refusing is simpler and loses
 			// nothing: a SIEM endpoint does not move.

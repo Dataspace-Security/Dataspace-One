@@ -79,6 +79,7 @@ import {
   ringDeviceMap,
 } from "./rolloutGaps";
 import { AgentVersionCard } from "../components/AgentVersionCard";
+import { ReleaseChannelCard } from "../components/ReleaseChannelCard";
 import { RingAwaitingDevices } from "../components/RingAwaitingDevices";
 import {
   PROMOTE_BUNDLE_THROUGH_RINGS_HINT,
@@ -461,6 +462,8 @@ export function Rollout({
         isAdmin={isAdmin}
         onUnauthenticated={onUnauthenticated}
       />
+
+      <ReleaseChannelCard canEdit={isAdmin} />
 
       <HaltDialog
         row={dialog?.kind === "halt" ? dialog.row : undefined}

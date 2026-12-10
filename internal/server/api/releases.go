@@ -24,9 +24,17 @@ func (s *Server) handleListReleases(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	// A workspace on the stable channel does not see beta entries (PRD 31).
+	channel := releases.ChannelStable
+	if tenantID, err := tenancy.TenantID(r.Context()); err == nil {
+		if c, err := s.db.ReleaseChannel(r.Context(), tenantID); err == nil {
+			channel = c
+		}
+	}
 	writeJSON(w, r, http.StatusOK, map[string]any{
 		"current":  releases.Latest(),
-		"releases": entries,
+		"channel":  channel,
+		"releases": releases.ForChannel(entries, channel),
 	})
 }
 
