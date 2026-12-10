@@ -521,6 +521,9 @@ func New(opt Options) (*Agent, error) {
 			// Pre/post-install scripts carried in signed tickets run
 			// through the script runner (patchops.go).
 			Scripts: a.runPatchScript,
+			// The device's distribution region from the signed ops
+			// document: its relays and object store when the site has none.
+			Region: a.ops.Distribution,
 			// No Fatal: a rejected certificate is retried like any other
 			// failure on the next cycle. See rejectedRetry.
 		})

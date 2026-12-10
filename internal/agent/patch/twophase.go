@@ -96,6 +96,10 @@ type ManagerOptions struct {
 	// Relay and OnFetched configure the default downloader (feature 35).
 	Relay     *RelayClient
 	OnFetched func(path, sha string)
+	// Region returns the device's distribution region from the signed ops
+	// document (nil for none); its relays and object store are tried when
+	// the grant names no site relay or mirror.
+	Region    func() *protocol.DistributionSettings
 	Preflight func(ctx context.Context, size int64) string
 	// Metered reports whether the machine's connection is metered (a phone
 	// hotspot, a connection the user marked metered). A payload of
@@ -180,7 +184,7 @@ func NewManager(opt ManagerOptions) (*Manager, error) {
 	}
 	dl := opt.Downloader
 	if dl == nil {
-		dl = &Downloader{Source: opt.API, AllowHTTP: opt.AllowHTTP, Log: opt.Log, Relay: opt.Relay, OnFetched: opt.OnFetched,
+		dl = &Downloader{Source: opt.API, AllowHTTP: opt.AllowHTTP, Log: opt.Log, Relay: opt.Relay, OnFetched: opt.OnFetched, Region: opt.Region,
 			// The nearest source per site, remembered beside the staged
 			// patches (sources.go).
 			Sources: NewSourceMemory(filepath.Dir(store.Root))}

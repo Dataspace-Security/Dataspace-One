@@ -132,6 +132,33 @@ type OpsSettings struct {
 	// listening ports and connections on a device tagged server (for
 	// dependency mapping). Nil: nothing is collected or sent.
 	HostReport *HostReportSettings `json:"host_report,omitempty"`
+
+	// Distribution is this device's distribution region (PRD P2, regional
+	// distribution): the region's object storage endpoint and its relays
+	// and gateways. A device whose site has no relay or mirror of its own
+	// fetches from these before the central server. Nil when the workspace
+	// has no regions. Every byte fetched is still checked against the
+	// signed patch ticket, so these endpoints are a route, not an authority.
+	Distribution *DistributionSettings `json:"distribution,omitempty"`
+}
+
+// DistributionSettings is one device's region and its endpoints.
+type DistributionSettings struct {
+	Region string `json:"region"`
+	// ObjectStoreURL is an https base; objects are addressed as
+	// <base>/<sha256>, as a site distribution point is.
+	ObjectStoreURL string        `json:"object_store_url,omitempty"`
+	Relays         []RegionRelay `json:"relays,omitempty"`
+}
+
+// RegionRelay is a patch relay (or gateway) at a site in the device's
+// region. The agent checks its certificate names DeviceID, as for a site
+// relay.
+type RegionRelay struct {
+	DeviceID string `json:"device_id"`
+	Address  string `json:"address"`
+	Port     int    `json:"port"`
+	Gateway  bool   `json:"gateway,omitempty"`
 }
 
 // RelaySettings is one device's relay assignment.

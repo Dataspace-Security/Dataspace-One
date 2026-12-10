@@ -195,6 +195,12 @@ var tenantScopedTables = []string{
 	// The imported vulnerability catalogue and the findings an agent reported
 	// after matching versions it had read (0374).
 	"vuln_catalogue", "vuln_findings",
+	// PRD 7.17, 7.18, 14 and 36 (0610-0613): containers, Kubernetes,
+	// provider-managed updates, offline bundles and distribution regions.
+	"container_registries", "container_images", "container_policy", "container_remediations",
+	"k8s_clusters", "k8s_running_images", "k8s_maintenance_runs",
+	"cloud_managed_services", "cloud_maintenance_requests",
+	"airgap_imports", "distribution_regions", "distribution_region_sites",
 	// Read-only Intune or Jamf posture (0375).
 	"mdm_connection", "mdm_posture", "mdm_unmanaged", "discovered_assets", "dead_letter_events", "tenant_ring_sizes", "app_control_rules", "tenant_file_keys", "directory_sync_groups", "directory_sync_members", "discovery_sources", "label_vendor_map",
 	// A registry catalogue or a Kubernetes pod list (0379). Names only.
