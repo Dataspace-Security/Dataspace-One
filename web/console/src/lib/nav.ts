@@ -442,6 +442,14 @@ export const SECTIONS: readonly NavSection[] = [
         hint: "Read Intune or Jamf posture. Does not enrol, lock, or wipe.",
       },
       {
+        to: "/settings/containers",
+        label: "Containers and cloud",
+        icon: Box,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "Image findings, SBOMs, signatures, clusters, managed-service updates and offline bundles.",
+      },
+      {
         to: "/settings/images",
         label: "Container images",
         icon: Box,

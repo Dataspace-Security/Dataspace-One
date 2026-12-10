@@ -62,7 +62,7 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 - ~~7.6 Linux: no repository-driven upgrades or live patch; Snap and Flatpak are inventory only.~~ Closed (959ac5eb).
 - ~~7.12 and 7.13 Drivers and firmware: Windows only.~~ Closed (959ac5eb).
 - 7.10, 7.11, 7.14, 7.15, 7.16: DB, middleware, microcode, hypervisor and network-device patching are missing.
-- 7.17 and 7.18 Containers and cloud: read-only inventory with no remediation.
+- ~~7.17 and 7.18 Containers and cloud: read-only inventory with no remediation.~~ Closed (P2 branch, 14caeb9c..): see "Containers, Kubernetes, managed services, air-gap, regions, India" below.
 - ~~7.20 CIS baselines and drift: missing.~~ Closed (959ac5eb, ae4545f0).
 - ~~9.3 Risk ranking: does not use asset criticality, CVSS or EPSS.~~ Closed (42dada8a).
 - 10.3 and 10.4: no holiday calendars or blackouts; no pre/post install scripts.
@@ -76,7 +76,7 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 **Platform (Parts C, D, R, U)**
 - 11, 15: no dynamic device groups. ~~No business units, departments or locations as structure. No quotas.~~ (15 closed, see below)
 - 12 App control: Linux only and block-list only. No publisher trust, no allow-list mode, no local admin monitoring.
-- 13, 14 Servers and K8s: no dependency mapping, cluster-aware rolling, LB coordination, image vulnerabilities or SBOM.
+- 13, 14 Servers and K8s: ~~cluster-aware rolling, image vulnerabilities or SBOM~~ closed (see below). Still open: dependency mapping and load-balancer coordination.
 - 16 Identity: no LDAP/AD sign-in; no general JIT access; no login-history view.
 - ~~17 Approvals: two-person only. No multi-level, parallel, SLA, reminders or resubmission; no USB, driver or firmware approval types.~~ Closed: see below.
 - ~~18 Automation: no scheduled or conditional workflow builder; 3 tiers instead of R0–R4.~~ Closed: see below.
@@ -94,6 +94,7 @@ Checked against the code on `main` at 0784d214 (docs were not trusted). Built = 
 **Reliability and release (Parts E, F)**
 - 23, 24: no circuit breakers, Idempotency-Key, feature flags, job leases, priorities, per-tenant fairness, or queue-depth alerts for patch jobs.
 - 25, 28: PITR, replication and HA exist only as untested docs; no region failover.
+- P2 regional distribution: ~~agents not directed to their region's relays and object storage~~ closed (see below). Region failover (25, 28) is still open.
 - 26, 31: no two-person release approval, HSM, release channels or migration approval; DAST is unauthenticated and non-blocking; no pen test.
 - 21: ~~no minimum agent version enforced; no CPU priority; no metered-network or idle awareness;~~ (closed, see below) no macOS agent CI.
 
@@ -200,3 +201,18 @@ Agent reliability, Parts L / I / E and Rules 3 and 21 (2026-12-09; commits ec2be
   - OAuth 2.0 client credentials: register a client (scopes are the API-key scopes, Admin-level accounts held for a second person as for keys), `POST /api/v1/oauth/token` mints 1-60 minute tokens through the API keys' own bearer path; rotation with up to 24 h grace, revocation ends live tokens, everything audited.
   - Event streaming: an outbox filled by triggers for events, incident changes (status, severity, assignee) and audit entries, read by (transaction id, sequence) below the oldest running transaction so nothing committed is skipped; per-consumer cursors; pull over Server-Sent Events or JSON pages with acknowledgements, or signed HTTPS batch pushes with backoff; at-least-once (cursor moves only on ack or 2xx); `stream:read` scope; seven-day retention. No Kafka producer: no Kafka client is in go.mod.
   - Integration health: Settings › Integration health lists every connected integration (SIEM, ticketing, notification routes, webhooks, MDM and the read connectors, discovery sources, LDAP sign-in, event streams, scheduled reports) with its last success and last failure.
+- **Containers, Kubernetes, managed services, air-gap, regions, India (P2: 7.17, 7.18, 13/14, 36, regional distribution, 49)** (branch `worktree-agent-a2a68549977234ed6`: 14caeb9c, 1f93ee6f, 5c2ce54a and the console/docs commit). Migrations 0610-0613.
+  - Registries (7.17, 14): Docker Registry v2 / OCI distribution with Bearer token auth; GHCR, ACR and Harbor through the same API; ECR with the AWS key (GetAuthorizationToken signed with SigV4, `internal/server/awssig`). Image inventory per digest with tags, platform, created time and base-image annotation (`internal/server/containers`).
+  - Image vulnerabilities without running images: layers streamed for dpkg status (and distroless status.d), apk installed and rpm's sqlite database, whiteouts applied, every blob checked against its digest; packages matched by exact version against the imported catalogue, scored with the imported CVSS and KEV; per-image findings and summary. Berkeley DB / NDB rpm databases and zstd layers are noted, not read.
+  - SBOM: CycloneDX 1.5 JSON per image (deterministic serial); CycloneDX and SPDX 2.x JSON upload, matched like a scan.
+  - Signatures: cosign tag-scheme lookup; key-based ECDSA (P-256/P-384) verification of the simple-signing payload, which must name the image digest. Keyless (Fulcio/Rekor) is reported as found but not verified.
+  - Base-image advice: a newer tag of the same base (from the base-name annotation) or of the image itself with fewer findings, from scanned images only.
+  - Promotion control: a policy (signature required, severity threshold, KEV, unscanned images, exempt namespaces; audit or enforce) answered as a Kubernetes ValidatingAdmissionWebhook (`POST /api/admission/v1/{secret}`, AdmissionReview v1, Pods, workloads with pod templates and CronJobs).
+  - Container remediation: "rebuild needed" per repository and CVE opened when a running digest has the finding and closed only when a different digest without it is seen running; nothing patches a running container.
+  - Kubernetes (7.17, 14): cluster connector (API URL, service-account token, CA), read-only by default; version, nodes (linked to enrolled devices by machine id or host name), add-ons (CoreDNS, kube-proxy, CNI, CSI, ingress) with versions, running image digests; upgrade readiness (kubelet skew against the next minor, served group-versions against a deprecation table). Rolling node maintenance: cordon, drain through the Eviction API (PDBs honoured), wait for the agent's patching on the node, uncordon, Ready check, one node at a time; a second person approves; pause, resume, cancel; pauses itself on errors and timeouts; needs `cluster.maintain` and a connection saved with writes allowed.
+  - Provider-managed updates (7.18): RDS versions and pending maintenance, EKS versions, AKS versions and upgrade profiles, Azure SQL servers, Cloud SQL maintenance versions and scheduled maintenance, GKE versions, read with the discovery sources' credentials and shown on their own (never as endpoint packages). Apply now: RDS ApplyPendingMaintenanceAction and Cloud SQL reschedule-immediate only, after a second person with `cloud.maintenance.apply` approves.
+  - Air-gapped (36): signed offline bundle export/import -- monthly (vulnerability catalogue, KEV, CVSS/EPSS, the month's patch catalogue listing, optional agent update installed as an agent-dist release) and emergency KEV-only bundles (Q-09) -- with an expiry date; a console banner when the feed is stale (35 days, or the bundle expired); offline licence renewal (request file out, renewal file in, stored for restarts).
+  - Regional distribution: per-workspace regions with an object store and their sites; the signed ops document tells each device its region's store and relays, used when the grant names no site relay or mirror.
+  - India (49): `docs/compliance/INDIA_READINESS.md`; CERT-In report export on every incident (6-hour deadline shown); readiness checks for an Indian residency pin, 180-day log retention and in-India distribution.
+  - Console: Settings > Integrations > Containers and cloud (images, advice, rebuilds, clusters, provider updates), the stale-feed banner, and the CERT-In report button on incidents.
+  - Left out: keyless cosign verification (needs Fulcio roots and Rekor), Berkeley DB rpm databases, language-ecosystem packages inside images (only via SBOM upload), Azure SQL/AKS/EKS/GKE apply-now (started in the provider's console), automatic container rebuilds (the product tracks, CI rebuilds), version-range matching (the catalogue is exact versions, as on endpoints), and console forms for registry, cluster, policy and region editing (the API is complete; the page reads).
