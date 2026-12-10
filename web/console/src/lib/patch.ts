@@ -224,6 +224,51 @@ export function downloadPercent(
 }
 
 /**
+ * A device's download of a deployment's package before approval, in words:
+ * "Downloaded — waiting for approval" once the payload is on the device and
+ * matches the signed hash. Nothing installs until the deployment is approved.
+ */
+export function prestageStateLabel(
+  state: string,
+  sent: boolean,
+  done = 0,
+  total = 0,
+): string {
+  switch (state) {
+    case "pending":
+      return sent ? "Download starting" : "Waiting for the device";
+    case "downloading": {
+      const pct = downloadPercent(done, total);
+      return pct === undefined ? "Downloading" : `Downloading ${pct}%`;
+    }
+    case "downloaded":
+      return "Downloaded — waiting for approval";
+    case "failed":
+      return "Download failed";
+    case "converted":
+      return "Approved — installing from the download";
+    case "discarded":
+      return "Discarded";
+    default:
+      return state ? state.replace(/_/g, " ") : "Unknown";
+  }
+}
+
+export function prestageStateTone(state: string): PatchTone {
+  switch (state) {
+    case "downloaded":
+    case "converted":
+      return "good";
+    case "failed":
+      return "critical";
+    case "discarded":
+      return "warning";
+    default:
+      return "info";
+  }
+}
+
+/**
  * The deadline cell: "No deadline", "in 3d", or "overdue by 2h".
  * `overdue` comes from the server (deadline passed and not installed); the
  * clock here only words how far.

@@ -629,10 +629,26 @@ func (m *Manager) fetchOne(ctx context.Context, it *Staged) {
 		return
 	}
 	name := it.Name()
-	tk, pkg, err := m.opt.Trust.VerifyTicket(it.Signed)
+	// An install/repair ticket or a prestage (download-only) ticket: both
+	// fetch the same way, under the same bandwidth cap and gates. What a
+	// prestaged payload may become is decided later, by VerifyTicket.
+	tk, pkg, err := m.opt.Trust.verifyForDownload(it.Signed)
 	if err != nil {
 		m.noteVerifyFailure(it, err)
 		return
+	}
+
+	// A payload already on disk (downloaded before approval) is re-hashed
+	// against THIS ticket and kept when it matches: no second download.
+	if protocol.OperationHasPayload(tk.Operation) && pkg.Kind != manifest.KindNative {
+		if _, serr := os.Stat(it.PayloadPath()); serr == nil {
+			if it.Verify(tk) == nil {
+				m.log.Info("payload already downloaded; not fetching it again", "item", name)
+				m.markFetched(name, tk.Size, false)
+				return
+			}
+			it.RemovePayload()
+		}
 	}
 
 	if tk.Operation == protocol.PatchOpRollback || pkg.Kind == manifest.KindNative {
@@ -676,13 +692,7 @@ func (m *Manager) fetchOne(ctx context.Context, it *Staged) {
 	err = m.dl.Fetch(ctx, it, tk, progress)
 	switch {
 	case err == nil:
-		m.log.Info("patch staged", "item", name)
-		_, _ = m.mutate(name, func(s *StageState) {
-			s.State, s.StagedAt, s.BytesDone, s.Attempts = TargetStaged, m.now(), tk.Size, 0
-			s.LastError, s.RetryAfter = "", time.Time{}
-			s.FromSite = it.FetchedFromSite
-		})
-		m.Wake()
+		m.markFetched(name, tk.Size, it.FetchedFromSite)
 	case ctx.Err() != nil:
 		return // shutting down; the partial file is resumed next time
 	case m.fatal(err):
@@ -705,6 +715,39 @@ func (m *Manager) fetchOne(ctx context.Context, it *Staged) {
 		}
 		m.Wake()
 	}
+}
+
+// markFetched records a verified payload. The item becomes "staged" when it
+// is held under an install ticket, or "prestaged" (downloaded, waiting for
+// approval) under a prestage ticket. The ticket is read under the lock, so an
+// approved ticket that replaced the prestage one during the download is seen.
+func (m *Manager) markFetched(name string, size int64, fromSite bool) {
+	m.mu.Lock()
+	it, err := m.store.Load(name)
+	if err != nil {
+		m.mu.Unlock()
+		return
+	}
+	now := m.now()
+	st := &it.State
+	st.State = TargetStaged
+	if it.isPrestage() {
+		st.State = TargetPrestaged
+	}
+	st.StagedAt, st.BytesDone, st.BytesTotal, st.Attempts = now, size, size, 0
+	st.LastError, st.RetryAfter = "", time.Time{}
+	st.FromSite = fromSite
+	if st.State == TargetPrestaged {
+		st.Detail = "downloaded, waiting for approval"
+	}
+	_ = it.Save(now)
+	m.mu.Unlock()
+	if st.State == TargetPrestaged {
+		m.log.Info("patch downloaded before approval; nothing installs until the approved ticket arrives", "item", name)
+	} else {
+		m.log.Info("patch staged", "item", name)
+	}
+	m.Wake()
 }
 
 // TargetNotApplicable: the installer said the package does not apply to this
@@ -1289,6 +1332,35 @@ func nextHop(reported, state string) (string, bool) {
 
 type sentReport struct {
 	name, deployment, hop string
+	prestage              bool
+}
+
+// prestageReport is what a pre-download tells the server: sent when its state
+// changed since the server last heard, and as a progress heartbeat while it
+// downloads.
+func prestageReport(tk protocol.PatchTicket, st StageState) (protocol.PatchPrestageReport, bool) {
+	var state string
+	switch st.State {
+	case TargetDownloading:
+		state = protocol.PatchPrestageDownloading
+	case TargetPrestaged:
+		state = protocol.PatchPrestageDownloaded
+	case TargetFailed:
+		state = protocol.PatchPrestageFailed
+	default:
+		return protocol.PatchPrestageReport{}, false // assigned: nothing yet
+	}
+	if st.Reported == st.State && st.State != TargetDownloading {
+		return protocol.PatchPrestageReport{}, false
+	}
+	detail := st.Detail
+	if detail == "" {
+		detail = st.LastError
+	}
+	return protocol.PatchPrestageReport{
+		DeploymentID: tk.DeploymentID, PackageID: tk.PackageID, State: state, Detail: detail,
+		BytesDone: st.BytesDone, BytesTotal: st.BytesTotal, TicketID: tk.TicketID,
+	}, true
 }
 
 // maybeSync syncs when the server has news to hear (urgent), a state change
@@ -1314,7 +1386,7 @@ func (m *Manager) maybeSync(ctx context.Context, urgent, holding bool) bool {
 }
 
 func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
-	req := protocol.PatchSyncRequest{AgentVersion: m.opt.AgentVersion, LenientTickets: true}
+	req := protocol.PatchSyncRequest{AgentVersion: m.opt.AgentVersion, LenientTickets: true, PrestageCapable: true}
 	if m.opt.Keys != nil {
 		req.KeyRotationSeq = m.opt.Keys.Seq()
 	}
@@ -1375,6 +1447,16 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 			continue
 		}
 		st := it.State
+		if tk.Operation == protocol.PatchOpPrestage {
+			// A pre-download has no server target (the deployment waits for
+			// approval): it is reported on its own list, never as a target
+			// (which the server would reject as "no such assignment").
+			if r, ok := prestageReport(tk, st); ok {
+				req.Prestaged = append(req.Prestaged, r)
+				sent = append(sent, sentReport{name: it.Name(), deployment: tk.DeploymentID, hop: st.State, prestage: true})
+			}
+			continue
+		}
 		hop, has := nextHop(st.Reported, st.State)
 		if !has && st.State != TargetDownloading {
 			continue
@@ -1427,6 +1509,17 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 	// Reports the server took: remember them, and keep going if more hops remain.
 	more := false
 	for _, s := range sent {
+		if s.prestage {
+			// Remember what the server heard, only while the item is still
+			// the pre-download that was reported.
+			m.mu.Lock()
+			if it, lerr := m.store.Load(s.name); lerr == nil && it.isPrestage() && it.State.State == s.hop {
+				it.State.Reported = s.hop
+				_ = it.Save(m.now())
+			}
+			m.mu.Unlock()
+			continue
+		}
 		if reason, rejected := resp.Reject[s.deployment]; rejected {
 			m.log.Warn("patch report rejected by the server", "deployment", s.deployment, "state", s.hop, "reason", reason)
 			if strings.Contains(reason, "no such assignment") {
@@ -1453,6 +1546,8 @@ func (m *Manager) sync(ctx context.Context, now time.Time) (stop bool) {
 	// response introduces.
 	m.applyKeyRotations(resp.KeyRotations)
 	m.applyTickets(resp.Tickets)
+	m.applyDiscardPrestage(resp.DiscardPrestage)
+	m.applyPrestage(resp.Prestage)
 	if resp.RestartRequested && m.opt.Platform != nil {
 		if err := m.opt.Platform.Reboot(ctx, "Administrator requested a restart."); err != nil {
 			m.log.Warn("remote restart failed", "err", err)
@@ -1503,10 +1598,74 @@ func (m *Manager) applyTickets(tickets []protocol.SignedPatchTicket) {
 		}
 		m.mu.Lock()
 		if it, ok := m.store.Find(tk.DeploymentID, tk.PackageID); ok {
-			if err := it.ReplaceTicket(sig); err != nil {
+			if it.isPrestage() {
+				// The approved ticket for a pre-download: Put turns it into
+				// an ordinary assignment, keeping the verified payload.
+				if _, err := m.store.Put(sig, tk, m.now()); err != nil {
+					m.log.Warn("could not take the approved ticket for a pre-download", "item", it.Name(), "err", err)
+				}
+			} else if err := it.ReplaceTicket(sig); err != nil {
 				m.log.Warn("could not store the re-issued ticket", "item", it.Name(), "err", err)
 			}
 		}
 		m.mu.Unlock()
+	}
+	if len(tickets) > 0 {
+		m.Wake()
+	}
+}
+
+// applyPrestage takes the prestage (download-only) tickets of deployments
+// still waiting for approval. Each must verify as a prestage ticket; the
+// payload is then downloaded in the background like any other, and nothing
+// installs from it.
+func (m *Manager) applyPrestage(tickets []protocol.SignedPatchTicket) {
+	added := false
+	for _, sig := range tickets {
+		tk, _, err := m.opt.Trust.VerifyPrestageTicket(sig)
+		if err != nil {
+			m.log.Warn("prestage ticket does not verify; not downloading", "err", err)
+			continue
+		}
+		m.mu.Lock()
+		_, perr := m.store.PutPrestage(sig, tk, m.now())
+		m.mu.Unlock()
+		if perr != nil {
+			m.log.Warn("could not record a pre-download", "deployment", tk.DeploymentID, "err", perr)
+			continue
+		}
+		added = true
+	}
+	if added {
+		m.Wake()
+	}
+}
+
+// applyDiscardPrestage deletes the pre-downloaded payload of each named
+// deployment (rejected, cancelled, superseded, or this device left the
+// approved scope). An item already held under the approved install ticket is
+// not a pre-download any more and is left alone.
+func (m *Manager) applyDiscardPrestage(deployments []string) {
+	if len(deployments) == 0 {
+		return
+	}
+	want := map[string]bool{}
+	for _, d := range deployments {
+		want[d] = true
+	}
+	items, _ := m.store.List()
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, it := range items {
+		tk, ok := peekTicket(it.Signed)
+		if !ok || !want[tk.DeploymentID] {
+			continue
+		}
+		cur, err := m.store.Load(it.Name())
+		if err != nil || !cur.isPrestage() {
+			continue
+		}
+		m.log.Info("deployment will not be installed here; discarding the pre-downloaded payload", "item", it.Name())
+		_ = cur.Remove()
 	}
 }

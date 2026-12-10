@@ -231,6 +231,11 @@ type NewDeployment struct {
 	ScriptTimeoutSeconds int        `json:"script_timeout_seconds,omitempty"`
 	PreScriptVersion     int        `json:"pre_script_version,omitempty"`
 	PostScriptVersion    int        `json:"post_script_version,omitempty"`
+	// PreDownload: while the deployment waits for approval, each device in
+	// its requested scope downloads the payload ahead of time (prestage.go);
+	// nothing installs before approval. Nil on create takes the tenant
+	// default (on unless the tenant turned it off); always set on read.
+	PreDownload *bool `json:"pre_download,omitempty"`
 }
 
 // Deployment is a staged rollout and its lifecycle state.
@@ -252,6 +257,10 @@ type Deployment struct {
 	ActivatedAt       string         `json:"activated_at"`
 	ScopeEndpoints    int            `json:"scope_endpoints"`
 	ScopeExcluded     int            `json:"scope_excluded"`
+	// PrestageDownloaded of PrestageTotal devices have downloaded the payload
+	// while the deployment waits for approval (prestage.go). Zero otherwise.
+	PrestageDownloaded int `json:"prestage_downloaded"`
+	PrestageTotal      int `json:"prestage_total"`
 	// PolicyRev rises when the delivery policy changes; a device holding an
 	// older ticket is re-issued one on its next sync.
 	PolicyRev int `json:"policy_rev"`

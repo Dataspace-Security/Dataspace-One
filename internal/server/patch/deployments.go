@@ -51,7 +51,7 @@ const depCols = `id, deployment_id, package_id, name, state, emergency, justific
 	admin_only, bandwidth_kbps, defer_step_minutes, policy_rev,
 	ring_mode, speed, soak_minutes, min_success_pct, auto_ring_limit, ring_entered_at, source, rule_id,
 	prerequisite_deployment_id, pre_script_id, pre_script_version, post_script_id, post_script_version,
-	script_timeout_seconds`
+	script_timeout_seconds, pre_download`
 
 func scanDeployment(sc interface{ Scan(...any) error }) (Deployment, error) {
 	var d Deployment
@@ -64,7 +64,8 @@ func scanDeployment(sc interface{ Scan(...any) error }) (Deployment, error) {
 		&d.Operation, &d.AutoAdvance, &d.ApprovalsRequired, &d.RejectedBy, &d.RejectedAt, &d.ActivatedAt, &d.KeepAppsOpen,
 		&d.AdminOnly, &d.BandwidthKbps, &d.DeferStepMinutes, &d.PolicyRev,
 		&d.RingMode, &d.Speed, &d.SoakMinutes, &d.MinSuccessPct, &limit, &d.RingEnteredAt, &d.Source, &d.RuleID,
-		&prereq, &d.PreScriptID, &d.PreScriptVersion, &d.PostScriptID, &d.PostScriptVersion, &d.ScriptTimeoutSeconds)
+		&prereq, &d.PreScriptID, &d.PreScriptVersion, &d.PostScriptID, &d.PostScriptVersion, &d.ScriptTimeoutSeconds,
+		&d.PreDownload)
 	if err != nil {
 		return d, err
 	}
@@ -105,6 +106,9 @@ func (s *Service) fillCounts(ctx context.Context, tx pgx.Tx, d *Deployment) erro
 		return err
 	}
 	if err := fillScope(ctx, tx, d); err != nil {
+		return err
+	}
+	if err := fillPrestageCounts(ctx, tx, d); err != nil {
 		return err
 	}
 	rows, err := tx.Query(ctx, `select state, count(*) from patch_targets where deployment_id = $1 group by state`, d.DeploymentID)
@@ -492,7 +496,12 @@ func (s *Service) CreateDeployment(ctx context.Context, tenantID uuid.UUID, acto
 	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
 		out, err = s.createDeploymentTx(ctx, tx, tenantID, actor, n)
-		return err
+		if err != nil {
+			return err
+		}
+		// The devices the requested scope covers may download the payload
+		// while the deployment waits for approval (prestage.go).
+		return s.seedPrestage(ctx, tx, tenantID, out)
 	})
 	return out, err
 }
@@ -551,6 +560,10 @@ func (s *Service) createDeploymentTx(ctx context.Context, tx pgx.Tx, tenantID uu
 		id := newBusinessID("d-")
 		now := s.nowStr()
 		need := pol.RequiredDeploymentApprovals()
+		preDownload, err := preDownloadFor(ctx, tx, n.PreDownload)
+		if err != nil {
+			return err
+		}
 		action := "deployment.created"
 		if n.Emergency {
 			action = "deployment.created_emergency"
@@ -565,14 +578,15 @@ func (s *Service) createDeploymentTx(ctx context.Context, tx pgx.Tx, tenantID uu
 				ignore_windows, health_checks, operation, auto_advance, approvals_required, rejected_by,
 				rejected_at, activated_at, scope_at, keep_apps_open, admin_only, bandwidth_kbps,
 				defer_step_minutes, policy_rev, ring_mode, speed, soak_minutes, min_success_pct, auto_ring_limit,
-				prerequisite_deployment_id)
+				prerequisite_deployment_id, pre_download)
 			values ($1,$2,$3,$4,$5,'pending_approval',$6,$7,$8,0,$9,$10,$11,$12,$13,$14,$14,$15,$16,$17,$18,
-				$19,$20,$21,$22,$23,'','','','',$24,$25,$26,$27,1,$28,$29,$30,$31,$32,$33)`,
+				$19,$20,$21,$22,$23,'','','','',$24,$25,$26,$27,1,$28,$29,$30,$31,$32,$33,$34)`,
 			store.NewID(), tenantID, id, n.PackageID, n.Name, n.Emergency, n.Justification, mustJSON(n.Rings),
 			n.MaxFailurePct, n.MaxRetries, n.WindowStart, n.WindowEnd, actor, now, awaitingReason(0, need),
 			n.Deadline, n.MaxConcurrent, n.RebootPolicy, n.IgnoreWindows, mustJSON(n.HealthChecks), n.Operation,
 			n.AutoAdvance, need, n.KeepAppsOpen, n.AdminOnly, n.BandwidthKbps, n.DeferStepMinutes,
-			n.RingMode, n.Speed, n.SoakMinutes, n.MinSuccessPct, n.ringLimit(), nullIfEmpty(n.PrerequisiteDeploymentID)); err != nil {
+			n.RingMode, n.Speed, n.SoakMinutes, n.MinSuccessPct, n.ringLimit(), nullIfEmpty(n.PrerequisiteDeploymentID),
+			preDownload); err != nil {
 			return err
 		}
 		// Pin the pre/post-install scripts (prepost.go).
@@ -582,7 +596,8 @@ func (s *Service) createDeploymentTx(ctx context.Context, tx pgx.Tx, tenantID uu
 		details := map[string]any{"name": n.Name, "rings": n.Rings, "max_failure_pct": n.MaxFailurePct, "max_retries": n.MaxRetries,
 			"window": n.WindowStart + "-" + n.WindowEnd, "emergency": n.Emergency, "operation": n.Operation,
 			"auto_advance": n.AutoAdvance, "approvals_required": need, "alert": "deployment_awaiting_approval",
-			"ring_mode": n.RingMode, "speed": n.Speed, "soak_minutes": n.SoakMinutes, "min_success_pct": n.MinSuccessPct}
+			"ring_mode": n.RingMode, "speed": n.Speed, "soak_minutes": n.SoakMinutes, "min_success_pct": n.MinSuccessPct,
+			"pre_download": preDownload}
 		if n.PreScriptID != nil {
 			details["pre_script"] = map[string]any{"id": n.PreScriptID.String(), "version": n.PreScriptVersion}
 		}
@@ -720,6 +735,14 @@ func ringFor(rings []Ring, groups []string, endpointID string) int {
 
 // listEndpoints returns the tenant's endpoints with their inventory.
 func listEndpoints(ctx context.Context, tx pgx.Tx) ([]Endpoint, error) {
+	return listEndpointsWhere(ctx, tx, "")
+}
+
+// listEndpointsWhere is listEndpoints narrowed by a condition on e (patch_endpoints).
+func listEndpointsWhere(ctx context.Context, tx pgx.Tx, where string, args ...any) ([]Endpoint, error) {
+	if where != "" {
+		where = " where " + where
+	}
 	// The fleet ring is read live from the device row, so pinning a machine
 	// to the pilot ring takes effect for the next deployment without waiting
 	// for the device to sync.
@@ -730,7 +753,7 @@ func listEndpoints(ctx context.Context, tx pgx.Tx) ([]Endpoint, error) {
 		       e.reboot_pending <> 0, e.reboot_pending_since, e.reboot_deferrals, e.reboot_forced_at, e.last_seen,
 		       e.criticality, e.native_sources
 		from patch_endpoints e
-		  left join devices dv on dv.id::text = e.endpoint_id`)
+		  left join devices dv on dv.id::text = e.endpoint_id`+where, args...)
 	if err != nil {
 		return nil, err
 	}

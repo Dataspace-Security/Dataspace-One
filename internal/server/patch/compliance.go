@@ -990,6 +990,9 @@ type DevicePatchStatus struct {
 	MissingPatches  []UpdateRow `json:"missing_patches"`
 	ExceptedPatches []UpdateRow `json:"excepted_patches"`
 	NextWindow      *NextWindow `json:"next_window,omitempty"`
+	// Prestage are this device's pre-downloads of deployments still waiting
+	// for approval ("Downloaded, waiting for approval"; prestage.go).
+	Prestage []Prestage `json:"prestage"`
 }
 
 // DeviceStatus returns one device's patch state; ErrNotFound when the device
@@ -1014,6 +1017,10 @@ func (s *Service) DeviceStatus(ctx context.Context, tenantID uuid.UUID, endpoint
 		}
 		if nw, nwErr := s.nextWindowFor(ctx, tenantID, endpointID); nwErr == nil && nw != nil {
 			out.NextWindow = nw
+		}
+		out.Prestage, err = s.DevicePrestage(ctx, tenantID, endpointID)
+		if err != nil {
+			return DevicePatchStatus{}, err
 		}
 		return out, nil
 	}
@@ -1041,6 +1048,7 @@ func (s *Service) DeviceStatus(ctx context.Context, tenantID uuid.UUID, endpoint
 				},
 				MissingPatches:  []UpdateRow{},
 				ExceptedPatches: []UpdateRow{},
+				Prestage:        []Prestage{},
 			}
 		}
 		return nil

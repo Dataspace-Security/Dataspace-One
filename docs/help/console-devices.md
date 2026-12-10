@@ -22,6 +22,12 @@ ring), **Safety & software** (blackouts and holiday calendars, pre- and post-ins
 scripts, the failure dead-letter queue, emergency stop, the self-service catalogue), and
 **Trend**. Approvals are at `/patches/approvals`.
 
+While a deployment waits for approval, the devices it covers download the package ahead of
+time (nothing installs until it is approved). Its details show each device's download, such
+as "Downloaded — waiting for approval", and the device panel lists them under "Before
+approval". Turn it off for one deployment when you create it, or for the workspace under
+**Automation & rules**, approval rules ("Download on devices before approval").
+
 ### Infrastructure updates (`/infrastructure/database`)
 Needs Patcher. One tab per kind: databases, web servers and middleware, CPU microcode,
 hypervisors, network devices. Compliance tiles, inventory against your advisory catalogue,

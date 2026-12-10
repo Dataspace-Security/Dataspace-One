@@ -9,6 +9,8 @@ import {
   localToRFC3339,
   overdueCount,
   parseRings,
+  prestageStateLabel,
+  prestageStateTone,
   rolloutActions,
   targetFailureLine,
   targetStateLabel,
@@ -229,5 +231,25 @@ describe("rolloutActions", () => {
       ]),
     );
     expect(byAction).toEqual({ pause: true, advance: false, cancel: true });
+  });
+});
+
+describe("prestageStateLabel and prestageStateTone", () => {
+  it("says a downloaded package is waiting for approval", () => {
+    expect(prestageStateLabel("downloaded", true)).toBe(
+      "Downloaded — waiting for approval",
+    );
+    expect(prestageStateTone("downloaded")).toBe("good");
+  });
+  it("shows download progress and the states around it", () => {
+    expect(prestageStateLabel("downloading", true, 50, 200)).toBe(
+      "Downloading 25%",
+    );
+    expect(prestageStateLabel("downloading", true)).toBe("Downloading");
+    expect(prestageStateLabel("pending", false)).toBe("Waiting for the device");
+    expect(prestageStateLabel("pending", true)).toBe("Download starting");
+    expect(prestageStateLabel("failed", true)).toBe("Download failed");
+    expect(prestageStateTone("failed")).toBe("critical");
+    expect(prestageStateLabel("discarded", true)).toBe("Discarded");
   });
 });

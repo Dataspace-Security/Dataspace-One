@@ -218,6 +218,12 @@ func (s *Service) activateDeployment(ctx context.Context, tx pgx.Tx, tenantID uu
 	if err != nil {
 		return err
 	}
+	// A device in the approved scope keeps its pre-download: its ordinary
+	// target and install ticket take over. One outside it is told to discard
+	// it on its next sync (prestage.go).
+	if err := convertPrestage(ctx, tx, d.DeploymentID, now); err != nil {
+		return err
+	}
 	activated := map[string]any{"approved_by": names, "created_by": d.CreatedBy, "operation": d.Operation, "approved_endpoints": scope, "alert_resolved": "deployment_awaiting_approval"}
 	if d.Emergency {
 		activated["bypasses_maintenance_window"] = true

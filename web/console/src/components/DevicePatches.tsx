@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { patchLiveApi, rebootLine } from "../lib/patchLive";
+import { prestageStateLabel } from "../lib/patch";
 import { useAsync } from "../lib/useAsync";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -169,6 +170,26 @@ export function DevicePatches({ deviceId }: { deviceId: string }) {
             <Link to="/patches/needed">Patches</Link>
           </dd>
         </div>
+        {(d.prestage ?? []).length > 0 ? (
+          <div className="full">
+            <dt title="Packages of deployments waiting for approval, downloaded to this device ahead of time. Nothing installs until a deployment is approved.">
+              Before approval
+            </dt>
+            <dd className="wrap">
+              {(d.prestage ?? [])
+                .map(
+                  (p) =>
+                    `${p.deployment_name || p.package_id}: ${prestageStateLabel(
+                      p.state,
+                      p.sent,
+                      p.bytes_done,
+                      p.bytes_total,
+                    )}`,
+                )
+                .join(" · ")}
+            </dd>
+          </div>
+        ) : null}
       </dl>
       {historyRows.length > 0 ? (
         <div className="mt-3">

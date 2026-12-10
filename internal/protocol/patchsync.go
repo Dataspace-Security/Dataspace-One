@@ -47,6 +47,27 @@ const (
 	PatchStatePendingReboot = "pending_reboot"
 )
 
+// States of a pre-download (a prestage ticket) as the device reports them.
+// They are not target states: a deployment waiting for approval has no
+// targets, so these travel in PatchSyncRequest.Prestaged.
+const (
+	PatchPrestageDownloading = "downloading"
+	PatchPrestageDownloaded  = "downloaded"
+	PatchPrestageFailed      = "failed"
+)
+
+// PatchPrestageReport is the device's report on one pre-download: how far the
+// payload of a deployment that is still waiting for approval has come.
+type PatchPrestageReport struct {
+	DeploymentID string `json:"deployment_id"`
+	PackageID    string `json:"package_id"`
+	State        string `json:"state"`
+	Detail       string `json:"detail,omitempty"`
+	BytesDone    int64  `json:"bytes_done,omitempty"`
+	BytesTotal   int64  `json:"bytes_total,omitempty"`
+	TicketID     string `json:"ticket_id,omitempty"`
+}
+
 // PatchDownloadGrant is the answer to a download request. The agent uses ONLY
 // Mode and URL from it; the hash and size it enforces come from the signed
 // ticket, never from these fields.
@@ -169,6 +190,11 @@ type PatchSyncRequest struct {
 	// Source is this device's latest measurement of the nearest download
 	// source at its site.
 	Source *PatchSourceMeasure `json:"source,omitempty"`
+	// PrestageCapable is true when this agent takes prestage tickets
+	// (download before approval). Older agents omit it and are sent none.
+	PrestageCapable bool `json:"prestage_capable,omitempty"`
+	// Prestaged reports the pre-downloads this device holds.
+	Prestaged []PatchPrestageReport `json:"prestaged,omitempty"`
 }
 
 // Reboot modes of a PatchRebootPolicy.
@@ -225,6 +251,15 @@ type PatchSyncResponse struct {
 	// Blocked lists packages the device must refuse to install, even when it
 	// already holds a signed ticket. Rollback is not refused.
 	Blocked []string `json:"blocked,omitempty"`
+	// Prestage are signed prestage tickets (operation "prestage") for
+	// deployments still waiting for approval: download and hash-check the
+	// payload now, install nothing.
+	Prestage []SignedPatchTicket `json:"prestage,omitempty"`
+	// DiscardPrestage lists deployments whose pre-downloaded payload the
+	// device must delete (rejected, cancelled, superseded, or the device is
+	// outside the approved scope). Only items still held under a prestage
+	// ticket are removed.
+	DiscardPrestage []string `json:"discard_prestage,omitempty"`
 }
 
 // ApprovalPolicyWire is what the approval policy travels as on every patch

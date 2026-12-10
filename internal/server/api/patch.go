@@ -268,7 +268,13 @@ func (s *Server) handleGetPatchDeployment(w http.ResponseWriter, r *http.Request
 		s.patchFail(w, r, err)
 		return
 	}
-	writeJSON(w, r, http.StatusOK, map[string]any{"deployment": d, "targets": ts})
+	// Per-device pre-download progress while it waits for approval.
+	pre, err := s.patch.DeploymentPrestage(r.Context(), tenantID, d.DeploymentID)
+	if err != nil {
+		s.patchFail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"deployment": d, "targets": ts, "prestage": pre})
 }
 
 type patchInstallHaltRequest struct {

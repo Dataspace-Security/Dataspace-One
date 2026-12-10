@@ -95,42 +95,60 @@ func downloadableTargetState(state string) bool {
 // deployment that is not active, a target past its download phase, or a package
 // that is not approved (revoked, quarantined, rejected, purged) is forbidden:
 // such content is never served.
-func authorizeTx(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID, deploymentID, packageID string) (Package, error) {
+//
+// A deployment waiting for approval has no targets; a device holding a live
+// prestage for it (prestage.go) may download its payload, and nothing else:
+// prestage is then true.
+func authorizeTx(ctx context.Context, tx pgx.Tx, deviceID uuid.UUID, deploymentID, packageID string) (Package, bool, error) {
 	var targetState string
 	err := tx.QueryRow(ctx, `
 		select state from patch_targets
 		where deployment_id = $1 and endpoint_id = $2 and package_id = $3`,
 		deploymentID, deviceID.String(), packageID).Scan(&targetState)
 	if noRows(err) {
-		return Package{}, errf(ErrNotFound, "no such assignment")
+		ok, perr := prestageAuthorized(ctx, tx, deviceID, deploymentID, packageID)
+		if perr != nil {
+			return Package{}, false, perr
+		}
+		if !ok {
+			return Package{}, false, errf(ErrNotFound, "no such assignment")
+		}
+		p, perr := getPackage(ctx, tx, packageID)
+		if perr != nil {
+			return Package{}, false, perr
+		}
+		if p.State != "approved" {
+			return Package{}, false, errf(ErrForbidden, "package is %s and is not served", p.State)
+		}
+		return p, true, nil
 	}
 	if err != nil {
-		return Package{}, err
+		return Package{}, false, err
 	}
 
 	var depState string
 	err = tx.QueryRow(ctx, `select state from patch_deployments where deployment_id = $1`, deploymentID).Scan(&depState)
 	if noRows(err) {
-		return Package{}, errf(ErrNotFound, "no such assignment")
+		return Package{}, false, errf(ErrNotFound, "no such assignment")
 	}
 	if err != nil {
-		return Package{}, err
+		return Package{}, false, err
 	}
 	if depState != "active" {
-		return Package{}, errf(ErrForbidden, "deployment is %s", depState)
+		return Package{}, false, errf(ErrForbidden, "deployment is %s", depState)
 	}
 	if !downloadableTargetState(targetState) {
-		return Package{}, errf(ErrForbidden, "assignment is %s; nothing to download", targetState)
+		return Package{}, false, errf(ErrForbidden, "assignment is %s; nothing to download", targetState)
 	}
 
 	p, err := getPackage(ctx, tx, packageID)
 	if err != nil {
-		return Package{}, err
+		return Package{}, false, err
 	}
 	if p.State != "approved" {
-		return Package{}, errf(ErrForbidden, "package is %s and is not served", p.State)
+		return Package{}, false, errf(ErrForbidden, "package is %s and is not served", p.State)
 	}
-	return p, nil
+	return p, false, nil
 }
 
 // agentSourceURL reports whether the catalog address is one the agent may
@@ -164,7 +182,7 @@ func (s *Service) AuthorizeDownload(ctx context.Context, tenantID, deviceID uuid
 
 	var grant DownloadGrant
 	err = s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		p, err := authorizeTx(ctx, tx, deviceID, deploymentID, packageID)
+		p, prestage, err := authorizeTx(ctx, tx, deviceID, deploymentID, packageID)
 		if err != nil {
 			return err
 		}
@@ -226,11 +244,22 @@ func (s *Service) AuthorizeDownload(ctx context.Context, tenantID, deviceID uuid
 				ObjectType: "deployment", ObjectID: deploymentID, PackageID: packageID,
 				Details: map[string]any{
 					"device": deviceID.String(), "deployment": deploymentID, "package": packageID,
-					"mode": grant.Mode, "sha256": p.SHA256, "client_ip": ip,
+					"mode": grant.Mode, "sha256": p.SHA256, "client_ip": ip, "prestage": prestage,
 				},
 			})
 		}
-		if grant.Mode == GrantPresigned {
+		if grant.Mode == GrantPresigned && prestage {
+			tag, err := tx.Exec(ctx, `
+				update patch_prestage set grants_issued = grants_issued + 1
+				where deployment_id = $1 and endpoint_id = $2 and package_id = $3 and grants_issued < $4`,
+				deploymentID, deviceID.String(), packageID, maxGrantsPerTarget)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() == 0 {
+				return errf(ErrForbidden, "download grant limit reached for this pre-download")
+			}
+		} else if grant.Mode == GrantPresigned {
 			tag, err := tx.Exec(ctx, `
 				update patch_targets
 				set grants_issued = grants_issued + 1, last_grant_at = $4, last_grant_ip = $5
@@ -249,7 +278,7 @@ func (s *Service) AuthorizeDownload(ctx context.Context, tenantID, deviceID uuid
 			ObjectType: "deployment", ObjectID: deploymentID, PackageID: packageID,
 			Details: map[string]any{
 				"device": deviceID.String(), "deployment": deploymentID, "package": packageID,
-				"mode": grant.Mode, "sha256": p.SHA256, "ttl": ttl, "client_ip": ip,
+				"mode": grant.Mode, "sha256": p.SHA256, "ttl": ttl, "client_ip": ip, "prestage": prestage,
 			},
 		})
 	})
@@ -276,7 +305,7 @@ func (s *Service) OpenContent(ctx context.Context, tenantID, deviceID uuid.UUID,
 	var ringMode string
 	err = s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var err error
-		p, err = authorizeTx(ctx, tx, deviceID, deploymentID, packageID)
+		p, _, err = authorizeTx(ctx, tx, deviceID, deploymentID, packageID)
 		if err != nil {
 			return err
 		}
