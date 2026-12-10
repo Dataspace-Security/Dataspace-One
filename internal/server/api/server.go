@@ -660,6 +660,9 @@ func New(db *store.DB, opt Options) *Server {
 	}
 	s.setupWorkflows(opt.Workflows)
 	s.connectApprovalsToWorkflows()
+	// An approved native engine request carries out what it asked for
+	// (approval_actions.go).
+	s.connectApprovalsToActions()
 	s.reports = opt.Reports
 	if s.reports == nil {
 		ropt := reports.Options{Mail: opt.Mailer, ConsoleURL: opt.ConsoleURL, Log: log, Metrics: opt.Metrics}
