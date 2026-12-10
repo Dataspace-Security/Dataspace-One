@@ -49,6 +49,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/servers"
 
 	"github.com/dataspace-security/dssone/internal/server/connectors"
+	"github.com/dataspace-security/dssone/internal/server/infrapatch"
 	"github.com/dataspace-security/dssone/internal/server/oidc"
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
 	"github.com/dataspace-security/dssone/internal/server/people"
@@ -258,6 +259,9 @@ type Server struct {
 	// 0572); built on first use from patch and the script library.
 	rolling   *servers.Service
 	rollingMu sync.Mutex
+	// infra is infrastructure patching (infrapatch.go): databases, web
+	// servers and middleware, microcode, hypervisors, network devices.
+	infra *infrapatch.Service
 	// elevation answers whether a caller holds an active time-boxed
 	// elevation grant (authz.go). Nil until the elevation feature supplies
 	// one through SetElevation; require treats nil as "no grant".
@@ -615,6 +619,7 @@ func New(db *store.DB, opt Options) *Server {
 	}
 	s.setupScripts()
 	s.setupRemediation()
+	s.setupInfraPatch()
 	s.setupRemote(opt.Remote)
 	if s.bundles != nil {
 		rec := opt.MailRecorder
@@ -1106,6 +1111,7 @@ func (s *Server) routes() {
 	s.patchLiveRoutes()
 	// Native-source packages and Windows channel settings (patch_channels.go).
 	s.patchChannelRoutes()
+	s.infraRoutes()
 	// Configuration baselines (baselines.go).
 	s.baselineRoutes()
 	// Blackouts, stops, dead letters, diagnostics, Wake-on-LAN, encryption

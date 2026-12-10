@@ -1,0 +1,551 @@
+package infrapatch
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// TargetConfig is a target's non-secret settings.
+type TargetConfig struct {
+	// TLSPinSHA256 is the hex SHA-256 of the device's certificate (DER),
+	// for a device with its own self-signed certificate. Empty: the
+	// certificate must chain to the system roots.
+	TLSPinSHA256 string `json:"tls_pin_sha256,omitempty"`
+	// Username: the vCenter or IOS-XE account, the Proxmox token id
+	// (user@realm!tokenid), the SSH user.
+	Username string `json:"username,omitempty"`
+	// SSH only.
+	SSHHostKey     string `json:"ssh_host_key,omitempty"` // SHA256:... fingerprint
+	VersionCommand string `json:"version_command,omitempty"`
+	BackupCommand  string `json:"backup_command,omitempty"`
+	VersionRegex   string `json:"version_regex,omitempty"`
+}
+
+// Target is a network device or hypervisor manager.
+type Target struct {
+	ID         uuid.UUID      `json:"id"`
+	Kind       string         `json:"kind"`
+	Category   string         `json:"category"`
+	Role       string         `json:"role"`
+	Name       string         `json:"name"`
+	Address    string         `json:"address"`
+	Config     TargetConfig   `json:"config"`
+	Version    string         `json:"version"`
+	Model      string         `json:"model"`
+	Serial     string         `json:"serial"`
+	Hostname   string         `json:"hostname"`
+	Facts      map[string]any `json:"facts"`
+	LastReadAt *time.Time     `json:"last_read_at,omitempty"`
+	LastError  string         `json:"last_error"`
+	CreatedBy  string         `json:"created_by"`
+	CreatedAt  time.Time      `json:"created_at"`
+	// Recovery is what the vendor supports for going back (not stored).
+	Recovery Recovery `json:"recovery"`
+}
+
+// NewTarget is a registration.
+type NewTarget struct {
+	Kind    string       `json:"kind"`
+	Role    string       `json:"role"`
+	Name    string       `json:"name"`
+	Address string       `json:"address"`
+	Config  TargetConfig `json:"config"`
+	// Secret is the API token, API key or password. Write-only.
+	Secret string `json:"secret"`
+}
+
+var (
+	pinRe     = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	sshFPRe   = regexp.MustCompile(`^SHA256:[A-Za-z0-9+/]{43}$`)
+	pveUserRe = regexp.MustCompile(`^[A-Za-z0-9._-]+@[A-Za-z0-9._-]+![A-Za-z0-9._-]+$`)
+	roles     = map[string]bool{"firewall": true, "switch": true, "router": true, "access_point": true,
+		"load_balancer": true, "wireless_controller": true, "manager": true, "other": true}
+)
+
+func categoryForKind(kind string) (string, bool) {
+	switch kind {
+	case KindFortiGate, KindPANOS, KindIOSXE, KindSSH:
+		return CatNetwork, true
+	case KindVCenter, KindProxmox:
+		return CatHypervisor, true
+	}
+	return "", false
+}
+
+// validate checks a registration; secret may be empty on an update.
+func (n *NewTarget) validate(needSecret bool) error {
+	n.Kind = strings.ToLower(strings.TrimSpace(n.Kind))
+	cat, ok := categoryForKind(n.Kind)
+	if !ok {
+		return errf(ErrInvalid, "kind must be fortigate, panos, iosxe, ssh, vcenter or proxmox")
+	}
+	n.Name = clean(n.Name, 120)
+	if n.Name == "" {
+		return errf(ErrInvalid, "name is required")
+	}
+	if n.Role == "" {
+		n.Role = "other"
+		if cat == CatHypervisor {
+			n.Role = "manager"
+		}
+	}
+	if !roles[n.Role] {
+		return errf(ErrInvalid, "unknown role %q", n.Role)
+	}
+	n.Address = strings.TrimSpace(n.Address)
+	n.Address = strings.TrimPrefix(n.Address, "https://")
+	host := n.Address
+	if h, _, err := net.SplitHostPort(n.Address); err == nil {
+		host = h
+	}
+	if host == "" || len(n.Address) > 255 || strings.ContainsAny(n.Address, "/?#@ ") {
+		return errf(ErrInvalid, "address must be a host name or address, optionally with :port")
+	}
+	c := &n.Config
+	c.TLSPinSHA256 = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(c.TLSPinSHA256), ":", ""))
+	if c.TLSPinSHA256 != "" && !pinRe.MatchString(c.TLSPinSHA256) {
+		return errf(ErrInvalid, "tls_pin_sha256 must be the certificate's SHA-256 in hex")
+	}
+	c.Username = clean(c.Username, 120)
+	switch n.Kind {
+	case KindIOSXE, KindVCenter, KindSSH:
+		if c.Username == "" {
+			return errf(ErrInvalid, "username is required for %s", n.Kind)
+		}
+	case KindProxmox:
+		if !pveUserRe.MatchString(c.Username) {
+			return errf(ErrInvalid, "username is the API token id, user@realm!tokenid")
+		}
+	}
+	if n.Kind == KindSSH {
+		if !sshFPRe.MatchString(c.SSHHostKey) {
+			return errf(ErrInvalid, "ssh_host_key must be the SHA256: fingerprint of the device's host key")
+		}
+		for _, cmd := range []string{c.VersionCommand, c.BackupCommand} {
+			if err := CheckReadOnlyCommand(cmd); err != nil {
+				return err
+			}
+		}
+		if c.VersionRegex != "" {
+			re, err := regexp.Compile(c.VersionRegex)
+			if err != nil || re.NumSubexp() < 1 || len(c.VersionRegex) > 200 {
+				return errf(ErrInvalid, "version_regex must compile and capture the version in a group")
+			}
+		}
+	} else {
+		c.SSHHostKey, c.VersionCommand, c.BackupCommand, c.VersionRegex = "", "", "", ""
+	}
+	if needSecret && strings.TrimSpace(n.Secret) == "" {
+		return errf(ErrInvalid, "the credential is required")
+	}
+	if len(n.Secret) > 4096 {
+		return errf(ErrInvalid, "the credential is too long")
+	}
+	return nil
+}
+
+const targetCols = `id, kind, category, role, name, address, config, version, model, serial, hostname,
+	facts, last_read_at, last_error, created_by, created_at`
+
+func scanTarget(r pgx.Row) (Target, error) {
+	var t Target
+	var cfg, facts []byte
+	err := r.Scan(&t.ID, &t.Kind, &t.Category, &t.Role, &t.Name, &t.Address, &cfg, &t.Version, &t.Model,
+		&t.Serial, &t.Hostname, &facts, &t.LastReadAt, &t.LastError, &t.CreatedBy, &t.CreatedAt)
+	if err != nil {
+		return t, err
+	}
+	_ = json.Unmarshal(cfg, &t.Config)
+	_ = json.Unmarshal(facts, &t.Facts)
+	if t.Facts == nil {
+		t.Facts = map[string]any{}
+	}
+	t.Recovery = VendorRecovery(t.Kind)
+	return t, nil
+}
+
+func listTargetsTx(ctx context.Context, tx pgx.Tx) ([]Target, error) {
+	rows, err := tx.Query(ctx, `select `+targetCols+` from infra_targets order by category, name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Target{}
+	for rows.Next() {
+		t, err := scanTarget(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, t)
+	}
+	return out, rows.Err()
+}
+
+// ListTargets returns the registered devices and managers.
+func (s *Service) ListTargets(ctx context.Context, tenantID uuid.UUID) ([]Target, error) {
+	var out []Target
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		out, err = listTargetsTx(ctx, tx)
+		return err
+	})
+	return out, err
+}
+
+// GetTarget returns one.
+func (s *Service) GetTarget(ctx context.Context, tenantID, id uuid.UUID) (Target, error) {
+	var t Target
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		t, err = scanTarget(tx.QueryRow(ctx, `select `+targetCols+` from infra_targets where id = $1`, id))
+		if noRows(err) {
+			return ErrNotFound
+		}
+		return err
+	})
+	return t, err
+}
+
+// CreateTarget registers a device with its sealed credential.
+func (s *Service) CreateTarget(ctx context.Context, tenantID uuid.UUID, a Actor, n NewTarget) (Target, error) {
+	if !s.Ready() {
+		return Target{}, ErrNotConfigured
+	}
+	if err := n.validate(true); err != nil {
+		return Target{}, err
+	}
+	sealed, err := s.sealer.Seal(ctx, []byte(n.Secret))
+	if err != nil {
+		return Target{}, err
+	}
+	cat, _ := categoryForKind(n.Kind)
+	cfg, _ := json.Marshal(n.Config)
+	id := store.NewID()
+	var out Target
+	err = s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `insert into infra_targets (id, tenant_id, kind, category, role, name, address,
+			config, secret_sealed, created_by) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+			id, tenantID, n.Kind, cat, n.Role, n.Name, n.Address, cfg, sealed, a.Email); err != nil {
+			if isUnique(err) {
+				return errf(ErrConflict, "a device named %q already exists", n.Name)
+			}
+			return err
+		}
+		if err := s.audit(ctx, tx, tenantID, a, "infra.target_registered", "infra_target", id.String(),
+			map[string]any{"kind": n.Kind, "name": n.Name, "address": n.Address, "role": n.Role,
+				"tls_pinned": n.Config.TLSPinSHA256 != "", "ssh_host_key": n.Config.SSHHostKey}); err != nil {
+			return err
+		}
+		var err error
+		out, err = scanTarget(tx.QueryRow(ctx, `select `+targetCols+` from infra_targets where id = $1`, id))
+		return err
+	})
+	return out, err
+}
+
+// UpdateTarget changes settings and, when given, the credential.
+func (s *Service) UpdateTarget(ctx context.Context, tenantID uuid.UUID, a Actor, id uuid.UUID, n NewTarget) (Target, error) {
+	if !s.Ready() {
+		return Target{}, ErrNotConfigured
+	}
+	cur, err := s.GetTarget(ctx, tenantID, id)
+	if err != nil {
+		return Target{}, err
+	}
+	n.Kind = cur.Kind
+	if err := n.validate(false); err != nil {
+		return Target{}, err
+	}
+	var sealed []byte
+	if n.Secret != "" {
+		if sealed, err = s.sealer.Seal(ctx, []byte(n.Secret)); err != nil {
+			return Target{}, err
+		}
+	}
+	cfg, _ := json.Marshal(n.Config)
+	var out Target
+	err = s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `update infra_targets set role = $2, name = $3, address = $4, config = $5,
+			secret_sealed = coalesce($6, secret_sealed) where id = $1`, id, n.Role, n.Name, n.Address, cfg, sealed); err != nil {
+			if isUnique(err) {
+				return errf(ErrConflict, "a device named %q already exists", n.Name)
+			}
+			return err
+		}
+		if err := s.audit(ctx, tx, tenantID, a, "infra.target_updated", "infra_target", id.String(),
+			map[string]any{"name": n.Name, "address": n.Address, "credential_replaced": sealed != nil,
+				"tls_pinned": n.Config.TLSPinSHA256 != ""}); err != nil {
+			return err
+		}
+		var err error
+		out, err = scanTarget(tx.QueryRow(ctx, `select `+targetCols+` from infra_targets where id = $1`, id))
+		return err
+	})
+	return out, err
+}
+
+// DeleteTarget removes a device, its credential and its backups. A device
+// named by an active change cannot be removed.
+func (s *Service) DeleteTarget(ctx context.Context, tenantID uuid.UUID, a Actor, id uuid.UUID) error {
+	return s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var busy bool
+		if err := tx.QueryRow(ctx, `select exists (select 1 from infra_changes where $1 = any(target_ids)
+			and status in ('pending_approval', 'approved', 'running', 'waiting'))`, id).Scan(&busy); err != nil {
+			return err
+		}
+		if busy {
+			return errf(ErrConflict, "an open change names this device")
+		}
+		var name string
+		err := tx.QueryRow(ctx, `delete from infra_targets where id = $1 returning name`, id).Scan(&name)
+		if noRows(err) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return err
+		}
+		return s.audit(ctx, tx, tenantID, a, "infra.target_deleted", "infra_target", id.String(), map[string]any{"name": name})
+	})
+}
+
+// openSecret reads a target's sealed credential.
+func (s *Service) openSecret(ctx context.Context, tenantID, id uuid.UUID) ([]byte, error) {
+	if s.sealer == nil {
+		return nil, ErrNotConfigured
+	}
+	var sealed []byte
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `select secret_sealed from infra_targets where id = $1`, id).Scan(&sealed)
+		if noRows(err) {
+			return ErrNotFound
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.sealer.Open(ctx, sealed)
+}
+
+// readTimeout bounds one read of a device.
+const readTimeout = 3 * time.Minute
+
+// RefreshTarget reads the version (and, for a manager, its hosts or nodes)
+// from the vendor and stores it. Read-only on the device.
+func (s *Service) RefreshTarget(ctx context.Context, tenantID uuid.UUID, a Actor, id uuid.UUID) (Target, error) {
+	t, err := s.GetTarget(ctx, tenantID, id)
+	if err != nil {
+		return t, err
+	}
+	secret, err := s.openSecret(ctx, tenantID, id)
+	if err != nil {
+		return t, err
+	}
+	rctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	facts := map[string]any{}
+	var df DeviceFacts
+	readErr := func() error {
+		switch t.Kind {
+		case KindVCenter:
+			vc, err := s.drivers.VCenter(t, secret)
+			if err != nil {
+				return err
+			}
+			clusters, err := vc.Clusters(rctx)
+			if err != nil {
+				return err
+			}
+			hosts, err := vc.Hosts(rctx)
+			if err != nil {
+				return err
+			}
+			facts["clusters"], facts["hosts"] = clusters, hosts
+		case KindProxmox:
+			px, err := s.drivers.Proxmox(t, secret)
+			if err != nil {
+				return err
+			}
+			nodes, err := px.Nodes(rctx)
+			if err != nil {
+				return err
+			}
+			facts["nodes"] = nodes
+		default:
+			nd, err := s.drivers.Network(t, secret)
+			if err != nil {
+				return err
+			}
+			if df, err = nd.Facts(rctx); err != nil {
+				return err
+			}
+			if imgs, err := nd.Images(rctx); err == nil && len(imgs) > 0 {
+				facts["images"] = imgs
+			}
+		}
+		return nil
+	}()
+	msg := ""
+	if readErr != nil {
+		msg = clean(readErr.Error(), 500)
+	}
+	rawFacts, _ := json.Marshal(facts)
+	err = s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if readErr == nil {
+			if _, err := tx.Exec(ctx, `update infra_targets set version = $2, model = $3, serial = $4, hostname = $5,
+				facts = $6, last_read_at = $7, last_error = '' where id = $1`,
+				id, clean(df.Version, 80), clean(df.Model, 120), clean(df.Serial, 80), clean(df.Hostname, 120), rawFacts, s.now()); err != nil {
+				return err
+			}
+		} else if _, err := tx.Exec(ctx, `update infra_targets set last_error = $2 where id = $1`, id, msg); err != nil {
+			return err
+		}
+		detail := map[string]any{"name": t.Name, "version": df.Version}
+		if readErr != nil {
+			detail["error"] = msg
+		}
+		return s.audit(ctx, tx, tenantID, a, "infra.target_read", "infra_target", id.String(), detail)
+	})
+	if err != nil {
+		return t, err
+	}
+	if readErr != nil {
+		return t, readErr
+	}
+	return s.GetTarget(ctx, tenantID, id)
+}
+
+// ConfigBackup is a stored backup's listing (never its content).
+type ConfigBackup struct {
+	ID        uuid.UUID  `json:"id"`
+	TargetID  uuid.UUID  `json:"target_id"`
+	ChangeID  *uuid.UUID `json:"change_id,omitempty"`
+	TakenAt   time.Time  `json:"taken_at"`
+	SHA256    string     `json:"sha256"`
+	SizeBytes int        `json:"size_bytes"`
+	TakenBy   string     `json:"taken_by"`
+	Reason    string     `json:"reason"`
+}
+
+// BackupTarget reads the configuration from the device and stores it sealed.
+func (s *Service) BackupTarget(ctx context.Context, tenantID uuid.UUID, a Actor, id uuid.UUID, changeID *uuid.UUID, reason string) (ConfigBackup, error) {
+	t, err := s.GetTarget(ctx, tenantID, id)
+	if err != nil {
+		return ConfigBackup{}, err
+	}
+	if t.Category != CatNetwork {
+		return ConfigBackup{}, errf(ErrInvalid, "configuration backups are for network devices")
+	}
+	secret, err := s.openSecret(ctx, tenantID, id)
+	if err != nil {
+		return ConfigBackup{}, err
+	}
+	nd, err := s.drivers.Network(t, secret)
+	if err != nil {
+		return ConfigBackup{}, err
+	}
+	rctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	cfg, err := nd.Backup(rctx)
+	if err != nil {
+		return ConfigBackup{}, err
+	}
+	if len(cfg) == 0 {
+		return ConfigBackup{}, errf(ErrUnavailable, "the device returned an empty configuration")
+	}
+	return s.storeBackup(ctx, tenantID, a, t, cfg, changeID, reason)
+}
+
+func (s *Service) storeBackup(ctx context.Context, tenantID uuid.UUID, a Actor, t Target, cfg []byte, changeID *uuid.UUID, reason string) (ConfigBackup, error) {
+	sealed, err := s.sealer.Seal(ctx, cfg)
+	if err != nil {
+		return ConfigBackup{}, err
+	}
+	sum := sha256.Sum256(cfg)
+	b := ConfigBackup{ID: store.NewID(), TargetID: t.ID, ChangeID: changeID, TakenAt: s.now().UTC().Truncate(time.Microsecond),
+		SHA256: hex.EncodeToString(sum[:]), SizeBytes: len(cfg), TakenBy: a.Email, Reason: clean(reason, 200)}
+	err = s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `insert into infra_config_backups (id, tenant_id, target_id, change_id, taken_at,
+			sha256, size_bytes, content_sealed, taken_by, reason) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+			b.ID, tenantID, t.ID, changeID, b.TakenAt, b.SHA256, b.SizeBytes, sealed, b.TakenBy, b.Reason); err != nil {
+			return err
+		}
+		return s.audit(ctx, tx, tenantID, a, "infra.config_backup_taken", "infra_target", t.ID.String(),
+			map[string]any{"name": t.Name, "sha256": b.SHA256, "size_bytes": b.SizeBytes, "reason": b.Reason})
+	})
+	return b, err
+}
+
+// ListBackups lists a device's backups, newest first.
+func (s *Service) ListBackups(ctx context.Context, tenantID, targetID uuid.UUID) ([]ConfigBackup, error) {
+	out := []ConfigBackup{}
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `select id, target_id, change_id, taken_at, sha256, size_bytes, taken_by, reason
+			from infra_config_backups where target_id = $1 order by taken_at desc limit 100`, targetID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var b ConfigBackup
+			if err := rows.Scan(&b.ID, &b.TargetID, &b.ChangeID, &b.TakenAt, &b.SHA256, &b.SizeBytes, &b.TakenBy, &b.Reason); err != nil {
+				return err
+			}
+			out = append(out, b)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+// backupContent opens one stored backup.
+func (s *Service) backupContent(ctx context.Context, tenantID, id uuid.UUID) ([]byte, error) {
+	var sealed []byte
+	err := s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `select content_sealed from infra_config_backups where id = $1`, id).Scan(&sealed)
+		if noRows(err) {
+			return ErrNotFound
+		}
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.sealer.Open(ctx, sealed)
+}
+
+// DiffBackups is the line diff between two backups of one device, with
+// secret-looking lines masked (the diff is shown in the console and kept
+// with the change; the backups themselves stay sealed).
+func (s *Service) DiffBackups(ctx context.Context, tenantID uuid.UUID, a Actor, before, after uuid.UUID) (ConfigDiff, error) {
+	x, err := s.backupContent(ctx, tenantID, before)
+	if err != nil {
+		return ConfigDiff{}, err
+	}
+	y, err := s.backupContent(ctx, tenantID, after)
+	if err != nil {
+		return ConfigDiff{}, err
+	}
+	d := DiffConfigs(x, y)
+	err = s.db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return s.audit(ctx, tx, tenantID, a, "infra.config_diff_viewed", "infra_config_backup", after.String(),
+			map[string]any{"before": before.String(), "added": d.Added, "removed": d.Removed})
+	})
+	return d, err
+}
+
+func isUnique(err error) bool {
+	var pe interface{ SQLState() string }
+	return errors.As(err, &pe) && pe.SQLState() == "23505"
+}

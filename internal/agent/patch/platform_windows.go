@@ -162,6 +162,8 @@ func (w *Windows) Inventory() ([]patchtypes.InventoryItem, bool, error) {
 	items = append(items, wufbInventory()...)
 	// Hyper-V guests on this host, for the server's VM inventory (hyperv.go).
 	items = append(items, hyperVItems(ctx)...)
+	// IIS, SQL Server, microcode and Hyper-V (infrainv_windows.go).
+	items = append(items, windowsInfraInventory()...)
 	return append(items, storeApps(ctx)...), rebootPending(), nil
 }
 

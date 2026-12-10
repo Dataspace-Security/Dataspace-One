@@ -200,4 +200,97 @@ if ("$($svc.Status)" -eq 'Running') { exit 0 }
 exit 1
 `,
 	},
+
+	// Infrastructure patching (internal/server/infrapatch) checks: the pre-
+	// and post-check steps of a change run scripts like these. The patch
+	// itself installs software, which is high tier and the tenant's own.
+	{
+		Key:  "postgres-precheck",
+		Name: "PostgreSQL pre-check: backup, replication, disk",
+		Description: "Before patching PostgreSQL: WAL archiving succeeded in the last 24 hours (the engine's own " +
+			"pg_stat_archiver), no archiving failure since, replicas connected and less than 64 MB behind (on a " +
+			"primary) or replay under 5 minutes behind (on a replica), and at least 15% free on the data directory. " +
+			"Prints whether this server is the primary. Exits 0 when all hold, 1 otherwise.",
+		Kind: store.ScriptKindSingle, Shell: protocol.ShellBash, Tier: protocol.ScriptTierReadOnly,
+		TimeoutSeconds: 120, Platforms: "Linux",
+		Body: `# PostgreSQL pre-check. Read-only: catalogue queries and df.
+# Exit 0: safe to patch. Exit 1: a check failed (see the output).
+q() { runuser -u postgres -- psql -XAtq -c "$1"; }
+fail=0
+recovery=$(q "select pg_is_in_recovery()") || { echo "cannot query PostgreSQL"; exit 1; }
+if [ "$recovery" = "t" ]; then
+  echo "role: replica"
+  lag=$(q "select coalesce(extract(epoch from now() - pg_last_xact_replay_timestamp())::int, 0)")
+  echo "replay lag: ${lag}s"
+  [ "$lag" -lt 300 ] || { echo "FAIL: replica more than 5 minutes behind"; fail=1; }
+else
+  echo "role: primary"
+  q "select application_name || ' ' || state || ' ' || coalesce(pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn), 0) from pg_stat_replication"
+  behind=$(q "select count(*) from pg_stat_replication where state != 'streaming' or 67108864 < pg_wal_lsn_diff(pg_current_wal_lsn(), replay_lsn)")
+  [ "$behind" = "0" ] || { echo "FAIL: $behind replica(s) not streaming or more than 64 MB behind"; fail=1; }
+  ok=$(q "select coalesce(now() - interval '24 hours' < last_archived_time and (last_failed_time is null or last_failed_time < last_archived_time), false) from pg_stat_archiver")
+  echo "WAL archived in the last 24h without a later failure: $ok"
+  [ "$ok" = "t" ] || { echo "FAIL: no recent successful WAL archive; verify the backup first"; fail=1; }
+fi
+dir=$(q "show data_directory")
+free=$(df -P "$dir" | awk 'NR==2 {print 100 - $5}')
+echo "free on $dir: ${free}%"
+[ "$free" -ge 15 ] || { echo "FAIL: less than 15% free"; fail=1; }
+exit $fail
+`,
+	},
+	{
+		Key:  "nginx-config-test",
+		Name: "Nginx configuration test and version",
+		Description: "Runs nginx -t (the configuration test a patch must pass before nginx is restarted) and prints " +
+			"the version and whether the service is active. Exits 0 when the configuration is valid and the service " +
+			"is active, 1 otherwise.",
+		Kind: store.ScriptKindSingle, Shell: protocol.ShellBash, Tier: protocol.ScriptTierReadOnly,
+		TimeoutSeconds: 60, Platforms: "Linux",
+		Body: `# nginx configuration test, version and service state. Read-only.
+nginx -v 2>&1
+nginx -t 2>&1 || { echo "FAIL: configuration test"; exit 1; }
+state=$(systemctl is-active nginx)
+echo "service: $state"
+[ "$state" = "active" ] || exit 1
+exit 0
+`,
+	},
+	{
+		Key:  "microcode-revision",
+		Name: "CPU microcode revision",
+		Description: "The microcode revision the CPU has loaded now, the microcode package installed, and whether a " +
+			"restart is pending (an OS-delivered microcode update loads at the next boot). Exits 0; read the output.",
+		Kind: store.ScriptKindSingle, Shell: protocol.ShellBash, Tier: protocol.ScriptTierReadOnly,
+		TimeoutSeconds: 60, Platforms: "Linux",
+		Body: `# Loaded microcode revision, package and pending restart. Read-only.
+grep -m1 -E '^(vendor_id|model name)' /proc/cpuinfo
+grep -m1 '^microcode' /proc/cpuinfo
+if command -v dpkg-query >/dev/null; then
+  dpkg-query -W -f='${Package} ${Version}\n' intel-microcode amd64-microcode 2>/dev/null
+elif command -v rpm >/dev/null; then
+  rpm -q microcode_ctl linux-firmware 2>/dev/null
+fi
+if [ -f /var/run/reboot-required ]; then echo "restart pending"; else echo "no restart pending flag"; fi
+exit 0
+`,
+	},
+	{
+		Key:  "hyperv-cluster-state",
+		Name: "Hyper-V cluster node state",
+		Description: "Before draining a Hyper-V node: every node of the failover cluster is Up and no cluster group is " +
+			"failed, so the node's roles have somewhere to go. Exits 0 when so, 1 otherwise.",
+		Kind: store.ScriptKindSingle, Shell: protocol.ShellPowerShell, Tier: protocol.ScriptTierReadOnly,
+		TimeoutSeconds: 120, Platforms: "Windows Server with Failover Clustering",
+		Body: `# Hyper-V failover cluster state. Read-only.
+$ErrorActionPreference = 'Stop'
+$nodes = Get-ClusterNode
+$nodes | ForEach-Object { Write-Output ('{0}: {1}' -f $_.Name, $_.State) }
+$down = @($nodes | Where-Object { "$($_.State)" -ne 'Up' })
+$failed = @(Get-ClusterGroup | Where-Object { "$($_.State)" -eq 'Failed' })
+if ($down.Count -gt 0) { Write-Output ('FAIL: {0} node(s) not up' -f $down.Count); exit 1 }
+if ($failed.Count -gt 0) { Write-Output ('FAIL: {0} cluster group(s) failed' -f $failed.Count); exit 1 }
+exit 0
+`,
+	},
 }

@@ -100,6 +100,10 @@ const CustomDetectors = lazyPage(
 const Inventory = lazyPage(() => import("./pages/Inventory"), "Inventory");
 const Fim = lazyPage(() => import("./pages/Fim"), "Fim");
 const Baselines = lazyPage(() => import("./pages/Baselines"), "Baselines");
+const InfraUpdates = lazyPage(
+  () => import("./pages/InfraUpdates"),
+  "InfraUpdates",
+);
 const Notifications = lazyPage(
   () => import("./pages/Notifications"),
   "Notifications",
@@ -1472,6 +1476,22 @@ function Shell({
                   <Route
                     path="/patches"
                     element={<Navigate to="/patches/needed" replace />}
+                  />
+                  {/* Infrastructure updates (PRD 7.10-7.16): one tab per kind
+                of infrastructure; listed with Patches under the same
+                Patcher gate. */}
+                  <Route
+                    path="/infrastructure"
+                    element={<Navigate to="/infrastructure/database" replace />}
+                  />
+                  <Route
+                    path="/infrastructure/:tab"
+                    element={
+                      <InfraUpdates
+                        session={session}
+                        onUnauthenticated={onSignedOut}
+                      />
+                    }
                   />
                   <Route
                     path="/patches/approvals"
