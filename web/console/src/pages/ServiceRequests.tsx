@@ -9,10 +9,19 @@ import { Textarea } from "@/components/ui/textarea";
  * The security team's queue of self-service portal requests (PRD 40):
  * USB access, DLP exceptions and software that people asked for ahead of
  * time. Deciding records who decided and tells the requester; nobody decides
- * their own request (the server refuses it). An approved USB or exception
- * request is carried out where those are managed (Device control,
- * Policies): the decision here is the record and the answer to the person.
+ * their own request (the server refuses it). Approving carries it out: USB
+ * access or a DLP exception becomes a time-boxed exception grant on the
+ * named device, software a catalogue install. What the approval did -- or
+ * why it could not (no device named, an app the catalogue does not have) --
+ * is shown on the request.
  */
+
+const EXEC_WORDS: Record<string, string> = {
+  done: "Carried out",
+  skipped: "Approved, nothing carried out",
+  failed: "Approved, but carrying it out failed",
+  running: "Being carried out",
+};
 
 const KIND_WORDS: Record<string, string> = {
   usb_access: "USB access",
@@ -134,6 +143,15 @@ export function ServiceRequests({
               </p>
               {r.decision_note ? (
                 <p className="mt-1 text-sm">Note: {r.decision_note}</p>
+              ) : null}
+              {r.execution ? (
+                <p className="mt-1 text-sm" data-testid="execution">
+                  <b>{EXEC_WORDS[r.execution.status] ?? r.execution.status}</b>
+                  {r.execution.message ? `: ${r.execution.message}` : ""}
+                  {r.execution.expires_at
+                    ? ` Ends ${new Date(r.execution.expires_at).toLocaleString()}.`
+                    : ""}
+                </p>
               ) : null}
               {r.status === "pending" && canDecide ? (
                 <div className="mt-3 grid gap-2">

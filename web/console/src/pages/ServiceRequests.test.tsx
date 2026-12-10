@@ -134,6 +134,42 @@ describe("ServiceRequests", () => {
     expect(issues, formatIssues(issues)).toEqual([]);
   });
 
+  it("shows what an approval carried out, and why it could not", async () => {
+    sr.queue!.mockResolvedValue({
+      requests: [
+        {
+          ...req,
+          status: "approved",
+          execution: {
+            status: "done",
+            target_type: "exception_grant",
+            target_ids: ["g1"],
+            message: "Exception granted on the device for 1 policy.",
+            expires_at: "2026-12-16T10:00:00Z",
+          },
+        },
+        {
+          ...req,
+          id: "r2",
+          status: "approved",
+          execution: {
+            status: "skipped",
+            target_ids: [],
+            message: "The request named no device.",
+          },
+        },
+      ],
+    });
+    await act(async () => {
+      render(<ServiceRequests canDecide />);
+    });
+    const rows = screen.getAllByTestId("execution").map((e) => e.textContent);
+    expect(rows[0]).toContain("Carried out");
+    expect(rows[0]).toContain("Ends");
+    expect(rows[1]).toContain("Approved, nothing carried out");
+    expect(rows[1]).toContain("named no device");
+  });
+
   it("gives a reader no decision controls", async () => {
     await act(async () => {
       render(<ServiceRequests canDecide={false} />);

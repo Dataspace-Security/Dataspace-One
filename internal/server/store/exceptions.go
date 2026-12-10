@@ -423,7 +423,7 @@ func (db *DB) ExceptionDocumentFor(ctx context.Context, tenantID, deviceID uuid.
 		}
 		rows, err := tx.Query(ctx, `select `+grantColumns+` `+grantFrom+`
 			where g.tenant_id = $1 and g.device_id = $2 and g.expires_at > $3
-			  and (g.revoked_at is null and g.source in ('request', 'app_control')
+			  and (g.revoked_at is null and g.source in ('request', 'app_control', 'approval')
 			       or g.revoked_at is not null and g.source = 'offline_code')
 			order by g.expires_at`, tenantID, deviceID, now)
 		if err != nil {

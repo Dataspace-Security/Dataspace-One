@@ -386,7 +386,15 @@ func (s *Server) handleDecideFlow(w http.ResponseWriter, r *http.Request) {
 	if !o.Final {
 		code = http.StatusAccepted
 	}
-	writeJSON(w, r, code, map[string]any{"request": o.Request, "final": o.Final, "stage_moved": o.StageMoved})
+	out := map[string]any{"request": o.Request, "final": o.Final, "stage_moved": o.StageMoved}
+	// What the approval carried out (approval_actions.go), so the approver
+	// sees it at once: done, or skipped or failed and why.
+	if o.Final {
+		if e, err := s.db.GetApprovalExecution(r.Context(), p.TenantID, store.ExecSourceApprovalFlow, o.Request.ID); err == nil {
+			out["execution"] = e
+		}
+	}
+	writeJSON(w, r, code, out)
 }
 
 func (s *Server) handleCancelFlow(w http.ResponseWriter, r *http.Request) {

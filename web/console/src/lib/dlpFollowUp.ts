@@ -32,6 +32,16 @@ export interface ServiceRequest {
   decided_at?: string;
   decision_note?: string;
   created_at: string;
+  /** What approving it carried out (the server's approval_executions). */
+  execution?: ApprovalExecution;
+}
+
+export interface ApprovalExecution {
+  status: "running" | "done" | "skipped" | "failed";
+  target_type?: string;
+  target_ids: string[];
+  message?: string;
+  expires_at?: string;
 }
 
 export interface NewServiceRequest {

@@ -144,8 +144,10 @@ func (e elevations) ActiveElevation(ctx context.Context, tenantID, userID uuid.U
 
 // fileJITApproval is the one call this feature makes into the approval
 // engine to ask: everything else it needs from approvals is the executor
-// registered below. Kept to this one function so a change to how approvals
-// are routed (multi-level, parallel, SLAs) lands here and nowhere else.
+// registered below. The change approval opens an approval-engine request of
+// type administrative_privilege (approvalflow.ChangeRequestType), so the
+// workspace's policy for that type -- its stages, approvers and SLA --
+// decides it, and the grant is written only when the last stage approves.
 func (s *Server) fileJITApproval(ctx context.Context, p tenancy.Principal, pp jitParams, reason string) (store.ChangeApproval, error) {
 	return s.changes.Request(ctx, p, store.ChangeActionJITAccess, pp, reason)
 }

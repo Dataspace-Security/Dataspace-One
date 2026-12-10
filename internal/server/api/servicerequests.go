@@ -235,11 +235,25 @@ func (s *Server) handleListServiceRequests(w http.ResponseWriter, r *http.Reques
 	type row struct {
 		store.ServiceRequest
 		RequesterPseudonymous bool `json:"requester_pseudonymous,omitempty"`
+		// Execution is what the approval carried out (approval_actions.go).
+		Execution *store.ApprovalExecution `json:"execution,omitempty"`
+	}
+	ids := make([]uuid.UUID, len(rows))
+	for i, x := range rows {
+		ids[i] = x.ID
+	}
+	execs, err := s.db.ApprovalExecutionsFor(r.Context(), p.TenantID, store.ExecSourceServiceRequest, ids)
+	if err != nil {
+		s.fail(w, r, err)
+		return
 	}
 	out := make([]row, len(rows))
 	for i, x := range rows {
 		out[i] = row{ServiceRequest: x}
 		out[i].RequesterEmail, out[i].RequesterPseudonymous = view.User(x.RequesterEmail, false)
+		if e, ok := execs[x.ID]; ok {
+			out[i].Execution = &e
+		}
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"requests": out})
 }
@@ -280,16 +294,37 @@ func (s *Server) handleDecideServiceRequest(w http.ResponseWriter, r *http.Reque
 	s.auditOn(r, p, "service_request.decide", "service_request", id.String(), map[string]any{
 		"status": out.Status, "kind": out.Kind,
 	})
+	// An approval carries out what was asked: the USB or DLP exception
+	// grant, or the catalogue install (approval_actions.go).
+	var exec *store.ApprovalExecution
+	if out.Status == store.ServiceRequestApproved {
+		e := s.carryOutServiceRequest(r.Context(), p.TenantID, out, p.Email)
+		exec = &e
+	}
 	requester := out.RequesterID
 	word := "denied"
 	if out.Status == store.ServiceRequestApproved {
 		word = "approved"
 	}
+	notice := "Your request for " + serviceKindWords(out.Kind) + " was " + word + "."
+	if exec != nil {
+		switch {
+		case exec.Status == store.ExecDone && exec.ExpiresAt != nil:
+			notice += " It is in place until " + exec.ExpiresAt.UTC().Format("2 Jan 15:04 MST") + "."
+		case exec.Status == store.ExecDone:
+			notice += " It is being put in place."
+		default:
+			notice += " The security team will finish setting it up."
+		}
+	}
 	s.notify.Emit(r.Context(), p.TenantID, notify.ServiceRequestDecided, notify.Payload{
-		Title: "Your request was " + word, Body: "Your request for " + serviceKindWords(out.Kind) + " was " + word + ".",
+		Title: "Your request was " + word, Body: notice,
 		Link: "/my-requests", Recipient: &requester, SkipRoutes: true,
 	})
-	writeJSON(w, r, http.StatusOK, out)
+	writeJSON(w, r, http.StatusOK, struct {
+		store.ServiceRequest
+		Execution *store.ApprovalExecution `json:"execution,omitempty"`
+	}{out, exec})
 }
 
 func (s *Server) handleGetSelfServiceSettings(w http.ResponseWriter, r *http.Request) {
