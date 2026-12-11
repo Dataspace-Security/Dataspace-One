@@ -305,8 +305,8 @@ func (s *Server) handlePutIdentitySettings(w http.ResponseWriter, r *http.Reques
 		next.AcceptIdPMFA = *req.AcceptIdPMFA
 	}
 	if req.IdleTimeoutMinutes != 0 {
-		if req.IdleTimeoutMinutes < 5 || req.IdleTimeoutMinutes > 720 {
-			writeError(w, r, http.StatusBadRequest, "idle_timeout_minutes must be between 5 and 720")
+		if req.IdleTimeoutMinutes < store.MinIdleTimeoutMinutes || req.IdleTimeoutMinutes > store.MaxIdleTimeoutMinutes {
+			writeError(w, r, http.StatusBadRequest, fmt.Sprintf("idle_timeout_minutes must be between %d and %d", store.MinIdleTimeoutMinutes, store.MaxIdleTimeoutMinutes))
 			return
 		}
 		next.IdleTimeoutMinutes = req.IdleTimeoutMinutes

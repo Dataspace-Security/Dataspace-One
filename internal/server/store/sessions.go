@@ -15,10 +15,10 @@ import (
 
 // SessionLifetime is how long a console session lasts before re-authentication.
 //
-// Eight hours: a working day. Long enough that an analyst is not logged out
-// mid-investigation, short enough that a laptop left open overnight is not a
-// standing session into a security console.
-const SessionLifetime = 8 * time.Hour
+// A day: a console session lasts at most this long whatever the idle
+// timeout, so a sign-in never outlives the day it was made. The workspace's
+// idle timeout (Sign-in settings) ends it earlier when nobody uses it.
+const SessionLifetime = 24 * time.Hour
 
 var ErrSessionInvalid = errors.New("store: session is not valid")
 

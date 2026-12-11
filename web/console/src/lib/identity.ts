@@ -343,7 +343,7 @@ export function groupSecret(secret: string): string {
 }
 
 export const IDLE_MIN_MINUTES = 5;
-export const IDLE_MAX_MINUTES = 720;
+export const IDLE_MAX_MINUTES = 1440;
 
 export function idleTimeoutProblem(minutes: number): string | undefined {
   if (!Number.isInteger(minutes)) return "Enter a whole number of minutes.";

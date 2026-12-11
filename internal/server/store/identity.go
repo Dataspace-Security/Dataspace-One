@@ -15,8 +15,17 @@ import (
 // two legs of a WebAuthn or SAML exchange.
 
 // DefaultIdleTimeoutMinutes is the idle timeout a workspace has before it
-// chooses one: half an hour, the figure most bank questionnaires ask for.
-const DefaultIdleTimeoutMinutes = 30
+// chooses one: a day, so a console left open is not signed out mid-shift. A
+// workspace whose questionnaire asks for less (half an hour is common at
+// banks) sets it under Sign-in, down to MinIdleTimeoutMinutes.
+const DefaultIdleTimeoutMinutes = 24 * 60
+
+// MinIdleTimeoutMinutes and MaxIdleTimeoutMinutes bound the setting; the
+// table's check constraint (migration 0635) holds the same range.
+const (
+	MinIdleTimeoutMinutes = 5
+	MaxIdleTimeoutMinutes = 24 * 60
+)
 
 // The mfa_required values: nobody, owners and admins, or every role.
 const (

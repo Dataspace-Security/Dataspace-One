@@ -18,7 +18,7 @@ signed in is [break-glass.md](break-glass.md).
 | No one can sign in to any workspace (console down, email codes and SSO both failing) | Sev1 |
 | One workspace locked out; or one sign-in method down for everyone with the other working | Sev2 |
 | One user; or a workaround exists (the other method, the recovery code) | Sev3 |
-| "Why was I signed out after eight hours?" | Sev4 |
+| "Why was I signed out after a day?" | Sev4 |
 
 ## How sign-in works
 
@@ -28,7 +28,7 @@ signed in is [break-glass.md](break-glass.md).
 | Email code | `-smtp-host` and `-smtp-from`; credentials `DLP_SMTP_USERNAME` / `DLP_SMTP_PASSWORD` | Six digits, valid 10 minutes, 5 wrong tries, a new request replaces the previous code; works for existing users and open invitations, whether or not SSO is configured |
 | Owner recovery code | An owner of any workspace that has minted one (OIDC or SAML) | `POST /api/v1/auth/recovery`; a 60-minute session to fix SSO or the IP allow-list; shown once on each SSO save, or minted by an owner under Security controls |
 
-A session lasts 8 hours from sign-in, not from last use (`store.SessionLifetime`). It ends early
+A session lasts 24 hours from sign-in, not from last use (`store.SessionLifetime`). It ends early
 if revoked (`DELETE /api/v1/sessions/{id}`), if the user is disabled, or if the workspace is
 deleted. A suspended workspace lets only owners sign in.
 
@@ -112,7 +112,7 @@ where t.slug = '<tenant-slug>' and u.email = '<user-email>';
 | Code never arrives, log says `one-time sign-in code emailed` | Mail delivered to the relay; lost or filtered after it | That line, with the time | Check spam and quarantine; the customer's mail team |
 | Code never arrives, log says `no account or open invitation` | Wrong address or workspace, or the invitation expired | Users query | Re-invite |
 | "invalid code" | Code older than 10 minutes, a newer code was requested, 5 wrong tries, or the wrong workspace | None distinguishable by design | Request a new code and use only the latest email |
-| Signed out after 8 hours | Session lifetime | `expires_at` | Expected |
+| Signed out after 24 hours | Session lifetime | `expires_at` | Expected |
 
 **Known defect:** on a deployment that serves the console under a path (`-console-path`, `/app`
 on the hosted service, with the website at the root), an SSO failure redirects to

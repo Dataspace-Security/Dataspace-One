@@ -88,7 +88,7 @@ func TestSignInWeakened(t *testing.T) {
 		"accept IdP MFA turned on": {func(s *store.IdentitySettings) { s.AcceptIdPMFA = true }, true},
 		"allow-list cleared":       {func(s *store.IdentitySettings) { s.IPAllowlist = nil }, true},
 		"allow-list narrowed":      {func(s *store.IdentitySettings) { s.IPAllowlist = []string{"198.51.100.0/26"} }, false},
-		"idle timeout lengthened":  {func(s *store.IdentitySettings) { s.IdleTimeoutMinutes = 720 }, true},
+		"idle timeout lengthened":  {func(s *store.IdentitySettings) { s.IdleTimeoutMinutes = 1440 }, true},
 		"idle timeout shortened":   {func(s *store.IdentitySettings) { s.IdleTimeoutMinutes = 10 }, false},
 	} {
 		next := base

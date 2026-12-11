@@ -216,12 +216,27 @@ func TestLookupSessionEnforcesTheIdleTimeout(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	p, err := env.DB.LookupSession(ctx, token, now.Add(29*time.Minute))
+	// The default is a day: a session idle for 23 hours is still good.
+	p, err := env.DB.LookupSession(ctx, token, now.Add(23*time.Hour))
 	if err != nil {
-		t.Fatalf("within the default 30 minutes: %v", err)
+		t.Fatalf("idle 23 hours under the default day: %v", err)
 	}
-	if p.IdleTimeout != 30*time.Minute || p.MFAPolicy != store.MFAPolicyOff || p.HasFactor || p.MFAAt != nil {
+	if p.IdleTimeout != 24*time.Hour || p.MFAPolicy != store.MFAPolicyOff || p.HasFactor || p.MFAAt != nil {
 		t.Errorf("principal = %+v", p)
+	}
+
+	// A workspace that asks for half an hour gets it.
+	if err := env.DB.PutIdentitySettings(ctx, tenant.ID, user.ID, store.IdentitySettings{
+		MFARequired: store.MFAPolicyOff, AcceptIdPMFA: true, IdleTimeoutMinutes: 30,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	p, err = env.DB.LookupSession(ctx, token, now.Add(29*time.Minute))
+	if err != nil {
+		t.Fatalf("within 30 minutes: %v", err)
+	}
+	if p.IdleTimeout != 30*time.Minute {
+		t.Errorf("idle timeout = %s, want 30m", p.IdleTimeout)
 	}
 	if _, err := env.DB.LookupSession(ctx, token, now.Add(31*time.Minute)); !errors.Is(err, store.ErrSessionInvalid) {
 		t.Errorf("idle 31 minutes: %v, want ErrSessionInvalid", err)
