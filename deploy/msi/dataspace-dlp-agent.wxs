@@ -289,9 +289,15 @@
          the agent is invoked with empty flags and refuses with its own clear
          message rather than doing something wrong quietly, which is the right
          way round for an untested assumption. -->
+    <!-- HideTarget: MsiHiddenProperties keeps TOKEN and PROXY out of the
+         property dumps, but not out of this action's formatted command line,
+         which the installer writes to the log when it schedules the action
+         and again in any error 1722. HideTarget (type bit 0x2000) is what
+         keeps it out; build-msi.sh fails the build without it. -->
     <CustomAction Id="RunAgentInstall"
                   FileKey="dssone_agent.exe"
                   ExeCommand="install -server &quot;[SERVER]&quot; -token &quot;[TOKEN]&quot; -proxy &quot;[PROXY]&quot; -extension-update-url &quot;[EXTENSION_UPDATE_URL]&quot;"
+                  HideTarget="yes"
                   Execute="deferred"
                   Impersonate="no"
                   Return="check" />
@@ -309,6 +315,7 @@
     <CustomAction Id="RunAgentUninstall"
                   FileKey="dssone_agent.exe"
                   ExeCommand="uninstall -code &quot;[UNINSTALLCODE]&quot;"
+                  HideTarget="yes"
                   Execute="deferred"
                   Impersonate="no"
                   Return="check" />

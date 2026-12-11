@@ -55,6 +55,13 @@ every time someone signed in. And an agent that met a brief server or
 database outage no longer believes its certificate was revoked and goes
 quiet for a quarter of an hour: it tries again within seconds.
 
+### [security] The Windows installer no longer logs the enrolment code
+With verbose logging on, the Windows installer wrote the enrolment code, and
+the password in a PROXY address, into its log as part of the agent's install
+command; the uninstall code likewise on removal. Those command lines are now
+hidden from the log. If you installed with verbose logging, delete those
+logs and rotate the enrolment code.
+
 ### [security] Fixes from the December code review
 A local user can no longer redirect the agent's quarantine and move notes
 through a planted link; app control no longer trusts a file's modified time
