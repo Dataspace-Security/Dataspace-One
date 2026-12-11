@@ -13,7 +13,9 @@ type OCRResult struct {
 	// EngineVersion is the engine's own version string.
 	EngineVersion string
 	// Status is one of "success", "partial", or "failed".
-	Status string
+	Status string `json:"status"`
+	// Outcome is the first-class InspectionOutcome for policy evaluation.
+	Outcome InspectionOutcome `json:"outcome,omitempty"`
 	// Pages holds the per-page results, ordered by page number.
 	Pages []OCRPage
 	// Language are the BCP-47 codes the engine was asked to recognise.

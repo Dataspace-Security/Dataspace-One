@@ -11,7 +11,7 @@ func TestOCRResultJSONContract(t *testing.T) {
 		Engine:           "rapidocr",
 		EngineVersion:    "1.4.0",
 		Status:           "partial",
-		Outcome:          OutcomePartiallyScanned,
+		Outcome:          InspectionPartiallyScanned,
 		Language:         []string{"eng", "hin"},
 		ProcessingTimeMs: 420,
 		Warnings:         []string{"page 35 skipped due to budget"},
@@ -23,8 +23,8 @@ func TestOCRResultJSONContract(t *testing.T) {
 					{
 						Text:       "Aadhaar: XXXX XXXX 1234",
 						Confidence: 0.94,
-						BoundingBox: OCRBoundingBox{
-							X: 10, Y: 20, Width: 200, Height: 30,
+						BoundingBox: BoundingBox{
+							X0: 10, Y0: 20, X1: 210, Y1: 50,
 						},
 					},
 				},
@@ -39,7 +39,7 @@ func TestOCRResultJSONContract(t *testing.T) {
 	if err := json.Unmarshal(raw, &out); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	if out.Outcome != OutcomePartiallyScanned || out.Status != "partial" || len(out.Pages) != 1 {
+	if out.Outcome != InspectionPartiallyScanned || out.Status != "partial" || len(out.Pages) != 1 {
 		t.Fatalf("roundtrip mismatch: %+v", out)
 	}
 }

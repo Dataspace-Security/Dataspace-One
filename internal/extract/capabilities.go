@@ -46,7 +46,7 @@ func CalibrateConfidence(engine string, raw float64) float64 {
 // considering inspection status, average calibrated confidence, and text
 // coverage.
 func AssessOCRQuality(res OCRResult) OCRQualityAction {
-	if res.Status == "failed" || res.Outcome == OutcomeTimeout || res.Outcome == OutcomeEncrypted || res.Outcome == OutcomeCorrupt || res.Outcome == OutcomeOversized {
+	if res.Status == "failed" || res.Outcome == InspectionTimeout || res.Outcome == InspectionEncrypted || res.Outcome == InspectionCorrupt || res.Outcome == InspectionOversized {
 		return QualityUninspected
 	}
 	var totalConf float64

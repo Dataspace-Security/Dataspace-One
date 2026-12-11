@@ -46,7 +46,7 @@ func TestSecurityWorkerRejectsOversizedPayloadOffline(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected oversized worker payload to fail")
 	}
-	if res.Status != OutcomeOversized {
-		t.Fatalf("expected OutcomeOversized, got %s", res.Status)
+	if res.Outcome != InspectionOversized {
+		t.Fatalf("expected InspectionOversized, got %s", res.Outcome)
 	}
 }

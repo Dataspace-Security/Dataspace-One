@@ -30,19 +30,22 @@ func TestOCRRouterBoundedEscalation(t *testing.T) {
 	runner := &stubTierRunner{
 		results: map[OCRTier]OCRResult{
 			TierOSNative: {
-				Engine: string(TierOSNative),
-				Status: OutcomeScanned,
-				Pages:  []OCRPage{{PageNumber: 1, Text: "ab", Blocks: []OCRBlock{{Text: "ab", Confidence: 0.30}}}},
+				Engine:  string(TierOSNative),
+				Status:  "success",
+				Outcome: InspectionScanned,
+				Pages:   []OCRPage{{PageNumber: 1, Text: "ab", Blocks: []OCRBlock{{Text: "ab", Confidence: 0.30}}}},
 			},
 			TierTesseract: {
-				Engine: string(TierTesseract),
-				Status: OutcomeScanned,
-				Pages:  []OCRPage{{PageNumber: 1, Text: "Aadhaar 1234 5678 9012", Blocks: []OCRBlock{{Text: "Aadhaar 1234 5678 9012", Confidence: 0.96}}}},
+				Engine:  string(TierTesseract),
+				Status:  "success",
+				Outcome: InspectionScanned,
+				Pages:   []OCRPage{{PageNumber: 1, Text: "Aadhaar 1234 5678 9012", Blocks: []OCRBlock{{Text: "Aadhaar 1234 5678 9012", Confidence: 0.96}}}},
 			},
 			TierRapidOCR: {
-				Engine: string(TierRapidOCR),
-				Status: OutcomeScanned,
-				Pages:  []OCRPage{{PageNumber: 1, Text: "should not run in realtime cap=1", Blocks: []OCRBlock{{Text: "ok", Confidence: 0.99}}}},
+				Engine:  string(TierRapidOCR),
+				Status:  "success",
+				Outcome: InspectionScanned,
+				Pages:   []OCRPage{{PageNumber: 1, Text: "should not run in realtime cap=1", Blocks: []OCRBlock{{Text: "ok", Confidence: 0.99}}}},
 			},
 		},
 	}
@@ -69,7 +72,7 @@ func TestOCRRouterBoundedEscalation(t *testing.T) {
 func TestOCRRouterRealtimeTimeoutFailsClosed(t *testing.T) {
 	runner := &stubTierRunner{
 		results: map[OCRTier]OCRResult{
-			TierOSNative: {Engine: string(TierOSNative), Status: OutcomeTimeout},
+			TierOSNative: {Engine: string(TierOSNative), Status: "failed", Outcome: InspectionTimeout},
 		},
 		errs: map[OCRTier]error{
 			TierOSNative: errors.New("deadline exceeded"),
@@ -83,8 +86,8 @@ func TestOCRRouterRealtimeTimeoutFailsClosed(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected timeout error")
 	}
-	if res.Status != OutcomeTimeout {
-		t.Fatalf("expected OutcomeTimeout, got %s", res.Status)
+	if res.Outcome != InspectionTimeout {
+		t.Fatalf("expected InspectionTimeout, got %s", res.Outcome)
 	}
 	if len(runner.calls) != 1 {
 		t.Fatalf("realtime timeout must not cascade endlessly, got %d calls", len(runner.calls))
@@ -116,9 +119,10 @@ func TestVerifyModelSHA256(t *testing.T) {
 func TestValidateWorkerResponseBoundsAndSchema(t *testing.T) {
 	valid, err := json.Marshal(WorkerResponse{
 		Result: OCRResult{
-			Engine: string(TierRapidOCR),
-			Status: OutcomeScanned,
-			Pages:  []OCRPage{{PageNumber: 1, Text: "ok"}},
+			Engine:  string(TierRapidOCR),
+			Status:  "success",
+			Outcome: InspectionScanned,
+			Pages:   []OCRPage{{PageNumber: 1, Text: "ok"}},
 		},
 	})
 	if err != nil {

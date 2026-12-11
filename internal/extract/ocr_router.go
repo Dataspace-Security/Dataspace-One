@@ -109,7 +109,7 @@ func ValidateWorkerResponse(raw []byte) (WorkerResponse, error) {
 		return WorkerResponse{}, errors.New("worker response missing engine")
 	}
 	switch resp.Result.Status {
-	case OutcomeScanned, OutcomePartiallyScanned, OutcomeTimeout, OutcomeFailed, OutcomeCorrupt, OutcomeOversized:
+	case "success", "partial", "failed":
 	default:
 		return WorkerResponse{}, fmt.Errorf("worker response invalid status %q", resp.Result.Status)
 	}
@@ -131,17 +131,17 @@ type SubprocessWorkerRunner struct {
 // Run executes RapidOCR or PaddleOCR inside an isolated subprocess with verified offline models.
 func (r *SubprocessWorkerRunner) Run(ctx context.Context, tier OCRTier, data []byte, langs []string) (OCRResult, error) {
 	if len(data) == 0 {
-		return OCRResult{Engine: string(tier), Status: OutcomeFailed}, errors.New("empty image payload")
+		return OCRResult{Engine: string(tier), Status: "failed", Outcome: InspectionUninspected}, errors.New("empty image payload")
 	}
 	if len(data) > MaxWorkerInputBytes {
-		return OCRResult{Engine: string(tier), Status: OutcomeOversized}, fmt.Errorf("image exceeds %d bytes", MaxWorkerInputBytes)
+		return OCRResult{Engine: string(tier), Status: "failed", Outcome: InspectionOversized}, fmt.Errorf("image exceeds %d bytes", MaxWorkerInputBytes)
 	}
 	if r.WorkerBinary == "" {
-		return OCRResult{Engine: string(tier), Status: OutcomeFailed}, errors.New("ocr worker binary not configured")
+		return OCRResult{Engine: string(tier), Status: "failed", Outcome: InspectionUninspected}, errors.New("ocr worker binary not configured")
 	}
 	if m, ok := r.Manifests[tier]; ok {
 		if err := VerifyModelSHA256(m); err != nil {
-			return OCRResult{Engine: string(tier), Status: OutcomeFailed, Warnings: []string{err.Error()}}, err
+			return OCRResult{Engine: string(tier), Status: "failed", Outcome: InspectionUninspected, Warnings: []string{err.Error()}}, err
 		}
 	}
 
@@ -159,7 +159,7 @@ func (r *SubprocessWorkerRunner) Run(ctx context.Context, tier OCRTier, data []b
 		MaxBytes:  MaxWorkerOutputBytes,
 	})
 	if err != nil {
-		return OCRResult{Engine: string(tier), Status: OutcomeFailed}, err
+		return OCRResult{Engine: string(tier), Status: "failed", Outcome: InspectionUninspected}, err
 	}
 
 	cmd := exec.CommandContext(cctx, r.WorkerBinary, "--offline", "--engine", string(tier))
@@ -173,14 +173,14 @@ func (r *SubprocessWorkerRunner) Run(ctx context.Context, tier OCRTier, data []b
 
 	if err := cmd.Run(); err != nil {
 		if errors.Is(cctx.Err(), context.DeadlineExceeded) {
-			return OCRResult{Engine: string(tier), Status: OutcomeTimeout, Warnings: []string{"worker-timeout"}}, cctx.Err()
+			return OCRResult{Engine: string(tier), Status: "failed", Outcome: InspectionTimeout, Warnings: []string{"worker-timeout"}}, cctx.Err()
 		}
-		return OCRResult{Engine: string(tier), Status: OutcomeFailed, Warnings: []string{strings.TrimSpace(stderr.String())}}, err
+		return OCRResult{Engine: string(tier), Status: "failed", Outcome: InspectionUninspected, Warnings: []string{strings.TrimSpace(stderr.String())}}, err
 	}
 
 	resp, err := ValidateWorkerResponse(stdout.Bytes())
 	if err != nil {
-		return OCRResult{Engine: string(tier), Status: OutcomeFailed, Warnings: []string{err.Error()}}, err
+		return OCRResult{Engine: string(tier), Status: "failed", Outcome: InspectionUninspected, Warnings: []string{err.Error()}}, err
 	}
 	return resp.Result, nil
 }
@@ -216,11 +216,11 @@ type OCRRouter struct {
 // Route runs tiered OCR with bounded escalations based on execution mode and OCRQualityAction.
 func (rt *OCRRouter) Route(ctx context.Context, data []byte, langs []string) (OCRResult, error) {
 	if rt == nil || rt.Runner == nil {
-		return OCRResult{Status: OutcomeFailed}, errors.New("ocr router has no runner")
+		return OCRResult{Status: "failed", Outcome: InspectionUninspected}, errors.New("ocr router has no runner")
 	}
 	order := rt.effectiveOrder()
 	if len(order) == 0 {
-		return OCRResult{Status: OutcomeFailed}, errors.New("no ocr tiers configured")
+		return OCRResult{Status: "failed", Outcome: InspectionUninspected}, errors.New("no ocr tiers configured")
 	}
 
 	maxEsc := rt.Config.MaxEscalations
@@ -246,7 +246,7 @@ func (rt *OCRRouter) Route(ctx context.Context, data []byte, langs []string) (OC
 		res, err := rt.Runner.Run(ctx, tier, data, langs)
 		if err != nil {
 			lastErr = err
-			if res.Status == OutcomeTimeout && rt.Config.Mode == ModeRealtime {
+			if res.Outcome == InspectionTimeout && rt.Config.Mode == ModeRealtime {
 				return res, err
 			}
 			continue
@@ -275,14 +275,17 @@ func (rt *OCRRouter) Route(ctx context.Context, data []byte, langs []string) (OC
 
 	if best.Engine != "" {
 		if best.Status == "" {
-			best.Status = OutcomePartiallyScanned
+			best.Status = "partial"
+		}
+		if best.Outcome == "" {
+			best.Outcome = InspectionPartiallyScanned
 		}
 		return best, nil
 	}
 	if lastErr != nil {
-		return OCRResult{Status: OutcomeFailed}, lastErr
+		return OCRResult{Status: "failed", Outcome: InspectionUninspected}, lastErr
 	}
-	return OCRResult{Status: OutcomeFailed}, errors.New("all ocr tiers unavailable")
+	return OCRResult{Status: "failed", Outcome: InspectionUninspected}, errors.New("all ocr tiers unavailable")
 }
 
 func (rt *OCRRouter) effectiveOrder() []OCRTier {

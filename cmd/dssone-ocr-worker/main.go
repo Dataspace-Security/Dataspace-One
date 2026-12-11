@@ -12,7 +12,7 @@ import (
 	"os"
 	"time"
 
-	"github.com/dataspace-security/dataspace-dlp/internal/extract"
+	"github.com/dataspace-security/dssone/internal/extract"
 )
 
 func main() {
@@ -68,7 +68,7 @@ func main() {
 
 func writeErr(msg string) {
 	_ = json.NewEncoder(os.Stdout).Encode(extract.WorkerResponse{
-		Result: extract.OCRResult{Status: extract.OutcomeFailed},
+		Result: extract.OCRResult{Status: "failed", Outcome: extract.InspectionUninspected},
 		Error:  msg,
 	})
 }

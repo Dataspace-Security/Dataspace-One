@@ -23,7 +23,7 @@ func TestCalibrateConfidenceAndQuality(t *testing.T) {
 		t.Fatalf("AssessOCRQuality(good) = %s, want accept", got)
 	}
 
-	timedOut := OCRResult{Status: "failed", Outcome: OutcomeTimeout}
+	timedOut := OCRResult{Status: "failed", Outcome: InspectionTimeout}
 	if got := AssessOCRQuality(timedOut); got != QualityUninspected {
 		t.Fatalf("AssessOCRQuality(timedOut) = %s, want uninspected", got)
 	}

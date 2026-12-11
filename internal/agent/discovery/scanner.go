@@ -590,8 +590,8 @@ func (s *Scanner) inspect(ctx context.Context, path string, info fs.FileInfo) (p
 		}
 		container, content = content, x.Text
 		truncated = truncated || x.Truncated
-	} else if s.opt.EnableDAROCR && s.opt.OCR != nil && extract.ImageKind(path) != "" {
-		if x, ok := s.opt.OCR.Augment([]byte(content), extract.Result{Kind: extract.ImageKind(path)}, false, int(s.opt.MaxFileBytes), 20*time.Second); ok {
+	} else if imgKind, isImg := extract.ImageKind([]byte(content)); s.opt.EnableDAROCR && s.opt.OCR != nil && isImg {
+		if x, ok := s.opt.OCR.Augment([]byte(content), extract.Result{Kind: imgKind}, false, int(s.opt.MaxFileBytes), 20*time.Second); ok {
 			container, content = content, x.Text
 			truncated = truncated || x.Truncated
 		}
