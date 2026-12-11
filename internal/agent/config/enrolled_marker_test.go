@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -62,5 +63,29 @@ func TestEnrolledInUnreadableDirectoryUsesMarker(t *testing.T) {
 	}
 	if !EnrolledIn(dir) {
 		t.Fatal("unreadable directory with the marker beside it: enrolled")
+	}
+}
+
+// The package scripts run under umask 077; a marker must still be readable
+// by everyone, and an existing private one is opened up.
+func TestMarkersAreWorldReadable(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX modes")
+	}
+	base := t.TempDir()
+	fresh := filepath.Join(base, "fresh.enrolled")
+	private := filepath.Join(base, "private.enrolled")
+	if err := os.WriteFile(private, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	writeMarkers([]string{fresh, private})
+	for _, p := range []string{fresh, private} {
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != 0o644 {
+			t.Fatalf("%s is %v, want 0644", p, fi.Mode().Perm())
+		}
 	}
 }
