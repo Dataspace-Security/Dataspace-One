@@ -80,9 +80,6 @@ func TestFleetReleaseActionRefusals(t *testing.T) {
 	if got := call("policy:1", "explode"); got != http.StatusBadRequest {
 		t.Errorf("an unknown action is 400, got %d", got)
 	}
-	if got := call("agent:1", "pause"); got != http.StatusConflict {
-		t.Errorf("an agent update has no pause: want 409, got %d", got)
-	}
 	if got := call("patch:DEP-1", "rollback"); got != http.StatusConflict {
 		t.Errorf("a patch has no release rollback: want 409, got %d", got)
 	}

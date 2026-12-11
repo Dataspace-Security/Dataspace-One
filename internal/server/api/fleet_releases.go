@@ -193,9 +193,14 @@ func (s *Server) handleFleetReleaseAction(w http.ResponseWriter, r *http.Request
 			s.handleRollbackRollout(w, r)
 		}
 	case release.TypeAgent:
-		if verb == "promote" {
+		switch verb {
+		case "promote":
 			s.handlePromoteAgentUpdate(w, r)
-		} else {
+		case "pause":
+			s.handlePauseAgentUpdate(w, r)
+		case "resume":
+			s.handleResumeAgentUpdate(w, r)
+		default:
 			s.handleRollbackAgentUpdate(w, r)
 		}
 	default:

@@ -276,6 +276,10 @@ func (s *Server) agentUpdateError(w http.ResponseWriter, r *http.Request, err er
 		writeError(w, r, http.StatusNotFound, "no such agent update is in progress")
 	case errors.Is(err, store.ErrAgentUpdateHeld):
 		writeError(w, r, http.StatusConflict, "agent updates are held at the pilot ring; switch Security controls back to Automatic to widen this update")
+	case errors.Is(err, store.ErrAgentUpdatePaused):
+		writeError(w, r, http.StatusConflict, "the agent update is already paused")
+	case errors.Is(err, store.ErrAgentUpdateNotPaused):
+		writeError(w, r, http.StatusConflict, "the agent update is not paused")
 	case errors.Is(err, store.ErrStaleAgentUpdate):
 		writeError(w, r, http.StatusConflict, "the agent update moved on while this was being assessed; check its ring and promote again")
 	case errors.Is(err, agentupdate.ErrBadSpeed):
@@ -506,6 +510,64 @@ func (s *Server) handleHaltAgentUpdate(w http.ResponseWriter, r *http.Request) {
 		Link:  "/rollout",
 	})
 	writeJSON(w, r, http.StatusOK, map[string]any{"status": "halted", "reason": reason})
+}
+
+// handlePauseAgentUpdate and handleResumeAgentUpdate are the temporary stop
+// (0642), the same one a policy rollout has: the update stops widening, the
+// rings it reached keep its version, and its soak does not count the pause.
+// Same permission as halt; each is audited in the same transaction.
+func (s *Server) handlePauseAgentUpdate(w http.ResponseWriter, r *http.Request) {
+	s.pauseOrResumeAgentUpdate(w, r, true)
+}
+
+func (s *Server) handleResumeAgentUpdate(w http.ResponseWriter, r *http.Request) {
+	s.pauseOrResumeAgentUpdate(w, r, false)
+}
+
+func (s *Server) pauseOrResumeAgentUpdate(w http.ResponseWriter, r *http.Request, pause bool) {
+	p, ok := s.require(w, r, rbac.RolloutManage)
+	if !ok {
+		return
+	}
+	if s.agentUpdates == nil {
+		writeError(w, r, http.StatusServiceUnavailable, agentupdate.ErrNotConfigured.Error())
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed agent update id")
+		return
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if !decodeOptional(w, r, &req) {
+		return
+	}
+	reason := strings.TrimSpace(req.Reason)
+	action, status := "agent_update.resume", "rolling"
+	if pause {
+		action, status = "agent_update.pause", "paused"
+		if reason == "" {
+			reason = "paused by " + p.Email
+		}
+	}
+	if err := s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		if pause {
+			err = s.agentUpdates.PauseTx(ctx, tx, id, reason)
+		} else {
+			err = s.agentUpdates.ResumeTx(ctx, tx, id)
+		}
+		if err != nil {
+			return err
+		}
+		return s.auditInTx(ctx, tx, p, action, "agent_update", id.String(), map[string]any{"reason": reason})
+	}); err != nil {
+		s.agentUpdateError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"status": status, "reason": reason})
 }
 
 func (s *Server) handleRollbackAgentUpdate(w http.ResponseWriter, r *http.Request) {
