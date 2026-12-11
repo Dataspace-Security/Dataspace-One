@@ -60,6 +60,13 @@ type Result struct {
 	// NotRead means the file was an image over the OCR cap. Text is empty
 	// and the caller must not scan the image bytes instead.
 	NotRead bool
+	// PagesScanned is how many pages/images were processed before the
+	// timeout or budget cap stopped. Only meaningful when Truncated is
+	// true and Kind indicates an OCR path.
+	PagesScanned int
+	// PagesTotal is the total pages/images in the document. Used together
+	// with PagesScanned to produce "Partially scanned".
+	PagesTotal int
 }
 
 var (

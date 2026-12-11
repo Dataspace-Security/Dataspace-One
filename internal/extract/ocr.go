@@ -136,6 +136,11 @@ const ImageNotRead = "the file was not read"
 // ErrOCRBusy is another OCR run holding the slot until the deadline.
 var ErrOCRBusy = errors.New("extract: OCR is busy")
 
+// ErrOCRTimeout is returned when the context deadline expires during OCR
+// processing. Callers use this to distinguish a budget expiry from other
+// failures so they can enter the Pending (Hold) state.
+var ErrOCRTimeout = errors.New("extract: OCR timed out")
+
 // Image reads the text of one image under the deadline.
 func (o *OCR) Image(ctx context.Context, data []byte, ext string) (string, error) {
 	if !o.Available() {
@@ -173,7 +178,7 @@ func (o *OCR) Image(ctx context.Context, data []byte, ext string) (string, error
 	cmd.Stderr = nil
 	if err := cmd.Run(); err != nil {
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return "", ErrOCRTimeout
 		}
 		return "", err
 	}
@@ -196,6 +201,10 @@ func ocrEnv() []string {
 // PDF with almost no text of its own has its images read. Everything else is
 // returned as it was. A nil OCR, a timeout or a tesseract failure leave the
 // result as Text gave it.
+//
+// On a timeout the result's Kind is set to a timeout marker and Truncated is
+// true. The caller uses this to enter the Pending (Hold) state rather than
+// silently allowing the operation.
 func (o *OCR) Augment(data []byte, r Result, ok bool, limit int, timeout time.Duration) (Result, bool) {
 	if !o.Available() || timeout <= 0 {
 		return r, ok
@@ -208,7 +217,13 @@ func (o *OCR) Augment(data []byte, r Result, ok bool, limit int, timeout time.Du
 			return Result{Kind: "image-unread", NotRead: true}, true
 		}
 		text, err := o.Image(ctx, data, ext)
-		if err != nil || text == "" {
+		if err != nil {
+			if errors.Is(err, ErrOCRTimeout) {
+				return Result{Kind: "image-ocr-timeout", Truncated: true}, true
+			}
+			return r, ok
+		}
+		if text == "" {
 			return r, ok
 		}
 		return Result{Text: clipText(text, limit), Kind: "image-ocr", Truncated: len(text) > limit}, true
@@ -219,13 +234,24 @@ func (o *OCR) Augment(data []byte, r Result, ok bool, limit int, timeout time.Du
 	}
 	var b strings.Builder
 	b.WriteString(r.Text)
-	for _, img := range pdfImages(data, MaxOCRImages, MaxOCRImageBytes) {
+	imgs := pdfImages(data, MaxOCRImages, MaxOCRImageBytes)
+	for i, img := range imgs {
 		if ctx.Err() != nil || b.Len() >= limit {
 			r.Truncated = true
 			break
 		}
 		text, err := o.Image(ctx, img.data, img.ext)
-		if err != nil || text == "" {
+		if err != nil {
+			if errors.Is(err, ErrOCRTimeout) {
+				r.Kind = "pdf-ocr-timeout"
+				r.Truncated = true
+				r.PagesScanned = i
+				r.PagesTotal = len(imgs)
+				break
+			}
+			continue
+		}
+		if text == "" {
 			continue
 		}
 		if b.Len() > 0 {
@@ -237,7 +263,9 @@ func (o *OCR) Augment(data []byte, r Result, ok bool, limit int, timeout time.Du
 		return r, ok
 	}
 	r.Text = clipText(b.String(), limit)
-	r.Kind = "pdf-ocr"
+	if r.Kind != "pdf-ocr-timeout" {
+		r.Kind = "pdf-ocr"
+	}
 	return r, true
 }
 

@@ -378,7 +378,7 @@ func verdictRank(v Verdict) int {
 		return 2
 	case Justify:
 		return 3
-	case Approve:
+	case Approve, Pending:
 		return 4
 	case Encrypt:
 		return 5

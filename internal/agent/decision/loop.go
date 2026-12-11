@@ -454,6 +454,18 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 		}
 		x, ok = l.opt.OCR.Augment([]byte(content), x, ok, int(l.opt.MaxInspectBytes), budget)
 	}
+
+	// 2b. Timeout-to-Hold flag: when OCR exceeded the inline budget the
+	// operation is not silently allowed. Detection still runs on whatever
+	// extracted text we have, but the verdict is overridden to Pending
+	// unless detection found a stricter verdict.
+	var ocrTimeoutHold bool
+	if ok && (x.Kind == "image-ocr-timeout" || x.Kind == "pdf-ocr-timeout") && len(obs.Inline) > 0 {
+		ocrTimeoutHold = true
+	}
+	// File-budget OCR timeouts are NOT held: the file is not blocking a
+	// person waiting on a click, and detection on partial text is valid.
+
 	if ok && x.NotRead {
 		content = ""
 		truncated = false
@@ -567,12 +579,20 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 	}
 	in := l.input(bundle, obs, found, datasets, fingerprints)
 	verdict, claims := l.decide(bundle, in, hash, contentPackHash)
+	if ocrTimeoutHold && !verdict.Verdict.Blocks() && !verdict.Verdict.RequiresApproval() && !verdict.Verdict.RequiresJustification() {
+		verdict.Verdict = policy.Pending
+		if verdict.Message == "" {
+			verdict.Message = "Inspection timed out; transfer held pending review"
+		}
+	}
 	res := l.result(obs, found, verdict, hash, true, datasets, fingerprints, userFloored).holding(claims).withContext(in)
 	res.Event.Classification.Source = origin.source
 	res.Event.Classification.RuleID = origin.ruleID
 	res.Event.Classification.InheritedFrom = origin.inheritedFrom
 	if x.NotRead {
 		res.Event.Object.DetectedType = extract.ImageNotRead
+	} else if ocrTimeoutHold && verdict.Verdict == policy.Pending {
+		res.Event.Object.DetectedType = x.Kind
 	}
 	return res, nil
 }

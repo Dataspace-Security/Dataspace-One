@@ -28,6 +28,11 @@ const (
 	Block      Verdict = "block"
 	Quarantine Verdict = "quarantine"
 	Encrypt    Verdict = "encrypt"
+	// Pending is the timeout state: the inline budget expired before a verdict
+	// could be produced, so the operation is held pending a decision from the
+	// real-time policy. Only valid in enforce mode; in monitor mode the verdict
+	// falls back to Log.
+	Pending Verdict = "pending"
 )
 
 // Channel is the data-movement path an operation took.
@@ -906,7 +911,7 @@ type CoachingSettings struct {
 // the data never leaves in the clear.
 func (v Verdict) Blocks() bool {
 	switch v {
-	case Block, Quarantine, Encrypt:
+	case Block, Quarantine, Encrypt, Pending:
 		return true
 	default:
 		return false
