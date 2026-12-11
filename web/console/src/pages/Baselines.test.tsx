@@ -213,7 +213,14 @@ describe("Baselines page", () => {
         reason: "CIS 5.2.10",
       }),
     );
-    // The applied change can be rolled back.
+    // The applied change can be rolled back. Roll back is disabled while the
+    // approval above is still finishing, so wait for it before clicking.
+    await waitFor(() =>
+      expect(
+        (screen.getByRole("button", { name: "Roll back" }) as HTMLButtonElement)
+          .disabled,
+      ).toBe(false),
+    );
     fireEvent.click(screen.getByRole("button", { name: "Roll back" }));
     await waitFor(() =>
       expect(approve).toHaveBeenLastCalledWith({
