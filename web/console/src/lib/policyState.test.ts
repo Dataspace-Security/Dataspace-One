@@ -36,7 +36,7 @@ describe("policy State", () => {
   });
 
   it("hides the States a Goal does not need", () => {
-    expect(statesFor("log")).toEqual(["off", "monitoring"]);
+    expect(statesFor("log")).toEqual(["off", "monitoring", "enforcing"]);
     expect(statesFor("block")).toEqual([
       "off",
       "monitoring",
@@ -49,7 +49,8 @@ describe("policy State", () => {
     expect(nextState("monitoring", "block")).toBe("warning");
     expect(nextState("warning", "block")).toBe("enforcing");
     expect(nextState("enforcing", "block")).toBeUndefined();
-    expect(nextState("monitoring", "log")).toBeUndefined();
+    expect(nextState("monitoring", "log")).toBe("enforcing");
+    expect(nextState("enforcing", "log")).toBeUndefined();
   });
 
   it("badges a State by its new name", () => {

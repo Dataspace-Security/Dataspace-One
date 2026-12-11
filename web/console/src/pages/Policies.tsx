@@ -59,11 +59,17 @@ import {
 import { matrixPolicies, type MatrixPolicy } from "../lib/channelMatrix";
 import { CHANNEL_LABELS, detectorLabel } from "../lib/policyForm";
 import { LADDER, RUNG_INFO, rungOf } from "../lib/modeLadder";
-import { STATE_INFO, goalOf, nextState, stateOf } from "../lib/policyState";
+import {
+  STATE_INFO,
+  goalOf,
+  nextState,
+  stageOfState,
+  stateOf,
+} from "../lib/policyState";
 import { StateTrack } from "../components/StateTrack";
 import { v2Enabled } from "../lib/v2flag";
 import { useAsync } from "../lib/useAsync";
-import { fleetReleases, releaseHref } from "../lib/fleetReleases";
+import { fleetReleases, isActive, releaseHref } from "../lib/fleetReleases";
 import {
   directoryGroups,
   policySummary,
@@ -3012,11 +3018,13 @@ export function Policies({
 
       {/* v2: the active policy release card, linked to its detail page. */}
       {v2Enabled() &&
-      releases.data?.releases.filter((r) => r.type === "policy").length ? (
+      releases.data?.releases.some(
+        (r) => r.type === "policy" && isActive(r),
+      ) ? (
         <motion.div variants={StaggerChildVariants} className="mt-4">
           <div className="flex flex-col gap-2">
             {releases.data.releases
-              .filter((r) => r.type === "policy")
+              .filter((r) => r.type === "policy" && isActive(r))
               .map((r) => (
                 <ReleaseCard key={r.id} release={r} />
               ))}
@@ -3446,7 +3454,23 @@ export function Policies({
                                       : undefined
                                 }
                                 onNextStage={() => {
-                                  if (next) void setStage(p, next);
+                                  if (!v2Enabled()) {
+                                    if (next) void setStage(p, next);
+                                    return;
+                                  }
+                                  // v2: do what the label says. Off moves to
+                                  // Monitoring by turning the policy on in
+                                  // simulate; the rest map State to stage.
+                                  if (!v2Next) return;
+                                  if (v2Next === "monitoring" && !p.Enabled) {
+                                    void (async () => {
+                                      await setStage(p, "simulate");
+                                      await setEnabled(p, true);
+                                    })();
+                                    return;
+                                  }
+                                  const stage = stageOfState(v2Next);
+                                  if (stage) void setStage(p, stage);
                                 }}
                                 onDeleteRequest={() => setDeleting(p)}
                               />

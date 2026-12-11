@@ -14,7 +14,7 @@ import { request, type RingWalk } from "./api";
 export type AgentUpdateSpeed = "standard" | "cautious" | "emergency";
 
 export type AgentUpdateRolloutStatus =
-  "rolling" | "halted" | "complete" | "superseded" | "rolled_back";
+  "rolling" | "paused" | "halted" | "complete" | "superseded" | "rolled_back";
 
 export interface AgentUpdateRow {
   id: string;
@@ -29,6 +29,8 @@ export interface AgentUpdateRow {
   auto_promote: boolean;
   soak_seconds?: number;
   halt_reason?: string;
+  /** Why it is paused, while it is (0642). */
+  pause_reason?: string;
   started_at: string;
   ring_entered_at: string;
   completed_at?: string;
@@ -212,6 +214,11 @@ export const agentUpdateApi = {
       `${base}/${encodeURIComponent(id)}/halt`,
       { method: "POST", body: JSON.stringify({ reason }) },
     ),
+  /** Resume a paused update at the ring it reached. */
+  resume: (id: string) =>
+    request<{ status: string }>(`${base}/${encodeURIComponent(id)}/resume`, {
+      method: "POST",
+    }),
   rollback: (id: string) =>
     request<AgentUpdateRow>(`${base}/${encodeURIComponent(id)}/rollback`, {
       method: "POST",

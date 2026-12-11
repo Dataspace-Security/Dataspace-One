@@ -115,8 +115,11 @@ type Release struct {
 	// Version is the bundle version or the agent version, when there is one.
 	Version string `json:"version,omitempty"`
 	// Scope names who it is for: "All devices" or a device group.
-	Scope  string `json:"scope"`
-	Status Status `json:"status"`
+	Scope string `json:"scope"`
+	// GroupID is the device group a policy release is scoped to, when it is
+	// scoped to one.
+	GroupID string `json:"group_id,omitempty"`
+	Status  Status `json:"status"`
 	// Ring is the ring reached (0 pilot to MaxRing general). RingName is its
 	// name, for a client that does not carry the list.
 	Ring     int    `json:"ring"`

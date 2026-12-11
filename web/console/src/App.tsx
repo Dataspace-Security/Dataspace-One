@@ -718,14 +718,12 @@ function Shell({
                   {/* v2 Requests inbox: the four old pages land on the one
                       inbox, first so they win over the old routes below. */}
                   {v2Enabled()
-                    ? [
-                        "/requests",
-                        "/approvals",
-                        "/my-requests",
-                        "/service-requests",
-                        "/change-approvals",
-                        "/patches/approvals",
-                      ].map((path) => (
+                    ? // Only the pages that are lists. /change-approvals,
+                      // /requests, /service-requests and /patches/approvals
+                      // are where those requests are decided (the inbox's
+                      // decide_at links there), so they stay until the inbox
+                      // can decide them itself.
+                      ["/approvals", "/my-requests"].map((path) => (
                         <Route
                           key={path}
                           path={path}

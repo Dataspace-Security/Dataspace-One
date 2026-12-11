@@ -102,7 +102,7 @@ import {
 } from "../../components/ui";
 import { PageHeader } from "../../components/PageHeader";
 import { ReleaseCard } from "@/components/ReleaseCard";
-import { fleetReleases } from "../../lib/fleetReleases";
+import { fleetReleases, isActive } from "../../lib/fleetReleases";
 import { v2Enabled } from "../../lib/v2flag";
 import { Hint } from "@/components/ui/hint";
 import { IconTile } from "@/components/ui/icon-tile";
@@ -669,10 +669,10 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
         }
       />
       {v2Enabled() &&
-      releases.data?.releases.filter((r) => r.type === "patch").length ? (
+      releases.data?.releases.some((r) => r.type === "patch" && isActive(r)) ? (
         <div className="flex flex-col gap-2">
           {releases.data.releases
-            .filter((r) => r.type === "patch")
+            .filter((r) => r.type === "patch" && isActive(r))
             .map((r) => (
               <ReleaseCard key={r.id} release={r} />
             ))}
