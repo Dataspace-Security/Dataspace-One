@@ -141,7 +141,12 @@ func (s *Server) statusAdminOr401(w http.ResponseWriter, r *http.Request) bool {
 	// at line rate is weaker than the one that was generated, and a
 	// deployment-wide incident banner is what a correct guess buys.
 	key := "status:" + clientIP(r)
-	if attempts, err := s.db.RecordLoginAttempt(r.Context(), key, platformRateLimitWindow, time.Now()); err == nil && attempts > platformRateLimitMax {
+	attempts, err := s.db.RecordLoginAttempt(r.Context(), key, platformRateLimitWindow, time.Now())
+	if err != nil {
+		s.attemptBudgetUnavailable(w, r, err)
+		return false
+	}
+	if attempts > platformRateLimitMax {
 		w.Header().Set("Retry-After", strconv.Itoa(int(platformRateLimitWindow.Seconds())))
 		writeError(w, r, http.StatusTooManyRequests, "too many attempts; try again later")
 		return false

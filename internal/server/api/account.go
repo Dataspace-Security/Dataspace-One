@@ -469,7 +469,12 @@ func (s *Server) platformAuthorized(w http.ResponseWriter, r *http.Request) bool
 		}
 	}
 	key := "platform:" + clientIP(r)
-	if attempts, err := s.db.RecordLoginAttempt(r.Context(), key, platformRateLimitWindow, time.Now()); err == nil && attempts > platformRateLimitMax {
+	attempts, err := s.db.RecordLoginAttempt(r.Context(), key, platformRateLimitWindow, time.Now())
+	if err != nil {
+		s.attemptBudgetUnavailable(w, r, err)
+		return false
+	}
+	if attempts > platformRateLimitMax {
 		w.Header().Set("Retry-After", strconv.Itoa(int(platformRateLimitWindow.Seconds())))
 		writeError(w, r, http.StatusTooManyRequests, "too many attempts; try again later")
 		return false
@@ -696,16 +701,23 @@ func (s *Server) handleRecovery(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Retry-After", strconv.Itoa(int(recoveryRateLimitWindow.Seconds())))
 		writeError(w, r, http.StatusTooManyRequests, "Too many attempts. Try again in 15 minutes.")
 	}
+	// The budget fails closed: a recovery code is a standing SSO bypass, so
+	// a guess that cannot be counted is refused (attemptBudgetUnavailable).
+	var budgetErr error
 	count := func(key string) int {
 		attempts, err := s.db.RecordLoginAttempt(r.Context(), key, recoveryRateLimitWindow, now)
 		if err != nil {
-			s.log.Warn("recovery rate limit check failed; allowing the request", "err", err)
-			return 1
+			budgetErr = err
+			return 0
 		}
 		return attempts
 	}
 
 	attempts := count("recovery:" + clientIP(r))
+	if budgetErr != nil {
+		s.attemptBudgetUnavailable(w, r, budgetErr)
+		return
+	}
 	if attempts > recoveryRateLimitMax {
 		locked()
 		return
@@ -726,7 +738,12 @@ func (s *Server) handleRecovery(w http.ResponseWriter, r *http.Request) {
 
 	// The per-identity count. "|" cannot appear in a slug, so the key
 	// cannot be made to collide with another tenant's by a crafted email.
-	if identity := count("recovery:" + slug + "|" + email); identity > recoveryRateLimitMax {
+	identity := count("recovery:" + slug + "|" + email)
+	if budgetErr != nil {
+		s.attemptBudgetUnavailable(w, r, budgetErr)
+		return
+	}
+	if identity > recoveryRateLimitMax {
 		locked()
 		return
 	} else if identityLeft := recoveryRateLimitMax - identity; identityLeft < left {

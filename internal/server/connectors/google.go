@@ -398,6 +398,16 @@ var googleExport = map[string]string{
 	"application/vnd.google-apps.presentation": "text/plain",
 }
 
+// googleSkipReason names a native Google type that cannot be exported as
+// text, for the scan's skipped counts: "Google form not exportable as text".
+func googleSkipReason(mime string) string {
+	kind := strings.TrimPrefix(mime, "application/vnd.google-apps.")
+	if kind == "" || kind == mime {
+		kind = "file of type " + mime
+	}
+	return "Google " + kind + " not exportable as text"
+}
+
 func (g *google) Download(ctx context.Context, it Item, limit int64) ([]byte, bool, error) {
 	subject, id, err := googleRef(it.Ref)
 	if err != nil {
@@ -409,7 +419,7 @@ func (g *google) Download(ctx context.Context, it Item, limit int64) ([]byte, bo
 	if strings.HasPrefix(it.mime, "application/vnd.google-apps.") {
 		export, ok := googleExport[it.mime]
 		if !ok {
-			return nil, false, nil
+			return nil, false, &NotInspectable{Reason: googleSkipReason(it.mime)}
 		}
 		u += "/export?mimeType=" + url.QueryEscape(export)
 	} else {

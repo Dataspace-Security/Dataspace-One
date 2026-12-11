@@ -37,7 +37,7 @@ func (db *DB) FindLocalUserByEmail(ctx context.Context, tenantID uuid.UUID, emai
 		return tx.QueryRow(ctx, `
 			select id, tenant_id, email, display_name, role, password_hash, mfa_required, may_view_evidence
 			from users
-			where tenant_id = $1 and lower(email) = lower($2) and deleted_at is null`,
+			where tenant_id = $1 and lower(email) = lower($2) and removed_at is null`,
 			tenantID, email,
 		).Scan(&u.ID, &u.TenantID, &u.Email, &u.DisplayName, &u.Role, &u.PasswordHash, &u.MFARequired, &u.MayViewEvidence)
 	})
@@ -50,7 +50,7 @@ func (db *DB) FindLocalUserByEmail(ctx context.Context, tenantID uuid.UUID, emai
 // UpdatePasswordHash stores a bcrypt hash for a user.
 func (db *DB) UpdatePasswordHash(ctx context.Context, tenantID, userID uuid.UUID, hash []byte) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `update users set password_hash = $1, updated_at = now() where id = $2`, hash, userID)
+		_, err := tx.Exec(ctx, `update users set password_hash = $1 where id = $2`, hash, userID)
 		return err
 	})
 }

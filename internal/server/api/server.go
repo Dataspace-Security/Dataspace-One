@@ -326,6 +326,15 @@ type Server struct {
 	log    *slog.Logger
 	mux    *http.ServeMux
 	handle http.Handler
+
+	// baseCtx is the server's lifetime: background work a request starts
+	// (e.g. the acquisition run-now pass) derives from it so shutdown
+	// cancels it. Options.BaseContext; context.Background() when unset.
+	baseCtx context.Context
+
+	// touchFailures rate-limits the warning for session activity that
+	// could not be recorded (middleware.go).
+	touchFailures logLimiter
 }
 
 // Options assemble the console API. Everything but the store is optional; a
@@ -335,6 +344,10 @@ type Options struct {
 	// LookupTXT resolves DNS TXT records for email-domain verification. Nil
 	// uses the system resolver; tests pass a fake.
 	LookupTXT func(ctx context.Context, name string) ([]string, error)
+	// BaseContext is the server's lifetime context, cancelled on shutdown.
+	// Background work started by a request derives from it. Nil means
+	// context.Background().
+	BaseContext context.Context
 	// SingleTenant is the private edition: one organisation per deployment, so
 	// the sign-in page can resolve it instead of asking which one. Left false in
 	// the multi-tenant service even while only one organisation exists yet --
@@ -557,7 +570,12 @@ func New(db *store.DB, opt Options) *Server {
 	if log == nil {
 		log = slog.Default()
 	}
+	baseCtx := opt.BaseContext
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
 	s := &Server{
+		baseCtx:   baseCtx,
 		lookupTXT: opt.LookupTXT,
 		db:        db, auth: opt.Auth, enrollment: opt.Enrollment, bundles: opt.Bundles,
 		commands: opt.Commands,

@@ -259,9 +259,10 @@ func (db *DB) LookupSession(ctx context.Context, token string, now time.Time) (S
 
 // TouchSession records activity by a person: last_seen_at for the session
 // list, and active_at, which the idle timeout slides on. Best-effort: a
-// failure here must not fail the request it was attached to.
-func (db *DB) TouchSession(ctx context.Context, tenantID, sessionID uuid.UUID, now time.Time) {
-	_ = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+// failure here must not fail the request it was attached to; the caller
+// logs the error it returns.
+func (db *DB) TouchSession(ctx context.Context, tenantID, sessionID uuid.UUID, now time.Time) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx,
 			`update sessions set last_seen_at = $2, active_at = greatest(active_at, $2) where id = $1`,
 			sessionID, now)
@@ -272,8 +273,8 @@ func (db *DB) TouchSession(ctx context.Context, tenantID, sessionID uuid.UUID, n
 // TouchSessionSeen is TouchSession for a request the console marked as
 // background -- a poll while nobody is at the keyboard: the session list
 // still shows it was seen, and the idle clock keeps running.
-func (db *DB) TouchSessionSeen(ctx context.Context, tenantID, sessionID uuid.UUID, now time.Time) {
-	_ = db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+func (db *DB) TouchSessionSeen(ctx context.Context, tenantID, sessionID uuid.UUID, now time.Time) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx,
 			`update sessions set last_seen_at = $2 where id = $1`, sessionID, now)
 		return err

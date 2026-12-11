@@ -32,6 +32,8 @@ type fakeDropbox struct {
 	mu      sync.Mutex
 	revoked []string
 	removed []string
+	// links, when set, is the list_shared_links reply.
+	links string
 }
 
 func newFakeDropbox(t *testing.T) *fakeDropbox {
@@ -85,6 +87,10 @@ func (f *fakeDropbox) serve(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/octet-stream")
 		fmt.Fprint(w, sensitiveSample)
 	case "/2/sharing/list_shared_links":
+		if f.links != "" {
+			fmt.Fprint(w, f.links)
+			return
+		}
 		fmt.Fprint(w, `{"links":[{"url":"https://www.dropbox.com/s/secret/salaries.csv","link_permissions":{"resolved_visibility":{".tag":"public"}}}]}`)
 	case "/2/sharing/list_file_members":
 		fmt.Fprint(w, `{"users":[{"access_type":{".tag":"owner"},"user":{"email":"asha@alpha.example","same_team":true}},{"access_type":{".tag":"editor"},"user":{"email":"x@partner.example","same_team":false}}],"invitees":[],"groups":[]}`)
@@ -218,6 +224,36 @@ func boxSecret(t *testing.T, pass string) []byte {
 		"enterpriseID": "e123",
 	})
 	return b
+}
+
+// A password-protected shared link is told apart from a plain public one: the
+// same scope (anyone with the link and the password can read it), but Who
+// says a password guards it.
+func TestDropboxPasswordLinkIsNamedAsSuch(t *testing.T) {
+	f := newFakeDropbox(t)
+	f.links = `{"links":[
+		{"url":"https://www.dropbox.com/s/a","link_permissions":{"resolved_visibility":{".tag":"password"}}},
+		{"url":"https://www.dropbox.com/s/b","link_permissions":{"resolved_visibility":{".tag":"team_and_password"}}}]}`
+	env := testEnv(map[string]string{"dropbox_api": f.srv.URL, "dropbox_content": f.srv.URL}, nil)
+	p, err := New(KindDropbox, Config{AppKey: "appkey1"}, []byte(`{"app_secret":"as","refresh_token":"rt"}`), env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shares, err := p.Shares(context.Background(), "dbmid:A|/hr/salaries.csv", "asha@alpha.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var links []Share
+	for _, s := range shares {
+		if s.Kind == "link" {
+			links = append(links, s)
+		}
+	}
+	if len(links) != 2 ||
+		links[0].Scope != ExposurePublic || links[0].Who != "anyone with the link and its password" ||
+		links[1].Scope != ExposureInternal || links[1].Who != "team members with the link and its password" {
+		t.Fatalf("links %+v", links)
+	}
 }
 
 func TestBoxEncryptedKeyIsDecrypted(t *testing.T) {

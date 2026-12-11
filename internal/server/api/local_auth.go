@@ -17,6 +17,12 @@ import (
 
 const minLocalPasswordLen = 12
 
+// The guess budget on POST /me/password's current-password check, per user.
+const (
+	changePasswordWindow = 15 * time.Minute
+	changePasswordMax    = 10
+)
+
 func (s *Server) localAuthRoutes() {
 	s.mux.HandleFunc("POST /api/v1/auth/local/login", s.handleLocalLogin)
 	s.mux.HandleFunc("POST /api/v1/auth/local/recovery", s.handleLocalRecovery)
@@ -188,11 +194,33 @@ func (s *Server) handleChangeMyPassword(w http.ResponseWriter, r *http.Request) 
 		writeError(w, r, http.StatusBadRequest, "password must be at least 12 characters")
 		return
 	}
+	// The current-password check is a guess oracle for anyone holding the
+	// session, so it is metered per user on a fail-closed budget, counted
+	// before the compare.
+	if !s.checkAttemptBudget(w, r, "me-password:"+p.UserID.String(), changePasswordWindow, changePasswordMax) {
+		return
+	}
 	hasher := auth.NewPasswordHasher()
 	lu, findErr := s.db.FindLocalUserByEmail(r.Context(), p.TenantID, p.Email)
+	if findErr != nil && !errors.Is(findErr, pgx.ErrNoRows) {
+		s.fail(w, r, findErr)
+		return
+	}
 	if findErr == nil && len(lu.PasswordHash) > 0 {
 		if req.CurrentPassword == "" || hasher.Compare(string(lu.PasswordHash), req.CurrentPassword) != nil {
 			writeError(w, r, http.StatusUnauthorized, "current password is incorrect")
+			return
+		}
+	} else {
+		// No local password yet (an SSO user adding one). There is no
+		// current password to prove, so the session must prove a fresh
+		// second factor instead -- and it must be a person's console
+		// session, not a token acting for them.
+		if p.SessionID == uuid.Nil {
+			writeError(w, r, http.StatusForbidden, "sign in to the console to set a password")
+			return
+		}
+		if !s.requireStepUp(w, r, p, "password.set") {
 			return
 		}
 	}

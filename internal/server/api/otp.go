@@ -349,11 +349,16 @@ func (s *Server) checkOTPRateLimit(w http.ResponseWriter, r *http.Request, prefi
 // checkAttemptBudget is checkOTPRateLimit for a key the caller has built
 // itself -- a sign-up id, a (tenant, email) pair -- so a throttle can be
 // counted against something a caller cannot rotate as freely as a header.
+//
+// It fails closed: these budgets bound guessing of a password, a one-time
+// code or a second factor, and a budget that waves every attempt through
+// while its counter is unreachable is no budget at all. A store error
+// refuses the attempt with 503 and a short Retry-After.
 func (s *Server) checkAttemptBudget(w http.ResponseWriter, r *http.Request, key string, window time.Duration, max int) bool {
 	attempts, err := s.db.RecordLoginAttempt(r.Context(), key, window, time.Now())
 	if err != nil {
-		s.log.Warn("otp rate limit check failed; allowing the request", "err", err)
-		return true
+		s.attemptBudgetUnavailable(w, r, err)
+		return false
 	}
 	if attempts > max {
 		w.Header().Set("Retry-After", strconv.Itoa(int(window.Seconds())))
@@ -361,6 +366,20 @@ func (s *Server) checkAttemptBudget(w http.ResponseWriter, r *http.Request, key 
 		return false
 	}
 	return true
+}
+
+// attemptBudgetRetryAfter is the Retry-After sent when an attempt budget
+// cannot be counted.
+const attemptBudgetRetryAfter = 30 * time.Second
+
+// attemptBudgetUnavailable refuses an attempt whose guess budget could not
+// be counted (the store is unreachable). Used by every fail-closed budget.
+func (s *Server) attemptBudgetUnavailable(w http.ResponseWriter, r *http.Request, err error) {
+	s.log.Warn("attempt budget unavailable; refusing the attempt", "err", err,
+		"request_id", RequestIDFrom(r.Context()))
+	w.Header().Set("Retry-After", strconv.Itoa(int(attemptBudgetRetryAfter.Seconds())))
+	writeError(w, r, http.StatusServiceUnavailable,
+		"sign-in attempts cannot be counted right now, so this attempt was refused; try again shortly")
 }
 
 // randomOTPCode returns a six-digit numeric code, sampled with rejection so

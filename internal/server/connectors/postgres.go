@@ -197,8 +197,11 @@ func (p *postgres) sampleTable(ctx context.Context, conn *pgx.Conn, schema, tabl
 	}
 	defer data.Close()
 	// One text per column: the column name as a header line (the detection
-	// engine reads a header as context, as it does for a CSV), then a value
-	// per line.
+	// engine reads a header as context, as it does for a CSV), then each
+	// value followed by a newline. A value's own newlines are kept: a PEM
+	// key or a postal address spans lines, and flattening it to one line
+	// hides it from patterns that expect the line break. Findings are per
+	// column, so this does not change what a match is attributed to.
 	texts := make([]strings.Builder, len(cols))
 	for i, c := range cols {
 		texts[i].WriteString(c + "\n")
@@ -214,7 +217,7 @@ func (p *postgres) sampleTable(ctx context.Context, conn *pgx.Conn, schema, tabl
 		}
 		for i, v := range vals {
 			if v != nil && texts[i].Len() < 1<<20 {
-				texts[i].WriteString(strings.ReplaceAll(*v, "\n", " ") + "\n")
+				texts[i].WriteString(*v + "\n")
 			}
 		}
 	}

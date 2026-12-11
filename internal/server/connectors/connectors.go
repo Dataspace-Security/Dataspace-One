@@ -434,6 +434,15 @@ type Progress struct {
 // cursor for it.
 var ErrBudget = errors.New("connectors: run budget reached")
 
+// NotInspectable is what Download returns for an item the provider lists
+// but cannot read as content (a Google Form, say). The worker counts it as
+// skipped, with Reason, rather than as inspected and clean.
+type NotInspectable struct {
+	Reason string
+}
+
+func (e *NotInspectable) Error() string { return "connectors: not inspectable: " + e.Reason }
+
 // Provider is one connector kind's reader.
 type Provider interface {
 	// Test checks the credential and scope with one cheap call.

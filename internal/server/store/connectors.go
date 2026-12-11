@@ -60,7 +60,11 @@ type Connector struct {
 	ItemsSeen           int64      `json:"items_seen"`
 	ItemsInspected      int64      `json:"items_inspected"`
 	ItemErrors          int        `json:"item_errors"`
-	CreatedAt           time.Time  `json:"created_at"`
+	// ItemsSkipped is how many items the last sync listed but could not read
+	// (not counted as inspected), and SkipReasons how many for each reason.
+	ItemsSkipped int            `json:"items_skipped"`
+	SkipReasons  map[string]int `json:"skip_reasons"`
+	CreatedAt    time.Time      `json:"created_at"`
 
 	// Findings is how many findings the connector has now (list only).
 	Findings int `json:"findings"`
@@ -69,14 +73,14 @@ type Connector struct {
 const connectorColumns = `c.id, c.tenant_id, c.kind, c.name, c.config, c.secret_sealed, c.enabled, c.remediate,
 	c.interval_minutes, c.stale_days, c.cursor, c.next_run_at, c.backoff_until, c.health,
 	c.last_sync_at, c.last_success_at, coalesce(c.last_error, ''), c.consecutive_failures,
-	c.items_seen, c.items_inspected, c.item_errors, c.created_at`
+	c.items_seen, c.items_inspected, c.item_errors, c.items_skipped, c.skip_reasons, c.created_at`
 
 func scanConnector(row pgx.Row, extra ...any) (Connector, error) {
 	var c Connector
 	dest := []any{&c.ID, &c.TenantID, &c.Kind, &c.Name, &c.Config, &c.SecretSealed, &c.Enabled, &c.Remediate,
 		&c.IntervalMinutes, &c.StaleDays, &c.Cursor, &c.NextRunAt, &c.BackoffUntil, &c.Health,
 		&c.LastSyncAt, &c.LastSuccessAt, &c.LastError, &c.ConsecutiveFailures,
-		&c.ItemsSeen, &c.ItemsInspected, &c.ItemErrors, &c.CreatedAt}
+		&c.ItemsSeen, &c.ItemsInspected, &c.ItemErrors, &c.ItemsSkipped, &c.SkipReasons, &c.CreatedAt}
 	dest = append(dest, extra...)
 	err := row.Scan(dest...)
 	return c, err
@@ -318,6 +322,8 @@ type SyncOutcome struct {
 	Seen         int
 	Inspected    int
 	ItemErrors   int
+	// Skipped counts items listed but not readable, by reason.
+	Skipped map[string]int
 	// Partial is a sync that stopped at its budget: ok so far, more to do.
 	Partial bool
 }
@@ -331,6 +337,14 @@ func (db *DB) FinishConnectorSync(ctx context.Context, tenantID, id uuid.UUID, h
 		var tag pgconn.CommandTag
 		var err error
 		if o.Err == "" {
+			skipped := 0
+			for _, n := range o.Skipped {
+				skipped += n
+			}
+			reasons := o.Skipped
+			if reasons == nil {
+				reasons = map[string]int{}
+			}
 			health := ConnectorOK
 			if o.ItemErrors > 0 {
 				health = ConnectorDegraded
@@ -341,10 +355,11 @@ func (db *DB) FinishConnectorSync(ctx context.Context, tenantID, id uuid.UUID, h
 				    last_sync_at = now(), last_success_at = now(), last_error = null,
 				    consecutive_failures = 0, health = $6,
 				    items_seen = $7, items_inspected = $8, item_errors = $9,
+				    items_skipped = $10, skip_reasons = $11,
 				    leased_by = null, leased_until = null
 				where id = $1 and leased_by = $2`,
 				id, holder, nullJSON(o.Cursor), o.NextRunAt, o.BackoffUntil, health,
-				o.Seen, o.Inspected, o.ItemErrors)
+				o.Seen, o.Inspected, o.ItemErrors, skipped, reasons)
 		} else {
 			tag, err = tx.Exec(ctx, `
 				update cloud_connectors

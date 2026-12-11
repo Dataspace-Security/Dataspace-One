@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
+	"sync/atomic"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/people"
@@ -74,7 +76,13 @@ type Forwarder struct {
 	// planAllows, when set, says whether a tenant's plan includes SIEM
 	// export; nil delivers for everyone (the private edition).
 	planAllows func(context.Context, uuid.UUID) bool
+
+	// panics counts passes that panicked and were recovered (Panics).
+	panics atomic.Int64
 }
+
+// Panics is how many forwarder passes have panicked and been recovered.
+func (f *Forwarder) Panics() int64 { return f.panics.Load() }
 
 // PausedForPlan is what a destination shows while its workspace's plan does
 // not include SIEM export.
@@ -115,10 +123,25 @@ func (f *Forwarder) Run(ctx context.Context, log *slog.Logger) {
 			return
 		case <-ticker.C:
 		}
-		if err := f.Pass(ctx, log); err != nil && ctx.Err() == nil {
+		if err := f.passSafely(ctx, log); err != nil && ctx.Err() == nil {
 			log.Warn("siem forwarder pass failed", "err", err)
 		}
 	}
+}
+
+// passSafely is Pass with a recover: one destination's bad data or a sink's
+// bug must cost that pass, not the whole server process (this loop runs on
+// its own goroutine, where an unrecovered panic is fatal). The panic is
+// logged with its stack, counted, and the next tick runs as usual.
+func (f *Forwarder) passSafely(ctx context.Context, log *slog.Logger) (err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			f.panics.Add(1)
+			log.Error("siem forwarder pass panicked; recovered", "panic", fmt.Sprint(v), "stack", string(debug.Stack()))
+			err = fmt.Errorf("siem: forwarder pass panicked: %v", v)
+		}
+	}()
+	return f.Pass(ctx, log)
 }
 
 // Pass runs one round over every enabled destination.
