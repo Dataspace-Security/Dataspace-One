@@ -123,3 +123,43 @@ func TestInstallingDevicesCountAsUpdatingThenSilent(t *testing.T) {
 		t.Fatalf("after the silence cutoff: %+v", h)
 	}
 }
+
+// An older package agent said "managed" (install by hand). Once the device
+// reports a different version it was upgraded, and that state describes an
+// agent that is gone: it is cleared, not left telling the console to install
+// by hand. A heartbeat on the same version keeps it.
+func TestManagedStateClearsWhenTheVersionChanges(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "agent-update-managed-clears")
+	now := time.Now().UTC()
+	d := enrollTestDevice(t, tenant, "deb-upgraded")
+	checkIn := func(version, state string) {
+		t.Helper()
+		if _, _, err := testDB.AgentUpdateCheckIn(ctx, tenant.ID, d.ID, store.AgentUpdateReport{
+			Version: version, State: state, Target: "1.1.0", At: now,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stateOf := func() string {
+		t.Helper()
+		u, err := testDB.DeviceAgentUpdateOf(ctx, tenant.ID, d.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u.State == nil {
+			return ""
+		}
+		return *u.State
+	}
+
+	checkIn("1.0.0", "managed")
+	checkIn("1.0.0", "")
+	if got := stateOf(); got != "managed" {
+		t.Fatalf("same version, no state: %q, want managed kept", got)
+	}
+	checkIn("1.2.0", "")
+	if got := stateOf(); got != "" {
+		t.Fatalf("after an upgrade: %q, want the managed state cleared", got)
+	}
+}

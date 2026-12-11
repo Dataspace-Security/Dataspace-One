@@ -1,6 +1,7 @@
 import { useContext, useState } from "react";
 import { Link } from "react-router-dom";
 import { X } from "lucide-react";
+import { AgentUpdateDialog } from "./AgentUpdateDialog";
 import {
   agentUpdateApi,
   agentUpdateAvailable,
@@ -47,6 +48,8 @@ export function AgentUpdateBanner({
     onUnauthenticated,
   });
   const agentLine = agentLineOf(status.data);
+  // The update pop-up, opened from the strip's "Update the agents".
+  const [updating, setUpdating] = useState(false);
 
   // The Patches page's own compliance figure, so the banner and the page
   // say the same thing; a non-Patcher tenant has no patch half to ask.
@@ -102,7 +105,21 @@ export function AgentUpdateBanner({
               A new version of the DSS ONE agent is available (
               {agentLine.version}).
             </strong>{" "}
-            <Link to="/rollout#agent-version">Update the agents</Link>{" "}
+            <button
+              type="button"
+              className="account-banner-link"
+              onClick={() => setUpdating(true)}
+            >
+              Update the agents
+            </button>{" "}
+            <AgentUpdateDialog
+              open={updating}
+              onOpenChange={setUpdating}
+              version={agentLine.version}
+              current={agentLine.current}
+              status={status.data}
+              onStarted={status.reload}
+            />
           </>
         ) : null}
         {patchLine !== undefined ? (

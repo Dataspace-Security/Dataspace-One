@@ -117,6 +117,15 @@ describe("the device's agent and tamper protection", () => {
       target: "0.2.13",
     });
     fireEvent.click(screen.getByText("Update to 0.2.13"));
+    // A confirmation pop-up first; nothing is sent until it is confirmed.
+    expect(
+      await screen.findByText("Update this device to 0.2.13?"),
+    ).toBeTruthy();
+    expect(upd.deviceNow).not.toHaveBeenCalled();
+    // The pop-up's own button (the last of the two with this name).
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Update to 0.2.13" }).at(-1)!,
+    );
     await waitFor(() => expect(upd.deviceNow).toHaveBeenCalledWith("d-1"));
     expect(await screen.findByText(/^Updating to 0.2.13/)).toBeTruthy();
     expect(await screen.findByText("installing")).toBeTruthy();
