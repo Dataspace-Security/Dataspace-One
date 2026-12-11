@@ -1,8 +1,46 @@
 # Signing the agent without buying a certificate
 
 This page covers Windows, Linux, macOS and the other things the product signs. Windows
-comes first and takes most of the page. Sections: [Windows](#1-create-the-ca-and-the-signing-certificate-once),
+comes first and takes most of the page. Sections: [Windows](#manual-setup),
 [Linux](#linux), [macOS](#macos), [what is already signed with your own keys](#already-your-own-keys).
+
+## Automatic setup (recommended)
+
+Nothing to buy, and nothing to create or paste by hand except one token, once:
+
+1. Save a fine-grained personal access token for this repository (permissions: **Secrets**
+   and **Variables**, read and write) as the repository secret **`SIGNING_ADMIN_TOKEN`**. GitHub
+   does not let a workflow's own token write secrets, so this one step cannot be removed.
+2. Run the **Signing setup** workflow once (Actions › Signing setup › Run workflow, mode
+   `init`).
+
+That is all. The workflow makes the Windows signing CA and the Linux GPG key and stores them
+as the secrets and variables the build reads, and sets `SIGNING_MODE=internal-ca`. From then on:
+
+* **Signing is automatic.** Every release and deploy signs the Windows programs, the MSI and
+  the setup exe, and signs the Linux packages and repository.
+* **Renewal is automatic.** The workflow runs monthly and reissues the Windows signing
+  certificate when it is within 90 days of expiry. Machines need no change, because they trust
+  the root, which does not change.
+* **Trust is automatic on enrolment.** The build publishes the public root as
+  `signing-root.crt` beside the agent downloads. The one-line Windows install
+  (`irm <console>/install/windows.ps1 | iex`), run as administrator, trusts that root on the
+  machine, checking it against the SHA-256 written into the script and `SHA256SUMS`, and
+  enrols the machine in the same step. No Group Policy is needed. (The root is limited to code
+  signing, so this does not make the machine trust it for websites.) The script gets its trust
+  from your console's origin, as it already does for the agent binary: someone who controls
+  that origin could serve a different agent too.
+
+What this costs. For renewal to run with nobody present, the **root key is stored as a
+repository secret**. Anyone who can read the repository's secrets, or run workflows that use
+them, could mint code-signing certificates your machines trust. The alternative is to keep the
+root key offline and renew by hand (the manual steps below). Choose by who can touch your
+repository's secrets. Replacing the root (`force`) makes machines that trusted the old one
+reject new builds, so the workflow refuses unless you say so.
+
+The manual steps below are for doing it without the workflow, or for Group Policy
+distribution to machines that are not enrolled through the install script (MSI deployments
+through Intune or Configuration Manager, for example).
 
 A public code-signing certificate costs money and, since 2023, must live on a hardware
 token or a cloud HSM. For machines you manage, you can sign with a certificate from **your
@@ -19,7 +57,9 @@ Microsoft-signed drivers when Secure Boot is on (`deploy/shims/windows/SIGNING_C
 > run on Linux with `osslsigncode`; the Windows trust script and the Group Policy steps are
 > written from Microsoft's documentation. Try them on one machine first.
 
-## 1. Create the CA and the signing certificate (once)
+## Manual setup
+
+### 1. Create the CA and the signing certificate (once)
 
 On a trusted workstation, with `openssl`:
 
@@ -40,7 +80,7 @@ This makes, in `signing-ca/` (git-ignored; keys never go in the repository):
 
 The script prints the root's SHA-256 fingerprint. Write it down; machines check it.
 
-## 2. Tell the build to sign
+### 2. Tell the build to sign
 
 In the repository's **Settings › Secrets and variables › Actions**:
 
@@ -54,7 +94,7 @@ exe, and verify each against your root (`scripts/sign-windows.sh`; see
 Signatures are timestamped (`WINDOWS_TIMESTAMP_URL`, default DigiCert's free timestamp
 server), so they stay valid after the signing certificate expires.
 
-## 3. Make the machines trust it
+### 3. Make the machines trust it
 
 `deploy/gpo/trust-signing-ca.ps1` imports the root into Trusted Root and the signing
 certificate into Trusted Publishers, after checking the root's SHA-256 against the one you

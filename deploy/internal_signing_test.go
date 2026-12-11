@@ -107,6 +107,18 @@ func TestInternalCASignsAndVerifiesAWindowsExecutable(t *testing.T) {
 		}
 	}
 
+	// The root is limited to code signing, so trusting it does not trust it
+	// for websites.
+	rootText, err := exec.Command("openssl", "x509", "-in", filepath.Join(ca, "root.crt"), "-noout", "-text").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"CA:TRUE", "Code Signing"} {
+		if !strings.Contains(string(rootText), want) {
+			t.Errorf("root.crt lacks %q", want)
+		}
+	}
+
 	// renew keeps the root and issues a new signing certificate under it.
 	before, _ := os.ReadFile(filepath.Join(ca, "signing.crt"))
 	if out, err := runSigningScript(t, env, "scripts/internal-ca.sh", "renew", ca); err != nil {

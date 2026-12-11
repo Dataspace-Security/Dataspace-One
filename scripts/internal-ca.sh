@@ -28,6 +28,11 @@
 # SIGNER_NAME (default "Dataspace Security Code Signing"), ORG (default
 # "Dataspace Security"), ROOT_DAYS (default 3650), SIGNER_DAYS (default 730).
 #
+# The root carries the code-signing extended key usage, which Windows treats as a
+# limit on everything below it: a machine that trusts this root trusts it for
+# code signing and not for TLS, so a leaked root key cannot mint a certificate
+# for a website.
+#
 # What this is and is not: Windows trusts a signature made with it only on
 # machines where root.crt is in the Trusted Root store (and the signing
 # certificate in Trusted Publishers). Anywhere else the agent is as unsigned as
@@ -106,6 +111,7 @@ init)
     openssl req -x509 -new -key "$dir/root.key" -passin env:ROOT_CA_PASSPHRASE -sha256 \
         -days "$root_days" -subj "/O=$org/CN=$ca_name" -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
         -addext "keyUsage=critical,keyCertSign,cRLSign" -addext "subjectKeyIdentifier=hash" \
+        -addext "extendedKeyUsage=codeSigning" \
         -out "$dir/root.crt"
     chmod 0644 "$dir/root.crt"
     issue_signer

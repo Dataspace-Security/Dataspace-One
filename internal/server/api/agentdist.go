@@ -2,6 +2,10 @@ package api
 
 import (
 	"bufio"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -51,7 +55,7 @@ import (
 // dssone-browser-host, the native messaging host the browser extension talks
 // to the agent through, and the MSI an administrator deploys through Intune,
 // Configuration Manager or Group Policy.
-var agentFileRe = regexp.MustCompile(`^(dssone-agent-(windows|darwin|linux)-(amd64|arm64|386)(\.exe)?|dssone-agentw-windows-(amd64|arm64|386)\.exe|dssone-browser-host-(windows|darwin|linux)-(amd64|arm64|386)(\.exe)?|dssone-session-windows-(amd64|arm64|386)\.exe|DataspaceOneAgent-x64\.msi)$`)
+var agentFileRe = regexp.MustCompile(`^(dssone-agent-(windows|darwin|linux)-(amd64|arm64|386)(\.exe)?|dssone-agentw-windows-(amd64|arm64|386)\.exe|dssone-browser-host-(windows|darwin|linux)-(amd64|arm64|386)(\.exe)?|dssone-session-windows-(amd64|arm64|386)\.exe|DataspaceOneAgent-x64\.msi|signing-root\.crt)$`)
 
 // originRe is what the scripts will accept as the console's origin. It is
 // written into a script, inside quotes, so it must not be able to close them.
@@ -114,8 +118,17 @@ func WithAgentDist(next http.Handler, dir, origin string) (http.Handler, error) 
 	if ext != nil {
 		extURL = origin + extensionUpdatePath
 	}
+	// The root of the CA the build signs the Windows installers with, when it
+	// publishes one (signing-root.crt beside SHA256SUMS). The Windows script
+	// trusts it on an administrator's machine so the signed agent is accepted
+	// without anyone deploying the root by hand.
+	rootSHA, err := readSigningRoot(root, files)
+	if err != nil {
+		return nil, err
+	}
 	fill := func(script string) []byte {
-		return []byte(strings.NewReplacer("__ORIGIN__", origin, "__EXTENSION_UPDATE_URL__", extURL).Replace(script))
+		return []byte(strings.NewReplacer("__ORIGIN__", origin, "__EXTENSION_UPDATE_URL__", extURL,
+			"__SIGNING_ROOT_SHA256__", rootSHA).Replace(script))
 	}
 	ps1, sh := fill(windowsInstallScript), fill(unixInstallScript)
 
@@ -298,6 +311,43 @@ func readAgentSums(root string) (map[string]bool, error) {
 	return files, nil
 }
 
+// SigningRootName is the public root certificate of the build's own signing CA
+// in the agent-dist directory (scripts/finish-agent-dist.sh writes it from
+// SIGNING_ROOT_CERT). It is listed in SHA256SUMS like the binaries.
+const SigningRootName = "signing-root.crt"
+
+// readSigningRoot checks the published signing root and returns its SHA-256
+// (of the DER encoding, lower-case hex) for the install script to pin, or ""
+// when the directory has none. It refuses to start on a file that is not a
+// single CA certificate: what the script is told to trust on a machine must be
+// a root and nothing else, and a private key pasted here by mistake must not be
+// served.
+func readSigningRoot(root string, files map[string]bool) (string, error) {
+	if !files[SigningRootName] {
+		return "", nil
+	}
+	raw, err := os.ReadFile(filepath.Join(root, SigningRootName))
+	if err != nil {
+		return "", fmt.Errorf("agent downloads: %w", err)
+	}
+	if strings.Contains(string(raw), "PRIVATE KEY") {
+		return "", fmt.Errorf("agent downloads: %s holds a private key; it must hold the root CA's certificate only", SigningRootName)
+	}
+	block, rest := pem.Decode(raw)
+	if block == nil || block.Type != "CERTIFICATE" || len(strings.TrimSpace(string(rest))) != 0 {
+		return "", fmt.Errorf("agent downloads: %s must be exactly one PEM certificate", SigningRootName)
+	}
+	cert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return "", fmt.Errorf("agent downloads: %s: %w", SigningRootName, err)
+	}
+	if !cert.IsCA {
+		return "", fmt.Errorf("agent downloads: %s is not a CA certificate", SigningRootName)
+	}
+	sum := sha256.Sum256(cert.Raw)
+	return hex.EncodeToString(sum[:]), nil
+}
+
 // InstallCommandOrigin reports the origin a one-line install should use, or ""
 // when the value is not a usable bare origin. The console shows no one-line
 // install without it.
@@ -340,6 +390,9 @@ $ErrorActionPreference = 'Stop'
 $origin = '__ORIGIN__'
 # Empty when this server publishes no browser extension.
 $extensionUpdateUrl = '__EXTENSION_UPDATE_URL__'
+# The SHA-256 of the root certificate this server's installers are signed
+# under, or empty when it publishes none.
+$signingRootSha256 = '__SIGNING_ROOT_SHA256__'
 
 $code = $env:DSSONE_CODE
 if (-not $code) { throw 'Set $env:DSSONE_CODE to the enrolment code first.' }
@@ -381,6 +434,29 @@ try {
     $have = (Get-FileHash -Algorithm SHA256 -Path $f).Hash.ToLower()
     if ($have -ne $want) { throw "Checksum mismatch for $n; not installing." }
     return $f
+  }
+
+  # Trust the signing root, so the signed agent and installer are accepted on
+  # this machine. Administrators only (it is a machine-wide trust decision),
+  # only the root this script was written with (pinned by SHA-256, and also
+  # listed in SHA256SUMS), and a root limited to code signing. Skipped, with a
+  # note, when it cannot be done: the agent installs either way, because this
+  # script checks its download against SHA256SUMS itself.
+  if ($signingRootSha256 -and $admin) {
+    try {
+      $rootFile = Get-Verified 'signing-root.crt'
+      if ($rootFile) {
+        $rootCert = New-Object System.Security.Cryptography.X509Certificates.X509Certificate2($rootFile)
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        $rootHash = -join ($sha.ComputeHash($rootCert.RawData) | ForEach-Object { $_.ToString('x2') })
+        $sha.Dispose()
+        if ($rootHash -ne $signingRootSha256) { throw 'the published signing root is not the one this script expects' }
+        if (-not (Test-Path (Join-Path 'Cert:\LocalMachine\Root' $rootCert.Thumbprint))) {
+          Import-Certificate -FilePath $rootFile -CertStoreLocation 'Cert:\LocalMachine\Root' | Out-Null
+          Write-Host 'Trusted the Dataspace One code-signing root on this machine.'
+        }
+      }
+    } catch { Write-Warning "Did not trust the code-signing root: $_" }
   }
 
   $file = Get-Verified $name
