@@ -186,7 +186,10 @@ type runState struct {
 	prefixes []string
 
 	seen, inspected, itemErrors int
-	stopErr                     error
+	// skipped counts items the provider could not read, by reason
+	// (NotInspectable); they are not inspected and not clean.
+	skipped map[string]int
+	stopErr error
 }
 
 func (w *Worker) run(parent context.Context, c store.Connector) store.SyncOutcome {
@@ -232,7 +235,7 @@ func (w *Worker) run(parent context.Context, c store.Connector) store.SyncOutcom
 		// connector comes round again soon, after other tenants have had
 		// their turn.
 		return store.SyncOutcome{Cursor: nextJSON, NextRunAt: now.Add(time.Minute), Partial: true,
-			Seen: st.seen, Inspected: st.inspected, ItemErrors: st.itemErrors}
+			Seen: st.seen, Inspected: st.inspected, ItemErrors: st.itemErrors, Skipped: st.skipped}
 	case syncErr != nil:
 		if st.stopErr != nil {
 			syncErr = st.stopErr
@@ -249,7 +252,7 @@ func (w *Worker) run(parent context.Context, c store.Connector) store.SyncOutcom
 		nextRun = now.Add(time.Minute)
 	}
 	return store.SyncOutcome{Cursor: nextJSON, NextRunAt: nextRun, Partial: !prog.Complete,
-		Seen: st.seen, Inspected: st.inspected, ItemErrors: st.itemErrors}
+		Seen: st.seen, Inspected: st.inspected, ItemErrors: st.itemErrors, Skipped: st.skipped}
 }
 
 // emit handles one item from the provider.
@@ -282,6 +285,19 @@ func (st *runState) emit(it Item) error {
 			return st.maybeFlush()
 		}
 		data, truncated, err := st.p.Download(st.ctx, it, st.maxBytes)
+		var ni *NotInspectable
+		if errors.As(err, &ni) {
+			// Listed but unreadable: counted as skipped with its reason,
+			// never as inspected and clean.
+			if st.skipped == nil {
+				st.skipped = map[string]int{}
+			}
+			st.skipped[ni.Reason]++
+			if had {
+				st.deletes = append(st.deletes, it.Ref)
+			}
+			return st.maybeFlush()
+		}
 		if err != nil {
 			return st.itemFailed(err)
 		}

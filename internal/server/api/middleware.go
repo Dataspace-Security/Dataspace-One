@@ -107,8 +107,18 @@ func (s *Server) authenticate(next http.HandlerFunc) http.Handler {
 			if r.Header.Get(BackgroundHeader) == "1" {
 				touch = s.db.TouchSessionSeen
 			}
-			go touch(context.WithoutCancel(r.Context()),
-				session.TenantID, session.SessionID, time.Now())
+			go func(ctx context.Context) {
+				if err := touch(ctx, session.TenantID, session.SessionID, time.Now()); err != nil {
+					// Not the request's failure, but a session whose activity
+					// is not recorded idles out under its user, so it is
+					// logged -- at most once a minute, with how many were
+					// not, so a store outage does not flood the log.
+					if ok, dropped := s.touchFailures.allow(time.Now()); ok {
+						s.log.Warn("could not record session activity", "err", err,
+							"tenant", session.TenantID, "suppressed_since_last", dropped)
+					}
+				}
+			}(context.WithoutCancel(r.Context()))
 
 			principal := tenancy.Principal{
 				UserID: session.UserID, TenantID: session.TenantID,

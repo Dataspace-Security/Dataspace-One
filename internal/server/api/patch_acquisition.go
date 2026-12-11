@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/patch/acqpolicy"
 	patchsvc "github.com/dataspace-security/dssone/internal/server/patch"
@@ -626,6 +627,10 @@ func (s *Server) handleRejectAcqPolicy(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, map[string]string{"status": "rejected"})
 }
 
+// acquisitionRunNowTimeout bounds one system-wide acquisition pass started
+// from the console's Run now.
+const acquisitionRunNowTimeout = 10 * time.Minute
+
 func (s *Server) handleRunNowAcqPolicy(w http.ResponseWriter, r *http.Request) {
 	if !s.patchConfigured(w, r) {
 		return
@@ -644,7 +649,13 @@ func (s *Server) handleRunNowAcqPolicy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	go func() {
-		_ = s.patch.RunAcquisitionPass(context.Background())
+		// The pass outlives this request but not the server: it derives from
+		// the server's lifetime context and is bounded per pass.
+		ctx, cancel := context.WithTimeout(s.baseCtx, acquisitionRunNowTimeout)
+		defer cancel()
+		if err := s.patch.RunAcquisitionPass(ctx); err != nil {
+			s.log.Warn("acquisition run-now pass failed", "err", err)
+		}
 	}()
 	writeJSON(w, r, http.StatusOK, st)
 }

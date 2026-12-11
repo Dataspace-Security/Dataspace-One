@@ -255,11 +255,18 @@ func (d *dropbox) Shares(ctx context.Context, ref, owner string) ([]Share, error
 	var out []Share
 	for _, l := range links.Links {
 		s := Share{ID: l.URL, Kind: "link"}
+		// A password-protected link is still reachable by anyone who has
+		// the link and its password, so its scope is unchanged; Who says
+		// that a password guards it.
 		switch l.Perms.Visibility.Tag {
-		case "public", "password":
+		case "public":
 			s.Scope, s.Who = ExposurePublic, "anyone with the link"
-		case "team_only", "team_and_password":
+		case "password":
+			s.Scope, s.Who = ExposurePublic, "anyone with the link and its password"
+		case "team_only":
 			s.Scope, s.Who = ExposureInternal, "team members with the link"
+		case "team_and_password":
+			s.Scope, s.Who = ExposureInternal, "team members with the link and its password"
 		default:
 			continue // shared_folder_only, no_one: no wider than the members
 		}

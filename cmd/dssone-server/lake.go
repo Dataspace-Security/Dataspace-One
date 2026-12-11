@@ -11,6 +11,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/lake"
 	"github.com/dataspace-security/dssone/internal/server/metrics"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/supervise"
 	"github.com/google/uuid"
 )
 
@@ -79,7 +80,7 @@ func startLakeSink(cfg config, objs objstore.Store, residencyPin func(context.Co
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		sink.Run(ctx)
+		supervise.Loop(ctx, log, reg, "lake_sink", sink.Run)
 	}()
 	stop := func() {
 		cancel()

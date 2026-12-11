@@ -541,7 +541,18 @@ func (s *sentinelSink) token(ctx context.Context) (string, error) {
 	if life <= 0 {
 		life = 30 * time.Minute
 	}
-	// Renewed five minutes early, so a token never expires mid-pass.
-	sentinelTokens.put(key, r.AccessToken, time.Now().Add(life-5*time.Minute))
+	sentinelTokens.put(key, r.AccessToken, time.Now().Add(sentinelTokenCacheFor(life)))
 	return r.AccessToken, nil
+}
+
+// sentinelTokenRenewMargin is how early a cached token is renewed, so one
+// never expires mid-pass.
+const sentinelTokenRenewMargin = 5 * time.Minute
+
+// sentinelTokenCacheFor is how long a token with the given lifetime is
+// cached: renewed the margin early, but never for less than half its life --
+// a token issued for under five minutes would otherwise be cached already
+// expired and every send would fetch a new one.
+func sentinelTokenCacheFor(life time.Duration) time.Duration {
+	return max(life-sentinelTokenRenewMargin, life/2)
 }

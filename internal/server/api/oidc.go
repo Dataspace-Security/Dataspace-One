@@ -327,33 +327,8 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 // identity provider, and rendering raw JSON at them is a dead end with no way
 // back.
 func (s *Server) failSignIn(w http.ResponseWriter, r *http.Request, message string) {
-	target := "/?" + urlValues("sso_error", message)
+	target := "/?" + url.Values{"sso_error": {message}}.Encode()
 	http.Redirect(w, r, target, http.StatusFound)
-}
-
-func urlValues(key, value string) string {
-	return key + "=" + queryEscape(value)
-}
-
-func queryEscape(s string) string {
-	var b strings.Builder
-	for _, r := range s {
-		switch {
-		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9',
-			r == '-', r == '_', r == '.', r == '~':
-			b.WriteRune(r)
-		case r == ' ':
-			b.WriteByte('+')
-		default:
-			for _, c := range []byte(string(r)) {
-				b.WriteByte('%')
-				const hex = "0123456789ABCDEF"
-				b.WriteByte(hex[c>>4])
-				b.WriteByte(hex[c&0x0f])
-			}
-		}
-	}
-	return b.String()
 }
 
 // oidcProviderFor hints which identity provider an issuer belongs to, from

@@ -417,7 +417,7 @@ func TestPostgresSamplerClassifiesColumns(t *testing.T) {
 		"create schema " + schema,
 		"create table " + schema + ".customers (id int, name text, card text, notes text, photo bytea)",
 		"insert into " + schema + ".customers values " +
-			"(1, 'Asha Rao', '4556 7375 8689 9855', 'prefers email', null)," +
+			"(1, 'Asha Rao', '4556 7375 8689 9855', E'prefers email\\nnot phone', null)," +
 			"(2, 'Ravi Iyer', '5425 2334 3010 9903', 'call after 5', null)," +
 			"(3, 'Meena Das', '4024 0071 8364 2390', 'vip', null)",
 	}
@@ -454,14 +454,21 @@ func TestPostgresSamplerClassifiesColumns(t *testing.T) {
 	if !prog.Full || len(items) != 4 { // id, name, card, notes; not the bytea
 		t.Fatalf("items %+v", items)
 	}
-	var card Item
+	var card, notes Item
 	for _, it := range items {
 		if strings.HasSuffix(it.Ref, ".card") {
 			card = it
 		}
-		if strings.Count(string(it.Content), "\n") > 3 {
+		if strings.HasSuffix(it.Ref, ".notes") {
+			notes = it
+		}
+		if strings.Contains(string(it.Content), "Meena") || strings.Contains(string(it.Content), "4024") || strings.Contains(string(it.Content), "vip") {
 			t.Fatalf("row cap ignored: %q", it.Content)
 		}
+	}
+	// A value's own line breaks are kept for the patterns that span them.
+	if !strings.Contains(string(notes.Content), "prefers email\nnot phone\n") {
+		t.Fatalf("notes column flattened a multi-line value: %q", notes.Content)
 	}
 	res := Inspect(nil, card.Content, false, 1<<20)
 	if card.Owner == "" || res.Label.Rank < 2 {

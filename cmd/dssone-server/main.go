@@ -91,6 +91,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/server/simulate"
 	"github.com/dataspace-security/dssone/internal/server/status"
 	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/supervise"
 	"github.com/dataspace-security/dssone/internal/server/tamper"
 	"github.com/dataspace-security/dssone/internal/server/telemetry"
 	"github.com/dataspace-security/dssone/internal/server/webhooks"
@@ -710,7 +711,7 @@ func run(cfg config, log *slog.Logger) error {
 		stop()
 		db.Close()
 	}()
-	go pollPoolStats(ctx, db, reg)
+	go supervise.Loop(ctx, log, reg, "poll_pool_stats", func(ctx context.Context) { pollPoolStats(ctx, db, reg) })
 
 	// events is range-partitioned by month (0076) and an insert into a month with
 	// no partition fails, so make sure the next few exist before any listener can
@@ -726,7 +727,7 @@ func run(cfg config, log *slog.Logger) error {
 	if _, err := db.EnsurePastEventPartitions(ctx, maintenance.EventPartitionMonthsBehind); err != nil {
 		log.Warn("could not ensure past events partitions at startup", "err", err)
 	}
-	go maintenance.RunEventPartitionMaintenance(ctx, db, log, reg)
+	go supervise.Loop(ctx, log, reg, "event_partition_maintenance", func(ctx context.Context) { maintenance.RunEventPartitionMaintenance(ctx, db, log, reg) })
 
 	// One sealer for the whole process, built here and passed down.
 	//
@@ -804,7 +805,7 @@ func run(cfg config, log *slog.Logger) error {
 		// nil-safe, and an unlicensed deployment enrolls without limit.
 		enrollSvc.SetSeatChecker(licenseSvc)
 	}
-	go licenseSvc.Run(ctx, log, reg)
+	go supervise.Loop(ctx, log, reg, "license_svc_run", func(ctx context.Context) { licenseSvc.Run(ctx, log, reg) })
 
 	verifier, err := buildVerifier(ctx, db, cfg.devPrincipal, log)
 	if err != nil {
@@ -841,9 +842,9 @@ func run(cfg config, log *slog.Logger) error {
 	// up the new ring assignment when the agents' policy long-poll expires,
 	// not instantly.
 	if r.RunsIngest() && bundleSvc != nil {
-		go bundleSvc.Run(ctx, log)
+		go supervise.Loop(ctx, log, reg, "bundle_svc_run", func(ctx context.Context) { bundleSvc.Run(ctx, log) })
 	}
-	go commandsSvc.Run(ctx, log)
+	go supervise.Loop(ctx, log, reg, "commands_svc_run", func(ctx context.Context) { commandsSvc.Run(ctx, log) })
 
 	// Outbound webhooks. The service is constructed for every role because both
 	// the console and the ingest pipeline emit webhooks; the delivery worker
@@ -853,7 +854,7 @@ func run(cfg config, log *slog.Logger) error {
 	// the SIEM forwarder's, for the same reason: a tenant's URL is input to our
 	// own network.
 	webhooksSvc := webhooks.New(db, sealer, siem.ReachFor(cfg.tenancy), consoleURL, time.Now)
-	go webhooksSvc.Run(ctx, log)
+	go supervise.Loop(ctx, log, reg, "webhooks_svc_run", func(ctx context.Context) { webhooksSvc.Run(ctx, log) })
 
 	// Notifications: each person's feed, their email on their own schedule,
 	// and the workspace routes. One service, shared by the console API,
@@ -903,7 +904,7 @@ func run(cfg config, log *slog.Logger) error {
 	if sealer != nil && bundleSvc != nil {
 		tamperSvc = tamper.New(db, sealer, bundleSvc, notifySvc, log)
 		// gaps-p8 (GC5): the owner's rotation schedule, if one is set.
-		go tamperSvc.RunAutoRotate(ctx, log)
+		go supervise.Loop(ctx, log, reg, "tamper_svc_auto_rotate", func(ctx context.Context) { tamperSvc.RunAutoRotate(ctx, log) })
 	}
 
 	// Approved exceptions and offline codes: shared by the console (approve,
@@ -939,7 +940,7 @@ func run(cfg config, log *slog.Logger) error {
 	remoteSvc := remote.New(db, remoteOpt)
 	// Settles sessions past a deadline (an unanswered prompt is a refusal).
 	// Each settle re-reads under a row lock, so it is safe on every replica.
-	go remoteSvc.Run(ctx)
+	go supervise.Loop(ctx, log, reg, "remote_svc_run", func(ctx context.Context) { remoteSvc.Run(ctx) })
 
 	// Break-glass elevation: shared by the console API (which asks it whether a
 	// caller holds a live grant on every request) and the expiry sweep below.
@@ -954,12 +955,12 @@ func run(cfg config, log *slog.Logger) error {
 	// Each is safe wherever it runs; they are grouped here only to gate them on
 	// the role, not to change what any one of them does.
 	if r.ServesConsole() {
-		go maintenance.RunNotificationTicks(ctx, notifySvc, log, reg)
+		go supervise.Loop(ctx, log, reg, "notification_ticks", func(ctx context.Context) { maintenance.RunNotificationTicks(ctx, notifySvc, log, reg) })
 		// Break-glass expiry: writes the audit row and the alert when a grant
 		// ends. Expiry itself is enforced at read time in SQL, so this is not
 		// what keeps a grant from outliving its window. Idempotent
 		// (ended_audited under a row lock), so it is safe on every replica.
-		go breakGlassSvc.Run(ctx, reg)
+		go supervise.Loop(ctx, log, reg, "break_glass_svc_run", func(ctx context.Context) { breakGlassSvc.Run(ctx, reg) })
 
 		// Migration 0127 turned vendor support access off in every workspace
 		// and ended live support sessions; it cannot hash the audit row that
@@ -985,61 +986,65 @@ func run(cfg config, log *slog.Logger) error {
 			}
 		}()
 
-		go maintenance.RunQuarantineSweep(ctx, db, log, reg, webhooksSvc)
-		go maintenance.RunEnrollmentTokenSweep(ctx, db, log, reg)
-		go maintenance.RunSignupSweep(ctx, db, log, reg)
+		go supervise.Loop(ctx, log, reg, "quarantine_sweep", func(ctx context.Context) { maintenance.RunQuarantineSweep(ctx, db, log, reg, webhooksSvc) })
+		go supervise.Loop(ctx, log, reg, "enrollment_token_sweep", func(ctx context.Context) { maintenance.RunEnrollmentTokenSweep(ctx, db, log, reg) })
+		go supervise.Loop(ctx, log, reg, "signup_sweep", func(ctx context.Context) { maintenance.RunSignupSweep(ctx, db, log, reg) })
 		// Retrieved files are deleted when they expire. Idempotent, so safe
 		// on every replica; nil-safe without a key encryption key.
-		go itopsSvc.Run(ctx)
+		go supervise.Loop(ctx, log, reg, "itops_svc_run", func(ctx context.Context) { itopsSvc.Run(ctx) })
 		// Coverage gaps: a notice when a device newly stops being fully
 		// protected. Claims each notice atomically, so safe on every replica.
-		go maintenance.RunCoverageSweep(ctx, db, notifySvc, log, reg)
+		go supervise.Loop(ctx, log, reg, "coverage_sweep", func(ctx context.Context) { maintenance.RunCoverageSweep(ctx, db, notifySvc, log, reg) })
 		// Dynamic device groups (0571), re-evaluated every ten minutes.
-		go maintenance.RunDynamicGroupSweep(ctx, db, log, reg)
-		go maintenance.RunInstanceSweep(ctx, db, log, reg)
-		go maintenance.RunDiscoverySweep(ctx, db, sealer, notifySvc, log, reg)
+		go supervise.Loop(ctx, log, reg, "dynamic_group_sweep", func(ctx context.Context) { maintenance.RunDynamicGroupSweep(ctx, db, log, reg) })
+		go supervise.Loop(ctx, log, reg, "instance_sweep", func(ctx context.Context) { maintenance.RunInstanceSweep(ctx, db, log, reg) })
+		go supervise.Loop(ctx, log, reg, "discovery_sweep", func(ctx context.Context) { maintenance.RunDiscoverySweep(ctx, db, sealer, notifySvc, log, reg) })
 		// PRD 39 / 4-5: apply device answers to remediation commands,
 		// escalate data owners past their deadline, run the insider-risk
 		// detectors (indicators for review only, Rule 23). Safe on every
 		// replica.
-		go maintenance.RunDLPFollowUpSweep(ctx, db, notifySvc, log, reg)
-		go maintenance.RunPartnerUsageSweep(ctx, db, log, reg)
-		go maintenance.RunDeadLetterPurge(ctx, db, log, reg)
+		go supervise.Loop(ctx, log, reg, "dlpfollow_up_sweep", func(ctx context.Context) { maintenance.RunDLPFollowUpSweep(ctx, db, notifySvc, log, reg) })
+		go supervise.Loop(ctx, log, reg, "partner_usage_sweep", func(ctx context.Context) { maintenance.RunPartnerUsageSweep(ctx, db, log, reg) })
+		go supervise.Loop(ctx, log, reg, "dead_letter_purge", func(ctx context.Context) { maintenance.RunDeadLetterPurge(ctx, db, log, reg) })
 		// --- gaps-p3 --- exception requests expire (GA10).
-		go maintenance.RunRequestExpirySweep(ctx, db, log, reg)
+		go supervise.Loop(ctx, log, reg, "request_expiry_sweep", func(ctx context.Context) { maintenance.RunRequestExpirySweep(ctx, db, log, reg) })
 		// Stricter-on-repeat: opens a 24-hour block when one user's justified
 		// overrides of one rule reach the tenant's threshold. Off for every
 		// tenant until an owner switches it on; each block is claimed by an
 		// atomic upsert, so safe on every replica.
 		if bundleSvc != nil {
-			go maintenance.RunStrictRepeatSweep(ctx, db, bundleSvc, notifySvc, log, reg)
+			go supervise.Loop(ctx, log, reg, "strict_repeat_sweep", func(ctx context.Context) { maintenance.RunStrictRepeatSweep(ctx, db, bundleSvc, notifySvc, log, reg) })
 		}
 		if cfg.tenancy != "single" {
 			maintenance.TicketingPlanAllows = func(ctx context.Context, tenantID uuid.UUID) bool {
 				return billing.TenantAllows(ctx, db, tenantID, billing.FeatureTicketing)
 			}
 		}
-		go maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, consoleURL, sealer, siem.ReachFor(cfg.tenancy), notifySvc)
-		go automationSvc.Run(ctx)
+		go supervise.Loop(ctx, log, reg, "escalation_sweep", func(ctx context.Context) {
+			maintenance.RunEscalationSweep(ctx, db, log, reg, mailSvc, consoleURL, sealer, siem.ReachFor(cfg.tenancy), notifySvc)
+		})
+		go supervise.Loop(ctx, log, reg, "automation_svc_run", func(ctx context.Context) { automationSvc.Run(ctx) })
 		// Script runs: settle targets whose signed job expired unanswered,
 		// and clear output past each workspace's retention. Plain updates
 		// guarded by their own predicates, so safe on every replica.
-		go scripts.RunSweeps(ctx, db, log)
+		go supervise.Loop(ctx, log, reg, "scripts_sweeps", func(ctx context.Context) { scripts.RunSweeps(ctx, db, log) })
 
-		go maintenance.RunFleetGauges(ctx, db, log, reg)
+		go supervise.Loop(ctx, log, reg, "fleet_gauges", func(ctx context.Context) { maintenance.RunFleetGauges(ctx, db, log, reg) })
 		// gaps-p8 (GC2): the daily audit chain check behind the Audit log's
 		// "chain checked" stat. Read-only on the log.
-		go maintenance.RunAuditVerifySweep(ctx, db, log, reg, func(ctx context.Context, tenantID uuid.UUID, detail string) {
-			notifySvc.Emit(ctx, tenantID, notify.AuditChainBroken, notify.Payload{
-				Title: "Audit chain does not verify",
-				Body:  "The daily check of the audit hash chain failed. " + detail,
-				Link:  "/audit",
+		go supervise.Loop(ctx, log, reg, "audit_verify_sweep", func(ctx context.Context) {
+			maintenance.RunAuditVerifySweep(ctx, db, log, reg, func(ctx context.Context, tenantID uuid.UUID, detail string) {
+				notifySvc.Emit(ctx, tenantID, notify.AuditChainBroken, notify.Payload{
+					Title: "Audit chain does not verify",
+					Body:  "The daily check of the audit hash chain failed. " + detail,
+					Link:  "/audit",
+				})
 			})
 		})
 		// Account clocks: dunning steps, read-only marks, day-30 suspension,
 		// then one email for a trial window or a dunning step. A nil mailer
 		// still advances the clocks and claims no notice.
-		go maintenance.RunAccountSweep(ctx, db, mailSvc, log, reg)
+		go supervise.Loop(ctx, log, reg, "account_sweep", func(ctx context.Context) { maintenance.RunAccountSweep(ctx, db, mailSvc, log, reg) })
 		// Period ends: pending downgrades take effect, cancellations complete,
 		// renewals are invoiced -- through the provider the deployment chose,
 		// manual by default (records what is owed, charges nothing), dry-run
@@ -1089,7 +1094,7 @@ func run(cfg config, log *slog.Logger) error {
 				},
 			}
 		}
-		go billing.RunPeriodSweep(ctx, db, log, paymentProvider, metering)
+		go supervise.Loop(ctx, log, reg, "billing_period_sweep", func(ctx context.Context) { billing.RunPeriodSweep(ctx, db, log, paymentProvider, metering) })
 	}
 
 	// The promoter walks rollouts through the rings. Also safe on every
@@ -1110,7 +1115,7 @@ func run(cfg config, log *slog.Logger) error {
 		})
 	}
 	if r.ServesConsole() {
-		go rolloutSvc.Run(ctx, log)
+		go supervise.Loop(ctx, log, reg, "rollout_svc_run", func(ctx context.Context) { rolloutSvc.Run(ctx, log) })
 	}
 
 	// Agent self-update through the same rings. The releases are the
@@ -1130,7 +1135,7 @@ func run(cfg config, log *slog.Logger) error {
 	agentUpdateSvc := agentupdate.New(db, agentupdate.NewCatalog(cfg.agentDistDir), agentSigner, time.Now).
 		WithNotifier(notifySvc)
 	if r.ServesConsole() {
-		go agentUpdateSvc.Run(ctx, log)
+		go supervise.Loop(ctx, log, reg, "agent_update_svc_run", func(ctx context.Context) { agentUpdateSvc.Run(ctx, log) })
 	}
 
 	var oidcSvc *oidc.Service
@@ -1165,7 +1170,7 @@ func run(cfg config, log *slog.Logger) error {
 	// tick runs on api/combined only. The snapshotter object is still passed to
 	// the console api below; only its goroutine is role-gated.
 	if r.ServesConsole() {
-		go snapshotter.Run(ctx, log)
+		go supervise.Loop(ctx, log, reg, "snapshotter_run", func(ctx context.Context) { snapshotter.Run(ctx, log) })
 	}
 
 	// Compliance report packs (Reports > Report packs): generated on demand
@@ -1177,7 +1182,7 @@ func run(cfg config, log *slog.Logger) error {
 		Mail: mailSvc, Log: log, Metrics: reg, ConsoleURL: consoleURL, Sealer: sealer,
 	})
 	if r.ServesConsole() {
-		go reportPackSvc.Run(ctx, log)
+		go supervise.Loop(ctx, log, reg, "report_pack_svc_run", func(ctx context.Context) { reportPackSvc.Run(ctx, log) })
 	}
 
 	// Reports (PRD 19): saved reports' schedules ride the report-pack
@@ -1222,7 +1227,7 @@ func run(cfg config, log *slog.Logger) error {
 		log.Info("log lake enabled", "mode", cfg.lakeMode, "role", cfg.role)
 	}
 	if r.ServesConsole() {
-		go sweeper.Run(ctx, log)
+		go supervise.Loop(ctx, log, reg, "sweeper_run", func(ctx context.Context) { sweeper.Run(ctx, log) })
 	}
 
 	// Exact data matching needs a sealer for the per-dataset salt, so it is only
@@ -1312,8 +1317,8 @@ func run(cfg config, log *slog.Logger) error {
 		// loops: a failed pass is logged and retried, and never stops them.
 		if r.ServesConsole() {
 			// --- gaps-p3 --- known-exploited patch notices (GA3).
-			go maintenance.RunNoticeSweep(ctx, db, patchSvc, notifySvc, log, reg)
-			go patchSvc.RunDispatcher(ctx, patchDispatchInterval)
+			go supervise.Loop(ctx, log, reg, "notice_sweep", func(ctx context.Context) { maintenance.RunNoticeSweep(ctx, db, patchSvc, notifySvc, log, reg) })
+			go supervise.Loop(ctx, log, reg, "patch_svc_dispatcher", func(ctx context.Context) { patchSvc.RunDispatcher(ctx, patchDispatchInterval) })
 			// Auto-approve rules, ring promotion and the verification
 			// sweeps, under their own advisory lock. A deployment that halts
 			// itself is announced like any other rollout halt.
@@ -1352,9 +1357,9 @@ func run(cfg config, log *slog.Logger) error {
 					return patchsvc.ScanResult{Engine: parts[0], Clean: true}
 				})
 			}
-			go patchSvc.RunAutomation(ctx, patchsvc.AutomationInterval)
+			go supervise.Loop(ctx, log, reg, "patch_svc_automation", func(ctx context.Context) { patchSvc.RunAutomation(ctx, patchsvc.AutomationInterval) })
 			if dir := strings.TrimSpace(cfg.patchInboxDir); dir != "" {
-				go patchSvc.RunInboxWatcher(ctx, dir, 15*time.Second)
+				go supervise.Loop(ctx, log, reg, "patch_svc_inbox_watcher", func(ctx context.Context) { patchSvc.RunInboxWatcher(ctx, dir, 15*time.Second) })
 			}
 		}
 		log.Info("patch control plane available", "content_backend", patchBackend,
@@ -1377,7 +1382,7 @@ func run(cfg config, log *slog.Logger) error {
 		reportsSvc.SetPatch(patchSvc)
 	}
 	if r.ServesConsole() {
-		go reportsSvc.RunSchedules(ctx, log)
+		go supervise.Loop(ctx, log, reg, "reports_svc_schedules", func(ctx context.Context) { reportsSvc.RunSchedules(ctx, log) })
 	}
 	// PRD Part H: the intelligence plane's analytics (behaviour baselines,
 	// platform anomalies, fleet recommendations, remediation proposals).
@@ -1389,12 +1394,14 @@ func run(cfg config, log *slog.Logger) error {
 		insightsSvc.SetPatches(patchSvc)
 	}
 	if r.ServesConsole() {
-		go insightsSvc.Run(ctx, db.TenantsWithLiveDevices, func(err error) { reg.WorkerPass("insights", err) })
+		go supervise.Loop(ctx, log, reg, "insights_svc_run", func(ctx context.Context) {
+			insightsSvc.Run(ctx, db.TenantsWithLiveDevices, func(err error) { reg.WorkerPass("insights", err) })
+		})
 	}
 	// --- gaps-p3 --- SIEM delivery notices without a patch plane (with one,
 	// the sweep started above also sends the KEV notices) (GA3).
 	if patchSvc == nil && r.ServesConsole() {
-		go maintenance.RunNoticeSweep(ctx, db, nil, notifySvc, log, reg)
+		go supervise.Loop(ctx, log, reg, "notice_sweep", func(ctx context.Context) { maintenance.RunNoticeSweep(ctx, db, nil, notifySvc, log, reg) })
 	}
 
 	// Automation workflows (PRD 18): the executors act through the same
@@ -1415,12 +1422,12 @@ func run(cfg config, log *slog.Logger) error {
 			// Evaluates schedules each minute and works queued runs, including
 			// runs an approval released. Runs are claimed with a lease and keyed
 			// uniquely, so safe on every replica.
-			go workflowsSvc.Run(ctx)
+			go supervise.Loop(ctx, log, reg, "workflows_svc_run", func(ctx context.Context) { workflowsSvc.Run(ctx) })
 		}
 	}
 	if dir := strings.TrimSpace(cfg.auditExportDir); dir != "" && r.ServesConsole() {
 		exp := &auditexport.Exporter{DB: db, Dir: dir, Log: log}
-		go exp.Run(ctx, 5*time.Minute)
+		go supervise.Loop(ctx, log, reg, "exp_run", func(ctx context.Context) { exp.Run(ctx, 5*time.Minute) })
 		log.Info("audit WORM exporter enabled", "dir", dir)
 	}
 
@@ -1450,7 +1457,7 @@ func run(cfg config, log *slog.Logger) error {
 	// SIEM export is a console-configured feature, so its forwarder runs on
 	// api/combined only.
 	if r.ServesConsole() {
-		go forwarder.Run(ctx, log)
+		go supervise.Loop(ctx, log, reg, "forwarder_run", func(ctx context.Context) { forwarder.Run(ctx, log) })
 	}
 
 	// Cloud and database connectors (PRD 2.7, 1.1). The same address policy
@@ -1462,7 +1469,7 @@ func run(cfg config, log *slog.Logger) error {
 	if r.ServesConsole() {
 		connectorWorker := connectors.NewWorker(connectorSvc, "")
 		connectorWorker.Log = log
-		go connectorWorker.Run(ctx)
+		go supervise.Loop(ctx, log, reg, "connector_worker_run", func(ctx context.Context) { connectorWorker.Run(ctx) })
 	}
 
 	// Connected tools (PRD Part D 20): EDR, hypervisors and the Zabbix
@@ -1471,7 +1478,7 @@ func run(cfg config, log *slog.Logger) error {
 	// next run. Console-configured, so api/combined only.
 	if r.ServesConsole() {
 		toolSvc := &integrations.Service{DB: db, Sealer: sealer, Reach: siemReach, Log: log}
-		go toolSvc.Run(ctx)
+		go supervise.Loop(ctx, log, reg, "tool_svc_run", func(ctx context.Context) { toolSvc.Run(ctx) })
 	}
 
 	// The public status page's probes and its five-minute sampling tick. Safe
@@ -1489,7 +1496,7 @@ func run(cfg config, log *slog.Logger) error {
 	// sampling tick runs on api/combined only; the service is still passed to
 	// the console api below.
 	if r.ServesConsole() {
-		go statusSvc.Run(ctx, log, reg)
+		go supervise.Loop(ctx, log, reg, "status_svc_run", func(ctx context.Context) { statusSvc.Run(ctx, log, reg) })
 	}
 	if cfg.statusAdminToken == "" {
 		log.Info("-status-admin-token is not set; status incidents cannot be posted")
@@ -1510,6 +1517,7 @@ func run(cfg config, log *slog.Logger) error {
 			}
 		}
 		consoleOpts := api.Options{
+			BaseContext:        ctx,
 			Auth:               verifier,
 			Enrollment:         enrollSvc,
 			Bundles:            bundleSvc,
@@ -1631,30 +1639,30 @@ func run(cfg config, log *slog.Logger) error {
 		consoleAPI := api.New(db, consoleOpts)
 		// Rolling node maintenance runs advance on console replicas; each
 		// step holds its run's row lock, so replicas do not double-step.
-		go consoleAPI.RunMaintenanceSweep(ctx, 30*time.Second)
+		go supervise.Loop(ctx, log, reg, "console_api_maintenance_sweep", func(ctx context.Context) { consoleAPI.RunMaintenanceSweep(ctx, 30*time.Second) })
 		// The approval workflow engine's sweep (PRD 17): engine rows for new
 		// endpoint requests, expiry, SLA reminders and escalation, and rows
 		// whose change or endpoint request ended on its own. Each request is
 		// locked while handled, so safe on every replica.
-		go consoleAPI.Flow().Run(ctx, time.Minute, store.FlowSourceStatusTx)
+		go supervise.Loop(ctx, log, reg, "console_api_flow", func(ctx context.Context) { consoleAPI.Flow().Run(ctx, time.Minute, store.FlowSourceStatusTx) })
 		// The durable background jobs (support bundles today) and the job and
 		// patch queue depth gauges. Safe on every replica: jobs are leased.
-		go consoleAPI.Jobs().Run(ctx)
-		go runReliabilityHousekeeping(ctx, db, reg, log)
+		go supervise.Loop(ctx, log, reg, "console_api_jobs", func(ctx context.Context) { consoleAPI.Jobs().Run(ctx) })
+		go supervise.Loop(ctx, log, reg, "run_reliability_housekeeping", func(ctx context.Context) { runReliabilityHousekeeping(ctx, db, reg, log) })
 		// The daily posture snapshot behind the Overview's "up N points this
 		// week" (G2). Console roles only, like the compliance snapshot; safe
 		// on every replica (unique tenant/day key).
-		go consoleAPI.RunPostureSnapshots(ctx)
+		go supervise.Loop(ctx, log, reg, "console_api_posture_snapshots", func(ctx context.Context) { consoleAPI.RunPostureSnapshots(ctx) })
 		// Event-stream pushes, the just-in-time expiry audit and the
 		// stream outbox pruning (PRD 16, 20). Safe on every replica.
-		go consoleAPI.RunPlatformSweeps(ctx)
+		go supervise.Loop(ctx, log, reg, "console_api_platform_sweeps", func(ctx context.Context) { consoleAPI.RunPlatformSweeps(ctx) })
 		// Rolling patch runs of server clusters (0572): leased per run, so
 		// safe on every replica.
-		go consoleAPI.RunRollingRuns(ctx)
+		go supervise.Loop(ctx, log, reg, "console_api_rolling_runs", func(ctx context.Context) { consoleAPI.RunRollingRuns(ctx) })
 		// Infrastructure patching (PRD 7.10-7.16): advance approved changes
 		// inside their maintenance windows. Each change is locked (skip
 		// locked) while advanced, so safe on every replica.
-		go consoleAPI.InfraPatch().RunSweeps(ctx)
+		go supervise.Loop(ctx, log, reg, "console_api_infra_patch_sweeps", func(ctx context.Context) { consoleAPI.InfraPatch().RunSweeps(ctx) })
 
 		// gaps-p8 (GC5): the agent listener's certificate, for Security
 		// controls' "Server certificate" row, when this process has it.
