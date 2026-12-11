@@ -1,6 +1,8 @@
 package api
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -8,7 +10,62 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/release"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/dataspace-security/dssone/internal/server/storetest"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"log/slog"
 )
+
+func TestChartDataForPolicyRollout(t *testing.T) {
+	env := storetest.Start(t)
+	ctx := context.Background()
+	tenant := env.NewTenant(t, "chart-tenant")
+
+	// Create a policy rollout directly in the database.
+	var rolloutID uuid.UUID
+	err := env.DB.InTenant(ctx, tenant.ID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			insert into policy_bundles (id, tenant_id, version, payload, signature, signing_key_id, device_group_id, policy_count, compiled_at)
+			values ($1,$2,1,'payload','sig','key',null,1,now())
+			returning id`, uuid.New()).Scan(&rolloutID)
+	})
+	if err != nil {
+		t.Fatalf("insert bundle: %v", err)
+	}
+	rolloutID2 := rolloutID
+	err = env.DB.InTenant(ctx, tenant.ID, func(ctx context.Context, tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			insert into policy_rollouts (id, tenant_id, bundle_id, ring, status, auto_promote, speed, started_at, ring_entered_at)
+			values ($1,$2,$3,0,'complete',true,'standard',now(),now())
+			returning id`, rolloutID2, tenant.ID, rolloutID2).Scan(&rolloutID2)
+	})
+	if err != nil {
+		t.Fatalf("insert rollout: %v", err)
+	}
+
+	detail, _ := json.Marshal(map[string]any{"from_ring": 0, "to_ring": 1})
+	_ = store.WithAuditContext(ctx, store.AuditContext{})
+	_, _ = env.DB.AppendAudit(ctx, store.AuditEntry{
+		TenantID: tenant.ID, Action: "rollout.promote", TargetType: "rollout", TargetID: rolloutID2.String(),
+		Detail: json.RawMessage(detail),
+		ActorEmail: "admin@example.com",
+	})
+
+	s := &Server{db: env.DB, log: slog.New(slog.DiscardHandler)}
+
+	rel := release.Release{Type: release.TypePolicy, ID: rolloutID2.String(), Ring: 1, Status: release.StatusRolling, StartedAt: time.Now()}
+	chart := s.chartDataFor(ctx, tenant.ID, rel)
+	if len(chart) != 5 {
+		t.Fatalf("chartDataFor returned %d rows, want 5", len(chart))
+	}
+	if chart[0].EnteredAt == nil || *chart[0].EnteredAt == "" {
+		t.Error("ring 0 entered_at should be set")
+	}
+	if chart[1].EnteredAt == nil || *chart[1].EnteredAt == "" {
+		t.Error("ring 1 entered_at should be set")
+	}
+}
 
 func TestFilterFleetReleases(t *testing.T) {
 	now := time.Now()

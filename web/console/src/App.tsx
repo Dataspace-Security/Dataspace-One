@@ -715,7 +715,14 @@ function Shell({
                   {/* v2 Requests inbox: the four old pages land on the one
                       inbox, first so they win over the old routes below. */}
                   {v2Enabled()
-                    ? ["/requests", "/approvals", "/my-requests", "/service-requests"].map(
+                    ? [
+                        "/requests",
+                        "/approvals",
+                        "/my-requests",
+                        "/service-requests",
+                        "/change-approvals",
+                        "/patches/approvals",
+                      ].map(
                         (path) => (
                           <Route key={path} path={path} element={<InboxRedirect />} />
                         ),

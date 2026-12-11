@@ -50,6 +50,15 @@ export interface FleetRelease {
   started_by?: string;
   /** What a person can do to it now (the server decides). */
   actions?: ReleaseAction[];
+  /** Per-ring timeline data for the release-detail chart. */
+  chart_data?: {
+    ring: number;
+    ring_name: string;
+    entered_at?: string | null;
+    left_at?: string | null;
+    devices: number;
+    devices_on_version: number;
+  }[];
 }
 
 export interface PresetView {

@@ -93,6 +93,16 @@ type Approval struct {
 	At time.Time `json:"at"`
 }
 
+// ChartDataPoint is one ring's position on the release timeline chart.
+type ChartDataPoint struct {
+	Ring              int     `json:"ring"`
+	RingName          string  `json:"ring_name"`
+	EnteredAt         *string `json:"entered_at,omitempty"`
+	LeftAt            *string `json:"left_at,omitempty"`
+	Devices           int     `json:"devices"`
+	DevicesOnVersion  int     `json:"devices_on_version"`
+}
+
 // Release is one change travelling to the fleet.
 type Release struct {
 	// ID is the engine's own id (rollout, agent-update or deployment id),
@@ -124,4 +134,6 @@ type Release struct {
 	// Actions are what a person can do to it now (see Allowed). Filled by
 	// the API when it lists releases.
 	Actions []Action `json:"actions,omitempty"`
+	// ChartData is the per-ring timeline for the release-detail chart.
+	ChartData []ChartDataPoint `json:"chart_data,omitempty"`
 }
