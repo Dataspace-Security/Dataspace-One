@@ -54,7 +54,7 @@ describe("the six jobs", () => {
       "/",
       "/incidents",
       "/events",
-      "/requests",
+      "/approval-inbox",
       "/policies",
       "/rollout",
       "/data-types",

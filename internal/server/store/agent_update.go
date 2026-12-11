@@ -387,7 +387,7 @@ func (db *DB) HaltAgentUpdate(ctx context.Context, tenantID, id uuid.UUID, reaso
 // It returns ErrAgentUpdatePaused when it already is, ErrNoAgentUpdate otherwise.
 func (db *DB) PauseAgentUpdate(ctx context.Context, tenantID, id uuid.UUID, reason string) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
-		return db.PauseAgentUpdateTx(ctx, tx, id, reason, db.Now())
+		return db.PauseAgentUpdateTx(ctx, tx, id, reason, time.Now())
 	})
 }
 

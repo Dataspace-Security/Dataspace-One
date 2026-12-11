@@ -255,7 +255,9 @@ export function SectionTabs({
           nav={nav}
           isOwner={isOwner}
           counts={
-            detect && pending.data ? { "/requests": pending.data } : undefined
+            detect && pending.data
+              ? { "/requests": pending.data, "/approval-inbox": pending.data }
+              : undefined
           }
         />
       ) : null}

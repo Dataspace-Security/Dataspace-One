@@ -279,6 +279,7 @@ const GROUP_OF: Record<string, string> = {
   "/incidents": "Investigate",
   "/events": "Investigate",
   "/requests": "Investigate",
+  "/approval-inbox": "Investigate",
   "/policies": "Protect",
   // v2: only present in the nav model while the v2 flag is on (lib/nav.ts).
   "/releases": "Protect",
@@ -302,6 +303,7 @@ const ROW_ORDER = Object.keys(GROUP_OF);
 const ROW_ICONS: Record<string, LucideIcon> = {
   "/": LayoutDashboard,
   "/requests": UserQuestion,
+  "/approval-inbox": UserQuestion,
   "/policies": ShieldCheck,
   "/device-control": UsbVertical,
   "/data-types": Fingerprint,
@@ -328,6 +330,7 @@ const COUNT_KEYS: Record<
 > = {
   "/incidents": { key: "incidents", tone: "danger" },
   "/requests": { key: "requests", tone: "warn" },
+  "/approval-inbox": { key: "requests", tone: "warn" },
   "/releases": { key: "releases", tone: "warn" },
   "/devices": { key: "devices", tone: "warn" },
   "/patches/needed": { key: "patches", tone: "warn" },

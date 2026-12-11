@@ -87,7 +87,7 @@ describe("activeRowFor", () => {
     { to: "/" },
     { to: "/incidents" },
     { to: "/events" },
-    { to: "/requests" },
+    { to: "/approval-inbox" },
     { to: "/policies" },
     { to: "/data-types" },
     { to: "/devices" },
@@ -97,7 +97,7 @@ describe("activeRowFor", () => {
   it("lights the row for the page's own route", () => {
     expect(activeRowFor("/", rows)).toBe("/");
     expect(activeRowFor("/events", rows)).toBe("/events");
-    expect(activeRowFor("/requests", rows)).toBe("/requests");
+    expect(activeRowFor("/requests", rows)).toBe("/approval-inbox");
     expect(activeRowFor("/data-types/fingerprints", rows)).toBe("/data-types");
     expect(activeRowFor("/devices/abc", rows)).toBe("/devices");
   });
@@ -124,7 +124,7 @@ describe("Sidebar", () => {
     expect(current[0]!.textContent).toContain("Events");
     expect(
       within(nav).getByRole("link", { name: "Requests" }).getAttribute("href"),
-    ).toBe("/requests");
+    ).toBe("/approval-inbox");
   });
 
   it("lights Home on the home page", () => {

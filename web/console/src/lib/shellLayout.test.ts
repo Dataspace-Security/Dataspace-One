@@ -54,7 +54,7 @@ describe("the crumb strip", () => {
 
   it("lets a page the sidebar lists stand alone, with the sidebar's label", () => {
     expect(crumbsFor("/events", "Acme")).toEqual(["Acme", "Events"]);
-    expect(crumbsFor("/requests", "Acme")).toEqual(["Acme", "Requests"]);
+    expect(crumbsFor("/approval-inbox", "Acme")).toEqual(["Acme", "Requests"]);
     expect(crumbsFor("/audit", "Acme")).toEqual(["Acme", "Audit log"]);
     expect(crumbsFor("/", "Acme")).toEqual(["Acme", "Overview"]);
   });
