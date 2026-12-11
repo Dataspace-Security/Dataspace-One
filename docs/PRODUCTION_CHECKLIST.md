@@ -350,8 +350,9 @@ whose proxy does neither gets a `Secure: false` cookie exactly as before this wa
 regression back to the `r.TLS`-only check. State-changing requests with a session cookie are
 refused unless same-origin
 (`sameOriginRequest` in `middleware.go`, 403 "cross-origin request refused"), which is why
-`Lax` is sufficient against cross-site writes. Sessions last 8 hours
-(`store.SessionLifetime`); there is no idle timeout, only `last_seen` recorded for the
+`Lax` is sufficient against cross-site writes. Sessions last 24 hours
+(`store.SessionLifetime`) and end sooner after the workspace's idle timeout
+(Sign-in settings, 5 minutes to 24 hours, default 24 hours); `last_seen` drives both and the
 session list. Service-account bearer tokens and the per-tenant OIDC flow are the other two
 credentials; without `-dev-principal` the generic bearer verifier is `auth.Disabled` and
 answers 401, which is correct.

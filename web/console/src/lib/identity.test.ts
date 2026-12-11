@@ -76,12 +76,12 @@ describe("codes and secrets", () => {
 });
 
 describe("the idle timeout", () => {
-  it("is a whole number of minutes from 5 to 720", () => {
+  it("is a whole number of minutes from 5 to 1440 (a day)", () => {
     expect(idleTimeoutProblem(30)).toBeUndefined();
     expect(idleTimeoutProblem(5)).toBeUndefined();
-    expect(idleTimeoutProblem(720)).toBeUndefined();
-    expect(idleTimeoutProblem(4)).toMatch(/Between 5 and 720/);
-    expect(idleTimeoutProblem(721)).toMatch(/Between/);
+    expect(idleTimeoutProblem(1440)).toBeUndefined();
+    expect(idleTimeoutProblem(4)).toMatch(/Between 5 and 1440/);
+    expect(idleTimeoutProblem(1441)).toMatch(/Between/);
     expect(idleTimeoutProblem(7.5)).toMatch(/whole number/);
     expect(idleTimeoutProblem(NaN)).toMatch(/whole number/);
   });
