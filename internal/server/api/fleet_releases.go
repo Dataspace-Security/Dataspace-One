@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/dataspace-security/dssone/internal/server/release"
+	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
 )
@@ -207,4 +208,33 @@ func (s *Server) handleFleetReleaseAction(w http.ResponseWriter, r *http.Request
 		r.SetPathValue("action", verb)
 		s.handlePatchDeploymentAction(w, r)
 	}
+}
+
+// handleFleetReleaseHistory is GET /api/v1/fleet-releases/{id}/history: what
+// was done to the release, oldest first, read back from the audit log where
+// every engine records its moves against the release's own object.
+func (s *Server) handleFleetReleaseHistory(w http.ResponseWriter, r *http.Request) {
+	tenantID, err := tenancy.TenantID(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return
+	}
+	typ, engineID, ok := splitFleetReleaseID(r.PathValue("id"))
+	if !ok {
+		writeError(w, r, http.StatusNotFound, "release not found")
+		return
+	}
+	targetType, targetID, _ := release.AuditTarget(typ, engineID)
+	rows, err := s.db.ListAuditEntries(r.Context(), tenantID, store.AuditFilter{
+		TargetType: targetType, TargetID: targetID, Ascending: true, Limit: 200,
+	})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := make([]release.HistoryEntry, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, release.FromAudit(row.OccurredAt, row.ActorEmail, row.Action, row.Detail))
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"history": out})
 }

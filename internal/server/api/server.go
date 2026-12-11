@@ -1166,6 +1166,7 @@ func (s *Server) routes() {
 	// Staged rollout and the kill switch (ADR-0004 §3, §4).
 	s.mux.Handle("GET /api/v1/fleet-releases", s.authenticated(s.handleListFleetReleases))
 	s.mux.Handle("GET /api/v1/fleet-releases/{id}", s.authenticated(s.handleGetFleetRelease))
+	s.mux.Handle("GET /api/v1/fleet-releases/{id}/history", s.authenticated(s.handleFleetReleaseHistory))
 	s.mux.Handle("POST /api/v1/fleet-releases/{id}/{action}", s.authenticated(s.handleFleetReleaseAction))
 	s.mux.Handle("GET /api/v1/rollouts", s.authenticated(s.handleRolloutStatus))
 	s.mux.Handle("GET /api/v1/rollouts/window", s.authenticated(s.handleGetRolloutWindow))
