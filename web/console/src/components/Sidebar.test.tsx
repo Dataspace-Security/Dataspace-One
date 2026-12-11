@@ -477,3 +477,14 @@ describe("the nav list's scroll fade (a short window shows there is more)", () =
     expect(scrollFadeOf(64, 576, 640)).toBe("top");
   });
 });
+
+describe("the Releases badge (v2)", () => {
+  it("says what it counts", () => {
+    expect(countHint("releases", 1)).toBe(
+      "1 release needs a person: held by a check, or paused.",
+    );
+    expect(countHint("releases", 3)).toBe(
+      "3 releases need a person: held by a check, or paused.",
+    );
+  });
+});
