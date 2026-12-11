@@ -185,7 +185,7 @@ func (r *Reporter) runOnce(ctx context.Context) {
 
 	if err := r.opt.Publisher.PublishSoftware(ctx, report); err != nil {
 		r.errors.Add(1)
-		r.opt.Log.Debug("software report failed", "err", err)
+		r.opt.Log.Warn("software report failed", "err", err)
 		return
 	}
 	r.reports.Add(1)

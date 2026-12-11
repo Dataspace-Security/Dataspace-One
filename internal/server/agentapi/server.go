@@ -325,8 +325,9 @@ func limitBody(next http.Handler) http.Handler {
 		// Both batch uploads carry many long Windows paths, so both need the
 		// larger cap. The 64 KB default is sized for a heartbeat.
 		// A patch sync carries the software inventory, which is the same size
-		// class.
-		if r.URL.Path == eventsPath || r.URL.Path == findingsPath || r.URL.Path == patchSyncPath ||
+		// class, and so does the software report itself: a Linux desktop
+		// lists two thousand packages, well past 64 KB as JSON.
+		if r.URL.Path == eventsPath || r.URL.Path == findingsPath || r.URL.Path == patchSyncPath || r.URL.Path == softwarePath ||
 			r.URL.Path == protocol.FIMReportPath || r.URL.Path == vulnFindingsPath || r.URL.Path == protocol.HostReportPath {
 			limit = maxEventBatchBytes
 		}
