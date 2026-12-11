@@ -83,6 +83,19 @@ echo "testing $pkg under systemd on $(. /etc/os-release && echo "$PRETTY_NAME")"
 svc=dssone-agent
 data=/var/lib/dssone
 
+# journal_has: the service's journal contains the pattern, within ten seconds.
+# The journal is read into a file first: `journalctl | grep -q` under
+# pipefail fails on a match whenever grep exits before journalctl has
+# written everything (SIGPIPE, exit 141), which a long journal makes likely.
+journal_has() {
+    for _ in $(seq 1 10); do
+        journalctl -u "$svc" --no-pager >/tmp/dssone-journal.txt 2>/dev/null || true
+        grep -q -- "$1" /tmp/dssone-journal.txt && return 0
+        sleep 1
+    done
+    return 1
+}
+
 wait_active() {
     for _ in $(seq 1 30); do
         [ "$(systemctl is-active "$svc" || true)" = active ] && return 0
@@ -118,7 +131,7 @@ echo "$out" | grep -q "already enrolled; registering the service" || { echo "$ou
 [ "$(systemctl is-enabled "$svc")" = enabled ] || fail "service not enabled by install"
 [ "$(systemctl show -p FragmentPath --value "$svc")" = /etc/systemd/system/$svc.service ] || fail "service not registered at /etc/systemd/system"
 wait_active || fail "service did not become active"
-journalctl -u "$svc" --no-pager | grep -q "agent starting" || fail "the agent did not log its start"
+journal_has "agent starting" || fail "the agent did not log its start"
 pid1=$(systemctl show -p MainPID --value "$svc")
 pass "registered, enabled and running under systemd (pid $pid1), state in $data"
 
@@ -131,7 +144,7 @@ for _ in $(seq 1 15); do [ -S "$sock" ] && break; sleep 1; done
 [ -S "$sock" ] || fail "no browser socket at $sock"
 [ "$(stat -c '%U %a' /run/dssone)" = "root 755" ] || fail "/run/dssone is $(stat -c '%U %a' /run/dssone), want root 755"
 [ "$(stat -c '%a' "$sock")" = 666 ] || fail "$sock has mode $(stat -c '%a' "$sock"), want 666"
-journalctl -u "$svc" --no-pager | grep -q "browser channel open.*endpoint=$sock" || fail "the agent did not log the browser channel at $sock"
+journal_has "browser channel open.*endpoint=$sock" || fail "the agent did not log the browser channel at $sock"
 as_nobody() {
     if command -v runuser >/dev/null 2>&1; then runuser -u nobody -- "$@"; else setpriv --reuid=65534 --regid=65534 --clear-groups "$@"; fi
 }
@@ -149,7 +162,7 @@ rsock=/run/dssone/remote.sock
 for _ in $(seq 1 15); do [ -S "$rsock" ] && break; sleep 1; done
 [ -S "$rsock" ] || fail "no remote helper socket at $rsock"
 [ "$(stat -c '%a' "$rsock")" = 666 ] || fail "$rsock has mode $(stat -c '%a' "$rsock"), want 666"
-journalctl -u "$svc" --no-pager | grep -q "remote connect helper channel open.*endpoint=$rsock" || fail "the agent did not log the remote helper channel at $rsock"
+journal_has "remote connect helper channel open.*endpoint=$rsock" || fail "the agent did not log the remote helper channel at $rsock"
 pass "remote helper channel at $rsock (666), open next to the browser channel"
 
 # 3. Upgrade (a reinstall takes the same maintainer-script path): the running
