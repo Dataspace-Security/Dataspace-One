@@ -163,6 +163,11 @@ type Options struct {
 
 	// ContentVersion is the agent's version: its built-in detectors are part
 	// of what a file's classification depended on, so a new agent version
+
+	// OCR, when paired with EnableDAROCR, enables opt-in offline OCR for
+	// images and scanned PDFs during Data-at-Rest discovery scans.
+	OCR          *extract.OCR
+	EnableDAROCR bool
 	// invalidates the incremental index (index.go).
 	ContentVersion string
 	// FullRescanEvery is how often a scan ignores the index and reads every
@@ -580,8 +585,16 @@ func (s *Scanner) inspect(ctx context.Context, path string, info fs.FileInfo) (p
 	// observation already named.
 	container := ""
 	if x, ok := extract.Text([]byte(content), int(s.opt.MaxFileBytes)); ok {
+		if s.opt.EnableDAROCR && s.opt.OCR != nil {
+			x, _ = s.opt.OCR.Augment([]byte(content), x, true, int(s.opt.MaxFileBytes), 20*time.Second)
+		}
 		container, content = content, x.Text
 		truncated = truncated || x.Truncated
+	} else if s.opt.EnableDAROCR && s.opt.OCR != nil && extract.ImageKind(path) != "" {
+		if x, ok := s.opt.OCR.Augment([]byte(content), extract.Result{Kind: extract.ImageKind(path)}, false, int(s.opt.MaxFileBytes), 20*time.Second); ok {
+			container, content = content, x.Text
+			truncated = truncated || x.Truncated
+		}
 	}
 
 	opts := detection.DefaultOptions()
