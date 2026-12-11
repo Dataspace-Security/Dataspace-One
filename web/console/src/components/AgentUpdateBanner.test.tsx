@@ -19,6 +19,7 @@ vi.mock("../lib/agentUpdate", async () => {
     agentUpdateApi: {
       status: vi.fn(),
       start: vi.fn(),
+      setAuto: vi.fn(),
       promote: vi.fn(),
       promoteAll: vi.fn(),
       halt: vi.fn(),
@@ -108,11 +109,10 @@ describe("AgentUpdateBanner", () => {
         "A new version of the DSS ONE agent is available (1.2.0)",
       ),
     );
+    // "Update the agents" opens the update pop-up rather than a page.
     expect(
-      screen
-        .getByRole("link", { name: "Update the agents" })
-        .getAttribute("href"),
-    ).toBe("/rollout#agent-version");
+      screen.getByRole("button", { name: "Update the agents" }),
+    ).toBeTruthy();
     expect(
       screen.queryByRole("link", { name: "Deploy the patches" }),
     ).toBeNull();
@@ -189,5 +189,71 @@ describe("AgentUpdateBanner", () => {
     await waitFor(() =>
       expect(screen.getByRole("status").textContent).toContain("(1.3.0)"),
     );
+  });
+
+  it("starts the update from its pop-up: pilot first, and turns on automatic updates when asked", async () => {
+    m.status.mockResolvedValue(
+      agent({
+        rings: [
+          {
+            ring: 0,
+            name: "pilot",
+            devices: 2,
+            target: "",
+            versions: [{ ring: 0, version: "1.1.0", devices: 2 }],
+          },
+          {
+            ring: 4,
+            name: "general",
+            devices: 5,
+            target: "",
+            versions: [{ ring: 4, version: "1.1.0", devices: 5 }],
+          },
+        ],
+      }),
+    );
+    m.start.mockResolvedValue({} as never);
+    m.setAuto.mockResolvedValue({ enabled: true });
+    renderBanner();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Update the agents" }),
+    );
+    expect(
+      await screen.findByText("Update the DSS ONE agent to 1.2.0"),
+    ).toBeTruthy();
+    expect(screen.getByText(/2 pilot devices take it now/)).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("checkbox", {
+        name: "Update future versions automatically",
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Update to 1.2.0" }));
+    await waitFor(() =>
+      expect(m.start).toHaveBeenCalledWith("1.2.0", "standard"),
+    );
+    await waitFor(() => expect(m.setAuto).toHaveBeenCalledWith(true));
+    expect(
+      await screen.findByText(/The update to 1.2.0 has started/),
+    ).toBeTruthy();
+  });
+
+  it("all devices now starts at emergency speed and shows a refusal", async () => {
+    m.status.mockResolvedValue(agent());
+    m.start.mockRejectedValue(new Error("rollout.manage required"));
+    renderBanner();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Update the agents" }),
+    );
+    fireEvent.click(await screen.findByText("All devices now"));
+    fireEvent.click(screen.getByRole("button", { name: "Update to 1.2.0" }));
+    await waitFor(() =>
+      expect(m.start).toHaveBeenCalledWith("1.2.0", "emergency"),
+    );
+    expect(
+      await screen.findByText(
+        /Could not start the update: rollout.manage required/,
+      ),
+    ).toBeTruthy();
+    expect(m.setAuto).not.toHaveBeenCalled();
   });
 });

@@ -22,6 +22,14 @@ import { useAsync } from "../lib/useAsync";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 // Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
 // status badge keeps its meaning on the new primitives.
 function badgeVariant(
@@ -427,6 +435,8 @@ function AgentUpdateActions({
 }) {
   const [busy, setBusy] = useState<string>();
   const [message, setMessage] = useState<{ ok: boolean; text: string }>();
+  // The "Update to X" confirmation pop-up.
+  const [confirmNow, setConfirmNow] = useState(false);
   const mode = data.mode ?? "follow";
   const run = async (label: string, fn: () => Promise<string>) => {
     setBusy(label);
@@ -476,19 +486,52 @@ function AgentUpdateActions({
             }}
           />
           {canUpdateNow ? (
-            <Button
-              size="sm"
-              type="button"
-              disabled={busy !== undefined}
-              onClick={() =>
-                void run("now", async () => {
-                  const r = await agentUpdateApi.deviceNow(deviceId);
-                  return `Updating to ${r.version}: the device downloads it at its next check-in, checks it against the signed release, and installs it the way it was installed.`;
-                })
-              }
-            >
-              {busy === "now" ? "Updating…" : `Update to ${latest}`}
-            </Button>
+            <>
+              <Button
+                size="sm"
+                type="button"
+                disabled={busy !== undefined}
+                onClick={() => setConfirmNow(true)}
+              >
+                {busy === "now" ? "Updating…" : `Update to ${latest}`}
+              </Button>
+              <Dialog open={confirmNow} onOpenChange={setConfirmNow}>
+                <DialogContent className="sm:max-w-md">
+                  <DialogHeader>
+                    <DialogTitle>Update this device to {latest}?</DialogTitle>
+                    <DialogDescription>
+                      The device downloads {latest} at its next check-in (about
+                      a minute while it is online), checks it against the signed
+                      release and installs it the way it was installed. The
+                      agent restarts once; nobody has to do anything on the
+                      device. If the install fails, the current agent keeps
+                      running and the reason shows here.
+                    </DialogDescription>
+                  </DialogHeader>
+                  <DialogFooter className="mt-2">
+                    <Button
+                      variant="outline"
+                      type="button"
+                      onClick={() => setConfirmNow(false)}
+                    >
+                      Not now
+                    </Button>
+                    <Button
+                      type="button"
+                      onClick={() => {
+                        setConfirmNow(false);
+                        void run("now", async () => {
+                          const r = await agentUpdateApi.deviceNow(deviceId);
+                          return `Updating to ${r.version}: the device downloads it at its next check-in, checks it against the signed release, and installs it the way it was installed.`;
+                        });
+                      }}
+                    >
+                      Update to {latest}
+                    </Button>
+                  </DialogFooter>
+                </DialogContent>
+              </Dialog>
+            </>
           ) : null}
         </div>
       ) : null}

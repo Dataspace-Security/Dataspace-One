@@ -421,9 +421,20 @@ func (db *DB) AgentUpdateCheckIn(ctx context.Context, tenantID, deviceID uuid.UU
 		if err := tx.QueryRow(ctx, `
 			update devices set
 			  agent_version = case when $2 <> '' then $2 else agent_version end,
-			  agent_update_state  = case when $3 <> '' then $3 else agent_update_state end,
-			  agent_update_target = case when $3 <> '' then nullif($4, '') else agent_update_target end,
-			  agent_update_detail = case when $3 <> '' then nullif($5, '') else agent_update_detail end,
+			  -- "managed" is what an older package-installed agent said about
+			  -- itself. Once the device reports a different version (it was
+			  -- upgraded, by hand or otherwise) that sentence describes an
+			  -- agent that is gone: clear it rather than keep telling the
+			  -- console to install a version by hand. (SET reads the old row.)
+			  agent_update_state  = case when $3 <> '' then $3
+			                             when $2 <> '' and agent_version is distinct from $2 and agent_update_state = 'managed' then null
+			                             else agent_update_state end,
+			  agent_update_target = case when $3 <> '' then nullif($4, '')
+			                             when $2 <> '' and agent_version is distinct from $2 and agent_update_state = 'managed' then null
+			                             else agent_update_target end,
+			  agent_update_detail = case when $3 <> '' then nullif($5, '')
+			                             when $2 <> '' and agent_version is distinct from $2 and agent_update_state = 'managed' then null
+			                             else agent_update_detail end,
 			  agent_update_at     = case when $3 <> '' then $6 else agent_update_at end
 			where id = $1
 			returning rollout_ring, agent_version, agent_update_mode`,
