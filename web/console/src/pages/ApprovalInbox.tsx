@@ -2,6 +2,16 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { Plus } from "lucide-react";
 import { ApiError, type SessionInfo } from "../lib/api";
+import { v2Enabled } from "../lib/v2flag";
+import {
+  filterRequests,
+  parseSource,
+  parseWho,
+  stepName,
+  typesIn,
+  WHO_LABEL,
+  type Who,
+} from "../lib/requestsInbox";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import {
@@ -457,8 +467,25 @@ export function ApprovalInbox({
   onUnauthenticated: () => void;
 }) {
   const [params, setParams] = useSearchParams();
-  const [status, setStatus] = useState<FlowStatus | "">("pending");
+  const v2 = v2Enabled();
+  // The old pages' addresses land here with ?who=, ?type=, ?source= and
+  // ?status= (an empty status is "All"); only read with the v2 flag on.
+  const who = v2 ? parseWho(params.get("who")) : "all";
+  const typeFilter = v2 ? (params.get("type") ?? "") : "";
+  const source = v2 ? parseSource(params.get("source")) : "";
+  const [status, setStatus] = useState<FlowStatus | "">(
+    v2 && params.has("status")
+      ? ((params.get("status") ?? "") as FlowStatus | "")
+      : "pending",
+  );
   const [asking, setAsking] = useState(false);
+  const setFilter = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value) next.set(key, value);
+    else next.delete(key);
+    next.delete("id");
+    setParams(next);
+  };
   const open = params.get("id") ?? "";
   const list = useAsync(() => approvalFlowApi.inbox(status), [status], {
     onUnauthenticated,
@@ -467,6 +494,16 @@ export function ApprovalInbox({
   const service = useAsync(() => serviceRequestsFor(status), [status], {
     refreshMs: 30_000,
   });
+  const rows = list.data
+    ? filterRequests(
+        list.data,
+        { who, type: typeFilter, source },
+        session.user_id,
+      )
+    : undefined;
+  // Self-service portal rows carry no type or owner here, so they show only
+  // while nothing narrows the list to something they are not.
+  const showService = who === "all" && !typeFilter && source !== "device";
   const detail = useAsync(
     () => (open ? approvalFlowApi.get(open) : Promise.resolve(null)),
     [open],
@@ -507,6 +544,44 @@ export function ApprovalInbox({
           </Button>
         ))}
       </div>
+      {v2 ? (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filters">
+          {(Object.keys(WHO_LABEL) as Who[]).map((w) => (
+            <Button
+              key={w}
+              size="sm"
+              intent={who === w ? "primary" : "neutral"}
+              aria-pressed={who === w}
+              onClick={() => setFilter("who", w === "all" ? "" : w)}
+            >
+              {WHO_LABEL[w]}
+            </Button>
+          ))}
+          <select
+            aria-label="Type"
+            className="h-8 rounded-md border bg-background px-2 text-[13px]"
+            value={typeFilter}
+            onChange={(e) => setFilter("type", e.target.value)}
+          >
+            <option value="">All types</option>
+            {typesIn(list.data ?? []).map((t) => (
+              <option key={t.value} value={t.value}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="Source"
+            className="h-8 rounded-md border bg-background px-2 text-[13px]"
+            value={source}
+            onChange={(e) => setFilter("source", e.target.value)}
+          >
+            <option value="">All sources</option>
+            <option value="device">From a device</option>
+            <option value="self-service">Self-service</option>
+          </select>
+        </div>
+      ) : null}
       {open && detail.data ? (
         <RequestDetail
           request={detail.data}
@@ -522,7 +597,8 @@ export function ApprovalInbox({
           <ErrorState what="approval requests" onRetry={list.reload} />
         ) : !list.data ? (
           <BlockSkeleton />
-        ) : list.data.length === 0 && (service.data ?? []).length === 0 ? (
+        ) : (rows ?? []).length === 0 &&
+          (!showService || (service.data ?? []).length === 0) ? (
           <p className="p-6 text-center text-sm text-muted-foreground">
             Nothing here.
           </p>
@@ -534,11 +610,12 @@ export function ApprovalInbox({
                 <th className="p-2">Type</th>
                 <th className="p-2">Asked</th>
                 <th className="p-2">Progress</th>
+                {v2 ? <th className="p-2">Step</th> : null}
                 <th className="p-2" />
               </tr>
             </thead>
             <tbody>
-              {list.data.map((r) => (
+              {(rows ?? []).map((r) => (
                 <tr key={r.id} className="border-t">
                   <td className="p-2 font-medium">
                     {r.title}
@@ -561,6 +638,7 @@ export function ApprovalInbox({
                       <StageTrack stages={r.stages} />
                     </div>
                   </td>
+                  {v2 ? <td className="p-2">{stepName(r)}</td> : null}
                   <td className="p-2 text-right">
                     <Button
                       intent="neutral"
@@ -572,7 +650,7 @@ export function ApprovalInbox({
                   </td>
                 </tr>
               ))}
-              {(service.data ?? []).map((r) => (
+              {(showService ? (service.data ?? []) : []).map((r) => (
                 <tr key={"sr-" + r.id} className="border-t">
                   <td className="p-2 font-medium">
                     {r.subject}
@@ -587,6 +665,7 @@ export function ApprovalInbox({
                   <td className="p-2">
                     {SERVICE_STATUS_LABEL[r.status] ?? r.status}
                   </td>
+                  {v2 ? <td className="p-2">{SERVICE_STATUS_LABEL[r.status] ?? r.status}</td> : null}
                   <td className="p-2 text-right">
                     <Button asChild intent="neutral" size="sm">
                       <Link to="/service-requests">Open</Link>

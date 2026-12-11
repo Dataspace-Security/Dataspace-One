@@ -1,4 +1,5 @@
 import { v2Enabled } from "./lib/v2flag";
+import { inboxRedirect } from "./lib/requestsInbox";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { lazyPage } from "./lib/lazyPage";
 import {
@@ -710,6 +711,15 @@ function Shell({
                       />
                     }
                   />
+                  {/* v2 Requests inbox: the four old pages land on the one
+                      inbox, first so they win over the old routes below. */}
+                  {v2Enabled()
+                    ? ["/requests", "/approvals", "/my-requests", "/service-requests"].map(
+                        (path) => (
+                          <Route key={path} path={path} element={<InboxRedirect />} />
+                        ),
+                      )
+                    : null}
                   <Route
                     path="/requests"
                     element={
@@ -1697,6 +1707,18 @@ function Shell({
       ) : null}
     </div>
   );
+}
+
+/** An old requests page's address, sent to the matching filtered view of
+ *  the inbox. What was already in the query (an id, a filter) is kept. */
+function InboxRedirect() {
+  const { pathname, search } = useLocation();
+  const target = inboxRedirect(pathname) ?? "/approval-inbox";
+  const [path = "", query = ""] = target.split("?");
+  const merged = new URLSearchParams(query);
+  new URLSearchParams(search).forEach((v, k) => merged.set(k, v));
+  const qs = merged.toString();
+  return <Navigate to={qs ? `${path}?${qs}` : path} replace />;
 }
 
 function ApprovalsRedirect() {
