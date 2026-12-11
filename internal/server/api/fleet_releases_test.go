@@ -48,7 +48,7 @@ func TestChartDataForPolicyRollout(t *testing.T) {
 	_ = store.WithAuditContext(ctx, store.AuditContext{})
 	_, _ = env.DB.AppendAudit(ctx, store.AuditEntry{
 		TenantID: tenant.ID, Action: "rollout.promote", TargetType: "rollout", TargetID: rolloutID2.String(),
-		Detail: json.RawMessage(detail),
+		Detail:     json.RawMessage(detail),
 		ActorEmail: "admin@example.com",
 	})
 
