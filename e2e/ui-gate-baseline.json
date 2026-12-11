@@ -57,13 +57,13 @@
       "buttons": 10
     },
     "dark /policies": {
-      "buttons": 18
+      "buttons": 17
     },
     "dark /report-packs": {
       "buttons": 14
     },
     "dark /requests": {
-      "buttons": 10
+      "buttons": 9
     },
     "dark /rollout": {
       "buttons": 10
@@ -165,13 +165,13 @@
       "buttons": 10
     },
     "light /policies": {
-      "buttons": 18
+      "buttons": 17
     },
     "light /report-packs": {
       "buttons": 14
     },
     "light /requests": {
-      "buttons": 10
+      "buttons": 9
     },
     "light /rollout": {
       "buttons": 10

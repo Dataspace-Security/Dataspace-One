@@ -550,17 +550,26 @@ export function ApprovalInbox({
           role="group"
           aria-label="Filters"
         >
-          {(Object.keys(WHO_LABEL) as Who[]).map((w) => (
-            <Button
-              key={w}
-              size="sm"
-              intent={who === w ? "primary" : "neutral"}
-              aria-pressed={who === w}
-              onClick={() => setFilter("who", w === "all" ? "" : w)}
-            >
-              {WHO_LABEL[w]}
-            </Button>
-          ))}
+          {/* Whose requests: tabs like the status row above, so the page
+              keeps one look for its filters. */}
+          <div
+            className="flex flex-wrap gap-1"
+            role="tablist"
+            aria-label="Whose requests"
+          >
+            {(Object.keys(WHO_LABEL) as Who[]).map((w) => (
+              <Button
+                key={w}
+                size="sm"
+                intent={who === w ? "primary" : "neutral"}
+                role="tab"
+                aria-selected={who === w}
+                onClick={() => setFilter("who", w === "all" ? "" : w)}
+              >
+                {WHO_LABEL[w]}
+              </Button>
+            ))}
+          </div>
           <select
             aria-label="Type"
             className="h-8 rounded-md border bg-background px-2 text-[13px]"
