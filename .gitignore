@@ -79,3 +79,7 @@ cmd/dssone-setup/payload/*.msi
 # Windows resources scripts/winres.sh generates before a Windows build; they
 # carry the build version, so they are never committed.
 cmd/*/rsrc_windows_*.syso
+
+# The internal code-signing CA (scripts/internal-ca.sh): keys never go in the repo.
+/signing-ca/
+*.pfx

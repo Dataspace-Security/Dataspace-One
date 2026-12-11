@@ -49,6 +49,7 @@ verifies each with `osslsigncode verify`, and only then records it in
 | unset | `pfx` when `WINDOWS_SIGNING_CERT` is set, otherwise nothing is signed (the step says so and passes) | | |
 | `none` | nothing is signed | | |
 | `pfx` | osslsigncode with a `.pfx` | `WINDOWS_SIGNING_CERT`, `WINDOWS_SIGNING_PASSWORD` | Working |
+| `internal-ca` | osslsigncode with a `.pfx` from **your own CA** (`scripts/internal-ca.sh`); verified against the root in the `.pfx` | `WINDOWS_SIGNING_CERT`, `WINDOWS_SIGNING_PASSWORD` | Working; trusted only on machines that have your root ([internal-signing.md](internal-signing.md)) |
 | `sslcom-esigner` | SSL.com eSigner, through SSL.com's CodeSignTool | `ESIGNER_USERNAME`, `ESIGNER_PASSWORD`, `ESIGNER_CREDENTIAL_ID`, `ESIGNER_TOTP_SECRET` (secrets), `CODESIGNTOOL_DIR` | **Stub**: names what is missing, and fails even when configured |
 | `certum-simplysign` | Certum SimplySign, through osslsigncode and Certum's PKCS#11 library | `CERTUM_PKCS11_MODULE`, `CERTUM_CERT_FILE`, `CERTUM_KEY_ID` (a PKCS#11 URI), optional `CERTUM_PIN` | **Stub**: as above |
 

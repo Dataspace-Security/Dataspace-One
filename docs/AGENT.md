@@ -411,8 +411,9 @@ registered against that path, so it cannot be a temporary folder), and runs `ins
 code. A re-run removes the old service first and keeps the enrolled identity. The checksum
 catches a corrupt download, not a hostile origin: the sums come from the same place as the
 binary, so the independent checks are the release checksums and attestation
-(`.github/workflows/release.yml`). The Windows binary is not Authenticode-signed yet
-(docs/adr/0009), so SmartScreen may warn. The Unix script has been run end to end against a
+(`.github/workflows/release.yml`). The Windows binary is not Authenticode-signed unless the build has a signing
+certificate; your own CA works for machines you manage
+([docs/deploy/internal-signing.md](deploy/internal-signing.md)), and otherwise SmartScreen may warn (docs/adr/0009). The Unix script has been run end to end against a
 local server, including refusing a tampered download; the PowerShell script has not been run
 on a Windows machine.
 
