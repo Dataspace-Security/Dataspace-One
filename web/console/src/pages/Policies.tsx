@@ -3257,7 +3257,11 @@ export function Policies({
           <div className="rounded-lg border border-border bg-card shadow-sm">
             <EmptyState
               title="No policies yet"
-              hint={`Start from a template; it opens switched off in ${v2Enabled() ? STATE_INFO.monitoring.label : "Simulate"}, which records what it would do and blocks nothing until you ${v2Enabled() ? "release it" : "move it to Enforce"}.`}
+              hint={
+                v2Enabled()
+                  ? "Start from a template; it opens switched off in Monitoring, which records what it would do and blocks nothing until you release it."
+                  : "Start from a template; it opens switched off in Simulate, which records what it would do and blocks nothing until you move it to Enforce."
+              }
               action={
                 isAdmin ? (
                   <div className="flex flex-wrap justify-center gap-2">
