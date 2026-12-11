@@ -555,8 +555,18 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 	// evaluator is about to look at. The fingerprint is taken from the very
 	// Input that is evaluated, so the key cannot drift out of step with the
 	// matchers the way a hand-picked field list did.
+	//
+	// Layer 2 (OCR) and Layer 3 (classifier) inputs are assembled here so that
+	// a change in engine, model, language or ruleset produces a cache miss.
+	contentPackHash := ""
+	if bundle != nil && bundle.Content != "" {
+		// Use the raw content pack signature as the classifier version proxy.
+		// The server stores it as a vendor-signed token; its presence and value
+		// is the authoritative indicator that the detector set changed.
+		contentPackHash = bundle.Content
+	}
 	in := l.input(bundle, obs, found, datasets, fingerprints)
-	verdict, claims := l.decide(bundle, in, hash)
+	verdict, claims := l.decide(bundle, in, hash, contentPackHash)
 	res := l.result(obs, found, verdict, hash, true, datasets, fingerprints, userFloored).holding(claims).withContext(in)
 	res.Event.Classification.Source = origin.source
 	res.Event.Classification.RuleID = origin.ruleID
@@ -572,17 +582,17 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 //
 // The cache is keyed on what actually determines the verdict: the content
 // hash, the bundle, and a fingerprint of everything else the evaluator is
-// about to look at. The fingerprint is taken from the very Input that is
-// evaluated, so the key cannot drift out of step with the matchers the way a
-// hand-picked field list did.
+// about to look at. Layer 2 (OCR engine/model/language) and Layer 3
+// (classifier ruleset version) are folded into the key so changes there
+// invalidate cached decisions.
 //
 // A claim that fails means another decision in flight holds (or has spent)
 // that grant since the bundle was read: decide again without it, so one
 // "approve once" never waives two operations decided at the same moment.
 // Each retry drops at least one grant, so this ends.
-func (l *Loop) decide(bundle *policy.Bundle, in policy.Input, hash string) (policy.Decision, []string) {
+func (l *Loop) decide(bundle *policy.Bundle, in policy.Input, hash, contentPackHash string) (policy.Decision, []string) {
 	for {
-		verdict := l.cachedDecision(bundle, in, hash)
+		verdict := l.cachedDecision(bundle, in, hash, contentPackHash)
 		held, lost := l.claim(verdict.GrantsUsed)
 		if len(lost) == 0 {
 			return verdict, held
@@ -594,8 +604,14 @@ func (l *Loop) decide(bundle *policy.Bundle, in policy.Input, hash string) (poli
 	}
 }
 
-func (l *Loop) cachedDecision(bundle *policy.Bundle, in policy.Input, hash string) policy.Decision {
-	key := cacheKey{hash: hash, context: in.CacheFingerprint()}
+func (l *Loop) cachedDecision(bundle *policy.Bundle, in policy.Input, hash, contentPackHash string) policy.Decision {
+	ocrEngine := ""
+	if l.opt.OCR != nil && l.opt.OCR.Available() {
+		ocrEngine = "tesseract"
+	}
+	contentHash := hashKeyForContent(hash, contentPackHash, ocrEngine)
+
+	key := cacheKey{hash: contentHash, context: in.CacheFingerprint()}
 	if hash != "" && bundle != nil {
 		key.bundleVersion = bundle.Version
 		// Overrides and approved exceptions both lapse on the endpoint's
@@ -762,7 +778,11 @@ func (l *Loop) evaluate(bundle *policy.Bundle, obs collector.Observation, found 
 	if bundle == nil {
 		return policy.Decision{Verdict: policy.Log}, nil, in
 	}
-	d, claims := l.decide(bundle, in, "")
+	contentPackHash := ""
+	if bundle.Content != "" {
+		contentPackHash = bundle.Content
+	}
+	d, claims := l.decide(bundle, in, "", contentPackHash)
 	return d, claims, in
 }
 

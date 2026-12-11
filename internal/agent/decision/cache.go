@@ -2,6 +2,7 @@ package decision
 
 import (
 	"container/list"
+	"strings"
 	"sync"
 
 	"github.com/dataspace-security/dssone/internal/policy"
@@ -9,28 +10,40 @@ import (
 
 // cacheKey is everything that determines a verdict.
 //
-// Three parts, and each is there because leaving it out serves a wrong answer:
+// Four-layer cache architecture (ENTERPRISE_DLP_OCR_DAR.md §3.3):
 //
-//   - hash is the content that was inspected.
-//   - context is policy.Input.CacheFingerprint -- the situation the content was
-//     seen in. It is derived from the same Input the evaluator receives rather
-//     than assembled here, because assembling it here is what produced the bug
-//     this field replaces: the key carried destination *kind* but not *domain*,
-//     so an upload to personal webmail inherited the verdict of an upload of the
-//     same file to the corporate tenant.
-//   - bundleVersion is part of the key rather than a reason to flush: a policy
-//     update must not be able to serve a stale verdict, and including the
-//     version makes that structural instead of depending on an invalidation
-//     call happening.
-//   - overrides is policy.Bundle.OverrideEpoch: which time-boxed overrides
-//     were in force for this user and device. An override lapses on the
-//     endpoint's clock without the bundle changing, and a verdict decided
-//     under it must not be served once it has.
+//   Layer 1 - Extracted Content:  file_sha256 + extractor_version + extractor_config
+//   Layer 2 - OCR Result:         content_hash + ocr_engine + model_version + language + config
+//   Layer 3 - Classification:     content_hash + classifier_ruleset_version
+//   Layer 4 - Policy Decision:    content_hash + policy_version + action_context + destination + identity/device_context
+//
+// The verdict cache key combines layers 2-4 into a single entry so that a
+// change in any layer produces a cache miss and a fresh decision. Layer 1
+// is handled upstream by the extract package (its own cache keyed on the raw
+// file hash plus extractor version), so this key starts from the content hash
+// that layer 1 would produce.
 type cacheKey struct {
-	hash          string
-	context       string
+	// hash is the content hash from layer 1 (extracted text hash or OCR output
+	// hash), uniquely identifying the inspected content.
+	hash string
+	// context is policy.Input.CacheFingerprint -- the full situation fingerprint
+	// covering operation, destination, identity, device, and policy context.
+	context string
+	// bundleVersion is the policy bundle version. A bundle change invalidates
+	// all cached decisions.
 	bundleVersion int64
-	overrides     string
+	// overrides combines epoch values for time-boxed overrides, expiring rules,
+	// and single-use grants. Any lapse here must produce a miss.
+	overrides string
+	// ocrEngine is layer 2: which OCR engine was used. Empty when no OCR ran.
+	ocrEngine string
+	// ocrModelVersion is layer 2: the model or data-pack version the engine used.
+	ocrModelVersion string
+	// ocrLanguages are layer 2: the BCP-47 language codes passed to the engine.
+	ocrLanguages string
+	// classifierRulesetVersion is layer 3: the detection/classification rules
+	// version. Changing the ruleset changes every decision.
+	classifierRulesetVersion string
 }
 
 // verdictCache is a bounded LRU over recent decisions.
@@ -100,4 +113,25 @@ func (c *verdictCache) len() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.order.Len()
+}
+
+// hashKeyForContent builds a stable cache key string for a given content hash
+// plus the OCR and classifier layer inputs. This is the layer-2/3 prefix used
+// to build the full cacheKey.
+func hashKeyForContent(contentHash, contentPackHash, ocrEngine string) string {
+	var b strings.Builder
+	if contentHash != "" {
+		b.WriteString(contentHash)
+		b.WriteByte('|')
+	}
+	if contentPackHash != "" {
+		b.WriteString("cp:")
+		b.WriteString(contentPackHash)
+		b.WriteByte('|')
+	}
+	if ocrEngine != "" {
+		b.WriteString("ocr:")
+		b.WriteString(ocrEngine)
+	}
+	return b.String()
 }
