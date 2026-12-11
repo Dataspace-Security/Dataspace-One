@@ -141,7 +141,8 @@ func FromPatchDeployment(d patch.Deployment) Release {
 		preset = PresetEmergency
 	}
 	rel := Release{
-		ID:        d.ID.String(),
+		// DeploymentID is the key every patch endpoint looks a deployment up by.
+		ID:        d.DeploymentID,
 		Type:      TypePatch,
 		Title:     d.Name,
 		Version:   d.PackageID,

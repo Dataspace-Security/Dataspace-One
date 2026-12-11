@@ -63,6 +63,9 @@ func (s *Server) collectFleetReleases(r *http.Request, tenantID uuid.UUID, limit
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].StartedAt.After(out[j].StartedAt) })
+	for i := range out {
+		out[i].Actions = out[i].Allowed()
+	}
 	return out
 }
 
@@ -143,4 +146,60 @@ func (s *Server) handleGetFleetRelease(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeError(w, r, http.StatusNotFound, "release not found")
+}
+
+// splitFleetReleaseID reads "<type>:<engine id>".
+func splitFleetReleaseID(id string) (release.Type, string, bool) {
+	typ, engineID, ok := strings.Cut(id, ":")
+	if !ok || engineID == "" || !release.ValidType(release.Type(typ)) {
+		return "", "", false
+	}
+	return release.Type(typ), engineID, true
+}
+
+// handleFleetReleaseAction is POST /api/v1/fleet-releases/{id}/{action}, with
+// action promote, pause, resume or rollback. It hands the request to the
+// release's own engine endpoint, so that endpoint's permission, gates,
+// two-person rule, reason handling and audit trail all apply exactly as when
+// the action is taken on the engine's own page. An action the engine does not
+// have answers 409 and names where to do it.
+func (s *Server) handleFleetReleaseAction(w http.ResponseWriter, r *http.Request) {
+	typ, engineID, ok := splitFleetReleaseID(r.PathValue("id"))
+	if !ok {
+		writeError(w, r, http.StatusNotFound, "release not found")
+		return
+	}
+	action := release.Action(r.PathValue("action"))
+	if !release.ValidAction(action) {
+		writeError(w, r, http.StatusBadRequest, "action must be promote, pause, resume or rollback")
+		return
+	}
+	verb, ok := release.EngineAction(typ, action)
+	if !ok {
+		writeError(w, r, http.StatusConflict, "a "+string(typ)+" release cannot be "+string(action)+"d from here; use its own page")
+		return
+	}
+	r.SetPathValue("id", engineID)
+	switch typ {
+	case release.TypePolicy:
+		switch verb {
+		case "promote":
+			s.handlePromoteRollout(w, r)
+		case "pause":
+			s.handlePauseRollout(w, r)
+		case "resume":
+			s.handleResumeRollout(w, r)
+		default:
+			s.handleRollbackRollout(w, r)
+		}
+	case release.TypeAgent:
+		if verb == "promote" {
+			s.handlePromoteAgentUpdate(w, r)
+		} else {
+			s.handleRollbackAgentUpdate(w, r)
+		}
+	default:
+		r.SetPathValue("action", verb)
+		s.handlePatchDeploymentAction(w, r)
+	}
 }

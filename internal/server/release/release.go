@@ -121,4 +121,7 @@ type Release struct {
 	Checks     []Check    `json:"checks,omitempty"`
 	Approvals  []Approval `json:"approvals,omitempty"`
 	StartedBy  string     `json:"started_by,omitempty"`
+	// Actions are what a person can do to it now (see Allowed). Filled by
+	// the API when it lists releases.
+	Actions []Action `json:"actions,omitempty"`
 }

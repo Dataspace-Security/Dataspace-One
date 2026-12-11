@@ -129,7 +129,7 @@ func TestFromAgentUpdate(t *testing.T) {
 func TestFromPatchDeployment(t *testing.T) {
 	id := uuid.New()
 	d := patch.Deployment{
-		ID: id, State: "pending_approval", CurrentRing: 0, CreatedAt: "2026-12-01T10:00:00Z",
+		ID: id, DeploymentID: "DEP-7", State: "pending_approval", CurrentRing: 0, CreatedAt: "2026-12-01T10:00:00Z",
 		RingEnteredAt: "2026-12-01T10:00:00Z", CreatedBy: "ana@example.com",
 		ApprovalsRequired: 2, Approvals: []patch.Approval{{By: "bo@example.com", At: "2026-12-01T11:00:00Z"}},
 		ScopeEndpoints: 40,
@@ -137,6 +137,9 @@ func TestFromPatchDeployment(t *testing.T) {
 	d.Name = "KB5034441"
 	d.PackageID = "pkg-1"
 	got := FromPatchDeployment(d)
+	if got.ID != "DEP-7" {
+		t.Errorf("a patch release is keyed by its deployment id, got %q", got.ID)
+	}
 	if got.Type != TypePatch || got.Title != "KB5034441" || got.Scope != "40 devices" {
 		t.Errorf("unexpected release: %+v", got)
 	}
@@ -152,5 +155,56 @@ func TestFromPatchDeployment(t *testing.T) {
 	got = FromPatchDeployment(d)
 	if got.Preset != PresetEmergency || got.Status != StatusComplete || got.FinishedAt == nil {
 		t.Errorf("an emergency deployment that completed: %+v", got)
+	}
+}
+
+func TestEngineActionRouting(t *testing.T) {
+	cases := []struct {
+		t    Type
+		a    Action
+		verb string
+		ok   bool
+	}{
+		{TypePolicy, ActionPause, "pause", true},
+		{TypePolicy, ActionRollback, "rollback", true},
+		{TypeAgent, ActionPromote, "promote", true},
+		{TypeAgent, ActionPause, "", false},
+		{TypePatch, ActionPromote, "advance", true},
+		{TypePatch, ActionRollback, "", false},
+		{TypePolicy, "explode", "", false},
+	}
+	for _, c := range cases {
+		verb, ok := EngineAction(c.t, c.a)
+		if verb != c.verb || ok != c.ok {
+			t.Errorf("%s %s = %q,%v want %q,%v", c.t, c.a, verb, ok, c.verb, c.ok)
+		}
+	}
+}
+
+func TestAllowedFollowsStatusAndRing(t *testing.T) {
+	names := func(r Release) string {
+		s := ""
+		for _, a := range r.Allowed() {
+			s += string(a) + ","
+		}
+		return s
+	}
+	if got := names(Release{Type: TypePolicy, Status: StatusRolling, Ring: 1}); got != "promote,pause,rollback," {
+		t.Errorf("rolling policy: %q", got)
+	}
+	if got := names(Release{Type: TypePolicy, Status: StatusRolling, Ring: MaxRing}); got != "pause,rollback," {
+		t.Errorf("a release on the last ring cannot be promoted: %q", got)
+	}
+	if got := names(Release{Type: TypePolicy, Status: StatusPaused}); got != "resume,rollback," {
+		t.Errorf("paused policy: %q", got)
+	}
+	if got := names(Release{Type: TypeAgent, Status: StatusRolling}); got != "promote,rollback," {
+		t.Errorf("agent updates have no pause: %q", got)
+	}
+	if got := names(Release{Type: TypePatch, Status: StatusHeld}); got != "promote,pause," {
+		t.Errorf("held patch: %q", got)
+	}
+	if got := names(Release{Type: TypePolicy, Status: StatusComplete}); got != "" {
+		t.Errorf("a finished release takes no action: %q", got)
 	}
 }
