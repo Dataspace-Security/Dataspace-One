@@ -123,6 +123,10 @@ type Reader struct {
 	now  func() time.Time
 	// ldapTLS replaces the LDAP TLS settings. Tests only.
 	ldapTLS *tls.Config
+	// sccmBasic lets the SCCM negotiator answer a Basic challenge. Tests
+	// only: they stand in for an NTLM server with a Basic one, and a real
+	// read answers NTLM or Negotiate challenges and nothing else.
+	sccmBasic bool
 }
 
 func (r *Reader) client() *http.Client {
