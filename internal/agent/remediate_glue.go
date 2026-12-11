@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/quarantine"
+	"github.com/dataspace-security/dssone/internal/agent/usernote"
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
@@ -32,7 +33,7 @@ const MovedNoteSuffix = ".moved.txt"
 // remediationVault is the part of the quarantine vault remediation uses, so
 // tests can give it a fake.
 type remediationVault interface {
-	Quarantine(path, policyID, note string) (quarantine.Entry, error)
+	QuarantineNoted(path, policyID string, note func(quarantine.Entry) string) (quarantine.Entry, error)
 	Release(id string) (quarantine.Entry, error)
 }
 
@@ -118,11 +119,10 @@ func (r *remediator) perform(g protocol.RemediationGrant) (protocol.RemediateRes
 		if _, err := regularFile(g.Path); err != nil {
 			return protocol.RemediateResult{}, err
 		}
-		e, err := r.vault.Quarantine(g.Path, "", "discovery remediation")
+		e, err := r.vault.QuarantineNoted(g.Path, "", func(e quarantine.Entry) string { return quarantineNote(e, "") })
 		if err != nil {
 			return protocol.RemediateResult{}, err
 		}
-		_ = os.WriteFile(e.OriginalPath+quarantine.NoteSuffix, []byte(quarantineNote(e, "")), 0o644) // #nosec G306 -- the note left for the file's owner to read
 		return protocol.RemediateResult{QuarantineID: e.ID, SHA256: e.SHA256}, nil
 
 	case protocol.RemediateRestoreQuarantine:
@@ -245,7 +245,7 @@ func moveToSecure(src, destDir string) (protocol.RemediateResult, error) {
 	if err := moveFile(src, target, fi.Mode().Perm()); err != nil {
 		return protocol.RemediateResult{}, err
 	}
-	_ = os.WriteFile(src+MovedNoteSuffix, []byte(movedNote(sum[:12])), 0o644) // #nosec G306 -- the note left for the file's owner to read
+	_, _ = usernote.Write(src+MovedNoteSuffix, []byte(movedNote(sum[:12])), fi) // never through a planted symlink; owned by the file's owner
 	return protocol.RemediateResult{Path: target, SHA256: sum}, nil
 }
 
@@ -275,7 +275,9 @@ func restoreMoved(from, to, destDir string) (protocol.RemediateResult, error) {
 	if err := moveFile(from, to, fi.Mode().Perm()); err != nil {
 		return protocol.RemediateResult{}, err
 	}
-	_ = os.Remove(to + MovedNoteSuffix)
+	if nfi, err := os.Lstat(to + MovedNoteSuffix); err == nil && nfi.Mode().IsRegular() {
+		_ = os.Remove(to + MovedNoteSuffix)
+	}
 	return protocol.RemediateResult{Path: to, SHA256: sum}, nil
 }
 

@@ -16,6 +16,7 @@ import (
 	"golang.org/x/sys/windows/svc/mgr"
 
 	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
+	"github.com/dataspace-security/dssone/internal/agent/sysroot"
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
@@ -72,7 +73,7 @@ const uninstallRoot = `SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall`
 // blockedDirs: Windows and the agent's own folders (whole trees), and
 // folders that hold many apps (only exactly).
 func blockedDirs() (trees, exact []string) {
-	trees = []string{os.Getenv("SystemRoot")}
+	trees = []string{sysroot.Path()}
 	if exe, err := os.Executable(); err == nil {
 		trees = append(trees, filepath.Dir(exe))
 	}

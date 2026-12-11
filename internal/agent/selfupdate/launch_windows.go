@@ -5,11 +5,12 @@ package selfupdate
 import (
 	"errors"
 	"fmt"
-	"os"
 	"os/exec"
 	"syscall"
 
 	"golang.org/x/sys/windows"
+
+	"github.com/dataspace-security/dssone/internal/agent/sysroot"
 )
 
 // launchInstaller starts msiexec (WindowsInstallerCmdLine) as a detached
@@ -19,7 +20,7 @@ import (
 //
 // Compiled for windows on every build; not run here (no Windows machine).
 func launchInstaller(j Job) error {
-	root := os.Getenv("SystemRoot")
+	root := sysroot.Path()
 	if root == "" {
 		root = `C:\Windows`
 	}

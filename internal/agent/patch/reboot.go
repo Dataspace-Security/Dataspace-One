@@ -201,7 +201,8 @@ func (m *Manager) loadReboot() rebootState {
 	if err != nil {
 		return s
 	}
-	if json.Unmarshal(b, &s) != nil {
+	if err := json.Unmarshal(b, &s); err != nil {
+		m.log.Warn("reboot state is corrupt; starting from none", "path", m.rebootPath(), "err", err)
 		return rebootState{}
 	}
 	return s

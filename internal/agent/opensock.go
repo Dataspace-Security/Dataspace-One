@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/agent/decision"
@@ -29,6 +30,41 @@ const endFrame = ^uint32(0)
 
 // maxFrame bounds one frame either way.
 const maxFrame = 1 << 20
+
+// maxOpensPerUser bounds the openings one user may have in progress at
+// once on the local socket: each holds a goroutine and a 30-minute deadline,
+// and the socket is open to every local user.
+const maxOpensPerUser = 4
+
+// peerLimiter counts connections in progress per peer.
+type peerLimiter struct {
+	mu  sync.Mutex
+	n   map[string]int
+	max int
+}
+
+func newPeerLimiter(max int) *peerLimiter { return &peerLimiter{n: map[string]int{}, max: max} }
+
+// acquire takes a slot for peer, reporting false when it has max already.
+func (l *peerLimiter) acquire(peer string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.n[peer] >= l.max {
+		return false
+	}
+	l.n[peer]++
+	return true
+}
+
+func (l *peerLimiter) release(peer string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.n[peer] <= 1 {
+		delete(l.n, peer)
+		return
+	}
+	l.n[peer]--
+}
 
 type openStatus struct {
 	OK    bool   `json:"ok"`

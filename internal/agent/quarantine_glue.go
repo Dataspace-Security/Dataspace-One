@@ -68,9 +68,9 @@ func (a *Agent) shouldQuarantine(result decision.Result) bool {
 // off the decision path, so a large file never holds the answer the kernel
 // or the browser is waiting for.
 func (a *Agent) quarantineAndRecord(result decision.Result, what string) {
-	e, err := a.vault.Quarantine(result.Event.Object.Path, result.Event.Verdict.PolicyID, "")
+	e, err := a.vault.QuarantineNoted(result.Event.Object.Path, result.Event.Verdict.PolicyID,
+		func(e quarantine.Entry) string { return quarantineNote(e, result.Message) })
 	if err == nil {
-		_ = os.WriteFile(e.OriginalPath+quarantine.NoteSuffix, []byte(quarantineNote(e, result.Message)), 0o644) // #nosec G306 -- the note left for the file's owner to read
 		result.Event.Verdict.QuarantineID = e.ID
 		a.log.Info("quarantined a file", "path", e.OriginalPath, "id", e.ID)
 	} else {

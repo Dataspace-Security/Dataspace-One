@@ -43,7 +43,9 @@ func (m *Manager) loadBlocked() {
 		return
 	}
 	var ids []string
-	if json.Unmarshal(raw, &ids) != nil {
+	if err := json.Unmarshal(raw, &ids); err != nil {
+		m.log.Warn("blocked-patch list is corrupt; no patch is blocked until it is set again",
+			"path", filepath.Join(filepath.Dir(m.store.Root), "blocked.json"), "err", err)
 		return
 	}
 	set := map[string]struct{}{}

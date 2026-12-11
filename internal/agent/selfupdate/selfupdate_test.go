@@ -316,6 +316,24 @@ func TestStagedNameKeepsTheWindowsExtensionLast(t *testing.T) {
 	}
 }
 
+// A staged binary left by an update that died before its swap is removed
+// at the next start.
+func TestOnStartRemovesAStaleStagedBinary(t *testing.T) {
+	data, bin := t.TempDir(), t.TempDir()
+	p := Paths{Exe: filepath.Join(bin, "dssone-agent")}
+	writeFile(t, p.Exe, "running")
+	writeFile(t, p.Staged(), "half an update")
+	if res, err := OnStart(data, p.Exe, "1.1.0", false, time.Now(), quiet); err != nil || res != StartNormal {
+		t.Fatalf("OnStart = %v, %v", res, err)
+	}
+	if _, err := os.Lstat(p.Staged()); !os.IsNotExist(err) {
+		t.Fatalf("the stale staged binary is still there: %v", err)
+	}
+	if got := readFile(t, p.Exe); got != "running" {
+		t.Fatalf("the running binary changed: %q", got)
+	}
+}
+
 // --- Start counting and fallback --------------------------------------------
 
 func TestOnStartCountsThenRestoresAndAbandons(t *testing.T) {

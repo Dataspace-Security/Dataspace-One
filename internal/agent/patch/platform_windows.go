@@ -20,6 +20,7 @@ import (
 	"golang.org/x/sys/windows/registry"
 
 	patchtypes "github.com/dataspace-security/dssone/internal/agent/patch/patchtypes"
+	"github.com/dataspace-security/dssone/internal/agent/sysroot"
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 	"github.com/dataspace-security/dssone/internal/patch/msi"
 )
@@ -41,7 +42,7 @@ func (w *Windows) slowInventory() {}
 const psPrelude = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = [System.Text.Encoding]::UTF8; `
 
 func powershell(ctx context.Context, script string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`),
+	cmd := exec.CommandContext(ctx, filepath.Join(sysroot.Path(), `System32\WindowsPowerShell\v1.0\powershell.exe`),
 		"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", psPrelude+script)
 	out, err := cmd.Output()
 	if err != nil {
@@ -434,7 +435,7 @@ func (w *Windows) Install(ctx context.Context, p manifest.Package, file string) 
 }
 
 func (w *Windows) install(ctx context.Context, p manifest.Package, file string) Result {
-	sys := filepath.Join(os.Getenv("SystemRoot"), "System32")
+	sys := filepath.Join(sysroot.Path(), "System32")
 	var code int
 	var res *Result
 	logPath := "" // msiexec verbose log, quoted in the detail on failure
@@ -493,7 +494,7 @@ func (w *Windows) Repair(ctx context.Context, p manifest.Package, file string) R
 	}
 	if p.Kind == "msi" && msiGUID.MatchString(p.ProductCode) {
 		logPath := w.msiLog(p, "-repair")
-		sys := filepath.Join(os.Getenv("SystemRoot"), "System32")
+		sys := filepath.Join(sysroot.Path(), "System32")
 		code, res := runInstaller(ctx, filepath.Join(sys, "msiexec.exe"), "/fa", p.ProductCode, "/qn", "/norestart", "/l*v", logPath)
 		if res != nil {
 			return withMSILog(*res, logPath)
@@ -518,7 +519,7 @@ func (w *Windows) Uninstall(ctx context.Context, p manifest.Package) Result {
 }
 
 func (w *Windows) uninstall(ctx context.Context, p manifest.Package) Result {
-	sys := filepath.Join(os.Getenv("SystemRoot"), "System32")
+	sys := filepath.Join(sysroot.Path(), "System32")
 	var code int
 	var res *Result
 	logPath := ""
@@ -580,7 +581,7 @@ func (w *Windows) RebootIn(ctx context.Context, reason string, after time.Durati
 	if len(msg) > 500 {
 		msg = msg[:500]
 	}
-	cmd := exec.CommandContext(ctx, filepath.Join(os.Getenv("SystemRoot"), "System32", "shutdown.exe"), "/r", "/t", strconv.Itoa(secs), "/d", "p:2:17", "/c", msg)
+	cmd := exec.CommandContext(ctx, filepath.Join(sysroot.Path(), "System32", "shutdown.exe"), "/r", "/t", strconv.Itoa(secs), "/d", "p:2:17", "/c", msg)
 	out, err := cmd.CombinedOutput()
 	var ee *exec.ExitError
 	if errors.As(err, &ee) && ee.ExitCode() == 1190 {
@@ -598,7 +599,7 @@ func (w *Windows) Health(ctx context.Context, checks []patchtypes.HealthCheck) (
 		defer cancel()
 		// Name is validated server-side (letters, digits, _ . $ - space) and is
 		// passed via the environment, never interpolated into the script.
-		cmd := exec.CommandContext(ctx, filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`),
+		cmd := exec.CommandContext(ctx, filepath.Join(sysroot.Path(), `System32\WindowsPowerShell\v1.0\powershell.exe`),
 			"-NoProfile", "-NonInteractive", "-Command", `(Get-Service -Name $env:PM_SVC -ErrorAction Stop).Status.ToString()`)
 		cmd.Env = append(os.Environ(), "PM_SVC="+name)
 		out, err := cmd.Output()

@@ -97,3 +97,50 @@ func TestTamperedEntryIsNotReleased(t *testing.T) {
 		t.Fatal("a tampered entry was released")
 	}
 }
+
+// The note is never written through a symlink planted at its name, and the
+// record names the sibling it went to so Release removes the right one.
+func TestQuarantineNoteNeverFollowsAPlantedSymlink(t *testing.T) {
+	dir := t.TempDir()
+	v, err := Open(filepath.Join(dir, "vault"), make([]byte, 32))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "a.txt")
+	if err := os.WriteFile(path, []byte("secret"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	victim := filepath.Join(dir, "shadow")
+	if err := os.WriteFile(victim, []byte("root"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(victim, path+NoteSuffix); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	e, err := v.QuarantineNoted(path, "", func(e Entry) string { return "ref " + e.ID })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(victim); string(b) != "root" {
+		t.Fatalf("the symlink's target was written: %q", b)
+	}
+	want := filepath.Join(dir, "a.txt.quarantined (2).txt")
+	if e.NotePath != want {
+		t.Fatalf("NotePath = %q, want %q", e.NotePath, want)
+	}
+	if b, _ := os.ReadFile(want); string(b) != "ref "+e.ID {
+		t.Fatalf("note = %q", b)
+	}
+	if got, _ := v.Get(e.ID); got.NotePath != want {
+		t.Fatalf("record NotePath = %q", got.NotePath)
+	}
+	if _, err := v.Release(e.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Lstat(want); !os.IsNotExist(err) {
+		t.Fatal("Release left the note")
+	}
+	if _, err := os.Lstat(path + NoteSuffix); err != nil {
+		t.Fatal("Release removed the user's symlink")
+	}
+}

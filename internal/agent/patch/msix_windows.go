@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/dataspace-security/dssone/internal/agent/sysroot"
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
@@ -58,7 +59,7 @@ func (w *Windows) installMsix(ctx context.Context, p manifest.Package, file stri
 // powershellEnv is powershell with extra environment variables (values the
 // script reads as $env:NAME, never interpolated into its text).
 func powershellEnv(ctx context.Context, script string, env ...string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`),
+	cmd := exec.CommandContext(ctx, filepath.Join(sysroot.Path(), `System32\WindowsPowerShell\v1.0\powershell.exe`),
 		"-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", psPrelude+script)
 	cmd.Env = append(os.Environ(), env...)
 	out, err := cmd.Output()

@@ -70,7 +70,15 @@ func (r *rescanner) request(since time.Time, run func(since time.Time)) {
 	r.mu.Unlock()
 
 	go func() {
-		defer func() { _ = recover() }()
+		defer func() {
+			// A panicking rescan must not leave running set: that root
+			// would never be rescanned again.
+			if recover() != nil {
+				r.mu.Lock()
+				r.running = false
+				r.mu.Unlock()
+			}
+		}()
 		for {
 			r.mu.Lock()
 			s := r.since

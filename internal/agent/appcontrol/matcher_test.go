@@ -26,8 +26,7 @@ func TestMatcher(t *testing.T) {
 	}})
 	opens := 0
 	open := func() (io.ReadSeeker, int64, error) {
-		opens++
-		return bytes.NewReader(body), int64(len(body)), nil
+		return keyedReader{bytes.NewReader(body), &opens, FileKey{Dev: 1, Ino: 2, Ctime: 3, Size: int64(len(body))}}, int64(len(body)), nil
 	}
 	cache := &HashCache{}
 	if h, ok := m.Match("/usr/bin/anydesk", nil, cache); !ok || h.RuleID != "r1" {
@@ -44,7 +43,7 @@ func TestMatcher(t *testing.T) {
 	}
 	m.Match(exe, open, cache)
 	if opens != 1 {
-		t.Errorf("hashed %d times; the cache should answer the second", opens)
+		t.Errorf("read %d times; the cache should answer the second", opens)
 	}
 	other := func() (io.ReadSeeker, int64, error) { return bytes.NewReader([]byte("ls")), 2, nil }
 	if _, ok := m.Match("/usr/bin/ls", other, cache); ok {
@@ -61,3 +60,20 @@ func TestMatcher(t *testing.T) {
 		t.Errorf("unknown mode = %q, want audit", a.Mode)
 	}
 }
+
+// keyedReader is a file with a fixed identity that counts the hashes read
+// from it (a hash reads from offset 0).
+type keyedReader struct {
+	*bytes.Reader
+	reads *int
+	key   FileKey
+}
+
+func (k keyedReader) Seek(off int64, whence int) (int64, error) {
+	if off == 0 && whence == io.SeekStart {
+		*k.reads++
+	}
+	return k.Reader.Seek(off, whence)
+}
+
+func (k keyedReader) FileKey() (FileKey, bool) { return k.key, true }

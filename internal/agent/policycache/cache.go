@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agent/privdir"
 	"github.com/dataspace-security/dssone/internal/policy"
 )
 
@@ -71,7 +72,7 @@ func Open(dir string, pinnedKey ed25519.PublicKey) (*Cache, error) {
 		return nil, fmt.Errorf("policycache: pinned key is %d bytes, want %d",
 			len(pinnedKey), ed25519.PublicKeySize)
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := privdir.Ensure(dir); err != nil {
 		return nil, fmt.Errorf("policycache: create directory: %w", err)
 	}
 

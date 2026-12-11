@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 
+	"github.com/dataspace-security/dssone/internal/agent/sysroot"
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
@@ -37,7 +38,7 @@ func (w *Windows) installArchive(ctx context.Context, p manifest.Package, file s
 	entry := archiveEntry(p, tree)
 	switch p.Kind {
 	case "msi":
-		sys := filepath.Join(os.Getenv("SystemRoot"), "System32")
+		sys := filepath.Join(sysroot.Path(), "System32")
 		logPath := w.msiLog(p, "")
 		code, res := runInstaller(ctx, filepath.Join(sys, "msiexec.exe"), "/i", entry, "/qn", "/norestart", "/l*v", logPath)
 		if res != nil {

@@ -13,6 +13,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agent/sysroot"
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
@@ -34,7 +35,7 @@ const diagLogTail = 64 << 10
 func diagLogs(goos string) []string {
 	switch goos {
 	case "windows":
-		win := os.Getenv("SystemRoot")
+		win := sysroot.Path()
 		if win == "" {
 			win = `C:\Windows`
 		}

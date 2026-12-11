@@ -41,6 +41,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agent/privdir"
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
@@ -184,7 +185,7 @@ func resetCorruptState(dataDir string) error {
 
 // SaveState writes the state atomically.
 func SaveState(dataDir string, s State) error {
-	if err := os.MkdirAll(Dir(dataDir), 0o700); err != nil {
+	if err := privdir.Ensure(Dir(dataDir)); err != nil {
 		return err
 	}
 	b, err := json.MarshalIndent(s, "", "  ")

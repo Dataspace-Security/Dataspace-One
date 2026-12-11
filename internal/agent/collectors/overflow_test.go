@@ -103,3 +103,30 @@ func TestNoteOverflowCounts(t *testing.T) {
 		t.Fatal("an overflow was not counted")
 	}
 }
+
+// TestRescannerRecoversFromAPanic: a rescan that panics does not leave the
+// root marked running, so the next overflow rescans it.
+func TestRescannerRecoversFromAPanic(t *testing.T) {
+	var r rescanner
+	ran := make(chan time.Time, 2)
+	r.request(time.Unix(1000, 0), func(time.Time) { panic("walk failed") })
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		r.mu.Lock()
+		running := r.running
+		r.mu.Unlock()
+		if !running {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("still marked running after the rescan panicked")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	r.request(time.Unix(2000, 0), func(s time.Time) { ran <- s })
+	select {
+	case <-ran:
+	case <-time.After(2 * time.Second):
+		t.Fatal("the root was never rescanned after a panic")
+	}
+}

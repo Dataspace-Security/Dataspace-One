@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+
+	"github.com/dataspace-security/dssone/internal/agent/sysroot"
 )
 
 // lookupIdentity reads the Authenticode signature (embedded or catalog)
@@ -16,7 +18,7 @@ import (
 func lookupIdentity(exe string) Identity {
 	ctx, cancel := context.WithTimeout(context.Background(), identityTimeout*3)
 	defer cancel()
-	ps := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
+	ps := filepath.Join(sysroot.Path(), `System32\WindowsPowerShell\v1.0\powershell.exe`)
 	cmd := exec.CommandContext(ctx, ps, "-NoProfile", "-NonInteractive", "-Command",
 		`$s = Get-AuthenticodeSignature -LiteralPath $env:DSS_EXE; `+
 			`[Console]::Out.WriteLine([string]$s.Status); `+

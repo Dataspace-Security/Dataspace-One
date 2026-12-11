@@ -3,11 +3,12 @@
 package scriptrun
 
 import (
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
 	"syscall"
+
+	"github.com/dataspace-security/dssone/internal/agent/sysroot"
 )
 
 // createNoWindow keeps a console window from appearing on the desktop of
@@ -24,7 +25,7 @@ func killTree(cmd *exec.Cmd) error {
 	if cmd.Process == nil {
 		return nil
 	}
-	root := os.Getenv("SystemRoot")
+	root := sysroot.Path()
 	if root == "" {
 		root = `C:\Windows`
 	}

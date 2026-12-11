@@ -30,6 +30,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -39,6 +40,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/dataspace-security/dssone/internal/agent/privdir"
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
@@ -144,13 +146,18 @@ func (r *Runner) loadLedger() map[string]time.Time {
 	out := map[string]time.Time{}
 	raw, err := os.ReadFile(r.ledgerPath())
 	if err == nil {
-		_ = json.Unmarshal(raw, &out)
+		if err := json.Unmarshal(raw, &out); err != nil {
+			// Kept as the reset it always was, but said out loud: the
+			// ledger is what stops a signed job from running twice.
+			slog.Warn("script run ledger is corrupt; starting an empty one", "path", r.ledgerPath(), "err", err)
+			out = map[string]time.Time{}
+		}
 	}
 	return out
 }
 
 func (r *Runner) saveLedger(l map[string]time.Time) error {
-	if err := os.MkdirAll(r.dir(), 0o700); err != nil {
+	if err := privdir.Ensure(r.dir()); err != nil {
 		return fmt.Errorf("script ledger: %w", err)
 	}
 	raw, err := json.Marshal(l)

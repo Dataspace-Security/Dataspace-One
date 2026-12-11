@@ -17,6 +17,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"time"
+
+	"github.com/dataspace-security/dssone/internal/agent/privdir"
+	"github.com/dataspace-security/dssone/internal/agent/usernote"
 )
 
 // MaxFileBytes bounds what is moved into the vault. A larger file is still
@@ -40,6 +43,9 @@ type Entry struct {
 	Mode          uint32    `json:"mode"`
 	QuarantinedAt time.Time `json:"quarantined_at"`
 	PolicyID      string    `json:"policy_id,omitempty"`
+	// NotePath is where the note was left, when it was (it is a sibling
+	// name when OriginalPath+NoteSuffix was already taken).
+	NotePath string `json:"note_path,omitempty"`
 }
 
 // Vault is a directory of encrypted files and their records.
@@ -54,7 +60,7 @@ func Open(dir string, key []byte) (*Vault, error) {
 	if len(key) != 32 {
 		return nil, errors.New("quarantine: the vault key must be 32 bytes")
 	}
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := privdir.Ensure(dir); err != nil {
 		return nil, err
 	}
 	return &Vault{dir: dir, key: key, now: time.Now}, nil
@@ -76,6 +82,14 @@ func (v *Vault) paths(id string) (blob, meta string) {
 // original, and leaves a note in its place. The original is removed only
 // once the encrypted copy and its record are safely written.
 func (v *Vault) Quarantine(path, policyID, note string) (Entry, error) {
+	return v.QuarantineNoted(path, policyID, func(Entry) string { return note })
+}
+
+// QuarantineNoted is Quarantine with the note's text built from the entry
+// (its reference and time). The note is created exclusively -- never through
+// a symlink or over an existing file the user planted at its name -- and
+// given to the owner of the quarantined file (see package usernote).
+func (v *Vault) QuarantineNoted(path, policyID string, note func(Entry) string) (Entry, error) {
 	fi, err := os.Lstat(path)
 	if err != nil {
 		return Entry{}, err
@@ -120,7 +134,15 @@ func (v *Vault) Quarantine(path, policyID, note string) (Entry, error) {
 		_ = os.Remove(meta)
 		return Entry{}, fmt.Errorf("quarantine: could not remove the original: %w", err)
 	}
-	_ = os.WriteFile(path+NoteSuffix, []byte(note), 0o644) // #nosec G306 -- the note left for the file's owner to read
+	if np, err := usernote.Write(path+NoteSuffix, []byte(note(e)), fi); err == nil {
+		e.NotePath = np
+		if rec, err := json.Marshal(e); err == nil {
+			_ = os.WriteFile(meta+".tmp", rec, 0o600)
+			if os.Rename(meta+".tmp", meta) != nil {
+				_ = os.Remove(meta + ".tmp")
+			}
+		}
+	}
 	return e, nil
 }
 
@@ -195,7 +217,13 @@ func (v *Vault) Release(id string) (Entry, error) {
 	if err := f.Close(); err != nil {
 		return Entry{}, err
 	}
-	_ = os.Remove(e.OriginalPath + NoteSuffix)
+	note := e.NotePath
+	if note == "" {
+		note = e.OriginalPath + NoteSuffix
+	}
+	if fi, err := os.Lstat(note); err == nil && fi.Mode().IsRegular() {
+		_ = os.Remove(note)
+	}
 	_ = os.Remove(blob)
 	_ = os.Remove(meta)
 	return e, nil

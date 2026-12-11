@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/dataspace-security/dssone/internal/agent/sysroot"
 )
 
 // A failed wusa.exe (msu install or uninstall) says why only in the
@@ -74,7 +76,7 @@ func withCBSLog(r Result, cbsLogPath string) Result {
 // cannot be determined (no SystemRoot set, or no readable log) — callers
 // pass "" through and the detail stays as-is.
 func cbsLogPathFor() string {
-	sysroot := os.Getenv("SystemRoot")
+	sysroot := sysroot.Path()
 	if sysroot == "" {
 		return ""
 	}
