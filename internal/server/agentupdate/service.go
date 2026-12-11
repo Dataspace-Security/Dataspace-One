@@ -449,20 +449,24 @@ func (s *Service) sign(ctx context.Context, tenantID uuid.UUID, version string, 
 	return payload, sig, seq, nil
 }
 
-// Promote is the promoter's step for one rolling update: halt it if its ring
-// is unhealthy, widen it if the ring passed and it widens on its own.
+// Promote is the promoter's step for one rolling update: auto-pause it if its
+// ring is unhealthy, widen it if the ring passed and it widens on its own.
 func (s *Service) Promote(ctx context.Context, u store.AgentUpdateRollout) (Assessment, error) {
 	a, err := s.Assess(ctx, u)
 	if err != nil {
 		return Assessment{}, err
 	}
 	if a.Unhealthy {
-		if err := s.db.HaltAgentUpdate(ctx, u.TenantID, u.ID, a.Reason); err != nil {
-			return a, fmt.Errorf("agentupdate: halt: %w", err)
+		// ADR-0011 says patching fails safe: an unhealthy ring pauses, not
+		// halts, so the devices it reached keep the new version and a person
+		// can resume once the health picture clears. The failure threshold is
+		// recorded as the reason; the rollout UI shows the pause chip.
+		if err := s.db.PauseAgentUpdate(ctx, u.TenantID, u.ID, fmt.Sprintf("auto-pause: %s", a.Reason)); err != nil {
+			return a, fmt.Errorf("agentupdate: pause: %w", err)
 		}
-		s.notifier.Emit(ctx, u.TenantID, notify.RolloutHalted, notify.Payload{
-			Title: "Agent update halted",
-			Body: fmt.Sprintf("Agent %s failed its health check at the %s ring: %s. Rings it reached keep it until you roll back.",
+		s.notifier.Emit(ctx, u.TenantID, notify.RolloutPaused, notify.Payload{
+			Title: "Agent update paused",
+			Body: fmt.Sprintf("Agent %s health checks failed at the %s ring: %s. The update is paused; resume it once the devices are healthy.",
 				u.Version, rollout.RingName(u.Ring), a.Reason),
 			Link: "/rollout",
 		})

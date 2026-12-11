@@ -383,6 +383,14 @@ func (db *DB) HaltAgentUpdate(ctx context.Context, tenantID, id uuid.UUID, reaso
 	})
 }
 
+// PauseAgentUpdate pauses a rolling agent update where it is, in one transaction.
+// It returns ErrAgentUpdatePaused when it already is, ErrNoAgentUpdate otherwise.
+func (db *DB) PauseAgentUpdate(ctx context.Context, tenantID, id uuid.UUID, reason string) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return db.PauseAgentUpdateTx(ctx, tx, id, reason, db.Now())
+	})
+}
+
 // AgentUpdateReport is what a device's heartbeat says about its agent: the
 // version it runs and, when it has been offered an update, where that stands.
 type AgentUpdateReport struct {
