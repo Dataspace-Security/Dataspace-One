@@ -1,3 +1,4 @@
+import { v2Enabled } from "./v2flag";
 import {
   Globe,
   Activity,
@@ -214,6 +215,10 @@ export const SECTIONS: readonly NavSection[] = [
         also: ["/bundles", "/policy-templates"],
       },
       { to: "/rollout", label: "Publish & rollout", icon: Rocket },
+      // v2 release model (flag): every change moving to the fleet.
+      ...(v2Enabled()
+        ? [{ to: "/releases", label: "Releases", icon: Rocket }]
+        : []),
       {
         to: "/data-types",
         label: "Data types",
