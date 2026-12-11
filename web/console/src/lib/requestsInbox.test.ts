@@ -3,6 +3,7 @@ import type { FlowRequest } from "./approvalFlow";
 import {
   filterRequests,
   inboxRedirect,
+  inboxRedirectFor,
   parseSource,
   parseWho,
   stepName,
@@ -106,5 +107,23 @@ describe("requests inbox", () => {
       "/approval-inbox?source=self-service",
     );
     expect(inboxRedirect("/devices")).toBeUndefined();
+  });
+
+  it("sends old tabs and ids to the right inbox view", () => {
+    // The change and patch tabs are not device requests: no source filter.
+    expect(inboxRedirectFor("/requests", "?tab=changes")).toBe(
+      "/approval-inbox",
+    );
+    expect(inboxRedirectFor("/requests", "?tab=patches&id=7")).toBe(
+      "/approval-inbox?id=7",
+    );
+    // The default tab is exception requests filed from devices.
+    expect(inboxRedirectFor("/requests", "?id=9")).toBe(
+      "/approval-inbox?source=device&id=9",
+    );
+    expect(inboxRedirectFor("/my-requests", "")).toBe(
+      "/approval-inbox?who=mine&status=",
+    );
+    expect(inboxRedirectFor("/devices", "")).toBeUndefined();
   });
 });

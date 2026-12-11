@@ -1,5 +1,5 @@
 import { v2Enabled } from "./lib/v2flag";
-import { inboxRedirect } from "./lib/requestsInbox";
+import { inboxRedirectFor } from "./lib/requestsInbox";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { lazyPage } from "./lib/lazyPage";
 import {
@@ -1734,12 +1734,12 @@ function Shell({
  *  the inbox. What was already in the query (an id, a filter) is kept. */
 function InboxRedirect() {
   const { pathname, search } = useLocation();
-  const target = inboxRedirect(pathname) ?? "/approval-inbox";
-  const [path = "", query = ""] = target.split("?");
-  const merged = new URLSearchParams(query);
-  new URLSearchParams(search).forEach((v, k) => merged.set(k, v));
-  const qs = merged.toString();
-  return <Navigate to={qs ? `${path}?${qs}` : path} replace />;
+  return (
+    <Navigate
+      to={inboxRedirectFor(pathname, search) ?? "/approval-inbox"}
+      replace
+    />
+  );
 }
 
 function ApprovalsRedirect() {
