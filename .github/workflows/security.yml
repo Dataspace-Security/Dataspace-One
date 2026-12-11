@@ -75,7 +75,10 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Install gosec
-        run: go install github.com/securego/gosec/v2/cmd/gosec@latest
+        # Built with the toolchain go.mod names: a gosec built by an older Go
+        # cannot read the newer standard library's export data and fails every
+        # package with "could not import math/rand/v2".
+        run: GOTOOLCHAIN=$(awk '/^toolchain /{print $2}' go.mod) go install github.com/securego/gosec/v2/cmd/gosec@latest
       - name: Full report
         run: |
           gosec -quiet -no-fail -exclude-generated -exclude-dir=e2e -exclude-dir=pilot \
@@ -104,7 +107,10 @@ jobs:
         with:
           go-version-file: go.mod
       - name: Install gosec
-        run: go install github.com/securego/gosec/v2/cmd/gosec@latest
+        # Built with the toolchain go.mod names: a gosec built by an older Go
+        # cannot read the newer standard library's export data and fails every
+        # package with "could not import math/rand/v2".
+        run: GOTOOLCHAIN=$(awk '/^toolchain /{print $2}' go.mod) go install github.com/securego/gosec/v2/cmd/gosec@latest
       - name: Scan
         run: |
           gosec -quiet -confidence medium -exclude-generated -exclude-dir=e2e -exclude-dir=pilot \
