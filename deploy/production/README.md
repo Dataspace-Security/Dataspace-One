@@ -133,10 +133,9 @@ against, not something to send a customer a link to.
 **The Patcher.** The patch control plane is the platform's second product,
 and it rides this same `dssone:local` image and the same `dssone-agent` —
 there is no separate `pmserver`, `pmagent` or `pmctl` (patch packaging is
-`dssonectl patch keygen|build|inspect|send`). It is off here by default;
-turn it on with the commented `patch-repo` volume and
-`DLP_PATCH_REPO_DIR: /var/lib/dssone/patch-repo` block in
-`docker-compose.yml`. Patch content is sealed with the `DLP_CA_KEK` you
+`dssonectl patch keygen|build|inspect|send`). It is on here by default
+(`DLP_PATCH_ENABLED: "true"`, with approved packages in the `patch-repo` volume);
+set `DLP_PATCH_ENABLED` to `"false"` for a DLP-only install. Patch content is sealed with the `DLP_CA_KEK` you
 already hold (`secrets/ca_kek`), so there is no extra secret to manage.
 
 **The ingest tier.** `docker-compose.yml` ships an `ingest` service behind

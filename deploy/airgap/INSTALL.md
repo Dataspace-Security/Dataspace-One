@@ -115,7 +115,7 @@ Patch content is stored content-addressed in that repo and sealed with the same
 `secrets/ca_kek` (`DLP_CA_KEK`/`DLP_CA_KEK_FILE`) the deployment already holds —
 the same key described in §3 — so there is no second secret to manage.
 
-To ship **DLP-only**, set `DLP_PATCH_REPO_DIR` to empty in `compose.yml` (the
+To ship **DLP-only**, set `DLP_PATCH_ENABLED: "false"` in `compose.yml` (the
 server logs `patch control plane disabled` and nothing else about the deployment
 changes). The `patch-repo` volume is then simply unused.
 

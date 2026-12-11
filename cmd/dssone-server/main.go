@@ -219,6 +219,10 @@ type config struct {
 	// constructed and the api role behaves as it does today. The deployment-wide bundle-signing key also needs a sealer, so
 	// the role additionally requires DLP_CA_KEK.
 	patchRepoDir string
+	// patchEnabled switches the patch control plane on. It is on by default
+	// and still needs a sealer (DLP_CA_KEK); -patch=false (DLP_PATCH_ENABLED=false)
+	// ships a DLP-only server.
+	patchEnabled bool
 	// patchDownloadMode (auto|presigned|stream) and patchPresignTTL (a Go
 	// duration, 30s..15m) say how an approved package reaches a device; see
 	// patchDelivery. Empty selects the defaults, auto and 5m.
@@ -463,10 +467,13 @@ func main() {
 		"DEVELOPMENT ONLY: authenticate every console request as tenant-slug:email, using DLP_DEV_TOKEN")
 	flag.StringVar(&cfg.trustedProxies, "trusted-proxies", "",
 		"comma-separated CIDRs of the load balancers in front of this process; X-Forwarded-For is believed only from them (empty: never)")
+	flag.BoolVar(&cfg.patchEnabled, "patch", os.Getenv("DLP_PATCH_ENABLED") != "false",
+		"run the patch control plane (on by default; it still needs DLP_CA_KEK). "+
+			"Set -patch=false or DLP_PATCH_ENABLED=false for a DLP-only server")
 	flag.StringVar(&cfg.patchRepoDir, "patch-repo-dir", os.Getenv("DLP_PATCH_REPO_DIR"),
 		"on-premises/local-filesystem fallback directory for approved package binaries, used only when no object store "+
-			"is configured (or set DLP_PATCH_REPO_DIR; with neither this nor an object store the patch role is "+
-			"disabled; also needs DLP_CA_KEK)")
+			"is configured (or set DLP_PATCH_REPO_DIR; with neither, endpoints download from the vendor and the "+
+			"server keeps no payloads; the control plane still runs when DLP_CA_KEK is set)")
 	flag.StringVar(&cfg.patchDownloadMode, "patch-download-mode", os.Getenv("DLP_PATCH_DOWNLOAD_MODE"),
 		"how devices fetch approved patches: auto (presigned URL when the object store can, else streamed over the "+
 			"agent mTLS port), presigned (never streams; fails on an fs store) or stream "+
@@ -789,7 +796,7 @@ func run(cfg config, log *slog.Logger) error {
 	// single-tenant; the patch plane needs both a repo directory and a sealer,
 	// the same pair patchSvc is constructed from below.
 	licenceConfigured := licenseSvc != nil
-	patchEnabled := (cfg.patchRepoDir != "" || objStore != nil) && sealer != nil
+	patchEnabled := cfg.patchEnabled && sealer != nil
 	ed := edition.Resolve(cfg.tenancy, licenceConfigured, patchEnabled)
 	log.Info("edition", ed.LogArgs()...)
 
@@ -1306,6 +1313,8 @@ func run(cfg config, log *slog.Logger) error {
 	// control plane (catalogue, approvals, rings, deployments, verification,
 	// inventory) needs neither.
 	switch {
+	case !cfg.patchEnabled:
+		log.Info("patch control plane disabled by -patch=false / DLP_PATCH_ENABLED=false")
 	case sealer == nil:
 		log.Warn("DLP_CA_KEK is not set; the patch control plane is disabled")
 	default:
