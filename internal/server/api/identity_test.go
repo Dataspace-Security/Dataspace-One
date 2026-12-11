@@ -166,7 +166,7 @@ func TestSessionReportsItsIdentityState(t *testing.T) {
 	f := newFixture(t)
 	cookie := f.signIn(t, "token-a")
 	s := f.sessionInfo(t, cookie)
-	if s["auth_method"] != "token" || s["idle_timeout_seconds"] != float64(1800) {
+	if s["auth_method"] != "token" || s["idle_timeout_seconds"] != float64(86400) {
 		t.Errorf("session = %v", s)
 	}
 	mfa, _ := s["mfa"].(map[string]any)
@@ -734,7 +734,7 @@ func TestWeakeningSignInAsksForStepUp(t *testing.T) {
 		{"mfa admins -> all", map[string]any{"mfa_required": "all"}},
 		{"stop accepting the IdP's MFA", map[string]any{"accept_idp_mfa": false}},
 		{"a list where there was none", map[string]any{"ip_allowlist": []string{"198.51.100.0/24", "203.0.113.0/24"}}},
-		{"dropping an entry", map[string]any{"ip_allowlist": []string{"198.51.100.0/24"}}},
+		{"dropping an entry, half-hour idle", map[string]any{"ip_allowlist": []string{"198.51.100.0/24"}, "idle_timeout_minutes": 30}},
 	} {
 		if rec := put(c.body, nil); rec.Code != http.StatusOK {
 			t.Fatalf("%s = %d %s", c.name, rec.Code, rec.Body)
@@ -820,7 +820,7 @@ func TestIdleTimeoutEndsTheSession(t *testing.T) {
 		map[string]any{"idle_timeout_minutes": 10}, nil); rec.Code != http.StatusOK {
 		t.Fatalf("save = %d %s", rec.Code, rec.Body)
 	}
-	for _, bad := range []int{4, 721} {
+	for _, bad := range []int{4, 1441} {
 		if rec := f.idReq(t, http.MethodPut, "/api/v1/security/identity", cookie,
 			map[string]any{"idle_timeout_minutes": bad}, nil); rec.Code != http.StatusBadRequest {
 			t.Errorf("idle %d = %d", bad, rec.Code)
