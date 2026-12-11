@@ -128,6 +128,8 @@ import {
   CorrelatedAction,
   StatusHistory,
 } from "../components/IncidentLifecycle";
+import { v2Enabled } from "../lib/v2flag";
+import { PolicyStateStep } from "../components/PolicyStateStep";
 
 /**
  * One incident on its own page, /incidents/:id (incident.html): a header
@@ -815,6 +817,18 @@ function Detail({
                 : "Your role reads incidents and changes nothing on them."}
             </p>
             <div className="mb-2 flex flex-col gap-2 empty:hidden">
+              {v2Enabled() && isAdmin && incident.policy_id && policy.data ? (
+                <PolicyStateStep
+                  policyId={incident.policy_id}
+                  stage={policy.data.stage}
+                  onDone={(next) =>
+                    changed(
+                      `The policy is now ${next === "enforce" ? "Enforcing" : "Warning"}; devices pick it up after the next publish.`,
+                    )
+                  }
+                  onError={setError}
+                />
+              ) : null}
               {isAdmin &&
               incident.policy_id &&
               policy.data &&
