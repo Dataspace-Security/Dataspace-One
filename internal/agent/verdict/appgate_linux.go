@@ -51,6 +51,11 @@ func StartAppGate(ctx context.Context, srv *Server, log *slog.Logger, opt AppGat
 	group := &fanotifyGroup{fd: fd}
 	defer group.shutdown()
 
+	// Before any mount is marked: the kernel answers opens of program and
+	// library files itself, so an exec this agent starts can never wait on
+	// this agent (execignore_linux.go).
+	ignored := ignoreSystemExecs(fd, unix.FAN_OPEN_PERM)
+
 	// marked is shared by the first marking (here) and the rescans, which run
 	// on their own goroutine; see below.
 	var markMu sync.Mutex
@@ -88,7 +93,7 @@ func StartAppGate(ctx context.Context, srv *Server, log *slog.Logger, opt AppGat
 		}
 		return fmt.Errorf("%w: no home filesystem could be marked (%v)", ErrEnforcerUnavailable, err)
 	}
-	log.Info("app channel gate active (Bluetooth, messaging apps)", "mounts", len(marked))
+	log.Info("app channel gate active (Bluetooth, messaging apps)", "mounts", len(marked), "system_dirs_ignored", ignored)
 
 	procs := newSenderCache()
 	enabled := func(ch string) bool {
