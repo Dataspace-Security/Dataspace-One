@@ -21,7 +21,7 @@ new sidebar entry.
 | --- | --- | --- | --- |
 | Endpoint | Devices, the agent, hardware and software inventory, grouping, device and USB identity, posture, remote diagnostics | Devices, plus Remote sessions | Not a separate grant. It rides on the agent the workspace already installs. |
 | DLP | Discovery, classification, channel controls, policy, incidents | Protect, Incidents, and the DLP tabs under Devices (Data at rest, File integrity) | `dlp` |
-| Patch | Updates, vulnerability mapping, rings, approval, recovery | Patches, inside Devices | `patcher`, off until `-patch-repo-dir` is set |
+| Patch | Updates, vulnerability mapping, rings, approval, recovery | Patches, inside Devices | `patcher`, on by default (`-patch=false` to disable) |
 
 Shared services, not a fourth module: identity, policies, agent management,
 inventory, workflow, automation, risk, audit, reporting, integrations,
