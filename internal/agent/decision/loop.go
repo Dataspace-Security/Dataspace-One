@@ -93,6 +93,8 @@ type Options struct {
 	OS string
 	// Zone is the device's time zone for time conditions; nil is time.Local.
 	Zone *time.Location
+	// Scheduler, when set, isolates Fast Path, DIU/DIM, and DAR OCR lanes.
+	Scheduler *PriorityScheduler
 }
 
 // SingleUseGrants is the agent's store of approved exceptions, seen from the
@@ -451,6 +453,17 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 		budget := ocrFileBudget
 		if len(obs.Inline) > 0 {
 			budget = ocrInlineBudget
+		}
+		if l.opt.Scheduler != nil {
+			lane := LaneDIUDIM
+			if obs.Channel == "clipboard" || obs.Channel == "screenshot" {
+				lane = LaneFastPath
+			}
+			sctx, scancel := context.WithTimeout(context.Background(), budget)
+			if release, err := l.opt.Scheduler.Acquire(sctx, lane); err == nil {
+				defer release()
+			}
+			scancel()
 		}
 		x, ok = l.opt.OCR.Augment([]byte(content), x, ok, int(l.opt.MaxInspectBytes), budget)
 	}
