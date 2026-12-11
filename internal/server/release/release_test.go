@@ -168,7 +168,7 @@ func TestEngineActionRouting(t *testing.T) {
 		{TypePolicy, ActionPause, "pause", true},
 		{TypePolicy, ActionRollback, "rollback", true},
 		{TypeAgent, ActionPromote, "promote", true},
-		{TypeAgent, ActionPause, "", false},
+		{TypeAgent, ActionPause, "pause", true},
 		{TypePatch, ActionPromote, "advance", true},
 		{TypePatch, ActionRollback, "", false},
 		{TypePolicy, "explode", "", false},
@@ -198,8 +198,8 @@ func TestAllowedFollowsStatusAndRing(t *testing.T) {
 	if got := names(Release{Type: TypePolicy, Status: StatusPaused}); got != "resume,rollback," {
 		t.Errorf("paused policy: %q", got)
 	}
-	if got := names(Release{Type: TypeAgent, Status: StatusRolling}); got != "promote,rollback," {
-		t.Errorf("agent updates have no pause: %q", got)
+	if got := names(Release{Type: TypeAgent, Status: StatusRolling}); got != "promote,pause,rollback," {
+		t.Errorf("rolling agent update: %q", got)
 	}
 	if got := names(Release{Type: TypePatch, Status: StatusHeld}); got != "promote,pause," {
 		t.Errorf("held patch: %q", got)

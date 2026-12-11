@@ -87,7 +87,7 @@ func FromAgentUpdate(u store.AgentUpdateRollout) Release {
 		Title:     "Agent " + u.Version,
 		Version:   u.Version,
 		Scope:     "All devices",
-		Status:    statusOf(u.Status, false, false),
+		Status:    statusOf(u.Status, false, u.PausedAt != nil),
 		Ring:      int(u.Ring),
 		RingName:  RingName(int(u.Ring)),
 		Preset:    presetOf(u.Speed),
@@ -98,7 +98,10 @@ func FromAgentUpdate(u store.AgentUpdateRollout) Release {
 	if u.StartedBy != nil {
 		rel.StartedBy = u.StartedBy.String()
 	}
-	if u.HaltReason != nil {
+	switch {
+	case u.PauseReason != nil && u.PausedAt != nil:
+		rel.Reason = *u.PauseReason
+	case u.HaltReason != nil:
 		rel.Reason = *u.HaltReason
 	}
 	if u.Rollback {

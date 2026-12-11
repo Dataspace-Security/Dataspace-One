@@ -26,7 +26,7 @@ func ValidAction(a Action) bool {
 // rules and audit trails apply unchanged; nothing here is a second code path.
 //
 //	policy bundle: promote, pause, resume, rollback
-//	agent update:  promote, rollback (no pause yet: plan item 9)
+//	agent update:  promote, pause, resume, rollback (pause since 0642)
 //	patch:         promote (advance), pause, resume (rolling back installed
 //	               patches is a recovery on the Patches page, not a release action)
 func EngineAction(t Type, a Action) (verb string, ok bool) {
@@ -36,8 +36,7 @@ func EngineAction(t Type, a Action) (verb string, ok bool) {
 			return string(a), true
 		}
 	case TypeAgent:
-		switch a {
-		case ActionPromote, ActionRollback:
+		if ValidAction(a) {
 			return string(a), true
 		}
 	case TypePatch:
