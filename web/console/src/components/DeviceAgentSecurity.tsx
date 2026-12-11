@@ -9,10 +9,14 @@ import {
 } from "../lib/agentSecurity";
 import {
   agentUpdateApi,
+  deviceNextUpdate,
   deviceUpdateLine,
   updateStateLabel,
   updateStateTone,
+  type DeviceAgentUpdate,
+  type DeviceUpdateMode,
 } from "../lib/agentUpdate";
+import { Segmented } from "./ui";
 import { relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
 import { Button } from "@/components/ui/button";
@@ -55,9 +59,12 @@ export function DeviceAgentSecurity({
   os,
   canReveal,
   canReadTamper = true,
+  canUpdate,
 }: {
   deviceId: string;
   os: string;
+  /** Owners and admins (rollout.manage): Update now and the update mode. */
+  canUpdate?: boolean;
   /** Owners and admins: revealing a code takes protection off a machine. */
   canReveal?: boolean;
   /**
@@ -120,6 +127,14 @@ export function DeviceAgentSecurity({
         >
           Could not read this device's agent update: {upd.error}
         </p>
+      ) : null}
+      {upd.data ? (
+        <AgentUpdateActions
+          deviceId={deviceId}
+          data={upd.data}
+          canUpdate={canUpdate ?? false}
+          onChanged={upd.reload}
+        />
       ) : null}
 
       {canReadTamper ? (
@@ -369,5 +384,127 @@ export function UninstallCode({ deviceId }: { deviceId: string }) {
         </span>
       ) : null}
     </form>
+  );
+}
+
+const MODE_OPTIONS: readonly {
+  value: DeviceUpdateMode;
+  label: string;
+  hint: string;
+}[] = [
+  {
+    value: "follow",
+    label: "Follow workspace",
+    hint: "Takes a new version when the update reaches this device's ring, started by hand or by automatic agent updates.",
+  },
+  {
+    value: "auto",
+    label: "Always automatic",
+    hint: "Takes every new version as soon as the server has it, without waiting for its ring, unless that version was halted or rolled back.",
+  },
+  {
+    value: "hold",
+    label: "Hold",
+    hint: "Stays on its version: no ring offers it anything until you choose Update now or switch back.",
+  },
+];
+
+/**
+ * What this device gets next and when, its update mode, and Update now: one
+ * action for every install (the binary, or the .deb, .rpm, .msi or .pkg it
+ * came from, which the agent installs with the system installer).
+ */
+function AgentUpdateActions({
+  deviceId,
+  data,
+  canUpdate,
+  onChanged,
+}: {
+  deviceId: string;
+  data: DeviceAgentUpdate;
+  canUpdate: boolean;
+  onChanged: () => void;
+}) {
+  const [busy, setBusy] = useState<string>();
+  const [message, setMessage] = useState<{ ok: boolean; text: string }>();
+  const mode = data.mode ?? "follow";
+  const run = async (label: string, fn: () => Promise<string>) => {
+    setBusy(label);
+    setMessage(undefined);
+    try {
+      setMessage({ ok: true, text: await fn() });
+      onChanged();
+    } catch (err) {
+      setMessage({
+        ok: false,
+        text: err instanceof Error ? err.message : "Something went wrong",
+      });
+    } finally {
+      setBusy(undefined);
+    }
+  };
+  const latest = data.latest;
+  const canUpdateNow =
+    canUpdate &&
+    !!latest &&
+    latest !== data.agent_version &&
+    data.direct_offer !== latest;
+  return (
+    <div style={{ marginTop: 6 }}>
+      <p className="text-xs text-muted-foreground" style={{ margin: 0 }}>
+        {deviceNextUpdate(data)}
+      </p>
+      {canUpdate ? (
+        <div
+          className="flex flex-wrap items-center gap-2"
+          style={{ marginTop: 6 }}
+        >
+          <Segmented<DeviceUpdateMode>
+            label="Agent updates for this device"
+            value={mode}
+            options={MODE_OPTIONS}
+            onChange={(next) => {
+              if (next === mode || busy) return;
+              void run("mode", async () => {
+                await agentUpdateApi.setDeviceMode(deviceId, next);
+                return next === "hold"
+                  ? "Held: this device stays on its version until you update it here."
+                  : next === "auto"
+                    ? "This device now takes every new version as soon as the server has it."
+                    : "This device now follows the workspace's agent updates.";
+              });
+            }}
+          />
+          {canUpdateNow ? (
+            <Button
+              size="sm"
+              type="button"
+              disabled={busy !== undefined}
+              onClick={() =>
+                void run("now", async () => {
+                  const r = await agentUpdateApi.deviceNow(deviceId);
+                  return `Updating to ${r.version}: the device downloads it at its next check-in, checks it against the signed release, and installs it the way it was installed.`;
+                })
+              }
+            >
+              {busy === "now" ? "Updating…" : `Update to ${latest}`}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {message ? (
+        <p
+          className={
+            message.ok
+              ? "text-xs text-muted-foreground"
+              : "text-xs font-semibold text-destructive"
+          }
+          role={message.ok ? "status" : "alert"}
+          style={{ margin: "4px 0 0" }}
+        >
+          {message.text}
+        </p>
+      ) : null}
+    </div>
   );
 }

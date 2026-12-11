@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/agentupdate"
 	"github.com/dataspace-security/dssone/internal/server/notify"
@@ -72,6 +73,23 @@ type agentUpdateStatusResponse struct {
 	// NotSeenDevices is how many devices the rings leave out because they
 	// have not checked in for 60 days; they rejoin when they report again.
 	NotSeenDevices int `json:"not_seen_devices"`
+	// Auto is the workspace's "Automatic agent updates" setting (0634), and
+	// AutoNext what it will do next: the release it starts and when, or why
+	// it is waiting.
+	Auto     store.AgentAutoUpdate `json:"auto"`
+	AutoNext *agentAutoNext        `json:"auto_next,omitempty"`
+}
+
+// agentAutoNext is the automatic updater's next step for the workspace.
+type agentAutoNext struct {
+	// Version is the newest release the workspace may start.
+	Version string `json:"version"`
+	// Starts is true when the next pass (within AutoInterval) starts it.
+	Starts bool `json:"starts"`
+	// Reason is why it does not, when it does not.
+	Reason string `json:"reason,omitempty"`
+	// IntervalSeconds is how often the updater looks.
+	IntervalSeconds int `json:"interval_seconds"`
 }
 
 func (s *Server) handleAgentUpdateStatus(w http.ResponseWriter, r *http.Request) {
@@ -175,7 +193,68 @@ func (s *Server) handleAgentUpdateStatus(w http.ResponseWriter, r *http.Request)
 		s.fail(w, r, err)
 		return
 	}
+	if out.Auto, err = s.db.GetAgentAutoUpdate(ctx, tenantID); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out.AutoNext = s.agentAutoNext(ctx, tenantID, out.Auto.Enabled, out.GeneralVersion)
 	writeJSON(w, r, http.StatusOK, out)
+}
+
+// agentAutoNext says what automatic updates will do next, for the console.
+// Nil when the server has no release to offer.
+func (s *Server) agentAutoNext(ctx context.Context, tenantID uuid.UUID, enabled bool, general string) *agentAutoNext {
+	if s.agentUpdates == nil {
+		return nil
+	}
+	rel, ok, err := s.agentUpdates.LatestRelease(ctx, tenantID)
+	if err != nil || !ok {
+		return nil
+	}
+	hist, err := s.db.AgentVersionHistoryOf(ctx, tenantID, rel.Version)
+	if err != nil {
+		return nil
+	}
+	in := agentupdate.AutoInput{Workspace: enabled, Latest: rel.Version, General: general, History: hist, WindowOK: true}
+	if wnd, err := s.db.GetRolloutWindow(ctx, tenantID); err == nil {
+		in.WindowOK, in.WindowWhy, _ = wnd.Allows(time.Now())
+	}
+	starts, reason := agentupdate.AutoStartDecision(in)
+	return &agentAutoNext{Version: rel.Version, Starts: starts, Reason: reason,
+		IntervalSeconds: int(agentupdate.AutoInterval / time.Second)}
+}
+
+// handleSetAgentAutoUpdate: PUT /api/v1/agent-update/auto {enabled}. The
+// same permission as starting an update by hand, and audited.
+func (s *Server) handleSetAgentAutoUpdate(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.RolloutManage)
+	if !ok {
+		return
+	}
+	var req struct {
+		Enabled *bool `json:"enabled"`
+	}
+	if !decodeOptional(w, r, &req) {
+		return
+	}
+	if req.Enabled == nil {
+		writeError(w, r, http.StatusBadRequest, "enabled is required")
+		return
+	}
+	before, err := s.db.SetAgentAutoUpdate(r.Context(), p.TenantID, *req.Enabled, p.Email)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "agent_update.auto_set", "tenant", p.TenantID.String(), map[string]any{
+		"from": before, "to": *req.Enabled,
+	})
+	setting, err := s.db.GetAgentAutoUpdate(r.Context(), p.TenantID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, setting)
 }
 
 func principalUser(p tenancy.Principal) *uuid.UUID {
@@ -495,9 +574,134 @@ func (s *Server) handleDeviceAgentUpdate(w http.ResponseWriter, r *http.Request)
 		store.DeviceAgentUpdate
 		RingName string `json:"ring_name"`
 		Offered  string `json:"offered,omitempty"`
+		// Latest is the newest release the workspace may start, and
+		// AutoUpdate the workspace's setting: with Active, what the
+		// console says this device gets next, and when.
+		Latest     string                   `json:"latest,omitempty"`
+		AutoUpdate bool                     `json:"auto_update"`
+		Active     *deviceAgentUpdateActive `json:"active,omitempty"`
 	}{DeviceAgentUpdate: d, RingName: rollout.RingName(d.Ring)}
 	if u, err := s.db.AgentUpdateTargetForRing(r.Context(), tenantID, d.Ring); err == nil {
 		out.Offered = u.Version
 	}
+	if auto, err := s.db.GetAgentAutoUpdate(r.Context(), tenantID); err == nil {
+		out.AutoUpdate = auto.Enabled
+	}
+	if s.agentUpdates != nil {
+		if rel, ok, err := s.agentUpdates.LatestRelease(r.Context(), tenantID); err == nil && ok {
+			out.Latest = rel.Version
+		}
+	}
+	if recent, err := s.db.ListAgentUpdates(r.Context(), tenantID, 1); err == nil && len(recent) == 1 &&
+		recent[0].Status == "rolling" {
+		u := recent[0]
+		a := &deviceAgentUpdateActive{Version: u.Version, Ring: u.Ring, RingName: rollout.RingName(u.Ring),
+			RingEnteredAt: u.RingEnteredAt, AutoPromote: u.AutoPromote}
+		if u.SoakSeconds != nil {
+			a.SoakSeconds = *u.SoakSeconds
+		}
+		out.Active = a
+	}
 	writeJSON(w, r, http.StatusOK, out)
+}
+
+// deviceAgentUpdateActive is the update rolling now, as the device page
+// needs it to say when the device's ring is reached.
+type deviceAgentUpdateActive struct {
+	Version       string    `json:"version"`
+	Ring          int16     `json:"ring"`
+	RingName      string    `json:"ring_name"`
+	RingEnteredAt time.Time `json:"ring_entered_at"`
+	SoakSeconds   int       `json:"soak_seconds"`
+	AutoPromote   bool      `json:"auto_promote"`
+}
+
+// handleDeviceAgentUpdateNow: POST /api/v1/devices/{id}/agent-update
+// {version?}. "Update now" on the device page: offers this one device the
+// version (the newest release when none is named) on its next check-in,
+// whatever its ring and its own mode. Signed like any offer; installed the
+// way the agent was installed (binary swap, or its .deb/.rpm/.msi/.pkg).
+func (s *Server) handleDeviceAgentUpdateNow(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.RolloutManage)
+	if !ok {
+		return
+	}
+	if s.agentUpdates == nil {
+		writeError(w, r, http.StatusServiceUnavailable, agentupdate.ErrNotConfigured.Error())
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed device id")
+		return
+	}
+	var req struct {
+		Version string `json:"version"`
+	}
+	if !decodeOptional(w, r, &req) {
+		return
+	}
+	o, err := s.agentUpdates.PrepareDeviceOffer(r.Context(), p.TenantID, id, strings.TrimSpace(req.Version), principalUser(p))
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, r, http.StatusNotFound, "not found")
+		return
+	}
+	if errors.Is(err, agentupdate.ErrDeviceNewer) {
+		writeError(w, r, http.StatusConflict, strings.TrimPrefix(err.Error(), "agentupdate: "))
+		return
+	}
+	if err != nil {
+		s.agentUpdateError(w, r, err)
+		return
+	}
+	err = s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		if err := s.db.PutDeviceAgentUpdateOfferTx(ctx, tx, o); err != nil {
+			return err
+		}
+		return s.auditInTx(ctx, tx, p, "agent_update.device_now", "device", id.String(), map[string]any{
+			"version": o.Version, "seq": o.Seq,
+		})
+	})
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusAccepted, o)
+}
+
+// handleSetDeviceAgentUpdateMode: PUT /api/v1/devices/{id}/agent-update/mode
+// {mode}: follow the workspace, always automatic, or hold at its version.
+func (s *Server) handleSetDeviceAgentUpdateMode(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.RolloutManage)
+	if !ok {
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed device id")
+		return
+	}
+	var req struct {
+		Mode string `json:"mode"`
+	}
+	if !decodeOptional(w, r, &req) {
+		return
+	}
+	if !store.ValidDeviceUpdateMode(req.Mode) {
+		writeError(w, r, http.StatusBadRequest, "mode must be follow, auto or hold")
+		return
+	}
+	before, err := s.db.SetDeviceAgentUpdateMode(r.Context(), p.TenantID, id, req.Mode)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, r, http.StatusNotFound, "not found")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auditOn(r, p, "agent_update.device_mode", "device", id.String(), map[string]any{
+		"from": before, "to": req.Mode,
+	})
+	writeJSON(w, r, http.StatusOK, map[string]string{"mode": req.Mode})
 }

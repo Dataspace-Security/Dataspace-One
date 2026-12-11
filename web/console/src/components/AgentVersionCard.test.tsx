@@ -22,6 +22,7 @@ vi.mock("../lib/agentUpdate", async () => {
       promote: vi.fn(),
       halt: vi.fn(),
       rollback: vi.fn(),
+      setAuto: vi.fn(),
     },
   };
 });
@@ -100,14 +101,15 @@ describe("Agent version", () => {
     expect(await screen.findByText("4 on 1.2.0 · 6 on 1.1.0")).toBeTruthy();
     fireEvent.keyDown(screen.getByLabelText("Speed"), { key: "ArrowDown" });
     fireEvent.click(screen.getByRole("option", { name: "Cautious" }));
-    fireEvent.click(screen.getByText("Start update"));
+    fireEvent.click(screen.getByText("Update"));
     expect(m.start).not.toHaveBeenCalled();
     expect(
       screen.getByText(
-        /deb and rpm installs leave it to their package manager/,
+        /its .deb, .rpm, .msi or .pkg through the system installer/,
       ),
     ).toBeTruthy();
-    fireEvent.click(screen.getByText("Start 1.2.0"));
+    expect(screen.queryByText(/package repository/)).toBeNull();
+    fireEvent.click(screen.getByText("Update to 1.2.0"));
     await waitFor(() =>
       expect(m.start).toHaveBeenCalledWith("1.2.0", "cautious"),
     );
@@ -154,11 +156,14 @@ describe("Agent version", () => {
     m.rollback.mockResolvedValue({ ...row, version: "1.1.0", rollback: true });
     render(<AgentVersionCard isAdmin />);
 
-    expect(await screen.findByText("Updated by package manager")).toBeTruthy();
+    expect(await screen.findByText("Not updating themselves")).toBeTruthy();
+    expect(
+      screen.getByText(/6 older package agents: install this version once/),
+    ).toBeTruthy();
     expect(screen.getByText("4/10 on 1.2.0")).toBeTruthy();
     expect(screen.getByText(/Waiting: soaking/)).toBeTruthy();
     // No start while one is rolling.
-    expect(screen.queryByText("Start update")).toBeNull();
+    expect(screen.queryByText("Update")).toBeNull();
 
     // Promote asks first: the ring, the evidence, and a reason for the audit row.
     fireEvent.click(screen.getByText("Promote to the next ring"));
@@ -270,6 +275,45 @@ describe("Agent version", () => {
     m.status.mockResolvedValue(status({ configured: false, releases: [] }));
     render(<AgentVersionCard isAdmin={false} />);
     expect(await screen.findByText(/no agent releases to offer/)).toBeTruthy();
-    expect(screen.queryByText("Start update")).toBeNull();
+    expect(screen.queryByText("Update")).toBeNull();
+  });
+
+  it("turns automatic agent updates on and says what starts next", async () => {
+    m.status.mockResolvedValue(
+      status({
+        auto: { enabled: false },
+        auto_next: { version: "1.2.0", starts: false, interval_seconds: 300 },
+      }),
+    );
+    m.setAuto.mockResolvedValue({ enabled: true });
+    render(<AgentVersionCard isAdmin />);
+
+    expect(
+      await screen.findByText(
+        /Automatic agent updates are off. 1.2.0 is available/,
+      ),
+    ).toBeTruthy();
+    const sw = screen.getByRole("switch") as HTMLInputElement;
+    expect(sw.checked).toBe(false);
+    m.status.mockResolvedValue(
+      status({
+        auto: { enabled: true },
+        auto_next: { version: "1.2.0", starts: true, interval_seconds: 300 },
+      }),
+    );
+    fireEvent.click(sw);
+    await waitFor(() => expect(m.setAuto).toHaveBeenCalledWith(true));
+    expect(
+      await screen.findByText(
+        /1.2.0 starts in the pilot ring within 5 minutes/,
+      ),
+    ).toBeTruthy();
+  });
+
+  it("does not let a non-admin change automatic updates", async () => {
+    m.status.mockResolvedValue(status({ auto: { enabled: true } }));
+    render(<AgentVersionCard isAdmin={false} />);
+    const sw = (await screen.findByRole("switch")) as HTMLInputElement;
+    expect(sw.disabled).toBe(true);
   });
 });

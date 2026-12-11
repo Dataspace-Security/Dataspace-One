@@ -8,16 +8,18 @@ import {
   agentRingRows,
   agentUpdateApi,
   agentUpdateState,
+  autoUpdateLine,
   managedFor,
   notSeenRingNote,
   startableVersions,
   type AgentUpdateActive,
   type AgentUpdateRow,
   type AgentUpdateSpeed,
+  type AgentUpdateStatus,
 } from "../lib/agentUpdate";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
-import { ConfirmReason, Notice } from "./ui";
+import { ConfirmReason, Notice, Switch } from "./ui";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import {
   Select,
@@ -164,6 +166,19 @@ export function AgentVersionCard({
           : "No device has reported an agent version yet. "}
         New versions roll out through the same rings as policy.
       </p>
+      <AutoUpdateControl
+        status={s}
+        canChange={isAdmin}
+        busy={busy === "auto"}
+        onChange={(enabled) =>
+          act("auto", async () => {
+            await agentUpdateApi.setAuto(enabled);
+            return enabled
+              ? "Automatic agent updates are on: new versions start in the pilot ring by themselves and widen as each ring stays healthy."
+              : "Automatic agent updates are off: new versions wait for someone to choose Update.";
+          })
+        }
+      />
 
       {error ? <Notice>{error}</Notice> : null}
       {notice ? <Notice tone="success">{notice}</Notice> : null}
@@ -351,8 +366,8 @@ export function AgentVersionCard({
           className="text-xs text-muted-foreground mt-1.5"
           style={{ marginTop: 12 }}
         >
-          Starting, promoting, halting or rolling back an agent update requires
-          an admin role.
+          Updating, promoting, halting or rolling back the agent requires an
+          admin role.
         </p>
       ) : null}
     </Card>
@@ -449,14 +464,24 @@ function ActiveUpdate({
               {h.others_crashed} of {h.others} on other versions
             </div>
           </div>
-          <div className="tile">
-            <div className="tile-label">Updated by package manager</div>
-            <div className="tile-value">{h.managed ?? managed}</div>
-            <div className="text-xs text-muted-foreground mt-1.5">
-              deb and rpm installs; not counted for or against it
-              {h.refused > 0 ? ` · ${h.refused} do not update themselves` : ""}
+          {(h.managed ?? managed) > 0 || h.refused > 0 ? (
+            <div className="tile">
+              <div className="tile-label">Not updating themselves</div>
+              <div className="tile-value">
+                {(h.managed ?? managed) + h.refused}
+              </div>
+              <div className="text-xs text-muted-foreground mt-1.5">
+                {(h.managed ?? managed) > 0
+                  ? `${h.managed ?? managed} older package agent${(h.managed ?? managed) === 1 ? "" : "s"}: install this version once with the package manager, then they update in one click`
+                  : ""}
+                {(h.managed ?? managed) > 0 && h.refused > 0 ? " · " : ""}
+                {h.refused > 0
+                  ? `${h.refused} per-user or unsupervised install${h.refused === 1 ? "" : "s"}`
+                  : ""}
+                ; not counted for or against it
+              </div>
             </div>
-          </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -644,7 +669,7 @@ function StartUpdate({
     );
 
   return (
-    <section aria-label="Start an agent update" style={{ marginTop: 12 }}>
+    <section aria-label="Update the agent" style={{ marginTop: 12 }}>
       <div className="approval-actions">
         <Select
           value={chosen}
@@ -691,7 +716,7 @@ function StartUpdate({
           onClick={() => setAsking(true)}
           disabled={busy !== undefined || !chosen}
         >
-          Start update
+          Update
         </Button>
       </div>
       <p
@@ -707,9 +732,11 @@ function StartUpdate({
           aria-label="Confirm agent update"
         >
           <span>
-            Offer agent {chosen} to the pilot ring now, at {speed} speed? Those
-            devices download it, check it, swap it in and restart; deb and rpm
-            installs leave it to their package manager.
+            Update to agent {chosen}, starting with the pilot ring now, at{" "}
+            {speed} speed? Each device downloads it and checks it against the
+            signed release, then installs it the way the agent was installed:
+            its own binary swapped in, or its .deb, .rpm, .msi or .pkg through
+            the system installer. Then it restarts.
           </span>{" "}
           <Button
             variant="default"
@@ -720,13 +747,52 @@ function StartUpdate({
             }}
             disabled={busy !== undefined}
           >
-            {busy === "start" ? "Starting…" : `Start ${chosen}`}
+            {busy === "start" ? "Starting…" : `Update to ${chosen}`}
           </Button>{" "}
           <Button variant="outline" size="sm" onClick={() => setAsking(false)}>
             Cancel
           </Button>
         </div>
       ) : null}
+    </section>
+  );
+}
+
+/** "Automatic agent updates": the workspace switch and what it does next. */
+function AutoUpdateControl({
+  status,
+  canChange,
+  busy,
+  onChange,
+}: {
+  status: AgentUpdateStatus;
+  canChange: boolean;
+  busy: boolean;
+  onChange: (enabled: boolean) => void;
+}) {
+  const on = status.auto?.enabled ?? false;
+  return (
+    <section
+      aria-label="Automatic agent updates"
+      className="flex flex-col gap-1"
+      style={{ marginTop: 8 }}
+    >
+      <Switch
+        name="agent-auto-update"
+        checked={on}
+        disabled={!canChange || busy}
+        title={
+          canChange
+            ? undefined
+            : "Changing it needs the rollout permission (owners and admins)."
+        }
+        onChange={onChange}
+        label="Automatic agent updates"
+      />
+      <p className="text-xs text-muted-foreground" style={{ margin: 0 }}>
+        {autoUpdateLine(status)} Each device can follow this, always update
+        automatically, or hold its version, on its own page.
+      </p>
     </section>
   );
 }

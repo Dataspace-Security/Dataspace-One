@@ -307,6 +307,36 @@ const SENTENCES: Record<string, (d: Detail, e: AuditEntry) => Part[]> = {
   "device.uninstall_code.reveal": () => ["Was shown a device's uninstall code"],
   "device.tamper.acknowledge": () => ["Marked tamper reports as dealt with"],
   "agent_update.halt": () => ["Held the agent update"],
+  "agent_update.auto_set": (d) =>
+    str(d, "to") === "true"
+      ? ["Turned automatic agent updates on"]
+      : ["Turned automatic agent updates off"],
+  "agent_update.auto_start": (d) => {
+    const v = str(d, "version");
+    return v
+      ? ["Automatic agent updates started ", { b: v }, " in the pilot ring"]
+      : ["Automatic agent updates started an agent update"];
+  },
+  "agent_update.auto_device_offer": (d) => {
+    const v = str(d, "version");
+    return v
+      ? ["Offered ", { b: v }, " to the always-automatic devices"]
+      : ["Offered an agent update to the always-automatic devices"];
+  },
+  "agent_update.device_now": (d) => {
+    const v = str(d, "version");
+    return v
+      ? ["Updated a device's agent to ", { b: v }]
+      : ["Updated a device's agent"];
+  },
+  "agent_update.device_mode": (d) => {
+    const to = str(d, "to");
+    return to === "hold"
+      ? ["Held a device's agent at its version"]
+      : to === "auto"
+        ? ["Set a device's agent to update automatically"]
+        : ["Set a device's agent to follow the workspace's updates"];
+  },
   "identity.settings": () => ["Changed the sign-in security settings"],
   "signin.recovery_code_rotated": () => ["Made a new sign-in recovery code"],
   "mfa.reset": () => ["Reset a member's two-step sign-in"],

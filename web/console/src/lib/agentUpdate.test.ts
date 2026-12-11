@@ -5,7 +5,9 @@ import {
   agentUpdateAvailable,
   agentUpdateDismissKey,
   agentUpdateState,
+  autoUpdateLine,
   compareVersions,
+  deviceNextUpdate,
   type AgentUpdateActive,
   deviceUpdateLine,
   managedFor,
@@ -190,7 +192,7 @@ describe("rings", () => {
     expect(rows[2]).toMatchObject({ percent: 0, versions: "no devices" });
   });
 
-  it("counts the devices a package manager updates, per version", () => {
+  it("counts the older package agents still waiting for a package manager", () => {
     const s = status({
       states: [
         { state: "managed", target: "1.2.0", devices: 4 },
@@ -204,8 +206,12 @@ describe("rings", () => {
 });
 
 describe("states", () => {
-  it("says a package install is updated by its package manager, not failed", () => {
-    expect(updateStateLabel("managed")).toBe("updated by package manager");
+  it("labels a package install's progress, and an older package agent as waiting, not failed", () => {
+    expect(updateStateLabel("installing")).toBe("installing");
+    expect(updateStateTone("installing")).toBe("info");
+    expect(updateStateLabel("managed")).toBe(
+      "waiting for its package manager (older agent)",
+    );
     expect(updateStateTone("managed")).toBe("neutral");
     expect(updateStateTone("failed")).toBe("critical");
     expect(updateStateLabel(undefined)).toBe("no update offered yet");
@@ -229,8 +235,18 @@ describe("states", () => {
         d({ offered: "1.2.0", state: "managed", target: "1.2.0" }),
       ),
     ).toMatch(
-      /updated by package manager, so it takes it from your package repository/,
+      /older than one-click package updates, so install 1.2.0 on it once with its package manager/,
     );
+    expect(
+      deviceUpdateLine(
+        d({ offered: "1.2.0", state: "installing", target: "1.2.0" }),
+      ),
+    ).toBe("Running 1.1.0. Its ring is offered 1.2.0: installing.");
+    expect(
+      deviceUpdateLine(
+        d({ direct_offer: "1.3.0", state: "downloading", target: "1.3.0" }),
+      ),
+    ).toBe("Running 1.1.0. It is offered 1.3.0: downloading.");
     expect(
       deviceUpdateLine(
         d({ offered: "1.2.0", state: "downloading", target: "1.2.0" }),
@@ -366,5 +382,98 @@ describe("agent promote confirmation", () => {
     const all = agentPromoteImpact(rings, row, { all: true });
     expect(all.title).toBe("Promote agent 1.2.0 through every remaining ring?");
     expect(all.body).toContain("through the canary, early rings");
+  });
+});
+
+describe("which version a device gets next, and when", () => {
+  const now = Date.parse("2026-12-11T12:00:00Z");
+  const d = (x: Partial<DeviceAgentUpdate>): DeviceAgentUpdate => ({
+    agent_version: "1.1.0",
+    ring: 3,
+    ring_name: "broad",
+    mode: "follow",
+    latest: "1.2.0",
+    auto_update: true,
+    ...x,
+  });
+  const active = {
+    version: "1.2.0",
+    ring: 1,
+    ring_name: "canary",
+    ring_entered_at: "2026-12-11T11:30:00Z",
+    soak_seconds: 3600,
+    auto_promote: true,
+  };
+
+  it("says an offered version comes at the next check-in", () => {
+    expect(deviceNextUpdate(d({ offered: "1.2.0" }), now)).toMatch(
+      /^Gets 1.2.0 at its next check-in/,
+    );
+    expect(deviceNextUpdate(d({ direct_offer: "1.2.0" }), now)).toMatch(
+      /^Gets 1.2.0 at its next check-in/,
+    );
+  });
+
+  it("estimates when a rolling update reaches the device's ring", () => {
+    // Half an hour left in canary, then an hour in early: about 2 hours.
+    expect(deviceNextUpdate(d({ active }), now)).toBe(
+      "Gets 1.2.0 when the update reaches the broad ring: in about 2 hours if each of the 2 rings ahead passes its soak and health check (now in the canary ring).",
+    );
+    expect(
+      deviceNextUpdate(d({ active: { ...active, auto_promote: false } }), now),
+    ).toMatch(/when someone widens the update to the broad ring/);
+    expect(deviceNextUpdate(d({ active, mode: "auto" }), now)).toMatch(
+      /always automatic/,
+    );
+  });
+
+  it("follows the workspace setting when nothing is rolling", () => {
+    expect(deviceNextUpdate(d({}), now)).toMatch(
+      /^Gets 1.2.0 automatically: the update starts in the pilot ring/,
+    );
+    expect(deviceNextUpdate(d({ auto_update: false }), now)).toMatch(
+      /Automatic agent updates are off.*Update now/,
+    );
+    expect(deviceNextUpdate(d({ latest: "1.1.0" }), now)).toBe(
+      "Up to date: 1.1.0 is the newest release.",
+    );
+  });
+
+  it("holds a held device", () => {
+    expect(deviceNextUpdate(d({ mode: "hold", active }), now)).toBe(
+      "Held at 1.1.0: it is offered nothing until you choose Update now (1.2.0 is available).",
+    );
+  });
+});
+
+describe("automatic agent updates, fleet line", () => {
+  it("says what starts next, or why not", () => {
+    const base = status({ general_version: "1.1.0" });
+    expect(
+      autoUpdateLine({
+        ...base,
+        auto: { enabled: true },
+        auto_next: { version: "1.2.0", starts: true, interval_seconds: 300 },
+      }),
+    ).toMatch(/1.2.0 starts in the pilot ring within 5 minutes/);
+    expect(
+      autoUpdateLine({
+        ...base,
+        auto: { enabled: true },
+        auto_next: {
+          version: "1.2.0",
+          starts: false,
+          reason: "1.2.0 has already been started",
+          interval_seconds: 300,
+        },
+      }),
+    ).toBe("Automatic agent updates are on. 1.2.0 has already been started.");
+    expect(
+      autoUpdateLine({
+        ...base,
+        auto: { enabled: false },
+        auto_next: { version: "1.2.0", starts: false, interval_seconds: 300 },
+      }),
+    ).toMatch(/off\. 1.2.0 is available/);
   });
 });

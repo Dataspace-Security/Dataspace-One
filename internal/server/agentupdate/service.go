@@ -753,10 +753,17 @@ func (s *Service) Run(ctx context.Context, log *slog.Logger) {
 	}
 	ticker := time.NewTicker(PromoteInterval)
 	defer ticker.Stop()
+	auto := time.NewTicker(AutoInterval)
+	defer auto.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-auto.C:
+			// Automatic agent updates (auto.go): start what was published,
+			// then let the promoter below widen it like any other.
+			s.AutoUpdate(ctx, log)
+			continue
 		case <-ticker.C:
 		}
 		rolling, err := s.db.AgentUpdateRolloutsToPromote(ctx)

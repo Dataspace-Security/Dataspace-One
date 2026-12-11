@@ -417,6 +417,7 @@ func (db *DB) AgentUpdateCheckIn(ctx context.Context, tenantID, deviceID uuid.UU
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		var ring int16
 		var running *string
+		var mode string
 		if err := tx.QueryRow(ctx, `
 			update devices set
 			  agent_version = case when $2 <> '' then $2 else agent_version end,
@@ -425,22 +426,49 @@ func (db *DB) AgentUpdateCheckIn(ctx context.Context, tenantID, deviceID uuid.UU
 			  agent_update_detail = case when $3 <> '' then nullif($5, '') else agent_update_detail end,
 			  agent_update_at     = case when $3 <> '' then $6 else agent_update_at end
 			where id = $1
-			returning rollout_ring, agent_version`,
+			returning rollout_ring, agent_version, agent_update_mode`,
 			deviceID, rep.Version, state, rep.Target, rep.Detail, rep.At,
-		).Scan(&ring, &running); err != nil {
+		).Scan(&ring, &running, &mode); err != nil {
 			return err
 		}
 		var err error
-		offer, err = scanAgentUpdate(tx.QueryRow(ctx, `
-			select `+agentUpdateColumns+` from agent_update_rollouts u
-			where u.ring >= $1 and u.status <> 'rolled_back'
-			order by u.seq desc, u.started_at desc, u.id
-			limit 1`, ring))
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil
+		// The ring's offer: the newest update whose ring has reached the
+		// device's. An always-automatic device does not wait for its ring
+		// (any update still rolling or complete), and a held one is offered
+		// nothing by its ring (0634).
+		ringOffer := mode != DeviceUpdateHold
+		if ringOffer {
+			offer, err = scanAgentUpdate(tx.QueryRow(ctx, `
+				select `+agentUpdateColumns+` from agent_update_rollouts u
+				where u.status <> 'rolled_back'
+				  and (u.ring >= $1 or ($2 and u.status in ('rolling', 'complete')))
+				order by u.seq desc, u.started_at desc, u.id
+				limit 1`, ring, mode == DeviceUpdateAuto))
+			if errors.Is(err, pgx.ErrNoRows) {
+				ringOffer = false
+			} else if err != nil {
+				return err
+			}
 		}
-		if err != nil {
+		// An offer made to this device alone (Update now, or an
+		// always-automatic device ahead of any rollout) wins when it is
+		// numbered higher: the sequence orders it against every rollout and
+		// rollback, as the device itself does.
+		var one AgentUpdateRollout
+		err = tx.QueryRow(ctx, `
+			select version, seq, files, descriptor, signature from device_agent_update_offers
+			where device_id = $1`, deviceID).
+			Scan(&one.Version, &one.Seq, &one.Files, &one.Descriptor, &one.Signature)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+		case err != nil:
 			return err
+		case !ringOffer || one.Seq > offer.Seq:
+			one.TenantID = tenantID
+			offer, ringOffer = one, true
+		}
+		if !ringOffer {
+			return nil
 		}
 		found = running == nil || *running != offer.Version
 		return nil
@@ -643,13 +671,17 @@ func (db *DB) AgentUpdateStates(ctx context.Context, tenantID uuid.UUID) ([]Agen
 
 // DeviceAgentUpdate is one device's agent version and update state.
 type DeviceAgentUpdate struct {
-	AgentVersion string     `json:"agent_version"`
-	Ring         int16      `json:"ring"`
-	State        *string    `json:"state,omitempty"`
-	Target       *string    `json:"target,omitempty"`
-	Detail       *string    `json:"detail,omitempty"`
-	At           *time.Time `json:"at,omitempty"`
-	LastSeenAt   *time.Time `json:"last_seen_at,omitempty"`
+	AgentVersion string `json:"agent_version"`
+	Ring         int16  `json:"ring"`
+	// Mode is the device's own choice: follow, auto or hold (0634).
+	Mode string `json:"mode"`
+	// DirectOffer is the version offered to this device alone, if any.
+	DirectOffer *string    `json:"direct_offer,omitempty"`
+	State       *string    `json:"state,omitempty"`
+	Target      *string    `json:"target,omitempty"`
+	Detail      *string    `json:"detail,omitempty"`
+	At          *time.Time `json:"at,omitempty"`
+	LastSeenAt  *time.Time `json:"last_seen_at,omitempty"`
 }
 
 // DeviceAgentUpdateOf reads one device's agent version and update state.
@@ -658,10 +690,14 @@ func (db *DB) DeviceAgentUpdateOf(ctx context.Context, tenantID, deviceID uuid.U
 	var d DeviceAgentUpdate
 	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
-			select coalesce(agent_version, ''), rollout_ring, agent_update_state,
-			       agent_update_target, agent_update_detail, agent_update_at, last_seen_at
-			from devices where id = $1`, deviceID,
-		).Scan(&d.AgentVersion, &d.Ring, &d.State, &d.Target, &d.Detail, &d.At, &d.LastSeenAt)
+			select coalesce(d.agent_version, ''), d.rollout_ring, d.agent_update_state,
+			       d.agent_update_target, d.agent_update_detail, d.agent_update_at, d.last_seen_at,
+			       d.agent_update_mode, o.version
+			from devices d
+			left join device_agent_update_offers o on o.device_id = d.id
+			where d.id = $1`, deviceID,
+		).Scan(&d.AgentVersion, &d.Ring, &d.State, &d.Target, &d.Detail, &d.At, &d.LastSeenAt,
+			&d.Mode, &d.DirectOffer)
 	})
 	return d, err
 }
