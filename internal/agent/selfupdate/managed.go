@@ -10,14 +10,13 @@ import (
 
 // The deb and rpm install the agent at /usr/bin/dssone-agent and run it
 // under a unit with ProtectSystem=strict (deploy/linux), so the one place
-// the service may write is its data directory. A swap there cannot work:
-// staging the new binary beside the old one fails, every heartbeat, and the
-// device would be reported as a failed update -- enough of them halt a
-// rollout that is fine everywhere else. And it should not work: the package
-// manager owns that file, and an agent that replaced it would leave dpkg or
-// rpm verifying against bytes it never installed. Such a device reports
-// protocol.UpdateManaged instead and takes new versions from the package
-// repository.
+// the service may write is its data directory. A swap there cannot work, and
+// it should not: the package manager owns that file, and an agent that
+// replaced it would leave dpkg or rpm verifying against bytes it never
+// installed. Such an agent takes a new version as the release's .deb or .rpm
+// instead, verified against the signed descriptor and installed by the
+// system's package manager from a transient systemd unit (package.go,
+// DetectPackage).
 
 // managedDirs are where only a package manager puts a system binary.
 // /usr/local is deliberately not here: it is where an administrator puts a
@@ -32,8 +31,9 @@ var dpkgInfoDir = "/var/lib/dpkg/info"
 const dpkgPackage = "dssone-agent"
 
 // PackageManaged reports whether exe was installed by the system's package
-// manager, which then also updates it. Linux only: the Windows MSI and the
-// macOS package install where the agent can replace its own binary.
+// manager (a .deb or .rpm), so the agent must never replace the file itself.
+// Linux only: the Windows MSI and the macOS package install where the agent
+// could replace its own binary (see DetectPackage for which package it was).
 //
 // Cheap on purpose: a directory check, and a read of dpkg's file list for
 // the agent's own package. rpm's database is not read; an rpm installs to

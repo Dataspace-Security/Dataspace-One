@@ -3,6 +3,8 @@ package selfupdate
 import (
 	"fmt"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/protocol"
@@ -49,6 +51,9 @@ func OnStart(dataDir, exe, running string, renameAside bool, now time.Time, log 
 	if st.Phase != phasePending {
 		return StartNormal, nil
 	}
+	if st.Package != "" {
+		return StartNormal, packageStart(dataDir, running, st, now, log)
+	}
 	if running != st.Target {
 		// Not the binary that was swapped in: someone reinstalled by hand,
 		// or the swap was undone outside the agent. Nothing to confirm.
@@ -87,4 +92,61 @@ func OnStart(dataDir, exe, running string, renameAside bool, now time.Time, log 
 		return StartRestored, err
 	}
 	return StartRestored, nil
+}
+
+// packageStart is OnStart for an update handed to the system installer
+// (package.go). Which version started says how the install went: the target
+// is counted and confirmed like a swapped binary; any other version means
+// the install did not take, and the installer's own result says why. There
+// is no <exe>.prev to put back: a package-installed version that does not
+// stay up is reported, and rolled back from the console (which offers the
+// earlier version's package).
+func packageStart(dataDir, running string, st State, now time.Time, log *slog.Logger) error {
+	if st.PackageFile != "" {
+		_ = os.Remove(st.PackageFile)
+		st.PackageFile = ""
+	}
+	if running != st.Target {
+		j := Job{Kind: st.Package, Package: st.Target, Log: filepath.Join(Dir(dataDir), "install.log"),
+			Result: filepath.Join(Dir(dataDir), "install-result")}
+		code, done, rerr := readResult(j.Result)
+		var detail string
+		switch {
+		case rerr != nil:
+			detail = fmt.Sprintf("the install of %s did not take (%v); %s is still installed", st.Target, rerr, running)
+		case done && !installerSucceeded(st.Package, code):
+			j.Package = st.Target
+			detail = fmt.Sprintf("%s did not install: %s", st.Target, installFailure(j, code))
+		case done:
+			detail = fmt.Sprintf("the system installer reported success, but %s started rather than %s", running, st.Target)
+		default:
+			detail = fmt.Sprintf("the install of %s did not finish; %s is still installed", st.Target, running)
+		}
+		log.Warn("agent package update did not take", "target", st.Target, "running", running, "detail", detail)
+		st.Phase = phaseNone
+		st.Package = ""
+		// Held as a failed attempt is, so a release that does not install
+		// here is not tried again at once on every start.
+		st.HoldKey, st.HoldUntil = st.Target+"@"+st.TargetSHA256, now.Add(retryAfterFailure).UTC()
+		st.Status = protocol.AgentUpdateStatus{State: protocol.UpdateFailed, Target: st.Target,
+			Previous: st.Previous, At: now.UTC(), Detail: detail}
+		return SaveState(dataDir, st)
+	}
+	if st.Starts < MaxStarts {
+		st.Starts++
+		st.Status = protocol.AgentUpdateStatus{State: protocol.UpdateConfirming, Target: st.Target,
+			Previous: st.Previous, At: now.UTC(),
+			Detail: fmt.Sprintf("start %d of %d before it is trusted", st.Starts, MaxStarts)}
+		log.Info("updated agent starting", "version", st.Target, "previous", st.Previous, "start", st.Starts,
+			"installed_by", st.Package)
+		return SaveState(dataDir, st)
+	}
+	st.Phase = phaseFailed
+	st.abandon(st.Target, st.TargetSHA256)
+	st.Status = protocol.AgentUpdateStatus{State: protocol.UpdateFailed, Target: st.Target,
+		Previous: st.Previous, At: now.UTC(),
+		Detail: fmt.Sprintf("%s did not stay up after %d starts; it was installed from its .%s, so there is no "+
+			"earlier binary here to put back: roll the update back from the console", st.Target, st.Starts, st.Package)}
+	log.Error("agent package update did not stay up", "version", st.Target)
+	return SaveState(dataDir, st)
 }

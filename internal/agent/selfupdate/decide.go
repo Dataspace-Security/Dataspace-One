@@ -21,9 +21,11 @@ const (
 	RestorePrevious
 	// Unavailable: there is no binary for this platform to take.
 	Unavailable
-	// Managed: the package manager installed this binary and updates it;
-	// reported as managed, never attempted. See PackageManaged.
-	Managed
+	// InstallPackage: fetch and verify the release's installer package
+	// (.deb, .rpm, .msi, .pkg) and hand it to the platform's installer,
+	// running outside the agent's service. For an agent a package installed;
+	// see package.go.
+	InstallPackage
 )
 
 // Env is what the decision depends on besides the offer.
@@ -34,9 +36,14 @@ type Env struct {
 	UserMode   bool
 	Insecure   bool
 	Supervised bool
-	// PackageManaged is a deb or rpm install, which its package manager
-	// updates.
-	PackageManaged bool
+	// Package is how the agent was installed: "" for a plain binary, else
+	// the package kind (agentversion.PackageDeb, ...).
+	Package string
+	// ViaPackage is whether this offer is to be taken as the release's
+	// package (Offer.File and SHA256 then name the package, not the binary).
+	// Always so for a deb or rpm install, whose binary the agent must not
+	// replace; for an MSI or pkg install whenever the release has one.
+	ViaPackage bool
 	// ReadOnlyDir names the executable's directory when the service's
 	// sandbox keeps it read-only (an older unit, written before the agent
 	// listed its install directory in ReadWritePaths=); empty otherwise.
@@ -67,9 +74,6 @@ func Decide(o Offer, e Env) Decision {
 	// How the agent is installed decides first: an install that cannot
 	// update itself safely says so whatever it is offered.
 	switch {
-	case e.PackageManaged:
-		return Decision{Action: Managed, Reason: "updates via package manager: installed from the deb or rpm, " +
-			"so it takes " + o.Version + " from the package repository rather than replacing a file the package owns"}
 	case e.UserMode:
 		return Decision{Action: Refuse, Reason: "installed for one user without administrator rights; " +
 			"it is updated by installing the new version, not by itself"}
@@ -91,15 +95,23 @@ func Decide(o Offer, e Env) Decision {
 		return Decision{Action: Refuse, Reason: fmt.Sprintf("offered %s, which is older than the running %s, "+
 			"and not as a rollback", o.Version, e.Running)}
 	}
-	if o.Rollback && e.HavePrevious && e.State.Previous == o.Version &&
+	if !e.ViaPackage && o.Rollback && e.HavePrevious && e.State.Previous == o.Version &&
 		(o.SHA256 == "" || e.State.PreviousSHA256 == "" || o.SHA256 == e.State.PreviousSHA256) {
 		return Decision{Action: RestorePrevious}
+	}
+	if o.SHA256 == "" && SystemPackage(e.Package) {
+		return Decision{Action: Unavailable, Reason: fmt.Sprintf("the control plane has no .%s of %s for this machine; "+
+			"an agent installed from the .%s is updated with the package, never by replacing its files", e.Package,
+			o.Version, e.Package)}
 	}
 	if o.SHA256 == "" {
 		return Decision{Action: Unavailable, Reason: fmt.Sprintf("the control plane has no %s binary of %s", o.File, o.Version)}
 	}
 	if e.State.abandoned(o.Version, o.SHA256) {
 		return Decision{Action: Nothing, Reason: fmt.Sprintf("%s already failed to stay up on this machine", o.Version)}
+	}
+	if e.ViaPackage {
+		return Decision{Action: InstallPackage}
 	}
 	return Decision{Action: Download}
 }

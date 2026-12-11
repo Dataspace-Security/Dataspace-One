@@ -158,6 +158,11 @@ func (s *Server) handleAirgapExport(w http.ResponseWriter, r *http.Request) {
 		}
 		m.AgentVersion = rel.Version
 		for name := range rel.Files {
+			if !agentupdate.IsBinary(name) {
+				// Installer packages stay online-only; the offline
+				// bundle's format names plain binaries.
+				continue
+			}
 			name := name
 			srcs = append(srcs, airgap.Source{Name: "agent/" + name, Open: func() (io.ReadCloser, error) { return cat.Open(rel.Version, name) }})
 		}

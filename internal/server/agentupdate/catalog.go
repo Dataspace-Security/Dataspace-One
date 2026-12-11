@@ -27,10 +27,19 @@ import (
 // download the version it restores. Without them, a rollback relies on the
 // previous binary each agent keeps on disk.
 
-// agentBinaryRe is every file an update may install: the service binary for
-// each platform. Not the windowed per-user build, which does not update
-// itself, and not the MSI.
+// agentBinaryRe is every binary an update may install: the service binary
+// for each platform. Not the windowed per-user build, which does not update
+// itself.
 var agentBinaryRe = regexp.MustCompile(`^dssone-agent-(windows-(amd64|arm64|386)\.exe|(darwin|linux)-(amd64|arm64))$`)
+
+// updateFile reports whether name is a file an update of version may hand
+// out: a service binary, or the release's installer package (.deb, .rpm,
+// .msi, .pkg), which an agent installed from that package takes instead so
+// its package manager stays in charge of the files (agentversion.ChoosePackage).
+// Both are listed in the signed descriptor with their SHA-256.
+func updateFile(name, version string) bool {
+	return agentBinaryRe.MatchString(name) || agentversion.ReleasePackage(name, version)
+}
 
 // ErrUnknownRelease is a version the agent-dist directory does not hold.
 var ErrUnknownRelease = errors.New("agentupdate: no such agent release on this server")
@@ -123,7 +132,7 @@ func (c *Catalog) Release(version string) (Release, error) {
 // Open opens one file of one release for download. Only names the release's
 // SHA256SUMS lists are served.
 func (c *Catalog) Open(version, file string) (*os.File, error) {
-	if !agentBinaryRe.MatchString(file) || !agentversion.ValidName(version) {
+	if !agentversion.ValidName(version) || !updateFile(file, version) {
 		return nil, ErrUnknownRelease
 	}
 	r, err := c.Release(version)
@@ -190,7 +199,7 @@ func readRelease(dir string) (Release, bool, error) {
 		}
 		name := strings.TrimPrefix(fields[1], "*")
 		sum := strings.ToLower(fields[0])
-		if !agentBinaryRe.MatchString(name) || len(sum) != 64 {
+		if !updateFile(name, version) || len(sum) != 64 {
 			continue
 		}
 		if _, err := hex.DecodeString(sum); err != nil {
@@ -204,7 +213,9 @@ func readRelease(dir string) (Release, bool, error) {
 	if err := sc.Err(); err != nil {
 		return Release{}, false, err
 	}
-	if len(r.Files) == 0 {
+	if !hasBinary(r.Files) {
+		// Packages alone are not a release: every platform's plain binary
+		// is what an agent not installed from a package takes.
 		return Release{}, false, nil
 	}
 	return r, true, nil
@@ -256,3 +267,16 @@ func readVersion(dir string) (string, error) {
 	}
 	return "", nil
 }
+
+func hasBinary(files map[string]string) bool {
+	for name := range files {
+		if agentBinaryRe.MatchString(name) {
+			return true
+		}
+	}
+	return false
+}
+
+// IsBinary reports whether a release file is a plain agent binary rather than
+// an installer package. The offline bundle carries binaries only.
+func IsBinary(name string) bool { return agentBinaryRe.MatchString(name) }
