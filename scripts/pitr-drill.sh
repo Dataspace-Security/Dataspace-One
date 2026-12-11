@@ -26,7 +26,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-img="${PITR_IMAGE:-postgres:16}"
+img="${PITR_IMAGE:-postgres:18}"
 id="$$"
 pw="drill-only-$(openssl rand -hex 8)"
 role_pw="$(openssl rand -hex 16)"
@@ -139,7 +139,7 @@ restore() { # restore <name> <pitr-restore args...>: prints the container name
   docker volume create "$vol" >/dev/null
   docker run --rm -v "$vol:/var/lib/postgresql/data" -v "$vol_base:/base:ro" -v "$vol_wal:/archive:ro" "${mounts[@]}" \
     "$img" bash -c "rmdir /var/lib/postgresql/data/lost+found 2>/dev/null; pitr-restore.sh -base /base/b -data /var/lib/postgresql/data $* >/dev/null && chown -R postgres:postgres /var/lib/postgresql/data"
-  docker run -d --name "pitr_${name}_$id" -p 127.0.0.1::5432 -v "$vol:/var/lib/postgresql/data" -v "$vol_wal:/archive:ro" \
+  docker run -d --name "pitr_${name}_$id" -e PGDATA=/var/lib/postgresql/data -p 127.0.0.1::5432 -v "$vol:/var/lib/postgresql/data" -v "$vol_wal:/archive:ro" \
     "${mounts[@]}" "$img" >/dev/null
   wait_ready "pitr_${name}_$id"
 }
