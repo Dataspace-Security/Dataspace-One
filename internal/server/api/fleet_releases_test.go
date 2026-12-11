@@ -25,10 +25,17 @@ func TestChartDataForPolicyRollout(t *testing.T) {
 	// Create a policy rollout directly in the database.
 	var rolloutID uuid.UUID
 	err := env.DB.InTenant(ctx, tenant.ID, func(ctx context.Context, tx pgx.Tx) error {
+		// The bundle's signing key is a row of its own (a uuid the tenant owns).
+		keyID := uuid.New()
+		if _, err := tx.Exec(ctx, `
+			insert into tenant_signing_keys (id, tenant_id, public_key, private_key)
+			values ($1,$2,'\x01','\x02')`, keyID, tenant.ID); err != nil {
+			return err
+		}
 		return tx.QueryRow(ctx, `
 			insert into policy_bundles (id, tenant_id, version, payload, signature, signing_key_id, device_group_id, policy_count, compiled_at)
-			values ($1,$2,1,'payload','sig','key',null,1,now())
-			returning id`, uuid.New()).Scan(&rolloutID)
+			values ($1,$2,1,'payload','sig',$3,null,1,now())
+			returning id`, uuid.New(), tenant.ID, keyID).Scan(&rolloutID)
 	})
 	if err != nil {
 		t.Fatalf("insert bundle: %v", err)

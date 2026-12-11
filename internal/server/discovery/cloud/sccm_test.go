@@ -66,7 +66,7 @@ func TestSCCMReadsSystemsWithWindowsAuthAndSkipsObsolete(t *testing.T) {
 	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
 	cfg := Config{SCCMURL: srv.URL + "/AdminService", SCCMUser: `CORP\svc-dss`, CAPEM: ca}
 
-	_, err := (&Reader{}).Read(context.Background(), KindSCCM, cfg, []byte("pw"))
+	_, err := (&Reader{sccmBasic: true}).Read(context.Background(), KindSCCM, cfg, []byte("pw"))
 	if err == nil || !strings.Contains(err.Error(), "another host") {
 		t.Fatalf("a next page on another host must stop the read: %v", err)
 	}
@@ -87,7 +87,7 @@ func TestSCCMReadSinglePage(t *testing.T) {
 	}))
 	defer srv.Close()
 	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
-	got, err := (&Reader{}).Read(context.Background(), KindSCCM,
+	got, err := (&Reader{sccmBasic: true}).Read(context.Background(), KindSCCM,
 		Config{SCCMURL: srv.URL, SCCMUser: "svc@corp", CAPEM: ca}, []byte("pw"))
 	if err != nil {
 		t.Fatal(err)
@@ -106,5 +106,28 @@ func TestSCCMReadSinglePage(t *testing.T) {
 	if _, err := (&Reader{}).Read(context.Background(), KindSCCM,
 		Config{SCCMURL: srv.URL, SCCMUser: "svc@corp"}, []byte("pw")); err == nil {
 		t.Fatal("an untrusted certificate must fail the read")
+	}
+}
+
+// A server that offers only Basic never receives the password: the read
+// answers NTLM or Negotiate challenges and nothing else (GO-2026-5543).
+func TestSCCMDoesNotAnswerABasicOnlyChallenge(t *testing.T) {
+	var sawPassword bool
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if _, pass, ok := r.BasicAuth(); ok && pass != "" {
+			sawPassword = true
+		}
+		w.Header().Set("WWW-Authenticate", `Basic realm="AdminService"`)
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	ca := string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}))
+	_, err := (&Reader{}).Read(context.Background(), KindSCCM,
+		Config{SCCMURL: srv.URL + "/AdminService", SCCMUser: `CORP\svc-dss`, CAPEM: ca}, []byte("pw"))
+	if err == nil {
+		t.Fatal("a Basic-only server must not authenticate the read")
+	}
+	if sawPassword {
+		t.Fatal("the password was sent to a server that offered only Basic")
 	}
 }
