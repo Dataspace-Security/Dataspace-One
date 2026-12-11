@@ -53,6 +53,7 @@ import {
   Layers,
   Lock,
   Ban,
+  ListChecks,
 } from "lucide-react";
 import type { OnboardingState } from "./api";
 
@@ -169,6 +170,8 @@ export const SECTIONS: readonly NavSection[] = [
       // mockup's longer heading and browser-tab name, "Exception requests".
       { to: "/incidents", label: "Incidents", icon: ShieldAlert },
       { to: "/events", label: "Events", icon: Activity },
+      // Everything the agents checked, flagged or not (the activity log).
+      { to: "/activity", label: "All activity", icon: ListChecks },
       {
         to: "/requests",
         label: "Requests",

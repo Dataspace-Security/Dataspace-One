@@ -95,10 +95,11 @@ describe("matchScore", () => {
 describe("pages", () => {
   it("lists every page and tab the role is listed, in section order", () => {
     const owner = pagesFor("owner").map((p) => p.to);
-    expect(owner.slice(0, 4)).toEqual([
+    expect(owner.slice(0, 5)).toEqual([
       "/",
       "/incidents",
       "/events",
+      "/activity",
       "/requests",
     ]);
     expect(owner).toContain("/settings/sign-in");

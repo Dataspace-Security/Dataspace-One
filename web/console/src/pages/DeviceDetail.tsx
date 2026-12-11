@@ -79,6 +79,7 @@ import { ConfirmReason, Notice, RiskBadge } from "../components/ui";
 import { DeviceProtection } from "../components/DeviceProtection";
 import { ChannelChip, ChannelIcon } from "../components/ChannelIcon";
 import { DeviceAgentSecurity } from "../components/DeviceAgentSecurity";
+import { ActivityLog } from "../components/ActivityLog";
 import { DeviceScriptRuns } from "../components/ScriptRunOutput";
 import { DeviceIsolation } from "../components/DeviceIsolation";
 import {
@@ -158,6 +159,7 @@ const TD = "h-[52px] border-b border-border px-3 py-2 align-middle text-sm";
 type TabId =
   | "overview"
   | "events"
+  | "activity"
   | "incidents"
   | "patches"
   | "software"
@@ -358,6 +360,7 @@ export function DeviceDetail({
           ? events.data.value.events.length
           : undefined,
     },
+    { id: "activity", label: "Activity" },
     {
       id: "incidents",
       label: "Incidents",
@@ -881,6 +884,13 @@ export function DeviceDetail({
             events={events.data}
             error={events.error}
             onRetry={events.reload}
+          />
+        </PageTabsContent>
+
+        <PageTabsContent value="activity" className="mt-5 min-w-0">
+          <ActivityLog
+            deviceId={device.ID}
+            onUnauthenticated={onUnauthenticated}
           />
         </PageTabsContent>
 

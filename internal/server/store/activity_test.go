@@ -32,7 +32,21 @@ func TestActivityCountsAccumulate(t *testing.T) {
 	if len(rows) != 1 || rows[0].Evaluated != 6 || rows[0].Reported != 2 || rows[0].NotInspected != 2 {
 		t.Fatalf("rows: %+v", rows)
 	}
+	second := seedTenant(t, tenant, "actc2")
+	if err := testDB.AddDeviceActivityCounts(ctx, tenant.ID, second.ID, beat[:1]); err != nil {
+		t.Fatal(err)
+	}
+	fleet, err := testDB.TenantActivityDays(ctx, tenant.ID, time.Now().AddDate(0, 0, -1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fleet) != 1 || fleet[0].Evaluated != 9 || fleet[0].Reported != 3 {
+		t.Fatalf("fleet rows: %+v", fleet)
+	}
 	other := newTenant(t, "activity-counts-other")
+	if rows, err := testDB.TenantActivityDays(ctx, other.ID, time.Now().AddDate(0, 0, -1)); err != nil || len(rows) != 0 {
+		t.Fatalf("another tenant read %d fleet rows (err %v)", len(rows), err)
+	}
 	if rows, err := testDB.DeviceActivityDays(ctx, other.ID, device.ID, time.Now().AddDate(0, 0, -1)); err != nil || len(rows) != 0 {
 		t.Fatalf("another tenant read %d rows (err %v)", len(rows), err)
 	}

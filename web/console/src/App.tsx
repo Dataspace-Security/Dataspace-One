@@ -58,6 +58,10 @@ const RemoteSessions = lazyPage(
 );
 const Enrollment = lazyPage(() => import("./pages/Enrollment"), "Enrollment");
 const Events = lazyPage(() => import("./pages/Events"), "Events");
+const AllActivity = lazyPage(
+  () => import("./pages/AllActivity"),
+  "AllActivity",
+);
 const Incidents = lazyPage(() => import("./pages/Incidents"), "Incidents");
 const IncidentDetail = lazyPage(
   () => import("./pages/IncidentDetail"),
@@ -718,6 +722,15 @@ function Shell({
                     path="/events"
                     element={
                       <Events
+                        session={session}
+                        onUnauthenticated={onSignedOut}
+                      />
+                    }
+                  />
+                  <Route
+                    path="/activity"
+                    element={
+                      <AllActivity
                         session={session}
                         onUnauthenticated={onSignedOut}
                       />

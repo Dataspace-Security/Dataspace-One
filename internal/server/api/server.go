@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"github.com/dataspace-security/dssone/internal/server/activity"
 	"github.com/dataspace-security/dssone/internal/server/approvalflow"
 	"github.com/dataspace-security/dssone/internal/server/breaker"
 	"github.com/dataspace-security/dssone/internal/server/discovery/cloud"
@@ -300,8 +301,11 @@ type Server struct {
 	trustedProxies []netip.Prefix
 	// lake is the log-lake query seam; lakeEnabled is whether the lake routes
 	// exist at all (they answer 404 otherwise). See WithLake and lake.go.
-	lake        lake.Source
-	lakeEnabled bool
+	lake lake.Source
+	// activityReader reads the activity archive; nil when the deployment
+	// keeps none (-activity-archive off).
+	activityReader *activity.Reader
+	lakeEnabled    bool
 	// webauthn is the passkey relying party, nil without a ConsoleURL to
 	// take its RP ID from; samlSP is SAML sign-in (identity.go, saml.go).
 	webauthn *webauthn.WebAuthn
@@ -864,6 +868,10 @@ func (s *Server) routes() {
 	s.mux.Handle("GET /api/v1/devices/coverage", s.authenticated(s.handleCoverageGaps))
 	s.mux.Handle("GET /api/v1/devices/{id}/protection", s.authenticated(s.handleDeviceProtection))
 	s.mux.Handle("GET /api/v1/devices/{id}/checkins", s.authenticated(s.handleDeviceCheckins))
+	// The full activity log: daily counts per channel, and the records.
+	s.mux.Handle("GET /api/v1/devices/{id}/activity/daily", s.authenticated(s.handleDeviceActivityDaily))
+	s.mux.Handle("GET /api/v1/activity/daily", s.authenticated(s.handleActivityDaily))
+	s.mux.Handle("GET /api/v1/activity", s.authenticated(s.handleActivity))
 	s.mux.Handle("GET /api/v1/devices/{id}/event-drops", s.authenticated(s.handleDeviceEventDrops))
 	s.mux.Handle("GET /api/v1/devices/{id}/mdm", s.authenticated(s.handleDeviceMDM))
 	s.mux.Handle("GET /api/v1/mdm", s.authenticated(s.handleGetMDM))
