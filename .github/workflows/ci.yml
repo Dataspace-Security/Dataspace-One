@@ -335,7 +335,7 @@ jobs:
     timeout-minutes: 25
     services:
       postgres:
-        image: postgres:16
+        image: postgres:18
         env:
           POSTGRES_PASSWORD: drill-only-superuser-password
         ports:
@@ -358,6 +358,14 @@ jobs:
           check-latest: false
       - name: Build the server
         run: go build -o dssone-server ./cmd/dssone-server
+      - name: PostgreSQL 18 client tools
+        # The runner's packaged client is 16, and pg_dump refuses a newer
+        # server. The PGDG repository has the client matching the service.
+        run: |
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y >/dev/null
+          sudo apt-get install -y -qq postgresql-client-18 >/dev/null
+          echo "/usr/lib/postgresql/18/bin" >> "$GITHUB_PATH"
+          /usr/lib/postgresql/18/bin/pg_dump --version
       - name: Restore drill
         # Seeded (e2e/cmd/seed): real rows, a sealed signing key and an audit
         # chain go through the dump, and the chain check must catch an edit.

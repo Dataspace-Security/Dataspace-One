@@ -6,7 +6,7 @@
 #   console: http://localhost:18080   token: local-dev-token-0123456789
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
@@ -14,7 +14,7 @@ services:
     ports:
       - "127.0.0.1:5434:5432"
     volumes:
-      - dlp-local-pgdata:/var/lib/postgresql/data
+      - dlp-local-pgdata18:/var/lib/postgresql
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d dlp_local"]
       interval: 3s
@@ -113,5 +113,5 @@ services:
 
 volumes:
   dlp-local-agent:
-  dlp-local-pgdata:
+  dlp-local-pgdata18:
   dlp-local-gocache:

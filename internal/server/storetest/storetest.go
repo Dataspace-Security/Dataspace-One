@@ -142,7 +142,7 @@ func start() (*Env, error) {
 		startCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 		defer cancel()
 
-		container, err := tcpostgres.Run(startCtx, "postgres:16-alpine",
+		container, err := tcpostgres.Run(startCtx, "postgres:18-alpine",
 			tcpostgres.WithDatabase("dlp"),
 			tcpostgres.WithUsername("postgres"),
 			tcpostgres.WithPassword("postgres"),
