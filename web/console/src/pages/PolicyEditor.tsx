@@ -1,3 +1,6 @@
+import { v2Enabled } from "../lib/v2flag";
+import { WhereItStands } from "../components/WhereItStands";
+import { STATE_INFO } from "../lib/policyState";
 import { Link } from "react-router-dom";
 import {
   Fragment,
@@ -1061,6 +1064,18 @@ export function PolicyEditor({
           </AlertDialogContent>
         </AlertDialog>
       </header>
+      {v2Enabled() && policyId ? (
+        <WhereItStands
+          policyId={policyId}
+          name={state.name}
+          severity={state.severity}
+          document={document}
+          stage={stage}
+          enabled={state.enabled}
+          canChange={busy === undefined}
+          onMoved={(next) => setStage(next)}
+        />
+      ) : null}
 
       {error ? (
         <div ref={errorRef} role="alert">
@@ -1361,7 +1376,11 @@ export function PolicyEditor({
               ? "Saving…"
               : policyId
                 ? "Save changes"
-                : `Create policy in ${RUNG_INFO[rungOf(state.verdict, stage)].label}`}
+                : `Create policy in ${
+                    v2Enabled() && rungOf(state.verdict, stage) === "simulate"
+                      ? STATE_INFO.monitoring.label
+                      : RUNG_INFO[rungOf(state.verdict, stage)].label
+                  }`}
           </Button>
         </InfoTooltip>
       </div>
