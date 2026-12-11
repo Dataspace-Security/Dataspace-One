@@ -498,7 +498,10 @@ func (u *Updater) swap(offer Offer, prevSum string, do func() error, undo func()
 	if err := do(); err != nil {
 		u.mu.Lock()
 		u.st = before
-		_ = SaveState(u.opt.DataDir, u.st)
+		if serr := SaveState(u.opt.DataDir, u.st); serr != nil {
+			u.opt.Log.Error("could not record the rolled-back update state; the next start may think a swap is pending",
+				"err", serr)
+		}
 		u.mu.Unlock()
 		undo()
 		return err
@@ -636,7 +639,10 @@ func (u *Updater) installPackage(ctx context.Context, offer Offer) error {
 	undo := func() {
 		u.mu.Lock()
 		u.st = before
-		_ = SaveState(u.opt.DataDir, u.st)
+		if serr := SaveState(u.opt.DataDir, u.st); serr != nil {
+			u.opt.Log.Error("could not record the undone update state; the next start may think an install is pending",
+				"err", serr)
+		}
 		u.mu.Unlock()
 		os.Remove(pkg)
 	}

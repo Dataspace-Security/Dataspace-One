@@ -6,7 +6,6 @@ import (
 	"context"
 
 	"github.com/dataspace-security/dssone/internal/agent/appsample"
-	"github.com/dataspace-security/dssone/internal/agent/collector"
 	"github.com/dataspace-security/dssone/internal/agent/verdict"
 )
 
@@ -20,7 +19,7 @@ func (a *Agent) runAppChannels(ctx context.Context, opt verdict.AppGateOptions) 
 	s := &appsample.Sampler{
 		List:     appsample.Platform(),
 		Channels: opt.Channels,
-		Emit:     func(obs collector.Observation) { go a.handle(obs) },
+		Emit:     boundedEmit(maxSampledHandlers, a.handle, func() { a.dropped.Add(1) }),
 		Log:      a.log,
 	}
 	return s.Run(ctx)

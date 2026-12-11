@@ -18,6 +18,7 @@ import (
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
 
+	"github.com/dataspace-security/dssone/internal/agent/sysroot"
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
 )
 
@@ -78,7 +79,7 @@ func (w *Windows) uninstallExe(ctx context.Context, p manifest.Package) Result {
 	if e.QuietUninstall == "" {
 		return Result{State: "failed", ExitCode: -1, Detail: exeRollbackUnsupported + ": " + e.DisplayName + " registers no QuietUninstallString"}
 	}
-	sys := filepath.Join(os.Getenv("SystemRoot"), "System32")
+	sys := filepath.Join(sysroot.Path(), "System32")
 	exe, _, err := quietUninstall(e.QuietUninstall, sys)
 	if err != nil {
 		return Result{State: "failed", ExitCode: -1, Detail: "rollback refused: " + err.Error()}
@@ -130,7 +131,7 @@ func withTempDir(env []string, dir string) []string {
 // exeRunDir creates a fresh folder only SYSTEM and Administrators can use,
 // under the (already locked) agent state directory.
 func (w *Windows) exeRunDir(id string) (string, error) {
-	base := filepath.Join(os.Getenv("SystemRoot"), "Temp")
+	base := filepath.Join(sysroot.Path(), "Temp")
 	if w.LogDir != "" {
 		base = filepath.Join(filepath.Dir(w.LogDir), "exetmp")
 	}

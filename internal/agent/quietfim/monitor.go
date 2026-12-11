@@ -140,7 +140,10 @@ func New(opt Options) *Monitor {
 	if opt.DataDir != "" {
 		if raw, err := os.ReadFile(filepath.Join(opt.DataDir, StateFile)); err == nil {
 			var st state
-			if json.Unmarshal(raw, &st) == nil {
+			if err := json.Unmarshal(raw, &st); err != nil {
+				opt.Log.Warn("file integrity state is corrupt; starting a fresh baseline",
+					"path", filepath.Join(opt.DataDir, StateFile), "err", err)
+			} else {
 				if st.Files == nil {
 					st.Files = map[string]entry{}
 				}

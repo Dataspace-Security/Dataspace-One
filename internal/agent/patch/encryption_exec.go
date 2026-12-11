@@ -9,6 +9,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/dataspace-security/dssone/internal/agent/sysroot"
 )
 
 // systemRun runs one of the fixed programs the encryption and busy checks
@@ -18,7 +20,7 @@ func systemRun(ctx context.Context, name string, args ...string) ([]byte, error)
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	if name == "powershell" {
-		root := os.Getenv("SystemRoot")
+		root := sysroot.Path()
 		if root == "" {
 			root = `C:\Windows`
 		}

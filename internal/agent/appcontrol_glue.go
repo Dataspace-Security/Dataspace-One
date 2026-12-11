@@ -56,7 +56,7 @@ func (a *Agent) appMatcher() *appcontrol.Matcher {
 func (a *Agent) appParts() {
 	a.appCtl.once.Do(func() {
 		a.appCtl.ident = appcontrol.NewIdentityCache()
-		a.appCtl.native = &appcontrol.NativeManager{Dir: a.cfg.DataDir}
+		a.appCtl.native = &appcontrol.NativeManager{Dir: a.cfg.DataDir, Log: a.log}
 		a.appCtl.mon = appcontrol.NewMonitor(appcontrol.MonitorOptions{
 			List: appcontrol.ListProcesses,
 			// The monitor stops programs only where the exec gate is not

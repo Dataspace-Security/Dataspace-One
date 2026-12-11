@@ -1,7 +1,6 @@
 package appcontrol
 
 import (
-	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -31,42 +30,47 @@ type Identity struct {
 // where every program start on the machine waits for the answer.
 const identityTimeout = 2 * time.Second
 
-// IdentityCache remembers identities by path, size and modification time:
-// a signature check or a package query is a process start of its own.
+// IdentityCache remembers identities by file identity (FileKey): a
+// signature check or a package query is a process start of its own. A file
+// rewritten in place has a new change time, so it is looked up again even
+// if its size and mtime were put back.
 type IdentityCache struct {
 	mu     sync.Mutex
-	m      map[string]identEntry
+	m      map[FileKey]Identity
 	lookup func(string) Identity
-}
-
-type identEntry struct {
-	size  int64
-	mtime time.Time
-	id    Identity
+	key    func(string) (FileKey, bool)
 }
 
 // NewIdentityCache uses this platform's lookup.
 func NewIdentityCache() *IdentityCache { return &IdentityCache{lookup: lookupIdentity} }
 
-// Identify answers from the cache or looks the file up.
+// Identify answers from the cache or looks the file up. The answer is
+// cached only when the file at exe is the same one after the lookup as
+// before it, so a swap during a slow lookup is not remembered.
 func (c *IdentityCache) Identify(exe string) Identity {
-	fi, err := os.Stat(exe)
-	if err != nil {
+	keyOf := c.key
+	if keyOf == nil {
+		keyOf = pathKey
+	}
+	key, ok := keyOf(exe)
+	if !ok {
 		return Identity{}
 	}
 	c.mu.Lock()
-	e, ok := c.m[exe]
+	id, hit := c.m[key]
 	c.mu.Unlock()
-	if ok && e.size == fi.Size() && e.mtime.Equal(fi.ModTime()) {
-		return e.id
+	if hit {
+		return id
 	}
-	id := c.lookup(exe)
-	c.mu.Lock()
-	if c.m == nil || len(c.m) >= maxCache {
-		c.m = map[string]identEntry{}
+	id = c.lookup(exe)
+	if after, ok := keyOf(exe); ok && after == key {
+		c.mu.Lock()
+		if c.m == nil || len(c.m) >= maxCache {
+			c.m = map[FileKey]Identity{}
+		}
+		c.m[key] = id
+		c.mu.Unlock()
 	}
-	c.m[exe] = identEntry{size: fi.Size(), mtime: fi.ModTime(), id: id}
-	c.mu.Unlock()
 	return id
 }
 

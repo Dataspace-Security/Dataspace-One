@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/dataspace-security/dssone/internal/agent/sysroot"
 )
 
 // NativeHost is the real machine.
@@ -47,7 +49,7 @@ func (NativeHost) PowerShell(ctx context.Context, script string, env ...string) 
 	if runtime.GOOS != "windows" {
 		return nil, errors.New("PowerShell checks run on Windows only")
 	}
-	exe := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
+	exe := filepath.Join(sysroot.Path(), `System32\WindowsPowerShell\v1.0\powershell.exe`)
 	cmd := exec.CommandContext(ctx, exe, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", // #nosec G204 -- constant scripts from checks.go; inputs arrive in the environment
 		"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $ErrorActionPreference = 'Stop'; "+script)
 	cmd.Env = append(os.Environ(), env...)

@@ -23,12 +23,16 @@ type fakeVault struct {
 	released    []string
 }
 
-func (v *fakeVault) Quarantine(path, _, _ string) (quarantine.Entry, error) {
+func (v *fakeVault) QuarantineNoted(path, _ string, note func(quarantine.Entry) string) (quarantine.Entry, error) {
 	v.quarantined = append(v.quarantined, path)
 	if err := os.Remove(path); err != nil {
 		return quarantine.Entry{}, err
 	}
-	return quarantine.Entry{ID: strings.Repeat("ab", 16), OriginalPath: path, SHA256: "deadbeef"}, nil
+	e := quarantine.Entry{ID: strings.Repeat("ab", 16), OriginalPath: path, SHA256: "deadbeef"}
+	if err := os.WriteFile(path+quarantine.NoteSuffix, []byte(note(e)), 0o600); err != nil {
+		return quarantine.Entry{}, err
+	}
+	return e, nil
 }
 
 func (v *fakeVault) Release(id string) (quarantine.Entry, error) {
@@ -281,5 +285,32 @@ func TestRemediateEncryptAndQuarantine(t *testing.T) {
 	writeFile(t, p, "again")
 	if res := rig.r.answer(rig.command(t, protocol.RemediationGrant{Action: protocol.RemediateQuarantine, Path: p}, rig.priv)); !strings.Contains(res.Error, "vault") {
 		t.Fatalf("no vault = %+v", res)
+	}
+}
+
+// A note name the user planted as a symlink is never written through: the
+// symlink's target is untouched and the note goes to a sibling name.
+func TestRemediateMoveNoteNeverFollowsAPlantedSymlink(t *testing.T) {
+	rig := newRemediateRig(t)
+	dir := t.TempDir()
+	src := filepath.Join(dir, "home", "priya", "customers.csv")
+	secure := filepath.Join(dir, "secure")
+	writeFile(t, src, "aadhaar,pan\n")
+	victim := filepath.Join(dir, "shadow")
+	writeFile(t, victim, "root:secret\n")
+	if err := os.Symlink(victim, src+MovedNoteSuffix); err != nil {
+		t.Skip("symlinks unavailable:", err)
+	}
+	remediateResultOf(t, rig.r.answer(rig.command(t, protocol.RemediationGrant{
+		Action: protocol.RemediateMove, Path: src, DestDir: secure,
+	}, rig.priv)))
+	if b, _ := os.ReadFile(victim); string(b) != "root:secret\n" {
+		t.Fatalf("the symlink's target was written: %q", b)
+	}
+	if fi, err := os.Lstat(src + MovedNoteSuffix); err != nil || fi.Mode()&os.ModeSymlink == 0 {
+		t.Fatalf("the planted symlink was replaced: %v %v", fi, err)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(src), "customers.csv.moved (2).txt")); err != nil {
+		t.Fatalf("no note at the sibling name: %v", err)
 	}
 }

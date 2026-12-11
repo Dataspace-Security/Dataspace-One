@@ -4,11 +4,11 @@ package appcontrol
 
 import (
 	"context"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agent/sysroot"
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
@@ -20,7 +20,7 @@ import (
 func ReadAdmins() ([]protocol.LocalAdmin, bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	ps := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
+	ps := filepath.Join(sysroot.Path(), `System32\WindowsPowerShell\v1.0\powershell.exe`)
 	out, err := exec.CommandContext(ctx, ps, "-NoProfile", "-NonInteractive", "-Command",
 		`Get-CimInstance Win32_Group -Filter "SID='S-1-5-32-544'" | `+
 			`Get-CimAssociatedInstance -Association Win32_GroupUser | `+

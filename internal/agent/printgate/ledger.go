@@ -3,6 +3,7 @@ package printgate
 import (
 	"encoding/json"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,7 +27,10 @@ type Ledger struct {
 func OpenLedger(path string) *Ledger {
 	l := &Ledger{path: path, Used: map[string]int{}}
 	if b, err := os.ReadFile(path); err == nil { // #nosec G304 -- the agent's own data folder
-		_ = json.Unmarshal(b, l)
+		if err := json.Unmarshal(b, l); err != nil {
+			slog.Warn("print ledger is corrupt; today's counts start again", "path", path, "err", err)
+			l.Day, l.Used = "", map[string]int{}
+		}
 		if l.Used == nil {
 			l.Used = map[string]int{}
 		}

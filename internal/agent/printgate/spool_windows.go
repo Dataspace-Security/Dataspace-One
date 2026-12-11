@@ -5,7 +5,6 @@ package printgate
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strconv"
 	"sync"
@@ -14,6 +13,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"github.com/dataspace-security/dssone/internal/agent/sysroot"
 )
 
 var (
@@ -114,7 +115,7 @@ func spoolDirectory() string {
 			return v
 		}
 	}
-	return filepath.Join(os.Getenv("SystemRoot"), `System32\spool\PRINTERS`)
+	return filepath.Join(sysroot.Path(), `System32\spool\PRINTERS`)
 }
 
 func openPrinter(name string) (windows.Handle, error) {

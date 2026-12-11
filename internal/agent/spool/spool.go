@@ -30,6 +30,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agent/privdir"
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
@@ -170,7 +171,7 @@ func Open(opt Options) (*Spool, error) {
 		opt.MaxBytes = DefaultMaxBytes
 	}
 	// 0700: the spool is readable by this service account and nobody else.
-	if err := os.MkdirAll(opt.Dir, 0o700); err != nil {
+	if err := privdir.Ensure(opt.Dir); err != nil {
 		return nil, fmt.Errorf("spool: create directory: %w", err)
 	}
 

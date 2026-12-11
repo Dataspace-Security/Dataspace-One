@@ -30,6 +30,28 @@ func (a *Agent) appChannels() map[string]bool {
 	return out
 }
 
+// maxSampledHandlers bounds the observations from the sampled app-channel
+// sensor (Windows, macOS) being decided at once.
+const maxSampledHandlers = 8
+
+// boundedEmit runs handle for each observation on its own goroutine, at most
+// limit at a time; an observation arriving while all are busy is dropped and
+// counted by onDrop rather than starting an unbounded number of goroutines.
+func boundedEmit(limit int, handle func(collector.Observation), onDrop func()) func(collector.Observation) {
+	sem := make(chan struct{}, limit)
+	return func(obs collector.Observation) {
+		select {
+		case sem <- struct{}{}:
+			go func() {
+				defer func() { <-sem }()
+				handle(obs)
+			}()
+		default:
+			onDrop()
+		}
+	}
+}
+
 // appGateRetry is how long after a failed start the gate is tried again.
 var appGateRetry = 10 * time.Minute
 
@@ -55,6 +77,12 @@ func (a *Agent) appChannelsLoop(ctx context.Context) {
 		running := stop != nil
 		select {
 		case <-done:
+			// The gate ended on its own: release its context before a
+			// restart overwrites the cancel func.
+			if stop != nil {
+				stop()
+				stop = nil
+			}
 			running = false
 		default:
 		}
@@ -107,6 +135,9 @@ func (a *Agent) screenCaptureLoop(ctx context.Context) {
 		running := stop != nil
 		select {
 		case <-done:
+			if stop != nil {
+				stop()
+			}
 			running, stop = false, nil
 		default:
 		}

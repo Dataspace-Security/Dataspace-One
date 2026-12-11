@@ -29,7 +29,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
@@ -203,7 +202,7 @@ type Inputs struct {
 	// Open reads the executable's content (the fanotify event's own
 	// descriptor on Linux).
 	Open func() (io.ReadSeeker, int64, error)
-	// Hashes caches hashes by path, size and modification time.
+	// Hashes caches hashes by file identity (see FileKey).
 	Hashes *HashCache
 	// Identify looks up the signer or owning package.
 	Identify func(string) Identity
@@ -362,42 +361,42 @@ func Wildcard(pattern, s string) bool {
 	return true
 }
 
-// HashCache remembers executables' hashes by path, size and modification
-// time, so a program started a thousand times is read once.
+// HashCache remembers executables' hashes by file identity (FileKey: the
+// device, inode and change time of the file actually read), so a program
+// started a thousand times is read once, and a file rewritten in place --
+// even with its old size and mtime put back -- is read again.
 type HashCache struct {
 	mu sync.Mutex
-	m  map[string]cached
-}
-
-type cached struct {
-	size  int64
-	mtime time.Time
-	sum   string
+	m  map[FileKey]string
 }
 
 const maxCache = 4096
 
-// Sum hashes through open, or answers from the cache when the file at exe
-// has the same size and modification time.
-func (c *HashCache) Sum(exe string, open func() (io.ReadSeeker, int64, error)) (string, int64, bool) {
-	fi, statErr := os.Stat(exe)
-	if c != nil && statErr == nil {
-		c.mu.Lock()
-		e, ok := c.m[exe]
-		c.mu.Unlock()
-		if ok && e.size == fi.Size() && e.mtime.Equal(fi.ModTime()) {
-			return e.sum, e.size, true
-		}
-	}
+// Sum hashes what open reads, or answers from the cache when the file open
+// returned is one already hashed. A hash is cached only when the file's key
+// is the same after reading it as before.
+func (c *HashCache) Sum(_ string, open func() (io.ReadSeeker, int64, error)) (string, int64, bool) {
 	if open == nil {
 		return "", 0, false
 	}
 	r, size, err := open()
-	if err != nil || size > MaxHashBytes {
+	if err != nil {
 		return "", size, false
 	}
-	if c, ok := r.(io.Closer); ok {
-		defer c.Close()
+	if cl, ok := r.(io.Closer); ok {
+		defer cl.Close()
+	}
+	key, keyed := readerKey(r)
+	if c != nil && keyed {
+		c.mu.Lock()
+		sum, ok := c.m[key]
+		c.mu.Unlock()
+		if ok {
+			return sum, key.Size, true
+		}
+	}
+	if size > MaxHashBytes {
+		return "", size, false
 	}
 	if _, err := r.Seek(0, io.SeekStart); err != nil {
 		return "", size, false
@@ -407,13 +406,15 @@ func (c *HashCache) Sum(exe string, open func() (io.ReadSeeker, int64, error)) (
 		return "", size, false
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
-	if c != nil && statErr == nil {
-		c.mu.Lock()
-		if c.m == nil || len(c.m) >= maxCache {
-			c.m = map[string]cached{}
+	if c != nil && keyed {
+		if after, ok := readerKey(r); ok && after == key {
+			c.mu.Lock()
+			if c.m == nil || len(c.m) >= maxCache {
+				c.m = map[FileKey]string{}
+			}
+			c.m[key] = sum
+			c.mu.Unlock()
 		}
-		c.m[exe] = cached{size: fi.Size(), mtime: fi.ModTime(), sum: sum}
-		c.mu.Unlock()
 	}
 	return sum, size, true
 }

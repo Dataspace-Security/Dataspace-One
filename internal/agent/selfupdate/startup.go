@@ -33,6 +33,7 @@ func OnStart(dataDir, exe, running string, renameAside bool, now time.Time, log 
 	if log == nil {
 		log = slog.Default()
 	}
+	removeStaleStaged(exe, log)
 	st, err := LoadState(dataDir)
 	if err != nil {
 		if IsCorruptState(err) {
@@ -149,4 +150,26 @@ func packageStart(dataDir, running string, st State, now time.Time, log *slog.Lo
 			"earlier binary here to put back: roll the update back from the console", st.Target, st.Starts, st.Package)}
 	log.Error("agent package update did not stay up", "version", st.Target)
 	return SaveState(dataDir, st)
+}
+
+// removeStaleStaged deletes a staged binary left beside exe by an update
+// that died between staging and the swap. No update is under way while the
+// agent starts, so anything at the staged name is left over.
+func removeStaleStaged(exe string, log *slog.Logger) {
+	if exe == "" {
+		return
+	}
+	staged := Paths{Exe: exe}.Staged()
+	if staged == exe {
+		return
+	}
+	fi, err := os.Lstat(staged)
+	if err != nil || !fi.Mode().IsRegular() {
+		return
+	}
+	if err := os.Remove(staged); err != nil {
+		log.Warn("could not remove a staged agent binary left by an earlier update", "path", staged, "err", err)
+		return
+	}
+	log.Info("removed a staged agent binary left by an earlier update", "path", staged)
 }

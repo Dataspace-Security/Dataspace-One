@@ -12,6 +12,7 @@ import (
 
 	"golang.org/x/sys/windows/registry"
 
+	"github.com/dataspace-security/dssone/internal/agent/sysroot"
 	"github.com/dataspace-security/dssone/internal/protocol"
 )
 
@@ -21,7 +22,7 @@ import (
 func powershell(ctx context.Context, script string, env ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	ps := filepath.Join(os.Getenv("SystemRoot"), `System32\WindowsPowerShell\v1.0\powershell.exe`)
+	ps := filepath.Join(sysroot.Path(), `System32\WindowsPowerShell\v1.0\powershell.exe`)
 	cmd := exec.CommandContext(ctx, ps, "-NoProfile", "-NonInteractive", "-Command", script) // #nosec G204 -- fixed scripts; paths in the environment
 	cmd.Env = append(os.Environ(), env...)
 	out, err := cmd.CombinedOutput()
@@ -117,7 +118,7 @@ func syncNative(ctx context.Context, n *NativeManager, s *protocol.AppControlSet
 			st.State, st.Detail = "error", clip(out)
 			return n.set(st)
 		}
-		citool := filepath.Join(os.Getenv("SystemRoot"), `System32\CiTool.exe`)
+		citool := filepath.Join(sysroot.Path(), `System32\CiTool.exe`)
 		if _, err := os.Stat(citool); err == nil {
 			out, err := exec.CommandContext(ctx, citool, "--update-policy", bin, "-json").CombinedOutput() // #nosec G204 -- the policy file this agent wrote
 			if err != nil {
@@ -128,7 +129,7 @@ func syncNative(ctx context.Context, n *NativeManager, s *protocol.AppControlSet
 		} else {
 			// Before Windows 11 22H2 there is no CiTool: a policy in the
 			// Active folder takes effect at the next restart.
-			dst := filepath.Join(os.Getenv("SystemRoot"), `System32\CodeIntegrity\CiPolicies\Active`, WDACPolicyID+".cip")
+			dst := filepath.Join(sysroot.Path(), `System32\CodeIntegrity\CiPolicies\Active`, WDACPolicyID+".cip")
 			b, err := os.ReadFile(bin)
 			if err == nil {
 				err = os.WriteFile(dst, b, 0o644)
@@ -163,10 +164,10 @@ func removeNative(ctx context.Context, kind, dir string) {
 			_, _ = powershell(ctx, `Set-AppLockerPolicy -XmlPolicy $env:DSS_XML`, "DSS_XML="+p)
 		}
 	case NativeWDAC:
-		citool := filepath.Join(os.Getenv("SystemRoot"), `System32\CiTool.exe`)
+		citool := filepath.Join(sysroot.Path(), `System32\CiTool.exe`)
 		if _, err := os.Stat(citool); err == nil {
 			_ = exec.CommandContext(ctx, citool, "--remove-policy", WDACPolicyID, "-json").Run() // #nosec G204 -- fixed id
 		}
-		_ = os.Remove(filepath.Join(os.Getenv("SystemRoot"), `System32\CodeIntegrity\CiPolicies\Active`, WDACPolicyID+".cip"))
+		_ = os.Remove(filepath.Join(sysroot.Path(), `System32\CodeIntegrity\CiPolicies\Active`, WDACPolicyID+".cip"))
 	}
 }

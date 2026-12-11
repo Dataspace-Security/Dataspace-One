@@ -66,7 +66,11 @@ const observationBuffer = 1024
 // Agent is a running endpoint agent.
 type Agent struct {
 	cfg config.Config
-	id  config.Identity
+	// actions tracks quarantine and encryption work started off the
+	// decision path (goAction), so shutdown waits for their events to be
+	// spooled before closing the spool.
+	actions sync.WaitGroup
+	id      config.Identity
 	// relaySrv is the patch relay while this device is one (relay_glue.go).
 	relaySrv relaySrvPtr
 	// identityCopied: see Options.IdentityCopied.
@@ -733,6 +737,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	// rather than being lost.
 	wg.Wait()
 	a.drain(observations)
+	a.waitActions(actionDrainTimeout)
 
 	err := a.spool.Close()
 	if a.restarting.Load() {
@@ -800,11 +805,11 @@ func (a *Agent) handle(obs collector.Observation) {
 	// this an idle laptop still ships tens of thousands of events a day saying
 	// nothing happened, and the 100 MB/day uplink budget is gone.
 	if a.shouldQuarantine(result) {
-		go a.quarantineAndRecord(result, "collector")
+		a.goAction(func() { a.quarantineAndRecord(result, "collector") })
 		return
 	}
 	if a.shouldEncrypt(result) {
-		go a.encryptAndRecord(result, "collector")
+		a.goAction(func() { a.encryptAndRecord(result, "collector") })
 		return
 	}
 	if !worthReporting(result) {
@@ -880,17 +885,63 @@ func (a *Agent) drain(in <-chan collector.Observation) {
 // desktop (PRD 32): the queue lives on a disk the next logout discards.
 const NonPersistentUpload = 5 * time.Second
 
+// actionDrainTimeout bounds how long shutdown waits for quarantine and
+// encryption already under way to spool their events.
+const actionDrainTimeout = 10 * time.Second
+
+// goAction runs f (a quarantine or encryption and its event) off the
+// decision path, tracked so shutdown can wait for it.
+func (a *Agent) goAction(f func()) {
+	a.actions.Add(1)
+	go func() {
+		defer a.actions.Done()
+		f()
+	}()
+}
+
+// waitActions waits up to d for goAction work to finish; reports false
+// (and logs) when some was still running.
+func (a *Agent) waitActions(d time.Duration) bool {
+	done := make(chan struct{})
+	go func() {
+		a.actions.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(d):
+		a.log.Warn("quarantine or encryption still running at shutdown; its event may be lost", "waited", d)
+		return false
+	}
+}
+
 // finalFlush uploads what is queued, for a few seconds, as the agent stops.
 func (a *Agent) finalFlush() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	for ctx.Err() == nil {
 		sent, _, err := a.uploadBatch(ctx)
-		if err != nil || sent == 0 {
+		if err != nil {
+			// A transient failure (the network coming back up, a 5xx) is
+			// retried within the same budget; a rejected credential is not.
+			if errors.Is(err, client.ErrUnauthorized) {
+				return
+			}
+			select {
+			case <-ctx.Done():
+			case <-time.After(finalFlushRetry):
+			}
+			continue
+		}
+		if sent == 0 {
 			return
 		}
 	}
 }
+
+// finalFlushRetry is the pause between attempts of the final flush.
+const finalFlushRetry = 500 * time.Millisecond
 
 func (a *Agent) uploadLoop(ctx context.Context) {
 	backoff := newBackoff()

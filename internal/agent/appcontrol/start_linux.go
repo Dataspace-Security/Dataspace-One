@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -103,7 +104,7 @@ func Start(ctx context.Context, opt Options, log *slog.Logger) error {
 			}
 			if evFD >= 0 {
 				if mask&unix.FAN_OPEN_EXEC_PERM == 0 || pid == opt.OwnPID {
-					respond(fd, evFD, true)
+					respond(log, fd, evFD, true)
 					unix.Close(int(evFD))
 				} else {
 					// Each start is decided on its own goroutine: a
@@ -116,11 +117,11 @@ func Start(ctx context.Context, opt Options, log *slog.Logger) error {
 					case inflight <- struct{}{}:
 						go func(evFD, pid int32) {
 							defer func() { <-inflight }()
-							respond(fd, evFD, decide(opt, cache, helpers, evFD, pid))
+							respond(log, fd, evFD, decide(log, opt, cache, helpers, evFD, pid))
 							unix.Close(int(evFD))
 						}(evFD, pid)
 					default:
-						respond(fd, evFD, true)
+						respond(log, fd, evFD, true)
 						unix.Close(int(evFD))
 					}
 				}
@@ -171,9 +172,15 @@ func parentPID(pid int32) int32 {
 	return -1
 }
 
-func decide(opt Options, cache *HashCache, helpers map[string]bool, evFD, pid int32) (allow bool) {
+// GatePanics counts exec decisions that panicked and were let through (the
+// gate fails open: the kernel is waiting on the answer).
+var GatePanics atomic.Uint64
+
+func decide(log *slog.Logger, opt Options, cache *HashCache, helpers map[string]bool, evFD, pid int32) (allow bool) {
 	defer func() {
-		if recover() != nil {
+		if v := recover(); v != nil {
+			GatePanics.Add(1)
+			log.Error("app control exec decision panicked; permitting", "panic", v, "pid", pid)
 			allow = true
 		}
 	}()
@@ -193,7 +200,7 @@ func decide(opt Options, cache *HashCache, helpers map[string]bool, evFD, pid in
 		if err := unix.Fstat(int(evFD), &st); err != nil {
 			return nil, 0, err
 		}
-		return io.NewSectionReader(fdReader(evFD), 0, st.Size), st.Size, nil
+		return eventFile{io.NewSectionReader(fdReader(evFD), 0, st.Size), evFD}, st.Size, nil
 	}
 	h, hit, blocked := m.Decide(exe, Inputs{Open: open, Hashes: cache, Identify: opt.Identify, Authorized: opt.Authorized})
 	if !hit {
@@ -204,6 +211,15 @@ func decide(opt Options, cache *HashCache, helpers map[string]bool, evFD, pid in
 	}
 	return !blocked
 }
+
+// eventFile reads the fanotify event's descriptor and keys the cache by
+// that descriptor's fstat, never by a second lookup of the path.
+type eventFile struct {
+	*io.SectionReader
+	fd int32
+}
+
+func (e eventFile) FileKey() (FileKey, bool) { return fdKey(int(e.fd)) }
 
 // fdReader reads at offsets without moving the shared file position.
 type fdReader int32
@@ -216,7 +232,16 @@ func (f fdReader) ReadAt(p []byte, off int64) (int, error) {
 	return n, err
 }
 
-func respond(group int, evFD int32, allow bool) {
+// RespondFailures counts answers the kernel did not take. The process
+// waiting on such an event stays blocked until the group closes.
+var RespondFailures atomic.Uint64
+
+// respondLogEvery bounds how often a failed answer is logged.
+const respondLogEvery = time.Minute
+
+var lastRespondLog atomic.Int64 // unix nanoseconds
+
+func respond(log *slog.Logger, group int, evFD int32, allow bool) {
 	v := uint32(fanDeny)
 	if allow {
 		v = fanAllow
@@ -224,7 +249,14 @@ func respond(group int, evFD int32, allow bool) {
 	var b [8]byte
 	binary.NativeEndian.PutUint32(b[0:4], uint32(evFD))
 	binary.NativeEndian.PutUint32(b[4:8], v)
-	_, _ = unix.Write(group, b[:])
+	if _, err := unix.Write(group, b[:]); err != nil {
+		n := RespondFailures.Add(1)
+		now := time.Now().UnixNano()
+		last := lastRespondLog.Load()
+		if now-last >= int64(respondLogEvery) && lastRespondLog.CompareAndSwap(last, now) {
+			log.Warn("app control could not answer an exec permission event", "err", err, "failures", n)
+		}
+	}
 }
 
 // mounts lists mount points of real filesystems from /proc/self/mountinfo.
