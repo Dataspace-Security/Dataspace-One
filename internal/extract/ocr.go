@@ -156,6 +156,11 @@ func (o *OCR) Image(ctx context.Context, data []byte, ext string) (string, error
 		return "", ErrOCRBusy
 	}
 
+	if pre, ok := PreprocessImage(data); ok {
+		data = pre
+		ext = ".png"
+	}
+
 	dir, err := os.MkdirTemp("", "dssone-ocr-")
 	if err != nil {
 		return "", err
