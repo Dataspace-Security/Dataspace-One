@@ -42,6 +42,7 @@ var plainNames = map[string]string{
 	"db_connection_string":  "Database password in a connection string",
 	"macros_present":        "Office document with macros",
 	"encrypted_file":        "Password-protected file",
+	"phi_relationship":      "Patient health cluster (PHI)",
 }
 
 // PlainName is the name a person reads for a detector id. A tenant's own

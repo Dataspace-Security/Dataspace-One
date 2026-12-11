@@ -805,6 +805,7 @@ const VERDICT_OUTCOMES: Record<string, [string, string]> = {
   justify: ["Asked a reason", "Would ask a reason"],
   approve: ["Asked for approval", "Would ask for approval"],
   encrypt: ["Encrypted", "Would encrypt"],
+  pending: ["Held (pending)", "Would hold (pending)"],
   allow: ["Allowed", "Allowed"],
   log: ["Logged", "Logged"],
 };

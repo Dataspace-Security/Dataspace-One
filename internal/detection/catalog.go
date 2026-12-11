@@ -109,8 +109,9 @@ var catalogue = map[string]Info{
 	"us_dea": {Description: "US DEA registration numbers",
 		Validation: "Registrant letters and check digit; needs a DEA label nearby",
 		Region:     "United States", Passed: "Check digit passed and labelled nearby", Failed: "Failed the DEA check digit, not counted"},
-	"macros_present": {Description: "Word, Excel or PowerPoint files that carry a VBA macro project", Validation: "The file contains a vbaProject.bin part", Region: "Global", Passed: "Macro project found"},
-	"encrypted_file": {Description: "Password-protected ZIP, Office and PDF files", Validation: "The file's own encryption marker", Region: "Global", Passed: "Encrypted file"},
+	"macros_present":   {Description: "Word, Excel or PowerPoint files that carry a VBA macro project", Validation: "The file contains a vbaProject.bin part", Region: "Global", Passed: "Macro project found"},
+	"encrypted_file":   {Description: "Password-protected ZIP, Office and PDF files", Validation: "The file's own encryption marker", Region: "Global", Passed: "Encrypted file"},
+	"phi_relationship": {Description: "Correlated patient health records (MRN/patient ID alongside diagnosis or clinician markers)", Validation: "Deterministic proximity clustering across at least two PHI entity classes", Region: "Global", Passed: "Multiple PHI classes found in proximity"},
 }
 
 // examples are synthetic values each masked by its detector's own

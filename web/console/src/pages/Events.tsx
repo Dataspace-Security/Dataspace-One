@@ -280,11 +280,13 @@ const VERDICT_WORDS: Record<string, string> = {
   justify: "Asked a reason",
   approve: "Asked for approval",
   encrypt: "Encrypted",
+  pending: "Held pending inspection",
   allow: "Allowed",
   log: "Logged",
 };
 const VERDICT_SHORT: Record<string, string> = {
   block: "Block",
+  pending: "Pending",
   justify: "Reason",
   approve: "Approval",
 };
@@ -1028,6 +1030,7 @@ function outcome(
     block: "danger",
     quarantine: "danger",
     warn: "warning",
+    pending: "warning",
     justify: "info",
     approve: "info",
   };
