@@ -114,13 +114,13 @@ func rescanSince(ctx context.Context, root string, since time.Time, emit func(pa
 			return fs.SkipAll
 		}
 		if d.IsDir() {
-			if path != root && (isNoise(path+string(filepath.Separator)) ||
+			if path != root && (isNoise(inRoot(root, path)+string(filepath.Separator)) ||
 				strings.Count(strings.TrimPrefix(path, root), string(filepath.Separator)) > rescanMaxDepth) {
 				return fs.SkipDir
 			}
 			return nil
 		}
-		if isNoise(path) || d.Type()&fs.ModeSymlink != 0 {
+		if isNoise(inRoot(root, path)) || d.Type()&fs.ModeSymlink != 0 {
 			return nil
 		}
 		info, err := d.Info()
@@ -132,4 +132,16 @@ func rescanSince(ctx context.Context, root string, since time.Time, emit func(pa
 		}
 		return nil
 	})
+}
+
+// inRoot is path as seen from the watched root, with a leading separator, so
+// the noise rules judge only what is below the root. A root the person chose
+// that itself sits under a noise directory (a Windows temp folder, a test's
+// t.TempDir) would otherwise have every file in it skipped.
+func inRoot(root, path string) string {
+	rel := strings.TrimPrefix(path, root)
+	if rel == "" || (rel[0] != filepath.Separator && rel[0] != '/') {
+		rel = string(filepath.Separator) + rel
+	}
+	return rel
 }
