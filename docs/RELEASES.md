@@ -35,6 +35,37 @@ headers meanwhile; `GET /api/v1/deprecations` returns this list as JSON.
 
 ## 2026.12.3 — 2026-12-11
 
+### [feature] Console sign-ins last a day
+A console sign-in now lasts up to 24 hours instead of 8, and the default
+idle sign-out is 24 hours instead of 30 minutes. Workspaces still on the old
+30-minute default move to 24 hours; a workspace that chose its own idle
+timeout keeps it, and Settings → Sign-in now accepts anything from 5 minutes
+to 24 hours. Operator, support and break-glass sessions are unchanged.
+Link: /settings/sign-in | Open sign-in settings
+
+### [feature] Package-installed agents update in one click
+Update on the agent card, and the new Update now on a device's page, now
+reach agents installed from the .deb, .rpm, MSI or macOS .pkg as well. Such
+an agent downloads the release's package for its architecture, checks it
+against the signed release, and installs it with the system's own installer
+(apt/dpkg or dnf/yum/zypper/rpm from a transient systemd unit, msiexec, or
+installer) outside its service, so nobody has to run the package manager by
+hand for each release. The device shows downloading, installing, then
+updated; an install that fails says why, the old agent keeps running, and
+the version is not retried for 30 minutes. Agents released before this
+still need the new package installed once by hand.
+Link: /rollout | Open Rollout
+
+### [feature] Automatic agent updates
+A switch on the agent card starts each new agent release by itself: pilot
+ring first, then ring by ring on the usual soak and health checks, inside
+the promotion window, halting on failures. A halted or rolled-back version
+is never started again automatically. New workspaces have it on; existing
+workspaces keep starting updates by hand until someone turns it on. Each
+device can follow the workspace, update automatically always, or hold its
+version, and its page says which version it gets next and roughly when.
+Link: /rollout | Open Rollout
+
 ### [feature] The console asks when an update should start
 When an agent release the fleet has not been offered yet is waiting, or an
 approved security patch some live device still lacks (Patcher tenants), a

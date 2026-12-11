@@ -985,6 +985,9 @@ export function DeviceDetail({
                   canReveal={
                     session.role === "owner" || session.role === "admin"
                   }
+                  canUpdate={
+                    session.role === "owner" || session.role === "admin"
+                  }
                   canReadTamper={["owner", "admin", "auditor"].includes(
                     session.role,
                   )}

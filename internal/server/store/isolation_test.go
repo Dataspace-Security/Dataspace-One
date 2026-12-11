@@ -153,6 +153,8 @@ var tenantScopedTables = []string{
 	"infra_advisories", "infra_clusters", "infra_targets", "infra_config_backups", "infra_changes",
 	// The owner's vendor support access grant (0127).
 	"tenant_support_access",
+	// Automatic agent updates and one-device agent update offers (0634).
+	"tenant_agent_auto_update", "device_agent_update_offers",
 	// The per-workspace counts and audit mark of the mail add-in backfill (0131).
 	"mail_addin_backfill_audit",
 	// gaps-p3 (0160-0162): request settings, once-only notice claims and

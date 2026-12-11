@@ -111,6 +111,9 @@ func authzRoutes() []authzRoute {
 		{"rollout resume", "POST", "/api/v1/rollouts/" + uuid.NewString() + "/resume", adminUp},
 		{"rollout promote through every ring", "POST", "/api/v1/rollouts/" + uuid.NewString() + "/promote-all", adminUp},
 		{"agent update promote through every ring", "POST", "/api/v1/agent-update/" + uuid.NewString() + "/promote-all", adminUp},
+		{"automatic agent updates", "PUT", "/api/v1/agent-update/auto", adminUp},
+		{"device agent update now", "POST", "/api/v1/devices/" + uuid.NewString() + "/agent-update", adminUp},
+		{"device agent update mode", "PUT", "/api/v1/devices/" + uuid.NewString() + "/agent-update/mode", adminUp},
 		{"plan change", "POST", "/api/v1/billing/plan", []string{"owner"}},
 	}
 }

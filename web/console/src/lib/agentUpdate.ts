@@ -46,7 +46,8 @@ export interface AgentRingHealth {
   failed: number;
   silent: number;
   refused: number;
-  /** Installed from the deb or rpm: their package manager updates them. */
+  /** Agents from before package installs updated themselves, which report
+   *  "managed" and wait for their package manager; not counted either way. */
   managed?: number;
   crashed_devices: number;
   total_crashes: number;
@@ -120,7 +121,29 @@ export interface AgentUpdateStatus {
    *  rejoin, and are offered updates, when they next check in. An older
    *  server does not send it. */
   not_seen_devices?: number;
+  /** The workspace's "Automatic agent updates" setting. */
+  auto?: AgentAutoUpdate;
+  /** What automatic updates do next; absent when there is no release. */
+  auto_next?: AgentAutoNext;
 }
+
+export interface AgentAutoUpdate {
+  enabled: boolean;
+  updated_by?: string;
+  updated_at?: string;
+}
+
+export interface AgentAutoNext {
+  /** The newest release this workspace may start. */
+  version: string;
+  /** True when the next automatic pass starts it. */
+  starts: boolean;
+  reason?: string;
+  interval_seconds: number;
+}
+
+/** A device's own choice: follow the workspace, always automatic, hold. */
+export type DeviceUpdateMode = "follow" | "auto" | "hold";
 
 /** "2 devices not seen for 60 days are not counted in the rings; …", or
  *  undefined when none are left out. */
@@ -143,6 +166,23 @@ export interface DeviceAgentUpdate {
   last_seen_at?: string;
   /** The version the device's ring is offered, when one is. */
   offered?: string;
+  /** The device's own choice; an older server sends none (follow). */
+  mode?: DeviceUpdateMode;
+  /** A version offered to this device alone (Update now, or always automatic). */
+  direct_offer?: string;
+  /** The newest release the workspace may start. */
+  latest?: string;
+  /** The workspace's "Automatic agent updates" setting. */
+  auto_update?: boolean;
+  /** The update rolling now, to say when the device's ring is reached. */
+  active?: {
+    version: string;
+    ring: number;
+    ring_name: string;
+    ring_entered_at: string;
+    soak_seconds: number;
+    auto_promote: boolean;
+  };
 }
 
 const base = "/api/v1/agent-update";
@@ -180,6 +220,24 @@ export const agentUpdateApi = {
     request<DeviceAgentUpdate>(
       `/api/v1/devices/${encodeURIComponent(deviceId)}/agent-update`,
     ),
+  /** Update one device now: the newest release unless `version` is given.
+   *  It installs the way the agent was installed (its binary, or its
+   *  .deb/.rpm/.msi/.pkg). */
+  deviceNow: (deviceId: string, version = "") =>
+    request<{ version: string }>(
+      `/api/v1/devices/${encodeURIComponent(deviceId)}/agent-update`,
+      { method: "POST", body: JSON.stringify({ version }) },
+    ),
+  setDeviceMode: (deviceId: string, mode: DeviceUpdateMode) =>
+    request<{ mode: DeviceUpdateMode }>(
+      `/api/v1/devices/${encodeURIComponent(deviceId)}/agent-update/mode`,
+      { method: "PUT", body: JSON.stringify({ mode }) },
+    ),
+  setAuto: (enabled: boolean) =>
+    request<AgentAutoUpdate>(`${base}/auto`, {
+      method: "PUT",
+      body: JSON.stringify({ enabled }),
+    }),
 };
 
 /* --- Speeds ------------------------------------------------------------------ */
@@ -351,8 +409,9 @@ export function agentRingRows(s: AgentUpdateStatus): AgentRingRow[] {
   });
 }
 
-/** How many devices report "managed" for a version: updated by their
- *  package manager, and not counted for or against the update. */
+/** How many devices report "managed" for a version: agents from before
+ *  package installs updated themselves, and not counted for or against the
+ *  update. Once such a device runs this version it updates in one click. */
 export function managedFor(s: AgentUpdateStatus, version: string): number {
   return s.states
     .filter((x) => x.state === "managed" && x.target === version)
@@ -363,12 +422,13 @@ export function managedFor(s: AgentUpdateStatus, version: string): number {
 
 const STATE_LABEL: Record<string, string> = {
   downloading: "downloading",
+  installing: "installing",
   restarting: "restarting into it",
   confirming: "confirming it stays up",
   updated: "updated",
   failed: "update failed",
   refused: "does not update itself",
-  managed: "updated by package manager",
+  managed: "waiting for its package manager (older agent)",
 };
 
 /** A device's reported update state, as a person reads it. */
@@ -386,6 +446,7 @@ export function updateStateTone(
     case "failed":
       return "critical";
     case "downloading":
+    case "installing":
     case "restarting":
     case "confirming":
       return "info";
@@ -401,18 +462,94 @@ export function deviceUpdateLine(d: DeviceAgentUpdate): string {
   const running = d.agent_version
     ? `Running ${d.agent_version}`
     : "No version reported yet";
-  if (!d.offered)
+  const direct =
+    d.direct_offer && d.direct_offer !== d.agent_version
+      ? d.direct_offer
+      : undefined;
+  const offered = direct ?? d.offered;
+  if (!offered)
     return `${running}. No agent update has reached the ${d.ring_name} ring.`;
-  if (d.offered === d.agent_version) {
-    return d.state === "managed"
-      ? `${running}, the version its ring is offered, updated by package manager.`
-      : `${running}, the version its ring is offered.`;
-  }
-  const about =
-    d.target && d.target !== d.offered ? ` (about ${d.target})` : "";
+  if (offered === d.agent_version)
+    return `${running}, the version its ring is offered.`;
+  const who = direct ? "It is offered" : "Its ring is offered";
+  const about = d.target && d.target !== offered ? ` (about ${d.target})` : "";
   if (d.state === "managed")
-    return `${running}. Its ring is offered ${d.offered}; this install is updated by package manager, so it takes it from your package repository.`;
-  return `${running}. Its ring is offered ${d.offered}: ${updateStateLabel(d.state)}${about}.`;
+    return `${running}. ${who} ${offered}; this agent is older than one-click package updates, so install ${offered} on it once with its package manager, and it updates itself from then on.`;
+  return `${running}. ${who} ${offered}: ${updateStateLabel(d.state)}${about}.`;
+}
+
+/** Whole hours and minutes, for "in about …". */
+function aboutWords(ms: number): string {
+  const min = Math.max(1, Math.round(ms / 60_000));
+  if (min < 60) return `${min} minute${min === 1 ? "" : "s"}`;
+  const h = Math.round(min / 60);
+  return `${h} hour${h === 1 ? "" : "s"}`;
+}
+
+const RING_NAMES = ["pilot", "canary", "early", "broad", "general"];
+
+/**
+ * Which version the device gets next, and when, in one sentence: from its
+ * own mode, the workspace's setting, the update rolling now and its soak.
+ * The estimate assumes every ring passes its soak and health check; a halt
+ * or a cautious update waits for a person.
+ */
+export function deviceNextUpdate(
+  d: DeviceAgentUpdate,
+  now: number = Date.now(),
+): string {
+  const running = d.agent_version;
+  const mode = d.mode ?? "follow";
+  const pending =
+    d.direct_offer && d.direct_offer !== running
+      ? d.direct_offer
+      : d.offered && d.offered !== running
+        ? d.offered
+        : undefined;
+  if (pending)
+    return `Gets ${pending} at its next check-in (about a minute while it is online).`;
+  if (mode === "hold")
+    return d.latest && d.latest !== running
+      ? `Held at ${running || "its version"}: it is offered nothing until you choose Update now (${d.latest} is available).`
+      : `Held at ${running || "its version"}: it is offered nothing until you choose Update now.`;
+  const a = d.active;
+  if (a && a.version !== running) {
+    if (mode === "auto")
+      return `Gets ${a.version} at its next check-in: this device is always automatic.`;
+    if (a.ring >= d.ring) return `Gets ${a.version} at its next check-in.`;
+    if (!a.auto_promote)
+      return `Gets ${a.version} when someone widens the update to the ${d.ring_name} ring (it is a cautious update, now in the ${a.ring_name} ring).`;
+    const rings = d.ring - a.ring;
+    const soak = a.soak_seconds * 1000;
+    const left =
+      Math.max(0, new Date(a.ring_entered_at).getTime() + soak - now) +
+      (rings - 1) * soak;
+    return `Gets ${a.version} when the update reaches the ${d.ring_name} ring: in about ${aboutWords(left)} if each of the ${rings} ring${rings === 1 ? "" : "s"} ahead passes its soak and health check (now in the ${RING_NAMES[a.ring] ?? a.ring_name} ring).`;
+  }
+  if (d.latest && running && d.latest !== running) {
+    if (mode === "auto")
+      return `Gets ${d.latest} within a few minutes: this device is always automatic.`;
+    if (d.auto_update)
+      return `Gets ${d.latest} automatically: the update starts in the pilot ring within a few minutes and reaches the ${d.ring_name} ring as each ring passes its soak.`;
+    return `${d.latest} is available. Automatic agent updates are off, so it gets it when someone starts the update, or now with Update now.`;
+  }
+  return running
+    ? `Up to date: ${running} is the newest release.`
+    : "No version reported yet.";
+}
+
+/** The fleet page's line about automatic agent updates. */
+export function autoUpdateLine(s: AgentUpdateStatus): string {
+  const on = s.auto?.enabled ?? false;
+  const n = s.auto_next;
+  if (!on)
+    return n && n.version !== s.general_version
+      ? `Automatic agent updates are off. ${n.version} is available; start it with Update, or turn automatic updates on.`
+      : "Automatic agent updates are off: new versions wait for someone to start them.";
+  if (!n) return "Automatic agent updates are on. No release is waiting.";
+  if (n.starts)
+    return `Automatic agent updates are on: ${n.version} starts in the pilot ring within ${Math.round(n.interval_seconds / 60)} minutes, then widens ring by ring as each passes its soak and health check.`;
+  return `Automatic agent updates are on. ${n.reason ? n.reason.charAt(0).toUpperCase() + n.reason.slice(1) : "Nothing to start"}.`;
 }
 
 /** The active update's state line, in the same voice as a bundle rollout's. */

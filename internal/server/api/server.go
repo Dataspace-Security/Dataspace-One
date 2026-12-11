@@ -1154,6 +1154,9 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/agent-update/{id}/halt", s.authenticated(s.handleHaltAgentUpdate))
 	s.mux.Handle("POST /api/v1/agent-update/{id}/rollback", s.authenticated(s.handleRollbackAgentUpdate))
 	s.mux.Handle("GET /api/v1/devices/{id}/agent-update", s.authenticated(s.handleDeviceAgentUpdate))
+	s.mux.Handle("POST /api/v1/devices/{id}/agent-update", s.authenticated(s.handleDeviceAgentUpdateNow))
+	s.mux.Handle("PUT /api/v1/devices/{id}/agent-update/mode", s.authenticated(s.handleSetDeviceAgentUpdateMode))
+	s.mux.Handle("PUT /api/v1/agent-update/auto", s.authenticated(s.handleSetAgentAutoUpdate))
 	s.mux.Handle("GET /api/v1/enforcement", s.authenticated(s.handleGetEnforcement))
 	s.mux.Handle("PUT /api/v1/enforcement", s.authenticated(s.handleSetEnforcement))
 

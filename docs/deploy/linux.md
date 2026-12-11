@@ -215,18 +215,42 @@ registers and starts `dssone-agent`. The device keeps its identity and is
 not enrolled again. Check with `systemctl status dssone-agent` and
 `dssone-agent status`.
 
-**Self-update leaves the package install to the package manager.** The
-control plane's ring-by-ring agent update
-([README.md](README.md#upgrades-self-update-through-the-rollout-rings)) swaps
-a new binary in beside the running one. The deb and rpm put the agent in
-`/usr/bin`, which the packaged unit's `ProtectSystem=strict` makes read-only
-to it, and which the package manager owns. So an agent installed from a
-package (its binary is under `/usr/bin` or `/usr/sbin`, or listed by dpkg for
-`dssone-agent`) does not try: it reports the offer as *updated by package
-manager*, and the control plane leaves those devices out of the update's
-health check, so a mixed fleet's update is not halted by them. They count as
-on the new version once your repository carries it and they upgrade. Upgrade
-Linux machines with packages.
+**A package install updates itself in one click.** When an update reaches
+the device (Update on the console's agent card, Update now on the device
+page, or automatic agent updates), an agent installed from the deb or rpm
+does not touch `/usr/bin` itself (the packaged unit's `ProtectSystem=strict`
+keeps it read-only, and dpkg or rpm owns the file). It downloads the
+release's .deb or .rpm for its architecture into `/var/lib/dssone/update`,
+checks it against the SHA-256 in the Ed25519-signed update descriptor, and
+starts the package manager as a transient systemd unit outside its own
+service and sandbox:
+
+```sh
+systemd-run --unit=dssone-agent-upgrade-<version> --collect --no-block --quiet \
+  --property=Type=oneshot --property=TimeoutStartSec=30min \
+  --setenv=DEBIAN_FRONTEND=noninteractive -- \
+  /usr/bin/sh -c '<runs the installer, writes install.log and install-result>' sh \
+  /var/lib/dssone/update/install.log /var/lib/dssone/update/install-result \
+  /usr/bin/apt-get install -y --allow-downgrades -o Dpkg::Options::=--force-confdef \
+    -o Dpkg::Options::=--force-confold -o DPkg::Lock::Timeout=300 \
+    /var/lib/dssone/update/dssone-agent_<version>-1_amd64.deb
+```
+
+(`dpkg -i` where there is no apt-get; `dnf`, `yum`, `zypper` or `rpm -U` for
+the rpm.) The package's post-install restarts the service onto the new
+binary, exactly as a manual `apt install ./dssone-agent_….deb` does, and the
+new agent confirms itself. Watch it with `systemctl status
+'dssone-agent-upgrade-*'` and `cat /var/lib/dssone/update/install.log`. If
+the install fails (a held dpkg lock past five minutes, a broken dependency),
+the old agent keeps running, reports *failed* with the installer's status
+and the end of its log, and waits 30 minutes before trying that version
+again. The unit needs no change for this: systemd-run reaches systemd over
+its socket in `/run/systemd`, which `ProtectSystem=strict` leaves reachable.
+
+Agents released before this report the offer as *managed* ("waiting for its
+package manager (older agent)") and are left out of the update's health
+check. Install the new package on them once by hand (or `apt upgrade` /
+`dnf upgrade` from your repository); after that they update in one click.
 
 **An agent installed by hand updates itself.** `dssone-agent install` run from
 anywhere else (`/usr/local/bin`, `/opt/dssone`) writes a unit that also lists

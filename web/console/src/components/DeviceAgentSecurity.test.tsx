@@ -26,7 +26,14 @@ vi.mock("../lib/agentUpdate", async () => {
     await vi.importActual<typeof import("../lib/agentUpdate")>(
       "../lib/agentUpdate",
     );
-  return { ...actual, agentUpdateApi: { device: vi.fn() } };
+  return {
+    ...actual,
+    agentUpdateApi: {
+      device: vi.fn(),
+      deviceNow: vi.fn(),
+      setDeviceMode: vi.fn(),
+    },
+  };
 });
 
 import { agentSecurityApi } from "../lib/agentSecurity";
@@ -55,7 +62,7 @@ afterEach(() => {
 });
 
 describe("the device's agent and tamper protection", () => {
-  it("shows the version, an install its package manager updates, and the protection", async () => {
+  it("shows the version, an older package agent waiting on its package manager, and the protection", async () => {
     upd.device.mockResolvedValue({
       agent_version: "1.1.0",
       ring: 0,
@@ -67,13 +74,76 @@ describe("the device's agent and tamper protection", () => {
     sec.deviceTamper.mockResolvedValue(tamper);
     render(<DeviceAgentSecurity deviceId="d-1" os="linux" />);
 
-    expect(await screen.findByText("updated by package manager")).toBeTruthy();
     expect(
-      screen.getByText(/takes it from your package repository/),
+      await screen.findByText("waiting for its package manager (older agent)"),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(/install 1.2.0 on it once with its package manager/),
     ).toBeTruthy();
     expect(await screen.findByText("Protected")).toBeTruthy();
     // Without the kill-switch permission there is no code to show.
     expect(screen.queryByText("Show uninstall code")).toBeNull();
+    // Nor, without the rollout permission, any update control.
+    expect(screen.queryByText(/^Update to/)).toBeNull();
+  });
+
+  it("updates a package-installed device in one click and shows its progress", async () => {
+    upd.device.mockResolvedValue({
+      agent_version: "0.2.12",
+      ring: 4,
+      ring_name: "general",
+      mode: "follow",
+      latest: "0.2.13",
+      auto_update: false,
+    });
+    upd.deviceNow.mockResolvedValue({ version: "0.2.13" });
+    sec.deviceTamper.mockResolvedValue(tamper);
+    render(<DeviceAgentSecurity deviceId="d-1" os="linux" canUpdate />);
+
+    expect(
+      await screen.findByText(
+        /0.2.13 is available. Automatic agent updates are off/,
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/package repository/)).toBeNull();
+    upd.device.mockResolvedValue({
+      agent_version: "0.2.12",
+      ring: 4,
+      ring_name: "general",
+      mode: "follow",
+      latest: "0.2.13",
+      direct_offer: "0.2.13",
+      state: "installing",
+      target: "0.2.13",
+    });
+    fireEvent.click(screen.getByText("Update to 0.2.13"));
+    await waitFor(() => expect(upd.deviceNow).toHaveBeenCalledWith("d-1"));
+    expect(await screen.findByText(/^Updating to 0.2.13/)).toBeTruthy();
+    expect(await screen.findByText("installing")).toBeTruthy();
+    expect(screen.getByText(/It is offered 0.2.13: installing/)).toBeTruthy();
+    // Offered already: no second Update button.
+    expect(screen.queryByText("Update to 0.2.13")).toBeNull();
+  });
+
+  it("sets the device's own update mode", async () => {
+    upd.device.mockResolvedValue({
+      agent_version: "0.2.13",
+      ring: 2,
+      ring_name: "early",
+      mode: "follow",
+      latest: "0.2.13",
+      auto_update: true,
+    });
+    upd.setDeviceMode.mockResolvedValue({ mode: "hold" });
+    sec.deviceTamper.mockResolvedValue(tamper);
+    render(<DeviceAgentSecurity deviceId="d-1" os="windows" canUpdate />);
+
+    expect(await screen.findByText(/^Up to date/)).toBeTruthy();
+    fireEvent.click(screen.getByText("Hold"));
+    await waitFor(() =>
+      expect(upd.setDeviceMode).toHaveBeenCalledWith("d-1", "hold"),
+    );
+    expect(await screen.findByText(/^Held: this device stays/)).toBeTruthy();
   });
 
   it("leaves tamper state out for a role that may not read it", async () => {
