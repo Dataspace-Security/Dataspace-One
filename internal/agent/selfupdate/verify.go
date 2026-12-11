@@ -32,6 +32,11 @@ type Offer struct {
 	// (or, for a rollback, when the server no longer has it).
 	File   string
 	SHA256 string
+	// Files is every file the signed descriptor lists, with its hash, each
+	// checked to be a well-formed SHA-256. An agent installed from a package
+	// picks its package from here (agentversion.ChoosePackage) and takes
+	// that hash in place of File and SHA256.
+	Files map[string]string
 }
 
 // VerifyOffer checks an offer's signature under the pinned key and reads
@@ -60,13 +65,24 @@ func VerifyOffer(u protocol.AgentUpdate, key ed25519.PublicKey, file string) (Of
 	if d.Seq < 0 {
 		return Offer{}, fmt.Errorf("%w: negative sequence %d", ErrBadOffer, d.Seq)
 	}
-	sum := strings.ToLower(d.Files[file])
-	if sum != "" {
-		if b, err := hex.DecodeString(sum); err != nil || len(b) != sha256.Size {
-			return Offer{}, fmt.Errorf("%w: malformed SHA-256 for %s", ErrBadOffer, file)
+	files := make(map[string]string, len(d.Files))
+	for name, s := range d.Files {
+		s = strings.ToLower(s)
+		if s == "" {
+			continue
 		}
+		if b, err := hex.DecodeString(s); err != nil || len(b) != sha256.Size {
+			if name == file {
+				return Offer{}, fmt.Errorf("%w: malformed SHA-256 for %s", ErrBadOffer, file)
+			}
+			// Another platform's entry: not this machine's to judge, and
+			// never used here.
+			continue
+		}
+		files[name] = s
 	}
-	return Offer{Version: d.Version, Rollback: d.Rollback, Seq: d.Seq, File: file, SHA256: sum}, nil
+	return Offer{Version: d.Version, Rollback: d.Rollback, Seq: d.Seq, File: file, SHA256: files[file],
+		Files: files}, nil
 }
 
 // FileSHA256 is the hex SHA-256 of a file.

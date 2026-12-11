@@ -46,8 +46,16 @@ type Options struct {
 	UserMode   bool
 	Insecure   bool
 	Supervised bool
-	// PackageManaged is a deb or rpm install; see PackageManaged.
-	PackageManaged bool
+	// Package is how the agent was installed: "" for a plain binary, else
+	// the package kind; see DetectPackage and package.go.
+	Package string
+	// RunInstaller starts a package install outside the agent's service;
+	// the default is the platform's launcher (systemd-run, msiexec,
+	// launchd). A seam for tests.
+	RunInstaller func(Job) error
+	// PackageWait bounds the wait for an installer's result, and PollEvery
+	// is how often the result file is read; defaults packageWait, pollEvery.
+	PackageWait, PollEvery time.Duration
 	// ReadOnlyDir reports whether the executable's directory is read-only to
 	// this process; the default asks the kernel (Linux only). A seam for tests.
 	ReadOnlyDir func(dir string) bool
@@ -122,6 +130,15 @@ func New(opt Options) (*Updater, error) {
 	if opt.ReadOnlyDir == nil {
 		opt.ReadOnlyDir = readOnlyDir
 	}
+	if opt.RunInstaller == nil {
+		opt.RunInstaller = launchInstaller
+	}
+	if opt.PackageWait <= 0 {
+		opt.PackageWait = packageWait
+	}
+	if opt.PollEvery <= 0 {
+		opt.PollEvery = pollEvery
+	}
 	aside := opt.GOOS == "windows"
 	if opt.RenameAside != nil {
 		aside = *opt.RenameAside
@@ -147,8 +164,12 @@ func New(opt Options) (*Updater, error) {
 		}
 		st = State{}
 	}
-	return &Updater{opt: opt, renameAside: aside, st: st, started: opt.Now(),
-		offers: make(chan protocol.AgentUpdate, 1)}, nil
+	u := &Updater{opt: opt, renameAside: aside, st: st, started: opt.Now(),
+		offers: make(chan protocol.AgentUpdate, 1)}
+	if st.HoldKey != "" && opt.Now().Before(st.HoldUntil) {
+		u.retryKey, u.retryAt = st.HoldKey, st.HoldUntil
+	}
+	return u, nil
 }
 
 // Status is what the next heartbeat reports, nil when there is nothing.
@@ -196,6 +217,7 @@ func (u *Updater) maybeConfirm() {
 	}
 	u.st.Phase = phaseDone
 	u.st.Starts = 0
+	u.st.Package, u.st.PackageFile = "", ""
 	u.st.Status = protocol.AgentUpdateStatus{State: protocol.UpdateUpdated, Target: u.st.Target,
 		Previous: u.st.Previous, At: u.opt.Now().UTC()}
 	if err := SaveState(u.opt.DataDir, u.st); err != nil {
@@ -245,6 +267,7 @@ func (u *Updater) Handle(ctx context.Context, upd protocol.AgentUpdate) error {
 		u.setStatus(protocol.UpdateFailed, upd.Version, err.Error())
 		return err
 	}
+	offer, viaPackage := u.choosePackage(offer)
 
 	paths := Paths{Exe: u.opt.Exe}
 	_, prevErr := os.Stat(paths.Previous())
@@ -253,10 +276,10 @@ func (u *Updater) Handle(ctx context.Context, upd protocol.AgentUpdate) error {
 	u.mu.Unlock()
 	env := Env{
 		Running: u.opt.Running, UserMode: u.opt.UserMode, Insecure: u.opt.Insecure,
-		Supervised: u.opt.Supervised, PackageManaged: u.opt.PackageManaged,
+		Supervised: u.opt.Supervised, Package: u.opt.Package, ViaPackage: viaPackage,
 		State: st, HavePrevious: prevErr == nil,
 	}
-	if dir := filepath.Dir(u.opt.Exe); !u.opt.PackageManaged && u.opt.ReadOnlyDir(dir) {
+	if dir := filepath.Dir(u.opt.Exe); !viaPackage && !SystemPackage(u.opt.Package) && u.opt.ReadOnlyDir(dir) {
 		env.ReadOnlyDir = dir
 	}
 	d := Decide(offer, env)
@@ -266,7 +289,7 @@ func (u *Updater) Handle(ctx context.Context, upd protocol.AgentUpdate) error {
 			u.adoptSeq(offer.Seq)
 		}
 		return nil
-	case Refuse, Managed, Unavailable:
+	case Refuse, Unavailable:
 		// Not applied, but the device has been shown its ring's newest step:
 		// adopt that sequence as the floor. This is the re-sync a device does
 		// when its state.json is missing or corrupt (so its floor was lost):
@@ -283,8 +306,6 @@ func (u *Updater) Handle(ctx context.Context, upd protocol.AgentUpdate) error {
 		switch d.Action {
 		case Refuse:
 			u.setStatus(protocol.UpdateRefused, offer.Version, d.Reason)
-		case Managed:
-			u.setStatus(protocol.UpdateManaged, offer.Version, d.Reason)
 		case Unavailable:
 			u.setStatus(protocol.UpdateFailed, offer.Version, d.Reason)
 		}
@@ -309,20 +330,65 @@ func (u *Updater) Handle(ctx context.Context, upd protocol.AgentUpdate) error {
 		return nil
 	}
 
-	if d.Action == RestorePrevious {
+	switch d.Action {
+	case RestorePrevious:
 		err = u.restorePrevious(offer, paths)
-	} else {
+	case InstallPackage:
+		err = u.installPackage(ctx, offer)
+	default:
 		err = u.install(ctx, offer, paths)
 	}
+	if err != nil && d.Action == InstallPackage && ctx.Err() != nil {
+		// The agent is stopping mid-install (the installer restarts it):
+		// not a failure. The next start reports how the install ended.
+		return nil
+	}
 	if err != nil {
-		u.mu.Lock()
-		u.retryKey, u.retryAt = key, u.opt.Now().Add(retryAfterFailure)
-		u.mu.Unlock()
+		u.hold(key)
 		u.setStatus(protocol.UpdateFailed, offer.Version, err.Error())
 		return err
 	}
 	u.opt.Restart()
 	return nil
+}
+
+// hold keeps an offer that failed from being tried again for
+// retryAfterFailure, across a restart too: a failed package install may
+// have restarted the agent on its way out, and a device must not loop on a
+// broken release. Each failure is reported, so a version failing across a
+// ring halts its rollout (agentupdate.Judge) rather than being retried by
+// every device.
+func (u *Updater) hold(key string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.retryKey, u.retryAt = key, u.opt.Now().Add(retryAfterFailure)
+	u.st.HoldKey, u.st.HoldUntil = u.retryKey, u.retryAt.UTC()
+	if err := SaveState(u.opt.DataDir, u.st); err != nil {
+		u.opt.Log.Warn("could not record the failed update's hold", "err", err)
+	}
+}
+
+// choosePackage narrows a verified offer to this install's package when it
+// is one: the release's .deb, .rpm, .msi or .pkg for this architecture, with
+// its signed hash. A deb or rpm install takes nothing else (File and SHA256
+// are cleared when the release has no package for it, so Decide reports it
+// unavailable). An MSI or pkg install with no package in the release keeps
+// the binary offer and swaps, as before; so does an MSI rollback, which the
+// MSI's MajorUpgrade would refuse as a downgrade.
+func (u *Updater) choosePackage(o Offer) (Offer, bool) {
+	kind := u.opt.Package
+	if kind == "" || (kind == agentversion.PackageMSI && o.Rollback) {
+		return o, false
+	}
+	if name := agentversion.ChoosePackage(o.Files, kind, u.opt.GOARCH, o.Version); name != "" {
+		o.File, o.SHA256 = name, o.Files[name]
+		return o, true
+	}
+	if SystemPackage(kind) {
+		o.File, o.SHA256 = "", ""
+		return o, true
+	}
+	return o, false
 }
 
 // adoptSeq is the ratchet for the persisted floor. It raises it to seq and
@@ -516,4 +582,109 @@ func RunVersion(ctx context.Context, path, version string, rollback bool) error 
 		return fmt.Errorf("the new binary says it is %q, not %q", got, version)
 	}
 	return nil
+}
+
+// installPackage downloads and verifies the release's package, records the
+// pending update, hands the package to the platform's installer outside the
+// agent's service, and waits for the installer's result. The installer's
+// package scripts normally restart the agent before that, ending this wait
+// with ctx; the new version then confirms itself (OnStart). A result that
+// arrives says either the installer failed (the update is undone here and
+// reported) or that it succeeded without restarting the agent, in which case
+// the caller restarts it.
+func (u *Updater) installPackage(ctx context.Context, offer Offer) error {
+	u.setStatus(protocol.UpdateDownloading, offer.Version, "")
+	pkg, err := u.download(ctx, offer)
+	if err != nil {
+		return err
+	}
+	// Checked again: what the installer is given is what was verified.
+	if sum, err := FileSHA256(pkg); err != nil || sum != offer.SHA256 {
+		os.Remove(pkg)
+		return errors.New("the downloaded package does not match the verified download")
+	}
+	job := newJob(u.opt.DataDir, u.opt.Package, pkg, offer.Version, offer.Rollback)
+	_ = os.Remove(job.Result)
+	_ = os.Remove(job.Log)
+
+	u.mu.Lock()
+	before := u.st
+	now := u.opt.Now().UTC()
+	u.st.Phase = phasePending
+	u.st.Target, u.st.TargetSHA256 = offer.Version, offer.SHA256
+	u.st.Previous, u.st.PreviousSHA256 = u.opt.Running, ""
+	u.st.Starts = 0
+	u.st.SwappedAt = now
+	u.st.Package, u.st.PackageFile = job.Kind, pkg
+	// As for a swap: once the install is under way this offer is the step
+	// the machine is on. A failure restores before, and with it the old
+	// mark, so the same offer can be retried after its hold.
+	if offer.Seq > u.st.HighestSeq {
+		u.st.HighestSeq = offer.Seq
+	}
+	u.st.Status = protocol.AgentUpdateStatus{State: protocol.UpdateInstalling, Target: offer.Version,
+		Previous: u.opt.Running, At: now,
+		Detail: "the system installer is installing " + filepath.Base(pkg)}
+	if err := SaveState(u.opt.DataDir, u.st); err != nil {
+		u.st = before
+		u.mu.Unlock()
+		os.Remove(pkg)
+		return fmt.Errorf("record the pending update: %w", err)
+	}
+	u.mu.Unlock()
+
+	undo := func() {
+		u.mu.Lock()
+		u.st = before
+		_ = SaveState(u.opt.DataDir, u.st)
+		u.mu.Unlock()
+		os.Remove(pkg)
+	}
+	if err := u.opt.RunInstaller(job); err != nil {
+		undo()
+		return err
+	}
+	u.opt.Log.Info("agent update handed to the system installer", "from", u.opt.Running, "to", offer.Version,
+		"package", filepath.Base(pkg), "log", job.Log)
+
+	code, err := u.waitForInstaller(ctx, job)
+	switch {
+	case ctx.Err() != nil:
+		// Stopping, almost always because the installer is restarting the
+		// agent. The pending record stays: the next start reads the result.
+		return ctx.Err()
+	case err != nil:
+		undo()
+		return err
+	case !installerSucceeded(job.Kind, code):
+		undo()
+		return errors.New(installFailure(job, code))
+	}
+	os.Remove(pkg)
+	u.opt.Log.Info("the system installer finished without restarting the agent; restarting into the new version",
+		"version", offer.Version)
+	return nil
+}
+
+// waitForInstaller polls a job's result file until it appears, ctx ends, or
+// PackageWait passes.
+func (u *Updater) waitForInstaller(ctx context.Context, j Job) (int, error) {
+	deadline := time.NewTimer(u.opt.PackageWait)
+	defer deadline.Stop()
+	tick := time.NewTicker(u.opt.PollEvery)
+	defer tick.Stop()
+	for {
+		code, done, err := readResult(j.Result)
+		if done || err != nil {
+			return code, err
+		}
+		select {
+		case <-ctx.Done():
+			return 0, ctx.Err()
+		case <-deadline.C:
+			return 0, fmt.Errorf("the system installer did not finish installing %s within %s; see %s",
+				filepath.Base(j.Package), u.opt.PackageWait, j.Log)
+		case <-tick.C:
+		}
+	}
 }

@@ -29,8 +29,12 @@ type AgentUpdateDescriptor struct {
 	// backwards. Zero on descriptors signed before the column existed.
 	Seq      int64     `json:"seq"`
 	IssuedAt time.Time `json:"issued_at"`
-	// Files maps a release file name (dssone-agent-<os>-<arch>[.exe]) to its
-	// lowercase hex SHA-256. A rollback may carry none, when the server no
+	// Files maps a release file name (dssone-agent-<os>-<arch>[.exe], and
+	// the release's installer packages: dssone-agent_<v>-<n>_<arch>.deb,
+	// dssone-agent-<v>-<n>.<arch>.rpm, DataspaceOneAgent-<x64|arm64>.msi,
+	// DataspaceOneAgent-<v>.pkg) to its lowercase hex SHA-256. An agent
+	// installed from a package takes its package; every other agent takes
+	// its binary. A rollback may carry none, when the server no
 	// longer has the old release: an agent that kept the previous binary
 	// restores it from disk.
 	Files map[string]string `json:"files"`
@@ -51,6 +55,12 @@ type AgentUpdate struct {
 const (
 	// UpdateDownloading: fetching and verifying the new binary.
 	UpdateDownloading = "downloading"
+	// UpdateInstalling: an agent installed from a package (.deb, .rpm, .msi,
+	// .pkg) has handed the verified package of the new version to the
+	// platform's installer, which runs outside the agent's service and
+	// restarts it. The next word is from the new version, or "failed" with
+	// the installer's reason while the old one keeps running.
+	UpdateInstalling = "installing"
 	// UpdateRestarting: the new binary is in place and the agent is exiting
 	// so the service manager starts it. The last word from the old binary.
 	UpdateRestarting = "restarting"
@@ -67,10 +77,10 @@ const (
 	// install, an -insecure agent, one not run by a service manager, or an
 	// offer to downgrade that is not a rollback).
 	UpdateRefused = "refused"
-	// UpdateManaged: the agent was installed by the system's package manager
-	// (the deb or rpm) and is updated through it, not by itself. Not a
-	// failure of the version: the device takes it from the package
-	// repository on the organisation's own schedule.
+	// UpdateManaged: reported by agents released before package installs
+	// updated themselves (UpdateInstalling): installed by the system's
+	// package manager and not updated by itself. Kept so the control plane
+	// still understands such an agent; a current one never reports it.
 	UpdateManaged = "managed"
 )
 

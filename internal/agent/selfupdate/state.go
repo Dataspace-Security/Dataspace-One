@@ -21,6 +21,11 @@
 //     restores <exe>.prev and exits again, and that version is not tried
 //     again on this machine.
 //
+// An agent installed from a package (.deb, .rpm, .msi, .pkg) does steps 2-6
+// with the release's package instead of its binary: the verified package is
+// handed to the platform's installer, outside the agent's service, and the
+// package's own scripts restart the agent. See package.go.
+//
 // What the agent will not do: update a per-user install, an -insecure agent,
 // or one that no service manager would restart; take a version older than
 // its own unless the signed descriptor says it is a rollback; or act on an
@@ -87,6 +92,17 @@ type State struct {
 	HighestSeq int64 `json:"highest_seq,omitempty"`
 	// Status is the last thing reported to the control plane.
 	Status protocol.AgentUpdateStatus `json:"status"`
+	// Package is the package kind when Target was handed to the platform's
+	// installer rather than swapped in (package.go): there is no <exe>.prev
+	// to restore, and a start of any other version means the install did
+	// not take. PackageFile is the downloaded package, removed once done.
+	Package     string `json:"package,omitempty"`
+	PackageFile string `json:"package_file,omitempty"`
+	// HoldKey (version@sha256) is an offer whose install failed, not tried
+	// again before HoldUntil: kept here because a failed package install may
+	// have restarted the agent, which must not retry it at once.
+	HoldKey   string    `json:"hold_key,omitempty"`
+	HoldUntil time.Time `json:"hold_until,omitempty"`
 	// Abandoned lists version@sha256 that did not stay up here. Not tried
 	// again: the same bytes would fail the same way, or crash-loop.
 	Abandoned []string `json:"abandoned,omitempty"`

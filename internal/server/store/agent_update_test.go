@@ -78,3 +78,48 @@ func TestManagedDevicesAreNotCountedAsFailures(t *testing.T) {
 		t.Errorf("after deb-4 (%s) took 1.2.0 from its repository: %+v", deb.MachineID, h)
 	}
 }
+
+// A package-installed agent reports "installing" while the system installer
+// runs (0633). It counts as updating, and as silent when it never comes back
+// from the install, exactly like a binary restarting into the version.
+func TestInstallingDevicesCountAsUpdatingThenSilent(t *testing.T) {
+	ctx := context.Background()
+	tenant := newTenant(t, "agent-update-installing")
+	now := time.Now().UTC()
+
+	report := func(machine, state string, at time.Time) {
+		t.Helper()
+		d := enrollTestDevice(t, tenant, machine)
+		if err := testDB.PinDeviceRing(ctx, tenant.ID, d.ID, store.RingInternal); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err := testDB.AgentUpdateCheckIn(ctx, tenant.ID, d.ID, store.AgentUpdateReport{
+			Version: "1.1.0", State: state, Target: "1.2.0", At: at,
+		}); err != nil {
+			t.Fatalf("check in %s: %v", machine, err)
+		}
+		dev, err := testDB.DeviceAgentUpdateOf(ctx, tenant.ID, d.ID)
+		if err != nil || dev.State == nil || *dev.State != state {
+			t.Fatalf("%s: stored state = %+v, %v", machine, dev, err)
+		}
+	}
+	report("deb-1", "installing", now)
+	report("msi-1", "installing", now)
+
+	h, err := testDB.AgentRingHealthFor(ctx, tenant.ID, store.RingInternal, "1.2.0", now.Add(-time.Hour), now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Updating != 2 || h.Silent != 0 {
+		t.Fatalf("while installing: %+v", h)
+	}
+	// Their last word was "installing", and they have not been heard from
+	// since the cutoff: the install never came back.
+	h, err = testDB.AgentRingHealthFor(ctx, tenant.ID, store.RingInternal, "1.2.0", now.Add(time.Hour), now.Add(-time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h.Silent != 2 || h.Updating != 0 {
+		t.Fatalf("after the silence cutoff: %+v", h)
+	}
+}

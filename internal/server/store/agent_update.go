@@ -385,7 +385,7 @@ type AgentUpdateReport struct {
 
 // validUpdateStates mirrors the devices.agent_update_state check.
 var validUpdateStates = map[string]bool{
-	"downloading": true, "restarting": true, "confirming": true,
+	"downloading": true, "installing": true, "restarting": true, "confirming": true,
 	"updated": true, "failed": true, "refused": true, "managed": true,
 }
 
@@ -459,12 +459,13 @@ type AgentRingHealth struct {
 	// report running the version.
 	Devices   int `json:"devices"`
 	OnVersion int `json:"on_version"`
-	// Updating are devices that are downloading or restarting into it.
+	// Updating are devices that are downloading, installing (a package
+	// install, 0633) or restarting into it.
 	Updating int `json:"updating"`
 	// Failed reported that the update did not happen or did not hold,
 	// including a new binary that did not stay up and was swapped back.
 	Failed int `json:"failed"`
-	// Silent said they were restarting into the version and have not been
+	// Silent said they were installing or restarting into the version and have not been
 	// heard from since the silence cutoff: the new binary never checked in.
 	// A binary that does not start leaves exactly this behind. A device that
 	// ran the version and then went quiet is not counted -- that is a laptop
@@ -524,7 +525,7 @@ func (db *DB) AgentRingHealthForTx(ctx context.Context, tx pgx.Tx, tenantID uuid
 			  count(*) filter (where active and on_version),
 			  count(*) filter (where active and not on_version
 			                     and agent_update_target = $2
-			                     and agent_update_state in ('downloading', 'restarting')
+			                     and agent_update_state in ('downloading', 'installing', 'restarting')
 			                     and not silent),
 			  count(*) filter (where active and not on_version
 			                     and agent_update_target = $2 and agent_update_state = 'failed'),
@@ -545,7 +546,7 @@ func (db *DB) AgentRingHealthForTx(ctx context.Context, tx pgx.Tx, tenantID uuid
 			         d.quarantined_at is null as active,
 			         coalesce(d.agent_version = $2, false) as on_version,
 			         (not coalesce(d.agent_version = $2, false)
-			          and d.agent_update_target = $2 and d.agent_update_state = 'restarting'
+			          and d.agent_update_target = $2 and d.agent_update_state in ('installing', 'restarting')
 			          and coalesce(d.last_seen_at, d.enrolled_at) < $3) as silent
 			  from devices d
 			  where d.rollout_ring = $1 and d.retired_at is null
