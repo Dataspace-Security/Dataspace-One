@@ -29,6 +29,7 @@ import {
   api,
   type EventRow,
   type Policy,
+  type PolicyEvidence,
   type RiskFactor,
   type SessionInfo,
 } from "../lib/api";
@@ -99,6 +100,8 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { CorrelatedAction } from "../components/IncidentLifecycle";
+import { v2Enabled } from "../lib/v2flag";
+import { STATE_INFO, stateOf, type PolicyState } from "../lib/policyState";
 
 /** The rows-per-page choices; the mockup's default is 25. */
 const PAGE_SIZES = [10, 25, 50, 100] as const;
@@ -407,6 +410,18 @@ export function Events({
   const policies = useAsync(
     () => api.policies().catch(() => [] as Policy[]),
     [],
+  );
+  // v2: each policy's stage, to show its State in the expanded row.
+  const stages = useAsync(
+    () =>
+      v2Enabled()
+        ? api.policyEvidence().catch(() => [] as PolicyEvidence[])
+        : Promise.resolve([] as PolicyEvidence[]),
+    [],
+  );
+  const stageById = useMemo(
+    () => new Map((stages.data ?? []).map((e) => [e.policy_id, e.stage])),
+    [stages.data],
   );
   const hostById = useMemo(
     () => new Map((devices.data ?? []).map((d) => [d.ID, d.Hostname])),
@@ -763,6 +778,14 @@ export function Events({
                         }
                         policiesLoaded={
                           !!policies.data && policies.data.length > 0
+                        }
+                        state={
+                          event.policy_id && stageById.has(event.policy_id)
+                            ? stateOf(
+                                stageById.get(event.policy_id),
+                                policyById.get(event.policy_id)?.Enabled ?? true,
+                              )
+                            : undefined
                         }
                         host={hostById.get(event.device_id)}
                         reported={
@@ -1385,6 +1408,7 @@ function EventDetail({
   phone,
   policy,
   policiesLoaded,
+  state,
   host,
   reported,
   onReported,
@@ -1397,6 +1421,8 @@ function EventDetail({
   /** The deciding policy, when the policy list has it. */
   policy?: Policy;
   policiesLoaded: boolean;
+  /** v2: the deciding policy's State, when known. */
+  state?: PolicyState;
   host?: string;
   /** The caller has reported this event as not sensitive. */
   reported: boolean;
@@ -1492,6 +1518,14 @@ function EventDetail({
                   </span>
                 )}
               </dd>
+              {state ? (
+                <>
+                  <dt className={DETAIL_LABEL}>State</dt>
+                  <dd className="m-0 min-w-0" title={STATE_INFO[state].short}>
+                    {STATE_INFO[state].label}
+                  </dd>
+                </>
+              ) : null}
               {event.channel === "print" ? (
                 <>
                   <dt className={DETAIL_LABEL}>Page</dt>
