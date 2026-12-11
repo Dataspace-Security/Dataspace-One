@@ -1164,6 +1164,8 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/bundles/simulate", s.authenticated(s.handleSimulateBundle))
 
 	// Staged rollout and the kill switch (ADR-0004 §3, §4).
+	s.mux.Handle("GET /api/v1/fleet-releases", s.authenticated(s.handleListFleetReleases))
+	s.mux.Handle("GET /api/v1/fleet-releases/{id}", s.authenticated(s.handleGetFleetRelease))
 	s.mux.Handle("GET /api/v1/rollouts", s.authenticated(s.handleRolloutStatus))
 	s.mux.Handle("GET /api/v1/rollouts/window", s.authenticated(s.handleGetRolloutWindow))
 	s.mux.Handle("PUT /api/v1/rollouts/window", s.authenticated(s.handleSetRolloutWindow))
