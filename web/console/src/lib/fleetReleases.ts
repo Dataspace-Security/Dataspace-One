@@ -133,3 +133,35 @@ export function releaseAction(
     },
   );
 }
+
+export interface ReleaseHistoryEntry {
+  at: string;
+  by?: string;
+  action: string;
+  /** The move in the console's words: Started, Paused, Promoted... */
+  label: string;
+  reason?: string;
+  ring?: number;
+}
+
+const idPath = (r: Pick<FleetRelease, "type" | "id">) =>
+  encodeURIComponent(`${r.type}:${r.id}`);
+
+/** The route a release's own page lives at. */
+export const releaseHref = (r: Pick<FleetRelease, "type" | "id">) =>
+  `/releases/${idPath(r)}`;
+
+export function fleetRelease(key: string): Promise<FleetRelease> {
+  return request<FleetRelease>(
+    `/api/v1/fleet-releases/${encodeURIComponent(key)}`,
+  );
+}
+
+export async function releaseHistory(
+  key: string,
+): Promise<ReleaseHistoryEntry[]> {
+  const res = await request<{ history: ReleaseHistoryEntry[] }>(
+    `/api/v1/fleet-releases/${encodeURIComponent(key)}/history`,
+  );
+  return res.history ?? [];
+}
