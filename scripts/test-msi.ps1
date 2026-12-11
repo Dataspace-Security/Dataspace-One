@@ -76,6 +76,13 @@ Pass 'a failing enrolment fails the install with 1603, rolls back, and keeps TOK
 New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 Copy-Item (Join-Path $FakeIdentity 'identity.json') $DataDir -Force
 Copy-Item (Join-Path $FakeIdentity 'config.json') $DataDir -Force
+# The record a real install leaves: the agent writes its device id under
+# HKLM\SOFTWARE\DSSONE, which is how the MSI's launch condition (AGENT_IDENTITY)
+# knows the machine is enrolled and needs no TOKEN. Without it the stand-in
+# looks unenrolled and the install stops at LaunchConditions with 1603.
+$deviceId = (Get-Content -Raw (Join-Path $FakeIdentity 'identity.json') | ConvertFrom-Json).device_id
+New-Item -Path 'HKLM:\SOFTWARE\DSSONE' -Force | Out-Null
+Set-ItemProperty -Path 'HKLM:\SOFTWARE\DSSONE' -Name 'DeviceID' -Value $deviceId
 
 $log2 = Join-Path $Logs 'install-enrolled.log'
 $code = Invoke-Msiexec @('/i', "`"$Msi`"") $log2
