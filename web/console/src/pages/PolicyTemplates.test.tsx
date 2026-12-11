@@ -169,7 +169,9 @@ describe("the template gallery", () => {
       await screen.findByRole("button", { name: "Aadhaar to USB: Block" }),
     );
     expect(
-      await screen.findByRole("button", { name: "Create policy in Monitoring" }),
+      await screen.findByRole("button", {
+        name: "Create policy in Monitoring",
+      }),
     ).toBeTruthy();
     expect(screen.getByText(/The policy was created in Simulate/)).toBeTruthy();
     // The grid gives way to the editor.
@@ -236,7 +238,9 @@ describe("the template gallery", () => {
       { template_id: "a", policy_id: "new-1", policy_name: "Aadhaar to USB" },
     ] as never);
     fireEvent.click(
-      await screen.findByRole("button", { name: "Create policy in Monitoring" }),
+      await screen.findByRole("button", {
+        name: "Create policy in Monitoring",
+      }),
     );
     await waitFor(() => expect(policyApi.create).toHaveBeenCalled());
     expect(
