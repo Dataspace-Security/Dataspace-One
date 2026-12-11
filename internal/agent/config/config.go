@@ -426,11 +426,23 @@ func enrolledMarkers(dataDir string) []string {
 // Called on enrolment, by install on every upgrade, and at every start (into
 // /run, which a reboot empties).
 func MarkEnrolled(dataDir string) {
-	for _, p := range enrolledMarkers(dataDir) {
-		if _, err := os.Lstat(p); err == nil {
+	writeMarkers(enrolledMarkers(dataDir))
+}
+
+// writeMarkers creates each marker, readable by everyone.
+func writeMarkers(paths []string) {
+	for _, p := range paths {
+		// Chmod as well as create: install runs under the package scripts'
+		// umask 077, which would leave the marker unreadable to the very
+		// person it is for. A marker that is not a plain file is left alone.
+		if fi, err := os.Lstat(p); err == nil {
+			if fi.Mode().IsRegular() && fi.Mode().Perm() != 0o644 {
+				_ = os.Chmod(p, 0o644)
+			}
 			continue
 		}
 		if f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644); err == nil {
+			_ = f.Chmod(0o644)
 			_ = f.Close()
 		}
 	}
