@@ -255,13 +255,21 @@ export function startableVersions(s: AgentUpdateStatus): string[] {
 }
 
 /**
- * How long a dismissed agent-update banner stays dismissed: until the day
- * rolls over or a newer version appears. The version is in the key, so the
- * prompt comes back the moment a release it was not shown for lands.
+ * The dismissal key the update banner stores under
+ * "dlp.agent-update-banner.dismissed": the day (UTC, like the account
+ * banner's), the agent version the banner is asking for, and the patch
+ * line it is asking for too -- so the prompt comes back the moment a
+ * newer release or a worse patch position lands, and at the next day
+ * otherwise. An empty string is a half that had nothing to say; a
+ * dismiss under one set of facts does not hide a strip that now says
+ * more.
  */
-export function agentUpdateDismissKey(avail: AgentUpdateAvailable): string {
-  const day = new Date().toISOString().slice(0, 10);
-  return `agent-update-banner:${avail.version}:${day}`;
+export function agentUpdateDismissKey(
+  day: string,
+  agentVersion: string | undefined,
+  patchLine: string | undefined,
+): string {
+  return `agent-update-banner:${day}:${agentVersion ?? ""}:${patchLine ?? ""}`;
 }
 
 /**
