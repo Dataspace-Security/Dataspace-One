@@ -95,12 +95,12 @@ type Approval struct {
 
 // ChartDataPoint is one ring's position on the release timeline chart.
 type ChartDataPoint struct {
-	Ring              int     `json:"ring"`
-	RingName          string  `json:"ring_name"`
-	EnteredAt         *string `json:"entered_at,omitempty"`
-	LeftAt            *string `json:"left_at,omitempty"`
-	Devices           int     `json:"devices"`
-	DevicesOnVersion  int     `json:"devices_on_version"`
+	Ring             int     `json:"ring"`
+	RingName         string  `json:"ring_name"`
+	EnteredAt        *string `json:"entered_at,omitempty"`
+	LeftAt           *string `json:"left_at,omitempty"`
+	Devices          int     `json:"devices"`
+	DevicesOnVersion int     `json:"devices_on_version"`
 }
 
 // Release is one change travelling to the fleet.
