@@ -1,0 +1,126 @@
+package release
+
+import (
+	"testing"
+	"time"
+
+	"github.com/dataspace-security/dssone/internal/server/rollout"
+	"github.com/dataspace-security/dssone/internal/server/store"
+	"github.com/google/uuid"
+)
+
+func TestPresetsMatchTheEnginesSpeeds(t *testing.T) {
+	for _, p := range Presets {
+		if !rollout.ValidSpeed(string(p)) {
+			t.Errorf("preset %q is not a rollout speed", p)
+		}
+	}
+	// What each preset asks of the engines is what RolloutOptionsFor stores.
+	for _, p := range Presets {
+		o := rollout.RolloutOptionsFor(string(p))
+		if o.AutoPromote != p.Info().AutoPromote {
+			t.Errorf("%s: auto-promote %v, engine says %v", p, p.Info().AutoPromote, o.AutoPromote)
+		}
+		if (o.SoakSeconds != nil && *o.SoakSeconds == 0) != p.Info().SkipsSoak {
+			t.Errorf("%s: skips-soak disagrees with the engine", p)
+		}
+	}
+}
+
+func TestPresetSoakByType(t *testing.T) {
+	cases := []struct {
+		p    Preset
+		t    Type
+		want time.Duration
+	}{
+		{PresetStandard, TypePolicy, rollout.Soak},
+		{"", TypePolicy, rollout.Soak},
+		{PresetCautious, TypeAgent, time.Hour},
+		{PresetStandard, TypePatch, 24 * time.Hour},
+		{PresetEmergency, TypePatch, 0},
+	}
+	for _, c := range cases {
+		if got := c.p.Soak(c.t); got != c.want {
+			t.Errorf("%q %s soak = %v, want %v", c.p, c.t, got, c.want)
+		}
+	}
+}
+
+func TestOnlyEmergencyNeedsASecondApprover(t *testing.T) {
+	for _, p := range Presets {
+		if got := p.Info().NeedsSecondApprover; got != (p == PresetEmergency) {
+			t.Errorf("%s needs second approver = %v", p, got)
+		}
+	}
+}
+
+func TestRingNamesCoverEveryStoreRing(t *testing.T) {
+	if MaxRing != store.MaxRing {
+		t.Fatalf("MaxRing = %d, store says %d", MaxRing, store.MaxRing)
+	}
+	if RingName(store.RingInternal) != "Pilot" || RingName(store.RingGeneral) != "General" {
+		t.Error("ring names are out of step with the store")
+	}
+	if RingName(-1) != "" || RingName(MaxRing+1) != "" {
+		t.Error("a ring outside the five has no name")
+	}
+}
+
+func TestStatusReadsHoldsAndPauses(t *testing.T) {
+	cases := []struct {
+		status       string
+		held, paused bool
+		want         Status
+	}{
+		{"rolling", false, false, StatusRolling},
+		{"rolling", true, false, StatusHeld},
+		{"rolling", false, true, StatusPaused},
+		{store.RolloutStatusPaused, false, false, StatusPaused},
+		{"complete", false, false, StatusComplete},
+		{"halted", false, false, StatusStopped},
+		{"anything else", false, false, StatusStopped},
+	}
+	for _, c := range cases {
+		if got := statusOf(c.status, c.held, c.paused); got != c.want {
+			t.Errorf("statusOf(%q,%v,%v) = %s, want %s", c.status, c.held, c.paused, got, c.want)
+		}
+	}
+	if !StatusHeld.Active() || StatusComplete.Active() || StatusStopped.Active() {
+		t.Error("Active is wrong")
+	}
+}
+
+func TestFromPolicyRollout(t *testing.T) {
+	now := time.Now()
+	reason := "blocks jumped"
+	r := store.Rollout{
+		ID: uuid.New(), BundleVersion: 14, Ring: store.RingEarly, Status: "rolling",
+		Speed: "cautious", StartedAt: now, RingEnteredAt: now, HeldAt: &now, HeldReason: &reason,
+	}
+	got := FromPolicyRollout(r, "")
+	if got.Type != TypePolicy || got.Title != "Policy bundle v14" || got.Scope != "All devices" {
+		t.Errorf("unexpected release: %+v", got)
+	}
+	if got.Status != StatusHeld || got.Ring != 2 || got.RingName != "Early" || got.Preset != PresetCautious {
+		t.Errorf("unexpected state: %+v", got)
+	}
+	if got.Reason != reason || len(got.Checks) != 1 || got.Checks[0].Passed {
+		t.Errorf("the held impact gate should show as a failing check: %+v", got)
+	}
+}
+
+func TestFromAgentUpdate(t *testing.T) {
+	now := time.Now()
+	by := uuid.New()
+	u := store.AgentUpdateRollout{
+		ID: uuid.New(), Version: "2.4.1", Ring: store.RingBroad, Status: "rolling",
+		Speed: "bogus", StartedAt: now, RingEnteredAt: now, StartedBy: &by, Rollback: true,
+	}
+	got := FromAgentUpdate(u)
+	if got.Type != TypeAgent || got.Title != "Agent 2.4.1 (rollback)" || got.StartedBy != by.String() {
+		t.Errorf("unexpected release: %+v", got)
+	}
+	if got.Preset != PresetStandard || got.Status != StatusRolling {
+		t.Errorf("an unknown speed reads as standard: %+v", got)
+	}
+}
