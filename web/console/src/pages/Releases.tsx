@@ -1,7 +1,10 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
+  ACTION_LABEL,
   fleetReleases,
+  releaseAction,
+  type ReleaseAction,
   lanes,
   needsAttention,
   releaseKey,
@@ -19,6 +22,7 @@ import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { Button } from "@/components/ui/button";
+import { ConfirmReason } from "../components/ui";
 import { cn } from "../lib/utils";
 
 const STATUS_TONE: Record<ReleaseStatus, string> = {
@@ -84,6 +88,11 @@ export function Releases({
 }) {
   const [types, setTypes] = useState<ReleaseType[]>([]);
   const [statuses, setStatuses] = useState<ReleaseStatus[]>([]);
+  const [pending, setPending] = useState<
+    { release: FleetRelease; action: ReleaseAction } | undefined
+  >();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | undefined>();
   const data = useAsync(() => fleetReleases({ limit: 100 }), [], {
     refreshMs: 30_000,
     onUnauthenticated,
@@ -100,6 +109,21 @@ export function Releases({
     [all, types, statuses],
   );
   const attention = needsAttention(all);
+
+  const act = async (reason: string) => {
+    if (!pending) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await releaseAction(pending.release, pending.action, reason);
+      setPending(undefined);
+      data.reload();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not do that");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const header = (
     <PageHeader
@@ -135,6 +159,24 @@ export function Releases({
           {attention} {attention === 1 ? "release needs" : "releases need"} a
           person: held by a check, or paused.
         </p>
+      ) : null}
+
+      {error ? (
+        <p role="alert" className="mb-3 text-[13px] text-destructive">
+          {error}
+        </p>
+      ) : null}
+      {pending ? (
+        <div className="mb-3">
+          <ConfirmReason
+            title={`${ACTION_LABEL[pending.action]} ${pending.release.title}?`}
+            body="Say why. It is recorded on the release's own audit trail, and its own checks and approvals still apply."
+            confirmLabel={ACTION_LABEL[pending.action]}
+            busy={busy}
+            onConfirm={(reason) => void act(reason)}
+            onCancel={() => setPending(undefined)}
+          />
+        </div>
       ) : null}
 
       <section aria-label="Moving now" className="mb-5">
@@ -195,7 +237,8 @@ export function Releases({
               <th className="py-2 pr-3 font-medium">Ring</th>
               <th className="py-2 pr-3 font-medium">Status</th>
               <th className="py-2 pr-3 font-medium">Speed</th>
-              <th className="py-2 font-medium">Started</th>
+              <th className="py-2 pr-3 font-medium">Started</th>
+              <th className="py-2 font-medium" />
             </tr>
           </thead>
           <tbody>
@@ -218,8 +261,23 @@ export function Releases({
                   </StatusChip>
                 </td>
                 <td className="py-2 pr-3 capitalize">{r.preset}</td>
-                <td className="py-2" title={absoluteTime(r.started_at)}>
+                <td className="py-2 pr-3" title={absoluteTime(r.started_at)}>
                   {relativeTime(r.started_at)}
+                </td>
+                <td className="py-2 text-right">
+                  <span className="inline-flex gap-1">
+                    {(r.actions ?? []).map((a) => (
+                      <Button
+                        key={a}
+                        type="button"
+                        size="sm"
+                        variant="outline"
+                        onClick={() => setPending({ release: r, action: a })}
+                      >
+                        {ACTION_LABEL[a]}
+                      </Button>
+                    ))}
+                  </span>
                 </td>
               </tr>
             ))}

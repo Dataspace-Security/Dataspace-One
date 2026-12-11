@@ -20,6 +20,15 @@ export interface ReleaseCheck {
   detail?: string;
 }
 
+export type ReleaseAction = "promote" | "pause" | "resume" | "rollback";
+
+export const ACTION_LABEL: Record<ReleaseAction, string> = {
+  promote: "Promote",
+  pause: "Pause",
+  resume: "Resume",
+  rollback: "Roll back",
+};
+
 export interface FleetRelease {
   /** "<type>:<engine id>". The server sends the engine's bare id as `id`;
    *  use releaseKey() for the unique one. */
@@ -39,6 +48,8 @@ export interface FleetRelease {
   checks?: ReleaseCheck[];
   approvals?: { by: string; at: string }[];
   started_by?: string;
+  /** What a person can do to it now (the server decides). */
+  actions?: ReleaseAction[];
 }
 
 export interface PresetView {
@@ -104,4 +115,21 @@ export function lanes(
 export function needsAttention(releases: FleetRelease[]): number {
   return releases.filter((r) => r.status === "held" || r.status === "paused")
     .length;
+}
+
+/** Does one of promote, pause, resume or roll back through the release's own
+ *  engine, so its permission checks and two-person rules apply. */
+export function releaseAction(
+  r: Pick<FleetRelease, "type" | "id">,
+  action: ReleaseAction,
+  reason: string,
+) {
+  return request<unknown>(
+    `/api/v1/fleet-releases/${encodeURIComponent(`${r.type}:${r.id}`)}/${action}`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ reason }),
+    },
+  );
 }

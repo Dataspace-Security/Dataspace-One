@@ -55,6 +55,21 @@ describe("Releases page", () => {
     expect(screen.queryByText("KB5034441", { selector: "a" })).toBeNull();
   });
 
+  it("acts on a release through its engine after a reason is given", async () => {
+    const withActions: fr.FleetReleases = {
+      ...sample,
+      releases: [{ ...sample.releases[1]!, actions: ["promote", "pause"] }],
+    };
+    vi.spyOn(fr, "fleetReleases").mockResolvedValue(withActions);
+    const act = vi.spyOn(fr, "releaseAction").mockResolvedValue({});
+    show();
+    await screen.findByText("Agent 2.4.1", { selector: "a" });
+    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "disk alerts" } });
+    fireEvent.click(screen.getAllByRole("button", { name: "Pause" }).at(0)!);
+    await waitFor(() => expect(act).toHaveBeenCalledWith(expect.objectContaining({ id: "2", type: "agent" }), "pause", "disk alerts"));
+  });
+
   it("says so when there are none", async () => {
     vi.spyOn(fr, "fleetReleases").mockResolvedValue({ ...sample, releases: [] });
     show();
