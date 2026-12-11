@@ -3,7 +3,9 @@ package release
 import (
 	"fmt"
 	"strconv"
+	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/patch"
 	"github.com/dataspace-security/dssone/internal/server/store"
 )
 
@@ -104,3 +106,75 @@ func FromAgentUpdate(u store.AgentUpdateRollout) Release {
 	}
 	return rel
 }
+
+// patchStatusOf reads a patch deployment's state. A deployment waiting for
+// approval has not started moving, so it reads as held: it waits for a
+// person, which is what the console should say.
+func patchStatusOf(state string) Status {
+	switch state {
+	case "active":
+		return StatusRolling
+	case "paused":
+		return StatusPaused
+	case "pending_approval":
+		return StatusHeld
+	case "completed":
+		return StatusComplete
+	default:
+		return StatusStopped
+	}
+}
+
+func parseTime(s string) time.Time {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// FromPatchDeployment is a patch deployment as a Release. Approvals and the
+// number still required carry over, so the two-person rule shows on it.
+func FromPatchDeployment(d patch.Deployment) Release {
+	preset := presetOf(d.Speed)
+	if d.Emergency {
+		preset = PresetEmergency
+	}
+	rel := Release{
+		ID:        d.ID.String(),
+		Type:      TypePatch,
+		Title:     d.Name,
+		Version:   d.PackageID,
+		Scope:     fmt.Sprintf("%d devices", d.ScopeEndpoints),
+		Status:    patchStatusOf(d.State),
+		Ring:      d.CurrentRing,
+		RingName:  RingName(d.CurrentRing),
+		Preset:    preset,
+		Reason:    d.StateReason,
+		StartedAt: parseTime(d.CreatedAt),
+		RingSince: parseTime(d.RingEnteredAt),
+		StartedBy: d.CreatedBy,
+	}
+	if rel.Title == "" {
+		rel.Title = "Patch " + d.PackageID
+	}
+	if rel.Status == StatusComplete || rel.Status == StatusStopped {
+		rel.FinishedAt = ptr(parseTime(d.UpdatedAt))
+	}
+	for _, a := range d.Approvals {
+		rel.Approvals = append(rel.Approvals, Approval{By: a.By, At: parseTime(a.At)})
+	}
+	if d.ApprovalsRequired > 0 {
+		rel.Checks = append(rel.Checks, Check{
+			Name:   "Approvals",
+			Passed: len(d.Approvals) >= d.ApprovalsRequired,
+			Detail: fmt.Sprintf("%d of %d", len(d.Approvals), d.ApprovalsRequired),
+		})
+	}
+	if d.Promotion != nil {
+		rel.Checks = append(rel.Checks, Check{Name: "Ring gate", Passed: d.Promotion.Soaked, Detail: d.Promotion.Reason})
+	}
+	return rel
+}
+
+func ptr[T any](v T) *T { return &v }
