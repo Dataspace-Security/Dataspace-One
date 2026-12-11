@@ -26,6 +26,10 @@ const (
 	// emergency-speed publish always needs a second person; a tenant can put
 	// every publish behind one.
 	ChangeActionBundlePublish = "bundle.publish"
+	// ChangeActionAgentUpdateStart is starting an agent update (0643). An
+	// emergency-speed start always needs a second person; a tenant can put
+	// every start behind one.
+	ChangeActionAgentUpdateStart = "agentupdate.start"
 	// ChangeActionPatchExpedite is "expedite this KEV patch now" (0112): an
 	// emergency deployment that skips the ring waits. A tenant can put it
 	// behind a second person.
@@ -61,7 +65,7 @@ const (
 func ChangeAction(a string) bool {
 	switch a {
 	case ChangeActionEnforcementDisable, ChangeActionRetention, ChangeActionBilling,
-		ChangeActionBundlePublish, ChangeActionAgentSecretsRotate,
+		ChangeActionBundlePublish, ChangeActionAgentUpdateStart, ChangeActionAgentSecretsRotate,
 		ChangeActionScriptRunHigh, ChangeActionRemoteUnattended, ChangeActionPatchExpedite,
 		ChangeActionBreakGlassActivate,
 		// PRD 16 (0532): a just-in-time elevation, always two-person.

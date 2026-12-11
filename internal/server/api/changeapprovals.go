@@ -835,6 +835,9 @@ func gatedPermission(action string) (rbac.Permission, bool) {
 		return rbac.EnforcementKillSw, true
 	case store.ChangeActionBundlePublish:
 		return rbac.PolicyPublish, true
+	case store.ChangeActionAgentUpdateStart:
+		// Whoever approves a start could have made it (agentupdate.go).
+		return rbac.RolloutManage, true
 	case store.ChangeActionScriptRunHigh:
 		// Whoever approves a high-tier script could have run it (scripts.go).
 		return scriptApprovePermission(), true
