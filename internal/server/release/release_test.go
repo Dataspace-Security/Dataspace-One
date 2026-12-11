@@ -208,3 +208,28 @@ func TestAllowedFollowsStatusAndRing(t *testing.T) {
 		t.Errorf("a finished release takes no action: %q", got)
 	}
 }
+
+func TestHistoryEntriesReadAuditRowsInOneVocabulary(t *testing.T) {
+	at := time.Now()
+	e := FromAudit(at, " ana@example.com ", "rollout.pause", []byte(`{"reason":"disk alerts","ring":2}`))
+	if e.Label != "Paused" || e.By != "ana@example.com" || e.Reason != "disk alerts" || e.Ring == nil || *e.Ring != 2 {
+		t.Errorf("unexpected entry: %+v", e)
+	}
+	if e := FromAudit(at, "", "deployment.advanced", []byte(`{"to_ring":3}`)); e.Label != "Promoted to the next ring" || *e.Ring != 3 {
+		t.Errorf("unexpected entry: %+v", e)
+	}
+	if e := FromAudit(at, "", "something.new", []byte(`not json`)); e.Label != "something.new" || e.Ring != nil {
+		t.Errorf("an unknown action reads as itself: %+v", e)
+	}
+	for _, c := range []struct {
+		t        Type
+		wantType string
+	}{{TypePolicy, "rollout"}, {TypeAgent, "agent_update"}, {TypePatch, "deployment"}} {
+		if tt, id, ok := AuditTarget(c.t, "x"); !ok || tt != c.wantType || id != "x" {
+			t.Errorf("AuditTarget(%s) = %q %q %v", c.t, tt, id, ok)
+		}
+	}
+	if _, _, ok := AuditTarget("bogus", "x"); ok {
+		t.Error("an unknown type has no audit target")
+	}
+}
