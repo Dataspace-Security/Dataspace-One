@@ -108,6 +108,8 @@ func (a *Agent) record(result decision.Result, what string) {
 	if result.Inspected {
 		a.inspects.Add(1)
 	}
+	a.noteActivity(result,
+		a.shouldQuarantine(result) || a.shouldEncrypt(result) || worthReporting(result), what)
 	if a.shouldQuarantine(result) {
 		a.goAction(func() { a.quarantineAndRecord(result, what) })
 		return

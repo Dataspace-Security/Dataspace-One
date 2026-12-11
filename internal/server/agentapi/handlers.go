@@ -390,6 +390,19 @@ func (s *Server) handleHeartbeat(w http.ResponseWriter, r *http.Request) {
 	if err := s.db.RecordCheckin(r.Context(), device.TenantID, device.DeviceID, now, hb.AgentVersion, hb.BundleVersion); err != nil {
 		s.log.Warn("could not record the check-in", "err", err, "device_id", device.DeviceID)
 	}
+	// Activity counts (0641): deltas since the agent's last acknowledged beat.
+	// Best effort, after the beat itself is stored: failing the beat here
+	// would make the agent resend drop counts the row above already added.
+	// A lost delta costs a summary; the records are in the archive.
+	if len(hb.Health.ActivityCounts) > 0 {
+		rows := hb.Health.ActivityCounts
+		if len(rows) > maxActivityCountRows {
+			rows = rows[:maxActivityCountRows]
+		}
+		if err := s.db.AddDeviceActivityCounts(r.Context(), device.TenantID, device.DeviceID, rows); err != nil {
+			s.log.Warn("could not record activity counts", "err", err, "device_id", device.DeviceID)
+		}
+	}
 
 	// Machine facts (gaps-p7): absent from older agents, which leaves what
 	// is stored as it was. Not fatal: the heartbeat's own job is done.

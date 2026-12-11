@@ -85,14 +85,19 @@ import (
 // floors that stop a bad value are check constraints. Two homes for one number
 // is how the two stop agreeing. See the header of 0017_retention.sql.
 var Defaults = store.RetentionSettings{
-	EventDays:    400,
-	EvidenceDays: 90,
+	EventDays: 400,
+	// A year: the product owner's requirement is every activity and its
+	// evidence for one year (docs/design/ACTIVITY_LOG.md). Still within
+	// EventDays, which evidence cannot outlive.
+	EvidenceDays: 365,
 	IncidentDays: 7 * 365,
 	// The one default that is also a column default (0077): a NOT NULL add
 	// needs a value for existing rows. Taken from the store's constant so Go
 	// has a single home for it, and tested against the database.
 	LakeDays: store.DefaultLakeDays,
-	Default:  true,
+	// The activity-log archive (0641), a year by default.
+	ActivityDays: store.DefaultActivityDays,
+	Default:      true,
 }
 
 // Floors and ceilings, mirroring the check constraints in 0017_retention.sql.
@@ -106,6 +111,7 @@ const (
 	MinEvidenceDays = 1
 	MinIncidentDays = 30
 	MinLakeDays     = 30
+	MinActivityDays = 30
 	MaxDays         = 3650
 )
 
@@ -149,6 +155,17 @@ type Sweeper struct {
 	// rather than an import of the lake package keeps the dependency pointing
 	// one way: the lake never needs to know about retention.
 	lake func(context.Context, uuid.UUID, store.RetentionSettings) error
+	// activity, when set, sweeps one tenant's activity-log archive with its
+	// effective settings (internal/server/activity.Sweeper.Tenant). Nil when
+	// the archive is switched off.
+	activity func(context.Context, uuid.UUID, store.RetentionSettings) error
+}
+
+// WithActivity makes each pass also sweep the tenant's archived activity
+// older than settings.ActivityDays.
+func (s *Sweeper) WithActivity(sweep func(context.Context, uuid.UUID, store.RetentionSettings) error) *Sweeper {
+	s.activity = sweep
+	return s
 }
 
 // WithLake makes each pass also sweep the tenant's log-lake objects older than
@@ -182,6 +199,7 @@ func CapToPlan(s store.RetentionSettings, capDays int) store.RetentionSettings {
 	s.EventDays = min(s.EventDays, capDays)
 	s.EvidenceDays = min(s.EvidenceDays, capDays)
 	s.LakeDays = min(s.LakeDays, capDays)
+	s.ActivityDays = min(s.ActivityDays, capDays)
 	return s
 }
 
@@ -259,6 +277,8 @@ func Validate(s store.RetentionSettings) error {
 		return fmt.Errorf("incident retention must be between %d and %d days", MinIncidentDays, MaxDays)
 	case s.LakeDays < MinLakeDays || s.LakeDays > MaxDays:
 		return fmt.Errorf("log lake retention must be between %d and %d days", MinLakeDays, MaxDays)
+	case s.ActivityDays != 0 && (s.ActivityDays < MinActivityDays || s.ActivityDays > MaxDays):
+		return fmt.Errorf("activity log retention must be between %d and %d days", MinActivityDays, MaxDays)
 	case s.EvidenceDays > s.EventDays:
 		// Not arbitrary: evidence is a column on the event row, so the row's
 		// deletion takes it regardless. Accepting the setting would store a
@@ -358,7 +378,7 @@ func (s *Sweeper) Pass(ctx context.Context) {
 		// counts as one -- deleting late is recoverable, deleting held
 		// records is not.
 		lakeHeld := false
-		if s.lake != nil {
+		if s.lake != nil || s.activity != nil {
 			if _, err := s.db.GetLegalHold(ctx, tenantID); err == nil {
 				lakeHeld = true
 			} else if !errors.Is(err, store.ErrNoLegalHold) {
@@ -371,6 +391,14 @@ func (s *Sweeper) Pass(ctx context.Context) {
 			if err := s.lake(ctx, tenantID, settings); err != nil {
 				passErr = err
 				s.log.Warn("lake retention sweep failed", "tenant", tenantID, "err", err)
+			}
+		}
+		// The activity archive is held by the same legal hold: it is the
+		// audit record of what each device did.
+		if s.activity != nil && !lakeHeld {
+			if err := s.activity(ctx, tenantID, settings); err != nil {
+				passErr = err
+				s.log.Warn("activity archive retention sweep failed", "tenant", tenantID, "err", err)
 			}
 		}
 		report, err := s.Tenant(ctx, tenantID, settings)

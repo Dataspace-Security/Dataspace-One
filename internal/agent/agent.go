@@ -25,6 +25,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/agent/activitylog"
 	"github.com/dataspace-security/dssone/internal/agent/avinventory"
 	"github.com/dataspace-security/dssone/internal/agent/browser"
 	"github.com/dataspace-security/dssone/internal/agent/client"
@@ -178,6 +179,11 @@ type Agent struct {
 	inspects       atomic.Int64
 	verdicts       atomic.Int64
 
+	// activity is the device's full activity log (activity.go), nil when
+	// switched off; actCounts the per-channel counts the heartbeat carries.
+	activity  *activitylog.Store
+	actCounts activityCounters
+
 	// guard is tamper protection: the signed settings, the pinned fields,
 	// the uninstall code and service hardening (tamper_hooks.go).
 	guard *tamper.Guard
@@ -311,6 +317,13 @@ func New(opt Options) (*Agent, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The activity log is sealed with the spool's key: on disk it is no more
+	// readable than the spool is.
+	actLog, err := openActivity(opt.Config.DataDir+string(os.PathSeparator)+"activity",
+		opt.Config.ActivityLogDisabled, opt.Config.ActivityRetentionDays, opt.Config.ActivityMaxBytes, cipher)
+	if err != nil {
+		return nil, err
+	}
 
 	if len(opt.Identity.BundleSigningKey) != ed25519.PublicKeySize {
 		return nil, fmt.Errorf("agent: enrollment did not supply a bundle signing key to pin")
@@ -379,6 +392,7 @@ func New(opt Options) (*Agent, error) {
 		log:            opt.Log,
 		user:           user,
 		spool:          queue,
+		activity:       actLog,
 		vault:          openVaultOrNil(opt.Config.DataDir, opt.Log),
 		fileKeys:       openFileKeysOrNil(opt.Config.DataDir, opt.Log),
 		cache:          cache,
@@ -715,6 +729,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	// disabled just never has anything to drain or poll.
 	start("approvals", func() { a.approvalLoop(ctx) })
 	start("false-positives", func() { a.falsePositiveLoop(ctx) })
+	start("activity", func() { a.activityLoop(ctx) })
 	start("exceptions", func() { a.exceptionLoop(ctx) })
 	// IT operations: the ops document, isolation (which puts back an
 	// isolation held from before a restart, and ends one whose time is up,
@@ -739,6 +754,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	wg.Wait()
 	a.drain(observations)
 	a.waitActions(actionDrainTimeout)
+	a.closeActivity()
 
 	err := a.spool.Close()
 	if a.restarting.Load() {
@@ -801,6 +817,10 @@ func (a *Agent) handle(obs collector.Observation) {
 	if result.Inspected {
 		a.inspects.Add(1)
 	}
+	// Every evaluated observation goes to the activity log, flagged or not;
+	// the branches below decide only what also becomes an event.
+	a.noteActivity(result,
+		a.shouldQuarantine(result) || a.shouldEncrypt(result) || worthReporting(result), obs.Channel)
 
 	// Allowed-and-uninteresting activity is not worth a round trip. Without
 	// this an idle laptop still ships tens of thousands of events a day saying
@@ -846,6 +866,13 @@ func worthReporting(r decision.Result) bool {
 	}
 	switch r.Verdict {
 	case "", "allow":
+		// Any detector hit is reported, whatever the label: a single match
+		// under an allow verdict is exactly what a false-negative review
+		// looks for, and it used to vanish unless a rule logged it
+		// (docs/design/ACTIVITY_LOG.md §3b).
+		if len(r.Event.Matches) > 0 {
+			return true
+		}
 		// Still report an allowed operation when sensitive data was involved:
 		// "restricted data went to a USB stick and policy permitted it" is
 		// exactly what a compliance review needs to see. Every label above
@@ -1194,6 +1221,7 @@ func (a *Agent) heartbeatLoop(ctx context.Context) {
 		// report. Committed rather than zeroed, so events discarded while this
 		// beat was in flight are still counted.
 		a.spool.CommitDrops(beat.Health.Drops)
+		a.actCounts.commit(beat.Health.ActivityCounts)
 
 		// Rules are never judged at a time earlier than this: a clock set
 		// back must not keep an expired allow alive.
@@ -1377,7 +1405,12 @@ func (a *Agent) heartbeat() protocol.Heartbeat {
 			DecisionP95Ms:      decisionP95,
 			DecisionSamples:    decisionSamples,
 			AnnouncesDeparture: a.announces,
+			ActivityCounts:     a.actCounts.snapshot(),
 		},
+	}
+	if a.activity != nil {
+		st := a.activity.State()
+		hb.Health.ActivityLog = &st
 	}
 	a.tamperHealth(&hb)
 	hb.Health.BrowserInstall = browserInstallState(a.cfg.UserMode)

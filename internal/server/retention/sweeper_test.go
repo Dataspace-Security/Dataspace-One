@@ -87,12 +87,12 @@ func TestEachClassIsMeasuredAgainstItsOwnWindow(t *testing.T) {
 	f := setup(t)
 	ctx := context.Background()
 
-	// Evidence at 90 days, events at 400. The middle row is the one that proves
+	// Evidence at 365 days, events at 400. The middle row is the one that proves
 	// the two windows are separate rather than one window applied twice: it is
 	// past the evidence window and inside the event window, so it must end the
 	// pass present but stripped.
 	f.ingest(t, "ancient", 500*24*time.Hour, []byte("sealed"), false)
-	f.ingest(t, "middle", 200*24*time.Hour, []byte("sealed"), false)
+	f.ingest(t, "middle", 380*24*time.Hour, []byte("sealed"), false)
 	f.ingest(t, "recent", 10*24*time.Hour, []byte("sealed"), false)
 
 	report, err := f.sweeper().Tenant(ctx, f.tenant.ID, SettingsFor(nil, f.tenant.ID))

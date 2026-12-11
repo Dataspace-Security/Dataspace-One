@@ -154,6 +154,9 @@ const SENTENCES: Record<string, (d: Detail, e: AuditEntry) => Part[]> = {
   "retention.lake_swept": () => [
     "Deleted archived data past its retention window",
   ],
+  "retention.activity_swept": () => [
+    "Deleted archived activity past its retention window",
+  ],
   "capability.enable": (_d, e) => [
     "Turned on ",
     { b: words(e.target_id ?? "a capability") },

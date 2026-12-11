@@ -47,6 +47,7 @@ import (
 	"github.com/dataspace-security/dssone/internal/license"
 	"github.com/dataspace-security/dssone/internal/objstore"
 	"github.com/dataspace-security/dssone/internal/server/accuracy"
+	"github.com/dataspace-security/dssone/internal/server/activity"
 	"github.com/dataspace-security/dssone/internal/server/agentapi"
 	"github.com/dataspace-security/dssone/internal/server/agentupdate"
 	"github.com/dataspace-security/dssone/internal/server/api"
@@ -271,6 +272,11 @@ type config struct {
 	lakeEnabled bool
 	lakeMode    string
 	lakeNodeID  string
+	// activityArchive turns on the full activity log's archive
+	// (internal/server/activity): agents' activity uploads are written to the
+	// object store before they are acknowledged. Off by default; while off the
+	// upload route answers 503 and agents keep their activity locally.
+	activityArchive bool
 
 	// The payment provider behind the billing seam (
 	// internal/server/billing/providers): "manual", the default that records
@@ -548,6 +554,9 @@ func main() {
 			"(or set DLP_LAKE_MODE; unknown values refuse to start)")
 	flag.StringVar(&cfg.lakeNodeID, "lake-node-id", os.Getenv("DLP_LAKE_NODE_ID"),
 		"node name in log-lake object keys, distinguishing replicas (or set DLP_LAKE_NODE_ID; default the hostname)")
+	flag.BoolVar(&cfg.activityArchive, "activity-archive", os.Getenv("DLP_ACTIVITY_ARCHIVE") == "true",
+		"archive every device's activity log in the object store and sweep it by the workspace's activity retention "+
+			"(or set DLP_ACTIVITY_ARCHIVE=true; needs an object store; default off)")
 	flag.StringVar(&cfg.paymentProvider, "payment-provider", os.Getenv("DLP_PAYMENT_PROVIDER"),
 		"the provider behind the billing ledger: manual (default, records what is owed and collects nothing) | "+
 			"dryrun (a simulated gateway: the same charge, refund and webhook path a real one takes, without a bank "+
@@ -647,6 +656,9 @@ func run(cfg config, log *slog.Logger) error {
 		return err
 	}
 	if err := validateLakeConfig(cfg, objStore, log); err != nil {
+		return err
+	}
+	if err := validateActivityConfig(cfg, objStore); err != nil {
 		return err
 	}
 	if err := checkAgentURL(cfg.agentURL); err != nil {
@@ -1226,6 +1238,19 @@ func run(cfg config, log *slog.Logger) error {
 		}
 		log.Info("log lake enabled", "mode", cfg.lakeMode, "role", cfg.role)
 	}
+	// The activity archive, when enabled: written where agents upload, swept
+	// by the same retention pass, under the same legal hold.
+	var activityArchive agentapi.ActivityArchive
+	if cfg.activityArchive {
+		if r.RunsIngest() {
+			activityArchive = activity.NewArchive(objStore, lakeNode(cfg),
+				objstore.NewPinGuard(cfg.region, db.DataResidency, 0))
+		}
+		if r.ServesConsole() {
+			sweeper.WithActivity(activity.NewSweeper(objStore, time.Now, log, lakeAudit(db)).Tenant)
+		}
+		log.Info("activity archive enabled", "role", cfg.role)
+	}
 	if r.ServesConsole() {
 		go supervise.Loop(ctx, log, reg, "sweeper_run", func(ctx context.Context) { sweeper.Run(ctx, log) })
 	}
@@ -1743,7 +1768,7 @@ func run(cfg config, log *slog.Logger) error {
 			ingestSvc.SetIngestQuota(cfg.ingestMaxEventsPerMinute, 0)
 		}
 
-		agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, patchSvc, log, reg, notifySvc, tamperSvc, exceptionsSvc, itopsSvc)
+		agentSrv, err := buildAgentListener(cfg, db, enrollSvc, bundleSvc, ingestSvc, commandsSvc, webhooksSvc, patchSvc, log, reg, notifySvc, tamperSvc, exceptionsSvc, itopsSvc, activityArchive)
 		if err != nil {
 			return err
 		}
@@ -2262,7 +2287,8 @@ func buildEnrollment(db *store.DB, sealer pki.Sealer, log *slog.Logger,
 func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 	bundles *bundle.Service, events *ingest.Service, cmds *commands.Service,
 	hooks *webhooks.Service, patch *patchsvc.Service, log *slog.Logger, reg *metrics.Registry, notifier *notify.Service,
-	tamperSvc *tamper.Service, exceptionsSvc *exceptions.Service, itopsSvc *itops.Service) (*http.Server, error) {
+	tamperSvc *tamper.Service, exceptionsSvc *exceptions.Service, itopsSvc *itops.Service,
+	activityArchive agentapi.ActivityArchive) (*http.Server, error) {
 	if cfg.agentAddr == "" {
 		return nil, nil
 	}
@@ -2290,6 +2316,7 @@ func buildAgentListener(cfg config, db *store.DB, svc *enrollment.Service,
 	// Zero values leave the built-in limit in place.
 	handler.SetEnrollRateLimit(cfg.agentEnrollRateWindow, cfg.agentEnrollRateLimit)
 	handler.SetITOps(itopsSvc)
+	handler.SetActivityArchive(activityArchive)
 	// A nil *Service must not become a non-nil interface: the patch routes
 	// answer 503 only while the interface itself is nil.
 	if patch != nil {
