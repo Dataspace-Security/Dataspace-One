@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dataspace-security/dssone/internal/protocol"
+	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
 	"github.com/google/uuid"
@@ -226,6 +227,51 @@ func (s *Server) handleDeviceCheckins(w http.ResponseWriter, r *http.Request) {
 		rows = []store.Checkin{}
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"checkins": rows})
+}
+
+// handleRestartAgent: POST /api/v1/devices/{id}/agent-restart. "Restart
+// agent" on the device page: the DSS ONE service restarts, and only it; the
+// computer and the person's work are untouched. Delivered on the agent's next
+// check-in (at once when it is connected).
+func (s *Server) handleRestartAgent(w http.ResponseWriter, r *http.Request) {
+	p, ok := s.require(w, r, rbac.RolloutManage)
+	if !ok {
+		return
+	}
+	deviceID, ok := s.deviceIDOr400(w, r)
+	if !ok {
+		return
+	}
+	if s.commands == nil {
+		writeError(w, r, http.StatusServiceUnavailable, "agent commands are not configured")
+		return
+	}
+	device, err := s.db.DeviceByID(r.Context(), p.TenantID, deviceID)
+	if errors.Is(err, store.ErrDeviceNotFound) {
+		writeError(w, r, http.StatusNotFound, "no such device")
+		return
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	if device.RetiredAt != nil || device.UninstalledAt != nil {
+		writeError(w, r, http.StatusConflict, "this device no longer runs the agent")
+		return
+	}
+	cmd, err := s.db.CreateCommand(r.Context(), p.TenantID, deviceID, protocol.CommandKindRestartAgent, json.RawMessage(`{}`), &p.UserID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.commands.Pending().Notify(p.TenantID, deviceID)
+	s.auditOn(r, p, "device.restart_agent", "device", deviceID.String(), map[string]any{
+		"command_id": cmd.ID,
+	})
+	writeJSON(w, r, http.StatusAccepted, map[string]any{
+		"command_id": cmd.ID,
+		"status":     "pending",
+	})
 }
 
 // handleRemoveAgent queues a command that asks the agent to remove itself

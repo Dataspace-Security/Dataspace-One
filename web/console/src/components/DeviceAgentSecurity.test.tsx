@@ -32,6 +32,7 @@ vi.mock("../lib/agentUpdate", async () => {
       device: vi.fn(),
       deviceNow: vi.fn(),
       setDeviceMode: vi.fn(),
+      restartAgent: vi.fn(),
     },
   };
 });
@@ -153,6 +154,40 @@ describe("the device's agent and tamper protection", () => {
       expect(upd.setDeviceMode).toHaveBeenCalledWith("d-1", "hold"),
     );
     expect(await screen.findByText(/^Held: this device stays/)).toBeTruthy();
+  });
+
+  it("restarts only the agent, after saying the computer does not restart", async () => {
+    upd.device.mockResolvedValue({
+      agent_version: "0.2.13",
+      ring: 4,
+      ring_name: "general",
+      mode: "follow",
+      latest: "0.2.13",
+      auto_update: true,
+    });
+    upd.restartAgent.mockResolvedValue({
+      command_id: "c-1",
+      status: "pending",
+    });
+    sec.deviceTamper.mockResolvedValue(tamper);
+    render(<DeviceAgentSecurity deviceId="d-1" os="linux" canUpdate />);
+
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Restart agent" }),
+    );
+    expect(
+      await screen.findByText(/The computer\s+does not restart/),
+    ).toBeTruthy();
+    expect(upd.restartAgent).not.toHaveBeenCalled();
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Restart agent" }).at(-1)!,
+    );
+    await waitFor(() => expect(upd.restartAgent).toHaveBeenCalledWith("d-1"));
+    expect(
+      await screen.findByText(
+        /^Restarting the agent at the device's next check-in/,
+      ),
+    ).toBeTruthy();
   });
 
   it("leaves tamper state out for a role that may not read it", async () => {

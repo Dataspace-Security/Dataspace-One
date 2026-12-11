@@ -58,7 +58,8 @@ var mutatingDeviceRoutes = map[string][]string{
 	"remove-agent": {"removeAgent"},
 	// Update one device's agent now (DeviceAgentSecurity.tsx, through
 	// agentUpdateApi): it installs the way the agent was installed.
-	"agent-update": {"deviceNow"},
+	"agent-update":  {"deviceNow"},
+	"agent-restart": {"restartAgent"},
 }
 
 func consoleSource(t *testing.T) string {

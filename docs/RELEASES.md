@@ -43,6 +43,18 @@ A device's own "Update to" button asks for confirmation first, and an
 upgraded device no longer keeps telling you to install a version by hand.
 Link: /rollout | Open Rollout
 
+### [feature] Restart the agent without restarting the computer
+A device's Agent tab has "Restart agent": only the DSS ONE agent restarts,
+at its next check-in, and the computer and the person's work are left alone.
+The Patches card's button, which restarts the whole computer, is now called
+"Restart computer…" and says so, and asks before it does.
+
+### [fix] Connected computers no longer ask to be connected at sign-in
+A Linux computer that was already connected showed "Connect this computer"
+every time someone signed in. And an agent that met a brief server or
+database outage no longer believes its certificate was revoked and goes
+quiet for a quarter of an hour: it tries again within seconds.
+
 ### [security] Fixes from the December code review
 A local user can no longer redirect the agent's quarantine and move notes
 through a planted link; app control no longer trusts a file's modified time
