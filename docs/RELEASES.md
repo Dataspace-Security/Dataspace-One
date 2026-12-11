@@ -35,6 +35,23 @@ headers meanwhile; `GET /api/v1/deprecations` returns this list as JSON.
 
 ## 2026.12.3 — 2026-12-11
 
+### [feature] Update the agents from a pop-up
+"Update the agents" in the strip at the top of every page opens a pop-up
+that starts the update in one step: pilot devices first (recommended) or
+all devices now, with an option to update future versions automatically.
+A device's own "Update to" button asks for confirmation first, and an
+upgraded device no longer keeps telling you to install a version by hand.
+Link: /rollout | Open Rollout
+
+### [security] Fixes from the December code review
+A local user can no longer redirect the agent's quarantine and move notes
+through a planted link; app control no longer trusts a file's modified time
+when it remembers what it checked; sign-in and password attempt limits hold
+when the database is unreachable, and changing your password has its own
+limit. Local password sign-in works again. Server background jobs recover
+from a fault instead of stopping the server. The full list, with what was
+found not to be a problem, is in docs/REVIEW_2026-12.md.
+
 ### [feature] Console sign-ins last a day
 A console sign-in now lasts up to 24 hours instead of 8, and the default
 idle sign-out is 24 hours instead of 30 minutes. Workspaces still on the old
