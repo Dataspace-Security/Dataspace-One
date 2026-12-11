@@ -1,4 +1,8 @@
-# Signing the Windows agent with your own CA
+# Signing the agent without buying a certificate
+
+This page covers Windows, Linux, macOS and the other things the product signs. Windows
+comes first and takes most of the page. Sections: [Windows](#1-create-the-ca-and-the-signing-certificate-once),
+[Linux](#linux), [macOS](#macos), [what is already signed with your own keys](#already-your-own-keys).
 
 A public code-signing certificate costs money and, since 2023, must live on a hardware
 token or a cloud HSM. For machines you manage, you can sign with a certificate from **your
@@ -93,3 +97,57 @@ Agents already signed and timestamped keep their valid signature. The root lasts
   no revocation list, so removal from the machines is the revocation.
 * If you later buy a public certificate, set `SIGNING_MODE` to `pfx` (or a cloud signer) and
   the machines need no change beyond trusting that CA, which Windows already does.
+
+## Linux
+
+Linux needs no certificate authority and nothing to buy. The packages and the apt/yum
+repository are signed with a **GPG key you make yourself**, and clients trust it by fetching its
+public half from your console.
+
+```sh
+export LINUX_GPG_PASSPHRASE=...
+KEY_EMAIL=packages@yourcompany.example scripts/internal-gpg.sh signing-gpg
+```
+
+Add the secrets the printed steps name (`LINUX_GPG_KEY` is the contents of
+`signing-gpg/linux-signing.key.asc`, and `LINUX_GPG_PASSPHRASE`). The build then signs the
+`.rpm` files and the repository metadata (`scripts/sign-linux-packages.sh`,
+`scripts/build-linux-repo.sh`) and publishes the public key as
+`dssone-archive-keyring.gpg` and `RPM-GPG-KEY-dssone`. Clients install the repository as in
+[linux.md](linux.md) and keep `gpgcheck` and `repo_gpgcheck` on. Compare the key's fingerprint
+with the one the script printed when you first add the repository.
+
+A `.deb` file is not signed on its own, because apt checks the repository's signature, not the
+package's. The key expires after 3 years (`KEY_EXPIRY`); make a new one, update the secret and
+the clients re-fetch the key.
+
+## macOS
+
+macOS is different, and I have not been able to try it: there is no Mac in the build here.
+
+* **Installed through your MDM (Jamf, Intune, Kandji).** Packages pushed by an MDM are not
+  quarantined, so Gatekeeper does not block them. This works today with no Apple account,
+  using the profiles in `deploy/macos/profiles` and [jamf.md](jamf.md). The package is
+  unsigned, and the scripts say so.
+* **Downloaded by a person.** Gatekeeper accepts only software signed with an **Apple
+  Developer ID** certificate and notarized by Apple. A certificate from your own CA cannot
+  stand in for that, and your own root is not trusted by Gatekeeper however you deploy it. The
+  Apple Developer Program costs about US$99 a year, which is the cheap route here, and
+  `scripts/sign-macos-pkg.sh` already does the signing and notarizing once the secrets named
+  in [installer-signing.md](installer-signing.md) exist.
+
+## Already your own keys
+
+These are signed with keys the product makes and holds, so there is nothing to buy:
+
+* policy bundles and patch content (the per-tenant signing keys; `dssonectl content sign`),
+* the browser extension (a CRX3 signed with the extension key),
+* the release binaries' provenance (GitHub's build attestation, free).
+
+## What cannot be done without a purchase
+
+* Windows machines you do not manage, and public downloads: SmartScreen reputation needs a
+  public certificate.
+* The kernel minifilter driver on Secure Boot machines: Microsoft signs it
+  (`deploy/shims/windows/SIGNING_CHECKLIST.md`).
+* A Mac user downloading the package themselves: Apple Developer ID and notarization.
