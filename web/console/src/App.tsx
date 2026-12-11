@@ -1,3 +1,4 @@
+import { v2Enabled } from "./lib/v2flag";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { lazyPage } from "./lib/lazyPage";
 import {
@@ -151,6 +152,7 @@ const EmployeeNotice = lazyPage(
   "EmployeeNotice",
 );
 const Rollout = lazyPage(() => import("./pages/Rollout"), "Rollout");
+const Releases = lazyPage(() => import("./pages/Releases"), "Releases");
 const Software = lazyPage(() => import("./pages/Software"), "Software");
 const Scripts = lazyPage(() => import("./pages/Scripts"), "Scripts");
 // The approval workflow engine (PRD 17): the unified inbox and the policy
@@ -826,6 +828,13 @@ function Shell({
                     path="/policy-templates"
                     element={<Navigate to="/policies/new" replace />}
                   />
+                  {/* v2 release model: every change moving to the fleet. */}
+                  {v2Enabled() ? (
+                    <Route
+                      path="/releases"
+                      element={<Releases onUnauthenticated={onSignedOut} />}
+                    />
+                  ) : null}
                   <Route
                     path="/rollout"
                     element={
