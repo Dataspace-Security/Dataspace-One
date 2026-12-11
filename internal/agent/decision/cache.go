@@ -2,6 +2,8 @@ package decision
 
 import (
 	"container/list"
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 	"sync"
 
@@ -115,9 +117,9 @@ func (c *verdictCache) len() int {
 	return c.order.Len()
 }
 
-// hashKeyForContent builds a stable cache key string for a given content hash
-// plus the OCR and classifier layer inputs. This is the layer-2/3 prefix used
-// to build the full cacheKey.
+// hashKeyForContent builds a stable, compact cache key string from the
+// content hash plus the layer-2 (OCR) and layer-3 (classifier) inputs.
+// Large inputs are hashed so the key stays small in the LRU.
 func hashKeyForContent(contentHash, contentPackHash, ocrEngine string) string {
 	var b strings.Builder
 	if contentHash != "" {
@@ -125,9 +127,16 @@ func hashKeyForContent(contentHash, contentPackHash, ocrEngine string) string {
 		b.WriteByte('|')
 	}
 	if contentPackHash != "" {
-		b.WriteString("cp:")
-		b.WriteString(contentPackHash)
-		b.WriteByte('|')
+		if len(contentPackHash) > 64 {
+			h := sha256.Sum256([]byte(contentPackHash))
+			b.WriteString("cp:")
+			b.WriteString(hex.EncodeToString(h[:]))
+			b.WriteByte('|')
+		} else {
+			b.WriteString("cp:")
+			b.WriteString(contentPackHash)
+			b.WriteByte('|')
+		}
 	}
 	if ocrEngine != "" {
 		b.WriteString("ocr:")

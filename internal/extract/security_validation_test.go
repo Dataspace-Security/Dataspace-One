@@ -8,10 +8,13 @@ import (
 )
 
 func TestSecurityMalformedImageDoesNotPanic(t *testing.T) {
-	corrupt := []byte{0x89, 0x50, 0x4E, 0x47, 0x00, 0xFF, 0xFE, 0x01}
+	// Corrupt PNG: correct IHDR magic but the length field is invalid so
+	// image.DecodeConfig returns an error. PreprocessImage must return the
+	// original bytes and false without panicking.
+	corrupt := []byte{0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0xFF, 0xFF, 0xFF, 0xFF}
 	out, ok := PreprocessImage(corrupt)
-	if ok || len(out) != 0 {
-		t.Fatalf("expected corrupt PNG preprocessing to fail cleanly, got ok=%v len=%d", ok, len(out))
+	if ok || !bytes.Equal(out, corrupt) {
+		t.Fatalf("expected corrupt PNG to return original bytes with ok=false, got ok=%v len=%d", ok, len(out))
 	}
 }
 

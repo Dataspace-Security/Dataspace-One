@@ -121,8 +121,11 @@ func TestOCRStopsAtTheDeadline(t *testing.T) {
 	ocr, _ := fakeTesseract(t, "sleep 5; echo late")
 	start := time.Now()
 	r, ok := ocr.Augment(pngBytes, Result{}, false, 1<<20, 300*time.Millisecond)
-	if ok || r.Text != "" {
-		t.Errorf("a timed-out run produced %+v", r)
+	// On timeout Augment returns ok=true with a timeout Kind so the
+	// caller can enter the Pending (Hold) state; Text is empty because
+	// no text was read before the deadline.
+	if !ok || r.Text != "" || r.Kind != "image-ocr-timeout" || !r.Truncated {
+		t.Errorf("a timed-out run produced %+v ok=%v", r, ok)
 	}
 	if took := time.Since(start); took > 3*time.Second {
 		t.Errorf("took %v", took)

@@ -27,7 +27,7 @@ func TestAHospitalDischargeSummary(t *testing.T) {
 		"ABHA Number: 91-1234-5678-9012\n" +
 		"Provisional diagnosis: E11.9 Type 2 diabetes mellitus without complications; I10 Essential hypertension\n" +
 		"Advice: continue metformin 500 mg twice daily.\n")
-	wantCounts(t, r, map[string]int{"abha_number": 1, "medical_record_number": 1, "icd10_code": 2})
+	wantCounts(t, r, map[string]int{"abha_number": 1, "medical_record_number": 1, "icd10_code": 2, "phi_relationship": 1})
 	if r.Label.Name != Restricted.Name {
 		t.Errorf("label = %s, want RESTRICTED: a patient's record number with a diagnosis is health data", r.Label.Name)
 	}

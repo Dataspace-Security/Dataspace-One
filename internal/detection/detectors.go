@@ -465,7 +465,7 @@ func builtinsWith(t tables) []Detector {
 			// Hospital numbering is local -- KH2024-018734, 23/IP/0457 -- so
 			// the label is part of the match: a value only counts beside the
 			// words a hospital prints in front of it.
-			candidate: regexp.MustCompile(`(?i)\b(?:mrn|uhid|medical record (?:no|number)|patient id|hospital (?:no|number)|ipd? no|opd? no|cr no)\.?\s*[:#-]?\s*[A-Z0-9][A-Z0-9/-]{4,19}\b`),
+			candidate: regexp.MustCompile(`(?i)\b(?:mrn|uhid|medical record (?:no|number)|patient id|hospital (?:no|number)|ipd? no|opd? no|cr no)\.?\s*[:#-]?\s*[A-Za-z0-9][A-Za-z0-9/-]{4,19}\b`),
 			validate: func(raw string) bool {
 				return strings.IndexAny(raw[len(raw)-5:], "0123456789") >= 0
 			},

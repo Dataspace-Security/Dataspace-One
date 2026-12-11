@@ -6,7 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/dataspace-security/dataspace-dlp/internal/extract"
+	"github.com/dataspace-security/dssone/internal/extract"
 )
 
 // ExecutionLane separates real-time user operations from background DAR scans
