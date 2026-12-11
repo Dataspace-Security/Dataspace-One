@@ -324,9 +324,12 @@ func TestSyncBodyUsesTheLargeCap(t *testing.T) {
 		b, _ := io.ReadAll(r.Body)
 		read = len(b)
 	}))
-	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", patchSyncPath, strings.NewReader(big)))
-	if read != len(big) {
-		t.Fatalf("sync body truncated at %d of %d bytes", read, len(big))
+	for _, path := range []string{patchSyncPath, softwarePath} {
+		read = 0
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", path, strings.NewReader(big)))
+		if read != len(big) {
+			t.Fatalf("%s body truncated at %d of %d bytes", path, read, len(big))
+		}
 	}
 }
 
