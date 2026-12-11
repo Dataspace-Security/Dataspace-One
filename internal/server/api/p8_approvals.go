@@ -376,6 +376,14 @@ func (s *Server) p8GateReplay(w http.ResponseWriter, r *http.Request, p tenancy.
 // a role grant can record the role beside the sealed body.
 func (s *Server) p8GateReplayParams(w http.ResponseWriter, r *http.Request, p tenancy.Principal, action string,
 	rp replayParams, body []byte) bool {
+	return s.p8GateReplayForced(w, r, p, action, rp, body, false)
+}
+
+// p8GateReplayForced is p8GateReplayParams with a way to require a second
+// person whatever the workspace's mode for the action is: an emergency agent
+// update start always needs one, as an emergency policy publish does.
+func (s *Server) p8GateReplayForced(w http.ResponseWriter, r *http.Request, p tenancy.Principal, action string,
+	rp replayParams, body []byte, force bool) bool {
 	summary := rp.Summary
 	if replaying(r.Context()) {
 		return false
@@ -385,7 +393,7 @@ func (s *Server) p8GateReplayParams(w http.ResponseWriter, r *http.Request, p te
 		s.fail(w, r, err)
 		return true
 	}
-	if mode != store.ChangeModeTwoPerson {
+	if mode != store.ChangeModeTwoPerson && !force {
 		return false
 	}
 	if body == nil && r.Body != nil {

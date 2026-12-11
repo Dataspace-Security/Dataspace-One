@@ -53,6 +53,19 @@ func (s *Server) replayFacts(ctx context.Context, tenantID uuid.UUID, route stri
 		return off
 	}
 	switch route {
+	case "agentupdate.start":
+		var b struct {
+			Version string `json:"version"`
+			Speed   string `json:"speed"`
+		}
+		if json.Unmarshal(body, &b) != nil {
+			return nil
+		}
+		add("Agent version", b.Version)
+		if b.Speed == "" {
+			b.Speed = "standard"
+		}
+		add("Speed", b.Speed)
 	case "vectors.put", "saas.put", "aitier.read":
 		var b struct {
 			BaseURL string `json:"base_url"`

@@ -305,6 +305,12 @@ func decodeOptional(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
+func init() {
+	// An approved agent update start replays the start handler (p8_approvals.go).
+	replayRoutes["agentupdate.start"] = replayRoute{http.MethodPost, "/api/v1/agent-update",
+		func(s *Server) http.HandlerFunc { return s.handleStartAgentUpdate }}
+}
+
 func (s *Server) handleStartAgentUpdate(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.require(w, r, rbac.RolloutManage)
 	if !ok {
@@ -325,6 +331,18 @@ func (s *Server) handleStartAgentUpdate(w http.ResponseWriter, r *http.Request) 
 	if req.Version == "" {
 		writeError(w, r, http.StatusBadRequest, "version is required")
 		return
+	}
+	// A second person: always for an emergency start, which skips the soak
+	// and the impact gate; for any start when the workspace has put agent
+	// updates behind two people (v2 release model, plan item 10). The stored
+	// request replays this handler as the approver, so every check below runs
+	// again against the state at that moment.
+	if body, err := json.Marshal(req); err == nil {
+		if s.p8GateReplayForced(w, r, p, store.ChangeActionAgentUpdateStart, replayParams{
+			Route: "agentupdate.start", Summary: "start agent " + req.Version,
+		}, body, req.Speed == rollout.SpeedEmergency) {
+			return
+		}
 	}
 	// Prepare (the release check and the signed sequence number) runs on its
 	// own connections, so the row and the audit line that records it can both

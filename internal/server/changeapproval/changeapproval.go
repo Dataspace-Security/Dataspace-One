@@ -385,6 +385,8 @@ func ActionPhrase(action string) string {
 		return "publish policies"
 	case store.ChangeActionAgentSecretsRotate:
 		return "rotate agent secrets"
+	case store.ChangeActionAgentUpdateStart:
+		return "start an agent update"
 	case store.ChangeActionPatchExpedite:
 		return "expedite a known-exploited patch"
 	case store.ChangeActionScriptRunHigh:

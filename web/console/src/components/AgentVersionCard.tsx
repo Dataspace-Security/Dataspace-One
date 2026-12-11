@@ -39,6 +39,7 @@ import { Input } from "@/components/ui/input";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Hint } from "@/components/ui/hint";
+import { waitingForApproval } from "../lib/api-p8";
 
 /** The update controls' tooltips (agentupdate.PromoteByHand, Rollback and
  *  HaltAgentUpdate): a promote by hand skips the soak and an open window,
@@ -357,6 +358,11 @@ export function AgentVersionCard({
           onStart={(version, speed) =>
             act("start", async () => {
               const r = await agentUpdateApi.start(version, speed);
+              // An emergency start (or any start, in a workspace that approves
+              // them) waits for a second person: the answer is the held
+              // request, not an update.
+              const held = waitingForApproval(r);
+              if (held) return held;
               return `Agent ${r.version} is now offered to the ${r.ring_name} ring.`;
             })
           }
