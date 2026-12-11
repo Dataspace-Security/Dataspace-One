@@ -169,10 +169,17 @@ export const SECTIONS: readonly NavSection[] = [
       // The tabs read as the sidebar and the palette name the pages
       // (Incidents / Events / Requests). The Requests page keeps the
       // mockup's longer heading and browser-tab name, "Exception requests".
+      // All activity first: everything the agents checked, flagged or not,
+      // per agent (?device=), and the People & risk view (insider-risk
+      // indicators and the timelines they open, PRD 4/5).
+      {
+        to: "/activity",
+        label: "All activity",
+        icon: ListChecks,
+        also: ["/insider-risk", "/timeline"],
+      },
       { to: "/incidents", label: "Incidents", icon: ShieldAlert },
       { to: "/events", label: "Events", icon: Activity },
-      // Everything the agents checked, flagged or not (the activity log).
-      { to: "/activity", label: "All activity", icon: ListChecks },
       ...(v2Enabled()
         ? [
             {
@@ -210,15 +217,6 @@ export const SECTIONS: readonly NavSection[] = [
               roles: ["owner", "admin", "analyst", "auditor"],
             },
           ]),
-      {
-        // PRD 4/5: indicators for review (Rule 23), and the timelines
-        // they open.
-        to: "/insider-risk",
-        label: "Insider risk",
-        icon: UsersRound,
-        roles: ["owner", "admin", "analyst", "auditor"],
-        also: ["/timeline"],
-      },
     ],
   },
   {

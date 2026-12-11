@@ -40,10 +40,13 @@ export function InsiderRisk({
   onUnauthenticated,
   canReview,
   isAdmin,
+  embedded = false,
 }: {
   onUnauthenticated?: () => void;
   canReview: boolean;
   isAdmin: boolean;
+  /** Shown as a view of All activity: its header is the page's own. */
+  embedded?: boolean;
 }) {
   const ids = useId();
   const [status, setStatus] = useState<"open" | "reviewed" | "dismissed">(
@@ -103,17 +106,31 @@ export function InsiderRisk({
 
   return (
     <div className="grid gap-5">
-      <PageHead
-        title="Insider risk"
-        subtitle="Patterns across a person's incidents and activity, for a person to review."
-        actions={
-          isAdmin ? (
+      {embedded ? (
+        isAdmin ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-foreground-secondary">
+              Patterns across a person's incidents and activity, for a person to
+              review.
+            </p>
             <Button variant="outline" onClick={() => void detect()}>
               Check today's activity now
             </Button>
-          ) : null
-        }
-      />
+          </div>
+        ) : null
+      ) : (
+        <PageHead
+          title="Insider risk"
+          subtitle="Patterns across a person's incidents and activity, for a person to review."
+          actions={
+            isAdmin ? (
+              <Button variant="outline" onClick={() => void detect()}>
+                Check today's activity now
+              </Button>
+            ) : null
+          }
+        />
+      )}
       <Rule23Notice text={notice} />
       {error ? <Notice>{error}</Notice> : null}
 
@@ -394,8 +411,8 @@ export function Timeline({
           </Link>{" "}
           and choose Person timeline or File timeline, or open a person from an
           indicator under{" "}
-          <Link className="underline" to="/insider-risk">
-            Insider risk
+          <Link className="underline" to="/activity?view=people">
+            People &amp; risk
           </Link>
           .
         </p>

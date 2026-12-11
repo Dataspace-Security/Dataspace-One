@@ -173,7 +173,9 @@ describe("the template gallery", () => {
         name: "Create policy in Monitoring",
       }),
     ).toBeTruthy();
-    expect(screen.getByText(/The policy was created in Simulate/)).toBeTruthy();
+    expect(
+      screen.getByText(/The policy was created in Monitoring/),
+    ).toBeTruthy();
     // The grid gives way to the editor.
     expect(
       screen.queryByRole("button", { name: "Aadhaar by email: Block" }),

@@ -157,6 +157,7 @@ import {
   type EditorState,
 } from "./PolicyEditor";
 import { PolicyTemplates } from "./PolicyTemplates";
+import { PolicyDetail } from "./PolicyDetail";
 import { uiStepOf, type UiStep } from "../lib/editorSteps";
 import {
   ImpactPreview,
@@ -526,16 +527,41 @@ function VersionDiff({ rows }: { rows: DiffRow[] }) {
   );
 }
 
-/** Which editor a /policies address opens: "new" for /policies/new, the
- *  policy id for /policies/<id>, undefined for the list itself. */
-export function editorTargetOf(pathname: string): string | undefined {
-  const m = /^\/policies\/([^/]+)\/?$/.exec(pathname);
+/** What a /policies address opens: the editor ("new" for /policies/new, the
+ *  policy id for /policies/<id>/edit), the policy's own page for
+ *  /policies/<id> under v2 -- or, with v2 off, the editor there as before --
+ *  and undefined for the list itself. */
+export function policyAddressOf(
+  pathname: string,
+  v2: boolean = v2Enabled(),
+): { kind: "editor" | "detail"; id: string } | undefined {
+  const m = /^\/policies\/([^/]+)(\/edit)?\/?$/.exec(pathname);
   if (!m) return undefined;
+  let id = m[1]!;
   try {
-    return decodeURIComponent(m[1]!);
+    id = decodeURIComponent(id);
   } catch {
-    return m[1];
+    // Kept as written.
   }
+  if (id === "new") return m[2] ? undefined : { kind: "editor", id };
+  return { kind: m[2] || !v2 ? "editor" : "detail", id };
+}
+
+/** Which editor a /policies address opens, or undefined (see
+ *  policyAddressOf). */
+export function editorTargetOf(
+  pathname: string,
+  v2: boolean = v2Enabled(),
+): string | undefined {
+  const a = policyAddressOf(pathname, v2);
+  return a?.kind === "editor" ? a.id : undefined;
+}
+
+/** The editor's own address for a policy: /policies/<id>/edit under v2
+ *  (/policies/<id> is the policy's page), /policies/<id> with v2 off. */
+export function policyEditorPath(id: string, v2: boolean = v2Enabled()) {
+  const enc = encodeURIComponent(id);
+  return v2 ? `/policies/${enc}/edit` : `/policies/${enc}`;
 }
 
 /** The Mode and Status column headers' hints: the three vocabularies on a
@@ -1793,6 +1819,9 @@ export function Policies({
   const location = useLocation();
   const navigate = useNavigate();
   const isAdmin = session.role === "owner" || session.role === "admin";
+  // Opening a policy from the list: its read-only page is everyone's under
+  // v2; the editor (v2 off) is the owner's and admin's.
+  const canOpen = isAdmin || v2Enabled();
 
   // v2: active policy releases for the release card.
   const releases = useAsync(
@@ -1811,9 +1840,20 @@ export function Policies({
   // "← Policies", Cancel, a save or the browser's Back -- returns to the
   // list as it was (filters and scroll); arriving by link, leaving lands on
   // /policies.
-  const editorTarget = editorTargetOf(location.pathname);
-  const fromList =
-    (location.state as { fromList?: boolean } | null)?.fromList === true;
+  //
+  // v2: /policies/<id> is the policy's own read-only page (PolicyDetail) and
+  // the editor moves to /policies/<id>/edit; with v2 off, /policies/<id> is
+  // the editor as before.
+  const v2 = v2Enabled();
+  const address = policyAddressOf(location.pathname, v2);
+  const editorTarget = address?.kind === "editor" ? address.id : undefined;
+  const detailTarget = address?.kind === "detail" ? address.id : undefined;
+  const navState = location.state as {
+    fromList?: boolean;
+    fromDetail?: boolean;
+  } | null;
+  const fromList = navState?.fromList === true;
+  const fromDetail = navState?.fromDetail === true;
   // Where the list was scrolled when the editor opened, so Back returns
   // the reader to the same place (RV-B-N1).
   const listScroll = useRef(0);
@@ -1824,12 +1864,34 @@ export function Policies({
   /** Opens the editor's address from the list. */
   const goToEditor = (target: "new" | string) => {
     listScroll.current = mainCol()?.scrollTop ?? 0;
-    navigate(`/policies/${encodeURIComponent(target)}`, {
+    navigate(
+      target === "new" ? "/policies/new" : policyEditorPath(target, v2),
+      { state: { fromList: true } },
+    );
+  };
+  /** Opens a policy from the list: its own page under v2, else the
+   *  editor. */
+  const openPolicy = (policy: Policy) => {
+    if (!v2) {
+      void openEdit(policy);
+      return;
+    }
+    setError(undefined);
+    listScroll.current = mainCol()?.scrollTop ?? 0;
+    navigate(`/policies/${encodeURIComponent(policy.ID)}`, {
       state: { fromList: true },
     });
   };
   const showEditor = (next: { mode: "new" }) => goToEditor(next.mode);
+  // Leaving the editor: back to where it was opened from; arriving by link,
+  // to the policy's page under v2, else the list.
   const closeEditor = () => {
+    if (fromList) navigate(-1);
+    else if (v2 && editorTarget && editorTarget !== "new")
+      navigate(`/policies/${encodeURIComponent(editorTarget)}`);
+    else navigate("/policies");
+  };
+  const closeDetail = () => {
     if (fromList) navigate(-1);
     else navigate("/policies");
   };
@@ -1862,8 +1924,14 @@ export function Policies({
   // to, so its tab strip is never under the top bar (RV-B-N1); closing it
   // puts the list back where it was -- or at Published versions, when the
   // address asks for them (RV-B-N2).
-  const editorOpen = editing.mode !== "closed";
-  const editorKey = editing.mode === "edit" ? editing.id : editing.mode;
+  // The policy's own page (v2) is a page of its own the same way.
+  const editorOpen = editing.mode !== "closed" || detailTarget !== undefined;
+  const editorKey =
+    detailTarget !== undefined
+      ? `detail:${detailTarget}`
+      : editing.mode === "edit"
+        ? editing.id
+        : editing.mode;
   const wasOpen = useRef(false);
   useLayoutEffect(() => {
     const main = mainCol();
@@ -2016,7 +2084,7 @@ export function Policies({
   // editor's own address. The list it was on stays behind it in history,
   // with its own filters, so Back lands there.
   const [search, setSearch] = useSearchParams();
-  const editLink = editorTarget === undefined ? search.get("edit") : null;
+  const editLink = address === undefined ? search.get("edit") : null;
   useEffect(() => {
     if (!editLink) return;
     const next = new URLSearchParams(search);
@@ -2310,16 +2378,20 @@ export function Policies({
                 <button
                   type="button"
                   data-policy-id={p.ID}
-                  onClick={() => void openEdit(p)}
-                  disabled={!isAdmin || editing.mode !== "closed"}
+                  onClick={() => openPolicy(p)}
+                  disabled={!canOpen || editing.mode !== "closed"}
                   className={cn(
                     // Two lines at most rather than an ellipsis mid-name:
                     // the mockup shows every name whole.
                     "line-clamp-2 max-w-[172px] text-left text-sm font-semibold break-words text-foreground min-[1440px]:max-w-[212px] min-[1600px]:max-w-[300px]",
-                    isAdmin ? "hover:text-link" : "cursor-default",
+                    canOpen ? "hover:text-link" : "cursor-default",
                   )}
                   title={
-                    isAdmin ? `${p.Name} · open in the policy editor` : p.Name
+                    v2
+                      ? `${p.Name} · open the policy`
+                      : isAdmin
+                        ? `${p.Name} · open in the policy editor`
+                        : p.Name
                   }
                 >
                   {p.Name}
@@ -2381,8 +2453,12 @@ export function Policies({
       },
       {
         id: "mode",
-        meta: { label: "Mode" },
-        header: () => <span title={MODE_COLUMN_HINT}>Mode</span>,
+        // v2: the verdict is the policy's goal; the State column shows
+        // where it stands on the way there.
+        meta: { label: v2Enabled() ? "Goal" : "Mode" },
+        header: () => (
+          <span title={MODE_COLUMN_HINT}>{v2Enabled() ? "Goal" : "Mode"}</span>
+        ),
         enableSorting: true,
         accessorFn: (row) => {
           const p = row as unknown as Policy;
@@ -2682,15 +2758,15 @@ export function Policies({
       "button, a, input, select, textarea, details, label, [role='switch'], [role='checkbox'], [role='menu'], [role='menuitem'], [role='dialog']",
     );
   const rowClick = (policy: Policy) => (event: ReactMouseEvent) => {
-    if (!isAdmin || editing.mode !== "closed") return;
+    if (!canOpen || editing.mode !== "closed") return;
     if (isControl(event.target as HTMLElement)) return;
-    void openEdit(policy);
+    openPolicy(policy);
   };
   // The table's rows: DataTable draws the <tr>, so the click is caught on
   // the table's wrapper and traced back to the row's policy through the
   // name button's data-policy-id.
   const tableRowClick = (event: ReactMouseEvent) => {
-    if (!isAdmin || editing.mode !== "closed") return;
+    if (!canOpen || editing.mode !== "closed") return;
     const el = event.target as HTMLElement;
     if (isControl(el)) return;
     const tr = el.closest("tr[data-slot='dt-row']");
@@ -2698,19 +2774,61 @@ export function Policies({
       ?.querySelector<HTMLElement>("[data-policy-id]")
       ?.getAttribute("data-policy-id");
     const policy = id ? rows.find((p) => p.ID === id) : undefined;
-    if (policy) void openEdit(policy);
+    if (policy) openPolicy(policy);
   };
 
   // The editor page: only the editor, under its "← Policies" link -- no
   // list header, rollout card, publish bar or table around it. Its step
   // rides in the address (?step=) so a reload or a shared link opens the
   // same step.
+  // v2: the policy's own page, read-only; Edit opens the editor's address.
+  if (detailTarget !== undefined) {
+    return (
+      <PolicyDetail
+        key={detailTarget}
+        policyId={detailTarget}
+        session={session}
+        canEdit={isAdmin}
+        back={{ label: "Policies", onBack: closeDetail }}
+        onEdit={(policy) => {
+          // A device-control rule is edited as one (see loadEditor).
+          if (policy.document.device_control) {
+            navigate("/device-control");
+            return;
+          }
+          navigate(policyEditorPath(policy.ID, v2), {
+            state: { fromList: true, fromDetail: true },
+          });
+        }}
+        onMissing={(message) => {
+          setError(message);
+          navigate("/policies", { replace: true });
+        }}
+        onChanged={changed}
+        onUnauthenticated={onUnauthenticated}
+      />
+    );
+  }
+
   if (editorTarget !== undefined || editing.mode !== "closed") {
-    const back = {
-      label: "Policies",
-      to: "/policies",
-      onBack: closeEditor,
-    };
+    // Under v2 an existing policy's editor leads back to the policy's own
+    // page, unless it was opened straight from the list.
+    const toDetail =
+      v2 &&
+      editing.mode === "edit" &&
+      editorTarget === editing.id &&
+      (fromDetail || !fromList);
+    const back = toDetail
+      ? {
+          label: editing.state.name?.trim() || "Policy",
+          to: `/policies/${encodeURIComponent(editing.id)}`,
+          onBack: closeEditor,
+        }
+      : {
+          label: "Policies",
+          to: "/policies",
+          onBack: closeEditor,
+        };
     const stepProps = {
       initialStep: uiStepOf(search.get("step")),
       onStepChange: (step: UiStep) => {
@@ -3129,7 +3247,7 @@ export function Policies({
             policies={rows}
             canEdit={isAdmin}
             onOpen={(p) => {
-              void openEdit(p);
+              openPolicy(p);
               window.scrollTo({ top: 0, behavior: "smooth" });
             }}
             onUnauthenticated={onUnauthenticated}
@@ -3139,7 +3257,7 @@ export function Policies({
           <div className="rounded-lg border border-border bg-card shadow-sm">
             <EmptyState
               title="No policies yet"
-              hint="Start from a template; it opens switched off in Simulate, which records what it would do and blocks nothing until you move it to Enforce."
+              hint={`Start from a template; it opens switched off in ${v2Enabled() ? STATE_INFO.monitoring.label : "Simulate"}, which records what it would do and blocks nothing until you ${v2Enabled() ? "release it" : "move it to Enforce"}.`}
               action={
                 isAdmin ? (
                   <div className="flex flex-wrap justify-center gap-2">
@@ -3341,11 +3459,13 @@ export function Policies({
                     facets={[
                       {
                         id: "mode",
-                        label: "Mode",
+                        label: v2Enabled() ? "Goal" : "Mode",
                         counts: facetCounts.modes,
                         valueLabels: {
                           log: RUNG_INFO.log.label,
-                          simulate: "Simulate",
+                          simulate: v2Enabled()
+                            ? STATE_INFO.monitoring.label
+                            : "Simulate",
                           warn: "Warn",
                           justify: "Justify",
                           block: "Block",

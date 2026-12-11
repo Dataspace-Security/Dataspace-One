@@ -307,14 +307,17 @@ describe("the editor page", () => {
     expect(editor.getAttribute("data-policy")).toBe("p-2");
     expect(policyApi.get).toHaveBeenCalledWith("p-2");
     expectListGone();
-    expect(screen.getByTestId("address").textContent).toBe("/policies/p-2");
+    // v2: the editor's own address is /policies/<id>/edit.
+    expect(screen.getByTestId("address").textContent).toBe(
+      "/policies/p-2/edit",
+    );
     fireEvent.click(screen.getByRole("button", { name: "Browser back" }));
     expect(await screen.findByRole("table")).toBeTruthy();
     expect(screen.getByTestId("address").textContent).toBe("/policies?q=pan");
   });
 
-  it("opens /policies/<id> straight from a link or a reload, and leaving lands on the list", async () => {
-    page("/policies/p-2?step=then");
+  it("opens /policies/<id>/edit straight from a link or a reload, and leaving lands on the policy's page", async () => {
+    page("/policies/p-2/edit?step=then");
     const editor = await screen.findByTestId("editor");
     expect(editor.getAttribute("data-policy")).toBe("p-2");
     // The step in the address is the step it opens on.
@@ -324,11 +327,14 @@ describe("the editor page", () => {
     // A step change rides in the address, on the same entry.
     fireEvent.click(screen.getByRole("button", { name: "Go to Where" }));
     expect(screen.getByTestId("address").textContent).toBe(
-      "/policies/p-2?step=where",
+      "/policies/p-2/edit?step=where",
     );
-    fireEvent.click(screen.getByRole("button", { name: "← Policies" }));
-    expect(await screen.findByRole("table")).toBeTruthy();
-    expect(screen.getByTestId("address").textContent).toBe("/policies");
+    // Arriving by link, the back link leads to the policy's own page (v2).
+    fireEvent.click(screen.getByRole("button", { name: "← Policy" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("address").textContent).toBe("/policies/p-2"),
+    );
+    expect(screen.queryByTestId("editor")).toBeNull();
   });
 
   it("opens /policies/new on the template gallery, then a blank policy", async () => {
@@ -352,7 +358,7 @@ describe("the editor page", () => {
   });
 
   it("does not open the editor's address for a reader without the editor's role", async () => {
-    page("/policies/p-2", "analyst");
+    page("/policies/p-2/edit", "analyst");
     expect(
       await screen.findByText("Editing policies needs an owner or admin role."),
     ).toBeTruthy();
@@ -363,7 +369,7 @@ describe("the editor page", () => {
 });
 
 describe("a table row", () => {
-  it("opens its policy in the editor from anywhere in the row", async () => {
+  it("opens its policy's own page from anywhere in the row (v2)", async () => {
     page();
     const table = await screen.findByRole("table");
     const row = within(table)
@@ -371,8 +377,10 @@ describe("a table row", () => {
       .closest("tr")!;
     // The Order cell: plain text, no control of its own.
     fireEvent.click(within(row).getByText("20"));
-    const editor = await screen.findByTestId("editor");
-    expect(editor.getAttribute("data-policy")).toBe("p-2");
+    await waitFor(() =>
+      expect(screen.getByTestId("address").textContent).toBe("/policies/p-2"),
+    );
+    expect(screen.queryByTestId("editor")).toBeNull();
   });
 
   it("leaves the row's own controls to do their own job", async () => {
@@ -400,12 +408,14 @@ describe("a table row", () => {
     expect(policyApi.get).not.toHaveBeenCalled();
   });
 
-  it("is not a shortcut for a reader without the editor's role", async () => {
+  it("opens only the read-only page for a reader without the editor's role", async () => {
     page("/policies", "analyst");
     const table = await screen.findByRole("table");
     fireEvent.click(within(table).getByText("20"));
+    await waitFor(() =>
+      expect(screen.getByTestId("address").textContent).toBe("/policies/p-2"),
+    );
     expect(screen.queryByTestId("editor")).toBeNull();
-    expect(policyApi.get).not.toHaveBeenCalled();
   });
 });
 

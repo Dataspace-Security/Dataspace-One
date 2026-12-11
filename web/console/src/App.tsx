@@ -81,10 +81,6 @@ const Remediation = lazyPage(
   () => import("./pages/Remediation"),
   "Remediation",
 );
-const InsiderRisk = lazyPage(
-  () => import("./pages/InsiderRisk"),
-  "InsiderRisk",
-);
 const Timeline = lazyPage(() => import("./pages/InsiderRisk"), "Timeline");
 const EmployeeShell = lazyPage(
   () => import("./components/EmployeeShell"),
@@ -1017,15 +1013,7 @@ function Shell({
                   />
                   <Route
                     path="/insider-risk"
-                    element={
-                      <InsiderRisk
-                        onUnauthenticated={onSignedOut}
-                        canReview={session.role !== "auditor"}
-                        isAdmin={
-                          session.role === "owner" || session.role === "admin"
-                        }
-                      />
-                    }
+                    element={<Navigate to="/activity?view=people" replace />}
                   />
                   <Route
                     path="/timeline"

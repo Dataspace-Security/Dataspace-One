@@ -294,7 +294,9 @@ describe("tuning", () => {
         suggestion({ kind: "move_to_simulate", current: "enforce" }),
       ),
     ).toBe("Move back to Simulate (now enforce)");
-    expect(policyEditorLink("a b")).toBe("/policies/a%20b");
+    // v2 (on by default): /policies/<id> is the policy's page, the editor
+    // is /policies/<id>/edit; with v2 off it is /policies/<id> as before.
+    expect(policyEditorLink("a b")).toBe("/policies/a%20b/edit");
   });
 });
 

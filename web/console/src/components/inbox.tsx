@@ -31,6 +31,14 @@ import {
   type TuningSuggestion,
 } from "../lib/inbox";
 import { useAsync } from "../lib/useAsync";
+import { v2Enabled } from "../lib/v2flag";
+import {
+  fleetReleases,
+  releaseHref,
+  releaseKey,
+  STATUS_LABEL,
+  type FleetRelease,
+} from "../lib/fleetReleases";
 import { subjectLabel } from "../lib/userDisplay";
 import { EmptyState, Loading, Notice } from "./ui";
 import { Button } from "@/components/ui/button";
@@ -95,6 +103,7 @@ function message(err: unknown, fallback: string): string {
 export function NeedsDecisionStrip({ session }: { session: SessionInfo }) {
   // The auditor cannot decide, and the server refuses (and audits) the read.
   const canDecide = session.role !== "auditor";
+  const v2 = v2Enabled();
   const pending = useAsync(
     () =>
       canDecide
@@ -103,33 +112,63 @@ export function NeedsDecisionStrip({ session }: { session: SessionInfo }) {
     [canDecide],
     { refreshMs: canDecide ? 30_000 : undefined },
   );
+  // v2: a release held by a check or paused at a ring is a decision too.
+  const releases = useAsync(
+    () =>
+      canDecide && v2
+        ? fleetReleases({ status: ["held", "paused"], limit: 20 })
+            .then((r) => r.releases)
+            .catch(() => [] as FleetRelease[])
+        : Promise.resolve([] as FleetRelease[]),
+    [canDecide, v2],
+    { refreshMs: canDecide && v2 ? 30_000 : undefined },
+  );
   const rows = pending.data ?? [];
-  if (rows.length === 0) return null;
-  const shown = rows.slice(0, 3);
-  // The mockup's "1 decision is waiting on you" banner card: an orange
-  // hourglass tile, the count as the title, the waiting requests beneath
-  // (each a link to Exception requests, where they are decided), and the
-  // one button to the queue.
+  const held = (releases.data ?? []).filter(
+    (r) => r.status === "held" || r.status === "paused",
+  );
+  const total = rows.length + held.length;
+  if (total === 0) return null;
+  const inbox = v2 ? "/approval-inbox" : "/requests";
+  const shownHeld = held.slice(0, 3);
+  const shown = rows.slice(0, Math.max(0, 3 - shownHeld.length));
+  // The mockup's "2 decisions are waiting on you" banner: an orange
+  // hourglass tile, the count as the title, what is waiting beneath (each a
+  // link to where it is decided), and the one button to the queue.
   return (
     <section
-      className="flex flex-wrap items-center gap-3.5 rounded-lg border border-border bg-card p-5 shadow-sm"
+      className="flex flex-wrap items-center gap-3.5 rounded-lg border border-border border-l-4 border-l-warning bg-card p-5 shadow-sm"
       aria-label="Needs a decision"
-      title="Exception and approval requests waiting for someone to decide them."
+      title="Requests and releases waiting for someone to decide them."
     >
       <IconTile tone="orange">
         <Hourglass aria-hidden="true" />
       </IconTile>
       <div className="min-w-0 flex-1">
         <div className="font-semibold text-foreground">
-          {rows.length === 1
+          {total === 1
             ? "1 decision is waiting on you"
-            : `${rows.length} decisions are waiting on you`}
+            : `${total} decisions are waiting on you`}
         </div>
         <ul className="m-0 list-none p-0 text-[13px] text-foreground-secondary">
+          {shownHeld.map((r) => (
+            <li key={releaseKey(r)} className="truncate">
+              <Link
+                to={releaseHref(r)}
+                className="text-foreground-secondary hover:text-foreground hover:underline"
+              >
+                <strong className="font-medium text-foreground">
+                  {r.title}
+                </strong>{" "}
+                release {STATUS_LABEL[r.status].toLowerCase()} at {r.ring_name}
+                {r.reason ? ` · ${r.reason}` : ""}
+              </Link>
+            </li>
+          ))}
           {shown.map((r) => (
             <li key={r.id} className="truncate">
               <Link
-                to="/requests"
+                to={inbox}
                 className="text-foreground-secondary hover:text-foreground hover:underline"
               >
                 <strong className="font-medium text-foreground">
@@ -148,10 +187,12 @@ export function NeedsDecisionStrip({ session }: { session: SessionInfo }) {
         </ul>
       </div>
       <Button asChild intent="neutral" variant="secondary">
-        <Link to="/requests">
-          {rows.length > shown.length
-            ? `All ${rows.length} requests`
-            : "Open requests"}
+        <Link to={rows.length > 0 || held.length === 0 ? inbox : "/releases"}>
+          {rows.length > 0
+            ? rows.length > shown.length
+              ? `All ${rows.length} requests`
+              : "Open requests"
+            : "Open releases"}
         </Link>
       </Button>
     </section>

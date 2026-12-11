@@ -96,7 +96,7 @@ afterEach(() => {
 
 /** A rung on the mode ladder (other verdict controls share the names). */
 const rung = (name: string) =>
-  within(screen.getByRole("group", { name: "Mode" })).getByRole("button", {
+  within(screen.getByRole("group", { name: "Goal" })).getByRole("button", {
     name,
   });
 

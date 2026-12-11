@@ -667,7 +667,7 @@ describe("Requests: filters, the sheet's decisions and links", () => {
     const policy = within(sheet).getAllByRole("link", {
       name: /No PII to Drive|p-1/,
     })[0];
-    expect(policy?.getAttribute("href")).toBe("/policies/p-1");
+    expect(policy?.getAttribute("href")).toBe("/policies/p-1/edit");
     expect(
       within(sheet).getByRole("link", { name: "d-1" }).getAttribute("href"),
     ).toBe("/devices/d-1");

@@ -10,6 +10,7 @@ import {
   STATUS_LABELS,
   incidentIsOpen,
 } from "./incidentLifecycle";
+import { v2Enabled } from "./v2flag";
 
 /**
  * The triage inbox: the Incidents page an analyst clears a day's queue from.
@@ -364,9 +365,12 @@ export function suggestionTitle(s: TuningSuggestion): string {
   }
 }
 
-/** Where a suggestion is acted on: the policy editor, deep-linked. */
+/** Where a suggestion is acted on: the policy editor, deep-linked. Under
+ *  v2 the editor is /policies/<id>/edit (/policies/<id> is the policy's own
+ *  page); with v2 off it is /policies/<id>, as before. */
 export function policyEditorLink(policyId: string): string {
-  return `/policies/${encodeURIComponent(policyId)}`;
+  const id = encodeURIComponent(policyId);
+  return v2Enabled() ? `/policies/${id}/edit` : `/policies/${id}`;
 }
 
 export function percent(rate: number): string {

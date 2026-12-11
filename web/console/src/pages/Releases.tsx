@@ -5,7 +5,6 @@ import {
   fleetReleases,
   releaseAction,
   type ReleaseAction,
-  lanes,
   needsAttention,
   releaseHref,
   releaseKey,
@@ -23,65 +22,119 @@ import { EmptyState } from "../components/EmptyState";
 import { ErrorState } from "../components/ErrorState";
 import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { Button } from "@/components/ui/button";
-import { ConfirmReason } from "../components/ui";
+import { ConfirmReason, Segmented } from "../components/ui";
 import { cn } from "../lib/utils";
 
-const STATUS_TONE: Record<ReleaseStatus, string> = {
-  rolling: "info",
-  held: "warning",
-  paused: "warning",
-  complete: "good",
-  stopped: "neutral",
+/** The Health column: a moving release nothing has held is healthy; the
+ *  rest read as their status. */
+const HEALTH: Record<ReleaseStatus, { label: string; tone: string }> = {
+  rolling: { label: "Healthy", tone: "good" },
+  held: { label: STATUS_LABEL.held, tone: "warning" },
+  paused: { label: STATUS_LABEL.paused, tone: "warning" },
+  complete: { label: STATUS_LABEL.complete, tone: "good" },
+  stopped: { label: STATUS_LABEL.stopped, tone: "neutral" },
 };
 
-const TYPES: ReleaseType[] = ["policy", "agent", "patch"];
-const STATUSES: ReleaseStatus[] = [
-  "rolling",
-  "held",
-  "paused",
-  "complete",
-  "stopped",
-];
+const TYPES: ReleaseType[] = ["policy", "patch", "agent"];
+const TYPE_TONE: Record<ReleaseType, string> = {
+  policy: "bg-tone-info-bg text-tone-info-fg",
+  agent: "bg-tone-neutral-bg text-tone-neutral-fg",
+  patch: "bg-[color-mix(in_srgb,#8b5cf6_16%,transparent)] text-[#a78bfa]",
+};
+const TYPE_PILL: Record<ReleaseType, string> = {
+  policy: "Policy",
+  agent: "Agent",
+  patch: "Patch",
+};
 
-function Toggle({
-  on,
-  onClick,
-  children,
-}: {
-  on: boolean;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
+type Show = "all" | "needs" | "moving" | "done";
+const SHOW: Record<Show, (r: FleetRelease) => boolean> = {
+  all: () => true,
+  needs: (r) => r.status === "held" || r.status === "paused",
+  moving: (r) => r.status === "rolling",
+  done: (r) => r.status === "complete" || r.status === "stopped",
+};
+
+/** One segment per ring: done (green), where it is now (blue while moving,
+ *  orange when held or paused), still to come (dim). */
+function RingBar({ r, rings }: { r: FleetRelease; rings: string[] }) {
   return (
-    <Button
-      type="button"
-      size="sm"
-      variant={on ? "default" : "outline"}
-      aria-pressed={on}
-      onClick={onClick}
+    <div
+      className="grid min-w-[240px] gap-1"
+      style={{
+        gridTemplateColumns: `repeat(${Math.max(rings.length, 1)}, minmax(0, 1fr))`,
+      }}
+      role="img"
+      aria-label={
+        r.status === "complete"
+          ? "Through every ring"
+          : `${r.ring_name}: ring ${r.ring + 1} of ${rings.length}`
+      }
     >
-      {children}
-    </Button>
+      {rings.map((name, i) => {
+        const done = r.status === "complete" || i < r.ring;
+        const here = !done && i === r.ring && r.status !== "stopped";
+        return (
+          <div
+            key={name}
+            data-ring={name}
+            data-state={done ? "done" : here ? "here" : "todo"}
+            className="min-w-0"
+          >
+            <div
+              className={cn(
+                "mb-1 truncate text-[11px]",
+                here ? "font-medium text-foreground" : "text-muted-foreground",
+              )}
+            >
+              {name}
+            </div>
+            <div
+              className={cn(
+                "h-1.5 rounded-full",
+                done
+                  ? "bg-success"
+                  : here
+                    ? r.status === "rolling"
+                      ? "bg-tone-info-dot"
+                      : "bg-warning"
+                    : "bg-muted",
+              )}
+            />
+          </div>
+        );
+      })}
+    </div>
   );
 }
 
-function toggled<T>(list: T[], v: T): T[] {
-  return list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
+function nextText(r: FleetRelease): string {
+  switch (r.status) {
+    case "held":
+    case "paused":
+      return "Needs you";
+    case "complete":
+      return `Done ${relativeTime(r.finished_at ?? r.ring_since)}`;
+    case "stopped":
+      return "Stopped";
+    default:
+      return `In ${r.ring_name} since ${relativeTime(r.ring_since)}`;
+  }
 }
 
 /**
  * v2 plan item 12: every change travelling to the fleet, whichever engine
- * moves it. Ring lanes for what is moving now, type and status filters, and
- * the full history below. Acting on a release (promote, pause, roll back)
- * stays on each type's own page until the shared actions land.
+ * moves it, in one table (the mockup's Releases screen): what it is and
+ * where it applies, its preset, a bar across the rings, its health, and what
+ * comes next with the actions a person may take now.
  */
 export function Releases({
   onUnauthenticated,
 }: {
   onUnauthenticated: () => void;
 }) {
-  const [types, setTypes] = useState<ReleaseType[]>([]);
-  const [statuses, setStatuses] = useState<ReleaseStatus[]>([]);
+  const [type, setType] = useState<ReleaseType | "all">("all");
+  const [show, setShow] = useState<Show>("all");
   const [pending, setPending] = useState<
     { release: FleetRelease; action: ReleaseAction } | undefined
   >();
@@ -95,12 +148,8 @@ export function Releases({
   const all = useMemo(() => data.data?.releases ?? [], [data.data]);
   const shown = useMemo(
     () =>
-      all.filter(
-        (r) =>
-          (types.length === 0 || types.includes(r.type)) &&
-          (statuses.length === 0 || statuses.includes(r.status)),
-      ),
-    [all, types, statuses],
+      all.filter((r) => (type === "all" || r.type === type) && SHOW[show](r)),
+    [all, type, show],
   );
   const attention = needsAttention(all);
 
@@ -122,7 +171,7 @@ export function Releases({
   const header = (
     <PageHeader
       title="Releases"
-      description="Policy bundles, agent updates and patches, moving through the same five rings."
+      description="Every policy bundle, patch and agent version moving through the rings, with the same checks and controls."
     />
   );
 
@@ -148,7 +197,7 @@ export function Releases({
       {attention > 0 ? (
         <p
           role="status"
-          className="mb-3 rounded-md border border-border bg-card px-3 py-2 text-[13px]"
+          className="mb-3 rounded-md border border-warning/40 bg-tone-warning-bg/40 px-3 py-2 text-[13px]"
         >
           {attention} {attention === 1 ? "release needs" : "releases need"} a
           person: held by a check, or paused.
@@ -173,64 +222,33 @@ export function Releases({
         </div>
       ) : null}
 
-      <section aria-label="Moving now" className="mb-5">
-        <h2 className="mb-2 text-[13px] font-semibold">Moving now</h2>
-        <div
-          className="grid gap-2"
-          style={{
-            gridTemplateColumns: `repeat(${Math.max(rings.length, 1)}, minmax(0, 1fr))`,
-          }}
-        >
-          {lanes(shown, rings).map((lane) => (
-            <div
-              key={lane.ring}
-              data-lane={lane.name}
-              className="min-h-[72px] rounded-md border border-border bg-card p-2"
-            >
-              <div className="mb-1 text-[12px] font-medium text-muted-foreground">
-                {lane.name}
-              </div>
-              {lane.releases.map((r) => (
-                <div
-                  key={releaseKey(r)}
-                  className={cn(
-                    "mb-1 truncate rounded bg-muted px-2 py-1 text-[12.5px]",
-                    r.status !== "rolling" && "ring-1 ring-warning",
-                  )}
-                  title={`${r.title} · ${STATUS_LABEL[r.status]}`}
-                >
-                  {r.title}
-                </div>
-              ))}
-            </div>
-          ))}
-        </div>
-      </section>
-
-      <div
-        className="mb-3 flex flex-wrap items-center gap-2"
-        role="group"
-        aria-label="Filters"
-      >
-        {TYPES.map((t) => (
-          <Toggle
-            key={t}
-            on={types.includes(t)}
-            onClick={() => setTypes(toggled(types, t))}
-          >
-            {TYPE_LABEL[t]}
-          </Toggle>
-        ))}
-        <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
-        {STATUSES.map((s) => (
-          <Toggle
-            key={s}
-            on={statuses.includes(s)}
-            onClick={() => setStatuses(toggled(statuses, s))}
-          >
-            {STATUS_LABEL[s]}
-          </Toggle>
-        ))}
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <Segmented<Show>
+          kind="tabs"
+          label="Which releases"
+          value={show}
+          onChange={setShow}
+          options={[
+            { value: "all", label: "All", count: all.length },
+            {
+              value: "needs",
+              label: "Needs you",
+              count: all.filter(SHOW.needs).length,
+            },
+            { value: "moving", label: "Moving" },
+            { value: "done", label: "Done" },
+          ]}
+        />
+        <Segmented<ReleaseType | "all">
+          kind="tabs"
+          label="Type"
+          value={type}
+          onChange={setType}
+          options={[
+            { value: "all", label: "Every type" },
+            ...TYPES.map((t) => ({ value: t, label: TYPE_PILL[t] })),
+          ]}
+        />
       </div>
 
       {shown.length === 0 ? (
@@ -239,66 +257,99 @@ export function Releases({
           hint="Publish a policy, start an agent update or deploy a patch and it appears here."
         />
       ) : (
-        <table className="w-full border-collapse text-[13px]">
-          <thead>
-            <tr className="text-left text-muted-foreground">
-              <th className="py-2 pr-3 font-medium">Release</th>
-              <th className="py-2 pr-3 font-medium">Type</th>
-              <th className="py-2 pr-3 font-medium">Scope</th>
-              <th className="py-2 pr-3 font-medium">Ring</th>
-              <th className="py-2 pr-3 font-medium">Status</th>
-              <th className="py-2 pr-3 font-medium">Speed</th>
-              <th className="py-2 pr-3 font-medium">Started</th>
-              <th className="py-2 font-medium" />
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((r: FleetRelease) => (
-              <tr key={releaseKey(r)} className="border-t border-border">
-                <td className="py-2 pr-3">
-                  <Link to={releaseHref(r)} className="font-medium">
-                    {r.title}
-                  </Link>
-                  {r.reason ? (
-                    <div className="text-[12px] text-muted-foreground">
-                      {r.reason}
-                    </div>
-                  ) : null}
-                </td>
-                <td className="py-2 pr-3">{TYPE_LABEL[r.type]}</td>
-                <td className="py-2 pr-3">{r.scope}</td>
-                <td className="py-2 pr-3">{r.ring_name}</td>
-                <td className="py-2 pr-3">
-                  <StatusChip
-                    variant="tint"
-                    tone={statusToneOf(STATUS_TONE[r.status])}
-                  >
-                    {STATUS_LABEL[r.status]}
-                  </StatusChip>
-                </td>
-                <td className="py-2 pr-3 capitalize">{r.preset}</td>
-                <td className="py-2 pr-3" title={absoluteTime(r.started_at)}>
-                  {relativeTime(r.started_at)}
-                </td>
-                <td className="py-2 text-right">
-                  <span className="inline-flex gap-1">
-                    {(r.actions ?? []).map((a) => (
-                      <Button
-                        key={a}
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => setPending({ release: r, action: a })}
-                      >
-                        {ACTION_LABEL[a]}
-                      </Button>
-                    ))}
-                  </span>
-                </td>
+        <div className="overflow-x-auto rounded-lg border border-border bg-card">
+          <table className="w-full border-collapse text-[13px]">
+            <thead>
+              <tr className="text-left text-muted-foreground">
+                <th className="px-4 py-2.5 font-medium">Release</th>
+                <th className="px-3 py-2.5 font-medium">Preset</th>
+                <th className="px-3 py-2.5 font-medium">
+                  Rings
+                  {rings.length > 1
+                    ? ` · ${rings[0]} → ${rings[rings.length - 1]}`
+                    : ""}
+                </th>
+                <th className="px-3 py-2.5 font-medium">Health</th>
+                <th className="px-4 py-2.5 font-medium">Next</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {shown.map((r) => (
+                <tr
+                  key={releaseKey(r)}
+                  className="border-t border-border align-top hover:bg-muted/40"
+                >
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={cn(
+                          "rounded px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide",
+                          TYPE_TONE[r.type],
+                        )}
+                        title={TYPE_LABEL[r.type]}
+                      >
+                        {TYPE_PILL[r.type]}
+                      </span>
+                      <Link
+                        to={releaseHref(r)}
+                        className="font-semibold hover:underline"
+                      >
+                        {r.title}
+                      </Link>
+                    </div>
+                    {r.reason ? (
+                      <div className="mt-0.5 text-[12px] text-muted-foreground">
+                        {r.reason}
+                      </div>
+                    ) : null}
+                    <span className="mt-1.5 inline-block rounded border border-border px-1.5 py-0.5 text-[11.5px] text-muted-foreground">
+                      {r.scope}
+                    </span>
+                  </td>
+                  <td className="px-3 py-3 capitalize">{r.preset}</td>
+                  <td className="px-3 py-3">
+                    <RingBar r={r} rings={rings} />
+                  </td>
+                  <td className="px-3 py-3">
+                    <StatusChip
+                      variant="tint"
+                      tone={statusToneOf(HEALTH[r.status].tone)}
+                    >
+                      {HEALTH[r.status].label}
+                    </StatusChip>
+                  </td>
+                  <td className="px-4 py-3">
+                    <div
+                      className={cn(
+                        SHOW.needs(r) && "font-semibold text-warning",
+                      )}
+                      title={absoluteTime(r.finished_at ?? r.ring_since)}
+                    >
+                      {nextText(r)}
+                    </div>
+                    {(r.actions ?? []).length > 0 ? (
+                      <span className="mt-1.5 inline-flex flex-wrap gap-1">
+                        {(r.actions ?? []).map((a) => (
+                          <Button
+                            key={a}
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              setPending({ release: r, action: a })
+                            }
+                          >
+                            {ACTION_LABEL[a]}
+                          </Button>
+                        ))}
+                      </span>
+                    ) : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
     </>
   );

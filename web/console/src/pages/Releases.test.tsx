@@ -65,33 +65,48 @@ const show = () =>
   );
 
 describe("Releases page", () => {
-  it("shows five ring lanes, the active releases in theirs, and what needs a person", async () => {
+  it("shows a bar across the five rings for each release, and what needs a person", async () => {
     vi.spyOn(fr, "fleetReleases").mockResolvedValue(sample);
     const { container } = show();
     await screen.findByText("Policy bundle v14", { selector: "a" });
-    expect(container.querySelectorAll("[data-lane]")).toHaveLength(5);
-    expect(
-      container.querySelector('[data-lane="Canary"]')!.textContent,
-    ).toContain("Policy bundle v14");
-    expect(
-      container.querySelector('[data-lane="General"]')!.textContent,
-    ).not.toContain("KB5034441");
+    const row = (title: string) =>
+      screen.getByText(title, { selector: "a" }).closest("tr")!;
+    const states = (title: string) =>
+      [...row(title).querySelectorAll("[data-ring]")].map((el) =>
+        el.getAttribute("data-state"),
+      );
+    expect(container.querySelector("thead")!.textContent).toContain(
+      "Rings · Pilot → General",
+    );
+    expect(states("Policy bundle v14")).toEqual([
+      "done",
+      "here",
+      "todo",
+      "todo",
+      "todo",
+    ]);
+    expect(states("KB5034441")).toEqual(Array(5).fill("done"));
+    expect(row("Policy bundle v14").textContent).toContain("Needs you");
+    expect(row("Agent 2.4.1").textContent).toContain("Healthy");
     expect(screen.getByRole("status").textContent).toContain(
       "1 release needs a person",
     );
     expect(screen.getByText("blocks jumped")).toBeTruthy();
   });
 
-  it("filters by type and status", async () => {
+  it("filters by type and by what needs a person", async () => {
     vi.spyOn(fr, "fleetReleases").mockResolvedValue(sample);
     show();
     await screen.findByText("KB5034441", { selector: "a" });
-    fireEvent.click(screen.getByRole("button", { name: "Patch" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Patch" }));
     expect(screen.queryByText("Agent 2.4.1", { selector: "a" })).toBeNull();
     expect(screen.getByText("KB5034441", { selector: "a" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Patch" }));
-    fireEvent.click(screen.getByRole("button", { name: "Held" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Every type" }));
+    fireEvent.click(screen.getByRole("tab", { name: /Needs you/ }));
     expect(screen.queryByText("KB5034441", { selector: "a" })).toBeNull();
+    expect(
+      screen.getByText("Policy bundle v14", { selector: "a" }),
+    ).toBeTruthy();
   });
 
   it("acts on a release through its engine after a reason is given", async () => {

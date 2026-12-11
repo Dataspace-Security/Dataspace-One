@@ -205,7 +205,7 @@ describe("sorting by reads that land after the list (P-1)", () => {
     await settle();
     // Sorted by Mode before the export lands: every row reads as Log.
     fireEvent.click(
-      within(screen.getByRole("table")).getByRole("button", { name: /^Mode/ }),
+      within(screen.getByRole("table")).getByRole("button", { name: /^Goal/ }),
     );
     await settle();
     expect(order()).toEqual(["p-1", "p-2", "p-3"]);

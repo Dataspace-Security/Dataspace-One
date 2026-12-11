@@ -151,13 +151,13 @@ import {
   RISK_BANDS,
   WEEK_DAYS,
   contextApi,
-  contextSummary,
   findingsFor,
   fromLocalInput,
   toLocalInput,
   type PolicyFinding,
   type TimeWindowRow,
 } from "../lib/policyContext";
+import { whatSummary, whereSummary, whoSummary } from "../lib/policySummaries";
 
 // The form's state and its mapping to and from the stored document live in
 // lib/policyForm.ts, where they can be tested without a DOM. Re-exported so
@@ -466,99 +466,6 @@ const RUNG_LOOK: Record<Rung, { icon: LucideIcon; tile: string }> = {
   },
   block: { icon: Ban, tile: "bg-tone-danger-bg text-tone-danger-fg" },
 };
-
-const plural = (n: number, one: string, many: string) =>
-  `${n} ${n === 1 ? one : many}`;
-
-/** "Aadhaar and PAN · label RESTRICTED", read from the form state. */
-function whatSummary(
-  state: EditorState,
-  customs: readonly { id: string; name: string }[],
-): string {
-  const parts: string[] = [];
-  const names = state.detectors
-    .filter((r) => r.detector)
-    .map(
-      (r) =>
-        customs.find((c) => c.id === r.detector)?.name ??
-        detectorLabel(r.detector),
-    );
-  if (names.length)
-    parts.push(names.join(state.detectorMode === "any" ? " or " : " and "));
-  if (state.label) parts.push(`label ${state.label}`);
-  if (state.dataset) parts.push(`dataset ${state.dataset}`);
-  if (state.fingerprint) parts.push(`fingerprint ${state.fingerprint}`);
-  if (state.sourceDomains.length)
-    parts.push(
-      `downloaded from ${plural(state.sourceDomains.length, "site", "sites")}`,
-    );
-  if (state.trueTypes.length)
-    parts.push(
-      `really ${state.trueTypes.map((t) => TRUE_TYPE_LABELS[t] ?? t).join(" or ")}`,
-    );
-  if (state.disguisedOnly) parts.push("disguised files only");
-  return parts.length ? parts.join(" · ") : "Any content";
-}
-
-/** "Browser upload, Cloud sync · personal accounts". */
-function whereSummary(state: EditorState): string {
-  const parts = [
-    state.channels.length
-      ? state.channels.map((c) => CHANNEL_LABELS[c] ?? c).join(", ")
-      : "Every channel",
-  ];
-  if (state.operations.length)
-    parts.push(plural(state.operations.length, "operation", "operations"));
-  if (state.destinationAccount)
-    parts.push(
-      state.destinationAccount === "personal"
-        ? "personal accounts"
-        : "company accounts",
-    );
-  const dest =
-    state.destinationKinds.length +
-    state.destinationDomains.length +
-    state.destinationGroups.length +
-    state.usbVids.length +
-    state.usbPids.length +
-    state.serials.length;
-  if (dest)
-    parts.push(
-      `${state.destinationMode === "allow" ? "except" : "only"} ${plural(dest, "destination entry", "destination entries")}`,
-    );
-  return parts.join(" · ");
-}
-
-/** "2 users · Windows" -- or everyone the bundle reaches. */
-function whoSummary(state: EditorState, names?: Map<string, string>): string {
-  const parts: string[] = [];
-  const named = [...state.directoryGroups, ...state.deviceGroups].map(
-    (id) => names?.get(id) ?? "a group",
-  );
-  if (named.length) parts.push(named.join(", "));
-  if (state.users.length)
-    parts.push(plural(state.users.length, "user", "users"));
-  if (state.deviceIds.length)
-    parts.push(plural(state.deviceIds.length, "device", "devices"));
-  if (state.deviceOS.length) parts.push(state.deviceOS.join(", "));
-  if (state.processes.length)
-    parts.push(plural(state.processes.length, "application", "applications"));
-  const excluded = state.excludedGroups.length + state.excludedUsers.length;
-  if (excluded)
-    parts.push(
-      `except ${[
-        ...state.excludedGroups.map((id) => names?.get(id) ?? "a group"),
-        ...(state.excludedUsers.length
-          ? [plural(state.excludedUsers.length, "person", "people")]
-          : []),
-      ].join(", ")}`,
-    );
-  // When and in what context (PRD 3.2).
-  parts.push(...contextSummary(state));
-  return parts.length
-    ? parts.join(" · ")
-    : "Everyone on the devices it is published to";
-}
 
 /** The rung, and the verdict a trial is a trial of. */
 function thenSummary(rung: Rung, verdict: string): string {
@@ -2478,13 +2385,25 @@ function ThenStep({
       >
         <div className={FIELD}>
           <label id="pladder-label" className={LABEL}>
-            Mode
+            {v2Enabled() ? "Goal" : "Mode"}
           </label>
+          {v2Enabled() ? (
+            // v2: the verdict is where the policy is headed; its release
+            // walks it there one state at a time.
+            <p
+              className="-mt-1 text-sm text-foreground-secondary"
+              data-testid="goal-note"
+            >
+              {existing
+                ? "Where this policy is headed. Its release moves it there one step at a time."
+                : `Where this policy is headed. A new policy starts in ${STATE_INFO.monitoring.label}: it records what it would do and blocks nothing until you release it.`}
+            </p>
+          ) : null}
           {/* The ladder as cards (policy-editor.md §4.3): every rung the
               console has, a toggle each, the selected one teal. */}
           <div
             role="group"
-            aria-label="Mode"
+            aria-label={v2Enabled() ? "Goal" : "Mode"}
             className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
           >
             {LADDER.map((r) => {

@@ -101,6 +101,8 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import { PolicyEditor } from "./PolicyEditor";
+import { v2Enabled } from "../lib/v2flag";
+import { STATE_INFO } from "../lib/policyState";
 
 /**
  * The template gallery: a ready-made policy per common case, grouped into
@@ -121,12 +123,14 @@ import { PolicyEditor } from "./PolicyEditor";
  * what is shown; they start empty and nothing is stored.
  */
 
-/** Every template starts here; the editor's own name for the rung. */
-const STARTS_HINT =
-  "Every template opens in the editor on the Simulate rung and switched off: it records what it would have done and blocks nothing until you change it.";
+/** Where every template starts: v2 calls the Simulate rung Monitoring. */
+const start = () => (v2Enabled() ? STATE_INFO.monitoring.label : "Simulate");
 
-const OPEN_HINT =
-  "Opens this template in the editor, in Simulate and switched off; nothing is saved until you create the policy.";
+const startsHint = () =>
+  `Every template opens in the editor in ${start()} and switched off: it records what it would have done and blocks nothing until you change it.`;
+
+const openHint = () =>
+  `Opens this template in the editor, in ${start()} and switched off; nothing is saved until you create the policy.`;
 
 const CHANNEL_ICONS: Record<string, LucideIcon> = {
   usb: Usb,
@@ -553,7 +557,7 @@ export function PolicyTemplates({
           }}
         />
         <p className="m-0 text-[13px] text-foreground-secondary">
-          The policy was created in Simulate. Watch it on the{" "}
+          The policy was created in {start()}. Watch it on the{" "}
           <Link to="/policies" className="text-link hover:underline">
             Policies
           </Link>{" "}
@@ -567,10 +571,12 @@ export function PolicyTemplates({
     <div className="flex min-w-0 flex-col gap-4">
       <PageHeader
         title="Policy templates"
-        description="Start from a tested policy. Every template starts in Simulate, so nothing is blocked until you change it."
+        description={`Start from a tested policy. Every template starts in ${start()}, so nothing is blocked until you change it.`}
         actions={
           isAdmin ? (
-            <Hint text="Opens an empty policy in the editor on this page, in Simulate; nothing is saved until you create it.">
+            <Hint
+              text={`Opens an empty policy in the editor on this page, in ${start()}; nothing is saved until you create it.`}
+            >
               <span className="inline-flex">
                 <Button
                   type="button"
@@ -626,10 +632,10 @@ export function PolicyTemplates({
             key: "starts",
             icon: <Eye aria-hidden="true" />,
             tileTone: "orange",
-            valueLabel: "Simulate",
+            valueLabel: start(),
             countUp: false,
             label: "how every template starts",
-            hint: STARTS_HINT,
+            hint: startsHint(),
           },
         ]}
       />
@@ -993,9 +999,9 @@ function TemplateCard({
         ) : (
           <span
             className="min-w-0 flex-1 text-[12.5px] leading-normal text-muted-foreground"
-            title="Opens in the editor, in Simulate — then it is yours to change."
+            title={`Opens in the editor, in ${start()} — then it is yours to change.`}
           >
-            Starts in Simulate
+            Starts in {start()}
           </span>
         )}
         <Hint text="Shows the rules and message without creating anything.">
@@ -1013,7 +1019,7 @@ function TemplateCard({
             Preview
           </Button>
         </Hint>
-        <Hint text={OPEN_HINT}>
+        <Hint text={openHint()}>
           <Button
             type="button"
             intent="neutral"
@@ -1121,9 +1127,9 @@ function PreviewSheet({
               The rules and message behind this template; nothing is created.
             </SheetDescription>
             <div className="flex flex-wrap items-center gap-1.5">
-              <StatusChip variant="tint" tone="neutral" title={STARTS_HINT}>
+              <StatusChip variant="tint" tone="neutral" title={startsHint()}>
                 <Eye aria-hidden="true" />
-                Starts in Simulate
+                Starts in {start()}
               </StatusChip>
               <StatusChip
                 variant="tint"
@@ -1211,9 +1217,11 @@ function PreviewSheet({
               ) : null}
               <dt className="text-foreground-secondary">Severity</dt>
               <dd className="m-0 capitalize">{tpl.severity}</dd>
-              <dt className="text-foreground-secondary">Mode</dt>
+              <dt className="text-foreground-secondary">
+                {v2Enabled() ? "Goal" : "Mode"}
+              </dt>
               <dd className="m-0">
-                Simulate, switched off · designed to{" "}
+                {start()}, switched off · designed to{" "}
                 {verdictBadge(tpl.verdict).toLowerCase()} once you move it on
               </dd>
             </dl>
@@ -1339,7 +1347,7 @@ function PreviewSheet({
             </Button>
           </Hint>
           <span className="flex-1" />
-          <Hint text={OPEN_HINT}>
+          <Hint text={openHint()}>
             <Button type="button" onClick={onOpen}>
               <FilePlus aria-hidden="true" />
               Use template

@@ -439,9 +439,10 @@ function RecordsTable({
               {fleet ? (
                 <td className="py-1.5 pr-3 font-mono text-xs">
                   <Link
-                    to={`/devices/${encodeURIComponent(r.device_id)}`}
+                    // One agent's full activity, on this same page.
+                    to={`/activity?device=${encodeURIComponent(r.device_id)}`}
                     className="text-primary hover:underline"
-                    title={r.device_id}
+                    title={`All activity for ${r.device_id}`}
                   >
                     {r.device_id.slice(0, 8)}
                   </Link>
