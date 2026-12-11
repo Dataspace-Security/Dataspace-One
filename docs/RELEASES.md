@@ -35,6 +35,14 @@ headers meanwhile; `GET /api/v1/deprecations` returns this list as JSON.
 
 ## 2026.12.3 — 2026-12-11
 
+### [feature] All activity, beside Events
+Investigate has a new "All activity" tab, and each device page an "Activity"
+tab: every operation the agent checked, flagged or not, counted per day and
+channel, and listed record by record where the activity archive is on. Use it
+to audit what happened and to find what a policy should have caught. Only
+metadata is shown; contents never leave the device.
+Link: /activity | Open All activity
+
 ### [feature] Update the agents from a pop-up
 "Update the agents" in the strip at the top of every page opens a pop-up
 that starts the update in one step: pilot devices first (recommended) or

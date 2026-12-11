@@ -115,6 +115,10 @@ func authzRoutes() []authzRoute {
 		{"device agent update now", "POST", "/api/v1/devices/" + uuid.NewString() + "/agent-update", adminUp},
 		{"device agent update mode", "PUT", "/api/v1/devices/" + uuid.NewString() + "/agent-update/mode", adminUp},
 		{"restart the agent only", "POST", "/api/v1/devices/" + uuid.NewString() + "/agent-restart", adminUp},
+		// The full activity log's records: whoever triages incidents or reads
+		// exports (here, every built-in role).
+		{"activity records", "GET", "/api/v1/activity?day=2026-12-11",
+			[]string{"owner", "admin", "analyst", "auditor", "approver", "deployer"}},
 		{"plan change", "POST", "/api/v1/billing/plan", []string{"owner"}},
 	}
 }

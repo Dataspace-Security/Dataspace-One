@@ -1694,6 +1694,9 @@ func run(cfg config, log *slog.Logger) error {
 		if cert, err := agentCertificate(cfg); err == nil && cert.Leaf != nil {
 			consoleAPI.SetAgentServerCertificate(cert.Leaf, cfg.agentURL)
 		}
+		if cfg.activityArchive && objStore != nil {
+			consoleAPI.WithActivity(activity.NewReader(objStore))
+		}
 		if lakeReader != nil {
 			consoleAPI.WithLake(lakeReader, true)
 		}

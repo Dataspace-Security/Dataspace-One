@@ -147,3 +147,34 @@ func isHex64(s string) bool {
 	}
 	return true
 }
+
+// TenantActivityDays returns the whole tenant's daily counts per channel
+// since the given day, summed over its devices, newest first.
+func (db *DB) TenantActivityDays(ctx context.Context, tenantID uuid.UUID, since time.Time) ([]DeviceActivityDay, error) {
+	var out []DeviceActivityDay
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select to_char(day, 'YYYY-MM-DD'), channel, sum(evaluated)::bigint, sum(reported)::bigint,
+			       sum(not_inspected)::bigint, sum(excluded)::bigint
+			from device_activity_daily
+			where day >= $1::date
+			group by day, channel
+			order by day desc, channel`, since)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var d DeviceActivityDay
+			if err := rows.Scan(&d.Day, &d.Channel, &d.Evaluated, &d.Reported, &d.NotInspected, &d.Excluded); err != nil {
+				return err
+			}
+			out = append(out, d)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: tenant activity days: %w", err)
+	}
+	return out, nil
+}
