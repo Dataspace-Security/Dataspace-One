@@ -45,7 +45,9 @@ export function PolicyStateStep({
               await api.setPolicyStage(policyId, next, "incident page");
               onDone(next);
             } catch (e) {
-              onError(e instanceof Error ? e.message : "Could not change the policy");
+              onError(
+                e instanceof Error ? e.message : "Could not change the policy",
+              );
             } finally {
               setBusy(false);
             }

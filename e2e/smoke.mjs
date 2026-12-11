@@ -106,7 +106,11 @@ function findChromium() {
 function routesFromNav(file) {
   const src = fs.readFileSync(file, "utf8");
   const routes = [];
+  // Routes that exist only behind the v2 flag (lib/v2flag.ts) are not mounted
+  // in a default console, so a default-flag sweep must not visit them.
+  const v2Only = new Set(["/releases"]);
   for (const m of src.matchAll(/\bto:\s*"([^"]+)"/g)) {
+    if (v2Only.has(m[1])) continue;
     if (!routes.includes(m[1])) routes.push(m[1]);
   }
   if (!routes.includes("/my-activity")) routes.push("/my-activity");

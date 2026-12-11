@@ -783,7 +783,8 @@ export function Events({
                           event.policy_id && stageById.has(event.policy_id)
                             ? stateOf(
                                 stageById.get(event.policy_id),
-                                policyById.get(event.policy_id)?.Enabled ?? true,
+                                policyById.get(event.policy_id)?.Enabled ??
+                                  true,
                               )
                             : undefined
                         }

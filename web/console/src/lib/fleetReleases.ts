@@ -7,11 +7,7 @@ import { request } from "./api";
 
 export type ReleaseType = "policy" | "agent" | "patch";
 export type ReleaseStatus =
-  | "rolling"
-  | "held"
-  | "paused"
-  | "complete"
-  | "stopped";
+  "rolling" | "held" | "paused" | "complete" | "stopped";
 export type Preset = "standard" | "cautious" | "emergency";
 
 export interface ReleaseCheck {
@@ -96,7 +92,11 @@ export const isActive = (r: FleetRelease) =>
   r.status === "rolling" || r.status === "held" || r.status === "paused";
 
 export function fleetReleases(
-  query: { type?: ReleaseType[]; status?: ReleaseStatus[]; limit?: number } = {},
+  query: {
+    type?: ReleaseType[];
+    status?: ReleaseStatus[];
+    limit?: number;
+  } = {},
 ): Promise<FleetReleases> {
   const q = new URLSearchParams();
   if (query.type?.length) q.set("type", query.type.join(","));

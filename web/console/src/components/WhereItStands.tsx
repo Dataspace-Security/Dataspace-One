@@ -73,7 +73,11 @@ export function WhereItStands({
   const [busy, setBusy] = useState<"preview" | "move" | undefined>();
 
   const target: PolicyStage | undefined =
-    next === "warning" ? "notify" : next === "enforcing" ? "enforce" : undefined;
+    next === "warning"
+      ? "notify"
+      : next === "enforcing"
+        ? "enforce"
+        : undefined;
 
   const showPreview = async () => {
     setBusy("preview");
