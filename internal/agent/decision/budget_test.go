@@ -22,11 +22,14 @@ import (
 // TestAgentInlineDecisionBudget; this file is not under it yet, and that
 // test's comment says exactly why. budgetP95 was 400 ms until the hot-path
 // work that came with that gate (p95 175 ms -> about 100 ms on the
-// development machine); it is now 200 ms, twice the measured figure for a
-// slower CI runner.
+// development machine); it was then 200 ms, twice the measured figure, but
+// shared CI runners measured 205-335 ms on unchanged code (2026-12-11) while
+// the development machine measured 95 ms. It is 300 ms: three times the
+// development figure, which a quadratic or content-retaining change still
+// crosses on any runner.
 const (
 	budgetDecisions = 120
-	budgetP95       = 200 * time.Millisecond
+	budgetP95       = 300 * time.Millisecond
 	// budgetMBps is the least inspection throughput on the decision path.
 	// Measured at about 10 MB/s on two cores (2026-12-09, after the
 	// required-literal prefilter, two-core search, windowed matching in its
