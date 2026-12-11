@@ -63,6 +63,16 @@ func newIssuerCache(svc *enrollment.Service) *issuerCache {
 // sees a bad_certificate alert.
 var errNoCandidateCA = errors.New("agentapi: client certificate issuer matches no tenant CA")
 
+// errChainRejected marks a certificate chain that failed verification: a
+// credential failure, as opposed to the server being unable to check.
+var errChainRejected = errors.New("agentapi: verify client certificate")
+
+// errIssuersUnavailable means the trusted CA list could not be read and no
+// earlier copy is held (a server that just started while the database is
+// down). It says nothing about the certificate, so it is not a 401: an agent
+// told 401 believes it was revoked and backs off for minutes.
+var errIssuersUnavailable = errors.New("agentapi: trusted issuers unavailable")
+
 // verifyRaw is the tls.Config.VerifyPeerCertificate body.
 //
 // No certificate is accepted: enrollment happens before a device has one and
@@ -118,7 +128,10 @@ func (c *issuerCache) verifyAsIssued(ctx context.Context, certs []*x509.Certific
 // verifyAt is verify with the clock chosen; the zero time means now.
 func (c *issuerCache) verifyAt(ctx context.Context, certs []*x509.Certificate, at time.Time) ([]*x509.Certificate, error) {
 	leaf := certs[0]
-	candidates := c.candidates(ctx, leaf)
+	candidates, err := c.candidates(ctx, leaf)
+	if err != nil {
+		return nil, err
+	}
 	if len(candidates) == 0 {
 		return nil, fmt.Errorf("%w: %q", errNoCandidateCA, leaf.Issuer.String())
 	}
@@ -140,31 +153,38 @@ func (c *issuerCache) verifyAt(ctx context.Context, certs []*x509.Certificate, a
 		CurrentTime:   at,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("agentapi: verify client certificate: %w", err)
+		return nil, fmt.Errorf("%w: %w", errChainRejected, err)
 	}
 	return chains[0], nil
 }
 
 // candidates returns the trusted CAs whose subject is the leaf's issuer,
 // refreshing the index first if it has aged out, and once more -- subject to
-// the floor -- if the issuer is unknown to a current index.
-func (c *issuerCache) candidates(ctx context.Context, leaf *x509.Certificate) []*x509.Certificate {
+// the floor -- if the issuer is unknown to a current index. It fails with
+// errIssuersUnavailable only when no index has ever been built.
+func (c *issuerCache) candidates(ctx context.Context, leaf *x509.Certificate) ([]*x509.Certificate, error) {
 	key := string(leaf.RawIssuer)
 
 	c.mu.RLock()
 	index, at := c.bySubject, c.fetchedAt
 	c.mu.RUnlock()
 
+	var err error
 	if index == nil || time.Since(at) >= issuerCacheTTL {
-		index, at = c.refresh(ctx)
+		index, at, err = c.refresh(ctx)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if cas := index[key]; len(cas) > 0 {
-		return cas
+		return cas, nil
 	}
 	if time.Since(at) >= issuerMissRefreshFloor {
-		index, _ = c.refresh(ctx)
+		if index, _, err = c.refresh(ctx); err != nil {
+			return nil, err
+		}
 	}
-	return index[key]
+	return index[key], nil
 }
 
 // refresh rebuilds the index from the database and returns it with its age.
@@ -176,16 +196,17 @@ func (c *issuerCache) candidates(ctx context.Context, leaf *x509.Certificate) []
 // chains verify, and authorisation still requires a live, unrevoked
 // certificate row, which is checked against the database on every request.
 //
-// The returned index is never nil; a miss on an empty map is a plain miss.
-func (c *issuerCache) refresh(ctx context.Context) (map[string][]*x509.Certificate, time.Time) {
+// With no previous index to serve, a rebuild failure is errIssuersUnavailable:
+// the caller cannot tell a good certificate from a bad one, and says so.
+func (c *issuerCache) refresh(ctx context.Context) (map[string][]*x509.Certificate, time.Time, error) {
 	cas, err := c.svc.TrustedCACerts(ctx)
 	if err != nil {
 		c.mu.RLock()
 		defer c.mu.RUnlock()
 		if c.bySubject != nil {
-			return c.bySubject, c.fetchedAt
+			return c.bySubject, c.fetchedAt, nil
 		}
-		return map[string][]*x509.Certificate{}, time.Time{}
+		return nil, time.Time{}, fmt.Errorf("%w: %w", errIssuersUnavailable, err)
 	}
 
 	fresh := make(map[string][]*x509.Certificate, len(cas))
@@ -198,7 +219,7 @@ func (c *issuerCache) refresh(ctx context.Context) (map[string][]*x509.Certifica
 	c.mu.Lock()
 	c.bySubject, c.fetchedAt = fresh, now
 	c.mu.Unlock()
-	return fresh, now
+	return fresh, now, nil
 }
 
 func (c *issuerCache) invalidate() {

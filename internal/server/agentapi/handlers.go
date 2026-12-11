@@ -31,15 +31,42 @@ func (s *Server) requireDevice(h http.HandlerFunc) http.Handler {
 			device, err = s.svc.AuthenticateChain(r.Context(), chain)
 		}
 		if err != nil {
-			// The agent gets one answer for all of them; the reason is logged.
-			// A device whose certificate was revoked must not be able to tell
-			// that apart from one that was never issued.
+			if !credentialFailure(err) {
+				// The server could not check (database down, a replica
+				// starting): 503, so the agent retries soon. A 401 here tells
+				// a healthy device it was revoked, and it backs off.
+				s.log.Warn("agent authentication unavailable", "err", err, "path", r.URL.Path)
+				w.Header().Set("Retry-After", "30")
+				writeError(w, http.StatusServiceUnavailable, "temporarily unavailable")
+				return
+			}
+			// The agent gets one answer for every credential failure; the
+			// reason is logged. A device whose certificate was revoked must
+			// not be able to tell that apart from one that was never issued.
 			s.log.Info("agent authentication failed", "err", err, "path", r.URL.Path)
 			writeError(w, http.StatusUnauthorized, "client certificate required")
 			return
 		}
 		h(w, r.WithContext(tenancy.WithDevice(r.Context(), device)))
 	})
+}
+
+// credentialFailure reports whether err says the presented certificate is not
+// acceptable, as opposed to the server being unable to decide.
+func credentialFailure(err error) bool {
+	for _, target := range []error{
+		enrollment.ErrNoClientCert,
+		enrollment.ErrUnknownCA,
+		enrollment.ErrCertNotRecorded,
+		enrollment.ErrCertRevoked,
+		errNoCandidateCA,
+		errChainRejected,
+	} {
+		if errors.Is(err, target) {
+			return true
+		}
+	}
+	return false
 }
 
 // handleEnroll exchanges an enrollment token and a CSR for a certificate.
