@@ -59,8 +59,11 @@ func TestTheDefaultsMatchTheDocumentedTable(t *testing.T) {
 	if Defaults.EventDays != 400 {
 		t.Errorf("event retention default is %d, the documented table says 400", Defaults.EventDays)
 	}
-	if Defaults.EvidenceDays != 90 {
-		t.Errorf("evidence retention default is %d, the documented table says 90", Defaults.EvidenceDays)
+	if Defaults.EvidenceDays != 365 {
+		t.Errorf("evidence retention default is %d, the documented table says 365", Defaults.EvidenceDays)
+	}
+	if Defaults.ActivityDays != 365 {
+		t.Errorf("activity archive retention default is %d, the documented table says 365", Defaults.ActivityDays)
 	}
 	if Defaults.IncidentDays != 7*365 {
 		t.Errorf("incident retention default is %d days, the documented table says 7 years", Defaults.IncidentDays)

@@ -55,6 +55,24 @@ func validateLakeConfig(cfg config, objs objstore.Store, log *slog.Logger) error
 	return nil
 }
 
+// validateActivityConfig refuses -activity-archive without an object store,
+// and an S3 deployment that would fall back to local disk, for the lake's
+// reasons: the archive is the system of record for a year of activity.
+func validateActivityConfig(cfg config, objs objstore.Store) error {
+	if !cfg.activityArchive {
+		return nil
+	}
+	if objs == nil {
+		return fmt.Errorf("-activity-archive / DLP_ACTIVITY_ARCHIVE needs an object store: " +
+			"set DLP_OBJECTSTORE_BACKEND (fs or s3) and its settings")
+	}
+	if cfg.objectStoreBackend == "" && (cfg.objectStoreS3Bucket != "" || cfg.objectStoreS3Endpoint != "") {
+		return fmt.Errorf("-activity-archive with S3 settings but no backend: " +
+			"set DLP_OBJECTSTORE_BACKEND=s3 so the archive does not fall back to the local filesystem")
+	}
+	return nil
+}
+
 // lakeNode is the node name embedded in object keys: the flag, else the host.
 func lakeNode(cfg config) string {
 	if cfg.lakeNodeID != "" {

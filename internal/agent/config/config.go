@@ -39,6 +39,17 @@ type Config struct {
 	UploadBatchSize   int           `json:"upload_batch_size"`
 	SpoolMaxBytes     int64         `json:"spool_max_bytes"`
 
+	// The full activity log (docs/design/ACTIVITY_LOG.md): every evaluated
+	// observation, metadata only, kept on the device and uploaded to the
+	// control plane's archive. ActivityLogDisabled turns both off.
+	// ActivityRetentionDays (default 365) and ActivityMaxBytes (default 1 GiB)
+	// bound the local copy; ActivityUploadInterval (default 5 minutes) paces
+	// the upload.
+	ActivityLogDisabled    bool          `json:"activity_log_disabled,omitempty"`
+	ActivityRetentionDays  int           `json:"activity_retention_days,omitempty"`
+	ActivityMaxBytes       int64         `json:"activity_max_bytes,omitempty"`
+	ActivityUploadInterval time.Duration `json:"activity_upload_interval,omitempty"`
+
 	// WatchPaths are the directories the file collector observes. Empty means
 	// the collector picks per-platform defaults (user profile directories).
 	WatchPaths []string `json:"watch_paths"`

@@ -282,6 +282,8 @@ var tenantScopedTables = []string{
 	// PRD Part H P3 (0620): EPSS history, insight findings and remediation
 	// proposals.
 	"patch_cve_score_history", "insight_findings", "remediation_proposals",
+	// 0641: the full activity log's daily counts and device receipts.
+	"device_activity_daily", "activity_receipts",
 }
 
 func pgCode(err error) string {

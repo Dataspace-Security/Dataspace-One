@@ -26,6 +26,9 @@ type retentionRequest struct {
 	// LakeDays is the log-lake window. Omitted by clients that predate it,
 	// which leaves the stored (or default) value untouched.
 	LakeDays *int `json:"lake_days"`
+	// ActivityDays is the activity-log archive window (0641). Omitted by
+	// clients that predate it, which leaves the stored value untouched.
+	ActivityDays *int `json:"activity_days"`
 	// Reason is why the windows are changing. It is recorded on the audit
 	// row and is required whenever any window gets shorter (RET-1), and when
 	// the workspace requires a second person to approve retention changes
@@ -143,7 +146,7 @@ func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
 	// default (direct) falls through unchanged.
 	if s.gateChange(w, r, p, store.ChangeActionRetention, retentionParams{
 		EventDays: current.EventDays, EvidenceDays: current.EvidenceDays,
-		IncidentDays: current.IncidentDays, LakeDays: current.LakeDays,
+		IncidentDays: current.IncidentDays, LakeDays: current.LakeDays, ActivityDays: current.ActivityDays,
 	}, req.Reason) {
 		return
 	}
@@ -161,6 +164,7 @@ func (s *Server) handleSetRetention(w http.ResponseWriter, r *http.Request) {
 		"evidence_days": map[string]int{"from": before.EvidenceDays, "to": saved.EvidenceDays},
 		"incident_days": map[string]int{"from": before.IncidentDays, "to": saved.IncidentDays},
 		"lake_days":     map[string]int{"from": before.LakeDays, "to": saved.LakeDays},
+		"activity_days": map[string]int{"from": before.ActivityDays, "to": saved.ActivityDays},
 		"was_default":   before.Default,
 		// A window we shortened rather than the administrator is exactly the
 		// thing they should be able to find later, when they wonder why evidence
@@ -214,6 +218,9 @@ func proposedRetention(current store.RetentionSettings, req retentionRequest) (s
 	if req.LakeDays != nil {
 		current.LakeDays = *req.LakeDays
 	}
+	if req.ActivityDays != nil {
+		current.ActivityDays = *req.ActivityDays
+	}
 	clamped := false
 	if req.EvidenceDays == nil && current.EvidenceDays > current.EventDays {
 		current.EvidenceDays = current.EventDays
@@ -234,6 +241,9 @@ func shortenedWindows(before, after store.RetentionSettings) []string {
 	}
 	if after.LakeDays < before.LakeDays {
 		out = append(out, "lake")
+	}
+	if after.ActivityDays < before.ActivityDays {
+		out = append(out, "activity")
 	}
 	if after.IncidentDays < before.IncidentDays {
 		out = append(out, "incidents")

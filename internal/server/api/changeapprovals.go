@@ -46,12 +46,15 @@ type retentionParams struct {
 	EvidenceDays int `json:"evidence_days"`
 	IncidentDays int `json:"incident_days"`
 	LakeDays     int `json:"lake_days"`
+	// ActivityDays: zero in a request parked before 0641, which keeps the
+	// stored value (PutRetentionSettingsTx).
+	ActivityDays int `json:"activity_days,omitempty"`
 }
 
 func (p retentionParams) settings() store.RetentionSettings {
 	return store.RetentionSettings{
 		EventDays: p.EventDays, EvidenceDays: p.EvidenceDays,
-		IncidentDays: p.IncidentDays, LakeDays: p.LakeDays,
+		IncidentDays: p.IncidentDays, LakeDays: p.LakeDays, ActivityDays: p.ActivityDays,
 	}
 }
 
@@ -111,7 +114,7 @@ func (s *Server) registerChangeExecutors() {
 			}
 			return s.txAudit(ctx, tx, approver, "retention.configure", "tenant", a.TenantID.String(), map[string]any{
 				"event_days": rp.EventDays, "evidence_days": rp.EvidenceDays,
-				"incident_days": rp.IncidentDays, "lake_days": rp.LakeDays,
+				"incident_days": rp.IncidentDays, "lake_days": rp.LakeDays, "activity_days": rp.ActivityDays,
 				"change_approval": a.ID.String(), "requested_by": a.RequestedByEmail,
 			})
 		},

@@ -513,6 +513,16 @@ type Health struct {
 	// agent can tell. Nil: not looked yet (or an agent that predates it),
 	// which leaves the server's record as it was; empty: looked, found none.
 	SecurityProducts []SecurityProduct `json:"security_products"`
+
+	// ActivityCounts is, per UTC day and channel, what the decision loop
+	// evaluated since the last acknowledged beat, and what became of it
+	// (docs/design/ACTIVITY_LOG.md, Phase 0). A delta, committed only when
+	// the server acknowledges the beat that carried it, the way Drops is.
+	// Nil from an agent that predates it or saw nothing.
+	ActivityCounts []ActivityCount `json:"activity_counts,omitempty"`
+	// ActivityLog is the state of the device's local activity store, nil
+	// when it is switched off or an agent predates it.
+	ActivityLog *ActivityLogState `json:"activity_log,omitempty"`
 }
 
 // SecurityProduct is one antivirus or EDR product on the device. The agent

@@ -489,7 +489,9 @@ func TestTheRetentionImpactPreviewCountsWhatTheNextSweepDeletes(t *testing.T) {
 func TestAShorteningRecordsItsReasonInTheAuditRow(t *testing.T) {
 	f := newFixture(t)
 	if rec := f.sendJSON(t, http.MethodPut, "/api/v1/retention", "token-a",
-		map[string]any{"event_days": 200, "reason": "  Board decision 12 Nov  "}); rec.Code != http.StatusOK {
+		// 380, not lower: the evidence window (365 by default) must stay inside
+		// the event window, or it is clamped and shortened too.
+		map[string]any{"event_days": 380, "reason": "  Board decision 12 Nov  "}); rec.Code != http.StatusOK {
 		t.Fatalf("set: %d %s", rec.Code, rec.Body)
 	}
 	detail := f.lastAuditDetail(t, "retention.configure")

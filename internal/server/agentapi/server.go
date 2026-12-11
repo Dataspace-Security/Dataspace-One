@@ -137,6 +137,9 @@ type Server struct {
 	// remote is remote connect; nil leaves its routes answering 503. See
 	// SetRemote.
 	remote *remote.Service
+	// activity archives uploaded activity logs; nil leaves the route
+	// answering 503. See SetActivityArchive.
+	activity ActivityArchive
 }
 
 // SetWebhooks wires outbound notices for requests this listener files. Set
@@ -225,6 +228,7 @@ func (s *Server) routes() []route {
 		{Pattern: "POST " + softwarePath, Handler: s.handleSoftware},
 		{Pattern: "POST " + neighborsPath, Handler: s.handleNeighbors},
 		{Pattern: "POST " + protocol.NetworkScanPath, Handler: s.handleNetworkScan},
+		{Pattern: "POST " + protocol.ActivityPath, Handler: s.handleActivity},
 		{Pattern: "GET " + vulnCataloguePath, Handler: s.handleVulnCatalogue},
 		{Pattern: "POST " + vulnFindingsPath, Handler: s.handleVulnFindings},
 		{Pattern: "GET " + commandsPath, Handler: s.handleCommands},
