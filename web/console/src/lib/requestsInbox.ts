@@ -89,3 +89,26 @@ export function inboxRedirect(pathname: string): string | undefined {
       return undefined;
   }
 }
+
+/**
+ * The full redirect for an old address, query included. What was in the query
+ * (an id, a filter) is kept. The old Requests page's `?tab=changes` and
+ * `?tab=patches` are not "filed from a device", so they land on the whole
+ * inbox, not the device-only view, and the tab itself is dropped.
+ */
+export function inboxRedirectFor(
+  pathname: string,
+  search: string,
+): string | undefined {
+  const target = inboxRedirect(pathname);
+  if (target === undefined) return undefined;
+  const [path = "", query = ""] = target.split("?");
+  const merged = new URLSearchParams(query);
+  const incoming = new URLSearchParams(search);
+  const tab = incoming.get("tab");
+  if (tab === "changes" || tab === "patches") merged.delete("source");
+  incoming.delete("tab");
+  incoming.forEach((v, k) => merged.set(k, v));
+  const qs = merged.toString();
+  return qs ? `${path}?${qs}` : path;
+}
