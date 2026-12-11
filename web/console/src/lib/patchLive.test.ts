@@ -7,6 +7,7 @@ import {
   isPatchTab,
   PATCH_TABS,
   complianceTone,
+  patchUpdatesWaiting,
   exposureRows,
   coverageLine,
   filterFromQuery,
@@ -309,6 +310,37 @@ describe("words", () => {
       note: "No figure yet",
     });
     expect(complianceKpi(c).value).toBe("50%");
+  });
+
+  it("asks for patches only where the page's own tiles say something is waiting", () => {
+    const c: PatchCompliance = {
+      percent: 75,
+      compliant: 3,
+      total: 4,
+      missing: 1,
+      unknown: 0,
+      not_reporting: 0,
+      excepted: 0,
+      approved_packages: 2,
+      kev_outstanding: 0,
+      reboot_pending: 0,
+      freshness_hours: 24,
+      computed_at: "",
+    };
+    expect(patchUpdatesWaiting(c)).toBe(
+      "1 of 4 devices are missing at least one approved patch",
+    );
+    expect(patchUpdatesWaiting({ ...c, kev_outstanding: 1 })).toBe(
+      "1 of 4 devices are missing at least one approved patch · 1 known-exploited fix still missing on some devices",
+    );
+    // A fully up-to-date fleet: nothing to interrupt for.
+    expect(
+      patchUpdatesWaiting({ ...c, missing: 0, percent: 100, compliant: 4 }),
+    ).toBeUndefined();
+    // Empty catalogue or no devices: the page says so itself.
+    expect(patchUpdatesWaiting({ ...c, approved_packages: 0 })).toBeUndefined();
+    expect(patchUpdatesWaiting({ ...c, total: 0 })).toBeUndefined();
+    expect(patchUpdatesWaiting(undefined)).toBeUndefined();
   });
 
   it("reads a rule back as a sentence", () => {

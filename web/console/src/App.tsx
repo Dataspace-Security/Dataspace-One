@@ -18,6 +18,7 @@ import { TENANT_RENAMED_EVENT } from "./lib/workspace";
 import { shouldOfferWelcome, welcomeOfferedKey } from "./lib/onboarding";
 import { PlanContext } from "./components/PlanNotice";
 import { RouteTransition } from "./components/RouteTransition";
+import { AgentUpdateBanner } from "./components/AgentUpdateBanner";
 import { LicenseBanner } from "./components/LicenseBanner";
 import { CatalogueStaleBanner } from "./components/CatalogueStaleBanner";
 import { ManagedByBanner } from "./components/ManagedByBanner";
@@ -668,6 +669,10 @@ function Shell({
                 isOwner: session.role === "owner",
               }}
             >
+              {/* Inside the provider: the patch half of the strip asks the
+                Patcher gate of the account, like the dashboard's patch
+                posture. */}
+              <AgentUpdateBanner onUnauthenticated={onSignedOut} />
               <Suspense fallback={<PageLoading />}>
                 <Routes location={location}>
                   <Route

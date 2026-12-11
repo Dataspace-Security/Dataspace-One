@@ -1,4 +1,10 @@
-import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useState,
+  type CSSProperties,
+  type ReactNode,
+} from "react";
 import { Link } from "react-router-dom";
 import {
   Bird,
@@ -178,6 +184,16 @@ export function Rollout({
   );
   const gates = useAsync(() => ringGates(), [], { onUnauthenticated });
   const narrowHistory = useMediaQuery("(max-width: 767.98px)");
+  // A deep link from the update banner (/rollout#agent-version) lands here
+  // once the status has loaded; bring the agent card into view so the click
+  // visibly did something (the same move the Policies history makes).
+  useEffect(() => {
+    if (!status.data) return;
+    const id = window.location.hash.slice(1);
+    if (id) document.getElementById(id)?.scrollIntoView({ block: "start" });
+    // Read once per load; the hash does not change on this page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status.data]);
 
   const isAdmin = session.role === "owner" || session.role === "admin";
   const data = status.data;

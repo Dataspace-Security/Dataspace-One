@@ -138,7 +138,7 @@ export function AgentVersionCard({
   const startable = startableVersions(s);
 
   return (
-    <Card className="card" style={{ marginTop: 16 }}>
+    <Card id="agent-version" className="card" style={{ marginTop: 16 }}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <h2 className="card-title">Agent version</h2>
         <UpdateModeControl

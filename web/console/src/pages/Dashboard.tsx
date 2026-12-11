@@ -35,6 +35,7 @@ import {
   type PatchCompliance,
 } from "../lib/patchLive";
 import { coverageApi, gappedIds } from "../lib/coverage";
+import { agentUpdateApi } from "../lib/agentUpdate";
 import { patchLiveApi } from "../lib/patchLive";
 import { PlanContext } from "../components/PlanNotice";
 import {
@@ -361,6 +362,13 @@ export function Dashboard({
     [holdsPatcher],
     { onUnauthenticated },
   );
+  // The agent's own update position (GET /agent-update): the "Needs you"
+  // row asks whether a new release is waiting to be offered to the fleet,
+  // the same fact the banner and Rollout's agent card read.
+  const agentUpdate = useAsync(() => agentUpdateApi.status(), [], {
+    refreshMs: POLL_MS,
+    onUnauthenticated,
+  });
 
   // When the numbers on screen were last fetched. The stamp that counts up
   // from it owns its own clock (UpdatedStamp), so the tick re-renders one
@@ -390,6 +398,7 @@ export function Dashboard({
     decided.reload();
     patches.reload();
     patchNeeded.reload();
+    agentUpdate.reload();
     destinations.reload();
     postureQ.reload();
     byOS.reload();
@@ -458,6 +467,8 @@ export function Dashboard({
     uninstalled: home.data?.counts.uninstalled,
     retired: devices.data?.filter((d) => d.RetiredAt).length,
     policiesEnabled: s.policies_enabled,
+    agentUpdate: agentUpdate.data,
+    patchCompliance: patches.data,
     now: new Date(now),
   });
   const cards = posture({

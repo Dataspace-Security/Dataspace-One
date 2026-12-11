@@ -465,6 +465,77 @@ describe("Needs attention: each device reported once (O3, O6)", () => {
     expect(rows[0]!.title).toBe("14 devices have not checked in today");
   });
 
+  it("asks for a start when an agent release or an approved patch waits", () => {
+    const agent = {
+      configured: true,
+      releases: [
+        { version: "1.0.0", platforms: [] },
+        { version: "1.2.0", platforms: [] },
+      ],
+      general_version: "1.1.0",
+      recent: [],
+      rings: [],
+      states: [],
+    };
+    const rows = needsYou({
+      summary: { incidents_overdue: 0, devices: 10, devices_seen_today: 10 },
+      agentUpdate: agent,
+      patchCompliance: {
+        percent: 75,
+        compliant: 3,
+        total: 4,
+        missing: 1,
+        unknown: 0,
+        not_reporting: 0,
+        excepted: 0,
+        approved_packages: 2,
+        kev_outstanding: 1,
+        reboot_pending: 0,
+        freshness_hours: 24,
+        computed_at: "",
+      },
+      now: NOW,
+    });
+    expect(rows.map((r) => r.key)).toEqual(["agent-update", "patch-update"]);
+    expect(rows[0]).toMatchObject({
+      key: "agent-update",
+      label: "Update available",
+      title: "Agent 1.2.0 is available; the fleet is on 1.1.0",
+      href: "/rollout#agent-version",
+      action: "Update the agents",
+    });
+    expect(rows[1]).toMatchObject({
+      key: "patch-update",
+      label: "Patches waiting",
+      title:
+        "1 of 4 devices are missing at least one approved patch · 1 known-exploited fix still missing on some devices",
+      href: "/patches/needed",
+      action: "Deploy the patches",
+    });
+    // A fleet that is fully current and up to date asks for nothing.
+    expect(
+      needsYou({
+        summary: { incidents_overdue: 0, devices: 10, devices_seen_today: 10 },
+        agentUpdate: { ...agent, general_version: "1.2.0" },
+        patchCompliance: {
+          percent: 100,
+          compliant: 4,
+          total: 4,
+          missing: 0,
+          unknown: 0,
+          not_reporting: 0,
+          excepted: 0,
+          approved_packages: 2,
+          kev_outstanding: 0,
+          reboot_pending: 0,
+          freshness_hours: 24,
+          computed_at: "",
+        },
+        now: NOW,
+      }),
+    ).toEqual([]);
+  });
+
   it("says when no policy is switched on, linking to publish", () => {
     const rows = needsYou({
       summary: { incidents_overdue: 0, devices: 0, devices_seen_today: 0 },

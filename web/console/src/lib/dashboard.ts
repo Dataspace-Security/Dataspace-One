@@ -13,6 +13,8 @@ import { bucketStart as chartBucketStart } from "./activityChart";
 import { displayUser, userContext } from "./people";
 import { NOT_SEEN_DAYS } from "./home";
 import { incidentIsOpen } from "./incidentLifecycle";
+import { agentUpdateAvailable } from "./agentUpdate";
+import { patchUpdatesWaiting } from "./patchLive";
 
 /* --- Time range ----------------------------------------------------------- */
 
@@ -284,6 +286,12 @@ export function needsYou(input: {
   /** Switched-on policies: none means agents report and nothing is
    *  evaluated. */
   policiesEnabled?: number;
+  /** The agent self-update status (GET /agent-update): a release the fleet
+   *  has not been offered yet, or an approved patch still waiting, is an
+   *  update the person should start. */
+  agentUpdate?: import("./agentUpdate").AgentUpdateStatus;
+  /** The Patcher's compliance figure, for the "patch updates waiting" row. */
+  patchCompliance?: import("./patchLive").PatchCompliance;
   now: Date;
 }): NeedRow[] {
   const rows: NeedRow[] = [];
@@ -501,6 +509,37 @@ export function needsYou(input: {
       sub: "agents are reporting, but nothing is evaluated until a policy is on",
       href: "/policies",
       action: "Review & publish",
+    });
+  }
+
+  // A new agent release the fleet is not yet offered (lib/agentUpdate's
+  // shared decision, the same fact the banner asks with), or an approved
+  // security patch the fleet still misses: both are "start the update"
+  // decisions, next to the older-policy row below.
+  const agentAvail = input.agentUpdate
+    ? agentUpdateAvailable(input.agentUpdate)
+    : undefined;
+  if (agentAvail) {
+    rows.push({
+      key: "agent-update",
+      tone: "info",
+      label: "Update available",
+      title: `Agent ${agentAvail.version} is available; the fleet is on ${agentAvail.current}`,
+      sub: "start the update on Rollout; at standard speed it rolls through the rings on its own",
+      href: "/rollout#agent-version",
+      action: "Update the agents",
+    });
+  }
+  const patchWaiting = patchUpdatesWaiting(input.patchCompliance);
+  if (patchWaiting) {
+    rows.push({
+      key: "patch-update",
+      tone: "info",
+      label: "Patches waiting",
+      title: patchWaiting,
+      sub: "deploy the approved patches to the devices that still miss them",
+      href: "/patches/needed",
+      action: "Deploy the patches",
     });
   }
 

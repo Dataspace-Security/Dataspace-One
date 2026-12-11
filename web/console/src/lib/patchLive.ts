@@ -1324,6 +1324,31 @@ export function complianceTone(c: PatchCompliance): PatchTone {
   return "critical";
 }
 
+/**
+ * "Security patch updates are waiting" — the one-line fact the update banner
+ * and the dashboard's attention row share, so the two cannot diverge. It
+ * says only what the Patches page's own tiles say: a live device missing
+ * at least one approved patch, and a known-exploited fix some device still
+ * lacks. A fully up-to-date fleet, an empty catalogue, or a fleet with no
+ * devices yet yields nothing to ask.
+ */
+export function patchUpdatesWaiting(
+  c: PatchCompliance | null | undefined,
+): string | undefined {
+  if (!c || c.approved_packages === 0 || c.total === 0) return undefined;
+  const parts: string[] = [];
+  if (c.missing > 0)
+    parts.push(
+      `${c.missing} of ${c.total} devices are missing at least one approved patch`,
+    );
+  if (c.kev_outstanding > 0)
+    parts.push(
+      `${c.kev_outstanding} known-exploited fix${c.kev_outstanding === 1 ? "" : "es"} still missing on some devices`,
+    );
+  if (parts.length === 0) return undefined;
+  return parts.join(" · ");
+}
+
 /** A device's restart line for the device drawer. */
 export function rebootLine(
   d: Pick<

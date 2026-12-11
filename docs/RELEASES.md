@@ -33,6 +33,19 @@ headers meanwhile; `GET /api/v1/deprecations` returns this list as JSON.
 | `POST /api/v1/account/suspend` | 2026-12-10 | 2027-06-30 | `POST /api/v1/platform/tenants/{slug}/suspend` |
 | `POST /api/v1/account/unsuspend` | 2026-12-10 | 2027-06-30 | `POST /api/v1/platform/tenants/{slug}/unsuspend` |
 
+## 2026.12.3 — 2026-12-11
+
+### [feature] The console asks when an update should start
+When an agent release the fleet has not been offered yet is waiting, or an
+approved security patch some live device still lacks (Patcher tenants), a
+strip at the top of every console page names what is waiting and gives the
+one action that starts it: Update the agents, which lands on the agent card
+on Rollout, or Deploy the patches, which lands on the Patches page. The
+Dashboard's needs-you list carries the same two rows, so the strip and the
+dashboard say the same thing. A dismiss lasts the day; a newer release or a
+worse patch position brings the strip back the same day.
+Link: /rollout | Open Rollout
+
 ## 2026.12.2 — 2026-12-10
 
 ### [feature] Retry API calls safely with an Idempotency-Key

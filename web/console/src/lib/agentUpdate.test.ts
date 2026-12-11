@@ -2,8 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   agentPromoteImpact,
   agentRingRows,
+  agentUpdateAvailable,
+  agentUpdateDismissKey,
   agentUpdateState,
   compareVersions,
+  type AgentUpdateActive,
   deviceUpdateLine,
   managedFor,
   notSeenRingNote,
@@ -71,6 +74,86 @@ describe("versions", () => {
         rings: [ring(0, "pilot", "", []), ring(4, "general", "", [])],
       }),
     ).toEqual(["1.3.0", "1.2.0", "1.1.0"]);
+  });
+
+  it("says which release the fleet can be offered, and when there is none", () => {
+    const s = status({
+      general_version: "1.1.0",
+      releases: [
+        { version: "1.0.0", platforms: [] },
+        { version: "1.3.0", platforms: [] },
+        { version: "1.2.0", platforms: [] },
+      ],
+      rings: [ring(0, "pilot", "1.1.0", []), ring(4, "general", "1.1.0", [])],
+    });
+    expect(agentUpdateAvailable(s)).toEqual({
+      version: "1.3.0",
+      current: "1.1.0",
+    });
+    // A release every ring already carries is not new.
+    expect(
+      agentUpdateAvailable({
+        ...s,
+        releases: [{ version: "1.2.0", platforms: [] }],
+        rings: [ring(0, "pilot", "1.2.0", []), ring(4, "general", "1.2.0", [])],
+      }),
+    ).toBeUndefined();
+    // A rollout of the newest release already moving: the fleet is being
+    // asked for it right now, so the prompt would only say "in progress".
+    const active: AgentUpdateActive = {
+      id: "u1",
+      version: "1.3.0",
+      rollback: false,
+      ring: 0,
+      ring_name: "pilot",
+      status: "rolling",
+      speed: "standard",
+      auto_promote: true,
+      started_at: "",
+      ring_entered_at: "",
+      files: {},
+    };
+    expect(agentUpdateAvailable({ ...s, active })).toBeUndefined();
+    // A beta release a stable workspace may not start is not offered.
+    expect(
+      agentUpdateAvailable({
+        ...s,
+        releases: [{ version: "1.3.0", platforms: [], startable: false }],
+      }),
+    ).toBeUndefined();
+    // No device has reported a version yet, or the server has no releases:
+    // "available" would be a guess.
+    expect(agentUpdateAvailable({ ...s, general_version: "" })).toBeUndefined();
+    expect(agentUpdateAvailable({ ...s, configured: false })).toBeUndefined();
+  });
+
+  it("dismissal keys: today's facts, a newer release or a worse patch position changes them", () => {
+    const day = "2026-12-11";
+    expect(agentUpdateDismissKey(day, "1.3.0", undefined)).toBe(
+      `agent-update-banner:${day}:1.3.0:`,
+    );
+    expect(
+      agentUpdateDismissKey(
+        day,
+        undefined,
+        "1 of 4 devices are missing at least one approved patch",
+      ),
+    ).toBe(
+      `agent-update-banner:${day}::1 of 4 devices are missing at least one approved patch`,
+    );
+    expect(agentUpdateDismissKey(day, "1.3.0", undefined)).not.toBe(
+      agentUpdateDismissKey(day, "1.4.0", undefined),
+    );
+    expect(agentUpdateDismissKey(day, "1.3.0", undefined)).not.toBe(
+      agentUpdateDismissKey(
+        day,
+        "1.3.0",
+        "2 of 4 devices are missing at least one approved patch",
+      ),
+    );
+    expect(agentUpdateDismissKey(day, "1.3.0", undefined)).not.toBe(
+      agentUpdateDismissKey("2026-12-12", "1.3.0", undefined),
+    );
   });
 });
 
