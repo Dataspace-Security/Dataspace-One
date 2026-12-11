@@ -59,9 +59,17 @@ func TestChartDataForPolicyRollout(t *testing.T) {
 		ActorEmail: "admin@example.com",
 	})
 
+	// The canary ring had no devices, so the promoter skipped it: ring 1 is
+	// passed straight through to ring 2.
+	skip, _ := json.Marshal(map[string]any{"ring": 1, "to_ring": 2, "reason": "no devices"})
+	_, _ = env.DB.AppendAudit(ctx, store.AuditEntry{
+		TenantID: tenant.ID, Action: "rollout.ring_skipped", TargetType: "rollout", TargetID: rolloutID2.String(),
+		Detail: json.RawMessage(skip), ActorEmail: "system:promoter", OccurredAt: time.Now().Add(time.Second),
+	})
+
 	s := &Server{db: env.DB, log: slog.New(slog.DiscardHandler)}
 
-	rel := release.Release{Type: release.TypePolicy, ID: rolloutID2.String(), Ring: 1, Status: release.StatusRolling, StartedAt: time.Now()}
+	rel := release.Release{Type: release.TypePolicy, ID: rolloutID2.String(), Ring: 2, Status: release.StatusRolling, StartedAt: time.Now()}
 	chart := s.chartDataFor(ctx, tenant.ID, rel)
 	if len(chart) != 5 {
 		t.Fatalf("chartDataFor returned %d rows, want 5", len(chart))
@@ -71,6 +79,15 @@ func TestChartDataForPolicyRollout(t *testing.T) {
 	}
 	if chart[1].EnteredAt == nil || *chart[1].EnteredAt == "" {
 		t.Error("ring 1 entered_at should be set")
+	}
+	if chart[0].LeftAt == nil {
+		t.Error("ring 0 left_at should be set by the promote")
+	}
+	if chart[1].LeftAt == nil {
+		t.Error("the skipped ring 1 should have a left_at")
+	}
+	if chart[2].EnteredAt == nil {
+		t.Error("ring 2 should be entered when ring 1 is skipped")
 	}
 }
 

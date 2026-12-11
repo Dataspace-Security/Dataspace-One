@@ -256,8 +256,14 @@ jobs:
           go-version-file: go.mod
           check-latest: false
       - name: Measure
+        # The report is a plain-text table; the job summary is Markdown, where
+        # its dashed rules turn the rows into headings. A code block keeps it
+        # a table. The fence closes even when the measurement fails.
         run: |
-          make accuracy | tee "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          make accuracy | tee -a "$GITHUB_STEP_SUMMARY" || status=$?
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit "${status:-0}"
 
   console:
     name: Console

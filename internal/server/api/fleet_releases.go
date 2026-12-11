@@ -201,44 +201,66 @@ func (s *Server) chartDataFor(ctx context.Context, tenantID uuid.UUID, rel relea
 	left := map[int]*time.Time{}
 	var completedAt *time.Time
 
-	// Promote/advance/complete actions give us ring transitions.
+	// move records a release going from ring from to ring to at at. Rows are
+	// read oldest first, so a ring with no earlier entry is the one the
+	// release started in. Rings passed on the way (a promote through several
+	// rings, or a skipped empty ring) are entered and left at the same moment.
+	move := func(from, to int, at time.Time) {
+		if entered[from] == nil {
+			t := rel.StartedAt
+			entered[from] = &t
+		}
+		if left[from] == nil || at.After(*left[from]) {
+			left[from] = &at
+		}
+		for r := from + 1; r < to; r++ {
+			if entered[r] == nil {
+				entered[r] = &at
+			}
+			if left[r] == nil || at.After(*left[r]) {
+				left[r] = &at
+			}
+		}
+		if entered[to] == nil {
+			entered[to] = &at
+		}
+	}
+
+	// Promote, skip and complete actions give us ring transitions.
 	for _, row := range rows {
 		var detail map[string]any
 		_ = json.Unmarshal(row.Detail, &detail)
 		switch row.Action {
-		case "rollout.promote", "agent_update.promote", "deployment.advanced":
+		case "rollout.promote", "agent_update.promote", "deployment.advanced",
+			"rollout.promote_all", "agent_update.promote_all":
 			toRing, ok := ringFromDetail(detail)
 			if !ok {
 				continue
 			}
-			// The ring we are leaving becomes "left" at this move's time.
-			if fromRing, ok2 := ringFromDetail(detail); ok2 {
-				// Not all advances have from_ring; skip if absent.
-				_ = fromRing
+			from := toRing - 1
+			if f, ok2 := detail["from_ring"].(float64); ok2 {
+				from = int(f)
 			}
-			// Mark the previous ring as left. Rows are read oldest first, so a
-			// ring with no earlier entry is the one the release started in.
-			if fromRingFloat, ok2 := detail["from_ring"].(float64); ok2 {
-				from := int(fromRingFloat)
-				if entered[from] == nil {
-					t := rel.StartedAt
-					entered[from] = &t
-				}
-				t := row.OccurredAt
-				if left[from] == nil || t.After(*left[from]) {
-					left[from] = &t
-				}
-			}
-			// Record when this ring was entered, from the audit detail or the move time.
+			move(from, toRing, row.OccurredAt)
+			// The engine may say exactly when the new ring was entered.
 			if ts, ok2 := detail["ring_entered_at"].(string); ok2 {
 				if t, err2 := time.Parse(time.RFC3339Nano, ts); err2 == nil {
 					entered[toRing] = &t
-				} else if entered[toRing] == nil {
-					entered[toRing] = &row.OccurredAt
 				}
-			} else if entered[toRing] == nil {
-				entered[toRing] = &row.OccurredAt
 			}
+		case "rollout.ring_skipped", "agent_update.ring_skipped", "deployment.ring_skipped":
+			// A ring with no devices in it is passed straight through: it is
+			// entered and left at the moment it is skipped.
+			f, ok := detail["ring"].(float64)
+			if !ok {
+				continue
+			}
+			from := int(f)
+			to := from + 1
+			if t, ok2 := ringFromDetail(detail); ok2 && t > from {
+				to = t
+			}
+			move(from, to, row.OccurredAt)
 		case "rollout.complete", "agent_update.complete", "deployment.completed":
 			t := row.OccurredAt
 			completedAt = &t
