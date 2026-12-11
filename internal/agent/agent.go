@@ -585,9 +585,10 @@ func New(opt Options) (*Agent, error) {
 	return a, nil
 }
 
-// restartForUpdate runs once a new binary is in place: one more heartbeat,
-// so the console hears "restarting" from this binary rather than silence,
-// then Run winds down and returns selfupdate.ErrRestart.
+// restartForUpdate runs once a new binary is in place, or when the console
+// asks for a restart: one more heartbeat, so the console hears "restarting"
+// from this binary rather than silence, then Run winds down and returns
+// selfupdate.ErrRestart, and the service manager starts the agent again.
 func (a *Agent) restartForUpdate() {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

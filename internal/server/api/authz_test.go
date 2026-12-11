@@ -114,6 +114,7 @@ func authzRoutes() []authzRoute {
 		{"automatic agent updates", "PUT", "/api/v1/agent-update/auto", adminUp},
 		{"device agent update now", "POST", "/api/v1/devices/" + uuid.NewString() + "/agent-update", adminUp},
 		{"device agent update mode", "PUT", "/api/v1/devices/" + uuid.NewString() + "/agent-update/mode", adminUp},
+		{"restart the agent only", "POST", "/api/v1/devices/" + uuid.NewString() + "/agent-restart", adminUp},
 		{"plan change", "POST", "/api/v1/billing/plan", []string{"owner"}},
 	}
 }

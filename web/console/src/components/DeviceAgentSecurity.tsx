@@ -437,6 +437,8 @@ function AgentUpdateActions({
   const [message, setMessage] = useState<{ ok: boolean; text: string }>();
   // The "Update to X" confirmation pop-up.
   const [confirmNow, setConfirmNow] = useState(false);
+  // The "Restart agent" confirmation pop-up.
+  const [confirmRestart, setConfirmRestart] = useState(false);
   const mode = data.mode ?? "follow";
   const run = async (label: string, fn: () => Promise<string>) => {
     setBusy(label);
@@ -533,6 +535,49 @@ function AgentUpdateActions({
               </Dialog>
             </>
           ) : null}
+          <Button
+            size="sm"
+            variant="outline"
+            type="button"
+            disabled={busy !== undefined}
+            onClick={() => setConfirmRestart(true)}
+          >
+            {busy === "restart" ? "Restarting…" : "Restart agent"}
+          </Button>
+          <Dialog open={confirmRestart} onOpenChange={setConfirmRestart}>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>Restart the DSS ONE agent?</DialogTitle>
+                <DialogDescription>
+                  Only the DSS ONE agent restarts, at the device&apos;s next
+                  check-in (about a minute while it is online). The computer
+                  does not restart, and nobody&apos;s work is interrupted;
+                  protection is back within seconds.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter className="mt-2">
+                <Button
+                  variant="outline"
+                  type="button"
+                  onClick={() => setConfirmRestart(false)}
+                >
+                  Not now
+                </Button>
+                <Button
+                  type="button"
+                  onClick={() => {
+                    setConfirmRestart(false);
+                    void run("restart", async () => {
+                      await agentUpdateApi.restartAgent(deviceId);
+                      return "Restarting the agent at the device's next check-in. The computer does not restart.";
+                    });
+                  }}
+                >
+                  Restart agent
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </div>
       ) : null}
       {message ? (

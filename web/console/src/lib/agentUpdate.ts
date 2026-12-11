@@ -228,6 +228,13 @@ export const agentUpdateApi = {
       `/api/v1/devices/${encodeURIComponent(deviceId)}/agent-update`,
       { method: "POST", body: JSON.stringify({ version }) },
     ),
+  /** Restart the DSS ONE agent on one device: the service only, never the
+   *  computer. Delivered at the device's next check-in. */
+  restartAgent: (deviceId: string) =>
+    request<{ command_id: string; status: string }>(
+      `/api/v1/devices/${encodeURIComponent(deviceId)}/agent-restart`,
+      { method: "POST", body: "{}" },
+    ),
   setDeviceMode: (deviceId: string, mode: DeviceUpdateMode) =>
     request<{ mode: DeviceUpdateMode }>(
       `/api/v1/devices/${encodeURIComponent(deviceId)}/agent-update/mode`,

@@ -6,6 +6,14 @@ import { prestageStateLabel } from "../lib/patch";
 import { useAsync } from "../lib/useAsync";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 // Maps the domain tone names (lib/*.ts) onto shadcn badge variants, so a
 // status badge keeps its meaning on the new primitives.
 function badgeVariant(
@@ -63,6 +71,8 @@ export function DevicePatches({ deviceId }: { deviceId: string }) {
   );
   const [restartMsg, setRestartMsg] = useState<string | undefined>();
   const [restarting, setRestarting] = useState(false);
+  // "Restart computer…" restarts the whole machine, so it asks first.
+  const [confirmRestart, setConfirmRestart] = useState(false);
   const d = st.data;
   if (!d) {
     return st.error ? (
@@ -82,7 +92,7 @@ export function DevicePatches({ deviceId }: { deviceId: string }) {
         "Requested from device details",
       );
       setRestartMsg(
-        "Restart requested; the agent will restart on its next check-in.",
+        "Computer restart requested: at its next check-in the device warns the person signed in and restarts 10 minutes later.",
       );
     } catch (err) {
       setRestartMsg(
@@ -110,11 +120,44 @@ export function DevicePatches({ deviceId }: { deviceId: string }) {
             size="sm"
             variant="outline"
             disabled={restarting}
-            onClick={() => void requestRestart()}
-            title="Schedule a remote restart for this endpoint on its next patch check-in."
+            onClick={() => setConfirmRestart(true)}
+            title="Restart the whole computer, for example to finish installing patches. To restart only the DSS ONE agent, use Restart agent on the Agent tab."
           >
-            {restarting ? "Requesting…" : "Request restart"}
+            {restarting ? "Requesting…" : "Restart computer…"}
           </Button>
+          <Dialog open={confirmRestart} onOpenChange={setConfirmRestart}>
+            <DialogContent className="sm:max-w-md">
+              <DialogHeader>
+                <DialogTitle>Restart this computer?</DialogTitle>
+                <DialogDescription>
+                  The whole computer restarts, not just the agent. At its next
+                  check-in the device warns the person signed in, then restarts
+                  10 minutes later; unsaved work in open apps can be lost. To
+                  restart only the DSS ONE agent, use Restart agent on the Agent
+                  tab instead.
+                </DialogDescription>
+              </DialogHeader>
+              <DialogFooter className="mt-2">
+                <Button
+                  variant="outline"
+                  type="button"
+                  onClick={() => setConfirmRestart(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="destructive"
+                  onClick={() => {
+                    setConfirmRestart(false);
+                    void requestRestart();
+                  }}
+                >
+                  Restart computer
+                </Button>
+              </DialogFooter>
+            </DialogContent>
+          </Dialog>
         </div>
       </div>
       {restartMsg ? (

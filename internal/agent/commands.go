@@ -104,6 +104,9 @@ func (a *Agent) answerCommand(ctx context.Context, cmd protocol.Command) {
 		result = a.answerRemediate(ctx, cmd.Payload)
 	case protocol.CommandKindRemoveAgent:
 		result = a.answerRemoveAgent(ctx, cmd.Payload)
+	case protocol.CommandKindRestartAgent:
+		a.answerRestartAgent(ctx, cmd)
+		return
 	case protocol.CommandKindWakeOnLAN:
 		result = a.answerWakeOnLAN(cmd.Payload)
 	case protocol.CommandKindPatchDiagnostics:
@@ -117,6 +120,20 @@ func (a *Agent) answerCommand(ctx context.Context, cmd protocol.Command) {
 	if err := a.api().PostCommandResult(ctx, cmd.ID, result); err != nil {
 		a.log.Debug("could not post command result", "command_id", cmd.ID, "err", err)
 	}
+}
+
+// answerRestartAgent restarts the agent, and only the agent: the console's
+// "Restart agent". The answer goes first, since a stopped agent cannot send
+// it; and the restart happens only once the server has it, or the command
+// would still be pending when the agent comes back and restart it again.
+func (a *Agent) answerRestartAgent(ctx context.Context, cmd protocol.Command) {
+	body, _ := json.Marshal(map[string]string{"status": "restarting"})
+	if err := a.api().PostCommandResult(ctx, cmd.ID, protocol.CommandResult{Result: body}); err != nil {
+		a.log.Warn("restart requested, but the answer did not reach the server; restarting at the next try", "command_id", cmd.ID, "err", err)
+		return
+	}
+	a.log.Info("restarting the agent: requested from the console", "command_id", cmd.ID)
+	go a.restartForUpdate()
 }
 
 func (a *Agent) answerQuery(payload json.RawMessage) protocol.CommandResult {

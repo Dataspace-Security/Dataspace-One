@@ -57,6 +57,11 @@ const (
 	// the authorisation; a person at the keyboard still uses the uninstall
 	// code.
 	CommandKindRemoveAgent = "remove_agent"
+	// CommandKindRestartAgent asks the agent to restart itself: the DSS ONE
+	// service only, never the computer. It answers first, then stops cleanly
+	// and exits so the service manager starts it again (systemd
+	// Restart=always, launchd KeepAlive, Windows service recovery). No payload.
+	CommandKindRestartAgent = "restart_agent"
 )
 
 // RemoveAgentPayload is a Command's payload when Kind is
