@@ -384,7 +384,72 @@ func SaveIdentity(dataDir string, id Identity) error {
 		_ = os.Remove(temp)
 		return fmt.Errorf("config: commit identity: %w", err)
 	}
+	MarkEnrolled(dataDir)
 	return nil
+}
+
+// EnrolledMarkerPath is the public "this machine is enrolled" marker beside a
+// data directory: /var/lib/dssone.enrolled for the system agent. The data
+// directory itself is root's alone (privdir), so the signed-in person's
+// sign-in check cannot see the identity inside it; the marker says only that
+// one exists. It holds nothing. Enrolment and package upgrades write it; they
+// run as root outside the service's sandbox.
+func EnrolledMarkerPath(dataDir string) string {
+	return filepath.Clean(dataDir) + ".enrolled"
+}
+
+// runtimeEnrolledMarker is the same marker in the service's runtime directory
+// (/run/dssone, world-readable), which the running agent can write under
+// ProtectSystem=strict where /var/lib is read-only. Empty where there is none.
+func runtimeEnrolledMarker() string {
+	if runtime.GOOS != "linux" {
+		return ""
+	}
+	return "/run/dssone/enrolled"
+}
+
+// enrolledMarkers lists where the markers for dataDir live; only the system
+// data directory has them (a per-user directory is readable by its user).
+func enrolledMarkers(dataDir string) []string {
+	if filepath.Clean(dataDir) != filepath.Clean(SystemDataDir()) {
+		return nil
+	}
+	out := []string{EnrolledMarkerPath(dataDir)}
+	if p := runtimeEnrolledMarker(); p != "" {
+		out = append(out, p)
+	}
+	return out
+}
+
+// MarkEnrolled writes the public markers for the system data directory, best
+// effort: without one the sign-in check asks a connected machine to connect.
+// Called on enrolment, by install on every upgrade, and at every start (into
+// /run, which a reboot empties).
+func MarkEnrolled(dataDir string) {
+	for _, p := range enrolledMarkers(dataDir) {
+		if _, err := os.Lstat(p); err == nil {
+			continue
+		}
+		if f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644); err == nil {
+			_ = f.Close()
+		}
+	}
+}
+
+// enrolledMarkerCandidates is where EnrolledIn looks when dir cannot be read:
+// the system markers, or for any other directory the one beside it.
+func enrolledMarkerCandidates(dir string) []string {
+	if m := enrolledMarkers(dir); m != nil {
+		return m
+	}
+	return []string{EnrolledMarkerPath(dir)}
+}
+
+// ClearEnrolled removes the public markers (uninstall with purge).
+func ClearEnrolled(dataDir string) {
+	for _, p := range enrolledMarkerCandidates(dataDir) {
+		_ = os.Remove(p)
+	}
 }
 
 // SpoolKey returns the agent's spool encryption key, creating it on first use.
@@ -550,7 +615,19 @@ func EnrolledIn(dir string) bool {
 		return false
 	}
 	_, err := os.Stat(IdentityPath(dir))
-	return err == nil
+	if err == nil {
+		return true
+	}
+	// Not root, looking at root's directory: the identity cannot be seen,
+	// so read the public marker the agent keeps beside it.
+	if errors.Is(err, os.ErrPermission) {
+		for _, p := range enrolledMarkerCandidates(dir) {
+			if _, merr := os.Stat(p); merr == nil {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // UserModeIn reports whether the agent enrolled in dir was installed for one

@@ -135,10 +135,11 @@ func main() {
 	}
 
 	if errors.Is(err, selfupdate.ErrRestart) {
-		// A new binary is in place (or the previous one was put back): exit
-		// so the service manager starts it. Non-zero, which is what makes
-		// Windows service recovery act.
-		log.Info("exiting to restart into the updated agent")
+		// A new binary is in place (or the previous one was put back), or
+		// the console asked for a restart: exit so the service manager
+		// starts it. Non-zero, which is what makes Windows service recovery
+		// act.
+		log.Info("exiting so the service manager restarts the agent")
 		os.Exit(selfupdate.RestartExitCode)
 	}
 	if err != nil {
@@ -513,6 +514,9 @@ func runAgent(args []string, log *slog.Logger) error {
 			cfg.ServerURL = loaded.ServerURL
 		}
 	}
+	// The sign-in check runs as the person, who cannot see into the data
+	// directory; keep the public marker that says this machine is enrolled.
+	config.MarkEnrolled(cfg.DataDir)
 	identityCopied := checkIdentityMachine(cfg.DataDir, cfg.Instance, &identity, log)
 	if cfg.Instance != nil && cfg.Instance.NonPersistent && (cfg.UploadInterval <= 0 || cfg.UploadInterval > agent.NonPersistentUpload) {
 		// PRD 32: this desktop's queue is discarded at logout.
@@ -768,6 +772,9 @@ func runInstall(args []string, log *slog.Logger) error {
 		// Already enrolled: an earlier attempt got this far. Keep the identity
 		// and carry on to the service, which is what makes a retry safe.
 		log.Info("already enrolled; reusing the existing identity", "data_dir", absData)
+		// Upgrades come through here, as root outside the service sandbox:
+		// the place to add the public enrolled marker to older enrolments.
+		config.MarkEnrolled(absData)
 		// Enrolment is skipped, so the settings it wrote still say how the
 		// agent was first installed. Make them say how it is installed now,
 		// or every heartbeat reports the wrong kind of install.
@@ -978,6 +985,7 @@ func runUninstall(args []string, log *slog.Logger) error {
 		if err := os.RemoveAll(*dataDir); err != nil {
 			return fmt.Errorf("uninstall: remove %s: %w", *dataDir, err)
 		}
+		config.ClearEnrolled(*dataDir)
 		log.Info("state removed", "data_dir", *dataDir,
 			"note", "this machine will enrol as a new device if the agent is reinstalled")
 	}
