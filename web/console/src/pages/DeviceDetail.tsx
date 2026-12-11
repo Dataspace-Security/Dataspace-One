@@ -86,6 +86,7 @@ import {
   RemoteConnectDialog,
 } from "../components/RemoteConnect";
 import { DevicePatches } from "../components/DevicePatches";
+import { CheckinHistory } from "../components/CheckinHistory";
 import { OfflineExceptionCode } from "../components/OfflineExceptionCode";
 import { PlanContext } from "../components/PlanNotice";
 import { OsMark } from "../components/OsMark";
@@ -1228,21 +1229,7 @@ function DeviceHero({
               {relativeTime(device.EnrolledAt)}
             </span>
           </p>
-          {(checkins.length ?? 0) > 0 ? (
-            <ul className="mt-2 flex flex-col gap-0.5 text-xs text-foreground-secondary">
-              {checkins.map((c) => (
-                <li key={c.seen_at}>
-                  <time dateTime={c.seen_at} title={absoluteTime(c.seen_at)}>
-                    {relativeTime(c.seen_at)}
-                  </time>
-                  {" · agent "}
-                  {c.agent_version || "unknown"}
-                  {" · policy "}
-                  {c.bundle_version}
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          <CheckinHistory checkins={checkins} />
           {mdmLine ? (
             <p className="mt-2 text-xs text-foreground-secondary">{mdmLine}</p>
           ) : null}
