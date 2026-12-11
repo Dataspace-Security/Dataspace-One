@@ -113,7 +113,7 @@ describe("the three-step editor", () => {
       />,
     );
     expect(
-      screen.getByRole("button", { name: "Create policy in Simulate" }),
+      screen.getByRole("button", { name: "Create policy in Monitoring" }),
     ).toBeTruthy();
 
     goTo(/What happens/);
@@ -144,7 +144,7 @@ describe("the three-step editor", () => {
       />,
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "Create policy in Simulate" }),
+      screen.getByRole("button", { name: "Create policy in Monitoring" }),
     );
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     const input = vi.mocked(policyApi.create).mock.calls[0]![0];
@@ -177,7 +177,7 @@ describe("the three-step editor", () => {
       <PolicyEditor initial={state} onSaved={onSaved} onCancel={() => {}} />,
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "Create policy in Simulate" }),
+      screen.getByRole("button", { name: "Create policy in Monitoring" }),
     );
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(calls).toEqual([
@@ -200,7 +200,7 @@ describe("the three-step editor", () => {
       <PolicyEditor initial={state} onSaved={onSaved} onCancel={() => {}} />,
     );
     const create = screen.getByRole("button", {
-      name: "Create policy in Simulate",
+      name: "Create policy in Monitoring",
     });
     fireEvent.click(create);
     expect(await screen.findByText("step_up_required")).toBeTruthy();
@@ -209,7 +209,7 @@ describe("the three-step editor", () => {
     expect(vi.mocked(policyApi.create).mock.calls[0]![0].enabled).toBe(false);
     expect(policyApi.setEnabled).not.toHaveBeenCalled();
     fireEvent.click(
-      screen.getByRole("button", { name: "Create policy in Simulate" }),
+      screen.getByRole("button", { name: "Create policy in Monitoring" }),
     );
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     // No second policy: the same one is finished.
@@ -235,7 +235,7 @@ describe("the three-step editor", () => {
       />,
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "Create policy in Simulate" }),
+      screen.getByRole("button", { name: "Create policy in Monitoring" }),
     );
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("name already in use");

@@ -464,7 +464,7 @@ func (s *Service) Promote(ctx context.Context, u store.AgentUpdateRollout) (Asse
 		if err := s.db.PauseAgentUpdate(ctx, u.TenantID, u.ID, fmt.Sprintf("auto-pause: %s", a.Reason)); err != nil {
 			return a, fmt.Errorf("agentupdate: pause: %w", err)
 		}
-		s.notifier.Emit(ctx, u.TenantID, notify.RolloutPaused, notify.Payload{
+		s.notifier.Emit(ctx, u.TenantID, notify.RolloutHalted, notify.Payload{
 			Title: "Agent update paused",
 			Body: fmt.Sprintf("Agent %s health checks failed at the %s ring: %s. The update is paused; resume it once the devices are healthy.",
 				u.Version, rollout.RingName(u.Ring), a.Reason),

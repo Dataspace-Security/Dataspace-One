@@ -654,6 +654,40 @@ async function main() {
     assertClean("flow: service account", watcher.state);
   });
 
+  // ---- 3d. v2 release model: Releases list, detail, inbox redirect, Policies columns ----
+  await step("flow: v2 releases list and detail", async () => {
+    await budget.reserve("v2 releases flow");
+    watcher.reset();
+    await open("/releases");
+    await page.getByRole("heading", { name: "Releases" }).waitFor();
+    const firstLink = page.locator('a[href^="/releases/"]').first();
+    if ((await firstLink.count()) > 0) {
+      await firstLink.click();
+      await page.getByRole("heading", { name: "Checks" }).waitFor();
+      await page.getByRole("heading", { name: "History" }).waitFor();
+    }
+    assertClean("flow: v2 releases", watcher.state);
+  });
+
+  await step("flow: v2 old request links redirect to unified inbox", async () => {
+    await budget.reserve("v2 inbox redirect flow");
+    watcher.reset();
+    await open("/requests");
+    await page.waitForURL(/\/approval-inbox/);
+    await open("/my-requests");
+    await page.waitForURL(/\/approval-inbox/);
+    assertClean("flow: v2 inbox redirect", watcher.state);
+  });
+
+  await step("flow: v2 policies table shows State and Latest change", async () => {
+    await budget.reserve("v2 policies flow");
+    watcher.reset();
+    await open("/policies");
+    await page.getByRole("columnheader", { name: "State" }).waitFor();
+    await page.getByRole("columnheader", { name: "Latest change" }).waitFor();
+    assertClean("flow: v2 policies", watcher.state);
+  });
+
   return finish(browser);
 }
 

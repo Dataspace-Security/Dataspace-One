@@ -488,7 +488,7 @@ describe("the Mode column", () => {
       await screen.findByText("Print of confidential documents")
     ).closest("tr") as HTMLElement;
     await waitFor(() => expect(row.textContent).toMatch(/Simulate/));
-    expect(row.textContent).not.toMatch(/Monitor|\bLog\b/);
+    expect(row.textContent).not.toMatch(/\bMonitor\b|\bLog\b/);
     const legacy = screen.getByText("Legacy rule").closest("tr") as HTMLElement;
     // A log verdict reads Log, the editor's word, never the device-mode
     // word Monitor (P-3).

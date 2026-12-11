@@ -1,8 +1,8 @@
 /**
- * The v2 release-model screens are behind one flag (plan item 24): tried in
- * one workspace first, then made the default. It is read from, in order,
- * the `?v2=` query parameter (which also remembers the choice), then
- * localStorage. Off unless set, so every existing screen is unchanged.
+ * The v2 release-model screens are behind one flag (plan item 24): now
+ * enabled by default, with `?v2=0` still able to opt out. It is read from,
+ * in order, the `?v2=` query parameter (which also remembers the choice), then
+ * localStorage.
  */
 const KEY = "dssone.v2";
 
@@ -19,7 +19,7 @@ export function v2Enabled(
     storage?.setItem(KEY, "0");
     return false;
   }
-  return storage?.getItem(KEY) === "1";
+  return storage?.getItem(KEY) !== "0";
 }
 
 function safeStorage(): Storage | undefined {

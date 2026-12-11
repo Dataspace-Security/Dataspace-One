@@ -190,6 +190,14 @@ const PAGE_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
     "Change approvals",
     "Patch approvals",
   ],
+  "/approval-inbox": [
+    "Exception requests",
+    "Exceptions",
+    "Change approvals",
+    "Patch approvals",
+    "Approvals",
+    "My requests",
+  ],
 };
 
 export function pageNames(
