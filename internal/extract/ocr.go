@@ -229,42 +229,88 @@ func (o *OCR) Augment(data []byte, r Result, ok bool, limit int, timeout time.Du
 		return Result{Text: clipText(text, limit), Kind: "image-ocr", Truncated: len(text) > limit}, true
 	}
 
-	if !ok || r.Kind != "pdf" || r.Encrypted || len(strings.TrimSpace(r.Text)) >= minPDFText {
+	isPDF := ok && r.Kind == "pdf" && !r.Encrypted
+	isOffice := ok && isOfficeKind(r.Kind) && !r.Encrypted
+	if !isPDF && !isOffice {
 		return r, ok
 	}
+
+	var imgs []pdfImage
+	var totalImgs int
+	if isPDF {
+		imgs, totalImgs = pdfImagesWithTotal(data, MaxOCRImages, MaxOCRImageBytes)
+	} else {
+		imgs, totalImgs = officeImages(data, MaxOCRImages, MaxOCRImageBytes)
+	}
+	if len(imgs) == 0 {
+		return r, ok
+	}
+
 	var b strings.Builder
 	b.WriteString(r.Text)
-	imgs := pdfImages(data, MaxOCRImages, MaxOCRImageBytes)
+	seen := make(map[string]bool)
+	for _, line := range strings.Split(r.Text, "\n") {
+		if t := strings.TrimSpace(line); t != "" {
+			seen[t] = true
+		}
+	}
+
+	scanned := 0
 	for i, img := range imgs {
 		if ctx.Err() != nil || b.Len() >= limit {
 			r.Truncated = true
+			r.PagesScanned = scanned
+			r.PagesTotal = totalImgs
 			break
 		}
 		text, err := o.Image(ctx, img.data, img.ext)
 		if err != nil {
 			if errors.Is(err, ErrOCRTimeout) {
-				r.Kind = "pdf-ocr-timeout"
+				if isPDF {
+					r.Kind = "pdf-ocr-timeout"
+				} else {
+					r.Kind = "office-ocr-timeout"
+				}
 				r.Truncated = true
 				r.PagesScanned = i
-				r.PagesTotal = len(imgs)
+				r.PagesTotal = totalImgs
 				break
 			}
 			continue
 		}
+		scanned++
 		if text == "" {
 			continue
 		}
-		if b.Len() > 0 {
-			b.WriteString("\n")
+		for _, line := range strings.Split(text, "\n") {
+			t := strings.TrimSpace(line)
+			if t == "" || seen[t] {
+				continue
+			}
+			seen[t] = true
+			if b.Len() > 0 {
+				b.WriteString("\n")
+			}
+			b.WriteString(t)
 		}
-		b.WriteString(text)
 	}
-	if b.Len() == len(r.Text) {
+	if totalImgs > len(imgs) {
+		r.Truncated = true
+		if r.PagesTotal == 0 {
+			r.PagesScanned = scanned
+			r.PagesTotal = totalImgs
+		}
+	}
+	if b.Len() == len(r.Text) && r.Kind != "pdf-ocr-timeout" && r.Kind != "office-ocr-timeout" {
 		return r, ok
 	}
 	r.Text = clipText(b.String(), limit)
-	if r.Kind != "pdf-ocr-timeout" {
-		r.Kind = "pdf-ocr"
+	if r.Kind != "pdf-ocr-timeout" && r.Kind != "office-ocr-timeout" {
+		if isPDF {
+			r.Kind = "pdf-ocr"
+		} else {
+			r.Kind = r.Kind + "-ocr"
+		}
 	}
 	return r, true
 }

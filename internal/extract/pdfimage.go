@@ -34,8 +34,16 @@ type pdfImage struct {
 // pdfImages returns up to max images from a PDF, largest first (a page scan
 // before a logo), none bigger than maxBytes.
 func pdfImages(data []byte, max, maxBytes int) []pdfImage {
+	imgs, _ := pdfImagesWithTotal(data, max, maxBytes)
+	return imgs
+}
+
+// pdfImagesWithTotal returns up to max decodable images from a PDF (largest
+// first) along with the total number of decodable image objects found so the
+// caller can report PartiallyScanned when the cap is hit.
+func pdfImagesWithTotal(data []byte, max, maxBytes int) ([]pdfImage, int) {
 	if !bytes.HasPrefix(data, pdfMagic) || bytes.Contains(data, []byte("/Encrypt")) {
-		return nil
+		return nil, 0
 	}
 	d := &pdfDoc{objs: map[int]pdfObject{}, budget: maxBytes, cmaps: map[int]*cmap{}, w: &writer{limit: maxBytes}}
 	d.index(data)
@@ -55,15 +63,16 @@ func pdfImages(data []byte, max, maxBytes int) []pdfImage {
 	})
 
 	var out []pdfImage
+	total := 0
 	for _, n := range nums {
-		if len(out) >= max {
-			break
-		}
 		if img, ok := imageOf(d.objs[n], maxBytes); ok {
-			out = append(out, img)
+			total++
+			if len(out) < max {
+				out = append(out, img)
+			}
 		}
 	}
-	return out
+	return out, total
 }
 
 // maxImageSide is the largest width or height read from a PDF image: past
