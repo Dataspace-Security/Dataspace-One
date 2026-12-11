@@ -1790,7 +1790,10 @@ export function Policies({
 
   // v2: active policy releases for the release card.
   const releases = useAsync(
-    () => (v2Enabled() ? fleetReleases({ type: ["policy"] }) : Promise.resolve({ releases: [], presets: [], rings: [] })),
+    () =>
+      v2Enabled()
+        ? fleetReleases({ type: ["policy"] })
+        : Promise.resolve({ releases: [], presets: [], rings: [] }),
     [versionKey],
     { onUnauthenticated },
   );
@@ -2866,7 +2869,9 @@ export function Policies({
                           : "/releases",
                       );
                     } else {
-                      navigate(location.pathname + location.search + "#versions");
+                      navigate(
+                        location.pathname + location.search + "#versions",
+                      );
                     }
                   }}
                 >
@@ -3006,7 +3011,8 @@ export function Policies({
       </motion.div>
 
       {/* v2: the active policy release card, linked to its detail page. */}
-      {v2Enabled() && releases.data?.releases.filter((r) => r.type === "policy").length ? (
+      {v2Enabled() &&
+      releases.data?.releases.filter((r) => r.type === "policy").length ? (
         <motion.div variants={StaggerChildVariants} className="mt-4">
           <div className="flex flex-col gap-2">
             {releases.data.releases

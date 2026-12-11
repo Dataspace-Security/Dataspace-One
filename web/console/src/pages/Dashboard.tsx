@@ -376,7 +376,8 @@ export function Dashboard({
   // v2: every change moving to the fleet, for the "Releases moving now" card,
   // the "Release paused" rows and the greeting. Not fetched with the flag off.
   const releases = useAsync(
-    () => (v2Enabled() ? fleetReleases({ limit: 50 }) : Promise.resolve(undefined)),
+    () =>
+      v2Enabled() ? fleetReleases({ limit: 50 }) : Promise.resolve(undefined),
     [],
     { refreshMs: POLL_MS },
   );
@@ -1537,14 +1538,19 @@ function ReleasesMovingCard({
       ) : (
         <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
           {releases.slice(0, 5).map((r) => (
-            <li key={`${r.type}:${r.id}`} className="flex items-center justify-between gap-3 text-[13px]">
+            <li
+              key={`${r.type}:${r.id}`}
+              className="flex items-center justify-between gap-3 text-[13px]"
+            >
               <span className="truncate">
                 {r.title}{" "}
                 <span className="text-muted-foreground">
                   · {TYPE_LABEL[r.type]} · {r.ring_name}
                 </span>
               </span>
-              <span className="shrink-0 text-muted-foreground">{STATUS_LABEL[r.status]}</span>
+              <span className="shrink-0 text-muted-foreground">
+                {STATUS_LABEL[r.status]}
+              </span>
             </li>
           ))}
         </ul>

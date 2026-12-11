@@ -8,8 +8,8 @@ afterEach(cleanup);
 describe("StateTrack", () => {
   it("fills the steps up to the current State", () => {
     const { container } = render(<StateTrack state="warning" goal="block" />);
-    const reached = [...container.querySelectorAll("[data-step]")].map(
-      (e) => e.getAttribute("data-reached"),
+    const reached = [...container.querySelectorAll("[data-step]")].map((e) =>
+      e.getAttribute("data-reached"),
     );
     expect(reached).toEqual(["true", "true", "false"]);
     expect(screen.getByRole("img").getAttribute("aria-label")).toBe(
@@ -27,8 +27,8 @@ describe("StateTrack", () => {
 
   it("shows an empty track when Off", () => {
     const { container } = render(<StateTrack state="off" goal="block" />);
-    const reached = [...container.querySelectorAll("[data-step]")].map(
-      (e) => e.getAttribute("data-reached"),
+    const reached = [...container.querySelectorAll("[data-step]")].map((e) =>
+      e.getAttribute("data-reached"),
     );
     expect(reached).toEqual(["false", "false", "false"]);
   });

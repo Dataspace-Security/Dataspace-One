@@ -175,7 +175,12 @@ export function Releases({
 
       <section aria-label="Moving now" className="mb-5">
         <h2 className="mb-2 text-[13px] font-semibold">Moving now</h2>
-        <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${Math.max(rings.length, 1)}, minmax(0, 1fr))` }}>
+        <div
+          className="grid gap-2"
+          style={{
+            gridTemplateColumns: `repeat(${Math.max(rings.length, 1)}, minmax(0, 1fr))`,
+          }}
+        >
           {lanes(shown, rings).map((lane) => (
             <div
               key={lane.ring}
@@ -202,15 +207,27 @@ export function Releases({
         </div>
       </section>
 
-      <div className="mb-3 flex flex-wrap items-center gap-2" role="group" aria-label="Filters">
+      <div
+        className="mb-3 flex flex-wrap items-center gap-2"
+        role="group"
+        aria-label="Filters"
+      >
         {TYPES.map((t) => (
-          <Toggle key={t} on={types.includes(t)} onClick={() => setTypes(toggled(types, t))}>
+          <Toggle
+            key={t}
+            on={types.includes(t)}
+            onClick={() => setTypes(toggled(types, t))}
+          >
             {TYPE_LABEL[t]}
           </Toggle>
         ))}
         <span aria-hidden="true" className="mx-1 h-5 w-px bg-border" />
         {STATUSES.map((s) => (
-          <Toggle key={s} on={statuses.includes(s)} onClick={() => setStatuses(toggled(statuses, s))}>
+          <Toggle
+            key={s}
+            on={statuses.includes(s)}
+            onClick={() => setStatuses(toggled(statuses, s))}
+          >
             {STATUS_LABEL[s]}
           </Toggle>
         ))}
@@ -243,14 +260,19 @@ export function Releases({
                     {r.title}
                   </Link>
                   {r.reason ? (
-                    <div className="text-[12px] text-muted-foreground">{r.reason}</div>
+                    <div className="text-[12px] text-muted-foreground">
+                      {r.reason}
+                    </div>
                   ) : null}
                 </td>
                 <td className="py-2 pr-3">{TYPE_LABEL[r.type]}</td>
                 <td className="py-2 pr-3">{r.scope}</td>
                 <td className="py-2 pr-3">{r.ring_name}</td>
                 <td className="py-2 pr-3">
-                  <StatusChip variant="tint" tone={statusToneOf(STATUS_TONE[r.status])}>
+                  <StatusChip
+                    variant="tint"
+                    tone={statusToneOf(STATUS_TONE[r.status])}
+                  >
                     {STATUS_LABEL[r.status]}
                   </StatusChip>
                 </td>

@@ -34,11 +34,7 @@ export function parseSource(v: string | null): Source {
  *  is any type. Self-service has no FlowRequest, so it keeps none here. */
 export function filterRequests(
   list: FlowRequest[],
-  {
-    who,
-    type,
-    source = "",
-  }: { who: Who; type: string; source?: Source },
+  { who, type, source = "" }: { who: Who; type: string; source?: Source },
   userId: string,
 ): FlowRequest[] {
   return list.filter((r) => {
@@ -57,7 +53,8 @@ export function typesIn(
   list: FlowRequest[],
 ): { value: string; label: string }[] {
   const seen = new Map<string, string>();
-  for (const r of list) if (!seen.has(r.request_type)) seen.set(r.request_type, r.type_label);
+  for (const r of list)
+    if (!seen.has(r.request_type)) seen.set(r.request_type, r.type_label);
   return [...seen].map(([value, label]) => ({ value, label }));
 }
 

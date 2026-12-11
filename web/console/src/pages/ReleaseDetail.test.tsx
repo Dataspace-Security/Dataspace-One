@@ -14,9 +14,16 @@ afterEach(() => {
 describe("Release detail", () => {
   it("shows the ring chart, checks, and what was done, in order", async () => {
     vi.spyOn(fr, "fleetRelease").mockResolvedValue({
-      id: "7", type: "agent", title: "Agent 1.2.0", status: "paused", ring: 1,
-      ring_name: "Canary", scope: "All devices", preset: "standard",
-      started_at: "2026-12-01T10:00:00Z", ring_since: "2026-12-01T10:00:00Z",
+      id: "7",
+      type: "agent",
+      title: "Agent 1.2.0",
+      status: "paused",
+      ring: 1,
+      ring_name: "Canary",
+      scope: "All devices",
+      preset: "standard",
+      started_at: "2026-12-01T10:00:00Z",
+      ring_since: "2026-12-01T10:00:00Z",
       checks: [{ name: "Crash rate", passed: false, detail: "3 crashes" }],
       chart_data: [
         { ring: 0, ring_name: "Pilot", devices: 2, devices_on_version: 2 },
@@ -24,19 +31,36 @@ describe("Release detail", () => {
       ],
     });
     vi.spyOn(fr, "releaseHistory").mockResolvedValue([
-      { at: "2026-12-01T10:00:00Z", action: "agentupdate.start", label: "Started", by: "a@x" },
-      { at: "2026-12-01T11:00:00Z", action: "agentupdate.pause", label: "Paused", reason: "disk alerts" },
+      {
+        at: "2026-12-01T10:00:00Z",
+        action: "agentupdate.start",
+        label: "Started",
+        by: "a@x",
+      },
+      {
+        at: "2026-12-01T11:00:00Z",
+        action: "agentupdate.pause",
+        label: "Paused",
+        reason: "disk alerts",
+      },
     ]);
     render(
       <MemoryRouter initialEntries={["/releases/agent%3A7"]}>
         <Routes>
-          <Route path="/releases/:id" element={<ReleaseDetail onUnauthenticated={() => {}} />} />
+          <Route
+            path="/releases/:id"
+            element={<ReleaseDetail onUnauthenticated={() => {}} />}
+          />
         </Routes>
       </MemoryRouter>,
     );
     await screen.findByText("Agent 1.2.0");
-    expect(screen.getByRole("img", { name: "Ring progress chart" }).textContent).toContain("4/10");
-    expect(screen.getByLabelText("Checks").textContent).toContain("Failed · Crash rate — 3 crashes");
+    expect(
+      screen.getByRole("img", { name: "Ring progress chart" }).textContent,
+    ).toContain("4/10");
+    expect(screen.getByLabelText("Checks").textContent).toContain(
+      "Failed · Crash rate — 3 crashes",
+    );
     const items = screen.getByLabelText("History").querySelectorAll("li");
     expect(items[0]!.textContent).toContain("Started by a@x");
     expect(items[1]!.textContent).toContain("Paused — disk alerts");
@@ -45,9 +69,16 @@ describe("Release detail", () => {
 
   it("shows Published versions for a policy release", async () => {
     vi.spyOn(fr, "fleetRelease").mockResolvedValue({
-      id: "8", type: "policy", title: "Policy bundle v8", status: "complete", ring: 4,
-      ring_name: "General", scope: "All devices", preset: "standard",
-      started_at: "2026-12-01T10:00:00Z", ring_since: "2026-12-01T10:00:00Z",
+      id: "8",
+      type: "policy",
+      title: "Policy bundle v8",
+      status: "complete",
+      ring: 4,
+      ring_name: "General",
+      scope: "All devices",
+      preset: "standard",
+      started_at: "2026-12-01T10:00:00Z",
+      ring_since: "2026-12-01T10:00:00Z",
     });
     vi.spyOn(fr, "releaseHistory").mockResolvedValue([]);
     vi.spyOn(api, "bundles").mockResolvedValue([]);
@@ -60,7 +91,10 @@ describe("Release detail", () => {
     render(
       <MemoryRouter initialEntries={["/releases/policy%3A8"]}>
         <Routes>
-          <Route path="/releases/:id" element={<ReleaseDetail onUnauthenticated={() => {}} />} />
+          <Route
+            path="/releases/:id"
+            element={<ReleaseDetail onUnauthenticated={() => {}} />}
+          />
         </Routes>
       </MemoryRouter>,
     );

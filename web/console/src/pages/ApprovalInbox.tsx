@@ -545,7 +545,11 @@ export function ApprovalInbox({
         ))}
       </div>
       {v2 ? (
-        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filters">
+        <div
+          className="flex flex-wrap items-center gap-2"
+          role="group"
+          aria-label="Filters"
+        >
           {(Object.keys(WHO_LABEL) as Who[]).map((w) => (
             <Button
               key={w}
@@ -665,7 +669,11 @@ export function ApprovalInbox({
                   <td className="p-2">
                     {SERVICE_STATUS_LABEL[r.status] ?? r.status}
                   </td>
-                  {v2 ? <td className="p-2">{SERVICE_STATUS_LABEL[r.status] ?? r.status}</td> : null}
+                  {v2 ? (
+                    <td className="p-2">
+                      {SERVICE_STATUS_LABEL[r.status] ?? r.status}
+                    </td>
+                  ) : null}
                   <td className="p-2 text-right">
                     <Button asChild intent="neutral" size="sm">
                       <Link to="/service-requests">Open</Link>

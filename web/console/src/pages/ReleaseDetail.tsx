@@ -14,7 +14,11 @@ import { BlockSkeleton } from "../components/BlockSkeleton";
 import { ErrorState } from "../components/ErrorState";
 import { PublishedVersions } from "./PolicyPublish";
 
-const ENGINE_PAGE = { policy: "/rollout", agent: "/rollout", patch: "/patches" };
+const ENGINE_PAGE = {
+  policy: "/rollout",
+  agent: "/rollout",
+  patch: "/patches",
+};
 
 type ChartPoint = NonNullable<FleetRelease["chart_data"]>[number];
 
@@ -112,9 +116,15 @@ function RingProgressChart({ data }: { data: ChartPoint[] }) {
 
 /** One release: where it is, the checks it is held to, and what was done to
  *  it. The history is the audit trail of the release's own object. */
-export function ReleaseDetail({ onUnauthenticated }: { onUnauthenticated: () => void }) {
+export function ReleaseDetail({
+  onUnauthenticated,
+}: {
+  onUnauthenticated: () => void;
+}) {
   const { id = "" } = useParams();
-  const rel = useAsync<FleetRelease>(() => fleetRelease(id), [id], { onUnauthenticated });
+  const rel = useAsync<FleetRelease>(() => fleetRelease(id), [id], {
+    onUnauthenticated,
+  });
   const hist = useAsync(() => releaseHistory(id), [id], { onUnauthenticated });
   const isPolicy = rel.data?.type === "policy";
   const bundles = useAsync(
@@ -152,7 +162,9 @@ export function ReleaseDetail({ onUnauthenticated }: { onUnauthenticated: () => 
       />
       <p className="mb-4 text-[13px]">
         <Link to="/releases">All releases</Link> ·{" "}
-        <Link to={ENGINE_PAGE[r.type]}>Open in {TYPE_LABEL[r.type].toLowerCase()} settings</Link>
+        <Link to={ENGINE_PAGE[r.type]}>
+          Open in {TYPE_LABEL[r.type].toLowerCase()} settings
+        </Link>
       </p>
       {r.reason ? <p className="mb-4 text-[13px]">{r.reason}</p> : null}
       {r.chart_data?.length ? <RingProgressChart data={r.chart_data} /> : null}
@@ -167,7 +179,9 @@ export function ReleaseDetail({ onUnauthenticated }: { onUnauthenticated: () => 
           ))}
         </ul>
       ) : (
-        <p className="mb-6 text-[13px] text-muted-foreground">No checks recorded yet.</p>
+        <p className="mb-6 text-[13px] text-muted-foreground">
+          No checks recorded yet.
+        </p>
       )}
       <h2 className="mb-2 text-[14px] font-semibold">History</h2>
       {hist.loading ? (
@@ -176,14 +190,17 @@ export function ReleaseDetail({ onUnauthenticated }: { onUnauthenticated: () => 
         <ol className="text-[13px]" aria-label="History">
           {hist.data.map((h, i) => (
             <li key={i} className="py-1">
-              <span title={absoluteTime(h.at)}>{relativeTime(h.at)}</span> · {h.label}
+              <span title={absoluteTime(h.at)}>{relativeTime(h.at)}</span> ·{" "}
+              {h.label}
               {h.by ? ` by ${h.by}` : ""}
               {h.reason ? ` — ${h.reason}` : ""}
             </li>
           ))}
         </ol>
       ) : (
-        <p className="text-[13px] text-muted-foreground">Nothing has been done to this release yet.</p>
+        <p className="text-[13px] text-muted-foreground">
+          Nothing has been done to this release yet.
+        </p>
       )}
       {isPolicy ? (
         <div className="mt-8">

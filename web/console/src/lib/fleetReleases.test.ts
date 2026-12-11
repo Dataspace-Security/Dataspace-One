@@ -8,15 +8,28 @@ import {
 } from "./fleetReleases";
 
 const rel = (o: Partial<FleetRelease>): FleetRelease => ({
-  id: "1", type: "policy", title: "t", scope: "All devices", status: "rolling",
-  ring: 0, ring_name: "Pilot", preset: "standard", started_at: "", ring_since: "", ...o,
+  id: "1",
+  type: "policy",
+  title: "t",
+  scope: "All devices",
+  status: "rolling",
+  ring: 0,
+  ring_name: "Pilot",
+  preset: "standard",
+  started_at: "",
+  ring_since: "",
+  ...o,
 });
 
 describe("fleet releases", () => {
   const rings = ["Pilot", "Canary", "Early", "Broad", "General"];
   it("gives every ring a lane and puts active releases in theirs", () => {
     const out = lanes(
-      [rel({ id: "a", ring: 1 }), rel({ id: "b", ring: 1, status: "complete" }), rel({ id: "c", ring: 4, status: "paused" })],
+      [
+        rel({ id: "a", ring: 1 }),
+        rel({ id: "b", ring: 1, status: "complete" }),
+        rel({ id: "c", ring: 4, status: "paused" }),
+      ],
       rings,
     );
     expect(out).toHaveLength(5);
@@ -26,7 +39,12 @@ describe("fleet releases", () => {
   });
   it("counts held and paused releases as needing a person", () => {
     expect(
-      needsAttention([rel({ status: "held" }), rel({ status: "paused" }), rel({ status: "rolling" }), rel({ status: "stopped" })]),
+      needsAttention([
+        rel({ status: "held" }),
+        rel({ status: "paused" }),
+        rel({ status: "rolling" }),
+        rel({ status: "stopped" }),
+      ]),
     ).toBe(2);
   });
   it("keys across types and reads activity", () => {

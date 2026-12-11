@@ -35,7 +35,8 @@ export const STATE_INFO: Record<
   },
   monitoring: {
     label: "Monitoring",
-    short: "Records what it would do. Users see nothing and nothing is blocked.",
+    short:
+      "Records what it would do. Users see nothing and nothing is blocked.",
     tone: "info",
   },
   warning: {

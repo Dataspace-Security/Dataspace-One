@@ -23,7 +23,9 @@ export function ReleaseCard({ release }: { release: FleetRelease }) {
       <span className="min-w-0 flex-1 truncate font-medium text-foreground">
         {release.title}
       </span>
-      <span className="shrink-0 text-muted-foreground">{release.ring_name} ring</span>
+      <span className="shrink-0 text-muted-foreground">
+        {release.ring_name} ring
+      </span>
       <StatusChip
         variant="outline"
         tone={

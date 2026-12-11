@@ -37,7 +37,9 @@ export function pausedRows(releases: readonly FleetRelease[]): NeedRow[] {
       tone: "warning" as const,
       label: "Release paused",
       title: `${r.title} paused at the ${r.ring_name} ring`,
-      sub: r.reason || `${TYPE_LABEL[r.type]} release, waiting for a person to resume it`,
+      sub:
+        r.reason ||
+        `${TYPE_LABEL[r.type]} release, waiting for a person to resume it`,
       href: PAGE[r.type],
       action: "Resume",
     }));
