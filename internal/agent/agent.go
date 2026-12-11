@@ -370,9 +370,10 @@ func New(opt Options) (*Agent, error) {
 		}
 	}
 
-	// OCR when tesseract is installed; nothing changes when it is not, and
-	// the heartbeat says so.
-	ocr := extract.NewOCR(extract.FindTesseract())
+	// OCR when tesseract or dssone-ocr-worker is installed; nothing changes
+	// when neither is present, and the heartbeat says so.
+	ocr := extract.NewEnterpriseOCR(extract.FindTesseract(), extract.FindOCRWorker())
+	scheduler := decision.NewPriorityScheduler(decision.SchedulerConfig{})
 
 	grants := agentexc.Open(agentexc.Options{
 		Dir:      opt.Config.DataDir,
@@ -407,6 +408,7 @@ func New(opt Options) (*Agent, error) {
 			DeviceID:        opt.Identity.DeviceID,
 			OS:              decision.AgentOS(),
 			OCR:             ocr,
+			Scheduler:       scheduler,
 			// "Approve once": a decision claims the single-use grant it
 			// was waived by, and the caller spends it once the operation
 			// went ahead (decision.Loop.Settle).
@@ -462,11 +464,13 @@ func New(opt Options) (*Agent, error) {
 		Roots:     opt.Config.ScanPaths,
 		DataDir:   opt.Config.DataDir,
 		DeviceID:  opt.Identity.DeviceID,
-		Bundles:   cache,
-		Detectors: a.loop.Detectors,
-		Publisher: findingPublisher{a},
-		Log:       opt.Log,
-		Interval:  opt.Config.ScanInterval,
+		Bundles:      cache,
+		Detectors:    a.loop.Detectors,
+		Publisher:    findingPublisher{a},
+		Log:          opt.Log,
+		Interval:     opt.Config.ScanInterval,
+		OCR:          ocr,
+		EnableDAROCR: cache.FeatureOn("dlp", "dar_ocr"),
 		// A new agent version may classify differently, so it starts the
 		// incremental index over (discovery/index.go).
 		ContentVersion: opt.Version,

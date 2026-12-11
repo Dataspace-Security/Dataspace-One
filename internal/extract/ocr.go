@@ -45,10 +45,14 @@ const (
 	minPDFText = 32
 )
 
-// OCR runs tesseract. The zero value and nil both mean "unavailable".
+// OCR runs tesseract and/or the tiered offline OCRRouter. The zero value and
+// nil both mean "unavailable".
 type OCR struct {
 	// Path is the tesseract binary.
 	Path string
+	// Router, when set, orchestrates multi-tier offline OCR (OS-Native ->
+	// Tesseract -> RapidOCR -> PaddleOCR).
+	Router *OCRRouter
 	// slot admits one run at a time.
 	slot chan struct{}
 }
@@ -61,8 +65,47 @@ func NewOCR(path string) *OCR {
 	return &OCR{Path: path, slot: make(chan struct{}, 1)}
 }
 
+// FindOCRWorker locates the sandboxed dssone-ocr-worker binary if installed.
+func FindOCRWorker() string {
+	if p := strings.TrimSpace(os.Getenv("DSS_OCR_WORKER_BIN")); p != "" {
+		if _, err := os.Stat(p); err == nil {
+			return p
+		}
+	}
+	if exe, err := os.Executable(); err == nil {
+		cand := filepath.Join(filepath.Dir(exe), "dssone-ocr-worker")
+		if _, err := os.Stat(cand); err == nil {
+			return cand
+		}
+	}
+	if p, err := exec.LookPath("dssone-ocr-worker"); err == nil {
+		return p
+	}
+	return ""
+}
+
+// NewEnterpriseOCR constructs an OCR instance combining Tesseract and the
+// sandboxed out-of-process OCRRouter when dssone-ocr-worker is present.
+func NewEnterpriseOCR(tesseractPath, workerPath string) *OCR {
+	if tesseractPath == "" && workerPath == "" {
+		return nil
+	}
+	o := &OCR{Path: tesseractPath, slot: make(chan struct{}, 1)}
+	if workerPath != "" {
+		o.Router = &OCRRouter{
+			Runner: &SubprocessWorkerRunner{WorkerBinary: workerPath},
+			Config: OCRRouterConfig{
+				Mode:           ModeRealtime,
+				MaxEscalations: 1,
+				PreferredOrder: []OCRTier{TierRapidOCR},
+			},
+		}
+	}
+	return o
+}
+
 // Available reports whether OCR can run.
-func (o *OCR) Available() bool { return o != nil && o.Path != "" }
+func (o *OCR) Available() bool { return o != nil && (o.Path != "" || o.Router != nil) }
 
 // FindTesseract locates tesseract: on PATH, or where its installers put it,
 // which a service account's PATH often does not include. A found binary is
@@ -159,6 +202,29 @@ func (o *OCR) Image(ctx context.Context, data []byte, ext string) (string, error
 	if pre, ok := PreprocessImage(data); ok {
 		data = pre
 		ext = ".png"
+	}
+
+	if o.Router != nil {
+		res, err := o.Router.Route(ctx, data, nil)
+		if err == nil && res.TotalChars() > 0 {
+			var sb strings.Builder
+			for i, p := range res.Pages {
+				if i > 0 {
+					sb.WriteByte('\n')
+				}
+				sb.WriteString(p.Text)
+			}
+			return strings.TrimSpace(sb.String()), nil
+		}
+		if errors.Is(err, context.DeadlineExceeded) || res.Outcome == InspectionTimeout {
+			return "", ErrOCRTimeout
+		}
+		if o.Path == "" {
+			if err != nil {
+				return "", err
+			}
+			return "", nil
+		}
 	}
 
 	dir, err := os.MkdirTemp("", "dssone-ocr-")
