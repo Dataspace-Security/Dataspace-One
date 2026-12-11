@@ -154,6 +154,7 @@ const EmployeeNotice = lazyPage(
 );
 const Rollout = lazyPage(() => import("./pages/Rollout"), "Rollout");
 const Releases = lazyPage(() => import("./pages/Releases"), "Releases");
+const ReleaseDetail = lazyPage(() => import("./pages/ReleaseDetail"), "ReleaseDetail");
 const Software = lazyPage(() => import("./pages/Software"), "Software");
 const Scripts = lazyPage(() => import("./pages/Scripts"), "Scripts");
 // The approval workflow engine (PRD 17): the unified inbox and the policy
@@ -843,6 +844,12 @@ function Shell({
                     <Route
                       path="/releases"
                       element={<Releases onUnauthenticated={onSignedOut} />}
+                    />
+                  ) : null}
+                  {v2Enabled() ? (
+                    <Route
+                      path="/releases/:id"
+                      element={<ReleaseDetail onUnauthenticated={onSignedOut} />}
                     />
                   ) : null}
                   <Route

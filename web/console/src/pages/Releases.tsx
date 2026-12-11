@@ -7,6 +7,7 @@ import {
   type ReleaseAction,
   lanes,
   needsAttention,
+  releaseHref,
   releaseKey,
   STATUS_LABEL,
   TYPE_LABEL,
@@ -31,13 +32,6 @@ const STATUS_TONE: Record<ReleaseStatus, string> = {
   paused: "warning",
   complete: "good",
   stopped: "neutral",
-};
-
-/** Where each type's own page is, for the engine's rules and permissions. */
-const TYPE_PAGE: Record<ReleaseType, string> = {
-  policy: "/rollout",
-  agent: "/rollout",
-  patch: "/patches",
 };
 
 const TYPES: ReleaseType[] = ["policy", "agent", "patch"];
@@ -245,7 +239,7 @@ export function Releases({
             {shown.map((r: FleetRelease) => (
               <tr key={releaseKey(r)} className="border-t border-border">
                 <td className="py-2 pr-3">
-                  <Link to={TYPE_PAGE[r.type]} className="font-medium">
+                  <Link to={releaseHref(r)} className="font-medium">
                     {r.title}
                   </Link>
                   {r.reason ? (
