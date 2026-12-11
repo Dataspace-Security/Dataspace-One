@@ -1,6 +1,7 @@
 import { cn } from "../lib/utils";
 import {
   GOAL_INFO,
+  STATES,
   STATE_INFO,
   nextState,
   statesFor,
@@ -26,7 +27,13 @@ export function StateTrack({
   className?: string;
 }) {
   // Off is the track's starting point, not a step on it.
-  const steps: PolicyState[] = statesFor(goal).filter((s) => s !== "off");
+  // A State the Goal's track does not name (an older policy left at a stage
+  // its Goal skips) falls back to the full track, so the track never reads
+  // as empty next to a reached State.
+  const goalSteps = statesFor(goal);
+  const steps: PolicyState[] = (
+    state === "off" || goalSteps.includes(state) ? goalSteps : [...STATES]
+  ).filter((s) => s !== "off");
   const at = steps.indexOf(state);
   const next = nextState(state, goal);
   const summary = `${STATE_INFO[state].label}. Goal: ${GOAL_INFO[goal].label}.${

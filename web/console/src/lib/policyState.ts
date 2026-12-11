@@ -90,6 +90,9 @@ export function stageOfState(state: PolicyState): PolicyStage | undefined {
 /** The Goal a stored verdict reads as. Unknown verdicts read as Log. */
 export function goalOf(verdict: string | undefined): PolicyGoal {
   switch ((verdict ?? "").toLowerCase()) {
+    case "allow":
+    case "log":
+      return "log";
     case "warn":
       return "warn";
     case "justify":
@@ -110,7 +113,9 @@ export function goalOf(verdict: string | undefined): PolicyGoal {
  * moved on once its evidence reads well.
  */
 export function statesFor(goal: PolicyGoal): PolicyState[] {
-  if (goal === "log") return ["off", "monitoring"];
+  // A Log goal never warns, but its policies are still stored (and mostly
+  // sit) at the enforce stage, so the track ends at Enforcing.
+  if (goal === "log") return ["off", "monitoring", "enforcing"];
   return [...STATES];
 }
 

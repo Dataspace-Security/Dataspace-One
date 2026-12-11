@@ -204,6 +204,12 @@ export function AgentVersionCard({
               return `Rolling every ring back to ${r.version}.`;
             })
           }
+          onResume={() =>
+            act("resume", async () => {
+              await agentUpdateApi.resume(active.id);
+              return `Resumed. Agent ${active.version} carries on from the ${active.ring_name} ring.`;
+            })
+          }
         />
       ) : null}
 
@@ -392,6 +398,7 @@ function ActiveUpdate({
   onPromoteAll,
   onHalt,
   onRollBack,
+  onResume,
 }: {
   row: AgentUpdateActive;
   managed: number;
@@ -402,6 +409,8 @@ function ActiveUpdate({
   onPromoteAll: () => void;
   onHalt: (reason: string) => void;
   onRollBack: () => void;
+  /** Resume a paused update (paused by a person or by a failed check). */
+  onResume: () => void;
 }) {
   const [halting, setHalting] = useState(false);
   const [reason, setReason] = useState("");
@@ -489,6 +498,18 @@ function ActiveUpdate({
             </div>
           ) : null}
         </div>
+      ) : null}
+
+      {row.status === "paused" ? (
+        <Notice tone="warning">
+          Paused{row.pause_reason ? `: ${row.pause_reason}` : ""}. It stops
+          widening; rings it reached keep {row.version}.{" "}
+          {isAdmin ? (
+            <Button size="sm" onClick={onResume} disabled={busy !== undefined}>
+              {busy === "resume" ? "Resuming…" : "Resume"}
+            </Button>
+          ) : null}
+        </Notice>
       ) : null}
 
       {isAdmin ? (

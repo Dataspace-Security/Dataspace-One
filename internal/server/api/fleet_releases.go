@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/rbac"
 	"github.com/dataspace-security/dssone/internal/server/release"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/dataspace-security/dssone/internal/server/tenancy"
@@ -46,8 +47,29 @@ func (s *Server) collectFleetReleases(r *http.Request, tenantID uuid.UUID, limit
 	if rolls, err := s.db.ListRollouts(ctx, tenantID, limit); err != nil {
 		s.log.Warn("releases: could not read policy rollouts", "err", err)
 	} else {
+		// A group-scoped bundle names its group, so its scope and its ring
+		// counts are the group's, not the whole fleet's.
+		groupNames := map[uuid.UUID]string{}
+		if groups, err := s.db.ListDeviceGroups(ctx, tenantID); err != nil {
+			s.log.Warn("releases: could not read device groups", "err", err)
+		} else {
+			for _, g := range groups {
+				groupNames[g.ID] = g.Name
+			}
+		}
 		for _, ro := range rolls {
-			out = append(out, release.FromPolicyRollout(ro, ""))
+			scope := ""
+			if ro.DeviceGroupID != nil {
+				scope = groupNames[*ro.DeviceGroupID]
+				if scope == "" {
+					scope = "Device group"
+				}
+			}
+			rel := release.FromPolicyRollout(ro, scope)
+			if ro.DeviceGroupID != nil {
+				rel.GroupID = ro.DeviceGroupID.String()
+			}
+			out = append(out, rel)
 		}
 	}
 	if ups, err := s.db.ListAgentUpdates(ctx, tenantID, limit); err != nil {
@@ -168,7 +190,7 @@ func (s *Server) chartDataFor(ctx context.Context, tenantID uuid.UUID, rel relea
 	// ring was entered and left. Limit is generous: a release crossing five
 	// rings with a few pauses and resumes still stays well below 200.
 	rows, err := s.db.ListAuditEntries(ctx, tenantID, store.AuditFilter{
-		TargetType: targetType, TargetID: targetID, Limit: 200,
+		TargetType: targetType, TargetID: targetID, Ascending: true, Limit: 200,
 	})
 	if err != nil {
 		s.log.Warn("releases: could not read chart audit rows", "err", err)
@@ -194,14 +216,17 @@ func (s *Server) chartDataFor(ctx context.Context, tenantID uuid.UUID, rel relea
 				// Not all advances have from_ring; skip if absent.
 				_ = fromRing
 			}
-			// Mark the previous ring as left when we know it was entered.
+			// Mark the previous ring as left. Rows are read oldest first, so a
+			// ring with no earlier entry is the one the release started in.
 			if fromRingFloat, ok2 := detail["from_ring"].(float64); ok2 {
 				from := int(fromRingFloat)
-				if entered[from] != nil {
-					t := row.OccurredAt
-					if left[from] == nil || t.After(*left[from]) {
-						left[from] = &t
-					}
+				if entered[from] == nil {
+					t := rel.StartedAt
+					entered[from] = &t
+				}
+				t := row.OccurredAt
+				if left[from] == nil || t.After(*left[from]) {
+					left[from] = &t
 				}
 			}
 			// Record when this ring was entered, from the audit detail or the move time.
@@ -278,7 +303,10 @@ func ringFromDetail(detail map[string]any) (int, bool) {
 func (s *Server) deviceCountsForRing(ctx context.Context, tenantID uuid.UUID, rel release.Release, ring int) (devices, onVersion int) {
 	switch rel.Type {
 	case release.TypePolicy:
-		groupID, _ := releaseScopeGroupID(rel)
+		groupID, ok := releaseScopeGroupID(rel)
+		if !ok {
+			return 0, 0
+		}
 		version := releasePolicyVersion(rel)
 		if version == 0 {
 			return 0, 0
@@ -315,14 +343,17 @@ func releasePolicyVersion(rel release.Release) int64 {
 	return v
 }
 
+// releaseScopeGroupID is the device group a policy release is scoped to, or
+// nil for the tenant-wide bundle.
 func releaseScopeGroupID(rel release.Release) (*uuid.UUID, bool) {
-	if rel.Scope == "" || rel.Scope == "All devices" {
+	if rel.GroupID == "" {
 		return nil, true
 	}
-	// The server does not expose the group id on the Release view, so we
-	// cannot scope the health query to a device group from here. Fall back to
-	// the tenant-wide aggregates.
-	return nil, true
+	id, err := uuid.Parse(rel.GroupID)
+	if err != nil {
+		return nil, false
+	}
+	return &id, true
 }
 
 // splitFleetReleaseID reads "<type>:<engine id>".
@@ -390,9 +421,8 @@ func (s *Server) handleFleetReleaseAction(w http.ResponseWriter, r *http.Request
 // was done to the release, oldest first, read back from the audit log where
 // every engine records its moves against the release's own object.
 func (s *Server) handleFleetReleaseHistory(w http.ResponseWriter, r *http.Request) {
-	tenantID, err := tenancy.TenantID(r.Context())
-	if err != nil {
-		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+	tenantID, ok := s.releaseHistoryReader(w, r)
+	if !ok {
 		return
 	}
 	typ, engineID, ok := splitFleetReleaseID(r.PathValue("id"))
@@ -413,4 +443,28 @@ func (s *Server) handleFleetReleaseHistory(w http.ResponseWriter, r *http.Reques
 		out = append(out, release.FromAudit(row.OccurredAt, row.ActorEmail, row.Action, row.Detail))
 	}
 	writeJSON(w, r, http.StatusOK, map[string]any{"history": out})
+}
+
+// releaseHistoryReader admits who may read a release's audit trail: those who
+// may read the audit log (an admin or an auditor), and those who run releases
+// (rollout.manage or patch.deploy), who see these moves on their own pages.
+func (s *Server) releaseHistoryReader(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
+	p, err := tenancy.FromContext(r.Context())
+	if err != nil {
+		writeError(w, r, http.StatusUnauthorized, "invalid credentials")
+		return uuid.Nil, false
+	}
+	if p.IsAdmin() || p.Role == "auditor" {
+		return p.TenantID, true
+	}
+	set, _, err := s.effectivePermissions(r.Context(), p)
+	if err != nil {
+		s.fail(w, r, err)
+		return uuid.Nil, false
+	}
+	if !set.Has(rbac.RolloutManage) && !set.Has(rbac.PatchDeploy) {
+		writeError(w, r, http.StatusForbidden, "insufficient permissions")
+		return uuid.Nil, false
+	}
+	return p.TenantID, true
 }

@@ -82,10 +82,33 @@ describe("WhereItStands", () => {
     expect(await screen.findByText(/matched nothing/)).toBeTruthy();
   });
 
-  it("offers nothing to move to for a Log goal or a reader", () => {
+  it("turns an Off policy on in Monitoring", async () => {
+    const move = vi
+      .spyOn(api, "setPolicyStage")
+      .mockResolvedValue({ stage: "simulate", previous: "enforce" });
+    const enable = vi
+      .spyOn(policyApi, "setEnabled")
+      .mockResolvedValue(undefined as never);
+    const onMoved = vi.fn();
+    render(
+      <WhereItStands
+        {...props}
+        stage="enforce"
+        enabled={false}
+        onMoved={onMoved}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Move to Monitoring" }));
+    await waitFor(() => expect(onMoved).toHaveBeenCalledWith("simulate"));
+    expect(move).toHaveBeenCalledWith("p1", "simulate", "policy page");
+    expect(enable).toHaveBeenCalledWith("p1", true);
+  });
+
+  it("offers nothing to move to at the end of a Log goal or to a reader", () => {
     const { rerender } = render(
       <WhereItStands
         {...props}
+        stage="enforce"
         document={{ action: { verdict: "log" } } as unknown as PolicyDocument}
       />,
     );

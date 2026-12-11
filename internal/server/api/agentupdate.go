@@ -170,11 +170,13 @@ func (s *Server) handleAgentUpdateStatus(w http.ResponseWriter, r *http.Request)
 	for i, u := range recent {
 		row := agentUpdateRow{AgentUpdateRollout: u, RingName: rollout.RingName(u.Ring)}
 		if i == 0 && !u.Rollback && u.PreviousVersion != nil &&
-			(u.Status == "rolling" || u.Status == "halted" || u.Status == "complete") {
+			(u.Status == "rolling" || u.Status == "paused" || u.Status == "halted" || u.Status == "complete") {
 			row.RollbackTo = u.PreviousVersion
 		}
 		out.Recent = append(out.Recent, row)
-		if u.Status == "rolling" && out.Active == nil {
+		// A paused update (by a person or by a failed health check) is still
+		// in progress: it is shown with its controls so it can be resumed.
+		if (u.Status == "rolling" || u.Status == "paused") && out.Active == nil {
 			active := &agentUpdateActive{agentUpdateRow: row}
 			if s.agentUpdates != nil {
 				if a, err := s.agentUpdates.Assess(ctx, u); err == nil {
@@ -673,7 +675,7 @@ func (s *Server) handleDeviceAgentUpdate(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	if recent, err := s.db.ListAgentUpdates(r.Context(), tenantID, 1); err == nil && len(recent) == 1 &&
-		recent[0].Status == "rolling" {
+		(recent[0].Status == "rolling" || recent[0].Status == "paused") {
 		u := recent[0]
 		a := &deviceAgentUpdateActive{Version: u.Version, Ring: u.Ring, RingName: rollout.RingName(u.Ring),
 			RingEnteredAt: u.RingEnteredAt, AutoPromote: u.AutoPromote}

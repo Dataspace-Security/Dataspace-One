@@ -672,7 +672,7 @@ async function main() {
   await step("flow: v2 old request links redirect to unified inbox", async () => {
     await budget.reserve("v2 inbox redirect flow");
     watcher.reset();
-    await open("/requests");
+    await open("/approvals");
     await page.waitForURL(/\/approval-inbox/);
     await open("/my-requests");
     await page.waitForURL(/\/approval-inbox/);

@@ -11,6 +11,7 @@ import {
   STATE_INFO,
   goalOf,
   nextState,
+  stageOfState,
   stateOf,
   type PolicyGoal,
 } from "../lib/policyState";
@@ -67,17 +68,13 @@ export function WhereItStands({
 }) {
   const goal = goalOf(document.action?.verdict);
   const state = stateOf(stage, enabled);
-  const next = nextState(state === "off" ? "monitoring" : state, goal);
+  // Off moves to Monitoring first (the policy is turned on in simulate).
+  const next = nextState(state, goal);
   const [preview, setPreview] = useState<string | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState<"preview" | "move" | undefined>();
 
-  const target: PolicyStage | undefined =
-    next === "warning"
-      ? "notify"
-      : next === "enforcing"
-        ? "enforce"
-        : undefined;
+  const target: PolicyStage | undefined = next ? stageOfState(next) : undefined;
 
   const showPreview = async () => {
     setBusy("preview");
@@ -104,6 +101,7 @@ export function WhereItStands({
     setError(undefined);
     try {
       await api.setPolicyStage(policyId, target, "policy page");
+      if (!enabled) await policyApi.setEnabled(policyId, true);
       onMoved?.(target);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not move the policy");

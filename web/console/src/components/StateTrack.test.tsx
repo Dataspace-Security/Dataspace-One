@@ -17,12 +17,20 @@ describe("StateTrack", () => {
     );
   });
 
-  it("gives a Log goal one step and no next", () => {
+  it("gives a Log goal no Warning step", () => {
     const { container } = render(<StateTrack state="monitoring" goal="log" />);
-    expect(container.querySelectorAll("[data-step]")).toHaveLength(1);
+    expect(container.querySelectorAll("[data-step]")).toHaveLength(2);
     expect(screen.getByRole("img").getAttribute("aria-label")).toBe(
-      "Monitoring. Goal: Log.",
+      "Monitoring. Goal: Log. Next: Enforcing.",
     );
+  });
+
+  it("fills the track for an enforcing Log policy", () => {
+    const { container } = render(<StateTrack state="enforcing" goal="log" />);
+    const reached = [...container.querySelectorAll("[data-step]")].map((e) =>
+      e.getAttribute("data-reached"),
+    );
+    expect(reached).toEqual(["true", "true"]);
   });
 
   it("shows an empty track when Off", () => {
