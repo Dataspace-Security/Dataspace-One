@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dataspace-security/dssone/internal/server/patch"
 	"github.com/dataspace-security/dssone/internal/server/rollout"
 	"github.com/dataspace-security/dssone/internal/server/store"
 	"github.com/google/uuid"
@@ -122,5 +123,34 @@ func TestFromAgentUpdate(t *testing.T) {
 	}
 	if got.Preset != PresetStandard || got.Status != StatusRolling {
 		t.Errorf("an unknown speed reads as standard: %+v", got)
+	}
+}
+
+func TestFromPatchDeployment(t *testing.T) {
+	id := uuid.New()
+	d := patch.Deployment{
+		ID: id, State: "pending_approval", CurrentRing: 0, CreatedAt: "2026-12-01T10:00:00Z",
+		RingEnteredAt: "2026-12-01T10:00:00Z", CreatedBy: "ana@example.com",
+		ApprovalsRequired: 2, Approvals: []patch.Approval{{By: "bo@example.com", At: "2026-12-01T11:00:00Z"}},
+		ScopeEndpoints: 40,
+	}
+	d.Name = "KB5034441"
+	d.PackageID = "pkg-1"
+	got := FromPatchDeployment(d)
+	if got.Type != TypePatch || got.Title != "KB5034441" || got.Scope != "40 devices" {
+		t.Errorf("unexpected release: %+v", got)
+	}
+	if got.Status != StatusHeld {
+		t.Errorf("a deployment waiting for approval reads as held, got %s", got.Status)
+	}
+	if len(got.Approvals) != 1 || len(got.Checks) != 1 || got.Checks[0].Passed || got.Checks[0].Detail != "1 of 2" {
+		t.Errorf("the two-person rule should show as one of two: %+v", got)
+	}
+	d.Emergency = true
+	d.State = "completed"
+	d.UpdatedAt = "2026-12-02T10:00:00Z"
+	got = FromPatchDeployment(d)
+	if got.Preset != PresetEmergency || got.Status != StatusComplete || got.FinishedAt == nil {
+		t.Errorf("an emergency deployment that completed: %+v", got)
 	}
 }
