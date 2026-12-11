@@ -84,6 +84,8 @@ import { ReportAnalytics, UsbVertical, UserQuestion } from "./icons/navMarks";
 import { ReleaseNotes } from "./ReleaseNotes";
 import { brandColor, productName, useBranding } from "../lib/branding";
 import type { Branding } from "../lib/platformGaps";
+import { v2Enabled } from "../lib/v2flag";
+import { fleetReleases, needsAttention } from "../lib/fleetReleases";
 
 /** The shield, or the workspace's logo and colour when it set them (PRD 15). */
 function BrandMark({ brand }: { brand?: Branding }) {
@@ -278,6 +280,8 @@ const GROUP_OF: Record<string, string> = {
   "/events": "Investigate",
   "/requests": "Investigate",
   "/policies": "Protect",
+  // v2: only present in the nav model while the v2 flag is on (lib/nav.ts).
+  "/releases": "Protect",
   "/device-control": "Protect",
   "/data-types": "Protect",
   "/devices": "Fleet",
@@ -318,12 +322,13 @@ const SECTION_BY_GROUP: Record<(typeof GROUP_LABELS)[number], string> = {
 const COUNT_KEYS: Record<
   string,
   {
-    key: "incidents" | "requests" | "devices" | "patches";
+    key: "incidents" | "requests" | "devices" | "patches" | "releases";
     tone: "danger" | "warn" | "neutral";
   }
 > = {
   "/incidents": { key: "incidents", tone: "danger" },
   "/requests": { key: "requests", tone: "warn" },
+  "/releases": { key: "releases", tone: "warn" },
   "/devices": { key: "devices", tone: "warn" },
   "/patches/needed": { key: "patches", tone: "warn" },
 };
@@ -331,7 +336,7 @@ const COUNT_KEYS: Record<
 /** What a row's count counts, in one sentence: the pill's tooltip, and the
  *  words a screen reader hears after the row's name. */
 export function countHint(
-  key: "incidents" | "requests" | "devices" | "patches",
+  key: "incidents" | "requests" | "devices" | "patches" | "releases",
   n: number,
 ): string {
   const one = n === 1;
@@ -344,6 +349,8 @@ export function countHint(
       return `${n} ${one ? "device needs" : "devices need"} attention: not checked in within the last day, or no live policy reaches ${one ? "it" : "them"}.`;
     case "patches":
       return `${n} ${one ? "endpoint is" : "endpoints are"} missing at least one approved patch.`;
+    case "releases":
+      return `${n} ${one ? "release needs" : "releases need"} a person: held by a check, or paused.`;
   }
 }
 
@@ -362,7 +369,7 @@ interface GroupItem {
   icon: LucideIcon;
   /** The row shows greyed, not hidden, when the gate fails. */
   locked?: string;
-  countKey?: "incidents" | "requests" | "devices" | "patches";
+  countKey?: "incidents" | "requests" | "devices" | "patches" | "releases";
   countTone?: "danger" | "warn" | "neutral";
 }
 
@@ -430,6 +437,7 @@ function useNavCounts(
     requests: undefined,
     devices: undefined,
     patches: undefined,
+    releases: undefined,
   });
   const canDecide = session.role !== "auditor";
   // The Patches row is the one gated on the product, so the fetch joins the
@@ -478,6 +486,21 @@ function useNavCounts(
       cancelled = true;
     };
   }, [apply, canDecide, location.pathname, tick]);
+
+  // v2: releases held or paused, for the Releases row. Not fetched with the
+  // flag off.
+  useEffect(() => {
+    if (!v2Enabled()) return;
+    let cancelled = false;
+    fleetReleases({ limit: 100 })
+      .then((r) => {
+        if (!cancelled) apply({ releases: needsAttention(r.releases) });
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [apply, location.pathname, tick]);
 
   // The fleet counts, once per page.
   useEffect(() => {
