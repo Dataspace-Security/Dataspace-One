@@ -302,8 +302,10 @@ func (s *Server) registerPublishExecutor() {
 				}, source.DeviceGroupID)
 			} else {
 				superseded := s.supersedable(ctx, a.TenantID, pp.DeviceGroupID)
+				approvedOpts := rollout.RolloutOptionsFor(pp.Speed)
+				approvedOpts.CarryRing = pp.CarryRing
 				published, err := s.bundles.PublishWith(ctx, a.TenantID, pp.DeviceGroupID, &requester, pp.Note,
-					rollout.RolloutOptionsFor(pp.Speed))
+					approvedOpts)
 				if err != nil {
 					return err
 				}

@@ -36,6 +36,10 @@ type publishRequest struct {
 	// without it; the console sends it only after the admin ticks that they
 	// understand.
 	AllowEmpty bool `json:"allow_empty,omitempty"`
+	// CarryRing starts this release at the ring the release it replaces had
+	// reached, not at the pilot ring (v2 release model, plan item 7). Ignored
+	// when there is nothing to replace; refused for an emergency publish.
+	CarryRing bool `json:"carry_ring,omitempty"`
 }
 
 // errEmptyPublish is the refusal of a publish carrying no enabled policies
@@ -144,6 +148,10 @@ func (s *Server) handlePublishBundle(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, http.StatusBadRequest, "speed must be standard, cautious or emergency")
 		return
 	}
+	if req.CarryRing && speed == rollout.SpeedEmergency {
+		writeError(w, r, http.StatusBadRequest, "an emergency publish always starts at the pilot ring; it cannot carry on from the earlier release")
+		return
+	}
 	if req.DeviceGroupID != nil {
 		groups, err := s.db.ListDeviceGroups(r.Context(), p.TenantID)
 		if err != nil {
@@ -198,7 +206,7 @@ func (s *Server) handlePublishBundle(w http.ResponseWriter, r *http.Request) {
 	}
 	if needsApproval {
 		a, err := s.changes.Request(r.Context(), p, store.ChangeActionBundlePublish, publishParams{
-			DeviceGroupID: req.DeviceGroupID, Note: note, Speed: speed,
+			DeviceGroupID: req.DeviceGroupID, Note: note, Speed: speed, CarryRing: req.CarryRing,
 			Draft: bundle.Digest(draft), Policies: len(draft.Policies),
 		}, note)
 		if err != nil {
@@ -215,8 +223,11 @@ func (s *Server) handlePublishBundle(w http.ResponseWriter, r *http.Request) {
 
 	superseded := s.supersedable(r.Context(), p.TenantID, req.DeviceGroupID)
 	opts := rollout.RolloutOptionsFor(speed)
+	opts.CarryRing = req.CarryRing
 	if pilotOnly {
+		// A workspace that approves widening starts on the pilot ring.
 		opts.AutoPromote = false
+		opts.CarryRing = false
 	}
 	record, err := s.bundles.PublishWith(r.Context(), p.TenantID, req.DeviceGroupID, &p.UserID, note,
 		opts)
@@ -269,6 +280,9 @@ type publishParams struct {
 	DeviceGroupID *uuid.UUID `json:"device_group_id,omitempty"`
 	Note          string     `json:"note"`
 	Speed         string     `json:"speed,omitempty"`
+	// CarryRing is the request's carry_ring, kept so the approved publish
+	// starts where the requester asked.
+	CarryRing bool `json:"carry_ring,omitempty"`
 	// Draft is bundle.Digest of what would have been published when this
 	// was requested; Policies is how many policies that was, for the
 	// approver's list.
