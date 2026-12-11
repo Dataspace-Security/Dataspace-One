@@ -92,12 +92,21 @@ func NewEnterpriseOCR(tesseractPath, workerPath string) *OCR {
 	}
 	o := &OCR{Path: tesseractPath, slot: make(chan struct{}, 1)}
 	if workerPath != "" {
+		var order []OCRTier
+		if tesseractPath != "" {
+			order = append(order, TierTesseract)
+		}
+		order = append(order, TierRapidOCR)
 		o.Router = &OCRRouter{
-			Runner: &SubprocessWorkerRunner{WorkerBinary: workerPath},
+			Runner: &MultiTierRunner{
+				TesseractPath: tesseractPath,
+				Worker:        &SubprocessWorkerRunner{WorkerBinary: workerPath, MaxConcurrent: 2},
+			},
 			Config: OCRRouterConfig{
 				Mode:           ModeRealtime,
 				MaxEscalations: 1,
-				PreferredOrder: []OCRTier{TierRapidOCR},
+				PreferredOrder: order,
+				Capabilities:   ProbeOCRCapabilities(tesseractPath),
 			},
 		}
 	}
@@ -225,6 +234,14 @@ func (o *OCR) Image(ctx context.Context, data []byte, ext string) (string, error
 			}
 			return "", nil
 		}
+	}
+
+	return o.runTesseract(ctx, data, ext)
+}
+
+func (o *OCR) runTesseract(ctx context.Context, data []byte, ext string) (string, error) {
+	if o.Path == "" {
+		return "", errors.New("extract: tesseract unavailable")
 	}
 
 	dir, err := os.MkdirTemp("", "dssone-ocr-")

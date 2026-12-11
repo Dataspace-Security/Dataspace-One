@@ -1718,3 +1718,9 @@ func onBatteryCached(every time.Duration) func() bool {
 		return last
 	}
 }
+
+// InspectionCapabilities reports runtime-probed offline OCR capabilities and
+// honest per-OS enforcement capabilities so the console never overclaims.
+func (a *Agent) InspectionCapabilities() ([]extract.OCRCapabilities, []extract.EnforcementCapability) {
+	return extract.ProbeOCRCapabilities(extract.FindTesseract()), decision.EnforcementCapabilityMatrix(decision.AgentOS())
+}

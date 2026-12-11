@@ -168,6 +168,9 @@ type Options struct {
 	// images and scanned PDFs during Data-at-Rest discovery scans.
 	OCR          *extract.OCR
 	EnableDAROCR bool
+	// Journal, when set, supplies incremental OS filesystem change events
+	// and health status for reconciliation.
+	Journal ChangeJournal
 	// invalidates the incremental index (index.go).
 	ContentVersion string
 	// FullRescanEvery is how often a scan ignores the index and reads every
@@ -176,6 +179,15 @@ type Options struct {
 	FullRescanEvery int
 
 	Now func() time.Time
+}
+
+// NeedsJournalReconciliation reports whether the configured ChangeJournal
+// requires a full reconciliation walk.
+func (s *Scanner) NeedsJournalReconciliation() bool {
+	if s == nil || s.opt.Journal == nil {
+		return false
+	}
+	return NeedsReconciliation(s.opt.Journal.Health())
 }
 
 // Stats are what the heartbeat reports.

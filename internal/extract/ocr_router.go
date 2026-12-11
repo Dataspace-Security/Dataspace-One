@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -123,9 +124,29 @@ type TierRunner interface {
 
 // SubprocessWorkerRunner invokes the sandboxed dssone-ocr-worker binary over stdin/stdout.
 type SubprocessWorkerRunner struct {
-	WorkerBinary string
-	Manifests    map[OCRTier]ModelManifest
-	Timeout      time.Duration
+	WorkerBinary  string
+	Manifests     map[OCRTier]ModelManifest
+	Timeout       time.Duration
+	MaxConcurrent int
+
+	semOnce sync.Once
+	sem     chan struct{}
+}
+
+func (r *SubprocessWorkerRunner) acquire(ctx context.Context) (func(), error) {
+	r.semOnce.Do(func() {
+		n := r.MaxConcurrent
+		if n <= 0 {
+			n = 2
+		}
+		r.sem = make(chan struct{}, n)
+	})
+	select {
+	case r.sem <- struct{}{}:
+		return func() { <-r.sem }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // Run executes RapidOCR or PaddleOCR inside an isolated subprocess with verified offline models.
@@ -152,6 +173,12 @@ func (r *SubprocessWorkerRunner) Run(ctx context.Context, tier OCRTier, data []b
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
+	release, err := r.acquire(cctx)
+	if err != nil {
+		return OCRResult{Engine: string(tier), Status: "failed", Outcome: InspectionTimeout, Warnings: []string{"worker-concurrency-timeout"}}, err
+	}
+	defer release()
+
 	reqBytes, err := json.Marshal(WorkerRequest{
 		Engine:    tier,
 		Languages: langs,
@@ -166,6 +193,7 @@ func (r *SubprocessWorkerRunner) Run(ctx context.Context, tier OCRTier, data []b
 	cmd.Stdin = bytes.NewReader(reqBytes)
 	// Strip environment to avoid leaking host tokens/proxies; workers are strictly offline.
 	cmd.Env = []string{"DSS_OCR_OFFLINE=1", "NO_PROXY=*"}
+	cmd.WaitDelay = 500 * time.Millisecond
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &limitedWriter{w: &stdout, limit: MaxWorkerOutputBytes + 1}
@@ -195,6 +223,46 @@ func (l *limitedWriter) Write(p []byte) (int, error) {
 		return 0, errors.New("output limit exceeded")
 	}
 	return l.w.Write(p)
+}
+
+// MultiTierRunner routes TierTesseract to local Tesseract and worker tiers
+// (TierRapidOCR, TierPaddleOCR) to the sandboxed SubprocessWorkerRunner.
+type MultiTierRunner struct {
+	TesseractPath string
+	Worker        *SubprocessWorkerRunner
+}
+
+// Run executes the requested tier.
+func (m *MultiTierRunner) Run(ctx context.Context, tier OCRTier, data []byte, langs []string) (OCRResult, error) {
+	switch tier {
+	case TierTesseract:
+		if m.TesseractPath == "" {
+			return OCRResult{Engine: string(tier), Status: "failed", Outcome: InspectionUninspected}, errors.New("tesseract not configured")
+		}
+		o := NewOCR(m.TesseractPath)
+		txt, err := o.runTesseract(ctx, data, ".png")
+		if err != nil {
+			outcome := InspectionUninspected
+			if errors.Is(err, ErrOCRTimeout) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				outcome = InspectionTimeout
+			}
+			return OCRResult{Engine: string(tier), Status: "failed", Outcome: outcome}, err
+		}
+		return OCRResult{
+			Engine:   string(TierTesseract),
+			Status:   "success",
+			Outcome:  InspectionScanned,
+			Language: langs,
+			Pages:    []OCRPage{{PageNumber: 1, Text: txt, Status: "success"}},
+		}, nil
+	case TierRapidOCR, TierPaddleOCR:
+		if m.Worker == nil || m.Worker.WorkerBinary == "" {
+			return OCRResult{Engine: string(tier), Status: "failed", Outcome: InspectionUninspected}, errors.New("ocr worker not configured")
+		}
+		return m.Worker.Run(ctx, tier, data, langs)
+	default:
+		return OCRResult{Engine: string(tier), Status: "failed", Outcome: InspectionUninspected}, fmt.Errorf("unsupported tier %q", tier)
+	}
 }
 
 // OCRRouterConfig configures bounded 4-tier offline OCR routing.
