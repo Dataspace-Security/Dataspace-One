@@ -85,6 +85,9 @@ export function inboxRedirect(pathname: string): string | undefined {
       return "/approval-inbox?who=mine&status=";
     case "/service-requests":
       return "/approval-inbox?source=self-service";
+    case "/change-approvals":
+    case "/patches/approvals":
+      return "/approval-inbox";
     default:
       return undefined;
   }

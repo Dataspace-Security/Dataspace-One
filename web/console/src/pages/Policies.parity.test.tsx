@@ -42,6 +42,9 @@ vi.mock("../lib/api", async () => {
   };
 });
 vi.mock("sonner", () => ({ toast: vi.fn() }));
+vi.mock("../lib/v2flag", () => ({
+  v2Enabled: () => false,
+}));
 vi.mock("./PolicyPublish", () => ({
   ImpactPreview: () => null,
   PendingBar: () => null,

@@ -101,6 +101,9 @@ import {
   Notice,
 } from "../../components/ui";
 import { PageHeader } from "../../components/PageHeader";
+import { ReleaseCard } from "@/components/ReleaseCard";
+import { fleetReleases } from "../../lib/fleetReleases";
+import { v2Enabled } from "../../lib/v2flag";
 import { Hint } from "@/components/ui/hint";
 import { IconTile } from "@/components/ui/icon-tile";
 import { cn } from "@/lib/utils";
@@ -308,6 +311,14 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
       .finally(() => setBusy(false));
   };
   const can = { approve: isAdmin, deploy: isAdmin };
+  const releases = useAsync(
+    () =>
+      v2Enabled()
+        ? fleetReleases({ type: ["patch"] })
+        : Promise.resolve({ releases: [], presets: [], rings: [] }),
+    [],
+    { onUnauthenticated },
+  );
 
   const description = patchesDescription(data.data?.compliance.total ?? 0);
   const head = <PageHeader title="Patches" description={description} />;
@@ -657,6 +668,16 @@ export function Patches({ session, onUnauthenticated }: PatchPageProps) {
           </PageTabsList>
         }
       />
+      {v2Enabled() &&
+      releases.data?.releases.filter((r) => r.type === "patch").length ? (
+        <div className="flex flex-col gap-2">
+          {releases.data.releases
+            .filter((r) => r.type === "patch")
+            .map((r) => (
+              <ReleaseCard key={r.id} release={r} />
+            ))}
+        </div>
+      ) : null}
 
       <div
         role="group"

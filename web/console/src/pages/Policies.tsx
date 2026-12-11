@@ -59,10 +59,11 @@ import {
 import { matrixPolicies, type MatrixPolicy } from "../lib/channelMatrix";
 import { CHANNEL_LABELS, detectorLabel } from "../lib/policyForm";
 import { LADDER, RUNG_INFO, rungOf } from "../lib/modeLadder";
-import { goalOf, stateOf } from "../lib/policyState";
+import { STATE_INFO, goalOf, nextState, stateOf } from "../lib/policyState";
 import { StateTrack } from "../components/StateTrack";
 import { v2Enabled } from "../lib/v2flag";
 import { useAsync } from "../lib/useAsync";
+import { fleetReleases, releaseHref } from "../lib/fleetReleases";
 import {
   directoryGroups,
   policySummary,
@@ -111,6 +112,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
 import { BlockSkeleton } from "@/components/BlockSkeleton";
 import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
+import { ReleaseCard } from "@/components/ReleaseCard";
 import { Switch } from "@/components/ui/switch";
 import {
   ArrowRight,
@@ -1744,8 +1746,6 @@ export function Policies({
   const evidenceFor = new Map<string, PolicyEvidence>(
     (evidence.data ?? []).map((e) => [e.policy_id, e]),
   );
-  // Each policy's description, matches in the last 7 days and last change
-  // (gaps-p5 GA20), re-read when the list moves.
   const summary = useAsync(() => policySummary("7d"), [versionKey], {
     onUnauthenticated,
   });
@@ -1779,8 +1779,6 @@ export function Policies({
   );
   const impact = useImpactPreview();
   const [editing, setEditing] = useState<Editing>({ mode: "closed" });
-  // A new policy starts on the template gallery. Blank or a card fills this
-  // and opens the editor; leaving the address clears it.
   const [draft, setDraft] = useState<EditorState | undefined>();
   const [error, setError] = useState<string | undefined>();
   const [historyFor, setHistoryFor] = useState<string | undefined>();
@@ -1789,6 +1787,13 @@ export function Policies({
   const location = useLocation();
   const navigate = useNavigate();
   const isAdmin = session.role === "owner" || session.role === "admin";
+
+  // v2: active policy releases for the release card.
+  const releases = useAsync(
+    () => (v2Enabled() ? fleetReleases({ type: ["policy"] }) : Promise.resolve({ releases: [], presets: [], rings: [] })),
+    [versionKey],
+    { onUnauthenticated },
+  );
 
   // The editor is a page of its own with its own address (E-1):
   // /policies/new and /policies/<id>, read here from the path so a link
@@ -2528,6 +2533,30 @@ export function Policies({
                 );
               },
             },
+            {
+              id: "latest_change",
+              meta: { label: "Latest change" },
+              header: () => (
+                <span title="The latest saved change for this policy.">
+                  Latest change
+                </span>
+              ),
+              enableSorting: false,
+              cell: ({ row }: { row: { original: unknown } }) => {
+                const p = row.original as Policy;
+                const sm = summaryFor.get(p.ID);
+                const who = sm?.last_changed_by
+                  ? sm.last_changed_by.split("@")[0]
+                  : "";
+                return (
+                  <span className="text-[12.5px] text-foreground-secondary">
+                    {sm?.last_changed_at
+                      ? `${relativeTime(sm.last_changed_at)}${who ? ` · ${who}` : ""}`
+                      : "—"}
+                  </span>
+                );
+              },
+            },
           ]
         : []),
       {
@@ -2826,9 +2855,20 @@ export function Policies({
                 ) : null}
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
-                  onSelect={() =>
-                    navigate(location.pathname + location.search + "#versions")
-                  }
+                  onSelect={() => {
+                    if (v2Enabled()) {
+                      const polRel = releases.data?.releases.find(
+                        (r) => r.type === "policy",
+                      );
+                      navigate(
+                        polRel
+                          ? releaseHref({ type: polRel.type, id: polRel.id })
+                          : "/releases",
+                      );
+                    } else {
+                      navigate(location.pathname + location.search + "#versions");
+                    }
+                  }}
                 >
                   <ScrollText aria-hidden="true" />
                   Published versions
@@ -2964,6 +3004,19 @@ export function Policies({
           }}
         />
       </motion.div>
+
+      {/* v2: the active policy release card, linked to its detail page. */}
+      {v2Enabled() && releases.data?.releases.filter((r) => r.type === "policy").length ? (
+        <motion.div variants={StaggerChildVariants} className="mt-4">
+          <div className="flex flex-col gap-2">
+            {releases.data.releases
+              .filter((r) => r.type === "policy")
+              .map((r) => (
+                <ReleaseCard key={r.id} release={r} />
+              ))}
+          </div>
+        </motion.div>
+      ) : null}
 
       {/* The publish bar's facts live in the band ("N draft changes"),
           the rollout card (what each scope runs) and the header (Review &
@@ -3363,13 +3416,28 @@ export function Policies({
                                   evidenceFor.get(p.ID)?.stage ?? "enforce",
                                 )
                               : undefined;
+                            const v2Next = v2Enabled()
+                              ? nextState(
+                                  stateOf(
+                                    evidenceFor.get(p.ID)?.stage ?? m?.stage,
+                                    p.Enabled,
+                                  ),
+                                  goalOf(m?.document.action?.verdict),
+                                )
+                              : undefined;
                             return (
                               <PolicyMenuItems
                                 onEdit={() => void openEdit(p)}
                                 onVersion={() => toggleHistory(p.ID)}
                                 deviceControl={!!m?.document.device_control}
                                 nextStageLabel={
-                                  next ? STAGE_INFO[next].label : undefined
+                                  v2Enabled()
+                                    ? v2Next
+                                      ? STATE_INFO[v2Next].label
+                                      : undefined
+                                    : next
+                                      ? STAGE_INFO[next].label
+                                      : undefined
                                 }
                                 onNextStage={() => {
                                   if (next) void setStage(p, next);
@@ -3519,16 +3587,18 @@ export function Policies({
         )}
       </motion.div>
 
-      <motion.div variants={StaggerChildVariants}>
-        <PublishedVersions
-          bundles={bundles}
-          groups={groups.data ?? []}
-          pending={pending.data}
-          canRestore={canPublish}
-          onRestored={onPublished}
-          onUnauthenticated={onUnauthenticated}
-        />
-      </motion.div>
+      {!v2Enabled() ? (
+        <motion.div variants={StaggerChildVariants}>
+          <PublishedVersions
+            bundles={bundles}
+            groups={groups.data ?? []}
+            pending={pending.data}
+            canRestore={canPublish}
+            onRestored={onPublished}
+            onUnauthenticated={onUnauthenticated}
+          />
+        </motion.div>
+      ) : null}
     </motion.div>
   );
 }

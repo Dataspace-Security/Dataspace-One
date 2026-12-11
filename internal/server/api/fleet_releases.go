@@ -1,10 +1,13 @@
 package api
 
 import (
+	"context"
+	"encoding/json"
 	"net/http"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/dataspace-security/dssone/internal/server/release"
 	"github.com/dataspace-security/dssone/internal/server/store"
@@ -142,11 +145,184 @@ func (s *Server) handleGetFleetRelease(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	for _, rel := range s.collectFleetReleases(r, tenantID, 200) {
 		if fleetReleaseID(rel) == id {
+			rel.ChartData = s.chartDataFor(r.Context(), tenantID, rel)
 			writeJSON(w, r, http.StatusOK, rel)
 			return
 		}
 	}
 	writeError(w, r, http.StatusNotFound, "release not found")
+}
+
+// chartDataFor builds the per-ring timeline chart data for one release. It
+// walks the audit log for ring-entry and ring-leave timestamps and then queries
+// the engine for the device counts on the release's version.
+func (s *Server) chartDataFor(ctx context.Context, tenantID uuid.UUID, rel release.Release) []release.ChartDataPoint {
+	if rel.Type != release.TypePolicy && rel.Type != release.TypeAgent && rel.Type != release.TypePatch {
+		return nil
+	}
+	targetType, targetID, ok := release.AuditTarget(rel.Type, rel.ID)
+	if !ok {
+		return nil
+	}
+	// Read every audit entry for this release so we can reconstruct when each
+	// ring was entered and left. Limit is generous: a release crossing five
+	// rings with a few pauses and resumes still stays well below 200.
+	rows, err := s.db.ListAuditEntries(ctx, tenantID, store.AuditFilter{
+		TargetType: targetType, TargetID: targetID, Limit: 200,
+	})
+	if err != nil {
+		s.log.Warn("releases: could not read chart audit rows", "err", err)
+		return nil
+	}
+
+	entered := map[int]*time.Time{}
+	left := map[int]*time.Time{}
+	var completedAt *time.Time
+
+	// Promote/advance/complete actions give us ring transitions.
+	for _, row := range rows {
+		var detail map[string]any
+		_ = json.Unmarshal(row.Detail, &detail)
+		switch row.Action {
+		case "rollout.promote", "agent_update.promote", "deployment.advanced":
+			toRing, ok := ringFromDetail(detail)
+			if !ok {
+				continue
+			}
+			// The ring we are leaving becomes "left" at this move's time.
+			if fromRing, ok2 := ringFromDetail(detail); ok2 {
+				// Not all advances have from_ring; skip if absent.
+				_ = fromRing
+			}
+			// Mark the previous ring as left when we know it was entered.
+			if fromRingFloat, ok2 := detail["from_ring"].(float64); ok2 {
+				from := int(fromRingFloat)
+				if entered[from] != nil {
+					t := row.OccurredAt
+					if left[from] == nil || t.After(*left[from]) {
+						left[from] = &t
+					}
+				}
+			}
+			// Record when this ring was entered, from the audit detail or the move time.
+			if ts, ok2 := detail["ring_entered_at"].(string); ok2 {
+				if t, err2 := time.Parse(time.RFC3339Nano, ts); err2 == nil {
+					entered[toRing] = &t
+				} else if entered[toRing] == nil {
+					entered[toRing] = &row.OccurredAt
+				}
+			} else if entered[toRing] == nil {
+				entered[toRing] = &row.OccurredAt
+			}
+		case "rollout.complete", "agent_update.complete", "deployment.completed":
+			t := row.OccurredAt
+			completedAt = &t
+		case "rollout.halt", "agent_update.halt", "agent_update.rollback", "rollout.rollback", "deployment.cancelled":
+			if ts, ok2 := detail["ring_entered_at"].(string); ok2 {
+				if t, err2 := time.Parse(time.RFC3339Nano, ts); err2 == nil {
+					entered[rel.Ring] = &t
+				}
+			}
+			completedAt = &row.OccurredAt
+		}
+	}
+
+	// Fall back to the release row for ring timestamps when the audit log did
+	// not carry them (older engines write shorter details).
+	if entered[rel.Ring] == nil {
+		t := rel.RingSince
+		entered[rel.Ring] = &t
+	}
+	if rel.FinishedAt != nil && completedAt == nil {
+		completedAt = rel.FinishedAt
+	}
+	if completedAt != nil && left[rel.Ring] == nil {
+		left[rel.Ring] = completedAt
+	}
+
+	out := make([]release.ChartDataPoint, 0, len(release.RingNames))
+	for i, name := range release.RingNames {
+		pt := release.ChartDataPoint{Ring: i, RingName: name}
+		if t := entered[i]; t != nil && !t.IsZero() {
+			s := t.UTC().Format(time.RFC3339)
+			pt.EnteredAt = &s
+		}
+		if t := left[i]; t != nil && !t.IsZero() {
+			s := t.UTC().Format(time.RFC3339)
+			pt.LeftAt = &s
+		}
+		// Device counts come from the engine's live ring aggregates, which is
+		// the best available snapshot for a ring the release has already passed.
+		if rel.Status == release.StatusComplete || rel.Status == release.StatusStopped || i < rel.Ring {
+			devices, onVersion := s.deviceCountsForRing(ctx, tenantID, rel, i)
+			pt.Devices = devices
+			pt.DevicesOnVersion = onVersion
+		}
+		out = append(out, pt)
+	}
+	return out
+}
+
+func ringFromDetail(detail map[string]any) (int, bool) {
+	switch v := detail["to_ring"].(type) {
+	case float64:
+		return int(v), true
+	case int:
+		return v, true
+	}
+	return 0, false
+}
+
+// deviceCountsForRing returns the devices in ring and how many of them are on
+// the release's version, for chart purposes.
+func (s *Server) deviceCountsForRing(ctx context.Context, tenantID uuid.UUID, rel release.Release, ring int) (devices, onVersion int) {
+	switch rel.Type {
+	case release.TypePolicy:
+		groupID, _ := releaseScopeGroupID(rel)
+		version := releasePolicyVersion(rel)
+		if version == 0 {
+			return 0, 0
+		}
+		h, err := s.db.HealthForRing(ctx, tenantID, groupID, int16(ring), version, time.Time{})
+		if err != nil {
+			return 0, 0
+		}
+		return h.Devices, h.OnVersion
+	case release.TypeAgent:
+		version := rel.Version
+		if version == "" {
+			return 0, 0
+		}
+		h, err := s.db.AgentRingHealthFor(ctx, tenantID, int16(ring), version, time.Time{}, time.Time{})
+		if err != nil {
+			return 0, 0
+		}
+		return h.Devices, h.OnVersion
+	case release.TypePatch:
+		// Patch device counts require querying patch_targets by ring; the
+		// release summary does not expose enough to scope it here, so we
+		// leave patch rings uncounted for now.
+		return 0, 0
+	}
+	return 0, 0
+}
+
+func releasePolicyVersion(rel release.Release) int64 {
+	if rel.Version == "" {
+		return 0
+	}
+	v, _ := strconv.ParseInt(rel.Version, 10, 64)
+	return v
+}
+
+func releaseScopeGroupID(rel release.Release) (*uuid.UUID, bool) {
+	if rel.Scope == "" || rel.Scope == "All devices" {
+		return nil, true
+	}
+	// The server does not expose the group id on the Release view, so we
+	// cannot scope the health query to a device group from here. Fall back to
+	// the tenant-wide aggregates.
+	return nil, true
 }
 
 // splitFleetReleaseID reads "<type>:<engine id>".
