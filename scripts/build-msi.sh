@@ -78,6 +78,21 @@ cp "$SRC" "$staging/"
 ( cd "$staging" && wixl -a x64 -D Version="$VERSION" -D WithDriver="$with_driver" -o "../DataspaceOneAgent.msi" \
     "$(basename "$SRC")" )
 
+# wixl ignores HideTarget on a CustomAction, so set the bit (0x2000) itself
+# on the two actions whose command lines carry a secret; the check below
+# fails the build if this did not take. The WiX toolset honours the
+# attribute in the .wxs, so this is a no-op there.
+if command -v msibuild >/dev/null 2>&1 && command -v msiinfo >/dev/null 2>&1; then
+    ca=$(msiinfo export "$OUT/DataspaceOneAgent.msi" CustomAction 2>/dev/null | tr -d '\r' || true)
+    for name in RunAgentInstall RunAgentUninstall; do
+        t=$(awk -F'\t' -v n="$name" '$1 == n { print $2 }' <<<"$ca")
+        [ -n "$t" ] || continue
+        if (( (t & 0x2000) == 0 )); then
+            msibuild "$OUT/DataspaceOneAgent.msi" -q "UPDATE \`CustomAction\` SET \`Type\` = $((t | 0x2000)) WHERE \`Action\` = '$name'"
+        fi
+    done
+fi
+
 echo "build-msi: wrote $OUT/DataspaceOneAgent.msi"
 echo "build-msi: NOT VERIFIED -- this package has never been installed on Windows."
 
@@ -97,6 +112,23 @@ if command -v msiinfo >/dev/null 2>&1; then
         echo "build-msi: no custom action runs the agent, so the package installs files and enrols nothing" >&2
         exit 1
     fi
+    # The actions whose command lines carry a secret (the enrolment token,
+    # a proxy password, the uninstall code) must have HideTarget, type bit
+    # 0x2000: without it Windows Installer writes the formatted command line,
+    # secret included, into the verbose log. MsiHiddenProperties alone does
+    # not cover a custom action's target. wixl drops attributes it does not
+    # know without a word, so the bit is checked here, in the built table.
+    for name in RunAgentInstall RunAgentUninstall; do
+        type=$(awk -F'\t' -v n="$name" '$1 == n { print $2 }' <<<"$actions")
+        if [ -z "$type" ]; then
+            echo "build-msi: no $name custom action" >&2
+            exit 1
+        fi
+        if (( (type & 0x2000) == 0 )); then
+            echo "build-msi: $name (type $type) lacks HideTarget, so its command line, secret included, is written to the installer log" >&2
+            exit 1
+        fi
+    done
     # Captured first, not piped into grep -q: with `set -o pipefail` a matching
     # grep -q exits early, SIGPIPEs msiinfo, and the pipeline reports failure
     # for a check that passed. That cost ten minutes; it is written down so it
