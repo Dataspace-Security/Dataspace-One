@@ -39,7 +39,7 @@
       "buttons": 8
     },
     "dark /events": {
-      "buttons": 7
+      "buttons": 15
     },
     "dark /incidents": {
       "buttons": 10
@@ -147,7 +147,7 @@
       "buttons": 8
     },
     "light /events": {
-      "buttons": 7
+      "buttons": 15
     },
     "light /incidents": {
       "buttons": 10
