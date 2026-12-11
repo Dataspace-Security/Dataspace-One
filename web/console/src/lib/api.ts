@@ -3700,6 +3700,8 @@ export const api = {
     note?: string,
     speed: PublishSpeed = "standard",
     allowEmpty = false,
+    /** v2: start at the ring the release being replaced had reached. */
+    carryRing = false,
   ) =>
     request<PublishOutcome>("/api/v1/bundles/publish", {
       method: "POST",
@@ -3708,6 +3710,7 @@ export const api = {
         ...(note ? { note } : {}),
         speed,
         ...(allowEmpty ? { allow_empty: true } : {}),
+        ...(carryRing ? { carry_ring: true } : {}),
       }),
     }),
 

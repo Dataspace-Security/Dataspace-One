@@ -117,6 +117,12 @@ type RolloutOptions struct {
 	// RolledBack, when set, is the rollout this one rolls back; it is closed
 	// as rolled_back in the same transaction.
 	RolledBack *uuid.UUID
+	// CarryRing starts the new rollout at the ring the rollout it replaces
+	// had reached, instead of at the pilot ring (v2 release model, plan item
+	// 7). With nothing to replace it starts at the pilot ring as usual. It
+	// still soaks and gates from there, and never applies to an emergency
+	// publish or a rollback, which have their own rules.
+	CarryRing bool
 }
 
 // CreateRollout starts a bundle at the internal ring.
@@ -163,6 +169,23 @@ func (db *DB) CreateRolloutWith(ctx context.Context, tenantID, bundleID uuid.UUI
 				set status = 'rolled_back', completed_at = now(), paused_at = null
 				where id = $1 and status in ('rolling', 'paused', 'halted', 'complete')`, *rolledBack); err != nil {
 				return fmt.Errorf("close rolled-back rollout: %w", err)
+			}
+		}
+		if opt.CarryRing && rolledBack == nil && speed != "emergency" {
+			var reached *int16
+			if err := tx.QueryRow(ctx, `
+				select max(r.ring)
+				from policy_rollouts r
+				join policy_bundles older on older.id = r.bundle_id
+				join policy_bundles newer on newer.id = $2
+				where r.tenant_id = $1
+				  and r.status in `+activeStatuses+`
+				  and older.device_group_id is not distinct from newer.device_group_id`,
+				tenantID, bundleID).Scan(&reached); err != nil {
+				return fmt.Errorf("read the ring to carry on from: %w", err)
+			}
+			if reached != nil {
+				r.Ring = *reached
 			}
 		}
 		if _, err := tx.Exec(ctx, `
