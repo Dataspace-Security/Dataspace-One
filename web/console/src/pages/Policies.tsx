@@ -59,6 +59,9 @@ import {
 import { matrixPolicies, type MatrixPolicy } from "../lib/channelMatrix";
 import { CHANNEL_LABELS, detectorLabel } from "../lib/policyForm";
 import { LADDER, RUNG_INFO, rungOf } from "../lib/modeLadder";
+import { goalOf, stateOf } from "../lib/policyState";
+import { StateTrack } from "../components/StateTrack";
+import { v2Enabled } from "../lib/v2flag";
 import { useAsync } from "../lib/useAsync";
 import {
   directoryGroups,
@@ -2498,6 +2501,35 @@ export function Policies({
           );
         },
       },
+      ...(v2Enabled()
+        ? [
+            {
+              // v2 release model: the stage by its plain name, as a track
+              // that stops at the steps the policy's Goal needs.
+              id: "state",
+              meta: { label: "State" },
+              header: () => (
+                <span title="How far this policy has got: Off, Monitoring, Warning or Enforcing. The Goal is what it does once it enforces.">
+                  State
+                </span>
+              ),
+              enableSorting: false,
+              cell: ({ row }: { row: { original: unknown } }) => {
+                const p = row.original as Policy;
+                const m = matrix.get(p.Name);
+                return (
+                  <StateTrack
+                    state={stateOf(
+                      evidenceFor.get(p.ID)?.stage ?? m?.stage,
+                      p.Enabled,
+                    )}
+                    goal={goalOf(m?.document.action?.verdict)}
+                  />
+                );
+              },
+            },
+          ]
+        : []),
       {
         // The publish-lifecycle status with its hint: Live, Changed since
         // vN, Not yet published, Disabled since vN, Disabled or Unknown
