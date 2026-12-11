@@ -114,11 +114,11 @@ func (r *Reader) readSCCM(ctx context.Context, cfg Config, password string) ([]d
 		tlsCfg.RootCAs = pool
 	}
 	// Windows authentication: the negotiator answers the server's NTLM or
-	// Negotiate challenge with the account's credentials. The connection is
-	// TLS with the certificate verified, so a server that offers only Basic
-	// receives them over that.
+	// Negotiate challenge with the account's credentials. It does not answer
+	// a Basic challenge (go-ntlmssp's default since GO-2026-5543): a server
+	// that offers only Basic would receive the password in clear text.
 	inner := &http.Transport{TLSClientConfig: tlsCfg, Proxy: http.ProxyFromEnvironment}
-	c := &http.Client{Timeout: 60 * time.Second, Transport: ntlmssp.Negotiator{RoundTripper: inner},
+	c := &http.Client{Timeout: 60 * time.Second, Transport: ntlmssp.Negotiator{RoundTripper: inner, AllowBasicAuth: r.sccmBasic},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	user := strings.TrimSpace(cfg.SCCMUser)
 

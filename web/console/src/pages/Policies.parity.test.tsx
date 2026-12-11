@@ -42,6 +42,9 @@ vi.mock("../lib/api", async () => {
   };
 });
 vi.mock("sonner", () => ({ toast: vi.fn() }));
+vi.mock("../lib/v2flag", () => ({
+  v2Enabled: () => false,
+}));
 vi.mock("./PolicyPublish", () => ({
   ImpactPreview: () => null,
   PendingBar: () => null,
@@ -223,13 +226,20 @@ describe("Policies table parity", () => {
 
   it("turns a policy off in one click, with no confirm", async () => {
     page();
-    const sw = await screen.findByRole("switch", {
+    // The table's cells remount as the page's other reads land (the columns
+    // are rebuilt when their inputs arrive), so click the switch that is in
+    // the document each time until the click takes.
+    await screen.findByRole("switch", {
       name: "Turn off Aadhaar to removable media",
     });
-    fireEvent.click(sw);
-    await waitFor(() =>
-      expect(policyApi.setEnabled).toHaveBeenCalledWith("p-1", false),
-    );
+    await waitFor(() => {
+      fireEvent.click(
+        screen.getByRole("switch", {
+          name: "Turn off Aadhaar to removable media",
+        }),
+      );
+      expect(policyApi.setEnabled).toHaveBeenCalledWith("p-1", false);
+    });
     expect(screen.queryByRole("alertdialog")).toBeNull();
     // No toast either: the pre-revamp Disable gave none.
     expect(toast).not.toHaveBeenCalled();

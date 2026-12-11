@@ -1,3 +1,4 @@
+import { v2Enabled } from "./v2flag";
 import {
   Globe,
   Activity,
@@ -172,24 +173,43 @@ export const SECTIONS: readonly NavSection[] = [
       { to: "/events", label: "Events", icon: Activity },
       // Everything the agents checked, flagged or not (the activity log).
       { to: "/activity", label: "All activity", icon: ListChecks },
-      {
-        to: "/requests",
-        label: "Requests",
-        title: "Requests",
-        icon: Inbox,
-      },
-      // The approval workflow engine's unified inbox (PRD 17): changes,
-      // device requests, automation and people's own requests, with their
-      // stage progress. Every role: anyone may ask, and sees their own.
-      { to: "/approval-inbox", label: "Approvals", icon: Inbox },
-      {
-        // PRD 40: what people asked for in the self-service portal.
-        to: "/service-requests",
-        label: "Self-service",
-        title: "Self-service requests",
-        icon: Ticket,
-        roles: ["owner", "admin", "analyst", "auditor"],
-      },
+      ...(v2Enabled()
+        ? [
+            {
+              to: "/approval-inbox",
+              label: "Requests",
+              title: "Requests",
+              icon: Inbox,
+              also: [
+                "/requests",
+                "/approvals",
+                "/my-requests",
+                "/service-requests",
+                "/change-approvals",
+                "/patches/approvals",
+              ],
+            },
+          ]
+        : [
+            {
+              to: "/requests",
+              label: "Requests",
+              title: "Requests",
+              icon: Inbox,
+            },
+            // The approval workflow engine's unified inbox (PRD 17): changes,
+            // device requests, automation and people's own requests, with their
+            // stage progress. Every role: anyone may ask, and sees their own.
+            { to: "/approval-inbox", label: "Approvals", icon: Inbox },
+            {
+              // PRD 40: what people asked for in the self-service portal.
+              to: "/service-requests",
+              label: "Self-service",
+              title: "Self-service requests",
+              icon: Ticket,
+              roles: ["owner", "admin", "analyst", "auditor"],
+            },
+          ]),
       {
         // PRD 4/5: indicators for review (Rule 23), and the timelines
         // they open.
@@ -214,6 +234,10 @@ export const SECTIONS: readonly NavSection[] = [
         also: ["/bundles", "/policy-templates"],
       },
       { to: "/rollout", label: "Publish & rollout", icon: Rocket },
+      // v2 release model (flag): every change moving to the fleet.
+      ...(v2Enabled()
+        ? [{ to: "/releases", label: "Releases", icon: Rocket }]
+        : []),
       {
         to: "/data-types",
         label: "Data types",

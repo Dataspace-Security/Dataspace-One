@@ -302,8 +302,10 @@ func (s *Server) registerPublishExecutor() {
 				}, source.DeviceGroupID)
 			} else {
 				superseded := s.supersedable(ctx, a.TenantID, pp.DeviceGroupID)
+				approvedOpts := rollout.RolloutOptionsFor(pp.Speed)
+				approvedOpts.CarryRing = pp.CarryRing
 				published, err := s.bundles.PublishWith(ctx, a.TenantID, pp.DeviceGroupID, &requester, pp.Note,
-					rollout.RolloutOptionsFor(pp.Speed))
+					approvedOpts)
 				if err != nil {
 					return err
 				}
@@ -833,6 +835,9 @@ func gatedPermission(action string) (rbac.Permission, bool) {
 		return rbac.EnforcementKillSw, true
 	case store.ChangeActionBundlePublish:
 		return rbac.PolicyPublish, true
+	case store.ChangeActionAgentUpdateStart:
+		// Whoever approves a start could have made it (agentupdate.go).
+		return rbac.RolloutManage, true
 	case store.ChangeActionScriptRunHigh:
 		// Whoever approves a high-tier script could have run it (scripts.go).
 		return scriptApprovePermission(), true

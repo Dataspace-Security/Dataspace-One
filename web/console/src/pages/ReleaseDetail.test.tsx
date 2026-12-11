@@ -1,0 +1,104 @@
+// @vitest-environment jsdom
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { ReleaseDetail } from "./ReleaseDetail";
+import * as fr from "../lib/fleetReleases";
+import { api } from "../lib/api";
+
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+
+describe("Release detail", () => {
+  it("shows the ring chart, checks, and what was done, in order", async () => {
+    vi.spyOn(fr, "fleetRelease").mockResolvedValue({
+      id: "7",
+      type: "agent",
+      title: "Agent 1.2.0",
+      status: "paused",
+      ring: 1,
+      ring_name: "Canary",
+      scope: "All devices",
+      preset: "standard",
+      started_at: "2026-12-01T10:00:00Z",
+      ring_since: "2026-12-01T10:00:00Z",
+      checks: [{ name: "Crash rate", passed: false, detail: "3 crashes" }],
+      chart_data: [
+        { ring: 0, ring_name: "Pilot", devices: 2, devices_on_version: 2 },
+        { ring: 1, ring_name: "Canary", devices: 10, devices_on_version: 4 },
+      ],
+    });
+    vi.spyOn(fr, "releaseHistory").mockResolvedValue([
+      {
+        at: "2026-12-01T10:00:00Z",
+        action: "agentupdate.start",
+        label: "Started",
+        by: "a@x",
+      },
+      {
+        at: "2026-12-01T11:00:00Z",
+        action: "agentupdate.pause",
+        label: "Paused",
+        reason: "disk alerts",
+      },
+    ]);
+    render(
+      <MemoryRouter initialEntries={["/releases/agent%3A7"]}>
+        <Routes>
+          <Route
+            path="/releases/:id"
+            element={<ReleaseDetail onUnauthenticated={() => {}} />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByText("Agent 1.2.0");
+    expect(
+      screen.getByRole("img", { name: "Ring progress chart" }).textContent,
+    ).toContain("4/10");
+    expect(screen.getByLabelText("Checks").textContent).toContain(
+      "Failed · Crash rate — 3 crashes",
+    );
+    const items = screen.getByLabelText("History").querySelectorAll("li");
+    expect(items[0]!.textContent).toContain("Started by a@x");
+    expect(items[1]!.textContent).toContain("Paused — disk alerts");
+    expect(fr.fleetRelease).toHaveBeenCalledWith("agent:7");
+  });
+
+  it("shows Published versions for a policy release", async () => {
+    vi.spyOn(fr, "fleetRelease").mockResolvedValue({
+      id: "8",
+      type: "policy",
+      title: "Policy bundle v8",
+      status: "complete",
+      ring: 4,
+      ring_name: "General",
+      scope: "All devices",
+      preset: "standard",
+      started_at: "2026-12-01T10:00:00Z",
+      ring_since: "2026-12-01T10:00:00Z",
+    });
+    vi.spyOn(fr, "releaseHistory").mockResolvedValue([]);
+    vi.spyOn(api, "bundles").mockResolvedValue([]);
+    vi.spyOn(api, "deviceGroups").mockResolvedValue([]);
+    vi.spyOn(api, "bundlePending").mockResolvedValue({
+      scopes: [],
+      scope: { device_group_id: undefined, pending: 0, changes: [] },
+    } as never);
+    vi.spyOn(api, "session").mockResolvedValue({ role: "admin" } as never);
+    render(
+      <MemoryRouter initialEntries={["/releases/policy%3A8"]}>
+        <Routes>
+          <Route
+            path="/releases/:id"
+            element={<ReleaseDetail onUnauthenticated={() => {}} />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await screen.findByText("Policy bundle v8");
+    expect(await screen.findByText("Published versions")).toBeTruthy();
+  });
+});

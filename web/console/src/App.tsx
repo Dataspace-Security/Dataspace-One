@@ -1,3 +1,5 @@
+import { v2Enabled } from "./lib/v2flag";
+import { inboxRedirectFor } from "./lib/requestsInbox";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { lazyPage } from "./lib/lazyPage";
 import {
@@ -151,6 +153,11 @@ const EmployeeNotice = lazyPage(
   "EmployeeNotice",
 );
 const Rollout = lazyPage(() => import("./pages/Rollout"), "Rollout");
+const Releases = lazyPage(() => import("./pages/Releases"), "Releases");
+const ReleaseDetail = lazyPage(
+  () => import("./pages/ReleaseDetail"),
+  "ReleaseDetail",
+);
 const Software = lazyPage(() => import("./pages/Software"), "Software");
 const Scripts = lazyPage(() => import("./pages/Scripts"), "Scripts");
 // The approval workflow engine (PRD 17): the unified inbox and the policy
@@ -708,6 +715,22 @@ function Shell({
                       />
                     }
                   />
+                  {/* v2 Requests inbox: the four old pages land on the one
+                      inbox, first so they win over the old routes below. */}
+                  {v2Enabled()
+                    ? // Only the pages that are lists. /change-approvals,
+                      // /requests, /service-requests and /patches/approvals
+                      // are where those requests are decided (the inbox's
+                      // decide_at links there), so they stay until the inbox
+                      // can decide them itself.
+                      ["/approvals", "/my-requests"].map((path) => (
+                        <Route
+                          key={path}
+                          path={path}
+                          element={<InboxRedirect />}
+                        />
+                      ))
+                    : null}
                   <Route
                     path="/requests"
                     element={
@@ -826,6 +849,21 @@ function Shell({
                     path="/policy-templates"
                     element={<Navigate to="/policies/new" replace />}
                   />
+                  {/* v2 release model: every change moving to the fleet. */}
+                  {v2Enabled() ? (
+                    <Route
+                      path="/releases"
+                      element={<Releases onUnauthenticated={onSignedOut} />}
+                    />
+                  ) : null}
+                  {v2Enabled() ? (
+                    <Route
+                      path="/releases/:id"
+                      element={
+                        <ReleaseDetail onUnauthenticated={onSignedOut} />
+                      }
+                    />
+                  ) : null}
                   <Route
                     path="/rollout"
                     element={
@@ -1687,6 +1725,18 @@ function Shell({
         />
       ) : null}
     </div>
+  );
+}
+
+/** An old requests page's address, sent to the matching filtered view of
+ *  the inbox. What was already in the query (an id, a filter) is kept. */
+function InboxRedirect() {
+  const { pathname, search } = useLocation();
+  return (
+    <Navigate
+      to={inboxRedirectFor(pathname, search) ?? "/approval-inbox"}
+      replace
+    />
   );
 }
 

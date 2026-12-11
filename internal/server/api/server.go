@@ -1164,6 +1164,10 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/bundles/simulate", s.authenticated(s.handleSimulateBundle))
 
 	// Staged rollout and the kill switch (ADR-0004 §3, §4).
+	s.mux.Handle("GET /api/v1/fleet-releases", s.authenticated(s.handleListFleetReleases))
+	s.mux.Handle("GET /api/v1/fleet-releases/{id}", s.authenticated(s.handleGetFleetRelease))
+	s.mux.Handle("GET /api/v1/fleet-releases/{id}/history", s.authenticated(s.handleFleetReleaseHistory))
+	s.mux.Handle("POST /api/v1/fleet-releases/{id}/{action}", s.authenticated(s.handleFleetReleaseAction))
 	s.mux.Handle("GET /api/v1/rollouts", s.authenticated(s.handleRolloutStatus))
 	s.mux.Handle("GET /api/v1/rollouts/window", s.authenticated(s.handleGetRolloutWindow))
 	s.mux.Handle("PUT /api/v1/rollouts/window", s.authenticated(s.handleSetRolloutWindow))
@@ -1174,11 +1178,14 @@ func (s *Server) routes() {
 	s.mux.Handle("POST /api/v1/rollouts/{id}/resume", s.authenticated(s.handleResumeRollout))
 	s.mux.Handle("POST /api/v1/rollouts/{id}/rollback", s.authenticated(s.handleRollbackRollout))
 	// Agent self-update through the same rings (agentupdate.go).
+	s.registerReplayExecutor(store.ChangeActionAgentUpdateStart)
 	s.mux.Handle("GET /api/v1/agent-update", s.authenticated(s.handleAgentUpdateStatus))
 	s.mux.Handle("POST /api/v1/agent-update", s.authenticated(s.handleStartAgentUpdate))
 	s.mux.Handle("POST /api/v1/agent-update/{id}/promote", s.authenticated(s.handlePromoteAgentUpdate))
 	s.mux.Handle("POST /api/v1/agent-update/{id}/promote-all", s.authenticated(s.handlePromoteAgentUpdateThroughRings))
 	s.mux.Handle("POST /api/v1/agent-update/{id}/halt", s.authenticated(s.handleHaltAgentUpdate))
+	s.mux.Handle("POST /api/v1/agent-update/{id}/pause", s.authenticated(s.handlePauseAgentUpdate))
+	s.mux.Handle("POST /api/v1/agent-update/{id}/resume", s.authenticated(s.handleResumeAgentUpdate))
 	s.mux.Handle("POST /api/v1/agent-update/{id}/rollback", s.authenticated(s.handleRollbackAgentUpdate))
 	s.mux.Handle("GET /api/v1/devices/{id}/agent-update", s.authenticated(s.handleDeviceAgentUpdate))
 	s.mux.Handle("POST /api/v1/devices/{id}/agent-update", s.authenticated(s.handleDeviceAgentUpdateNow))

@@ -18,6 +18,11 @@ var (
 	// ErrStaleAgentUpdate is the refusal of an advance whose expected ring no
 	// longer matches the row (see AdvanceAgentUpdate).
 	ErrStaleAgentUpdate = errors.New("store: the agent update moved on; its ring no longer matches the one you read")
+
+	// ErrAgentUpdatePaused is a pause of an update that is already paused.
+	ErrAgentUpdatePaused = errors.New("store: the agent update is already paused")
+	// ErrAgentUpdateNotPaused is a resume of an update that is not paused.
+	ErrAgentUpdateNotPaused = errors.New("store: the agent update is not paused")
 )
 
 // AgentUpdateRollout is one agent version's progress through the rings
@@ -30,13 +35,19 @@ type AgentUpdateRollout struct {
 	PreviousVersion *string   `json:"previous_version,omitempty"`
 	// Rollback marks a row created by rolling back; it is complete at every
 	// ring from the start.
-	Rollback      bool       `json:"rollback"`
-	Ring          int16      `json:"ring"`
-	Status        string     `json:"status"`
-	Speed         string     `json:"speed"`
-	AutoPromote   bool       `json:"auto_promote"`
-	SoakSeconds   *int       `json:"soak_seconds,omitempty"`
-	HaltReason    *string    `json:"halt_reason,omitempty"`
+	Rollback    bool    `json:"rollback"`
+	Ring        int16   `json:"ring"`
+	Status      string  `json:"status"`
+	Speed       string  `json:"speed"`
+	AutoPromote bool    `json:"auto_promote"`
+	SoakSeconds *int    `json:"soak_seconds,omitempty"`
+	HaltReason  *string `json:"halt_reason,omitempty"`
+	// PausedAt and PauseReason are set while a person has the update paused
+	// (0642). PausedSeconds is the paused time already spent in the current
+	// ring, which its soak does not count (SoakElapsed).
+	PausedAt      *time.Time `json:"paused_at,omitempty"`
+	PauseReason   *string    `json:"pause_reason,omitempty"`
+	PausedSeconds int        `json:"paused_seconds"`
 	StartedBy     *uuid.UUID `json:"started_by,omitempty"`
 	StartedAt     time.Time  `json:"started_at"`
 	RingEnteredAt time.Time  `json:"ring_entered_at"`
@@ -55,13 +66,15 @@ type AgentUpdateRollout struct {
 
 const agentUpdateColumns = `u.id, u.tenant_id, u.version, u.previous_version, u.rollback, u.ring,
 	u.status, u.speed, u.auto_promote, u.soak_seconds, u.halt_reason, u.started_by,
-	u.started_at, u.ring_entered_at, u.completed_at, u.files, u.descriptor, u.signature, u.seq`
+	u.started_at, u.ring_entered_at, u.completed_at, u.files, u.descriptor, u.signature, u.seq,
+	u.paused_at, u.pause_reason, u.paused_seconds`
 
 func scanAgentUpdate(row pgx.Row) (AgentUpdateRollout, error) {
 	var u AgentUpdateRollout
 	err := row.Scan(&u.ID, &u.TenantID, &u.Version, &u.PreviousVersion, &u.Rollback, &u.Ring,
 		&u.Status, &u.Speed, &u.AutoPromote, &u.SoakSeconds, &u.HaltReason, &u.StartedBy,
-		&u.StartedAt, &u.RingEnteredAt, &u.CompletedAt, &u.Files, &u.Descriptor, &u.Signature, &u.Seq)
+		&u.StartedAt, &u.RingEnteredAt, &u.CompletedAt, &u.Files, &u.Descriptor, &u.Signature, &u.Seq,
+		&u.PausedAt, &u.PauseReason, &u.PausedSeconds)
 	if u.Files == nil {
 		u.Files = map[string]string{}
 	}
@@ -94,7 +107,7 @@ func (db *DB) CreateAgentUpdateTx(ctx context.Context, tx pgx.Tx, u AgentUpdateR
 		tag, err := tx.Exec(ctx, `
 			update agent_update_rollouts
 			set status = 'rolled_back', completed_at = now()
-			where id = $1 and status in ('rolling', 'halted', 'complete', 'superseded')`, *rolledBack)
+			where id = $1 and status in ('rolling', 'paused', 'halted', 'complete', 'superseded')`, *rolledBack)
 		if err != nil {
 			return AgentUpdateRollout{}, fmt.Errorf("close rolled-back update: %w", err)
 		}
@@ -105,7 +118,7 @@ func (db *DB) CreateAgentUpdateTx(ctx context.Context, tx pgx.Tx, u AgentUpdateR
 	if _, err := tx.Exec(ctx, `
 		update agent_update_rollouts
 		set status = 'superseded', completed_at = now()
-		where status = 'rolling'`); err != nil {
+		where status in ('rolling', 'paused')`); err != nil {
 		return AgentUpdateRollout{}, fmt.Errorf("supersede older update: %w", err)
 	}
 	if err := tx.QueryRow(ctx, `
@@ -324,7 +337,7 @@ func (db *DB) AdvanceAgentUpdateTx(ctx context.Context, tx pgx.Tx, tenantID, id 
 	}
 	ring++
 	if _, err := tx.Exec(ctx, `
-		update agent_update_rollouts set ring = $2, ring_entered_at = $3
+		update agent_update_rollouts set ring = $2, ring_entered_at = $3, paused_seconds = 0
 		where id = $1`, id, ring, now); err != nil {
 		return 0, err
 	}
@@ -354,7 +367,7 @@ func (db *DB) HaltAgentUpdateTx(ctx context.Context, tx pgx.Tx, tenantID, id uui
 	}
 	tag, err := tx.Exec(ctx, `
 		update agent_update_rollouts set status = 'halted', halt_reason = $2
-		where id = $1 and status = 'rolling'`, id, reason)
+		where id = $1 and status in ('rolling', 'paused')`, id, reason)
 	if err != nil {
 		return err
 	}
@@ -367,6 +380,14 @@ func (db *DB) HaltAgentUpdateTx(ctx context.Context, tx pgx.Tx, tenantID, id uui
 func (db *DB) HaltAgentUpdate(ctx context.Context, tenantID, id uuid.UUID, reason string) error {
 	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
 		return db.HaltAgentUpdateTx(ctx, tx, tenantID, id, reason)
+	})
+}
+
+// PauseAgentUpdate pauses a rolling agent update where it is, in one transaction.
+// It returns ErrAgentUpdatePaused when it already is, ErrNoAgentUpdate otherwise.
+func (db *DB) PauseAgentUpdate(ctx context.Context, tenantID, id uuid.UUID, reason string) error {
+	return db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		return db.PauseAgentUpdateTx(ctx, tx, id, reason, time.Now())
 	})
 }
 
@@ -732,4 +753,81 @@ func (db *DB) FleetAgentVersion(ctx context.Context, tenantID uuid.UUID) (string
 		return err
 	})
 	return v, err
+}
+
+// SoakElapsed is how long the update's current ring has soaked at now: the
+// time since it entered the ring, less every paused stretch. While paused the
+// clock stands still at the moment the pause began.
+func (u AgentUpdateRollout) SoakElapsed(now time.Time) time.Duration {
+	end := now
+	if u.PausedAt != nil {
+		end = *u.PausedAt
+	}
+	d := end.Sub(u.RingEnteredAt) - time.Duration(u.PausedSeconds)*time.Second
+	if d < 0 {
+		return 0
+	}
+	return d
+}
+
+// PauseAgentUpdateTx pauses a rolling agent update where it is, inside a
+// transaction the caller holds (0642). ErrAgentUpdatePaused when it already
+// is, ErrNoAgentUpdate when it is not in progress.
+func (db *DB) PauseAgentUpdateTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string, now time.Time) error {
+	if len(reason) > 1000 {
+		reason = reason[:1000]
+	}
+	var status string
+	if err := tx.QueryRow(ctx,
+		`select status from agent_update_rollouts where id = $1 for update`, id).Scan(&status); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoAgentUpdate
+		}
+		return err
+	}
+	switch status {
+	case "paused":
+		return ErrAgentUpdatePaused
+	case "rolling":
+	default:
+		return ErrNoAgentUpdate
+	}
+	_, err := tx.Exec(ctx, `
+		update agent_update_rollouts
+		set status = 'paused', paused_at = $2, pause_reason = nullif($3, '')
+		where id = $1`, id, now, reason)
+	return err
+}
+
+// ResumeAgentUpdateTx puts a paused agent update back to rolling at the same
+// ring. The paused stretch is added to paused_seconds, so the ring's soak
+// carries on from where it stood. ErrAgentUpdateNotPaused when it is rolling,
+// ErrNoAgentUpdate when it is not in progress.
+func (db *DB) ResumeAgentUpdateTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, now time.Time) error {
+	var status string
+	var pausedAt *time.Time
+	if err := tx.QueryRow(ctx,
+		`select status, paused_at from agent_update_rollouts where id = $1 for update`, id).Scan(&status, &pausedAt); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrNoAgentUpdate
+		}
+		return err
+	}
+	switch status {
+	case "rolling":
+		return ErrAgentUpdateNotPaused
+	case "paused":
+	default:
+		return ErrNoAgentUpdate
+	}
+	extra := 0
+	if pausedAt != nil && now.After(*pausedAt) {
+		extra = int(now.Sub(*pausedAt).Seconds())
+	}
+	_, err := tx.Exec(ctx, `
+		update agent_update_rollouts
+		set status = 'rolling', paused_at = null, pause_reason = null,
+		    paused_seconds = paused_seconds + $2
+		where id = $1`, id, extra)
+	return err
 }

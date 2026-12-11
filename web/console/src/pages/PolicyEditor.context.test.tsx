@@ -128,7 +128,7 @@ describe("context conditions in the editor", () => {
     fireEvent.click(screen.getByLabelText("Disk encryption on"));
 
     fireEvent.click(
-      screen.getByRole("button", { name: "Create policy in Simulate" }),
+      screen.getByRole("button", { name: "Create policy in Monitoring" }),
     );
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
 
@@ -162,7 +162,7 @@ describe("context conditions in the editor", () => {
       target: { value: "2030-01-02T03:04" },
     });
     fireEvent.click(
-      screen.getByRole("button", { name: "Create policy in Simulate" }),
+      screen.getByRole("button", { name: "Create policy in Monitoring" }),
     );
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     const doc = vi.mocked(policyApi.create).mock.calls[0]![0]

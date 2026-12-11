@@ -170,11 +170,13 @@ func (s *Server) handleAgentUpdateStatus(w http.ResponseWriter, r *http.Request)
 	for i, u := range recent {
 		row := agentUpdateRow{AgentUpdateRollout: u, RingName: rollout.RingName(u.Ring)}
 		if i == 0 && !u.Rollback && u.PreviousVersion != nil &&
-			(u.Status == "rolling" || u.Status == "halted" || u.Status == "complete") {
+			(u.Status == "rolling" || u.Status == "paused" || u.Status == "halted" || u.Status == "complete") {
 			row.RollbackTo = u.PreviousVersion
 		}
 		out.Recent = append(out.Recent, row)
-		if u.Status == "rolling" && out.Active == nil {
+		// A paused update (by a person or by a failed health check) is still
+		// in progress: it is shown with its controls so it can be resumed.
+		if (u.Status == "rolling" || u.Status == "paused") && out.Active == nil {
 			active := &agentUpdateActive{agentUpdateRow: row}
 			if s.agentUpdates != nil {
 				if a, err := s.agentUpdates.Assess(ctx, u); err == nil {
@@ -276,6 +278,10 @@ func (s *Server) agentUpdateError(w http.ResponseWriter, r *http.Request, err er
 		writeError(w, r, http.StatusNotFound, "no such agent update is in progress")
 	case errors.Is(err, store.ErrAgentUpdateHeld):
 		writeError(w, r, http.StatusConflict, "agent updates are held at the pilot ring; switch Security controls back to Automatic to widen this update")
+	case errors.Is(err, store.ErrAgentUpdatePaused):
+		writeError(w, r, http.StatusConflict, "the agent update is already paused")
+	case errors.Is(err, store.ErrAgentUpdateNotPaused):
+		writeError(w, r, http.StatusConflict, "the agent update is not paused")
 	case errors.Is(err, store.ErrStaleAgentUpdate):
 		writeError(w, r, http.StatusConflict, "the agent update moved on while this was being assessed; check its ring and promote again")
 	case errors.Is(err, agentupdate.ErrBadSpeed):
@@ -301,6 +307,12 @@ func decodeOptional(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
+func init() {
+	// An approved agent update start replays the start handler (p8_approvals.go).
+	replayRoutes["agentupdate.start"] = replayRoute{http.MethodPost, "/api/v1/agent-update",
+		func(s *Server) http.HandlerFunc { return s.handleStartAgentUpdate }}
+}
+
 func (s *Server) handleStartAgentUpdate(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.require(w, r, rbac.RolloutManage)
 	if !ok {
@@ -321,6 +333,18 @@ func (s *Server) handleStartAgentUpdate(w http.ResponseWriter, r *http.Request) 
 	if req.Version == "" {
 		writeError(w, r, http.StatusBadRequest, "version is required")
 		return
+	}
+	// A second person: always for an emergency start, which skips the soak
+	// and the impact gate; for any start when the workspace has put agent
+	// updates behind two people (v2 release model, plan item 10). The stored
+	// request replays this handler as the approver, so every check below runs
+	// again against the state at that moment.
+	if body, err := json.Marshal(req); err == nil {
+		if s.p8GateReplayForced(w, r, p, store.ChangeActionAgentUpdateStart, replayParams{
+			Route: "agentupdate.start", Summary: "start agent " + req.Version,
+		}, body, req.Speed == rollout.SpeedEmergency) {
+			return
+		}
 	}
 	// Prepare (the release check and the signed sequence number) runs on its
 	// own connections, so the row and the audit line that records it can both
@@ -508,6 +532,64 @@ func (s *Server) handleHaltAgentUpdate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, r, http.StatusOK, map[string]any{"status": "halted", "reason": reason})
 }
 
+// handlePauseAgentUpdate and handleResumeAgentUpdate are the temporary stop
+// (0642), the same one a policy rollout has: the update stops widening, the
+// rings it reached keep its version, and its soak does not count the pause.
+// Same permission as halt; each is audited in the same transaction.
+func (s *Server) handlePauseAgentUpdate(w http.ResponseWriter, r *http.Request) {
+	s.pauseOrResumeAgentUpdate(w, r, true)
+}
+
+func (s *Server) handleResumeAgentUpdate(w http.ResponseWriter, r *http.Request) {
+	s.pauseOrResumeAgentUpdate(w, r, false)
+}
+
+func (s *Server) pauseOrResumeAgentUpdate(w http.ResponseWriter, r *http.Request, pause bool) {
+	p, ok := s.require(w, r, rbac.RolloutManage)
+	if !ok {
+		return
+	}
+	if s.agentUpdates == nil {
+		writeError(w, r, http.StatusServiceUnavailable, agentupdate.ErrNotConfigured.Error())
+		return
+	}
+	id, err := uuid.Parse(r.PathValue("id"))
+	if err != nil {
+		writeError(w, r, http.StatusBadRequest, "malformed agent update id")
+		return
+	}
+	var req struct {
+		Reason string `json:"reason"`
+	}
+	if !decodeOptional(w, r, &req) {
+		return
+	}
+	reason := strings.TrimSpace(req.Reason)
+	action, status := "agent_update.resume", "rolling"
+	if pause {
+		action, status = "agent_update.pause", "paused"
+		if reason == "" {
+			reason = "paused by " + p.Email
+		}
+	}
+	if err := s.db.InTenant(r.Context(), p.TenantID, func(ctx context.Context, tx pgx.Tx) error {
+		var err error
+		if pause {
+			err = s.agentUpdates.PauseTx(ctx, tx, id, reason)
+		} else {
+			err = s.agentUpdates.ResumeTx(ctx, tx, id)
+		}
+		if err != nil {
+			return err
+		}
+		return s.auditInTx(ctx, tx, p, action, "agent_update", id.String(), map[string]any{"reason": reason})
+	}); err != nil {
+		s.agentUpdateError(w, r, err)
+		return
+	}
+	writeJSON(w, r, http.StatusOK, map[string]any{"status": status, "reason": reason})
+}
+
 func (s *Server) handleRollbackAgentUpdate(w http.ResponseWriter, r *http.Request) {
 	p, ok := s.require(w, r, rbac.RolloutManage)
 	if !ok {
@@ -593,7 +675,7 @@ func (s *Server) handleDeviceAgentUpdate(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	if recent, err := s.db.ListAgentUpdates(r.Context(), tenantID, 1); err == nil && len(recent) == 1 &&
-		recent[0].Status == "rolling" {
+		(recent[0].Status == "rolling" || recent[0].Status == "paused") {
 		u := recent[0]
 		a := &deviceAgentUpdateActive{Version: u.Version, Ring: u.Ring, RingName: rollout.RingName(u.Ring),
 			RingEnteredAt: u.RingEnteredAt, AutoPromote: u.AutoPromote}

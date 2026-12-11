@@ -106,7 +106,11 @@ function findChromium() {
 function routesFromNav(file) {
   const src = fs.readFileSync(file, "utf8");
   const routes = [];
+  // Routes that exist only behind the v2 flag (lib/v2flag.ts) are not mounted
+  // in a default console, so a default-flag sweep must not visit them.
+  const v2Only = new Set(["/releases"]);
   for (const m of src.matchAll(/\bto:\s*"([^"]+)"/g)) {
+    if (v2Only.has(m[1])) continue;
     if (!routes.includes(m[1])) routes.push(m[1]);
   }
   if (!routes.includes("/my-activity")) routes.push("/my-activity");
@@ -648,6 +652,40 @@ async function main() {
     if (!account?.disabled) throw new Error("backend still lists the account as active");
     await page.screenshot({ path: path.join(OUT, "light", "flow-service-account.png"), fullPage: true });
     assertClean("flow: service account", watcher.state);
+  });
+
+  // ---- 3d. v2 release model: Releases list, detail, inbox redirect, Policies columns ----
+  await step("flow: v2 releases list and detail", async () => {
+    await budget.reserve("v2 releases flow");
+    watcher.reset();
+    await open("/releases");
+    await page.getByRole("heading", { name: "Releases" }).waitFor();
+    const firstLink = page.locator('a[href^="/releases/"]').first();
+    if ((await firstLink.count()) > 0) {
+      await firstLink.click();
+      await page.getByRole("heading", { name: "Checks" }).waitFor();
+      await page.getByRole("heading", { name: "History" }).waitFor();
+    }
+    assertClean("flow: v2 releases", watcher.state);
+  });
+
+  await step("flow: v2 old request links redirect to unified inbox", async () => {
+    await budget.reserve("v2 inbox redirect flow");
+    watcher.reset();
+    await open("/approvals");
+    await page.waitForURL(/\/approval-inbox/);
+    await open("/my-requests");
+    await page.waitForURL(/\/approval-inbox/);
+    assertClean("flow: v2 inbox redirect", watcher.state);
+  });
+
+  await step("flow: v2 policies table shows State and Latest change", async () => {
+    await budget.reserve("v2 policies flow");
+    watcher.reset();
+    await open("/policies");
+    await page.getByRole("columnheader", { name: "State" }).waitFor();
+    await page.getByRole("columnheader", { name: "Latest change" }).waitFor();
+    assertClean("flow: v2 policies", watcher.state);
   });
 
   return finish(browser);

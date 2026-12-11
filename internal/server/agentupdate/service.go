@@ -228,8 +228,8 @@ func (s *Service) assess(ctx context.Context, tx pgx.Tx, u store.AgentUpdateRoll
 	soak := soakFor(u)
 	a := Assessment{
 		Ring:       u.Ring,
-		Soaked:     now.Sub(u.RingEnteredAt) >= soak,
-		SoakEndsAt: u.RingEnteredAt.Add(soak),
+		Soaked:     u.SoakElapsed(now) >= soak,
+		SoakEndsAt: now.Add(soak - u.SoakElapsed(now)),
 	}
 	var h store.AgentRingHealth
 	var err error
@@ -262,7 +262,7 @@ func (s *Service) assess(ctx context.Context, tx pgx.Tx, u store.AgentUpdateRoll
 		a.Soaked, a.Promote, a.Skipped = true, true, true
 		a.Reason = fmt.Sprintf("no devices in the %s ring, so there is nothing to soak", rollout.RingName(u.Ring))
 	case !a.Soaked:
-		a.Reason = "soaking for another " + rollout.SoakWords(soak-now.Sub(u.RingEnteredAt))
+		a.Reason = "soaking for another " + rollout.SoakWords(soak-u.SoakElapsed(now))
 		return a, nil
 	case u.Speed != rollout.SpeedEmergency && h.Reporting < floor:
 		// The policy rollout's reporting floor: a ring widens on its own
@@ -449,20 +449,24 @@ func (s *Service) sign(ctx context.Context, tenantID uuid.UUID, version string, 
 	return payload, sig, seq, nil
 }
 
-// Promote is the promoter's step for one rolling update: halt it if its ring
-// is unhealthy, widen it if the ring passed and it widens on its own.
+// Promote is the promoter's step for one rolling update: auto-pause it if its
+// ring is unhealthy, widen it if the ring passed and it widens on its own.
 func (s *Service) Promote(ctx context.Context, u store.AgentUpdateRollout) (Assessment, error) {
 	a, err := s.Assess(ctx, u)
 	if err != nil {
 		return Assessment{}, err
 	}
 	if a.Unhealthy {
-		if err := s.db.HaltAgentUpdate(ctx, u.TenantID, u.ID, a.Reason); err != nil {
-			return a, fmt.Errorf("agentupdate: halt: %w", err)
+		// ADR-0011 says patching fails safe: an unhealthy ring pauses, not
+		// halts, so the devices it reached keep the new version and a person
+		// can resume once the health picture clears. The failure threshold is
+		// recorded as the reason; the rollout UI shows the pause chip.
+		if err := s.db.PauseAgentUpdate(ctx, u.TenantID, u.ID, fmt.Sprintf("auto-pause: %s", a.Reason)); err != nil {
+			return a, fmt.Errorf("agentupdate: pause: %w", err)
 		}
 		s.notifier.Emit(ctx, u.TenantID, notify.RolloutHalted, notify.Payload{
-			Title: "Agent update halted",
-			Body: fmt.Sprintf("Agent %s failed its health check at the %s ring: %s. Rings it reached keep it until you roll back.",
+			Title: "Agent update paused",
+			Body: fmt.Sprintf("Agent %s health checks failed at the %s ring: %s. The update is paused; resume it once the devices are healthy.",
 				u.Version, rollout.RingName(u.Ring), a.Reason),
 			Link: "/rollout",
 		})
@@ -661,6 +665,18 @@ func (s *Service) HaltTx(ctx context.Context, tx pgx.Tx, tenantID, id uuid.UUID,
 	return s.db.HaltAgentUpdateTx(ctx, tx, tenantID, id, reason)
 }
 
+// PauseTx pauses a rolling update where it is, inside a transaction the caller
+// holds, so a handler can record the pause on the audit chain in the same
+// transaction. The rings it reached keep the version.
+func (s *Service) PauseTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, reason string) error {
+	return s.db.PauseAgentUpdateTx(ctx, tx, id, reason, s.now())
+}
+
+// ResumeTx puts a paused update back to rolling at the same ring.
+func (s *Service) ResumeTx(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	return s.db.ResumeAgentUpdateTx(ctx, tx, id, s.now())
+}
+
 // Rollback sends every ring back to the version the update replaced. The
 // update is closed as rolled_back and a rollback row, complete at every ring,
 // offers the earlier version with a signed rollback flag: the one offer an
@@ -691,7 +707,7 @@ func (s *Service) PrepareRollback(ctx context.Context, tenantID, id uuid.UUID, b
 		return u, store.AgentUpdateRollout{}, ErrNothingToRollBack
 	}
 	switch u.Status {
-	case "rolling", "halted", "complete":
+	case "rolling", "paused", "halted", "complete":
 	default:
 		return u, store.AgentUpdateRollout{}, ErrNothingToRollBack
 	}

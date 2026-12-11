@@ -87,13 +87,12 @@ services:
       TZ: UTC
       # The Patcher (patch control plane) rides this same dssone-server image
       # and the same dssone-agent -- there is no pmserver/pmagent/pmctl. It is
-      # OFF here by default. To turn it on, mirror the air-gap wiring: give the
-      # server a patch-repo directory and point DLP_PATCH_REPO_DIR at it. Patch
-      # content is sealed with the DLP_CA_KEK above (DLP_CA_KEK_FILE), which is
-      # already set, so no second secret is needed. Kept commented because this
-      # manifest points at your own Postgres and the opt-in is a deliberate
-      # operator decision:
-      # DLP_PATCH_REPO_DIR: /var/lib/dssone/patch-repo
+      # ON by default: patch content is sealed with the DLP_CA_KEK above
+      # (DLP_CA_KEK_FILE), so no second secret is needed, and approved packages
+      # live in the patch-repo volume. To ship DLP-only, set
+      # DLP_PATCH_ENABLED to "false" (and drop the patch-repo volume).
+      DLP_PATCH_ENABLED: "true"
+      DLP_PATCH_REPO_DIR: /var/lib/dssone/patch-repo
       # The local object store (evidence, reports, exports): a directory on the
       # `objects` volume, no extra service. A literal path, so .env needs no new
       # entry. Postgres behaviour is unchanged by it (UNVERIFIED: not run).
@@ -126,9 +125,8 @@ services:
       # re-verifying the server binary. Run build.sh after `make console`
       # updates web/console/dist and this picks it up on the next restart.
       - ../../web/console/dist:/console:ro
-      # Patcher opt-in (see DLP_PATCH_REPO_DIR above). Uncomment to give the
-      # patch control plane a content-addressed repo on a named volume:
-      # - patch-repo:/var/lib/dssone/patch-repo
+      # The patch control plane's content-addressed repo (see DLP_PATCH_REPO_DIR).
+      - patch-repo:/var/lib/dssone/patch-repo
     extra_hosts:
       - "host.docker.internal:host-gateway"
     depends_on:
@@ -281,5 +279,5 @@ volumes:
   caddy_config:
   # The local object store root (DLP_OBJECTSTORE_DIR).
   objects:
-  # Uncomment alongside the server's patch-repo mount to enable the Patcher:
-  # patch-repo:
+  # The patch control plane's repo (DLP_PATCH_REPO_DIR).
+  patch-repo:

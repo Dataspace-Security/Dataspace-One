@@ -130,3 +130,27 @@ func TestRescannerRecoversFromAPanic(t *testing.T) {
 		t.Fatal("the root was never rescanned after a panic")
 	}
 }
+
+// A watched root that itself sits under a noise directory (a Windows temp
+// folder, which is where t.TempDir lives on a runner) still has its files
+// reported: noise is judged below the root, not above it.
+func TestRescanJudgesNoiseBelowTheRootOnly(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "AppData", "Local", "Temp", "watched")
+	if err := os.MkdirAll(filepath.Join(root, "node_modules"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"a.docx", "node_modules/b.docx"} {
+		if err := os.WriteFile(filepath.Join(root, rel), []byte("x"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	rescanSince(context.Background(), root, time.Now().Add(-time.Minute), func(path string, _ int64) bool {
+		rel, _ := filepath.Rel(root, path)
+		got = append(got, filepath.ToSlash(rel))
+		return true
+	})
+	if len(got) != 1 || got[0] != "a.docx" {
+		t.Fatalf("rescan reported %v, want [a.docx]", got)
+	}
+}

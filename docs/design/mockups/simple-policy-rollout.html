@@ -1,0 +1,1391 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DSS ONE · v2 One way to ship every change (demo mockup)</title>
+<style>
+  /* Tokens copied from the console's dark theme (web/console/src/index.css). */
+  :root {
+    --canvas: #080d1a; --background: #0a1120; --card: #0e1628; --head: #0b1222; --muted: #13203a;
+    --fg: #f2f6fc; --fg2: #b4c2d8; --mfg: #8797b2;
+    --border: rgba(148,170,210,.18); --input: rgba(148,170,210,.3);
+    --primary: #22c3dc; --primary-hover: #4fd8ec; --link: #5fdcf0;
+    --accent: rgba(34,195,220,.08); --sidebar-accent: rgba(34,195,220,.24); --sidebar-ring: rgba(95,220,240,.45);
+    --ok-bg: rgba(107,232,200,.13); --ok-fg: #6be8c8; --ok-dot: #22c55e;
+    --warn-bg: rgba(245,185,74,.14); --warn-fg: #ffd27a; --warn-dot: #f59e0b;
+    --bad-bg: rgba(255,107,129,.15); --bad-fg: #ff9baa; --bad-dot: #ef4444;
+    --info-bg: rgba(34,195,220,.13); --info-fg: #5fdcf0;
+    --neu-bg: rgba(148,170,210,.12); --neu-fg: #b4c2d8; --neu-dot: #94a3b8;
+    --vio-bg: rgba(196,167,255,.14); --vio-fg: #c4a7ff;
+    --ch-ai: #c4a7ff; --ch-clip: #f5b94a; --ch-mail: #a9b4ff; --ch-usb: #6be8c8; --ch-up: #22c3dc;
+    --shadow: 0 1px 0 rgba(255,255,255,.03) inset, 0 2px 10px rgba(0,0,0,.25);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font: 14px/1.45 "Geist Variable", Geist, system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--canvas); color: var(--fg); }
+  a { color: var(--link); text-decoration: none; }
+  button { font: inherit; cursor: pointer; color: inherit; }
+  svg.i { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  /* ---- shell ---- */
+  .shell { display: grid; grid-template-columns: 236px minmax(0,1fr); height: 100vh; overflow: hidden; }
+  .side { display: flex; flex-direction: column; padding: 12px 10px; overflow: auto; }
+  .brand { display: flex; gap: 10px; align-items: center; padding: 4px 6px 12px; }
+  .logo { width: 30px; height: 30px; border-radius: 8px; background: linear-gradient(135deg,#4fd8ec,#0a7e93); display: grid; place-items: center; color: #04141a; }
+  .brand b { display: block; font-size: 14px; } .brand small { color: var(--mfg); font-size: 11px; }
+  .ws { display: flex; align-items: center; gap: 10px; border: 1px solid var(--border); background: var(--card); border-radius: 10px; padding: 8px 10px; margin-bottom: 4px; }
+  .ws .av { width: 26px; height: 26px; border-radius: 7px; background: #0f3f47; color: var(--link); display: grid; place-items: center; font-size: 11px; font-weight: 700; }
+  .ws b { font-size: 13px; display: block; } .ws small { color: var(--mfg); font-size: 11px; }
+  .glabel { display: flex; align-items: center; gap: 8px; padding: 14px 10px 6px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--mfg); }
+  .glabel::after { content: ""; flex: 1; height: 1px; background: var(--border); }
+  .nav { position: relative; display: flex; align-items: center; gap: 12px; width: 100%; min-height: 34px; padding: 0 10px; border: 0; border-radius: 10px; background: none; color: var(--fg2); font-weight: 500; text-align: left; }
+  .nav svg { color: var(--mfg); }
+  .nav:hover { background: var(--accent); color: var(--fg); }
+  .nav.on { padding-left: 14px; background: var(--sidebar-accent); color: #c8f4fb; font-weight: 650; box-shadow: inset 0 0 0 1.5px var(--sidebar-ring); }
+  .nav.on svg { color: var(--primary); }
+  .nav.on::before { content: ""; position: absolute; left: 4px; top: 9px; bottom: 9px; width: 3px; border-radius: 3px; background: var(--primary); box-shadow: 0 0 12px rgba(34,195,220,.6); }
+  .nav .cnt { margin-left: auto; font-size: 11px; font-weight: 600; padding: 0 7px; border-radius: 999px; background: var(--bad-bg); color: var(--bad-fg); }
+  .nav .cnt.w { background: var(--warn-bg); color: var(--warn-fg); }
+  .side .grow { flex: 1; }
+  .posture { border: 1px solid var(--border); background: var(--card); border-radius: 12px; padding: 10px 12px; margin: 12px 0 8px; font-size: 12px; color: var(--mfg); }
+  .posture b { color: var(--fg); font-size: 13px; }
+  .panel { margin: 8px 8px 8px 0; border: 1px solid var(--border); border-radius: 14px; background: var(--background); background-image: radial-gradient(900px 300px at 70% -80px, rgba(34,195,220,.07), transparent); box-shadow: var(--shadow); overflow: auto; position: relative; display: flex; flex-direction: column; }
+  .topbar { position: sticky; top: 0; z-index: 4; display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-bottom: 1px solid var(--border); background: rgba(10,17,32,.88); backdrop-filter: blur(6px); }
+  .iconbtn { width: 32px; height: 32px; border-radius: 8px; border: 1px solid var(--border); background: var(--card); display: grid; place-items: center; color: var(--fg2); position: relative; }
+  .iconbtn .dot { position: absolute; top: -5px; right: -6px; background: #ef4444; color: #fff; font-size: 10px; border-radius: 999px; padding: 0 5px; }
+  .crumbs { color: var(--mfg); font-size: 13px; display: flex; gap: 6px; align-items: center; }
+  .crumbs b { color: var(--fg); font-weight: 600; }
+  .search { margin-left: auto; display: flex; align-items: center; gap: 8px; width: 300px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--mfg); font-size: 13px; }
+  .search kbd { margin-left: auto; font: 11px inherit; border: 1px solid var(--border); border-radius: 5px; padding: 0 5px; }
+  .me { width: 32px; height: 32px; border-radius: 50%; background: #13203a; display: grid; place-items: center; font-size: 11px; font-weight: 700; color: var(--link); border: 1px solid var(--border); }
+  .content { padding: 18px 28px 40px; flex: 1; display: flex; flex-direction: column; }
+  .stabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 18px; }
+  .stab { background: none; border: 0; padding: 8px 10px; color: var(--fg2); font-weight: 500; border-radius: 8px 8px 0 0; position: relative; }
+  .stab.on { color: #9eeaf7; background: rgba(34,195,220,.14); font-weight: 600; }
+  .stab.on::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: -1px; height: 2px; background: var(--primary); }
+
+  /* ---- type ---- */
+  h1 { font-size: 24px; font-weight: 650; margin: 0 0 2px; letter-spacing: -.01em; }
+  h2 { font-size: 16px; font-weight: 600; margin: 0 0 10px; }
+  h3 { font-size: 13px; font-weight: 600; margin: 0 0 8px; color: var(--fg2); text-transform: uppercase; letter-spacing: .04em; }
+  .sub { color: var(--fg2); margin: 0 0 16px; }
+  .muted { color: var(--fg2); } .faint { color: var(--mfg); font-size: 12px; }
+  .row { display: flex; gap: 10px; align-items: center; } .between { justify-content: space-between; } .wrap { flex-wrap: wrap; }
+  .head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 14px; }
+
+  /* ---- components ---- */
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; box-shadow: var(--shadow); }
+  .band { display: grid; grid-template-columns: repeat(4,1fr); gap: 1px; background: var(--border); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; margin-bottom: 14px; }
+  .band > div { background: var(--card); display: flex; gap: 14px; align-items: center; padding: 14px 20px; }
+  .tile { width: 38px; height: 38px; border-radius: 10px; display: grid; place-items: center; }
+  .band .n { font-size: 20px; font-weight: 650; line-height: 1.1; } .band .l { color: var(--mfg); font-size: 12px; }
+  .t-info { background: var(--info-bg); color: var(--info-fg); } .t-ok { background: var(--ok-bg); color: var(--ok-fg); } .t-warn { background: var(--warn-bg); color: var(--warn-fg); } .t-bad { background: var(--bad-bg); color: var(--bad-fg); } .t-vio { background: var(--vio-bg); color: var(--vio-fg); }
+  .btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; padding: 7px 12px; border-radius: 8px; border: 1px solid rgba(95,220,240,.22); background: rgba(34,195,220,.1); color: #bff0f8; font-weight: 500; }
+  .btn:hover { border-color: rgba(95,220,240,.45); }
+  .btn.primary { background: linear-gradient(180deg,#4fd8ec,#22c3dc); color: #04141a; border-color: transparent; font-weight: 600; }
+  .btn.ghost { background: transparent; border-color: var(--border); color: var(--fg2); }
+  .btn.danger { background: var(--bad-bg); border-color: rgba(255,107,129,.45); color: var(--bad-fg); }
+  .btn.sm { padding: 4px 9px; font-size: 12px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 1px 9px; border-radius: 999px; font-size: 12px; font-weight: 500; white-space: nowrap; }
+  .chip.dot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .c-ok { background: var(--ok-bg); color: var(--ok-fg); } .c-warn { background: var(--warn-bg); color: var(--warn-fg); } .c-bad { background: var(--bad-bg); color: var(--bad-fg); } .c-info { background: var(--info-bg); color: var(--info-fg); } .c-neu { background: var(--neu-bg); color: var(--neu-fg); } .c-vio { background: var(--vio-bg); color: var(--vio-fg); }
+  .tbl { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--card); }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 12px; font-weight: 500; color: var(--mfg); padding: 9px 12px; background: var(--head); border-bottom: 1px solid var(--border); }
+  td { padding: 11px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  tbody tr:last-child td { border-bottom: 0; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: rgba(34,195,220,.035); }
+  tr.sel td { background: rgba(34,195,220,.06); }
+  .banner { border-radius: 12px; padding: 11px 14px; margin-bottom: 14px; display: flex; gap: 12px; align-items: center; }
+  .banner.warn { background: var(--warn-bg); border: 1px solid rgba(245,185,74,.35); color: #ffe3a8; }
+  .banner.info { background: var(--info-bg); border: 1px solid rgba(34,195,220,.3); }
+  .filters { display: flex; gap: 8px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+  .fbox { padding: 6px 10px; border: 1px solid var(--border); background: var(--card); border-radius: 8px; color: var(--mfg); min-width: 220px; }
+  .seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+  .seg button { border: 0; background: var(--card); color: var(--fg2); padding: 5px 11px; font-size: 13px; border-right: 1px solid var(--border); }
+  .seg button:last-child { border-right: 0; }
+  .seg button.on { background: rgba(34,195,220,.14); color: #9eeaf7; font-weight: 600; }
+  .owner { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--muted); font-size: 10px; font-weight: 600; color: var(--fg2); }
+  .type { font-size: 10.5px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; padding: 2px 7px; border-radius: 5px; }
+  .ty-Policy { background: var(--info-bg); color: var(--info-fg); } .ty-Patch { background: var(--vio-bg); color: var(--vio-fg); } .ty-Agent { background: var(--neu-bg); color: var(--neu-fg); }
+  .scope { font-size: 12px; color: var(--fg2); border: 1px solid var(--border); border-radius: 6px; padding: 0 7px; }
+  .note { font-size: 12px; color: var(--mfg); margin-top: 10px; }
+  .grid2 { display: grid; grid-template-columns: minmax(0,1fr) 340px; gap: 16px; align-items: start; }
+  .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; }
+  .split { display: grid; grid-template-columns: minmax(0,1.6fr) minmax(0,1fr); gap: 16px; align-items: start; }
+  .hidden { display: none !important; }
+  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; } .kv > div:nth-child(odd) { color: var(--mfg); }
+
+  /* rings */
+  .rings { display: flex; gap: 3px; margin-top: 5px; }
+  .rings span { height: 6px; flex: 1; border-radius: 3px; background: var(--muted); }
+  .rings span.done { background: var(--ok-dot); } .rings span.now { background: var(--primary); } .rings span.pause { background: var(--warn-dot); }
+  .rnames { display: flex; gap: 3px; } .rnames span { flex: 1; font-size: 10.5px; color: var(--mfg); }
+  .lanes { display: grid; grid-template-columns: repeat(5,1fr); gap: 8px; }
+  .lane { border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: var(--head); position: relative; }
+  .lane .ln { font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+  .lane .cnt { font-size: 20px; font-weight: 650; margin-top: 6px; } .lane .cnt small { font-size: 12px; color: var(--mfg); font-weight: 400; }
+  .lane .fill { height: 6px; border-radius: 3px; background: var(--muted); margin: 6px 0 8px; overflow: hidden; } .lane .fill i { display: block; height: 100%; }
+  .lane.done { border-color: rgba(34,197,94,.35); } .lane.done .fill i { background: var(--ok-dot); }
+  .lane.now { border-color: rgba(34,195,220,.55); box-shadow: 0 0 0 1px rgba(34,195,220,.25) inset; } .lane.now .fill i { background: var(--primary); }
+  .lane.pause { border-color: rgba(245,158,11,.6); background: rgba(245,185,74,.06); } .lane.pause .fill i { background: var(--warn-dot); }
+  .lane .arrow { position: absolute; right: -8px; top: 50%; width: 8px; height: 1px; background: var(--border); }
+  /* state track */
+  .track { display: flex; align-items: center; gap: 0; }
+  .track .st { width: 12px; height: 12px; border-radius: 50%; border: 2px solid var(--input); background: var(--background); flex: none; }
+  .track .st.on { background: var(--primary); border-color: var(--primary); }
+  .track .st.going { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(34,195,220,.18); }
+  .track .st.going.pause { border-color: var(--warn-dot); box-shadow: 0 0 0 3px rgba(245,158,11,.2); }
+  .track .ln { height: 2px; width: 22px; background: var(--input); } .track .ln.on { background: var(--primary); }
+  .track.big .st { width: 18px; height: 18px; } .track.big .ln { flex: 1; width: auto; height: 3px; }
+  .tlabels { display: grid; margin-top: 6px; font-size: 12px; color: var(--mfg); }
+  .tlabels .cur { color: var(--fg); font-weight: 600; }
+  /* misc */
+  .needs { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
+  .need { border: 1px solid var(--border); border-left: 3px solid var(--warn-dot); border-radius: 12px; padding: 14px; background: var(--card); display: flex; flex-direction: column; gap: 6px; }
+  .need.bad { border-left-color: var(--bad-dot); } .need.info { border-left-color: var(--primary); }
+  .need .k { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--mfg); }
+  .need .act { margin-top: auto; padding-top: 6px; display: flex; gap: 8px; }
+  .hero { display: flex; gap: 16px; align-items: center; padding: 18px 20px; border-radius: 14px; border: 1px solid var(--border); background: linear-gradient(120deg, rgba(245,185,74,.10), rgba(34,195,220,.06)); margin-bottom: 16px; }
+  .hero.ok { background: linear-gradient(120deg, rgba(107,232,200,.10), rgba(34,195,220,.06)); }
+  .hero .big { font-size: 22px; font-weight: 650; }
+  .sentence { font-size: 15px; background: var(--head); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .sentence b { color: var(--link); font-weight: 600; }
+  .hbar { display: grid; grid-template-columns: 110px 1fr 40px; gap: 8px; align-items: center; margin: 6px 0; font-size: 13px; }
+  .hbar .b { height: 8px; border-radius: 4px; background: var(--muted); overflow: hidden; } .hbar .b i { display: block; height: 100%; }
+  .ptabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin: 16px 0 14px; }
+  .ptab { background: none; border: 0; padding: 8px 12px; color: var(--fg2); border-bottom: 2px solid transparent; }
+  .ptab.on { color: var(--fg); border-color: var(--primary); font-weight: 600; }
+  .pending { position: sticky; bottom: 0; z-index: 3; margin: auto -28px -40px; padding: 12px 28px; background: rgba(12,26,43,.96); border-top: 1px solid rgba(34,195,220,.45); display: flex; align-items: center; gap: 14px; }
+  .pending .count { background: var(--primary); color: #04141a; border-radius: 999px; padding: 0 9px; font-weight: 700; }
+  /* editor */
+  .q { border-top: 1px solid var(--border); padding: 16px 0; } .q:first-child { border-top: 0; padding-top: 2px; }
+  .qn { color: var(--link); font-size: 11px; font-weight: 700; letter-spacing: .06em; margin-bottom: 4px; }
+  .q h4 { margin: 0 0 6px; font-size: 15px; font-weight: 600; }
+  .pick { display: inline-flex; padding: 5px 11px; border-radius: 8px; border: 1px solid var(--border); margin: 4px 6px 0 0; background: var(--head); color: var(--fg2); }
+  .pick.on { border-color: var(--primary); color: #c8f4fb; background: rgba(34,195,220,.12); }
+  .outcomes { display: grid; grid-template-columns: repeat(4,1fr); gap: 8px; margin-top: 8px; }
+  .oc { border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: var(--head); text-align: left; }
+  .oc.on { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset; }
+  .oc small { display: block; color: var(--mfg); margin-top: 3px; }
+  details { border: 1px solid var(--border); border-radius: 8px; padding: 9px 12px; margin-top: 10px; background: var(--head); } summary { cursor: pointer; color: var(--fg2); }
+  input.txt, select.txt { width: 100%; background: var(--head); border: 1px solid var(--input); color: var(--fg); border-radius: 8px; padding: 8px 10px; font: inherit; }
+  /* modal */
+  .modal-bg { position: fixed; inset: 0; background: rgba(2,6,23,.6); display: none; align-items: center; justify-content: center; z-index: 10; }
+  .modal-bg.on { display: flex; }
+  .modal { width: 700px; max-height: 88vh; overflow: auto; background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  .steps { display: flex; gap: 8px; margin: 6px 0 12px; font-size: 12px; color: var(--mfg); }
+  .steps span.on { color: var(--link); font-weight: 600; }
+  .preset, .opt { display: block; width: 100%; text-align: left; border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-top: 8px; background: var(--head); }
+  .preset.on, .opt.on { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset; }
+  .preset small, .opt small { color: var(--mfg); }
+  .toast { position: fixed; right: 24px; top: 18px; background: #0d2a2a; border: 1px solid rgba(107,232,200,.5); color: var(--ok-fg); padding: 10px 14px; border-radius: 10px; display: none; z-index: 20; max-width: 420px; }
+  /* ---- v2.1 additions ---- */
+  .newtag, .chgtag { display: inline-block; font-size: 10px; font-weight: 700; letter-spacing: .05em; border-radius: 5px; padding: 0 5px; vertical-align: 2px; }
+  .newtag { background: var(--info-bg); color: var(--info-fg); border: 1px solid rgba(34,195,220,.45); }
+  .chgtag { background: var(--vio-bg); color: var(--vio-fg); border: 1px solid rgba(196,167,255,.45); }
+  .legend-bar { font-size: 12px; color: var(--mfg); margin-bottom: 10px; display: flex; gap: 8px; align-items: center; }
+  .ovhero { display: flex; gap: 20px; align-items: flex-start; padding: 20px; background: linear-gradient(120deg, rgba(34,195,220,.08), rgba(14,22,40,1) 60%); }
+  .score { position: relative; width: 108px; height: 108px; border: 0; background: none; padding: 0; flex: none; }
+  .score svg { width: 108px; height: 108px; } .score span { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+  .score b { font-size: 28px; } .score small { font-size: 10px; color: var(--mfg); }
+  .hello { font-size: 26px; margin: 8px 0 4px; } .hello em { font-style: normal; color: var(--link); }
+  .menu-wrap { position: relative; display: inline-block; }
+  .menu { position: absolute; top: calc(100% + 4px); right: 0; min-width: 220px; z-index: 8; background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 6px; box-shadow: 0 10px 30px rgba(0,0,0,.45); }
+  .menu button, .menu label { display: block; width: 100%; text-align: left; background: none; border: 0; padding: 7px 9px; border-radius: 7px; color: var(--fg2); font-size: 13px; }
+  .menu button:hover { background: var(--accent); color: var(--fg); }
+  .menu .mlabel { font-size: 11px; color: var(--mfg); text-transform: uppercase; letter-spacing: .05em; padding: 8px 9px 4px; }
+  .danger-t { color: var(--bad-fg) !important; }
+  .grid4s { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 10px; }
+  .part { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: var(--head); color: var(--fg); }
+  .part .b { height: 6px; border-radius: 3px; background: var(--muted); overflow: hidden; } .part .b i { display: block; height: 100%; background: var(--primary); }
+  .part small { color: var(--mfg); }
+  .kpis > a { background: var(--card); display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; padding: 14px 18px; color: var(--fg); }
+  .kpis .n { font-size: 20px; font-weight: 650; } .spark { width: 80px; height: 28px; flex: none; }
+  .tiles { display: grid; grid-template-columns: 2fr repeat(5, 1fr); gap: 10px; }
+  .tilecard { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; background: var(--card); color: var(--fg); min-height: 64px; }
+  .lchip { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; border: 1px solid var(--border); border-radius: 999px; background: var(--head); padding: 2px 9px; color: var(--fg2); }
+  .lchip i { width: 8px; height: 8px; border-radius: 2px; } .lchip.off { opacity: .4; text-decoration: line-through; }
+  .riskbar { display: flex; height: 8px; border-radius: 4px; overflow: hidden; gap: 2px; margin: 8px 0; } .riskbar i { display: block; }
+  .mini-list { display: flex; flex-direction: column; gap: 6px; font-size: 13px; } .mini-list a { color: var(--fg); }
+  .nrow { display: flex; gap: 10px; align-items: flex-start; padding: 10px 0; border-top: 1px solid var(--border); }
+  .nrow:first-child { border-top: 0; } .nrow a { white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; margin-top: 6px; flex: none; }
+  .d-bad { background: var(--bad-dot); } .d-warn { background: var(--warn-dot); } .d-info { background: var(--primary); } .d-neu { background: var(--neu-dot); }
+  .prow { display: flex; gap: 10px; align-items: center; padding: 9px 0; border-top: 1px solid var(--border); color: var(--fg); }
+  .osrow { display: grid; grid-template-columns: 70px 1fr 40px; gap: 8px; align-items: center; font-size: 13px; }
+  .sq { display: inline-block; width: 8px; height: 8px; border-radius: 2px; }
+  .checks { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; font-size: 13px; } .checks .done { color: var(--mfg); text-decoration: line-through; }
+  .facet { border: 1px dashed var(--input); background: none; border-radius: 8px; padding: 5px 10px; color: var(--fg2); font-size: 13px; }
+  .facet.on { border-style: solid; border-color: var(--primary); color: #9eeaf7; }
+  .bulk { display: flex; gap: 8px; align-items: center; padding: 8px 12px; margin-bottom: 8px; border: 1px solid rgba(34,195,220,.4); border-radius: 10px; background: rgba(34,195,220,.08); }
+  .tfoot { display: flex; gap: 8px; align-items: center; padding: 9px 12px; border-top: 1px solid var(--border); background: var(--head); font-size: 12px; color: var(--mfg); }
+  .chi { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 4px; margin-right: 3px; border-radius: 6px; background: var(--muted); font-size: 11px; color: var(--fg2); }
+  .dtag { display: inline-block; font-size: 11px; border: 1px solid var(--border); border-radius: 6px; padding: 0 6px; margin: 0 4px 3px 0; color: var(--fg2); white-space: nowrap; }
+  .switch { display: inline-block; width: 34px; height: 20px; border-radius: 999px; background: var(--muted); position: relative; cursor: pointer; border: 1px solid var(--input); }
+  .switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--fg2); transition: left .15s; }
+  .switch.on { background: rgba(34,195,220,.5); border-color: var(--primary); } .switch.on::after { left: 16px; background: #fff; }
+  .ringstrip { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 12px; }
+  .ringstrip > div { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--border); border-radius: 10px; padding: 10px; background: var(--head); }
+  .ringstrip .chip { align-self: flex-start; }
+  .packs { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+  .tplgrid { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; }
+  .stepper { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-bottom: 14px; }
+  .stepper button { text-align: left; border: 1px solid var(--border); background: var(--card); border-radius: 10px; padding: 8px 10px; color: var(--fg2); }
+  .stepper button span { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--muted); font-size: 11px; margin-right: 6px; }
+  .stepper button small { display: block; color: var(--mfg); font-size: 11px; margin-top: 2px; }
+  .stepper button.on { border-color: var(--primary); color: var(--fg); box-shadow: 0 0 0 1px var(--primary) inset; } .stepper button.on span { background: var(--primary); color: #04141a; }
+  .stepper button.done span { background: var(--ok-bg); color: var(--ok-fg); }
+  .fld { margin-top: 12px; } .fld > label { display: block; font-size: 12px; color: var(--mfg); margin-bottom: 4px; }
+  .edfoot { position: sticky; bottom: 0; display: flex; gap: 8px; align-items: center; margin: 16px -28px -40px; padding: 12px 28px; background: rgba(12,26,43,.96); border-top: 1px solid var(--border); z-index: 3; }
+  .code { background: var(--head); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 12px; overflow: auto; color: var(--fg2); white-space: pre-wrap; }
+  .decide { border-left: 3px solid var(--warn-dot); margin-bottom: 12px; padding: 12px 14px; }
+  .incsum { display: flex; gap: 18px; align-items: flex-start; }
+  .riskring { width: 74px; height: 74px; border-radius: 50%; border: 6px solid #ef4444; display: grid; place-content: center; text-align: center; flex: none; }
+  .riskring b { font-size: 22px; } .riskring small { font-size: 10px; color: var(--mfg); }
+  .fact { display: flex; flex-direction: column; gap: 3px; padding: 12px 14px; }
+  .tl > div { border-left: 2px solid var(--border); padding: 4px 0 12px 14px; position: relative; } .tl > div::before { content: ""; position: absolute; left: -6px; top: 8px; width: 10px; height: 10px; border-radius: 50%; background: var(--primary); }
+  .tl { margin-top: 12px; }
+  .ownerbar { display: flex; gap: 8px; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+  .steps-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; align-items: flex-start; }
+  .strong { color: var(--link); }
+  .hbar { color: var(--fg); }
+  @media (max-width: 1150px) { .tiles { grid-template-columns: repeat(3,1fr); } .grid4s, .tplgrid, .stepper, .ringstrip { grid-template-columns: repeat(2,1fr); } .checks { grid-template-columns: 1fr; } }
+  @media (max-width: 1150px) { .grid2, .split { grid-template-columns: 1fr; } .band { grid-template-columns: repeat(2,1fr); } .needs, .grid3 { grid-template-columns: 1fr; } .lanes { grid-template-columns: repeat(5,minmax(90px,1fr)); overflow-x: auto; } .search { width: 180px; } }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/></symbol>
+  <symbol id="i-pulse" viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/></symbol>
+  <symbol id="i-rocket" viewBox="0 0 24 24"><path d="M5 15c-1 1-2 4-2 6 2 0 5-1 6-2"/><path d="M9 15l-3-3c2-5 6-9 14-9 0 8-4 12-9 14z"/><circle cx="15" cy="9" r="1.5"/></symbol>
+  <symbol id="i-usb" viewBox="0 0 24 24"><path d="M12 2v14"/><circle cx="12" cy="19" r="2.5"/><path d="M8 8l4-4 4 4"/><path d="M7 11v2l5 3 5-3v-2"/></symbol>
+  <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="11" rx="1.5"/><path d="M2 19h20"/></symbol>
+  <symbol id="i-pkg" viewBox="0 0 24 24"><path d="M3 7l9-4 9 4v10l-9 4-9-4z"/><path d="M3 7l9 4 9-4M12 11v10"/></symbol>
+  <symbol id="i-remote" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></symbol>
+  <symbol id="i-scale" viewBox="0 0 24 24"><path d="M12 3v18M5 21h14M6 7h12"/><path d="M6 7l-3 7h6zM18 7l-3 7h6z"/></symbol>
+  <symbol id="i-log" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M9 11h7M9 15h7"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 0 0 5 12a7 7 0 0 0 .1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></symbol>
+  <symbol id="i-side" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.01"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M10 9v6M14 9v6"/></symbol>
+  <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1 3h6l1-3h5"/></symbol>
+  <symbol id="i-ok" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></symbol>
+  <symbol id="i-ring" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/></symbol>
+</svg>
+<div class="shell">
+  <aside class="side">
+    <div class="brand"><div class="logo"><svg class="i" style="width:16px;height:16px"><use href="#i-shield"/></svg></div><div><b>DSS ONE</b><small>Data security</small></div></div>
+    <div class="ws"><div class="av">AB</div><div><b>Acme Bank</b><small>Enterprise · India · 1,040 devices</small></div></div>
+    <button class="nav" data-go="home"><svg class="i"><use href="#i-grid"/></svg>Overview</button>
+    <button class="nav" data-go="releases"><svg class="i"><use href="#i-rocket"/></svg>Releases<span class="cnt w" id="nav-rel">1</span></button>
+    <div class="glabel">Investigate</div>
+    <button class="nav" data-go="incidents"><svg class="i"><use href="#i-shield"/></svg>Incidents<span class="cnt">3</span></button>
+    <button class="nav" data-go="events"><svg class="i"><use href="#i-pulse"/></svg>Events</button>
+    <button class="nav" data-go="requests"><svg class="i"><use href="#i-user"/></svg>Requests<span class="cnt w" id="nav-req">5</span></button>
+    <div class="glabel">Protect</div>
+    <button class="nav" data-go="policies"><svg class="i"><use href="#i-check"/></svg>Policies</button>
+    <button class="nav" data-stub="Device control"><svg class="i"><use href="#i-usb"/></svg>Device control</button>
+    <button class="nav" data-stub="Data types"><svg class="i"><use href="#i-db"/></svg>Data types</button>
+    <div class="glabel">Fleet</div>
+    <button class="nav" data-go="devices"><svg class="i"><use href="#i-laptop"/></svg>Devices</button>
+    <button class="nav" data-go="patch"><svg class="i"><use href="#i-pkg"/></svg>Patches</button>
+    <button class="nav" data-stub="Remote sessions"><svg class="i"><use href="#i-remote"/></svg>Remote sessions</button>
+    <div class="glabel">Govern</div>
+    <button class="nav" data-stub="Compliance"><svg class="i"><use href="#i-scale"/></svg>Compliance</button>
+    <button class="nav" data-stub="Audit log"><svg class="i"><use href="#i-log"/></svg>Audit log</button>
+    <div class="grow"></div>
+    <div class="posture">v2 demo mockup · sample data, no server.</div>
+    <button class="nav" data-go="settings"><svg class="i"><use href="#i-gear"/></svg>Settings</button>
+  </aside>
+
+  <div class="panel" id="panel">
+    <div class="topbar">
+      <div class="iconbtn"><svg class="i"><use href="#i-side"/></svg></div>
+      <div class="crumbs" id="crumbs"></div>
+      <div class="search"><svg class="i" style="width:15px;height:15px"><use href="#i-search"/></svg>Search or jump to…<kbd>Ctrl K</kbd></div>
+      <div class="iconbtn"><svg class="i"><use href="#i-bell"/></svg><span class="dot">14</span></div>
+      <div class="me">AA</div>
+    </div>
+    <div class="content">
+      <div class="stabs" id="stabs"></div>
+
+  <!-- ================= OVERVIEW (HOME) ================= -->
+  <section id="v-home">
+    <div class="legend-bar"><span class="newtag">NEW</span> added by this proposal <span class="chgtag">CHANGED</span> moved or renamed · everything else is today's Overview, kept as it is</div>
+    <div class="card ovhero">
+      <button class="score" id="score-btn" title="How this score is made">
+        <svg viewBox="0 0 90 90"><circle cx="45" cy="45" r="38" fill="none" stroke="var(--muted)" stroke-width="8"/><circle cx="45" cy="45" r="38" fill="none" stroke="var(--primary)" stroke-width="8" stroke-linecap="round" stroke-dasharray="172 239" transform="rotate(-90 45 45)"/></svg>
+        <span><b>72</b><small>posture score</small></span>
+      </button>
+      <div style="flex:1;min-width:0">
+        <span class="chip c-ok">Up 4 points this week</span>
+        <h1 class="hello">Good afternoon, Priya. Your data is <em>mostly protected</em>.</h1>
+        <p class="muted" id="ov-lede"></p>
+        <p class="faint" style="margin:4px 0 12px">1,040 devices enrolled · policy bundle v8 · Updated 12 s ago · polls every 30 s</p>
+        <div class="row wrap"><button class="btn primary" data-go="policies">Review policies</button><button class="btn" data-go="incidents">Triage 2 overdue incidents</button><button class="btn danger" id="ov-estop">Emergency stop</button></div>
+      </div>
+      <div class="menu-wrap"><button class="iconbtn" data-menu="ov-menu">⋯</button>
+        <div class="menu hidden" id="ov-menu"><button>Refresh <span class="faint">Updated 12 s ago</span></button><div class="mlabel">Emergency stop</div><button>Engage emergency stop…</button></div></div>
+    </div>
+    <div class="card hidden" id="score-pop" style="margin-top:8px">
+      <div class="row between"><h2 style="margin:0">How this score is made</h2><button class="btn sm ghost" data-close="score-pop">Close</button></div>
+      <p class="muted">Four parts, 25 points each. Now 72 of 100.</p>
+      <div class="grid4s">
+        <a href="#" data-go="devices" class="part"><b>Devices protected</b><span>24 / 25</span><div class="b"><i style="width:97%"></i></div><small>1,012 of 1,040 enforcing</small></a>
+        <a href="#" data-go="policies" class="part"><b>Policies enforcing</b><span>11 / 25</span><div class="b"><i style="width:44%"></i></div><small>1 of 7 at its goal on every device</small></a>
+        <a href="#" data-go="incidents" class="part"><b>Incidents within SLA</b><span>20 / 25</span><div class="b"><i style="width:80%"></i></div><small>2 overdue of 10 this week</small></a>
+        <a href="#" data-go="patch" class="part"><b>Patch compliance</b><span>17 / 25</span><div class="b"><i style="width:68%"></i></div><small>708 of 1,040 fully patched</small></a>
+      </div>
+    </div>
+
+    <div class="band kpis" style="margin-top:14px">
+      <a href="#" data-go="events"><div><div class="l">Sensitive events</div><div class="n">1,312</div><div class="faint"><span class="chip c-warn">+9%</span> vs previous 7 days</div></div><svg class="spark" viewBox="0 0 80 28"><polyline points="0,20 13,18 26,22 40,12 53,14 66,8 80,11" fill="none" stroke="#22c3dc" stroke-width="2"/></svg></a>
+      <a href="#" data-go="devices"><div><div class="l">Devices protected</div><div class="n">1,012 / 1,040</div><div class="faint">1,021 reporting today · 19 silent</div></div><svg class="spark" viewBox="0 0 80 28"><polyline points="0,14 13,13 26,12 40,10 53,9 66,8 80,7" fill="none" stroke="#6be8c8" stroke-width="2"/></svg></a>
+      <a href="#" data-go="incidents"><div><div class="l">Mean time to resolve</div><div class="n">5.2 h</div><div class="faint"><span class="chip c-ok">−1.1 h</span> 31 resolved in 7 days</div></div><svg class="spark" viewBox="0 0 80 28"><polyline points="0,8 13,10 26,9 40,14 53,15 66,18 80,19" fill="none" stroke="#a9b4ff" stroke-width="2"/></svg></a>
+      <a href="#" data-go="requests"><div><div class="l">Exception requests</div><div class="n">3 pending</div><div class="faint">14 decided this week</div></div><svg class="spark" viewBox="0 0 80 28"><polyline points="0,18 13,16 26,20 40,15 53,17 66,12 80,14" fill="none" stroke="#f5b94a" stroke-width="2"/></svg></a>
+    </div>
+
+    <div class="tiles">
+      <div class="tilecard"><div class="row between"><b>Audit chain</b><a href="#">Open audit log</a></div><div class="faint"><span style="color:var(--ok-fg)">●</span> Hash chain verified at 14:05 IST.</div></div>
+      <a class="tilecard" href="#" data-go="devices"><span class="faint">Datasets missing at publish</span><b>0</b></a>
+      <a class="tilecard" href="#" data-go="devices"><span class="faint">Shim timeouts</span><b>3</b></a>
+      <a class="tilecard" href="#" data-go="devices"><span class="faint">Engine overloads</span><b>0</b></a>
+      <a class="tilecard" href="#" data-go="events"><span class="faint">Events waiting on devices</span><b>12 on 4</b></a>
+      <a class="tilecard" href="#" data-go="events"><span class="faint">Ingest this hour</span><b style="color:var(--ok-fg)">Under cap</b></a>
+    </div>
+
+    <div class="split" style="margin-top:16px">
+      <div class="card">
+        <div class="row between wrap"><div><h2 style="margin:0">Sensitive activity</h2><div class="faint" id="act-sum"></div></div>
+          <div class="row"><div class="seg" id="chart-type"><button class="on" data-ct="stack" title="Stacked bars">▥</button><button data-ct="group" title="Grouped bars">▤</button><button data-ct="area" title="Stacked area">◭</button><button data-ct="line" title="Lines">∿</button></div>
+          <div class="seg" id="range"><button data-rg="24h">24 h</button><button class="on" data-rg="7d">7 days</button><button data-rg="30d">30 days</button></div></div></div>
+        <div id="act-chart"></div>
+        <div class="row wrap" id="act-legend" style="gap:6px"></div>
+        <div style="text-align:right;margin-top:6px"><a href="#" data-go="events">View report →</a></div>
+      </div>
+      <div class="card">
+        <div class="row between"><h2 style="margin:0">Open incidents</h2><a href="#" data-go="incidents">View queue</a></div>
+        <div class="row" style="align-items:baseline;margin-top:8px"><span style="font-size:34px;font-weight:650">10</span><span class="chip c-bad">2 overdue</span></div>
+        <div class="faint">3 untriaged · 12 opened 7 days · 4 investigating or waiting</div>
+        <div class="riskbar"><i style="flex:1;background:#ef4444"></i><i style="flex:3;background:#fb923c"></i><i style="flex:4;background:#f5b94a"></i><i style="flex:2;background:#64748b"></i></div>
+        <div class="kv" style="grid-template-columns:1fr auto;font-size:13px"><div>Critical</div><div>1</div><div>High</div><div>3</div><div>Medium</div><div>4</div><div>Low</div><div>2</div></div>
+        <div class="kv" style="grid-template-columns:1fr auto;font-size:13px;margin-top:8px;border-top:1px solid var(--border);padding-top:8px"><div>Unassigned</div><div>5</div><div>Assigned to you</div><div>2</div><div>Oldest open</div><div>3 d</div></div>
+        <h3 style="margin-top:12px">Newest</h3>
+        <div class="mini-list"><a href="#" data-go="incident">Pasted 5 Aadhaar numbers into ChatGPT <span class="chip c-bad">Overdue</span></a><a href="#" data-go="incidents">Copied a customer statement to USB <span class="chip c-info">Investigating</span></a><a href="#" data-go="incidents">Uploaded a private key to github.com <span class="chip c-neu">New</span></a></div>
+      </div>
+    </div>
+
+    <div class="split" style="margin-top:16px">
+      <div class="card" id="needs-you">
+        <div class="row between"><h2 style="margin:0">Needs your attention</h2><span class="faint" id="needs-count"></span></div>
+        <div id="needs-rows"></div>
+      </div>
+      <div class="card">
+        <div class="row between"><h2 style="margin:0">People with the most risk</h2><div class="row"><span class="faint" title="Score = incidents × severity + repeat factor">pseudonyms on</span><a href="#">Adaptive watchlist</a></div></div>
+        <div id="people"></div>
+      </div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <div class="row between"><h2 style="margin:0">Releases moving now <span class="newtag">NEW</span></h2><a href="#" data-go="releases">All releases →</a></div>
+      <p class="faint" style="margin:2px 0 0">Policy, patch and agent releases in the rings. Replaces the old "bundle vX is at the ring" line with every type in one place.</p>
+      <div id="moving"></div>
+    </div>
+
+    <div class="grid3" style="margin-top:16px">
+      <div class="card"><h2>Where data tried to go</h2><div id="dests"></div></div>
+      <div class="card"><div class="row between"><h2 style="margin:0">Patch posture</h2><a href="#" data-go="patch">Patches</a></div>
+        <div class="row" style="margin-top:10px;gap:16px"><svg viewBox="0 0 80 80" style="width:84px"><circle cx="40" cy="40" r="30" fill="none" stroke="var(--muted)" stroke-width="10"/><circle cx="40" cy="40" r="30" fill="none" stroke="#6be8c8" stroke-width="10" stroke-dasharray="128 188" transform="rotate(-90 40 40)"/><text x="40" y="45" text-anchor="middle" font-size="15" fill="#f2f6fc" font-weight="600">68%</text></svg>
+          <div><b>708 of 1,040 fully patched</b><div class="faint">332 missing, 871 known to be exploited</div></div></div>
+        <div class="mini-list" style="margin-top:10px"><span>Windows 11 2026-12 CU <span class="chip c-bad">Critical</span> <span class="faint">KB50489 · 871 devices</span></span><span>Chrome 131 <span class="chip c-warn">High</span> <span class="faint">402 devices</span></span></div></div>
+      <div class="card"><h2>What each OS can block</h2>
+        <div class="osrow"><span>Windows</span><div class="riskbar"><i style="flex:96;background:#6be8c8"></i><i style="flex:4;background:#64748b"></i></div><span class="faint">812</span></div>
+        <div class="osrow"><span>macOS</span><div class="riskbar"><i style="flex:88;background:#6be8c8"></i><i style="flex:12;background:#64748b"></i></div><span class="faint">166</span></div>
+        <div class="osrow"><span>Linux</span><div class="riskbar"><i style="flex:60;background:#6be8c8"></i><i style="flex:40;background:#64748b"></i></div><span class="faint">62</span></div>
+        <div class="row faint" style="gap:12px;margin-top:8px"><span><i class="sq" style="background:#6be8c8"></i> Can block</span><span><i class="sq" style="background:#64748b"></i> Records only · needs signed driver</span></div></div>
+    </div>
+
+    <div class="card" style="margin-top:16px">
+      <div class="row between"><h2 style="margin:0">Get started</h2><a href="#">Open the guided set-up</a></div>
+      <div class="faint">5 of 6 done · about 3 minutes left</div><div class="riskbar" style="margin:8px 0"><i style="flex:5;background:var(--primary)"></i><i style="flex:1;background:var(--muted)"></i></div>
+      <div class="checks"><span class="done">✓ Verify your email domain</span><span class="done">✓ Invite your team</span><span class="done">✓ Add your first device</span><span class="done">✓ Turn on a starter policy</span><span><button class="btn sm">Connect</button> Connect your SIEM <span class="faint">(optional)</span></span><span class="done">✓ Choose who gets alerts</span></div>
+    </div>
+  </section>
+
+  <!-- ================= POLICIES ================= -->
+  <section id="v-policies" class="hidden">
+    <div class="head">
+      <div><h1>Policies</h1><p class="sub">What DSS ONE looks for, where it goes, and what happens. 28 devices observe only, the rest enforce. <a href="#">Destinations</a> · <a href="#" data-go="releases">Releases</a></p></div>
+      <div class="row"><div class="menu-wrap"><button class="btn ghost" data-menu="pol-menu">⋯</button>
+        <div class="menu hidden" id="pol-menu" style="right:0"><button id="m-export">Export policies</button><button id="m-import">Import…</button><button id="m-channels">Channels view</button><button id="m-preview">Preview effect</button><button data-go="releases">Published versions <span class="chgtag">CHANGED</span></button><button data-go="ctx">Policy context settings</button></div></div>
+        <button class="btn ghost" data-go="templates">Templates</button><button class="btn primary" data-go="editor">+ New policy</button></div>
+    </div>
+    <div class="band" id="pol-band"></div>
+    <div class="banner warn" id="pol-banner"></div>
+    <div class="card hidden" id="impact" style="margin-bottom:14px"><div class="row between"><h2 style="margin:0">If every enabled policy were in force</h2><button class="btn sm ghost" data-close="impact">Close</button></div>
+      <div class="grid4s" style="margin-top:8px"><div class="part"><span class="faint">Would act on</span><b>1,180 events</b></div><div class="part"><span class="faint">Newly blocked</span><b>214</b></div><div class="part"><span class="faint">People affected</span><b>97</b></div><div class="part"><span class="faint">Based on</span><b>last 7 days</b></div></div></div>
+    <div class="card" id="pol-release" style="margin-bottom:14px"></div>
+
+    <div id="pol-list">
+      <div class="filters"><div class="fbox">Filter by name or description…</div>
+        <button class="facet">Goal <span class="faint">Any</span></button><button class="facet">Channel</button><button class="facet">Data type</button><button class="facet">Status <span class="faint">On/Off</span></button>
+        <div class="seg" id="pol-filter"></div><button class="btn sm ghost">Reset</button><span style="flex:1"></span>
+        <div class="menu-wrap"><button class="btn sm ghost" data-menu="view-menu">View</button><div class="menu hidden" id="view-menu" style="right:0"><div class="mlabel">Columns</div><label><input type="checkbox" checked disabled> Policy</label><label><input type="checkbox" checked> Channels</label><label><input type="checkbox" checked> Data types</label><label><input type="checkbox" checked> Goal</label><label><input type="checkbox" checked> Applies to</label><label><input type="checkbox" checked> State</label><label><input type="checkbox" checked> Latest change</label><label><input type="checkbox" checked> Matches 7 d</label><label><input type="checkbox" checked> Last changed</label><label><input type="checkbox"> Severity</label><label><input type="checkbox"> Order</label><label><input type="checkbox" checked> On</label></div></div></div>
+      <div class="bulk hidden" id="bulk"><span id="bulk-n"></span><button class="btn sm">Turn on</button><button class="btn sm ghost">Turn off</button><button class="btn sm ghost" id="bulk-clear">Clear</button></div>
+      <div class="tbl">
+        <table>
+          <thead><tr><th style="width:28px"><input type="checkbox" id="sel-all"></th><th style="width:26%">Policy</th><th>Channels</th><th>Data types</th><th>Goal</th><th>Applies to</th><th>State <span class="chgtag">CHANGED</span></th><th>Latest change <span class="newtag">NEW</span></th><th>Matches 7 d</th><th>Last changed</th><th>On</th><th></th></tr></thead>
+          <tbody id="policy-rows"></tbody>
+        </table>
+        <div class="tfoot" id="pol-foot"></div>
+      </div>
+      <p class="note">State replaces the Status column's Simulate / Notify / Enforce select (now Monitoring → Warning → Enforcing, ending at the Goal). Changing a policy, or turning it on or off, changes nothing on a device until it is released. Severity and Order are under View.</p>
+    </div>
+
+    <div id="pol-channels" class="hidden">
+      <p class="muted">What the enabled policies do on each channel today. <a href="#" id="m-list">Back to list view</a></p>
+      <div class="tbl"><table><thead><tr><th>Channel</th><th>Log</th><th>Warn</th><th>Allow trusted</th><th>Justify</th><th>Block</th><th>Endpoint</th></tr></thead><tbody>
+        <tr><td>AI prompt</td><td>1</td><td><b class="strong">2</b></td><td>0</td><td>0</td><td><b class="strong">2</b></td><td>Browser + desktop apps</td></tr>
+        <tr><td>Clipboard</td><td>1</td><td>0</td><td>0</td><td>0</td><td><b class="strong">1</b></td><td>All OS</td></tr>
+        <tr><td>USB</td><td>1</td><td>0</td><td>0</td><td>0</td><td><b class="strong">3</b></td><td>Windows, macOS · Linux records only</td></tr>
+        <tr><td>Email</td><td>1</td><td>0</td><td>0</td><td>1</td><td><b class="strong">2</b></td><td>Outlook, Gmail web</td></tr>
+        <tr><td>Print</td><td>1</td><td>0</td><td>0</td><td>0</td><td>0</td><td>All OS</td></tr></tbody></table></div>
+      <h3 style="margin-top:14px">Printers named on a print event</h3><p class="muted">HP-Fin-3F (page stamp on) · Canon-Ops-2 (page stamp off)</p>
+    </div>
+    <p class="note">Below the list today: Published versions. In v2 it lives on each policy release's History, with compare and restore. <span class="chgtag">CHANGED</span></p>
+  </section>
+
+  <!-- ================= TEMPLATES ================= -->
+  <section id="v-templates" class="hidden">
+    <div class="head"><div><h1>Policy templates</h1><p class="sub">Start from a tested policy. Every template starts in Monitoring <span class="chgtag">CHANGED</span> (was Simulate), switched off until you release it.</p></div><button class="btn" data-go="editor">Blank policy</button></div>
+    <div class="band"><div><div class="tile t-info">▦</div><div><div class="n">55</div><div class="l">templates</div></div></div><div><div class="tile t-vio">§</div><div><div class="n">9</div><div class="l">frameworks covered</div></div></div><div><div class="tile t-ok">✓</div><div><div class="n">5</div><div class="l">in use here</div></div></div><div><div class="tile t-warn">◔</div><div><div class="n">Monitoring</div><div class="l">how every template starts</div></div></div></div>
+    <div class="filters"><div class="seg" id="tpl-fw"></div><div class="fbox" style="min-width:180px">Search templates…</div><button class="facet">Pack</button><button class="facet">Data type</button><button class="facet">Channel</button><button class="facet">Market <span class="faint">India</span></button><button class="btn sm ghost">Reset</button></div>
+    <div class="packs"><b>Packs <span class="newtag">NEW</span></b> <button class="btn sm">India BFSI: Aadhaar, PAN, cards, bank statements · 6 policies</button><button class="btn sm">Secrets and source code · 4 policies</button><button class="btn sm">AI tools starter · 3 policies</button></div>
+    <div class="tplgrid" id="tpl-grid"></div>
+    <div class="card hidden" id="tpl-preview" style="margin-top:14px"></div>
+  </section>
+
+  <!-- ================= POLICY PAGE ================= -->
+  <section id="v-policy" class="hidden"></section>
+
+  <!-- ================= EDITOR ================= -->
+  <section id="v-editor" class="hidden">
+    <a href="#" data-go="policies" class="faint">← Policies</a>
+    <div class="head" style="margin-top:4px"><div><div class="faint">New policy</div><h1 id="ed-title">Aadhaar going to AI tools</h1>
+      <div class="row wrap" style="margin-top:4px"><span class="chip c-neu">Not saved yet</span><span class="chip c-info">Starts in Monitoring</span><span class="faint">Each save makes a new version; devices get it when it is released.</span></div></div>
+      <button class="btn ghost">Discard draft</button></div>
+    <div class="stepper" id="ed-steps"></div>
+    <div class="grid2">
+      <div class="card" id="ed-body"></div>
+      <div style="display:grid;gap:12px;position:sticky;top:70px">
+        <div class="card"><h3>Policy summary</h3><div class="kv" style="grid-template-columns:90px 1fr;font-size:13px" id="ed-sum"></div><div class="sentence" id="sentence" style="margin-top:10px"></div></div>
+        <div class="card"><div class="row between"><h3 style="margin:0">Simulate on last 7 days</h3><button class="btn sm" id="ed-run">Re-run</button></div><div style="font-size:28px;font-weight:650" id="imp-n">37</div><div class="muted" id="imp-t"></div>
+          <div class="faint" style="margin-top:6px">Devices with the most matches: ENG-LT-0230 (9), FIN-LT-0412 (6) · People affected: 11</div></div>
+        <details class="card" style="padding:12px"><summary>Generated rule (advanced)</summary><pre class="code" id="ed-json"></pre></details>
+      </div>
+    </div>
+    <div class="edfoot"><span class="faint" id="ed-stepn">Step 1 of 5</span><span style="flex:1"></span><button class="btn ghost" data-go="policies">Cancel</button><button class="btn ghost" id="ed-back">Back</button><button class="btn" id="ed-next">Next</button><button class="btn primary" id="save-mon">Create policy in Monitoring</button><button class="btn ghost" id="save-off">Save, keep off</button></div>
+  </section>
+
+  <!-- ================= RELEASES ================= -->
+  <section id="v-releases" class="hidden">
+    <div class="head">
+      <div><h1>Releases</h1><p class="sub">Every policy bundle, patch and agent version moving through the rings, with the same checks and controls.</p></div>
+      <div class="row"><span class="faint" id="win-state" style="white-space:nowrap">Window open · no freeze</span><button class="btn danger" id="estop">Emergency stop</button></div>
+    </div>
+    <div class="filters"><span class="faint">View as</span><div class="seg" id="role"></div><span style="flex:1"></span><div class="seg" id="type-filter"></div></div>
+    <div class="tbl" style="margin-bottom:16px">
+      <table>
+        <thead><tr><th style="width:32%">Release</th><th>Preset</th><th style="width:26%">Rings · Pilot → General</th><th>Health</th><th>Next</th></tr></thead>
+        <tbody id="rel-rows"></tbody>
+      </table>
+    </div>
+    <div class="card" id="rel-detail"></div>
+  </section>
+
+  <!-- ================= PATCH ================= -->
+  <section id="v-patch" class="hidden">
+    <div class="head"><div><h1>Release a patch</h1><p class="sub">Pick what, a preset and a deadline. The preset fills every field; change any of them under Overrides.</p></div></div>
+    <div class="grid2">
+      <div class="card">
+        <div class="q"><div class="qn">1 · WHAT</div><select class="txt"><option>2026-12 Cumulative Update for Windows 11 · Critical · KEV</option><option>Google Chrome 131.0.6778.140</option></select><p class="note">Needed on 871 workstations · on the CISA known-exploited list</p></div>
+        <div class="q"><div class="qn">2 · PRESET</div><div id="patch-presets"></div></div>
+        <div class="q"><div class="qn">3 · DEADLINE</div><div class="row wrap"><span class="pick on">In 7 days (Fri 18 Dec, 18:00 IST)</span><span class="pick">In 24 hours</span><span class="pick">Pick a date</span></div></div>
+        <details><summary>Overrides · 0 changed (reboot, window, bandwidth, deferral, machines at once, pre-download, dependencies, health checks)</summary>
+          <div class="kv" style="margin-top:8px"><div>Reboot</div><div>Inside the window</div><div>Window</div><div>22:00–06:00 IST</div><div>Bandwidth</div><div>No limit</div><div>Deferral</div><div>Users may postpone twice</div><div>Machines at once</div><div>No limit</div><div>Pre-download</div><div>On</div><div>Health checks</div><div>Stop if over 20% of a ring fails</div></div></details>
+      </div>
+      <div class="card"><h3>What will happen</h3><div id="patch-summary" class="muted"></div><button class="btn primary" style="width:100%;justify-content:center;margin-top:14px" id="patch-go">Release to pilot</button><p class="note">It shows on Releases beside policy and agent releases.</p></div>
+    </div>
+  </section>
+
+  <!-- ================= DEVICES ================= -->
+  <section id="v-devices" class="hidden">
+    <div class="head"><div><h1>Devices</h1><p class="sub">Device enforcement decides whether a device applies Warn and Block, or only records them.</p></div></div>
+    <div class="band" style="grid-template-columns:repeat(3,1fr)">
+      <div><div class="tile t-ok"><svg class="i"><use href="#i-ok"/></svg></div><div><div class="n">1,012</div><div class="l">Enforcing</div></div></div>
+      <div><div class="tile t-info"><svg class="i"><use href="#i-pulse"/></svg></div><div><div class="n">28</div><div class="l">Observe only · 22 new, 6 by choice</div></div></div>
+      <div><div class="tile t-vio"><svg class="i"><use href="#i-ring"/></svg></div><div><div class="n">20</div><div class="l">pinned to Pilot</div></div></div>
+    </div>
+    <div class="tbl"><table>
+      <thead><tr><th>Device</th><th>Group</th><th>Device enforcement</th><th>Ring</th><th>Agent</th></tr></thead>
+      <tbody>
+        <tr><td><b>FIN-LT-0412</b><div class="faint">Rohit Mehra</div></td><td>Finance</td><td><span class="chip dot c-ok">Enforcing</span></td><td>Broad</td><td>0.2.27</td></tr>
+        <tr><td><b>CEO-LT-0001</b><div class="faint">Kept by choice: VIP</div></td><td>Leadership</td><td><span class="chip dot c-neu">Observe only</span><div class="faint">set by Priya, no end date</div></td><td>General</td><td>0.2.26</td></tr>
+        <tr><td><b>PUN-DT-0533</b><div class="faint">Enrolled 2 days ago</div></td><td>Pune office</td><td><span class="chip dot c-neu">Observe only</span><div class="faint">Enforcing on 16 Dec if healthy</div></td><td>General</td><td>0.2.27</td></tr>
+        <tr><td><b>SEC-LT-0007</b><div class="faint">Security team</div></td><td>Security</td><td><span class="chip dot c-ok">Enforcing</span></td><td>Pilot · pinned</td><td>0.2.27</td></tr>
+      </tbody></table></div>
+  </section>
+
+  <!-- ================= SETTINGS · ROLLOUT ================= -->
+  <section id="v-settings" class="hidden">
+    <div class="head"><div><h1>Rollout</h1><p class="sub">How every release moves: rings, presets, windows and approvals, shared by policies, patches and agent versions. Changes need a second approver.</p></div></div>
+    <div class="split">
+      <div class="card"><div class="row between"><h2 style="margin:0">Rings</h2><button class="btn sm ghost">Edit</button></div>
+        <div class="tbl" style="margin-top:10px"><table><thead><tr><th>Ring</th><th>Size</th><th>Devices</th><th>How picked</th></tr></thead><tbody>
+          <tr><td>Pilot</td><td>pinned</td><td>20</td><td>By hand · <a href="#" data-go="devices">Manage</a></td></tr><tr><td>Canary</td><td>1%</td><td>10</td><td>Stable device hash</td></tr><tr><td>Early</td><td>10%</td><td>94</td><td>Stable device hash</td></tr><tr><td>Broad</td><td>50%</td><td>416</td><td>Stable device hash</td></tr><tr><td>General</td><td>rest</td><td>500</td><td>Everyone else</td></tr></tbody></table></div>
+        <p class="note">A device stays in the same ring for every release type.</p></div>
+      <div class="card"><div class="row between"><h2 style="margin:0">Windows &amp; freezes</h2><button class="btn sm" id="add-freeze">Add freeze</button></div>
+        <div class="kv" style="margin-top:10px"><div>Policy</div><div>Any time</div><div>Agent</div><div>Mon–Thu, 09:00–17:00 IST</div><div>Patch</div><div>Reboots 22:00–06:00, device time</div></div>
+        <h3 style="margin-top:14px">Freezes</h3><div id="freezes" class="muted">None scheduled.</div></div>
+    </div>
+    <div class="card" style="margin-top:16px"><div class="row between"><h2 style="margin:0">Presets</h2><button class="btn sm ghost">Edit</button></div>
+      <div class="tbl" style="margin-top:10px"><table><thead><tr><th>Preset</th><th>Wait per ring</th><th>Checks before widening</th><th>Who widens</th><th>Used by</th></tr></thead><tbody>
+        <tr><td><b>Standard</b> <span class="chip c-ok">default</span></td><td>Policy 30 min · Agent 1 h · Patch 24 h</td><td>2+ devices reporting; health no worse than 2× previous ring</td><td>Automatic</td><td>All three</td></tr>
+        <tr><td><b>Cautious</b></td><td>Same</td><td>Same</td><td>A person, each ring</td><td>Enforcing policies, drivers</td></tr>
+        <tr><td><b>Emergency</b></td><td>None</td><td>Same, never skipped</td><td>Automatic</td><td>Reason + second approver</td></tr>
+        <tr><td><b>Servers</b></td><td>One device at a time</td><td>Each healthy before the next</td><td>Automatic, window, no auto-reboot</td><td>Patch only</td></tr></tbody></table></div></div>
+    <div class="split" style="margin-top:16px">
+      <div class="card"><h2>New devices</h2><div class="kv"><div>Start as</div><div>Observe only</div><div>Then</div><div>Enforcing after 7 days if healthy</div></div></div>
+      <div class="card"><h2>Two-person approvals</h2><div class="kv"><div>Always</div><div>Policy release, restore, enforcement off, patch expedite, admin role</div><div>Added in v2</div><div>A policy reaching Enforcing at General</div></div></div>
+    </div>
+  </section>
+
+  <!-- ================= INCIDENTS ================= -->
+  <section id="v-incidents" class="hidden">
+    <div class="head"><div><h1>Incidents</h1><p class="sub">Grouped by person, channel and policy within an hour: one burst is one incident.</p></div>
+      <div class="row"><button class="btn ghost" id="kb">Shortcuts</button><div class="menu-wrap"><button class="btn ghost" data-menu="sv-menu">Saved views</button><div class="menu hidden" id="sv-menu" style="right:0"><button>High risk, unassigned</button><button>Finance overdue</button><div class="mlabel">Save current filters as…</div><input class="txt" placeholder="Name"></div></div>
+      <div class="seg" id="inc-view"><button class="on" data-iv="queue">Queue</button><button data-iv="tuning">Tuning</button><button data-iv="trusted">Trusted activity</button></div></div></div>
+
+    <div id="inc-queue">
+      <div class="card decide"><div class="row between"><b>2 decisions are waiting on you</b><a href="#" data-go="requests">All 7 requests</a></div><div class="faint">Turn enforcement off on CEO-LT-0001 · Policy v9 release paused at Canary</div></div>
+      <div class="band"><a href="#"><div class="tile t-bad">!</div><div><div class="n">10</div><div class="l">open</div></div></a><a href="#"><div class="tile t-bad">◷</div><div><div class="n">2</div><div class="l">past SLA</div></div></a><a href="#"><div class="tile t-warn">?</div><div><div class="n">5</div><div class="l">unassigned</div></div></a><div><div class="tile t-ok">✓</div><div><div class="n">31</div><div class="l">resolved</div></div></div></div>
+      <div class="filters"><div class="seg" id="inc-status"></div></div>
+      <div class="filters"><div class="fbox">Search INC, person, device…</div><button class="facet">Risk <span class="faint">Any</span></button><button class="facet">Assignee <span class="faint">Anyone</span></button><button class="facet">Channel <span class="faint">Any</span></button><button class="facet">Tag <span class="faint">Any tag</span></button><button class="facet" id="ovd">Overdue only</button><span style="flex:1"></span><span class="faint">J / K to move · A assign · R resolve</span><button class="btn sm ghost">Export</button></div>
+      <div class="tbl"><table>
+        <thead><tr><th style="width:28px"><input type="checkbox"></th><th>Risk ↕</th><th style="width:38%">What happened ↕</th><th>Person · device</th><th>Owner</th><th>Status</th><th>SLA ↕</th><th></th></tr></thead>
+        <tbody id="inc-rows"></tbody></table>
+        <div class="tfoot"><span>5 in this view · 2 overdue</span><span style="flex:1"></span><button class="btn sm ghost">Assign selected…</button><button class="btn sm ghost">Resolve selected…</button><button class="btn sm ghost">Tag…</button></div></div>
+    </div>
+
+    <div id="inc-tuning" class="hidden">
+      <div class="row"><span class="muted">From cases closed in the last</span><div class="seg"><button>7</button><button class="on">30</button><button>90</button></div><span class="muted">days</span></div>
+      <div class="card" style="margin-top:12px"><h2>Tuning suggestions</h2><div class="row between"><span><b>Secrets to AI tools and code</b> · 9 of 14 closed as false positive on <code>.env.example</code></span><div class="row"><button class="btn sm">Open policy</button><button class="btn sm ghost">Trust build-01</button></div></div></div>
+      <div class="split" style="margin-top:12px">
+        <div class="tbl"><table><thead><tr><th>Policy</th><th>FP rate</th><th>Closed</th><th>Most blamed</th></tr></thead><tbody><tr><td>Secrets to AI tools and code</td><td>64%</td><td>14</td><td>Cloud key</td></tr><tr><td>Personal data in AI prompts</td><td>12%</td><td>25</td><td>Phone number</td></tr></tbody></table></div>
+        <div class="tbl"><table><thead><tr><th>Detector</th><th>FP rate</th><th>Closed</th><th>Policies</th></tr></thead><tbody><tr><td>Cloud key</td><td>58%</td><td>12</td><td>1</td></tr><tr><td>Phone number</td><td>15%</td><td>20</td><td>2</td></tr></tbody></table></div>
+      </div>
+      <div class="split" style="margin-top:12px">
+        <div class="tbl"><table><thead><tr><th>Reported as not sensitive (analysts)</th><th>Reports</th><th>Events</th><th>Last</th></tr></thead><tbody><tr><td>Cloud key</td><td>6</td><td>11</td><td>2 h ago</td></tr></tbody></table></div>
+        <div class="tbl"><table><thead><tr><th>Warning responses</th><th>Shown</th><th>Proceeded</th><th>Cancelled</th><th>Top reasons</th></tr></thead><tbody><tr><td>Personal data in AI prompts</td><td>96</td><td>41</td><td>55</td><td>Business need</td></tr></tbody></table></div>
+      </div>
+    </div>
+
+    <div id="inc-trusted" class="hidden">
+      <p class="muted">Trusted activity is kept out of the queue: it is still recorded as events, but opens no case.</p>
+      <div class="card"><div class="row wrap"><span class="muted">Trust</span><div class="seg"><button class="on">A host</button><button>A destination group</button></div><input class="txt" style="width:200px" placeholder="Host"><span class="muted">For</span><select class="txt" style="width:160px"><option>Every policy</option></select><input class="txt" style="width:220px" placeholder="Why (optional)"><button class="btn">Trust</button></div></div>
+      <label class="faint" style="display:block;margin:10px 0"><input type="checkbox"> Show removed entries</label>
+      <div class="tbl"><table><thead><tr><th>Trusted</th><th>Kept out of the queue</th><th>Added</th><th></th></tr></thead><tbody><tr><td>Host build-01.acme.internal</td><td>42 events</td><td>Arjun Rao · 3 Dec</td><td><button class="btn sm ghost">Remove</button></td></tr></tbody></table></div>
+    </div>
+  </section>
+
+  <!-- ================= INCIDENT PAGE ================= -->
+  <section id="v-incident" class="hidden">
+    <div class="card incsum">
+      <div class="riskring"><b>82</b><small>risk</small></div>
+      <div style="flex:1">
+        <div class="row wrap"><span class="chip c-bad">High risk</span><span class="chip c-neu">New</span><span class="chip c-bad">SLA overdue 21 h</span><span class="faint">Opened 25 h ago · INC-0001</span></div>
+        <h1 style="margin-top:6px">Rohit Mehra pasted 5 Aadhaar numbers into ChatGPT</h1>
+        <p class="muted" style="margin:0">The policy <a href="#" data-pol-open="aad">Aadhaar and PAN leaving the device</a> · v8 blocked it. <span class="faint">Policy State on this device: Enforcing <span class="newtag">NEW</span></span></p>
+      </div>
+      <div class="row"><button class="btn primary">Resolve…</button><button class="btn">Reassign</button><div class="menu-wrap"><button class="btn ghost" data-menu="inc-menu">⋯</button><div class="menu hidden" id="inc-menu" style="right:0"><button>Assign to me</button><button>Mark triaged</button><button>Start investigating</button><button>Waiting on someone</button><button>Escalate</button><button>Close</button></div></div></div>
+    </div>
+    <div class="grid4s" style="margin-top:12px">
+      <div class="card fact"><span class="faint">Who</span><b>Rohit Mehra</b><span class="faint">1 other incident · 0 reported as false positive</span><a href="#" data-go="events">Their events</a></div>
+      <div class="card fact"><span class="faint">Device</span><b><a href="#" data-go="devices">FIN-LT-0412</a></b><span class="faint">Windows 11 · online now</span></div>
+      <div class="card fact"><span class="faint">What</span><b>No file (inline content)</b><span class="faint">RESTRICTED · Aadhaar ×5 · 368 B</span></div>
+      <div class="card fact"><span class="faint">Where to</span><b>chatgpt.com</b><span class="faint">AI prompt · Personal account</span></div>
+    </div>
+    <div class="split" style="margin-top:12px">
+      <div class="card">
+        <div class="row between"><div><h2 style="margin:0">What happened</h2><span class="faint">1 policy event</span></div><div class="row"><div class="seg" id="inc-story"><button class="on" data-st="story">Story</button><button data-st="raw">Raw events</button></div><button class="btn sm ghost">Write a note</button></div></div>
+        <div id="story" class="tl">
+          <div><b>Pasted into ChatGPT</b> <span class="faint">Thu 20:27</span><div class="faint">Aadhaar ×5 · blocked · the person saw the block message</div><button class="btn sm ghost" style="margin-top:4px">Show evidence</button></div>
+          <div><b>Incident opened</b> <span class="faint">Thu 20:27</span><div class="faint">By policy v8 · same person, channel and policy within an hour</div></div>
+          <div><b>SLA passed</b> <span class="faint">Fri 00:27</span><div class="faint">High incidents are due within 4 h</div></div>
+        </div>
+        <div id="raw" class="hidden tbl"><table><thead><tr><th>When</th><th>Operation</th><th>Path</th><th>Found</th><th>Outcome</th><th>Risk</th></tr></thead><tbody><tr><td>20:27:19</td><td>AI prompt</td><td>chatgpt.com</td><td>Aadhaar ×5</td><td>Blocked</td><td>82</td></tr></tbody></table></div>
+        <div class="ownerbar"><span>Unassigned</span><button class="btn sm">Assign to me</button><select class="txt" style="width:160px"><option>Assign to…</option></select><span style="flex:1"></span><button class="btn sm ghost">Evidence</button></div>
+        <div class="row" style="margin-top:8px"><input class="txt" placeholder="Add a note for the team…"><button class="btn">Add note</button></div>
+        <h3 style="margin-top:14px">Original files</h3><div class="row"><input class="txt" placeholder="Reason (recorded in the audit log)"><button class="btn sm">Ask the device</button></div>
+      </div>
+      <div style="display:grid;gap:12px">
+        <div class="card"><h2>Why 82</h2><div class="faint">How the risk score was built</div><div class="kv" style="grid-template-columns:1fr auto;margin-top:6px"><div>Data classified RESTRICTED</div><div>+35</div><div>Moved over AI prompt</div><div>+16</div><div>Personal account</div><div>+21</div><div>First time on this channel</div><div>+10</div><div><b>Total</b></div><div><b>= 82</b></div></div></div>
+        <div class="card"><h2>Next steps</h2><div class="faint">Each action is recorded on this incident.</div>
+          <div class="steps-list"><button class="btn sm ghost">Remote control the device</button><div class="row"><select class="txt" style="width:140px"><option>Send ticket to Jira</option></select><button class="btn sm ghost">Create ticket</button></div><button class="btn sm ghost">Breach notification draft</button><button class="btn sm ghost">CERT-In report</button><button class="btn sm ghost">Escalate to manager</button><button class="btn sm ghost">Waiting on someone</button><button class="btn sm ghost">Trust FIN-LT-0412</button><button class="btn sm ghost">Mark false positive…</button>
+          <button class="btn sm ghost">Move the policy toward Enforcing <span class="chgtag">CHANGED</span></button><span class="faint" style="font-size:11px">Was "Turn this policy to Block". Now adds a pending change that ships in the next release.</span></div></div>
+        <div class="card"><h2>Related</h2><div class="mini-list"><a href="#">High · 61 · Pasted 1 private key into ChatGPT · same person</a></div><h3 style="margin-top:10px">Related activity</h3><div class="faint">INC-2 ai_prompt · risk 61 · same person</div><p class="note">These are indicators for a person to review, not findings.</p><div class="row"><a href="#">Person timeline</a><a href="#">File timeline</a></div></div>
+        <div class="card"><h2>Tags</h2><button class="btn sm ghost">Add a tag</button><h3 style="margin-top:10px">Status history</h3><div class="faint">No status changes yet: it has been new since it opened.</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= EVENTS ================= -->
+  <section id="v-events" class="hidden">
+    <div class="head"><div><h1>Events</h1><p class="sub">Everything agents reported. File contents stay on the device; only detections and metadata are sent.</p></div><div class="row"><button class="btn ghost">Export</button><button class="btn ghost">Refresh</button></div></div>
+    <div class="band"><div><div><div class="n">1,312</div><div class="l">events · last 7 days</div></div></div><div><div><div class="n">214</div><div class="l">blocked or would have been</div></div></div><div><div><div class="n">96</div><div class="l">warned · 41 gave a reason</div></div></div><div><div style="flex:1"><div class="l">by channel</div><div class="riskbar" style="margin-top:6px"><i style="flex:45;background:var(--ch-ai)"></i><i style="flex:30;background:var(--ch-clip)"></i><i style="flex:15;background:var(--ch-mail)"></i><i style="flex:10;background:var(--ch-usb)"></i></div><div class="faint">AI prompt · Clipboard · Email</div></div></div></div>
+    <div class="filters"><div class="fbox" style="min-width:280px">Filter by file path, or pick a person or device…  <kbd>/</kbd></div><button class="facet">Channel</button><button class="facet">Destination</button><button class="facet">Outcome</button><button class="facet">Risk</button><button class="facet">User</button><button class="btn sm ghost">Reset</button><label class="faint"><input type="checkbox" checked> Group repeats</label><span style="flex:1"></span><div class="seg"><button>1 h</button><button>24 h</button><button class="on">7 d</button><button>30 d</button><button>All time</button></div><button class="btn sm ghost">View</button></div>
+    <div class="tbl"><table>
+      <thead><tr><th></th><th>When</th><th>Channel</th><th style="width:28%">What</th><th>Where to</th><th>Found</th><th>Outcome</th><th>Risk</th><th>Device</th><th>Label</th></tr></thead>
+      <tbody id="ev-rows"></tbody></table>
+      <div class="tfoot"><span>Showing 1–5 of 1,204 groups · 1,312 events</span><span style="flex:1"></span><span class="faint">Rows per page 50</span><button class="btn sm ghost">‹</button><button class="btn sm ghost">›</button></div></div>
+    <details style="margin-top:12px"><summary>Removable media in this fleet · 14 vendors</summary><div class="tbl" style="margin-top:8px"><table><thead><tr><th>Vendor ID</th><th>Events</th><th>Endpoints</th><th>Models</th><th>Last seen</th></tr></thead><tbody><tr><td>0781 SanDisk</td><td>38</td><td>12</td><td>3</td><td>1 h ago</td></tr><tr><td>No vendor ID</td><td>2</td><td>1</td><td>—</td><td>2 d ago</td></tr></tbody></table></div></details>
+  </section>
+
+  <!-- ================= ALL ACTIVITY ================= -->
+  <section id="v-activity" class="hidden">
+    <div class="head"><div><h1>All activity</h1><p class="sub">Every operation the agents checked, flagged or not. Metadata only: file contents, clipboard text and prompts never leave the device.</p></div><button class="btn" data-go="events">Events →</button></div>
+    <div class="card"><h2>Activity per day</h2><p class="faint" style="margin-top:-6px">Every operation the agent checked on your devices, flagged or not, by UTC day. Pick a day to see its records.</p>
+      <div class="tbl"><table><thead><tr><th>Day (UTC)</th><th>Checked</th><th>Became events</th><th>Not inspected</th><th>Channels</th></tr></thead><tbody id="act-days"></tbody></table></div></div>
+    <div class="card" style="margin-top:14px"><div class="row between"><h2 style="margin:0">Activity records · <span id="act-day">2026-12-11</span></h2><div class="row"><button class="btn sm ghost">‹</button><input class="txt" style="width:140px" value="2026-12-11"><button class="btn sm ghost">›</button><button class="btn sm ghost">Refresh</button></div></div>
+      <div class="filters" style="margin-top:10px"><div class="seg"><button class="on">Everything</button><button>Flagged (matched or became an event)</button><button>Not flagged</button></div><button class="facet">Channel</button><button class="facet">Outcome</button><div class="fbox">Path, user, process, detector…</div></div>
+      <div class="tbl"><table><thead><tr><th>Time</th><th>Device</th><th>Channel</th><th style="width:32%">What</th><th>User</th><th>Found</th><th>Outcome</th></tr></thead><tbody>
+        <tr><td>20:27:19</td><td>FIN-LT-0412</td><td>AI prompt</td><td>chatgpt.com <span class="faint">chrome.exe</span></td><td>rohit.mehra</td><td>Aadhaar ×5</td><td>Blocked · <a href="#" data-go="incident">Open event</a></td></tr>
+        <tr><td>20:26:02</td><td>FIN-LT-0412</td><td>Clipboard</td><td><span class="faint">excel.exe</span></td><td>rohit.mehra</td><td class="faint">Nothing</td><td>Allowed</td></tr>
+        <tr><td>20:21:44</td><td>ENG-LT-0230</td><td>Code push</td><td>github.com/acme/infra <span class="faint">git</span></td><td>arjun.rao</td><td>Cloud key ×1</td><td>Logged · <a href="#">Open event</a></td></tr>
+        <tr><td>20:19:10</td><td>OPS-DT-0091</td><td>USB</td><td>E:\statement_dec.pdf <span class="faint">explorer.exe</span></td><td>neha.kapoor</td><td class="faint">Not inspected</td><td>Allowed</td></tr></tbody></table>
+        <div class="tfoot"><span>1–4 of 9</span><span style="flex:1"></span><button class="btn sm ghost">Newer</button><button class="btn sm ghost">Older</button></div></div>
+      <p class="note">The same log is the Activity tab on each device page.</p></div>
+  </section>
+
+  <!-- ================= REQUESTS (merged) ================= -->
+  <section id="v-requests" class="hidden">
+    <div class="head"><div><h1>Requests <span class="chgtag">CHANGED</span></h1><p class="sub">Every decision waiting on someone, in one inbox: exceptions, USB and software, two-person changes, patches, temporary access and automation. Replaces the separate Requests, Approvals and Self-service tabs.</p></div>
+      <div class="row"><button class="btn ghost">Export</button><button class="btn ghost" data-go="settings">Request settings</button><button class="btn primary">Ask for approval</button></div></div>
+    <div class="band"><div><div class="tile t-warn">◷</div><div><div class="n" id="rq-pending">7</div><div class="l">pending</div></div></div><div><div class="tile t-ok">✓</div><div><div class="n">14</div><div class="l">decided this week</div></div></div><div><div class="tile t-info">⏱</div><div><div class="n">2.4 h</div><div class="l">median time to decide</div></div></div><div><div class="tile t-neu" style="background:var(--neu-bg);color:var(--neu-fg)">⌛</div><div><div class="n">1</div><div class="l">auto-expired this week</div></div></div></div>
+    <div class="filters"><div class="seg" id="rq-status"></div><span style="flex:1"></span><div class="seg" id="rq-who"></div></div>
+    <div class="filters"><div class="seg" id="req-filters"></div><button class="facet">Source</button><button class="facet">Policy</button><button class="facet">Channel</button></div>
+    <div class="tbl"><table><thead><tr><th>Type</th><th style="width:34%">Request</th><th>From · source</th><th>Where it is</th><th>Waiting</th><th></th></tr></thead><tbody id="req-rows"></tbody></table></div>
+    <div class="split" style="margin-top:16px">
+      <div class="card"><h2>In force now</h2><p class="faint" style="margin-top:-6px">Each ends on its own at the time shown, on the device's clock, even if the device is offline.</p>
+        <div class="tbl"><table><thead><tr><th>Exception</th><th>For</th><th>Ends</th></tr></thead><tbody><tr><td>USB read-write · SanDisk …4410</td><td>Neha Kapoor</td><td>Today 18:00</td></tr><tr><td>Email customer list to auditor</td><td>Finance team</td><td>Sat 13 Dec</td></tr></tbody></table></div></div>
+      <div class="card"><h2>Decided</h2><p class="faint" style="margin-top:-6px">What happened to a request once it left the queue, and who decided it.</p>
+        <div class="tbl"><table><thead><tr><th>Request</th><th>Decision</th><th>By</th></tr></thead><tbody><tr><td>Policy v8 release</td><td><span class="chip c-ok">Approved</span></td><td>Neha Kapoor</td></tr><tr><td>Install WinSCP</td><td><span class="chip c-bad">Denied</span></td><td>IT Ops</td></tr></tbody></table></div></div>
+    </div>
+    <p class="note">Old addresses /approval-inbox and /service-requests open this page with the right filter. Decisions on changes and device requests still open their own page, which runs the permission and 2FA checks. Portal settings move to Settings › Approvals.</p>
+  </section>
+
+  <!-- ================= POLICY CONTEXT ================= -->
+  <section id="v-ctx" class="hidden">
+    <div class="head"><div><h1>Policy context</h1><p class="sub">What time, network, location and compliance conditions in policies compare against. Unchanged.</p></div><button class="btn primary">Save</button></div>
+    <div class="grid3"><div class="card"><h2>Business hours</h2><div class="kv"><div>Working days</div><div>Mon–Fri</div><div>Start</div><div>09:00</div><div>End</div><div>18:00</div><div>Fallback time zone</div><div>Asia/Kolkata</div></div></div>
+      <div class="card"><h2>Corporate network</h2><div class="kv"><div>Subnets</div><div>10.20.0.0/16 · Mumbai HQ</div><div>DNS suffixes</div><div>acme.internal</div><div>VPN prefixes</div><div>tun, ppp</div></div></div>
+      <div class="card"><h2>Sites and compliance</h2><div class="kv"><div>Sites</div><div>Mumbai, Pune, Bengaluru</div><div>Patched within</div><div>30 days</div></div></div></div>
+  </section>
+
+      <div class="pending hidden" id="pending">
+        <span class="count" id="pend-n">2</span>
+        <div><b>Pending changes</b> <span class="muted" id="pend-list"></span></div>
+        <span style="flex:1"></span>
+        <button class="btn primary" id="pend-publish">Release…</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="rel-modal"><div class="modal" id="rm"></div></div>
+<div class="toast" id="toast"></div>
+
+<script>
+const RINGS = ["Pilot", "Canary", "Early", "Broad", "General"];
+const SIZES = [20, 10, 94, 416, 500];
+const STATE = { off: "Off", mon: "Monitoring", warn: "Warning", enf: "Enforcing" };
+const STEPS = { Log: ["mon"], Warn: ["mon", "warn"], Justify: ["mon", "warn", "enf"], Block: ["mon", "warn", "enf"] };
+const icon = (n, s = "") => `<svg class="i" style="${s}"><use href="#i-${n}"/></svg>`;
+const WAIT = "Waiting for approval";
+
+// ---------- data ----------
+const policies = [
+  { id: "aad", name: "Aadhaar and PAN leaving the device", rule: ["Aadhaar or PAN", "USB, email, uploads or AI tools", "block it and say why"], scope: "Everyone", out: "Block", state: "enf", m: 214, owner: "PS", ch: ["USB", "Email", "Upload", "AI"], dt: ["Aadhaar", "PAN"], applies: "All devices", changed: "Priya · 2 d", sev: "Critical", order: 10, on: true },
+  { id: "sec", name: "Secrets to AI tools and code", rule: ["private keys or cloud keys", "AI tools or code hosting", "block it and say why"], scope: "Everyone", out: "Block", state: "mon", m: 61, owner: "AR", fp: 6, ch: ["AI", "Code"], dt: ["Private key", "Cloud key"], applies: "All devices", changed: "Arjun · 1 d", sev: "High", order: 20, on: true, tag: "Contradicts a rule" },
+  { id: "pay", name: "Payment cards leaving the device", rule: ["payment card numbers", "USB, email or uploads", "block it and say why"], scope: "People: Finance, Operations", out: "Block", state: "mon", m: 18, owner: "PS", pending: "warn", ch: ["USB", "Email", "Upload"], dt: ["Payment card"], applies: "412 people", changed: "Priya · 1 h", sev: "High", order: 30, on: true },
+  { id: "pai", name: "Personal data in AI prompts", rule: ["personal data", "AI tools", "warn the person"], scope: "Everyone", out: "Warn", state: "warn", m: 96, owner: "NK", ch: ["AI"], dt: ["Phone", "Email addr", "+2"], applies: "All devices", changed: "Neha · 4 d", sev: "Medium", order: 40, on: true },
+  { id: "cmf", name: "Customer master files", rule: ["customer master files", "any destination", "log it"], scope: "Everyone", out: "Log", state: "mon", m: 7, owner: "PS", ch: [], dt: ["Exact match: CRM"], applies: "All devices except Security", changed: "Priya · 9 d", sev: "Medium", order: 50, on: true },
+  { id: "bsf", name: "Bulk sensitive files written to disk", rule: ["50+ sensitive files in an hour", "a local folder", "log it"], scope: "Everyone", out: "Log", state: "off", m: 0, owner: "AR", note: "Simulate on last 7 days: 3 matches", ch: ["File write"], dt: ["Any RESTRICTED"], applies: "All devices", changed: "Arjun · 3 d", sev: "Low", order: 60, on: false, tag: "Never decides" },
+  { id: "orn", name: "Project Orion to USB or upload", rule: ["Project Orion files", "USB or uploads", "block it and say why"], scope: "Device group: Orion lab", out: "Block", state: "off", m: 0, owner: "AR", pending: "mon", group: true, ch: ["USB", "Upload"], dt: ["Fingerprint: Orion"], applies: "Device group: Orion lab", changed: "Arjun · 20 min", sev: "High", order: 70, on: true },
+];
+let pending = [
+  { pid: "pay", to: "warn", text: "Payment cards leaving the device: Monitoring → Warning", scope: "Workspace" },
+  { pid: "orn", to: "mon", text: "Project Orion to USB or upload: edited, Off → Monitoring", scope: "Device group: Orion lab" },
+];
+const releases = [
+  { type: "Policy", name: "Policy v9", scope: "Workspace", preset: "Standard", ring: 1, health: "paused", why: "False-positive reports 6 in Canary vs 0 in Pilot", next: "Needs you",
+    changes: ["Secrets to AI tools and code: Monitoring → Warning", "Personal data in AI prompts: added claude.ai to AI tools"], approved: "Approved by Priya Shah · released by Arjun Rao · 10 Dec 15:12 IST" },
+  { type: "Agent", name: "Agent 0.2.27", scope: "All devices", preset: "Standard", ring: 2, health: "ok", next: "Broad in 41 min", changes: ["Auto-update restarts only the app", "Activity log kept on device when upload is off"], approved: "Signed build · auto-intake" },
+  { type: "Patch", name: "Chrome 131.0.6778.140", scope: "Workstations · 871", preset: "Standard", ring: 3, health: "ok", next: "General tomorrow 22:00", changes: ["Google Chrome 130 → 131.0.6778.140", "Deadline Fri 18 Dec, 18:00 IST"], approved: "Auto-approved by rule \"Browsers, non-major\"" },
+  { type: "Policy", name: "Policy v8", scope: "Workspace", preset: "Standard", ring: 5, health: "done", next: "Done 2 d ago", changes: ["Payment cards leaving the device: new, Monitoring"], approved: "Approved by Neha Kapoor · released by Priya Shah" },
+  { type: "Patch", name: "7-Zip 24.09", scope: "Workstations · 402", preset: "Standard", ring: 5, health: "done", next: "Done 4 d ago", changes: ["7-Zip 23.01 → 24.09"], approved: "Approved by IT Ops" },
+  { type: "Policy", name: "Policy v3", scope: "Device group: Orion lab", preset: "Cautious", ring: 5, health: "done", next: "Done 6 d ago", changes: ["Project Orion to USB or upload: new, Off"], approved: "Approved by Priya Shah" },
+];
+policies.find((p) => p.id === "sec").inRel = releases[0];
+policies.find((p) => p.id === "sec").next = "warn";
+let relVer = { "Workspace": 10, "Device group: Orion lab": 4 };
+// [type, request, from, waiting, flag, source, where it is]
+const reqs = [
+  ["Exception", "Send a customer list to the auditor's Gmail for 2 days", "Rohit Mehra · Finance", "25 min", "", "Endpoint (Justify)", "Step 1 of 1 · Security team"],
+  ["Change", "Turn enforcement off on CEO-LT-0001 (travel)", "Priya Shah · Security", "2 h", "two", "Console", "Second approver needed"],
+  ["Change", "Release Policy v9 again after the pause", "Arjun Rao · Security", "3 h", "", "Console", "Second approver needed"],
+  ["USB", "Read-write on a SanDisk Extreme (…8812) for a vendor handover", "Neha Kapoor · Ops", "1 h", "", "Self-service portal", "Step 1 of 2 · Manager"],
+  ["Software", "Install DBeaver on FIN-LT-0412", "Rohit Mehra · Finance", "6 h", "", "Self-service portal", "Step 2 of 2 · IT Ops"],
+  ["Patch", "Approve Chrome 131 for the fleet", "Auto-intake", "4 h", "", "Automation", "Step 1 of 1 · IT Ops"],
+  ["Temporary access", "Admin on SRV-DB-02 for 2 h (break-glass)", "Vikram Shah · Infra", "10 min", "", "Console", "Step 1 of 1 · Owner"],
+];
+
+// ---------- helpers ----------
+const waiting = (r) => r.next === WAIT;
+function ringBar(r, names) {
+  const n = r.health === "stopped" || waiting(r) ? -1 : r.ring;
+  return (names ? '<div class="rnames">' + RINGS.map((x) => `<span>${x}</span>`).join("") + "</div>" : "") + '<div class="rings">' + RINGS.map((_, i) => {
+    let c = "";
+    if (i < n) c = "done";
+    if (i === n && n < 5) c = r.health === "paused" ? "pause" : "now";
+    if (n >= 5) c = "done";
+    return `<span class="${c}"></span>`;
+  }).join("") + "</div>";
+}
+function health(r) {
+  if (waiting(r)) return '<span class="chip c-neu">Awaiting approval</span>';
+  return { paused: '<span class="chip dot c-warn">Paused</span>', done: '<span class="chip c-ok">Complete</span>', stopped: '<span class="chip c-neu">Replaced</span>' }[r.health] || '<span class="chip dot c-ok">Healthy</span>';
+}
+function sentence(p) { return `When someone sends <b>${p.rule[0]}</b> to <b>${p.rule[1]}</b>, <b>${p.rule[2]}</b>.`; }
+function track(p, big) {
+  const steps = STEPS[p.out];
+  if (p.state === "off" && !p.inRel) return big ? "" : '<span class="chip c-neu">Off</span>';
+  const cur = steps.indexOf(p.state);
+  const going = p.inRel ? steps.indexOf(p.next) : -1;
+  const paused = p.inRel && p.inRel.health === "paused";
+  let h = `<div class="track ${big ? "big" : ""}">`;
+  steps.forEach((s, i) => {
+    if (i) h += `<span class="ln ${i <= cur ? "on" : ""}"></span>`;
+    h += `<span class="st ${i <= cur ? "on" : ""} ${i === going ? "going" + (paused ? " pause" : "") : ""}" title="${STATE[s]}"></span>`;
+  });
+  h += "</div>";
+  if (big) h += `<div class="tlabels" style="grid-template-columns:repeat(${steps.length},1fr)">${steps.map((s, i) => `<span class="${i === cur ? "cur" : ""}" style="text-align:${i === 0 ? "left" : i === steps.length - 1 ? "right" : "center"}">${STATE[s]}</span>`).join("")}</div>`;
+  else h += `<div class="faint" style="margin-top:4px">${p.state === "off" ? "Off" : STATE[p.state]}${cur === steps.length - 1 ? " · at its goal" : ` · goal ${p.out}`}</div>`;
+  return h;
+}
+function latest(p) {
+  if (p.inRel) {
+    const r = p.inRel, where = waiting(r) ? "waiting for approval" : r.health === "paused" ? `paused at ${RINGS[r.ring]}` : `at ${RINGS[r.ring]}`;
+    return `<a href="#" data-open-rel="${releases.indexOf(r)}">${r.name}</a> <span class="faint">→ ${STATE[p.next]}, ${where}</span>${ringBar(r)}`;
+  }
+  if (p.pending) return `<span class="chip c-info">Pending → ${STATE[p.pending]}</span>`;
+  if (p.state === "off") return `<span class="faint">${p.note || "Not on any device"}</span>`;
+  return '<span class="faint">On every device</span><div class="rings"><span class="done"></span></div>';
+}
+function nextStep(p) { const s = STEPS[p.out]; const i = s.indexOf(p.state); return p.state === "off" ? "mon" : s[i + 1]; }
+
+// ---------- overview ----------
+const CH = [["AI prompt", "#c4a7ff"], ["Clipboard", "#f5b94a"], ["Email", "#a9b4ff"], ["USB", "#6be8c8"], ["Upload", "#22c3dc"]];
+let chartType = "stack", range = "7d", hidden = new Set();
+function series() {
+  const n = range === "24h" ? 12 : range === "30d" ? 30 : 7;
+  const lab = range === "24h" ? (i) => `${String(i * 2).padStart(2, "0")}h` : range === "30d" ? (i) => (i % 5 ? "" : `${i + 12} Nov`) : (i) => ["Fri", "Sat", "Sun", "Mon", "Tue", "Wed", "Today"][i];
+  const base = [205, 75, 61, 252, 235, 272, 212];
+  return Array.from({ length: n }, (_, i) => { const b = range === "7d" ? base[i] : range === "24h" ? 4 + ((i * 7) % 15) : 120 + ((i * 37) % 160); return { l: lab(i), v: [b * .45, b * .3, b * .15, b * .07, b * .03].map(Math.round) }; });
+}
+function renderChart() {
+  const s = series(), W = 560, H = 170, bw = (W - 40) / s.length, vis = CH.map((_, k) => !hidden.has(k));
+  const tot = (d) => d.v.reduce((a, v, k) => a + (vis[k] ? v : 0), 0);
+  const max = Math.max(...s.map((d) => chartType === "group" || chartType === "line" ? Math.max(...d.v) : tot(d))) * 1.15 || 1;
+  const y = (v) => 140 - v / max * 125;
+  let g = "";
+  if (chartType === "stack" || chartType === "group") s.forEach((d, i) => {
+    const x = 30 + i * bw; let acc = 0; const k2 = CH.filter((_, k) => vis[k]).length, gw = (bw * .7) / (k2 || 1); let gi = 0;
+    d.v.forEach((v, k) => { if (!vis[k]) return; if (chartType === "stack") { g += `<rect x="${x + bw * .15}" y="${y(acc + v)}" width="${bw * .7}" height="${140 - y(v)}" fill="${CH[k][1]}"/>`; acc += v; } else { g += `<rect x="${x + bw * .15 + gi * gw}" y="${y(v)}" width="${gw - 1}" height="${140 - y(v)}" fill="${CH[k][1]}"/>`; gi++; } });
+    if (d.l === "Today") g += `<rect x="${x + 2}" y="10" width="${bw - 4}" height="132" fill="rgba(34,195,220,.06)" stroke="rgba(34,195,220,.3)"/>`;
+  });
+  else { let acc = s.map(() => 0); CH.forEach(([, c], k) => { if (!vis[k]) return; const pts = s.map((d, i) => { const v = chartType === "area" ? (acc[i] += d.v[k]) : d.v[k]; return `${30 + i * bw + bw / 2},${y(v)}`; }); g += chartType === "area" ? `<polyline points="${pts.join(" ")} ${30 + (s.length - 1) * bw + bw / 2},140 ${30 + bw / 2},140" fill="${c}" opacity=".35" stroke="${c}"/>` : `<polyline points="${pts.join(" ")}" fill="none" stroke="${c}" stroke-width="2"/>`; }); }
+  s.forEach((d, i) => { g += `<text x="${30 + i * bw + bw / 2}" y="158" font-size="10" fill="#8797b2" text-anchor="middle">${d.l}</text>`; });
+  if (range === "7d") { const avg = s.reduce((a, d) => a + tot(d), 0) / s.length; g += `<line x1="28" x2="${W}" y1="${y(avg)}" y2="${y(avg)}" stroke="#b4c2d8" stroke-dasharray="4 4" opacity=".6"/><text x="${W - 2}" y="${y(avg) - 4}" font-size="10" fill="#b4c2d8" text-anchor="end">avg ${Math.round(avg)}/day</text>`; }
+  document.getElementById("act-chart").innerHTML = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:200px">${g}<line x1="28" x2="${W}" y1="140" y2="140" stroke="rgba(148,170,210,.3)"/></svg>`;
+  document.getElementById("act-legend").innerHTML = CH.map(([n, c], k) => `<button class="lchip ${hidden.has(k) ? "off" : ""}" data-lg="${k}"><i style="background:${c}"></i>${n}</button>`).join("");
+  const total = s.reduce((a, d) => a + tot(d), 0);
+  document.getElementById("act-sum").textContent = `${total.toLocaleString()} events · ${range === "24h" ? "last 24 h" : range === "30d" ? "last 30 days" : "last 7 days"} · peak Wed · ↑9% vs previous ${range === "24h" ? "24 h" : range === "30d" ? "30 days" : "7 days"}`;
+}
+document.getElementById("v-home").addEventListener("click", (e) => {
+  const c = e.target.closest("[data-ct]"); if (c) { chartType = c.dataset.ct; document.querySelectorAll("#chart-type button").forEach((b) => b.classList.toggle("on", b === c)); renderChart(); }
+  const r = e.target.closest("[data-rg]"); if (r) { range = r.dataset.rg; document.querySelectorAll("#range button").forEach((b) => b.classList.toggle("on", b === r)); renderChart(); }
+  const l = e.target.closest("[data-lg]"); if (l) { const k = +l.dataset.lg; hidden.has(k) ? hidden.delete(k) : hidden.add(k); renderChart(); }
+});
+document.getElementById("score-btn").onclick = () => document.getElementById("score-pop").classList.toggle("hidden");
+document.getElementById("ov-estop").onclick = () => toast("Engage the emergency stop? A reason is required and written to the audit log.");
+function renderHome() {
+  const paused = releases.filter((r) => r.health === "paused");
+  const moving = releases.filter((r) => r.health === "ok" || r.health === "paused");
+  document.getElementById("ov-lede").innerHTML = `1,012 of 1,040 devices enforce; ${paused.length ? `<b>${paused[0].name} is paused at the ${RINGS[paused[0].ring]} ring</b> <span class="chgtag">CHANGED</span>` : "bundle v8 is live everywhere"}; 214 events were blocked in the last 7 days; bringing patch compliance to full would lift your score to 80.`;
+  const rows = [
+    ["bad", "2 incidents past their SLA", "Overdue", "Oldest is 21 h over · High risk", "Triage", "incidents"],
+    ...paused.map((r) => ["warn", `${r.name} paused itself at ${RINGS[r.ring]}`, "Release paused", `${r.why} · ${r.changes.length} changes inside`, "Decide", "rel:" + releases.indexOf(r), "chg"]),
+    ["warn", "Rohit Mehra asked to send a customer list to Gmail", "Waiting", "Exception · 25 min", "Decide", "requests"],
+    ["info", "Turn enforcement off on CEO-LT-0001", "Second pair of eyes", "Asked by Priya Shah · 2 h", "Review", "requests"],
+    ["warn", "Splunk HEC rejected 3 batches", "SIEM Failing", "Last good delivery 40 min ago", "Fix", "settings"],
+    ["info", "28 devices observe only", "Coverage gaps", "22 new, 6 by choice", "Fix", "devices"],
+    ["neu", "6 devices not reporting for 3+ days", "Not reporting", "Pune office mostly", "Inspect", "devices"],
+    ["info", "Agent 0.2.27 is rolling out", "Update available", "At Early · 124 of 1,040", "Open release", "rel:" + releases.findIndex((r) => r.type === "Agent"), "chg"],
+    ["info", "Windows 11 2026-12 CU needed on 871", "Patches waiting", "Known exploited", "Deploy the patches", "patch"],
+  ];
+  document.getElementById("needs-count").textContent = `${rows.length} items · worst first`;
+  document.getElementById("needs-rows").innerHTML = rows.map(([t, title, chip, sub, act, to, chg]) => `
+    <div class="nrow"><span class="dot d-${t}"></span><div style="flex:1;min-width:0"><b>${title}</b> <span class="chip c-${t === "bad" ? "bad" : t === "warn" ? "warn" : t === "neu" ? "neu" : "info"}">${chip}</span>${chg ? ' <span class="chgtag">CHANGED</span>' : ""}<div class="faint">${sub}</div></div>
+    <a href="#" ${to.startsWith("rel:") ? `data-open-rel="${to.slice(4)}"` : `data-go="${to}"`}>${act}</a></div>`).join("");
+  document.getElementById("people").innerHTML = [["RM", "Person 4F2A", "Finance · 3 incidents · 12 events · repeat incidents (to review)", 82], ["AR", "Person 91C0", "Engineering · 2 incidents · 9 events", 61], ["NK", "Person 7D13", "Operations · 1 incident · 4 events", 44], ["SV", "Person 2B88", "Sales · 1 incident · 3 events", 30]]
+    .map(([i, n, s, v]) => `<a class="prow" href="#" data-go="incidents"><span class="owner">${i}</span><div style="flex:1"><b>${n}</b><div class="faint">${s}</div><div class="riskbar" style="margin-top:4px"><i style="flex:${v};background:${v > 70 ? "#ef4444" : v > 50 ? "#fb923c" : "#f5b94a"}"></i><i style="flex:${100 - v};background:var(--muted)"></i></div></div><b>${v}</b></a>`).join("");
+  document.getElementById("dests").innerHTML = [["chatgpt.com", 412], ["Personal Gmail", 188], ["USB removable", 141], ["github.com", 96], ["WhatsApp Web", 54]]
+    .map(([n, v]) => `<a class="hbar" href="#" data-go="events"><span class="muted">${n}</span><div class="b"><i style="width:${v / 4.12}%;background:var(--primary)"></i></div><b style="text-align:right">${v}</b></a>`).join("");
+  document.getElementById("moving").innerHTML = moving.map((r) => `
+    <div data-open-rel="${releases.indexOf(r)}" style="padding:12px 0;border-top:1px solid var(--border);cursor:pointer;margin-top:8px">
+      <div class="row between"><div><span class="type ty-${r.type}">${r.type}</span> <b>${r.name}</b> <span class="scope">${r.scope}</span></div><div class="row">${health(r)}<span class="faint">${r.next}</span></div></div>
+      <div style="margin-top:6px">${ringBar(r, true)}</div></div>`).join("") || '<p class="muted">Nothing moving.</p>';
+  renderChart();
+}
+
+// ---------- policies list ----------
+let polFilter = "All", chView = false;
+const selPol = new Set();
+function renderPolicies() {
+  const paused = releases.find((r) => r.health === "paused" && r.type === "Policy");
+  const ban = document.getElementById("pol-banner");
+  ban.classList.toggle("hidden", !paused);
+  if (paused) ban.innerHTML = `${icon("pause")}<div><b>${paused.name} (${paused.scope})</b> paused at ${RINGS[paused.ring]}: ${paused.why.toLowerCase()}. It carries <i>${paused.changes[0].split(":")[0]} → Warning</i>.</div><span style="flex:1"></span><button class="btn sm" data-open-rel="${releases.indexOf(paused)}">Open release</button>`;
+  const on = policies.filter((p) => p.on).length;
+  const wb = policies.filter((p) => p.out !== "Log").length;
+  const live = releases.find((r) => r.type === "Policy" && r.scope === "Workspace" && r.health !== "stopped" && r.health !== "done" && !waiting(r));
+  document.getElementById("pol-band").innerHTML = [
+    ["t-info", "check", policies.length, `policies · ${pending.length} pending change${pending.length === 1 ? "" : "s"}`],
+    ["t-ok", "ok", on, `enabled · ${policies.length - on} off`],
+    ["t-warn", "shield", `${wb} / ${policies.length - wb}`, "warn or block / log only"],
+    ["t-vio", "rocket", "v8", live ? `live · ${live.name} at ${RINGS[live.ring]}` : "live bundle"],
+  ].map(([t, ic, n, l]) => `<div><div class="tile ${t}">${icon(ic)}</div><div><div class="n">${n}</div><div class="l">${l}</div></div></div>`).join("");
+  // release card (was the Rollout card)
+  const cur = releases.find((r) => r.type === "Policy" && r.scope === "Workspace" && r.health !== "stopped" && r.health !== "done") || releases.find((r) => r.type === "Policy" && r.health === "done");
+  document.getElementById("pol-release").innerHTML = `<div class="row between wrap"><div><h2 style="margin:0">Policy release · ${cur.name} <span class="chgtag">CHANGED</span></h2><div class="faint">${cur.changes.length} policy changes · ${cur.approved} · Device group: Orion lab runs its own v3</div></div>
+    <div class="row">${cur.health === "paused" ? '<button class="btn sm primary" data-open-rel="' + releases.indexOf(cur) + '">Decide…</button><button class="btn sm ghost">Roll back to v8…</button>' : '<button class="btn sm">Promote</button><button class="btn sm ghost">Pause…</button><button class="btn sm ghost">Roll back…</button>'}<button class="btn sm ghost" data-open-rel="${releases.indexOf(cur)}">Open release</button></div></div>
+    <div class="ringstrip">${RINGS.map((n, i) => { const st = waiting(cur) ? "Waiting" : cur.health === "done" || i < cur.ring ? "Passed through" : i === cur.ring ? (cur.health === "paused" ? "Paused" : "Checking") : "Waiting"; return `<div><b>${n}</b><span class="faint">${SIZES[i]} devices${i === 0 ? " · 20 pinned" : ""}</span><div class="rings"><span class="${st === "Passed through" ? "done" : st === "Paused" ? "pause" : st === "Checking" ? "now" : ""}"></span></div><span class="chip ${st === "Paused" ? "c-warn" : st === "Passed through" ? "c-ok" : st === "Checking" ? "c-info" : "c-neu"}">${st}</span></div>`; }).join("")}</div>`;
+  document.getElementById("pol-filter").innerHTML = ["All", "Moving", "Off"].map((f) => `<button class="${f === polFilter ? "on" : ""}" data-pf="${f}">${f}</button>`).join("");
+  const rows = policies.filter((p) => polFilter === "All" || (polFilter === "Moving" ? p.inRel || p.pending : !p.on || p.state === "off"));
+  const chIcon = (c) => `<span class="chi" title="${c}">${{ USB: "⏏", Email: "✉", Upload: "⇪", AI: "✦", Code: "&lt;/&gt;", "File write": "▤" }[c] || "•"}</span>`;
+  document.getElementById("policy-rows").innerHTML = rows.map((p) => `
+    <tr class="click" data-pol="${p.id}">
+      <td><input type="checkbox" data-sel="${p.id}" ${selPol.has(p.id) ? "checked" : ""}></td>
+      <td><b>${p.name}</b>${p.tag ? ` <span class="chip c-warn">${p.tag}</span>` : ""}<div class="faint" style="margin-top:2px">${sentence(p).replace(/<\/?b>/g, "")}</div></td>
+      <td>${p.ch.length ? p.ch.map(chIcon).join("") : '<span class="faint">every channel</span>'}</td>
+      <td>${p.dt.map((d) => `<span class="dtag">${d}</span>`).join("")}</td>
+      <td><span class="chip c-neu">${p.out}</span></td>
+      <td class="faint">${p.applies}</td>
+      <td>${track(p)}</td>
+      <td>${latest(p)}</td>
+      <td>${p.m || "—"}</td>
+      <td class="faint">${p.changed}<div><a href="#" data-hist="${p.id}">History</a></div></td>
+      <td><span class="switch ${p.on ? "on" : ""}" data-tog="${p.id}"></span></td>
+      <td><div class="menu-wrap"><button class="btn sm ghost" data-menu="rm-${p.id}">⋯</button><div class="menu hidden" id="rm-${p.id}" style="right:0"><button data-pol-open="${p.id}">Open policy</button><button data-go="editor">Open in editor</button><button data-hist="${p.id}">Version history</button>${nextStep(p) && !p.inRel && !p.pending ? `<button data-step="${p.id}">Move to ${STATE[nextStep(p)]}</button>` : ""}<button class="danger-t">Delete…</button></div></div></td>
+    </tr>`).join("");
+  document.getElementById("pol-foot").innerHTML = `<span>${rows.length} policies · ${rows.reduce((a, p) => a + p.m, 0)} matches in 7 days</span>`;
+  const b = document.getElementById("bulk"); b.classList.toggle("hidden", !selPol.size); document.getElementById("bulk-n").textContent = `${selPol.size} of ${policies.length} selected`;
+  document.getElementById("pol-list").classList.toggle("hidden", chView);
+  document.getElementById("pol-channels").classList.toggle("hidden", !chView);
+}
+document.getElementById("v-policies").addEventListener("click", (e) => {
+  const f = e.target.closest("[data-pf]"); if (f) { polFilter = f.dataset.pf; renderPolicies(); return; }
+  const s = e.target.closest("[data-sel]"); if (s) { s.checked ? selPol.add(s.dataset.sel) : selPol.delete(s.dataset.sel); renderPolicies(); return; }
+  const t = e.target.closest("[data-tog]"); if (t) { const p = policies.find((x) => x.id === t.dataset.tog); p.on = !p.on; pending.push({ pid: p.id, text: `${p.name}: turned ${p.on ? "on" : "off"}`, scope: p.group ? p.scope : "Workspace" }); renderPending(); renderPolicies(); toast(`Turned ${p.on ? "on" : "off"} as a pending change. Devices change when it is released.`); return; }
+  const st = e.target.closest("[data-step]"); if (st) { stepPolicy(policies.find((x) => x.id === st.dataset.step)); return; }
+  const h = e.target.closest("[data-hist]"); if (h) { e.preventDefault(); openHistory(h.dataset.hist); return; }
+  if (e.target.closest("a,button,input,.switch,.menu")) return;
+  const tr = e.target.closest("[data-pol]"); if (tr) openPolicy(tr.dataset.pol);
+});
+document.getElementById("bulk-clear").onclick = () => { selPol.clear(); renderPolicies(); };
+document.getElementById("sel-all").onclick = (e) => { policies.forEach((p) => e.target.checked ? selPol.add(p.id) : selPol.delete(p.id)); renderPolicies(); };
+document.getElementById("m-channels").onclick = () => { chView = true; renderPolicies(); };
+document.getElementById("m-list").onclick = (e) => { e.preventDefault(); chView = false; renderPolicies(); };
+document.getElementById("m-preview").onclick = () => document.getElementById("impact").classList.remove("hidden");
+document.getElementById("m-export").onclick = () => toast("Downloads every policy as one JSON file.");
+document.getElementById("m-import").onclick = () => openSheet("Import policies", `<p class="muted">Plan or apply a policies document exported from this console.</p><input class="txt" type="file"><label class="faint" style="display:block;margin:8px 0"><input type="checkbox"> Delete policies this file does not list</label><button class="btn">Plan</button><p class="note">Plan shows each create / update / delete before anything is applied. Applied changes become pending changes and ship in the next release. <span class="chgtag">CHANGED</span></p><h3>From a pipeline</h3><pre class="code">curl -X POST …/api/v1/policies/plan --data-binary @policies.json</pre>`);
+function openHistory(id) {
+  const p = policies.find((x) => x.id === id);
+  openSheet(`Version history · ${p.name}`, `<div class="tbl"><table><thead><tr><th>Version</th><th>Change</th><th>By</th><th></th></tr></thead><tbody>
+    <tr><td>v3 <span class="chip c-ok">Current</span> <span class="chip c-info">In the live bundle</span></td><td>2 changes from v2</td><td>${p.changed}</td><td><button class="btn sm ghost">Show the full rule</button></td></tr>
+    <tr><td>v2</td><td>Same rule as v1, State changed</td><td>Priya · 12 Nov</td><td><button class="btn sm ghost">Restore this version</button></td></tr>
+    <tr><td>v1</td><td>Created from template</td><td>Priya · 2 Nov</td><td><button class="btn sm ghost">Restore this version</button></td></tr></tbody></table></div>
+    <h3 style="margin-top:12px">v3 vs v2</h3><div class="tbl"><table><thead><tr><th>Section</th><th>Field</th><th>Before</th><th>After</th></tr></thead><tbody><tr><td>Where</td><td>Channels</td><td>USB, Email</td><td>USB, Email, Upload</td></tr><tr><td>State</td><td>State</td><td>Monitoring</td><td>Warning</td></tr></tbody></table></div>
+    <p class="note">Restoring asks why, then adds a pending change.</p>`);
+}
+function openSheet(title, body) {
+  document.getElementById("rm").innerHTML = `<div class="row between"><h2 style="margin:0">${title}</h2><button class="btn sm ghost" data-rm="close">Close</button></div><div style="margin-top:10px">${body}</div>`;
+  document.getElementById("rel-modal").classList.add("on");
+}
+
+// ---------- templates ----------
+const TPL = [["Aadhaar and PAN leaving the device", "Block", "DPDP · RBI", "India BFSI", true], ["Payment cards leaving the device", "Block", "PCI DSS", "India BFSI", true], ["Bank statements to personal email", "Justify", "RBI", "India BFSI", false], ["Secrets to AI tools and code", "Block", "ISO 27001", "Secrets and source code", true], ["Personal data in AI prompts", "Warn", "DPDP", "AI tools starter", true], ["Source code to personal cloud", "Block", "ISO 27001", "Secrets and source code", false]];
+let fw = "All";
+function renderTemplates() {
+  document.getElementById("tpl-fw").innerHTML = ["All", "DPDP", "RBI", "PCI DSS", "ISO 27001"].map((f) => `<button class="${f === fw ? "on" : ""}" data-fw="${f}">${f}</button>`).join("");
+  document.getElementById("tpl-grid").innerHTML = TPL.filter((t) => fw === "All" || t[2].includes(fw)).map((t, i) => `<div class="card tpl"><div class="row between"><b>${t[0]}</b><span class="chip c-neu">${t[1]}</span></div><div class="row wrap" style="margin-top:6px"><span class="dtag">${t[2]}</span><span class="dtag">${t[3]}</span><span class="dtag">India</span></div><div class="faint" style="margin-top:6px">${t[4] ? "In use here · " : ""}Starts in Monitoring</div><div class="row" style="margin-top:10px"><button class="btn sm ghost" data-tp="${i}">Preview</button><button class="btn sm" data-go="editor">Use template</button></div></div>`).join("");
+}
+document.getElementById("v-templates").addEventListener("click", (e) => {
+  const f = e.target.closest("[data-fw]"); if (f) { fw = f.dataset.fw; renderTemplates(); }
+  const p = e.target.closest("[data-tp]"); if (p) { const t = TPL[+p.dataset.tp]; const el = document.getElementById("tpl-preview"); el.classList.remove("hidden"); el.innerHTML = `<div class="row between"><h2 style="margin:0">Template preview · ${t[0]}</h2><button class="btn sm" data-go="editor">Use template</button></div><div class="grid3" style="margin-top:10px"><div><h3>In plain English</h3><p class="muted">When someone sends ${t[0].split(" ")[0]} data out of the device, ${t[1].toLowerCase()} it.</p></div><div><h3>Rules</h3><div class="kv" style="grid-template-columns:90px 1fr"><div>Data</div><div>${t[0].split(" ")[0]}</div><div>Channels</div><div>USB, Email, Upload</div><div>Severity</div><div>High</div><div>Goal</div><div>${t[1]}</div></div></div><div><h3>Last 7 days</h3><p class="muted">Simulate on last 7 days: 22 matches on 9 devices.</p><h3>Helps with</h3><p class="muted">${t[2]}</p></div></div><h3>What the person sees once it is enforced</h3><div class="sentence">This looks like ${t[0].split(" ")[0]} data. It can't leave the device this way. Ask the security team if you need it.</div>`; }
+});
+
+// ---------- policy page ----------
+let curPol = "sec", ptab = "Overview";
+function openPolicy(id) { curPol = id; ptab = "Overview"; go("policy"); }
+function stepPolicy(p) {
+  const to = nextStep(p);
+  p.pending = to;
+  pending.push({ pid: p.id, to, text: `${p.name}: ${STATE[p.state]} → ${STATE[to]}`, scope: p.group ? p.scope : "Workspace" });
+  renderPending(); renderPolicy(); renderPolicies();
+  toast("Added to pending changes. Nothing changes on devices until you release it.");
+}
+function renderPolicy() {
+  const p = policies.find((x) => x.id === curPol);
+  const steps = STEPS[p.out], cur = steps.indexOf(p.state), atGoal = cur === steps.length - 1;
+  const nx = nextStep(p);
+  const ch = [["AI prompt", .45, "var(--ch-ai)"], ["Clipboard", .3, "var(--ch-clip)"], ["Email", .15, "var(--ch-mail)"], ["USB", .1, "var(--ch-usb)"]];
+  let where;
+  if (p.inRel) {
+    const r = p.inRel;
+    where = `<div class="banner ${r.health === "paused" ? "warn" : "info"}" style="margin:14px 0 0">${icon(r.health === "paused" ? "pause" : "rocket")}<div><b>${r.name}</b> is taking it to <b>${STATE[p.next]}</b>: ${waiting(r) ? "waiting for approval" : r.health === "paused" ? `paused at ${RINGS[r.ring]}. ${r.why}.` : `at ${RINGS[r.ring]}.`} Devices it has not reached stay ${p.state === "off" ? "without it" : STATE[p.state]}.</div><span style="flex:1"></span><button class="btn sm" data-open-rel="${releases.indexOf(r)}">Open release</button></div><div style="margin-top:10px">${ringBar(r, true)}</div>`;
+  } else if (p.pending) {
+    where = `<div class="banner info" style="margin:14px 0 0">${icon("inbox")}<div>Pending change: <b>${STATE[p.state]} → ${STATE[p.pending]}</b>. It reaches devices when you release it.</div></div>`;
+  } else if (atGoal) {
+    where = `<p class="muted" style="margin:12px 0 0">${icon("ok", "width:15px;height:15px;vertical-align:-3px;color:var(--ok-fg)")} At its goal on every device.</p>`;
+  } else {
+    const act = STATE[nx];
+    const eff = nx === "warn" ? `shown a warning ${p.m || 3} times to ${Math.max(1, Math.round((p.m || 3) / 4))} people` : nx === "enf" ? `blocked ${p.m} actions by ${Math.max(1, Math.round(p.m / 4))} people` : `recorded ${p.m || 3} matches`;
+    where = `<div class="row" style="margin-top:14px;gap:14px"><button class="btn primary" id="pol-step">Move to ${act}</button><span class="muted">Last week, ${act} would have ${eff}${p.fp ? `; ${p.fp} false-positive reports so far` : ""}.</span></div>`;
+  }
+  const tabs = ["Overview", "Matches", "Settings", "History"];
+  let body = "";
+  if (ptab === "Overview") body = `<div class="grid3">
+      <div class="card"><h3>Matches by channel · 7 d</h3>${p.m ? ch.map(([n, f, c]) => `<div class="hbar"><span class="muted">${n}</span><div class="b"><i style="width:${f * 100}%;background:${c}"></i></div><b style="text-align:right">${Math.round(p.m * f)}</b></div>`).join("") : '<p class="muted">No matches yet.</p>'}</div>
+      <div class="card"><h3>By group</h3><table><tbody>${[["Engineering", .52], ["Finance", .24], ["Operations", .16], ["Others", .08]].map(([g, f]) => `<tr><td style="padding:6px 0">${g}</td><td style="padding:6px 0;text-align:right">${Math.round((p.m || 0) * f)}</td></tr>`).join("")}</tbody></table></div>
+      <div class="card"><h3>People's feedback</h3><div class="kv" style="grid-template-columns:1fr auto"><div>False-positive reports</div><div><b style="color:${p.fp ? "var(--warn-fg)" : "inherit"}">${p.fp || 0}</b></div><div>Overrides with a reason</div><div><b>${Math.round((p.m || 0) * .05)}</b></div><div>Asked for an exception</div><div><b>${p.fp ? 2 : 0}</b></div></div>${p.fp ? '<p class="note">Most reports: <code>.env.example</code> files in Engineering. Consider excluding example files.</p>' : ""}</div>
+    </div>`;
+  else if (ptab === "Matches") body = `<div class="tbl"><table><thead><tr><th>When</th><th>Person · device</th><th>Channel</th><th>What the device did</th></tr></thead><tbody>
+      <tr><td>12 min ago</td><td>Arjun Rao · ENG-LT-0230</td><td>Code push</td><td>${p.state === "enf" ? "Blocked" : p.state === "warn" ? "Warned" : "Recorded"}</td></tr>
+      <tr><td>1 h ago</td><td>Meera Iyer · ENG-LT-0119</td><td>AI prompt</td><td>${p.state === "enf" ? "Blocked" : p.state === "warn" ? "Warned" : "Recorded"}</td></tr>
+      <tr><td>3 h ago</td><td>Rohit Mehra · FIN-LT-0412</td><td>Clipboard</td><td>Recorded · device observe only</td></tr></tbody></table></div><p class="note">Every row links to its event and the full activity record.</p>`;
+  else if (ptab === "Settings") body = `<div class="card"><div class="kv"><div>Enabled</div><div>Yes</div><div>Goal</div><div>${p.out}</div><div>Applies to</div><div>${p.scope}</div><div>Evaluation order</div><div>After exceptions, before device rules</div><div>Severity</div><div>High</div><div>Schedule</div><div>Always</div><div>Rule</div><div><a href="#">View as JSON</a></div></div></div>`;
+  else body = `<div class="tbl"><table><thead><tr><th>Version</th><th>Change</th><th>Who</th><th>When</th></tr></thead><tbody>
+      <tr><td>${p.inRel ? p.inRel.name : "Policy v8"}</td><td>${p.inRel ? `${STATE[p.state]} → ${STATE[p.next]}` : "Created"}</td><td>Arjun Rao, approved by Priya Shah</td><td>10 Dec</td></tr>
+      <tr><td>Policy v7</td><td>Added cloud keys to the data list</td><td>Arjun Rao</td><td>2 Dec</td></tr></tbody></table></div><p class="note">Compare any two versions, or restore one, from the release history.</p>`;
+  document.getElementById("v-policy").innerHTML = `
+    <div class="head"><div><h1>${p.name}</h1><div class="row" style="margin-top:4px"><span class="scope">${p.scope}</span><span class="faint">Owner</span><span class="owner">${p.owner}</span><span class="faint">${p.m} matches in 7 days</span></div></div>
+      <div class="row"><button class="btn ghost">Turn off</button><button class="btn">Edit</button></div></div>
+    <div class="sentence">${sentence(p)}</div>
+    <div class="card" style="margin-top:14px"><div class="row between"><h3 style="margin:0">Where it stands</h3><span class="faint">Goal: ${p.out}</span></div>
+      <div style="max-width:560px;margin-top:12px">${p.state === "off" && !p.inRel ? '<span class="chip c-neu">Off</span> <span class="muted">Not on any device.</span>' : track(p, true)}</div>${where}</div>
+    <div class="ptabs">${tabs.map((t) => `<button class="ptab ${t === ptab ? "on" : ""}" data-ptab="${t}">${t}</button>`).join("")}</div>
+    ${body}`;
+  const s = document.getElementById("pol-step"); if (s) s.onclick = () => stepPolicy(p);
+}
+document.getElementById("v-policy").addEventListener("click", (e) => { const t = e.target.closest("[data-ptab]"); if (t) { ptab = t.dataset.ptab; renderPolicy(); } });
+
+// ---------- editor (5 steps, every field kept) ----------
+const dataOpts = ["Aadhaar", "PAN", "Payment card", "Bank account + IFSC", "Passport", "Private key", "Cloud key", "Source code", "Customer master file", "Label: Restricted"];
+const CHANNELS = ["USB", "Print", "Clipboard", "Browser upload", "Email", "Cloud sync", "Network share", "Archive", "Screenshot", "AI prompt", "AI response", "File integrity", "File write", "Code push", "Bluetooth", "Messaging", "RDP", "File transfer"];
+const outOpts = [["Log", "Keep a record, show nothing"], ["Warn", "Show a note, let them go on"], ["Justify", "Ask for a reason first"], ["Block", "Stop it and say why"]];
+const ed = { step: 0, data: new Set(["Aadhaar"]), where: new Set(["AI prompt"]), out: "Block", any: false };
+const VERB = { Log: "log it", Warn: "warn the person", Justify: "ask the person for a reason", Block: "block it and say why" };
+const ESTEPS = ["What data", "Where it goes", "What happens", "Who it applies to", "Review & save"];
+const chips = (arr, set, key) => arr.map((d) => `<button class="pick ${set && set.has(d) ? "on" : ""}" ${key ? `data-${key}="${d}"` : ""}>${d}</button>`).join("");
+const more = (title, inner) => `<details><summary>${title}</summary><div style="margin-top:10px">${inner}</div></details>`;
+const field = (l, c) => `<div class="fld"><label>${l}</label>${c}</div>`;
+function stepBody() {
+  if (ed.step === 0) return `<div class="qn">1 · WHAT DATA — ALL OF THESE HOLD</div><h4>Which data should this protect?</h4>
+    <div class="row" style="margin:4px 0"><span class="faint">Detectors must match</span><div class="seg"><button class="${ed.any ? "" : "on"}" data-any="0">All of these</button><button class="${ed.any ? "on" : ""}" data-any="1">Any of these</button></div></div>
+    ${chips(dataOpts, ed.data, "d")}
+    <div class="tbl" style="margin-top:10px"><table><thead><tr><th>Detector</th><th>Minimum matches</th><th>Minimum confidence</th><th></th></tr></thead><tbody>${[...ed.data].map((d) => `<tr><td>${d}</td><td><input class="txt" style="width:70px" value="1"></td><td><input class="txt" style="width:70px" value="0.8"></td><td><button class="btn sm ghost" data-d="${d}">Remove</button></td></tr>`).join("")}</tbody></table></div>
+    ${more("More conditions: classification label, exact match, fingerprint, download source, real file type", field("Classification label", '<select class="txt"><option>Any</option><option>RESTRICTED</option><option>CONFIDENTIAL</option></select>') + field("Exact match", '<div class="row"><select class="txt"><option>Dataset: CRM customers</option></select><input class="txt" placeholder="Minimum records"><input class="txt" placeholder="Fields per record"></div>') + field("Document fingerprint", '<div class="row"><select class="txt"><option>None</option><option>Orion design docs</option></select><input class="txt" placeholder="Minimum similarity"></div>') + field("Only files downloaded from (optional)", '<input class="txt" placeholder="e.g. crm.acme.in">') + field("Real file type (optional)", chips(["pdf", "docx", "xlsx", "pptx", "odf", "zip", "jar", "apk", "doc", "xls", "ppt", "msi", "ole", "exe", "dll", "elf", "macho", "script", "png", "jpg"])) + '<label class="faint"><input type="checkbox"> Only disguised files</label>')}`;
+  if (ed.step === 1) return `<div class="qn">2 · WHERE IT GOES</div><h4>When it is leaving through…</h4>${chips(CHANNELS, ed.where, "w")}
+    ${field("Operations", '<div class="seg"><button class="on">All operations</button><button>Reads only</button><button>Writes only</button><button>Custom list…</button></div>')}
+    ${more("Destination: whose account, destination lists, hostnames, USB ids, serials", field("Whose account", '<div class="seg"><button class="on">Either</button><button>Personal account</button><button>Company account</button></div>') + field("Destination mode", '<div class="seg"><button class="on">Only these destinations</button><button>Any destination except these</button></div>') + field("Destination lists", '<select class="txt"><option>Approved AI tools</option><option>Sanctioned cloud</option></select>') + field("Hostnames", '<input class="txt" placeholder="chatgpt.com, claude.ai">') + field("USB vendor ids · product ids · device serials", '<div class="row"><input class="txt" placeholder="Vendor ids"><input class="txt" placeholder="Product ids"><input class="txt" placeholder="Serials"></div>') + '<p class="note">USB allow-lists for whole devices live in Device control.</p>')}`;
+  if (ed.step === 2) return `<div class="qn">3 · WHAT HAPPENS</div><h4>When it matches, at full strength (the Goal)…</h4><div class="outcomes">${outOpts.map(([o, s]) => `<button class="oc ${ed.out === o ? "on" : ""}" data-o="${o}"><b>${o}</b><small>${s}</small></button>`).join("")}</div>
+    <p class="note">It starts in State Monitoring, which is today's Simulate ("trial of ${ed.out}"): devices record what would happen. <span class="chgtag">CHANGED</span> Last week it would have acted 37 times.</p>
+    ${more("All verdicts: Allow, Log only, Warn, Justify, Approve, Block, Quarantine, Encrypt", chips(["Allow", "Log only", "Warn", "Justify", "Approve", "Block", "Quarantine", "Encrypt"]) + '<div class="tbl" style="margin-top:8px"><table><thead><tr><th>Enforcement notes · Channel</th><th>How</th></tr></thead><tbody><tr><td>AI prompt</td><td>Browser extension on Chrome, Edge; desktop apps on Windows</td></tr><tr><td>USB</td><td>Windows, macOS block; Linux records only</td></tr></tbody></table></div>')}
+    ${more("What the employee sees: message, languages, link, what to do instead", field("Message language", chips(["English", "Hindi", "Bengali", "Marathi", "Tamil", "Telugu", "Gujarati", "Kannada", "Malayalam"])) + field("Message shown to the user", '<input class="txt" value="This looks like Aadhaar data. It can\'t go to this AI tool.">') + field("Link to the data-handling policy", '<input class="txt" value="https://intranet.acme.in/data-policy">') + field("What to do instead", '<input class="txt" value="Use the approved Copilot tenant">') + field("Approved AI tool (optional)", '<input class="txt" value="copilot.acme.in">') + field("Reasons the employee can choose from (Justify)", chips(["Business need, approved by manager", "Sending to the customer it belongs to", "False positive", "Other (explain)"]) + ' <button class="btn sm ghost">+ Your own reason</button>') + '<div class="sentence" style="margin-top:8px">Preview: This looks like Aadhaar data. It can\'t go to this AI tool. Use the approved Copilot tenant.</div>')}
+    ${more("Also: notify, open an incident, redact, sanitise, evidence capture", '<label class="faint" style="display:block"><input type="checkbox" checked> Notify the user</label><label class="faint" style="display:block"><input type="checkbox" checked> Open an incident</label><label class="faint" style="display:block"><input type="checkbox"> Redact matched content and let the rest through</label><label class="faint" style="display:block"><input type="checkbox"> Sanitise attachments (strip macros)</label>' + field("Evidence capture", '<div class="seg"><button>None</button><button class="on">Hash only</button><button>Redacted</button></div>'))}
+    ${more("Why it exists, for employees", '<input class="txt" placeholder="Shown in the employee portal"><button class="btn sm ghost" style="margin-top:6px">Save explanation</button>')}`;
+  if (ed.step === 3) return `<div class="qn">4 · WHO IT APPLIES TO</div><h4>Everyone on every device</h4><p class="faint">Picking a device group ships the policy in that group's own release.</p>
+    ${field("Directory groups", '<input class="txt" placeholder="Finance, Operations">') + field("Device groups", '<input class="txt" placeholder="Orion lab">')}
+    ${more("Users, device ids, OS, applications, MCP-only", field("Users", '<input class="txt">') + field("Device ids", '<input class="txt">') + field("Device OS", chips(["Windows", "macOS", "Linux"])) + field("Applications", '<input class="txt" placeholder="chrome.exe, outlook.exe">') + '<label class="faint"><input type="checkbox"> MCP-only</label>')}
+    ${more("Excluded people", field("Excluded directory groups", '<input class="txt" value="Security team">') + field("Excluded people", '<input class="txt">'))}
+    ${more("When and in what context", field("Business hours", '<div class="seg"><button class="on">Any time</button><button>Inside</button><button>Outside</button></div>') + field("Network", '<div class="seg"><button class="on">Any</button><button>Corporate</button><button>Off corporate</button><button>Not known on</button></div>') + field("User risk at least", '<select class="txt"><option>Any risk</option><option>low</option><option>medium</option><option>high</option><option>critical</option></select>') + field("Time windows", '<button class="btn sm ghost">Add a time window</button>') + field("Sites · Countries", '<div class="row"><input class="txt" placeholder="Sites"><input class="txt" placeholder="Countries"></div>') + field("Compliance", '<div class="seg"><button class="on">Fails any of</button><button>Passes all of</button></div> ' + chips(["Disk encryption on", "Agent healthy", "OS patched"])) + field("File owned by · Owning department", '<div class="row"><input class="txt"><input class="txt"></div>') + '<p class="note">Business hours, networks and sites come from <a href="#" data-go="ctx">Policy context</a>.</p>')}`;
+  return `<div class="qn">5 · REVIEW &amp; SAVE</div><h4>Name and order</h4>
+    ${field("Name", `<input class="txt" id="pname" value="${document.getElementById("ed-title").textContent}">`) + field("Description (optional)", '<input class="txt">')}
+    <div class="row">${field("Severity", '<div class="seg"><button>Low</button><button>Medium</button><button class="on">High</button><button>Critical</button></div>')}${field("Evaluation order", '<input class="txt" style="width:90px" value="80">')}</div>
+    ${field("Schedule", '<div class="row"><input class="txt" placeholder="Starts"><input class="txt" placeholder="Ends"></div>')}
+    ${field("Release <span class=\"chgtag\">CHANGED</span>", '<p class="muted" style="margin:0">Saving adds a pending change. It reaches devices when you release it (was "Enabled — included in the next published bundle").</p>')}
+    <div class="banner warn" style="margin-top:10px">${icon("alert")}<div><b>This rule may not do what you expect:</b> "Secrets to AI tools and code" already blocks AI prompts for every device; this rule only adds Aadhaar.</div></div>`;
+}
+function renderEditor() {
+  document.getElementById("ed-steps").innerHTML = ESTEPS.map((s, i) => `<button class="${i === ed.step ? "on" : ""} ${i < ed.step ? "done" : ""}" data-es="${i}"><span>${i < ed.step ? "✓" : i + 1}</span>${s}<small>${["" + ed.data.size + " detectors", [...ed.where].slice(0, 2).join(", ") || "Any channel", "Goal " + ed.out, "Everyone", "Not saved"][i]}</small></button>`).join("");
+  document.getElementById("ed-body").innerHTML = stepBody();
+  const where = [...ed.where].join(", ") || "any destination";
+  document.getElementById("sentence").innerHTML = sentence({ rule: [[...ed.data].join(ed.any ? " or " : " and ") || "any data", where, VERB[ed.out]] });
+  document.getElementById("ed-sum").innerHTML = `<div>What data</div><div>${[...ed.data].join(", ") || "—"}</div><div>Where</div><div>${where}</div><div>What happens</div><div>Goal ${ed.out}, starts Monitoring</div><div>Who</div><div>Everyone</div><div>Release</div><div>Workspace</div>`;
+  const n = ed.data.size * 9 + ed.where.size * 14 + 14;
+  document.getElementById("imp-n").textContent = n;
+  document.getElementById("imp-t").textContent = `matches on ${Math.round(n / 3)} devices`;
+  document.getElementById("ed-json").textContent = JSON.stringify({ name: document.getElementById("ed-title").textContent, match: { [ed.any ? "any" : "all"]: [...ed.data] }, channels: [...ed.where], verdict: ed.out.toLowerCase(), stage: "simulate" }, null, 2);
+  document.getElementById("ed-stepn").textContent = `Step ${ed.step + 1} of 5`;
+  document.getElementById("ed-back").disabled = ed.step === 0;
+  document.getElementById("ed-next").classList.toggle("hidden", ed.step === 4);
+  document.getElementById("ed-next").textContent = ed.step < 4 ? `Next: ${ESTEPS[ed.step + 1]}` : "";
+}
+document.getElementById("v-editor").addEventListener("click", (e) => {
+  const s = e.target.closest("[data-es]"); if (s) { ed.step = +s.dataset.es; renderEditor(); return; }
+  const a = e.target.closest("[data-any]"); if (a) { ed.any = a.dataset.any === "1"; renderEditor(); return; }
+  const t = e.target.closest("[data-d],[data-w],[data-o]"); if (!t) return;
+  if (t.dataset.d) ed.data.has(t.dataset.d) ? ed.data.delete(t.dataset.d) : ed.data.add(t.dataset.d);
+  if (t.dataset.w) ed.where.has(t.dataset.w) ? ed.where.delete(t.dataset.w) : ed.where.add(t.dataset.w);
+  if (t.dataset.o) ed.out = t.dataset.o;
+  renderEditor();
+});
+document.getElementById("ed-back").onclick = () => { if (ed.step) { ed.step--; renderEditor(); } };
+document.getElementById("ed-next").onclick = () => { if (ed.step < 4) { ed.step++; renderEditor(); } };
+document.getElementById("ed-run").onclick = () => toast("Simulated the rule on the last 7 days of activity.");
+function saveNew(on) {
+  const name = (document.getElementById("pname") || document.getElementById("ed-title")).value || document.getElementById("ed-title").textContent, id = "n" + Date.now();
+  const where = [...ed.where].join(", ") || "any destination";
+  policies.unshift({ id, name, rule: [[...ed.data].join(" or "), where, VERB[ed.out]], scope: "Everyone", out: ed.out, state: "off", m: 0, owner: "AA", pending: on ? "mon" : undefined, note: "Saved, off", ch: [...ed.where].slice(0, 3), dt: [...ed.data], applies: "All devices", changed: "You · now", sev: "High", order: 80, on });
+  if (on) pending.push({ pid: id, to: "mon", text: `${name}: new, Monitoring`, scope: "Workspace" });
+  ed.step = 0; renderPending(); go("policies");
+  toast(on ? "Created as a pending change. Release it to start monitoring on the Pilot ring." : "Saved. It stays off until you turn it on.");
+}
+document.getElementById("save-mon").onclick = () => saveNew(true);
+document.getElementById("save-off").onclick = () => saveNew(false);
+
+// ---------- release dialog (2 steps) ----------
+const presets = [["Standard", "30 min per ring, widens on its own while checks pass", "in about 2.5 h"], ["Cautious", "A person widens every ring. Suggested when a policy reaches Enforcing", "as fast as you widen each ring"], ["Emergency", "No waits, same checks. Needs a reason and a second approver", "in about 15 min"]];
+let preset = 0, supersede = 0, rmStep = 1;
+function scopesOf() { const m = new Map(); pending.forEach((p) => { if (!m.has(p.scope)) m.set(p.scope, []); m.get(p.scope).push(p); }); return m; }
+function renderPending() {
+  document.getElementById("pend-n").textContent = pending.length;
+  document.getElementById("pend-list").textContent = pending.map((p) => p.text.split(":")[0]).join(" · ");
+  showPending();
+}
+function renderModal() {
+  const m = scopesOf();
+  const paused = releases.find((r) => r.type === "Policy" && r.scope === "Workspace" && r.health === "paused");
+  const wait = releases.find((r) => r.type === "Policy" && r.scope === "Workspace" && waiting(r));
+  let h = `<div class="row between"><h2 style="margin:0">Release ${pending.length} change${pending.length === 1 ? "" : "s"}</h2><button class="btn sm ghost" data-rm="close">Close</button></div>
+    <div class="steps"><span class="${rmStep === 1 ? "on" : ""}">1 · What ships</span><span>›</span><span class="${rmStep === 2 ? "on" : ""}">2 · How it ships</span></div>`;
+  if (rmStep === 1) {
+    h += `<p class="muted" style="margin:0">Changes ship in one signed release per scope; each moves through the rings on its own.</p>` + [...m.entries()].map(([scope, list]) => `
+      <div class="card" style="margin-top:10px;background:var(--head)"><div class="row between"><div><span class="type ty-Policy">Policy</span> <b>v${relVer[scope]}</b> <span class="scope">${scope}</span></div><span class="faint">${scope === "Workspace" ? "1,040 devices" : "38 devices"}</span></div>
+      ${list.map((p) => `<div class="row between" style="padding-top:6px"><span>${p.text}</span><a href="#" class="faint">diff</a></div>`).join("")}</div>`).join("");
+    if (paused && m.has("Workspace")) {
+      const opts = [[`Replace ${paused.name}, without its paused change`, `"${paused.changes[0].split(":")[0]}" stays Monitoring everywhere; its other change ships with yours.`], [`Replace ${paused.name}, keeping all its changes`, "Starts again at Pilot, including the change that paused."], ["Release only the other scopes now", `Workspace changes wait until ${paused.name} is resumed or rolled back.`]];
+      h += `<div class="banner warn" style="display:block;margin:12px 0 0"><b>${paused.name} (Workspace) is paused at ${RINGS[paused.ring]}.</b> A new Workspace release replaces it:${opts.map(([t, d], i) => `<button class="opt ${i === supersede ? "on" : ""}" data-sup="${i}"><b>${t}</b><br><small>${d}</small></button>`).join("")}</div>`;
+    } else if (wait && m.has("Workspace")) h += `<div class="banner info" style="margin:12px 0 0">${icon("inbox")}<div><b>${wait.name} is still waiting for approval.</b> This release takes its place and carries its ${wait.changes.length} changes, so approvers review one release.</div></div>`;
+    h += `<div class="row" style="margin-top:16px;justify-content:flex-end"><button class="btn ghost" data-rm="close">Cancel</button><button class="btn primary" data-rm="next">Next: how it ships</button></div>`;
+  } else {
+    const enf = pending.some((p) => p.to === "enf");
+    h += presets.map(([n, d], i) => `<button class="preset ${i === preset ? "on" : ""}" data-p="${i}"><b>${n}</b>${i === 0 ? ' <span class="chip c-ok">recommended</span>' : ""}${i === 1 && enf ? ' <span class="chip c-warn">suggested</span>' : ""}<br><small>${d}</small></button>`).join("");
+    h += `<div class="lanes" style="margin-top:14px">${RINGS.map((r, i) => `<div class="lane ${i === 0 ? "now" : ""}"><div class="ln">${r}</div><div class="faint">${SIZES[i]} devices</div></div>`).join("")}</div>
+      <p class="note">Reaches every device ${presets[preset][2]} if each ring stays healthy; pauses itself if blocks, overrides or false-positive reports jump. Policies can ship any time.</p>
+      <label class="row" style="margin-top:10px"><span class="muted">Reason</span><select class="txt" style="flex:1"><option>Planned policy change</option><option>Fixing a false positive</option><option>Urgent: active leak</option></select></label>
+      <p class="note">${icon("user", "width:14px;height:14px;vertical-align:-2px")} Needs approval from someone else${preset === 2 ? ", plus a second approver for Emergency" : enf ? ", plus a second approver for Enforcing at General" : ""}. It starts at Pilot once approved.</p>
+      <div class="row" style="margin-top:14px;justify-content:space-between"><button class="btn ghost" data-rm="back">← Back</button><button class="btn primary" data-rm="go">Request approval</button></div>`;
+  }
+  document.getElementById("rm").innerHTML = h;
+}
+const rmBg = document.getElementById("rel-modal");
+document.getElementById("pend-publish").onclick = () => { rmStep = 1; renderModal(); rmBg.classList.add("on"); };
+document.getElementById("rm").addEventListener("click", (e) => {
+  const s = e.target.closest("[data-sup]"); if (s) { supersede = +s.dataset.sup; renderModal(); return; }
+  const p = e.target.closest("[data-p]"); if (p) { preset = +p.dataset.p; renderModal(); return; }
+  const a = e.target.closest("[data-rm]"); if (!a) return;
+  const k = a.dataset.rm;
+  if (k === "close") rmBg.classList.remove("on");
+  if (k === "next") { rmStep = 2; renderModal(); }
+  if (k === "back") { rmStep = 1; renderModal(); }
+  if (k === "go") doRelease();
+});
+function doRelease() {
+  rmBg.classList.remove("on");
+  const m = scopesOf(), added = [];
+  const paused = releases.find((r) => r.type === "Policy" && r.scope === "Workspace" && r.health === "paused");
+  for (const [scope, list] of m) {
+    if (scope === "Workspace" && paused && supersede === 2) continue;
+    const changes = list.map((p) => p.text);
+    const w = releases.find((r) => r.type === "Policy" && r.scope === scope && waiting(r));
+    if (w) { changes.push(...w.changes); w.health = "stopped"; w.next = `Replaced by v${relVer[scope]}`; }
+    const sec = policies.find((x) => x.id === "sec");
+    if (scope === "Workspace" && paused) {
+      if (supersede === 1) changes.push(...paused.changes); else changes.push(paused.changes[1]);
+      paused.health = "stopped"; paused.next = `Replaced by v${relVer[scope]}`;
+    }
+    const nr = { type: "Policy", name: `Policy v${relVer[scope]}`, scope, preset: presets[preset][0], ring: 0, health: "ok", next: WAIT, changes, approved: "Requested by you · waiting for a second person" };
+    releases.unshift(nr);
+    policies.forEach((x) => { if (x.inRel && x.inRel.health === "stopped") { if (x === sec && supersede === 0 && scope === "Workspace") { delete x.inRel; } else x.inRel = nr; } });
+    added.push(`Policy v${relVer[scope]} (${scope.replace("Device group: ", "")})`);
+    relVer[scope]++;
+    list.forEach((p) => { const pol = policies.find((x) => x.id === p.pid); if (!pol) return; delete pol.pending; pol.inRel = nr; pol.next = p.to; });
+    pending = pending.filter((p) => !list.includes(p));
+  }
+  if (added.length) reqs.unshift(["Release", `Approve ${added.join(" and ")} · ${presets[preset][0]}`, "You · Security", "just now", "self"]);
+  supersede = 0; sel = 0; role = "All"; tf = "All";
+  renderPending(); go("releases");
+  toast(`Sent ${added.join(" and ")} for approval. Each starts at Pilot once approved.`);
+}
+
+// ---------- releases ----------
+let role = "All", tf = "All", sel = 0;
+const ROLE_TYPES = { Security: ["Policy"], IT: ["Patch", "Agent"], All: ["Policy", "Patch", "Agent"] };
+function visible() { return releases.map((r, i) => [r, i]).filter(([r]) => ROLE_TYPES[role].includes(r.type) && (tf === "All" || r.type === tf)); }
+function renderReleases() {
+  document.getElementById("role").innerHTML = Object.keys(ROLE_TYPES).map((k) => `<button class="${k === role ? "on" : ""}" data-role="${k}">${k === "Security" ? "Security" : k === "IT" ? "IT" : "Everything"}</button>`).join("");
+  document.getElementById("type-filter").innerHTML = ["All", ...ROLE_TYPES[role]].map((t) => `<button class="${t === tf ? "on" : ""}" data-tf="${t}">${t}</button>`).join("");
+  const v = visible();
+  if (!v.some(([, i]) => i === sel) && v.length) sel = v[0][1];
+  document.getElementById("rel-rows").innerHTML = v.map(([r, i]) => `
+    <tr class="click ${i === sel ? "sel" : ""}" data-r="${i}">
+      <td><span class="type ty-${r.type}">${r.type}</span> <b>${r.name}</b>${r.type === "Policy" ? ` <span class="faint">· ${r.changes.length} change${r.changes.length === 1 ? "" : "s"}</span>` : ""}<div style="margin-top:5px"><span class="scope">${r.scope}</span></div></td>
+      <td>${r.preset}</td><td>${ringBar(r, true)}</td><td>${health(r)}</td><td>${r.next}</td></tr>`).join("") || '<tr><td colspan="5" class="muted">Nothing moving.</td></tr>';
+  document.getElementById("nav-rel").textContent = releases.filter((r) => r.health === "paused").length || "";
+  document.getElementById("nav-rel").classList.toggle("hidden", !releases.some((r) => r.health === "paused"));
+  renderDetail();
+}
+document.getElementById("v-releases").addEventListener("click", (e) => {
+  const a = e.target.closest("[data-role]"); if (a) { role = a.dataset.role; tf = "All"; renderReleases(); return; }
+  const b = e.target.closest("[data-tf]"); if (b) { tf = b.dataset.tf; renderReleases(); return; }
+  const tr = e.target.closest("[data-r]"); if (tr) { sel = +tr.dataset.r; renderReleases(); }
+});
+function signal(r) {
+  if (r.type === "Policy") return ["False-positive reports", [0, 6, 1, 2, 3], ["Overrides", [1, 3, 2, 6, 9]], ["Blocks / 100 devices", [0.4, 0.5, 0.5, 0.4, 0.4]]];
+  if (r.type === "Agent") return ["Devices not back after update", [0, 1, 0, 2, 3], ["Crashed", [0, 0, 0, 0, 0]], null];
+  return ["Failed installs", [0, 0, 2, 9, 0], ["Installed", ["100%", "100%", "97%", "92%", "—"]], null];
+}
+function reachedAt(r, i) {
+  if (r.health === "stopped" || waiting(r)) return 0;
+  if (r.health === "done" || i < r.ring) return SIZES[i];
+  if (i === r.ring) return r.health === "paused" ? SIZES[i] : Math.round(SIZES[i] * .55);
+  return 0;
+}
+function renderDetail() {
+  const r = releases[sel]; const el = document.getElementById("rel-detail");
+  if (!r) { el.innerHTML = ""; return; }
+  const [mName, mVals, s2, s3] = signal(r);
+  const live = (i) => reachedAt(r, i) > 0;
+  const lanes = RINGS.map((name, i) => {
+    const n = reachedAt(r, i);
+    const cls = r.health === "done" || (i < r.ring && live(i)) ? "done" : i === r.ring && live(i) ? (r.health === "paused" ? "pause" : "now") : "";
+    const st = r.health === "stopped" ? "Replaced" : waiting(r) ? (i === 0 ? "Starts after approval" : "Waiting") : cls === "done" ? "Passed" : cls === "pause" ? "Paused here" : cls === "now" ? "In progress" : "Waiting";
+    return `<div class="lane ${cls}">${i < 4 ? '<span class="arrow"></span>' : ""}<div class="ln">${name}${cls === "done" ? icon("ok", "width:15px;height:15px;color:var(--ok-fg)") : cls === "pause" ? icon("pause", "width:15px;height:15px;color:var(--warn-fg)") : ""}</div>
+      <div class="cnt">${n}<small> / ${SIZES[i]}</small></div><div class="fill"><i style="width:${n / SIZES[i] * 100}%"></i></div>
+      <div class="faint">${mName.split(" ")[0]} ${live(i) ? mVals[i] : "—"}</div><div style="font-size:12px;margin-top:2px;color:${cls === "pause" ? "var(--warn-fg)" : "var(--fg2)"}">${st}</div></div>`;
+  }).join("");
+  // chart: main signal per ring vs pause line (2x previous ring, at least 2)
+  const W = 520, H = 130, max = Math.max(4, ...mVals.map((v) => v * 1.3));
+  const chart = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:150px">${RINGS.map((name, i) => {
+    const x = 30 + i * 98, v = live(i) ? mVals[i] : null, lim = Math.max(2, 2 * (i ? mVals[i - 1] : 0));
+    const y = (val) => 104 - val / max * 90;
+    const over = v !== null && v > lim;
+    return (v !== null ? `<line x1="${x - 6}" x2="${x + 50}" y1="${y(lim)}" y2="${y(lim)}" stroke="#f59e0b" stroke-dasharray="4 3" opacity=".7"/>` : "") +
+      (v !== null ? `<rect x="${x + 8}" y="${y(v)}" width="28" height="${104 - y(v)}" rx="3" fill="${over ? "#f59e0b" : "#22c3dc"}"/><text x="${x + 22}" y="${y(v) - 5}" font-size="11" fill="${over ? "#ffd27a" : "#b4c2d8"}" text-anchor="middle">${v}</text>` : `<text x="${x + 22}" y="98" font-size="11" fill="#8797b2" text-anchor="middle">—</text>`) +
+      `<text x="${x + 22}" y="122" font-size="11" fill="#8797b2" text-anchor="middle">${name}</text>`;
+  }).join("")}<line x1="20" x2="${W - 10}" y1="104" y2="104" stroke="rgba(148,170,210,.3)"/></svg>`;
+  const controls = r.health === "paused"
+    ? (r.type === "Policy" ? '<button class="btn" id="rm-change">Remove a change…</button>' : "") + '<button class="btn ghost">Roll back</button><button class="btn primary" id="resume">Resume with a reason</button>'
+    : r.health === "done" || r.health === "stopped" ? '<button class="btn ghost">Compare</button>' + (r.type === "Policy" ? '<button class="btn ghost">Restore this version</button>' : r.type === "Patch" ? '<button class="btn ghost">Roll back package</button>' : "")
+    : waiting(r) ? '<button class="btn ghost">Cancel release</button><button class="btn" data-go="requests">Open request</button>'
+    : '<button class="btn ghost">Pause</button><button class="btn">Promote now</button>' + (r.type === "Patch" ? '<button class="btn ghost">Stop new installs</button>' : "");
+  el.innerHTML = `
+    <div class="row between wrap"><div class="row"><span class="type ty-${r.type}">${r.type}</span><h2 style="margin:0">${r.name}</h2><span class="scope">${r.scope}</span>${health(r)}</div><div class="row">${controls}</div></div>
+    ${r.health === "paused" ? `<div class="banner warn" style="margin-top:12px">${icon("alert")}<div><b>Paused itself at ${RINGS[r.ring]}: 6 people in Engineering reported false positives on <code>.env.example</code> files.</b> Nothing reached Early, Broad or General; those devices keep v8. <b>Suggested:</b> remove the Secrets change, fix it, and release the rest.</div></div>` : ""}
+    <div class="lanes" style="margin-top:14px">${lanes}</div>
+    <div class="split" style="margin-top:16px">
+      <div><h3>${mName} by ring <span class="faint" style="text-transform:none;letter-spacing:0;font-weight:400">· dashed line: pause point (2× the ring before)</span></h3>${chart}</div>
+      <div><h3>What changed</h3>${r.changes.map((c) => `<div class="row between" style="padding:3px 0"><span>${c}</span><a href="#" class="faint">diff</a></div>`).join("")}
+        <div class="kv" style="margin-top:12px;grid-template-columns:90px 1fr"><div>Preset</div><div>${r.preset} · ${r.type === "Policy" ? "30 min per ring" : r.type === "Agent" ? "1 h per ring" : "24 h per ring"}</div><div>Window</div><div>${r.type === "Policy" ? "Any time" : r.type === "Agent" ? "Mon–Thu 09:00–17:00 IST" : "Reboots 22:00–06:00"}</div><div>Who</div><div>${r.approved}</div></div></div>
+    </div>
+    <details><summary>Every check, ring by ring</summary><div class="tbl" style="margin-top:8px"><table><thead><tr><th>Ring</th><th>Devices</th><th>${mName}</th><th>${s2[0]}</th>${s3 ? `<th>${s3[0]}</th>` : ""}</tr></thead><tbody>
+      ${RINGS.map((n, i) => `<tr><td>${n}</td><td>${reachedAt(r, i)} / ${SIZES[i]}</td><td>${live(i) ? mVals[i] : "—"}</td><td>${live(i) ? s2[1][i] : "—"}</td>${s3 ? `<td>${live(i) ? s3[1][i] : "—"}</td>` : ""}</tr>`).join("")}</tbody></table></div></details>
+    <div class="row" style="margin-top:12px"><button class="btn sm ghost">History</button><button class="btn sm ghost">Export for audit</button></div>`;
+  const res = document.getElementById("resume");
+  if (res) res.onclick = () => { r.health = "ok"; r.next = "Early in 30 min"; r.ring = 2; renderReleases(); toast("Resumed. Your reason is in the audit log."); };
+  const rc = document.getElementById("rm-change");
+  if (rc) rc.onclick = () => {
+    const drop = r.changes[0];
+    r.health = "stopped"; r.next = `Replaced by v${relVer.Workspace}`;
+    const nr = { type: "Policy", name: `Policy v${relVer.Workspace}`, scope: "Workspace", preset: r.preset, ring: 0, health: "ok", next: WAIT, changes: r.changes.slice(1), approved: "Requested by you · waiting for a second person" };
+    releases.unshift(nr);
+    policies.forEach((x) => { if (x.inRel === r) { if (x.id === "sec") delete x.inRel; else x.inRel = nr; } });
+    reqs.unshift(["Release", `Approve Policy v${relVer.Workspace} (v9 without the Secrets change)`, "You · Security", "just now", "self"]);
+    relVer.Workspace++; sel = 0;
+    renderReleases(); renderReqs();
+    toast(`Removed "${drop.split(":")[0]}". The rest waits for approval as a new release.`);
+  };
+}
+document.getElementById("estop").onclick = () => toast("Emergency stop asks for a reason, then stops every ring from widening for all three types.");
+
+// ---------- patch ----------
+const pPresets = [["Standard", "A day in each ring, widens at 90% installed, reboot in window"], ["Cautious", "Same checks, a person widens every ring. Drivers, firmware, major upgrades"], ["Emergency", "No ring waits, same checks, 24 h deadline. Reason and second approver"], ["Servers", "Servers only, one at a time, window required, never auto-reboot"]];
+let pp = 0;
+function renderPatch() {
+  document.getElementById("patch-presets").innerHTML = pPresets.map(([n, d], i) => `<button class="preset ${i === pp ? "on" : ""}" data-pp="${i}"><b>${n}</b><br><small>${d}</small></button>`).join("");
+  const t = pp === 2 ? "about 4 h" : pp === 1 ? "as fast as you widen each ring" : pp === 3 ? "one server at a time, nights only" : "about 4 days";
+  document.getElementById("patch-summary").innerHTML = `<div class="lanes" style="grid-template-columns:repeat(5,1fr);gap:4px">${RINGS.map((r, i) => `<div class="lane ${i === 0 ? "now" : ""}" style="padding:6px"><div class="faint">${r}</div><b>${[20, 10, 94, 416, 331][i]}</b></div>`).join("")}</div>
+    <p>871 devices, ${t} if each ring passes. Same rings as policies and agent versions.</p><p>Users may postpone twice; forced at the deadline.</p><p>Pauses itself if more than 20% of a ring fails.</p>`;
+}
+document.getElementById("patch-presets").onclick = (e) => { const b = e.target.closest("[data-pp]"); if (b) { pp = +b.dataset.pp; renderPatch(); } };
+document.getElementById("patch-go").onclick = () => {
+  releases.unshift({ type: "Patch", name: "Windows 11 2026-12 cumulative update", scope: "Workstations · 871", preset: pPresets[pp][0], ring: 0, health: "ok", next: "Canary tomorrow 22:00", changes: ["2026-12 cumulative update · Critical · KEV", "Deadline Fri 18 Dec, 18:00 IST"], approved: "Released by you · auto-approved (KEV rule)" });
+  sel = 0; role = "IT"; tf = "All"; go("releases"); toast("Patch release started on Pilot.");
+};
+
+// ---------- settings ----------
+document.getElementById("add-freeze").onclick = () => {
+  document.getElementById("freezes").innerHTML = '<div class="row between"><span><b>Year-end close</b> · 26 Dec – 2 Jan · all types</span><span class="chip c-warn">Needs second approver</span></div>';
+  document.getElementById("win-state").textContent = "Window open · freeze 26 Dec – 2 Jan pending approval";
+  toast("Freeze requested. It shows on every release once approved.");
+};
+
+// ---------- incidents ----------
+const INC = [
+  ["c-bad", "High · 82", "Pasted 5 Aadhaar numbers into ChatGPT", "AI prompt · Aadhaar and PAN leaving the device · blocked · 25 h ago", "Rohit Mehra", "FIN-LT-0412", "Unassigned", "New", "Overdue 21 h", 1],
+  ["c-bad", "High · 61", "Pasted 1 private key into ChatGPT", "AI prompt · Secrets to AI tools and code (Monitoring) · logged · 25 h ago", "Rohit Mehra", "FIN-LT-0412", "Unassigned", "New", "Overdue 23 h", 1],
+  ["c-warn", "Medium · 58", "Copied a customer statement to a USB drive", "USB · Device control: USB read-only · blocked · 40 min ago", "Neha Kapoor", "OPS-DT-0091", "PS Priya", "Investigating", "6 h left", 0],
+  ["c-warn", "Medium · 51", "Uploaded a private key to github.com", "Code push · Secrets to AI tools and code (Monitoring) · logged · 1 h ago", "Arjun Rao", "ENG-LT-0230", "Unassigned", "New", "2 h 10 m left", 0],
+  ["c-neu", "Low · 24", "Printed 40 pages labelled CONFIDENTIAL", "Print · Customer master files · logged · 3 h ago", "Sanjay Verma", "SAL-LT-0144", "NK Neha", "Waiting", "1 d left", 0],
+];
+let incStatus = "Open";
+function renderIncidents() {
+  const S = [["Open", 10], ["New", 3], ["Triaged", 2], ["Investigating", 3], ["Waiting", 1], ["Escalated", 1], ["Resolved", 31], ["Closed", 88], ["All", 129]];
+  document.getElementById("inc-status").innerHTML = S.map(([n, c]) => `<button class="${n === incStatus ? "on" : ""}" data-is="${n}">${n} <span class="faint">${c}</span></button>`).join("");
+  document.getElementById("inc-rows").innerHTML = INC.map((r) => `<tr class="click" data-go="incident" style="${r[9] ? "box-shadow:inset 3px 0 0 #ef4444" : ""}"><td><input type="checkbox"></td><td><span class="chip ${r[0]}">${r[1]}</span></td><td><b>${r[2]}</b><div class="faint">${r[3]}</div></td><td><span class="owner">${r[4].split(" ").map((x) => x[0]).join("")}</span> ${r[4]}<div class="faint">${r[5]}</div></td><td class="${r[6] === "Unassigned" ? "faint" : ""}">${r[6]}</td><td><span class="chip dot c-neu">${r[7]}</span></td><td>${r[9] ? `<span class="chip c-bad">${r[8]}</span>` : `<span class="faint">${r[8]}</span>`}</td><td>›</td></tr>`).join("");
+}
+document.getElementById("v-incidents").addEventListener("click", (e) => {
+  const s = e.target.closest("[data-is]"); if (s) { incStatus = s.dataset.is; renderIncidents(); }
+  const v = e.target.closest("[data-iv]"); if (v) { ["queue", "tuning", "trusted"].forEach((k) => document.getElementById("inc-" + k).classList.toggle("hidden", k !== v.dataset.iv)); document.querySelectorAll("#inc-view button").forEach((b) => b.classList.toggle("on", b === v)); }
+  if (e.target.id === "ovd") e.target.classList.toggle("on");
+  if (e.target.id === "kb") openSheet("Keyboard shortcuts", '<div class="kv"><div>J / K</div><div>Move down / up</div><div>Enter or O</div><div>Open</div><div>X</div><div>Select</div><div>A</div><div>Assign to me</div><div>R</div><div>Resolve</div><div>?</div><div>Show shortcuts</div></div>');
+});
+document.getElementById("v-incident").addEventListener("click", (e) => {
+  const s = e.target.closest("[data-st]"); if (s) { document.getElementById("story").classList.toggle("hidden", s.dataset.st !== "story"); document.getElementById("raw").classList.toggle("hidden", s.dataset.st !== "raw"); document.querySelectorAll("#inc-story button").forEach((b) => b.classList.toggle("on", b === s)); }
+});
+
+// ---------- events ----------
+const EV = [["20:27", "AI prompt", "chatgpt.com · prompt", "Personal account", "Aadhaar ×5", "Blocked", "82", "FIN-LT-0412", "RESTRICTED"], ["20:21", "Code push", "github.com/acme/infra", "External", "Cloud key ×1", "Logged", "61", "ENG-LT-0230", ""], ["19:58", "USB", "E:\\statement_dec.pdf ×3", "Removable", "Account no. ×14", "Blocked", "58", "OPS-DT-0091", "CONFIDENTIAL"], ["19:40", "Email", "Q3 forecast.xlsx → gmail.com", "Personal cloud", "PAN ×2", "Warned · justified: “Sending to the customer”", "44", "SAL-LT-0144", ""], ["19:12", "Clipboard", "excel.exe → slack.exe", "Internal", "Phone ×4", "Logged", "22", "OPS-DT-0102", ""]];
+const EVP = [["Rohit Mehra","Aadhaar and PAN leaving the device · v8","Enforcing"],["Arjun Rao","Secrets to AI tools and code · v3","Monitoring"],["Neha Kapoor","Device control: USB read-only · v5","Enforcing"],["Sanjay Verma","Payment cards leaving the device · v4","Warning"],["Meera Iyer","Customer master files · v2","Monitoring"]];
+function renderEvents() {
+  document.getElementById("ev-rows").innerHTML = EV.map((r, i) => `<tr class="click" data-ev="${i}"><td>›</td><td>${r[0]}</td><td>${r[1]}</td><td><b>${r[2]}</b></td><td>${r[3]}</td><td>${r[4]}</td><td>${r[5]}</td><td>${r[6]}</td><td>${r[7]}</td><td class="faint">${r[8]}</td></tr>
+    <tr class="hidden" id="evd-${i}"><td></td><td colspan="9"><div class="split"><div class="kv"><div>Policy</div><div><a href="#">${EVP[i][1]}</a> · State ${EVP[i][2]} <span class="newtag">NEW</span></div><div>Person</div><div>${EVP[i][0]}</div><div>Full path</div><div>${r[2]}</div><div>Destination</div><div>${r[3]}</div><div>Device</div><div>${r[7]} · Windows 11</div><div>Seen by</div><div>Agent 0.2.27</div></div>
+      <div><b>Why · ${r[6]}</b><div class="faint">RESTRICTED +35 · channel +16 · personal account +21</div><div class="row wrap" style="margin-top:8px"><button class="btn sm" data-go="incident">Open incident</button><button class="btn sm ghost">Evidence</button><button class="btn sm ghost">Not sensitive?</button>${r[1] === "USB" ? '<button class="btn sm ghost">Allow this USB device…</button>' : ""}</div></div></div></td></tr>`).join("");
+}
+document.getElementById("ev-rows").addEventListener("click", (e) => { const t = e.target.closest("[data-ev]"); if (t && !e.target.closest("[data-go]")) document.getElementById("evd-" + t.dataset.ev).classList.toggle("hidden"); });
+
+// ---------- all activity ----------
+function renderActivity() {
+  document.getElementById("act-days").innerHTML = [["2026-12-11", "18,402", "212", "301", "AI prompt 6,120 · Clipboard 5,880 · File write 3,010 · USB 1,402"], ["2026-12-10", "21,977", "248", "355", "AI prompt 7,002 · Clipboard 6,410 · File write 3,994"], ["2026-12-09", "20,331", "231", "290", "Clipboard 6,800 · AI prompt 6,640 · Email 2,120"]]
+    .map((r, i) => `<tr class="click ${i === 0 ? "sel" : ""}" data-day="${r[0]}"><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td class="faint">${r[4]}</td></tr>`).join("");
+}
+document.getElementById("act-days").addEventListener("click", (e) => { const t = e.target.closest("[data-day]"); if (t) { document.getElementById("act-day").textContent = t.dataset.day; document.querySelectorAll("#act-days tr").forEach((r) => r.classList.toggle("sel", r === t)); } });
+
+// ---------- requests (merged inbox) ----------
+let rf = "All", rs = "Waiting", rw = "Everyone's";
+function renderReqs() {
+  const list = reqs.map((r) => [r[0] === "Release" ? "Change" : r[0], r[1], r[2], r[3], r[4], r[5] || "Console", r[6] || (r[4] === "self" ? "Second approver needed" : "Step 1 of 1")]);
+  document.getElementById("nav-req").textContent = list.length;
+  document.getElementById("rq-pending").textContent = list.length;
+  document.getElementById("rq-status").innerHTML = ["Waiting", "Approved", "Rejected", "Expired", "Emergency", "All"].map((t) => `<button class="${t === rs ? "on" : ""}" data-rs="${t}">${t}${t === "Waiting" ? ` <span class="faint">${list.length}</span>` : ""}</button>`).join("");
+  document.getElementById("rq-who").innerHTML = ["Everyone's", "Waiting for me", "My requests"].map((t) => `<button class="${t === rw ? "on" : ""}" data-rw="${t}">${t}</button>`).join("");
+  const types = ["All", "Exception", "USB", "Software", "Change", "Patch", "Temporary access", "Driver / firmware", "Admin privilege", "Automation"];
+  document.getElementById("req-filters").innerHTML = types.map((t) => `<button class="${t === rf ? "on" : ""}" data-rf="${t}">${t}</button>`).join("");
+  const rows = rs !== "Waiting" && rs !== "All" ? [] : list.filter((r) => (rf === "All" || r[0] === rf) && (rw !== "My requests" || r[4] === "self") && (rw !== "Waiting for me" || r[4] !== "self"));
+  document.getElementById("req-rows").innerHTML = rows.map((r) => `
+    <tr><td><span class="chip c-info">${r[0]}</span></td><td><b>${r[1]}</b>${r[4] === "two" ? '<div class="faint">Needs a second approver</div>' : ""}</td><td>${r[2]}<div class="faint">${r[5]}</div></td><td><span class="faint">${r[6]}</span></td><td>${r[3]}</td>
+    <td>${r[4] === "self" ? '<span class="faint">Needs someone else</span>' : r[0] === "Change" ? '<button class="btn sm">Open to decide</button>' : '<div class="row"><button class="btn sm ghost">Deny</button><button class="btn sm primary">Approve</button></div>'}</td></tr>`).join("") || '<tr><td colspan="6" class="muted">Nothing here.</td></tr>';
+}
+document.getElementById("v-requests").addEventListener("click", (e) => {
+  const a = e.target.closest("[data-rf]"); if (a) { rf = a.dataset.rf; renderReqs(); }
+  const b = e.target.closest("[data-rs]"); if (b) { rs = b.dataset.rs; renderReqs(); }
+  const c = e.target.closest("[data-rw]"); if (c) { rw = c.dataset.rw; renderReqs(); }
+});
+
+// ---------- shell ----------
+const SECTION = {
+  home: ["Overview", null], releases: ["Releases", null],
+  incidents: ["Investigate", "Incidents"], incident: ["Investigate", "Incidents"], events: ["Investigate", "Events"], activity: ["Investigate", "All activity"], requests: ["Investigate", "Requests"],
+  policies: ["Protect", "Policies"], policy: ["Protect", "Policies"], editor: ["Protect", "Policies"], templates: ["Protect", "Policies"],
+  devices: ["Fleet", "Devices"], patch: ["Fleet", "Patches"], settings: ["Settings", "Rollout"], ctx: ["Settings", "Policy context"],
+};
+const TABS = {
+  Investigate: [["Incidents", "incidents"], ["Events", "events"], ["All activity", "activity"], ["Requests", "requests"], ["Insider risk"]],
+  Protect: [["Policies", "policies"], ["Data types"], ["Destinations"], ["Device control"], ["Adaptive"]],
+  Fleet: [["Devices", "devices"], ["Patches", "patch"], ["Remote sessions"]],
+  Settings: [["Workspace"], ["People and roles"], ["Rollout", "settings"], ["Approvals"], ["Policy context", "ctx"], ["Integrations"]],
+};
+const NAVKEY = { policy: "policies", editor: "policies", templates: "policies", incident: "incidents", ctx: "settings" };
+let view = "home";
+function showPending() { document.getElementById("pending").classList.toggle("hidden", !(["policies", "policy", "editor", "templates"].includes(view) && pending.length)); }
+function go(v) {
+  view = v;
+  document.querySelectorAll(".content > section").forEach((s) => s.classList.toggle("hidden", s.id !== "v-" + v));
+  document.querySelectorAll(".nav").forEach((n) => n.classList.toggle("on", n.dataset.go === (NAVKEY[v] || v)));
+  const [sec, page] = SECTION[v];
+  const tabs = TABS[sec];
+  document.getElementById("stabs").classList.toggle("hidden", !tabs);
+  if (tabs) document.getElementById("stabs").innerHTML = tabs.map(([t, g]) => `<button class="stab ${t === page ? "on" : ""}" ${g ? `data-go="${g}"` : `data-stub="${t}"`}>${t}</button>`).join("") + (sec === "Investigate" ? '<span class="faint" style="align-self:center;margin-left:8px">Approvals and Self-service are now filters inside Requests <span class="chgtag">CHANGED</span></span>' : "");
+  const extra = { policy: policies.find((x) => x.id === curPol)?.name, editor: "New policy", templates: "Templates", patch: "Release a patch", incident: "INC-0001" }[v];
+  document.getElementById("crumbs").innerHTML = ["Acme Bank", sec !== "Overview" && sec !== "Releases" ? sec : null, page || sec, extra].filter(Boolean).map((c, i, a) => i === a.length - 1 ? `<b>${c}</b>` : `<span>${c}</span><span>›</span>`).join("");
+  if (v === "home") renderHome();
+  if (v === "policies") renderPolicies();
+  if (v === "policy") renderPolicy();
+  if (v === "releases") renderReleases();
+  if (v === "requests") renderReqs();
+  if (v === "templates") renderTemplates();
+  if (v === "editor") renderEditor();
+  if (v === "incidents") renderIncidents();
+  if (v === "events") renderEvents();
+  if (v === "activity") renderActivity();
+  showPending();
+  document.querySelectorAll(".menu").forEach((m) => m.classList.add("hidden"));
+  document.getElementById("panel").scrollTo(0, 0);
+}
+document.addEventListener("click", (e) => {
+  const m = e.target.closest("[data-menu]");
+  document.querySelectorAll(".menu").forEach((x) => { if (!m || x.id !== m.dataset.menu) x.classList.add("hidden"); });
+  if (m) { e.stopPropagation(); document.getElementById(m.dataset.menu).classList.toggle("hidden"); return; }
+  const cl = e.target.closest("[data-close]"); if (cl) { document.getElementById(cl.dataset.close).classList.add("hidden"); return; }
+  const po = e.target.closest("[data-pol-open]"); if (po) { e.preventDefault(); openPolicy(po.dataset.polOpen); return; }
+  const o = e.target.closest("[data-open-rel]");
+  if (o) { e.preventDefault(); sel = +o.dataset.openRel; role = "All"; tf = "All"; go("releases"); return; }
+  const t = e.target.closest("[data-go]"); if (t && e.target.tagName !== "INPUT") { e.preventDefault(); if (t.closest(".modal")) document.getElementById("rel-modal").classList.remove("on"); go(t.dataset.go); return; }
+  const s = e.target.closest("[data-stub]"); if (s) toast(`${s.dataset.stub} is unchanged by this proposal, so it is not in the mockup.`);
+});
+function toast(msg) { const t = document.getElementById("toast"); t.textContent = msg; t.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => (t.style.display = "none"), 3600); }
+renderPatch(); renderReqs(); renderPending(); go("home");
+</script>
+</body>
+</html>

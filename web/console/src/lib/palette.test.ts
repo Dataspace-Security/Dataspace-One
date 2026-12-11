@@ -100,7 +100,7 @@ describe("pages", () => {
       "/incidents",
       "/events",
       "/activity",
-      "/requests",
+      "/approval-inbox",
     ]);
     expect(owner).toContain("/settings/sign-in");
     expect(owner).toContain("/data-types/fingerprints");
@@ -335,8 +335,8 @@ describe("page names", () => {
   });
 
   it("finds the renamed sidebar rows by their sidebar labels and their old names", () => {
-    expect(pageItems("owner", "requests")[0]!.to).toBe("/requests");
-    expect(pageItems("owner", "exception")[0]!.to).toBe("/requests");
+    expect(pageItems("owner", "requests")[0]!.to).toBe("/approval-inbox");
+    expect(pageItems("owner", "exception")[0]!.to).toBe("/approval-inbox");
     expect(pageItems("owner", "overview")[0]!.to).toBe("/");
     expect(pageItems("owner", "events")[0]!.to).toBe("/events");
   });

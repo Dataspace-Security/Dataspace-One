@@ -72,6 +72,7 @@ import {
 } from "@/components/ui/tooltip";
 import { Hint } from "@/components/ui/hint";
 import { OwnBundleNote } from "../components/OwnBundleNote";
+import { v2Enabled } from "../lib/v2flag";
 
 /*
  * Publishing, on the Policies page.
@@ -433,6 +434,8 @@ export function ReviewPublishSheet({
   const [groupID, setGroupID] = useState("");
   const [note, setNote] = useState("");
   const [speed, setSpeed] = useState<PublishSpeed>("standard");
+  // v2: carry on from the ring the release being replaced had reached.
+  const [carryRing, setCarryRing] = useState(false);
   const [step, setStep] = useState<"review" | "confirm">("review");
   // An empty publish takes every policy off the scope; it needs its own tick.
   const [emptyUnderstood, setEmptyUnderstood] = useState(false);
@@ -496,6 +499,10 @@ export function ReviewPublishSheet({
         note.trim(),
         speed,
         empty && emptyUnderstood,
+        // Sent only when asked for, so the call is unchanged without v2.
+        ...(v2Enabled() && carryRing && speed !== "emergency"
+          ? ([true] as const)
+          : ([] as const)),
       );
       onPublished(result, scope.name);
     } catch (err) {
@@ -640,6 +647,21 @@ export function ReviewPublishSheet({
               </section>
 
               {warning ? <Notice tone="warning">{warning}</Notice> : null}
+              {v2Enabled() && scope?.rolling && speed !== "emergency" ? (
+                <label className="flex items-start gap-2 text-[13px]">
+                  <input
+                    type="checkbox"
+                    className="mt-0.5"
+                    checked={carryRing}
+                    disabled={busy}
+                    onChange={(e) => setCarryRing(e.target.checked)}
+                  />
+                  <span>
+                    Carry on from the {scope.rolling.ring_name} ring. Otherwise
+                    the new release starts again at the pilot ring.
+                  </span>
+                </label>
+              ) : null}
               {missedGroups ? (
                 <Notice tone="warning">{missedGroups}</Notice>
               ) : null}

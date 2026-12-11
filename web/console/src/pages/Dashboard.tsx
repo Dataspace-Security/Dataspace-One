@@ -1,6 +1,9 @@
 import { useContext, useEffect, useState } from "react";
 import { decidedThisWeek, isDecision } from "../lib/decidedWeek";
 import { Link, useSearchParams } from "react-router-dom";
+import { v2Enabled } from "../lib/v2flag";
+import { fleetReleases, STATUS_LABEL, TYPE_LABEL } from "../lib/fleetReleases";
+import { movingNow, pausedLede, pausedRows } from "../lib/releaseOverview";
 import {
   Activity,
   BarChart2,
@@ -370,6 +373,16 @@ export function Dashboard({
     onUnauthenticated,
   });
 
+  // v2: every change moving to the fleet, for the "Releases moving now" card,
+  // the "Release paused" rows and the greeting. Not fetched with the flag off.
+  const releases = useAsync(
+    () =>
+      v2Enabled() ? fleetReleases({ limit: 50 }) : Promise.resolve(undefined),
+    [],
+    { refreshMs: POLL_MS },
+  );
+  const releaseList = releases.data?.releases ?? [];
+
   // When the numbers on screen were last fetched. The stamp that counts up
   // from it owns its own clock (UpdatedStamp), so the tick re-renders one
   // span and not the page.
@@ -471,6 +484,8 @@ export function Dashboard({
     patchCompliance: patches.data,
     now: new Date(now),
   });
+  // v2: paused releases are added to the rows, never replacing any.
+  needs.push(...pausedRows(releaseList));
   const cards = posture({
     summary: s,
     devices: devices.data,
@@ -551,7 +566,7 @@ export function Dashboard({
           activeRollout: rollout.data?.active,
           blocked: s.events_block_day,
           range: s.range,
-        })}
+        }).concat(pausedLede(releaseList) || [])}
         subtitle={`${enrolled} ${pluralize(enrolled, "device")} enrolled · policy bundle v${s.bundle_version}`}
         overdue={s.incidents_overdue}
         cards={cards}
@@ -600,6 +615,12 @@ export function Dashboard({
 
         <OpenIncidentsCard summary={s} stats={openStats} />
       </div>
+
+      {v2Enabled() ? (
+        <div className={ROW}>
+          <ReleasesMovingCard releases={movingNow(releaseList)} />
+        </div>
+      ) : null}
 
       {/* Row 2 (.r2): what wants a decision, and the people with the most
           risk (G4). */}
@@ -1490,6 +1511,51 @@ function OpenIncidentsCard({
         </>
       )}
     </div>
+  );
+}
+
+/* --- Releases moving now (v2 release model) ---------------------------- */
+
+function ReleasesMovingCard({
+  releases,
+}: {
+  releases: ReturnType<typeof movingNow>;
+}) {
+  return (
+    <section aria-label="Releases moving now" className="card">
+      <div className="mb-2 flex items-center justify-between">
+        <h2 className="card-title !m-0 text-[15px] font-semibold">
+          Releases moving now
+        </h2>
+        <Link to="/releases" className="text-[13px]">
+          All releases
+        </Link>
+      </div>
+      {releases.length === 0 ? (
+        <p className="m-0 text-sm text-muted-foreground">
+          Nothing is moving to the fleet right now.
+        </p>
+      ) : (
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {releases.slice(0, 5).map((r) => (
+            <li
+              key={`${r.type}:${r.id}`}
+              className="flex items-center justify-between gap-3 text-[13px]"
+            >
+              <span className="truncate">
+                {r.title}{" "}
+                <span className="text-muted-foreground">
+                  · {TYPE_LABEL[r.type]} · {r.ring_name}
+                </span>
+              </span>
+              <span className="shrink-0 text-muted-foreground">
+                {STATUS_LABEL[r.status]}
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 

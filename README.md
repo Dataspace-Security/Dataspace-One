@@ -26,9 +26,10 @@ so the agent cannot grant itself a feature. See
   deployment: its control plane is folded into `dssone-server`, its OS install engine into
   `dssone-agent`, and its operator verbs into `dssonectl patch keygen|build|inspect|send`.
   There are no separate patcher binaries.
-- **Patch is off by default.** The patch control plane starts only when `-patch-repo-dir`
-  (`DLP_PATCH_REPO_DIR`) is set and a key sealer is configured; a DLP-only deployment is
-  unchanged.
+- **Patch is on by default.** The patch control plane starts whenever a key sealer
+  (`DLP_CA_KEK`) is configured. Set `-patch=false` (`DLP_PATCH_ENABLED=false`) for a
+  DLP-only server. `-patch-repo-dir` (`DLP_PATCH_REPO_DIR`) is only where approved package
+  binaries are kept when there is no object store.
 - **Fail directions differ.** DLP fails open; patch fails safe. See
   [ADR-0011](docs/adr/0011-one-agent-two-capabilities.md).
 - **Naming.** The `DLP_*` environment variables and the `dlp_*` database roles are kept
