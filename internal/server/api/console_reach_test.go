@@ -56,6 +56,9 @@ var mutatingDeviceRoutes = map[string][]string{
 	// Remote agent removal, from the device drawer's danger action
 	// (deviceActions.ts); admin-only, with a reason.
 	"remove-agent": {"removeAgent"},
+	// Update one device's agent now (DeviceAgentSecurity.tsx, through
+	// agentUpdateApi): it installs the way the agent was installed.
+	"agent-update": {"deviceNow"},
 }
 
 func consoleSource(t *testing.T) string {
@@ -89,7 +92,8 @@ func TestEveryAdminDeviceOperationIsReachableFromTheConsole(t *testing.T) {
 
 	for route, methods := range mutatingDeviceRoutes {
 		for _, method := range methods {
-			if !strings.Contains(src, "api."+method+"(") {
+			// The shared client (api.x) or a feature client (agentUpdateApi.x).
+			if !strings.Contains(src, "api."+method+"(") && !strings.Contains(src, "Api."+method+"(") {
 				t.Errorf("the server implements %s and no console page calls api.%s. "+
 					"An operation an administrator cannot reach is one they substitute "+
 					"something else for, and the audit log then records the wrong act.",
