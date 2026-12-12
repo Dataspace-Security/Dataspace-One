@@ -132,6 +132,20 @@ describe("Releases page", () => {
     );
   });
 
+  it("views releases as Security (policy) or IT (agent, patch)", async () => {
+    vi.spyOn(fr, "fleetReleases").mockResolvedValue(sample);
+    show();
+    await screen.findByText("Policy bundle v14", { selector: "a" });
+    fireEvent.click(screen.getByRole("tab", { name: "IT" }));
+    expect(
+      screen.queryByText("Policy bundle v14", { selector: "a" }),
+    ).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Security" }));
+    expect(
+      screen.getByText("Policy bundle v14", { selector: "a" }),
+    ).toBeTruthy();
+  });
+
   it("says so when there are none", async () => {
     vi.spyOn(fr, "fleetReleases").mockResolvedValue({
       ...sample,

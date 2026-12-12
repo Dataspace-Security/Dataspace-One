@@ -180,6 +180,29 @@ export function ReleaseDetail({
     { onUnauthenticated },
   );
 
+  const win = useAsync(() => api.rolloutWindow(), [], { onUnauthenticated });
+  // What changed: the policy bundle against the one before it (same scope).
+  const thisBundle = isPolicy
+    ? (bundles.data ?? []).find((b) => String(b.version) === rel.data?.version)
+    : undefined;
+  const prevBundle = thisBundle
+    ? (bundles.data ?? [])
+        .filter(
+          (b) =>
+            b.version < thisBundle.version &&
+            (b.device_group_id ?? "") === (thisBundle.device_group_id ?? ""),
+        )
+        .sort((a, b) => b.version - a.version)[0]
+    : undefined;
+  const changes = useAsync(
+    () =>
+      thisBundle && prevBundle
+        ? api.compareBundles(prevBundle.version, thisBundle.version)
+        : Promise.resolve(undefined),
+    [thisBundle?.version, prevBundle?.version],
+    { onUnauthenticated },
+  );
+
   if (rel.loading) return <BlockSkeleton />;
   if (rel.error || !rel.data)
     return <ErrorState what="this release" onRetry={rel.reload} />;
@@ -199,6 +222,30 @@ export function ReleaseDetail({
       setBusy(false);
     }
   };
+  const exportAudit = () => {
+    const blob = new Blob(
+      [
+        JSON.stringify(
+          { release: r, history: hist.data ?? [], changes: changes.data },
+          null,
+          2,
+        ),
+      ],
+      { type: "application/json" },
+    );
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = `release-${r.type}-${r.id}.json`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+  const windowText = !win.data
+    ? undefined
+    : win.data.freeze_until
+      ? `Frozen until ${absoluteTime(win.data.freeze_until)}${win.data.freeze_reason ? `: ${win.data.freeze_reason}` : ""}`
+      : win.data.enabled === false || win.data.open_now
+        ? "Open · no freeze"
+        : `Closed${win.data.opens_at ? `, opens ${absoluteTime(win.data.opens_at)}` : ""}`;
   const role = session.data?.role;
   const canRestore = role === "owner" || role === "admin";
   return (
@@ -281,9 +328,30 @@ export function ReleaseDetail({
           </p>
         ) : null}
         {r.chart_data?.length ? <RingCards r={r} data={r.chart_data} /> : null}
+        {changes.data?.contents_recorded && changes.data.changes.length ? (
+          <div className="mb-3" aria-label="What changed">
+            <h3 className="mb-1 text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+              What changed
+            </h3>
+            <ul className="m-0 list-none p-0 text-[13px]">
+              {changes.data.changes.map((c) => (
+                <li key={`${c.kind}:${c.id}`} className="py-0.5">
+                  <span className="capitalize">{c.change}</span> · {c.name}
+                  {c.summary ? ` — ${c.summary}` : ""}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         <dl className="grid grid-cols-[88px_1fr] gap-x-3 gap-y-1 text-[13px]">
           <dt className="text-muted-foreground">Preset</dt>
           <dd className="m-0 capitalize">{r.preset}</dd>
+          {windowText ? (
+            <>
+              <dt className="text-muted-foreground">Window</dt>
+              <dd className="m-0">{windowText}</dd>
+            </>
+          ) : null}
           <dt className="text-muted-foreground">Who</dt>
           <dd className="m-0">
             {r.approvals?.length
@@ -311,7 +379,12 @@ export function ReleaseDetail({
           No checks recorded yet.
         </p>
       )}
-      <h2 className="mb-2 text-[14px] font-semibold">History</h2>
+      <div className="mb-2 flex items-center justify-between">
+        <h2 className="m-0 text-[14px] font-semibold">History</h2>
+        <Button type="button" size="sm" variant="outline" onClick={exportAudit}>
+          Export for audit
+        </Button>
+      </div>
       {hist.loading ? (
         <BlockSkeleton />
       ) : hist.data?.length ? (

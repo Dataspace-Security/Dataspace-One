@@ -55,6 +55,15 @@ const SHOW: Record<Show, (r: FleetRelease) => boolean> = {
   done: (r) => r.status === "complete" || r.status === "stopped",
 };
 
+/** "View as": the release types each role cares about. Security owns policy
+ *  changes; IT owns agent updates and patches. */
+type View = "everything" | "security" | "it";
+const VIEW: Record<View, (r: FleetRelease) => boolean> = {
+  everything: () => true,
+  security: (r) => r.type === "policy",
+  it: (r) => r.type === "agent" || r.type === "patch",
+};
+
 /** One segment per ring: done (green), where it is now (blue while moving,
  *  orange when held or paused), still to come (dim). */
 function RingBar({ r, rings }: { r: FleetRelease; rings: string[] }) {
@@ -135,6 +144,7 @@ export function Releases({
 }) {
   const [type, setType] = useState<ReleaseType | "all">("all");
   const [show, setShow] = useState<Show>("all");
+  const [view, setView] = useState<View>("everything");
   const [pending, setPending] = useState<
     { release: FleetRelease; action: ReleaseAction } | undefined
   >();
@@ -148,8 +158,11 @@ export function Releases({
   const all = useMemo(() => data.data?.releases ?? [], [data.data]);
   const shown = useMemo(
     () =>
-      all.filter((r) => (type === "all" || r.type === type) && SHOW[show](r)),
-    [all, type, show],
+      all.filter(
+        (r) =>
+          (type === "all" || r.type === type) && VIEW[view](r) && SHOW[show](r),
+      ),
+    [all, type, show, view],
   );
   const attention = needsAttention(all);
 
@@ -244,6 +257,17 @@ export function Releases({
             },
             { value: "moving", label: "Moving" },
             { value: "done", label: "Done" },
+          ]}
+        />
+        <Segmented<View>
+          kind="tabs"
+          label="View as"
+          value={view}
+          onChange={setView}
+          options={[
+            { value: "security", label: "Security" },
+            { value: "it", label: "IT" },
+            { value: "everything", label: "Everything" },
           ]}
         />
         <Segmented<ReleaseType | "all">
