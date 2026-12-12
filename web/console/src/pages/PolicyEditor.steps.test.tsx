@@ -134,6 +134,39 @@ describe("the three-step editor", () => {
     expect(screen.getByText("Not available")).toBeTruthy();
   });
 
+  it("folds Destination and the first step's extra conditions away until a rule uses them", () => {
+    render(
+      <MemoryRouter>
+        <PolicyEditor
+          initial={templateState()}
+          onSaved={() => {}}
+          onCancel={() => {}}
+        />
+      </MemoryRouter>,
+    );
+    const open = (name: RegExp) =>
+      screen
+        .getAllByText(name)
+        .map((el) => el.closest("details"))
+        .find((d) => d !== null)!
+        .hasAttribute("open");
+    expect(open(/More conditions/)).toBe(false);
+    goTo(/Where it goes/);
+    expect(open(/^Destination/)).toBe(false);
+    cleanup();
+    const used = templateState();
+    used.destinationDomains = ["drive.google.com"];
+    used.dataset = "customers";
+    render(
+      <MemoryRouter>
+        <PolicyEditor initial={used} onSaved={() => {}} onCancel={() => {}} />
+      </MemoryRouter>,
+    );
+    expect(open(/More conditions/)).toBe(true);
+    goTo(/Where it goes/);
+    expect(open(/^Destination/)).toBe(true);
+  });
+
   it("creates in Simulate: the rule keeps its block verdict and the stage holds it", async () => {
     const onSaved = vi.fn();
     render(

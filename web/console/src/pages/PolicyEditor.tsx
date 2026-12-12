@@ -1684,6 +1684,16 @@ function WhereStep({
   lists: readonly { slug: string; name: string; domains: string[] }[];
 }) {
   const setOperations = (operations: string[]) => set("operations", operations);
+  const destInUse = Boolean(
+    state.destinationAccount ||
+    state.destinationDomains.length ||
+    state.destinationGroups.length ||
+    state.destinationKinds.length ||
+    state.serials.length ||
+    state.usbPids.length ||
+    state.usbVids.length,
+  );
+  const [showDest, setShowDest] = useState(destInUse);
   const [showCustomOperations, setShowCustomOperations] = useState(
     state.operations.length > 0 &&
       !sameOperations(state.operations, READ_OPERATIONS) &&
@@ -1804,7 +1814,20 @@ function WhereStep({
         </div>
       </StepCard>
 
-      <StepCard title="Destination">
+      <MoreDetails
+        open={showDest}
+        onToggle={setShowDest}
+        summary={
+          <>
+            Destination
+            <span className="font-normal text-foreground-secondary">
+              {destInUse
+                ? " · in use"
+                : " · account, domains, kinds, USB devices"}
+            </span>
+          </>
+        }
+      >
         <div className={FIELD}>
           <span className={LABEL}>Whose account</span>
           <Segmented
@@ -1939,7 +1962,7 @@ function WhereStep({
             placeholder="4C530001230512114352"
           />
         </div>
-      </StepCard>
+      </MoreDetails>
     </>
   );
 }
