@@ -96,18 +96,31 @@ func TestPersonalDownloadsCarryTheEnrolmentCode(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// As built: the same bytes for every code, so the file has one reputation.
 	rec := get(h, http.MethodGet, "/dl/"+code+"/DSSOneSetup-x64.exe")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("setup: %d %s", rec.Code, rec.Body)
+	}
+	if rec.Body.String() != fakeSetup() {
+		t.Fatal("the setup was changed for this download")
+	}
+	if cd := rec.Header().Get("Content-Disposition"); installtag.CodeIn([]byte(cd)) != code || !strings.HasSuffix(cd, `.exe"`) {
+		t.Fatalf("disposition %q", cd)
+	}
+	if rec.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("a personalised download may be cached")
+	}
+
+	// Asked for, the code is stamped into it.
+	rec = get(h, http.MethodGet, "/dl/"+code+"/DSSOneSetup-x64.exe?embed=1")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("embedded setup: %d %s", rec.Code, rec.Body)
 	}
 	if got := installtag.Find(rec.Body.Bytes()); got != code {
 		t.Fatalf("stamped %q", got)
 	}
 	if cd := rec.Header().Get("Content-Disposition"); !strings.Contains(cd, `filename="DSSOneSetup.exe"`) {
 		t.Fatalf("disposition %q", cd)
-	}
-	if rec.Header().Get("Cache-Control") != "no-store" {
-		t.Fatal("a personalised download may be cached")
 	}
 
 	rec = get(h, http.MethodGet, "/dl/"+code+"/dssone-agent_0.1.7-1_amd64.deb")

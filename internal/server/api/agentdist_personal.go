@@ -15,8 +15,11 @@ import (
 // installers, carrying the workspace's enrolment code so that the person who
 // downloads it installs by double-clicking, with nothing to type.
 //
-//   - The Windows setup (DSSOneSetup-*.exe) has the code stamped into it
-//     (internal/installtag), which keeps its Authenticode signature valid.
+//   - The Windows setup (DSSOneSetup-*.exe) is served unchanged, named with
+//     the code, so every customer gets the same signed file and it builds
+//     reputation with antivirus products. With ?embed=1 the code is stamped
+//     into it instead (internal/installtag; the Authenticode signature stays
+//     valid), for a device whose download record will not survive.
 //   - A .deb has the code added to its contents (installtag.StampDeb), and is
 //     named with it too.
 //   - A .dmg, .pkg or .rpm (signed over its contents) is served as it is,
@@ -53,7 +56,15 @@ func personalDownload(root string, packaged map[string]bool) http.HandlerFunc {
 		path := filepath.Join(root, filepath.FromSlash(name))
 
 		stampDeb := strings.HasSuffix(name, ".deb")
-		if (strings.HasPrefix(name, "DSSOneSetup-") && strings.HasSuffix(name, ".exe")) || stampDeb {
+		// The Windows setup is served byte for byte as built unless the
+		// caller asks for the code inside it (?embed=1): a file that differs
+		// for every download has no reputation, and antivirus products block
+		// it as an unknown executable. As served, the setup finds its code
+		// in the download record Windows keeps (the link names it) and in
+		// the file's name, as the macOS and rpm packages do.
+		embed := r.URL.Query().Get("embed") == "1"
+		stampExe := embed && strings.HasPrefix(name, "DSSOneSetup-") && strings.HasSuffix(name, ".exe")
+		if stampExe || stampDeb {
 			select {
 			case stamping <- struct{}{}:
 				defer func() { <-stamping }()
