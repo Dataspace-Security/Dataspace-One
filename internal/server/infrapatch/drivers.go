@@ -208,6 +208,9 @@ func newVendorClient(reach siem.Reach, t Target) (*vendorClient, error) {
 	if pin := strings.ToLower(strings.ReplaceAll(t.Config.TLSPinSHA256, ":", "")); pin != "" {
 		// The pin replaces chain verification: the device presents exactly
 		// the certificate an administrator recorded.
+		// A resumed session would skip VerifyPeerCertificate, so none is kept.
+		tlsCfg.SessionTicketsDisabled = true
+		tlsCfg.ClientSessionCache = nil
 		tlsCfg.InsecureSkipVerify = true // #nosec G402 -- replaced by the pin check below
 		tlsCfg.VerifyPeerCertificate = func(raw [][]byte, _ [][]*x509.Certificate) error {
 			if len(raw) == 0 {

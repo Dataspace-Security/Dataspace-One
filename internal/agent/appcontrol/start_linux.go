@@ -13,7 +13,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -162,11 +161,11 @@ func parentPID(pid int32) int32 {
 	}
 	for _, line := range strings.Split(string(b), "\n") {
 		if rest, ok := strings.CutPrefix(line, "PPid:"); ok {
-			n, err := strconv.Atoi(strings.TrimSpace(rest))
+			n, err := atoi32(strings.TrimSpace(rest))
 			if err != nil {
 				return -1
 			}
-			return int32(n)
+			return n
 		}
 	}
 	return -1

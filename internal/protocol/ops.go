@@ -2,7 +2,7 @@ package protocol
 
 import (
 	"crypto/ed25519"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- RFC 4122 version 5 UUIDs are defined on SHA-1; an identifier
 	"encoding/json"
 	"errors"
 	"fmt"

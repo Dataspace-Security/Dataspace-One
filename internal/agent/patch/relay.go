@@ -188,6 +188,8 @@ func (s *RelayServer) TLSConfig() *tls.Config {
 			return &c, err
 		},
 		ClientAuth: tls.RequireAnyClientCert,
+		// A resumed session would skip VerifyPeerCertificate, so none is kept.
+		SessionTicketsDisabled: true,
 		VerifyPeerCertificate: func(raw [][]byte, _ [][]*x509.Certificate) error {
 			_, ca, err := ident()
 			if err != nil {
