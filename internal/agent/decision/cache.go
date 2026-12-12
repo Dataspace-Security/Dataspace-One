@@ -14,10 +14,10 @@ import (
 //
 // Four-layer cache architecture (ENTERPRISE_DLP_OCR_DAR.md §3.3):
 //
-//   Layer 1 - Extracted Content:  file_sha256 + extractor_version + extractor_config
-//   Layer 2 - OCR Result:         content_hash + ocr_engine + model_version + language + config
-//   Layer 3 - Classification:     content_hash + classifier_ruleset_version
-//   Layer 4 - Policy Decision:    content_hash + policy_version + action_context + destination + identity/device_context
+//	Layer 1 - Extracted Content:  file_sha256 + extractor_version + extractor_config
+//	Layer 2 - OCR Result:         content_hash + ocr_engine + model_version + language + config
+//	Layer 3 - Classification:     content_hash + classifier_ruleset_version
+//	Layer 4 - Policy Decision:    content_hash + policy_version + action_context + destination + identity/device_context
 //
 // The verdict cache key combines layers 2-4 into a single entry so that a
 // change in any layer produces a cache miss and a fresh decision. Layer 1

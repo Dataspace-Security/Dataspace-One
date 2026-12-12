@@ -113,13 +113,13 @@ func (m CoverageMetrics) ContentPercent() float64 {
 // DSPMMetadata holds security posture attributes collected independently of
 // content inspection (so encrypted or oversized files still report posture).
 type DSPMMetadata struct {
-	Path           string    `json:"path"`
-	Permissions    string    `json:"permissions"`
-	WorldReadable  bool      `json:"world_readable"`
-	StorageTier    string    `json:"storage_tier"`
-	SizeBytes      int64     `json:"size_bytes"`
-	ModifiedAt     time.Time `json:"modified_at"`
-	CollectedAt    time.Time `json:"collected_at"`
+	Path          string    `json:"path"`
+	Permissions   string    `json:"permissions"`
+	WorldReadable bool      `json:"world_readable"`
+	StorageTier   string    `json:"storage_tier"`
+	SizeBytes     int64     `json:"size_bytes"`
+	ModifiedAt    time.Time `json:"modified_at"`
+	CollectedAt   time.Time `json:"collected_at"`
 }
 
 // CollectDSPMMetadata gathers posture metadata using stat only (no content read).

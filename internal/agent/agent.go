@@ -461,9 +461,9 @@ func New(opt Options) (*Agent, error) {
 		Exceptions: exceptionDesk{a},
 	})
 	a.scanner = discovery.New(discovery.Options{
-		Roots:     opt.Config.ScanPaths,
-		DataDir:   opt.Config.DataDir,
-		DeviceID:  opt.Identity.DeviceID,
+		Roots:        opt.Config.ScanPaths,
+		DataDir:      opt.Config.DataDir,
+		DeviceID:     opt.Identity.DeviceID,
 		Bundles:      cache,
 		Detectors:    a.loop.Detectors,
 		Publisher:    findingPublisher{a},
