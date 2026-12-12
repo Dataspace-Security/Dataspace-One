@@ -458,7 +458,7 @@ func (s *Server) handleSignupVerify(w http.ResponseWriter, r *http.Request) {
 	s.log.Info("workspace created by sign-up", "tenant", result.Tenant.ID, "slug", result.Tenant.Slug,
 		"email", owner.Email, "region", result.Signup.Region, "plan", result.Signup.Plan)
 
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- HttpOnly and SameSite are set; Secure follows the request scheme (requestIsHTTPS) so local development over plain HTTP still signs in
 		Name:     SessionCookie,
 		Value:    result.Token,
 		Path:     "/",

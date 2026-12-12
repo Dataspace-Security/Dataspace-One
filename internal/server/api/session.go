@@ -98,7 +98,7 @@ func (s *Server) issueSession(w http.ResponseWriter, r *http.Request, user store
 		}
 		return store.Session{}, false
 	}
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- HttpOnly and SameSite are set; Secure follows the request scheme (requestIsHTTPS) so local development over plain HTTP still signs in
 		Name:     SessionCookie,
 		Value:    token,
 		Path:     "/",
@@ -232,7 +232,7 @@ func (s *Server) handleDeleteSession(w http.ResponseWriter, r *http.Request) {
 	// Clear the cookie regardless. A sign-out that leaves the cookie in place
 	// because the database was briefly unavailable is a sign-out that did not
 	// happen, from the user's point of view.
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- HttpOnly and SameSite are set; Secure follows the request scheme (requestIsHTTPS) so local development over plain HTTP still signs in
 		Name:     SessionCookie,
 		Value:    "",
 		Path:     "/",

@@ -110,7 +110,7 @@ func Claim() bool {
 		dir = os.TempDir()
 	}
 	path := filepath.Join(dir, "dssone-session-"+strconv.Itoa(os.Getuid())+".lock")
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600) // #nosec G304 -- the person's own runtime folder
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600) // #nosec G703 G304 -- the person's own runtime folder
 	if err != nil {
 		return true // cannot tell: run
 	}

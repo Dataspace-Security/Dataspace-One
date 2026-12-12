@@ -239,7 +239,7 @@ func (s *RelayServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := filepath.Join(s.Dir, sha)
-	f, err := os.Open(path) // #nosec G304 -- a sha256 name inside the relay's own cache directory
+	f, err := os.Open(path) // #nosec G703 G304 -- a sha256 name inside the relay's own cache directory
 	if err != nil {
 		if s.Fetch == nil {
 			http.NotFound(w, r)
@@ -354,7 +354,7 @@ func (s *RelayServer) store(r io.Reader, sha string) error {
 		_ = os.Remove(tmp.Name())
 		return fmt.Errorf("relay: bytes hash to %s, not %s", got, sha)
 	}
-	if err := os.Rename(tmp.Name(), filepath.Join(s.Dir, sha)); err != nil {
+	if err := os.Rename(tmp.Name(), filepath.Join(s.Dir, sha)); err != nil { // #nosec G703 -- a sha256-named object in the relay's own cache directory (name matched by relayObjectName)
 		_ = os.Remove(tmp.Name())
 		return err
 	}

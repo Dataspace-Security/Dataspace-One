@@ -81,15 +81,15 @@ func logFile() io.Writer {
 		return os.Stderr
 	}
 	dir := filepath.Join(base, "DSSONE")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil { // #nosec G703 -- the per-user log file inside the person's own profile folder
 		return os.Stderr
 	}
 	path := filepath.Join(dir, "session.log")
 	flags := os.O_CREATE | os.O_WRONLY | os.O_APPEND
-	if fi, err := os.Stat(path); err == nil && fi.Size() > 1<<20 {
+	if fi, err := os.Stat(path); err == nil && fi.Size() > 1<<20 { // #nosec G703 -- the per-user log file inside the person's own profile folder
 		flags = os.O_CREATE | os.O_WRONLY | os.O_TRUNC
 	}
-	f, err := os.OpenFile(path, flags, 0o600) // #nosec G304 -- the person's own profile folder
+	f, err := os.OpenFile(path, flags, 0o600) // #nosec G703 G304 -- the person's own profile folder
 	if err != nil {
 		return os.Stderr
 	}

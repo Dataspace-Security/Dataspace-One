@@ -65,7 +65,7 @@ func runSupportBundle(args []string) error {
 	if *server == "" || *tokenFile == "" {
 		return errors.New("set -server and -token-file (an owner's API key), or use -offline")
 	}
-	raw, err := os.ReadFile(*tokenFile)
+	raw, err := os.ReadFile(*tokenFile) // #nosec G703 -- a path the operator typed on their own command line
 	if err != nil {
 		return err
 	}

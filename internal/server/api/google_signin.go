@@ -100,7 +100,7 @@ func (s *Server) handleGoogleStart(w http.ResponseWriter, r *http.Request) {
 		s.failSignIn(w, r, "Google could not be reached. Try again, or sign in with your work email.")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- HttpOnly and SameSite are set; Secure follows the request scheme (requestIsHTTPS) so local development over plain HTTP still signs in
 		Name: googleStateCookie, Value: result.SealedState, Path: googleCookiePath,
 		MaxAge:   int(oidc.AuthRequestLifetime.Seconds()),
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r),
@@ -118,7 +118,7 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	// Cleared before anything else is written, whatever happens next, as the
 	// workspace OIDC callback does.
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- HttpOnly and SameSite are set; Secure follows the request scheme (requestIsHTTPS) so local development over plain HTTP still signs in
 		Name: googleStateCookie, Value: "", Path: googleCookiePath,
 		MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r),
 	})
@@ -168,7 +168,7 @@ func (s *Server) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 		s.failSignIn(w, r, "Sign-in with Google could not be completed.")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- HttpOnly and SameSite are set; Secure follows the request scheme (requestIsHTTPS) so local development over plain HTTP still signs in
 		Name: googleChoiceCookie, Value: sealed, Path: googleCookiePath,
 		MaxAge:   int(oidc.GoogleChoiceLifetime.Seconds()),
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r),
@@ -358,7 +358,7 @@ func (s *Server) handleGoogleChoose(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Spent whatever happens next: one choice, one sign-in.
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- HttpOnly and SameSite are set; Secure follows the request scheme (requestIsHTTPS) so local development over plain HTTP still signs in
 		Name: googleChoiceCookie, Value: "", Path: googleCookiePath,
 		MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r),
 	})

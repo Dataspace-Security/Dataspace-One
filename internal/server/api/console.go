@@ -125,10 +125,10 @@ func SiteHandler(dir string) (http.Handler, error) {
 		setSiteSecurityHeaders(w)
 		clean := filepath.Clean("/" + strings.TrimPrefix(r.URL.Path, "/"))
 		target := filepath.Join(root, clean)
-		info, err := os.Stat(target)
+		info, err := os.Stat(target) // #nosec G703 -- the request path is cleaned against "/" first, so it cannot leave the console root
 		if err == nil && info.IsDir() {
 			// Only a directory with an index page is a page.
-			_, err = os.Stat(filepath.Join(target, "index.html"))
+			_, err = os.Stat(filepath.Join(target, "index.html")) // #nosec G703 -- the request path is cleaned against "/" first, so it cannot leave the console root
 		}
 		if err != nil {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -141,7 +141,7 @@ func SiteHandler(dir string) (http.Handler, error) {
 		}
 		// Pages revalidate so a deploy shows at once; the files they load
 		// (styles, scripts, fonts, images) may be kept for an hour.
-		if info, err := os.Stat(target); err == nil && !info.IsDir() && !strings.HasSuffix(clean, ".html") {
+		if info, err := os.Stat(target); err == nil && !info.IsDir() && !strings.HasSuffix(clean, ".html") { // #nosec G703 -- the request path is cleaned against "/" first, so it cannot leave the console root
 			w.Header().Set("Cache-Control", "public, max-age=3600")
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
@@ -196,7 +196,7 @@ func ConsoleHandler(dir string) (http.Handler, error) {
 			return
 		}
 
-		if info, err := os.Stat(target); err == nil && !info.IsDir() {
+		if info, err := os.Stat(target); err == nil && !info.IsDir() { // #nosec G703 -- the request path is cleaned against "/" first, so it cannot leave the console root
 			// Hashed asset filenames are immutable; index.html must never be
 			// cached, or a deploy leaves browsers pinned to an old bundle
 			// talking to a new API.
@@ -311,7 +311,7 @@ func (c *gzipCache) serve(w http.ResponseWriter, r *http.Request, target, clean 
 	e, ok := c.files[target]
 	c.mu.Unlock()
 	if !ok || !e.modTime.Equal(info.ModTime()) || e.size != info.Size() {
-		raw, err := os.ReadFile(target)
+		raw, err := os.ReadFile(target) // #nosec G703 -- the request path is cleaned against "/" first, so it cannot leave the console root
 		if err != nil {
 			return false
 		}

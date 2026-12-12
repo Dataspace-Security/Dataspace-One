@@ -179,7 +179,7 @@ func WithAgentDist(next http.Handler, dir, origin string) (http.Handler, error) 
 			w.Header().Set("Content-Type", "application/octet-stream")
 			w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 		}
-		http.ServeFile(w, r, filepath.Join(root, filepath.FromSlash(name)))
+		http.ServeFile(w, r, filepath.Join(root, filepath.FromSlash(name))) // #nosec G703 -- a file name checked against the distribution allow-list, under the distribution root
 	})
 	// The personalised download a person double-clicks: /dl/<code>/<installer>.
 	mux.HandleFunc("/dl/", personalDownload(root, packaged))

@@ -67,7 +67,7 @@ func (NativeHost) ReadFile(path string) ([]byte, error) { return os.ReadFile(pat
 // WriteFile writes a configuration drop-in readable by the service that
 // reads it (sshd, pam), owned by root, atomically.
 func (NativeHost) WriteFile(path string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil { // #nosec G301 -- a root-owned folder that sshd and PAM must be able to read
 		return err
 	}
 	tmp := path + ".dssone-tmp"

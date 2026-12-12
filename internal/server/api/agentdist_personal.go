@@ -62,7 +62,7 @@ func personalDownload(root string, packaged map[string]bool) http.HandlerFunc {
 				http.Error(w, "busy; try again in a moment", http.StatusServiceUnavailable)
 				return
 			}
-			exe, err := os.ReadFile(path) // #nosec G304 -- a file named in the installer manifest under the distribution root
+			exe, err := os.ReadFile(path) // #nosec G703 G304 -- a file named in the installer manifest under the distribution root
 			if err != nil {
 				http.NotFound(w, r)
 				return
@@ -89,6 +89,6 @@ func personalDownload(root string, packaged map[string]bool) http.HandlerFunc {
 		ext := filepath.Ext(name)
 		base := strings.TrimSuffix(name, ext)
 		h.Set("Content-Disposition", `attachment; filename="`+base+`_`+code+ext+`"`)
-		http.ServeFile(w, r, path)
+		http.ServeFile(w, r, path) // #nosec G703 -- a file named in the installer manifest under the distribution root
 	}
 }
