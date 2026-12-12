@@ -302,7 +302,7 @@ describe("a policy's version history", () => {
     page();
     // The list summary lands after the rows and redraws them; act on the
     // row once it has.
-    await screen.findByText("anita.m");
+    await screen.findByText(/Copies of files with Aadhaar/);
     await settle();
     fireEvent.click(
       await screen.findByRole("button", {
@@ -331,7 +331,7 @@ describe("a policy's version history", () => {
       },
     ] as never);
     page();
-    await screen.findByText("anita.m");
+    await screen.findByText(/Copies of files with Aadhaar/);
     await settle();
     fireEvent.click(
       await screen.findByRole("button", {
@@ -366,7 +366,7 @@ describe("a policy's version history", () => {
       },
     ] as never);
     page();
-    await screen.findByText("anita.m");
+    await screen.findByText(/Copies of files with Aadhaar/);
     await settle();
     fireEvent.click(
       await screen.findByRole("button", {
@@ -417,7 +417,7 @@ describe("a policy's version history", () => {
       replaced: 4,
     });
     page();
-    await screen.findByText("anita.m");
+    await screen.findByText(/Copies of files with Aadhaar/);
     await settle();
     fireEvent.click(
       await screen.findByRole("button", {
@@ -482,7 +482,7 @@ describe("the Mode column", () => {
       ],
     });
     page();
-    await screen.findByText("anita.m");
+    await screen.findByText(/Copies of files with Aadhaar/);
     await settle();
     const row = (
       await screen.findByText("Print of confidential documents")
@@ -502,7 +502,7 @@ describe("the table's version history", () => {
     const scrolled = vi.fn();
     Element.prototype.scrollIntoView = scrolled;
     page();
-    await screen.findByText("anita.m");
+    await screen.findByText(/Copies of files with Aadhaar/);
     await settle();
     fireEvent.click(
       await screen.findByRole("button", {

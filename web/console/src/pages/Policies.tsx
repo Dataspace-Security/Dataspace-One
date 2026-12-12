@@ -2399,6 +2399,15 @@ export function Policies({
                 </button>
                 <PolicyTags policy={p} status={pending.data?.policies[p.ID]} />
                 <AnalysisTags id={p.ID} analysis={analysis.data} />
+                {/* The saved version opens its history under the table. It
+                    lives with the name, so it is there whether or not the
+                    Last changed column is shown. */}
+                <PolicyVersion
+                  policy={p}
+                  open={historyFor === p.ID}
+                  onToggle={() => toggleHistory(p.ID)}
+                  compact
+                />
               </div>
               {/* The plain line under the name (policies.md §4.4, GA20):
                   the policy's own description; below 1440 the scope leads
@@ -2581,12 +2590,6 @@ export function Policies({
               </div>
               <div className="flex flex-wrap items-center gap-x-1 text-[12px] text-muted-foreground">
                 {sm?.last_changed_at ? relativeTime(sm.last_changed_at) : null}
-                <PolicyVersion
-                  policy={p}
-                  open={historyFor === p.ID}
-                  onToggle={() => toggleHistory(p.ID)}
-                  compact
-                />
               </div>
             </div>
           );
@@ -3636,7 +3639,7 @@ export function Policies({
                       else next.set("sort", v);
                       setSearch(next, { replace: true });
                     }}
-                    defaultHiddenColumns={["severity"]}
+                    defaultHiddenColumns={["severity", "changed"]}
                     loading={policies.loading && !policies.data}
                     emptyTitle={
                       filtered.length === 0 && anyFilter
