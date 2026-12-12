@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# Quick checks on what is being committed (under a minute). The slow ones --
+# Go tests, the whole console suite and build, E2E -- run in pre-push.
+# Install with `make hooks`. Skip once with `git commit --no-verify`.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+export GOMAXPROCS="${GOMAXPROCS:-2}" GOMEMLIMIT="${GOMEMLIMIT:-1500MiB}"
+
+staged=$(git diff --cached --name-only --diff-filter=ACMR)
+[ -z "$staged" ] && exit 0
+step() { printf '\033[1mpre-commit:\033[0m %s\n' "$*"; }
+
+go_files=$(printf '%s\n' "$staged" | grep -E '\.go$' || true)
+if [ -n "$go_files" ]; then
+  step "gofmt"
+  bad=$(gofmt -l $go_files 2>/dev/null || true)
+  if [ -n "$bad" ]; then echo "not gofmt'd:"; echo "$bad"; exit 1; fi
+  step "go vet (changed packages)"
+  pkgs=$(printf '%s\n' "$go_files" | xargs -n1 dirname | sort -u | sed 's#^#./#')
+  go vet $pkgs
+fi
+
+console=$(printf '%s\n' "$staged" | grep -E '^web/console/src/.*\.(ts|tsx|css|json)$' | sed 's#^web/console/##' || true)
+if [ -n "$console" ]; then
+  if [ ! -d web/console/node_modules ]; then
+    echo "pre-commit: web/console/node_modules missing; run npm ci there (console checks skipped)"
+  else
+    step "prettier (staged console files)"
+    (cd web/console && npx --no-install prettier --check $console)
+    step "console typecheck"
+    (cd web/console && NODE_OPTIONS=--max-old-space-size=1500 npx --no-install tsc --noEmit)
+  fi
+fi

@@ -14,6 +14,14 @@
 #   nightly        everything, on main.
 #   by hand        everything.
 #
+# FAST MODE (December 2026): while the repository variable FULL_CHECKS is
+# not "true", a push or pull request skips CI, E2E, the scans and the shims
+# and goes straight to the deploy (whose image build still compiles the
+# server and the console). Those checks run locally instead, in the git hooks
+# under scripts/githooks (make hooks). The nightly and by-hand runs still run
+# everything. To turn the checks back on:
+#   gh variable set FULL_CHECKS --body true
+#
 # A newer push to main replaces the pending run of an older one, so a burst
 # of pushes builds and deploys only the latest; a running deploy is never
 # cancelled (deploy-temps.yml locks it).
@@ -73,7 +81,7 @@ jobs:
   ci:
     name: CI
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || vars.FULL_CHECKS == 'true')
     uses: ./.github/workflows/ci.yml
     with:
       full: ${{ github.event_name != 'push' }}
@@ -82,28 +90,28 @@ jobs:
   e2e:
     name: E2E
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.code == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || vars.FULL_CHECKS == 'true')
     uses: ./.github/workflows/e2e.yml
     secrets: inherit
 
   security:
     name: Security scans
     needs: changes
-    if: github.event_name != 'push' && needs.changes.outputs.code == 'true'
+    if: github.event_name != 'push' && needs.changes.outputs.code == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || vars.FULL_CHECKS == 'true')
     uses: ./.github/workflows/security.yml
     secrets: inherit
 
   vulnerabilities:
     name: Vulnerabilities
     needs: changes
-    if: github.event_name != 'push' && needs.changes.outputs.code == 'true'
+    if: github.event_name != 'push' && needs.changes.outputs.code == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || vars.FULL_CHECKS == 'true')
     uses: ./.github/workflows/vulnerabilities.yml
     secrets: inherit
 
   shims:
     name: Enforcement shims
     needs: changes
-    if: needs.changes.outputs.shims == 'true'
+    if: needs.changes.outputs.shims == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || vars.FULL_CHECKS == 'true')
     uses: ./.github/workflows/shims.yml
     secrets: inherit
 

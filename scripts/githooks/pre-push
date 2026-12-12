@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# The slow checks CI skips while FULL_CHECKS is off (see pipeline.yml): Go
+# tests, the whole console suite and build, and E2E. They run here, before a
+# push leaves this machine, and only for what the push changes.
+#
+#   SKIP_E2E=1 git push      everything but E2E
+#   git push --no-verify     nothing (use sparingly: CI is not checking either)
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+export GOMAXPROCS="${GOMAXPROCS:-2}" GOMEMLIMIT="${GOMEMLIMIT:-1500MiB}"
+step() { printf '\033[1mpre-push:\033[0m %s\n' "$*"; }
+
+# What this push changes: every ref being pushed against its remote tip
+# (or origin/main for a new branch).
+changed=""
+while read -r _lref lsha _rref rsha; do
+  [ "$lsha" = 0000000000000000000000000000000000000000 ] && continue
+  base="$rsha"
+  if [ "$base" = 0000000000000000000000000000000000000000 ] || ! git cat-file -e "$base" 2>/dev/null; then
+    base=$(git merge-base "$lsha" origin/main 2>/dev/null || echo "")
+  fi
+  if [ -n "$base" ]; then
+    changed="$changed
+$(git diff --name-only "$base" "$lsha")"
+  fi
+done
+changed=$(printf '%s\n' "$changed" | sed '/^$/d' | sort -u)
+[ -z "$changed" ] && exit 0
+code=$(printf '%s\n' "$changed" | grep -vE '^(docs/.*|.*\.md|web/site/.*)$' || true)
+[ -z "$code" ] && { step "docs only, nothing to check"; exit 0; }
+
+if printf '%s\n' "$changed" | grep -qE '\.go$|^go\.(mod|sum)$'; then
+  step "go test (changed packages and their dependents run in CI's full mode)"
+  pkgs=$(printf '%s\n' "$changed" | grep -E '\.go$' | xargs -n1 dirname | sort -u | while read -r d; do [ -d "$d" ] && echo "./$d"; done)
+  if [ -n "$pkgs" ]; then go test -p 1 $pkgs; fi
+fi
+
+if printf '%s\n' "$changed" | grep -q '^web/console/'; then
+  if [ ! -d web/console/node_modules ]; then
+    echo "pre-push: web/console/node_modules missing; run npm ci there"; exit 1
+  fi
+  step "console: prettier, typecheck, tests, build"
+  (
+    cd web/console
+    export NODE_OPTIONS=--max-old-space-size=2000
+    npx --no-install prettier --check src/
+    npx --no-install tsc --noEmit
+    npx --no-install vitest run --maxWorkers=2
+    npm run build >/dev/null
+  )
+fi
+
+if [ "${SKIP_E2E:-}" = 1 ]; then
+  step "E2E skipped (SKIP_E2E=1)"
+elif [ -z "${DLP_E2E_DATABASE_URL:-}" ] && ! pg_isready -q -h 127.0.0.1 -p 5432 2>/dev/null; then
+  step "E2E skipped: no PostgreSQL on 127.0.0.1:5432 (start one, or set DLP_E2E_DATABASE_URL)"
+else
+  step "E2E (make e2e)"
+  make e2e
+fi

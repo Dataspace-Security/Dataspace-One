@@ -1,4 +1,4 @@
-.PHONY: e2e airgap-bundle build test test-ci test-isolation accuracy vet-windows agent-windows console console-test console-dev extension-test lint fmt clean db-up db-down msi vulncheck loadtest sbom console-sbom extension-sbom race monitoring-check
+.PHONY: hooks e2e airgap-bundle build test test-ci test-isolation accuracy vet-windows agent-windows console console-test console-dev extension-test lint fmt clean db-up db-down msi vulncheck loadtest sbom console-sbom extension-sbom race monitoring-check
 
 # Tests that need PostgreSQL bring their own via testcontainers. Docker's socket
 # is not in the same place on every machine -- Docker Desktop, Colima, and
@@ -188,3 +188,9 @@ clean:
 # a Chromium failure must not read as a tenant-isolation miss. See e2e/README.md.
 e2e:
 	e2e/run.sh
+
+# The local checks that stand in for CI while pipeline.yml runs in fast mode:
+# quick ones before each commit, the slow ones (tests, build, E2E) before a
+# push. See scripts/githooks.
+hooks:
+	scripts/githooks/install.sh
