@@ -8,10 +8,11 @@
 #   same bytes. That is a real supply-chain claim and it is verifiable offline
 #   against the checksums and online against the attestation.
 #
-#   It does not Authenticode-sign the Windows agent. That needs an EV
-#   code-signing certificate, which is an M0 item with a procurement lead time
-#   measured in months and is not yet in hand -- see docs/adr/0009. Until it is,
-#   the agent is an unsigned executable and SmartScreen will say so.
+#   The raw Windows agent binary here is not Authenticode-signed: signing it
+#   would change its bytes and SHA256SUMS could no longer be rebuilt. The
+#   agent inside the MSI and the setup installer is signed -- with the own CA
+#   from docs/deploy/internal-signing.md, or a purchased certificate
+#   (docs/adr/0009).
 #
 #   The packaged installers (the installers-* jobs below) are signed when, and
 #   only when, their secrets exist: WINDOWS_SIGNING_CERT (or a cloud signer
@@ -233,8 +234,13 @@ jobs:
           `SHA256SUMS` covers the binaries only, so that check works with just a
           Go toolchain. The console bundle has its own `SHA256SUMS.console`.
 
-          **The raw Windows agent binary is not Authenticode-signed.** The
-          packaged installers (MSI, .pkg, .deb/.rpm) are attached separately with
+          **The raw Windows agent binary is not Authenticode-signed** (that
+          would change its bytes and break the rebuild check). The agent inside
+          the signed MSI and setup installer is. When the build signs with the
+          project's own CA, `signing-root.crt` is attached: trust it on the
+          machines that run the installers (`deploy/gpo/trust-signing-ca.ps1`),
+          and compare its SHA-256 with the line in `SHA256SUMS.installers`.
+          The packaged installers (MSI, .pkg, .deb/.rpm) are attached separately with
           `SHA256SUMS.installers`; `installers.json` says, per file, whether it
           is signed and how the signature was verified. An installer it lists
           as unsigned is unsigned. See `docs/deploy/installer-signing.md` and
@@ -400,6 +406,19 @@ jobs:
         with:
           name: installers-windows
           path: installers
+      # A build signed with the project's own CA is only valid where that root
+      # is trusted, so this runner trusts it first -- the same step a managed
+      # machine takes (deploy/gpo/trust-signing-ca.ps1). Without a root in the
+      # repository variable the signer chains to a public CA and nothing is added.
+      - name: Trust the project's signing root
+        if: ${{ vars.SIGNING_ROOT_CERT != '' }}
+        shell: pwsh
+        env:
+          ROOT_PEM: ${{ vars.SIGNING_ROOT_CERT }}
+        run: |
+          Set-Content -Path root.crt -Value $env:ROOT_PEM -Encoding ascii
+          Import-Certificate -FilePath root.crt -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+          Write-Output "trusted: $((Get-PfxCertificate root.crt).Subject)"
       - shell: pwsh
         run: |
           $msi = "installers\DataspaceOneAgent-x64.msi"
@@ -490,6 +509,8 @@ jobs:
       # One folder, one SIGNATURES. installers.json is written from them, and
       # SHA256SUMS.installers covers the published files.
       - name: Assemble
+        env:
+          SIGNING_ROOT_CERT: ${{ vars.SIGNING_ROOT_CERT }}
         run: |
           set -euo pipefail
           out=dist/installers
@@ -503,6 +524,15 @@ jobs:
           go run ./cmd/dssone-installer-manifest -dir "$out" \
             -version "${{ needs.installer-version.outputs.version }}"
           cat "$out/installers.json"
+          # The public root of the build's own signing CA, when there is one.
+          # Exactly one CA certificate and never a key, the same checks the
+          # server's agent distribution makes.
+          if [ -n "${SIGNING_ROOT_CERT:-}" ]; then
+            printf '%s\n' "$SIGNING_ROOT_CERT" > "$out/signing-root.crt"
+            [ "$(grep -c 'BEGIN CERTIFICATE' "$out/signing-root.crt")" = 1 ] || { echo "SIGNING_ROOT_CERT must hold exactly one certificate" >&2; exit 1; }
+            ! grep -q 'PRIVATE KEY' "$out/signing-root.crt" || { echo "SIGNING_ROOT_CERT holds a private key" >&2; exit 1; }
+            openssl x509 -in "$out/signing-root.crt" -noout -ext basicConstraints | grep -q 'CA:TRUE' || { echo "SIGNING_ROOT_CERT is not a CA certificate" >&2; exit 1; }
+          fi
           # Release assets are flat: the yum metadata travels as one archive.
           if [ -d "$out/repodata" ]; then
             tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='UTC 2020-01-01' \
