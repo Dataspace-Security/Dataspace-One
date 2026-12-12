@@ -1320,9 +1320,15 @@ function WhatStep({
 }) {
   // Sections most rules never need start folded, unless the loaded rule
   // uses them: a clause somebody wrote must not be hidden on reopen.
-  const [showExact, setShowExact] = useState(
-    Boolean(state.dataset || state.fingerprint),
+  const moreInUse = Boolean(
+    state.label ||
+    state.dataset ||
+    state.fingerprint ||
+    state.sourceDomains.length > 0 ||
+    state.trueTypes.length > 0 ||
+    state.disguisedOnly,
   );
+  const [showMore, setShowMore] = useState(moreInUse);
   const setDetector = (i: number, patch: Partial<DetectorRow>) => {
     edit((s) => ({
       ...s,
@@ -1357,87 +1363,101 @@ function WhatStep({
             key={i}
             role="group"
             aria-label={`Detector ${i + 1}`}
-            className="grid items-end gap-3 rounded-[10px] border border-border bg-muted/30 p-3 sm:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto]"
+            className="rounded-[10px] border border-border bg-muted/30 p-3"
           >
-            <div className={FIELD}>
-              <label htmlFor={`pdetector-${i}`} className={LABEL}>
-                Detector
-              </label>
-              <Select
-                value={row.detector}
-                onValueChange={(v) => setDetector(i, { detector: v })}
+            <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+              <div className={FIELD}>
+                <label htmlFor={`pdetector-${i}`} className={LABEL}>
+                  Detector
+                </label>
+                <Select
+                  value={row.detector}
+                  onValueChange={(v) => setDetector(i, { detector: v })}
+                >
+                  <SelectTrigger id={`pdetector-${i}`} className="w-full">
+                    <SelectValue placeholder="choose…" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {DETECTORS.map((d) => (
+                      <SelectItem key={d} value={d}>
+                        {detectorLabel(d)}
+                      </SelectItem>
+                    ))}
+                    {customs.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name} (custom)
+                      </SelectItem>
+                    ))}
+                    {row.detector &&
+                    !(DETECTORS as readonly string[]).includes(row.detector) &&
+                    !customs.some((c) => c.id === row.detector) ? (
+                      <SelectItem value={row.detector}>
+                        {row.detector}
+                      </SelectItem>
+                    ) : null}
+                  </SelectContent>
+                </Select>
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                size="icon"
+                intent="danger"
+                aria-label={`Remove detector ${i + 1}`}
+                onClick={() =>
+                  set(
+                    "detectors",
+                    state.detectors.filter((_, j) => j !== i),
+                  )
+                }
               >
-                <SelectTrigger id={`pdetector-${i}`} className="w-full">
-                  <SelectValue placeholder="choose…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {DETECTORS.map((d) => (
-                    <SelectItem key={d} value={d}>
-                      {detectorLabel(d)}
-                    </SelectItem>
-                  ))}
-                  {customs.map((c) => (
-                    <SelectItem key={c.id} value={c.id}>
-                      {c.name} (custom)
-                    </SelectItem>
-                  ))}
-                  {row.detector &&
-                  !(DETECTORS as readonly string[]).includes(row.detector) &&
-                  !customs.some((c) => c.id === row.detector) ? (
-                    <SelectItem value={row.detector}>{row.detector}</SelectItem>
-                  ) : null}
-                </SelectContent>
-              </Select>
+                <X aria-hidden="true" />
+              </Button>
             </div>
-            <div className={FIELD}>
-              <label htmlFor={`pcount-${i}`} className={LABEL}>
-                Minimum matches
-              </label>
-              <Input
-                id={`pcount-${i}`}
-                type="number"
-                min={0}
-                value={row.minCount}
-                onChange={(e) =>
-                  setDetector(i, { minCount: Number(e.target.value) })
-                }
-              />
-            </div>
-            <div className={FIELD}>
-              <label htmlFor={`pconf-${i}`} className={LABEL}>
-                Minimum confidence (0 to 1)
-              </label>
-              <Input
-                id={`pconf-${i}`}
-                type="number"
-                step={0.05}
-                min={0}
-                max={1}
-                placeholder="0 = detector default"
-                title="0 uses the detector's own threshold. Detectors without a checksum (PAN, IFSC, passport, ABHA) score about 0.7 with their label beside them."
-                value={row.minConfidence}
-                onChange={(e) =>
-                  setDetector(i, {
-                    minConfidence: Number(e.target.value),
-                  })
-                }
-              />
-            </div>
-            <Button
-              type="button"
-              variant="outline"
-              size="icon"
-              intent="danger"
-              aria-label={`Remove detector ${i + 1}`}
-              onClick={() =>
-                set(
-                  "detectors",
-                  state.detectors.filter((_, j) => j !== i),
-                )
-              }
+            <details
+              className="mt-2"
+              open={row.minCount > 1 || row.minConfidence > 0}
             >
-              <X aria-hidden="true" />
-            </Button>
+              <summary className="cursor-pointer text-[12px] font-medium text-foreground-secondary hover:text-foreground">
+                Fine-tune: minimum matches and confidence
+              </summary>
+              <div className="mt-2 grid gap-3 sm:grid-cols-2">
+                <div className={FIELD}>
+                  <label htmlFor={`pcount-${i}`} className={LABEL}>
+                    Minimum matches
+                  </label>
+                  <Input
+                    id={`pcount-${i}`}
+                    type="number"
+                    min={0}
+                    value={row.minCount}
+                    onChange={(e) =>
+                      setDetector(i, { minCount: Number(e.target.value) })
+                    }
+                  />
+                </div>
+                <div className={FIELD}>
+                  <label htmlFor={`pconf-${i}`} className={LABEL}>
+                    Minimum confidence (0 to 1)
+                  </label>
+                  <Input
+                    id={`pconf-${i}`}
+                    type="number"
+                    step={0.05}
+                    min={0}
+                    max={1}
+                    placeholder="0 = detector default"
+                    title="0 uses the detector's own threshold. Detectors without a checksum (PAN, IFSC, passport, ABHA) score about 0.7 with their label beside them."
+                    value={row.minConfidence}
+                    onChange={(e) =>
+                      setDetector(i, {
+                        minConfidence: Number(e.target.value),
+                      })
+                    }
+                  />
+                </div>
+              </div>
+            </details>
           </div>
         ))}
 
@@ -1465,48 +1485,48 @@ function WhatStep({
         </p>
       </div>
 
-      <div className={GRID}>
-        <div className={FIELD}>
-          <label htmlFor="plabel" className={LABEL}>
-            Classification label
-          </label>
-          <Select
-            value={state.label || "__any__"}
-            onValueChange={(v) => set("label", v === "__any__" ? "" : v)}
-          >
-            <SelectTrigger id="plabel" className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {policyLabelOptions(tenantLabels, state.label).map((l) => (
-                <SelectItem key={l || "__any__"} value={l || "__any__"}>
-                  {l || "any"}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <p className={NOTE}>
-            A label this workspace defined matches by its name. Automatic
-            classification still uses the built-in labels.
-          </p>
-        </div>
-      </div>
-
       <MoreDetails
-        open={showExact}
-        onToggle={setShowExact}
+        open={showMore}
+        onToggle={setShowMore}
         summary={
           <>
-            Exact match
-            {state.dataset || state.fingerprint ? (
-              <span className="font-normal text-foreground-secondary">
-                {" "}
-                · in use
-              </span>
-            ) : null}
+            More conditions
+            <span className="font-normal text-foreground-secondary">
+              {moreInUse
+                ? " · in use"
+                : " · label, exact match, download source, file type"}
+            </span>
           </>
         }
       >
+        <div className={GRID}>
+          <div className={FIELD}>
+            <label htmlFor="plabel" className={LABEL}>
+              Classification label
+            </label>
+            <Select
+              value={state.label || "__any__"}
+              onValueChange={(v) => set("label", v === "__any__" ? "" : v)}
+            >
+              <SelectTrigger id="plabel" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {policyLabelOptions(tenantLabels, state.label).map((l) => (
+                  <SelectItem key={l || "__any__"} value={l || "__any__"}>
+                    {l || "any"}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className={NOTE}>
+              A label this workspace defined matches by its name. Automatic
+              classification still uses the built-in labels.
+            </p>
+          </div>
+        </div>
+
+        <h3 className="m-0 text-[13px] font-semibold">Exact match</h3>
         <div className={GRID}>
           <div className={FIELD}>
             <label htmlFor="pdataset" className={LABEL}>
@@ -1583,16 +1603,16 @@ function WhatStep({
           The fraction of the reference document that must be present (0 means
           0.5). A name the bundle does not carry matches nothing.
         </p>
+        <ListInput
+          id="psource"
+          label="Only files downloaded from (optional)"
+          values={state.sourceDomains}
+          onChange={(v) => set("sourceDomains", v)}
+          placeholder="crm.example.com, *.sharepoint.com"
+          hint="Matched against where Windows and macOS record a file was downloaded from. Linux records no source, so there this never matches."
+        />
+        <FileTypeControl state={state} set={set} />
       </MoreDetails>
-      <ListInput
-        id="psource"
-        label="Only files downloaded from (optional)"
-        values={state.sourceDomains}
-        onChange={(v) => set("sourceDomains", v)}
-        placeholder="crm.example.com, *.sharepoint.com"
-        hint="Matched against where Windows and macOS record a file was downloaded from. Linux records no source, so there this never matches."
-      />
-      <FileTypeControl state={state} set={set} />
     </StepCard>
   );
 }
