@@ -1185,7 +1185,7 @@ function PoliciesRolloutCard({
               // it (L18).
               const passedEmpty = empty && stage === "delivered";
               const { label, tone } = passedEmpty
-                ? { label: "Passed through", tone: "neutral" as const }
+                ? { label: "Skipped", tone: "neutral" as const }
                 : RING_STAGE_CHIP[stage];
               const pausedHere = stage === "paused";
               const current = active ? ring.ring === active.ring : false;

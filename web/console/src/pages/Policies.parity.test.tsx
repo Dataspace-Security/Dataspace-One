@@ -424,7 +424,7 @@ describe("Policies rollout line", () => {
     page();
     const rings = await screen.findByRole("list", { name: "Rollout rings" });
     const items = rings.querySelectorAll(":scope > li");
-    expect(items[0]!.textContent).toContain("Passed through");
+    expect(items[0]!.textContent).toContain("Skipped");
     expect(items[0]!.textContent).not.toContain("Delivered");
     expect(
       within(items[0] as HTMLElement)
