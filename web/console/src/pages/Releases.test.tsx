@@ -10,6 +10,7 @@ import {
 import { MemoryRouter } from "react-router-dom";
 import { Releases } from "./Releases";
 import * as fr from "../lib/fleetReleases";
+import { api } from "../lib/api";
 
 afterEach(() => {
   cleanup();
@@ -143,6 +144,32 @@ describe("Releases page", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Security" }));
     expect(
       screen.getByText("Policy bundle v14", { selector: "a" }),
+    ).toBeTruthy();
+  });
+
+  it("opens the promotion window and an agent update from the header", async () => {
+    vi.spyOn(fr, "fleetReleases").mockResolvedValue(sample);
+    vi.spyOn(api, "session").mockResolvedValue({ role: "admin" } as never);
+    vi.spyOn(api, "rolloutWindow").mockResolvedValue({
+      enabled: true,
+      start_minute: 540,
+      end_minute: 1020,
+      days: 15,
+      timezone: "Asia/Kolkata",
+      open_now: true,
+    });
+    show();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Window open · no freeze" }),
+    );
+    expect(
+      await screen.findByText("Promotion window and freezes"),
+    ).toBeTruthy();
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: "Escape",
+    });
+    expect(
+      screen.getByRole("button", { name: "New agent update" }),
     ).toBeTruthy();
   });
 

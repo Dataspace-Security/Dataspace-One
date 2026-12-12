@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useParams, Link } from "react-router-dom";
-import { api } from "../lib/api";
+import { api, type RollingRollout } from "../lib/api";
 import {
   ACTION_LABEL,
   fleetRelease,
@@ -68,6 +68,80 @@ const RING_STATE_TEXT = {
 
 /** One card per ring: how many of its devices are on this release, a bar,
  *  and where the release stands there (the mockup's detail panel). */
+/** A policy release's health at the ring it is in: what the ring's devices
+ *  report, the soak, and the policy-impact measures the gate compares with
+ *  earlier versions (the old Publish & rollout checklist). */
+function HealthChecks({ row }: { row: RollingRollout }) {
+  const a = row.assessment!;
+  const h = a.health;
+  const checks: { label: string; value: string; ok: boolean }[] = [
+    {
+      label: "Devices reporting on this version",
+      value: `${h.reporting_on_version ?? h.reporting} of ${h.devices}`,
+      ok: !a.awaiting_devices,
+    },
+    {
+      label: "Crashes",
+      value: `${h.total_crashes} on ${h.crashed_devices} ${h.crashed_devices === 1 ? "device" : "devices"}`,
+      ok: h.crashed_devices === 0,
+    },
+    {
+      label: "Soak time",
+      value: a.soaked ? "Done" : "Still soaking",
+      ok: a.soaked,
+    },
+    {
+      label: "Promotion window",
+      value: a.frozen ? "Frozen" : a.outside_window ? "Closed" : "Open",
+      ok: !a.frozen && !a.outside_window,
+    },
+  ];
+  const metrics = a.impact?.metrics ?? [];
+  return (
+    <section aria-label="Health checks" className="mb-6">
+      <h2 className="mb-2 text-[14px] font-semibold">
+        Health checks at {row.ring_name}
+      </h2>
+      <p className="mb-2 text-[13px] text-muted-foreground">{a.reason}</p>
+      <ul className="m-0 mb-3 flex list-none flex-wrap gap-x-6 gap-y-1 p-0 text-[13px]">
+        {checks.map((c) => (
+          <li key={c.label}>
+            <span className={c.ok ? "text-success" : "text-warning"}>
+              {c.ok ? "Passed" : "Waiting"}
+            </span>{" "}
+            · {c.label}: <b>{c.value}</b>
+          </li>
+        ))}
+      </ul>
+      {metrics.length > 0 ? (
+        <table className="w-full max-w-xl border-collapse text-[13px]">
+          <caption className="mb-1 text-left text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+            Impact against earlier versions
+          </caption>
+          <tbody>
+            {metrics.map((m) => (
+              <tr key={m.name} className="border-t border-border">
+                <td className="py-1">{m.name}</td>
+                <td className="py-1 tabular-nums">
+                  {m.count} now · {m.baseline_count} before
+                </td>
+                <td
+                  className={cn(
+                    "py-1 text-right",
+                    m.tripped ? "text-warning" : "text-success",
+                  )}
+                >
+                  {m.tripped ? "Held" : "Passed"}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+    </section>
+  );
+}
+
 function RingCards({
   r,
   data,
@@ -186,6 +260,12 @@ export function ReleaseDetail({
     { onUnauthenticated },
   );
 
+  const status = useAsync(
+    () => (isPolicy ? api.rolloutStatus() : Promise.resolve(undefined)),
+    [isPolicy],
+    { onUnauthenticated },
+  );
+  const row = status.data?.rolling?.find((x) => x.id === rel.data?.id);
   const win = useAsync(() => api.rolloutWindow(), [], { onUnauthenticated });
   // What changed: the policy bundle against the one before it (same scope).
   const thisBundle = isPolicy
@@ -406,6 +486,7 @@ export function ReleaseDetail({
           </dd>
         </dl>
       </section>
+      {row?.assessment ? <HealthChecks row={row} /> : null}
       <h2 className="mb-2 text-[14px] font-semibold">Checks</h2>
       {r.checks?.length ? (
         <ul className="mb-6 text-[13px]" aria-label="Checks">

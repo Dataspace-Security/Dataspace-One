@@ -1,5 +1,23 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
+import { Square } from "lucide-react";
+import { api } from "../lib/api";
+import { windowSummary } from "../lib/stages";
+import { WindowForm } from "./Rollout";
+import {
+  EmergencyStopNotices,
+  ENGAGE_HINT,
+  useEmergencyStop,
+} from "../components/EmergencyStop";
+import { Hint } from "../components/ui/hint";
+import { AgentVersionCard } from "../components/AgentVersionCard";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   ACTION_LABEL,
   fleetReleases,
@@ -181,18 +199,111 @@ export function Releases({
     }
   };
 
+  const win = useAsync(() => api.rolloutWindow(), [], { onUnauthenticated });
+  const session = useAsync(() => api.session(), [], { onUnauthenticated });
+  const stop = useEmergencyStop({ onUnauthenticated });
+  const isAdmin =
+    session.data?.role === "owner" || session.data?.role === "admin";
+  const [windowOpen, setWindowOpen] = useState(false);
+  const [agentOpen, setAgentOpen] = useState(false);
+  const w = win.data;
+  const frozen = !!w?.freeze_until && new Date(w.freeze_until) > new Date();
+  const windowLabel = !w
+    ? "Promotion window"
+    : frozen
+      ? "Frozen"
+      : w.enabled && !w.open_now
+        ? "Window closed"
+        : w.enabled
+          ? "Window open · no freeze"
+          : "No window · no freeze";
+
   const header = (
     <PageHeader
       title="Releases"
-      description={
+      description="Every policy, patch and agent version moving through the rings, with the same checks and controls. This page replaces Publish & rollout."
+      actions={
         <>
-          Every policy, patch and agent version moving through the rings, with
-          the same checks and controls.{" "}
-          <Link to="/rollout">Rollout settings</Link> (window, halt, agent
-          version) · <Link to="/#emergency">Emergency stop</Link>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => setWindowOpen(true)}
+            title="Promotion window and freezes"
+          >
+            {windowLabel}
+          </Button>
+          {isAdmin ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setAgentOpen(true)}
+            >
+              New agent update
+            </Button>
+          ) : null}
+          {isAdmin && stop.data && !stop.data.disabled ? (
+            <Hint text={ENGAGE_HINT}>
+              <Button type="button" intent="danger" onClick={stop.startEngage}>
+                <Square size={15} aria-hidden="true" />
+                Emergency stop
+              </Button>
+            </Hint>
+          ) : null}
         </>
       }
     />
+  );
+  const agentDialog = (
+    <Dialog
+      open={agentOpen}
+      onOpenChange={(o) => {
+        setAgentOpen(o);
+        if (!o) data.reload();
+      }}
+    >
+      <DialogContent className="sm:max-w-3xl">
+        <DialogHeader>
+          <DialogTitle>New agent update</DialogTitle>
+          <DialogDescription>
+            Pick a version and it rolls through the same rings and pause rules
+            as policies and patches, starting at the pilot ring.
+          </DialogDescription>
+        </DialogHeader>
+        <AgentVersionCard
+          isAdmin={isAdmin}
+          onUnauthenticated={onUnauthenticated}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+  const windowDialog = (
+    <Dialog open={windowOpen} onOpenChange={setWindowOpen}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Promotion window and freezes</DialogTitle>
+          <DialogDescription>
+            {w ? windowSummary(w) : "Loading…"}
+            {frozen && w?.freeze_until
+              ? ` Frozen until ${absoluteTime(w.freeze_until)}${w.freeze_reason ? `: ${w.freeze_reason}` : ""}.`
+              : ""}{" "}
+            A freeze stops every release type from widening. Emergency releases
+            ignore the window.
+          </DialogDescription>
+        </DialogHeader>
+        {w && isAdmin ? (
+          <WindowForm
+            initial={w}
+            onCancel={() => setWindowOpen(false)}
+            onSaved={() => {
+              setWindowOpen(false);
+              win.reload();
+            }}
+          />
+        ) : null}
+      </DialogContent>
+    </Dialog>
   );
 
   if (data.loading && !data.data)
@@ -214,6 +325,9 @@ export function Releases({
   return (
     <>
       {header}
+      {windowDialog}
+      {agentDialog}
+      <EmergencyStopNotices isAdmin={isAdmin} control={stop} />
       {attention > 0 ? (
         <p
           role="status"

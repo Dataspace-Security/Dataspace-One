@@ -35,8 +35,8 @@ Built beyond this plan:
   replaces the separate Insider risk page (`/insider-risk` redirects there).
   `?device=<id>` narrows it to one agent ("Show all agents" clears it). The
   mockup now shows this too. **Gap:** the live sidebar's Investigate group
-  does not list All activity yet (only the section tabs reach it); the
-  mockup shows it first in the sidebar.
+  listed All activity only as a section tab; it is now the first row of the
+  sidebar's Investigate group, as in the mockup.
 - The Incidents "decisions waiting on you" banner also lists paused or held
   releases.
 
@@ -116,7 +116,7 @@ together under one model and changing the screens, not a new engine.
     policy toward Enforcing" next step.
 21. Events: show the policy's State in the expanded row.
 
-## Phase 7: Fold Publish & rollout into Releases (proposed)
+## Phase 7: Fold Publish & rollout into Releases (25–27 built, 28–29 open)
 
 Releases already shows the policy bundle's rings, promote, pause and roll
 back, its history and its published versions, so `/rollout` duplicates most
@@ -140,6 +140,16 @@ of it. Three things live only on `/rollout` and must move first:
     release). With v2 off, `/rollout` stays as it is.
 29. Tests: carry `Rollout.*` parity tests over to Releases; e2e opens the
     window editor and the agent-update action from Releases.
+
+Status: 25 (window and freeze dialog, Emergency stop, in the Releases
+header), 26 ("New agent update" opens the agent version card in a dialog) and
+27 (a "Health checks at <ring>" panel with the soak, crash, reporting and
+window checks and the impact table, for policy releases) are built. 27 is
+policy-only: agent and patch releases keep the short Checks list until their
+engines expose per-ring health. 28 is held back: `/rollout` still hosts the
+ring gate settings and the release channel card, which need a home under
+Settings › Rollout first, and the nav test lists `/rollout` as a page. 29 is
+open.
 
 This is mostly moving existing components; no server change is expected.
 

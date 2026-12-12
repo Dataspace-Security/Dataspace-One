@@ -276,6 +276,7 @@ function NavBody({
  * entries a person actually triages from here; nothing is lost.
  */
 const GROUP_OF: Record<string, string> = {
+  "/activity": "Investigate",
   "/incidents": "Investigate",
   "/events": "Investigate",
   "/requests": "Investigate",

@@ -43,6 +43,50 @@ describe("Release detail", () => {
       ],
     });
     vi.spyOn(fr, "releaseHistory").mockResolvedValue([]);
+    vi.spyOn(api, "rolloutStatus").mockResolvedValue({
+      rings: [],
+      recent: null,
+      enforcement: { disabled: false },
+      rolling: [
+        {
+          id: "9",
+          ring_name: "Canary",
+          assessment: {
+            ring: 1,
+            promote: false,
+            soaked: false,
+            reason: "Soaking.",
+            health: {
+              ring: 1,
+              devices: 10,
+              reporting: 4,
+              on_version: 4,
+              total_crashes: 0,
+              crashed_devices: 0,
+              verdict_timeouts: 0,
+              max_rss_bytes: 0,
+              avg_cpu_percent: 0,
+            },
+            impact: {
+              checked: true,
+              hours: 1,
+              baseline_hours: 1,
+              metrics: [
+                {
+                  name: "Blocks",
+                  count: 9,
+                  baseline_count: 2,
+                  rate: 1,
+                  baseline_rate: 1,
+                  floor: 1,
+                  tripped: true,
+                },
+              ],
+            },
+          },
+        },
+      ],
+    } as never);
     render(
       <MemoryRouter initialEntries={["/releases/policy%3A9"]}>
         <Routes>
@@ -59,6 +103,10 @@ describe("Release detail", () => {
     expect(screen.getByLabelText("Rings").textContent).toContain(
       "3 false positives",
     );
+    const health = await screen.findByLabelText("Health checks");
+    expect(health.textContent).toContain("Health checks at Canary");
+    expect(health.textContent).toContain("Blocks");
+    expect(health.textContent).toContain("Held");
   });
 
   it("shows the ring chart, checks, and what was done, in order", async () => {
