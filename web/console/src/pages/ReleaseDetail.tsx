@@ -218,8 +218,10 @@ function RingCards({
           <li
             key={d.ring}
             data-state={st}
+            style={{ "--i": i } as React.CSSProperties}
             className={cn(
-              "rounded-lg border bg-card p-3",
+              "anim-rise rounded-lg border bg-card p-3",
+              (st === "here" || st === "paused") && "anim-here",
               onSelect && "cursor-pointer",
               selected === d.ring && "ring-2 ring-primary",
               st === "paused" || st === "held"
@@ -263,7 +265,7 @@ function RingCards({
             >
               <div
                 className={cn(
-                  "h-full rounded-full",
+                  "anim-grow h-full rounded-full",
                   st === "paused" || st === "held"
                     ? "bg-warning"
                     : "bg-success",
@@ -279,7 +281,9 @@ function RingCards({
                   : "text-muted-foreground",
               )}
             >
-              {RING_STATE_TEXT[st]}
+              {st === "passed" && d.devices === 0
+                ? "Skipped · no devices"
+                : RING_STATE_TEXT[st]}
             </div>
           </li>
         );
@@ -477,7 +481,7 @@ export function ReleaseDetail({
       </p>
       <section
         aria-label="Release"
-        className="mb-6 rounded-xl border border-border bg-card p-4"
+        className="anim-rise mb-6 rounded-xl border border-border bg-card p-4"
       >
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-2">

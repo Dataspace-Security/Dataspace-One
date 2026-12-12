@@ -126,8 +126,10 @@ function RingBar({ r, rings }: { r: FleetRelease; rings: string[] }) {
               {name}
             </div>
             <div
+              style={{ "--i": i } as React.CSSProperties}
               className={cn(
-                "h-1.5 rounded-full",
+                "anim-fill h-1.5 rounded-full",
+                here && r.status === "rolling" && "anim-here",
                 done
                   ? "bg-success"
                   : here
@@ -446,10 +448,11 @@ export function Releases({
               </tr>
             </thead>
             <tbody>
-              {shown.map((r) => (
+              {shown.map((r, i) => (
                 <tr
                   key={releaseKey(r)}
-                  className="border-t border-border align-top hover:bg-muted/40"
+                  style={{ "--i": i } as React.CSSProperties}
+                  className="anim-rise border-t border-border align-top transition-colors hover:bg-muted/40"
                 >
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap items-center gap-2">

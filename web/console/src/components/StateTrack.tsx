@@ -61,9 +61,14 @@ export function StateTrack({
             className="flex w-20 flex-col gap-1"
           >
             <span
+              style={{ "--i": i } as React.CSSProperties}
               className={cn(
-                "h-1.5 rounded-full",
-                i <= at ? "bg-primary" : "bg-muted",
+                "anim-fill h-1.5 rounded-full",
+                i === at
+                  ? "bg-primary anim-here"
+                  : i < at
+                    ? "bg-primary/45"
+                    : "bg-muted",
               )}
             />
             <span

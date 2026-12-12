@@ -69,7 +69,7 @@ import {
 import { StateTrack } from "../components/StateTrack";
 import { v2Enabled } from "../lib/v2flag";
 import { useAsync } from "../lib/useAsync";
-import { fleetReleases, isActive, releaseHref } from "../lib/fleetReleases";
+import { fleetReleases, releaseHref } from "../lib/fleetReleases";
 import {
   directoryGroups,
   policySummary,
@@ -118,7 +118,6 @@ import { EmptyState } from "@/components/EmptyState";
 import { ErrorState } from "@/components/ErrorState";
 import { BlockSkeleton } from "@/components/BlockSkeleton";
 import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
-import { ReleaseCard } from "@/components/ReleaseCard";
 import { Switch } from "@/components/ui/switch";
 import {
   ArrowRight,
@@ -3164,21 +3163,8 @@ export function Policies({
         />
       </motion.div>
 
-      {/* v2: the active policy release card, linked to its detail page. */}
-      {v2Enabled() &&
-      releases.data?.releases.some(
-        (r) => r.type === "policy" && isActive(r),
-      ) ? (
-        <motion.div variants={StaggerChildVariants} className="mt-4">
-          <div className="flex flex-col gap-2">
-            {releases.data.releases
-              .filter((r) => r.type === "policy" && isActive(r))
-              .map((r) => (
-                <ReleaseCard key={r.id} release={r} />
-              ))}
-          </div>
-        </motion.div>
-      ) : null}
+      {/* The rollout card above already is the policy release, and opens its
+          page, so no second card repeats it here. */}
 
       {/* The publish bar's facts live in the band ("N draft changes"),
           the rollout card (what each scope runs) and the header (Review &

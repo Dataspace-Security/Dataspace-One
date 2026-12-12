@@ -10207,3 +10207,58 @@ li[data-done="true"] > .get-started-n {
 [data-slot="page-header"] > .page-tabs-slot {
   margin-bottom: 8px;
 }
+
+/* Release model motion: things settle in, bars fill, the ring a release is
+   in right now pulses. All of it stops for people who ask for less motion. */
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes fill-in {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes here-pulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 40%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 5px transparent;
+  }
+}
+.anim-rise {
+  animation: rise-in 0.35s ease-out both;
+  animation-delay: calc(var(--i, 0) * 60ms);
+}
+.anim-fill {
+  transform-origin: left;
+  animation: fill-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--i, 0) * 90ms);
+}
+.anim-here {
+  animation: here-pulse 1.8s ease-in-out infinite;
+}
+.anim-grow {
+  transition: width 0.7s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .anim-rise,
+  .anim-fill,
+  .anim-here {
+    animation: none;
+  }
+  .anim-grow {
+    transition: none;
+  }
+}
