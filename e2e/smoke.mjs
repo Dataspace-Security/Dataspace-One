@@ -665,7 +665,7 @@ async function main() {
     const firstLink = page.locator('a[href^="/releases/"]').first();
     if ((await firstLink.count()) > 0) {
       await firstLink.click();
-      await page.getByRole("heading", { name: "Checks", exact: true }).waitFor();
+      await page.getByRole("heading", { name: "Check results", exact: true }).waitFor();
       await page.getByRole("heading", { name: "History", exact: true }).waitFor();
     }
     assertClean("flow: v2 releases", watcher.state);
