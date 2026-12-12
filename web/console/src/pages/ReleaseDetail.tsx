@@ -109,6 +109,12 @@ function RingCards({
                 / {d.devices}
               </span>
             </div>
+            {r.type === "policy" ? (
+              <div className="mt-1 text-[11.5px] text-muted-foreground">
+                {d.false_positives ?? 0} false{" "}
+                {d.false_positives === 1 ? "positive" : "positives"}
+              </div>
+            ) : null}
             <div
               className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"
               role="img"
@@ -328,6 +334,42 @@ export function ReleaseDetail({
           </p>
         ) : null}
         {r.chart_data?.length ? <RingCards r={r} data={r.chart_data} /> : null}
+        {r.type === "policy" &&
+        r.chart_data?.some((d) => (d.false_positives ?? 0) > 0) ? (
+          <div className="mb-3" aria-label="False positives by ring">
+            <h3 className="mb-1 text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+              False positives by ring
+            </h3>
+            {(() => {
+              const max = Math.max(
+                ...r.chart_data.map((d) => d.false_positives ?? 0),
+              );
+              return (
+                <ul className="m-0 flex list-none flex-col gap-1 p-0 text-[13px]">
+                  {r.chart_data.map((d) => (
+                    <li
+                      key={d.ring}
+                      className="grid grid-cols-[6rem_1fr_2.5rem] items-center gap-2"
+                    >
+                      <span>{d.ring_name}</span>
+                      <span className="h-2 overflow-hidden rounded-full bg-muted">
+                        <span
+                          className="block h-full rounded-full bg-warning"
+                          style={{
+                            width: `${max ? ((d.false_positives ?? 0) / max) * 100 : 0}%`,
+                          }}
+                        />
+                      </span>
+                      <span className="text-right tabular-nums">
+                        {d.false_positives ?? 0}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              );
+            })()}
+          </div>
+        ) : null}
         {changes.data?.contents_recorded && changes.data.changes.length ? (
           <div className="mb-3" aria-label="What changed">
             <h3 className="mb-1 text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">

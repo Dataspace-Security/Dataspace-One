@@ -54,6 +54,9 @@ export interface FleetRelease {
     left_at?: string | null;
     devices: number;
     devices_on_version: number;
+    /** False-positive reports from this ring since the release started
+     *  (policy releases). */
+    false_positives?: number;
   }[];
 }
 

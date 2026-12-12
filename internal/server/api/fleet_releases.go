@@ -287,9 +287,19 @@ func (s *Server) chartDataFor(ctx context.Context, tenantID uuid.UUID, rel relea
 		left[rel.Ring] = completedAt
 	}
 
+	var fps map[int16]int
+	if rel.Type == release.TypePolicy {
+		if groupID, ok := releaseScopeGroupID(rel); ok {
+			var err error
+			fps, err = s.db.FalsePositivesByRing(ctx, tenantID, groupID, releasePolicyVersion(rel), rel.StartedAt)
+			if err != nil {
+				s.log.Warn("releases: could not count false positives", "err", err)
+			}
+		}
+	}
 	out := make([]release.ChartDataPoint, 0, len(release.RingNames))
 	for i, name := range release.RingNames {
-		pt := release.ChartDataPoint{Ring: i, RingName: name}
+		pt := release.ChartDataPoint{Ring: i, RingName: name, FalsePositives: fps[int16(i)]}
 		if t := entered[i]; t != nil && !t.IsZero() {
 			s := t.UTC().Format(time.RFC3339)
 			pt.EnteredAt = &s

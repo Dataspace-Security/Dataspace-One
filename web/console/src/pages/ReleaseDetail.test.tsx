@@ -12,6 +12,55 @@ afterEach(() => {
 });
 
 describe("Release detail", () => {
+  it("shows false positives by ring for a policy release", async () => {
+    vi.spyOn(fr, "fleetRelease").mockResolvedValue({
+      id: "9",
+      type: "policy",
+      title: "Policy bundle v9",
+      version: "9",
+      status: "rolling",
+      ring: 1,
+      ring_name: "Canary",
+      scope: "All devices",
+      preset: "standard",
+      started_at: "2026-12-01T10:00:00Z",
+      ring_since: "2026-12-01T10:00:00Z",
+      chart_data: [
+        {
+          ring: 0,
+          ring_name: "Pilot",
+          devices: 2,
+          devices_on_version: 2,
+          false_positives: 1,
+        },
+        {
+          ring: 1,
+          ring_name: "Canary",
+          devices: 10,
+          devices_on_version: 4,
+          false_positives: 3,
+        },
+      ],
+    });
+    vi.spyOn(fr, "releaseHistory").mockResolvedValue([]);
+    render(
+      <MemoryRouter initialEntries={["/releases/policy%3A9"]}>
+        <Routes>
+          <Route
+            path="/releases/:id"
+            element={<ReleaseDetail onUnauthenticated={() => {}} />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    const chart = await screen.findByLabelText("False positives by ring");
+    expect(chart.textContent).toContain("Canary");
+    expect(chart.textContent).toContain("3");
+    expect(screen.getByLabelText("Rings").textContent).toContain(
+      "3 false positives",
+    );
+  });
+
   it("shows the ring chart, checks, and what was done, in order", async () => {
     vi.spyOn(fr, "fleetRelease").mockResolvedValue({
       id: "7",

@@ -101,6 +101,9 @@ type ChartDataPoint struct {
 	LeftAt           *string `json:"left_at,omitempty"`
 	Devices          int     `json:"devices"`
 	DevicesOnVersion int     `json:"devices_on_version"`
+	// FalsePositives is how many false-positive reports people made from
+	// this ring since the release started (policy releases only).
+	FalsePositives int `json:"false_positives,omitempty"`
 }
 
 // Release is one change travelling to the fleet.

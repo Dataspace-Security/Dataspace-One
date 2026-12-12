@@ -210,3 +210,39 @@ func (db *DB) PurgeEmployeeReportsBefore(ctx context.Context, tenantID uuid.UUID
 	}
 	return n, nil
 }
+
+// FalsePositivesByRing counts, per rollout ring, the false-positive reports
+// people made since a release started, from devices in the release's scope
+// that have taken it (bundle_version >= version; version 0 counts every
+// device in scope). The release page reads it to show how each ring took the
+// change.
+func (db *DB) FalsePositivesByRing(ctx context.Context, tenantID uuid.UUID, groupID *uuid.UUID, version int64, since time.Time) (map[int16]int, error) {
+	out := map[int16]int{}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select d.rollout_ring, count(*)
+			from false_positive_reports f
+			join devices d on d.tenant_id = f.tenant_id and d.id = f.device_id
+			where f.reported_at >= $1
+			  and d.bundle_version >= $2
+			  and `+InRolloutScope("d", "$3")+`
+			group by d.rollout_ring`, since, version, groupID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var ring int16
+			var n int
+			if err := rows.Scan(&ring, &n); err != nil {
+				return err
+			}
+			out[ring] = n
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: false positives by ring: %w", err)
+	}
+	return out, nil
+}
