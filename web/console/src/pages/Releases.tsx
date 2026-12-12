@@ -255,6 +255,7 @@ export function Releases({
 
   const win = useAsync(() => api.rolloutWindow(), [], { onUnauthenticated });
   const stop = useEmergencyStop({ onUnauthenticated });
+  const [releasingStop, setReleasingStop] = useState(false);
   const isAdmin =
     session.data?.role === "owner" || session.data?.role === "admin";
   const [agentOpen, setAgentOpen] = useState(false);
@@ -361,6 +362,28 @@ export function Releases({
       {header}
       {agentDialog}
       <EmergencyStopNotices isAdmin={isAdmin} control={stop} />
+      {stop.data?.disabled && isAdmin ? (
+        <div className="mb-3">
+          {releasingStop ? (
+            <ConfirmReason
+              title="Release the emergency stop?"
+              body="Agents apply verdicts again from their next heartbeat. Say why; it goes in the audit log."
+              confirmLabel="Release the stop"
+              busy={stop.busy}
+              onConfirm={(reason) => {
+                void stop
+                  .set(false, reason)
+                  .then(() => setReleasingStop(false));
+              }}
+              onCancel={() => setReleasingStop(false)}
+            />
+          ) : (
+            <Button size="sm" onClick={() => setReleasingStop(true)}>
+              Release the emergency stop
+            </Button>
+          )}
+        </div>
+      ) : null}
       {attention > 0 ? (
         <p
           role="status"
@@ -380,7 +403,7 @@ export function Releases({
         <div className="mb-3">
           <ConfirmReason
             title={`${ACTION_LABEL[pending.action]} ${pending.release.title}?`}
-            body="Say why. It is recorded on the release's own audit trail, and its own checks and approvals still apply."
+            body={confirmBody(pending.action, pending.release)}
             confirmLabel={ACTION_LABEL[pending.action]}
             busy={busy}
             onConfirm={(reason) => void act(reason)}
@@ -517,4 +540,16 @@ export function Releases({
       )}
     </>
   );
+}
+
+/** What the confirm says before an action runs: for Promote, the ring it
+ *  moves to and how many devices that reaches. */
+function confirmBody(action: string, rel: FleetRelease): string {
+  const base =
+    "Say why. It is recorded on the release's own audit trail, and its own checks and approvals still apply.";
+  if (action !== "promote") return base;
+  const next = rel.chart_data?.find((c) => c.ring === rel.ring + 1);
+  if (!next) return base;
+  const n = next.devices;
+  return `Moves it from ${rel.ring_name} to ${next.ring_name}, offering it to ${n} ${n === 1 ? "device" : "devices"} there. It can be rolled back. ${base}`;
 }

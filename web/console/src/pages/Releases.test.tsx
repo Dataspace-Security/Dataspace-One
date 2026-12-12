@@ -180,4 +180,43 @@ describe("Releases page", () => {
     show();
     await waitFor(() => expect(screen.getByText("No releases")).toBeTruthy());
   });
+
+  it("says which ring Promote moves to and how many devices it reaches", async () => {
+    const r = {
+      ...sample.releases[1]!,
+      actions: ["promote" as const],
+      chart_data: [
+        { ring: 0, ring_name: "Pilot", devices: 4, devices_on_version: 4 },
+        { ring: 1, ring_name: "Canary", devices: 12, devices_on_version: 0 },
+      ],
+    };
+    vi.spyOn(fr, "fleetReleases").mockResolvedValue({
+      ...sample,
+      releases: [r],
+    });
+    show();
+    await screen.findByText("Agent 2.4.1", { selector: "a" });
+    fireEvent.click(screen.getByRole("button", { name: "Promote" }));
+    expect(
+      screen.getByText(/from Pilot to Canary, offering it to 12 devices/),
+    ).toBeTruthy();
+  });
+
+  it("offers an admin a way to release an engaged emergency stop", async () => {
+    vi.spyOn(fr, "fleetReleases").mockResolvedValue(sample);
+    vi.spyOn(api, "enforcement").mockResolvedValue({ disabled: true });
+    vi.spyOn(api, "session").mockResolvedValue({ role: "admin" } as never);
+    const set = vi.spyOn(api, "setEnforcement").mockResolvedValue({} as never);
+    show();
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Release the emergency stop" }),
+    );
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "incident over" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Release the stop" }));
+    await waitFor(() =>
+      expect(set).toHaveBeenCalledWith(false, "incident over"),
+    );
+  });
 });

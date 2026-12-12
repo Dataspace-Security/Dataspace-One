@@ -3144,8 +3144,14 @@ export function Policies({
                 : `All ${allMonitor} enrolled devices are`}{" "}
             set to Monitor, online or not: a Block, Warn or Justify policy only
             records what it would have done there until a device runs in
-            Enforce. <Link to="/devices">Devices</Link> shows each device&apos;s
-            mode.
+            Enforce.{" "}
+            <Link
+              to="/devices"
+              className="font-semibold underline underline-offset-2"
+            >
+              Move devices to Enforce
+            </Link>{" "}
+            on Devices, which shows each device&apos;s mode.
           </Notice>
         </div>
       ) : null}
