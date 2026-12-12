@@ -403,7 +403,7 @@ export function Releases({
         <div className="mb-3">
           <ConfirmReason
             title={`${ACTION_LABEL[pending.action]} ${pending.release.title}?`}
-            body={confirmBody(pending.action, pending.release)}
+            body={confirmBody(pending.action, pending.release, rings)}
             confirmLabel={ACTION_LABEL[pending.action]}
             busy={busy}
             onConfirm={(reason) => void act(reason)}
@@ -543,13 +543,25 @@ export function Releases({
 }
 
 /** What the confirm says before an action runs: for Promote, the ring it
- *  moves to and how many devices that reaches. */
-function confirmBody(action: string, rel: FleetRelease): string {
+ *  moves to and, when the release carries its ring counts (the list does
+ *  not; the detail does), how many devices that reaches. */
+function confirmBody(
+  action: string,
+  rel: FleetRelease,
+  ringNames: string[],
+): string {
   const base =
     "Say why. It is recorded on the release's own audit trail, and its own checks and approvals still apply.";
   if (action !== "promote") return base;
   const next = rel.chart_data?.find((c) => c.ring === rel.ring + 1);
-  if (!next) return base;
-  const n = next.devices;
-  return `Moves it from ${rel.ring_name} to ${next.ring_name}, offering it to ${n} ${n === 1 ? "device" : "devices"} there. It can be rolled back. ${base}`;
+  const to = next?.ring_name ?? ringNames[rel.ring + 1];
+  if (!to) return base;
+  const reach =
+    next !== undefined
+      ? `, offering it to ${next.devices} ${next.devices === 1 ? "device" : "devices"} there`
+      : "";
+  const back = rel.actions?.includes("rollback")
+    ? " It can be rolled back."
+    : "";
+  return `Moves it from ${rel.ring_name} to ${to}${reach}.${back} ${base}`;
 }

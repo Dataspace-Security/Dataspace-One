@@ -219,4 +219,18 @@ describe("Releases page", () => {
       expect(set).toHaveBeenCalledWith(false, "incident over"),
     );
   });
+
+  it("names the next ring in the Promote confirm even though the list has no ring counts", async () => {
+    const r = { ...sample.releases[1]!, actions: ["promote" as const] };
+    vi.spyOn(fr, "fleetReleases").mockResolvedValue({
+      ...sample,
+      releases: [r],
+    });
+    show();
+    await screen.findByText("Agent 2.4.1", { selector: "a" });
+    fireEvent.click(screen.getByRole("button", { name: "Promote" }));
+    const text = screen.getByText(/from Pilot to Canary/).textContent ?? "";
+    expect(text).not.toContain("offering it to");
+    expect(text).not.toContain("rolled back");
+  });
 });
