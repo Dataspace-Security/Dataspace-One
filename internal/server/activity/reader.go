@@ -43,9 +43,15 @@ const (
 	ShowClean   = "clean"   // none of those
 )
 
-// Query selects one UTC day of a tenant's activity.
+// MaxRangeDays bounds a query that spans days.
+const MaxRangeDays = 31
+
+// Query selects a UTC day, or a run of days, of a tenant's activity.
 type Query struct {
 	Day time.Time
+	// To is the last UTC day of the range, inclusive; the zero value means
+	// Day alone. At most MaxRangeDays days.
+	To time.Time
 	// Device limits the query to one device; uuid.Nil is every device.
 	Device  uuid.UUID
 	Channel string
@@ -106,13 +112,40 @@ func (r *Reader) Query(ctx context.Context, tenant uuid.UUID, q Query) (Page, er
 		limit = MaxLimit
 	}
 
-	prefix := DayPrefix(tenant, q.Day)
-	if q.Device != uuid.Nil {
-		prefix = DevicePrefix(tenant, q.Device, q.Day)
+	last := q.Day
+	if !q.To.IsZero() {
+		last = q.To
 	}
-	keys, truncated, err := r.keys(ctx, prefix)
-	if err != nil {
-		return Page{}, err
+	if last.Before(q.Day) {
+		return Page{}, fmt.Errorf("%w: the range ends before it starts", ErrBadQuery)
+	}
+	if last.Sub(q.Day) >= MaxRangeDays*24*time.Hour {
+		return Page{}, fmt.Errorf("%w: a range is at most %d days", ErrBadQuery, MaxRangeDays)
+	}
+	var keys []string
+	truncated := false
+	// Newest day first, so when the object cap stops the read it is the
+	// oldest days that are cut, not today's.
+	for d := last; !d.Before(q.Day); d = d.AddDate(0, 0, -1) {
+		prefix := DayPrefix(tenant, d)
+		if q.Device != uuid.Nil {
+			prefix = DevicePrefix(tenant, q.Device, d)
+		}
+		dayKeys, cut, err := r.keys(ctx, prefix)
+		if err != nil {
+			return Page{}, err
+		}
+		for _, k := range dayKeys {
+			if len(keys) >= r.maxObjects {
+				cut = true
+				break
+			}
+			keys = append(keys, k)
+		}
+		if cut {
+			truncated = true
+			break
+		}
 	}
 
 	search := strings.ToLower(strings.TrimSpace(q.Search))

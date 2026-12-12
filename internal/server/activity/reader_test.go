@@ -116,3 +116,36 @@ func TestReaderTruncates(t *testing.T) {
 		t.Fatalf("truncated %v total %d", p.Truncated, p.Total)
 	}
 }
+
+func TestReaderQueryRange(t *testing.T) {
+	ctx := context.Background()
+	st := fsStore(t)
+	a := NewArchive(st, "node", nil)
+	tenant, dev := uuid.New(), uuid.New()
+	d1 := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC)
+	for i, id := range []string{"day10", "day11", "day12", "day13"} {
+		if err := a.Put(ctx, tenant, dev, []protocol.Activity{{
+			ActivityID: id, Channel: "usb", Verdict: "allow", OccurredAt: d1.AddDate(0, 0, i).Add(time.Hour),
+		}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := NewReader(st)
+	p, err := r.Query(ctx, tenant, Query{Day: d1, To: d1.AddDate(0, 0, 2)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, rec := range p.Records {
+		got = append(got, rec.ActivityID)
+	}
+	if len(got) != 3 || got[0] != "day12" || got[1] != "day11" || got[2] != "day10" {
+		t.Fatalf("a three-day range, newest first: got %v", got)
+	}
+	if _, err := r.Query(ctx, tenant, Query{Day: d1, To: d1.AddDate(0, 0, -1)}); !errors.Is(err, ErrBadQuery) {
+		t.Fatalf("a range that ends first: %v", err)
+	}
+	if _, err := r.Query(ctx, tenant, Query{Day: d1, To: d1.AddDate(0, 0, MaxRangeDays)}); !errors.Is(err, ErrBadQuery) {
+		t.Fatalf("a range past the limit: %v", err)
+	}
+}
