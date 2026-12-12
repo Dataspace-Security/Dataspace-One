@@ -18,6 +18,10 @@ import { PageHeader } from "../components/PageHeader";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { ErrorState } from "../components/ErrorState";
 import { PublishedVersions } from "./PolicyPublish";
+import { RingDevices } from "./rolloutGaps";
+import { rolloutDevices } from "../lib/api-p5";
+import { needsForceOf, ROLLOUT_RINGS } from "./Rollout";
+import { canWalkRings } from "../components/PromoteThroughRings";
 import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
 import { Button } from "@/components/ui/button";
 import { ConfirmReason } from "../components/ui";
@@ -87,7 +91,11 @@ function HealthChecks({ row }: { row: RollingRollout }) {
     },
     {
       label: "Soak time",
-      value: a.soaked ? "Done" : "Still soaking",
+      value: a.soaked
+        ? "Done"
+        : a.soak_remaining_seconds !== undefined
+          ? `${Math.max(1, Math.ceil(a.soak_remaining_seconds / 60))} min left`
+          : "Still soaking",
       ok: a.soaked,
     },
     {
@@ -183,9 +191,14 @@ function InstalledChecks({ r }: { r: FleetRelease }) {
 function RingCards({
   r,
   data,
+  selected,
+  onSelect,
 }: {
   r: FleetRelease;
   data: NonNullable<FleetRelease["chart_data"]>;
+  /** Policy releases: the ring whose devices are listed, and how to pick. */
+  selected?: number;
+  onSelect?: (ring: number | undefined) => void;
 }) {
   return (
     <ol
@@ -207,6 +220,8 @@ function RingCards({
             data-state={st}
             className={cn(
               "rounded-lg border bg-card p-3",
+              onSelect && "cursor-pointer",
+              selected === d.ring && "ring-2 ring-primary",
               st === "paused" || st === "held"
                 ? "border-warning"
                 : st === "passed"
@@ -214,7 +229,21 @@ function RingCards({
                   : "border-border",
             )}
           >
-            <div className="text-[13px] font-semibold">{d.ring_name}</div>
+            {onSelect ? (
+              <button
+                type="button"
+                aria-pressed={selected === d.ring}
+                onClick={() =>
+                  onSelect(selected === d.ring ? undefined : d.ring)
+                }
+                className="m-0 border-0 bg-transparent p-0 text-left text-[13px] font-semibold text-foreground hover:underline"
+                title={`Show the devices in ${d.ring_name} that are not on this release yet`}
+              >
+                {d.ring_name}
+              </button>
+            ) : (
+              <div className="text-[13px] font-semibold">{d.ring_name}</div>
+            )}
             <div className="mt-1 text-[20px] font-semibold leading-none">
               {d.devices_on_version}
               <span className="ml-1 text-[12px] font-normal text-muted-foreground">
@@ -271,6 +300,8 @@ export function ReleaseDetail({
     ReleaseAction | undefined
   >();
   const [busy, setBusy] = useState(false);
+  const [pickedRing, setPickedRing] = useState<number | undefined>();
+  const [extra, setExtra] = useState<"force" | "all" | "halt" | undefined>();
   const [actionError, setActionError] = useState<string | undefined>();
   const rel = useAsync<FleetRelease>(() => fleetRelease(id), [id], {
     onUnauthenticated,
@@ -327,6 +358,12 @@ export function ReleaseDetail({
     { onUnauthenticated },
   );
 
+  const ringDevices = useAsync(
+    () =>
+      isPolicy && row ? rolloutDevices(row.id) : Promise.resolve(undefined),
+    [isPolicy, row?.id],
+    { onUnauthenticated },
+  );
   if (rel.loading) return <BlockSkeleton />;
   if (rel.error || !rel.data)
     return <ErrorState what="this release" onRetry={rel.reload} />;
@@ -346,6 +383,60 @@ export function ReleaseDetail({
       setBusy(false);
     }
   };
+  const actExtra = async (reason: string) => {
+    if (!extra || !row) return;
+    setBusy(true);
+    setActionError(undefined);
+    try {
+      if (extra === "force") await api.promoteRollout(row.id, true, reason);
+      else if (extra === "all")
+        await api.promoteRolloutThroughRings(row.id, reason);
+      else await api.haltRollout(row.id, reason);
+      setExtra(undefined);
+      rel.reload();
+      hist.reload();
+      status.reload();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Could not do that");
+    } finally {
+      setBusy(false);
+    }
+  };
+  // Policy releases only: the rest of what the old rollout page could do.
+  const canManage = status.data?.can_promote ?? false;
+  const live = r.status === "rolling" || r.status === "held";
+  const extras: {
+    id: "force" | "all" | "halt";
+    label: string;
+    body: string;
+  }[] =
+    row && canManage && live
+      ? [
+          ...(needsForceOf(row)
+            ? [
+                {
+                  id: "force" as const,
+                  label: "Promote anyway",
+                  body: "A check is holding this release. If you are sure, promote it anyway; it is recorded as an override in the audit log.",
+                },
+              ]
+            : []),
+          ...(canWalkRings(row.ring, ROLLOUT_RINGS)
+            ? [
+                {
+                  id: "all" as const,
+                  label: "Promote to all rings",
+                  body: "Walks the release through every remaining ring, stopping early if a check fails. Recorded in the audit log.",
+                },
+              ]
+            : []),
+          {
+            id: "halt" as const,
+            label: "Stop this release",
+            body: "A one-way stop for this release only: it spreads no further, rings that have it keep it, and it cannot be resumed. To stop it for a while, use Pause. Emergency stop still stops the whole fleet.",
+          },
+        ]
+      : [];
   const exportAudit = () => {
     const blob = new Blob(
       [
@@ -421,6 +512,35 @@ export function ReleaseDetail({
             </span>
           ) : null}
         </div>
+        {extras.length > 0 ? (
+          <p className="mb-3 flex flex-wrap gap-1.5">
+            {extras.map((x) => (
+              <Button
+                key={x.id}
+                type="button"
+                size="sm"
+                variant={x.id === "halt" ? "destructive" : "outline"}
+                onClick={() => setExtra(x.id)}
+              >
+                {x.label}
+              </Button>
+            ))}
+          </p>
+        ) : null}
+        {extra ? (
+          <div className="mb-3">
+            <ConfirmReason
+              title={`${extras.find((x) => x.id === extra)?.label ?? ""}?`}
+              body={extras.find((x) => x.id === extra)?.body ?? ""}
+              confirmLabel={
+                extras.find((x) => x.id === extra)?.label ?? "Confirm"
+              }
+              busy={busy}
+              onConfirm={(reason) => void actExtra(reason)}
+              onCancel={() => setExtra(undefined)}
+            />
+          </div>
+        ) : null}
         {actionError ? (
           <p role="alert" className="mb-3 text-[13px] text-destructive">
             {actionError}
@@ -451,7 +571,38 @@ export function ReleaseDetail({
             {r.reason}
           </p>
         ) : null}
-        {r.chart_data?.length ? <RingCards r={r} data={r.chart_data} /> : null}
+        {r.chart_data?.length ? (
+          <RingCards
+            r={r}
+            data={r.chart_data}
+            selected={pickedRing}
+            onSelect={ringDevices.data ? setPickedRing : undefined}
+          />
+        ) : null}
+        {pickedRing !== undefined && ringDevices.data ? (
+          <div className="mb-4" aria-label="Devices not on this release">
+            <h3 className="mb-1 text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Not on this release yet ·{" "}
+              {r.chart_data?.find((x) => x.ring === pickedRing)?.ring_name}
+            </h3>
+            {(() => {
+              const left = ringDevices.data.devices.filter(
+                (d) => d.ring === pickedRing && !d.on_version,
+              );
+              return left.length ? (
+                <RingDevices
+                  devices={left}
+                  version={ringDevices.data.bundle_version}
+                  max={10}
+                />
+              ) : (
+                <p className="m-0 text-[13px] text-muted-foreground">
+                  Every device in this ring is on this release.
+                </p>
+              );
+            })()}
+          </div>
+        ) : null}
         {r.type === "policy" &&
         r.chart_data?.some((d) => (d.false_positives ?? 0) > 0) ? (
           <div className="mb-3" aria-label="False positives by ring">

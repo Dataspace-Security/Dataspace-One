@@ -1732,7 +1732,7 @@ function scopeLabel(groups: readonly DeviceGroup[], id?: string): string {
 }
 
 /** Pilot, canary, early, broad and general (store.MaxRing + 1). */
-const ROLLOUT_RINGS = 5;
+export const ROLLOUT_RINGS = 5;
 
 /** "30 min", "2 h", "1 h 30 min". */
 function duration(seconds: number): string {
