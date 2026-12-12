@@ -142,7 +142,7 @@ func (d Definition) LaunchdPlist() (string, error) {
 	}
 	logPath := d.LogPath
 	if logPath == "" {
-		logPath = filepath.Join(d.DataDir, "agent.log")
+		logPath = path.Join(d.DataDir, "agent.log")
 	}
 
 	var b strings.Builder
