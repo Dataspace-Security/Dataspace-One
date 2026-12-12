@@ -2079,6 +2079,14 @@ function WhoStep({
   deviceGroups: DeviceGroup[];
 }) {
   const groupDetail = directoryGroupDetail;
+  const moreWhoInUse = Boolean(
+    state.users.length ||
+    state.deviceIds.length ||
+    state.deviceOS.length ||
+    state.processes.length ||
+    state.agentProcess,
+  );
+  const [showMoreWho, setShowMoreWho] = useState(moreWhoInUse);
   return (
     <>
       <StepCard
@@ -2110,51 +2118,66 @@ function WhoStep({
           empty="No device groups yet. Create them on the Devices page."
           hint="The devices in these groups when the bundle is published."
         />
-        <div className="grid gap-4 sm:grid-cols-2">
-          <ListInput
-            id="pusers"
-            label="Users"
-            values={state.users}
-            onChange={(v) => set("users", v)}
-            placeholder="priya.n@acme.in"
-            hint="An address also matches CORP\priya.n when the Windows domain CORP is mapped to its verified email domain (Settings › Email domains). A bare sign-in name (priya.n) never matches an address."
-          />
-          <ListInput
-            id="pdeviceids"
-            label="Device ids"
-            values={state.deviceIds}
-            onChange={(v) => set("deviceIds", v)}
-          />
-          <ListInput
-            id="pdeviceos"
-            label="Device OS"
-            values={state.deviceOS}
-            onChange={(v) => set("deviceOS", v)}
-            placeholder="windows, darwin, linux"
-            hint="Spelled as the agent reports it: windows, darwin, linux."
-          />
-          <ListInput
-            id="pprocesses"
-            label="Applications"
-            values={state.processes}
-            onChange={(v) => set("processes", v)}
-            placeholder="winword.exe, chrome.exe"
-            hint="Executable names. Publisher and signature checks are not built; the server refuses them."
-          />
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={state.agentProcess}
-              onChange={(e) => set("agentProcess", e.target.checked)}
+        <MoreDetails
+          open={showMoreWho}
+          onToggle={setShowMoreWho}
+          summary={
+            <>
+              More targeting
+              <span className="font-normal text-foreground-secondary">
+                {moreWhoInUse
+                  ? " · in use"
+                  : " · people, device ids, operating system, applications"}
+              </span>
+            </>
+          }
+        >
+          <div className="grid gap-4 sm:grid-cols-2">
+            <ListInput
+              id="pusers"
+              label="Users"
+              values={state.users}
+              onChange={(v) => set("users", v)}
+              placeholder="priya.n@acme.in"
+              hint="An address also matches CORP\priya.n when the Windows domain CORP is mapped to its verified email domain (Settings › Email domains). A bare sign-in name (priya.n) never matches an address."
             />
-            Only a process on the MCP list. The tool-call arguments are not
-            read.
-          </label>
-        </div>
-        <p className={NOTE}>
-          Departments are not offered: the directory gives no department per
-          person, so a rule on one could never match. Use a directory group.
-        </p>
+            <ListInput
+              id="pdeviceids"
+              label="Device ids"
+              values={state.deviceIds}
+              onChange={(v) => set("deviceIds", v)}
+            />
+            <ListInput
+              id="pdeviceos"
+              label="Device OS"
+              values={state.deviceOS}
+              onChange={(v) => set("deviceOS", v)}
+              placeholder="windows, darwin, linux"
+              hint="Spelled as the agent reports it: windows, darwin, linux."
+            />
+            <ListInput
+              id="pprocesses"
+              label="Applications"
+              values={state.processes}
+              onChange={(v) => set("processes", v)}
+              placeholder="winword.exe, chrome.exe"
+              hint="Executable names. Publisher and signature checks are not built; the server refuses them."
+            />
+            <label className="flex items-center gap-2 text-sm">
+              <input
+                type="checkbox"
+                checked={state.agentProcess}
+                onChange={(e) => set("agentProcess", e.target.checked)}
+              />
+              Only a process on the MCP list. The tool-call arguments are not
+              read.
+            </label>
+          </div>
+          <p className={NOTE}>
+            Departments are not offered: the directory gives no department per
+            person, so a rule on one could never match. Use a directory group.
+          </p>
+        </MoreDetails>
       </StepCard>
 
       <StepCard
