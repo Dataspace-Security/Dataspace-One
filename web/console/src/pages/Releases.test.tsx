@@ -101,7 +101,7 @@ describe("Releases page", () => {
     fireEvent.click(screen.getByRole("tab", { name: "Patch" }));
     expect(screen.queryByText("Agent 2.4.1", { selector: "a" })).toBeNull();
     expect(screen.getByText("KB5034441", { selector: "a" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("tab", { name: "Every type" }));
+    fireEvent.click(screen.getByRole("tab", { name: "All" }));
     fireEvent.click(screen.getByRole("tab", { name: /Needs you/ }));
     expect(screen.queryByText("KB5034441", { selector: "a" })).toBeNull();
     expect(

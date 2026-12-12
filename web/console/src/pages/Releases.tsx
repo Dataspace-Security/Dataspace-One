@@ -245,7 +245,7 @@ export function Releases({
           value={type}
           onChange={setType}
           options={[
-            { value: "all", label: "Every type" },
+            { value: "all", label: "All" },
             ...TYPES.map((t) => ({ value: t, label: TYPE_PILL[t] })),
           ]}
         />
