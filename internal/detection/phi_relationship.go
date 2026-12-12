@@ -28,6 +28,17 @@ func (d PHIRelationshipDetector) Find(text string) []Match {
 	if strings.TrimSpace(text) == "" {
 		return nil
 	}
+	// Most documents have nothing medical in them, and the three patterns
+	// below cost far more than a substring search. A text that contains none
+	// of the words they need cannot match, so it is turned away here.
+	if !phiMayMatch(text) {
+		return nil
+	}
+	return d.find(text)
+}
+
+// find is Find without the word gate.
+func (d PHIRelationshipDetector) find(text string) []Match {
 	win := d.WindowChars
 	if win <= 0 {
 		win = 400
@@ -83,6 +94,30 @@ func (d PHIRelationshipDetector) Find(text string) []Match {
 		}
 	}
 	return nil
+}
+
+// phiWords are the words an anchor needs: one for a record number or patient
+// identifier, one for a clinical term. Each regular expression above requires
+// one of them, so a text with none cannot produce a match.
+var phiWords = []string{"mrn", "uhid", "patient", "diagnosis", "prescription", "pathology",
+	"diabetes", "hypertension", "oncology", "radiology"}
+
+// phiMayMatch is false only when no phi pattern can match text. It never
+// answers false for a text a pattern would match: the patterns fold case the
+// way Unicode does, so the text is lower-cased the same way, and the long s
+// (U+017F), which the patterns treat as "s", is folded by hand.
+func phiMayMatch(text string) bool {
+	lower := strings.ToLower(text)
+	if strings.Contains(lower, "\u017f") {
+		lower = strings.ReplaceAll(lower, "\u017f", "s")
+	}
+	for _, w := range phiWords {
+		if strings.Contains(lower, w) {
+			return true
+		}
+	}
+	// lab\s*report
+	return strings.Contains(lower, "lab") && strings.Contains(lower, "report")
 }
 
 func hasLocInWindow(locs [][]int, start, end int) bool {

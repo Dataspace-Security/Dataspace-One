@@ -40,3 +40,30 @@ func TestWinnowSimilarity(t *testing.T) {
 		t.Fatalf("expected near-zero similarity for unrelated doc, got %.2f", simAC)
 	}
 }
+
+// The word gate in front of the patterns must never turn away a text they
+// would match: the result is the same with and without it.
+func TestPHIGateNeverHidesAMatch(t *testing.T) {
+	texts := []string{
+		"MRN: 123456 diagnosis of diabetes, patient name A Sharma",
+		"UHID 99887766 and a Prescription for hypertension",
+		"patient id ABCD1234 lab report attached, dob 1990",
+		"PATIENT ID: ZX-9981 pathology findings, attending physician dr. Rao",
+		"MRN 5544332 preſcription renewed",
+		"Mrn-77665544 and Diabetes follow-up",
+		"nothing medical here, only a quarterly sales table",
+		"labour report for the plant",
+		"",
+	}
+	d := PHIRelationshipDetector{}
+	for _, text := range texts {
+		gated := d.Find(text)
+		ungated := d.find(text)
+		if len(gated) != len(ungated) {
+			t.Errorf("gate changed the result for %q: gated %d, ungated %d", text, len(gated), len(ungated))
+		}
+		if !phiMayMatch(text) && len(ungated) != 0 {
+			t.Errorf("gate refused a text the patterns match: %q", text)
+		}
+	}
+}
