@@ -33,7 +33,7 @@ obvious place.
 
 | # | Finding | Status |
 |---|---|---|
-| X1 | The Policies table has three controls for one idea: the State track, a Status select ("Enforce") and the On switch. | Open, highest value: keep State (with "Move to X" in the row menu) and On/Off; hide Status by default. Needs the parity tests that pin the Status column to move first. |
+| X1 | The Policies table looked as if it had three controls for one idea. | Checked: they are different. State is how far the policy has rolled; Status is whether devices run the saved version (Live, Changed since v9, Unknown), and Order is evaluation order. Status stays; nothing to merge. |
 | X2 | "Latest change" and "Last changed" show the same person and time side by side. | Fixed: "Last changed" is hidden by default (View brings it back); the version link moved next to the policy name so history stays one click away. |
 | X3 | Policy names are truncated ("Aadhaar to removable…") while other columns have spare room. | Open: give Policy a wider minimum. |
 | X4 | The policy page has no way back from Enforcing (only forward). | Open: "Move back to Warning" in the same menu, with the same preview. |
