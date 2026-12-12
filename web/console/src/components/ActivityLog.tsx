@@ -1,6 +1,12 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronLeft, ChevronRight, RefreshCw, Search } from "lucide-react";
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
+  Search,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
@@ -9,8 +15,12 @@ import {
   activityApi,
   dayTotals,
   isFlagged,
+  presetOf,
+  presetRange,
+  shiftRange,
   utcToday,
   type ActivityRecord,
+  type DayRange,
 } from "../lib/activity";
 import { EVENT_CHANNELS, EVENT_VERDICTS } from "../lib/api";
 import {
@@ -44,7 +54,7 @@ export function ActivityLog({
   deviceId?: string;
   onUnauthenticated?: () => void;
 }) {
-  const [day, setDay] = useState(utcToday());
+  const [range, setRange] = useState<DayRange>(presetRange("7d"));
   const daily = useAsync(
     () =>
       deviceId ? activityApi.deviceDaily(deviceId, 14) : activityApi.daily(14),
@@ -55,14 +65,14 @@ export function ActivityLog({
     <div className="flex min-w-0 flex-col gap-4">
       <DailyCounts
         state={daily}
-        selected={day}
-        onPick={setDay}
+        selected={range.from === range.to ? range.from : ""}
+        onPick={(d) => setRange({ from: d, to: d })}
         scope={deviceId ? "this device" : "your devices"}
       />
       <Records
         deviceId={deviceId}
-        day={day}
-        onDay={setDay}
+        range={range}
+        onRange={setRange}
         archive={daily.data?.archive}
         onUnauthenticated={onUnauthenticated}
       />
@@ -164,14 +174,14 @@ function DailyCounts({
 
 function Records({
   deviceId,
-  day,
-  onDay,
+  range,
+  onRange,
   archive,
   onUnauthenticated,
 }: {
   deviceId?: string;
-  day: string;
-  onDay: (d: string) => void;
+  range: DayRange;
+  onRange: (r: DayRange) => void;
   archive?: boolean;
   onUnauthenticated?: () => void;
 }) {
@@ -184,7 +194,8 @@ function Records({
   const page = useAsync(
     () =>
       activityApi.records({
-        day,
+        from: range.from,
+        to: range.to,
         deviceId,
         channel,
         verdict,
@@ -193,7 +204,7 @@ function Records({
         offset,
         limit: PAGE,
       }),
-    [day, deviceId, channel, verdict, show, q, offset],
+    [range.from, range.to, deviceId, channel, verdict, show, q, offset],
     { onUnauthenticated },
   );
   const reset =
@@ -203,63 +214,117 @@ function Records({
       setOffset(0);
     };
   const data = page.data;
-  const shift = (days: number) => {
-    const d = new Date(`${day}T00:00:00Z`);
-    d.setUTCDate(d.getUTCDate() + days);
-    onDay(d.toISOString().slice(0, 10));
+  const today = utcToday();
+  const preset = presetOf(range, today);
+  const pick = (r: DayRange) => {
+    onRange(r);
     setOffset(0);
   };
+  const multi = range.from !== range.to;
+  const label = multi ? `${range.from} to ${range.to}` : range.from;
 
   return (
     <section className={CARD} aria-label="Activity records">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="m-0 text-[15px] font-semibold">Activity records</h2>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-label="Refresh records"
+          onClick={page.reload}
+        >
+          <RefreshCw aria-hidden="true" />
+        </Button>
+      </div>
+
+      <div
+        className="mt-3 flex flex-wrap items-center gap-2"
+        role="group"
+        aria-label="Dates"
+      >
+        <div className="inline-flex rounded-md border border-border bg-muted/40 p-0.5">
+          {(
+            [
+              ["today", "Today"],
+              ["yesterday", "Yesterday"],
+              ["7d", "Last 7 days"],
+              ["30d", "Last 30 days"],
+            ] as const
+          ).map(([id, name]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={preset === id}
+              onClick={() => pick(presetRange(id, today))}
+              className={cn(
+                "rounded px-2.5 py-1 text-xs font-medium transition-colors",
+                preset === id
+                  ? "bg-primary text-primary-foreground shadow-sm"
+                  : "text-foreground-secondary hover:bg-muted",
+              )}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
         <div className="flex items-center gap-1">
           <Button
             type="button"
             variant="outline"
             size="sm"
-            aria-label="Previous day"
-            onClick={() => shift(-1)}
+            aria-label="Earlier"
+            onClick={() => pick(shiftRange(range, -1, today))}
           >
             <ChevronLeft aria-hidden="true" />
           </Button>
+          <CalendarDays
+            aria-hidden="true"
+            className="size-4 text-muted-foreground"
+          />
           <Input
             type="date"
-            aria-label="Day (UTC)"
+            aria-label="From (UTC)"
             className="h-8 w-[150px]"
-            value={day}
-            max={utcToday()}
+            value={range.from}
+            max={range.to}
             onChange={(e) => {
-              if (e.target.value) {
-                onDay(e.target.value);
-                setOffset(0);
-              }
+              if (e.target.value) pick({ from: e.target.value, to: range.to });
+            }}
+          />
+          <span className="text-xs text-muted-foreground">to</span>
+          <Input
+            type="date"
+            aria-label="To (UTC)"
+            className="h-8 w-[150px]"
+            value={range.to}
+            min={range.from}
+            max={today}
+            onChange={(e) => {
+              if (e.target.value)
+                pick({ from: range.from, to: e.target.value });
             }}
           />
           <Button
             type="button"
             variant="outline"
             size="sm"
-            aria-label="Next day"
-            disabled={day >= utcToday()}
-            onClick={() => shift(1)}
+            aria-label="Later"
+            disabled={range.to >= today}
+            onClick={() => pick(shiftRange(range, 1, today))}
           >
             <ChevronRight aria-hidden="true" />
           </Button>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            aria-label="Refresh records"
-            onClick={page.reload}
-          >
-            <RefreshCw aria-hidden="true" />
-          </Button>
         </div>
+        <span className="text-xs text-muted-foreground">
+          {(data && data.records.length > 0) || (data?.total ?? 0) > 0
+            ? `${(data?.total ?? 0).toLocaleString()} ${data?.total === 1 ? "record" : "records"} · `
+            : ""}
+          UTC days
+        </span>
       </div>
 
-      {data && !data.enabled ? (
+      {data && !data.enabled && data.source !== "events" ? (
         <div className="mt-3">
           <Notice tone="info">
             The records stay on each device for now: agents keep a year of
@@ -271,6 +336,16 @@ function Records({
         </div>
       ) : (
         <>
+          {data?.source === "events" ? (
+            <div className="mt-3">
+              <Notice tone="info">
+                This deployment keeps no activity archive, so this lists the
+                operations that became events. What the agents checked and let
+                through stays on each device until an object store is set up
+                (for example DLP_OBJECTSTORE_DIR); the counts above include it.
+              </Notice>
+            </div>
+          ) : null}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <Facet
               label="Show"
@@ -341,8 +416,9 @@ function Records({
           {data?.truncated ? (
             <div className="mt-3">
               <Notice tone="warning">
-                This day holds more activity than one view reads; showing what
-                was read. Narrow it to one device to see all of it.
+                These dates hold more activity than one view reads; showing what
+                was read, newest first. Narrow the dates or pick one device to
+                see all of it.
               </Notice>
             </div>
           ) : null}
@@ -355,7 +431,7 @@ function Records({
             </div>
           ) : !data || data.records.length === 0 ? (
             <EmptyState
-              title={`No activity recorded for ${day}`}
+              title={`No activity recorded for ${label}`}
               hint={
                 archive === false
                   ? undefined
@@ -363,7 +439,11 @@ function Records({
               }
             />
           ) : (
-            <RecordsTable records={data.records} fleet={!deviceId} />
+            <RecordsTable
+              records={data.records}
+              fleet={!deviceId}
+              dated={multi}
+            />
           )}
 
           {data && (data.total ?? 0) > 0 ? (
@@ -403,9 +483,12 @@ function Records({
 function RecordsTable({
   records,
   fleet,
+  dated,
 }: {
   records: ActivityRecord[];
   fleet: boolean;
+  /** The records span days, so each time carries its date. */
+  dated: boolean;
 }) {
   return (
     <div className="mt-3 overflow-x-auto">
@@ -435,6 +518,14 @@ function RecordsTable({
                   dateTime={r.occurred_at}
                   title={absoluteTime(r.occurred_at)}
                 >
+                  {dated ? (
+                    <span className="block text-xs text-muted-foreground">
+                      {new Date(r.occurred_at).toLocaleDateString("en-GB", {
+                        day: "2-digit",
+                        month: "short",
+                      })}
+                    </span>
+                  ) : null}
                   {clockTime(r.occurred_at)}
                 </time>
               </td>

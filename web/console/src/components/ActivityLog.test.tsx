@@ -1,5 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import {
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -129,5 +135,53 @@ describe("activity log", () => {
         screen.getByText(/The records stay on each device for now/),
       ).toBeTruthy(),
     );
+  });
+
+  it("lists events as records, with their dates, when there is no archive, and a preset changes the range", async () => {
+    deviceDaily.mockResolvedValue({ ...daily, archive: false });
+    records.mockResolvedValue({
+      enabled: false,
+      source: "events",
+      total: 1,
+      records: [
+        {
+          activity_id: "e9",
+          device_id: "d1",
+          occurred_at: "2026-12-10T09:30:00Z",
+          channel: "usb",
+          operation: "file_copy",
+          actor: { user: "priya" },
+          object: { path: "C:\\customers.csv", size: 5 },
+          inspected: true,
+          verdict: "block",
+          bundle_version: 8,
+          event_id: "e9",
+        },
+      ],
+    });
+    render(
+      <MemoryRouter>
+        <ActivityLog deviceId="d1" />
+      </MemoryRouter>,
+    );
+    await waitFor(() =>
+      expect(
+        screen.getByText(/lists the operations that became events/),
+      ).toBeTruthy(),
+    );
+    expect(screen.getByText("10 Dec")).toBeTruthy();
+    expect(screen.getByText("Open event").getAttribute("href")).toBe(
+      "/events?open=e9",
+    );
+    const first = records.mock.calls[0]![0] as { from: string; to: string };
+    expect(first.from < first.to).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Today" }));
+    await waitFor(() => {
+      const last = records.mock.calls.at(-1)![0] as {
+        from: string;
+        to: string;
+      };
+      expect(last.from).toBe(last.to);
+    });
   });
 });

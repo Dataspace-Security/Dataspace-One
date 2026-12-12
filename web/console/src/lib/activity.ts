@@ -49,7 +49,12 @@ export interface ActivityRecord {
 
 export interface ActivityPage {
   enabled: boolean;
+  /** "events": no activity archive, so these are the operations that became
+   *  events. */
+  source?: "events";
   day?: string;
+  from?: string;
+  to?: string;
   records: ActivityRecord[];
   total?: number;
   next_offset?: number;
@@ -57,7 +62,9 @@ export interface ActivityPage {
 }
 
 export interface ActivityQuery {
-  day: string;
+  /** First UTC day, and the last (inclusive); a single day when equal. */
+  from: string;
+  to: string;
   deviceId?: string;
   channel?: string;
   verdict?: string;
@@ -75,7 +82,7 @@ export const activityApi = {
   daily: (days = 30) =>
     request<ActivityDaily>(`/api/v1/activity/daily?days=${days}`),
   records: (q: ActivityQuery) => {
-    const p = new URLSearchParams({ day: q.day });
+    const p = new URLSearchParams({ from: q.from, to: q.to });
     if (q.deviceId) p.set("device_id", q.deviceId);
     if (q.channel) p.set("channel", q.channel);
     if (q.verdict) p.set("verdict", q.verdict);
@@ -135,6 +142,64 @@ export function isFlagged(r: ActivityRecord): boolean {
 }
 
 /** Today's UTC day, YYYY-MM-DD: the activity log's days are UTC. */
+export interface DayRange {
+  from: string;
+  to: string;
+}
+
+const dayMs = 24 * 3600 * 1000;
+
+function addDays(day: string, n: number): string {
+  return new Date(Date.parse(`${day}T00:00:00Z`) + n * dayMs)
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** Today, Yesterday, the last 7 or 30 days (ending today), in UTC days. */
+export function presetRange(
+  preset: "today" | "yesterday" | "7d" | "30d",
+  today = utcToday(),
+): DayRange {
+  switch (preset) {
+    case "today":
+      return { from: today, to: today };
+    case "yesterday":
+      return { from: addDays(today, -1), to: addDays(today, -1) };
+    case "7d":
+      return { from: addDays(today, -6), to: today };
+    default:
+      return { from: addDays(today, -29), to: today };
+  }
+}
+
+/** The same number of days, one span earlier or later, never past today. */
+export function shiftRange(
+  r: DayRange,
+  dir: -1 | 1,
+  today = utcToday(),
+): DayRange {
+  const span = (Date.parse(r.to) - Date.parse(r.from)) / dayMs + 1;
+  let from = addDays(r.from, dir * span);
+  let to = addDays(r.to, dir * span);
+  if (to > today) {
+    to = today;
+    from = addDays(to, -(span - 1));
+  }
+  return { from, to };
+}
+
+/** Which preset a range is, if it is one. */
+export function presetOf(
+  r: DayRange,
+  today = utcToday(),
+): "today" | "yesterday" | "7d" | "30d" | "custom" {
+  for (const p of ["today", "yesterday", "7d", "30d"] as const) {
+    const x = presetRange(p, today);
+    if (x.from === r.from && x.to === r.to) return p;
+  }
+  return "custom";
+}
+
 export function utcToday(now = new Date()): string {
   return now.toISOString().slice(0, 10);
 }
