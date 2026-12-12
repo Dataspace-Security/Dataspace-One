@@ -427,7 +427,7 @@ export function agentRingRows(s: AgentUpdateStatus): AgentRingRow[] {
  *  package installs updated themselves, and not counted for or against the
  *  update. Once such a device runs this version it updates in one click. */
 export function managedFor(s: AgentUpdateStatus, version: string): number {
-  return s.states
+  return (s.states ?? [])
     .filter((x) => x.state === "managed" && x.target === version)
     .reduce((n, x) => n + x.devices, 0);
 }
