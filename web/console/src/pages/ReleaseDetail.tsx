@@ -666,7 +666,7 @@ export function ReleaseDetail({
       </section>
       {row?.assessment ? <HealthChecks row={row} /> : null}
       <InstalledChecks r={r} />
-      <h2 className="mb-2 text-[14px] font-semibold">Checks</h2>
+      <h2 className="mb-2 text-[14px] font-semibold">Check results</h2>
       {r.checks?.length ? (
         <ul className="mb-6 text-[13px]" aria-label="Checks">
           {r.checks.map((c) => (
