@@ -310,10 +310,12 @@ func (s *Server) chartDataFor(ctx context.Context, tenantID uuid.UUID, rel relea
 		}
 		// Device counts come from the engine's live ring aggregates, which is
 		// the best available snapshot for a ring the release has already passed.
-		if rel.Status == release.StatusComplete || rel.Status == release.StatusStopped || i < rel.Ring {
-			devices, onVersion := s.deviceCountsForRing(ctx, tenantID, rel, i)
-			pt.Devices = devices
-			pt.DevicesOnVersion = onVersion
+		if rel.Status == release.StatusComplete || rel.Status == release.StatusStopped || i <= rel.Ring {
+			c := s.deviceCountsForRing(ctx, tenantID, rel, i)
+			pt.Devices = c.devices
+			pt.DevicesOnVersion = c.onVersion
+			pt.Failed = c.failed
+			pt.NotBack = c.notBack
 		}
 		out = append(out, pt)
 	}
@@ -330,41 +332,53 @@ func ringFromDetail(detail map[string]any) (int, bool) {
 	return 0, false
 }
 
+// ringCounts is how a release's devices stand in one ring.
+type ringCounts struct {
+	devices, onVersion, failed, notBack int
+}
+
 // deviceCountsForRing returns the devices in ring and how many of them are on
-// the release's version, for chart purposes.
-func (s *Server) deviceCountsForRing(ctx context.Context, tenantID uuid.UUID, rel release.Release, ring int) (devices, onVersion int) {
+// the release's version, for chart purposes, plus (agent and patch) how many
+// failed and how many have neither taken it nor failed.
+func (s *Server) deviceCountsForRing(ctx context.Context, tenantID uuid.UUID, rel release.Release, ring int) ringCounts {
 	switch rel.Type {
 	case release.TypePolicy:
 		groupID, ok := releaseScopeGroupID(rel)
 		if !ok {
-			return 0, 0
+			return ringCounts{}
 		}
 		version := releasePolicyVersion(rel)
 		if version == 0 {
-			return 0, 0
+			return ringCounts{}
 		}
 		h, err := s.db.HealthForRing(ctx, tenantID, groupID, int16(ring), version, time.Time{})
 		if err != nil {
-			return 0, 0
+			return ringCounts{}
 		}
-		return h.Devices, h.OnVersion
+		return ringCounts{devices: h.Devices, onVersion: h.OnVersion}
 	case release.TypeAgent:
 		version := rel.Version
 		if version == "" {
-			return 0, 0
+			return ringCounts{}
 		}
 		h, err := s.db.AgentRingHealthFor(ctx, tenantID, int16(ring), version, time.Time{}, time.Time{})
 		if err != nil {
-			return 0, 0
+			return ringCounts{}
 		}
-		return h.Devices, h.OnVersion
+		return ringCounts{devices: h.Devices, onVersion: h.OnVersion, failed: h.Failed, notBack: h.Silent}
 	case release.TypePatch:
-		// Patch device counts require querying patch_targets by ring; the
-		// release summary does not expose enough to scope it here, so we
-		// leave patch rings uncounted for now.
-		return 0, 0
+		counts, err := s.db.PatchRingCountsFor(ctx, tenantID, rel.ID)
+		if err != nil {
+			return ringCounts{}
+		}
+		c := counts[ring]
+		nb := c.Total - c.Installed - c.Failed
+		if nb < 0 {
+			nb = 0
+		}
+		return ringCounts{devices: c.Total, onVersion: c.Installed, failed: c.Failed, notBack: nb}
 	}
-	return 0, 0
+	return ringCounts{}
 }
 
 func releasePolicyVersion(rel release.Release) int64 {

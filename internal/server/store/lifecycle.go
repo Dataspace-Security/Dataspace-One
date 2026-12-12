@@ -239,3 +239,41 @@ func (db *DB) LiveCertificateCount(ctx context.Context, tenantID, deviceID uuid.
 	}
 	return n, nil
 }
+
+// PatchRingCounts is how a patch deployment's targets stand in one ring.
+type PatchRingCounts struct {
+	Total, Installed, Failed int
+}
+
+// PatchRingCountsFor counts a deployment's targets per ring: all of them,
+// those installed or verified, and those that failed. The release page
+// reads it for the ring cards and the Installed / failed / not back checks.
+func (db *DB) PatchRingCountsFor(ctx context.Context, tenantID uuid.UUID, deploymentID string) (map[int]PatchRingCounts, error) {
+	out := map[int]PatchRingCounts{}
+	err := db.InTenant(ctx, tenantID, func(ctx context.Context, tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `
+			select ring, count(*),
+			       count(*) filter (where state in ('installed', 'verified')),
+			       count(*) filter (where state = 'failed')
+			from patch_targets
+			where deployment_id = $1
+			group by ring`, deploymentID)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var ring int
+			var c PatchRingCounts
+			if err := rows.Scan(&ring, &c.Total, &c.Installed, &c.Failed); err != nil {
+				return err
+			}
+			out[ring] = c
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("store: patch ring counts: %w", err)
+	}
+	return out, nil
+}

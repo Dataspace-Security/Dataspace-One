@@ -124,7 +124,14 @@ describe("Release detail", () => {
       checks: [{ name: "Crash rate", passed: false, detail: "3 crashes" }],
       chart_data: [
         { ring: 0, ring_name: "Pilot", devices: 2, devices_on_version: 2 },
-        { ring: 1, ring_name: "Canary", devices: 10, devices_on_version: 4 },
+        {
+          ring: 1,
+          ring_name: "Canary",
+          devices: 10,
+          devices_on_version: 4,
+          failed: 2,
+          not_back: 4,
+        },
       ],
     });
     vi.spyOn(fr, "releaseHistory").mockResolvedValue([
@@ -152,6 +159,9 @@ describe("Release detail", () => {
       </MemoryRouter>,
     );
     await screen.findByText("Agent 1.2.0");
+    expect(screen.getByLabelText("Health checks").textContent).toContain(
+      "Failed: 2",
+    );
     const rings = screen.getByLabelText("Rings");
     expect(rings.textContent).toContain("Canary");
     expect(rings.textContent).toContain("4/ 10");

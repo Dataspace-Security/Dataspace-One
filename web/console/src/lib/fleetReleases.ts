@@ -57,6 +57,10 @@ export interface FleetRelease {
     /** False-positive reports from this ring since the release started
      *  (policy releases). */
     false_positives?: number;
+    /** Agent and patch releases: devices that failed to take it, and those
+     *  that neither took it nor failed (pending, or quiet after restart). */
+    failed?: number;
+    not_back?: number;
   }[];
 }
 

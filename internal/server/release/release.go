@@ -104,6 +104,11 @@ type ChartDataPoint struct {
 	// FalsePositives is how many false-positive reports people made from
 	// this ring since the release started (policy releases only).
 	FalsePositives int `json:"false_positives,omitempty"`
+	// Failed and NotBack are, for agent and patch releases, the ring's
+	// devices that failed to take the change, and those that have neither
+	// taken it nor failed (still pending, or gone quiet after restarting).
+	Failed  int `json:"failed,omitempty"`
+	NotBack int `json:"not_back,omitempty"`
 }
 
 // Release is one change travelling to the fleet.

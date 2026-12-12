@@ -145,8 +145,8 @@ Status: 25 (window and freeze dialog, Emergency stop, in the Releases
 header), 26 ("New agent update" opens the agent version card in a dialog),
 27 (a "Health checks at <ring>" panel with the soak, crash, reporting and
 window checks and the impact table, for policy releases) and 28 are built.
-27 is policy-only: agent and patch releases keep the short Checks list until
-their engines expose per-ring health. 28: under v2 the Publish & rollout tab
+27 covers policy releases in full; agent and patch releases show Installed /
+failed / not back for their ring from the data their engines already keep. 28: under v2 the Publish & rollout tab
 is gone and `/rollout` redirects to `/releases`; ring gates, the promotion
 window and freezes, and the release channel moved to Settings › Rollout
 (`/settings/rollout`, owners and admins). With v2 off, `/rollout` stays as it

@@ -142,6 +142,44 @@ function HealthChecks({ row }: { row: RollingRollout }) {
   );
 }
 
+/** Agent and patch releases: the same three numbers for the ring they are
+ *  in, from the data their engines already keep, so all three release types
+ *  read alike. */
+function InstalledChecks({ r }: { r: FleetRelease }) {
+  const d = r.chart_data?.find((x) => x.ring === r.ring);
+  if (!d || r.type === "policy" || d.devices === 0) return null;
+  const rows = [
+    {
+      label: r.type === "patch" ? "Installed" : "Back on the new version",
+      value: `${d.devices_on_version} of ${d.devices}`,
+      ok: d.devices_on_version === d.devices,
+    },
+    { label: "Failed", value: String(d.failed ?? 0), ok: !d.failed },
+    {
+      label: r.type === "patch" ? "Not installed yet" : "Not back",
+      value: String(d.not_back ?? 0),
+      ok: !d.not_back,
+    },
+  ];
+  return (
+    <section aria-label="Health checks" className="mb-6">
+      <h2 className="mb-2 text-[14px] font-semibold">
+        Health checks at {r.ring_name}
+      </h2>
+      <ul className="m-0 flex list-none flex-wrap gap-x-6 gap-y-1 p-0 text-[13px]">
+        {rows.map((c) => (
+          <li key={c.label}>
+            <span className={c.ok ? "text-success" : "text-warning"}>
+              {c.ok ? "Passed" : "Waiting"}
+            </span>{" "}
+            · {c.label}: <b>{c.value}</b>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 function RingCards({
   r,
   data,
@@ -487,6 +525,7 @@ export function ReleaseDetail({
         </dl>
       </section>
       {row?.assessment ? <HealthChecks row={row} /> : null}
+      <InstalledChecks r={r} />
       <h2 className="mb-2 text-[14px] font-semibold">Checks</h2>
       {r.checks?.length ? (
         <ul className="mb-6 text-[13px]" aria-label="Checks">
