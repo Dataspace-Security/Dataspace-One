@@ -346,7 +346,7 @@ export function ReleasePatchForm({
         <p className="m-0 text-sm text-foreground-secondary">
           {servers
             ? "Each server must pass its health checks before the next one starts."
-            : `${total ? `${total} devices, ` : ""}${
+            : `${total ? `${total} ${total === 1 ? "device" : "devices"}, ` : ""}${
                 preset === "emergency"
                   ? "with no wait between rings"
                   : preset === "cautious"
