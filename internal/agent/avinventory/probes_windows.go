@@ -27,15 +27,24 @@ const psTimeout = 30 * time.Second
 func System() Probes {
 	return Probes{
 		Service: func(name string) (bool, bool) {
+			// Ask for query rights only: mgr's OpenService requests
+			// SERVICE_ALL_ACCESS, which even an administrator is refused on
+			// a protected service such as WinDefend, so the product read as
+			// not installed.
 			m, err := mgr.Connect()
 			if err != nil {
 				return false, false
 			}
 			defer m.Disconnect()
-			s, err := m.OpenService(name)
+			n, err := windows.UTF16PtrFromString(name)
 			if err != nil {
 				return false, false
 			}
+			h, err := windows.OpenService(m.Handle, n, windows.SERVICE_QUERY_STATUS)
+			if err != nil {
+				return false, false
+			}
+			s := &mgr.Service{Name: name, Handle: h}
 			defer s.Close()
 			st, err := s.Query()
 			if err != nil {
