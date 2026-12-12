@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -101,7 +102,7 @@ func postgresBinaries(env infraEnv) []string {
 // toolVersion runs `bin args...` and returns the first submatch of re in
 // its output.
 func toolVersion(ctx context.Context, env infraEnv, re *regexp.Regexp, bin string, args ...string) string {
-	if !filepath.IsAbs(bin) && env.run.LookPath(bin) != nil {
+	if !isAbsPath(bin) && env.run.LookPath(bin) != nil {
 		return ""
 	}
 	return firstMatch(re, readTool2(ctx, env.run, bin, args...))
@@ -110,7 +111,7 @@ func toolVersion(ctx context.Context, env infraEnv, re *regexp.Regexp, bin strin
 // readTool2 is readTool for a binary that may be an absolute path (from a
 // glob): LookPath is not asked about it again.
 func readTool2(ctx context.Context, r nativeRunner, name string, args ...string) []byte {
-	if !filepath.IsAbs(name) {
+	if !isAbsPath(name) {
 		return readTool(ctx, r, name, args...)
 	}
 	ctx, cancel := context.WithTimeout(ctx, localInventoryTimeout)
@@ -304,3 +305,9 @@ func iisVersion(major, minor uint64) string {
 	}
 	return fmt.Sprintf("%d.%d", major, minor)
 }
+
+// isAbsPath reports whether p is an absolute path on the host this inventory
+// reads. The Linux readers are handed slash paths (a glob of
+// /usr/lib/postgresql/*/bin/postgres), so a leading slash counts everywhere;
+// on Windows a drive path counts too.
+func isAbsPath(p string) bool { return path.IsAbs(p) || filepath.IsAbs(p) }

@@ -107,6 +107,19 @@ func (d Definition) Validate() error {
 	return nil
 }
 
+// validatePOSIX is Validate for a definition rendered for launchd or systemd.
+// Those files are read by a Unix init system whatever machine writes them, so
+// a path is absolute when it starts with a slash, not by the host's rules.
+func (d Definition) validatePOSIX() error {
+	if d.Executable == "" || d.DataDir == "" {
+		return errors.New("service: executable and data directory are required")
+	}
+	if !path.IsAbs(d.Executable) || !path.IsAbs(d.DataDir) {
+		return fmt.Errorf("%w: got %q and %q", ErrNotAbsolute, d.Executable, d.DataDir)
+	}
+	return nil
+}
+
 // Args is the command line the init system runs.
 func (d Definition) Args() []string {
 	return []string{d.Executable, "run", "-data-dir", d.DataDir}
@@ -124,7 +137,7 @@ func (d Definition) Args() []string {
 // user's own Library: the one case where no administrator is available to
 // install a daemon.
 func (d Definition) LaunchdPlist() (string, error) {
-	if err := d.Validate(); err != nil {
+	if err := d.validatePOSIX(); err != nil {
 		return "", err
 	}
 	logPath := d.LogPath
@@ -159,7 +172,7 @@ func (d Definition) LaunchdPlist() (string, error) {
 // rather than network-online: the agent spools locally and uploads when it can,
 // so waiting for a route would delay protection to buy nothing.
 func (d Definition) SystemdUnit() (string, error) {
-	if err := d.Validate(); err != nil {
+	if err := d.validatePOSIX(); err != nil {
 		return "", err
 	}
 
