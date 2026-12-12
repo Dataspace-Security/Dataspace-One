@@ -149,6 +149,26 @@ describe("Release a patch", () => {
     });
   });
 
+  it("says Servers need a maintenance window, and switching away undoes what it set", async () => {
+    const create = setup();
+    fireEvent.click(await screen.findByRole("radio", { name: /Servers/ }));
+    const release = screen.getByRole("button", { name: "Release to servers" });
+    expect((release as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole("status").textContent).toContain(
+      "maintenance window",
+    );
+    // Back to Standard: the reboot and one-at-a-time settings Servers set
+    // are undone, so the request is the plain Standard one.
+    fireEvent.click(screen.getByRole("radio", { name: /Standard/ }));
+    expect(screen.queryByRole("status")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Release to pilot" }));
+    await waitFor(() => expect(create).toHaveBeenCalled());
+    expect(create.mock.calls[0]![0]).toMatchObject({
+      ring_mode: "fleet",
+      max_concurrent: 0,
+    });
+  });
+
   it("makes a deadline value the date-time field accepts", () => {
     expect(inHours(24, new Date(2026, 11, 12, 10, 5))).toBe("2026-12-13T10:05");
   });

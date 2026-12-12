@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   api,
   type PatchDeployment,
@@ -1024,6 +1024,7 @@ function CreateDeployment({
     !deadline;
   const fleet = ringMode === "fleet";
   const servers = ringMode === "servers";
+  const serversSet = useRef({ reboot: false, concurrent: false });
   const needsJustification = emergency || rollback;
   const ready =
     packageId !== "" &&
@@ -1493,9 +1494,20 @@ function CreateDeployment({
           if (next === "servers") {
             setRingMode("servers");
             setEmergency(false);
+            // Remember what the preset itself set, so leaving it undoes
+            // exactly that and nothing the person chose.
+            serversSet.current = {
+              reboot: rebootPolicy !== "in_window",
+              concurrent: maxConcurrent === 0,
+            };
             setRebootPolicy("in_window");
             if (maxConcurrent === 0) setMaxConcurrent(1);
             return;
+          }
+          if (ringMode === "servers") {
+            if (serversSet.current.reboot) setRebootPolicy("never");
+            if (serversSet.current.concurrent) setMaxConcurrent(0);
+            serversSet.current = { reboot: false, concurrent: false };
           }
           setRingMode("fleet");
           setSpeed(next);
@@ -1525,6 +1537,11 @@ function CreateDeployment({
         })}
         busy={busy}
         ready={ready}
+        notReadyReason={
+          servers && (windowStart === "" || windowEnd === "")
+            ? "Servers patch inside a maintenance window: set its start and end under Overrides."
+            : undefined
+        }
         onSubmit={() => void submit()}
       />
     );

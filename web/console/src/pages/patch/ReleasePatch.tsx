@@ -99,6 +99,7 @@ export function ReleasePatchForm({
   changed,
   busy,
   ready,
+  notReadyReason,
   onSubmit,
 }: {
   error?: string;
@@ -114,6 +115,8 @@ export function ReleasePatchForm({
   changed: string[];
   busy: boolean;
   ready: boolean;
+  /** Why Release is disabled, when the person can fix it. */
+  notReadyReason?: string;
   onSubmit: () => void;
 }) {
   const [picking, setPicking] = useState(false);
@@ -361,6 +364,11 @@ export function ReleasePatchForm({
         <p className="m-0 text-sm text-foreground-secondary">
           Pauses itself if more than 20% of a ring fails.
         </p>
+        {!ready && notReadyReason ? (
+          <p role="status" className="m-0 text-sm text-warning">
+            {notReadyReason}
+          </p>
+        ) : null}
         <Button type="submit" disabled={busy || !ready} className="mt-1 w-full">
           {busy
             ? "Releasing…"
